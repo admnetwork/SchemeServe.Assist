@@ -14,6 +14,7 @@ import { summarizeQuestionSet } from "../domain/question-set/summary";
 import type { QuestionSet } from "../domain/question-set/types";
 import { VERSION_TEXT } from "../domain/scheme-version";
 import type { SchemeChoice } from "../jobs/find/scheme-choice";
+import type { OpenedSet, OpenStatus } from "../jobs/loop";
 import type { InsurersRead, OpenBase } from "./scheme-edit-proposal";
 import { ended, readInsurers, readLookups } from "./scheme-lists";
 import { failureReason } from "./text";
@@ -108,8 +109,8 @@ export type OpenedScheme = OtherProposal & { riskGroupsRead: boolean; scheme: Op
 export const QUESTION_SET_SOURCE_ID = "question-set";
 
 
-// The state of the last open. The chip shows "Not opened" after a failure.
-export type OpenStatus = "opening" | "opened" | "failed";
+// The status and the set of an open are in src/jobs/loop.ts, because the job of a case reads them.
+export type { OpenedSet, OpenStatus } from "../jobs/loop";
 
 // The result of a read of the Saved set again for a base (plan Task 8 of slice 2a).
 // - "read": base is the base that holds the read. It is the same base when the read equals the set of the base.
@@ -118,13 +119,6 @@ export type OpenStatus = "opening" | "opened" | "failed";
 // - "failed": detail says why in plain words, such as "SchemeServe returned status 500.". It can be empty.
 // - "changed": another open, a save, a new session, or an unmount replaced the base. Nothing uses the read.
 export type ReadAgain = { kind: "read"; base: OpenBase; source?: Source } | { kind: "failed"; detail: string } | { kind: "changed" };
-
-// The question set of the last open. Another part, such as the answers of a case, uses it so that it does not read
-// the same set again.
-// - set is the parsed set, or null when the set did not parse or the read failed.
-// - failure is the reason of a failed read of the set, in plain words, such as "SchemeServe returned status 403.".
-//   It is undefined when Assist read the set, or did not send the read of the set.
-export type OpenedSet = { schemeId: number; version: QuestionSetVersion; set: QuestionSet | null; failure?: string };
 
 // Build the proposal for one open. The sources hold counts and field names only, never values.
 export function buildSchemeProposal(input: {

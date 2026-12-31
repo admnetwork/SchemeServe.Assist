@@ -5,13 +5,13 @@ import type { StatusCheckInput } from "../../domain/checks/case/types";
 import { hasLaterQuote, statusAccess, type AccessRecord } from "../../domain/case/status-access";
 import { buildStatusProposal } from "../../domain/case/status-proposal";
 import type { TargetStatus } from "../../domain/case/statuses";
-import type { Method } from "../../domain/proposal";
+import type { Method, Proposal, Source } from "../../domain/proposal";
 import { validateProposal } from "../../domain/validate-proposal";
 import { isReferred, recordText } from "../../domain/rule-test/case";
 import type { JobContext } from "../../domain/usage/job-context";
-import { changeMade, type Jobs } from "../../jobs/usage/job";
-import type { ConfirmRun, StepFn } from "../../jobs/useConfirm";
-import type { FromChat, Loop } from "../useLoop";
+import { changeMade, type Jobs } from "../usage/job";
+import type { ConfirmRun, StepFn } from "../useConfirm";
+import type { FromChat, Say } from "../loop";
 import { statusStep, STATUS_TEXT, type StatusRunDetail } from "./status-step";
 import { CASE_RECORD_SOURCE_ID, type OpenCase } from "./useOpenCase";
 
@@ -83,7 +83,11 @@ type StatusChangeOptions = {
   session: Session;
   // The usage jobs of the case requests.
   jobs: Jobs;
-  loop: Pick<Loop, "add" | "say">;
+  loop: {
+    // Adds the proposal to the session and shows it. It gives the number of the proposal, or undefined when it adds nothing.
+    add: (entry: { proposal: Proposal; sources: Source[]; fromChat?: FromChat }, reply?: { text: (ready: boolean) => string; method?: Method }) => number | undefined;
+    say: Say;
+  };
   openCase: OpenCase | undefined;
   // True while the open with this id is the open case.
   isOpen: (openId: string) => boolean;

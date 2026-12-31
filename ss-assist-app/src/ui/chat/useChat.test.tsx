@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { localToday } from "../case/useCaseRequest";
+import { localToday } from "../../jobs/case/useCaseRequest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { findCase } from "../../../test/find";
 import { callOf, done, openReply, reply, say, storedChoice, turnChatOn, type OpenReply } from "../../../test/chat-page";

@@ -13,7 +13,7 @@ import { parseRules } from "../../domain/rules/parse";
 import { searchQuery } from "../../domain/rules/search";
 import type { Rule } from "../../domain/rules/types";
 import { ruleSummary, wordsText, type QuestionTexts } from "../../domain/rules/words";
-import { findDateText } from "../case/find-format";
+import { findDateText } from "../../jobs/case/find-format";
 import { NoteButton, NotesScope, useNotesReady } from "../notes/NoteMarks";
 import { QuestionSetTree } from "../QuestionSetTree";
 import { insurerLabel, type InsurerNames } from "../rules/insurer-label";

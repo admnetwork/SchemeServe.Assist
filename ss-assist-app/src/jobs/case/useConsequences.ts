@@ -6,9 +6,9 @@ import type { TargetStatus } from "../../domain/case/statuses";
 import type { AgentAnswers } from "../../domain/formula/evaluate";
 import type { CaseRead } from "../../domain/rule-test/case";
 import { consequencesOf, type Consequences } from "../../domain/rule-test/consequences";
-import { isPublishedSetNotRead, loadRules, rulesNotReadText, type RulesData } from "../../jobs/rules/useRules";
-import { defaultInsurer, loadCase } from "../../jobs/rules/useRuleTest";
-import type { OpenSchemeRef } from "../useLoop";
+import { isPublishedSetNotRead, loadRules, rulesNotReadText, type RulesData } from "../rules/useRules";
+import { defaultInsurer, loadCase } from "../rules/useRuleTest";
+import type { OpenSchemeRef } from "../loop";
 import type { OpenCase } from "./useOpenCase";
 
 // The Load of the consequences block of a status proposal. Plan Task 11.

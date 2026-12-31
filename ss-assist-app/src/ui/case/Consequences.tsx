@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { ConsequenceKind, ConsequenceLine } from "../../domain/rule-test/consequences";
 import { QuestionCard } from "../parts/QuestionCard";
 import { ReadingLabel } from "../rules/ReadingLabel";
-import type { ConsequencesView } from "./useConsequences";
+import type { ConsequencesView } from "../../jobs/case/useConsequences";
 import { WorkingLine } from "../parts/WorkingLine";
 
 // The consequences block of a status proposal, artboard C04. Plan Task 11.

@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import type { ClientRow } from "../../domain/case/clients";
 import { Chevron, FindTabIcon, TickIcon, WarningIcon } from "../icons";
-import { countText, numberText } from "./find-format";
+import { countText, numberText } from "../../jobs/case/find-format";
 import { RecordRow, recordsPerCase } from "./RecordRow";
 import { CLIENT_SEARCH_TEXT, clientName, unreadClientRecords, type ClientRecords, type ClientSearchState } from "../../jobs/case/useClientSearch";
 import { WorkingLine } from "../parts/WorkingLine";

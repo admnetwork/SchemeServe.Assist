@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FetchLike } from "../../client/auth";
 import { StaleSessionError, type Session } from "../../client/session";
+import { ACT_ROUTE } from "../../domain/act-stream";
 import {
   checkCaseRequest,
   parseCaseRequest,
@@ -13,8 +14,8 @@ import type { CaseRequestModelContext } from "../../domain/case/case-request-con
 import type { Method } from "../../domain/proposal";
 import type { JobOutcome } from "../../domain/usage/event";
 import type { JobContext } from "../../domain/usage/job-context";
-import type { Jobs } from "../../jobs/usage/job";
-import { ACT_ROUTE, type Loop } from "../useLoop";
+import type { Say } from "../loop";
+import type { Jobs } from "../usage/job";
 import { CASE_REQUEST_TEXT, isTypedConfirm, listReply, modelReasonReply, refusedReply } from "./case-request-text";
 
 // A request in words on cases. Spec: docs/specs/done/slice-4-case-status.md, "Requests in words". Plan Task 16.
@@ -119,7 +120,7 @@ type CaseRequestOptions = {
   session: Session;
   // The usage jobs of the case requests.
   jobs: Jobs;
-  loop: Pick<Loop, "say" | "setDraft">;
+  loop: { say: Say; setDraft: (draft: string) => void };
   // The context of the check, from the browser's own state at the time of the send.
   context: () => CaseRequestContext;
   // The id of the last status proposal of this session that can still be confirmed, or undefined.

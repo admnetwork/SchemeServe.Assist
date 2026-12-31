@@ -13,9 +13,9 @@ import { plural } from "../text";
 import { CaseAnswers } from "./CaseAnswers";
 import { CaseDocumentsRow } from "./CaseDocumentsRow";
 import { CaseSourceRow } from "./CaseSourceRow";
-import { amountText, countText, findDateText } from "./find-format";
+import { amountText, countText, findDateText } from "../../jobs/case/find-format";
 import { RecordField } from "./RecordRow";
-import type { CaseQuestions } from "./useCaseQuestions";
+import type { CaseQuestions } from "../../jobs/case/useCaseQuestions";
 import {
   CASE_ANSWERS_SOURCE_ID,
   CASE_CLIENT_SOURCE_ID,
@@ -26,7 +26,7 @@ import {
   type CaseReferrals,
   type OpenCase,
   type OpenCaseState,
-} from "./useOpenCase";
+} from "../../jobs/case/useOpenCase";
 import { WorkingLine } from "../parts/WorkingLine";
 
 // The open case in the Context panel and in the proposal column, from artboard C03, and C09 in a read-only session.

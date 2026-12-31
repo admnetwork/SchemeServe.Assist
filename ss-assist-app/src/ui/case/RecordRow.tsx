@@ -1,6 +1,6 @@
 import type { CaseRecordRow } from "../../domain/case/record-list";
 import { CopyIcon, WarningIcon } from "../icons";
-import { amountText, findDateText } from "./find-format";
+import { amountText, findDateText } from "../../jobs/case/find-format";
 
 // One case record row of the find panel, artboards C01 and C02. A pick opens the case.
 // A row shows the client id, never a client name.

@@ -12,11 +12,11 @@ import { LoopStrip, type Stage } from "../Proposal";
 import { useReadOnly } from "../read-only";
 import { plural } from "../text";
 import { ClientSearch } from "./ClientSearch";
-import { countText, findDateText, numberText } from "./find-format";
+import { countText, findDateText, numberText } from "../../jobs/case/find-format";
 import { RecordRow, recordsPerCase } from "./RecordRow";
 import type { ClientSearchState } from "../../jobs/case/useClientSearch";
-import { unreadCount, type CaseListFilters, type CaseListState } from "./useCaseList";
-import { OPEN_CASE_TEXT } from "./useOpenCase";
+import { unreadCount, type CaseListFilters, type CaseListState } from "../../jobs/case/useCaseList";
+import { OPEN_CASE_TEXT } from "../../jobs/case/useOpenCase";
 import { WorkingLine } from "../parts/WorkingLine";
 
 // The find panel, artboard C01 and the canvas note "findpanel". It takes the proposal column.
