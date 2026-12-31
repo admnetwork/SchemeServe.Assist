@@ -3,7 +3,7 @@ import type { ReviewSource, ShownSource } from "../../domain/build/rules/review"
 import { wordsText, type QuestionTexts } from "../../domain/rules/words";
 import { markedText } from "../ingest/SubmissionSource";
 import { AssistSays } from "../SchemeEditParts";
-import { cellsOf, nameOf, quotedOf, sameRow, type Row } from "./rules-review-list";
+import { cellsOf, coveredText, isOnAllRows, nameOf, placeOf, quotedOf, sameRow, type Row } from "./rules-review-list";
 import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
 import { PICTURE_TEXT } from "./SpecPictures";
@@ -22,7 +22,7 @@ export type SuggestedText = { id: string; text: string };
 // - groupOf has the group of calls of each text, for "Read this text again".
 // - suggestions has all the suggested questions. notAdded has the accepted ones that do not fit the build.
 // - canAsk: a question can go in the build now. canRead: a call can start now.
-export type ItemContext = Pick<RulesReview, "accept" | "leaveOut" | "setBack" | "setLevel" | "setInsurer" | "choosePair" | "divide" | "join"> & {
+export type ItemContext = Pick<RulesReview, "accept" | "leaveOut" | "setBack" | "setLevel" | "setInsurer" | "setEndorsement" | "choosePair" | "divide" | "join"> & {
   run: (row: Row, words: string, action: () => void) => void;
   // Reads the group of calls of the item again.
   readAgain: (row: Row, groupId: string) => void;
@@ -30,6 +30,8 @@ export type ItemContext = Pick<RulesReview, "accept" | "leaveOut" | "setBack" | 
   groupOf: ReadonlyMap<string, string>;
   names: QuestionTexts;
   insurers: readonly Insurer[];
+  // The title of each endorsement of the specification, by its identifier.
+  titles: ReadonlyMap<string, string>;
   suggestions: readonly SuggestedText[];
   notAdded: readonly string[];
   canAsk: boolean;
@@ -80,7 +82,7 @@ export const RulesReviewItem = memo(
             </p>
           ))}
         {row.isDefault && <Note>{GROUP_TEXT.isDefault}</Note>}
-        {/* The next question goes here: which endorsement does this text mean? Its choices are the endorsements of the specification. */}
+        {isOnAllRows(row) && <p className="rule-question">{RULES_TEXT.allRows}</p>}
         {[...untested].map(([text, isRemark]) => (
           <div key={text}>
             {/* The question above says the same. */}
@@ -101,7 +103,7 @@ export const RulesReviewItem = memo(
               return (
                 <li key={source.id}>
                   {quoted !== null && <span className="rule-sources__words">{`“${quoted}”. `}</span>}
-                  {RULES_TEXT.source(RULES_TEXT.place(source.unit.sectionTitle, source.reference), source.isCovered ? source.authorityLevel : (levels.get(source.id) ?? null))}
+                  {placeOf(source, source.isCovered ? source.authorityLevel : (levels.get(source.id) ?? null))}
                   {source.isCovered && <Covered row={row} source={source} label={label} context={context} />}
                 </li>
               );
@@ -130,11 +132,12 @@ export const RulesReviewItem = memo(
 );
 
 // A narrower rule that the item includes. The person sees what goes away, and can make a rule of it.
-function Covered({ row, source: { id, words, reason, untested }, label, context: { run, divide } }: { row: Row; source: ShownSource; label: string; context: ItemContext }) {
+function Covered({ row, source, label, context: { run, divide } }: { row: Row; source: ShownSource; label: string; context: ItemContext }) {
+  const { id, words, reason, untested } = source;
   const name = words.map((one) => (one === null ? RULES_TEXT.noWords : wordsText(one))).join(" ");
   return (
     <div className="rule-covered">
-      <Note>{RULES_TEXT.covered}</Note>
+      <Note>{coveredText(row, source)}</Note>
       <p className="rule-question">{name}</p>
       {reason !== null && <AssistSays text={RULES_TEXT.reason(reason)} />}
       {untested !== null && <AssistSays text={untested} />}
@@ -235,20 +238,24 @@ function acceptText({ can, kind, state, open, choice, reason }: Row): string | n
   if (kind === "unit" && reason === null) return RULES_TEXT.acceptRead;
   if (kind !== "rule" && kind !== "endorsement") return RULES_TEXT.acceptNotBuilt;
   if (state === "left-out") return RULES_TEXT.acceptAfterAll;
-  if (open.includes("untested")) return RULES_TEXT.acceptWithout;
-  // An accept does not choose for a pair, a level, or a record.
+  if (open.includes("untested")) return open.includes("number") ? RULES_TEXT.acceptNumberWithout : RULES_TEXT.acceptWithout;
+  if (open.includes("number")) return RULES_TEXT.acceptNumber;
+  // An accept does not choose for a pair, a level, an endorsement, or a record.
   return open.includes("changed") || (open.length === 0 && !choice.isAccepted) ? RULES_TEXT.accept : null;
 }
 
 // children: the button of the details.
 function Actions({ row, label, context, children }: { row: Row; label: string; context: ItemContext; children: ReactNode }) {
-  const { run, insurers, canRead, groupOf } = context;
+  const { run, insurers, titles, canRead, groupOf } = context;
   const { id, can, choice, rule, kind, reason } = row;
   const [isAdding, setAdding] = useState(false);
   const addId = useId();
   const accept = acceptText(row);
   const group = kind === "fault" || (kind === "unit" && reason === null) ? groupOf.get(row.unitIds[0] ?? "") : undefined;
   const { done } = RULES_TEXT;
+  const endorsementText = (identifier: string) => RULES_TEXT.endorsement(identifier, titles.get(identifier) ?? "");
+  // The person can leave out the record of the endorsement after the choice. The rule still has it.
+  const endorsements = [...new Set([...row.endorsementChoices, ...(choice.endorsement === undefined ? [] : [choice.endorsement])])];
   const button = (text: string, words: string, action: () => void) => (
     <button type="button" className="small-button" aria-label={`${text}: ${label}`} onClick={() => run(row, words, action)}>
       {text}
@@ -256,7 +263,28 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
   );
   return (
     <>
+      {can.endorsement && endorsements.length === 0 && <Note>{RULES_TEXT.noEndorsements}</Note>}
       <div className="export-row">
+        {can.endorsement && endorsements.length > 0 && (
+          <label>
+            {`${RULES_TEXT.endorsementLabel} `}
+            <select
+              className="mapping-row__picker"
+              aria-label={`${RULES_TEXT.endorsementLabel}: ${label}`}
+              value={choice.endorsement ?? ""}
+              onChange={({ target }) => run(row, done.endorsement(endorsementText(target.value), label), () => context.setEndorsement(id, target.value))}
+            >
+              <option value="" disabled>
+                {RULES_TEXT.chooseEndorsement}
+              </option>
+              {endorsements.map((one) => (
+                <option key={one} value={one}>
+                  {endorsementText(one)}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {can.level && (
           <label>
             {`${RULES_TEXT.levelLabel} `}

@@ -14,7 +14,7 @@ import { agreesWith, countsOf, decidedCount, entriesOf, filtered, groupsOf, isBr
 import { RULES_TEXT } from "./rules-review-text";
 import { RulesReviewCalls } from "./RulesReviewCalls";
 import { type Insurer, type ItemContext, type SuggestedText } from "./RulesReviewItem";
-import { NoRuleLists, RulesReviewGroup } from "./RulesReviewList";
+import { NoRuleLists, RulesReviewGroup, SectionNotes } from "./RulesReviewList";
 import { useRulesReview, type SuggestedQuestions } from "./useRulesReview";
 
 // The review of the rules, declines, warnings, and endorsements of a specification (slice 18 Task 8b). useRulesReview has the state, and
@@ -158,7 +158,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
   const broken = rows.filter((row) => row.state !== "left-out" && isBroken(row, now)).length;
   const notAdded = useMemo(() => suggested.accepted.filter((one) => !suggested.added.some((item) => item.id === one)), [suggested.accepted, suggested.added]);
   const groupOf = useMemo(() => new Map(units.map(({ unit, groupId }) => [unit.id, groupId])), [units]);
-  const { accept, leaveOut, setBack, setLevel: setLevels, setInsurer, choosePair, divide, join, addQuestion } = review;
+  const { accept, leaveOut, setBack, setLevel: setLevels, setInsurer, setEndorsement, choosePair, divide, join, addQuestion, titles } = review;
   const { runAgain } = match;
   const { suggestions } = suggested;
   // Reads the texts of the rules again with the question. The focus goes to the new result of the first text.
@@ -199,6 +199,10 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
         make("insurer", [rowId]);
         setInsurer(rowId, insurerId);
       },
+      setEndorsement: (rowId, identifier) => {
+        make("endorsement", [rowId]);
+        setEndorsement(rowId, identifier);
+      },
       choosePair: (pairId, keep) => {
         make("pair", [pairId]);
         choosePair(pairId, keep);
@@ -216,12 +220,13 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
       groupOf,
       names,
       insurers,
+      titles,
       suggestions,
       notAdded,
       canAsk: isReady,
       canRead: isReady && !running,
     }),
-    [make, accept, leaveOut, setBack, setLevels, setInsurer, choosePair, divide, join, run, runAgain, addQuestion, askFor, groupOf, names, insurers, suggestions, notAdded, isReady, running],
+    [make, accept, leaveOut, setBack, setLevels, setInsurer, setEndorsement, choosePair, divide, join, run, runAgain, addQuestion, askFor, groupOf, names, insurers, titles, suggestions, notAdded, isReady, running],
   );
   const goToFirst = () => {
     const next: Filters = { ...NO_FILTERS, state: "decision" };
@@ -303,6 +308,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
           {insurers.length === 0 && <p className="compare__note">{RULES_TEXT.anyInsurerOnly}</p>}
         </>
       )}
+      <SectionNotes review={review} />
       {rows.length > 0 && (
         <>
           <div className="export-row">

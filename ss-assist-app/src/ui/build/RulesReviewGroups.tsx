@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import type { DecisionGroup, GroupAnswer, GroupChoice, GroupMember } from "../../domain/build/rules/decision-groups";
 import { wordsText } from "../../domain/rules/words";
 import { AssistSays } from "../SchemeEditParts";
-import { nameOf, quotedOf, type Row } from "./rules-review-list";
+import { coveredText, isOnAllRows, nameOf, placeOf, quotedOf, type Row } from "./rules-review-list";
 import { answerOf, changedBy, openedAgain, showsRules, type GroupsSeen } from "./rules-review-groups";
 import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
@@ -168,6 +168,7 @@ function Line({ members, rows, isNew, elsewhere }: { members: readonly GroupMemb
             )}
             {!isOpen && ` ${RULES_TEXT.states[row.state]}.`}
             {row.rowsOf.length > 0 && <p className="compare__note">{RULES_TEXT.eachRow(row.rowsOf.map(({ text }) => text))}</p>}
+            {isOnAllRows(row) && <p className="rule-question">{RULES_TEXT.allRows}</p>}
             {row.sources
               .filter(({ isCovered }, at) => !isCovered && !(hasNext && at === 0))
               .map((source) => {
@@ -175,17 +176,17 @@ function Line({ members, rows, isNew, elsewhere }: { members: readonly GroupMemb
                 return (
                   <div key={source.id} className="rule-sources">
                     {quoted !== null && <span className="rule-sources__words">{`“${quoted}”. `}</span>}
-                    {RULES_TEXT.source(RULES_TEXT.place(source.unit.sectionTitle, source.reference), null)}
+                    {placeOf(source, null)}
                   </div>
                 );
               })}
             {row.sources.filter(({ isCovered }) => isCovered).map((source) => (
               <div key={source.id} className="rule-covered">
-                <p className="compare__note">{RULES_TEXT.covered}</p>
+                <p className="compare__note">{coveredText(row, source)}</p>
                 <p className="rule-question">{source.words.map((one) => (one === null ? RULES_TEXT.noWords : wordsText(one))).join(" ")}</p>
                 <div className="rule-sources">
                   <span className="rule-sources__words">{`“${quotedOf(row, source) ?? nameOf(row)}”. `}</span>
-                  {RULES_TEXT.source(RULES_TEXT.place(source.unit.sectionTitle, source.reference), source.authorityLevel)}
+                  {placeOf(source, source.authorityLevel)}
                 </div>
               </div>
             ))}

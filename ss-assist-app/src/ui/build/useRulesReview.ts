@@ -3,9 +3,10 @@ import { specEndorsements } from "../../domain/build/rules/endorsement-record";
 import { buildReview, inOrder, promoted, type Review, type ReviewItem } from "../../domain/build/rules/review";
 import { decide, NO_CHOICES, type ReviewAction, type ReviewChoices } from "../../domain/build/rules/review-choice";
 import { decideGroup, decisionGroups, stillSame, type Decisions, type DecisionGroup, type GroupChoice } from "../../domain/build/rules/decision-groups";
-import { suggestionsFor, type PicturePage } from "../../domain/build/rules/review-signs";
+import { ruleTexts, suggestionsFor, type PicturePage } from "../../domain/build/rules/review-signs";
 import type { AcceptedQuestion, Suggestion } from "../../domain/build/spec-suggest";
 import { plainText } from "../plain-text";
+import { withUnnamedWords } from "./rules-unnamed-words";
 import { useRuleMatch, type RuleMatchState } from "./useRuleMatch";
 
 // The review of the rules, the warnings, and the endorsements of a specification (slice 18 Task 8a). It joins the match calls
@@ -43,6 +44,8 @@ export type RulesReview = Omit<Review, "items"> & {
   setLevel: (ids: readonly string[], level: number) => void;
   // 0 is any insurer.
   setInsurer: (id: string, insurerId: number) => void;
+  // The title of each endorsement of the specification, by its identifier.
+  titles: ReadonlyMap<string, string>;
   // identifier is one of endorsementChoices of the item.
   setEndorsement: (id: string, identifier: string) => void;
   // keep is the id of the item that stays, or "both".
@@ -73,6 +76,8 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
   const { units, work, askAgain } = match;
 
   const endorsements = useMemo(() => specEndorsements(sections), [sections]);
+  const titles = useMemo(() => new Map(endorsements.built.map(({ identifier, title }) => [identifier, title])), [endorsements]);
+  const names = useMemo(() => ruleTexts(set, plainText), [set]);
   const asking = useMemo(() => new Set(asks.flatMap(({ unitIds }) => unitIds)), [asks]);
   const reviewWith = useCallback((made: ReviewChoices) => buildReview({ units, set, endorsements, sections, pictures, toPlain: plainText, asking }, made), [units, set, endorsements, sections, pictures, asking]);
   const review = useMemo(() => reviewWith(choices), [reviewWith, choices]);
@@ -121,7 +126,7 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
   }, [asks, work, added, askAgain]);
 
   const { suggestions } = suggested;
-  const items = useMemo(() => inOrder(review.items, first).map((item) => ({ ...item, suggestionIds: item.can.question ? suggestionsFor(item, suggestions) : [] })), [review, first, suggestions]);
+  const items = useMemo(() => inOrder(review.items, first).map((item) => ({ ...withUnnamedWords(item, set, names), suggestionIds: item.can.question ? suggestionsFor(item, suggestions) : [] })), [review, first, suggestions, set, names]);
   const decisions = useMemo(() => decisionGroups(review, (item) => suggestionsFor(item, suggestions)), [review, suggestions]);
   const noLevel = useMemo(() => review.items.filter(({ open }) => open.includes("level")).map(({ id }) => id), [review]);
   const actions = useMemo(
@@ -138,5 +143,5 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
     }),
     [act],
   );
-  return { ...review, match, items, noLevel, ...actions, addQuestion, decisions, chooseGroup };
+  return { ...review, match, items, noLevel, ...actions, addQuestion, decisions, chooseGroup, titles };
 }

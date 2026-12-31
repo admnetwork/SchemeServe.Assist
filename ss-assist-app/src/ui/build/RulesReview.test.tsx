@@ -41,7 +41,7 @@ it("shows the decisions first and open, and each kind of the other items closed 
   expect(rows(RULES_TEXT.groups.decisions).map((one) => one.getAttribute("aria-label"))).toEqual([expect.stringContaining("The Dogs"), expect.stringContaining("The Roof")]);
   expect(status()).toContain("2 decisions are open");
   const headings = screen.getAllByRole("heading", { level: 3 }).map(({ textContent }) => textContent);
-  expect(headings).toEqual([RULES_TEXT.heading(RULES_TEXT.groups.decisions, 2, 2), RULES_TEXT.heading(RULES_TEXT.groups.decline, 3, 0), RULES_TEXT.heading(RULES_TEXT.noRule, 2, 0)]);
+  expect(headings).toEqual([RULES_TEXT.heading(RULES_TEXT.notes, 1, 0), RULES_TEXT.heading(RULES_TEXT.groups.decisions, 2, 2), RULES_TEXT.heading(RULES_TEXT.groups.decline, 3, 0), RULES_TEXT.heading(RULES_TEXT.noRule, 1, 0)]);
   expect(screen.queryByRole("group", { name: /The Region/ })).toBeNull();
   press(RULES_TEXT.openGroup(RULES_TEXT.groups.decline, false));
   expect(rows(RULES_TEXT.groups.decline)).toHaveLength(3);
