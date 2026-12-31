@@ -20,6 +20,7 @@ import type { ImportProgress, MissingItem } from "./import-steps";
 import { lookupText } from "./problem-words";
 import { expectedRouteCounts } from "./ratings-words";
 import type { RunStepState } from "./run-progress";
+import type { ImportRunState } from "./useImportRun";
 import { STEP_STATE_TEXT } from "../step-state";
 import type { ImportChecked } from "./useImport";
 
@@ -47,6 +48,31 @@ export const IMPORT_RESULT_TEXT = {
   closeLead: "Assist removes your mapping choices and edits from this browser. The import map of the batches that are done stays. Assist writes nothing to SchemeServe.",
   closeOff: "Close is off while a run is going.",
 } as const;
+
+export const IMPORT_TITLE_TEXT = {
+  none: "Import a bundle: no proposal open",
+  open: "Import a bundle: proposal open",
+  running: "Import a bundle: run in progress",
+  finished: "Import a bundle: run finished",
+  stopped: "Import a bundle: run stopped",
+} as const;
+
+export const RUN_END_TEXT = { finished: "run finished", stopped: "run stopped" } as const;
+
+// How a run ended: "finished" only when each included step is done. Undefined when no run ended.
+export function runEnd(state: ImportRunState | undefined): keyof typeof RUN_END_TEXT | undefined {
+  if (state?.status !== "finished") return undefined;
+  const { plan, run } = state;
+  const results = new Map(run.result.steps.map((step) => [step.n, step.state]));
+  return plan?.steps.every(({ n, included }) => !included || results.get(n) === "done") ? "finished" : "stopped";
+}
+
+// The title of the import. A run of an earlier plan does not name the proposal that is open now.
+export function importTitle(state: ImportRunState | undefined, isOpen: boolean, isRunOfProposal: boolean): string {
+  if (state?.status === "running") return IMPORT_TITLE_TEXT.running;
+  if (!isOpen) return IMPORT_TITLE_TEXT.none;
+  return IMPORT_TITLE_TEXT[(isRunOfProposal ? runEnd(state) : undefined) ?? "open"];
+}
 
 // Where the bundle comes from, inside a sentence: the source environment, or the file of a built bundle.
 function fromText({ source, origin }: Manifest): string {
@@ -559,7 +585,14 @@ export const PROPOSAL_RESULT_TEXT = {
   forget:
     "Download the import map first. A new import map knows none of the items that earlier runs created, so the next Confirm creates them again, and each read by name stops on an item that it does not know.",
   forgetFiles: (count: number) => ` A new import map also drops the ${plural(count, "rating file", "rating files")} that you did not download. This page has the only copy.`,
+  forgetProposal: " It also closes the open proposal, so you build the proposal again.",
 } as const;
+
+// The question of "Start a new import map": what the new map drops.
+export function newMapQuestion(waitingFiles: number | undefined, isProposalOpen: boolean): string {
+  const { forget, forgetFiles, forgetProposal } = PROPOSAL_RESULT_TEXT;
+  return `${forget}${isProposalOpen ? forgetProposal : ""}${waitingFiles ? forgetFiles(waitingFiles) : ""}`;
+}
 
 // The ready text. A plan with ratings gives the count of each route of the ratings (Task 10b).
 export function readyText(plan: ImportPlan): string {

@@ -176,6 +176,40 @@ describe("An import of only ratings into an existing scheme", () => {
   });
 });
 
+describe("An import whose run stopped", () => {
+  it("says run finished only when each included step is done", () => {
+    const start = vi.fn();
+    const view = renderExisting({ start });
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Confirm \d+ steps? on dev$/ }));
+    const { plan: ran } = start.mock.calls[0]![0] as { plan: ImportPlan };
+    const end = (state: string) => {
+      const run = { result: { steps: ran.steps.map(({ n, included }) => ({ n, state: included ? state : "not run" })), readBack: [], sideEffects: [] }, loadAgain: false };
+      view.rerender(panel({ start, state: { status: "finished", run, plan: ran } }));
+      return screen.getByRole("heading", { level: 1 }).textContent;
+    };
+    for (const state of ["failed", "outcome unknown", "not run"]) {
+      expect(end(state)).toBe("Import a bundle: run stopped");
+      expect(screen.getAllByText("run stopped").length).toBeGreaterThan(0);
+      expect(screen.queryByText("run finished")).toBeNull();
+    }
+    expect(end("done")).toBe("Import a bundle: run finished");
+    expect(screen.getAllByText("run finished").length).toBeGreaterThan(0);
+  });
+
+  it("names the open proposal in the question of a new import map", () => {
+    const map = addEntry(emptyImportMap(MANIFEST.bundleId, "dev"), { key: mappingKey("insurer", 7), idKind: "insurer", sourceId: 7, name: "Synth Insurer", targetId: 7 + OFFSET, how: "matched" });
+    renderExisting({ map });
+    const ask = () => fireEvent.click(screen.getByRole("button", { name: "Start a new import map" }));
+    ask();
+    expect(screen.queryByText(/closes the open proposal/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    ask();
+    expect(screen.getByText(/closes the open proposal/).textContent).toContain(IMPORT_PROPOSAL_TEXT.forget);
+  });
+});
+
 // The import map names the scheme that an earlier run created, and no batch is done yet.
 describe("The title of the import panel", () => {
   it("tells if a proposal is open and if a run is going", () => {

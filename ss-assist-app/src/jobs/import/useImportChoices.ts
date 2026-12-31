@@ -16,7 +16,7 @@ import { useImportReview, type ImportTarget } from "./useImportReview";
 import { useLookupFiles, type LookupFilesState } from "./useLookupFiles";
 import { latestRows, type ImportRunner, type ImportRunState, type ResultFile } from "./useImportRun";
 import type { MappingRead } from "./useMapping";
-import { buildOffReason, isPlanOfRun } from "./words";
+import { buildOffReason, isPlanOfRun, runEnd } from "./words";
 
 // The choices of an import and the proposal that they give (slice 19 Task 7): the target, the batches, the settings, the
 // edits, the plan, and Confirm. useImportJob gives the input. The state of this hook lives as long as the panel that calls
@@ -97,9 +97,7 @@ const NO_MISSING: readonly MissingItem[] = [];
 // True when a run wrote all of its plan, so another Confirm has nothing left to write. A step that is left out does not count.
 // A run that created one missing item again did not write the rest of the plan.
 function isRunComplete({ state, missing }: Pick<ImportRunner, "state" | "missing">): boolean {
-  if (state.status !== "finished" || !state.plan || state.isOneItem || missing.length > 0) return false;
-  const results = new Map(state.run.result.steps.map((step) => [step.n, step]));
-  return state.plan.steps.every(({ n, included }) => !included || results.get(n)?.state === "done");
+  return state.status === "finished" && !state.isOneItem && missing.length === 0 && runEnd(state) === "finished";
 }
 
 export function useImportChoices({

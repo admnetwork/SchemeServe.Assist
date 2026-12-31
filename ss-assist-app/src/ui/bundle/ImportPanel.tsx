@@ -10,7 +10,7 @@ import { withQuestionMapped, withQuestionRenamed, withUnitsLeftOut } from "../..
 import { problemView, REFUSAL_TEXT } from "../../jobs/import/problem-words";
 import type { ImportChecked } from "../../jobs/import/useImport";
 import { useImportChoices, type ImportChoicesInput } from "../../jobs/import/useImportChoices";
-import { blockedText, bundleLine, countsList, cutText, IMPORT_RESULT_TEXT, openKindsText, refusedBundleText, reviewLine, splitText, targetLine } from "../../jobs/import/words";
+import { blockedText, bundleLine, countsList, cutText, IMPORT_RESULT_TEXT, importTitle, newMapQuestion, openKindsText, refusedBundleText, reviewLine, RUN_END_TEXT, runEnd, splitText, targetLine } from "../../jobs/import/words";
 import { closeImportQuestion, loadImportQuestion, loadNamesFiles, type ImportWork } from "../../jobs/leave";
 import { useLeave } from "../../jobs/useLeave";
 import { Chevron, JobIcon, StageIcon } from "../icons";
@@ -23,7 +23,7 @@ import { plural } from "../text";
 import { AddedPagesReview } from "./AddedPagesReview";
 import { Card, type CardFold } from "./Card";
 import { EXPORT_PANEL_TEXT } from "./ExportPanel";
-import { EarlierLeftOut, IMPORT_PROPOSAL_TEXT, ImportProposal } from "./ImportProposal";
+import { EarlierLeftOut, ImportProposal } from "./ImportProposal";
 import { ImportMapPart } from "./ImportRunResult";
 import { MappingReview } from "./MappingReview";
 import { QuestionMapReview } from "./QuestionMapReview";
@@ -48,10 +48,6 @@ import { useStepFold } from "./useStepFold";
 
 export const IMPORT_TEXT = {
   ...IMPORT_RESULT_TEXT,
-  title: "Import a bundle: no proposal open",
-  titleOpen: "Import a bundle: proposal open",
-  titleRunning: "Import a bundle: run in progress",
-  titleFinished: "Import a bundle: run finished",
   dropTitle: "Drop a bundle here: a zip, or its JSON files",
   dropLead: "Assist checks the whole bundle against its manifest, then maps each reference to this environment by name. Nothing is written until you press Confirm.",
   choose: "Choose a file",
@@ -362,15 +358,8 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
     });
   }
 
-  // A run of an earlier plan does not name the proposal that is open now.
-  const title =
-    runner?.state.status === "running"
-      ? IMPORT_TEXT.titleRunning
-      : !plan
-        ? IMPORT_TEXT.title
-        : runner?.state.status === "finished" && job.run?.isPlanOfRun
-          ? IMPORT_TEXT.titleFinished
-          : IMPORT_TEXT.titleOpen;
+  const title = importTitle(runner?.state, plan !== undefined, job.run?.isPlanOfRun ?? false);
+  const ended = runEnd(runner?.state);
   const refused = state.status === "refused";
   // The loop strip of E08 and E09. Load ends with the check. Act and Apply wait for the mapping review (Task 7).
   const loadStatus =
@@ -398,8 +387,8 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
       status:
         runner?.state.status === "running"
           ? "running"
-          : runner?.state.status === "finished"
-            ? "run finished"
+          : ended
+            ? RUN_END_TEXT[ended]
             : plan
               ? job.ready
                 ? runner
@@ -407,9 +396,9 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
                   : "ready, Confirm writes nothing yet"
                 : "blocked"
               : "nothing to apply",
-      done: runner?.state.status === "finished",
+      done: ended === "finished",
       current: plan !== undefined,
-      state: runner?.state.status === "running" ? "busy" : plan && !job.ready ? "blocked" : undefined,
+      state: runner?.state.status === "running" ? "busy" : ended === "stopped" ? "stopped" : plan && !job.ready ? "blocked" : undefined,
     },
   ];
   // The parts that show, in the order of the page. The section list links to each one.
@@ -642,7 +631,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
                 {IMPORT_TEXT.startNewMap}
               </button>
             ))}
-          {forgetting && <p className="compare__note">{IMPORT_PROPOSAL_TEXT.forget}{work.ratingFiles ? IMPORT_PROPOSAL_TEXT.forgetFiles(work.ratingFiles) : ""}</p>}
+          {forgetting && <p className="compare__note">{newMapQuestion(work.ratingFiles, plan !== undefined)}</p>}
         </div>
       )}
       {job.laterFailed && (
@@ -720,7 +709,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
         <div id={sectionId("map")} className="import-section">
           <Card title={IMPORT_TEXT.mapPlace}>
             {job.shownMap && runner && (
-              <ImportMapPart map={job.shownMap} saved={runner.saved} running={runner.state.status === "running"} waitingFiles={work.ratingFiles} onDownload={runner.download} {...(schemeGone ? {} : { onForget: job.startNewMap })} />
+              <ImportMapPart map={job.shownMap} saved={runner.saved} running={runner.state.status === "running"} waitingFiles={work.ratingFiles} isProposalOpen={plan !== undefined} onDownload={runner.download} {...(schemeGone ? {} : { onForget: job.startNewMap })} />
             )}
             {earlier && <EarlierLeftOut {...earlier} />}
           </Card>
