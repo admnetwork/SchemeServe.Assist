@@ -32,6 +32,9 @@ export const DECISION_QUESTIONS_TEXT = {
   onlyFor: (words: string) => (words === "" ? "The specification asks it only of some clients, and Assist cannot build that condition." : `The specification asks it only of some clients: "${words}"`),
   isOptional: "The specification says that it is optional.",
   "when-it-matters": (when: string) => `Ask it only when it matters: ${when}`,
+  assumed: "The question is in the section of that cover. For a client without the cover, no rule that reads the question then starts.",
+  cannotRequire: { table: "\"Required\" is not possible, because SchemeServe then refuses each quote whose table has no row.", "can-be-empty": "\"Required\" is not possible, because the list needs no item now, and SchemeServe then refuses each quote with no item." },
+  isSign: "Each answer shows another question, so an answer can mean that the client wants a cover. There is no answer for \"not wanted\".",
   setRequired: "Required",
   setOptional: "Optional",
 } as const;
@@ -47,11 +50,11 @@ export function DecisionQuestions({ lines, group, lost = [], onChoose }: Props) 
       <h4 id={title}>{DECISION_QUESTIONS_TEXT.title}</h4>
       {lost.length > 0 && <p className="compare__note">{decisionQuestionsText.lost(lost)}</p>}
       <ul className="build-limits">
-        {lines.map(({ id, text, uses, empty, state, why, readBy, isWithCover, mustAnswer, totals, isCoverChoice }) => (
+        {lines.map(({ id, text, uses, empty, state, why, readBy, isWithCover, mustAnswer, totals, isCoverChoice, optionalFor = "optional" }) => (
           <li key={id}>
             {state === "required" || state === "optional" ? (
               <label className="document-part__check">
-                <input type="checkbox" checked={state === "required"} onChange={({ target }) => onChoose(id, target.checked ? "required" : "optional")} />
+                <input type="checkbox" checked={state === "required"} onChange={({ target }) => onChoose(id, target.checked ? "required" : optionalFor)} />
                 <span>{DECISION_QUESTIONS_TEXT.isRequired(text)}</span>
               </label>
             ) : (
@@ -72,11 +75,11 @@ export function DecisionQuestions({ lines, group, lost = [], onChoose }: Props) 
   );
 }
 
-function GroupChoice({ question: { id, text, table, choice, when, why, onlyFor, blank }, onChoose }: { question: GroupQuestion; onChoose: Props["onChoose"] }) {
+function GroupChoice({ question: { id, text, table, choice, when, isAssumed, why, onlyFor, blank, cannotRequire, isCoverChoice, optionalFor = "optional" }, onChoose }: { question: GroupQuestion; onChoose: Props["onChoose"] }) {
   const name = useId();
-  const options: { to: SettingChoice; label: string }[] = [
+  const options: { to: NonNullable<GroupQuestion["choice"]>; label: string }[] = [
     ...(when === undefined ? [] : [{ to: "when-it-matters" as const, label: DECISION_QUESTIONS_TEXT["when-it-matters"](when) }]),
-    { to: "required", label: DECISION_QUESTIONS_TEXT.setRequired },
+    ...(cannotRequire === undefined ? [{ to: "required" as const, label: DECISION_QUESTIONS_TEXT.setRequired }] : []),
     { to: "optional", label: DECISION_QUESTIONS_TEXT.setOptional },
   ];
   return (
@@ -84,10 +87,13 @@ function GroupChoice({ question: { id, text, table, choice, when, why, onlyFor, 
       <legend className="export-card__label">{table === null ? text : `${text} (${table})`}</legend>
       {onlyFor !== undefined && <p className="compare__note">{DECISION_QUESTIONS_TEXT.onlyFor(onlyFor)}</p>}
       {why === "specification" && <p className="compare__note">{DECISION_QUESTIONS_TEXT.isOptional}</p>}
+      {isCoverChoice && <p className="compare__note">{DECISION_QUESTIONS_TEXT.isSign}</p>}
       <p className="compare__note">{blank.join(" ")}</p>
+      {isAssumed && <p className="compare__note">{DECISION_QUESTIONS_TEXT.assumed}</p>}
+      {cannotRequire !== undefined && <p className="compare__note">{DECISION_QUESTIONS_TEXT.cannotRequire[cannotRequire]}</p>}
       {options.map(({ to, label }) => (
         <label key={to} className="rating-switch__option">
-          <input type="radio" name={name} checked={choice === to} onChange={() => onChoose(id, to)} /> {label}
+          <input type="radio" name={name} checked={choice === to} onChange={() => onChoose(id, to === "optional" ? optionalFor : to)} /> {label}
         </label>
       ))}
     </fieldset>

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { column } from "../../../../test/question-set-builder";
 import { caseOf, cover, COVERS, netsOf, review, school, set as schoolSet } from "../../../../test/rating-school";
 import type { QuestionSet } from "../../question-set/types";
-import { coverNeeds, pricedQuestions } from "../ratings/priced-questions";
+import { coverNeeds, priceCovers, pricedQuestions } from "../ratings/priced-questions";
 import { RATING_SETTINGS } from "../ratings/settings";
 import { withConditions } from "../spec-conditions";
 import { withFlags } from "../spec-required";
@@ -65,6 +65,30 @@ describe("the price of a cover with no sum insured", () => {
   it("refers the case for a sum of the policy too", () => {
     expect(coverNeeds(rated(SET)).get("SaddleValue")).toEqual({ covers: [{ question: "SaddlesYN", answer: "Yes" }], isSum: true, isNumber: true, refers: true });
     expect(coverNeeds(rated(SET)).get(STABLES)).toMatchObject({ isSum: true, refers: true });
+  });
+});
+
+describe("the covers of a price", () => {
+  const { spec } = rated(SET);
+  const saddles = { question: "SaddlesYN", answer: "Yes" };
+
+  it("gives the choice of the cover for a question that only its price reads", () => {
+    const { onlyWith, covers: found } = priceCovers({ spec, settings: RATING_SETTINGS });
+    expect(onlyWith.get("SaddleValue")).toEqual([saddles]);
+    // A loading of each cover reads the alarm too, so each client needs the answer.
+    expect(onlyWith.get("Yard_Alarm")).toBeUndefined();
+    expect(found).toContainEqual({ choice: saddles, questions: ["SaddlesYN", "SaddleValue"] });
+  });
+
+  it("takes the covers of a loading from the rating, and leaves out a question that a price reads for each client", () => {
+    const claims = spec.items.find(({ label }) => label === "Previous claims")!;
+    const withItem = (more: object, from = spec) => priceCovers({ spec: { ...from, items: [...from.items.filter((one) => one !== claims), { ...claims, ...more }] }, settings: RATING_SETTINGS }).onlyWith.get("ClaimsYN");
+    expect(withItem({ covers: ["Saddles"] })).toEqual([saddles]);
+    // With no named cover, the settings give the covers, and that is no fact about the question.
+    const settings = { ...RATING_SETTINGS, loadingCovers: ["Saddles"] };
+    expect(priceCovers({ spec: { ...spec, items: spec.items.map((one) => (one === claims ? { ...one, covers: undefined } : one)) }, settings }).onlyWith.get("ClaimsYN")).toBeUndefined();
+    const noChoice = { ...spec, covers: spec.covers.map((one) => (one.name === "Saddles" ? { ...one, selectedBy: undefined } : one)) };
+    expect(withItem({ covers: ["Saddles", "Stables"] }, noChoice)).toBeUndefined();
   });
 });
 

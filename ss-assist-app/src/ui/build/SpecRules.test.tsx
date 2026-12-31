@@ -98,7 +98,7 @@ it("shows why a suggested question is required, and the choice of the person sta
   fireEvent.click(box()!);
   expect([box()!.checked, isRequired]).toEqual([false, false]);
   // The rating uses the same choices for its referral of an empty sum.
-  expect(forRating.rules?.required).toEqual({ optional: [], choices: [["s-vet", "optional"]], added: [vet] });
+  expect(forRating.rules?.required).toEqual({ optional: [], choices: [["s-vet", { optional: [expect.stringMatching(/^\["refer"/)] }]], added: [vet] });
   expect(screen.getByText(DECISION_QUESTIONS_TEXT.optional({ uses: ["refer"], empty: ["rule"] }))).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /^Open/ }));
   fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${RULES_TEXT.leaveOut}`) }));

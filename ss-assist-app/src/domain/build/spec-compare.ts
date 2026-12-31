@@ -1091,8 +1091,9 @@ export function matchesOf(checklist: Checklist, build: SpecBuild): Match[] {
 // For the questions that a decline, a referral, or a price reads (decision-questions.ts), by name.
 // - optional: the specification says that the question is optional.
 // - limited: the specification asks it of some clients only, and the build always shows it. The value has the words of the specification.
+// - sections: the section that built each question. A question in the section of a cover can be about the cover.
 // gone: the new name of each question that the person took out.
-export function settingsOf(checklist: Checklist, build: SpecBuild, gone: ReadonlyMap<string, string> = new Map()): { optional: Set<string>; limited: Map<string, string> } {
+export function settingsOf(checklist: Checklist, build: SpecBuild, gone: ReadonlyMap<string, string> = new Map()): { optional: Set<string>; limited: Map<string, string>; sections: Map<string, string> } {
   const context = contextOf(checklist, build);
   const nameOf = (name: string) => gone.get(name) ?? name;
   // Words such as "If more than half of the dogs are puppies" only say the question again, so they name no clients. A clear condition always counts.
@@ -1110,5 +1111,6 @@ export function settingsOf(checklist: Checklist, build: SpecBuild, gone: Readonl
   return {
     optional: new Set(matches.flatMap(({ item, built }) => (item.required === "optional" ? [nameOf(built.name)] : []))),
     limited: new Map([...lost.map(({ name }) => [nameOf(name), itemOf.get(name)?.condition ?? ""] as const), ...leftOut]),
+    sections: new Map(context.sections.flatMap(({ section, built }) => built.flatMap(({ name }) => (gone.has(name) ? [] : [[name, section.sectionId] as const])))),
   };
 }

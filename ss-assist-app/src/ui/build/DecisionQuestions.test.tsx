@@ -26,6 +26,19 @@ it("asks for a choice for each question that Assist does not force, and offers t
   expect(onChoose.mock.calls).toEqual([["question:Guard", "when-it-matters"], ["question:Hay", "required"]]);
 });
 
+it("offers no Required that SchemeServe cannot do, and gives the rules that the person saw with Optional", () => {
+  const onChoose = vi.fn();
+  const optionalFor = { optional: ["a rule"] };
+  const questions = [choice("Lock", { cannotRequire: "can-be-empty", when: '"Tack" is Yes', isAssumed: true, isCoverChoice: true, optionalFor })];
+  render(<DecisionQuestions lines={[one("Level", { state: "required", optionalFor })]} group={{ toMake: 1, questions }} onChoose={onChoose} />);
+  const lock = within(screen.getByRole("group", { name: "Lock" }));
+  expect(lock.queryByRole("radio", { name: DECISION_QUESTIONS_TEXT.setRequired })).toBeNull();
+  for (const text of [DECISION_QUESTIONS_TEXT.cannotRequire["can-be-empty"], DECISION_QUESTIONS_TEXT.assumed, DECISION_QUESTIONS_TEXT.isSign]) expect(lock.getByText(text)).toBeTruthy();
+  fireEvent.click(lock.getByRole("radio", { name: DECISION_QUESTIONS_TEXT.setOptional }));
+  fireEvent.click(screen.getByRole("checkbox"));
+  expect(onChoose.mock.calls).toEqual([["question:Lock", optionalFor], ["question:Level", optionalFor]]);
+});
+
 it("says that an answer shows that the client wants a cover", () => {
   render(<DecisionQuestions lines={[one("Limit", { isCoverChoice: true })]} onChoose={vi.fn()} />);
   expect(screen.getByText(/because an answer shows that the client wants the cover, but a decline uses it/)).toBeTruthy();

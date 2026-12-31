@@ -319,6 +319,11 @@ describe("settingsOf", () => {
     expect(settings(body, { operations })).toEqual({ optional: ["HeatedYN"], limited: [["Licence", "Required where kennel type is outdoor"]] });
   });
 
+  it("gives the section of each question, and not of one that the person took out", () => {
+    const { sections } = settingsOf(checklistOf(body), buildOf(1, { operations }), new Map([["HeatedYN", "WarmYN"]]));
+    expect([...sections]).toEqual([["Type", "section-1"], ["Licence", "section-1"]]);
+  });
+
   it("does not give a question with its condition, and gives one with a condition that Assist cannot build", () => {
     expect(settings(body, { operations, conditions: [when("Type", ["Outdoor"], "Licence")] }).limited).toEqual([]);
     expect(settings(body, { operations, conditions: [when("Type", ["Unknown"], "Licence")] }).limited.map(([name]) => name)).toEqual(["Licence"]);
