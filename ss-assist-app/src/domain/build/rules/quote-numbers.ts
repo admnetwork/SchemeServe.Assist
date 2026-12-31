@@ -77,6 +77,9 @@ function wordsIn(text: string): Found[] {
   return found;
 }
 
+// Each number of the text, in digits or in words, in order.
+export const numbersIn = (text: string): Pick<Found, "text" | "start" | "values">[] => [...amountsIn(text, null), ...wordsIn(text)].sort((a, b) => a.start - b.start);
+
 // The words beside a number that say on which side of it the limit is. "No more than 20" and "over 20" have the same limit, after 20.
 const AFTER_BEFORE = /\b(?:(?:more|greater|higher|larger|longer|older) than|over|above|exceed(?:s|ed|ing)?|at most|up to|maximum(?: of)?)\s*$/i;
 const BEFORE_BEFORE = /\b(?:(?:less|fewer|lower|smaller|shorter|younger) than|under|below|at least|minimum(?: of)?)\s*$/i;

@@ -85,7 +85,8 @@ describe("the hashes", () => {
     // Real calls measure this prompt.
     // Changed on 2026-12-31 from b192bea9. A suggestion has the words of each rule that needs it, and a related answer is not sufficient.
     // Changed on 2026-12-31 from afd9efcd. The call after the reading of the rules gives the facts that no question gives.
-    expect(await e4SuggestPromptHash()).toBe("bf8f6284502bacedd8d8c4cfea32119cb04fa47eb6c9cf97d449afb0e05a9b33");
+    // Changed on 2026-12-31 from bf8f6284. A rule cannot add two amounts, so their total needs a question.
+    expect(await e4SuggestPromptHash()).toBe("97fe15e2c0e2a70a9ce0f588f35fe75e560b4b116fd07a2a2351966f5230f04a");
     expect(await e4SuggestPromptHash()).not.toBe(await e4PromptHash());
     // The lines of a specification with later sentences have a hash of their own, so the other saved lines stay comparable.
     const input = { sections: [], pages: [] };

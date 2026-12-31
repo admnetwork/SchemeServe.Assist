@@ -27,7 +27,8 @@ export function resultWords(source: RuleSource, set: QuestionSet, names: Questio
   const result: CheckedResult = isWarning ? { ...source.result, kind: "decline" } : hasNoName ? { ...source.result, endorsement: "?" } : source.result;
   // The words do not have the level.
   const rules = ruleItems([{ ...source, result }], { set, authorityLevel: 1 }).flatMap((item) => item.rules);
-  return rules.map(({ rule }) => {
+  return rules.map(({ rule }, index) => {
+    if (result.rules[index]!.length === 0) return hasNoName ? [{ kind: "text", text: "Adds an endorsement to every case" }] : [{ kind: "text", text: "Adds endorsement " }, { kind: "value", text: result.endorsement ?? "" }, { kind: "text", text: " to every case" }];
     const words = ruleSummary(rule, names);
     // The first three words are "Adds endorsement", the identifier, and "when".
     const named: Words | null = words !== null && hasNoName ? [{ kind: "text", text: "Adds an endorsement when " }, ...words.slice(3)] : words;

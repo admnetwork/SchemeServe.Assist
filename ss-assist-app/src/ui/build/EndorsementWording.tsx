@@ -33,7 +33,7 @@ export function EndorsementWording({ row, label, context }: Props) {
   const faults = context.wordingFaults(id, value);
   // A form with the first words of Assist only is no draft.
   const change = (next: TypedWording) => context.setDraft(id, FIELDS.every((field) => next[field] === start[field]) ? undefined : next);
-  const open = typed === undefined ? RULES_TEXT.typeWording : RULES_TEXT.changeWording;
+  const open = typed === undefined ? (row.can.endorsement ? RULES_TEXT.typeNewWording : RULES_TEXT.typeWording) : RULES_TEXT.changeWording;
   return (
     <>
       <div className="export-row">

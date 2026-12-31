@@ -52,6 +52,22 @@ describe("a trigger with no endorsement", () => {
     expect(item("No fence").open).toEqual(["endorsement"]);
   });
 
+  it.each([
+    ["no word of an endorsement", "No licence has a clause of its own", "LicenceYN", true],
+    ["only a word that each endorsement can have", "No licence has an endorsement", "LicenceYN", true],
+    ["a word of a title", "No licence at a fence needs a clause", "LicenceYN", false],
+    ["the conditions of a trigger", "No bell in use", "AlarmYN", false],
+  ])("says if an endorsement of the specification matches a text with %s", (_name, quote, asked, isNew) => {
+    const { item } = open([quote, "Alarm answered No", "No alarm at night"], { ...E1, "- No alarm at": [adds("No alarm at night", "E2")], [`- ${quote}`]: [given(quote, { ...none, anyOf: [[test(asked, "is", "No")]] })] });
+    expect(item(quote)).toMatchObject({ open: ["endorsement"], matchesNoEndorsement: isNew });
+  });
+
+  it("does not match an endorsement that another sentence of the same paragraph names", () => {
+    const [one, two] = ["The dogs clause goes on with an alarm.", "No licence has a clause of its own."];
+    const { now } = open([`${one} ${two}`], { [`- ${one}`]: [adds(one, "E2"), given(two, { ...none, anyOf: [[test("LicenceYN", "is", "No")]] })] });
+    expect(now().items.find(({ open: why }) => why.includes("endorsement"))).toMatchObject({ matchesNoEndorsement: true });
+  });
+
   it("is a source of the one trigger with the same conditions, and the source says so", () => {
     const { item, now } = open(["Alarm answered No", "No alarm means referral and endorsement"], { ...E1, "- No alarm": [refer("No alarm means referral", "AlarmYN", { anyOf: [[test("AlarmYN", "is", "No")]] }), given("No alarm means referral and endorsement", { ...none, anyOf: [[test("AlarmYN", "is", "No")]], untested: "No identifier.", untestedKinds: ["remark"] })] });
     expect(item("Alarm answered")).toMatchObject({ state: "built", open: [], sources: [{ isUnnamed: false }, { isCovered: true, isUnnamed: true, decides: false }] });

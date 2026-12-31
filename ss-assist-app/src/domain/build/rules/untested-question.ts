@@ -1,21 +1,29 @@
 import type { ResultKind, UntestedKind } from "./result";
+import type { SumInParts } from "./sum-in-parts";
 
-// The question that the "untested" texts of an item make (slice 18). The kinds come from the model (result.ts). Code never reads the words
-// of a text to sort it.
+// The question that the "untested" texts of an item make (slice 18). The kinds come from the model (result.ts). Code does not
+// read the words of a text to sort it, apart from a sum.
 //
 // - default: only an acceptance of a declared answer. The specification of slice 18 gives a rule as the default (Nic, 2026-12-26), so the
 //   item is built, and the person can change it.
 // - remark-referral: only a remark, and the rule is a referral. It makes no question, because an underwriter sees each case of it.
 // - remark: only a remark, on a decline or a trigger. It asks, because no person sees a case that such a rule gets wrong.
+// - always: an endorsement for every case. A condition is possibly lost, so the person looks at it one time.
 // - missing-question: the rule has no condition, because no question gives the fact.
 // - no-action: the text does not say to refer or to decline, or it is possibly no rule. The model then gives a referral with a doubt. The
 //   person chooses the action.
 // - exception, partly-tested: the rule has conditions, and they do not test an exception, or another part of the text.
 // - too-wide: a fact is missing for each text of the rule, and one of its conditions has only yes or no answers, or tests that each case
 //   passes (too-wide.ts). So the rule refers or declines, for example, each case with a cover. No choice for a group can build it.
+// - sum: the text has one limit, and the rule tests it on each of two or more answers alone (sum-in-parts.ts).
 // - underwriter-decision, process: the rule depends only on a decision, or on a step of the policy.
 // - other: no kind, a doubt about a decline or a trigger, or kinds that do not go together. The item has a question of its own.
-export type UntestedQuestion = "default" | "remark-referral" | "remark" | "missing-question" | "no-action" | "exception" | "partly-tested" | "too-wide" | "underwriter-decision" | "process" | "other";
+export type UntestedQuestion = "default" | "always" | "remark-referral" | "remark" | "missing-question" | "no-action" | "exception" | "partly-tested" | "too-wide" | "sum" | "underwriter-decision" | "process" | "other";
+
+// Another question, such as a missing action, stays, and the view shows the one about the sum beside it. With a clear sum, a missing fact is
+// that sum.
+export const orSum = (question: UntestedQuestion | null, sum: SumInParts | null): UntestedQuestion | null =>
+  sum !== null && (isSettled(question) || (sum.isClear && (question === "partly-tested" || question === "too-wide" || question === "remark"))) ? "sum" : question;
 
 // These make no question.
 export const isSettled = (question: UntestedQuestion | null) => question === null || question === "default" || question === "remark-referral";
@@ -26,8 +34,9 @@ type Source = { decides: boolean; isCovered: boolean; isUnnamed?: boolean; lacks
 // kind is null for a record of an endorsement, which is there with no conditions. A covered source can only have the kind other-option.
 // isWide: a condition of the rule possibly applies to too many cases (too-wide.ts).
 // For a trigger that names no endorsement (isUnnamed), a remark says only that, and the review asks about it in another way.
-export function untestedQuestion(sources: readonly Source[], { kind, hasRules, isWide = false }: { kind: ResultKind | null; hasRules: boolean; isWide?: boolean }): UntestedQuestion | null {
+export function untestedQuestion(sources: readonly Source[], { kind, hasRules, isWide = false, isAlways = false }: { kind: ResultKind | null; hasRules: boolean; isWide?: boolean; isAlways?: boolean }): UntestedQuestion | null {
   const open = sources.filter(({ decides, isCovered, isUnnamed, untested, untestedKinds }) => (decides || isCovered) && untested !== null && !(isUnnamed && untestedKinds.length > 0 && untestedKinds.every((one) => one === "remark")));
+  if (isAlways && open.every(({ untestedKinds }) => untestedKinds.length > 0 && untestedKinds.every((one) => one === "remark"))) return "always";
   if (open.length === 0) return null;
   if (open.some(({ untestedKinds }) => untestedKinds.length === 0)) return "other";
   const kinds = new Set(open.flatMap(({ untestedKinds }) => untestedKinds).filter((one) => one !== "remark"));
