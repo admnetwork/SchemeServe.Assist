@@ -109,7 +109,9 @@ export const GROUP_TEXT = {
   done: (choice: string, name: string) => `${choice}: ${name}.`,
 
   select: {
-    title: (count: number) => `${rules(count)} need a fact that no question asks for`,
+    title: (count: number) => `${rules(count)} ${count === 1 ? "needs" : "need"} a fact that no question asks for`,
+    // A person cannot add a question to a build by hand.
+    noSuggestion: (count: number) => `Assist has no suggested question for ${count === 1 ? "it" : "them"}. Leave ${count === 1 ? "the rule" : "the rules"} out, and add the question and ${count === 1 ? "the rule" : "the rules"} in SchemeServe after the import. Or add the question to the specification, and load it again. A new load removes this build and your decisions.`,
     note: "One question can give the fact for more than one rule. Select these rules, and choose the question.",
     open: (isOpen: boolean) => (isOpen ? "Close the selection" : "Select rules for one question"),
     legend: "Rules that need the same question",

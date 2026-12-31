@@ -10,7 +10,7 @@ import { plainText } from "../plain-text";
 import { DecisionGroupView, SelectForQuestion } from "./RulesReviewGroups";
 import { besideGroups, entriesIn, groupsSeenNow, needsFact, NO_GROUPS_SEEN, openIn, shownGroups } from "./rules-review-groups";
 import { GROUP_TEXT } from "./rules-groups-text";
-import { agreesWith, countsOf, decidedCount, entriesOf, filtered, groupsOf, isBroken, isFiltered, isNotRead, KINDS, namesOf, NO_FILTERS, NOT_SEEN, PAGE_ROWS, seenNow, STATE_FILTERS, type Filters, type GroupId, type ListState, type Row, type RowKind, type StateFilter } from "./rules-review-list";
+import { agreesWith, countsOf, decidedCount, entriesOf, filtered, groupsOf, isBroken, isFiltered, isNotRead, KINDS, namesOf, NO_FILTERS, NOT_SEEN, PAGE_ROWS, seenNow, STATE_FILTERS, withMade, type Filters, type GroupId, type ListState, type Made, type Row, type RowKind, type StateFilter } from "./rules-review-list";
 import { RULES_TEXT } from "./rules-review-text";
 import { RulesReviewCalls } from "./RulesReviewCalls";
 import { type Insurer, type ItemContext, type SuggestedText } from "./RulesReviewItem";
@@ -127,7 +127,10 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
 
   const { toMake } = decisions;
   const openInEntry = useMemo(() => openIn(decisions, groups), [decisions, groups]);
-  const decided = decidedCount(items, pairs);
+  // The choices of the person, for their count. One choice for a group is one decision.
+  const [made, setMade] = useState<readonly Made[]>([]);
+  const make = useCallback((about: Made["about"], ids: readonly string[]) => setMade((old) => withMade(old, { about, ids })), []);
+  const decided = decidedCount(made, items, pairs);
   const { notRead } = counts;
   // A failed call gives nothing that a click can lose.
   const hasResult = decided > 0 || units.some(({ state }) => state === "done" || state === "not-built");
@@ -179,12 +182,27 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
   // It is the same object while nothing of it changes, so an action draws only the items that it changes.
   const context = useMemo(
     (): ItemContext => ({
-      accept,
-      leaveOut,
+      accept: (ids) => {
+        make("build", ids);
+        accept(ids);
+      },
+      leaveOut: (ids) => {
+        make("build", ids);
+        leaveOut(ids);
+      },
       setBack,
-      setLevel: setLevels,
-      setInsurer,
-      choosePair,
+      setLevel: (ids, level) => {
+        make("level", ids);
+        setLevels(ids, level);
+      },
+      setInsurer: (rowId, insurerId) => {
+        make("insurer", [rowId]);
+        setInsurer(rowId, insurerId);
+      },
+      choosePair: (pairId, keep) => {
+        make("pair", [pairId]);
+        choosePair(pairId, keep);
+      },
       divide,
       join,
       run,
@@ -203,7 +221,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
       canAsk: isReady,
       canRead: isReady && !running,
     }),
-    [accept, leaveOut, setBack, setLevels, setInsurer, choosePair, divide, join, run, runAgain, addQuestion, askFor, groupOf, names, insurers, suggestions, notAdded, isReady, running],
+    [make, accept, leaveOut, setBack, setLevels, setInsurer, choosePair, divide, join, run, runAgain, addQuestion, askFor, groupOf, names, insurers, suggestions, notAdded, isReady, running],
   );
   const goToFirst = () => {
     const next: Filters = { ...NO_FILTERS, state: "decision" };
@@ -230,7 +248,8 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
     for (const row of own.flatMap((entry) => entry.items)) taken.add(row.id);
     return { group, own, isOneByOne };
   });
-  const lacking = rows.filter(needsFact);
+  // A rule that a change of the questions broke has its own list.
+  const lacking = rows.filter((row) => needsFact(row) && !isBroken(row, now));
   const lost = added !== undefined && notAdded.includes(added.id) ? RULES_TEXT.done.notAdded(added.text) : undefined;
   const statusWords = [lost ?? said, ...stateWords].filter((text) => text !== "").join(" ");
 
@@ -249,7 +268,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
         review={review}
         isReady={isReady}
         progress={progress}
-        onLeaveOut={(ids, count) => run(undefined, RULES_TEXT.done.texts(count), () => review.leaveOut(ids))}
+        onLeaveOut={(ids, count) => run(undefined, RULES_TEXT.done.texts(count), () => context.leaveOut(ids))}
         onStart={() => run(undefined, RULES_TEXT.done.start, match.start)}
         onStop={() => run(undefined, "", match.stop)}
         onGoOn={() => run(undefined, "", match.goOn)}
@@ -333,9 +352,13 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
               onOneByOne={() => setOneByOne((old) => new Set(isOneByOne ? [...old].filter((one) => one !== group.id) : [...old, group.id]))}
               onChoose={(choice, words) => {
                 const question = choice === "add-question" ? suggestions.find((one) => one.id === group.suggestionId) : undefined;
-                const action = () => review.chooseGroup(group, choice);
+                const own = actsOn(group, choice);
+                const action = () => {
+                  if (choice !== "add-question") make(typeof choice !== "string" ? "level" : choice === "keep-all" ? "pair" : "build", own.map((member) => member.id));
+                  review.chooseGroup(group, choice);
+                };
                 if (question === undefined) run(undefined, words, action, group.id);
-                else askFor(actsOn(group, choice).flatMap((member) => byId.get(member.id) ?? []), question, action, group.id);
+                else askFor(own.flatMap((member) => byId.get(member.id) ?? []), question, action, group.id);
               }}
               seen={now}
               labels={labels}

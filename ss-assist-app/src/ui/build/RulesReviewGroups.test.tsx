@@ -284,7 +284,7 @@ it("keeps the focus when the person reads a text again", async () => {
 it("shows a remark with no click", async () => {
   await open(listSpec("Refer no vet"), { "- Refer": [refer("Refer no vet", "VetYN", lacks("The text also names a fee", "remark"))] });
   expect(screen.getByText("The text also names a fee")).toBeTruthy();
-  expect(screen.getByText(/makes no decision/)).toBeTruthy();
+  expect(screen.getByText(/not a part of the rule/)).toBeTruthy();
   expect(status()).toContain("No decision is open");
 });
 
@@ -292,7 +292,7 @@ it("asks about a remark on a decline, and marks it as a remark", async () => {
   await open(listSpec("Decline no vet"), { "- Decline": [decline("Decline no vet", "VetYN", lacks("The text also names a fee", "remark"))] });
   const REMARK = /^Do you build 1 rule with a remark/;
   expect(status()).toContain("1 decision is open");
-  expect(lines(REMARK)[0]!.textContent).toMatch(/makes no decision.+The text also names a fee/);
+  expect(lines(REMARK)[0]!.textContent).toMatch(/not a part of the rule.+The text also names a fee/);
   pressOf(REMARK, /^Build all/);
   expect(count(RULES_TEXT.count.built)).toBe("1");
   // A remark stays on the page after the choice.

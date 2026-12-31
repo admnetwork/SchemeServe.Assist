@@ -116,13 +116,24 @@ export function quotedOf(row: Row, { quote, unit }: ReviewSource): string | null
   return words === nameOf(row) ? null : words;
 }
 
-// The decisions of the person: one for each pair, and one for each item with a choice of its own.
-export function decidedCount(rows: readonly Row[], pairs: readonly ReviewPair[]): number {
-  const chosen = pairs.filter((pair) => pair.chosen !== null);
-  const inPair = new Set(chosen.flatMap(({ itemIds }) => itemIds));
-  // The keys that say only how the item stands in the list. Any insurer is no choice.
-  const hasOwn = ({ choice }: Row) => Object.entries(choice).some(([key, value]) => !["isAlone", "isInPair"].includes(key) && value);
-  return chosen.length + rows.filter((row) => row.can.setBack && (!inPair.has(row.id) || hasOwn(row))).length;
+// One choice of the person, for one item or for all the items of a group. ids has the items, or the pairs.
+export type Made = { about: "build" | "level" | "insurer" | "pair"; ids: readonly string[] };
+
+// A later choice about the same thing takes the place of the earlier one, only for its own items.
+export const withMade = (made: readonly Made[], next: Made): Made[] => [...made.map((one) => (one.about === next.about ? { ...one, ids: one.ids.filter((id) => !next.ids.includes(id)) } : one)).filter(({ ids }) => ids.length > 0), next];
+
+// The decisions of the person: one for each choice that still applies to one of its items or pairs.
+export function decidedCount(made: readonly Made[], rows: readonly Row[], pairs: readonly ReviewPair[]): number {
+  const choices = new Map(rows.map(({ id, choice }) => [id, choice]));
+  const chosen = new Set(pairs.flatMap((pair) => (pair.chosen === null ? [] : [pair.id])));
+  const applies = ({ about, ids }: Made) =>
+    ids.some((id) => {
+      const choice = choices.get(id);
+      if (about === "pair") return chosen.has(id);
+      // 0 is any insurer, and that is no choice.
+      return about === "build" ? choice?.isAccepted || choice?.isLeftOut : about === "level" ? choice?.level !== undefined : Boolean(choice?.insurerId);
+    });
+  return made.filter(applies).length;
 }
 
 // Each action makes new items. So the view draws only the items whose content changed.

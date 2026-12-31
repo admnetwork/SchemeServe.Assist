@@ -95,7 +95,7 @@ export const RULES_TEXT = {
   reason: (reason: string) => `Reason on the case: ${reason}`,
   warningText: (text: string) => `Text of the warning: ${text}`,
   notTested: "No question of the build tests this:",
-  remark: "A remark about this text. It makes no decision:",
+  remark: "A remark about this text, and not a part of the rule:",
   // A narrower rule inside the rule of the item.
   covered: "This narrower rule is inside the rule above, so Assist does not build it:",
   takeOut: "Take it out",

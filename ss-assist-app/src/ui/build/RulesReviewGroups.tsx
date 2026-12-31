@@ -192,7 +192,19 @@ export function SelectForQuestion({ rows, labels, suggestions, notAdded, canAsk,
   const question = suggestions.find(({ id }) => id === chosen) ?? (suggestions.length === 1 ? suggestions[0] : undefined);
   const isLost = question !== undefined && notAdded.includes(question.id);
   const { select } = GROUP_TEXT;
-  if (rows.length < 2 || suggestions.length === 0) return null;
+  const hasNone = suggestions.length === 0;
+  // The suggestions can still come while the build is not ready.
+  if (rows.length < (hasNone ? 1 : 2) || (hasNone && !canAsk)) return null;
+  if (hasNone) {
+    return (
+      <div role="group" aria-labelledby={titleId} className="rule-group">
+        <h3 id={titleId} className="rule-group__title">
+          {select.title(rows.length)}
+        </h3>
+        <p className="compare__note">{select.noSuggestion(rows.length)}</p>
+      </div>
+    );
+  }
   return (
     <div role="group" aria-labelledby={titleId} className="rule-group">
       <h3 id={titleId} className="rule-group__title">

@@ -6,7 +6,7 @@ import { matchedUnits, type MatchedUnit } from "../../domain/build/rules/match";
 import { buildReview, type ReviewPair } from "../../domain/build/rules/review";
 import { NO_CHOICES } from "../../domain/build/rules/review-choice";
 import { specSections } from "../../domain/build/spec-sections";
-import { cellsOf, countsOf, decidedCount, entriesOf, filtered, groupsOf, namesOf, NO_FILTERS, NOT_SEEN, sameRow, seenNow, type Row } from "./rules-review-list";
+import { cellsOf, countsOf, decidedCount, entriesOf, filtered, groupsOf, namesOf, NO_FILTERS, NOT_SEEN, sameRow, seenNow, withMade, type Made, type Row } from "./rules-review-list";
 
 // The list of the review of the rules (slice 18 Task 8b). Synthetic values only.
 
@@ -41,12 +41,20 @@ describe("three linked rules", () => {
     expect(groupsOf(entriesOf(REVIEW.rows, CHAIN), seen, new Set()).map(({ id, entries, count }) => [id, entries.length, count])).toEqual([["decisions", 1, 3], ["decline", 1, 1]]);
   });
 
-  it("give one decision of the person for each pair with a choice, and one for each rule with a choice of its own", () => {
+  it("give one decision for each choice of the person that still applies", () => {
     const chosen = [pair(A, B, { chosen: A.id, isOpen: false }), CHAIN[1]!];
     const done = (row: Row, choice: Row["choice"] = {}): Row => ({ ...row, choice, can: { ...row.can, setBack: true } });
-    expect(decidedCount([done(A), done(B), C], chosen)).toBe(1);
-    expect(decidedCount([done(A), done(B, { level: 4 }), C], chosen)).toBe(2);
-    expect(decidedCount([done(D, { isLeftOut: true })], [])).toBe(1);
+    const one: Made[] = [{ about: "pair", ids: chosen.map(({ id }) => id) }];
+    expect(decidedCount(one, [A, B, C], chosen)).toBe(1);
+    expect(decidedCount(withMade(one, { about: "level", ids: [B.id] }), [A, done(B, { level: 4 }), C], chosen)).toBe(2);
+    // One choice for two rules, and then another one for one of them.
+    const out = [done(A, { isLeftOut: true }), done(B, { isLeftOut: true })];
+    const group: Made[] = [{ about: "build", ids: [A.id, B.id] }];
+    expect(decidedCount(group, out, [])).toBe(1);
+    expect(decidedCount(withMade(group, { about: "build", ids: [B.id] }), out, [])).toBe(2);
+    expect(decidedCount(withMade(withMade(group, { about: "build", ids: [B.id] }), group[0]!), out, [])).toBe(1);
+    // Set back.
+    expect(decidedCount(group, [A, B], [])).toBe(0);
   });
 });
 
