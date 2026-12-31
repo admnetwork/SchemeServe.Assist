@@ -1,7 +1,8 @@
+import { contentHash } from "../../change/content-hash";
 import type { QuestionSet } from "../../question-set/types";
 import type { RuleSource } from "../rules/record";
 import { absentCharges } from "./absent-charges";
-import type { OpenDecision } from "./check-items";
+import type { IdleText, OpenDecision } from "./check-items";
 import type { OpenWords, RatingItem, RatingSpec } from "./items";
 import { hasCompare, limitWords, numberWords, timesWords } from "./left-over";
 import { nounsOf, wordsQuestion } from "./price-text";
@@ -9,8 +10,9 @@ import { namesIt } from "./price-words";
 import { questionWords, ratedQuestions } from "./questions";
 import { numberPlaces } from "./source-numbers";
 
-// The numbers and the words that the rating does not use, and that change no price (slice 12 Part B Task 24). A person who gets many questions
-// that block accepts each one with no check. So a question blocks only when its text can change the price. These texts are in one closed list.
+// The numbers and the words that the rating does not use, and that seem to change no price (slice 12 Part B Task 24). A person who gets many
+// questions that block accepts each one with no check. But code cannot prove that a text is harmless. So one question that blocks has all of
+// these texts, and the person can give each text a question of its own.
 //
 // Each word needs a reason of its own, from the rating, the rules, or the question set, and never from a list of texts. A number with "£" or "%"
 // that nothing uses has no reason, so it still blocks. The reasons come from the rating as it is now, so a change of the person can ask again.
@@ -30,6 +32,11 @@ const REASON = {
 
 const CHARGE = /\b(?:premiums?|pric(?:e|es|ed|ing)|costs?|charg(?:e|es|ed|ing)|rates?|rated|loadings?|discounts?|fees?|pay(?:s|able|ment|ments)?|add(?:s|ed)?|least|minimum)\b/i;
 const LIMIT_OF = /\b(?:limits?|sums? insured|indemnity|excess(?:es)?)\b/i;
+// A count above this is more often an amount, an age, or a period than a number of things.
+const LARGEST_COUNT = 12;
+// "Any one claim" counts nothing.
+const ANY_ONE = /\bany one\b/gi;
+const hasOneNumber = (text: string) => numberWords(text.replace(ANY_ONE, " ")).length === 1;
 const EACH_TIME = /^(?:per|(?:for )?(?:each|every)) time$/i;
 const isPercentAfter = (after: string) => /^\s*(?:%|per ?cent\b)/i.test(after);
 const isMoneyBefore = (before: string) => /(?:[£€$]|\b(?:GBP|EUR|USD))\s*$/i.test(before);
@@ -68,7 +75,8 @@ function isExample(item: RatingItem, text: string, value: number, unit: Unit, { 
   return unit === "percent" || group.some(({ cells }) => cells.some(({ when }) => when.some((match) => match.kind === "range" && value >= Number(match.from ?? 0) && value <= Number(match.to ?? Infinity))));
 }
 
-// Another rule can test the same number of another thing, so its question or its reason must name a thing of the text.
+// Another rule can test the same number of another thing, so its question or its reason must name a thing of the text. No rule tests a percentage
+// of a price.
 function isInRule(text: string, value: number, { rules, set }: Context): boolean {
   const { textOf } = questionWords(set);
   const things = nounsOf(text);
@@ -104,7 +112,7 @@ function otherOf(text: string, value: number, { spec }: Context): string | undef
 // A sentence that only gives a limit of the cover. With a charge, a condition, or a percentage, it can be about the price.
 function isLimit(text: string): boolean {
   const amounts = amountsIn(text);
-  return LIMIT_OF.test(text) && !CHARGE.test(text) && limitWords(text).length === 0 && amounts.length > 0 && amounts.every(({ unit }) => unit === "money");
+  return hasOneNumber(text) && LIMIT_OF.test(text) && !CHARGE.test(text) && limitWords(text).length === 0 && amounts.length > 0 && amounts.every(({ unit }) => unit === "money");
 }
 
 // Undefined: the word can change the price.
@@ -122,31 +130,42 @@ function reasonOf(item: RatingItem, text: string, word: string, context: Context
   if (isExample(item, text, value, unit, context)) return REASON.example;
   // A sentence about a charge can use a limit as its condition, so it keeps its question.
   if (CHARGE.test(text)) return undefined;
-  if (isInRule(text, value, context)) return REASON.rule;
-  const option = unit === "money" ? optionOf(item, value, context) : undefined;
+  if (unit !== "percent" && isInRule(text, value, context)) return REASON.rule;
+  const option = unit === "money" && hasOneNumber(text) ? optionOf(item, value, context) : undefined;
   if (option !== undefined) return REASON.option(option);
   if (unit === "money") return isLimit(text) ? REASON.limit : undefined;
-  return unit === "none" && amountsIn(text).length === 0 && !hasCompare(text) && timesWords(text).length === 0 && !namesThing(item, text, context) ? REASON.count : undefined;
+  const isCount = unit === "none" && Number.isInteger(value) && value <= LARGEST_COUNT;
+  return isCount && amountsIn(text).length === 0 && !hasCompare(text) && timesWords(text).length === 0 && !namesThing(item, text, context) ? REASON.count : undefined;
 }
 
-// Takes each word with a reason out of the questions of the items. idle: the texts for the closed list.
-export function withoutIdleWords(spec: RatingSpec, set: QuestionSet, rules: readonly RuleSource[] = []): { spec: RatingSpec; idle: OpenDecision[] } {
+export const idleLine = ({ label, text, reason }: IdleText) => `${label}: "${text}". ${reason}`;
+// The answer is about the rating at that time. So the agreement holds the items too, and each later change opens the question again.
+function questionOf(idle: IdleText[], { items }: RatingSpec): OpenDecision {
+  const these = idle.length === 1 ? "this text changes" : `these ${idle.length} texts change`;
+  const reason = `Assist thinks that ${these} no price. Is that correct? ${idle.map(idleLine).join(" ")}`;
+  return { item: NO_PRICE_TEXTS, label: NO_PRICE_TEXTS, reason, agreeTo: `${reason} ${contentHash(JSON.stringify(items))}`, does: "They change no price", blocks: true, idle };
+}
+
+// Takes each word with a reason out of the questions of the items. withPrice: the keys of the texts that change the price, as the person says.
+export function withoutIdleWords(spec: RatingSpec, set: QuestionSet, rules: readonly RuleSource[] = [], withPrice: readonly string[] = []): { spec: RatingSpec; idle: OpenDecision[] } {
   const context = { spec, set, rules };
-  const lines: string[] = [];
+  const idle: IdleText[] = [];
   const items = spec.items.map((item): RatingItem => {
     if (item.openWords === undefined || !item.cells.some(({ state }) => state === "built")) return item;
     const openWords = item.openWords.flatMap((one): OpenWords[] => {
       if (one.said === undefined) return [one];
       const { text, words } = one.said;
+      const key = JSON.stringify([item.id, text]);
+      if (withPrice.includes(key)) return [one];
       const reasons = words.map((word) => reasonOf(item, text, word, context));
       const left = words.filter((_, index) => reasons[index] === undefined);
       if (left.length === words.length) return [one];
       if (left.length > 0) return [wordsQuestion(text, left, item)];
-      lines.push(`${item.label}: "${text}". ${[...new Set(reasons.flatMap((reason) => reason ?? []))].join(" ")}`);
+      idle.push({ key, label: item.label, text, reason: [...new Set(reasons.flatMap((reason) => reason ?? []))].join(" ") });
       return [];
     });
     const { openWords: _, ...rest } = item;
     return openWords.length === 0 ? rest : { ...rest, openWords };
   });
-  return { spec: { ...spec, items }, idle: lines.length === 0 ? [] : [{ item: NO_PRICE_TEXTS, label: NO_PRICE_TEXTS, reason: lines.join(" "), idle: lines }] };
+  return { spec: { ...spec, items }, idle: idle.length === 0 ? [] : [questionOf(idle, spec)] };
 }

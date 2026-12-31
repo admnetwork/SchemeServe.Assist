@@ -88,10 +88,6 @@
   padding-left: 16px;
 }
 
-.rating-decisions__idle li {
-  overflow-wrap: anywhere;
-}
-
 .rating-decisions__source {
   flex-basis: 100%;
   color: var(--muted);

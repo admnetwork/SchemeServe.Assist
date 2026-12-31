@@ -399,16 +399,22 @@ describe("The words that are not in the rating", () => {
     expect(decisions.queryByRole("list", { name: "These words are not in the rating" })).toBeNull();
   });
 
-  it("are in a closed list with nothing to answer when they change no price", () => {
+  it("are in one open question that blocks when Assist thinks that they change no price", () => {
     const { spec } = garage(garageSet(), null, { "- Breakdown": "- Breakdown costs £48 for the policy. The limit is £8,000 for any one tow" });
     const Idle = () => <RatingEditor job={useRatingEdits({ read: spec, set: garageSet() })} />;
     render(<Idle />);
-    const title = screen.getByText("Texts that change no price (1)");
-    const list = title.closest("details")!;
-    expect(list.open).toBe(false);
-    expect(within(list).getByRole("listitem", { hidden: true }).textContent).toBe('Breakdown: "The limit is £8,000 for any one tow". It is a limit of the cover.');
-    expect(within(list).queryByRole("button", { hidden: true })).toBeNull();
-    expect(list.closest("section")!.textContent).not.toContain("Use the price without these words");
+    const list = () => screen.queryByRole("list", { name: "Texts that change no price" });
+    expect(within(list()!).getByRole("listitem").textContent).toBe('Breakdown: "The limit is £8,000 for any one tow". It is a limit of the cover. This changes the price');
+    expect(list()!.closest("details")).toBeNull();
+    const question = list()!.closest("li")!;
+    expect(question.textContent).toContain("Assist thinks that this text changes no price. Is that correct?");
+    expect(question.hasAttribute("data-rating-problem")).toBe(true);
+    fireEvent.click(within(question).getByRole("button", { name: "They change no price" }));
+    expect(list()).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Ask again: Texts that change no price" }));
+    fireEvent.click(within(list()!).getByRole("button", { name: /^This changes the price/ }));
+    expect(list()).toBeNull();
+    expect(screen.getByRole("button", { name: "Use the price without these words" })).toBeTruthy();
   });
 
   it("have no button for a sentence that is about no price of the rating", () => {

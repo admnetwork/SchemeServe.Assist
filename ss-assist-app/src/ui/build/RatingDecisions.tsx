@@ -13,7 +13,6 @@ const Marked = ({ text, words }: { text: string; words: readonly string[] }) => 
 
 export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: RatingRow) => void }) {
   const { review } = job;
-  const idle = review.open.flatMap((one) => one.idle ?? []);
   const itemOf = (id: string) => review.shown.items.find((item) => item.id === id);
   const crossed = review.places.filter(({ state }) => state !== "applied");
   const reasons = review.rating.ok || review.faults.length > 0 ? [] : review.rating.reasons;
@@ -91,12 +90,26 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
             </li>
           );
         })}
-        {review.open.filter((one) => one.idle === undefined).map(({ kind, item, label, reason, cell, does, blocks, bands, sums, texts }) => {
+        {review.open.map(({ kind, item, label, reason, cell, does, blocks, bands, sums, texts, idle, agreeTo = reason }) => {
           return (
             <li key={`${kind} ${item} ${label} ${reason}`} {...(kind === "cell" || blocks ? BLOCKS : {})}>
               <span>
-                <strong>{nameOf(item, label)}</strong>: {item === NO_RATING ? RATING_TEXT.noRating : texts === undefined ? job.say(reason) : RATING_TEXT.leftTexts} {kind === "ipt" && RATING_TEXT.examplesIpt}
+                <strong>{nameOf(item, label)}</strong>: {item === NO_RATING ? RATING_TEXT.noRating : idle !== undefined ? RATING_TEXT.idleLead(idle.length) : texts === undefined ? job.say(reason) : RATING_TEXT.leftTexts} {kind === "ipt" && RATING_TEXT.examplesIpt}
               </span>
+              {idle && (
+                <ul className="rating-decisions__texts" aria-label={label}>
+                  {idle.map((one) => (
+                    <li key={one.key}>
+                      <span>
+                        <strong>{one.label}</strong>: "{one.text}". {job.say(one.reason)}
+                      </span>{" "}
+                      <button type="button" className="small-button" aria-label={`${RATING_TEXT.hasPrice}: ${one.text}`} onClick={() => job.setSettings({ textsWithPrice: [...job.settings.textsWithPrice, one.key] })}>
+                        {RATING_TEXT.hasPrice}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
               {texts?.some(({ isPlain }) => !isPlain) && (
                 <ul className="rating-decisions__texts" aria-label={label}>
                   {texts.filter(({ isPlain }) => !isPlain).map((one) => (
@@ -172,7 +185,7 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
                 </button>
               )}
               {kind === "check" && !bands && !sums && (
-                <button type="button" className="small-button" onClick={() => job.agree(item, reason, label)}>
+                <button type="button" className="small-button" onClick={() => job.agree(item, agreeTo, label)}>
                   {agreeText({ does }, itemOf(item)?.basis)}
                 </button>
               )}
@@ -190,17 +203,6 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
           </li>
         ))}
       </ul>
-      {idle.length > 0 && (
-        <details className="rating-decisions__idle">
-          <summary>{RATING_TEXT.idleTexts(idle.length)}</summary>
-          <p>{RATING_TEXT.idleLead}</p>
-          <ul>
-            {idle.map((text) => (
-              <li key={text}>{text}</li>
-            ))}
-          </ul>
-        </details>
-      )}
     </section>
   );
 }

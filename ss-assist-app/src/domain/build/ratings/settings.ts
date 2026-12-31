@@ -28,6 +28,8 @@ export type RatingSettings = {
   pricedWithout: readonly string[];
   // The cells that refer and that need no referral rule, by the key of the cell (rules/refer-cells.ts).
   cellsWithoutRule: readonly string[];
+  // The texts that change the price, as the person says, by their key (no-price-texts.ts). Each one then has a question of its own.
+  textsWithPrice: readonly string[];
   // The authority level of these referrals. Undefined: the level that the person chose for the referrals of the specification.
   noPriceLevel: number | undefined;
   // Question 11: the person who approved the prices of the key. Undefined: nobody, so the key is a draft.
@@ -52,6 +54,7 @@ export const RATING_SETTINGS: RatingSettings = {
   renewalLoadingOn: "current-rates",
   pricedWithout: [],
   cellsWithoutRule: [],
+  textsWithPrice: [],
   noPriceLevel: undefined,
   keyApprovedBy: undefined,
 };

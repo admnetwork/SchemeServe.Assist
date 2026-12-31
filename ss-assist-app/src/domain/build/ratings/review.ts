@@ -232,10 +232,10 @@ function openQuestions(spec: RatingSpec, set: QuestionSet, settings: RatingSetti
     item.cells.flatMap((cell, index): OpenQuestion[] => (cell.state === "decision" ? [{ kind: item.basis === "tax" ? "ipt" : "cell", item: item.id, label: cell.label, reason: cell.reason, cell: index }] : [])),
   );
   // The person agreed with a list. A shorter list needs no new answer.
-  const agreementOf = ({ item, label, reason, texts }: OpenDecision) =>
-    edits.find((edit) => edit.kind === "agree" && edit.item === item && (edit.reason === reason || (texts !== undefined && texts.every((text) => edit.reason.includes(leftLine(text))))) && (edit.label ?? label) === label);
+  const agreementOf = ({ item, label, reason, texts, agreeTo = reason }: OpenDecision) =>
+    edits.find((edit) => edit.kind === "agree" && edit.item === item && (edit.reason === agreeTo || (texts !== undefined && texts.every((text) => edit.reason.includes(leftLine(text))))) && (edit.label ?? label) === label);
   const isCell = (one: OpenDecision) => undecided.some(({ item, label, reason }) => item === one.item && label === one.label && reason === one.reason);
-  const { spec: shown, idle } = withoutIdleWords(withoutTested(spec, set, accepted), set, [...(accepted ?? []), ...warnings]);
+  const { spec: shown, idle } = withoutIdleWords(withoutTested(spec, set, accepted), set, [...(accepted ?? []), ...warnings], settings.textsWithPrice);
   const asked = [...checkItems(shown, set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...sumsToAsk(spec), ...sharesToAsk(spec, settings), ...addedToAsk(spec, settings), ...optionsWithNoRate(spec), ...ratesToCome(spec), ...eachCaseRefers(noPrice, inEachCase(spec)), ...noBasePrice(noPrice, openCharges(spec, set)), ...leftOutOfPrice(noPrice), ...cellsWithNoRule(cells), ...absentCharges(spec), ...idle];
   const checks = asked.filter((one) => agreementOf(one) === undefined).map((one): OpenQuestion => ({ ...one, kind: "check" }));
   const order = { ipt: 0, cell: 1, check: 2 } as const;
