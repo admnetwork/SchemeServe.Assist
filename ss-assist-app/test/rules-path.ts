@@ -66,6 +66,10 @@ The rate for each £1,000 of the sum insured of the buildings:
 - IPT is 12%
 `;
 
+// The same again with a cover that the client can choose and that has no rate.
+export const UNPRICED_SPEC = `${RATED_SPEC}- The scheme covers the liability of a vet who visits. An underwriter sets its price
+`;
+
 export const FLAT = "Give the age of the flat roof";
 const VET = "Does a vet visit each month?";
 const refer = (quote: string, one: ReturnType<typeof test>, reason: string, more: Partial<GivenResult> = {}) => given(quote, { anyOf: [[one]], reason, authorityLevel: null, ...more });
@@ -111,7 +115,10 @@ function ratesOf(units: readonly { id: string; text: string }[]) {
   const cell = (start: string, label: string, value: string | null) => givenCell(id(start), label, value, [answers(label)]);
   const one = (start: string, label: string, basis: "minimum" | "fee" | "commission" | "tax", value: string) => givenItem(label, basis, [givenCell(id(start), label, value)]);
   return {
-    covers: [{ name: "Buildings", sumInsured: "MP_BuildingsSI", chosenBy: { question: "MP_BuildingsCover", answer: "Yes" } }],
+    covers: [
+      { name: "Buildings", sumInsured: "MP_BuildingsSI", chosenBy: { question: "MP_BuildingsCover", answer: "Yes" } },
+      ...(units.some(({ text }) => text.includes("liability")) ? [{ name: "Vet liability", sumInsured: null, chosenBy: { question: "VetYN", answer: "Yes" } }] : []),
+    ],
     items: [
       givenItem("Buildings rate", "rate-per-1000", [cell("| Tile", "Tile", "0.85"), cell("| Thatch", "Thatch", "2.40"), cell("| Flat", "Flat", null)], { target: "cover", cover: "Buildings", factors: [{ question: "MP_Roof", fact: "The roof" }], alsoFrom: [id("The rate")] }),
       one("- The smallest", "Smallest premium", "minimum", "200"),

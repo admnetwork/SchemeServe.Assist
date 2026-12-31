@@ -3,8 +3,10 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { kennelSet, kennelSpec, kennelSpecOthers } from "../../../test/rating-kennel";
 import type { RatingSpec } from "../../domain/build/ratings/items";
+import type { SpecReferrals } from "../../domain/build/rules/no-price-rules";
 import { useRatingEdits } from "../../jobs/build/useRatingEdits";
 import type { ReportUnsent } from "../useUnsent";
+import { RATING_TEXT } from "./rating-editor-words";
 import { RatingEditor, type RuleOfCell } from "./RatingEditor";
 
 // The editor of the rating items (slice 12 Part B Task 20b), with the made-up kennel specification. The hand prices of it are in
@@ -13,8 +15,8 @@ import { RatingEditor, type RuleOfCell } from "./RatingEditor";
 afterEach(cleanup);
 
 const set = kennelSet();
-function Page({ read, onUnsent, ruleOf }: { read: RatingSpec; onUnsent?: ReportUnsent; ruleOf?: RuleOfCell }) {
-  return <RatingEditor job={useRatingEdits({ read, set })} onUnsent={onUnsent} ruleOf={ruleOf} />;
+function Page({ read, onUnsent, ruleOf, rules }: { read: RatingSpec; onUnsent?: ReportUnsent; ruleOf?: RuleOfCell; rules?: SpecReferrals }) {
+  return <RatingEditor job={useRatingEdits({ read, set, rules })} onUnsent={onUnsent} ruleOf={ruleOf} />;
 }
 const start = kennelSpec();
 const open = (more: { onUnsent?: ReportUnsent; ruleOf?: RuleOfCell } = {}) => render(<Page read={start} {...more} />);
@@ -53,6 +55,49 @@ describe("Adjustment and renewal", () => {
     render(<Page read={kennelSpecOthers()} />);
     expect(screen.getByRole("region", { name: OTHERS }).textContent).toContain("A change of a rate above changes the three ratings.");
     expect(within(screen.getByRole("region", { name: "Switches" })).getByText(/nobody proved that a rating can read that premium/)).toBeTruthy();
+  });
+});
+
+describe("The covers with no price", () => {
+  const read: RatingSpec = { ...start, noPrice: [{ name: "Liability", chosenBy: [{ question: "MP_Alarm", answer: "Monitored" }] }, { name: "Terrorism", chosenBy: [] }] };
+  const ONE_LEVEL: SpecReferrals = { levels: [7] };
+  const TWO_LEVELS: SpecReferrals = { levels: [4, 7] };
+  const covers = () => within(screen.getByRole("region", { name: RATING_TEXT.noPrice }));
+  const level = () => covers().queryByRole<HTMLSelectElement>("combobox", { name: RATING_TEXT.noPriceLevel });
+
+  it("say that a case refers with the level of the other referrals, and a switch gives a price without the cover", () => {
+    render(<Page read={read} rules={ONE_LEVEL} />);
+    expect(covers().getByText(/authority level 7/)).toBeTruthy();
+    expect(level()).toBeNull();
+    const group = within(covers().getByRole("group", { name: "Liability" }));
+    expect(group.getByRole<HTMLInputElement>("radio", { name: RATING_TEXT.refer }).checked).toBe(true);
+    fireEvent.click(group.getByRole("radio", { name: RATING_TEXT.without }));
+    expect(covers().queryByText(/authority level 7/)).toBeNull();
+    expect(screen.getByText("1 change")).toBeTruthy();
+    fireEvent.click(group.getByRole("radio", { name: RATING_TEXT.refer }));
+    expect(covers().getByText(/authority level 7/)).toBeTruthy();
+    expect(screen.queryByText("1 change")).toBeNull();
+  });
+
+  it.each([["none", undefined], ["more than one", TWO_LEVELS]])("ask for the level when the rules have %s, as a problem of the rating", (_, rules) => {
+    render(<Page read={read} rules={rules} />);
+    expect(level()!.closest("[data-rating-problem]")).toBeTruthy();
+    fireEvent.change(level()!, { target: { value: "4" } });
+    expect(covers().getByText(/authority level 4/)).toBeTruthy();
+    // The person can still change the level.
+    expect(level()!.value).toBe("4");
+    expect(level()!.closest("[data-rating-problem]")).toBeNull();
+  });
+
+  it("name a cover that no rule can refer, and have no switch for it", () => {
+    render(<Page read={read} rules={ONE_LEVEL} />);
+    expect(covers().getByText(/names no question that chooses this cover/)).toBeTruthy();
+    expect(covers().queryByRole("group", { name: "Terrorism" })).toBeNull();
+  });
+
+  it("are not there when each cover has a price", () => {
+    open();
+    expect(screen.queryByRole("region", { name: "Covers with no price" })).toBeNull();
   });
 });
 

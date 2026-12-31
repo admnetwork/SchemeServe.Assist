@@ -6,10 +6,11 @@ import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { loadedFile } from "../../../test/reference-bundle";
 import { sectionReply } from "../../../test/spec-build";
 import { openLines } from "../../../test/review-rows";
-import { FLAT, PATH_SPEC, pathCore, pathModel, RATED_SPEC } from "../../../test/rules-path";
+import { FLAT, PATH_SPEC, pathCore, pathModel, RATED_SPEC, UNPRICED_SPEC } from "../../../test/rules-path";
 import { RATINGS_HAND_OVER_TEXT } from "../../domain/build/ratings/hand-over-ratings";
 import { checkBundle } from "../../domain/bundle/check";
 import { readBundleFiles } from "../../domain/bundle/read";
+import { noPriceText } from "../../domain/build/rules/no-price-rules";
 import { RULES_HAND_OVER_TEXT } from "../../domain/build/rules/hand-over-rules";
 import { WARNING_REASON } from "../../domain/build/rules/warning-questions";
 import { NOT_FINISHED_TEXT } from "../../jobs/import/words";
@@ -355,6 +356,40 @@ it("shows the questions, the rules, the rates, the documents, and the hand over 
   await readRules();
   expect(rateCell("Flat", "referral").textContent).toContain("Refer a property with a flat roof");
 }, 60_000);
+
+it("refers a case with a cover that has no price, with the level of the other referrals, and the switch takes the rule away", async () => {
+  const REASON = noPriceText("Vet liability");
+  const core = await openBuild(UNPRICED_SPEC);
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
+  await readRules();
+  await decide();
+  await press(RATING_READ_TEXT.start);
+  await panel().findByRole("grid", { name: "Buildings rate" });
+  await waitFor(() => expect(panel().queryByRole("button", { name: RATING_READ_TEXT.stop })).toBeNull());
+  const textOfBundle = async () => {
+    vi.mocked(downloadFile).mockClear();
+    await press("Download bundle");
+    await waitFor(() => expect(vi.mocked(downloadFile)).toHaveBeenCalled());
+    const [, zip] = vi.mocked(downloadFile).mock.calls.at(-1)!;
+    return Object.values(unzipSync(new Uint8Array(await (zip as Blob).arrayBuffer()))).map((bytes) => strFromU8(bytes)).join("\n");
+  };
+  // With no ratings, no cover has a price, so the rule is not in the bundle.
+  expect(await textOfBundle()).not.toContain(REASON);
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
+  const covers = within(panel().getByRole("region", { name: RATING_TEXT.noPrice }));
+  expect(covers.getByText(/authority level 4/)).toBeTruthy();
+  const pick = (name: string) => fireEvent.click(covers.getByRole("radio", { name }));
+  pick(RATING_TEXT.without);
+  expect(await textOfBundle()).not.toContain(REASON);
+  pick(RATING_TEXT.refer);
+  expect(await textOfBundle()).toContain(REASON);
+  await proposeRates();
+  await confirmSteps();
+  const rules = core.posts.filter(({ path }) => path === "/rules/").map(({ body }) => JSON.stringify(body)).filter((text) => text.includes(REASON));
+  expect(rules).toHaveLength(1);
+  expect(rules[0]).toContain("VetYN");
+  expect(rules[0]).toMatch(/"4"|:4[,}]/);
+}, 90_000);
 
 const documentsPart = () => within(panel().getByRole("region", { name: "Documents" }));
 const documentCard = (name: string) => within(panel().getByRole("region", { name }));
