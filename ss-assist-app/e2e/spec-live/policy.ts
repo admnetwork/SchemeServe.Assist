@@ -104,7 +104,7 @@ export const KNOWN_GROUPS: readonly string[] = ["missing-question", "missing-fac
 // The answers of the rating. A new one gets no answer, because it can change the price. "Use a percentage of the premium" is not here: the page
 // says that the price is then wrong, so the item goes out (page-state.ts).
 const RATING_ANSWER = new RegExp(`^(${[
-  "Add it to the rate", "Add the slices", "Add them", "Charge it one time for each policy", "Count each row", "Each property", "Give no (rate|loading)", "Import with no price",
+  "Add it to the rate", "Add the (slices|percentages to the premium)", "Add them", "Take the percentages off the premium", "Charge it one time for each policy", "Count each row", "Each property", "Give no (rate|loading)", "Import with no price",
   "Import without (the price of this cover|these referrals)", "Keep .+", "Leave the (fixed price|premium) as it is", "Price it in each case", "Put the uplift on the current rates",
   "Refer (each|the) case", "Refer these cases", "Refer the first cases, and .+", "Remove the change", "Use all of them", "Use it", "Use [\\d.]+%", "Use one (rate for each case|sum insured for both|choice for both)",
   "Use the (answer as it is|answer No|band of each property|default covers|full sum|next band|percentage|prices? without (it|these words)|rate|required question|table without this row|value)",

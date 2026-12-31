@@ -1071,8 +1071,9 @@ it("knows each answer of the decisions of the rating", () => {
   expect(answers).toEqual(expect.arrayContaining(["Put the uplift on the current rates", "Give no loading", "Use the price without these words", "Use one choice for both", "Use the premium X its loadings", "Import without these referrals"]));
   expect(answers.filter((name) => !canAnswer(name.replace("premium X its", "premium with its"), "item", name === "Use X" ? "Fire: No question asks this: the limit." : "Fire: no rate", true))).toEqual([]);
   // The answers of the price fixes that come next. The text of the specification, or its required question, supports each one.
-  expect(["Use the required question", "Add it to the rate", "Add them", "Use the next band", "Use this amount", "Use this rate", "Use the price without it"].filter((name) => !canAnswer(name, "item", "Fire: no rate", true))).toEqual([]);
-  expect(canAnswer("Double the rate", "item", "Fire: no rate", true)).toBe(false);
+  expect(["Use the required question", "Add it to the rate", "Add them", "Add the percentages to the premium", "Take the percentages off the premium", "Use the next band", "Use this amount", "Use this rate", "Use the price without it"].filter((name) => !canAnswer(name, "item", "Fire: no rate", true))).toEqual([]);
+  // The text does not say that the numbers are percentages, so a person must look at it.
+  for (const name of ["Use percentages of the premium", "Double the rate"]) expect(canAnswer(name, "item", "Fire: no rate", true)).toBe(false);
 });
 
 // The text in each button of a view, as its source has it. A button that opens a part of the page is no answer, so it is not here.
