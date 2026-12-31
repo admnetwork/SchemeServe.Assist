@@ -13,6 +13,7 @@ import { QuotePlaces } from "./QuotePlaces";
 import { VisionMarks } from "./VisionMarks";
 import { refusedLinks, refusedRows, type FactGroup } from "../../jobs/submission/submission-status";
 import type { Ingest } from "../../jobs/submission/useIngest";
+import { LEFTOVER_TEXT, leftoverCount, leftoverFacts } from "../../jobs/submission/leftover-facts";
 import { askedNames, changedAnswer, DEFAULTS_KEPT_TEXT, defaultsKept, isChecked, questionOf, questionsByName } from "../../jobs/submission/question-list";
 import type { ReviewRow } from "../../jobs/submission/submission-state";
 import { answeredLine, doneLineOf, groupCounts, isMarked, lastAnswered, lookupOf, openSummary, pickActions, reviewCopy, seedOf, unmarkedIds } from "../../jobs/submission/facts-review";
@@ -199,6 +200,10 @@ export function FactsReview({ ingest, jump, jumpTo }: { ingest: Ingest; jump: Qu
   const [checkedDefaults, setCheckedDefaults] = useState<Readonly<Record<string, string>>>({});
   const keptChecked = isChecked(kept, checkedDefaults);
   const keptCount = kept.reduce((sum, page) => sum + page.items.length, 0);
+  const leftovers = useMemo(
+    () => (review === null ? [] : leftoverFacts(review, ingest.questions, kept, (fact) => ingest.notNeeded.get(fact.id) === fact.issueKey)),
+    [review, ingest.questions, kept, ingest.notNeeded],
+  );
   if (review === null) return null;
   const changeOf = (name: string) => (questionOf(inPlay, name) === undefined ? undefined : () => jumpTo(name));
   const lastRow = doneRows.find((item) => item.decision.key === last);
@@ -328,7 +333,7 @@ export function FactsReview({ ingest, jump, jumpTo }: { ingest: Ingest; jump: Qu
             <button type="button" className="review-summary__link" onClick={() => focusId(ids.defaults)}>
               {DEFAULTS_KEPT_TEXT.count(keptCount, keptChecked)}
             </button>
-            .
+            {leftovers.length > 0 && !keptChecked ? `, ${LEFTOVER_TEXT.count(leftoverCount(leftovers))}` : ""}.
           </>
         )}
       </div>
@@ -468,9 +473,10 @@ export function FactsReview({ ingest, jump, jumpTo }: { ingest: Ingest; jump: Qu
       )}
 
       {keptCount > 0 && (
-        <ReviewGroup key={groupKey("defaults")} id={ids.defaults} title={DEFAULTS_KEPT_TEXT.title} counts={DEFAULTS_KEPT_TEXT.counts(keptCount, keptChecked)} startOpen={false}>
+        <ReviewGroup key={groupKey("defaults")} id={ids.defaults} title={DEFAULTS_KEPT_TEXT.title} counts={DEFAULTS_KEPT_TEXT.counts(keptCount, keptChecked)} startOpen={leftovers.length > 0}>
           <DefaultsKept
             pages={kept}
+            leftovers={leftovers}
             onChange={jumpTo}
             checked={keptChecked}
             onCheck={(answers) => {
