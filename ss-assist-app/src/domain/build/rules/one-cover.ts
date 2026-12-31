@@ -1,55 +1,89 @@
-import type { QuestionSet } from "../../question-set/types";
-import { controlsOf, findControl } from "../spec-conditions";
+import { isNumberControl } from "../../ingest/check-mapping";
 import { parseControlType } from "../../question-set/control-types";
-import { UNTESTED_KINDS, type CheckedResult } from "./result";
-import type { SpecUnit } from "./units";
+import type { QuestionSet } from "../../question-set/types";
+import { controlsOf, findControl, type Control } from "../spec-conditions";
+import { ASKS_A_FACT, COVER_WORDS, NOT_A_CHOICE, asksForCover, isYesNo } from "../spec-cover-words";
+import { subjectOf } from "../spec-place-words";
+import { plainWords } from "../spec-texts";
+import { shownWhen } from "./shown-when";
+import type { CheckedResult, RuleTest } from "./result";
 
-// A decline whose text stops one cover, and not the case (slice 18). An example is "Not available for a building over 40 years old" in a
-// section about one optional cover.
+// A decline that can be about one cover, and not about the case (slice 18).
 //
 // SchemeServe has no action of a rule that stops one cover. A decline and a referral are about the case (docs/rule-engine.md), and a trigger
 // of the question set only shows or hides a question (../SchemeServe.Core/SchemeServe.QuestionSetsApi/Models/QuestionSets/DisplayTrigger.cs).
-// So the result becomes a referral with an open question. Without an answer of the person, it never declines the case.
 //
-// The words only open a question. A text that code does not know stays the decline of the model.
+// Code does not read the words of the text. It reads the conditions: when each entry of a decline tests that the client wants a cover, a
+// client without that cover can still get a quote. So the text can mean the cover or the case, and the review asks, in each wording. The
+// result stays a decline until the person answers, also in the compare. A decline with no such test stays a decline with no question.
+//
+// A condition says that the client wants a cover when:
+// - its question asks for a cover (spec-cover-words.ts, the same check as for the place of a cover), and the answer is not "No" or "None"
+// - its question has only yes and no, and a limit or a sum insured with the same name shows only for "Yes"
+// - its question is a list of limits, and the answer is an amount
+// - its question shows only when one of these is true.
+//
+// Limits: a cover with a name that does not say so, such as "Legal expenses", and with no limit of its own and no cover beside it, is not
+// found. A typed sum insured counts only when it shows for the answer of a cover. The covers of the rating are better, but the call that reads
+// them comes after the rules.
 
-export const ONE_COVER_TEXT = "The text stops only one cover. A rule in SchemeServe can stop only the whole case.";
+const LIMIT_WORDS = /\b(?:limits?|sums? (?:to be )?insured|indemnity|amount (?:insured|of cover|to insure)|cover amount)\b/;
+const NO_COVER = /^(?:no|none|nil|not? .*|n a|0|)$/;
+const WANTS = /\bwants?\b/;
+const LIMIT_ONLY = new Set(["sum", "limit", "indemnity", "amount", "total"]);
 
-const NO = String.raw`\b(?:cannot|can not|can['’]t|must not|may not|will not|won['’]t|does not|doesn['’]t|do not|don['’]t|nor|never|neither)\b`;
-const REST = String.raw`\b(?:rest of (?:the|this|that|their) (?:quote|quotation|policy|cover|covers|insurance|package|case)|the rest|(?:the )?remainder|(?:the |all )?other (?:covers?|sections?|parts? of the (?:quote|policy)))\b`;
-const GOES_ON = String.raw`(?:\b(?:go(?:es)? ahead|go(?:es)? on|carry on|carries on|continues?|proceeds?|stands?|stays?)\b|(?:\bnot|n['’]t) (?:be )?(?:affected|changed)\b|\bunaffected\b|\bneed(?:n['’]t| not) wait\b)`;
-const COVER = String.raw`(?:cover|section|extension)`;
-// The other covers go on, in one sentence.
-const REST_GOES_ON = new RegExp(String.raw`${REST}((?:(?!${NO})[^.;\n])*?)${GOES_ON}`, "i");
-const CASE_WITHOUT = new RegExp(String.raw`\b(?:quote|quotation|policy|case)\b((?:(?!${NO})[^.;\n])*?)\b(?:go(?:es)? ahead|continues?|proceeds?|carries on|carry on)\b[^.;\n]*\bwithout\b`, "i");
-const ONLY_COVER = new RegExp(String.raw`\bonly (?:that|this|the) (?:[\w'’-]+ ){0,4}${COVER}\b|\b(?:that|this) ${COVER} (?:only|alone)\b`, "i");
-const SAYS_ONE_COVER = [REST_GOES_ON, CASE_WITHOUT, ONLY_COVER];
+const isAmount = (answer: string) => /[1-9]/.test(answer);
+const textOf = ({ field }: Control) => (field.text ?? "").replace(/<[^>]*>/g, " ");
+const LISTS = ["DropDown", "Radio"];
 
-// The words of a cover that nobody can have. They can also be about the case, so the rule must also test that the client wants something.
-const NOT_OFFERED = /(?:\bnot|\bcannot|n['’]t|\bnever|\bonly) (?:be )?(?:available|offered|included|sold|added)\b|\b(?:cannot|can not|can['’]t) (?:include|add|offer|give|provide|sell)\b/i;
-const NO_TERMS = /\b(?:cannot|can not|can['’]t) (?:offer|give|provide) (?:you |them |any |a |an )*(?:terms|quotes?|quotation|policy|insurance)\b/i;
-const DECLINES = /\bdeclin|\bunacceptable\b|\bnot acceptable\b|\b(?:do not|don['’]t|will not|won['’]t|cannot|can['’]t) (?:quote|insure|accept|write)\b/i;
+// Says if a condition is true only for a client who wants a cover.
+export function wantedCoverFinder(set: QuestionSet): (test: RuleTest) => boolean {
+  const controls = controlsOf(set);
+  const shown = shownWhen(set).filter(({ action }) => action === "show");
+  const optionsOf = ({ field }: Control) => (field.options ?? []).flatMap(({ value }) => (value === null || value.trim() === "" ? [] : [value]));
+  const isLimit = (control: Control) => LIMIT_WORDS.test(plainWords(textOf(control))) && !/\bclaims?\b/.test(plainWords(textOf(control)));
+  const isLimitList = (control: Control) => isLimit(control) && LISTS.includes(parseControlType(control.field.controlType) ?? "") && optionsOf(control).some(isAmount);
+  const isYes = (answer: string) => ["yes", "checked", "ticked"].includes(plainWords(answer));
 
-// The sentences of the quote, and the one after them. A row is one text.
-function wordsNear({ text, source }: SpecUnit, { start, end }: { start: number; end: number }): { own: string; next: string } {
-  if (source === "row") return { own: text, next: "" };
-  const sentences = [...text.matchAll(/[^\n]+?(?:[.!?](?=\s)|(?=\n)|$)/g)].map(({ 0: words, index }) => ({ words, start: index, end: index + words.length })).filter(({ words }) => words.trim() !== "");
-  const own = sentences.filter((one) => one.start < end && start < one.end);
-  return { own: own.map(({ words }) => words).join("\n"), next: sentences[sentences.indexOf(own.at(-1)!) + 1]?.words ?? "" };
+  // A limit or a sum insured that has the name of the question, and that shows only for its "Yes".
+  const hasOwnLimit = (control: Control) => {
+    const own = subjectOf(textOf(control));
+    return own.size > 0 && controls.some((other) => {
+      const name = [...subjectOf(textOf(other))].filter((word) => !LIMIT_ONLY.has(word));
+      return isLimit(other) && (isNumberControl(other.field.controlType) || isLimitList(other)) && name.length > 0 && name.every((word) => own.has(word)) && shown.some((trigger) => trigger.name === other.name && trigger.anyOf.every((list) => list.some(({ question, test, answer }) => test === "is" && isYes(answer) && findControl(controls, question) === control)));
+    });
+  };
+  const asksFor = (control: Control) => {
+    const text = plainWords(textOf(control));
+    if (NOT_A_CHOICE.test(text)) return false;
+    const beside = controls.filter((other) => other !== control && other.page === control.page && other.table === control.table).map(textOf);
+    // "Is a licence required?" beside a cover is about a fact.
+    return asksForCover([text], ASKS_A_FACT.test(text) && !WANTS.test(text) ? [] : beside) || (WANTS.test(text) && [text, ...beside.map(plainWords)].some((other) => COVER_WORDS.test(other) && !NOT_A_CHOICE.test(other))) || (isYesNo(control.field) && !ASKS_A_FACT.test(text) && hasOwnLimit(control));
+  };
+  const known = new Map<Control, boolean>();
+  const isCover = (control: Control) => {
+    const found = known.get(control) ?? ((isYesNo(control.field) || LISTS.includes(parseControlType(control.field.controlType) ?? "")) && (isLimitList(control) || asksFor(control)));
+    known.set(control, found);
+    return found;
+  };
+
+  function isWanted(control: Control | undefined, test: string, answer: string, seen: readonly Control[]): boolean {
+    if (control === undefined || seen.includes(control)) return false;
+    if (isCover(control)) {
+      const isNone = (option: string) => NO_COVER.test(plainWords(option)) || (isLimitList(control) && !isAmount(option));
+      const others = isYesNo(control.field) ? ["Yes", "No"] : optionsOf(control);
+      if (test === "is") return !isNone(answer);
+      return test === "is-not" && isNone(answer) && others.every((option) => option === answer || !isNone(option));
+    }
+    const triggers = shown.filter(({ name }) => [control.name, control.table?.formName, control.page.questionPageId].includes(name));
+    return triggers.some(({ anyOf }) => anyOf.every((list) => list.some((one) => isWanted(findControl(controls, one.question), one.test, one.answer, [...seen, control]))));
+  }
+
+  const TESTS: Readonly<Partial<Record<RuleTest["operator"], string>>> = { Equal_To: "is", Not_Equal_To: "is-not" };
+  // An "is-not" is also true for an empty answer. A client with no answer wants no cover, and SchemeServe asks for the answer.
+  return ({ question, column, operator, testValue }) => isWanted(findControl(controls, column === null ? question : `${question}_${column}`), TESTS[operator] ?? operator, testValue, []);
 }
 
-type Place = { unit: SpecUnit; above: readonly string[]; before: string; quote: { start: number; end: number } };
-
-export function withOneCover(result: CheckedResult, { unit, above, before, quote }: Place, set: QuestionSet): CheckedResult {
-  if (result.kind !== "decline" || result.rules.length === 0) return result;
-  const { own, next } = wordsNear(unit, quote);
-  const isSaid = [own, next, result.reason ?? ""].some((text) => SAYS_ONE_COVER.some((one) => one.test(text)));
-  const isWanted = () => {
-    const controls = controlsOf(set);
-    return result.rules.every((tests) => tests.length > 1 && tests.some(({ question, column, operator, testValue }) => operator === "Equal_To" && testValue === "Yes" && parseControlType(findControl(controls, column === null ? question : `${question}_${column}`)?.field.controlType ?? null) === "YesNo"));
-  };
-  const isNotOffered = () => NOT_OFFERED.test(own) && !NO_TERMS.test(own) && ![own, ...unit.header, unit.sectionTitle, ...above, before].some((text) => DECLINES.test(text)) && isWanted();
-  if (!isSaid && !isNotOffered()) return result;
-  const kinds = [...result.untestedKinds.filter((kind) => kind !== "remark"), "doubt"];
-  return { ...result, kind: "refer", isOneCover: true, untested: result.untested === null ? ONE_COVER_TEXT : `${result.untested} ${ONE_COVER_TEXT}`, untestedKinds: UNTESTED_KINDS.filter((kind) => kinds.includes(kind)) };
+export function withOneCover(result: CheckedResult, isWanted: (test: RuleTest) => boolean): CheckedResult {
+  return result.kind === "decline" && result.rules.length > 0 && result.rules.every((tests) => tests.some(isWanted)) ? { ...result, isOneCover: true } : result;
 }

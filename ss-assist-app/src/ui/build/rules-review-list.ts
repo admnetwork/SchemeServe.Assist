@@ -130,10 +130,10 @@ export function quotedOf(row: Row, { quote, unit }: ReviewSource): string | null
 
 // The untested texts of the sources that are not covered, each one time, with the words that say what the text is.
 export function untestedOf({ sources, question }: Row): Map<string, string> {
-  return new Map(sources.flatMap(({ untested, untestedKinds, isCovered, lacksAction, isOneCover }) => {
+  return new Map(sources.flatMap(({ untested, untestedKinds, isCovered, lacksAction }) => {
     if (untested === null || isCovered) return [];
     const only = (...names: string[]) => untestedKinds.length > 0 && untestedKinds.every((kind) => names.includes(kind));
-    return [[untested, only("remark") ? RULES_TEXT.remark : isOneCover ? RULES_TEXT.oneCoverText : lacksAction && question !== "no-action" && only("doubt", "remark") ? RULES_TEXT.actionElsewhere : RULES_TEXT.notTested] as const];
+    return [[untested, only("remark") ? RULES_TEXT.remark : lacksAction && question !== "no-action" && only("doubt", "remark") ? RULES_TEXT.actionElsewhere : RULES_TEXT.notTested] as const];
   }));
 }
 

@@ -2,26 +2,48 @@ import { describe, expect, it } from "vitest";
 import { given } from "../../../../test/rule-match";
 import { test } from "../../../../test/rule-result";
 import { listSpec, reviewSet, runMatch } from "../../../../test/rules-review";
+import type { QuestionTrigger } from "../../question-set/types";
 import { specSections } from "../spec-sections";
 import { decideGroup, decisionGroups, type GroupChoice } from "./decision-groups";
 import { specEndorsements } from "./endorsement-record";
 import { matchedUnits } from "./match";
 import type { GivenResult } from "./match-reply";
-import { ONE_COVER_TEXT } from "./one-cover";
+import { wantedCoverFinder } from "./one-cover";
+import type { RuleTest, UntestedKind } from "./result";
 import { buildReview } from "./review";
-import { NO_CHOICES, decide } from "./review-choice";
+import { NO_CHOICES, decide, type ReviewAction } from "./review-choice";
 
-// A text that stops one cover, and not the case (slice 18). SchemeServe can decline only the whole case. Synthetic values only.
+// A decline that can stop one cover or the whole case (slice 18). SchemeServe can decline only the whole case. Synthetic values only.
 
-const set = reviewSet();
-// The vet cover is the optional one here.
+const shows = (targetQuestion: string, testQuestionName: string, testValue: string): QuestionTrigger => ({ targetQuestion, action: "Show", rules: [{ testQuestionName, testType: "EQUAL", testValue }] }) as QuestionTrigger;
+const TEXTS: Record<string, string> = { VetYN: "Vet fees cover required?", LicenceYN: "Does the owner use explosives?", FenceYN: "Is there a fence?", AlarmYN: "Is there an alarm?", TruthYN: "Has any cover been declined before?", InsuredYN: "Theft of tack" };
+const base = reviewSet(shows("TackLimit", "InsuredYN", "Yes"), shows("Dogs", "VetYN", "Yes"));
+const [page, ...others] = base.questionPages;
+const size = page!.questions.find(({ formName }) => formName === "Size")!;
+const listOf = (formName: string, text: string, ...values: string[]) => ({ ...size, formName, text, options: values.map((value) => ({ key: value, value })) });
+const set = {
+  ...base,
+  questionPages: [{
+    ...page!,
+    questions: [
+      ...page!.questions.map((question) => ({ ...question, text: TEXTS[question.formName ?? ""] ?? question.text })),
+      listOf("TackLimit", "Tack theft limit", "£1,000", "£5,000"),
+      listOf("ToolsLimit", "Limit for tools", "Not required", "£2,000", "£4,000"),
+      listOf("Band", "What is the value of the largest contract?", "£1,000", "£9,000"),
+      listOf("Level", "Level of cover", "None", "Basic", "Full"),
+    ],
+  }, ...others],
+};
+
 const WANTS = test("VetYN", "is", "Yes");
-const BAD = [[WANTS, test("FenceYN", "is", "No")]];
+const NO_FENCE = test("FenceYN", "is", "No");
+const BAD = [[WANTS, NO_FENCE]];
 const declines = (quote: string, more: Partial<GivenResult> = {}) => given(quote, { kind: "decline", authorityLevel: null, reason: "No fence", anyOf: BAD, ...more });
+const refers = (quote: string, more: Partial<GivenResult> = {}) => given(quote, { kind: "refer", authorityLevel: 3, reason: "Head office", anyOf: BAD, ...more });
 
-function open(spec: string, start: string, results: GivenResult[]) {
-  const sections = specSections(spec);
-  const units = matchedUnits(runMatch(sections, { [start]: results }, set), set);
+function open(...results: GivenResult[]) {
+  const sections = specSections(listSpec(...results.map(({ quote }) => quote)));
+  const units = matchedUnits(runMatch(sections, Object.fromEntries(results.map((one) => [`- ${one.quote}`, [one]])), set), set);
   let choices = NO_CHOICES;
   const now = () => buildReview({ units, set, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (text) => text }, choices);
   const groups = () => decisionGroups(now(), () => []).groups;
@@ -29,81 +51,118 @@ function open(spec: string, start: string, results: GivenResult[]) {
     now,
     groups,
     item: () => now().items[0]!,
+    act: (action: ReviewAction) => void (choices = decide(choices, now(), action)),
     choose: (choice: GroupChoice) => void (choices = decideGroup(choices, now(), groups().find(({ kind }) => kind === "one-cover")!, choice)),
-    level: () => void (choices = decide(choices, now(), { do: "level", ids: [now().items[0]!.id], level: 2 })),
+    built: () => now().accepted.rules.map(({ result }) => [result.kind, result.authorityLevel]),
   };
 }
-const inList = (text: string, more: Partial<GivenResult> = {}) => open(listSpec(text), `- ${text}`, [declines(text, more)]);
-const paragraph = (text: string, quote: string, more: Partial<GivenResult> = {}) => open(`## 1. Vet fees\n\n${text}\n`, text.slice(0, 20), [declines(quote, more)]);
 
-describe("a text that stops one cover only", () => {
-  it("never declines the case with no answer, and asks what to do", () => {
-    const { item, groups, now } = inList("Vet fees are not available for a site with no fence");
-    expect(item()).toMatchObject({ kind: "rule", state: "decision", question: "one-cover", open: ["untested", "level"], rule: { result: { kind: "refer", authorityLevel: null, reason: "No fence" } }, can: { action: true } });
-    expect(item().sources[0]!.untested).toBe(ONE_COVER_TEXT);
-    expect(groups().map(({ kind, choices }) => [kind, choices])).toEqual([["one-cover", ["refer-all", "leave-out-all", "decline-all"]], ["level", ["set-level"]]]);
-    expect(now().accepted.rules).toEqual([]);
+describe("a decline that tests that the client wants a cover", () => {
+  it.each(["Vet fees are excluded with no fence", "We do not offer vet fees with no fence", "Decline vet fees with no fence", "No fence and vet fees"])("asks in each wording, and shows as a decline until then: %s", (text) => {
+    const { item, groups, built } = open(declines(text));
+    expect(item()).toMatchObject({ kind: "rule", state: "decision", question: "one-cover", open: ["untested"], rule: { result: { kind: "decline", reason: "No fence" } }, can: { action: true } });
+    expect(groups().map(({ kind, choices }) => [kind, choices])).toEqual([["one-cover", ["refer-all", "leave-out-all", "decline-all"]]]);
+    expect(built()).toEqual([]);
   });
 
   it("is a referral, a decline, or no rule, as the person chooses", () => {
-    const one = inList("Vet fees are not available for a site with no fence");
+    const one = open(declines("Vet fees are excluded with no fence"));
     one.choose("refer-all");
-    one.level();
-    expect(one.now().accepted.rules.map(({ result }) => [result.kind, result.authorityLevel])).toEqual([["refer", 2]]);
+    expect(one.item().open).toEqual(["level"]);
+    one.act({ do: "level", ids: [one.item().id], level: 2 });
+    expect(one.built()).toEqual([["refer", 2]]);
     one.choose("decline-all");
-    expect(one.now().accepted.rules.map(({ result }) => result.kind)).toEqual(["decline"]);
+    expect(one.built()).toEqual([["decline", null]]);
     one.choose("leave-out-all");
     expect(one.item().state).toBe("left-out");
+    one.act({ do: "set-back", id: one.item().id });
+    expect(one.item()).toMatchObject({ open: ["untested"], rule: { result: { kind: "decline" } } });
   });
 
-  it.each([
-    ["the rest goes on", "We need a fence. If there is none, the rest of the quote can go ahead but without vet fees."],
-    ["the other covers go on", "With no fence we take vet fees off. The other covers are not affected."],
-    ["the policy goes on without it", "No fence means that the policy continues without vet fees."],
-    ["only that cover", "With no fence we decline only the vet fees section."],
-  ])("asks when the text says it: %s", (_name, text) => {
-    expect(paragraph(text, text).item().question).toBe("one-cover");
+  it("does not take an accept as the answer", () => {
+    const one = open(declines("Vet fees are excluded with no fence"));
+    one.act({ do: "accept", ids: [one.item().id] });
+    expect(one.item().open).toEqual(["untested"]);
   });
 
-  it("reads the sentence after the quote, and the words of a decline do not hide it", () => {
-    const quote = "Decline a site with no fence for vet fees.";
-    expect(paragraph(`${quote} The remainder of the policy can proceed.`, quote).item().question).toBe("one-cover");
-    expect(paragraph(`${quote} We visit each site one time in the year. The rest of the policy can proceed.`, quote).item().rule!.result.kind).toBe("decline");
+  it.each<UntestedKind>(["underwriter-decision", "acceptance", "process", "exception", "doubt", "missing-fact"])("can be a decline also with a part of the kind %s", (kind) => {
+    const one = open(declines("Vet fees are excluded with no fence", { untested: "The insurer agreed.", untestedKinds: [kind], anyOf: [[WANTS, test("Region", "is", "North")]] }));
+    expect(one.item()).toMatchObject({ question: "one-cover", can: { action: true } });
+    one.act({ do: "action", ids: [one.item().id], action: "decline" });
+    expect(one.built()).toEqual([["decline", null]]);
   });
 
-  it.each(["isn't available", "is not offered", "cannot be included", "is only available"])("knows the words of a cover that nobody can have: %s", (words) => {
-    expect(inList(`The vet cover ${words} at such a site`).item().question).toBe("one-cover");
-  });
-
-  it("asks for each row of a table too", () => {
-    const row = "| Vet fees with no fence | We can't include vet fees. The rest of the quote is not affected. |";
-    const { item } = open(`## 1. Checks\n\n| What | Result |\n| --- | --- |\n${row}\n`, "| Vet fees", [declines("Vet fees with no fence")]);
-    expect(item().question).toBe("one-cover");
+  it("still asks for the missing fact of a rule that is too wide, and the person must also choose the action", () => {
+    const one = open(declines("Vet fees are excluded for a site near water", { anyOf: [[WANTS]], untested: "The site is near water.", untestedKinds: ["missing-fact"] }));
+    expect(one.item()).toMatchObject({ question: "too-wide", can: { action: true, question: true } });
+    expect(one.groups().map(({ kind }) => kind)).toEqual([]);
+    one.act({ do: "accept", ids: [one.item().id] });
+    expect(one.item().open).toEqual(["untested"]);
+    one.act({ do: "action", ids: [one.item().id], action: "decline" });
+    expect(one.built()).toEqual([["decline", null]]);
   });
 });
 
-describe("a text that declines the case", () => {
+describe("beside a referral for the same answers", () => {
+  const start = () => open(declines("Vet fees are excluded with no fence"), refers("Vet fees with no fence go to the head office"));
+
+  it("stays a decline, and the person chooses one of the two", () => {
+    const { now, built } = start();
+    expect(now().items.map(({ rule }) => rule!.result.kind)).toEqual(["decline", "refer"]);
+    expect(now().items[0]!.open).toEqual(["pair", "untested"]);
+    expect(now().pairs).toMatchObject([{ kind: "conflict", isOpen: true }]);
+    expect(built()).toEqual([]);
+  });
+
+  it("goes with the referral only after the person chooses to refer", () => {
+    const { now, act, built } = start();
+    act({ do: "action", ids: [now().items[0]!.id], action: "refer" });
+    expect(now().items).toHaveLength(1);
+    expect(built()).toEqual([["refer", 3]]);
+  });
+
+  it("still asks about the cover when the person keeps the decline", () => {
+    const { now, act } = start();
+    act({ do: "pair", pairId: now().pairs[0]!.id, keep: now().items[0]!.id });
+    expect(now().items.map((one) => one.open)).toEqual([["untested"], []]);
+  });
+});
+
+describe("a decline with no such test", () => {
   it.each([
-    ["says it", "Decline vet fees with no fence"],
-    ["says that nothing goes on", "Vet fees with no fence: the rest of the quote cannot go ahead"],
-    ["says that there are no terms", "We cannot offer terms for vet fees with no fence"],
-    ["gives no action, and only the facts", "Vet fees with no fence"],
-  ])("stays a decline when it %s", (_name, text) => {
-    expect(inList(text).item()).toMatchObject({ state: "built", rule: { result: { kind: "decline" } } });
-  });
-
-  it("stays a decline in a section about declines", () => {
-    const { item } = open("## 1. What we decline\n\n- Vet fees are not available with no fence\n", "- Vet fees", [declines("Vet fees are not available with no fence")]);
-    expect(item()).toMatchObject({ state: "built", rule: { result: { kind: "decline" } } });
-  });
-
-  it("stays a decline when no condition says that the client wants a cover", () => {
-    expect(inList("Not available with no fence", { anyOf: [[test("FenceYN", "is", "No")]] }).item()).toMatchObject({ state: "built", rule: { result: { kind: "decline" } } });
+    ["the text names a cover, and no condition tests it", "Vet fees are not available with no fence", [[NO_FENCE]]],
+    ["a yes is about a fact", "Explosives with no fence", [[test("LicenceYN", "is", "Yes"), NO_FENCE]]],
+    ["the client does not want the cover", "No vet fees", [[test("VetYN", "is", "No"), NO_FENCE]]],
+    ["one of its entries has no cover", "Vet fees with no fence, or no alarm", [[WANTS, NO_FENCE], [test("AlarmYN", "is", "No")]]],
+  ])("stays a decline with no question when %s", (_name, text, anyOf) => {
+    expect(open(declines(text, { anyOf })).item()).toMatchObject({ state: "built", rule: { result: { kind: "decline" } } });
   });
 
   it("does not change a referral or a warning", () => {
-    const text = "Vet fees are not available for a site with no fence";
-    expect(inList(text, { kind: "refer", authorityLevel: 3 }).item()).toMatchObject({ state: "built", rule: { result: { kind: "refer", authorityLevel: 3 } } });
-    expect(inList(text, { kind: "warning" }).item().kind).toBe("warning");
+    expect(open(refers("Vet fees with no fence")).item()).toMatchObject({ state: "built", rule: { result: { kind: "refer", authorityLevel: 3 } } });
+    expect(open(declines("Vet fees with no fence", { kind: "warning" })).item().kind).toBe("warning");
+  });
+});
+
+describe("the conditions that say that the client wants a cover", () => {
+  const isWanted = wantedCoverFinder(set);
+  const of = (question: string, operator: RuleTest["operator"], testValue: string) => isWanted({ measure: "answer", question, column: null, operator, testValue });
+  it.each([
+    ["a question for a cover", "VetYN", "Equal_To", "Yes", true],
+    ["any answer but no", "VetYN", "Not_Equal_To", "No", true],
+    ["no", "VetYN", "Equal_To", "No", false],
+    ["a name with a limit of its own", "InsuredYN", "Equal_To", "Yes", true],
+    ["a chosen limit", "ToolsLimit", "Equal_To", "£4,000", true],
+    ["no limit", "ToolsLimit", "Equal_To", "Not required", false],
+    ["any limit", "ToolsLimit", "Not_Equal_To", "Not required", true],
+    ["a level of cover", "Level", "Equal_To", "Full", true],
+    ["no level of cover", "Level", "Equal_To", "None", false],
+    ["a question that shows only with the cover", "Dogs", "Greater_Than", "5", true],
+    ["an amount that is no limit", "Band", "Equal_To", "£9,000", false],
+    ["a fact", "LicenceYN", "Equal_To", "Yes", false],
+    ["the past", "TruthYN", "Equal_To", "Yes", false],
+    ["another question", "Region", "Equal_To", "North", false],
+  ] as const)("%s", (_name, question, operator, value, expected) => {
+    expect(of(question, operator, value)).toBe(expected);
   });
 });

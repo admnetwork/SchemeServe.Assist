@@ -6,6 +6,7 @@ import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { checksOf, conditionRecords, conditionsOf, newFailures, withoutEmptyPages, type BuiltItem, type SectionState, type SpecBuild } from "./spec-build";
 import type { Checklist, ChecklistItem } from "./spec-checklist";
 import { NO_QUESTION, boxFieldsOf, compareBuild, matchesOf, type Match } from "./spec-compare";
+import { ASKS_A_FACT, ASKS_FOR_IT, COVER_WORDS, NOT_A_CHOICE, asksForCover, isYesNo } from "./spec-cover-words";
 import { coverPlaces, placeOfTitle, type CoverPlace } from "./spec-cover-places";
 import { resolveCondition } from "./spec-condition-text";
 import { testedAnswers, withConditions, type AskedCondition, type ConditionRecord } from "./spec-conditions";
@@ -75,13 +76,6 @@ const isYes = (answer: string) => ["yes", "ticked", "checked"].includes(plainWor
 
 const isMultiPage = ({ controlType }: Question) => parseControlType(controlType) === "MultiPage";
 
-function isYesNo({ controlType, options }: Pick<Question | TableColumn, "controlType" | "options">): boolean {
-  const type = parseControlType(controlType);
-  if (type === "YesNo" || type === "YesNoDropDown" || type === "CheckBox") return true;
-  const answers = (options ?? []).map(({ value }) => plainWords(value ?? "")).filter((answer) => answer !== "");
-  return (type === "Radio" || type === "DropDown") && answers.length === 2 && answers.includes("yes") && answers.includes("no");
-}
-
 const AMOUNT_WORDS = /\bsums? (?:to be )?insured\b|\bvalues?\b|\blimits?\b|\bindemnity\b|\bamount (?:insured|of cover|to insure)\b|\bcover amount\b|\b(?:rebuild(?:ing)?|reinstatement|replacement) costs?\b/;
 
 // A sum insured, a value, or a limit. The amount of a claim is not the amount of a cover.
@@ -98,7 +92,6 @@ const isOtherMoney = ({ controlType, text }: Pick<Question | TableColumn, "contr
 
 // Evidence that a question is a cover: its own words, the title of its section, or the subject that it shares with the amount,
 // such as "Hull" and "Hull sum insured". "Is the proposer VAT registered?" is not a cover, also when a value depends on it.
-const COVER_WORDS = /\b(?:cover(?:s|ed|age)?|to be insured|insure)\b/;
 const AMOUNT_ONLY = new Set(["sum", "value", "limit", "indemnity", "amount", "total", "cost", "rebuild", "rebuilding", "reinstatement", "replacement"]);
 function isCover(texts: readonly string[], title: string, amount: string | null): boolean {
   const shared = [...subjectOf(amount ?? "")].filter((word) => !AMOUNT_ONLY.has(word));
@@ -109,26 +102,12 @@ function isCover(texts: readonly string[], title: string, amount: string | null)
   return isShared || [...texts, title].some(hasWords);
 }
 
-// A question about the past, or a declaration, can have the word "cover" and choose none: "Has cover been declined before?".
-const NOT_A_CHOICE = /\b(?:previous(?:ly)?|before|declined|cancell?ed|refused|voided|accepts?|agrees?|confirms?|understands?)\b/;
-const ASKS_FOR_IT = /\b(?:required?|wanted|want|needed|need|included?|selected)\b/;
-// "Legal expenses" with the answers yes and no is only a name. A question about a fact starts with one of these words.
-const ASKS_A_FACT = /^(?:is|are|has|have|had|do|does|did|was|were|will|can|any|how|what|which|when|where|the)\b/;
 // Evidence that a question that a model read chooses a cover. A question such as "Legal expenses required?" or "Legal expenses" has no word for a cover, so it also
 // counts when the list of its section has a cover beside it. amount is an amount that depends on it.
 function choosesCover(texts: readonly string[], beside: readonly string[], amount: string | null): boolean {
   if (texts.some((text) => NOT_A_CHOICE.test(plainWords(text)))) return false;
   const isCoverBeside = beside.some((text) => COVER_WORDS.test(plainWords(text)) && !NOT_A_CHOICE.test(plainWords(text)));
   return isCover(texts, "", amount) || (isCoverBeside && texts.some((text) => ASKS_FOR_IT.test(plainWords(text)) || !ASKS_A_FACT.test(plainWords(text))));
-}
-
-// The same for a question that stays with the policy. It is more strict, because its line is closed. A question about a fact, such as "Is cover in
-// place with another insurer?", chooses no cover.
-function asksForCover(texts: readonly string[], beside: readonly string[]): boolean {
-  const words = texts.map(plainWords);
-  const hasCover = (text: string) => COVER_WORDS.test(text) && !NOT_A_CHOICE.test(text);
-  if (words.some((text) => NOT_A_CHOICE.test(text))) return false;
-  return words.some((text) => (ASKS_FOR_IT.test(text) ? hasCover(text) || beside.some((other) => hasCover(plainWords(other))) : hasCover(text) && !ASKS_A_FACT.test(text)));
 }
 
 // totals has the extra totals of the policy (spec-totals.ts). They have a line of their own.

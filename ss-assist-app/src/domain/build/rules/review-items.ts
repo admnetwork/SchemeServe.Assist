@@ -38,7 +38,7 @@ export type NotBuiltReason = "refused" | "no-record" | "fault" | "waiting" | "fa
 // - isUnnamed: true for a trigger whose text names no endorsement. When it is covered, Assist took the endorsement of the item because of the
 //   conditions, so the view must say so.
 // - lacksAction: the text does not say to refer or to decline. Then the kind of the rule can be the choice of the person.
-// - isOneCover: the text stops one cover only, and SchemeServe cannot do that (one-cover.ts). Its lacksAction is also true.
+// - isOneCover: the model gave a decline, and the text can stop only one cover (one-cover.ts). The person chooses the action, as for lacksAction.
 // - asksDate: a condition has an age or a period, and the text does not say up to which date it counts.
 // - amounts: the amounts of the rule that fit two or more questions, because the text does not say which one it means. chosenAmounts: the
 //   questions that the person chose for them, without a question that is not in the set now.
@@ -194,7 +194,7 @@ export function draftsOf({ units, set, endorsements, sections, pictures, toPlain
   });
   const found = sourcesOf(units);
   // The compare gives a source the action that the person chose. The key keeps the result of the model.
-  const given = new Map(found.map(({ id, result }) => [id, { key: keyOf(id, result), lacksAction: result.kind === "refer" && result.untestedKinds.includes("doubt"), asksDate: result.rules.flat().some(({ measuredAt }) => measuredAt === "not-said") }]));
+  const given = new Map(found.map(({ id, result }) => [id, { key: keyOf(id, result), lacksAction: result.kind === "refer" && result.untestedKinds.includes("doubt"), isOneCover: result.isOneCover === true, asksDate: result.rules.flat().some(({ measuredAt }) => measuredAt === "not-said") }]));
   const keyOfResult = ({ id }: ItemSource) => given.get(id)!.key;
   const resultSource = (source: ItemSource, more: Partial<ReviewSource> = {}) =>
     sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { key: keyOfResult(source), quote: source.quote, reference: source.reference, untested: source.result.untested, untestedKinds: source.result.untestedKinds, reason: source.result.reason, authorityLevel: source.result.authorityLevel, ...amountsBy.get(source.id)!, isUnnamed: isUnnamed(source.result) || source.isNamedByPerson === true, lacksAction: given.get(source.id)!.lacksAction, isOneCover: source.result.isOneCover === true, asksDate: given.get(source.id)!.asksDate, proposed: source.proposed ?? null, doubtful: source.doubtful ?? [], ...more });
@@ -208,7 +208,7 @@ export function draftsOf({ units, set, endorsements, sections, pictures, toPlain
   }));
   const actions = new Map(found.flatMap((source) => {
     const action = choiceOf(source)?.action;
-    return action === undefined || !given.get(source.id)!.lacksAction ? [] : [[source.id, action] as const];
+    return action === undefined || !(given.get(source.id)!.lacksAction || given.get(source.id)!.isOneCover) ? [] : [[source.id, action] as const];
   }));
   const measuredAt = new Map(found.flatMap((source) => {
     const at = choiceOf(source)?.measuredAt;

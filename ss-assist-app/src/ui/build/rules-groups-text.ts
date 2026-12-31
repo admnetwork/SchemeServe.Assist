@@ -34,9 +34,9 @@ const KINDS: Record<GroupKind, Words> = {
     name: "texts with no action",
   },
   "one-cover": {
-    title: (count) => `${plural(count, "text", "texts")} ${count === 1 ? "stops" : "stop"} only one cover, and not the case. What do you do?`,
-    note: "SchemeServe has no rule that stops one cover. Until you choose, each one shows as a referral: an underwriter then takes the cover off, and the case can go on. A decline stops the whole case. If you leave a text out, SchemeServe can give a price with this cover.",
-    name: "texts that stop one cover",
+    title: (count) => `${plural(count, "decline applies", "declines apply")} only when the client wants a cover. ${count === 1 ? "Does it" : "Do they"} stop the cover, or the whole case?`,
+    note: "Read each text. If it stops the whole case, decline. SchemeServe has no rule that stops only the cover. If the text stops only the cover, you can refer: an underwriter then takes the cover off, and the case can go on. A referral is weaker than a decline, because an underwriter can accept the case. If you leave a text out, SchemeServe can give a price with this cover.",
+    name: "declines for a client who wants a cover",
   },
   exception: {
     title: (count) => `${rules(count)} ${count === 1 ? "has" : "have"} an exception that no question tests. Do you build ${count === 1 ? "it without the exception" : "them without it"}?`,
@@ -104,8 +104,8 @@ const KINDS: Record<GroupKind, Words> = {
 const some = (count: number, all: number) => (count === all ? "all" : `${count} of the ${all}`);
 const CHOICES: Record<Exclude<GroupAnswer, "set-level" | "set-question">, (kind: GroupKind, count: number, all: number) => string> = {
   "build-all": (kind, count, all) => `Build ${some(count, all)}${kind === "exception" ? " without the exception" : kind === "partly-tested" ? " as they are" : ""}`,
-  "refer-all": (_kind, count, all) => `Refer ${some(count, all)}`,
-  "decline-all": (_kind, count, all) => `Decline ${some(count, all)}`,
+  "refer-all": (kind, count, all) => `Refer ${some(count, all)}${kind === "one-cover" ? ", and decline none of them" : ""}`,
+  "decline-all": (kind, count, all) => `Decline ${kind === "one-cover" ? "the whole case for " : ""}${some(count, all)}`,
   "leave-out-all": (_kind, count, all) => `Leave ${some(count, all)} out`,
   "keep-all": (_kind, count, all) => `Keep ${some(count, all)}`,
   "at-start-all": (_kind, count, all) => `Use the start of the policy for ${some(count, all)}`,
@@ -141,6 +141,8 @@ export const GROUP_TEXT = {
     ];
     return parts.length === 0 ? "" : `Your answer: ${parts.join(", ")}.`;
   },
+  // The specification declines these, and the list below has each one.
+  weaker: (count: number) => `You made ${plural(count, "decline", "declines")} of the specification weaker. Each such case now goes to an underwriter. The rules below that refer are these ones.`,
   // The members that a choice of an action does not change.
   noCondition: (count: number) => `Assist cannot build ${rules(count)}, because ${count === 1 ? "it has" : "they have"} no condition. ${count === 1 ? "It stays open until you leave it" : "They stay open until you leave them"} out.`,
   notAll: (count: number) => `“Refer” and “Decline” do not change ${rules(count)}, because no question tests a part of ${count === 1 ? "its text" : "their texts"}. The rule would then apply to too many cases. To build ${count === 1 ? "it" : "one"}, use “Decide each rule”.`,

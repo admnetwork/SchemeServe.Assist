@@ -97,10 +97,11 @@ export const RulesReviewItem = memo(
           .filter((one) => one !== reason && one !== "pair")
           .map((one) => (
             <p key={one} className="rule-question">
-              {one === "untested" && row.question === "always" ? RULES_TEXT.always : one === "untested" && row.question === "sum" ? sumText(row) : one === "untested" && isOnlyRows(row) && row.can.accept && !row.can.action ? RULES_TEXT.rowsOrAll : one === "levels" ? RULES_TEXT.levels(rule?.levels ?? []) : one === "record" && row.can.wording ? RULES_TEXT.noWording : one === "untested" && row.can.action ? (row.question === "one-cover" ? RULES_TEXT.oneCover : RULES_TEXT.noAction) : one === "untested" && !row.can.accept ? RULES_TEXT.untestedOnly : one === "untested" && row.question === "too-wide" ? RULES_TEXT.tooWide[rule?.result.kind === "decline" ? "decline" : "refer"] : RULES_TEXT.why[one]}
+              {one === "untested" && row.question === "always" ? RULES_TEXT.always : one === "untested" && row.question === "sum" ? sumText(row) : one === "untested" && isOnlyRows(row) && row.can.accept && !row.can.action ? RULES_TEXT.rowsOrAll : one === "levels" ? RULES_TEXT.levels(rule?.levels ?? []) : one === "record" && row.can.wording ? RULES_TEXT.noWording : one === "untested" && row.can.action ? (row.question === "one-cover" ? RULES_TEXT.oneCover : row.question === "too-wide" ? RULES_TEXT.tooWide[rule?.result.kind === "decline" ? "decline" : "refer"] : RULES_TEXT.noAction) : one === "untested" && !row.can.accept ? RULES_TEXT.untestedOnly : one === "untested" && row.question === "too-wide" ? RULES_TEXT.tooWide[rule?.result.kind === "decline" ? "decline" : "refer"] : RULES_TEXT.why[one]}
             </p>
           ))}
         {row.question !== "sum" && open.includes("untested") && sumText(row) !== null && <p className="rule-question">{sumText(row)}</p>}
+        {row.question === "too-wide" && row.can.action && open.includes("untested") && <p className="rule-question">{RULES_TEXT.oneCover}</p>}
         <WarningQuestionLine row={row} label={label} context={context} />
         {row.can.action && open.includes("untested") && !testsAll(row) && <Note>{RULES_TEXT.declineTooMany}</Note>}
         {row.isDefault && <Note>{GROUP_TEXT.isDefault}</Note>}
@@ -119,6 +120,7 @@ export const RulesReviewItem = memo(
             <AssistSays text={text} />
           </div>
         ))}
+        {rule?.noRoom?.map((one) => <Note key={one}>{RULES_TEXT.noRoom(one)}</Note>)}
         {isBroken && <Note>{RULES_TEXT.broken}</Note>}
         {reason !== null && <Note>{RULES_TEXT.notBuilt[reason]}</Note>}
         {refused !== undefined && <Lines texts={refused.reasons} />}
@@ -144,7 +146,7 @@ export const RulesReviewItem = memo(
         )}
         {points > 0 && !isOpen && <Note>{RULES_TEXT.toCheck(points)}</Note>}
         {state === "left-out" && !choice.isLeftOut && <Note>{isText ? RULES_TEXT.wasRead : RULES_TEXT.lostPair}</Note>}
-        {state !== "left-out" && choice.isAccepted && <Note>{choice.action === undefined ? RULES_TEXT.accepted : (row.question === "one-cover" ? RULES_TEXT.choseOneCover : RULES_TEXT.chose)[choice.action]}</Note>}
+        {state !== "left-out" && choice.isAccepted && <Note>{choice.action === undefined ? RULES_TEXT.accepted : (sources.some(({ decides, isOneCover }) => decides && isOneCover) ? RULES_TEXT.choseOneCover : RULES_TEXT.chose)[choice.action]}</Note>}
         <Actions row={row} label={label} context={context}>
           {!isText && (
             <button type="button" className="small-button" aria-expanded={isOpen} aria-controls={isOpen ? detailsId : undefined} aria-label={`${RULES_TEXT.details(isOpen)}: ${label}`} onClick={() => setOpen(!isOpen)}>
