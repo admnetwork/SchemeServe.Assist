@@ -87,8 +87,8 @@ const EACH_ALONE = /^(Each one alone|Accept the number, for each answer alone)/;
 // "Together with" joins two facts, and "sum insured" is no sum of two answers.
 const SUM = /\b(total(s|led|ling)?|together(?!\s+with\b)|altogether|combined|aggregated?|cumulative|added|adds?\s+up|sum\s+of)\b/i;
 
-// The answer to a question about bands that chooses no price.
-export const REFER_COVER = "Refer each case with this cover";
+// The answer to a question about bands that chooses no price. It can be for one type of quote only.
+export const REFER_COVER = /^Refer each (case|adjustment|renewal) with this cover$/;
 
 const answersOf = (buttons: readonly PageButton[]) => buttons.filter(({ name, isToggle }) => !isToggle && !NO_ANSWER.test(name));
 const pressOf = (decision: PageDecision, button: PageButton | undefined): Move | undefined => button && { decision, words: button.name, press: { index: button.index, name: button.name } };
@@ -238,7 +238,7 @@ function answerFor(decision: PageDecision, policy: PolicyName, memory: Memory): 
   const each = decision.buttons.find(({ name, isToggle, isOpen, isOff }) => isToggle && !isOpen && !isOff && name.startsWith("Decide each rule"));
   const amount = amountMove(decision, () => each && { ...pressOf(decision, each)!, opens: true });
   if (amount !== undefined) return amount === "wait" ? undefined : amount;
-  const referCover = decision.buttons.find(({ name, isOff }) => name === REFER_COVER && !isOff);
+  const referCover = decision.buttons.find(({ name, isOff }) => REFER_COVER.test(name) && !isOff);
   if (referCover !== undefined) return { ...pressOf(decision, referCover)!, losesPart: true };
   const careful = policy === "careful" ? carefulMove(decision, memory) : undefined;
   if (careful === "wait") return undefined;
