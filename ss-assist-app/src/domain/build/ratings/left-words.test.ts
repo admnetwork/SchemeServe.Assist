@@ -112,6 +112,24 @@ describe("The words around a price", () => {
 
   it("ask about the title of the section, one time", () => expect(blocking({ "## 3.": "## 3. Premiums for taxis" })).toMatchObject([{ label: GROUP, texts: [{ text: "3. Premiums for taxis" }] }]));
 
+  it.each([
+    ["a title and a header of the scheme", { "## 2.": "## 2. Road liability overview", "| Limit": "| Limit | Default premium of the scheme item |" }],
+    ["a header with the basis", { "| Limit": "| Limit | Cover rating basis |" }],
+    ["a title and a line that only introduces rules", { "## 3.": "## 3. Rating Requirements\n\nDefault rules for the scheme:" }],
+  ])("ask nothing when each word is general in a heading: %s", (_, lines) => expect(blocking(lines as Record<string, string>)).toEqual([]));
+
+  it.each([
+    ["the sentence of a price", { "- Breakdown": "- Breakdown costs £48 for the policy by default" }, ["default"]],
+    ["the sentence of a price with a basis", { "- Breakdown": "- Breakdown costs £48 for the policy on a scheme basis" }, ["scheme", "basis"]],
+    ["a title with another word", { "## 3.": "## 3. Default rating for taxis" }, ["taxis"]],
+    ["a line with another word", { "## 3.": "## 3. Premiums\n\nDefault rules for taxis:" }, ["taxis"]],
+    ["a line that is a sentence", { "## 3.": "## 3. Premiums\n\nThe scheme has default premiums." }, ["scheme", "default"]],
+  ])("still ask about these words in %s", (_, lines, words) => {
+    const open = blocking(lines as Record<string, string>);
+    expect(open.map(({ label }) => label)).toEqual([GROUP]);
+    expect(open[0]!.texts![0]!.words).toEqual(expect.arrayContaining(words));
+  });
+
   it("are beside each price", () => {
     const { spec } = garage(set, null, { "## 3.": "## 3. Premiums\n\nFor taxis:" });
     expect(spec.items.map(({ label, around }) => [label, around])).toEqual(expect.arrayContaining([["Breakdown", ["For taxis:"]], ["Policy fee", ["For taxis:"]], ["Road liability", undefined]]));
