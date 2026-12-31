@@ -11,6 +11,7 @@ import { sessionLog } from "../client/session-log";
 import type { Issue, Proposal, Source } from "../domain/proposal";
 import {
   bulkCheckOffReason,
+  editConfirmOffReason,
   getQuoteOffReason,
   isBuildHeld,
   isCompareOff,
@@ -509,8 +510,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   // An import run waits for the lock of the browser before its Confirm starts. importRun.running covers that wait.
   // An endorsement load waits for the lock of the browser too (endorsementWriter.running).
   // The rules for "off" are in src/jobs/off.ts. The page gives the facts, in three steps, because the later hooks need the
-  // first answers. These reasons are not in that module yet: what blocks the Confirm of a scheme
-  // edit (waitReason, slice 19 Task 20), and what blocks the chat and the microphone (Task 21).
+  // first answers. These reasons are not in that module yet: what blocks the chat and the microphone (slice 19 Task 21).
   const runFacts = {
     editBusy: edit.busy,
     confirming: confirmer.running,
@@ -1916,28 +1916,17 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
           });
         }
       : undefined;
-    // One run at a time. A proposal from an older base would undo a later save.
-    // A save with an unknown outcome retires its base, so no proposal from it can race that save.
-    // The notes step replaces the table that a save of the note editor also replaces.
     const movesNotes = shownProposal.change.steps.some((step) => step.operation === "notes.move");
     const noteDecision = edit.noteDecision(proposalId);
-    const waitReason = bulkCheck.running
-      ? BULK_TEXT.wait
-      : confirmer.running
-        ? SAVE_TEXT.wait
-        : !onConfirm
-          ? undefined
-          : edit.isRetired(proposalId)
-            ? SAVE_TEXT.reload
-            : !edit.isCurrent(proposalId)
-              ? SAVE_TEXT.olderBase
-              : edit.isBlockedByWrite(proposalId) || resume.continuing
-                ? WRITE_RESUME_TEXT.blocked
-                : noteDecision && !noteDecision.isDecided
-                  ? MOVE_NOTES_TEXT.decide
-                  : movesNotes && notes.isSaving
-                    ? MOVE_NOTES_TEXT.noteSaves
-                    : undefined;
+    const waitReason = editConfirmOffReason({
+      ...offFacts,
+      canApply: onConfirm !== undefined,
+      retired: edit.isRetired(proposalId),
+      current: edit.isCurrent(proposalId),
+      writeWaits: edit.isBlockedByWrite(proposalId),
+      notesUndecided: noteDecision !== undefined && !noteDecision.isDecided,
+      movesNotes,
+    });
     // After the save passed its read-back, the person can write the reason (slice 13 Task 29). The run saves the set in step 1.
     const ran = confirmer.runs.get(proposalId);
     // While the move of the notes waits, the note is still on the old system id, and a new note would stop the move.

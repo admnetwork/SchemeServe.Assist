@@ -29,9 +29,9 @@ export const SAVE_TEXT = {
   timeout: "SchemeServe did not answer within 2 minutes. SchemeServe may have saved the set. Load the scheme again to see the saved set.",
   matches: "SchemeServe saved the set. The read-back matches the new set.",
   differs: "SchemeServe saved the set, but the read-back does not match the new set. Each difference is in the table below.",
-  olderBase: "This proposal starts from an earlier load of the scheme. Send the request again.",
+  olderBase: OFF_TEXT.editOlderBase,
   wait: OFF_TEXT.confirmRuns,
-  reload: "Load the scheme again before a new save.",
+  reload: OFF_TEXT.editReload,
   unknownField: "SchemeServe sent a field that Assist does not know, so Assist does not save, to keep that field.",
   // Slice 15 Task 13, review O1: the Disabled flag gives the place of Publish in a system id change.
   visibilityChanged: "The visibility of the scheme changed after the open. Open the scheme again, then send the request again. Nothing was saved.",

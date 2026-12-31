@@ -12,6 +12,7 @@ import { ratingStep } from "./rating-step";
 import { ruleStep } from "./rule-step";
 import { createEditLock, publishStep } from "./save-step";
 import { textStep } from "./text-step";
+import { OFF_TEXT } from "../off";
 import { RUNNER_TEXT, type StepOutcome } from "../useConfirm";
 
 // The continue of a write that stopped, slice 15 Task 12. Plan: docs/specs/doing/slice-15-system-id-change-plan.md,
@@ -50,7 +51,7 @@ export const WRITE_RESUME_TEXT = {
   leftNotes: "you left the notes as they are. The notes did not move to the new system ids.",
   finishedNoNotes: "Assist finished the write. The notes did not move to the new system ids, because you left them as they are. Each other step is done.",
   finished: "Assist finished the write. Each step is done.",
-  blocked: "A write of this scheme did not finish. Continue it or dismiss it before a new write.",
+  blocked: OFF_TEXT.writeWaits,
   savedChanged: "The saved set changed after step 1, so Assist did not publish it. Check the saved set in SchemeServe.",
   unknownField: "The saved set has a field that Assist does not know, so Assist did not publish it.",
   saveCheck: "SchemeServe may have saved the set. Continue reads the saved set first and compares it with the set of your proposal.",

@@ -1,6 +1,7 @@
 import type { ApiClient } from "../../client/api";
 import type { RecordResult, RecordWrite } from "../../domain/change/write-steps";
 import { applyNoteMoves, type NoteMove } from "../../domain/notes/move";
+import { OFF_TEXT } from "../off";
 import type { StepOutcome } from "../useConfirm";
 import { changeNotes, SAVE_NOTE_TEXT, type NotesFile } from "./save-note";
 
@@ -27,14 +28,14 @@ export const MOVE_NOTES_TEXT = {
   askMaster: "Ask a user of the master account to make this change, or continue without the notes.",
   choice: "You can leave the notes as they are, or you can choose another system id. To choose another system id, do not confirm. Send the request again with that system id.",
   leave: "Leave the notes as they are when I confirm",
-  decide: "Decide about the notes first.",
+  decide: OFF_TEXT.notesUndecided,
   fileTitle: (schemeId: number, n: number, of: number) => (of === 1 ? `File of the notes, scheme ${schemeId}` : `File ${n} of ${of} of the notes, scheme ${schemeId}`),
   fileUse:
     "SchemeServe can have other notes than Assist sent. The file has all notes as Assist sent them. Use it to find the text of a missing note. Do not import the whole file, because it can remove a newer note.",
   fileClose: "Throw away the file",
   // The note editor, while the move is not done.
   finishFirst: "A write of this scheme did not move the notes yet. Continue it, leave its notes as they are, or dismiss it. Then save this note.",
-  noteSaves: "Assist saves a note now. Wait for the result.",
+  noteSaves: OFF_TEXT.noteSaves,
 } as const;
 
 type MoveNotesInput = {

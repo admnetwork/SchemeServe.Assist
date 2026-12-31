@@ -54,6 +54,11 @@ export const OFF_TEXT = {
   confirmRuns: "Assist is applying another change. Wait for it to finish.",
   quoteConfirmed: "You confirmed this already.",
   quoteOutdated: "The scheme changed after the check",
+  editReload: "Load the scheme again before a new save.",
+  editOlderBase: "This proposal starts from an earlier load of the scheme. Send the request again.",
+  writeWaits: "A write of this scheme did not finish. Continue it or dismiss it before a new write.",
+  notesUndecided: "Decide about the notes first.",
+  noteSaves: "Assist saves a note now. Wait for the result.",
   endorsementTyped: "A form has text that you did not use. Use it, or press Cancel in the form.",
 } as const;
 
@@ -191,6 +196,33 @@ export function statusOutdatedReason({ replaced, readAgain }: Readonly<{ replace
 export function statusConfirmOffReason({ outdated, ...facts }: Readonly<{ outdated: string | undefined }> & Facts<"bulkChecking" | "confirming">): string | undefined {
   if (facts.bulkChecking) return OFF_TEXT.bulkRuns;
   return facts.confirming ? OFF_TEXT.confirmRuns : outdated;
+}
+
+// What the proposal of a scheme edit gives for its Confirm. canApply: it has steps, in a session that can write.
+export type EditConfirmFacts = Readonly<{
+  canApply: boolean;
+  // A save with an unknown outcome retired the base of the proposal, so no proposal from it can race that save.
+  retired: boolean;
+  // The proposal starts from the open base. A proposal from an older base would undo a later save.
+  current: boolean;
+  // The scheme has a write that did not finish.
+  writeWaits: boolean;
+  // The notes of the scheme need a decision that the person did not make.
+  notesUndecided: boolean;
+  // The proposal has the notes step. It replaces the table that a save of the note editor also replaces.
+  movesNotes: boolean;
+}>;
+
+// The Confirm of a scheme edit. One run goes at a time. The first reason counts.
+export function editConfirmOffReason(facts: EditConfirmFacts & Facts<"bulkChecking" | "confirming" | "resuming" | "noteSaving">): string | undefined {
+  if (facts.bulkChecking) return OFF_TEXT.bulkRuns;
+  if (facts.confirming) return OFF_TEXT.confirmRuns;
+  if (!facts.canApply) return undefined;
+  if (facts.retired) return OFF_TEXT.editReload;
+  if (!facts.current) return OFF_TEXT.editOlderBase;
+  if (facts.writeWaits || facts.resuming) return OFF_TEXT.writeWaits;
+  if (facts.notesUndecided) return OFF_TEXT.notesUndecided;
+  return facts.movesNotes && facts.noteSaving ? OFF_TEXT.noteSaves : undefined;
 }
 
 // The Confirm of a quote, an adjustment, or a renewal. finished: the run of the confirmed proposal ended. issues are those of validateProposal. The first reason counts.
