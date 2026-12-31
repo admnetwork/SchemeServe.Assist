@@ -1,8 +1,8 @@
 import { useId, useState, type ReactNode } from "react";
 import type { ReviewPair } from "../../domain/build/rules/review";
-import { isBroken, nameOf, PAGE_ROWS, type Entry, type Group, type Row, type Seen } from "./rules-review-list";
+import { isBroken, openCount, PAGE_ROWS, type Entry, type Group, type Row, type Seen } from "./rules-review-list";
 import { RULES_TEXT } from "./rules-review-text";
-import { RulesReviewItem, type ItemContext } from "./RulesReviewItem";
+import { RulesReviewItem, UnitText, type ItemContext } from "./RulesReviewItem";
 import type { RulesReview } from "./useRulesReview";
 
 // The lists of the review of the rules (slice 18 Task 8b). A closed list has no rows in the page, and an open one shows its first part.
@@ -14,10 +14,11 @@ function useOpen(startsOpen: boolean) {
   return { isOpen, toggle: () => setOpen(!isOpen) };
 }
 
-function Head({ title, count, isOpen, listId, onToggle }: { title: string; count: number; isOpen: boolean; listId: string; onToggle: () => void }) {
+// open: the decisions of the list that are open. A closed list must show them too.
+function Head({ title, count, open = 0, isOpen, listId, onToggle }: { title: string; count: number; open?: number; isOpen: boolean; listId: string; onToggle: () => void }) {
   return (
     <div className="export-row">
-      <h3 className="export-card__label">{`${title} (${count})`}</h3>
+      <h3 className="export-card__label">{RULES_TEXT.heading(title, count, open)}</h3>
       <button type="button" className="small-button" aria-expanded={isOpen} aria-controls={isOpen ? listId : undefined} aria-label={RULES_TEXT.openGroup(title, isOpen)} onClick={onToggle}>
         {isOpen ? "Close" : "Open"}
       </button>
@@ -34,21 +35,22 @@ const More = ({ left, onMore }: { left: number; onMore: () => void }) =>
     </div>
   );
 
-type GroupProps = { group: Group; startsOpen: boolean; seen: Seen; context: ItemContext; onMore: (first: Row | undefined) => void };
+// labels has the name of each item (namesOf).
+type GroupProps = { group: Group; startsOpen: boolean; seen: Seen; labels: ReadonlyMap<string, string>; context: ItemContext; onMore: (first: Row | undefined) => void };
 
-export function RulesReviewGroup({ group: { id, entries, count }, startsOpen, seen, context, onMore }: GroupProps) {
+export function RulesReviewGroup({ group: { id, entries, count }, startsOpen, seen, labels, context, onMore }: GroupProps) {
   const listId = useId();
   const { isOpen, toggle } = useOpen(startsOpen);
   const [limit, setLimit] = useState(PAGE_ROWS);
   const title = RULES_TEXT.groups[id];
   return (
     <>
-      <Head title={title} count={count} isOpen={isOpen} listId={listId} onToggle={toggle} />
+      <Head title={title} count={count} open={entries.reduce((sum, { items, pairs }) => sum + openCount(items, pairs), 0)} isOpen={isOpen} listId={listId} onToggle={toggle} />
       {isOpen && (
         <>
           <ul id={listId} className="mapping-list" aria-label={title}>
             {entries.slice(0, limit).map((entry) => (
-              <EntryItem key={entry.key} entry={entry} seen={seen} context={context} />
+              <EntryItem key={entry.key} entry={entry} seen={seen} labels={labels} context={context} />
             ))}
           </ul>
           <More
@@ -64,31 +66,28 @@ export function RulesReviewGroup({ group: { id, entries, count }, startsOpen, se
   );
 }
 
-function EntryItem({ entry: { items, pairs }, seen, context }: { entry: Entry; seen: Seen; context: ItemContext }) {
-  const rows = items.map((row) => <RulesReviewItem key={row.id} row={row} isBroken={isBroken(row, seen)} context={context} />);
+function EntryItem({ entry: { items, pairs }, seen, labels, context }: { entry: Entry; seen: Seen; labels: ReadonlyMap<string, string>; context: ItemContext }) {
+  const rows = items.map((row) => <RulesReviewItem key={row.id} row={row} label={labels.get(row.id) ?? ""} isBroken={isBroken(row, seen)} context={context} />);
   if (items.length === 1) return <li>{rows}</li>;
   return (
     <li className="rule-pair" aria-label={RULES_TEXT.pairTitle(items.length)}>
       <div className="rule-pair__sides">{rows}</div>
       {pairs.map((pair) => (
-        <PairChoice key={pair.id} pair={pair} items={items} context={context} />
+        <PairChoice key={pair.id} pair={pair} items={items} labels={labels} context={context} />
       ))}
     </li>
   );
 }
 
 // The one choice for the two rules of a pair. The buttons stay after the choice, so the person can change it.
-function PairChoice({ pair: { id, kind, itemIds, chosen, isOpen }, items, context: { review, run } }: { pair: ReviewPair; items: readonly Row[]; context: ItemContext }) {
+function PairChoice({ pair: { id, kind, itemIds, chosen }, items, labels, context: { choosePair, run } }: { pair: ReviewPair; items: readonly Row[]; labels: ReadonlyMap<string, string>; context: ItemContext }) {
   const textId = useId();
   const sides = itemIds.flatMap((itemId) => items.find((row) => row.id === itemId) ?? []);
-  const choose = (keep: string, name: string | null) => run(sides[0], RULES_TEXT.done.pair(name), () => review.choosePair(id, keep));
-  // Two sides can have the same words, for example for two insurers. The reference or the section then tells them apart.
-  const names = sides.map((row) => {
-    const [source] = row.sources;
-    return sides.filter((other) => nameOf(other) === nameOf(row)).length === 1 || source === undefined ? nameOf(row) : `${nameOf(row)} (${source.reference ?? source.unit.sectionTitle})`;
-  });
+  const choose = (keep: string, name: string | null) => run(sides[0], RULES_TEXT.done.pair(name), () => choosePair(id, keep));
+  // Two sides can have the same words, for example for two insurers. The names tell them apart.
+  const names = sides.map((row) => labels.get(row.id) ?? "");
   return (
-    <div role="group" aria-labelledby={textId} className={`rule-pair__choice${isOpen ? " rule-pair__choice--open" : ""}`}>
+    <div role="group" aria-labelledby={textId} className="rule-pair__choice">
       <p id={textId} className="mapping-row__name">
         {RULES_TEXT.pair[kind]}
       </p>
@@ -98,7 +97,7 @@ function PairChoice({ pair: { id, kind, itemIds, chosen, isOpen }, items, contex
             {RULES_TEXT.keep(names[index] ?? "")}
           </button>
         ))}
-        <button type="button" className="small-button" aria-pressed={chosen === "both"} onClick={() => choose("both", null)}>
+        <button type="button" className="small-button" aria-pressed={chosen === "both"} aria-label={RULES_TEXT.keepBothOf(names)} onClick={() => choose("both", null)}>
           {RULES_TEXT.keepBoth}
         </button>
       </div>
@@ -112,10 +111,22 @@ export function NoRuleLists({ review: { noRule, units } }: { review: RulesReview
   return (
     <>
       <TextGroup title={RULES_TEXT.noRule} note={RULES_TEXT.noRuleNote} count={noRule.length}>
-        {(from, to) => noRule.slice(from, to).map(({ unit }) => <PlainText key={unit.id} section={unit.sectionTitle} texts={[unit.text]} />)}
+        {(from, to) => noRule.slice(from, to).map(({ unit }) => (
+            <PlainText key={unit.id} section={unit.sectionTitle}>
+              <UnitText unit={unit} />
+            </PlainText>
+          ))}
       </TextGroup>
       <TextGroup title={RULES_TEXT.openLines} note={RULES_TEXT.openLinesNote} count={withLines.length}>
-        {(from, to) => withLines.slice(from, to).map(({ unit, openLines }) => <PlainText key={unit.id} section={unit.sectionTitle} texts={openLines} />)}
+        {(from, to) => withLines.slice(from, to).map(({ unit, openLines }) => (
+            <PlainText key={unit.id} section={unit.sectionTitle}>
+              {openLines.map((text, index) => (
+                <blockquote key={index} className="evidence-item__quote">
+                  {text}
+                </blockquote>
+              ))}
+            </PlainText>
+          ))}
       </TextGroup>
     </>
   );
@@ -142,13 +153,9 @@ function TextGroup({ title, note, count, children }: { title: string; note: stri
   );
 }
 
-const PlainText = ({ section, texts }: { section: string; texts: readonly string[] }) => (
+const PlainText = ({ section, children }: { section: string; children: ReactNode }) => (
   <li className="mapping-row">
-    <p className="compare__note">{RULES_TEXT.from(section, null)}</p>
-    {texts.map((text, index) => (
-      <blockquote key={index} className="evidence-item__quote">
-        {text}
-      </blockquote>
-    ))}
+    <p className="compare__note">{RULES_TEXT.from(RULES_TEXT.place(section, null))}</p>
+    {children}
   </li>
 );

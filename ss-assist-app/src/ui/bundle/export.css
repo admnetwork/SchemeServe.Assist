@@ -730,6 +730,36 @@
   background: var(--subtle);
 }
 
+/* The question that the person must answer for an item. */
+.rule-question {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 13px;
+}
+
+.rule-details {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding-top: 6px;
+  border-top: 1px solid var(--border-soft);
+}
+
+/* A row of a table: one line for each cell. */
+.rule-cells {
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.rule-text {
+  max-height: 320px;
+  overflow-y: auto;
+}
+
 .rule-pair__sides {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));

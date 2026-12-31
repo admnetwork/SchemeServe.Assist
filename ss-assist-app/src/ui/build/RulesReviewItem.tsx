@@ -1,100 +1,112 @@
-import { useId, useState, type ReactNode } from "react";
+import { memo, useId, useState, type ReactNode } from "react";
 import type { ReviewSource } from "../../domain/build/rules/review";
-import type { QuestionTexts } from "../../domain/rules/words";
-import { wordsText } from "../../domain/rules/words";
+import { wordsText, type QuestionTexts } from "../../domain/rules/words";
 import { markedText } from "../ingest/SubmissionSource";
 import { AssistSays } from "../SchemeEditParts";
-import { nameOf, type Row } from "./rules-review-list";
+import { cellsOf, nameOf, sameRow, type Row } from "./rules-review-list";
 import { RULES_TEXT } from "./rules-review-text";
 import { PICTURE_TEXT } from "./SpecPictures";
 import { SpecWords } from "./SpecWords";
 import type { RulesReview } from "./useRulesReview";
 
-// One item of the review of the rules (slice 18 Task 8b): its rule in words, its texts in the specification, what to look at, and the
-// actions that it permits.
+// One item of the review of the rules (slice 18 Task 8b). It is compact, because a specification can give 45 decisions: the rule in words,
+// the question that the person must answer, the place in the specification, and the actions. The text, the reason on the case, and the
+// other details open on a click.
 
 export type Insurer = { id: number; name: string };
 export type SuggestedText = { id: string; text: string };
 
-// What each item needs from the review.
+// What each item needs from the review. It must stay the same object while nothing of it changes, because an item draws again for a new one.
 // - run does an action, says it in the status, and keeps the focus at the item.
+// - groupOf has the group of calls of each text, for "Read this text again".
 // - suggestions has all the suggested questions. notAdded has the accepted ones that do not fit the build.
 // - canAsk: a question can go in the build now. canRead: a call can start now.
-export type ItemContext = {
-  review: RulesReview;
+export type ItemContext = Pick<RulesReview, "accept" | "leaveOut" | "setBack" | "setLevel" | "setInsurer" | "choosePair" | "divide" | "join"> & {
   run: (row: Row, words: string, action: () => void) => void;
+  readAgain: (groupId: string) => void;
+  ask: (row: Row, question: SuggestedText) => void;
+  groupOf: ReadonlyMap<string, string>;
   names: QuestionTexts;
   insurers: readonly Insurer[];
   suggestions: readonly SuggestedText[];
-  accepted: readonly string[];
   notAdded: readonly string[];
   canAsk: boolean;
   canRead: boolean;
-  onAsked: (unitIds: readonly string[]) => void;
 };
 
 const LEVELS = Array.from({ length: 10 }, (_, index) => index + 1);
 
-export function RulesReviewItem({ row, isBroken, context }: { row: Row; isBroken: boolean; context: ItemContext }) {
-  const { state, open, kind, reason, rule, words, sources, hidden, formulas, choice, endorsement, refused, wrong } = row;
-  const name = nameOf(row);
-  const shown = isBroken && state !== "left-out" ? "broken" : state;
-  const tone = { built: "matched", decision: "choice", "left-out": "", "not-built": "unresolved", broken: "unresolved" }[shown];
-  const reasonText = rule?.result.reason;
-  const untested = [...new Set(sources.flatMap((source) => (source.untested === null ? [] : [source.untested])))];
-  const level = rule?.result.kind === "refer" ? rule.result.authorityLevel : null;
-  const why = open.filter((one) => one !== reason);
-  return (
-    <div role="group" aria-label={name} data-rule={row.id} className={`mapping-row${tone === "" ? "" : ` mapping-row--${tone}`}`}>
-      <div className="mapping-row__head mapping-row__head--beside">
-        <span className="mapping-row__name" data-rule-name="" tabIndex={-1}>
-          {name}
-        </span>
-        <span className={`mapping-pill${tone === "" ? "" : ` mapping-pill--${tone}`}`}>{RULES_TEXT.states[shown]}</span>
-      </div>
-      {why.map((one) => (
-        <Note key={one}>{one === "levels" ? `${RULES_TEXT.levels(rule?.levels ?? [])} ${RULES_TEXT.why.levels}` : one === "untested" && !row.can.accept ? RULES_TEXT.untestedOnly : RULES_TEXT.why[one]}</Note>
-      ))}
-      {isBroken && <Note>{RULES_TEXT.broken}</Note>}
-      {reason !== null && <Note>{RULES_TEXT.notBuilt[reason]}</Note>}
-      {refused !== undefined && <Lines texts={refused.reasons} />}
-      {wrong !== undefined && <Fault wrong={wrong} names={context.names} />}
-      {words.length > 1 && (
-        <>
-          <Note>{RULES_TEXT.eachRule}</Note>
-          <Lines texts={words.map((one) => (one === null ? RULES_TEXT.noWords : wordsText(one)))} />
-        </>
-      )}
-      {words.length === 1 && words[0] === null && <Note>{RULES_TEXT.noWords}</Note>}
-      {reasonText && <AssistSays text={kind === "warning" ? RULES_TEXT.warningText(reasonText) : RULES_TEXT.reason(reasonText)} />}
-      {untested.map((text) => (
-        <div key={text}>
-          <Note>{RULES_TEXT.notTested}</Note>
-          <AssistSays text={text} />
+// label is the name of the item for a screen reader. No other item has it.
+type Props = { row: Row; label: string; isBroken: boolean; context: ItemContext };
+
+export const RulesReviewItem = memo(
+  function RulesReviewItem({ row, label, isBroken, context }: Props) {
+    const { state, open, kind, reason, rule, words, sources, hidden, formulas, choice, endorsement, refused, wrong } = row;
+    const [isOpen, setOpen] = useState(false);
+    const detailsId = useId();
+    const shown = isBroken && state !== "left-out" ? "broken" : state;
+    const tone = { built: "matched", decision: "choice", "left-out": "", "not-built": "unresolved", broken: "unresolved" }[shown];
+    const untested = [...new Set(sources.flatMap((source) => (source.untested === null ? [] : [source.untested])))];
+    const level = rule?.result.kind === "refer" && !row.can.level ? rule.result.authorityLevel : null;
+    const places = [...new Set(sources.map(({ unit, reference }) => RULES_TEXT.place(unit.sectionTitle, reference)))];
+    const points = Number(hidden.length > 0) + Number(formulas.length > 0) + Number(sources.some(({ openLines }) => openLines.length > 0)) + (endorsement?.warnings.length ?? 0);
+    // A text with no result has no rule in words, so the person must read all of it.
+    const isText = kind === "unit";
+    return (
+      <div role="group" aria-label={label} data-rule={row.id} className={`mapping-row${tone === "" ? "" : ` mapping-row--${tone}`}`}>
+        <div className="mapping-row__head mapping-row__head--beside">
+          <span className="mapping-row__name" data-rule-name="" tabIndex={-1}>
+            {nameOf(row)}
+          </span>
+          <span className={`mapping-pill${tone === "" ? "" : ` mapping-pill--${tone}`}`}>{RULES_TEXT.states[shown]}</span>
         </div>
-      ))}
-      {endorsement !== undefined && (
-        <>
-          <Note>{RULES_TEXT.wording}</Note>
-          <blockquote className="evidence-item__quote">{endorsement.text}</blockquote>
-          {endorsement.needsWording && <Note>{RULES_TEXT.needsWording}</Note>}
-          <Lines texts={endorsement.warnings} />
-        </>
-      )}
-      {level !== null && !row.can.level && <Note>{RULES_TEXT.level(level)}</Note>}
-      {hidden.length > 0 && <Note>{RULES_TEXT.hidden(hidden.map(({ text }) => text))}</Note>}
-      {formulas.length > 0 && <Note>{RULES_TEXT.formulas(formulas)}</Note>}
-      {sources.map((source) => (
-        <Source key={source.id} source={source} of={name} />
-      ))}
-      {sources.some(({ openLines }) => openLines.length > 0) && <Note>{RULES_TEXT.someLines}</Note>}
-      {state === "left-out" && !choice.isLeftOut && <Note>{kind === "unit" ? RULES_TEXT.wasRead : RULES_TEXT.lostPair}</Note>}
-      {state !== "left-out" && choice.isAccepted && <Note>{RULES_TEXT.accepted}</Note>}
-      <Actions row={row} name={name} context={context} />
-      {row.can.question && <AddQuestion row={row} name={name} context={context} />}
-    </div>
-  );
-}
+        {words.length > 1 && (
+          <>
+            <Note>{RULES_TEXT.eachRule}</Note>
+            <Lines texts={words.map((one) => (one === null ? RULES_TEXT.noWords : wordsText(one)))} />
+          </>
+        )}
+        {words.length === 1 && words[0] === null && <Note>{RULES_TEXT.noWords}</Note>}
+        {/* The question of a pair is below its two rules. */}
+        {open
+          .filter((one) => one !== reason && one !== "pair")
+          .map((one) => (
+            <p key={one} className="rule-question">
+              {one === "levels" ? RULES_TEXT.levels(rule?.levels ?? []) : one === "untested" && !row.can.accept ? RULES_TEXT.untestedOnly : RULES_TEXT.why[one]}
+            </p>
+          ))}
+        {untested.map((text) => (
+          <div key={text}>
+            <Note>{RULES_TEXT.notTested}</Note>
+            <AssistSays text={text} />
+          </div>
+        ))}
+        {isBroken && <Note>{RULES_TEXT.broken}</Note>}
+        {reason !== null && <Note>{RULES_TEXT.notBuilt[reason]}</Note>}
+        {refused !== undefined && <Lines texts={refused.reasons} />}
+        {wrong !== undefined && <Lines texts={[...new Set(wrong.faults.map(({ kind }) => RULES_TEXT.faults[kind]))]} />}
+        {endorsement?.needsWording && <Note>{RULES_TEXT.needsWording}</Note>}
+        {isText && sources.map((source) => <Source key={source.id} source={source} of={label} isWhole />)}
+        <Note>{[...(level === null ? [] : [RULES_TEXT.level(level)]), RULES_TEXT.places(places), ...(points === 0 || isOpen ? [] : [RULES_TEXT.toCheck(points)])].join(" ")}</Note>
+        {state === "left-out" && !choice.isLeftOut && <Note>{isText ? RULES_TEXT.wasRead : RULES_TEXT.lostPair}</Note>}
+        {state !== "left-out" && choice.isAccepted && <Note>{RULES_TEXT.accepted}</Note>}
+        <Actions row={row} label={label} context={context}>
+          {!isText && (
+            <button type="button" className="small-button" aria-expanded={isOpen} aria-controls={isOpen ? detailsId : undefined} aria-label={`${RULES_TEXT.details(isOpen)}: ${label}`} onClick={() => setOpen(!isOpen)}>
+              {RULES_TEXT.details(isOpen)}
+            </button>
+          )}
+        </Actions>
+        {isOpen && !isText && (
+          <div id={detailsId} className="rule-details">
+            <Details row={row} label={label} names={context.names} />
+          </div>
+        )}
+      </div>
+    );
+  },
+  (a, b) => a.label === b.label && a.isBroken === b.isBroken && a.context === b.context && sameRow(a.row, b.row),
+);
 
 const Note = ({ children }: { children: ReactNode }) => <p className="compare__note">{children}</p>;
 
@@ -107,13 +119,27 @@ const Lines = ({ texts }: { texts: readonly string[] }) =>
     </ul>
   );
 
-function Fault({ wrong: { faults, given }, names }: { wrong: NonNullable<Row["wrong"]>; names: QuestionTexts }) {
-  const questions = [...new Set(given.anyOf.flat().map(({ question }) => names.get(question)))].filter((text) => text !== undefined);
+function Details({ row: { kind, rule, endorsement, hidden, formulas, sources, wrong }, label, names }: { row: Row; label: string; names: QuestionTexts }) {
+  const reason = rule?.result.reason;
+  const questions = [...new Set((wrong?.given.anyOf ?? []).flat().map(({ question }) => names.get(question)))].filter((text) => text !== undefined);
   return (
     <>
-      <Lines texts={[...new Set(faults.map(({ kind }) => RULES_TEXT.faults[kind]))]} />
+      {reason && <AssistSays text={kind === "warning" ? RULES_TEXT.warningText(reason) : RULES_TEXT.reason(reason)} />}
+      {wrong?.given.reason && <AssistSays text={RULES_TEXT.modelSaid(wrong.given.reason)} />}
       {questions.length > 0 && <Note>{RULES_TEXT.questions(questions)}</Note>}
-      {given.reason && <AssistSays text={RULES_TEXT.modelSaid(given.reason)} />}
+      {endorsement !== undefined && (
+        <>
+          <Note>{RULES_TEXT.wording}</Note>
+          <blockquote className="evidence-item__quote">{endorsement.text}</blockquote>
+          <Lines texts={endorsement.warnings} />
+        </>
+      )}
+      {hidden.length > 0 && <Note>{RULES_TEXT.hidden(hidden.map(({ text }) => text))}</Note>}
+      {formulas.length > 0 && <Note>{RULES_TEXT.formulas(formulas)}</Note>}
+      {sources.some(({ openLines }) => openLines.length > 0) && <Note>{RULES_TEXT.someLines}</Note>}
+      {sources.map((source) => (
+        <Source key={source.id} source={source} of={label} />
+      ))}
     </>
   );
 }
@@ -121,22 +147,42 @@ function Fault({ wrong: { faults, given }, names }: { wrong: NonNullable<Row["wr
 // A table of a PDF can be one long text. The item then shows the text beside the words, and SpecWords has all of it.
 const AROUND = 200;
 
-function Source({ source: { unit, quote, reference, pages }, of }: { source: ReviewSource; of: string }) {
+// isWhole: the person must read all of the text.
+function Source({ source: { unit, quote, reference, pages }, of, isWhole = false }: { source: ReviewSource; of: string; isWhole?: boolean }) {
   const { text, sectionId, sectionTitle } = unit;
-  const from = Math.max(0, (quote?.start ?? 0) - AROUND);
-  const to = Math.min(text.length, (quote?.end ?? 0) + AROUND);
-  const marks = quote === null ? [] : [{ start: quote.start - from, end: quote.end - from }];
+  const from = isWhole ? 0 : Math.max(0, (quote?.start ?? 0) - AROUND);
+  const to = isWhole ? text.length : Math.min(text.length, (quote?.end ?? 0) + AROUND);
   return (
     <>
-      <Note>{RULES_TEXT.from(sectionTitle, reference)}</Note>
-      <blockquote className="evidence-item__quote">
-        {from > 0 && "… "}
-        {markedText(text.slice(from, to), marks)}
-        {to < text.length && " …"}
-      </blockquote>
+      {!isWhole && <Note>{RULES_TEXT.from(RULES_TEXT.place(sectionTitle, reference))}</Note>}
+      <UnitText unit={unit} quote={quote} from={from} to={to} />
       {pages.length > 0 && <Note>{PICTURE_TEXT.section(pages)}</Note>}
       <SpecWords target={{ sectionId, quotes: [quote === null ? text : text.slice(quote.start, quote.end)] }} of={of} />
     </>
+  );
+}
+
+// A row of a table shows its cells with their headings, and another text shows as it is.
+export function UnitText({ unit, quote = null, from = 0, to = unit.text.length }: { unit: ReviewSource["unit"]; quote?: ReviewSource["quote"]; from?: number; to?: number }) {
+  const cells = cellsOf(unit, quote);
+  if (cells !== null) {
+    return (
+      <ul className="rule-cells" aria-label={RULES_TEXT.row}>
+        {cells.map(({ heading, text, marks }, index) => (
+          <li key={index}>
+            {heading !== "" && <strong>{`${heading}: `}</strong>}
+            {markedText(text, marks)}
+          </li>
+        ))}
+      </ul>
+    );
+  }
+  return (
+    <blockquote className="evidence-item__quote rule-text">
+      {from > 0 && "… "}
+      {markedText(unit.text.slice(from, to), quote === null ? [] : [{ start: quote.start - from, end: quote.end - from }])}
+      {to < unit.text.length && " …"}
+    </blockquote>
   );
 }
 
@@ -151,14 +197,18 @@ function acceptText({ can, kind, state, open, choice, reason }: Row): string | n
   return open.includes("changed") || (open.length === 0 && !choice.isAccepted) ? RULES_TEXT.accept : null;
 }
 
-function Actions({ row, name, context: { review, run, insurers, canRead } }: { row: Row; name: string; context: ItemContext }) {
+// children: the button of the details.
+function Actions({ row, label, context, children }: { row: Row; label: string; context: ItemContext; children: ReactNode }) {
+  const { run, insurers, canRead, groupOf } = context;
   const { id, can, choice, rule, kind, reason } = row;
+  const [isAdding, setAdding] = useState(false);
+  const addId = useId();
   const accept = acceptText(row);
-  const group = kind === "fault" || (kind === "unit" && reason === null) ? review.units.find(({ unit }) => unit.id === row.unitIds[0])?.groupId : undefined;
+  const group = kind === "fault" || (kind === "unit" && reason === null) ? groupOf.get(row.unitIds[0] ?? "") : undefined;
   const { done } = RULES_TEXT;
-  const button = (label: string, words: string, action: () => void) => (
-    <button type="button" className="small-button" aria-label={`${label}: ${name}`} onClick={() => run(row, words, action)}>
-      {label}
+  const button = (text: string, words: string, action: () => void) => (
+    <button type="button" className="small-button" aria-label={`${text}: ${label}`} onClick={() => run(row, words, action)}>
+      {text}
     </button>
   );
   return (
@@ -167,7 +217,7 @@ function Actions({ row, name, context: { review, run, insurers, canRead } }: { r
         {can.level && (
           <label>
             {`${RULES_TEXT.levelLabel} `}
-            <select aria-label={`${RULES_TEXT.levelLabel}: ${name}`} value={choice.level ?? ""} onChange={({ target }) => run(row, done.level(Number(target.value), name), () => review.setLevel([id], Number(target.value)))}>
+            <select aria-label={`${RULES_TEXT.levelLabel}: ${label}`} value={choice.level ?? ""} onChange={({ target }) => run(row, done.level(Number(target.value), label), () => context.setLevel([id], Number(target.value)))}>
               <LevelOptions />
             </select>
           </label>
@@ -176,9 +226,9 @@ function Actions({ row, name, context: { review, run, insurers, canRead } }: { r
           <label>
             {`${RULES_TEXT.insurerLabel} `}
             <select
-              aria-label={`${RULES_TEXT.insurerLabel}: ${name}`}
+              aria-label={`${RULES_TEXT.insurerLabel}: ${label}`}
               value={rule?.insurerId ?? 0}
-              onChange={({ target }) => run(row, done.insurer(insurers.find((one) => one.id === Number(target.value))?.name ?? RULES_TEXT.anyInsurer, name), () => review.setInsurer(id, Number(target.value)))}
+              onChange={({ target }) => run(row, done.insurer(insurers.find((one) => one.id === Number(target.value))?.name ?? RULES_TEXT.anyInsurer, label), () => context.setInsurer(id, Number(target.value)))}
             >
               <option value={0}>{RULES_TEXT.anyInsurer}</option>
               {insurers.map((one) => (
@@ -189,18 +239,29 @@ function Actions({ row, name, context: { review, run, insurers, canRead } }: { r
             </select>
           </label>
         )}
-        {accept !== null && button(accept, done.accept(name), () => review.accept([id]))}
-        {can.leaveOut && button(RULES_TEXT.leaveOut, done.leaveOut(name), () => review.leaveOut([id]))}
-        {can.setBack && button(RULES_TEXT.setBack, done.setBack(name), () => review.setBack(id))}
-        {can.divide && button(RULES_TEXT.divide, done.divide(name), () => review.divide(id))}
-        {can.join && button(RULES_TEXT.join, done.join(name), () => review.join(id))}
+        {accept !== null && button(accept, done.accept(label), () => context.accept([id]))}
+        {can.question && (
+          <button type="button" className="small-button" aria-expanded={isAdding} aria-controls={isAdding ? addId : undefined} aria-label={`${RULES_TEXT.addQuestion}: ${label}`} onClick={() => setAdding(!isAdding)}>
+            {RULES_TEXT.addQuestion}
+          </button>
+        )}
+        {can.leaveOut && button(RULES_TEXT.leaveOut, done.leaveOut(label), () => context.leaveOut([id]))}
+        {can.setBack && button(RULES_TEXT.setBack, done.setBack(label), () => context.setBack(id))}
+        {can.divide && button(RULES_TEXT.divide, done.divide(label), () => context.divide(id))}
+        {can.join && button(RULES_TEXT.join, done.join(label), () => context.join(id))}
+        {children}
       </div>
       {group !== undefined && (
         <div className="export-row">
-          <button type="button" className="small-button" disabled={!canRead} aria-label={`${RULES_TEXT.readAgain}: ${name}`} onClick={() => run(row, "", () => review.match.runAgain(group))}>
+          <button type="button" className="small-button" disabled={!canRead} aria-label={`${RULES_TEXT.readAgain}: ${label}`} onClick={() => run(row, "", () => context.readAgain(group))}>
             {RULES_TEXT.readAgain}
           </button>
           <span className="mapping-row__source">{RULES_TEXT.readAgainNote}</span>
+        </div>
+      )}
+      {can.question && isAdding && (
+        <div id={addId}>
+          <AddQuestion row={row} label={label} context={context} />
         </div>
       )}
     </>
@@ -222,7 +283,7 @@ export const LevelOptions = () => (
 );
 
 // The suggested questions of the build whose words are in the texts of the item, or all of them when there is none.
-function AddQuestion({ row, name, context: { review, run, suggestions, accepted, notAdded, canAsk, onAsked } }: { row: Row; name: string; context: ItemContext }) {
+function AddQuestion({ row, label, context: { ask, suggestions, notAdded, canAsk } }: { row: Row; label: string; context: ItemContext }) {
   const id = useId();
   const own = suggestions.filter((one) => row.suggestionIds.includes(one.id));
   const list = own.length > 0 ? own : suggestions;
@@ -230,25 +291,20 @@ function AddQuestion({ row, name, context: { review, run, suggestions, accepted,
   const question = list.find((one) => one.id === chosen) ?? list[0];
   if (question === undefined) return <Note>{RULES_TEXT.noQuestions}</Note>;
   const isLost = notAdded.includes(question.id);
-  const ask = () =>
-    run(row, RULES_TEXT.done.question(question.text), () => {
-      onAsked(row.unitIds);
-      review.addQuestion(row.id, question.id);
-    });
   return (
     <>
       {own.length === 0 && <Note>{RULES_TEXT.otherQuestions}</Note>}
       <div className="export-row">
         <label htmlFor={id}>{RULES_TEXT.questionLabel}</label>
-        <select id={id} className="mapping-row__picker" aria-label={`${RULES_TEXT.questionLabel}: ${name}`} value={question.id} onChange={({ target }) => setChosen(target.value)}>
+        <select id={id} className="mapping-row__picker" aria-label={`${RULES_TEXT.questionLabel}: ${label}`} value={question.id} onChange={({ target }) => setChosen(target.value)}>
           {list.map((one) => (
             <option key={one.id} value={one.id}>
               {one.text}
             </option>
           ))}
         </select>
-        <button type="button" className="small-button" disabled={isLost || !(canAsk || accepted.includes(question.id))} aria-label={`${RULES_TEXT.addQuestion}: ${name}`} onClick={ask}>
-          {RULES_TEXT.addQuestion}
+        <button type="button" className="small-button" disabled={isLost || !canAsk} aria-label={`${RULES_TEXT.askAgain}: ${label}`} onClick={() => ask(row, question)}>
+          {RULES_TEXT.askAgain}
         </button>
       </div>
       {isLost && <Note>{RULES_TEXT.notAdded}</Note>}

@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FetchLike } from "../../client/auth";
 import type { PicturePage } from "../../domain/build/rules/review-signs";
 import { ruleTexts } from "../../domain/build/rules/review-signs";
@@ -6,7 +6,7 @@ import type { SpecSection } from "../../domain/build/spec-sections";
 import type { QuestionSet } from "../../domain/question-set/types";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { plainText } from "../plain-text";
-import { entriesOf, filtered, groupsOf, isBroken, isFiltered, KINDS, NO_FILTERS, NOT_SEEN, seenNow, STATE_FILTERS, type Filters, type Row, type RowKind, type StateFilter } from "./rules-review-list";
+import { countsOf, decidedCount, entriesOf, filtered, groupsOf, isBroken, isFiltered, isNotRead, KINDS, namesOf, NO_FILTERS, openCount, NOT_SEEN, seenNow, STATE_FILTERS, type Filters, type Row, type RowKind, type StateFilter } from "./rules-review-list";
 import { RULES_TEXT } from "./rules-review-text";
 import { RulesReviewCalls } from "./RulesReviewCalls";
 import { LevelOptions, type Insurer, type ItemContext, type SuggestedText } from "./RulesReviewItem";
@@ -35,10 +35,13 @@ type Props = {
   progress?: ModelProgress;
 };
 
+const sourceIdsOf = (row: Row | undefined) => row?.sources.map((source) => source.id) ?? [];
+
 export function RulesReview({ sections, set, pictures, suggested, insurers, isReady, calls, progress }: Props) {
   const id = useId();
   const review = useRulesReview({ send: calls.send, onCall: calls.onCall, onSessionEnded: calls.onSessionEnded, sections, set, pictures, suggested });
-  const { items, pairs, units, counts, match, noLevel } = review;
+  const { items, pairs, units, match, noLevel } = review;
+  const counts = useMemo(() => countsOf(review), [review.items, review.counts]);
   const [seen, setSeen] = useState(NOT_SEEN);
   let now = seen;
   if (seen.units !== units) {
@@ -48,6 +51,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
   // A text that waits for its call has only a count.
   const rows = useMemo(() => items.filter(({ reason }) => reason !== "waiting"), [items]);
   const entries = useMemo(() => entriesOf(rows, pairs), [rows, pairs]);
+  const labels = useMemo(() => namesOf(rows), [rows]);
   const names = useMemo(() => ruleTexts(set, plainText), [set]);
 
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
@@ -63,6 +67,8 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
   const root = useRef<HTMLElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
   const [said, setSaid] = useState("");
+  // The question that the person added last. When it does not fit the build, Assist makes no call, and the status says so.
+  const [added, setAdded] = useState<SuggestedText>();
   // Where the focus goes after the next render. An action keeps the focus on its control when the control is still there.
   const focus = useRef<{ sourceIds: readonly string[]; isMove: boolean }>();
   useLayoutEffect(() => {
@@ -75,55 +81,86 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
   });
   // "Show more" changes only its group, so the review renders too.
   const [, setMoves] = useState(0);
-  const sourceIds = (row: Row | undefined) => row?.sources.map((source) => source.id) ?? [];
-  const run = (row: Row | undefined, words: string, action: () => void) => {
-    focus.current = { sourceIds: sourceIds(row), isMove: false };
+  const run = useCallback((row: Row | undefined, words: string, action: () => void) => {
+    focus.current = { sourceIds: sourceIdsOf(row), isMove: false };
     setSaid(words);
+    setAdded(undefined);
     action();
-  };
+  }, []);
   const goTo = (row: Row | undefined) => {
-    focus.current = { sourceIds: sourceIds(row), isMove: true };
+    focus.current = { sourceIds: sourceIdsOf(row), isMove: true };
     setMoves((old) => old + 1);
   };
 
-  const decisions = rows.filter(({ state }) => state === "decision");
-  const decided = items.filter(({ can }) => can.setBack).length;
-  const hasResult = units.some(({ state }) => state !== "waiting");
+  const decisions = openCount(rows, pairs);
+  const decided = decidedCount(items, pairs);
+  const notRead = items.filter(isNotRead).length;
+  // A failed call gives nothing that a click can lose.
+  const hasResult = decided > 0 || units.some(({ state }) => state === "done" || state === "not-built");
+  const hasEnded = units.some(({ state }) => state !== "waiting");
   const running = match.work !== undefined;
   const wasRunning = useRef(false);
   useEffect(() => {
-    if (wasRunning.current && !running) setSaid(match.stopped === undefined ? RULES_TEXT.done.read : "");
+    if (wasRunning.current && !running) setSaid(match.stopped === undefined && notRead === 0 ? RULES_TEXT.done.read : "");
     wasRunning.current = running;
-  }, [running, match.stopped]);
+  }, [running, match.stopped, notRead]);
   const { onActivity } = calls;
   useEffect(() => onActivity?.({ running, ...(hasResult ? { decisions: decided } : {}) }), [onActivity, running, hasResult, decided]);
   useEffect(() => () => onActivity?.(undefined), [onActivity]);
 
   const broken = rows.filter((row) => row.state !== "left-out" && isBroken(row, now)).length;
   const [level, setLevel] = useState("");
-  const context: ItemContext = {
-    review,
-    run,
-    names,
-    insurers,
-    suggestions: suggested.suggestions,
-    accepted: suggested.accepted,
-    notAdded: suggested.accepted.filter((one) => !suggested.added.some((item) => item.id === one)),
-    canAsk: suggested.canAccept,
-    canRead: isReady && !running,
-    onAsked: (unitIds) => setAsked((old) => new Set([...old, ...unitIds])),
-  };
+  const notAdded = useMemo(() => suggested.accepted.filter((one) => !suggested.added.some((item) => item.id === one)), [suggested.accepted, suggested.added]);
+  const groupOf = useMemo(() => new Map(units.map(({ unit, groupId }) => [unit.id, groupId])), [units]);
+  const { accept, leaveOut, setBack, setLevel: setLevels, setInsurer, choosePair, divide, join, addQuestion } = review;
+  const { runAgain } = match;
+  const { suggestions } = suggested;
+  // It is the same object while nothing of it changes, so an action draws only the items that it changes.
+  const context = useMemo(
+    (): ItemContext => ({
+      accept,
+      leaveOut,
+      setBack,
+      setLevel: setLevels,
+      setInsurer,
+      choosePair,
+      divide,
+      join,
+      run,
+      readAgain: runAgain,
+      ask: (row, question) => {
+        run(row, RULES_TEXT.done.question(question.text), () => {
+          setAsked((old) => new Set([...old, ...row.unitIds]));
+          addQuestion(row.id, question.id);
+        });
+        setAdded(question);
+      },
+      groupOf,
+      names,
+      insurers,
+      suggestions,
+      notAdded,
+      canAsk: isReady,
+      canRead: isReady && !running,
+    }),
+    [accept, leaveOut, setBack, setLevels, setInsurer, choosePair, divide, join, run, runAgain, addQuestion, groupOf, names, insurers, suggestions, notAdded, isReady, running],
+  );
+  // A new number opens the lists again, also when the person closed one of them.
+  const [visit, setVisit] = useState(0);
   const goToFirst = () => {
     const next: Filters = { ...NO_FILTERS, state: "decision" };
     filter(next);
+    setVisit((old) => old + 1);
     goTo(groupsOf(filtered(entries, next, new Set()), now, asked)[0]?.entries[0]?.items.find(({ state }) => state === "decision"));
   };
-  const waiting = units.filter(({ state }) => state === "waiting").length;
-  const statusWords = [said, !running && match.stopped !== undefined ? RULES_TEXT.stopped[match.stopped] : "", hasResult && !running ? (decisions.length === 0 ? RULES_TEXT.noDecision : RULES_TEXT.decisions(decisions.length)) : ""].filter((text) => text !== "").join(" ");
+  // "No decision is open" is true only when Assist read each text.
+  const stateWords = running || units.length === 0 ? [] : [match.stopped === undefined ? "" : RULES_TEXT.stopped[match.stopped], notRead === 0 ? "" : RULES_TEXT.unfinished(notRead), decisions > 0 ? RULES_TEXT.decisions(decisions) : notRead === 0 && hasEnded ? RULES_TEXT.noDecision : ""];
+  const lost = added !== undefined && notAdded.includes(added.id) ? RULES_TEXT.done.notAdded(added.text) : undefined;
+  const statusWords = [lost ?? said, ...stateWords].filter((text) => text !== "").join(" ");
 
   return (
     <section ref={root} className="export-card" aria-labelledby={id}>
-      <h2 id={id} className="export-card__title">
+      <h2 id={id} data-rules="" tabIndex={-1} className="export-card__title">
         {RULES_TEXT.title}
       </h2>
       <p className="compare__note">{RULES_TEXT.lead}</p>
@@ -137,6 +174,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
         isReady={isReady}
         progress={progress}
         onLeaveOut={(ids, count) => run(undefined, RULES_TEXT.done.texts(count), () => review.leaveOut(ids))}
+        onStart={() => run(undefined, RULES_TEXT.done.start, match.start)}
         onStop={() => run(undefined, "", match.stop)}
         onGoOn={() => run(undefined, "", match.goOn)}
       />
@@ -153,9 +191,8 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
                 [RULES_TEXT.count.needsDecision, counts.needsDecision],
                 [RULES_TEXT.count.built, counts.built],
                 [RULES_TEXT.count.leftOut, counts.leftOut],
-                // The review counts a text with no rule, and a text that waits, as not built. Each one has its own count here.
-                [RULES_TEXT.count.notBuilt, counts.notBuilt - counts.noRule - waiting],
-                ...(waiting === 0 ? [] : [[RULES_TEXT.count.notRead, waiting] as const]),
+                [RULES_TEXT.count.notBuilt, counts.notBuilt],
+                ...(counts.notRead === 0 ? [] : [[RULES_TEXT.count.notRead, counts.notRead] as const]),
                 [RULES_TEXT.count.noRule, counts.noRule],
                 [RULES_TEXT.count.total, counts.total],
               ] as const
@@ -173,7 +210,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
       {rows.length > 0 && (
         <>
           <div className="export-row">
-            <button type="button" className="small-button" disabled={decisions.length === 0} onClick={goToFirst}>
+            <button type="button" className="small-button" disabled={decisions === 0} onClick={goToFirst}>
               {RULES_TEXT.toFirst}
             </button>
             <label>
@@ -227,9 +264,10 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
               </button>
             </div>
           )}
+          {/* The decision groups go here, above the single decisions: one choice for the items that need the same answer. */}
           {/* Each filter starts the groups again, with a new first part of each list. */}
           {shown.map((group) => (
-            <RulesReviewGroup key={`${group.id}:${filters.state}:${filters.kind}`} group={group} startsOpen={group.id === "broken" || group.id === "decisions" || isFiltered(filters)} seen={now} context={context} onMore={goTo} />
+            <RulesReviewGroup key={`${group.id}:${filters.state}:${filters.kind}:${visit}`} group={group} startsOpen={group.id === "broken" || group.id === "decisions" || isFiltered(filters)} seen={now} labels={labels} context={context} onMore={goTo} />
           ))}
         </>
       )}

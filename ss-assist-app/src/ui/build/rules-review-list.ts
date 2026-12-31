@@ -1,7 +1,8 @@
 import type { GivenResult } from "../../domain/build/rules/match-reply";
 import type { MatchedUnit } from "../../domain/build/rules/match";
-import { promoted, type ItemState, type ReviewPair } from "../../domain/build/rules/review";
+import { promoted, type ItemState, type Review, type ReviewPair } from "../../domain/build/rules/review";
 import { decidingKeys } from "../../domain/build/rules/review-choice";
+import type { SpecUnit } from "../../domain/build/rules/units";
 import { wordsText } from "../../domain/rules/words";
 import { RULES_TEXT } from "./rules-review-text";
 import type { RulesReview } from "./useRulesReview";
@@ -43,6 +44,94 @@ export function nameOf({ kind, words, rule, endorsement, refused, sources }: Row
   if (first) return `${wordsText(first)}${words.length > 1 ? ` (+${words.length - 1})` : ""}`;
   const [source] = sources;
   return source === undefined ? RULES_TEXT.noWords : short((source.quote === null ? source.unit.text : source.unit.text.slice(source.quote.start, source.quote.end)).replace(/\s+/g, " ").trim());
+}
+
+// The name of each item. Items with the same words also have their place, or else a number, so each control has its own name.
+export function namesOf(rows: readonly Row[]): Map<string, string> {
+  const words = new Map(rows.map((row) => [row.id, nameOf(row)]));
+  const countBy = (names: Iterable<string>) => {
+    const counts = new Map<string, number>();
+    for (const name of names) counts.set(name, (counts.get(name) ?? 0) + 1);
+    return counts;
+  };
+  const same = countBy(words.values());
+  const withPlace = rows.map((row): [string, string] => {
+    const name = words.get(row.id) ?? "";
+    const [source] = row.sources;
+    return [row.id, (same.get(name) ?? 0) < 2 || source === undefined ? name : `${name} (${source.reference ?? source.unit.sectionTitle})`];
+  });
+  const used = new Map<string, number>();
+  const stillSame = countBy(withPlace.map(([, name]) => name));
+  return new Map(
+    withPlace.map(([id, name]) => {
+      if ((stillSame.get(name) ?? 0) < 2) return [id, name];
+      const number = (used.get(name) ?? 0) + 1;
+      used.set(name, number);
+      return [id, `${name}, ${number}`];
+    }),
+  );
+}
+
+export type Cell = { heading: string; text: string; marks: { start: number; end: number }[] };
+
+// The filled cells of a row of a table, with the quoted words marked. null: the text is not a row, or code does not find a cell in it.
+export function cellsOf({ text, cells, header }: SpecUnit, quote: { start: number; end: number } | null): Cell[] | null {
+  if (cells.length === 0) return null;
+  const found: Cell[] = [];
+  let from = 0;
+  for (const [index, cell] of cells.entries()) {
+    if (cell === "") continue;
+    // The words of a cell have one space where its text can have more.
+    const pattern = new RegExp(cell.split(" ").map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("\\s+"), "g");
+    pattern.lastIndex = from;
+    const match = pattern.exec(text);
+    if (match === null) return null;
+    const [start, end] = [match.index, match.index + match[0].length];
+    from = end;
+    const mark = quote === null ? null : { start: Math.max(quote.start, start) - start, end: Math.min(quote.end, end) - start };
+    found.push({ heading: header[index] ?? "", text: match[0], marks: mark !== null && mark.end > mark.start ? [mark] : [] });
+  }
+  return found.length === 0 ? null : found;
+}
+
+// The texts that Assist did not read: the call failed, or it is still necessary.
+export const isNotRead = ({ kind, reason, state }: Row): boolean => kind === "unit" && state !== "left-out" && (reason === "waiting" || reason === "failed");
+
+type Counts = Review["counts"] & { notRead: number };
+
+// review.ts counts a text with no rule, and a text that Assist did not read, as not built. Here each one has its own count, so the counts
+// add up to the total. A text that waits can keep a result with a decision, and it then counts as a decision.
+export function countsOf({ counts, items }: Pick<Review, "counts" | "items">): Counts {
+  const withDecision = new Set(items.filter(({ state }) => state === "decision").flatMap(({ unitIds }) => unitIds));
+  const notRead = new Set(items.filter((item) => isNotRead({ ...item, suggestionIds: [] })).flatMap(({ unitIds }) => unitIds.filter((id) => !withDecision.has(id)))).size;
+  return { ...counts, notRead, notBuilt: counts.notBuilt - counts.noRule - notRead };
+}
+
+// The decisions that are open: one for each pair, and one for each item with another question.
+export function openCount(rows: readonly Row[], pairs: readonly ReviewPair[]): number {
+  const ids = new Set(rows.map(({ id }) => id));
+  return pairs.filter(({ isOpen, itemIds }) => isOpen && itemIds.some((id) => ids.has(id))).length + rows.filter(({ state, open }) => state === "decision" && open.some((why) => why !== "pair")).length;
+}
+
+// The decisions of the person: one for each pair, and one for each item with a choice of its own.
+export function decidedCount(rows: readonly Row[], pairs: readonly ReviewPair[]): number {
+  const chosen = pairs.filter((pair) => pair.chosen !== null);
+  const inPair = new Set(chosen.flatMap(({ itemIds }) => itemIds));
+  // The keys that say only how the item stands in the list. Any insurer is no choice.
+  const hasOwn = ({ choice }: Row) => Object.entries(choice).some(([key, value]) => !["isAlone", "isInPair"].includes(key) && value);
+  return chosen.length + rows.filter((row) => row.can.setBack && (!inPair.has(row.id) || hasOwn(row))).length;
+}
+
+// Each action makes new items. So the view draws only the items whose content changed.
+const contents = new WeakMap<Row, string>();
+export function sameRow(a: Row, b: Row): boolean {
+  if (a === b) return true;
+  const contentOf = (row: Row) => {
+    const known = contents.get(row) ?? JSON.stringify(row);
+    contents.set(row, known);
+    return known;
+  };
+  return contentOf(a) === contentOf(b);
 }
 
 // What the view remembers between two results of the calls:

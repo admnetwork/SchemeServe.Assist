@@ -5,9 +5,9 @@ import type { RulesReview } from "./useRulesReview";
 
 // The calls that read the rules (slice 18 Task 8b): the start, the progress, the stop, and what failed.
 
-type Props = { review: RulesReview; isReady: boolean; progress?: ModelProgress; onLeaveOut: (itemIds: readonly string[], count: number) => void; onStop: () => void; onGoOn: () => void };
+type Props = { review: RulesReview; isReady: boolean; progress?: ModelProgress; onLeaveOut: (itemIds: readonly string[], count: number) => void; onStart: () => void; onStop: () => void; onGoOn: () => void };
 
-export function RulesReviewCalls({ review, isReady, progress, onLeaveOut, onStop, onGoOn }: Props) {
+export function RulesReviewCalls({ review, isReady, progress, onLeaveOut, onStart, onStop, onGoOn }: Props) {
   const { match, units, items } = review;
   const { work, stopped } = match;
   if (work === undefined && units.length === 0) {
@@ -15,7 +15,7 @@ export function RulesReviewCalls({ review, isReady, progress, onLeaveOut, onStop
       <>
         <p className="compare__note">{RULES_TEXT.startNote}</p>
         <div className="export-row">
-          <button type="button" className="primary-button primary-button--small" disabled={!isReady} onClick={match.start}>
+          <button type="button" className="primary-button primary-button--small" disabled={!isReady} onClick={onStart}>
             {RULES_TEXT.start}
           </button>
           {!isReady && <span className="mapping-row__source">{RULES_TEXT.notReady}</span>}
