@@ -5,7 +5,7 @@ import type { QuoteDraft } from "../quote/quote-answers";
 import { FORM_OFFER_MESSAGE, isNumberControl, isTickMarks, NOT_RESTORED_MESSAGE, TICK_READING_NOTE, UNCLEAR_TICK_NOTE, type AnswerPick, type CheckedMapping, type FormFailed, misreadText, type Misread, type OfWhichBlock } from "./check-mapping";
 import { COVER_FIELD_LABELS, type CoverField } from "./facts";
 import { conventionFor, type Convention, type ConventionView } from "./conventions";
-import { asksYearCount, derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, previousAddressYears, todayIso, type DeriveRefusal, type Derivation, type ReferenceDate, type YearFact } from "./derived";
+import { asksYearCount, derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, previousAddressYears, proposedDate, todayIso, type CodeDerivation, type DeriveRefusal, type Derivation, type ReferenceDate, type YearFact } from "./derived";
 import { isLongList } from "./long-lists";
 import { optionOf } from "./match-options";
 import { controlOf, hasFormProblem, rowParts, type RowControl, type RowPart } from "./manual-rows";
@@ -91,7 +91,7 @@ export type DecisionDetail =
   // reading is true for a tick box whose column code cannot prove. value is then the model's value (Task 9v).
   | { kind: "misfit"; value: string; derivation?: Derivation; reading?: true }
   // value is the fact's value. Code works out the number from it (T9f).
-  | { kind: "derive"; value: string; derivation: Derivation }
+  | { kind: "derive"; value: string; derivation: CodeDerivation }
   // targets are the questions that wait for the gate, each with the answer of the gate that shows it.
   | { kind: "gate"; targets: { name: string; gateValue: string }[] }
   // values are the different values of the facts, in fact order.
@@ -778,6 +778,11 @@ function derivedOf(
   if ((detail.kind !== "misfit" && detail.kind !== "derive") || detail.derivation === undefined) return none;
   const fact = facts.get(item.factIds[0] ?? "");
   if (fact === undefined) return none;
+  if (detail.derivation === "date") {
+    const offer = proposedDate({ value: detail.value, quote: fact.quote, reference });
+    // by: the date is an offer, so the person looks at each one, and "accept all" skips it.
+    return offer.ok ? { derived: { value: offer.value, computed: null, note: offer.note, preselected: true, by: "model" }, derivedRefused: null } : { derived: null, derivedRefused: offer.reason };
+  }
   let options: { value: string; label: string }[] | null = null;
   if (detail.kind === "misfit") {
     if (item.shape.control.kind !== "options") return { derived: null, derivedRefused: "options-unparsed" };

@@ -1,7 +1,7 @@
 import { compositeSuffixes, DATE_QUESTION_TYPES, DATE_TYPES, NUMBER_QUESTION_TYPES, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, misreadValue, provenConversion, provenSplit, areTokensInOrder, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, type ProofKind, type SubLimit } from "./conversions";
-import type { Derivation } from "./derived";
+import type { CodeDerivation, Derivation } from "./derived";
 import { isPlainTick, tickAnswer, unsureYesNo, type UnsureYesNo } from "./tick-box";
 import { isTickMarks, needsTickProof, proveTickReading } from "./tick-column";
 import { COVER_FIELDS, foldWhiteSpace, quoteLocator, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue, type PieceSpan } from "./facts";
@@ -110,7 +110,7 @@ export type IssueDetail =
     // the decision preselects for the person's accept, and options is empty.
     | { kind: "misfit"; name: string; value: string; options: string[]; derivation?: Derivation; reading?: true }
     // A number question that takes a value only after a calculation that code makes from the fact value (T9f).
-    | { kind: "derive"; name: string; value: string; derivation: Derivation }
+    | { kind: "derive"; name: string; value: string; derivation: CodeDerivation }
     | { kind: "lookup-not-read"; name: string; lookupId: string }
     // value is the value that failed the check (Task 9ai). The review shows it beside the fixed message.
     | { kind: "bad-form"; name: string; form: "date" | "number" | "postcode"; value: string }
@@ -719,6 +719,11 @@ function clarifyIssue(fact: Fact, target: Target | CoverField, context: Context,
   const type = parseControlType(target.scoped.controlType);
   if (derivation !== undefined && target.part === null && type !== null && NUMBER_QUESTION_TYPES.includes(type)) {
     return { kind: "derive", factId: fact.id, blocking: true, name, value: fact.value, derivation };
+  }
+  // A date question has a decision too, so that a default such as today does not stand while the model asks for the date
+  // (Nic, 2026-12-31). Code offers a date when the quote proves a part of it.
+  if (target.part === null && type === "DatePicker") {
+    return { kind: "derive", factId: fact.id, blocking: true, name, value: fact.value, derivation: "date" };
   }
   const choice = matchChoice(fact, target, name, fact.value, context);
   if (!("issue" in choice)) return unresolved;
