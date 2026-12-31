@@ -1277,8 +1277,8 @@ From Tasks 34, 36, and 38:
 - **Small limits of the references between sections (`spec-references.ts`) and of the headings with no number (`spec-sections.ts`).**
   - Code misses a reference with other words, such as "Section 3 has the crew" or "Hulls are in 1.1". The call then gets no text of that section, as before.
   - A number with a dot has fewer checks than a whole number. "Is there a section 1.2 permit?" gives section 1.2, if the specification has it.
-  - Code also misses "(1.1)", "**1.1**", a link, "1.1/1.2", and a section number in a sentence with the word "policy". A contents list of bold lines can remove all "Part N" references.
-  - A title of a table that has fewer "#" marks than the numbered heading before it starts its own section, but only when no lower heading follows it.
+  - Code also misses "(1.1)", "**1.1**", a link, "1.1/1.2", and a section number in a sentence with the word "policy". With a contents list of bold lines, code can miss all "Part N" references.
+  - A title of a table can start its own section. This occurs when it has fewer "#" marks than the numbered heading before it, and no lower heading follows it.
   - After a higher heading with no number, such as "## Part 2. Crew", later headings such as "### Skipper" and "### Skipper answers" become two sections. The call for Skipper then does not get its answers.
 
 ## Risks and mitigations
