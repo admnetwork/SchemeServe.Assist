@@ -266,12 +266,17 @@ async function openRates() {
   // With no rules, nothing refers a property with a flat roof, so the person must say that it is correct.
   expect(reasons()).toMatch(/The rating refers these cases.*Buildings rate: Flat/);
   await press("Import without these referrals");
+  await press("These amounts are correct");
   await waitFor(() => expect(button(STEP_TEXT.import).disabled).toBe(false));
   return core;
 }
 
+// The one question about the amount of each price, when it is open.
+const agreeAmounts = () => panel().queryAllByRole("button", { name: "These amounts are correct" }).forEach((one) => fireEvent.click(one));
+
 // The mapping of the rated build: its category, and the insurer that it has no name for.
 async function proposeRates() {
+  agreeAmounts();
   await openImport();
   await press("Map to dev");
   await panel().findByRole("heading", { name: /^Mapping review/ });
@@ -378,7 +383,7 @@ it("imports with no ratings when the person chooses it, asks before the changes 
   await editRate("Tile", "0.95");
   fireEvent.change(panel().getByLabelText("Source specification"), { target: { files: [new File([PATH_SPEC], "Other.md")] } });
   const question = within(screen.getByRole("alertdialog"));
-  expect(question.getByRole("heading").textContent).toContain("a rating with 2 changes");
+  expect(question.getByRole("heading").textContent).toContain("a rating with 3 changes");
   fireEvent.click(question.getByRole("button", { name: "Stay here" }));
   await openImport();
   expect(id()).not.toBe(first);
@@ -430,12 +435,13 @@ it("refers a case with a cover that has no price, with the level of the other re
   // With no ratings, no cover has a price, so the rule is not in the bundle.
   expect(await textOfBundle()).not.toContain(REASON);
   fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
+  agreeAmounts();
   // The rating reads the roof too now, so the person chooses again.
   chooseRoof();
   // The text about the vet comes after the text of IPT, so the person looks at it one time.
   fireEvent.click(panel().getByRole("button", { name: "Use the prices without these words" }));
   const covers = within(panel().getByRole("region", { name: RATING_TEXT.referrals }));
-  expect(covers.getByText(/A case with this cover refers .*authority level 4/)).toBeTruthy();
+  expect(covers.getByText(/A case with this cover or charge refers .*authority level 4/)).toBeTruthy();
   // A rule of the specification refers the flat roof, so its cell needs no other rule.
   expect(covers.getByText(/^Flat: a rule of the specification/)).toBeTruthy();
   const pick = (name: string) => fireEvent.click(covers.getByRole("radio", { name }));
@@ -599,6 +605,7 @@ it("still asks about a choice for a referral of the rating after a download with
   fireEvent.change(within(panel().getByRole("region", { name: RATING_TEXT.referrals })).getByRole("combobox"), { target: { value: "8" } });
   fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
   fireEvent.click(panel().getByRole("button", { name: "Import without these referrals" }));
+  agreeAmounts();
   vi.mocked(downloadFile).mockClear();
   await press("Download bundle");
   await waitFor(() => expect(downloadFile).toHaveBeenCalled());
@@ -670,6 +677,7 @@ it("takes a question that the person writes to the set, the documents, and the r
   await waitFor(() => expect(reasons()).toMatch(slip));
   fireEvent.click(panel().getByRole("button", { name: "Use the rate" }));
   await waitFor(() => expect(reasons()).not.toMatch(slip));
+  agreeAmounts();
 
   await write();
   expect(rateCell("Tile", "value").textContent).toContain("850");
@@ -813,6 +821,7 @@ it("has no name of a question that went in any part of the bundle", async () => 
   await ratesRead();
   fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
   const noWords = () => {
+    agreeAmounts();
     const button = panel().queryByRole("button", { name: "Use the prices without these words" });
     if (button !== null) fireEvent.click(button);
   };

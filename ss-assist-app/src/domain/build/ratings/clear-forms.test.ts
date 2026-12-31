@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { amountLines } from "../../../../test/rating-amounts";
 import { question } from "../../../../test/question-set-builder";
 import { list, yesNo } from "../../../../test/rating-fixed";
 import { anyAnswer, answers, givenCell, givenItem, type UnitId } from "../../../../test/rating-read";
@@ -47,9 +48,7 @@ describe("A price for each thing", () => {
 
   it("asks when the question counts a part of the things only", () => {
     const own: QuestionSet = { ...set, questionPages: set.questionPages.map((page) => ({ ...page, questions: page.questions.map((one) => (one.formName === "Horses" ? { ...one, text: "Number of horses that staff ride" } : one)) })) };
-    expect(blocksOf(review(read(table("£12.50 for each horse", "£40 for each horse"), vets("| Low", "| High"), own), own), "Vets")).toEqual([
-      'The specification says: "for each horse". The rating multiplies the premium by the answer of Horses. Say if it is the same number.',
-    ]);
+    expect(amountLines(review(read(table("£12.50 for each horse", "£40 for each horse"), vets("| Low", "| High"), own), own))).toContain('Vets: the table "Vets", for each "Number of horses that staff ride". The specification says "for each horse".');
   });
 });
 

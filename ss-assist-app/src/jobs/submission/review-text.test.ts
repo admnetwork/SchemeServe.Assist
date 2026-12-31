@@ -180,7 +180,7 @@ describe("reviewText", () => {
     ];
     const { text } = split(reviewText(review, rows, new Map(), { calls }));
     expect(text).toContain(
-      ["- Extract: 3 facts from the model. 3 kept. 0 dropped at the quote check. 0 copies merged.", "- Dropped quotes: none.", "- Assist repaired the encoding of 3 texts in the model replies."].join("\n"),
+      ["- Extract: 3 facts from the model. 3 kept. 0 dropped at the quote check. 0 copies merged.", "- Dropped quotes: none.", "- Assist corrected wrong characters in 3 texts in the model replies."].join("\n"),
     );
     expect(
       text.endsWith(
@@ -192,7 +192,7 @@ describe("reviewText", () => {
   it("copies no repair line when Assist repaired no text", () => {
     const { review, rows } = sample();
     const calls: MappingCall[] = [{ kind: "extract", model: "m", task: "extract-facts", durationMs: 1, facts: 3, dropped: 0, merged: 0, drops: [], droppedFacts: [] }];
-    expect(reviewText(review, rows, new Map(), { calls })).not.toContain("repaired the encoding");
+    expect(reviewText(review, rows, new Map(), { calls })).not.toContain("corrected wrong characters");
   });
 
   it("copies the pages not read of one file", () => {

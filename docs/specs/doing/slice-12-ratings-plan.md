@@ -897,9 +897,33 @@ These forms came from the second run of a commercial combined specification (202
 
 The hand prices of two cases are in `eval/e4/third/hand-prices.json`. They are a draft that no underwriter approved. `pnpm eval:e4:third <folder>` compares them with a saved run, with no model call.
 
+The amount that each price multiplies (`rate-base.ts`, `cover-parts.ts`):
+
+- The model names one amount for each cover. It can name a limit, or a part of the right amount. The price then looks normal, and no check of words can prove it.
+- One question that blocks has each amount of the rating. It has one row for each cover, with the price and the amount question.
+- A count that multiplies a premium has a row too. A flat premium has none.
+- Two or more rates of one cover can each have their own amount question. Each rate is then a part of the cover, and the parts add up. The person can use only one of them.
+- The person can give each row another amount question. That opens the question again. A new price does not.
+- A doubtful row comes first, with a reason in one short sentence. The reasons are:
+  - The specification names another thing.
+  - Another amount question fits too.
+  - Assist suggested the question for a rule.
+  - A rule has a limit on the amount.
+  - The parts add up.
+- Two covers can have one sum insured. An example with only one of them keeps the sum.
+
+A charge that is not in the rating (`absent-charges.ts`). Nic decided the referral on 2026-12-31:
+
+- The question still blocks until the person says to use the price without the charge.
+- An answer or an amount can show that a case has the charge. Such a case refers by default, as for a cover with no price. The person can price it without the charge and with no referral.
+- When no question of the build shows the charge, no case refers for it, and the question says so. The same is true for a charge that depends on a band.
+- A question whose answers all have a charge shows nothing. The question of a cover with a price, or its amount, shows nothing either.
+
 Known limits of these forms:
 
 - "Increase the rate by 15%" stays a percentage of the premium when it is 1% or more, and ten times the rate or more. There is no question. "Add 15% to the rate" always gives a question that blocks.
+- "The rate is on the takings" has no "percentage of". The row of the cover then has no reason, but it is in the list.
+- The client can type 0 as a required sum insured. The cover then has no premium, and no rule refers the case.
 - "1.5% on the sum insured" has no "of", so it gives no question when it is larger than the rate.
 - The person can change the end of the last band, and the row above it then overlaps. The fault must say that the row above overlaps the changed band. This is later work.
 - The text can add a percentage to the rate in words that code does not know. When that percentage is 1% or more and larger than the rate, it stays a percentage of the premium.
@@ -909,7 +933,7 @@ Known limits of these forms:
 - The text about the loadings that add must be in the section of the loadings. A text in another section gives no question.
 - Two properties with one key, such as the same address, count as one row for a rule. The rule can then refer a case with no reason, but it misses none.
 - An optional question of the specification keeps its setting, also when a price uses it. The hand over names it.
-- A smallest premium for one cover, and a second rate of one cover, are not in the rating. Each one gives a question that blocks.
+- A smallest premium for one cover is not in the rating. It gives a question that blocks. The same is true for a second rate of one cover, when the rates do not each have their own amount question.
 - "1.1 times the premium" is not a factor. The item stays out of the rating, and the person sees it.
 
 The direction of a percentage comes from the words in its clause (`source-words.ts`). "Add 20%" is a loading. "Add 20% discount" is a discount, because the word comes directly after the number. "Add 20% to the discounted premium" is not clear, so the person decides.
@@ -996,7 +1020,7 @@ Nic checks on dev: an adjustment that adds contents in the middle of the term, a
 
 **Acceptance criteria:**
 - [x] Each cover that the person can choose and that has no price gets one referral rule. The reason of the rule says why. A rule in SchemeServe has no name.
-- [x] A switch for each cover changes the rule to "Give a price without this cover".
+- [x] A switch for each cover changes the rule to "Give a price without this cover or charge".
 - [x] The rule has the level that the person chose for the referrals of the specification. With none, or with more than one, Assist asks.
 - [x] When a rule of the specification refers the same answer, Assist makes no second rule, and says so.
 - [x] A cover with no question blocks the hand over until the person chooses "Import without the price of this cover". "Import with no rules" does the same for each cover with no price.

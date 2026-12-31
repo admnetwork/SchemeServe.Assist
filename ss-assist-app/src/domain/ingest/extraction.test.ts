@@ -321,3 +321,76 @@ describe("factsFromExtraction: a statement that wraps, with its tick boxes on an
     expect(read("been the owner of a kite or been the owner of a glider or a balloon [ ] [x]", `${FORM}\n\n${FORM}`).dropped).toHaveLength(1);
   });
 });
+
+describe("factsFromExtraction: a label that leaves out the not of the form", () => {
+  const labelOf = (quote: string, value: string, label: string, quoteMore: string[] = []) =>
+    factsFromExtraction([{ quote, quoteMore, value, label }], [quote, ...quoteMore].join("\n")).facts[0]!.label;
+
+  it.each([
+    ["The shop is not self contained [ ] [x]", "No", "Shop self contained", ["with its own door"], "The shop is not self contained"],
+    ["The tenant is not the sole occupant", "No", "Sole occupant", ["[other than offices [ ] [x]", "or homes]"], "The tenant is not the sole occupant [other than offices"],
+    ["Stock is not kept outside | Yes", "Yes", "Stock outside", [], "Stock is not kept outside"],
+    ["Stock is not kept outside | **No**", "No", "Stock outside", [], "Stock is not kept outside"],
+    ["Stock is not kept outside: No.", "No.", "Stock outside", [], "Stock is not kept outside"],
+    ["Stock is not kept outside Yes [ ] No [x]", "No", "Stock outside", [], "Stock is not kept outside"],
+    ["Stock is not kept outside ☐ ☒", "No", "Stock outside", [], "Stock is not kept outside"],
+    ["Stock isn't kept outside [ ] [x]", "No", "Stock outside", [], "Stock isn't kept outside"],
+  ])("takes the words of the form: %s", (quote, value, label, more, expected) => {
+    expect(labelOf(quote, value, label, more)).toBe(expected);
+  });
+
+  it.each([
+    ["the label has it", "The shop is not self contained [ ] [x]", "No", "Shop not self contained"],
+    ["the form has no not", "The shop is self contained [x] [ ]", "Yes", "Self contained"],
+    ["a word starts with not", "Notes on the shop | No", "No", "Notes"],
+    ["the value is an amount", "Cover not to exceed | 4,000", "4,000", "Cover limit"],
+    ["the not is the answer", "The property is not listed.", "No", "Listed building"],
+    ["the not comes after the answer", "Is the building listed? | No, not listed", "No", "Listed building"],
+    ["the not is in a second statement", "Smoker: No, Does not drink: Yes", "No", "Smoker"],
+    ["the not is in a later cell", "Sprinklers | No | Not applicable", "No", "Sprinklers"],
+    ["the not is in an instruction", "Is the alarm in use? (if not, give details) [ ] [x]", "No", "Alarm in use"],
+  ])("keeps the label of the model when %s", (_case, quote, value, label) => {
+    expect(labelOf(quote, value, label)).toBe(label);
+  });
+});
+
+// Synthetic text. In a live run the model wrote "," for ")", code dropped the fact, and the default of the scheme stood.
+describe("factsFromExtraction: a quote with one wrong punctuation mark", () => {
+  const FORM = "Staff (casual, trainees, helpers) paid below the limit: No\nRebuild sum insured | 1200000 |\nAny heaters used: [x] No\nLimit of 1,500 for each item\nWood, felt roof\nWood; felt roof\nContact email: jo.smith@made.test today\nTrading name: Smith, Jones Ltd\nNet result last year -£5,000\nClaims | Fire cover | - | Shop\nShop A\nRoof of shop\n: flat felt\nShop B\nRoof of shop: flat felt";
+  const read = (quote: string, quoteMore?: string[]) => factsFromExtraction([{ quote, ...(quoteMore ? { quoteMore } : {}), value: "No", label: "Made up" }], FORM);
+
+  it("keeps the fact, with the words of the submission, and lists the repair", () => {
+    const { facts, dropped, repaired } = read("trainees, helpers, paid below");
+    expect(dropped).toEqual([]);
+    expect(facts[0]).toMatchObject({ quote: "trainees, helpers) paid below", value: "No" });
+    expect(repaired).toEqual([{ index: 0, before: "trainees, helpers, paid below", after: "trainees, helpers) paid below", label: "Made up" }]);
+  });
+
+  it("keeps the pieces that pass, and corrects the piece that fails", () => {
+    expect(read("trainees, helpers, paid below", ["Any heaters used"]).facts[0]?.quoteParts).toEqual(["trainees, helpers) paid below", "Any heaters used"]);
+  });
+
+  it.each([
+    ["a digit left out", "Rebuild sum insured | 120000 |"],
+    ["a mark in a number", "Limit of 1.500 for each item"],
+    ["a mark in the place of a tick", "Any heaters used: [.] No"],
+    ["two wrong marks", "trainees; helpers, paid below"],
+    ["another word", "trainees, helpers, paid above"],
+    ["a part of a word", "rainees, helpers, paid below"],
+    ["a mark left out", "trainees, helpers paid below"],
+    ["two places that fit", "Wood. felt roof"],
+    ["a mark inside an email address", "Contact email: jo-smith@made.test today"],
+    ["a minus before an amount", "Net result last year .£5,000"],
+    ["a mark that stands alone", "Claims | Fire cover | . | Shop"],
+    ["two places, one of them a definition list", "Roof of shop; flat felt"],
+    ["fewer than three words", "helpers, paid"],
+  ])("drops the fact: %s", (_name, quote) => {
+    const { facts, dropped, repaired } = read(quote);
+    expect([facts, dropped.length, repaired]).toEqual([[], 1, []]);
+  });
+
+  it.each(["Smith. Jones Ltd", "SMITH. JONES LTD"])("drops the fact when its value holds the wrong mark: %s", (value) => {
+    const { facts, dropped } = factsFromExtraction([{ quote: "Trading name: Smith. Jones Ltd", value, label: "Name" }], FORM);
+    expect([facts, dropped.length]).toEqual([[], 1]);
+  });
+});

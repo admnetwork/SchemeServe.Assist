@@ -1,4 +1,4 @@
-import { hasExactKeys, quoteMatcher, isObject, quoteOfPieces, readDisposition, readQuoteParts, type Disposition, type Fact } from "./facts";
+import { hasExactKeys, foldWhiteSpace, quoteLocator, quoteMatcher, isObject, quoteOfPieces, readDisposition, readQuoteParts, type Disposition, type Fact } from "./facts";
 import { repairMojibake, repairModelText } from "./mojibake";
 import { readLines, statementPieces, type Line } from "./quote-lines";
 
@@ -58,7 +58,7 @@ export function parseExtraction(json: unknown): ParseExtractionResult {
 // label let the person see what code dropped (Task 9j, Nic, 2026-11-28). The UI shows them as information only.
 export type ExtractDrop = { index: number; reason: "quote-not-found"; quote: string; quoteParts?: string[]; value: string; label?: string };
 
-// A fact whose broken encoding code repaired (2026-12-02). index is its place in the reply, from 0. before is the quote
+// A fact whose quote code repaired: broken encoding (2026-12-02), or one wrong punctuation mark (withRightMark). index is its place in the reply, from 0. before is the quote
 // of the model and after is the repaired quote, each with its pieces joined. label is the repaired label of the model.
 // The UI shows them as information only.
 export type ExtractRepair = { index: number; before: string; after: string; label?: string };
@@ -83,6 +83,92 @@ function inPageOrder(item: ExtractedFact, found: ReturnType<typeof quoteMatcher>
   return { ...rest, quote, ...(quoteMore.length > 0 ? { quoteMore } : {}) };
 }
 
+// The marks that the model can swap when it copies a quote. A tick box, a currency sign, and a percent sign are not here,
+// because they carry an answer.
+const MARK = /[,;:.()'"\u2018\u2019\u201C\u201D\u2013\u2014-]/u;
+const WORD = /[\p{L}\p{N}]/u;
+// A piece with more marks or characters than this is a list or a row of dots. It stays dropped, which keeps the check fast.
+const MOST_MARKS = 12;
+const LONGEST_PIECE = 400;
+
+// True when a wrong mark at this place can change what the text says: a mark in a number or before an amount, a mark inside
+// an email address, a name, or a reference, and a mark that stands alone, such as "-" in the cell of a table.
+function markCarriesMeaning(before: string, after: string): boolean {
+  const left = before.at(-1) ?? " ";
+  const right = after[0] ?? " ";
+  if (/\d\s*$/u.test(before) || /^\s*[\d\u00A3$\u20AC]/u.test(after)) return true;
+  return (WORD.test(left) && WORD.test(right)) || (!WORD.test(left) && !WORD.test(right));
+}
+
+type Submission = { folded: string; places: (quote: string) => number };
+
+// The piece in the words of the submission, when the model swapped one punctuation mark for another, such as "apprentices,
+// paid" for "apprentices) paid". A live run lost a fact so, and the default of the scheme stood. The rule is narrow on
+// purpose: another live run left out one digit of a sum insured, and no rule may accept that. So the piece has three words
+// or more, the mark carries no meaning, all other characters are equal, and the text fits one place only.
+// null when no such place exists.
+function withRightMark(piece: string, submission: Submission): string | null {
+  const text = foldWhiteSpace(piece);
+  const marks = [...text].length === text.length ? [...text].flatMap((character, index) => (MARK.test(character) ? [index] : [])) : [];
+  if (marks.length === 0 || marks.length > MOST_MARKS || text.length > LONGEST_PIECE || (text.match(/[\p{L}\p{N}]+/gu) ?? []).length < 3) return null;
+  const { folded } = submission;
+  const places = new Map<number, string>();
+  for (const index of marks) {
+    const before = text.slice(0, index);
+    const after = text.slice(index + 1);
+    if (markCarriesMeaning(before, after)) continue;
+    // Find the longer side, then compare the other side beside it.
+    const [part, offset] = before.length >= after.length ? [before, 0] : [after, index + 1];
+    for (let at = folded.indexOf(part); at !== -1; at = folded.indexOf(part, at + 1)) {
+      const start = at - offset;
+      const words = start < 0 ? "" : folded.slice(start, start + text.length);
+      if (words.length !== text.length || !words.startsWith(before) || !words.endsWith(after) || !MARK.test(words[index]!)) continue;
+      if (WORD.test(folded[start - 1] ?? " ") && WORD.test(words[0]!)) continue;
+      if (WORD.test(folded[start + text.length] ?? " ") && WORD.test(words.at(-1)!)) continue;
+      places.set(start, words);
+    }
+  }
+  const [words] = places.values();
+  return places.size === 1 && words !== undefined && submission.places(words) === 1 ? words : null;
+}
+
+// The fact with each piece that fails in the words of the submission (withRightMark). Null when a piece has no such words,
+// and when the value or the label holds the wrong mark too, because the fact would then carry it to the case.
+function rightMarksFact(item: ExtractedFact, found: ReturnType<typeof quoteMatcher>, submission: () => Submission): ExtractedFact | null {
+  const pieces = piecesOf(item).map((piece) => (found(piece) ? piece : withRightMark(piece, submission())));
+  const [quote, ...quoteMore] = pieces.filter((piece) => piece !== null);
+  if (quote === undefined || quoteMore.length + 1 < pieces.length) return null;
+  const plain = (text: string): string => foldWhiteSpace(text).toLowerCase();
+  const given = plain(piecesOf(item).join(" "));
+  const right = plain([quote, ...quoteMore].join(" "));
+  const lost = (text: string | undefined): boolean => text !== undefined && given.includes(plain(text)) && !right.includes(plain(text));
+  if (lost(item.value) || lost(item.label)) return null;
+  const { quoteMore: _old, ...rest } = item;
+  return { ...rest, quote, ...(quoteMore.length > 0 ? { quoteMore } : {}) };
+}
+
+const YES_OR_NO = /^\s*(?:yes|no)\.?\s*$/iu;
+const NOT = /\bnot\b|n['’]t\b/iu;
+const NEGATION = /\b(?:not|no|non|never|without|cannot)\b|n['’]t\b/iu;
+// The first answer place of a form: a tick box, or a printed Yes or No after a bar or a colon.
+const ANSWER_PLACE = /\[[ x]?\]|[☐☑☒]|[|:][\s|:*]*(?:yes|no)\b/iu;
+
+// The words of the form as the label of a Yes or No fact, when the statement of the form says "not" and the label of the
+// model leaves it out. "The business is not self contained: No" with the label "Business self contained" reads as the
+// opposite answer, and a live run mapped it so. The statement is the text before the first answer place. A "not" with no
+// answer place after it can be the answer itself, such as "The property is not listed", so that label stays.
+// null when the label can stay.
+function negatedLabel(item: ExtractedFact): string | null {
+  if (item.label === undefined || !YES_OR_NO.test(item.value) || NEGATION.test(item.label)) return null;
+  const quote = piecesOf(item).join(" ").replace(/\s+/gu, " ");
+  const place = ANSWER_PLACE.exec(quote);
+  if (place === null) return null;
+  // The word beside the first box, as in "Yes [ ] No [x]", is a part of the answer.
+  const statement = quote.slice(0, place.index).replace(/[\s|:*]+(?:yes|no)\s*$/iu, "").replace(/[\s|:*]+$/u, "").trim();
+  // An instruction in brackets, such as "(if not, give details)", does not negate the statement.
+  return NOT.test(statement.replace(/\([^)]*\)?/gu, " ")) ? statement : null;
+}
+
 function piecesOf(item: ExtractedFact): string[] {
   return [item.quote, ...(item.quoteMore ?? [])];
 }
@@ -99,6 +185,14 @@ export function factsFromExtraction(
 ): { facts: Fact[]; dropped: ExtractDrop[]; repaired: ExtractRepair[] } {
   const found = quoteMatcher(submission);
   let lines: Line[] | undefined;
+  let read: Submission | undefined;
+  const places = (): Submission => {
+    if (read === undefined) {
+      const locate = quoteLocator(submission);
+      read = { folded: foldWhiteSpace(submission), places: (quote) => locate(quote)?.places ?? 0 };
+    }
+    return read;
+  };
   const facts: Fact[] = [];
   const dropped: ExtractDrop[] = [];
   const repaired: ExtractRepair[] = [];
@@ -106,8 +200,8 @@ export function factsFromExtraction(
     const given = inPageOrder(reply, found, () => (lines ??= readLines(submission)));
     let item = given;
     if (!found(piecesOf(given))) {
-      const repair = repairedFact(given);
-      if (repair === null || !found(piecesOf(repair))) {
+      const repair = [repairedFact(given), rightMarksFact(given, found, places)].find((fact) => fact !== null && found(piecesOf(fact)));
+      if (!repair) {
         dropped.push({ index, reason: "quote-not-found", ...quoteOfPieces(piecesOf(given)), value: given.value, ...(given.label === undefined ? {} : { label: given.label }) });
         return;
       }
@@ -115,7 +209,7 @@ export function factsFromExtraction(
       repaired.push({ index, before: quoteOfPieces(piecesOf(given)).quote, after: quoteOfPieces(piecesOf(repair)).quote, ...(repair.label === undefined ? {} : { label: repair.label }) });
     }
     const id = `fact-${facts.length + 1}`;
-    const label = item.label ?? (item.value.trim() !== "" ? item.value : `Fact ${facts.length + 1}`);
+    const label = negatedLabel(item) ?? item.label ?? (item.value.trim() !== "" ? item.value : `Fact ${facts.length + 1}`);
     facts.push({ id, topic: "submission", label, value: item.value, source: "submission", ...quoteOfPieces(piecesOf(item)) });
   });
   return { facts, dropped, repaired };

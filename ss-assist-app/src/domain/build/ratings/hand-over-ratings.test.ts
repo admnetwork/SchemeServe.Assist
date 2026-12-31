@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { amountsSet, amountsSpec, isOtherBlock, reviewWithAmounts } from "../../../../test/rating-amounts";
 import { question } from "../../../../test/question-set-builder";
 import { kennelSet, kennelSpec, kennelSpecOthers } from "../../../../test/rating-kennel";
 import { checkBundle } from "../../bundle/check";
@@ -13,7 +14,7 @@ import { rulesParts } from "../rules/hand-over-rules";
 import type { RuleSource } from "../rules/record";
 import { checkResult, type RuleResultCondition } from "../rules/result";
 import type { SpecUnit } from "../rules/units";
-import { agree, changeBand, changeResult, keepEdit, leaveOut, type RatingEdit } from "./edits";
+import { agree, changeAmount, changeBand, changeResult, keepEdit, leaveOut, type RatingEdit } from "./edits";
 import { RATINGS_HAND_OVER_TEXT as TEXT, ratingReferrals, ratingsPart, withoutNotes } from "./hand-over-ratings";
 import { FIRST_GROUP_ID, SOURCE_INSURER_ID } from "./prepare-set";
 import type { RateUnitState } from "./read";
@@ -40,7 +41,7 @@ const NO_CELLS = { levels: [7], accepted: ACCEPTED };
 type Own = { rules?: ReviewInput["rules"];  edits?: RatingEdit[]; settings?: Partial<RatingSettings>; units?: ReturnType<typeof unit>[]; read?: typeof READ; withoutRatings?: boolean };
 function partOf({ edits = RESCUE(), settings, units = [unit("item")], read = READ, withoutRatings, rules = NO_CELLS }: Own = {}): AddPart {
   const all = { ...RATING_SETTINGS, ...settings };
-  return ratingsPart({ review: reviewRating({ read, set: SET, edits, settings: all, cases: [], rules }), settings: all, units }, { withoutRatings });
+  return ratingsPart({ review: reviewWithAmounts({ read, set: SET, edits, settings: all, cases: [], rules }), settings: all, units }, { withoutRatings });
 }
 const NO_REVIEW = { toMake: 0, items: [], open: [], units: [{ unit: { id: "u", sectionTitle: "" } }] as never, accepted: { rules: ACCEPTED as never, endorsements: [], warnings: [] } };
 // The rules of the specification, with no rule that the rating needs.
@@ -141,7 +142,7 @@ describe("What the person must answer before the import", () => {
 
   it("does not go on when the two calculations do not agree", () => {
     const settings = RATING_SETTINGS;
-    const review = reviewRating({ read: READ, set: SET, edits: RESCUE(), settings, cases: exampleCases(READ, SET), rules: NO_CELLS });
+    const review = reviewWithAmounts({ read: READ, set: SET, edits: RESCUE(), settings, cases: exampleCases(READ, SET), rules: NO_CELLS });
     const partWith = (notEqual: typeof review.notEqual) => withParts(BUILD, { rules: SPEC_RULES, ratings: ratingsPart({ review: { ...review, notEqual }, settings, units: [] }) }).added.reasons;
     expect(partWith(review.notEqual)).toEqual([]);
     const cell = (label: string) => ({ item: "kennel-buildings", cell: 0, label });
@@ -156,7 +157,7 @@ describe("The covers with no price", () => {
   const read = { ...READ, noPrice: [LIABILITY] };
   const joined = ({ rules = NO_CELLS, settings, edits = RESCUE(), read: from = read }: Own = {}) => {
     const all = { ...RATING_SETTINGS, ...settings };
-    const review = reviewRating({ read: from, set: SET, edits, settings: all, cases: [], rules });
+    const review = reviewWithAmounts({ read: from, set: SET, edits, settings: all, cases: [], rules });
     const parts = rulesParts(NO_REVIEW, { withoutRules: rules.withoutRules, referrals: ratingReferrals(review) });
     return withParts(BUILD, { ...parts, ratings: ratingsPart({ review, settings: all, units: [unit("item")] }) }).added;
   };
@@ -201,7 +202,7 @@ describe("The covers with no price", () => {
   it("needs one answer for the cover and one for the cells with an import with no rules", () => {
     const rules = { ...NO_CELLS, withoutRules: true };
     const { open } = reviewRating({ read, set: SET, edits: RESCUE(), settings: RATING_SETTINGS, cases: [], rules });
-    const asked = open.filter(({ blocks }) => blocks);
+    const asked = open.filter(isOtherBlock);
     expect(asked.map(({ does }) => does)).toEqual(["Import without the price of this cover", "Import without these referrals"]);
     expect(asked[1]!.reason).toMatch(/Kennel buildings: Other.*Number of dogs: 51 to 100 dogs and Over 100 dogs/);
     expect(joined({ rules }).reasons).toHaveLength(2);
@@ -334,4 +335,12 @@ describe("Import with no ratings", () => {
   it("also drops the changes of the person", () => {
     expect(added({ edits: [], withoutRatings: true }).added).toMatchObject({ reasons: [], parts: { ratings: [] } });
   });
+});
+
+it("names a changed amount by the text of its question", () => {
+  const [read, own] = [amountsSpec(), amountsSet()];
+  const edits = changeAmount(read, [], { kind: "amount", item: "Hay" }, "AllHay");
+  const found = reviewWithAmounts({ read, set: own, edits, settings: RATING_SETTINGS, cases: [], rules: { levels: [7] } });
+  const { notes } = withParts({ set: own, lookups: [] }, { ratings: ratingsPart({ review: found, settings: RATING_SETTINGS, units: [] }) }).added;
+  expect(notes).toContain(TEXT.changed("Hay", '"Hay at the yard"', '"Hay in the open"'));
 });

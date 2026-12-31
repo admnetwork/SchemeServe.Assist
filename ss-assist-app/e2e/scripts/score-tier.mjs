@@ -1,8 +1,9 @@
 // The score of live runs of a corpus entry against its answer key (Nic, 2026-12-31). A full signature differs in each run,
 // so it cannot say if a run is good. The key says which answer each question must get.
 //
-// key.json: { "answers": { "<name>": { "value": "24 months", "state": "agreed" | "open", "note"?: "…" } } }
-// agreed: Heron and Assist agree, or a person decided. open: a person must decide, so the score shows it and counts nothing.
+// key.json: { "answers": { "<name>": { "value": "24 months", "state": "agreed" | "ask" | "open", "note"?: "…" } } }
+// agreed: Heron and Assist agree, or a person decided. ask: the submission does not give the answer, so Assist must ask the
+// person, and value is only for the reader. open: a person must decide, so the score shows it and counts nothing.
 //
 // A question that Assist asks the person is never wrong. A wrong value that goes in the body with no question is.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
@@ -28,7 +29,7 @@ export function parseKey(json) {
   const answers = json?.answers;
   if (typeof answers !== "object" || answers === null || Array.isArray(answers)) throw new Error(`${KEY_FILE} has no answers.`);
   for (const [name, item] of Object.entries(answers)) {
-    if (typeof item?.value !== "string" || !["agreed", "open"].includes(item.state)) throw new Error(`${KEY_FILE}: ${name} needs a text value, and the state agreed or open.`);
+    if (typeof item?.value !== "string" || !["agreed", "ask", "open"].includes(item.state)) throw new Error(`${KEY_FILE}: ${name} needs a text value, and the state agreed, ask, or open.`);
     // An empty value would also be right for a name that no question has.
     if (item.state === "agreed" && item.value.trim() === "") throw new Error(`${KEY_FILE}: ${name} is agreed, so it needs a value that is not empty.`);
   }
@@ -74,11 +75,25 @@ export function resultOf(signature, name, wanted) {
   return normal(waiting.value) === normal(wanted) ? { result: "right", value: waiting.value, waits: true } : { result: "proposed", value: waiting.value };
 }
 
+// Assist must ask: a decision waits for the person, with a proposal or with none. An answer that goes out with no decision is
+// wrong, also when it is the value of the key by chance.
+function askedOf(signature, name) {
+  const waiting = waitingFor(signature, name);
+  if (waiting !== undefined) return { result: "asked", value: waiting.value ?? "" };
+  const sent = signature.body.find((answer) => answer.name === name);
+  return { result: "wrong", value: sent?.value ?? "", source: sent?.source ?? null };
+}
+
 export function scoreOf(key, signature) {
-  const rows = Object.entries(key).map(([name, item]) => ({ name, wanted: item.value, state: item.state, ...resultOf(signature, name, item.value) }));
-  const of = (result) => rows.filter((row) => row.state === "agreed" && row.result === result);
+  const rows = Object.entries(key).map(([name, item]) => ({
+    name,
+    wanted: item.state === "ask" ? "Assist must ask" : item.value,
+    state: item.state,
+    ...(item.state === "ask" ? askedOf(signature, name) : resultOf(signature, name, item.value)),
+  }));
+  const of = (result) => rows.filter((row) => row.state !== "open" && row.result === result);
   return {
-    total: rows.filter((row) => row.state === "agreed").length,
+    total: rows.filter((row) => row.state !== "open").length,
     right: of("right").length,
     waits: of("right").filter((row) => row.waits === true).length,
     asked: of("asked").length,
@@ -141,7 +156,7 @@ export function mainScore({ args, env, corpusDir, gitCommonDir, cwd, log, error 
     const keyPath = join(dir, entryId, KEY_FILE);
     if (!existsSync(keyPath)) throw new Error(`${entryId} has no ${KEY_FILE}.`);
     const key = parseKey(readJson(keyPath));
-    if (!Object.values(key).some((item) => item.state === "agreed")) throw new Error(`${KEY_FILE} of ${entryId} has no agreed answer, so there is nothing to score.`);
+    if (!Object.values(key).some((item) => item.state !== "open")) throw new Error(`${KEY_FILE} of ${entryId} has only open answers, so there is nothing to score.`);
     const root = resolve(cwd, folder);
     const names = readdirSync(root).filter((name) => /^run-\d+$/u.test(name) && Number(name.slice(4)) >= from).sort((a, b) => Number(a.slice(4)) - Number(b.slice(4)));
     if (names.length === 0) throw new Error(`No run folder from run-${from} in ${root}.`);

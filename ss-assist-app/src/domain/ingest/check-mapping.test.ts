@@ -467,10 +467,12 @@ describe("checkMapping: a clarification with a destination", () => {
     expect(notShown.issues).toEqual([expect.objectContaining({ kind: "not-for-quote-type", factId: f.id, blocking: true })]);
   });
 
-  it("stays unresolved when the value fits an option, because the model's question still stands", () => {
+  // It stayed unresolved before 2026-12-31. Then no decision opened, and the scheme default of the question stood unseen.
+  it("opens a decision when the value fits an option, because the model's question still stands", () => {
     const f = fact("individual", "The client is an individual.");
     const result = check([f], [clarify(f, question("PolicyholderType"))]);
-    expect(result.issues).toEqual([expect.objectContaining({ kind: "unresolved", factId: f.id, blocking: true, state: "needs clarification" })]);
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "misfit", asked: true, factId: f.id, blocking: true, name: "PolicyholderType", options: ["Individual", "Company"] })]);
+    expect(result.answers).toEqual([]);
   });
 
   // Nic's decision on 2026-11-27: no form check on the raw value of a clarification.

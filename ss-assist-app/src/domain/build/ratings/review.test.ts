@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PRICE_AMOUNTS } from "./rate-base";
 import { caseOf, house } from "../../../../test/rating-case";
 import { itemOf, specItems, specSet } from "../../../../test/rating-items";
 import { checkItems } from "./check-items";
@@ -66,7 +67,7 @@ describe("The open decisions", () => {
     const found = review([]);
     expect(EXAMPLE_IPT_RATE).toBe("12");
 // Each decision of the checks is in the list one time.
-    expect(found.open.map(({ item }) => item).sort()).toEqual(checkItems(specItems(), set).decisions.map(({ item }) => item).sort());
+    expect(found.open.filter(({ item }) => item !== PRICE_AMOUNTS).map(({ item }) => item).sort()).toEqual(checkItems(specItems(), set).decisions.map(({ item }) => item).sort());
     expect(found.open).toContainEqual(expect.objectContaining({ item: "contents-rate", kind: "cell", cell: 6 }));
     expect(found.open[0]).toMatchObject({ kind: "ipt", cell: 0 });
     // The rating itself has no IPT until the person gives it.

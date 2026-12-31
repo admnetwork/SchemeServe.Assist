@@ -54,6 +54,13 @@ describe("the map-submission prompt", () => {
     }
   });
 
+  // Nic's decisions of 2026-12-31, from the scoring key of two real cases.
+  it("says that a material is not a flat roof, that a mortgage is a third party interest, and that a part of a date needs a question", () => {
+    const fixed = mapSubmissionFixedPart();
+    for (const words of ["never map a material or its percentage to a question about a flat roof", "A mortgage, or the name of a lender, is an explicit Yes", "do not make a date", "A gate can ask about a condition that the sum insured does not state"]) expect(fixed).toContain(words);
+    expect(fixed).not.toContain("whether any part of the roof is flat");
+  });
+
   // Nic's decision of 2026-11-27, after the real E3 run: the model gave a question destination for 205 columns of the
   // multi-row question MP, and code dropped each one.
   it("says that a question with a parent is a column of a multi-row question, and takes only a cell destination with a row for each item", () => {

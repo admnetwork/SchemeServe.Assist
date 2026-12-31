@@ -1,6 +1,20 @@
 {
   "decisions": [
     {
+      "kind": "conflict",
+      "name": "ClaimsLastFiveYears",
+      "state": "needs-you",
+      "value": null,
+      "source": "none",
+      "facts": [
+        "Any claims in the last five years?                                                                          [ ]       [x]",
+        "Claims History [2 Claims]"
+      ],
+      "choices": null,
+      "message": null,
+      "answers": []
+    },
+    {
       "kind": "conversion",
       "name": "StockSumInsured",
       "state": "derived-chose",
@@ -20,7 +34,7 @@
       "value": "250000",
       "source": "model",
       "facts": [
-        "Turnover (next twelve months) … 250,000"
+        "Turnover (next twelve months) … 250,000 … (£):"
       ],
       "choices": null,
       "message": null,
@@ -37,8 +51,8 @@
     },
     {
       "name": "ClaimsLastFiveYears",
-      "value": "No",
-      "source": "fact"
+      "value": "",
+      "source": "default"
     },
     {
       "name": "CompanyName",
@@ -83,11 +97,6 @@
       "quote": "Burglar alarm fitted                 [ ]  Yes  [x]  No"
     },
     {
-      "question": "ClaimsLastFiveYears",
-      "value": "No",
-      "quote": "Any claims in the last five years?                                                                          [ ]       [x]"
-    },
-    {
       "question": "CompanyName",
       "value": "Synthetic Widget Co Ltd",
       "quote": "Company name:                       Synthetic Widget Co Ltd"
@@ -116,18 +125,6 @@
   "issues": [
     {
       "section": "no question",
-      "quote": "02 Oct 2023",
-      "issue": "No question takes this fact.",
-      "marked": false
-    },
-    {
-      "section": "no question",
-      "quote": "14 Mar 2022",
-      "issue": "No question takes this fact.",
-      "marked": false
-    },
-    {
-      "section": "no question",
       "quote": "Any flat roofs?                                                                                             [ ]       [x]",
       "issue": "No question takes this fact.",
       "marked": false
@@ -140,13 +137,7 @@
     },
     {
       "section": "no question",
-      "quote": "Break-in via rear … door, till taken",
-      "issue": "No question takes this fact.",
-      "marked": false
-    },
-    {
-      "section": "no question",
-      "quote": "Burst pipe in the … cellar, stock … damaged",
+      "quote": "Burst pipe in the … Escape of … 14 Mar 2022                                      cellar, stock             Yes             3,180.00                    -               -      3,180.00 … water … damaged",
       "issue": "No question takes this fact.",
       "marked": false
     },
@@ -158,31 +149,7 @@
     },
     {
       "section": "no question",
-      "quote": "Claim … Paid (£) … 3,180.00",
-      "issue": "No question takes this fact.",
-      "marked": false
-    },
-    {
-      "section": "no question",
-      "quote": "Claim … settled? … Yes",
-      "issue": "No question takes this fact.",
-      "marked": false
-    },
-    {
-      "section": "no question",
-      "quote": "Claims History [2 Claims]",
-      "issue": "No question takes this fact.",
-      "marked": false
-    },
-    {
-      "section": "no question",
       "quote": "Contact Ref                         SYN-000123",
-      "issue": "No question takes this fact.",
-      "marked": false
-    },
-    {
-      "section": "no question",
-      "quote": "Escape of … water",
       "issue": "No question takes this fact.",
       "marked": false
     },
@@ -206,30 +173,18 @@
     },
     {
       "section": "no question",
-      "quote": "The proposer confirms the facts above.",
-      "issue": "No question takes this fact.",
-      "marked": false
-    },
-    {
-      "section": "no question",
-      "quote": "Theft",
-      "issue": "No question takes this fact.",
-      "marked": false
-    },
-    {
-      "section": "no question",
-      "quote": "Total (£) … 3,180.00",
-      "issue": "No question takes this fact.",
-      "marked": false
-    },
-    {
-      "section": "no question",
       "quote": "Unit 4 Example Park … Sample Road … Testbury … Mockshire … ZZ1 1ZZ",
       "issue": "No question takes this fact.",
       "marked": false
     }
   ],
-  "unused": [],
+  "unused": [
+    {
+      "quote": "The proposer confirms the facts above.",
+      "value": "The proposer confirms the facts above.",
+      "state": "not relevant"
+    }
+  ],
   "notRead": [],
   "visionPages": [
     {
@@ -250,7 +205,7 @@
     },
     {
       "reason": "worker-check",
-      "count": 3
+      "count": 1
     }
   ],
   "merged": 0,

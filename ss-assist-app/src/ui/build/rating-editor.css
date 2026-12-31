@@ -168,6 +168,11 @@
   display: contents;
 }
 
+/* The text of a question can be long. */
+.rating-decisions__texts select {
+  max-width: min(100%, 420px);
+}
+
 .rating-switch__buttons {
   display: flex;
   flex-wrap: wrap;

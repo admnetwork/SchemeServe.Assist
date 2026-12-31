@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isOtherBlock } from "../../../../test/rating-amounts";
 import { KENNEL_FIRST, KENNEL_SECOND, kennel, kennelSet, wedding, WEDDING_CASE, weddingSet } from "../../../../test/rating-prose";
 import { ruleItems } from "../rules/record";
 import { withParts } from "../built-parts";
@@ -102,7 +103,7 @@ describe("The sentences of a paragraph with more than one price", () => {
   const GROUP = "These words are not in the rating";
   const SECTION = "1. Charges";
   // No question of the scheme chooses the walkers, and that question of the review is not about words.
-  const blocking = (read: ReturnType<typeof kennel>) => review(read).open.filter(({ blocks, label }) => blocks && label !== "Walkers");
+  const blocking = (read: ReturnType<typeof kennel>) => review(read).open.filter((one) => isOtherBlock(one) && one.label !== "Walkers");
   const entries = (read: ReturnType<typeof kennel>) => blocking(read).flatMap(({ label, reason, texts }) => (label === GROUP ? texts!.filter(({ isPlain }) => !isPlain).map((one) => [one.label, one.text]) : [[label, reason]]));
   const plain = (read: ReturnType<typeof kennel>) => blocking(read).flatMap(({ texts = [] }) => texts.filter(({ isPlain }) => isPlain).map((one) => [one.label, one.text, one.words]));
   const RIVER = [SECTION, "We add 12% for a kennel near a river"];
@@ -164,7 +165,7 @@ describe("The sentences of a paragraph with more than one price", () => {
 describe("A sentence that no item uses", () => {
   const own = weddingSet();
   const NO_QUESTION = "No question says";
-  const listOf = (read: ReturnType<typeof wedding>) => reviewRating({ read: withTax(read.spec), set: own, edits: [], settings: RATING_SETTINGS, cases: [], rules: { levels: [7] } }).open.filter(({ blocks, reason }) => blocks && !reason.startsWith(NO_QUESTION));
+  const listOf = (read: ReturnType<typeof wedding>) => reviewRating({ read: withTax(read.spec), set: own, edits: [], settings: RATING_SETTINGS, cases: [], rules: { levels: [7] } }).open.filter((one) => isOtherBlock(one) && !one.reason.startsWith(NO_QUESTION));
   const linesOf = (read: ReturnType<typeof wedding>) => listOf(read).flatMap(({ texts, label, reason }) => texts?.map(({ text, isPlain }) => ({ text, isPlain: isPlain === true })) ?? [{ text: `${label}: ${reason}`, isPlain: false }]);
 
   it("is not there in a full price", () => {

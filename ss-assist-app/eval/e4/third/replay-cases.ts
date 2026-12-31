@@ -1,6 +1,7 @@
 import type { PriceCase } from "../../../src/domain/build/ratings/case";
 import { expectedPrice } from "../../../src/domain/build/ratings/expected-price";
 import { openReadGroups, ratingSpecOf, readInput, recordRead, startRead } from "../../../src/domain/build/ratings/read";
+import { ratedQuestions } from "../../../src/domain/build/ratings/questions";
 import { parseRatingsReply } from "../../../src/domain/build/ratings/reply";
 import { reviewRating, withTax } from "../../../src/domain/build/ratings/review";
 import { RATING_SETTINGS } from "../../../src/domain/build/ratings/settings";
@@ -15,7 +16,10 @@ import type { QuestionSet } from "../../../src/domain/question-set/types";
 // covers: the hand price of each cover. A cover of the rating counts for the first name that its own name starts with.
 type HandCase = PriceCase & { name: string; covers: Record<string, string> };
 type SavedReply = { request: { inputs: { messages: { role: string; content: string }[] } }; reply: { sse: string } };
-export type ReplayInput = { spec: string; posts: { path: string; body: unknown }[]; replies: SavedReply[]; key: { status: string; cases: HandCase[] } };
+// otherCovers: the name of a cover in another run, with the name in the hand prices.
+// otherNames: the name of a question in another run, with the name in the cases. moreAnswers: the answers to questions that only another run has.
+type HandKey = { status: string; cases: HandCase[]; otherCovers?: Record<string, string>; otherNames?: Record<string, string>; moreAnswers?: Record<string, string> };
+export type ReplayInput = { spec: string; posts: { path: string; body: unknown }[]; replies: SavedReply[]; key: HandKey };
 
 const pence = (amount: string) => Math.round(Number(amount) * 100);
 const pounds = (amount: number) => (amount / 100).toFixed(2);
@@ -69,20 +73,29 @@ export function acceptedOf(posts: ReplayInput["posts"]): RuleSource[] {
   });
 }
 
+// The case with the names of this run. It gets only the questions that the run has.
+function withNames(one: HandCase, { otherNames = {}, moreAnswers = {} }: HandKey, set: QuestionSet): HandCase {
+  const questions = ratedQuestions(set);
+  const renamed = (answers: Record<string, string>) => ({ ...answers, ...Object.fromEntries(Object.entries(otherNames).flatMap(([name, own]) => (questions.has(name) && !Object.hasOwn(answers, name) && answers[own] !== undefined ? [[name, answers[own]]] : []))) });
+  const more = Object.fromEntries(Object.entries(moreAnswers).filter(([name]) => questions.has(name) && !Object.hasOwn(one.answers, name)));
+  return { ...one, answers: { ...more, ...renamed(one.answers) }, properties: one.properties.map(renamed) };
+}
+
 export function replayText({ spec: text, posts, replies, key }: ReplayInput): string {
   const set = posts.find(({ path }) => path.startsWith("/questionsets/"))?.body as QuestionSet | undefined;
   if (set === undefined) throw new Error("The run posted no question set.");
+  const cases = key.cases.map((one) => withNames(one, key, set));
   const { spec: read, aside, wrong, problems } = readOf(text, replies, set);
   const spec = withTax(read);
-  const review = reviewRating({ read: spec, set, edits: [], settings: RATING_SETTINGS, cases: key.cases.map(({ name, answers, properties }) => ({ id: name, label: name, priced: { answers, properties } })), rules: { levels: [1], accepted: acceptedOf(posts) } });
+  const review = reviewRating({ read: spec, set, edits: [], settings: RATING_SETTINGS, cases: cases.map(({ name, answers, properties }) => ({ id: name, label: name, priced: { answers, properties } })), rules: { levels: [1], accepted: acceptedOf(posts) } });
   const lines = [`HAND PRICES: ${key.status}`, ...problems];
-  for (const [index, { name, covers, answers, properties }] of key.cases.entries()) {
+  for (const [index, { name, covers, answers, properties }] of cases.entries()) {
     const found = expectedPrice(spec, { answers, properties });
     const now = review.examples[index]?.now;
     lines.push("", `CASE ${name}${found.ok ? "" : `: ${found.reason}`}`, `${"Cover".padEnd(46)}${"Hand".padStart(11)}${"Rating".padStart(11)}${"Difference".padStart(12)}`);
     const own = new Map<string, number>();
     for (const [cover, amount] of Object.entries(found.ok ? found.price.covers : {})) {
-      const place = Object.keys(covers).filter((one) => cover === one || cover.startsWith(one)).sort((a, b) => b.length - a.length)[0] ?? cover;
+      const place = key.otherCovers?.[cover] ?? Object.keys(covers).filter((one) => cover === one || cover.startsWith(one)).sort((a, b) => b.length - a.length)[0] ?? cover;
       own.set(place, (own.get(place) ?? 0) + pence(amount));
     }
     const row = (label: string, hand: number, rating: number | undefined) => `${label.padEnd(46)}${pounds(hand).padStart(11)}${(rating === undefined ? "none" : pounds(rating)).padStart(11)}${(hand === (rating ?? 0) ? "" : pounds((rating ?? 0) - hand)).padStart(12)}`;
