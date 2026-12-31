@@ -47,6 +47,32 @@ describe("writeDocument", () => {
   });
 });
 
+describe("the parts of the schedule", () => {
+  const write = (...blocks: DocumentLayout["sections"][number]["blocks"]) => writeDocument({ title: "T", sections: [{ heading: "H", blocks }] });
+
+  it("leaves out a section and a row that are off", () => {
+    const off = writeDocument({ title: "T", sections: [{ heading: "Gone", isOff: true, blocks: [] }, { heading: "Here", blocks: [{ kind: "rows", rows: [{ label: "Lost", isOff: true, value: { kind: "text", text: "a" } }, { label: "Kept", value: { kind: "text", text: "GBP [250]" } }] }] }] });
+    expect(off).not.toMatch(/Gone|Lost/);
+    expect(off).toContain("GBP &#91;250&#93;</td>");
+  });
+
+  it("shows a row and a text of an adjustment only on an adjustment", () => {
+    const html = write({ kind: "rows", rows: [{ label: "Date", onAdjustment: true, value: { kind: "case", item: "effective" } }] }, { kind: "text", text: "The change", needsWording: false, onAdjustment: true });
+    expect(html.split("display:##IF([Record.Type]='Adjustment','','none')##")).toHaveLength(3);
+    expect(checkFile(html, set)).toEqual([]);
+  });
+
+  it("prints the endorsements of a row inside its block", () => {
+    const keyed = { ...set, questionPages: [{ ...set.questionPages[0]!, questions: [q("Kennels", "MultiPage", { columns: [col("Site", "Address", { key: true })] })] }] };
+    const html = write({ kind: "each", table: "Kennels", heading: "Kennel", rows: [], withEndorsements: true });
+    expect(html).toMatch(/\[GroupBy Field="Kennels"\][\s\S]*\[Underwriting\.Memorandum\.Kennels\][\s\S]*\[\/GroupBy\]/);
+    expect(checkFile(html, keyed)).toEqual([]);
+    // SchemeServe prints nothing for a table with no key column.
+    expect(checkFile(html, set)).toEqual([{ kind: "wrong-form", source: "[Underwriting.Memorandum.Kennels]" }]);
+    expect(kinds("[Underwriting.Memorandum.Kennels]")).toEqual(["not-in-block"]);
+  });
+});
+
 describe("checkFile", () => {
   it("accepts the file of the writer", () => {
     expect(checkFile(file, set)).toEqual([]);

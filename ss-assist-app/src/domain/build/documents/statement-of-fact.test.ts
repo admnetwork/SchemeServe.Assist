@@ -25,7 +25,7 @@ describe("statementOfFact", () => {
   it("has a section for each page, with the text of each question as its label", () => {
     const set = setOf(page("Kennel details", [q("Roof", "DropDown", { text: "Type of <b>roof</b> &amp; walls" })]), page("Animals", [q("Dogs", "Number", { text: "Number of dogs" })]));
     const { sections } = statementOfFact(set).layout;
-    expect(sections.map(({ heading }) => heading)).toEqual(["Policy and broker", "Kennel details", "Animals", "Important"]);
+    expect(sections.map(({ heading }) => heading)).toEqual(["Policy and broker", "Kennel details", "Animals", "Referral notes", "Important"]);
     expect(rowsOf(set).filter(({ value }) => value.kind === "answer").map(({ label }) => label)).toEqual(["Type of roof & walls", "Number of dogs"]);
   });
 
@@ -63,7 +63,17 @@ describe("statementOfFact", () => {
   it("leaves out a page that a trigger never shows", () => {
     const set = { ...setOf(page("Hidden sums", [q("Sum", "Text")])), pageTriggers: [{ rules: [rule("Sum", "EQUAL", "String", "NEVER SHOW")], action: "Show" as const, pageName: "Hiddensums" }] };
     expect(reasons(set)).toEqual({ Sum: "never-shows" });
-    expect(statementOfFact(set).layout.sections.map(({ heading }) => heading)).toEqual(["Policy and broker", "Important"]);
+    expect(statementOfFact(set).layout.sections.map(({ heading }) => heading)).toEqual(["Policy and broker", "Referral notes", "Important"]);
+  });
+
+  it("keeps the referral notes out until a person switches them on", () => {
+    const { layout } = statementOfFact(setOf(page("Kennel", [q("Roof", "DropDown")])));
+    const notes = layout.sections.find(({ heading }) => heading === "Referral notes")!;
+    expect(notes.isOff).toBe(true);
+    expect(writeDocument(layout)).not.toContain("Referral notes");
+    const on = writeDocument({ ...layout, sections: layout.sections.map((section) => (section === notes ? { ...section, isOff: false } : section)) });
+    expect(on).toContain("[RecordReferralsHtml]");
+    expect(checkFile(on, setOf(page("Kennel", [q("Roof", "DropDown")])))).toEqual([]);
   });
 
   it("marks the statement of reliance until a person gives its wording", () => {

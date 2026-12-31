@@ -1,0 +1,78 @@
+import { describe, expect, it } from "vitest";
+import { perfectBuild } from "../../../../eval/e4/perfect-build";
+import { checkFile } from "./check";
+import type { DocumentLayout, Row } from "./layout";
+import { policySchedule, PREMIUM_BASIS, type ScheduleNeeds } from "./policy-schedule";
+import { WORDING_NEEDED, writeDocument } from "./write";
+
+// The Policy Schedule of a correct build of the test specification. All values are synthetic.
+
+const set = perfectBuild();
+const NEEDS: ScheduleNeeds = {
+  covers: ["Buildings", "contents", "liability", "loss of rent", "accidental damage", "legal expenses", "terrorism"],
+  excesses: [{ cover: "Flood", excess: "GBP 500" }, { cover: "Employers liability", excess: "Nil" }],
+  hasSpecialExcesses: true,
+  notices: ["Duty of fair presentation", "claims notification"],
+};
+const layout = policySchedule(set, NEEDS);
+const section = (heading: string, of: DocumentLayout = layout) => of.sections.find((one) => one.heading === heading)!;
+const rows = (heading: string, of: DocumentLayout = layout): Row[] => section(heading, of).blocks.flatMap((block) => (block.kind === "rows" || block.kind === "each" ? block.rows : []));
+const labels = (heading: string, of?: DocumentLayout) => rows(heading, of).map(({ label }) => label);
+
+describe("policySchedule", () => {
+  it("has the ten sections in the order of the specification", () => {
+    expect(layout.sections.map(({ heading }) => heading)).toEqual(["Policy", "Insured", "Broker", "Property schedule", "Cover summary", "Limits", "Excesses", "Premium", "Endorsements", "Important notices"]);
+    expect(checkFile(writeDocument(layout), set)).toEqual([]);
+  });
+
+  it("has the name, the address, and the contact details of the insured, and no other question", () => {
+    expect(labels("Insured")).toEqual(["Proposer name", "Correspondence address", "Contact name", "Contact email", "Contact telephone"]);
+  });
+
+  it("has a block for each property with its address and its covers", () => {
+    expect(section("Property schedule").blocks).toMatchObject([{ kind: "each", table: "Prop" }]);
+    expect(labels("Property schedule")).toEqual(["Property address", "Buildings sum insured", "Contents sum insured", "Loss of rent sum insured", "Buildings cover required?", "Contents cover required?", "Loss of rent required?", "Accidental damage cover required?"]);
+  });
+
+  it("has the covers of the policy, and not a declaration that names a cover", () => {
+    expect(labels("Cover summary")).toEqual(["Property owners liability required?", "Employers liability required?", "Terrorism cover required?", "Legal expenses cover required?"]);
+  });
+
+  it("finds the covers of a specification that lists none", () => {
+    const own = policySchedule(set, { covers: [], excesses: [], hasSpecialExcesses: false, notices: [] });
+    expect(labels("Cover summary", own)).toEqual(labels("Cover summary"));
+    expect(labels("Property schedule", own)).toContain("Buildings cover required?");
+  });
+
+  it("copies the standard excesses, and marks what a person must write", () => {
+    expect(rows("Excesses")).toEqual([{ label: "Flood", value: { kind: "text", text: "GBP 500" } }, { label: "Employers liability", value: { kind: "text", text: "Nil" } }]);
+    const file = writeDocument(layout);
+    for (const subject of ["Special excesses", "Policy and section limits", "Duty of fair presentation", "claims notification"]) expect(file).toContain(`${WORDING_NEEDED}: ${subject}`);
+    expect(file.split(WORDING_NEEDED)).toHaveLength(5);
+  });
+
+  it("marks the standard excesses when the specification gives none", () => {
+    expect(writeDocument(policySchedule(set, { ...NEEDS, excesses: [] }))).toContain(`${WORDING_NEEDED}: Standard excesses`);
+  });
+
+  it("keeps the commission off, and says on an adjustment what the premium is", () => {
+    expect(rows("Premium").map(({ label, isOff }) => [label, isOff === true])).toEqual([["Net premium", false], ["Policy fee", false], ["Commission", true], ["Insurance Premium Tax", false], ["Total premium", false]]);
+    expect(PREMIUM_BASIS).toBe("change");
+    expect(section("Premium").blocks.at(-1)).toEqual({ kind: "text", text: "These figures are the change in premium for this adjustment.", needsWording: false, onAdjustment: true });
+  });
+
+  it("prints the endorsements of the policy, then those of each property", () => {
+    expect(section("Endorsements").blocks).toMatchObject([{ kind: "case", item: "policy-endorsements" }, { kind: "each", table: "Prop", withEndorsements: true, rows: [{ label: "Property address" }] }]);
+    const file = writeDocument(layout);
+    expect(file.split("[Underwriting.Memorandum.Policy]")).toHaveLength(2);
+    expect(file.split("[Underwriting.Memorandum.Prop]")).toHaveLength(2);
+  });
+
+  it("prints no block of endorsements for a table with no key column", () => {
+    const noKey = structuredClone(set);
+    for (const question of noKey.questionPages.flatMap(({ questions }) => questions)) for (const column of question.columns) column.key = false;
+    const own = policySchedule(noKey, NEEDS);
+    expect(section("Endorsements", own).blocks).toEqual([{ kind: "case", item: "policy-endorsements" }]);
+    expect(checkFile(writeDocument(own), noKey)).toEqual([]);
+  });
+});
