@@ -263,6 +263,12 @@ describe("the automatic retry of a failed unit", () => {
     expect(progressBar(progress[3]!)).toMatchObject({ percent: 50, units: [{ number: 1, pages: ["Page1"], state: "done" }, { number: 2, pages: ["Page2"], state: "running" }] });
   });
 
+  it("gives a percentage that never goes back and never shows 100% before the end", () => {
+    const units = (done: number): MappingProgress => ({ step: "units", done, total: 3, units: [] });
+    const clef = (done: number): MappingProgress => ({ step: "clef", done, total: 5, units: [] });
+    expect([units(0), units(1), units(2), units(3), clef(0), clef(4), clef(5)].map((item) => progressBar(item)!.percent)).toEqual([0, 33, 66, null, null, null, null]);
+  });
+
   it("shows a unit whose second call fails too as failed", async () => {
     const progress: MappingProgress[] = [];
     const pending = run(route({ "unit-1": [REPLIES.unavailable] }).api.fetch, units(1), { progress });

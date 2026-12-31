@@ -12,7 +12,6 @@ export const RUN_TEXT = {
   calls: "Model calls",
   extract: "Facts",
   unitsBar: "Units mapped",
-  clefBar: "Options that Clef chose",
   unitList: "Units",
   retry: "Try this unit again",
   droppedList: "Dropped facts",
@@ -129,12 +128,14 @@ export function callsSummary(run: MappingResult): string {
 // The words of each state of a unit.
 export const UNIT_STATE_TEXT: Readonly<Record<UnitState, string>> = { waiting: "Waiting", running: "Running", retrying: "Failed. Assist tries again.", done: "Done", failed: "Failed" };
 
-// The bar and the rows of the progress (N2 of slice 19): the percentage of the step, and one row for each unit. Null while the
-// model reads the facts, because that is one call with no parts.
-export function progressBar(progress: MappingProgress): { percent: number; label: string; units: UnitProgress[] } | null {
+// The bar and the rows of the progress (N2 of slice 19): the percentage of the units, and one row for each unit. Null while the
+// model reads the facts, because that is one call with no parts. The run can go on after the last unit, because Clef chooses options
+// for decisions that no count is known for before. So the percentage is null from then on: it never goes back, and it never shows
+// 100% before the end.
+export function progressBar(progress: MappingProgress): { percent: number | null; units: UnitProgress[] } | null {
   if (progress.step === "extract") return null;
   const { done, total, units } = progress;
-  return { percent: total === 0 ? 100 : Math.floor((100 * done) / total), label: progress.step === "units" ? RUN_TEXT.unitsBar : RUN_TEXT.clefBar, units };
+  return { percent: progress.step === "clef" || done >= total ? null : Math.floor((100 * done) / total), units };
 }
 
 export function unitLine({ number, pages }: UnitProgress): string {

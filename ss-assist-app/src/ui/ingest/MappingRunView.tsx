@@ -146,13 +146,15 @@ export function MappingProgressView({ state, progress }: { state: MappingProgres
     <div className="export-progress">
       <div className="export-progress__line">
         <WorkingLine text={(atWork) => (state === null ? RUN_TEXT.reading : progressText(state, atWork))} progress={progress} />
-        {bar !== null && <span>{`${bar.percent}%`}</span>}
+        {bar !== null && bar.percent !== null && <span>{`${bar.percent}%`}</span>}
       </div>
       {bar !== null && (
         <>
-          <div className="export-progress__bar" role="progressbar" aria-label={bar.label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={bar.percent}>
-            <div className="export-progress__fill" style={{ width: `${bar.percent}%` }} />
-          </div>
+          {bar.percent !== null && (
+            <div className="export-progress__bar" role="progressbar" aria-label={RUN_TEXT.unitsBar} aria-valuemin={0} aria-valuemax={100} aria-valuenow={bar.percent}>
+              <div className="export-progress__fill" style={{ width: `${bar.percent}%` }} />
+            </div>
+          )}
           <ul className="mapping-run__units" aria-label={RUN_TEXT.unitList}>
             {bar.units.map((unit) => (
               <li key={unit.number} className={`mapping-run__unit mapping-run__unit--${unit.state}`}>
