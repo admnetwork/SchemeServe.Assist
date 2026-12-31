@@ -303,9 +303,14 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
       {RULES_TEXT.addQuestion}
     </button>
   );
+  const wording = can.wording && <EndorsementWording row={row} label={label} context={context} />;
+  // The first answer must not be another endorsement, so the form comes before the list.
+  const isNew = can.wording && row.matchesNoEndorsement && choice.endorsement === undefined;
   return (
     <>
       {can.endorsement && endorsements.length === 0 && <Note>{RULES_TEXT.noEndorsements}</Note>}
+      {isNew && <Note>{RULES_TEXT.noneMatches}</Note>}
+      {isNew && wording}
       <div className="export-row">
         {can.endorsement && endorsements.length > 0 && (
           <label>
@@ -387,7 +392,7 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
         {can.join && button(RULES_TEXT.join, done.join(label), () => context.join(id))}
         {children}
       </div>
-      {can.wording && <EndorsementWording row={row} label={label} context={context} />}
+      {!isNew && wording}
       {group !== undefined && (
         <div className="export-row">
           <button type="button" className="small-button" disabled={!canRead} aria-label={`${RULES_TEXT.readAgain}: ${label}`} onClick={() => context.readAgain(row, group)}>

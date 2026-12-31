@@ -152,6 +152,7 @@ export const RULES_TEXT = {
   // In place of why.record, when the specification gives no text for the endorsement.
   noWording: "Do you give the wording of this endorsement? The specification names it, and gives no wording. You can also leave the rule out. The endorsement is then in the list to add by hand.",
   typeWording: "Type or paste the wording",
+  typeNewWording: "Type or paste the wording of a new endorsement",
   changeWording: "Change the wording",
   removeWording: "Remove the wording",
   saveWording: "Use this wording",
@@ -242,6 +243,7 @@ export const RULES_TEXT = {
   endorsementLabel: "Endorsement",
   chooseEndorsement: "Choose an endorsement",
   noEndorsements: "The specification has no endorsement that is ready to build. Give the wording of the endorsement here, or leave the rule out.",
+  noneMatches: "No endorsement in the list matches the words of this text. Type the wording of a new one, or choose one from the list.",
   measuredAtLabel: "Date of the age or the period",
   measuredAt: { start: "The start of the policy", today: "The day of the quote" },
   chooseDate: "Choose a date",

@@ -3,6 +3,7 @@ import type { QuestionTexts, Words } from "../../rules/words";
 import { oncePer } from "../once-per-source";
 import { specOutline } from "../spec-rule-text";
 import type { SpecSection } from "../spec-sections";
+import { contentWords } from "../spec-texts";
 import { isUnnamed, type ComparedItem, type ItemPair } from "./compare";
 import type { BuiltEndorsement } from "./endorsement-record";
 import type { MatchedUnit, ProposedNumber } from "./match";
@@ -91,6 +92,8 @@ export type ReviewItem = Omit<Draft, "isMissing" | "sources" | "near" | "wording
   doubtful: DoubtfulNumber[];
   remarks: string[];
   endorsementChoices: string[];
+  // No one of them has near conditions, or a word of its own in the text of the rule.
+  matchesNoEndorsement: boolean;
   choice: Choice;
   isMixed: boolean;
   warning?: { answer: WarningAnswer; added: WarningQuestion[]; reason: string | null; notWith?: string[] };
@@ -235,6 +238,10 @@ function dateQuestionsOf({ rules }: CheckedResult, set: QuestionSet, names: Ques
   });
 }
 
+// The words that can tell one endorsement from another one.
+const ANY_ENDORSEMENT = new Set(["clause", "condition", "cover", "endorsement", "insurance", "policy", "text", "wording"]);
+const ownWords = (text: string) => new Set([...contentWords(text)].filter((word) => !ANY_ENDORSEMENT.has(word)));
+
 type Question = NonNullable<ReviewItem["warning"]>;
 // The questions of each warning for a set. The review runs again after each action of the person, and only the set changes them.
 const questionsBySet = new WeakMap<QuestionSet, Map<string, Question>>();
@@ -310,6 +317,14 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
 
   const identifiers = unique(chosen.flatMap((item) => (item.kind === "endorsement" && !isOut(item) ? [item.endorsement!.identifier] : [])));
 
+  // The words of each endorsement in the hand over. The quoted words count, because another sentence of the text can name another endorsement.
+  let words: [string, ReadonlySet<string>][] | undefined;
+  const wordsOf = () => (words ??= chosen.flatMap((item) => (item.kind === "endorsement" && !isOut(item) ? [[item.endorsement!.identifier, ownWords(`${item.endorsement!.identifier} ${item.endorsement!.title}`)]] : [])));
+  const isNamedIn = ({ sources }: Chosen, near: readonly string[]) => {
+    const texts = sources.filter(({ decides }) => decides).map(({ quote, unit }) => ownWords(quote === null ? unit.text : unit.text.slice(quote.start, quote.end)));
+    return wordsOf().some(([identifier, own]) => near.some((name) => sameIdentifier(name, identifier)) || texts.some((text) => [...own].some((word) => text.has(word))));
+  };
+
   const alone = chosen.map((one): ReviewItem => {
     const { isMissing, own, near, joined, wordingFor: ofItem, ...item } = one;
     const { id, kind, reason, choice, rule, sources, wrong, parts } = item;
@@ -383,6 +398,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
       doubtful,
       remarks: unique(sources.flatMap(({ isUnnamed: isNone, untested: text, untestedKinds: kinds }) => (isNone && text !== null && kinds.length > 0 && kinds.every((one) => one === "remark") ? [text] : []))),
       endorsementChoices,
+      matchesNoEndorsement: endorsementChoices.length > 0 && !isNamedIn(one, near),
       can: {
         accept: (needsRules && isBuildable ? hasRules : kind === "endorsement" || isMissing || (isChanged && reason !== "waiting")) && !(pairs.isOut(id) && !choice.isLeftOut),
         leaveOut: reason !== "waiting" && !isDone,
