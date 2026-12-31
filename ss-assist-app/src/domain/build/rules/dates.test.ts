@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { refersEachCase } from "./no-price-rules";
 import { age, dated, datedSet, holds } from "../../../../test/rule-dates";
 import { given } from "../../../../test/rule-match";
 import { ruleResult, test } from "../../../../test/rule-result";
@@ -278,4 +279,15 @@ describe("the review", () => {
     act("leave-out", 0);
     expect(leftOutRules(review())).toMatchObject([{ kind: "decline", texts: [{ quote: "Decline a keeper under 18" }] }]);
   });
+});
+
+it("does not take an age at one date as the same case as an age at the other date", () => {
+  const checked = (at: "start" | "today") => {
+    const own = checkResult({ unitId: "u", kind: "refer", anyOf: [[age("less-than", 18, at)]], reason: "r", authorityLevel: 5, endorsement: null, untested: null, untestedKinds: [] }, { set, endorsements: [] });
+    if (!own.ok) throw new Error(JSON.stringify(own.faults));
+    return own.result;
+  };
+  const rule = { result: checked("start"), reference: "R1" };
+  expect(refersEachCase([rule], checked("start"))).toEqual(["R1"]);
+  expect(refersEachCase([rule], checked("today"))).toBeUndefined();
 });
