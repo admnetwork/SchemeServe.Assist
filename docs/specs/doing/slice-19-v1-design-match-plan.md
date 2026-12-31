@@ -255,6 +255,7 @@ Nic asked for this on 2026-12-31. No new design is necessary.
 - [ ] One search finds a scheme by name or id, and a case by case id, case record id, client name, or agent name. A search that SchemeServe has no route for is not offered, and the report says so.
 - [ ] A result opens the right place. The chat finds the same things.
 - [ ] A person who can open only a part sees only that part. For now that is each administrator.
+- [ ] A scheme opens at Published by default (Nic, 2026-12-31). A scheme with no published set opens at Saved, and the page says so. An edit still starts from the saved set.
 - [ ] Nic finds one scheme and one case.
 
 **Dependencies:** none. **Size:** M.
