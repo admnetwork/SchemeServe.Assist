@@ -184,7 +184,7 @@ How it works:
 - When choices do not agree, the item asks with `changed`. Only an accept, a leave-out, or a choice for a pair of that item closes it. "Set back" does not.
 - A later accept ends an earlier choice for a pair that left the item out. When the pair comes back, Assist asks again.
 - An accept of a fault, a warning, or a refused row closes `changed` only. The item stays not built.
-- A choice belongs to a source and the content of its result. The old choice applies again when the old result comes back.
+- A choice belongs to a source and the content of its result. When the old result comes back, its choice applies again only if the person made no later decision about another result of that unit. If the person did, the item asks with `changed`. Two results that the person left out agree, so the old one stays left out.
 - `askAgain` in `useRuleMatch.ts` puts the units in a new group. The call names the new question, and a new result takes the place of the one with `untested`.
 - A trigger needs a decision when its endorsement has no record, or when the person left out that record.
 - The hidden sign shows when code cannot prove that the rule has the condition. So it can show too often.
