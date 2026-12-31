@@ -123,7 +123,7 @@ it("blocks for a note of the table until an accepted rule of the review tests it
   const text = SHED_SPEC.replace("| Kind | Rate |", "| Kind | Rate | Notes |").replace("| --- | --- |", "| --- | --- | --- |").replace("£0.85 |", "£0.85 | Up to 5 days empty |").replace("£0.75 |", "£0.75 | - |").replace("£1.25 |", "£1.25 | - |").replace("Ask us |", "Ask us | - |");
   const rule = checkResult({ unitId: "u", kind: "refer", anyOf: [[{ question: "MP_EmptyDays", measure: "answer", test: "more-than", answers: ["5"] }]], reason: "More than 5 days empty", authorityLevel: 5, endorsement: null, untested: null, untestedKinds: [] }, { set, endorsements: [] });
   if (!rule.ok) throw new Error(JSON.stringify(rule.faults));
-  const accepted = { rules: [{ result: rule.result, reference: "R1" }], endorsements: [], warnings: [] };
+  const accepted = { rules: [{ result: rule.result, reference: "R1", id: "r1", insurerId: 0, sources: [], covers: [], levels: [5], untested: [], isCompared: true, needsDecision: false }], endorsements: [], warnings: [] };
   const read = async (rules: SpecReferrals) => {
     open(good, text, { rules });
     press(RATING_READ_TEXT.start);
