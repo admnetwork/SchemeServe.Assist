@@ -94,6 +94,8 @@ async function confirmImport() {
   await panel().findByRole("list", { name: "Result" });
 }
 
+const leaveOutSchedule = () => fireEvent.click(within(panel().getByRole("region", { name: "Policy Schedule" })).getByRole("checkbox", { name: "Make this document" }));
+
 const typesOf = (rule: { actions?: { actionTypeId: number }[] }) => rule.actions?.map(({ actionTypeId }) => actionTypeId);
 
 it("takes the decisions of the review to the records that the import creates", async () => {
@@ -101,10 +103,13 @@ it("takes the decisions of the review to the records that the import creates", a
   expect(reasons()).toContain(RULES_HAND_OVER_TEXT.notRead);
   expect(button(STEP_TEXT.import).disabled).toBe(true);
   await readRules();
-  expect(reasons()).toMatch(/4 items of the rules need a decision/);
+  // The review and the hand over have one count: the two referrals with no level are one decision.
+  expect(panel().getByRole("status", { name: RULES_TEXT.statusLabel }).textContent).toContain(RULES_TEXT.decisions(3));
+  expect(reasons()).toMatch(/3 decisions about the rules are open/);
   // The warning with no place says why, and the person solves it there.
   expect(item(/ask again about the vet/).getByText(WARNING_REASON.asked("Does a vet visit each month?"))).toBeTruthy();
   await decide();
+  leaveOutSchedule();
   expect(core.posts).toEqual([]);
 
   await openImport();
@@ -114,7 +119,18 @@ it("takes the decisions of the review to the records that the import creates", a
   expect(paths.indexOf("/endorsements/")).toBeGreaterThan(0);
   expect(paths.indexOf("/endorsements/")).toBeLessThan(paths.indexOf("/rules/"));
   const [schemeId] = [...core.schemes.keys()];
-  const rules = core.posts.filter(({ path }) => path === "/rules/").map(({ body }) => body as { schemeId: number; enabled: boolean; actions: { actionTypeId: number }[] });
+  const all = core.posts.filter(({ path }) => path === "/rules/").map(({ body }) => body as { schemeId: number; enabled: boolean; actions: { actionTypeId: number }[] });
+  const isDocument = (rule: (typeof all)[number]) => JSON.stringify(rule.actions).includes("Statement of Fact");
+  const rules = all.filter((rule) => !isDocument(rule));
+  // The person left out the schedule. The statement has a rule for each time, and the question of the warning is in its file.
+  const templates = core.posts.filter(({ path }) => path === "/documenttemplates/").map(({ body }) => body as { name: string; attachToEmail: boolean });
+  expect(templates).toMatchObject([{ name: "Statement of Fact", attachToEmail: false }]);
+  expect(paths.indexOf("/documenttemplates/")).toBeLessThan(paths.indexOf("/rules/"));
+  expect(all.filter(isDocument)).toHaveLength(2);
+  const [template] = [...core.templates.values()] as unknown as { file: Uint8Array }[];
+  const html = new TextDecoder().decode(template!.file);
+  expect(html).toContain(FLAT);
+  expect(html).toContain("Wording needed");
   // The rule that removes the endorsement, the three referrals, and the rule that adds it.
   expect(rules).toHaveLength(5);
   expect(rules.every((rule) => rule.schemeId === schemeId && rule.enabled)).toBe(true);
@@ -128,8 +144,11 @@ it("takes the decisions of the review to the records that the import creates", a
 it("imports with no rules when the person chooses it, and keeps the decisions", async () => {
   const core = await openBuild();
   fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
+  expect(STEP_TEXT.withoutRulesNote).toMatch(/no document comes by itself.*by hand/);
   await openImport();
   await confirmImport();
+  // The documents come with no rule that makes them.
+  expect(core.posts.filter(({ path }) => path === "/documenttemplates/")).toHaveLength(2);
   expect(core.posts.map(({ path }) => path).filter((path) => /rules|endorsements/.test(path))).toEqual([]);
   expect(JSON.stringify([...core.savedSets.values()])).not.toContain(FLAT);
 }, 60_000);
@@ -153,6 +172,21 @@ it("drops the old bundle when the review changes after the hand over", async () 
   expect(panel().getByText(BUILD_TEXT.staleBundle)).toBeTruthy();
   expect(panel().queryByRole("button", { name: "Map to dev" })).toBeNull();
   fireEvent.click(button(BUILD_TEXT.back));
+  await openImport();
+  expect(id()).not.toBe(first);
+}, 60_000);
+
+it("keeps the changes to the documents, asks before they go, and drops the old bundle after a change", async () => {
+  await openBuild();
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
+  await openImport();
+  const id = () => panel().getByText("Bundle id").nextElementSibling?.textContent;
+  const first = id();
+  fireEvent.click(button(BUILD_TEXT.back));
+  leaveOutSchedule();
+  fireEvent.change(panel().getByLabelText("Source specification"), { target: { files: [new File([PATH_SPEC], "Other.md")] } });
+  expect((await panel().findByText(/^You have .*Replace/)).textContent).toContain("1 change to the documents");
+  fireEvent.click(button("Stay here"));
   await openImport();
   expect(id()).not.toBe(first);
 }, 60_000);

@@ -5,7 +5,7 @@ import { test } from "./rule-result";
 import { addPage, addQuestion, planReply, questionsReply, sectionReply, type ActBody } from "./spec-build";
 import type { GivenResult } from "../src/domain/build/rules/match-reply";
 
-// A small made-up specification with each kind of rule, and the fake model and the fake Core for its whole way: the build, the review of the
+// A small made-up specification with each kind of rule and the two documents, and the fake model and the fake Core for its whole way: the build, the review of the
 // rules, the hand over, and the import (slice 18 Task 9). The test of the whole way and the design pictures use it.
 
 export const PATH_SPEC = `# Kennel scheme
@@ -34,6 +34,15 @@ Ask the number of dogs, if a vet visits, if the site has a fence, and the materi
 ## 5. When to add an endorsement
 
 - Add 0001 when the site has no fence
+
+## 6. Statement of Fact
+
+- Number of dogs
+- Material of the roof
+
+## 7. Policy Schedule
+
+- Number of dogs
 `;
 
 export const FLAT = "Give the age of the flat roof";

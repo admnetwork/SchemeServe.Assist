@@ -736,6 +736,22 @@ describe("a warning", () => {
     expect(review.now()).toMatchObject({ open: [], items: [{ state: "left-out" }] });
   });
 
+  // The two warnings want the last free name. Each one fits alone.
+  it("marks two warnings whose questions do not fit in the build together, and one that goes out settles both", () => {
+    const text = { reason: "Please confirm the bell is on." };
+    const replies = { "- Warn one": [warns("Warn one", "AlarmYN", text)], "- Warn two": [warns("Warn two", "VetYN", text)] };
+    const spec = listSpec("Warn one", "Warn two");
+    const [first] = open(spec, replies).now().items[0]!.warning!.added;
+    const base = reviewSet();
+    const used = Array.from({ length: 99 }, (_, index) => ({ ...base.questionPages[0]!.questions[0]!, formName: `${first!.name}${index + 2}`, text: `Old question ${index}` }));
+    const set = { ...base, questionPages: base.questionPages.map((page, index) => (index === 0 ? { ...page, questions: [...page.questions, ...used] } : page)) };
+    const review = open(spec, replies, { set });
+    expect(review.now()).toMatchObject({ items: [{ state: "decision", open: ["together"], can: { accept: false, leaveOut: true }, warning: { notWith: [text.reason] } }, { state: "decision", open: ["together"], warning: { notWith: [text.reason] } }], accepted: { warnings: [] } });
+    leaveOut(review, "Warn one");
+    expect(states(review)).toEqual(["left-out", "built"]);
+    expect(review.now().open).toEqual([]);
+  });
+
   it("asks about one trigger with two texts, and the person keeps one or both", () => {
     const review = open(listSpec("Warn one", "Warn two"), { "- Warn one": [warns("Warn one", "AlarmYN")], "- Warn two": [warns("Warn two", "AlarmYN", { reason: "Please confirm the bell is on." })] });
     const [pair] = review.now().pairs;
@@ -838,7 +854,7 @@ it("gives the accepted items to ruleItems in the order of the specification", ()
 function expectInBundle(now: ReturnType<Opened["now"]>) {
   const set = reviewSet();
   const warnings = withWarnings(set, now.accepted.warnings);
-  const { set: full, added: { parts, reasons, notes } } = withParts({ set, lookups: [] }, rulesParts(now));
+  const { set: full, added: { parts, reasons, notes } } = withParts({ set, lookups: [] }, rulesParts({ ...now, toMake: decisionGroups(now, () => []).toMake }));
   expect(full).toEqual(warnings.set);
   expect(notes.some((text) => text.includes("not in the bundle"))).toBe(now.items.some(({ state, open: decisions }) => state === "not-built" && decisions.length === 0));
   const built = now.items.filter(({ state }) => state === "built");
