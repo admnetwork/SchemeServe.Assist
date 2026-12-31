@@ -41,7 +41,7 @@ export type ReviewAction =
 const isLevel = (level: number) => Number.isInteger(level) && level >= 1 && level <= 10;
 const without = (choice: Choice, ...names: (keyof Choice)[]): Choice => Object.fromEntries(Object.entries(choice).filter(([name]) => !names.includes(name as keyof Choice)));
 
-export const decidingKeys = ({ sources }: Pick<ReviewItem, "sources">) => sources.filter(({ decides }) => decides).map(({ key }) => key);
+export const decidingKeys = ({ sources }: { sources: readonly ReviewSource[] }) => sources.filter(({ decides }) => decides).map(({ key }) => key);
 
 // An action that the item does not permit changes nothing.
 export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "pairs">, action: ReviewAction): ReviewChoices {
