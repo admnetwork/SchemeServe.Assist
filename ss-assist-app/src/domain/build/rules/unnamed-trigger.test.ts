@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { given } from "../../../../test/rule-match";
 import { adds, listSpec, refer, reviewSet, runMatch, type Replies } from "../../../../test/rules-review";
 import { test } from "../../../../test/rule-result";
+import { wordsText } from "../../rules/words";
 import { specSections } from "../spec-sections";
 import { decisionGroups } from "./decision-groups";
 import { specEndorsements } from "./endorsement-record";
@@ -37,6 +38,8 @@ describe("a trigger with no endorsement", () => {
 
   it("is built with the endorsement that the person chose, and set back opens it again", () => {
     const { item, now, act } = open(["No fence needs an endorsement"], { "- No fence": [given("No fence needs an endorsement", { ...none, anyOf: [[test("FenceYN", "is", "No")]] })] });
+    const words = () => item("No fence").words.map((one) => one && wordsText(one));
+    expect(words()).toEqual(["Adds an endorsement when the answer to “The FenceYN” is No"]);
     act({ do: "accept", ids: [item("No fence").id] });
     expect(item("No fence").open).toEqual(["endorsement"]);
     act({ do: "endorsement", id: item("No fence").id, identifier: "E9" });
@@ -44,6 +47,7 @@ describe("a trigger with no endorsement", () => {
     act({ do: "endorsement", id: item("No fence").id, identifier: "E3" });
     expect(item("No fence")).toMatchObject({ state: "built", rule: { result: { endorsement: "E3" } } });
     expect(now().accepted.rules).toMatchObject([{ result: { endorsement: "E3" } }]);
+    expect(words()).toEqual(["Adds endorsement E3 when the answer to “The FenceYN” is No"]);
     act({ do: "set-back", id: item("No fence").id });
     expect(item("No fence").open).toEqual(["endorsement"]);
   });

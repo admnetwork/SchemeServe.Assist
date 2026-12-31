@@ -92,6 +92,7 @@ describe("each open decision has a place on the page", () => {
       adds(name, "K-01", { untested: kind, untestedKinds: [kind] }),
       decline(name, question, { untested: kind, untestedKinds: [kind], ...(question === "AlarmYN" ? { anyOf: [] } : {}) }),
     ])),
+    ...["VetYN", "FenceYN"].map((question) => refer(name, question, { untested: "both", untestedKinds: ["doubt", "missing-fact"], authorityLevel: null })),
   ];
 
   it.each(Array.from({ length: 150 }, (_, index) => index + 1))("the open groups and the lists add up to the one number, with seed %i", (seed) => {
@@ -120,7 +121,7 @@ describe("each open decision has a place on the page", () => {
         choices = decide(choices, review, { do: "pair", pairId: one.id, keep: pick([...one.itemIds, "both"]) });
       } else if (review.items.length > 0) {
         const { id } = pick(review.items);
-        choices = decide(choices, review, pick([{ do: "accept", ids: [id] }, { do: "leave-out", ids: [id] }, { do: "level", ids: [id], level: 2 }, { do: "endorsement", id, identifier: "K-01" }, { do: "set-back", id }, { do: "divide", id }, { do: "join", id }]));
+        choices = decide(choices, review, pick([{ do: "accept", ids: [id] }, { do: "leave-out", ids: [id] }, { do: "level", ids: [id], level: 2 }, { do: "endorsement", id, identifier: "K-01" }, { do: "set-back", id }, { do: "action", ids: [id], action: pick(["refer", "decline"] as const) }, { do: "divide", id }, { do: "join", id }]));
       }
     }
   });

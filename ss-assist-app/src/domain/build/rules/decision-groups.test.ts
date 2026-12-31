@@ -45,6 +45,8 @@ function open(results: Make[], links: Record<string, string[]> = {}) {
     choose: (one: DecisionGroup, choice: GroupChoice) => void (choices = decideGroup(choices, review(), one, choice)),
     level: (starts: string, level: number) => void (choices = decide(choices, review(), { do: "level", ids: [rules().find((item) => letterOf(item).startsWith(starts))!.id], level })),
     act: (starts: string, action: "accept" | "leave-out") => void (choices = decide(choices, review(), { do: action, ids: [rules().find((item) => letterOf(item).startsWith(starts))!.id] })),
+    action: (starts: string, action: "refer" | "decline") => void (choices = decide(choices, review(), { do: "action", ids: [rules().find((item) => letterOf(item).startsWith(starts))!.id], action })),
+    back: (starts: string) => void (choices = decide(choices, review(), { do: "set-back", id: rules().find((item) => letterOf(item).startsWith(starts))!.id })),
     // A new call gives this result for the text.
     again: (starts: string, result: GivenResult) => {
       const unitIds = review().units.filter(({ unit }) => unit.text.startsWith(`- ${starts}`)).map(({ unit }) => unit.id);
@@ -113,8 +115,8 @@ describe("a remark", () => {
   it("does not hide another reason, or a rule with no condition", () => {
     const own = open([(quote, question) => refer(quote, question, without("A note and an agreement", "remark", "exception")), (quote, question) => refer(quote, question, { ...none, ...without("A note", "remark") }), (quote, question) => refer(quote, question, without("No kind")), (quote, question) => refer(quote, question, without("A doubt", "doubt"))]);
     expect(own.states()).toEqual({ A: "decision", B: "decision", C: "decision", D: "decision" });
-    expect(own.names()).toEqual(["exception?: A"]);
-    expect(own.now().singles.map(({ why }) => why)).toEqual([["untested"], ["untested"], ["untested"]]);
+    expect(own.names()).toEqual(["no-action?: D", "exception?: A"]);
+    expect(own.now().singles.map(({ why }) => why)).toEqual([["untested"], ["untested"]]);
     expect(own.now().toMake).toBe(4);
   });
 });
@@ -240,10 +242,106 @@ describe("one missing question", () => {
   it("joins the rules that have the same suggested question, and only these", () => {
     const own = open([missing, missing, missing, missing], { A: ["use", "country"], B: ["country"], C: ["use"] });
     // Each of the two questions has two rules, so the first one of the first rule goes first.
-    expect(own.names()).toEqual(["missing-question?: A C", "missing-question?: B"]);
-    expect(own.now()).toMatchObject({ groups: [{ suggestionId: "use", choices: ["add-question", "leave-out-all"] }, { suggestionId: "country" }], singles: [{ why: ["untested"] }], toMake: 3 });
+    expect(own.names()).toEqual(["missing-question?: A C", "missing-question?: B", "missing-fact?: D"]);
+    expect(own.now()).toMatchObject({ groups: [{ suggestionId: "use", choices: ["add-question", "leave-out-all"] }, { suggestionId: "country" }, { choices: ["leave-out-all"] }], singles: [], toMake: 3 });
     own.choose(own.group("missing-question"), "leave-out-all");
     expect(own.states()).toEqual({ A: "left-out", B: "decision", C: "left-out", D: "decision" });
+  });
+});
+
+describe("rules that need a fact, with no suggested question", () => {
+  it("are one choice, and a decline that goes out stays a member", () => {
+    const missing = (make: typeof refer, ...kinds: UntestedKind[]): Make => (quote, question) => make(quote, question, { ...none, ...without(`${quote}: a fact`, "missing-fact", ...kinds) });
+    const own = open([missing(refer), missing(decline), missing(refer, "doubt"), missing(decline, "exception")]);
+    expect(own.names()).toEqual(["missing-fact?: A B C D"]);
+    expect(own.now().toMake).toBe(1);
+    own.choose(own.group("missing-fact"), "leave-out-all");
+    expect(own.names()).toEqual(["missing-fact: A B C D"]);
+    expect(own.group("missing-fact").members.every(({ isOut }) => isOut)).toBe(true);
+    expect(own.now().toMake).toBe(0);
+  });
+});
+
+describe("texts that give no action", () => {
+  const unclear = (...kinds: UntestedKind[]): Make => (quote, question) => refer(quote, question, { authorityLevel: null, ...without(`${quote}: no action`, "doubt", ...kinds) });
+  const kindsOf = (own: ReturnType<typeof open>) => own.review().accepted.rules.map(({ result }) => result.kind);
+
+  it("are one choice, and refer builds each one that has a condition", () => {
+    const own = open([unclear(), unclear("missing-fact"), (quote, question) => refer(quote, question, { ...none, ...without("Not clear", "doubt") }), unclear("process")]);
+    expect(own.names()).toEqual(["no-action?: A B C", "level?: A B D"]);
+    expect(own.group("no-action")).toMatchObject({ choices: ["refer-all", "decline-all", "leave-out-all"], members: [{ canRefer: true, canDecline: true }, { canRefer: true, canDecline: false }, { canRefer: false, canDecline: false }] });
+    own.choose(own.group("no-action"), "refer-all");
+    // A referral still needs its level, and the text with no condition stays open.
+    expect(own.names()).toEqual(["no-action?: A B C", "level?: A B D"]);
+    expect(own.group("no-action").members.map(({ isOpen }) => isOpen)).toEqual([false, false, true]);
+    own.choose(own.group("level"), { level: 4 });
+    expect(own.states()).toMatchObject({ A: "built", B: "built", C: "decision" });
+    expect(kindsOf(own)).toEqual(["refer", "refer"]);
+  });
+
+  it("decline builds only the ones whose conditions test all of the text", () => {
+    const own = open([unclear(), unclear("missing-fact"), unclear()]);
+    own.choose(own.group("no-action"), "decline-all");
+    expect(own.states()).toEqual({ A: "built", B: "decision", C: "built" });
+    expect(own.review().accepted.rules).toMatchObject([{ result: { kind: "decline", authorityLevel: null } }, { result: { kind: "decline", authorityLevel: null } }]);
+    // The action is the choice of the person, and a decline needs no level.
+    expect(own.rule()).toMatchObject({ choice: { action: "decline", isAccepted: true }, can: { level: false, setBack: true }, open: [] });
+    expect(own.names()).toEqual(["no-action?: A B C", "level?: B"]);
+  });
+
+  it("change from one action to the other, and go back to the question", () => {
+    const own = open([unclear(), unclear()]);
+    own.choose(own.group("no-action"), "decline-all");
+    own.choose(own.group("no-action"), "refer-all");
+    expect(own.rule()).toMatchObject({ rule: { result: { kind: "refer" } }, choice: { action: "refer" }, open: ["level"] });
+    own.choose(own.group("no-action"), "decline-all");
+    own.act("A", "leave-out");
+    expect(own.states()).toEqual({ A: "left-out", B: "built" });
+    expect(own.rule().choice.action).toBeUndefined();
+    own.back("B");
+    expect(own.states()).toEqual({ A: "left-out", B: "decision" });
+    expect(own.names()).toEqual(["no-action?: A B", "level?: B"]);
+  });
+
+  it("can decline one rule after a look at it, also when a fact is not tested", () => {
+    const own = open([unclear("missing-fact")]);
+    own.action("A", "decline");
+    expect(own.states()).toEqual({ A: "built" });
+    expect(kindsOf(own)).toEqual(["decline"]);
+  });
+
+  it("cannot get an action when the text gives one", () => {
+    const own = open([(quote, question) => refer(quote, question), exception]);
+    own.action("A", "decline");
+    own.action("B", "decline");
+    expect(own.states()).toEqual({ A: "built", B: "decision" });
+    expect(kindsOf(own)).toEqual(["refer"]);
+  });
+
+  it("make no question when another text of the same rule gives the action, and the text stays on the page", () => {
+    const same = (make: Make): Make => (quote) => make(quote, "VetYN");
+    const own = open([same(unclear()), same((quote, question) => refer(quote, question)), (quote) => unclear("exception")(quote, "FenceYN"), (quote) => refer(quote, "FenceYN")]);
+    expect(own.names()).toEqual(["exception?: C+D", "remark-referral: A+B"]);
+    expect(own.group("remark-referral").members[0]!.untested).toMatchObject([{ text: "A rule: no action", kinds: ["doubt"] }]);
+  });
+
+  it("join the decline with the same conditions, with no more questions", () => {
+    const own = open([(quote) => unclear()(quote, "VetYN"), (quote) => decline(quote, "VetYN")]);
+    // One refers and the other one declines.
+    expect(own.now()).toMatchObject({ pairs: [expect.any(String)], groups: [{ kind: "no-action" }, { kind: "level" }] });
+    own.choose(own.group("no-action"), "decline-all");
+    expect(own.states()).toEqual({ "A+B": "built" });
+    expect(own.now().toMake).toBe(0);
+    own.back("A");
+    expect(own.states()).toEqual({ A: "decision", B: "decision" });
+  });
+
+  it("ask again when a new call gives another result", () => {
+    const own = open([unclear()]);
+    own.choose(own.group("no-action"), "decline-all");
+    own.again("A", unclear()("A rule", "AlarmYN"));
+    expect(own.states()).toEqual({ A: "decision" });
+    expect(own.rule().rule!.result.kind).toBe("refer");
   });
 });
 
