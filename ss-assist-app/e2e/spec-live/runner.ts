@@ -4,7 +4,7 @@ import { callLines, totalsOf, type CallLine, type CallTotals, type ModelCall } f
 import type { OpenPoint } from "./page-state";
 import { newMemory, TEST_WORDING, type PolicyName } from "./policy";
 import { builtParts, optionalQuestionsRead, type Post, type SentDocument } from "./records";
-import { LEFT_OUT, NO_RATE_OPTIONS, EXAMPLES, STILL_OPEN, TEST_WORDINGS, type Choice, type Step, type StepContext } from "./steps";
+import { LEFT_OUT, NO_RATE_OPTIONS, EXAMPLES, STAY_OPTIONAL, STILL_OPEN, TEST_WORDINGS, type Choice, type Step, type StepContext } from "./steps";
 
 // Runs the steps in order, and saves what each one left: the picture and the text of the page, the console errors, the failed requests,
 // the time, and the calls of the model. It saves run.json after each step, so a run that breaks keeps what it has.
@@ -138,6 +138,7 @@ export function overviewText(report: RunReport, posts: readonly Post[], document
     ...part("WHAT WAS LEFT OUT", pointLines(leftOut)),
     ...part("WHAT IS OPEN", pointLines(stillOpen)),
     ...part("THE PRICES OF THE EXAMPLE CASES", steps.flatMap(({ notes }) => (notes[EXAMPLES] as string[] | undefined) ?? [])),
+    ...part("QUESTIONS THAT STAY OPTIONAL, WITH THE REASON OF THE PAGE", steps.flatMap(({ notes }) => (notes[STAY_OPTIONAL] as string[] | undefined) ?? [])),
     ...part("OPTIONAL QUESTIONS THAT A RULE OR A PRICE READS", optionalQuestionsRead(posts)),
     ...part("OPTIONS THAT NO RATE TABLE NAMES", steps.flatMap(({ notes }) => (notes[NO_RATE_OPTIONS] as string[] | undefined) ?? [])),
     ...part("THE CHOICES OF THE RUN", choices.flatMap(({ decision, choice, entries = [] }) => [`${choice} <- ${decision}`, ...entries.map((one) => `  ${one}`)])),

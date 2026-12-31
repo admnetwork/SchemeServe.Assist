@@ -8,8 +8,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createRating, getRating, listRatings } from "../../src/client/ratings";
 import { fakeCore } from "../../test/fake-core";
 import { fakeFetch, json } from "../../test/fake-fetch";
-import { listSpec } from "../../test/rules-review";
-import { FULL, open as openRules } from "../../test/rules-review-view";
+import { decline, listSpec } from "../../test/rules-review";
+import { FULL, open as openRules, suggestionFor, without } from "../../test/rules-review-view";
 import { PATH_SPEC, pathModel, RATED_SPEC, UNPRICED_SPEC } from "../../test/rules-path";
 import { App } from "../../src/ui/App";
 import { repeatQuestion } from "../../src/ui/build/repeat-question";
@@ -17,13 +17,14 @@ import { ASKED_TWICE_TEXT, SpecAskedTwice } from "../../src/ui/build/SpecAskedTw
 import type { TwiceGroup } from "../../src/domain/build/spec-asked-twice";
 import { GROUP_TEXT, QUESTION_TEXT } from "../../src/ui/build/rules-groups-text";
 import { agreeText, RATING_TEXT, VALUE_HEAD } from "../../src/ui/build/rating-editor-words";
+import { DECISION_QUESTIONS_TEXT, DecisionQuestions } from "../../src/ui/build/DecisionQuestions";
 import { RULES_TEXT } from "../../src/ui/build/rules-review-text";
 import { given } from "../../test/rule-match";
 import { test as tests } from "../../test/rule-result";
 import { addQuestion, sectionReply, startsReply, type ActBody } from "../../test/spec-build";
 import { CREDENTIALS, specCore } from "./core";
 import { readPage, type PageDecision } from "./page-state";
-import { newMemory, nextMapping, nextMove, nextSuggestion, questionFrom, repeatOf, TEST_WORDING, USE_BUILD } from "./policy";
+import { KNOWN_GROUPS, newMemory, nextMapping, nextMove, nextSuggestion, questionFrom, repeatOf, TEST_WORDING, unknownButtons, USE_BUILD } from "./policy";
 import { optionalQuestionsRead, ruleLines } from "./records";
 import { overviewText, reportText, runSteps, type RunnerDeps } from "./runner";
 import { choicesOf, exampleLines, STEPS, stepsOf, type Screen, type Step } from "./steps";
@@ -496,7 +497,9 @@ it.each([
   expect(report.steps.find(({ ok }) => !ok)).toBeUndefined();
   const choices = report.steps.flatMap(({ step: name, notes }) => ((notes.choices as { choice: string; entries?: string[] }[]) ?? []).map((one) => ({ name, ...one })));
   const [repeat, ...others] = choices.filter(({ choice }) => choice === USE_BUILD);
-  expect(others).toEqual([]);
+  // After the answer before the reading, the rule still lacks its fact, so Assist reads its text again with the question of the build.
+  expect(others.map(({ name }) => name)).toEqual(at === "make the choices" ? [] : ["make the choices"]);
+  if (at === "make the choices") expect(repeat!.entries).toEqual(expect.arrayContaining([expect.stringMatching(/^For: /), expect.stringMatching(/^Read again, and /)]));
   expect(repeat).toMatchObject({ name: at, decision: `The build asks "${ROOF[0]}". Does its answer give this fact?`, entries: expect.arrayContaining([`Not added: "${ROOF[1]}"`, `The build asks: "${ROOF[0]}"`, expect.stringMatching(/^Section: ".+"$/)]) });
   // The run adds no question, and it writes none for the same rule.
   expect(notesOf(report)["questions that the run wrote"]).toEqual([]);
@@ -525,6 +528,64 @@ it.each([[1, "Keep both"], [2, "Keep both for all"]] as const)("keeps both of th
   expect(readPage().pairs.map(({ isOpen }) => isOpen)).toEqual(Array.from({ length: count }, () => false));
 });
 
+// The step of the choices on the real review of the rules.
+const makeTheChoices = async () => {
+  const at = (selector: string, index: number) => document.querySelectorAll<HTMLElement>(selector)[index]!;
+  const screen = {
+    read: async () => readPage(),
+    press: async ({ index }: { index: number }) => void fireEvent.click(at("button", index)),
+    choose: async (index: number, value: string) => void fireEvent.change(at("select", index), { target: { value } }),
+    toggle: async (index: number) => void fireEvent.click(at("input", index)),
+    fillAt: async (index: number, value: string) => void fireEvent.change(at("input", index), { target: { value } }),
+  } as unknown as Screen;
+  const { own, saved } = deps(specCore(), screen);
+  const report = await runSteps(STEPS.filter(({ name }) => name === "make the choices"), own);
+  return { report, choices: notesOf(report).choices as { choice: string; entries?: string[] }[], overview: saved.get("overview.txt")! };
+};
+
+const FENCE = FULL.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === "FenceYN")!.text!;
+const NOW = `${FENCE.replace(/\?$/, "")} now?`;
+const lacks = (untested: string) => decline("Decline no vet", "FenceYN", { anyOf: [], untested });
+it.each([
+  ["built", decline("Decline no vet", "FenceYN"), /^Read again, and built: Declines when /, []],
+  ["open", lacks("The fence says nothing about a vet."), /^Read again, and it stays open: .+ The reason: The fence says nothing about a vet\.$/, ["Leave out"]],
+] as const)("reads a rule again with the question of the build, and says that it is then %s", async (_name, second, says, after) => {
+  await openRules(listSpec("Decline no vet"), {}, { answer: (_body, call) => ({ "- Decline": [call === 1 ? lacks("No question asks about the vet.") : second] }), set: without("VetYN"), suggestions: [suggestionFor(listSpec("Decline no vet"), ["Decline no vet"], { text: NOW })] });
+  const { report, choices } = await makeTheChoices();
+  expect(report.steps[0]!.error).toBeUndefined();
+  expect(choices.map(({ choice }) => choice)).toContain(USE_BUILD);
+  const at = choices.findIndex(({ choice }) => choice === USE_BUILD);
+  expect(choices[at]!.entries).toEqual([`Not added: "${NOW}"`, `The build asks: "${FENCE}"`, expect.stringMatching(/^Section: /), expect.stringMatching(/^For: /), expect.stringMatching(says)]);
+  // The rule that stays open gets the answer of a rule with no question. The run writes no question for it.
+  expect(choices.slice(at + 1).map(({ choice }) => choice.split(/ all|:/)[0])).toEqual(after);
+  expect(notesOf(report)["questions that the run wrote"]).toEqual([]);
+}, 60_000);
+
+it("refers the declines for a client who wants a cover, gives the first level, and names each rule", async () => {
+  const set = { ...FULL, questionPages: FULL.questionPages.map((one) => ({ ...one, questions: one.questions.map((question) => (question.formName === "VetYN" ? { ...question, text: "Vet fees cover required?" } : question)) })) };
+  const stops = (text: string, name: string) => decline(text, name, { anyOf: [[tests("VetYN", "is", "Yes"), tests(name, "is", "No")]] });
+  const texts = ["Vet fees are excluded with no fence", "No vet fees with no alarm"];
+  const names = ["FenceYN", "AlarmYN"];
+  for (const count of [2, 1]) {
+    cleanup();
+    const own = texts.slice(0, count);
+    await openRules(listSpec(...own), Object.fromEntries(own.map((text, index) => [`- ${text}`, [stops(text, names[index]!)]])), { set });
+    const { report, choices, overview } = await makeTheChoices();
+    expect(report.steps[0]!.error).toBeUndefined();
+    expect(choices[0]).toMatchObject({ choice: expect.stringMatching(count === 2 ? /^Refer all, and decline none of them/ : /^Refer it: /), entries: own.map((text) => expect.stringMatching(new RegExp(`^Declines when .+ <- “${text}”$`))) });
+    expect(choices.slice(1).map(({ choice }) => choice)).toEqual([expect.stringMatching(/^Authority level.*: 1$/)]);
+    // The rule is weaker than the text, so a person must see it.
+    for (const text of own) expect(overview).toMatch(new RegExp(`Rules that lose a part: Declines when .+ <- “${text}” \\(Refer`));
+  }
+}, 60_000);
+
+it("names the questions that stay optional, and changes no switch", () => {
+  const line = { uses: ["price" as const], empty: [] };
+  render(createElement(DecisionQuestions, { onChoose: () => {}, lines: [{ id: "a", text: "Sum A", state: "required", ...line }, { id: "b", text: "Sum B", state: "optional", why: "specification", ...line }, { id: "c", text: "Sum C", state: "table", ...line }] as unknown as Parameters<typeof DecisionQuestions>[0]["lines"] }));
+  expect(readPage().stayOptional).toEqual([expect.stringMatching(/^Sum B: Optional, because the specification says so, but /), expect.stringMatching(/^Sum C: Optional, but /)]);
+  expect(DECISION_QUESTIONS_TEXT.isRequired("A")).toBe("Required: A");
+});
+
 it("stops at a dialog that it does not know, and names its buttons", async () => {
   document.body.innerHTML = '<div inert><section class="rating-editor"></section></div><div role="alertdialog"><h2>Do you want to go?</h2><button>Stay</button><button>Go</button></div>';
   const screen = { read: async () => readPage(), press: async () => {} } as unknown as Screen;
@@ -535,10 +596,17 @@ it("stops at a dialog that it does not know, and names its buttons", async () =>
   document.body.innerHTML = "";
 });
 
+it("stops at the hand over when the page asks again about two questions", async () => {
+  document.body.innerHTML = '<section><h2>Questions that can be the same</h2><ul><li>"Is there a pond?". These two questions have the same words.<button>Keep both</button></li></ul></section>';
+  const report = await runSteps(STEPS.filter(({ name }) => name === "hand over"), deps(specCore(), { read: async () => readPage() } as unknown as Screen).own);
+  expect(report.steps[0]!.error).toMatch(/^The page asks again about questions that can be the same: "Is there a pond\?"/);
+  document.body.innerHTML = "";
+});
+
 it("knows the words of the dialog and of the card about questions that can be the same", () => {
-  const { title, stay, leave } = repeatQuestion("A?")!;
+  const { title, lines, stay, leave } = repeatQuestion("A?", "B?")!;
   const button = { index: 0, name: stay, isOff: false, isToggle: false, isOpen: false };
-  expect(repeatOf({ title, buttons: [button, { ...button, name: leave }] })).toEqual({ asks: "A?", button });
+  expect(repeatOf({ title, lines: [...lines], buttons: [button, { ...button, name: leave }] })).toEqual({ asks: "A?", adds: "B?", button });
   expect([ASKED_TWICE_TEXT.title, ASKED_TWICE_TEXT.keepBoth, ASKED_TWICE_TEXT.keepAll, ASKED_TWICE_TEXT.both, ASKED_TWICE_TEXT.kept("P", 2)]).toEqual(["Questions that can be the same", "Keep both", "Keep both for all", "You kept both.", "You kept the ones P."]);
 });
 
@@ -696,7 +764,8 @@ it("lists the price of each example case, and says that a normal case has a pric
   // The names come from the records that the import wrote.
   const optional = saved.get("overview.txt")!.split("OPTIONAL QUESTIONS THAT A RULE OR A PRICE READS\n")[1]!.split("\n\n")[0]!;
   expect(optional).toMatch(/\(Dogs\): rule \d+/);
-  expect(optional).toMatch(/^  Sum insured of the buildings, in "Properties" \(MP_BuildingsSI\): .*the rating First Premium$/m);
+  // Assist makes the sum of a cover with a price required, and the run leaves its switch as it is.
+  expect(optional).not.toContain("Sum insured of the buildings");
   expect(optional).toMatch(/^  Roof of the property, in "Properties" \(MP_Roof\): rule \d+, the rating First Premium$/m);
 }, 90_000);
 
@@ -829,7 +898,7 @@ it("refuses each request that the fake SchemeServe does not know, and each other
 
 it("reads the choice from the buttons and the lists of a decision, also for a new kind", () => {
   const one = (kind: "group" | "pair" | "item", names: string[], list: PageDecision["list"] = null, off: string[] = []) =>
-    nextMove([{ kind, key: "k", text: "t", question: null, list, buttons: [...names, "Open details"].map((name, index) => ({ name, index, isOff: off.includes(name), isToggle: name === "Open details", isOpen: false })) }]);
+    nextMove([{ kind, key: kind === "group" ? "missing-question" : "k", text: "t", question: null, list, buttons: [...names, "Open details"].map((name, index) => ({ name, index, isOff: off.includes(name), isToggle: name === "Open details", isOpen: false })) }]);
   const words = (...given: Parameters<typeof one>) => one(...given)?.words;
   expect(words("group", ["Build all without the exception", "Leave all out"])).toBe("Build all without the exception");
   expect(words("group", ["Leave all out"])).toBe("Leave all out");
@@ -848,7 +917,7 @@ it("reads the choice from the buttons and the lists of a decision, also for a ne
 it("acts as a careful person, and takes the first answer only when the run asks for it", () => {
   const decision = (kind: "group" | "item", names: string[], more: Partial<PageDecision> = {}, open: string[] = []): PageDecision => ({
     kind,
-    key: "k",
+    key: kind === "group" ? "missing-question" : "k",
     text: "Declines when the roof is flat",
     list: null,
     question: null,
@@ -901,7 +970,7 @@ it("acts as a careful person, and takes the first answer only when the run asks 
   const lacking: PageDecision = { kind: "item", key: "k", text: rule.name, question: "Is A true?", list: null, form, rules: [rule], buttons: [{ ...button, name: "Leave out: A" }] };
   const memory = { ...newMemory(), asked: new Set(["item k"]) };
   expect(nextMove([lacking], "careful", memory)?.words).toMatch(/^Write a question: /);
-  expect(nextMove([lacking], "careful", { ...memory, repeats: ["Is A true?"] })?.words).toBe("Leave out: A");
+  expect(nextMove([lacking], "careful", { ...memory, readAgain: [rule.quote] })?.words).toBe("Leave out: A");
 });
 
 it("writes a rule with a column of a table, an empty value, and a type with no words", () => {
@@ -962,16 +1031,29 @@ it("puts the uplift on the current rates, and names the buttons that it does not
   const screen = { read: async () => readPage(), press: async () => {}, toggle: async () => draw(back, document.querySelector("input")!.checked ? block : "") } as unknown as Screen;
   const report = await runSteps(STEPS.filter(({ name }) => name === "make the rating"), deps(specCore(), screen).own);
   expect(report.steps[0]!.error).toContain('The script does not know these buttons: "Divide the rate" for "Fire has no rate.". The run stops here');
+  // The same when nothing blocks the import, because the answer can change the price.
+  draw(back, "");
+  const open = await runSteps(STEPS.filter(({ name }) => name === "make the rating"), deps(specCore(), { ...screen, toggle: async () => {} }).own);
+  expect(open.steps[0]!.error).toContain('The script does not know these buttons: "Divide the rate"');
+  document.body.innerHTML = "";
+});
+
+it("takes out a percentage that is for the rate and that Assist cannot add to it", () => {
+  const row = '<li><span><strong>Alarm</strong>: Assist cannot add it to the rate here.</span><button>Use a percentage of the premium</button></li>';
+  const show = (more: string) => ((document.body.innerHTML = `<div class="rating-editor"><section class="rating-decisions"><ul>${row}</ul></section>${more}</div>`), readPage().ratings);
+  expect(nextMove(show("<button>Leave out Alarm</button>"))?.words).toBe("Leave out Alarm");
+  expect(nextMove(show(""))).toBeUndefined();
+  expect(unknownButtons(show(""), "careful", newMemory())).toContain('"Use a percentage of the premium"');
   document.body.innerHTML = "";
 });
 
 // Each answer button of the page, from the source of the page. A new button makes one of these tests fail, and not a run of 30 minutes.
 const PACKAGE = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
 const sourceOf = (path: string) => readFileSync(join(PACKAGE, "src", path), "utf8");
-const canAnswer = (name: string, kind: PageDecision["kind"], text = "Refers when A is Yes") =>
+const canAnswer = (name: string, kind: PageDecision["kind"], text = "Refers when A is Yes", isRating?: true) =>
   (["careful", "first"] as const).some((policy) => {
-    const decision: PageDecision = { kind, key: "k", text, question: null, list: null, buttons: [`${name}: A`, "Go to A"].map((one, index) => ({ name: one, index, isOff: false, isToggle: false, isOpen: false })) };
-    return nextMove([decision], policy)?.press?.name === `${name}: A`;
+    const decision: PageDecision = { kind, key: kind === "group" ? "missing-question" : "k", text, question: null, list: null, ...(isRating ? { isRating } : {}), buttons: [isRating ? name : `${name}: A`, "Go to A"].map((one, index) => ({ name: one, index, isOff: false, isToggle: false, isOpen: false })) };
+    return nextMove([decision], policy)?.press?.name === (isRating ? name : `${name}: A`);
   });
 
 it("knows each answer of the decisions of the rating", () => {
@@ -987,7 +1069,10 @@ it("knows each answer of the decisions of the rating", () => {
   const bases = [undefined, "loading", "per-1000", "percent", "fixed", "minimum", "fee", "commission", "tax"] as const;
   const answers = [...new Set([...values.flatMap(literals), ...named, ...bases.map((basis) => agreeText({}, basis)), RATING_TEXT.useIpt])];
   expect(answers).toEqual(expect.arrayContaining(["Put the uplift on the current rates", "Give no loading", "Use the price without these words", "Use one choice for both", "Use the premium X its loadings", "Import without these referrals"]));
-  expect(answers.filter((name) => !canAnswer(name, "item", "Fire: no rate"))).toEqual([]);
+  expect(answers.filter((name) => !canAnswer(name.replace("premium X its", "premium with its"), "item", name === "Use X" ? "Fire: No question asks this: the limit." : "Fire: no rate", true))).toEqual([]);
+  // The answers of the price fixes that come next. The text of the specification, or its required question, supports each one.
+  expect(["Use the required question", "Add it to the rate", "Add them", "Use the next band", "Use this amount", "Use this rate", "Use the price without it"].filter((name) => !canAnswer(name, "item", "Fire: no rate", true))).toEqual([]);
+  expect(canAnswer("Double the rate", "item", "Fire: no rate", true)).toBe(false);
 });
 
 // The text in each button of a view, as its source has it. A button that opens a part of the page is no answer, so it is not here.
@@ -1030,7 +1115,9 @@ it("knows each answer of the decisions of the rules", () => {
   expect([RULES_TEXT.keep("A"), RULES_TEXT.keepBoth].filter((name) => !canAnswer(name, "pair"))).toEqual([]);
   const kinds = Object.keys(GROUP_TEXT.kinds) as (keyof typeof GROUP_TEXT.kinds)[];
   const groups = kinds.flatMap((kind) => Object.values(GROUP_TEXT.choices).flatMap((words) => [words(kind, 3, 3), words(kind, 2, 3)]));
-  const canAdd = (name: string) => nextMove([{ kind: "group", key: "k", text: "A", question: null, list: null, buttons: [{ name, index: 0, isOff: false, isToggle: false, isOpen: false }] }])?.adds === true;
+  const canAdd = (name: string) => nextMove([{ kind: "group", key: "missing-question", text: "A", question: null, list: null, buttons: [{ name, index: 0, isOff: false, isToggle: false, isOpen: false }] }])?.adds === true;
+  expect(kinds.filter((kind) => !KNOWN_GROUPS.includes(kind))).toEqual([]);
+  expect(nextMove([{ kind: "group", key: "new-kind", text: "A", question: null, list: null, buttons: [{ name: "Build all", index: 0, isOff: false, isToggle: false, isOpen: false }] }])).toBeUndefined();
   expect([...new Set(groups)].filter((name) => !canAnswer(name, "group") && !canAdd(name))).toEqual([]);
   // This button starts a call again, so it is no answer.
   expect(canAnswer(GROUP_TEXT.askFactsAgain, "group")).toBe(false);

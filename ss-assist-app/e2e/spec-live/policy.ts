@@ -1,7 +1,7 @@
 import type { PageButton, PageDecision, PageDialog, PageMapping, PageRule, PageSuggestion } from "./page-state";
 
 // The choices of the start-to-end run. Each policy is fixed, so that two runs can be compared. It says nothing about the right answer for a
-// real scheme. It reads the buttons and the lists of the page, so a new kind of decision needs no change here.
+// real scheme. It reads the buttons and the lists of the page.
 //
 // Both policies:
 // - A group and a pair get their first answer. Assist puts its default first, such as "Build all without the exception", or "Leave all out"
@@ -15,6 +15,11 @@ import type { PageButton, PageDecision, PageDialog, PageMapping, PageRule, PageS
 //   quote, so a person can check them.
 // - The page asks what the rate of a band is on, or what the limits of slices are for, only when the text does not say it. Each answer gives
 //   another price, so the run refers each case with the cover. overview.txt has the question with its two example prices under "What was left out".
+// - A decline can apply only when the client wants a cover. The run refers it, because SchemeServe cannot stop only the cover. The rule is then
+//   weaker than the text, so overview.txt has each one under "Rules that lose a part".
+// - A rating can need the answer that the text of the specification supports, such as to add a percentage to the rate. When the page says that
+//   its only answer gives a wrong price, the item goes out.
+// - A group of a new kind, and a new button of the rating, get no answer. The run then stops, and names the buttons.
 // - An option that a rate table does not name keeps the default, which refers the case. overview.txt has each one.
 // - A cover with no price and a cell that refers keep the default of Assist, which refers the case.
 // - When two or more questions can give the amount of a rule, the one that asks for an estimate or for the coming period gives it. With no such
@@ -24,7 +29,8 @@ import type { PageButton, PageDecision, PageDialog, PageMapping, PageRule, PageS
 // careful, the default, acts as a careful person:
 // - It accepts each suggested question before the reading of the rules. After the reading, it adds a question that comes from the text of a
 //   rule, and Assist reads that text again. When the page asks if a question of the build gives the same fact, it uses the question of the
-//   build. A rule that still has no fact then goes out or loses a part, and the run writes no question for it. The choices have both texts.
+//   build, and Assist reads the text again with it. A rule that still has no fact then gets the answer of a rule with no question, and the run
+//   writes no question for it. The choices have both texts, and what the reading gave.
 // - Before it leaves out a group with a rule that declines, it opens the group and adds the suggested question of that rule.
 // - When no suggested question solves a decline, it writes a Yes/No question from the text of that rule, and Assist reads the text again. The
 //   referrals and the declines that lack the same fact get the question too, when the page shows the same words for it. Each decline
@@ -88,6 +94,26 @@ const EACH_ALONE = /^(Each one alone|Accept the number, for each answer alone)/;
 // "Together with" joins two facts, and "sum insured" is no sum of two answers.
 const SUM = /\b(total(s|led|ling)?|together(?!\s+with\b)|altogether|combined|aggregated?|cumulative|added|adds?\s+up|sum\s+of)\b/i;
 
+// A decline that can stop only a cover, and a rule of any kind with a fact that no question asks.
+const ONE_COVER = "applies only when the client wants a cover";
+const LACKS_FACT = "Do you add a question for the missing fact?";
+const ONE_COVER_GROUP = "one-cover";
+
+// The groups that the run knows. An amount and a suggested question have more in their key.
+export const KNOWN_GROUPS: readonly string[] = ["missing-question", "missing-fact", "no-action", ONE_COVER_GROUP, "exception", "partly-tested", "remark", "remark-referral", "default", "underwriter-decision", "process", "limits", "level", "measured-at", "amount", "no-wording"];
+// The answers of the rating. A new one gets no answer, because it can change the price. "Use a percentage of the premium" is not here: the page
+// says that the price is then wrong, so the item goes out (page-state.ts).
+const RATING_ANSWER = new RegExp(`^(${[
+  "Add it to the rate", "Add the slices", "Add them", "Charge it one time for each policy", "Count each row", "Each property", "Give no (rate|loading)", "Import with no price",
+  "Import without (the price of this cover|these referrals)", "Keep .+", "Leave the (fixed price|premium) as it is", "Price it in each case", "Put the uplift on the current rates",
+  "Refer (each|the) case", "Refer these cases", "Refer the first cases, and .+", "Remove the change", "Use all of them", "Use it", "Use [\\d.]+%", "Use one (rate for each case|sum insured for both|choice for both)",
+  "Use the (answer as it is|answer No|band of each property|default covers|full sum|next band|percentage|prices? without (it|these words)|rate|required question|table without this row|value)",
+  "Use the premium (with|without) its loadings", "Use this (amount|number|question|rate)", "Leave out .+",
+].join("|")})$`);
+// This one has a row of the specification in its words, such as "Use £2 million".
+const isDefaultRow = (name: string, text: string) => name.startsWith("Use ") && text.includes("No question asks this: ");
+const isKnown = ({ kind, key }: PageDecision) => kind !== "group" || KNOWN_GROUPS.includes(key.split(":")[0]!);
+
 // The answer to a question about bands that chooses no price. It can be for one type of quote only.
 export const REFER_COVER = /^Refer each (case|adjustment|renewal) with this cover$/;
 
@@ -97,9 +123,10 @@ const pressOf = (decision: PageDecision, button: PageButton | undefined): Move |
 // What the run did before, for the careful policy. accepted: the questions that were in the build before the reading. asked: the decisions
 // that added a question. askedTexts: the titles of the groups that did. wordings: the identifiers with a test wording. written: the questions
 // that the run wrote, each with the text that gave it. problem: why the build did not take it.
-// repeats: the suggested questions that the run did not add, because the build asks for the same fact.
-export type Memory = { accepted: string[]; asked: Set<string>; askedTexts: string[]; wordings: string[]; written: { from: string; question: string; problem?: string }[]; repeats: string[] };
-export const newMemory = (): Memory => ({ accepted: [], asked: new Set(), askedTexts: [], wordings: [], written: [], repeats: [] });
+// repeats: the suggested questions that the run did not add before the reading, because the build asks for the same fact.
+// readAgain: the quotes that Assist read again with a question of the build.
+export type Memory = { accepted: string[]; asked: Set<string>; askedTexts: string[]; wordings: string[]; written: { from: string; question: string; problem?: string }[]; repeats: string[]; readAgain: string[] };
+export const newMemory = (): Memory => ({ accepted: [], asked: new Set(), askedTexts: [], wordings: [], written: [], repeats: [], readAgain: [] });
 export const memoryKey = ({ kind, key }: Pick<PageDecision, "kind" | "key">) => `${kind} ${key}`;
 
 // A Yes/No question that asks for the fact in a text, with no word about the decision.
@@ -112,9 +139,9 @@ export function questionFrom(text: string): string {
 }
 
 // Fills in the form for a new question, for the first decline that gave none, or with isEach for the first rule of each kind. The group shows its rules also with a closed form.
-function writeMove(decision: PageDecision, { written }: Memory, open: () => Move | undefined, isEach = false): Move | undefined {
+function writeMove(decision: PageDecision, { written, readAgain }: Memory, open: () => Move | undefined, isEach = false): Move | undefined {
   const rules = (decision.rules ?? []).filter(({ isDecided }) => !isDecided);
-  const first = rules.find(({ does, quote }) => (isEach || does === "declines") && !written.some(({ from }) => from === quote));
+  const first = rules.find(({ does, quote }) => (isEach || does === "declines") && !readAgain.includes(quote) && !written.some(({ from }) => from === quote));
   if (first === undefined) return undefined;
   const { form } = decision;
   if (form === undefined) return open();
@@ -155,9 +182,15 @@ function amountMove(decision: PageDecision, open: () => Move | undefined): Move 
   return { ...chosen.move, entries: [...options.map((one) => `${one === chosen ? "Chosen" : "Possible"}: “${one.text}”`), ...kept, ...own.map(({ name, quote }) => `Rule: ${name} <- “${quote}”`)] };
 }
 
+// Refers a decline that applies only when the client wants a cover, and names each rule.
+function oneCoverMove(decision: PageDecision, name: RegExp): Move | undefined {
+  const move = pressOf(decision, decision.buttons.find((one) => !one.isOff && name.test(one.name)));
+  return move && { ...move, losesPart: true, entries: (decision.rules ?? []).filter(({ isDecided }) => !isDecided).map(({ name: rule, quote }) => `${rule} <- “${quote}”`) };
+}
+
 // The move of the careful policy, "wait" for a group whose rules are open one by one, or undefined when the first answer is right.
 function carefulMove(decision: PageDecision, memory: Memory): Move | "wait" | undefined {
-  const { accepted, asked, askedTexts, wordings, written, repeats } = memory;
+  const { accepted, asked, askedTexts, wordings, written, readAgain } = memory;
   const { kind, buttons, text, question, sides = [] } = decision;
   const opening = (name: RegExp): Move | undefined => {
     const move = pressOf(decision, buttons.find((one) => one.isToggle && !one.isOpen && !one.isOff && name.test(one.name)));
@@ -170,12 +203,16 @@ function carefulMove(decision: PageDecision, memory: Memory): Move | "wait" | un
   }
   // An open group has its rules in items of their own, so it has no lines for them.
   if (kind === "group" && BUILT_GROUP.test(decision.key) && (buttons.some(({ isToggle, isOpen }) => isToggle && isOpen) || decision.rules?.some((rule) => !rule.isDecided && losesWords(rule)))) return opening(/^Decide each rule/) ?? "wait";
+  // The question about the missing fact comes first, when the rule has one.
+  const refer = kind === "item" && text.includes(ONE_COVER) ? oneCoverMove(decision, /^(Refer it|Accept the number, and refer it)\b/) : undefined;
+  if (refer !== undefined && !text.includes(LACKS_FACT)) return refer;
   const eachRow = kind === "item" ? pressOf(decision, buttons.find(({ name, isOff }) => !isOff && name.startsWith("Build it for each row"))) : undefined;
   if (eachRow !== undefined) return eachRow;
   // The title of a group has its question.
   const inBuild = [...accepted, ...written.map((one) => one.question)];
-  const isRepeat = repeats.some((one) => (kind === "group" ? text.includes(one) : question === one));
-  const isNew = !isRepeat && !asked.has(memoryKey(decision)) && (kind === "group" ? !inBuild.some((one) => text.includes(one)) : question !== null && !inBuild.includes(question) && !askedTexts.some((one) => one.includes(question)));
+  const own = (decision.rules ?? []).filter(({ isDecided }) => !isDecided);
+  const isRead = own.length > 0 && own.every(({ quote }) => readAgain.includes(quote));
+  const isNew = !isRead && !asked.has(memoryKey(decision)) && (kind === "group" ? !inBuild.some((one) => text.includes(one)) : question !== null && !inBuild.includes(question) && !askedTexts.some((one) => one.includes(question)));
   const add = isNew ? pressOf(decision, buttons.find((one) => ADD.test(one.name) && !one.isOff)) : undefined;
   if (add !== undefined) return { ...add, adds: true };
   if (kind === "group" && decision.key === FACT_GROUP) {
@@ -197,10 +234,11 @@ function carefulMove(decision: PageDecision, memory: Memory): Move | "wait" | un
   const isTotal = isOneLimit && SUM.test(decision.quotes ?? "");
   const eachAlone = isOneLimit ? pressOf(decision, buttons.find(({ name, isOff }) => !isOff && EACH_ALONE.test(name))) : undefined;
   if (eachAlone !== undefined && !isTotal) return eachAlone;
-  const addForm = opening(/^(Add a question|Their total: add a question)/);
+  const addForm = isRead ? undefined : opening(/^(Add a question|Their total: add a question)/);
   if (addForm !== undefined) return addForm;
-  const write = !isRepeat && decision.form !== undefined && (decision.group === undefined || CAN_WRITE.test(decision.group)) ? writeMove(decision, memory, () => undefined, isTotal) : undefined;
+  const write = decision.form !== undefined && (decision.group === undefined || CAN_WRITE.test(decision.group)) ? writeMove(decision, memory, () => undefined, isTotal) : undefined;
   if (write !== undefined) return write;
+  if (refer !== undefined) return refer;
   const isInPart = eachAlone !== undefined || buttons.some(({ name }) => IN_PART.test(name));
   if (isInPart && !text.startsWith("Refers ")) return pressOf(decision, buttons.find(({ name, isOff }) => !isOff && name.startsWith("Leave out")));
   // An endorsement of the specification comes first, for a text that names none, but not when the page says that no one matches.
@@ -243,10 +281,14 @@ function answerFor(decision: PageDecision, policy: PolicyName, memory: Memory): 
   if (amount !== undefined) return amount === "wait" ? undefined : amount;
   const referCover = decision.buttons.find(({ name, isOff }) => REFER_COVER.test(name) && !isOff);
   if (referCover !== undefined) return { ...pressOf(decision, referCover)!, losesPart: true };
+  if (kind === "group" && decision.key === ONE_COVER_GROUP) {
+    const refer = oneCoverMove(decision, /^Refer .+, and decline none of them/);
+    if (refer !== undefined) return refer;
+  }
   const careful = policy === "careful" ? carefulMove(decision, memory) : undefined;
   if (careful === "wait") return undefined;
   if (careful !== undefined) return careful;
-  const answers = answersOf(decision.buttons);
+  const answers = answersOf(decision.buttons).filter(({ name }) => decision.isRating !== true || RATING_ANSWER.test(name) || isDefaultRow(name, decision.text));
   const ready = answers.filter(({ isOff }) => !isOff);
   // The page has the start of the policy first now, and another order must not change the answer.
   const value = list?.values.includes(START) ? START : (list?.values.find((one) => !memory.wordings.includes(one)) ?? list?.values[0]);
@@ -263,7 +305,7 @@ function answerFor(decision: PageDecision, policy: PolicyName, memory: Memory): 
 // The next choice, or undefined when no open decision of the page has a choice of the policy.
 export function nextMove(decisions: readonly PageDecision[], policy: PolicyName = "careful", memory: Memory = newMemory()): Move | undefined {
   const asking = policy === "careful" ? declinesToAsk(decisions, memory) : [];
-  for (const decision of decisions) {
+  for (const decision of decisions.filter(isKnown)) {
     // Such a group, and its other rules, wait for the questions of its declines.
     const isGroupOut = leavesGroupOut(decision);
     const group = decision.kind === "group" ? decision.key : decision.group;
@@ -302,12 +344,15 @@ export function nextSuggestion(suggestions: readonly PageSuggestion[], repeats: 
   });
 }
 
-// The one dialog that the script can answer, before a suggested question that can repeat a question of the build.
+// The one dialog that the script can answer, before a new question that can repeat a question of the build.
 export const USE_BUILD = "Use the question of the build";
 const REPEAT = /^The build asks "(.+)"\. Does its answer give this fact\?$/;
-export const repeatOf = (dialog: PageDialog): { asks: string; button: PageButton } | undefined => {
-  const [asks, button] = [REPEAT.exec(dialog.title)?.[1], dialog.buttons.find(({ name }) => name === USE_BUILD)];
-  return asks === undefined || button === undefined ? undefined : { asks, button };
+const NEW_QUESTION = /^The new question is: "(.+)"$/;
+// asks: the question of the build. adds: the new question.
+export const repeatOf = (dialog: PageDialog): { asks: string; adds: string; button: PageButton } | undefined => {
+  const [asks, adds] = [REPEAT.exec(dialog.title)?.[1], dialog.lines.flatMap((one) => NEW_QUESTION.exec(one)?.[1] ?? [])[0]];
+  const button = dialog.buttons.find(({ name }) => name === USE_BUILD);
+  return asks === undefined || adds === undefined || button === undefined ? undefined : { asks, adds, button };
 };
 
 // The next choice for an item of the mapping review: a value of its list, else a target that Assist found, else the list of the environment.

@@ -112,6 +112,8 @@ export const LEFT_OUT = "left out";
 export const TEST_WORDINGS = "endorsements with a test wording";
 // The note of the options that a rate table does not name. Each one refers by default, and the run changes none.
 export const NO_RATE_OPTIONS = "options that the table does not name";
+// The note of the questions that a rule or a price uses and that the page leaves optional. The run changes no switch.
+export const STAY_OPTIONAL = "questions that stay optional";
 export const EXAMPLES = "prices of the example cases";
 const pointsOf = (place: string, texts: readonly string[]) => texts.map((text) => ({ place, text }));
 
@@ -177,7 +179,6 @@ const buildPages: Step = {
   },
 };
 
-// Only for the careful policy. The questions are then in the build before the rules are read, so Assist reads each text one time.
 // Both questions are in the build before the answer too, so this takes nothing out.
 const keepPairs: Step = {
   name: "keep the questions that can be the same",
@@ -192,6 +193,8 @@ const keepPairs: Step = {
     context.note("choices", open.map(({ text, words }): Choice => ({ kind: "pair", decision: text, choice: button.name, entries: words })));
   },
 };
+
+// Only for the careful policy. The questions are then in the build before the rules are read, so Assist reads each text one time.
 const acceptQuestions: Step = {
   name: "accept the suggested questions",
   run: async (context) => {
@@ -210,8 +213,9 @@ const acceptQuestions: Step = {
       }
       if (accepted.includes(next.text) || accepted.length > MOST_MOVES) throw new Error(`The accept has no effect: "${next.text}".`);
       await context.screen.press(next.button);
-      const repeat = await answerRepeat(context, (text) => text === next.text, [next]);
+      const repeat = await answerRepeat(context, [next]);
       if (repeat !== undefined) {
+        repeats.push(next.text);
         choices.push(repeat);
         continue;
       }
@@ -242,8 +246,9 @@ const readRules: Step = {
   },
 };
 
-// Gives another choice when the page asks about the question that the move adds, and the question then stays out.
-async function makeMove(context: StepContext, { decision, choose, wording, write, press: button, adds }: Move, suggestions: readonly PageSuggestion[] = []): Promise<Choice | undefined> {
+// Gives another choice when the page asks about the question that the move adds. The question then stays out, and Assist reads the text again
+// with the question of the build.
+async function makeMove(context: StepContext, { decision, choose, wording, write, press: button, adds, entries }: Move, suggestions: readonly PageSuggestion[] = []): Promise<Choice | undefined> {
   const { screen, pause, memory } = context;
   if (write !== undefined) {
     memory.written.push({ from: write.from, question: write.question });
@@ -268,8 +273,13 @@ async function makeMove(context: StepContext, { decision, choose, wording, write
   }
   if (button !== undefined) await screen.press(button);
   if (adds !== true && write === undefined) return undefined;
-  const repeat = await answerRepeat(context, (text) => (decision.kind === "group" ? decision.text.includes(text) : decision.question === text), suggestions);
-  if (repeat !== undefined) return { ...repeat, entries: [...repeat.entries!, `For: ${decision.text}`] };
+  const repeat = await answerRepeat(context, suggestions);
+  // A question that the run wrote has the texts of its own rules.
+  const quotes = write !== undefined && entries !== undefined ? entries : (decision.rules ?? []).filter(({ isDecided }) => !isDecided).map(({ quote }) => quote);
+  if (repeat !== undefined) {
+    if (write !== undefined) memory.written.pop();
+    memory.readAgain.push(...quotes);
+  }
   if (adds === true) {
     memory.asked.add(memoryKey(decision));
     if (decision.kind === "group") memory.askedTexts.push(decision.text);
@@ -278,7 +288,20 @@ async function makeMove(context: StepContext, { decision, choose, wording, write
   await pause(POLL_MS);
   await finish(context, { ...RULES_JOB, isDone: () => true });
   await settle(context);
-  return undefined;
+  return repeat && { ...repeat, entries: [...repeat.entries!, `For: ${decision.text}`, ...readingLines(await look(context), quotes)] };
+}
+
+// What the reading with the question of the build gave for each text.
+export function readingLines({ decisions, builtRules }: Pick<PageState, "decisions" | "builtRules">, quotes: readonly string[]): string[] {
+  const open = decisions.flatMap(({ rules = [] }) => rules.filter(({ isDecided }) => !isDecided));
+  return [...new Set(quotes)].map((quote) => {
+    const own = open.filter((rule) => rule.quote.includes(quote) || quote.includes(rule.quote));
+    const stays = own.find(({ isStillUntested }) => isStillUntested);
+    if (stays !== undefined) return `Read again, and it stays open: ${stays.name}. ${stays.fact === "" ? "The page gives no reason." : `The reason: ${stays.fact}`}`;
+    if (own[0] !== undefined) return `Read again, and it has another open decision: ${own[0].name}`;
+    const built = builtRules.find(({ quotes: words }) => words.includes(quote));
+    return built === undefined ? `Read again, and the page does not show its rule: “${quote}”` : `Read again, and built: ${built.name}`;
+  });
 }
 
 // entries: each text that the choice is for, when one question has a list of them.
@@ -291,22 +314,19 @@ const choicePoints = (place: string, moves: readonly Choice[]) => pointsOf(place
 const coverOf = (line: string) => line.split(": ")[0]!;
 const REFERS = /\brefers (to an underwriter|a case)/;
 
-// Answers the dialog about a suggested question that can repeat a question of the build. Undefined: the page did not ask. suggestions: the ones
-// of the page before the press, because the dialog hides the rest of the page.
-async function answerRepeat(context: StepContext, isQuestion: (text: string) => boolean, suggestions: readonly PageSuggestion[]): Promise<Choice | undefined> {
+// Answers the dialog about a new question that can repeat a question of the build. Undefined: the page did not ask. suggestions: the ones of
+// the page before the press, because the dialog hides the rest of the page.
+async function answerRepeat(context: StepContext, suggestions: readonly PageSuggestion[]): Promise<Choice | undefined> {
   const state = await context.screen.read();
   const repeat = state.dialog === null ? undefined : repeatOf(state.dialog);
   if (repeat === undefined) {
     stopAtDialog(state);
     return undefined;
   }
-  const suggestion = suggestions.find(({ text }) => isQuestion(text));
-  if (suggestion === undefined) throw new Error(`The page asks "${state.dialog!.title}", and the script does not know for which suggested question.`);
   await context.screen.press(repeat.button);
   await waitFor(context, "the end of the dialog", () => true, SHORT_MS);
-  context.memory.repeats.push(suggestion.text);
-  const sections = suggestion.sections.map((title) => `"${title}"`).join(", ") || "not known";
-  return { kind: "question", decision: state.dialog!.title, choice: USE_BUILD, entries: [`Not added: "${suggestion.text}"`, `The build asks: "${repeat.asks}"`, `Section: ${sections}`] };
+  const sections = suggestions.find(({ text }) => text === repeat.adds)?.sections.map((title) => `"${title}"`).join(", ") || "not known, because the page has no suggestion with this text";
+  return { kind: "question", decision: state.dialog!.title, choice: USE_BUILD, entries: [`Not added: "${repeat.adds}"`, `The build asks: "${repeat.asks}"`, `Section: ${sections}`] };
 }
 
 // Makes each choice of the policy until no open decision is left. more puts other decisions on the page, and gives false when there are none.
@@ -474,6 +494,7 @@ const handOver: Step = {
     context.note("reasons that block the import", state.blocks);
     context.note(STILL_OPEN, state.openPoints);
     context.note(LEFT_OUT, state.rulesLeftOut);
+    context.note(STAY_OPTIONAL, state.stayOptional);
     const again = state.pairs.filter(({ isOpen }) => isOpen).map(({ text }) => text);
     if (again.length > 0) throw new Error(`The page asks again about questions that can be the same: ${again.join(" / ")}`);
     if (state.blocks.length > 0) throw new Error(`The import is blocked: ${state.blocks.join(" / ")}`);

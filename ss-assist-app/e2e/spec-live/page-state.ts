@@ -9,7 +9,7 @@ export type PageSwitch = { index: number; name: string; isOn: boolean; isOff: bo
 // the specification that need it.
 export type PageSuggestion = { text: string; asks: string | null; sections: string[]; button: PageButton };
 // A question that covers the page. The rest of the page waits for its answer.
-export type PageDialog = { title: string; buttons: PageButton[] };
+export type PageDialog = { title: string; lines: string[]; buttons: PageButton[] };
 // Two or more questions that sections built with the same words, or nearly the same. words: what the specification says. isOpen: no answer yet.
 export type PagePair = { text: string; words: string[]; isOpen: boolean; keepBoth: PageButton | null };
 // - group: one question for more than one rule. pair: two rules to compare. item: one rule or one text.
@@ -21,13 +21,15 @@ export type PagePair = { text: string; words: string[]; isOpen: boolean; keepBot
 // - sides: the two rules of a pair, each with its button and its quotes.
 // - quotes: the quoted words of each text of an item.
 // - matchesNone: the page says that no endorsement of the list matches the text.
+// - isRating: a decision of the rating.
 // - wording: the open form for the wording of an endorsement. entries: each text of one question about more than one text.
 export type PageWording = { identifier: { at: number; value: string }; title: { at: number; value: string }; textAt: number };
 // does: what the text asks for. fact: what no question asks, in the words of Assist. check: the box of the rule in the open form.
-export type PageRule = { name: string; quote: string; does: "declines" | "refers" | "other"; fact: string; isDecided: boolean; check?: { at: number; isOn: boolean } };
+// isStillUntested: Assist read the text again with the question of the build, and a part has no question.
+export type PageRule = { name: string; quote: string; does: "declines" | "refers" | "other"; fact: string; isDecided: boolean; isStillUntested?: true; check?: { at: number; isOn: boolean } };
 // problem: why the build cannot have the question, or "".
 export type PageForm = { textAt: number; typeAt: number; placeAt: number; places: string[]; send: PageButton; problem: string };
-export type PageDecision = { kind: "group" | "pair" | "item"; key: string; text: string; buttons: PageButton[]; question: string | null; losesPriceOf?: string; group?: string; hasDecline?: boolean; matchesNone?: boolean; quotes?: string; wording?: PageWording; entries?: string[]; rules?: PageRule[]; form?: PageForm; sides?: { button: string; quotes: string }[]; list: { at: number; name: string; values: string[]; texts?: string[] } | null };
+export type PageDecision = { kind: "group" | "pair" | "item"; key: string; text: string; buttons: PageButton[]; question: string | null; losesPriceOf?: string; isRating?: true; group?: string; hasDecline?: boolean; matchesNone?: boolean; quotes?: string; wording?: PageWording; entries?: string[]; rules?: PageRule[]; form?: PageForm; sides?: { button: string; quotes: string }[]; list: { at: number; name: string; values: string[]; texts?: string[] } | null };
 // An item of the mapping review with no target. radios are its choices, and index is the place of each one in the document.
 export type PageMapping = { name: string; radios: { index: number; name: string; isOn: boolean }[]; list: PageDecision["list"] };
 // What the page shows as open, missing, or limited, by the title of its part.
@@ -44,6 +46,10 @@ export type PageState = {
   // The titles of the sections that need a reason, each with its field and its button.
   leftSections: { title: string; fieldAt: number; button: PageButton }[];
   decisions: PageDecision[];
+  // The rules that the page shows as built.
+  builtRules: { name: string; quotes: string }[];
+  // The questions that a rule or a price uses and that stay optional, each with the reason of the page.
+  stayOptional: string[];
   // The reasons that block the import.
   blocks: string[];
   headings: string[];
@@ -108,6 +114,7 @@ export function readPage(): PageState {
   };
   const quoteIn = (box: Element | null | undefined) => clean(box?.querySelector(".rule-sources__words")?.textContent).replace(/^“|”\.?$/g, "");
   const factIn = (box: Element) => [...box.querySelectorAll(".assist-says__text")].map((one) => clean(one.textContent)).join(" ");
+  const stillUntested = (box: Element) => ([...box.querySelectorAll(".compare__note")].some((one) => /^Assist read the text again with the question ".*" of the build\./.test(clean(one.textContent))) ? { isStillUntested: true as const } : {});
   // The lines of a group, one for each rule. The names of the boxes in the form can have a cut, or a place at their end.
   const rulesIn = (box: Element): PageRule[] => {
     const checks = [...box.querySelectorAll<HTMLInputElement>(`${FORM} input[type="checkbox"]`)].map((one) => ({ at: allInputs.indexOf(one), isOn: one.checked, name: clean(one.labels?.[0]?.textContent) }));
@@ -123,6 +130,7 @@ export function readPage(): PageState {
         does: declines || name.startsWith("Declines ") ? "declines" : refers || name.startsWith("Refers ") ? "refers" : "other",
         fact: factIn(line),
         isDecided: own.replace(/^The text (declines the case|asks for a referral|adds an endorsement|gives no action)\./, "").trim() !== "",
+        ...stillUntested(line),
         ...(check === undefined ? {} : { check: { at: check.at, isOn: check.isOn } }),
       };
     }));
@@ -139,7 +147,7 @@ export function readPage(): PageState {
     const isDecline = hasWords ? name.startsWith("Declines ") : /\b(declin(e|es|ed)|refus(e|es|ed)|reject(s|ed)?|unacceptable|(not|never) (be )?(accept|insur|cover|quot)\w*)\b/i.test(`${name} ${lead}`);
     // The rules of one text show its words one time, above them.
     const above = /^“(.+)”\. /.exec(clean(box.closest(".rule-pair")?.querySelector(":scope > .rule-question")?.textContent))?.[1];
-    return { name, quote: quoteIn(box) || above || name, does: isDecline ? "declines" : name.startsWith("Refers ") ? "refers" : "other", fact: factIn(box), isDecided: false };
+    return { name, quote: quoteIn(box) || above || name, does: isDecline ? "declines" : name.startsWith("Refers ") ? "refers" : "other", fact: factIn(box), isDecided: false, ...stillUntested(box) };
   };
   const groups = shown(".rule-group--open[data-group]").map((box) => ({ kind: "group" as const, key: box.dataset.group ?? "", text: clean(box.querySelector("[data-group-title]")?.textContent), buttons: buttonsIn(box), question: null, hasDecline: [...box.querySelectorAll(".rule-lines__name, [data-rule-name]")].some((one) => clean(one.textContent).startsWith("Declines ")) || rulesIn(box).some(({ does }) => does === "declines"), rules: rulesIn(box), form: formIn(box), list: listIn(box) }));
   const pairs = shown(".rule-pair__choice")
@@ -155,7 +163,8 @@ export function readPage(): PageState {
     // A value that only a person knows has no answer here. The page can then only leave out the full item, in the table of the item.
     const place = clean(box.querySelector("strong")?.textContent);
     const outs = leaveOuts.filter((one) => place === nameOf(one).slice("Leave out ".length) || place.startsWith(`${nameOf(one).slice("Leave out ".length)}, `)).sort((a, b) => nameOf(b).length - nameOf(a).length);
-    const isStuck = own.length > 0 && own.every(({ name }) => name.startsWith("Go to "));
+    // The page says that the price is then wrong with "Use a percentage of the premium", so the run needs the other way.
+    const isStuck = own.length > 0 && own.every(({ name }) => name.startsWith("Go to ") || name === "Use a percentage of the premium");
     const text = clean(box.querySelector("span")?.textContent);
     const [out] = isStuck ? outs : [];
     // The head of the values says if they are a price of a cover, or a percentage on the premium.
@@ -167,7 +176,7 @@ export function readPage(): PageState {
       return notes.length > 0 ? notes : [line];
     });
     const lost = out !== undefined && isPrice ? { losesPriceOf: nameOf(out).slice("Leave out ".length) } : {};
-    return { kind: "item" as const, key: text, text, buttons: out !== undefined ? [...own, buttonOf(out)] : own, question: null, list: null, ...lost, ...(entries.length > 0 ? { entries } : {}) };
+    return { kind: "item" as const, key: text, text, buttons: out !== undefined ? [...own, buttonOf(out)] : own, question: null, list: null, isRating: true as const, ...lost, ...(entries.length > 0 ? { entries } : {}) };
   });
   const referralBox = shown("section h3").find((one) => clean(one.textContent) === "Referrals of the rating")?.closest("section");
   const partsOfReferrals = [...(referralBox?.children ?? [])].filter((one) => one.querySelector(".export-card__label") !== null);
@@ -238,7 +247,7 @@ export function readPage(): PageState {
       const found = (pattern: RegExp) => [...new Set(notes.flatMap((one) => pattern.exec(one)?.[1] ?? []))];
       return button === undefined ? [] : [{ text: nameOf(row), asks: found(/^The build asks "(.+)"\. Compare /)[0] ?? null, sections: found(/^From the specification, section "(.*)":$/), button }];
     }),
-    dialog: dialogBox === undefined ? null : { title: clean(dialogBox.querySelector("h1, h2, h3")?.textContent) || clean(dialogBox.textContent).slice(0, 200), buttons: buttonsIn(dialogBox) },
+    dialog: dialogBox === undefined ? null : { title: clean(dialogBox.querySelector("h1, h2, h3")?.textContent) || clean(dialogBox.textContent).slice(0, 200), lines: [...dialogBox.querySelectorAll("p")].map((one) => clean(one.textContent)), buttons: buttonsIn(dialogBox) },
     pairs: samePairs,
     keepAllPairs: pairBox == null ? null : (buttonsIn(pairBox).find(({ name }) => name === "Keep both for all") ?? null),
     leftSections: shown('input[aria-label^="Reason not to build "]').flatMap((field) => {
@@ -246,6 +255,12 @@ export function readPage(): PageState {
       return button ? [{ title: nameOf(field).slice("Reason not to build ".length), fieldAt: allInputs.indexOf(field as HTMLInputElement), button: buttonOf(button) }] : [];
     }),
     decisions: [...groups, ...pairs, ...items],
+    builtRules: shown("[data-rule]").filter((box) => clean(box.querySelector(".mapping-pill")?.textContent) === "Ready to build").map((box) => ({ name: clean(box.querySelector("[data-rule-name]")?.textContent), quotes: quotesIn(box) })),
+    stayOptional: shown("section h4")
+      .filter((one) => clean(one.textContent) === "Questions that a decline, a referral, or a price uses")
+      .flatMap((one) => [...(one.closest("section")?.querySelectorAll(":scope > ul > li") ?? [])])
+      .map((line) => ({ text: clean(line.querySelector("span")?.textContent).replace(/^Required: /, ""), why: clean(line.querySelector("p")?.textContent) }))
+      .flatMap(({ text, why }) => (why.startsWith("Optional") ? [`${text}: ${why}`] : [])),
     blocks: listed("Reasons that block the import"),
     headings: shown("h1, h2, h3").map((one) => clean(one.textContent)),
     results: listed("Result"),
