@@ -51,7 +51,7 @@ const number = (text: string) => (text.trim() === "" ? NaN : Number(text));
 
 // True when each case of the tests makes the wanted test true. It can say false for a true one, and never the other way round.
 function implies(tests: Tests, want: Test): boolean {
-  const own = tests.filter(({ measure, question, column }) => measure === want.measure && question === want.question && column === want.column);
+  const own = tests.filter(({ measure, question, column, measuredAt }) => measure === want.measure && measuredAt === want.measuredAt && question === want.question && column === want.column);
   const value = number(want.testValue);
   return own.some(({ operator, testValue }) => {
     const given = number(testValue);
