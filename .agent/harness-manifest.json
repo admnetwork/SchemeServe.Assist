@@ -12,7 +12,7 @@
     ".agent/commands/spec.md": "fe0d0670d13cf420998f91b99569c3ee5eb3f49aaa02682433a4ee8137b91f73",
     ".agent/commands/test.md": "f36727a8b641a7d91476e3a151ca0fbe455de9c45b86189b9dbe337b569e4654",
     ".agent/hooks/block-cli.sh": "42ae44f14a9562a49c16a6c401662ff68c7926690335ee7612ed8767624573e0",
-    ".agent/hooks/block-heavy.py": "0845012cb093025c55358079a796555721d5528d5e5eaba176abfc3f91c31b41",
+    ".agent/hooks/block-heavy.py": "f51482b22c2bbaca4429fcb83b21aafa3b0a112ccd3a2ecca8e9a564a1b68b30",
     ".agent/hooks/block-rm.sh": "5f481c4dc8650f89b5eba7db3f5f0fa8e6f503145514e6537c2943003e64c51e",
     ".agent/hooks/codex-pre-tool-use.sh": "f82b161265ced305f72cfea05086ca13406ed2b8aade95c02aa4529f9933c1c5",
     ".agent/hooks/codex-session-start.sh": "23986ad29d2e2ff6c9f58319dc6a377ef3ae3bbcf7073178370e675c89c3453c",
