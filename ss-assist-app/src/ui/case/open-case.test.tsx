@@ -551,7 +551,7 @@ describe("open a case by its case id", () => {
   it("opens the case of an earlier case record at its latest record, and says so", async () => {
     await start(routes({ [LIST_URL]: (url) => json(200, recordList(url.includes("CaseRecords=") ? [listItem(OLDER_RECORD_ID)] : url.includes("Cases=790") || url.includes("Cases=789") ? [] : undefined)) }));
     findText(String(OLDER_RECORD_ID));
-    expect(await screen.findByText("No case has this id.")).toBeTruthy();
+    expect(await screen.findByText("No case that you can see has this id.")).toBeTruthy();
     fireEvent.click(await within(screen.getByRole("region", { name: "Case with this case record id" })).findByRole("button", { name: new RegExp(`case ${CASE_ID} record ${OLDER_RECORD_ID}`) }));
     await caseOpen();
     expect(await screen.findByText(`Case record ${OLDER_RECORD_ID} is not the latest record of its case. The case is open at its latest record, ${RECORD_ID}.`)).toBeTruthy();

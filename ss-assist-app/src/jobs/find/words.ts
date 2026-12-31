@@ -26,7 +26,7 @@ export const KIND_FIELD: Readonly<Record<FindKind, string>> = {
 
 export const KIND_GROUP: Readonly<Record<FindKind, { title: string; reading: string; none: string }>> = {
   scheme: { title: "Schemes", reading: "Finding schemes", none: "No scheme matches." },
-  case: { title: "Case with this case id", reading: "Finding the case", none: "No case has this id." },
+  case: { title: "Case with this case id", reading: "Finding the case", none: "No case that you can see has this id." },
   record: { title: "Case with this case record id", reading: "Finding the case record", none: "No case record has this id." },
   client: { title: "Cases by client name", reading: "Finding clients and their cases", none: "No client matches." },
   agent: { title: "Cases by agent name", reading: "Finding agents and their cases", none: "No agent matches." },
