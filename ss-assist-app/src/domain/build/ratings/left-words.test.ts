@@ -61,7 +61,7 @@ describe("A text that the rating does not use in full", () => {
     const { spec } = garage(set, null, { "- Breakdown": "- Breakdown costs £48 for the policy in Wales", "- A policy": "- A policy has a fee of £30 unless we agree another one" });
     const [open, ...others] = review(spec).open.filter(({ blocks }) => blocks);
     expect(others).toEqual([]);
-    expect(open).toMatchObject({ label: GROUP, texts: [{ label: "Breakdown", section: "3. Other premiums", text: "Breakdown costs £48 for the policy in Wales" }, { label: "Policy fee", text: "A policy has a fee of £30 unless we agree another one" }] });
+    expect(open).toMatchObject({ label: GROUP, texts: [{ label: "Breakdown", section: "3. Premiums", text: "Breakdown costs £48 for the policy in Wales" }, { label: "Policy fee", text: "A policy has a fee of £30 unless we agree another one" }] });
     const edits = agree([], open!.item, open!.reason, open!.label);
     expect(review(spec, set, {}, edits).open.filter(({ blocks }) => blocks)).toEqual([]);
     // Fewer texts need no new answer. Another text does.
@@ -76,6 +76,45 @@ describe("A text that the rating does not use in full", () => {
     expect(open.map(({ label }) => label)).toEqual(["Renewal uplift"]);
     expect(open[0]!.reason).toContain('"expiring premium"');
     expect(open[0]!.reason).toContain("current rates");
+  });
+});
+
+describe("The words around a price", () => {
+  const table = (header: string) => ({ "| Limit": `| Limit | ${header} |` });
+  // The hand prices: 570.00 for the first one, and 1,420.00 for the second one. No rating of Assist gives them.
+  it.each([
+    ["Premium (doubled for taxis)", '"doubled"'],
+    ["Monthly premium", '"Monthly"'],
+  ])("have a question of their own in the header: %s", (header, word) => {
+    const open = blocking(table(header));
+    expect(open.map(({ label }) => label)).toEqual(["Road liability"]);
+    expect(open[0]!.reason).toContain(word);
+    expect(open[0]!.reason).toContain(header);
+  });
+
+  it.each([
+    ["Premium for garages in Wales", ["garages", "Wales"]],
+    ["Premium including tax", ["including", "tax"]],
+    ["Premium with an alarm", ["alarm"]],
+  ])("are one entry of the list for the header: %s", (header, words) => {
+    const open = blocking(table(header));
+    expect(open.map(({ label }) => label)).toEqual([GROUP]);
+    expect(open[0]!.texts).toHaveLength(1);
+    expect(open[0]!.texts![0]).toMatchObject({ label: "Road liability", text: `Limit | ${header}`, words: expect.arrayContaining(words) });
+  });
+
+  it("ask about the line above the prices, one time", () => {
+    const open = blocking({ "## 3.": "## 3. Premiums\n\nAdd 20% for taxis:" });
+    expect(open).toHaveLength(1);
+    expect(open[0]!.reason).toContain("Add 20% for taxis:");
+    expect(blocking({ "## 3.": "## 3. Premiums\n\nFor taxis:" })).toMatchObject([{ label: GROUP, texts: [{ text: "For taxis:", words: ["taxis"] }] }]);
+  });
+
+  it("ask about the title of the section, one time", () => expect(blocking({ "## 3.": "## 3. Premiums for taxis" })).toMatchObject([{ label: GROUP, texts: [{ text: "3. Premiums for taxis" }] }]));
+
+  it("are beside each price", () => {
+    const { spec } = garage(set, null, { "## 3.": "## 3. Premiums\n\nFor taxis:" });
+    expect(spec.items.map(({ label, around }) => [label, around])).toEqual(expect.arrayContaining([["Breakdown", ["For taxis:"]], ["Policy fee", ["For taxis:"]], ["Road liability", undefined]]));
   });
 });
 

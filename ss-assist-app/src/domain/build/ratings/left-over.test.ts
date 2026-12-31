@@ -73,7 +73,7 @@ describe("A price for each thing", () => {
   it.each([
     ["£48 a vehicle", { "- Breakdown": "- Breakdown costs £48 a vehicle" }, "vehicle"],
     ["£48 times the number of vehicles", { "- Breakdown": "- Breakdown costs £48 times the number of vehicles" }, "vehicles"],
-    ["the line above", { "## 3.": "## 3. Other premiums\n\nThe premium is for each vehicle:" }, "vehicle"],
+    ["the line above", { "## 3.": "## 3. Premiums\n\nThe premium is for each vehicle:" }, "vehicle"],
     ["a month", { "- Breakdown": "- Breakdown costs £48 a month" }, "month"],
   ])("goes aside with %s", (_, lines, thing) => {
     const { spec, aside } = garage(set, null, lines as Record<string, string>);

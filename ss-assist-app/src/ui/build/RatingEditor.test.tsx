@@ -391,7 +391,7 @@ describe("The words that are not in the rating", () => {
     const decisions = within(screen.getByRole("region", { name: "Decisions" }));
     const list = within(decisions.getByRole("list", { name: "These words are not in the rating" }));
     expect(list.getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual([expect.stringContaining("Breakdown costs £48 for the policy in Wales"), expect.stringContaining("unless we agree another one")]);
-    expect(list.getAllByRole("listitem")[0]!.textContent).toContain("3. Other premiums");
+    expect(list.getAllByRole("listitem")[0]!.textContent).toContain("3. Premiums");
     fireEvent.click(list.getByRole("button", { name: "Go to Breakdown" }));
     expect(document.activeElement?.closest("tr")?.textContent).toContain("Breakdown");
     fireEvent.click(decisions.getByRole("button", { name: "Use the prices without these words" }));
