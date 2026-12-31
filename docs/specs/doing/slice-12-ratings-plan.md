@@ -776,6 +776,8 @@ A specification can give all its prices in one paragraph (`sentences.ts`).
 - The person can agree with the list. The hand over still names each text about a charge that the rating does not use.
 - The line of an item that is "not built" quotes its own sentences, on the rating page and in the hand over.
 
+A cover also refers by default when the person leaves out its only price (`slice-sums.ts`). "Put {item} back" gives the price back.
+
 A cover with no number in the specification refers by default (`to-come.ts`).
 - A question that does not block says that the rate table is still to come. The person can type one price in place.
 - With no question that chooses the cover, the rule has the condition `Always Run`, so it also refers a case with an empty answer.
@@ -784,7 +786,7 @@ A cover with no number in the specification refers by default (`to-come.ts`).
 
 A rating can have no price that each case pays (`no-base-price.ts`). A normal case then gets a price of zero, or only the minimum. So each case refers by default, with the question "Each case refers" and a switch.
 - Code needs a sign, which is a sentence that names a charge and gives no number. Examples are "Each driver adds a charge" and "The rates will follow".
-- A price label or a price column with no amount is also a sign. Examples are "Base premium: TBC" and an empty column "Premium".
+- A price label or a price column with no amount is also a sign. Examples are "Base premium: TBC" and an empty column "Premium". A column such as "Affects the rate", and a table of documents or questions, is not a sign.
 - With no such sign, there is no referral. A client can choose one or more of several covers that all have a price.
 - A sentence about a cover with a price is not a sign. A sentence about a cover with its own yes or no question refers only that cover.
 - A column counts only when no row has an amount in a price column. The other rows of a table with prices have their own checks.
@@ -826,6 +828,13 @@ A rate for each slice of a sum (`slices.ts`, F35). The row of each band sets the
 - Each price must have its own unit (`price-places.ts`). In "£60 for the first £20,000, and £1.00 for each £1,000 above that", £60 is not a rate. The item then stays out of the rating.
 - "£2.00 for the next £30,000" in the middle has the unit of the first and the last rate. The two units must be equal, and the rate must be between the two others.
 - Slices of the total of all the properties stay out of the rating, because a charge uses the sum of each property only. Code reads the text, the lines above, and the title of the section.
+- In each other text, the limits of slices on a sum of each property give a question that blocks (`slice-sums.ts`). Are the limits for each property, or for the total of all properties? The question has an example price with two properties.
+- "Each property" builds the slices. "The total" takes the item out of the rating, and its cover refers. One answer is for all such items of one section.
+- The text of each price can say "each property", or name the thing. There is then no question, unless a text of the section speaks of a total. A plain rate gives the same price for the two answers.
+- A person who does not know can choose "Refer each case with this cover". The bands question has this answer too. It leaves out the item, and the cover refers.
+- The two questions close when each band refers, because no band has a rate then.
+- A rate can also be on the full sum of each property. It asks the same question only when a text or the title of the section speaks of a total. This is also so after the answer "Use the full sum".
+- With no such text, each property uses its own band, because that is the normal reading. A note at the item says it, and the note does not block.
 - Each other rate with bands on its own sum gives a question. Is the rate on the full sum, or on the part in the band? The question gives an example price for each answer, and the rating can use each answer.
 - "No charge above that" is a slice with the rate 0. When the text gives no last slice, the person types its rate or uses Refer.
 - The rows also test the question that chooses the cover. A formula reads the sum also when the client does not take the cover.

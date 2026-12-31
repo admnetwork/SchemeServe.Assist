@@ -13,6 +13,8 @@ export const RATING_TEXT = {
   onFull: "The full sum",
   onPart: "The part of the sum in the band",
   usePart: "Use the part in each band",
+  sumOfTotal: "The total of all properties",
+  referCover: "Refer each case with this cover",
   lead: "These are the rates that Assist read. Change a value in its cell. Nothing goes to SchemeServe before Confirm.",
   goBack: "Go back to the specification",
   decisions: "Decisions",

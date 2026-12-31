@@ -3,7 +3,7 @@ import type { QuestionSet } from "../../question-set/types";
 import type { SpecUnit } from "../rules/units";
 import { specQuoteFinder } from "../spec-quote";
 import { checkItems } from "./check-items";
-import type { Basis, Cell, Cover, Match, RatingItem, ShareOn } from "./items";
+import type { BandRates, Basis, Cell, Cover, Match, RatingItem, ShareOn } from "./items";
 import { questionWords, ratedQuestions, stepOf, type RatedQuestion } from "./questions";
 import type { GivenCell, GivenCover, GivenItem, GivenMatch } from "./reply";
 import { defaultOf, factOf } from "./choice";
@@ -15,6 +15,7 @@ import { givenRates, hasOneNumber, normalRate } from "./normal-rate";
 import { referHigherNumbers } from "./higher-numbers";
 import { referUnnamed, type SpecText } from "./no-rate";
 import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
+import { SUM_OF_ALL, sumOf } from "./slice-sums";
 import { toCome } from "./to-come";
 import { withRowCount } from "./row-count";
 import { isProse, sentencesFor } from "./sentences";
@@ -165,20 +166,18 @@ export function slicedSum(given: GivenItem, units: ItemContext["units"], questio
 
 // The bands of a rate on its own sum that no answer about the bands can make right.
 const OF_ALL = /\b(?:total|all|together|combined|aggregate)\b/i;
-// A title or a line above can be about other things too, such as "Rates for all covers". So these words must be about the sum there.
-const SUM = String.raw`(?:sums?|values?|amounts?)`;
-const SUM_OF_ALL = new RegExp(String.raw`\b(?:total|combined|aggregate|together)\b[^.;|]{0,30}\b${SUM}\b|\b${SUM}\b[^.;|]{0,40}\b(?:all|together|combined|total|aggregate)\b`, "i");
-function bandReasons(given: GivenItem, cover: GivenCover | undefined, { units }: ItemContext, questions: ReadonlyMap<string, RatedQuestion>): string[] {
+// isFull: each rate is on the full sum. A title or a line above then gives a question (slice-sums.ts).
+function bandReasons(given: GivenItem, cover: GivenCover | undefined, isFull: boolean, { units }: ItemContext, questions: ReadonlyMap<string, RatedQuestion>): string[] {
   const place = given.factors.findIndex(({ question }) => question !== null && question === cover?.sumInsured);
   if (!NEEDS_SUM.includes(given.basis) || place === -1 || !given.cells.some(({ when }) => when[place]?.from != null || when[place]?.to != null)) return [];
   const prices = given.cells.flatMap(({ unitId, value }) => { const unit = units.get(unitId); return unit === undefined || value === null || Number(value) === 0 ? [] : [{ row: unit.text, header: unit.header, value: Number(value), above: [unit.sectionTitle, ...(unit.before ?? "").split("\n").filter((line) => !line.includes("|"))] }]; });
   return [
     ...(hasMixedUnits(prices) ? ["One of its numbers has a unit, and another one has none. The second one can be a fixed amount for a part of the sum, and Assist can use only rates here."] : []),
-    ...(questions.get(cover?.sumInsured ?? "")?.table !== undefined && prices.some(({ row, header, above }) => [row, ...header].some((text) => OF_ALL.test(text)) || above.some((text) => SUM_OF_ALL.test(text))) ? ["Its bands are for the sum of all the properties together, and Assist can use the sum of each property only."] : []),
+    ...(questions.get(cover?.sumInsured ?? "")?.table !== undefined && prices.some(({ row, header, above }) => [row, ...header].some((text) => OF_ALL.test(text)) || (!isFull && above.some((text) => SUM_OF_ALL.test(text)))) ? ["Its bands are for the sum of all the properties together, and Assist can use the sum of each property only."] : []),
   ];
 }
 
-function asideReasons(given: GivenItem, isCounted: boolean, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>): string[] {
+function asideReasons(given: GivenItem, isCounted: boolean, isFull: boolean, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>): string[] {
   const cover = given.cover === null ? undefined : coverOf(context, given.cover);
   const changes = given.covers?.flatMap((name) => coverOf(context, name) ?? []);
   return [
@@ -190,7 +189,7 @@ function asideReasons(given: GivenItem, isCounted: boolean, context: ItemContext
     ...(NEEDS_SUM.includes(given.basis) && cover?.sumInsured === null ? [`No question gives the sum insured of ${cover.name}.`] : []),
     ...(given.basis === "loading" && changes !== undefined && changes.length > 0 && changes.every((one) => pricedCover(one, context) === undefined) ? ["It changes only covers that Assist cannot price yet."] : []),
     ...fixedReasons(given, isCounted, cover, context, questions),
-    ...bandReasons(given, cover, context, questions),
+    ...bandReasons(given, cover, isFull, context, questions),
     ...given.factors.flatMap(({ question, fact }) => (question === null ? [unaskedText(fact, context.set)] : [])),
   ];
 }
@@ -305,13 +304,25 @@ export function readItem(source: GivenItem, all: ItemContext, id: string): ReadI
   return { ...own, given: source };
 }
 
+// What the text says about the sum of the bands, when it is a question of each property.
+function sumPlace(given: GivenItem, sum: string, { set, units }: ItemContext): Pick<BandRates, "sum"> {
+  const own = given.cells.flatMap(({ unitId, value }) => { const unit = units.get(unitId); return unit === undefined || value === null || Number(value) === 0 ? [] : [unit]; });
+  const [first] = own;
+  if (first === undefined) return {};
+  const inSection = [...units.values()].filter(({ sectionId }) => own.some((unit) => unit.sectionId === sectionId));
+  const section = [...own.map(({ sectionTitle }) => sectionTitle), ...inSection.flatMap(({ text, header, before = "" }) => [text, ...header, before])];
+  const found = sumOf(sum, given.cover ?? "", own.map(({ text, header }) => [sentencesFor(text, given) ?? text, ...header]), { id: first.sectionId, texts: section }, set);
+  return found === undefined ? {} : { sum: found };
+}
+
 function readGiven(given: GivenItem, { each, eachAsk, counted }: { each: string | undefined; eachAsk: string | undefined; counted: string | undefined }, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>, id: string): ReadItem {
   const normal = normalRate(given, unitsOf(given).map((unitId) => context.units.get(unitId)?.text ?? ""));
   const plain = normal !== undefined ? { given: normal.given, isUnasked: false } : given.basis === "flat-premium" ? plainFixed(given, coverOf(context, given.cover ?? "")) : { given, isUnasked: false };
   if (plain === undefined) return { state: "aside", given, reasons: ["It gives a price for an answer that does not choose the cover."] };
   const sum = coverOf(context, given.cover ?? "")?.sumInsured;
-  const banded = NEEDS_SUM.includes(given.basis) && sum != null ? readBands(plain.given, sum, textsOf(context.units)) : undefined;
-  const reasons = asideReasons(plain.given, each !== undefined, context, questions);
+  const read = NEEDS_SUM.includes(given.basis) && sum != null ? readBands(plain.given, sum, textsOf(context.units)) : undefined;
+  const banded = read === undefined || sum == null ? undefined : { ...read, bands: { ...read.bands, ...sumPlace(given, sum, context) } };
+  const reasons = asideReasons(plain.given, each !== undefined, banded?.bands.used === "full", context, questions);
   const share = given.basis === "percent-of-premium" && reasons.length === 0 ? shareOf(given, context, questions, id) : undefined;
   if (share !== undefined && "reason" in share) return { state: "aside", given, reasons: [share.reason] };
   const basis = BASES[given.basis];

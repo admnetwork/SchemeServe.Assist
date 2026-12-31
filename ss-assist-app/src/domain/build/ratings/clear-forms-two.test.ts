@@ -232,6 +232,7 @@ describe("Other clear words for the bands", () => {
   it.each([
     "£3.00 for each £1,000 of the total sales up to £20,000, and £1.00 for each £1,000 of the total sales over £20,000",
     "£3.00 for each £1,000 of all sales up to £20,000, and £1.00 for each £1,000 of all sales above £20,000",
+    "£3.00 for each £1,000 of the total sales to £20,000, and £1.00 for each £1,000 of the total sales which exceed £20,000",
     "£3.00 for each £1,000 of the total sales, up to £20,000, and £1.00 for each £1,000 of the total sales, above £20,000",
   ])("ask when a limit comes after the full sum: %s", (text) => {
     expect(priced(text)[4]).toBe(1);
