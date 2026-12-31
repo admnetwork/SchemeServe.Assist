@@ -1,7 +1,7 @@
 import { DEFAULT_VERSION } from "../domain/scheme-version";
 import { OpenSavedContext, type OpenSaved } from "./open-saved";
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
-import { markCurrentSaved } from "./planned-changes";
+import { markCurrentSaved } from "../jobs/scheme/planned-changes";
 import type { ApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import { isAdmSuperUser } from "../client/claims";
@@ -11,6 +11,7 @@ import { sessionLog } from "../client/session-log";
 import type { Issue, Proposal, Source } from "../domain/proposal";
 import {
   bulkCheckOffReason,
+  editConfirmOffReason,
   getQuoteOffReason,
   isBuildHeld,
   isCompareOff,
@@ -26,6 +27,7 @@ import {
   isSubmissionOff,
   isUsageOff,
   specificationOff,
+  statusConfirmOffReason,
   statusOffReason,
   versionOffReason,
   type OffFacts,
@@ -35,23 +37,25 @@ import type { SchemeChoice } from "../jobs/find/scheme-choice";
 import type { FoundCase } from "../jobs/find/search";
 import { useFind } from "../jobs/find/useFind";
 import { FIND_WORDS } from "../jobs/find/words";
-import { CaseColumn, CaseContext, caseSourceCount } from "./case/CaseContext";
-import { caseSchemeSet, useCaseQuestions } from "./case/useCaseQuestions";
-import { FindCase, FindContext, findContextCounts, type FindTab } from "./case/FindCase";
+import { CaseColumn, CaseContext } from "./case/CaseContext";
+import { caseSourceCount } from "../jobs/case/case-view";
+import { caseSchemeSet, useCaseQuestions } from "../jobs/case/useCaseQuestions";
+import { FindCase, FindContext } from "./case/FindCase";
+import { findContextCounts, type FindTab } from "../jobs/case/find-view";
 import { clientSearchContext, useClientSearch } from "../jobs/case/useClientSearch";
-import { caseListContext, listFilters, useCaseList } from "./case/useCaseList";
-import { openCaseReply, useOpenCase, type OpenCaseResult, type OpenOptions, type OtherScheme } from "./case/useOpenCase";
+import { caseListContext, listFilters, useCaseList } from "../jobs/case/useCaseList";
+import { openCaseReply, useOpenCase, type OpenCaseResult, type OpenOptions, type OtherScheme } from "../jobs/case/useOpenCase";
 import { StatusPicker } from "./case/StatusPicker";
 import { StatusResult } from "./case/StatusResult";
-import { confirmTail, STATUS_TEXT } from "./case/status-step";
-import { accessRecordOf, STATUS_CHANGE_TEXT, statusRefusal, useStatusChange } from "./case/useStatusChange";
-import { useCaseRequest } from "./case/useCaseRequest";
-import { CASE_REQUEST_TEXT, proposeReply } from "./case/case-request-text";
-import type { OpenCase } from "./case/useOpenCase";
+import { confirmTail, STATUS_TEXT } from "../jobs/case/status-step";
+import { accessRecordOf, STATUS_CHANGE_TEXT, statusRefusal, useStatusChange } from "../jobs/case/useStatusChange";
+import { useCaseRequest } from "../jobs/case/useCaseRequest";
+import { CASE_REQUEST_TEXT, proposeReply } from "../jobs/case/case-request-text";
+import type { OpenCase } from "../jobs/case/useOpenCase";
 import type { TargetStatus } from "../domain/case/statuses";
 import type { Method } from "../domain/proposal";
 import type { JobOutcome } from "../domain/usage/event";
-import { useConsequences } from "./case/useConsequences";
+import { useConsequences } from "../jobs/case/useConsequences";
 import { ConsequencesBlock } from "./case/Consequences";
 import { withConsequenceChecks } from "../domain/case/status-proposal";
 import { EnvTag } from "./EnvTag";
@@ -108,12 +112,12 @@ import { RulesControlProvider, SourceReaderProvider, type RulesControl } from ".
 import { Conversation } from "./Conversation";
 import { chatGreetingText, greetingText, NothingRead } from "./EmptyPanels";
 import { LoopFailure, LoopProgress, ProposalView, type GetQuote, type SessionItem } from "./Proposal";
-import { readBackFieldLabel } from "./plain-read-back";
+import { readBackFieldLabel } from "../jobs/scheme/plain-read-back";
 import { QuestionSetTree } from "./QuestionSetTree";
 import type { QuestionSet } from "../domain/question-set/types";
 import { RuleTest } from "./rules/RuleTest";
 import { plainText } from "./plain-text";
-import { MOVE_NOTES_TEXT } from "./notes/move-notes";
+import { MOVE_NOTES_TEXT } from "../jobs/notes/move-notes";
 import { DecisionNeeded, NoteDecision } from "./notes/NoteDecision";
 import { NoteEditor } from "./notes/NoteEditor";
 import { oldNoteWarnings } from "./notes/note-text";
@@ -133,19 +137,19 @@ import { EmptyProposal } from "./StartingPoints";
 import { BUILD_TEXT, BuildPanel, NO_ACTIVITY, type BuildHandOver } from "./build/BuildPanel";
 import { buildIds } from "../domain/build/built-bundle";
 import { FIND_ID, START_BUSY, SubjectBar } from "./SubjectBar";
-import { SAVE_TEXT } from "./save-step";
-import { isStepIncluded } from "./scheme-edit-proposal";
-import { useCompareVersions } from "./useCompareVersions";
+import { SAVE_TEXT } from "../jobs/scheme/save-step";
+import { isStepIncluded } from "../jobs/scheme/scheme-edit-proposal";
+import { useCompareVersions } from "../jobs/scheme/useCompareVersions";
 import { EDIT_TEXT, useComposerSender } from "./useComposerSender";
 import { useConfirm } from "../jobs/useConfirm";
 import { useLoop, type OpenSchemeRef } from "./useLoop";
-import { useOpenScheme } from "./useOpenScheme";
-import { useSchemeEdit } from "./useSchemeEdit";
-import { useWriteResume } from "./useWriteResume";
+import { useOpenScheme } from "../jobs/scheme/useOpenScheme";
+import { useSchemeEdit } from "../jobs/scheme/useSchemeEdit";
+import { useWriteResume } from "../jobs/scheme/useWriteResume";
 import { WriteResume } from "./WriteResume";
-import { WRITE_RESUME_TEXT } from "./write-resume";
+import { WRITE_RESUME_TEXT } from "../jobs/scheme/write-resume";
 import { notesWait, writeFinished, type StoredWritePlan } from "../domain/change/write-plan-store";
-import { NOT_SCHEME_EDIT_TEXT, notSchemeEditRoute } from "./not-scheme-edit";
+import { NOT_SCHEME_EDIT_TEXT, notSchemeEditRoute } from "../jobs/scheme/not-scheme-edit";
 import { useJobs } from "../jobs/usage/useJobs";
 import { UsagePage } from "./usage/UsagePage";
 import { FindPersonal } from "./privacy/FindPersonal";
@@ -506,8 +510,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   // An import run waits for the lock of the browser before its Confirm starts. importRun.running covers that wait.
   // An endorsement load waits for the lock of the browser too (endorsementWriter.running).
   // The rules for "off" are in src/jobs/off.ts. The page gives the facts, in three steps, because the later hooks need the
-  // first answers. These reasons are not in that module yet: what blocks Confirm (waitReason, slice 19 Task 20), what blocks a
-  // status change (Task 19), and what blocks the chat and the microphone (Task 21).
+  // first answers. These reasons are not in that module yet: what blocks the chat and the microphone (slice 19 Task 21).
   const runFacts = {
     editBusy: edit.busy,
     confirming: confirmer.running,
@@ -1678,15 +1681,18 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     else showContext([], [TEXT.notExported]);
     proposal = (
       <>
-        <ExportPanel
-          key={exportSubject.schemeId}
-          name={exportSubject.name || `scheme ${exportSubject.schemeId}`}
-          version={exportSubject.version}
-          off={compareOff}
-          settingsLimited={!isAdmSuperUser(session.identity.accessGroup)}
-          {...exporter.ofScheme(exportSubject.schemeId)}
-          onUnsent={reportUnsent.exports}
-        />
+        {/* The View of a template reads its file with the session of this page. */}
+        <SourceReaderProvider session={session} fetch={fetch} onSessionEnded={onSessionEnded}>
+          <ExportPanel
+            key={exportSubject.schemeId}
+            name={exportSubject.name || `scheme ${exportSubject.schemeId}`}
+            version={exportSubject.version}
+            off={compareOff}
+            settingsLimited={!isAdmSuperUser(session.identity.accessGroup)}
+            {...exporter.ofScheme(exportSubject.schemeId)}
+            onUnsent={reportUnsent.exports}
+          />
+        </SourceReaderProvider>
         {/* Slice 11 Task 2: the endorsement file of the open scheme. It only reads, so it shows on every environment. It reads
             through the queue of the bundle export, and Read is off while a bundle read runs. */}
         <EndorsementExport
@@ -1779,14 +1785,16 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
             {importJob.isStale && <p role="alert">{BUILD_TEXT.staleBundle}</p>}
           </div>
         )}
-        <ImportPanel
-          {...importJob}
-          onClose={() => {
-            if (!importOff) importJob.onClose();
-          }}
-          closeOff={importOff}
-          onWork={reportImport}
-        />
+        <SourceReaderProvider session={session} fetch={fetch} onSessionEnded={onSessionEnded}>
+          <ImportPanel
+            {...importJob}
+            onClose={() => {
+              if (!importOff) importJob.onClose();
+            }}
+            closeOff={importOff}
+            onWork={reportImport}
+          />
+        </SourceReaderProvider>
       </>
     );
   } else if (view.kind === "build" && canImport) {
@@ -1853,7 +1861,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         readOnly={readOnly}
         onConfirm={onConfirm}
         progress={confirmer.runs.get(proposalId)}
-        waitReason={bulkCheck.running ? BULK_TEXT.wait : confirmer.running ? SAVE_TEXT.wait : blockReason}
+        waitReason={statusConfirmOffReason({ ...offFacts, outdated: blockReason })}
         sourceCount={cases.openCase ? caseSourceCount(cases.openCase, caseQuestions) : undefined}
         resultDetail={statusDetail ? <StatusResult detail={statusDetail} /> : undefined}
         consequences={
@@ -1913,28 +1921,17 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
           });
         }
       : undefined;
-    // One run at a time. A proposal from an older base would undo a later save.
-    // A save with an unknown outcome retires its base, so no proposal from it can race that save.
-    // The notes step replaces the table that a save of the note editor also replaces.
     const movesNotes = shownProposal.change.steps.some((step) => step.operation === "notes.move");
     const noteDecision = edit.noteDecision(proposalId);
-    const waitReason = bulkCheck.running
-      ? BULK_TEXT.wait
-      : confirmer.running
-        ? SAVE_TEXT.wait
-        : !onConfirm
-          ? undefined
-          : edit.isRetired(proposalId)
-            ? SAVE_TEXT.reload
-            : !edit.isCurrent(proposalId)
-              ? SAVE_TEXT.olderBase
-              : edit.isBlockedByWrite(proposalId) || resume.continuing
-                ? WRITE_RESUME_TEXT.blocked
-                : noteDecision && !noteDecision.isDecided
-                  ? MOVE_NOTES_TEXT.decide
-                  : movesNotes && notes.isSaving
-                    ? MOVE_NOTES_TEXT.noteSaves
-                    : undefined;
+    const waitReason = editConfirmOffReason({
+      ...offFacts,
+      canApply: onConfirm !== undefined,
+      retired: edit.isRetired(proposalId),
+      current: edit.isCurrent(proposalId),
+      writeWaits: edit.isBlockedByWrite(proposalId),
+      notesUndecided: noteDecision !== undefined && !noteDecision.isDecided,
+      movesNotes,
+    });
     // After the save passed its read-back, the person can write the reason (slice 13 Task 29). The run saves the set in step 1.
     const ran = confirmer.runs.get(proposalId);
     // While the move of the notes waits, the note is still on the old system id, and a new note would stop the move.

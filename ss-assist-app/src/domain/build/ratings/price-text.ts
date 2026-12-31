@@ -4,6 +4,7 @@ import { eachParts, limitOf, limitWords, numberWords, oneParts, periodWords, sen
 import { contentWords, HEADING_STEMS, isFree, minimumWords, namesIt, stemsOf } from "./price-words";
 import { isUplift } from "./quote-types";
 import type { GivenItem } from "./reply";
+import { givesPrice, isProse, otherNumbers, ownersOf, priceSigns, saysNothing } from "./sentences";
 import { questionWords, ratedQuestions } from "./questions";
 import { canRefer, coverPhrase, rowCells } from "./source-words";
 
@@ -16,8 +17,8 @@ import { canRefer, coverPhrase, rowCells } from "./source-words";
 //
 // It takes no part of a known word from the label of an item, because the model writes the label.
 
-// before: the lines that introduce the unit. isRule: the reply gives the unit as a rule.
-export type TextUnit = { id: string; sectionId: string; sectionTitle: string; text: string; header: readonly string[]; before: string; isRule: boolean };
+// before: the lines that introduce the unit. isRule: the reply gives the unit as a rule. refusal: why the model gave no item for it.
+export type TextUnit = { id: string; sectionId: string; sectionTitle: string; text: string; header: readonly string[]; before: string; isRule: boolean; refusal?: string };
 export type HeldItem = { item: RatingItem; given: GivenItem; unitIds: readonly string[] };
 export type PriceTexts = {
   units: readonly TextUnit[];
@@ -26,6 +27,8 @@ export type PriceTexts = {
   aside: readonly Omit<HeldItem, "item">[];
   // The units of the items that have a line of their own: a second item with the same numbers, and an item with a fault.
   named: ReadonlySet<string>;
+  // The items that the rating does not have and that have a line of their own: aside, with a fault, or a repeat.
+  absent: readonly Omit<HeldItem, "item">[];
   // The units of the items with no number whose text is with the item that has the number (normal-rate.ts).
   told: ReadonlySet<string>;
   // The names of all covers of the specification, also the ones with no price.
@@ -52,7 +55,9 @@ const BAND = /(?<=\d\s?)\b(?:day|week|month|hour)s?\b/gi;
 // The insurer is not the client: "when the insurer requires it" is a condition that the rating does not test.
 const NOT_CLIENT = /\b(?:insurers?|underwriters?|we)\b/i;
 // The switch decides if the fee has IPT, so the text of a fee keeps its words about a tax.
-const plainText = (text: string, { basis, factors }: RatingItem) => [WANTS, ...(basis === "fee" ? [] : [BEFORE_TAX]), UNIT, ...(basis === "minimum" ? [FLOOR] : []), ...(factors.some(({ kind }) => kind === "range") ? [BAND] : [])].reduce((now, one) => now.replace(one, (all, middle) => (typeof middle !== "string" ? " " : NOT_CLIENT.test(middle) ? all : middle)), text);
+// "costs another £45" is the price of £45.
+const ANOTHER = /\banother\s+(?=(?:£|GBP\s?)?\d)/gi;
+const plainText = (text: string, { basis, factors }: RatingItem) => [WANTS, ANOTHER, ...(basis === "fee" ? [] : [BEFORE_TAX]), UNIT, ...(basis === "minimum" ? [FLOOR] : []), ...(factors.some(({ kind }) => kind === "range") ? [BAND] : [])].reduce((now, one) => now.replace(one, (all, middle) => (typeof middle !== "string" ? " " : NOT_CLIENT.test(middle) ? all : middle)), text);
 
 // The words of each kind of item. The checks of the rows compare a loading, a discount, and a referral with the text (row-checks.ts).
 const RANGE = "from to over under above below up more less than between and at least most exceed exceeds exceeding no";
@@ -223,11 +228,19 @@ function framesOf(units: readonly TextUnit[], built: readonly HeldItem[], uses: 
 }
 
 // The open words of each item, by the id of the item. A sentence comes one time only, also when two items have it.
-export function openWords({ units, built, aside, named, told, covers, defaults, set }: PriceTexts): Map<string, PriceWords> {
+export function openWords({ units, built, aside, absent, named, told, covers, defaults, set }: PriceTexts): { found: Map<string, PriceWords>; noItem: LeftText[] } {
   const byId = new Map(units.map((unit) => [unit.id, unit]));
   const uses = new Map(built.map((one) => [one, usesOf(one, set, byId, one)]));
   const holders = (id: string) => built.filter(({ unitIds }) => unitIds.includes(id));
+  // The items of each sentence of a paragraph with more than one item.
+  const owners = new Map(units.flatMap((unit) => {
+    const all = [...holders(unit.id).map((one) => ({ one: one as HeldItem | Omit<HeldItem, "item">, given: one.given })), ...absent.filter(({ unitIds }) => unitIds.includes(unit.id)).map((one) => ({ one, given: one.given }))];
+    return isProse(unit.text) && (all.length > 1 || (all.length > 0 && holders(unit.id).length === 0)) ? [[unit.id, new Map(ownersOf(unit.text, all).map(({ sentence, owners: own }) => [sentence, own]))] as const] : [];
+  }));
+  const isOf = (unit: TextUnit, sentence: string, held: HeldItem) => owners.get(unit.id)?.get(sentence)?.includes(held) ?? true;
   const seen = new Set<string>();
+  // The sentences that a price read in full.
+  const read = new Set<string>();
   const found = new Map<string, PriceWords>();
   const skipped = new Set<string>();
   const frames = framesOf(units, built, uses, covers, ({ id }) => skipped.add(id));
@@ -263,7 +276,7 @@ export function openWords({ units, built, aside, named, told, covers, defaults, 
     }
     const noted = new Set<string>();
     for (const unit of [...own, ...near, ...far].filter(({ id }) => !skipped.has(id))) {
-      const others = holders(unit.id).filter((one) => one !== held).map((one) => uses.get(one)!);
+      const others = holders(unit.id).filter((one) => one !== held).map((one) => ({ ...uses.get(one)!, held: one }));
       const elsewhere = aside.filter((one) => one.unitIds.includes(unit.id) && isElsewhere(unit.id)).flatMap((one) => one.given.cells.flatMap(({ value }) => (value === null ? [] : [Number(value)])));
       const isSkipped = (cell: string) => amountsOf(cell).length > 0 && amountsOf(cell).every((value) => elsewhere.includes(value));
       const table = own.includes(unit) ? tableKey(unit) : undefined;
@@ -285,17 +298,20 @@ export function openWords({ units, built, aside, named, told, covers, defaults, 
       const isChosen = own.includes(unit) && given.cells.some(({ unitId, when }) => unitId === unit.id && when.some((match) => match.answers !== null && match.answers.length > 0));
       const rowName = isChosen ? columnsOf(unit.text)[0] : undefined;
       const rowText = cells.filter((cell, at) => !(at === 0 && item.choice !== undefined && own.includes(unit)) && !isSkipped(cell)).map((cell, at) => (at === 0 && cell === rowName ? cell.replace(/\b(?:not\s+)?required\b(?!\s+by\b)/gi, " ") : cell)).join(" | ");
-      const parts = isRow ? [{ text: rowCells(unit.text).join(" | "), words: rowText }] : sentencesOf(unit.text).map((text) => ({ text, words: text }));
+      const parts = isRow ? [{ text: rowCells(unit.text).join(" | "), words: rowText }] : sentencesOf(unit.text).filter((text) => isOf(unit, text, held)).map((text) => ({ text, words: text }));
       for (const { text, words: raw } of parts) {
+        // The other items of the paragraph explain only their own sentences.
+        const beside = others.filter(({ held: other }) => isOf(unit, text, other));
         const key = `${unit.id}\n${text}`;
         const values = amountsOf(raw);
-        const isOther = others.length > 0 && values.length > 0 && !values.some((value) => mine.values.includes(value)) && !isNamed(raw) && values.some((value) => others.some((one) => one.values.includes(value)));
+        const isOther = beside.length > 0 && values.length > 0 && !values.some((value) => mine.values.includes(value)) && !isNamed(raw) && values.some((value) => beside.some((one) => one.values.includes(value)));
         if (seen.has(key) || isOther || defaults.includes(text)) continue;
         const plain = plainText(raw, item);
-        const strong = strongIn(plain, item, mine, others);
+        const strong = strongIn(plain, item, mine, beside);
         // The words of another item with the same text are not open.
-        const known = new Set([...mine.stems, ...others.flatMap(({ stems }) => [...stems])]);
+        const known = new Set([...mine.stems, ...beside.flatMap(({ stems }) => [...stems])]);
         const isPriceText = own.includes(unit) || PRICE.test(plain) || AMOUNT.test(plain) || isAdded(unit);
+        if (isPriceText || limitWords(plain).length > 0) read.add(key);
         const added = isAdded(unit) ? (plain.match(new RegExp(ADDS.source, "gi")) ?? []) : [];
         const left = isPriceText ? [...new Set([...leftOf(plain, item, known, mine.values), ...added])] : limitWords(plain);
         if (strong.length + left.length === 0) continue;
@@ -307,14 +323,39 @@ export function openWords({ units, built, aside, named, told, covers, defaults, 
     }
     if (item.otherCases !== undefined) {
       // The question about the other case has the text of the item, so the list does not have it too.
-      const texts = new Set(own.flatMap(({ text }) => [...(rowCells(text).length > 0 ? [rowCells(text).join(" | ")] : []), ...sentencesOf(text)].map(cleanOf)));
+      const texts = new Set(own.flatMap(({ id, text }) => [...(rowCells(text).length > 0 ? [rowCells(text).join(" | ")] : []), ...sentencesOf(text).filter((one) => owners.get(id)?.get(one)?.includes(held) ?? true)].map(cleanOf)));
       const mineAt = words.leftTexts.findIndex((one) => one.notes === undefined && texts.has(one.text));
       if (item.basis === "commission") words.leftTexts = words.leftTexts.filter((one) => one.notes !== undefined || !texts.has(one.text));
       else if (mineAt !== -1) words.leftTexts[mineAt] = { ...words.leftTexts[mineAt]!, isOther: true };
       else words.leftTexts.push({ section: own[0]?.sectionTitle ?? "", text: [...texts][0] ?? item.label, words: [], cells: builtCells(item), isOther: true });
     }
-    words.openWords.push(...thingOf(item, own, set));
+    words.openWords.push(...thingOf(item, own.map((unit) => (owners.has(unit.id) ? { ...unit, text: sentencesOf(unit.text).filter((text) => isOf(unit, text, held)).join("\n") } : unit)), set));
     if (words.openWords.length + words.leftTexts.length + words.around.length > 0) found.set(item.id, words);
   }
-  return found;
+  // Each sentence of a section with prices that no price uses. It has the name of its section, because it is about no price that the rating has.
+  const isPriced = (one: object) => "item" in one && (one as HeldItem).item.cells.some(({ state }) => state === "built");
+  const absentOf = (id: string) => absent.filter(({ unitIds }) => unitIds.includes(id));
+  const priceSections = new Set(units.filter(({ id }) => holders(id).length + absentOf(id).length > 0).map(({ sectionId }) => sectionId));
+  const isLeft = (unit: TextUnit) => priceSections.has(unit.sectionId) && rowCells(unit.text).length === 0 && !unit.isRule && !told.has(unit.id) && !named.has(unit.id) && !skipped.has(unit.id);
+  // With no item that gives a price, no section has one. Then each sentence with a price that the model refused has its line, also a rule.
+  const hasPrice = built.some(({ item }) => item.basis !== "tax" && item.basis !== "commission");
+  const isRefused = (unit: TextUnit) => !hasPrice && unit.refusal !== undefined && !told.has(unit.id) && !named.has(unit.id);
+  const noItem = units.flatMap((unit): LeftText[] => {
+    if (rowCells(unit.text).length > 0) return [];
+    const byOwner = owners.get(unit.id);
+    const isHeld = holders(unit.id).length > 0;
+    const all = absentOf(unit.id);
+    if (byOwner === undefined && (isHeld || (all.length === 0 && !isLeft(unit) && !isRefused(unit)))) return [];
+    return sentencesOf(unit.text).flatMap((sentence): LeftText[] => {
+      const own = byOwner === undefined ? all : (byOwner.get(sentence) ?? []);
+      if (own.some(isPriced) || defaults.includes(sentence) || read.has(`${unit.id}\n${sentence}`)) return [];
+      // A section with an item that is not in the rating shows each of its sentences, and another section only the ones with a price.
+      if (own.length === 0 && !isLeft(unit) && !givesPrice(sentence)) return [];
+      const words = own.length === 0 ? priceSigns(sentence) : otherNumbers(sentence, own.map(({ given }) => given));
+      if (own.length === 0 ? saysNothing(sentence) : words.length === 0) return [];
+      const marked = [...new Set(words)];
+      return [{ section: unit.sectionTitle, text: cleanOf(sentence), words: marked, cells: [], ...(own.length === 0 && isRefused(unit) ? { note: unit.refusal } : {}), ...(marked.length === 0 ? { isPlain: true as const } : limitOf([...marked, ...limitWords(sentence)])) }];
+    });
+  });
+  return { found, noItem };
 }

@@ -4,7 +4,7 @@ import type { QuestionSet } from "../../domain/question-set/types";
 import { useDebug } from "../debug";
 import { EnvTag } from "../EnvTag";
 import { Chevron, SchemeIcon } from "../icons";
-import { setCounts } from "../question-counts";
+import { setCounts } from "../../jobs/scheme/question-counts";
 import { NotesScope, SchemeNotes } from "../notes/NoteMarks";
 import { useReadOnly } from "../read-only";
 import { SchemeConfigCards } from "./SchemeConfigCards";

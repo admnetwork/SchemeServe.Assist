@@ -18,7 +18,10 @@ describe("a file document", () => {
     ["schedule.PDF", "", "pdf"],
     ["schedule", "application/pdf", "pdf"],
     ["wording.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "other"],
-    ["page.html", "text/html", "other"],
+    ["page.html", "text/html", "html"],
+    ["page.HTM", "", "html"],
+    ["page", "text/html;charset=utf-8", "html"],
+    ["schedule.QSD", "text/plain", "qsd"],
   ])("gives %s with the type %j the kind %s", (name, type, kind) => {
     expect(kindOf(name, type)).toBe(kind);
   });
@@ -59,6 +62,13 @@ describe("a file document", () => {
   it("does not show bytes that are not UTF-8 as text", () => {
     const bytes = new Uint8Array([0x61, 0xa3]);
     expect(fileDocument({ name: "a.csv", type: "", content: bytes, place: "rating-files" })).toMatchObject({ kind: "other", content: bytes });
+  });
+
+  it("reads the bytes of a template as text. Bytes that are not UTF-8 stay bytes, and the kind stays", () => {
+    const template = (content: Uint8Array) => fileDocument({ name: "a.qsd", type: "", content, place: "document-template" });
+    expect(template(new TextEncoder().encode("<p>£1</p>"))).toMatchObject({ kind: "qsd", content: "<p>£1</p>" });
+    const bytes = new Uint8Array([0x61, 0xa3]);
+    expect(template(bytes)).toMatchObject({ kind: "qsd", content: bytes });
   });
 
   it("knows a file that the person loaded from a file that Assist made", () => {

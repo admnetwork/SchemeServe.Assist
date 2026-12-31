@@ -2,9 +2,9 @@ import { useCallback, useRef, useState } from "react";
 import { fileDocument } from "../../domain/office/file-document";
 import { downloadFile } from "../../jobs/download";
 import { FILE_VIEWER_TEXT, ViewButton } from "../parts/FileViewer";
-import { MOVE_NOTES_TEXT } from "./move-notes";
+import { MOVE_NOTES_TEXT } from "../../jobs/notes/move-notes";
 import { NOTE_TEXT } from "./note-text";
-import type { NotesFile } from "./save-note";
+import type { NotesFile } from "../../jobs/notes/save-note";
 import { useUnloadAsk } from "./useUnloadAsk";
 
 // The tables of the notes that the system id changes sent, when Assist cannot prove the write (slice 13 Task 29). Each one can have

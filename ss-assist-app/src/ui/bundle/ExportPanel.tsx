@@ -35,6 +35,7 @@ import { dropQuestion } from "../../jobs/leave";
 import { useLeave } from "../../jobs/useLeave";
 import { LeaveBox } from "../parts/LeaveBox";
 import { ViewButton, ViewFiles } from "../parts/FileViewer";
+import { TemplateView } from "../parts/TemplateView";
 import { WorkingLine } from "../parts/WorkingLine";
 import { LoopStrip, type Stage } from "../Proposal";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
@@ -255,6 +256,17 @@ const ItemBox = memo(function ItemBox({ kind, sourceId, checked, disabled, label
     </label>
   );
 });
+
+// An item with View beside it, when it is a template of the scheme.
+function WithView({ item: { kind, sourceId, name }, children }: { item: { kind: string; sourceId: string | number; name?: string }; children: ReactNode }) {
+  if (kind !== "template" || typeof sourceId !== "number") return children;
+  return (
+    <div className="export-grid__viewed">
+      {children}
+      <TemplateView id={sourceId} name={name} />
+    </div>
+  );
+}
 
 // A list that opens under its own line. The items stay on the page when the list is closed, so a tick is not lost.
 function Fold({ label, children }: { label: string; children: ReactNode }) {
@@ -570,10 +582,12 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                         <Fold label={`${plural(items.filter((item) => !item.leftOut).length, "item", "items")} put back`}>
                           <div className="export-grid">
                             {items.map((item) => (
-                              <label key={`${item.kind}-${String(item.sourceId)}`} className="export-grid__item">
-                                <input type="checkbox" checked={!item.leftOut} disabled={busy} onChange={(event) => choices.holdHistoricItem(item, event.target.checked)} />
-                                <span>{labels.get(item)}</span>
-                              </label>
+                              <WithView key={`${item.kind}-${String(item.sourceId)}`} item={item}>
+                                <label className="export-grid__item">
+                                  <input type="checkbox" checked={!item.leftOut} disabled={busy} onChange={(event) => choices.holdHistoricItem(item, event.target.checked)} />
+                                  <span>{labels.get(item)}</span>
+                                </label>
+                              </WithView>
                             ))}
                           </div>
                         </Fold>
@@ -598,7 +612,13 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
               )}
               {templates.length > 0 && (
                 <Fold label={templatesText(templates)}>
-                  <div className="export-grid">{templates.map(itemBox)}</div>
+                  <div className="export-grid">
+                    {templates.map((item) => (
+                      <WithView key={String(item.sourceId)} item={item}>
+                        {itemBox(item)}
+                      </WithView>
+                    ))}
+                  </div>
                 </Fold>
               )}
               <p className="compare__note">{EXPORT_PANEL_TEXT.itemsNote}</p>

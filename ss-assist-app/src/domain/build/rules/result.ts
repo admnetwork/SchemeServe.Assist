@@ -181,6 +181,7 @@ export const RULE_FAULT = {
   always: (name: string) => `Two entries test ${name} with "is-not" and with different answers, so one of them is true for each answer. Write one condition with "is-not" and all the answers.`,
   never: (name: string) => `The conditions on ${name} in one entry cannot all be true. Use one entry for each answer, or one condition with all the answers.`,
   noCondition: "The rule has no condition, so it would apply to each case.",
+  everyCase: 'The trigger has no condition. When the text gives the endorsement for every policy, write one entry with no condition: [[]]. Otherwise write the condition, or name in "untested" the fact that no question gives.',
   reason: "The rule has no reason.",
   longReason: (length: number) => `The reason has ${length} characters. Write it with ${MAX_REASON_CHARS} or less.`,
   warning: "The warning has no text.",
@@ -199,8 +200,11 @@ export type RuleTest = { measure: Measure; question: string; column: string | nu
 // True for a test on the answer in one row of a table.
 export const isOnRow = ({ measure, column }: RuleTest): boolean => column !== null && measure !== "total";
 
-// A result with no fault. All tests of a rule must be true. rules is empty for a unit that gives no rule.
+// A result with no fault. All tests of a rule must be true. rules is empty for a unit that gives no rule. Only an endorsement that the text
+// gives for every policy has a rule with no test (isForEach).
 export type CheckedResult = Omit<RuleResult, "anyOf"> & { rules: RuleTest[][] };
+
+export const isForEach = ({ rules }: Pick<CheckedResult, "rules">): boolean => rules.some((tests) => tests.length === 0);
 
 // endorsements holds the identifiers of the specification.
 export type CheckContext = { set: QuestionSet; endorsements: readonly string[] };
@@ -421,13 +425,17 @@ export function checkResult(result: RuleResult, { set, endorsements }: CheckCont
     else if (isBlank(given)) faults.push({ kind: "noEndorsement", text: RULE_FAULT.noEndorsement });
     else if (known === undefined) faults.push({ kind: "endorsement", text: RULE_FAULT.endorsement(given) });
   }
-  if (kind !== "none" && kind !== "endorsement") {
+  // A list with no entry and no word about it can be a lost condition, so the model must say it again.
+  const isOnlyRemark = hasNoText ? anyOf.length > 0 : result.untestedKinds.length > 0 && result.untestedKinds.every((one) => one === "remark");
+  if (kind === "endorsement-trigger" && isOnlyRemark && anyOf.every((entry) => entry.length === 0)) checked.rules = [[]];
+  else if (kind !== "none" && kind !== "endorsement") {
     const controls = controlsOf(set).filter(({ page }) => !page.isPostQuote);
     const entries = anyOf.map((entry) => rulesOfEntry(controls, set, entry, kind !== "warning"));
     checked.rules = onceBy(entries.flatMap(({ rules }) => rules), keyOf);
-    faults.push(...entries.flatMap((entry) => entry.faults), ...alwaysFaults(checked.rules));
+    const none: RuleFault = kind === "endorsement-trigger" ? { kind: "everyCase", text: RULE_FAULT.everyCase } : { kind: "noCondition", text: RULE_FAULT.noCondition };
+    faults.push(...entries.flatMap((entry) => entry.faults.map((fault) => (fault.kind === "noCondition" ? none : fault))), ...alwaysFaults(checked.rules));
     // With words about what no question can test, a person decides.
-    if (anyOf.length === 0 && hasNoText) faults.push({ kind: "noCondition", text: RULE_FAULT.noCondition });
+    if (anyOf.length === 0 && hasNoText) faults.push(none);
   }
   const once = faults.filter(({ text }, index) => faults.findIndex((fault) => fault.text === text) === index);
   return once.length > 0 ? { ok: false, faults: once } : { ok: true, result: checked };

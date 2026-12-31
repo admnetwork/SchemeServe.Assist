@@ -336,3 +336,67 @@ describe("a PDF file", () => {
     expect(given[0]!.content).toEqual(bytesOf(file));
   });
 });
+
+// The page itself is in a closed shadow root. scripts/template-page.test.mjs opens it in Chromium.
+describe("a document template", () => {
+  const TEXT = '<p onclick="alert(1)">Made-up [[Client.Name]]</p><img src="https://example.invalid/a.png">';
+  const template = (content = TEXT, name = "schedule.qsd") => fileDocument({ name, type: "text/plain", content, place: "document-template" });
+  const tab = (name: string) => screen.getByRole("tab", { name });
+  // The words of the frame that is on the page now.
+  function frames() {
+    const create = vi.spyOn(document, "createElement");
+    return () => create.mock.results.map(({ value }) => value as Element).filter((element): element is HTMLIFrameElement => element.localName === "iframe");
+  }
+
+  it("shows as a page in a closed frame, and says in one line that an image does not show", () => {
+    const made = frames();
+    const dialog = open(template());
+    expect(document.activeElement).toBe(tab("Page"));
+    expect(made()).toHaveLength(1);
+    expect(made()[0]!.getAttribute("sandbox")).toBe("");
+    expect(made()[0]!.srcdoc).toContain("<p>Made-up [[Client.Name]]</p>[Image]");
+    expect(dialog.querySelectorAll(".file-viewer__note")).toHaveLength(1);
+    expect(screen.getByText(FILE_VIEWER_TEXT.leavesOut)).toBeTruthy();
+    // Clarity reads the page, and it does not mask each attribute.
+    expect(document.documentElement.outerHTML).not.toContain("Made-up");
+  });
+
+  it("has no line about images when the file has none", () => {
+    open(template("<p>a</p>"));
+    expect(screen.queryByText(FILE_VIEWER_TEXT.leavesOut)).toBeNull();
+  });
+
+  it("takes an edit of the source of a QSD file, for the page and the download only", () => {
+    const store = vi.spyOn(Storage.prototype, "setItem");
+    const made = frames();
+    const file = template();
+    openSource(file);
+    expect(box("Source text").value).toBe(TEXT);
+    expect(screen.getByText(FILE_VIEWER_TEXT.keepsEdit)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: FILE_VIEWER_TEXT.use })).toBeNull();
+    type("Source text", "<p>Two</p>");
+    fireEvent.click(tab("Page"));
+    expect(made().at(-1)!.srcdoc).toContain("<body><p>Two</p></body>");
+    press("Download");
+    expect([given[0]!.name, lastText()]).toEqual(["schedule.qsd", "<p>Two</p>"]);
+    expect(file.content).toBe(TEXT);
+    expect([store, fetched].map((spy) => spy.mock.calls.length)).toEqual([0, 0]);
+  });
+
+  it("asks before a close drops an edit", () => {
+    openSource(template());
+    type("Source text", "<p>Two</p>");
+    press("Close");
+    expect(screen.getByText(closeEditsQuestion(false).title)).toBeTruthy();
+  });
+
+  it.each([
+    ["an HTML file", template(TEXT, "schedule.html"), "Administrators"],
+    ["a QSD file for a person of another group", template(), "Underwriters"],
+  ])("shows the source of %s with no edit", (_name, file, group) => {
+    openSource(file, { group });
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(document.querySelector("dialog pre")?.textContent).toBe(TEXT);
+    expect(screen.queryByText(FILE_VIEWER_TEXT.keepsEdit)).toBeNull();
+  });
+});

@@ -6,7 +6,7 @@ import { lockRoutes } from "../../../test/edit-lock-double";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
-import { WRITE_RESUME_TEXT } from "../write-resume";
+import { WRITE_RESUME_TEXT } from "../../jobs/scheme/write-resume";
 
 // Slice 13 Task 47: a "Continue" of a stopped write can publish while a submission is open. Confirm of the quote waits
 // for it, and a Publish of it makes the check old. All names and ids are synthetic.

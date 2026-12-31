@@ -12,7 +12,7 @@ import type { SessionIdentity } from "../../client/session";
 import { REFERRED_NO_READABLE_REASON } from "../../domain/case/referrals";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
-import { CASE_ANSWERS_SOURCE_ID, CASE_CLIENT_SOURCE_ID, loadOpenCase, openCaseReply } from "./useOpenCase";
+import { CASE_ANSWERS_SOURCE_ID, CASE_CLIENT_SOURCE_ID, loadOpenCase, openCaseReply } from "../../jobs/case/useOpenCase";
 
 // Slice 4 Task 2: open a case by its case id as a workspace subject. Synthetic data only. No value comes from inputs/.
 // The case page follows artboard C03, and C09 on live.

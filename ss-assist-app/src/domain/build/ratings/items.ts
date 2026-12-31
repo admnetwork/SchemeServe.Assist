@@ -37,13 +37,16 @@ export type CellState =
 // source: the row or the sentence of the specification that gives the cell. The editor shows it beside the value.
 // edited: a person changed the cell, so it does not need to agree with the source.
 // noRate: the cell refers because no row of the table names its option (no-rate.ts). It is the reason in plain words.
-export type Cell = { label: string; when: Match[]; source?: string; edited?: true; noRate?: string } & CellState;
+// toCome: the cell refers because the specification gives no number for the item yet (to-come.ts).
+export type Cell = { label: string; when: Match[]; source?: string; edited?: true; noRate?: string; toCome?: true } & CellState;
 
 export type OpenWords = { reason: string; does: string };
 // A text whose words are not all in the rating (left-texts.ts). notes: the notes of the rows of a table, in place of a sentence.
 // words: the words that the rating does not use. cells: the rows of the item with the price of the text. isLimit: a limit or a tax is one of the
 // words. note: what the rating does. isOther: the note also has the text about the other cases (normal-rate.ts).
-export type LeftText = { section: string; text: string; words: string[]; cells: number[]; isLimit?: true; note?: string; isOther?: true; notes?: { row: string; note: string; cells: number[] }[] };
+// table: a table that no item uses, with its rows that have an amount. hasPriceWord: a row, the header, or the title has a word of a price. text then has the words of Assist, and not of the specification.
+// isPlain: a sentence that no price uses, and that has no number and no word of a price.
+export type LeftText = { section: string; text: string; words: string[]; cells: number[]; isLimit?: true; note?: string; isOther?: true; isPlain?: true; table?: { unitIds: string[]; hasPriceWord?: true }; notes?: { row: string; note: string; cells: number[] }[] };
 
 // label: the case that has the number. texts: what the specification says about the other cases.
 export type OtherCases = { label?: string; texts: string[] };
@@ -91,4 +94,6 @@ export type RatingItem = {
 export type NotBuilt = { label: string; reason: string; source?: string; item?: string; isOtherType?: true };
 // Each price names what notBuilt has, apart from the parts of another type.
 // noPrice: the covers of the specification that the rating has no price for.
-export type RatingSpec = { covers: Cover[]; items: RatingItem[]; notBuilt?: NotBuilt[]; noPrice?: NoPriceCover[] };
+// noItemTexts: the sentences of the sections with prices, and the tables with amounts, that no item uses (sentences.ts, unused-tables.ts).
+// notSent: the titles of the sections with an amount that the model did not get.
+export type RatingSpec = { covers: Cover[]; items: RatingItem[]; notBuilt?: NotBuilt[]; noPrice?: NoPriceCover[]; noItemTexts?: LeftText[]; notSent?: string[] };

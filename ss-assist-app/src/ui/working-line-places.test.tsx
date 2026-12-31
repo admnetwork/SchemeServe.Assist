@@ -18,7 +18,7 @@ import { CaseColumn } from "./case/CaseContext";
 import { ClientSearch } from "./case/ClientSearch";
 import { CONSEQUENCES_UI_TEXT, ConsequencesBlock } from "./case/Consequences";
 import { FindCase } from "./case/FindCase";
-import { NO_FILTERS } from "./case/useCaseList";
+import { NO_FILTERS } from "../jobs/case/useCaseList";
 import type { ClientSearchState } from "../jobs/case/useClientSearch";
 import { COMPARE_TEXT, CompareVersions } from "./CompareVersions";
 import { ClientAgentPick } from "./ingest/ClientAgentPick";

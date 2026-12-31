@@ -6,7 +6,7 @@ import { foldKey, itemKey, itemText, NOTE_LIMIT, savedAtText, type Note, type No
 import { noteFit, sameNotes } from "../../domain/notes/table";
 import { fileDocument } from "../../domain/office/file-document";
 import { downloadFile } from "../../jobs/download";
-import { numberText } from "../case/find-format";
+import { numberText } from "../../jobs/case/find-format";
 import { ConfirmBox } from "../parts/ConfirmBox";
 import { ViewButton } from "../parts/FileViewer";
 import { useGrow } from "../useGrow";
@@ -15,7 +15,7 @@ import type { RecordingBrowser } from "../voice/recording";
 import { useDictation } from "../voice/useDictation";
 import { NoteBody } from "./NoteMarks";
 import { NOTE_TEXT } from "./note-text";
-import { SAVE_NOTE_TEXT, saveNote, type NotesFile } from "./save-note";
+import { SAVE_NOTE_TEXT, saveNote, type NotesFile } from "../../jobs/notes/save-note";
 import type { Editing, Notes } from "./useNotes";
 import { useUnloadAsk } from "./useUnloadAsk";
 

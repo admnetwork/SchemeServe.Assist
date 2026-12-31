@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { kennelSet, kennelSpec, kennelSpecOthers } from "../../../test/rating-kennel";
 import { boats, boatSet, garage, garageSet, workshop, workshopSet } from "../../../test/rating-fixed";
+import { kennel, kennelSet as proseSet } from "../../../test/rating-prose";
 import type { RatingSpec } from "../../domain/build/ratings/items";
 import type { SpecReferrals } from "../../domain/build/rules/no-price-rules";
 import { checkResult } from "../../domain/build/rules/result";
@@ -398,6 +399,28 @@ describe("The words that are not in the rating", () => {
     expect(decisions.queryByRole("list", { name: "These words are not in the rating" })).toBeNull();
   });
 
+  it("have no button for a sentence that is about no price of the rating", () => {
+    const { spec } = kennel();
+    const Prose = () => <RatingEditor job={useRatingEdits({ read: spec, set: proseSet() })} />;
+    render(<Prose />);
+    const [river] = within(screen.getByRole("list", { name: "These words are not in the rating" })).getAllByRole("listitem");
+    expect(river!.textContent).toBe('1. Charges: "We add 12% for a kennel near a river". The rating does not use this sentence. ');
+    expect(within(river!).queryByRole("button")).toBeNull();
+    // The sentences with no number and no word of a price are a second list, with nothing in bold.
+    const others = screen.getByRole("list", { name: "Other sentences of this section" });
+    expect(within(others).getAllByRole("listitem").map(({ textContent }) => textContent)).toContain('1. Charges: "Here is the money part"');
+    expect(others.querySelector("mark, strong, button")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Use the prices without these words" }));
+    expect(screen.queryByRole("list", { name: "Other sentences of this section" })).toBeNull();
+  });
+
+  it("say that each case refers when no question chooses a cover with no rates", () => {
+    const { spec } = kennel();
+    const Prose = () => <RatingEditor job={useRatingEdits({ read: spec, set: proseSet(), rules: { levels: [7] } })} />;
+    render(<Prose />);
+    expect(screen.getByText("Each case of this scheme refers to an underwriter with the authority level 7.")).toBeTruthy();
+  });
+
   it("are bold, and each entry has the price of the rating", () => {
     render(<Lost />);
     const list = screen.getByRole("list", { name: "These words are not in the rating" });
@@ -584,6 +607,16 @@ describe("What is not in the rating", () => {
     read.notBuilt = [{ label: "Hot tubs", reason: "The question set has no question for it.", source: "A hot tub: 10% loading" }];
     render(<Page read={read} />);
     expect(screen.getByRole("region", { name: "Not in the rating" }).textContent).toContain("A hot tub: 10% loading");
+  });
+
+  it("names the sections that Assist did not send, and a table that no item uses", () => {
+    const read = kennelSpec();
+    read.notSent = ["7. Areas", "8. Kinds"];
+    read.noItemTexts = [{ section: "4. Tools", text: 'The table "Kind | Premium" has 2 rows.', words: ["£6.50"], cells: [], table: { unitIds: ["u1"] } }];
+    render(<Page read={read} />);
+    expect(screen.getByRole("region", { name: "Not in the rating" }).textContent).toContain('"7. Areas" and "8. Kinds"');
+    const [line] = within(screen.getByRole("list", { name: "These words are not in the rating" })).getAllByRole("listitem");
+    expect(line!.textContent!.trim()).toBe('4. Tools: The table "Kind | Premium" has 2 rows.');
   });
 
   it("puts the right item back when two items have one label", () => {

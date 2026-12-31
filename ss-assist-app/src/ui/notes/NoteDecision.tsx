@@ -1,6 +1,6 @@
 import type { NoteConflict } from "../../domain/notes/conflicts";
 import type { NoteMoves } from "../../domain/notes/move";
-import { MOVE_NOTES_TEXT } from "./move-notes";
+import { MOVE_NOTES_TEXT } from "../../jobs/notes/move-notes";
 import { noteTime } from "./note-text";
 
 // The decision of the person about notes that Assist cannot move with a system id (slice 13 Task 29). It shows above Confirm.

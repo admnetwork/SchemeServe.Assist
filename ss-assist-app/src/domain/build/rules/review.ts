@@ -3,18 +3,20 @@ import type { QuestionTexts, Words } from "../../rules/words";
 import { oncePer } from "../once-per-source";
 import { specOutline } from "../spec-rule-text";
 import type { SpecSection } from "../spec-sections";
-import { isUnnamed, type ComparedItem, type ItemPair } from "./compare";
+import { contentWords } from "../spec-texts";
+import { isUnnamed, type ComparedItem, type ItemPair, type ItemSource } from "./compare";
 import type { BuiltEndorsement } from "./endorsement-record";
 import type { MatchedUnit, ProposedNumber } from "./match";
-import { isDateMeasure, isOnRow, type CheckedResult, type RuleTest } from "./result";
+import { isDateMeasure, isForEach, isOnRow, type CheckedResult, type RuleTest } from "./result";
 import { decidingKeys, type Choice, type ReviewChoices, type RiskAction } from "./review-choice";
 import type { DoubtfulNumber } from "./quote-numbers";
 import { draftsOf, sameIdentifier, type Draft, type ReviewInput, type ReviewSource } from "./review-items";
+import { sumInParts, type SumInParts } from "./sum-in-parts";
 import { tooWideFinder } from "./too-wide";
 import { wordingKey } from "./typed-wording";
 import type { SpecUnit } from "./units";
 import { answerFor, withWarnings, type AcceptedWarning, type WarningAnswer, type WarningQuestion } from "./warning-questions";
-import { isSettled, untestedQuestion, type UntestedQuestion } from "./untested-question";
+import { isSettled, orSum, untestedQuestion, type UntestedQuestion } from "./untested-question";
 import { formulaOptions, hiddenFinder, resultWords, ruleTexts } from "./review-signs";
 
 export type { ItemKind, NotBuiltReason, ReviewInput, ReviewSource } from "./review-items";
@@ -79,6 +81,8 @@ export type ReviewItem = Omit<Draft, "isMissing" | "sources" | "near" | "wording
   state: ItemState;
   open: OpenReason[];
   question: UntestedQuestion | null;
+  // One limit of a text that the rule tests on each answer alone. It can be there beside another question.
+  sum: SumInParts | null;
   isDefault: boolean;
   unitIds: string[];
   words: (Words | null)[];
@@ -91,6 +95,8 @@ export type ReviewItem = Omit<Draft, "isMissing" | "sources" | "near" | "wording
   doubtful: DoubtfulNumber[];
   remarks: string[];
   endorsementChoices: string[];
+  // No one of them has near conditions, or a word of its own in the text of the rule.
+  matchesNoEndorsement: boolean;
   choice: Choice;
   isMixed: boolean;
   warning?: { answer: WarningAnswer; added: WarningQuestion[]; reason: string | null; notWith?: string[] };
@@ -235,6 +241,10 @@ function dateQuestionsOf({ rules }: CheckedResult, set: QuestionSet, names: Ques
   });
 }
 
+// The words that can tell one endorsement from another one.
+const ANY_ENDORSEMENT = new Set(["clause", "condition", "cover", "endorsement", "insurance", "policy", "text", "wording"]);
+const ownWords = (text: string) => new Set([...contentWords(text)].filter((word) => !ANY_ENDORSEMENT.has(word)));
+
 type Question = NonNullable<ReviewItem["warning"]>;
 // The questions of each warning for a set. The review runs again after each action of the person, and only the set changes them.
 const questionsBySet = new WeakMap<QuestionSet, Map<string, Question>>();
@@ -310,6 +320,23 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
 
   const identifiers = unique(chosen.flatMap((item) => (item.kind === "endorsement" && !isOut(item) ? [item.endorsement!.identifier] : [])));
 
+  // The words of each endorsement in the hand over. The quoted words count, because another sentence of the text can name another endorsement.
+  let words: [string, ReadonlySet<string>][] | undefined;
+  const wordsOf = () => (words ??= chosen.flatMap((item) => (item.kind === "endorsement" && !isOut(item) ? [[item.endorsement!.identifier, ownWords(`${item.endorsement!.identifier} ${item.endorsement!.title}`)]] : [])));
+  const isNamedIn = ({ sources }: Chosen, near: readonly string[]) => {
+    const texts = sources.filter(({ decides }) => decides).map(({ quote, unit }) => ownWords(quote === null ? unit.text : unit.text.slice(quote.start, quote.end)));
+    return wordsOf().some(([identifier, own]) => near.some((name) => sameIdentifier(name, identifier)) || texts.some((text) => [...own].some((word) => text.has(word))));
+  };
+
+  // The model can give one result for each answer, with the same words. The text for the look at the sum then has the words of all of them.
+  const unitOf = new Map(units.map((one) => [one.unit.id, one]));
+  const sumOf = ({ unitId, quote, result }: ItemSource): SumInParts | null => {
+    const { unit, results } = unitOf.get(unitId)!;
+    const near = results.filter((one) => one.quote.start < quote.end && quote.start < one.quote.end);
+    const [start, end] = [Math.min(quote.start, ...near.map((one) => one.quote.start)), Math.max(quote.end, ...near.map((one) => one.quote.end))];
+    return sumInParts(result, { text: unit.text.slice(start, end), untested: result.untested, beside: near.flatMap((one) => one.result.rules) }, (name) => names.get(name) ?? name);
+  };
+
   const alone = chosen.map((one): ReviewItem => {
     const { isMissing, own, near, joined, wordingFor: ofItem, ...item } = one;
     const { id, kind, reason, choice, rule, sources, wrong, parts } = item;
@@ -332,7 +359,11 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     // The compare already put in the date that the person chose.
     const lacksDate = isRule && [...rule!.sources, ...rule!.covers].some(({ result }) => result.rules.flat().some(({ measuredAt }) => measuredAt === "not-said"));
     const untested = sources.some((source) => source.decides && source.untested !== null);
-    const question = isBuildable ? untestedQuestion(sources.filter((source) => !joined.has(source.id)), { kind: needsRules ? rule!.result.kind : null, hasRules: hasRules || !needsRules, isWide: isRule && untested && isWide(rule!.result) }) : null;
+    const asked = isBuildable ? untestedQuestion(sources.filter((source) => !joined.has(source.id)), { kind: needsRules ? rule!.result.kind : null, hasRules: hasRules || !needsRules, isWide: isRule && untested && isWide(rule!.result), isAlways: isRule && isForEach(rule!.result) }) : null;
+    // Also for the text of a narrower rule inside this one. The clear one comes first.
+    const sums = needsRules && isBuildable && hasRules ? [...rule!.sources, ...rule!.covers].flatMap((source) => sumOf(source) ?? []) : [];
+    const sum = sums.find(({ isClear }) => isClear) ?? sums[0] ?? null;
+    const question = orSum(asked, sum);
     const isDone = isOut(one) || (isMissing && choice.isAccepted === true);
     const open = isDone
       ? []
@@ -370,6 +401,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
       state,
       open,
       question,
+      sum,
       isDefault: question === "default" && state === "built" && !choice.isAccepted,
       unitIds: unique(sources.map(({ unitId }) => unitId)),
       words,
@@ -383,6 +415,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
       doubtful,
       remarks: unique(sources.flatMap(({ isUnnamed: isNone, untested: text, untestedKinds: kinds }) => (isNone && text !== null && kinds.length > 0 && kinds.every((one) => one === "remark") ? [text] : []))),
       endorsementChoices,
+      matchesNoEndorsement: endorsementChoices.length > 0 && !isNamedIn(one, near),
       can: {
         accept: (needsRules && isBuildable ? hasRules : kind === "endorsement" || isMissing || (isChanged && reason !== "waiting")) && !(pairs.isOut(id) && !choice.isLeftOut),
         leaveOut: reason !== "waiting" && !isDone,
@@ -396,7 +429,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
         answer: warning !== undefined && isBuildable,
         divide: isRule && (own.length > 1 || sources.some(({ isCovered }) => isCovered)),
         join: parts.length > 0 || (isRule && choice.isAlone === true && sources.length === 1),
-        question: (needsRules && isBuildable && untested) || (wrong?.faults.some((fault) => fault.kind === "question") ?? false),
+        question: (needsRules && isBuildable && (untested || sum !== null) && question !== "always") || (wrong?.faults.some((fault) => fault.kind === "question") ?? false),
       },
     };
   });

@@ -240,7 +240,7 @@ export type NotesLookupBody = Pick<DataLookupCreateBody, "displayName" | "organi
 //   So a duplicate key gives 400 and the old rows stay. A failure between the drop and the rename loses the table.
 // - Core drops a row with too few cells, with no error (DataLookupDb.cs:355-365). So a body with such a row is not sent.
 // This function sends only the name of the notes lookup of the given scheme, with the columns of the notes. It cannot tell
-// what the id names. saveNote in src/ui/notes/save-note.ts reads the lookup first, compares each cell
+// what the id names. saveNote in src/jobs/notes/save-note.ts reads the lookup first, compares each cell
 // after it, and is the only caller. A write is never sent twice (api.ts).
 // addLookupValue below sends the same PUT for another lookup.
 export async function replaceNotesLookup(api: ApiClient, id: number, schemeId: number, body: NotesLookupBody): Promise<ErrorTextResult<unknown>> {

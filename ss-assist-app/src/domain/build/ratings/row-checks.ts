@@ -114,8 +114,8 @@ export function rowChecks(item: RatingItem, questions: readonly RatedQuestion[])
   const seen = new Set<string>();
   const factor = rowFactor(item, questions);
   for (const cell of item.cells) {
-    // No row gives a cell with noRate, so its text is about other answers.
-    if ((cell.state !== "built" && cell.state !== "refer") || cell.noRate !== undefined) continue;
+    // No row gives a cell with noRate or toCome, so its text is about other answers.
+    if ((cell.state !== "built" && cell.state !== "refer") || cell.noRate !== undefined || cell.toCome) continue;
     if (cell.edited) {
       if (cell.state === "built" && Number(cell.value) === 0) found.asked.push({ label: cell.label, reason: zeroText(cell), blocks: true });
       continue;

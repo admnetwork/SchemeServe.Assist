@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import type { ComponentType, ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { openRow } from "../../../test/review-rows";
 import { OFFSET, TARGET } from "../../../test/import-plan";
 import { mappingKey, type MappingChoice, type ReviewedMapping } from "../../domain/bundle/mapping";
 import { TEMPLATE_PICK_TEXT, type TemplatePickItem } from "../../domain/bundle/template-pick";
+import { openCookieSession } from "../../client/cookie-session";
+import { SourceReaderProvider } from "../parts/source-reader";
 import { MappingReview } from "./MappingReview";
 
 // Slice 10 Task 11: the mapping review offers a template in place of a template id that the bundle does not hold.
@@ -37,6 +41,7 @@ function renderRow(
   templates: readonly TemplatePickItem[] | undefined,
   onChoose: (key: string, choice: MappingChoice | undefined) => void = () => {},
   mappedTemplates?: ReadonlyMap<string, number>,
+  wrapper?: ComponentType<{ children: ReactNode }>,
 ) {
   const counts = { matched: 0, choice: 0, create: 0, unresolved: 0, broken: 0 };
   counts[mapping.state] += 1;
@@ -52,6 +57,7 @@ function renderRow(
       {...(mappedTemplates ? { mappedTemplates } : {})}
       onChoose={onChoose}
     />,
+    { wrapper },
   );
 }
 
@@ -75,6 +81,24 @@ describe("The mapping review: a template in place of one that the bundle does no
     expect((screen.getByRole("combobox", { name: /Template on dev/ }) as HTMLSelectElement).value).toBe(SCHEME_ITEM.value);
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     expect(onChoose).toHaveBeenCalledWith(KEY_777, undefined);
+  });
+
+  it("has View for the picked template of the target scheme, and not for a template of the bundle", () => {
+    const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
+    if (!opened.ok) throw new Error("no session");
+    const fake = fakeFetch(() => json(404, {}));
+    const page = ({ children }: { children: ReactNode }) => (
+      <SourceReaderProvider session={opened.session} fetch={fake.fetch} onSessionEnded={() => {}}>
+        {children}
+      </SourceReaderProvider>
+    );
+    const views = () => screen.queryAllByRole("button", { name: /^View / }).map((one) => one.getAttribute("aria-label"));
+    renderRow({ ...UNHELD, choice: HELD_ITEM.choice, chosen: true }, [HELD_ITEM], () => {}, undefined, page);
+    expect(views()).toEqual([]);
+    cleanup();
+    renderRow({ ...UNHELD, choice: SCHEME_ITEM.choice, chosen: true }, [SCHEME_ITEM], () => {}, undefined, page);
+    expect(views()).toEqual(["View Synth wording"]);
+    expect(fake.calls).toEqual([]);
   });
 
   it("says so when no template can be picked", () => {

@@ -5,6 +5,7 @@ import { fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { specSet } from "../../../test/rating-items";
 import { goodReply, SHED_SPEC, unitIdIn } from "../../../test/rating-read";
 import { RATINGS_HAND_OVER_TEXT } from "../../domain/build/ratings/hand-over-ratings";
+import { NO_RATING } from "../../domain/build/ratings/left-texts";
 import { checkResult } from "../../domain/build/rules/result";
 import { specReferrals, type SpecReferrals } from "../../domain/build/rules/no-price-rules";
 import { withParts } from "../../domain/build/built-parts";
@@ -119,6 +120,25 @@ it("needs no read for a specification with no rate, and none with the choice of 
   fireEvent.click(screen.getByRole("checkbox", { name: "none" }));
   expect(reasons).toEqual([]);
   expect(screen.getByText(RATING_READ_TEXT.withoutRatings)).toBeTruthy();
+});
+
+it("shows the texts with a price when it built no rating, and needs one answer before the import", async () => {
+  const none: FetchHandler = (_url, init) => {
+    const { units } = JSON.parse(String(init.body)) as { units: { id: string }[] };
+    return json(200, { reply: { covers: [], items: [], noRate: units.map(({ id }) => ({ unitId: id, reason: "summary" })) }, model: "synth-model", durationMs: 1000, issues: [] });
+  };
+  open(none, "# Kite School\n\n## 1. Lessons\n\n| Lesson | Premium |\n| --- | --- |\n| Beach | £40 |\n\n## 2. Season\n\nThe premium for June is £12.\n\n## 3. Areas\n\n| Area | Percentage |\n| --- | --- |\n| North | 30% |\n");
+  press(RATING_READ_TEXT.start);
+  const list = await screen.findByRole("list", { name: NO_RATING });
+  expect(screen.getByRole("status", { name: RATING_READ_TEXT.title }).textContent).toContain("SchemeServe gives no price for this scheme before it has a rating");
+  expect(list.textContent).toContain('"Lesson | Premium" has 1 row with £40');
+  expect(list.textContent).toContain("The premium for June is £12");
+  expect(screen.getByText(/Assist did not look for prices in these sections.*"3\. Areas"/)).toBeTruthy();
+  expect(reasons).toEqual([RATINGS_HAND_OVER_TEXT.acceptNoRating]);
+  press("Import with no price");
+  expect(reasons).toEqual([]);
+  press(`Ask again: ${NO_RATING}`);
+  expect(reasons).toHaveLength(1);
 });
 
 it("blocks for a note of the table until an accepted rule of the review tests its number", async () => {

@@ -168,7 +168,7 @@ const TEXTS = {
   "not-in-assist": {
     what: "What Assist does not do.",
     where: "No page of Assist takes a payment, sends an email, or deletes one of the records below.",
-    // Proposal.tsx: EMAIL_OPERATIONS and LANDS_ON. build/EndorsementLoad.tsx and bundle/ImportPanel.tsx: what they create.
+    // jobs/email-warning.ts: EMAIL_OPERATIONS. Proposal.tsx: LANDS_ON. build/EndorsementLoad.tsx and bundle/ImportPanel.tsx: what they create.
     person: `Assist takes no payment. It cannot send an email for the person, but a change of a status, a quote, an adjustment, or a renewal can make SchemeServe send one. It cannot delete a scheme, a case, a rule, an endorsement, or a document. From words, it cannot build ${cannotBuildText()}. But "Load endorsements" adds endorsements from a file, and "Import a bundle" adds the items of a bundle. A change of a system id also updates the ratings, endorsements, and email templates that use it. ${SYSTEM_ID_RULES}`,
     tools: [],
     views: [],

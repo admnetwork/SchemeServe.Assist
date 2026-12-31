@@ -1,6 +1,6 @@
-import { useMemo, useState } from "react";
-import { answerRows, searchAnswers, type AnswerNames } from "../../domain/case/answers";
+import type { AnswerNames } from "../../domain/case/answers";
 import type { CaseAnswer } from "../../domain/rule-test/case";
+import { ANSWERS_PAGE, useAnswerList } from "../../jobs/case/useAnswerList";
 import { Chevron, FindTabIcon } from "../icons";
 import { WorkingLine } from "../parts/WorkingLine";
 
@@ -9,17 +9,9 @@ import { WorkingLine } from "../parts/WorkingLine";
 // A row of a deleted table row also shows "deleted row", so that a person does not take its value as current.
 // The answers come from React state. They never go to a Source, a log, or browser storage.
 
-// The number of rows that the table shows at first, and the number that it adds on each request, as in C03.
-export const ANSWERS_FIRST = 8;
-export const ANSWERS_PAGE = 20;
-
 // reading is true while Assist reads the question set. The table then shows the form names.
 export function CaseAnswers({ answers, names, reading }: { answers: readonly CaseAnswer[]; names: AnswerNames | null; reading: boolean }) {
-  const [search, setSearch] = useState("");
-  const [limit, setLimit] = useState(ANSWERS_FIRST);
-  const rows = useMemo(() => answerRows(answers, names), [answers, names]);
-  const matches = useMemo(() => searchAnswers(rows, search), [rows, search]);
-  const shown = matches.slice(0, limit);
+  const { search, setSearch, rows, matches, limit, shown, showMore } = useAnswerList(answers, names);
 
   return (
     <div className="case-answers">
@@ -32,10 +24,7 @@ export function CaseAnswers({ answers, names, reading }: { answers: readonly Cas
           className="case-answers__input"
           placeholder={`Search ${rows.length} answers by question, form name, or value`}
           value={search}
-          onChange={(event) => {
-            setSearch(event.target.value);
-            setLimit(ANSWERS_FIRST);
-          }}
+          onChange={(event) => setSearch(event.target.value)}
         />
       </label>
       {reading && (
@@ -68,7 +57,7 @@ export function CaseAnswers({ answers, names, reading }: { answers: readonly Cas
         </div>
       )}
       {matches.length > limit && (
-        <button type="button" className="find-case__link case-answers__more" onClick={() => setLimit((value) => value + ANSWERS_PAGE)}>
+        <button type="button" className="find-case__link case-answers__more" onClick={showMore}>
           <Chevron open size={13} />
           Showing {limit} of {matches.length} answers. Show the next {ANSWERS_PAGE}.
         </button>

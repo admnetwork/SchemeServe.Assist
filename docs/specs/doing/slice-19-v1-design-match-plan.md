@@ -235,10 +235,37 @@ The case gets the original of an edited submission, and not the edits. The propo
 
 Assist makes and loads no QSD or HTML file today. It lists the names of the document templates only. Nic agreed on 2026-12-30 to do this as its own task, after Task 26.
 
-- [ ] A template in the list has `View`. Assist reads the file from SchemeServe only at that click.
-- [ ] A QSD file shows in a frame with no script and no network, and as source. An HTML file shows in the same frame.
-- [ ] The person can edit the source of a QSD file, with the rules of Task 26. Assist does not write the file to SchemeServe.
-- [ ] The read of the file is proven from Core, with the file and the line, before the build starts.
+- [x] A template in the list has `View`. Assist reads the file from SchemeServe only at that click.
+- [x] A QSD file shows in a frame with no script and no network, and as source. An HTML file shows in the same frame.
+- [x] The person can edit the source of a QSD file, with the rules of Task 26. Assist does not write the file to SchemeServe.
+- [x] The read of the file is proven from Core, with the file and the line, before the build starts.
+
+**State, 2026-12-31:** built on `feat/s19-template-view`, with tests. It is not on `main`.
+
+**Proof of the read, from Core at `e08358c00`** (`SchemeServe.DocumentTemplatesApi/`):
+
+- `GET /documenttemplates/{id}` gives one template (`Controllers/DocumentTemplateController.cs:75`). It gives 404 for no template, and 403 when the user has no access.
+- The answer has `FileUrl` (`Models/DocumentTemplate.cs:152`).
+- Core sets `FileUrl` to a signed link, only when the file is in storage (`DAL/DocumentTemplateData.cs:81-85`).
+- The types are PDF, DOC, DOCX, and QSD (`Models/DocumentTemplate.cs:44-50`). Core has no HTML type for a template.
+
+The code is `readTemplate` in `src/client/library.ts`, which the export uses too. No real template proved the view yet.
+
+**Where `View` is:** the templates of the export, the picked template of an import, and the two template cards of Context. Those two cards show only in debug (Nic, 2026-12-02). The product specification and the warnings of a scheme edit name templates in their text, and have no `View`.
+
+**The page view** (`src/ui/parts/template-page.ts`):
+
+- Assist makes new HTML from a list of known tags. The list has no link, image, style, or script.
+- The frame has an empty `sandbox`, and its own policy refuses each load. The security policy of the page did not change, and it lets the frame show.
+- That policy refuses the styles of a template too. So the page shows the words, the tables, and the tokens, but not the look of the document. One line says so.
+- Clarity records each attribute that it finds, and does not mask the one that holds the page. So the frame is in a closed shadow root.
+- `scripts/template-page.test.mjs` opens a hostile template in Chromium with the real policy.
+
+**Limit:** after a press inside the page, `Escape` does not close the viewer until the focus leaves the frame. `Close` works.
+
+A QSD file that is not UTF-8 is read only. The boards `ViewTemplate`, `ViewTemplateSource`, and `TemplateList` show the result.
+
+**Question for Nic:** must the list of document templates in Context show without debug?
 
 **Dependencies:** Task 26. **Size:** M.
 

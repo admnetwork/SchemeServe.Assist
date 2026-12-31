@@ -1,6 +1,5 @@
-import { caseDocumentsPath } from "../../client/documents";
 import type { EnvironmentName } from "../../domain/environments";
-import type { Source } from "../../domain/proposal";
+import { CASE_DOCUMENTS_TITLE, caseDocumentsSource } from "../../jobs/case/case-documents";
 import { useDebug } from "../debug";
 import { EnvTag } from "../EnvTag";
 import { CaseSourceIcon } from "../icons";
@@ -12,14 +11,7 @@ import { useReadOnly } from "../read-only";
 // of its path (viewerOf, kind "case-documents"), 50 a page with More. Hide drops the rows. Nothing goes to browser
 // storage. A card of another environment than the session's is not read (SourceViewer).
 
-export const CASE_DOCUMENTS_TITLE = "Documents on the case";
 export const CASE_DOCUMENTS_SUMMARY = "Show reads the list of the documents.";
-
-// The source of the card. It is not a read: readAt is empty and the card does not show it. It holds the case id in its
-// path only, and no document data.
-export function caseDocumentsSource(caseId: number, environment: EnvironmentName): Source {
-  return { id: "case-documents", name: CASE_DOCUMENTS_TITLE, environment, path: caseDocumentsPath(caseId), readAt: "", size: {} };
-}
 
 export function CaseDocumentsRow({ caseId, environment }: { caseId: number; environment: EnvironmentName }) {
   const { debug } = useDebug();

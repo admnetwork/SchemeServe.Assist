@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { CSV_COLUMN_CAP, gridAddColumn, gridAddRow, gridRemoveColumn, gridRemoveRow, gridRenameHeader, gridSetCell, gridUneven, gridWidth, type Grid } from "../../domain/office/csv-grid";
 import { bytesOf, firstPart, isLoaded, type FileDocument } from "../../domain/office/file-document";
 import { isPdf, JSON_ENTRY_CAP, jsonText, jsonView, withGrid, withText, type JsonEntry, type ViewState } from "../../domain/office/file-view";
@@ -6,14 +6,19 @@ import { sizeText } from "../../jobs/export/words";
 import { openPdfPages, type PdfPages } from "../../jobs/pdf-pages";
 import { MarkdownFile } from "../chat/Markdown";
 import { leavesCellsOut, MAX_COLUMNS, readBlocks } from "../chat/markdown-blocks";
+import { pageFrame, pageView } from "./template-page";
 
 // The body of the file viewer, one for each kind (slice 19 Tasks 25 and 26). The CSV grid and the JSON parts are a port of
 // CsvBody and JsonBody of ss-intent-assistant. The content of a file is not trusted. Each body shows it as text, as a value of
-// a text box, or as a drawing.
+// a text box, as a drawing, or in a closed frame (template-page.ts).
 
 export const FILE_BODY_TEXT = {
   tabs: "How to show the file",
   formatted: "Formatted",
+  asPage: "Page",
+  pageOf: (name: string) => `Page of ${name}`,
+  leavesOut: "This page shows no image and no style, because the file can hold a link to another site. SchemeServe can show it differently.",
+  keepsEdit: "An edit stays in this viewer. Download the file to keep it. Assist does not write it to SchemeServe.",
   source: "Source",
   editSource: "Source text",
   name: "Name",
@@ -50,7 +55,7 @@ export type BodyProps = { state: ViewState; change: (next: (state: ViewState) =>
 
 const Note = ({ children }: { children: string }) => <p className="file-viewer__note">{children}</p>;
 
-const TABS = ["formatted", "source"] as const;
+const TABS = ["view", "source"] as const;
 type Tab = (typeof TABS)[number];
 
 // The tab that a key goes to.
@@ -63,15 +68,23 @@ function nextTab(key: string, tab: Tab): Tab | undefined {
   return undefined;
 }
 
-export function MarkdownBody({ state, change }: BodyProps) {
-  const { shown, text } = state;
+type SourceTabsProps = BodyProps & {
+  tab: Tab;
+  onTab: (tab: Tab) => void;
+  // The name of the first tab, and its content.
+  label: string;
+  children: ReactNode;
+  notes: readonly (string | false)[];
+  // True when the first tab fills the viewer and has its own scroll.
+  isFrame?: boolean;
+};
+
+// The two tabs of a text: how it looks, and its source.
+function SourceTabs({ state, change, tab, onTab: setTab, label, children, notes, isFrame = false }: SourceTabsProps) {
+  const { shown } = state;
   const id = useId();
-  const [tab, setTab] = useState<Tab>("formatted");
   const tabs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
-  const isFormatted = tab === "formatted";
-  // Each key in Source changes the text, so the blocks wait for the tab that shows them.
-  const blocks = useMemo(() => (isFormatted ? readBlocks(shown, false, true) : []), [shown, isFormatted]);
-  const isCut = useMemo(() => leavesCellsOut(blocks), [blocks]);
+  const isView = tab === "view";
   const onKeyDown = (event: KeyboardEvent) => {
     const next = nextTab(event.key, tab);
     if (next === undefined) return;
@@ -98,16 +111,15 @@ export function MarkdownBody({ state, change }: BodyProps) {
             data-first={one === TABS[0] || undefined}
             onClick={() => setTab(one)}
           >
-            {FILE_BODY_TEXT[one]}
+            {one === "view" ? label : FILE_BODY_TEXT.source}
           </button>
         ))}
       </div>
-      {shown.length < text.length && <Note>{FILE_BODY_TEXT.first(shown.length, text.length, isLoaded(state.file.place))}</Note>}
-      {isFormatted && isCut && <Note>{FILE_BODY_TEXT.cells}</Note>}
+      {notes.map((note) => note !== false && <Note key={note}>{note}</Note>)}
       {/* The key gives each tab its own scroll position at the top. */}
-      <div key={tab} role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`} tabIndex={0} className="file-viewer__body">
-        {isFormatted ? (
-          <MarkdownFile blocks={blocks} />
+      <div key={tab} role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`} tabIndex={0} className={isView && isFrame ? "file-viewer__body file-viewer__body--frame" : "file-viewer__body"}>
+        {isView ? (
+          children
         ) : state.canEdit ? (
           <textarea
             className="file-viewer__source file-viewer__edit"
@@ -125,6 +137,46 @@ export function MarkdownBody({ state, change }: BodyProps) {
         )}
       </div>
     </>
+  );
+}
+
+const firstNote = ({ shown, text, file }: ViewState): string | false => shown.length < text.length && FILE_BODY_TEXT.first(shown.length, text.length, isLoaded(file.place));
+
+export function MarkdownBody({ state, change }: BodyProps) {
+  const { shown } = state;
+  const [tab, setTab] = useState<Tab>("view");
+  const isView = tab === "view";
+  // Each key in Source changes the text, so the blocks wait for the tab that shows them.
+  const blocks = useMemo(() => (isView ? readBlocks(shown, false, true) : []), [shown, isView]);
+  const isCut = useMemo(() => leavesCellsOut(blocks), [blocks]);
+  return (
+    <SourceTabs state={state} change={change} tab={tab} onTab={setTab} label={FILE_BODY_TEXT.formatted} notes={[firstNote(state), isView && isCut && FILE_BODY_TEXT.cells]}>
+      <MarkdownFile blocks={blocks} />
+    </SourceTabs>
+  );
+}
+
+function PageFrame({ html, title }: { html: string; title: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const frame = pageFrame(html, title);
+    box.current?.append(frame);
+    return () => frame.remove();
+  }, [html, title]);
+  return <div ref={box} className="file-viewer__sheet" />;
+}
+
+// A document template of SchemeServe, or an HTML file. The page is of the whole text, also when Source shows the first part.
+export function PageBody({ state, change }: BodyProps) {
+  const { text, file, canEdit } = state;
+  const [tab, setTab] = useState<Tab>("view");
+  const isView = tab === "view";
+  const page = useMemo(() => (isView ? pageView(text) : undefined), [text, isView]);
+  const notes = page ? [page.leavesOut && FILE_BODY_TEXT.leavesOut] : [firstNote(state), canEdit && file.place === "document-template" && FILE_BODY_TEXT.keepsEdit];
+  return (
+    <SourceTabs state={state} change={change} tab={tab} onTab={setTab} label={FILE_BODY_TEXT.asPage} notes={notes} isFrame>
+      {page && <PageFrame html={page.html} title={FILE_BODY_TEXT.pageOf(file.name)} />}
+    </SourceTabs>
   );
 }
 

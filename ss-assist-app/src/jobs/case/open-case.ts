@@ -6,7 +6,7 @@ import type { Source } from "../../domain/proposal";
 import type { CaseAnswer, CaseRecord } from "../../domain/rule-test/case";
 import { failureReason } from "../text";
 
-// The open case that a job reads, and the texts of its open. useOpenCase (src/ui/case) does the read.
+// The open case that a job reads, and the texts of its open. useOpenCase does the read.
 
 // invalidId is the one text for a case id that is not a whole number, in each case id box.
 export const OPEN_CASE_TEXT = {

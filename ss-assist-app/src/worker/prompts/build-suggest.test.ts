@@ -36,6 +36,10 @@ describe("the fixed part", () => {
     expect(fixed).toContain("The sign […] shows a place where text is left out.");
   });
 
+  it("asks for one question for the total of two amounts, because a rule cannot add them", () => {
+    expect(fixed).toMatch(/a rule cannot add two questions or two columns[^]*suggest one question for the total/);
+  });
+
   it("asks for each rule that needs the fact, in one question", () => {
     expect(fixed).toMatch(/When two or more rules need the same fact, suggest one question, and give the words of each of these rules in "quotes"/);
     expect(fixed).toMatch(/one item for each rule/);

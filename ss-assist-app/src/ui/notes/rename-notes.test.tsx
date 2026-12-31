@@ -8,8 +8,8 @@ import { fakeLookups, type FakeLookup, type OnWrite } from "../../../test/fake-l
 import type { Note } from "../../domain/notes/note";
 import { NOTES_COLUMNS, notesTable } from "../../domain/notes/table";
 import { App } from "../App";
-import { WRITE_RESUME_TEXT } from "../write-resume";
-import { MOVE_NOTES_TEXT } from "./move-notes";
+import { WRITE_RESUME_TEXT } from "../../jobs/scheme/write-resume";
+import { MOVE_NOTES_TEXT } from "../../jobs/notes/move-notes";
 import { NOTE_TEXT } from "./note-text";
 
 // Slice 13 Task 29: a change of a system id moves the note, in the whole page, on a fake SchemeServe. All data is made up.

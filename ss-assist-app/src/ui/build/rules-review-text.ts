@@ -1,5 +1,7 @@
 import type { MatchFailure, WrongResult } from "../../domain/build/rules/match";
+import type { ResultKind } from "../../domain/build/rules/result";
 import type { NotBuiltReason, OpenReason } from "../../domain/build/rules/review";
+import type { SumInParts } from "../../domain/build/rules/sum-in-parts";
 import { plural } from "../text";
 import type { GroupId, StateFilter } from "./rules-review-list";
 
@@ -11,6 +13,9 @@ type FaultKind = WrongResult["faults"][number]["kind"];
 // The page asks for the date of an age at a rule, and at a group of rules.
 export const START_ON_ADJUSTMENT = "On an adjustment, the start of the policy is the start of the current term.";
 const isAre = (count: number) => (count === 1 ? "is" : "are");
+
+const SUM_ACTS: Partial<Record<ResultKind, string>> = { refer: "refers", decline: "declines", "endorsement-trigger": "adds the endorsement to", warning: "shows the warning for" };
+const SUM_MISSES: Partial<Record<ResultKind, string>> = { refer: "refer", decline: "decline", "endorsement-trigger": "add the endorsement to", warning: "show the warning for" };
 
 export const RULES_TEXT = {
   title: "Rules, declines, warnings, and endorsements",
@@ -152,6 +157,7 @@ export const RULES_TEXT = {
   // In place of why.record, when the specification gives no text for the endorsement.
   noWording: "Do you give the wording of this endorsement? The specification names it, and gives no wording. You can also leave the rule out. The endorsement is then in the list to add by hand.",
   typeWording: "Type or paste the wording",
+  typeNewWording: "Type or paste the wording of a new endorsement",
   changeWording: "Change the wording",
   removeWording: "Remove the wording",
   saveWording: "Use this wording",
@@ -169,6 +175,13 @@ export const RULES_TEXT = {
   declineTooMany: "No question tests a part of this text. A decline can then apply to too many cases.",
   // The rule has no other condition, so Assist cannot build it without that part.
   untestedOnly: "Do you add a question, or leave the rule out? No question of the build tests it.",
+  always: "This endorsement has no condition, so it goes on every case. Does the text say that? If the text has a condition, leave this rule out, and add it in SchemeServe with that condition.",
+  sum: ({ isClear, isBelow }: SumInParts, kind: ResultKind) => {
+    const lost = isBelow ? `SchemeServe also ${SUM_ACTS[kind] ?? "uses this rule for"} a case whose total is not under the limit.` : `SchemeServe does not ${SUM_MISSES[kind] ?? "use this rule for"} a case where only the total passes the limit.`;
+    return isClear
+      ? `SchemeServe cannot add these answers in a rule, so this rule tests each one alone. ${lost} Do you add one question for the total?`
+      : `The text gives one limit for these answers. Does it mean each one alone, or their total? This rule tests each one alone. If the text means the total, ${lost}`;
+  },
   notBuilt: {
     refused: "Assist cannot build this endorsement:",
     "no-record": "The specification names this endorsement, and gives no wording. Type or paste it here, or add the endorsement by hand after the import.",
@@ -199,6 +212,7 @@ export const RULES_TEXT = {
     always: "The rule is true for each answer.",
     never: "The rule can never be true.",
     noCondition: "The rule has no condition, so it would apply to each case.",
+    everyCase: "The rule has no condition, so it would apply to each case.",
     reason: "The rule has no reason.",
     longReason: "The reason of the rule is too long.",
     warning: "The warning has no text.",
@@ -214,6 +228,10 @@ export const RULES_TEXT = {
   // For a text that can be about all the rows. Each part of it has a condition, so nothing is left out.
   acceptRows: "Build it for each row",
   rowsNote: "“Build it for each row” applies the rule when one or more rows match, also when the other rows do not match. With no rows, or with an empty answer, this rule does nothing.",
+  acceptAlways: "Build it for every case",
+  acceptSum: "Build it for each answer alone",
+  acceptEachAlone: "Each one alone",
+  acceptNumberSum: "Accept the number, for each answer alone",
   acceptWide: { refer: "Refer each case with these answers", decline: "Decline each case with these answers" },
   acceptNumber: "Accept the number",
   acceptNumberWithout: "Accept the number, and build it without that part",
@@ -239,6 +257,7 @@ export const RULES_TEXT = {
   endorsementLabel: "Endorsement",
   chooseEndorsement: "Choose an endorsement",
   noEndorsements: "The specification has no endorsement that is ready to build. Give the wording of the endorsement here, or leave the rule out.",
+  noneMatches: "No endorsement in the list matches the words of this text. Type the wording of a new one, or choose one from the list.",
   measuredAtLabel: "Date of the age or the period",
   measuredAt: { start: "The start of the policy", today: "The day of the quote" },
   chooseDate: "Choose a date",
@@ -246,6 +265,7 @@ export const RULES_TEXT = {
   anyInsurer: "Any insurer",
   anyInsurerOnly: "Each rule applies to any insurer, because the build has no insurer to choose from.",
   addQuestion: "Add a question",
+  addTotal: "Their total: add a question",
   askAgain: "Add it and read the text again",
   questionLabel: "Question to add",
   // One suggested question can be for many rules of the specification.

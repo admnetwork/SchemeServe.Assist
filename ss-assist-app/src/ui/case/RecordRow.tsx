@@ -1,6 +1,6 @@
 import type { CaseRecordRow } from "../../domain/case/record-list";
 import { CopyIcon, WarningIcon } from "../icons";
-import { amountText, findDateText } from "./find-format";
+import { amountText, findDateText } from "../../jobs/case/find-format";
 
 // One case record row of the find panel, artboards C01 and C02. A pick opens the case.
 // A row shows the client id, never a client name.
@@ -68,11 +68,4 @@ export function RecordRow({ row, records, onOpenCase, otherScheme = false }: Rec
       </span>
     </button>
   );
-}
-
-// The count of the records of each case in a list, so that a case with several records says so.
-export function recordsPerCase(rows: readonly CaseRecordRow[]): Map<number, number> {
-  const perCase = new Map<number, number>();
-  for (const row of rows) perCase.set(row.caseId, (perCase.get(row.caseId) ?? 0) + 1);
-  return perCase;
 }

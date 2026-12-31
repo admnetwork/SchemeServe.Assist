@@ -9,7 +9,7 @@ import { SEARCH_SIZE } from "../../client/schemes";
 import type { Disposition } from "../../domain/ingest/facts";
 import { App } from "../App";
 import { LoopWorkspace } from "../LoopWorkspace";
-import { EMAIL_OPERATIONS } from "../Proposal";
+import { EMAIL_OPERATIONS } from "../../jobs/email-warning";
 import { INGEST_COLUMN_TEXT } from "./IngestColumn";
 
 // The attach waits ATTACH_WAIT_MS after a not-ready 503. The tests do not wait.

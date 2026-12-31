@@ -109,15 +109,15 @@ describe("viewerOf finds each kind from the path of each loop", () => {
     ["rules loop", "/questionsets/scheme/12/published", undefined, { kind: "question-set", schemeId: 12, version: "published" }],
     ["rules loop", endorsementLibraryPath(12), undefined, { kind: "endorsements", schemeId: 12 }],
     ["rules loop", documentTemplatesPath(12), undefined, { kind: "templates", schemeId: 12 }],
-    // The scheme edit: src/ui/useOpenScheme.ts and src/ui/scheme-edit-proposal.ts.
+    // The scheme edit: src/jobs/scheme/useOpenScheme.ts and src/jobs/scheme/scheme-edit-proposal.ts.
     ["scheme edit", "/questionsets/scheme/12/saved", undefined, { kind: "question-set", schemeId: 12, version: "saved" }],
     ["scheme edit", "/datalookups", undefined, { kind: "lookup-list" }],
     ["scheme edit", "/insurers?schemes=12", undefined, { kind: "insurers", schemeId: 12 }],
     ["scheme edit", "/insurers", undefined, { kind: "insurers", schemeId: null }],
-    // The compare: src/ui/useCompareVersions.ts.
+    // The compare: src/jobs/scheme/useCompareVersions.ts.
     ["compare", "/questionsets/scheme/12/published", undefined, { kind: "question-set", schemeId: 12, version: "published" }],
     ["compare", "/questionsets/88", undefined, { kind: "question-set", questionSetId: 88 }],
-    // The case: src/ui/case/useCaseQuestions.ts.
+    // The case: src/jobs/case/useCaseQuestions.ts.
     ["case", "/questionsets/scheme/12/published", undefined, { kind: "question-set", schemeId: 12, version: "published" }],
     // The ingestion: src/jobs/submission/useIngest.ts.
     ["ingestion", "/datalookups/12", undefined, { kind: "lookup", id: 12 }],
@@ -405,16 +405,16 @@ describe("the document-templates viewer", () => {
     const { calls } = setup(<SourceRow source={TEMPLATES} />, () => json(200, pageOf(ITEMS, 1)), { debug: true });
     const row = show("Document templates");
     const table = await within(row).findByRole("table", { name: "Document templates" });
-    for (const name of ["Id", "Name", "Insurer"]) expect(within(table).getByRole("columnheader", { name })).toBeTruthy();
+    for (const name of ["Id", "Name", "Insurer", "File"]) expect(within(table).getByRole("columnheader", { name })).toBeTruthy();
     expect(within(table).getAllByRole("row").slice(1).map((item) => within(item).getAllByRole("cell").map((cell) => cell.textContent))).toEqual([
-      ["31", "Synthetic schedule", "Insurer 41"],
+      ["31", "Synthetic schedule", "Insurer 41", "View"],
     ]);
     expect(calls).toHaveLength(1);
     expect(pathOf(calls[0]!.url)).toBe("/documenttemplates/");
     expect(query(calls[0]!.url)).toEqual({ Schemes: "12", Skip: "0", Size: "50", SortBy: "DocumentTemplateId", SortDirection: "ASC" });
   });
 
-  it("reads again each template of the export files by id in debug, and never follows its file link", async () => {
+  it("reads again each template of the export files by id in debug, and does not follow its file link before View", async () => {
     const files = source("export-template-files", "Document templates and their files", "/documenttemplates/{id}", { records: [{ id: 31, name: "Synthetic schedule" }] });
     const link = "https://files.example.invalid/synthetic.docx?sig=synthetic";
     const { calls } = setup(<SourceRow source={files} />, (url) => {

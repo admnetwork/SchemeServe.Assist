@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { canEditFile, FILE_EDITORS, isEditedKind } from "../../domain/office/file-access";
-import { bytesOf, type FileDocument } from "../../domain/office/file-document";
+import { bytesOf, isPageKind, type FileDocument } from "../../domain/office/file-document";
 import { isEdited, openView, viewedFile, type ViewState } from "../../domain/office/file-view";
 import { downloadFile } from "../../jobs/download";
 import { closeEditsQuestion, type LeaveQuestion } from "../../jobs/leave";
 import { useLeave } from "../../jobs/useLeave";
 import { useUnloadAsk } from "../notes/useUnloadAsk";
 import { useAccessGroup } from "./file-access";
-import { CsvBody, FILE_BODY_TEXT, JsonBody, MarkdownBody, OtherBody, PdfBody, type BodyProps } from "./file-bodies";
+import { CsvBody, FILE_BODY_TEXT, JsonBody, MarkdownBody, OtherBody, PageBody, PdfBody, type BodyProps } from "./file-bodies";
 import { LeaveBox } from "./LeaveBox";
 
 // The shared viewer of a file that Assist made or read (slice 19 Tasks 25 and 26). The kind of the file selects its body
@@ -48,6 +48,9 @@ function Body(props: BodyProps) {
       return <JsonBody state={props.state} />;
     case "pdf":
       return <PdfBody state={props.state} />;
+    case "qsd":
+    case "html":
+      return <PageBody {...props} />;
     case "other":
       return <OtherBody file={props.state.file} />;
   }
@@ -174,8 +177,8 @@ function FileViewer({ file, onClose, opener, edits }: ViewerProps) {
               {FILE_VIEWER_TEXT.use}
             </button>
           )}
-          {/* A Markdown file gives the focus to its first tab. */}
-          <button type="button" className="small-button" data-first={file.kind !== "markdown" || undefined} onClick={download}>
+          {/* A file with tabs gives the focus to its first tab. */}
+          <button type="button" className="small-button" data-first={(file.kind !== "markdown" && !isPageKind(file.kind)) || undefined} onClick={download}>
             {FILE_VIEWER_TEXT.download}
           </button>
           <button type="button" className="small-button" disabled={isUsing} onClick={tryClose}>
@@ -203,8 +206,11 @@ function FileViewer({ file, onClose, opener, edits }: ViewerProps) {
 
 export type ViewButtonProps = {
   label: string;
+  // The name of the button for a screen reader, when many buttons have the same label.
+  name?: string;
   // Gives the file at the press. It gives undefined when there is nothing to show, such as after a check that failed.
-  file: () => FileDocument | undefined | Promise<FileDocument | undefined>;
+  // The signal aborts when the page no longer needs the file: at a later press of any View, or when the button goes.
+  file: (signal: AbortSignal) => FileDocument | undefined | Promise<FileDocument | undefined>;
   disabled?: boolean;
   // The id of the text that says why the button is off.
   describedBy?: string;
@@ -212,17 +218,35 @@ export type ViewButtonProps = {
   edits?: UseEdits;
 };
 
+// The last press of a View on the page. The page shows one viewer at a time, so a new press ends the wait of the older one, and a
+// late file opens nothing.
+let lastPress: AbortController | undefined;
+
 // The button that opens a file in the viewer. Put it beside the download of the file.
-export function ViewButton({ label, file, disabled = false, describedBy, edits }: ViewButtonProps) {
+export function ViewButton({ label, name, file, disabled = false, describedBy, edits }: ViewButtonProps) {
   const button = useRef<HTMLButtonElement>(null);
   const [shown, setShown] = useState<FileDocument>();
+  const waiting = useRef<AbortController>(undefined);
+  useEffect(() => () => waiting.current?.abort(), []);
   const open = async () => {
-    const made = file();
-    setShown(made instanceof Promise ? await made : made);
+    // A second press of the same button does not start its read again.
+    if (waiting.current?.signal.aborted === false) return;
+    lastPress?.abort();
+    const press = new AbortController();
+    lastPress = press;
+    const made = file(press.signal);
+    if (!(made instanceof Promise)) return setShown(made);
+    waiting.current = press;
+    try {
+      const read = await made;
+      if (!press.signal.aborted) setShown(read);
+    } finally {
+      if (waiting.current === press) waiting.current = undefined;
+    }
   };
   return (
     <>
-      <button ref={button} type="button" className="small-button" disabled={disabled} aria-haspopup="dialog" aria-describedby={describedBy} onClick={() => void open()}>
+      <button ref={button} type="button" className="small-button" disabled={disabled} aria-label={name} aria-haspopup="dialog" aria-describedby={describedBy} onClick={() => void open()}>
         {label}
       </button>
       {shown && <FileViewer file={shown} onClose={() => setShown(undefined)} opener={button} edits={edits} />}

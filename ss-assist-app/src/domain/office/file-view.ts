@@ -1,6 +1,6 @@
 import { formatCsv, parseCsv, type Grid } from "./csv-grid";
 import { isEditedKind } from "./file-access";
-import { firstPart, type FileDocument } from "./file-document";
+import { firstPart, isPageKind, type FileDocument } from "./file-document";
 
 // The state of a file in the viewer (slice 19 Task 26). It is a port of public/doc.js of ss-intent-assistant. It is pure. An edit
 // lives here and in no other place. viewedFile gives the file for the download and for "Use edits".
@@ -18,11 +18,21 @@ export type ViewState = Readonly<{
   readOnly?: string;
 }>;
 
+export const NOT_UTF8 = "This file is not UTF-8 text. An edit can change its characters, so nobody can edit it here.";
+
+// The text of a template that is not UTF-8, to look at only. Such a file is most often from Windows.
+const oldText = (bytes: Uint8Array): string => new TextDecoder(bytes[0] === 0xff && bytes[1] === 0xfe ? "utf-16le" : "windows-1252").decode(bytes);
+
 // canEdit: the person can edit files in this place (file-access.ts).
 export function openView(file: FileDocument, canEdit: boolean): ViewState {
   const text = typeof file.content === "string" ? file.content : "";
   const state = { file, text, shown: text, baseline: "", canEdit: canEdit && isEditedKind(file) && typeof file.content === "string" };
-  if (typeof file.content !== "string" || file.kind === "json") return state;
+  if (typeof file.content !== "string") {
+    if (!isPageKind(file.kind)) return state;
+    const old = oldText(file.content);
+    return { ...state, text: old, shown: firstPart(old), readOnly: NOT_UTF8 };
+  }
+  if (file.kind === "json") return state;
   if (file.kind === "csv") {
     const { header, rows, readOnly, isBroken } = parseCsv(text);
     const grid = { header, rows };
@@ -38,7 +48,7 @@ const hasOnlyCrlf = (text: string): boolean => text.includes("\r\n") && !/(?:^|[
 const boxText = (text: string): string => text.replace(/\r\n?/g, "\n");
 
 export function withText(state: ViewState, typed: string): ViewState {
-  if (!state.canEdit || state.file.kind !== "markdown") return state;
+  if (!state.canEdit || state.file.kind === "csv") return state;
   const before = state.file.content as string;
   // The first text comes back when the person removes each edit, also with mixed line ends.
   const text = boxText(typed) === boxText(before) ? before : hasOnlyCrlf(before) ? boxText(typed).replace(/\n/g, "\r\n") : typed;
