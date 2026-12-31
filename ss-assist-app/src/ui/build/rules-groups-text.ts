@@ -66,6 +66,11 @@ const KINDS: Record<GroupKind, Words> = {
     note: "The specification does not say it. SchemeServe works out each age or period from the date in the answers, so nobody types it. With the start of the policy, a birthday between the quote and the start counts.",
     name: "rules on an age or a period",
   },
+  "no-wording": {
+    title: (count) => `${rules(count)} ${count === 1 ? "adds an endorsement that has" : "add endorsements that have"} no wording. Do you leave ${count === 1 ? "it" : "them"} out?`,
+    note: "The specification names these endorsements, and gives no wording. To type or paste a wording, use “Decide each rule”. One wording is for each rule of its endorsement. If you leave a rule out, its endorsement goes to the list to add by hand, with its rule.",
+    name: "rules with no wording for the endorsement",
+  },
   default: {
     title: (count) => `${rules(count)} ${count === 1 ? "adds" : "add"} an endorsement for something that the underwriter accepted`,
     note: "",

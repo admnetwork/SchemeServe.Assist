@@ -87,6 +87,10 @@ describe("a rule whose endorsement has no wording", () => {
     own.act({ do: "wording", id: own.item("a vet comes").id, wording: TYPED });
     expect(own.item("a vet comes")).toMatchObject({ state: "built", rule: { result: { endorsement: "VET-1" } } });
     expect(own.item(VET).open).toEqual(["record"]);
+    // The words of the person stay when the person takes back the choice.
+    own.act({ do: "set-back", id: own.item("a vet comes").id });
+    expect(own.item("a vet comes")).toMatchObject({ open: ["endorsement"], endorsementChoices: ["VET-1"] });
+    expect(own.review().accepted.endorsements.map(({ text }) => text)).toEqual([TYPED.text]);
   });
 
   it("brings back a rule that the person left out before", () => {
@@ -132,7 +136,7 @@ describe("with no wording", () => {
     expect(own.groups().toMake).toBe(0);
     expect(own.review().accepted).toMatchObject({ rules: [], endorsements: [] });
     expect(endorsementsByHand(own.review())).toEqual([
-      { identifier: "Visiting vet clause", title: "", isRuleLeftOut: true, when: ["Adds endorsement Visiting vet clause when the answer to “The AlarmYN” is No", "Adds endorsement visiting vet clause when the answer to “The LicenceYN” is No"] },
+      { identifier: "Visiting vet clause", title: "", isRuleLeftOut: true, when: ["Adds endorsement Visiting vet clause when the answer to “The AlarmYN” is No", "Adds endorsement Visiting vet clause when the answer to “The LicenceYN” is No"] },
       { identifier: "Night noise clause", title: "", isRuleLeftOut: true, when: ["Adds endorsement Night noise clause when the answer to “The FenceYN” is No"] },
     ]);
   });

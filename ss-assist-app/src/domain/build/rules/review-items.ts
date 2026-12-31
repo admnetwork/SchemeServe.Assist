@@ -10,6 +10,7 @@ import type { DoubtfulNumber } from "./quote-numbers";
 import { pagesOfSection, type PicturePage } from "./review-signs";
 import type { ReviewChoices } from "./review-choice";
 import type { UntestedKind } from "./result";
+import { typedEndorsement, wordingKey, type TypedWording } from "./typed-wording";
 import type { SpecUnit } from "./units";
 
 // The items of the review before their states (slice 18 Task 8a): the compared results, the endorsement records, the faults, and the units
@@ -65,6 +66,7 @@ export type ReviewSource = {
 
 // - missing: the model gave no result that code can read, so the person must read the unit.
 // - parts: the keys of the sources of the whole item, for a part of a divided one.
+// - typed, wordingFor: the wording that the person gave for this endorsement, and the name that the specification has for it.
 // - near: the endorsements that a trigger with no endorsement can mean, the best first (compare.ts).
 export type Draft = {
   id: string;
@@ -76,6 +78,8 @@ export type Draft = {
   near: string[];
   rule?: ComparedItem;
   endorsement?: BuiltEndorsement;
+  typed?: TypedWording;
+  wordingFor?: string;
   refused?: RefusedEndorsement;
   wrong?: WrongResult;
 };
@@ -191,13 +195,38 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
     const source = sourceOf(row.unit, id, [row.identifier, row.title, row.text]);
     return { row, draft: draft(id, one.refused === undefined ? "endorsement" : "refused", one.refused === undefined ? null : "refused", [source], one) };
   });
+  // The wordings of the person, each at the first text that has the name of its endorsement. A record of the specification has its own text.
+  const isRecord = (name: string) => records.some(({ row, draft: { kind } }) => kind === "endorsement" && sameIdentifier(row.identifier, name));
+  const typed = new Map([...choices.wordings].filter(([name]) => !isRecord(name)));
+  const isPlaced = new Set<string>();
+  const nextId = 1 + Math.max(0, ...endorsements.built.map(({ record }) => Number(record.unit.sourceId)));
+  const typedDraft = (name: string, id: string, source: ReviewSource): Draft => {
+    const key = wordingKey(name);
+    const own = typed.get(key)!;
+    isPlaced.add(key);
+    return draft(id, "endorsement", null, [source], { endorsement: typedEndorsement(source.unit, own, nextId + [...typed.keys()].indexOf(key)), typed: own, wordingFor: name });
+  };
   for (const { item } of results.filter((one) => one.item.result.kind === "endorsement")) {
     const [source] = item.sources;
     const same = records.filter(({ row }) => sameIdentifier(row.identifier, item.result.endorsement ?? ""));
     // A refused row can have no identifier.
     const record = same.find(({ row }) => row.unit.id === source!.unitId) ?? same[0] ?? records.find(({ row }) => row.unit.id === source!.unitId && row.identifier === "");
-    if (record === undefined) drafts.push(draft(item.id, "no-record", "no-record", [resultSource(source!)], { rule: item }));
+    const name = item.result.endorsement ?? "";
+    // What the model could not test, such as "the text is missing", has its answer in the wording.
+    if (typed.has(wordingKey(name)) && !isPlaced.has(wordingKey(name))) drafts.push(typedDraft(name, item.id, resultSource(source!, { untested: null, untestedKinds: [] })));
+    else if (record === undefined) drafts.push(draft(item.id, "no-record", "no-record", [resultSource(source!)], { rule: item, wordingFor: name }));
     else record.draft.sources.push(resultSource(source!, { decides: source!.result.untested !== null }));
+  }
+  // No text gives this endorsement, so it goes to the first rule that adds it. When the person took back the choice of a rule that names none,
+  // the wording stays at such a rule, so that the words of the person are not lost.
+  const triggers = drafts.filter(({ rule }) => rule?.result.kind === "endorsement-trigger");
+  for (const key of typed.keys()) {
+    const nameIn = ({ rule }: Draft) => rule!.result.endorsement ?? choiceOf(rule!.sources[0]!)?.endorsement;
+    const home = isPlaced.has(key) ? undefined : (triggers.find((one) => wordingKey(nameIn(one) ?? "") === key) ?? triggers.find((one) => one.rule!.result.endorsement === null));
+    if (home === undefined) continue;
+    const [{ unit, unitId, quote }] = home.sources as [ReviewSource];
+    const id = `${unitId}:wording:${key}`;
+    drafts.push(typedDraft(nameIn(home) !== undefined && wordingKey(nameIn(home)!) === key ? nameIn(home)! : typed.get(key)!.identifier, id, sourceOf(unit, id, "wording", { quote })));
   }
   drafts.push(...records.map((record) => record.draft));
 

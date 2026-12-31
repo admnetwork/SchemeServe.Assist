@@ -1,8 +1,10 @@
 import { coveredTexts, decide, decidingKeys, type ReviewAction, type ReviewChoices, type RiskAction } from "./review-choice";
 import type { MeasuredAt } from "../../rules/date-limit";
+import { wordsText } from "../../rules/words";
 import type { OpenReason, Review, ReviewItem, ReviewPair } from "./review";
 import { sameIdentifier } from "./review-items";
 import type { ResultKind, UntestedKind } from "./result";
+import { wordingKey } from "./typed-wording";
 import type { UntestedQuestion } from "./untested-question";
 
 // The groups of the decisions of the review (slice 18). Many items ask the same kind of question, so one choice can answer them together.
@@ -15,8 +17,9 @@ import type { UntestedQuestion } from "./untested-question";
 // - no-action: the texts that do not say to refer or to decline.
 // - limits: a pair where a closed range is inside the wider rule. level: the referrals with no authority level.
 // - measured-at: the rules on an age or a period whose text does not say up to which date it counts.
+// - no-wording: the rules that add an endorsement whose wording the specification does not give.
 // - The others: see untested-question.ts. The groups "default" and "remark-referral" are never open.
-export type GroupKind = Exclude<UntestedQuestion, "other" | "too-wide"> | "missing-fact" | "limits" | "level" | "measured-at";
+export type GroupKind = Exclude<UntestedQuestion, "other" | "too-wide"> | "missing-fact" | "limits" | "level" | "measured-at" | "no-wording";
 // add-question is not for decideGroup, because it needs the build. The hook has it.
 export type GroupAnswer = "build-all" | "refer-all" | "decline-all" | "leave-out-all" | "keep-all" | "add-question" | "set-level" | "at-start-all" | "at-today-all";
 export type GroupChoice = Exclude<GroupAnswer, "set-level"> | { level: number };
@@ -50,6 +53,7 @@ const CHOICES: Readonly<Record<GroupKind, GroupAnswer[]>> = {
   limits: ["keep-all"],
   level: ["set-level"],
   "measured-at": ["at-start-all", "at-today-all"],
+  "no-wording": ["leave-out-all"],
   remark: ["build-all", "leave-out-all"],
   default: ["build-all", "leave-out-all"],
   "remark-referral": ["build-all", "leave-out-all"],
@@ -86,6 +90,8 @@ function membersOf({ items, pairs }: Seen, kind: GroupKind): GroupMember[] {
   }
   const rules = items.filter((item) => item.kind === "rule" && !isAlone(item));
   if (kind === "level") return rules.filter(({ can, rule, state }) => can.level && rule!.levels.length === 0 && state !== "left-out").map((item) => itemMember(item, "level"));
+  // Not a rule that names no endorsement, because the person can choose one for it.
+  if (kind === "no-wording") return rules.filter(({ can }) => can.wording && !can.endorsement).map((item) => itemMember(item, "record"));
   if (kind === "measured-at") return rules.filter(({ can, state }) => can.measuredAt && state !== "left-out").map((item) => itemMember(item, "measured-at"));
   // The links to the suggestions divide these two.
   const own = kind === "missing-fact" ? "missing-question" : kind;
@@ -124,7 +130,8 @@ export function decisionGroups(review: Seen, suggestionIds: (item: ReviewItem) =
     const why = item.open.filter((reason) => {
       if (reason === "pair" || reason === "waiting" || reason === "failed") return false;
       if (reason === "level" || reason === "measured-at") return !isIn(item.id, (kind) => kind === reason);
-      return reason !== "untested" || !isIn(item.id, (kind) => kind !== "level" && kind !== "measured-at");
+      if (reason === "record") return !isIn(item.id, (kind) => kind === "no-wording");
+      return reason !== "untested" || !isIn(item.id, (kind) => !["level", "measured-at", "no-wording"].includes(kind));
     });
     return why.length === 0 ? [] : [{ itemId: item.id, why }];
   });
@@ -212,10 +219,12 @@ export const unbuiltDeclines = ({ items }: Pick<Review, "items">): { itemId: str
 
 // The endorsements that the import creates and that no rule adds for any insurer, so an underwriter must add each one by hand.
 // onlyFor: the insurers whose cases get it from a rule. It is there only when a rule does this. The cases of each other insurer do not get it.
-export type EndorsementByHand = { identifier: string; title: string; isRuleLeftOut: boolean; onlyFor?: number[] };
+// when: only for an endorsement that the import does not create, because it has no wording. It has each rule that adds it, in words, or the
+// text of a rule with no words. identifier is then the name in the specification, or "" when no text names it.
+export type EndorsementByHand = { identifier: string; title: string; isRuleLeftOut: boolean; onlyFor?: number[]; when?: string[] };
 
 export function endorsementsByHand({ items }: Pick<Review, "items">): EndorsementByHand[] {
-  return items.flatMap(({ kind, state, endorsement }) => {
+  const created = items.flatMap(({ kind, state, endorsement }): EndorsementByHand[] => {
     if (kind !== "endorsement" || state === "left-out" || endorsement === undefined) return [];
     const { identifier, title } = endorsement;
     const rules = items.filter(({ rule, wrong }) => [rule?.result, wrong?.given].some((one) => one?.kind === "endorsement-trigger" && one.endorsement !== null && sameIdentifier(one.endorsement, identifier)));
@@ -223,4 +232,15 @@ export function endorsementsByHand({ items }: Pick<Review, "items">): Endorsemen
     if (onlyFor.includes(0)) return [];
     return [{ identifier, title, isRuleLeftOut: rules.some((one) => one.state === "left-out"), ...(onlyFor.length === 0 ? {} : { onlyFor }) }];
   });
+  // The ones with no wording, by the name in the text. An open rule still asks for the wording.
+  const missing = new Map<string, EndorsementByHand & { when: string[] }>();
+  for (const { id, kind, state, can, wordingFor, words, sources } of items) {
+    if (!can.wording || kind === "endorsement" || state === "decision") continue;
+    const isRule = kind === "rule";
+    const key = wordingFor === null ? `item ${id}` : `name ${wordingKey(wordingFor)}`;
+    const own = missing.get(key) ?? { identifier: wordingFor ?? "", title: "", isRuleLeftOut: false, when: [] };
+    const texts = words.some((one) => one === null) || words.length === 0 ? quotedTexts(sources).map(({ quote }) => `“${quote}”`) : words.map((one) => wordsText(one!));
+    missing.set(key, { ...own, isRuleLeftOut: own.isRuleLeftOut || isRule, when: [...own.when, ...(isRule ? texts : [])] });
+  }
+  return [...created, ...missing.values()];
 }

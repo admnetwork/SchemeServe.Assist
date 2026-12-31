@@ -182,7 +182,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
   const broken = rows.filter((row) => row.state !== "left-out" && isBroken(row, now)).length;
   const notAdded = useMemo(() => suggested.accepted.filter((one) => !suggested.added.some((item) => item.id === one)), [suggested.accepted, suggested.added]);
   const groupOf = useMemo(() => new Map(units.map(({ unit, groupId }) => [unit.id, groupId])), [units]);
-  const { accept, setAction, leaveOut, setBack, setLevel: setLevels, setMeasuredAt, setInsurer, setEndorsement, choosePair, divide, join, addQuestion, setAnswer, titles } = review;
+  const { accept, setAction, leaveOut, setBack, setLevel: setLevels, setMeasuredAt, setInsurer, setEndorsement, setWording, removeWording, wordingFaults, choosePair, divide, join, addQuestion, setAnswer, titles } = review;
   const { runAgain } = match;
   const suggestions = useMemo(() => suggestedTexts(suggested.suggestions, sections), [suggested.suggestions, sections]);
   // Reads the texts of the rules again with the question. The focus goes to the new result of the first text.
@@ -236,6 +236,12 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
         make("endorsement", [rowId]);
         setEndorsement(rowId, identifier);
       },
+      setWording: (rowId, wording) => {
+        make("endorsement", [rowId]);
+        setWording(rowId, wording);
+      },
+      removeWording,
+      wordingFaults,
       choosePair: (pairId, keep) => {
         make("pair", [pairId]);
         choosePair(pairId, keep);
@@ -261,7 +267,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
       canAsk: isReady,
       canRead: isReady && !running,
     }),
-    [make, accept, setAction, leaveOut, setBack, setLevels, setMeasuredAt, setInsurer, setEndorsement, choosePair, divide, join, run, runAgain, addQuestion, askFor, setAnswer, groupOf, names, pages, insurers, titles, suggestions, notAdded, isReady, running],
+    [make, accept, setAction, leaveOut, setBack, setLevels, setMeasuredAt, setInsurer, setEndorsement, setWording, removeWording, wordingFaults, choosePair, divide, join, run, runAgain, addQuestion, askFor, setAnswer, groupOf, names, pages, insurers, titles, suggestions, notAdded, isReady, running],
   );
   const goToFirst = () => {
     const next: Filters = { ...NO_FILTERS, state: "decision" };

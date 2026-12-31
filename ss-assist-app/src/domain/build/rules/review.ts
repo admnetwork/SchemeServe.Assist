@@ -11,6 +11,7 @@ import { decidingKeys, type Choice, type ReviewChoices, type RiskAction } from "
 import type { DoubtfulNumber } from "./quote-numbers";
 import { draftsOf, sameIdentifier, type Draft, type ReviewInput, type ReviewSource } from "./review-items";
 import { tooWideFinder } from "./too-wide";
+import { wordingKey } from "./typed-wording";
 import type { SpecUnit } from "./units";
 import { answerFor, withWarnings, type AcceptedWarning, type WarningAnswer, type WarningQuestion } from "./warning-questions";
 import { isSettled, untestedQuestion, type UntestedQuestion } from "./untested-question";
@@ -65,11 +66,13 @@ export type ShownSource = ReviewSource & { words: (Words | null)[]; chosen: Risk
 // - remarks: the remarks of a text that names no endorsement. They make no question, so the view shows them beside the item.
 // - endorsementChoices: the endorsements of the hand over, for a trigger whose text names none. The ones with near conditions are first.
 // - can: the actions that change the item now. divide is also for an item with a covered rule. question is for "Add a question".
+//   wording is for an endorsement with no record of its own. wordingFor is its name in the text, or null when the text names none.
 //   action is for a text that gives no action. measuredAt is for an age or a period whose text does not say the date.
 // - parts: the keys of the sources of the whole item, for a part of a divided one.
 // - warning: only for a warning with a condition. added has its questions, or reason says why it has none. The names of added can get a
 //   number in the hand over, when two warnings have the same words.
-export type ReviewItem = Omit<Draft, "isMissing" | "sources" | "near"> & {
+export type ReviewItem = Omit<Draft, "isMissing" | "sources" | "near" | "wordingFor"> & {
+  wordingFor: string | null;
   sources: ShownSource[];
   state: ItemState;
   open: OpenReason[];
@@ -88,7 +91,7 @@ export type ReviewItem = Omit<Draft, "isMissing" | "sources" | "near"> & {
   choice: Choice;
   isMixed: boolean;
   warning?: { answer: WarningAnswer; added: WarningQuestion[]; reason: string | null; notWith?: string[] };
-  can: { accept: boolean; leaveOut: boolean; setBack: boolean; action: boolean; level: boolean; measuredAt: boolean; insurer: boolean; endorsement: boolean; answer: boolean; divide: boolean; join: boolean; question: boolean };
+  can: { accept: boolean; leaveOut: boolean; setBack: boolean; action: boolean; level: boolean; measuredAt: boolean; wording: boolean; insurer: boolean; endorsement: boolean; answer: boolean; divide: boolean; join: boolean; question: boolean };
 };
 
 // chosen is the id of the item that the person kept, or "both".
@@ -288,12 +291,14 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
   for (const id of chosen.flatMap((one) => textOf(one) ?? [])) inText.set(id, (inText.get(id) ?? 0) + 1);
 
   const isOut = ({ id, choice }: Chosen) => choice.isLeftOut === true || pairs.isOut(id);
-  const recordFor = (identifier: string | null) => chosen.find((item) => item.kind === "endorsement" && !isOut(item) && sameIdentifier(item.endorsement!.identifier, identifier ?? ""))?.endorsement;
+  const recordFor = (identifier: string | null) => chosen.find((item) => item.kind === "endorsement" && !isOut(item) && [item.endorsement!.identifier, item.wordingFor ?? ""].some((name) => name !== "" && sameIdentifier(name, identifier ?? "")))?.endorsement;
+  // An endorsement with a text in the specification needs no other wording, also when the person left it out.
+  const hasText = (name: string) => chosen.some(({ kind, endorsement }) => kind === "endorsement" && wordingKey(endorsement!.identifier) === wordingKey(name));
 
   const identifiers = unique(chosen.flatMap((item) => (item.kind === "endorsement" && !isOut(item) ? [item.endorsement!.identifier] : [])));
 
   const alone = chosen.map((one): ReviewItem => {
-    const { isMissing, own, near, joined, ...item } = one;
+    const { isMissing, own, near, joined, wordingFor: ofItem, ...item } = one;
     const { id, kind, reason, choice, rule, sources, wrong, parts } = item;
     const [isRule, needsRules, hasRules] = [kind === "rule", HAS_CONDITIONS.includes(kind), (rule?.result.rules.length ?? 0) > 0];
     const warning = kind === "warning" && hasRules ? questionOf(set, id, rule!.result, choice.answer) : undefined;
@@ -302,6 +307,9 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     const endorsement = canEndorse ? (choice.endorsement ?? null) : (rule?.result.endorsement ?? null);
     const endorsementChoices = canEndorse ? unique([...near.flatMap((name) => identifiers.find((other) => sameIdentifier(name, other)) ?? []), ...identifiers]) : [];
     const record = rule?.result.kind === "endorsement-trigger" ? recordFor(endorsement) : undefined;
+    const isTrigger = rule?.result.kind === "endorsement-trigger" && isRule;
+    const wordingFor = ofItem ?? (isTrigger ? endorsement : null);
+    const canWrite = isTrigger ? record === undefined && !hasText(endorsement ?? "") : ofItem !== undefined;
     const deciding = sources.filter(({ decides }) => decides);
     const proposed = deciding.every((source) => source.proposed !== null) ? deciding.flatMap((source) => source.proposed ?? []) : [];
     const doubtful = deciding.flatMap((source) => (joined.has(source.id) ? [] : source.doubtful));
@@ -342,6 +350,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     });
     return {
       ...item,
+      wordingFor,
       ...(warning === undefined ? {} : { warning }),
       ...(result === undefined ? {} : { rule: { ...rule!, result } }),
       state,
@@ -366,6 +375,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
         action: question === "no-action" && hasRules && !(pairs.isOut(id) && !choice.isLeftOut),
         level: canLevel,
         measuredAt: isRule && sources.some(({ asksDate }) => asksDate),
+        wording: canWrite,
         insurer: isRule,
         endorsement: canEndorse,
         answer: warning !== undefined && isBuildable,

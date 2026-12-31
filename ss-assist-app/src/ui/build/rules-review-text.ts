@@ -142,6 +142,16 @@ export const RULES_TEXT = {
     waiting: "Assist did not read this text again yet.",
     failed: "The call for this text failed.",
   } satisfies Record<OpenReason, string>,
+  // In place of why.record, when the specification gives no text for the endorsement.
+  noWording: "Do you give the wording of this endorsement? The specification names it, and gives no wording. You can also leave the rule out. The endorsement is then in the list to add by hand.",
+  typeWording: "Type or paste the wording",
+  changeWording: "Change the wording",
+  removeWording: "Remove the wording",
+  saveWording: "Use this wording",
+  typed: {
+    note: "Use the approved wording. Assist does not write it and does not change its words.",
+    fields: { identifier: "Identifier, at most 25 characters", title: "Title", text: "Wording" },
+  },
   noAction: "The text does not say what to do. Do you refer or decline such a case?",
   tooWide: {
     refer: "This rule refers each case with these answers. The text is about only some of them. Do you add a question for the missing fact?",
@@ -153,7 +163,7 @@ export const RULES_TEXT = {
   untestedOnly: "Do you add a question, or leave the rule out? No question of the build tests it.",
   notBuilt: {
     refused: "Assist cannot build this endorsement:",
-    "no-record": "The specification names this endorsement, but no row of a table gives its text.",
+    "no-record": "The specification names this endorsement, and gives no wording. Type or paste it here, or add the endorsement by hand after the import.",
     fault: "Assist cannot build this rule:",
     waiting: "Assist did not read this text yet.",
     failed: "The call for this text failed.",
@@ -217,7 +227,7 @@ export const RULES_TEXT = {
   noLevel: "Choose a level",
   endorsementLabel: "Endorsement",
   chooseEndorsement: "Choose an endorsement",
-  noEndorsements: "The specification has no endorsement that is ready to build. Leave the rule out, or add it in SchemeServe after the import.",
+  noEndorsements: "The specification has no endorsement that is ready to build. Give the wording of the endorsement here, or leave the rule out.",
   measuredAtLabel: "Date of the age or the period",
   measuredAt: { start: "The start of the policy", today: "The day of the quote" },
   chooseDate: "Choose a date",
@@ -253,6 +263,9 @@ export const RULES_TEXT = {
   byLevelRule: (rule: string, level: number, texts: readonly string[]) => `${rule}. Authority level ${level}. Its ${texts.length === 1 ? "text" : "texts"} with no level: ${texts.map((text) => `“${text}”`).join(", ")}.`,
   byHand: (count: number) => `An underwriter must add ${count === 1 ? "this endorsement" : `these ${count} endorsements`} by hand.`,
   byHandFor: (insurers: readonly string[]) => `Its rule adds it only for ${insurers.join(" and ")}. Add it by hand for each other insurer.`,
+  // rules: each rule that adds the endorsement, in words.
+  byHandNoWording: (rules: readonly string[]) => `The import does not create it, because it has no wording. Add the endorsement in SchemeServe after the import. ${rules.length === 0 ? "The specification gives no rule for it that Assist can build." : `Also add its ${rules.length === 1 ? "rule" : "rules"}: ${rules.join("; ")}.`}`,
+  byHandNoName: "Endorsement with no name in the text",
   byHandWhy: { leftOut: "You left out its rule.", none: "The specification gives no rule for it that Assist can build." },
   missedRows: "Rows with no rule in a table of referrals or declines",
   missedRowsNote: "The model found no rule in these rows, but each row of such a table is normally a rule. Read each row. If it has a rule, add the rule in SchemeServe after the import.",
@@ -273,6 +286,8 @@ export const RULES_TEXT = {
     level: (level: number, name: string) => `Authority level ${level}: ${name}.`,
     measuredAt: { start: (name: string) => `The age or the period counts at the start of the policy: ${name}.`, today: (name: string) => `The age or the period counts on the day of the quote: ${name}.` },
     endorsement: (endorsement: string, name: string) => `${endorsement}: ${name}.`,
+    wording: (identifier: string) => `The endorsement ${identifier} has its wording, and it is ready to build.`,
+    removeWording: (name: string) => `You removed the wording: ${name}.`,
     insurer: (insurer: string, name: string) => `${insurer}: ${name}.`,
     pair: (rule: string | null) => (rule === null ? "You kept the two rules." : `You kept: ${rule}.`),
     divide: (name: string) => `Divided: ${name}.`,

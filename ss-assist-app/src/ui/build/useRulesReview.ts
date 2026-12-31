@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { specEndorsements } from "../../domain/build/rules/endorsement-record";
 import { buildReview, inOrder, promoted, type Review, type ReviewItem } from "../../domain/build/rules/review";
-import { decide, NO_CHOICES, type ReviewAction, type ReviewChoices, type RiskAction } from "../../domain/build/rules/review-choice";
+import { decide, NO_CHOICES, otherIdentifiers, type ReviewAction, type ReviewChoices, type RiskAction } from "../../domain/build/rules/review-choice";
 import { withWarnings, type WarningAnswer, type WithWarnings } from "../../domain/build/rules/warning-questions";
 import { decideGroup, decisionGroups, stillSame, type Decisions, type DecisionGroup, type GroupChoice } from "../../domain/build/rules/decision-groups";
 import { suggestionsFor, type PicturePage } from "../../domain/build/rules/review-signs";
 import type { AcceptedQuestion, Suggestion } from "../../domain/build/spec-suggest";
 import type { MeasuredAt } from "../../domain/rules/date-limit";
+import { typedWordingFaults, type TypedWording } from "../../domain/build/rules/typed-wording";
 import { plainText } from "../plain-text";
 import { useRuleMatch, type RuleMatchState } from "./useRuleMatch";
 
@@ -55,6 +56,10 @@ export type RulesReview = Omit<Review, "items"> & {
   titles: ReadonlyMap<string, string>;
   // identifier is one of endorsementChoices of the item.
   setEndorsement: (id: string, identifier: string) => void;
+  // The wording of an endorsement that the specification does not give. wordingFaults says why Assist cannot save one.
+  setWording: (id: string, wording: TypedWording) => void;
+  removeWording: (id: string) => void;
+  wordingFaults: (id: string, wording: TypedWording) => ReturnType<typeof typedWordingFaults>;
   // keep is the id of the item that stays, or "both".
   choosePair: (pairId: string, keep: string) => void;
   // sourceId takes out one covered rule only.
@@ -91,7 +96,6 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
   const { units, work, askAgain } = match;
 
   const endorsements = useMemo(() => specEndorsements(sections), [sections]);
-  const titles = useMemo(() => new Map(endorsements.built.map(({ identifier, title }) => [identifier, title])), [endorsements]);
   const asking = useMemo(() => new Set(asks.flatMap(({ unitIds }) => unitIds)), [asks]);
   const reviewWith = useCallback((made: ReviewChoices) => buildReview({ units, set, endorsements, sections, pictures, toPlain: plainText, asking }, made), [units, set, endorsements, sections, pictures, asking]);
   const review = useMemo(() => reviewWith(choices), [reviewWith, choices]);
@@ -101,6 +105,10 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
     setState(state);
   }
   const { first } = state;
+
+  // The titles change only with a wording of the person, so most actions keep the same object.
+  const titleList = useSameContent([...endorsements.built, ...review.items.flatMap(({ typed, endorsement }) => (typed === undefined ? [] : [endorsement!]))].map(({ identifier, title }) => [identifier, title] as const));
+  const titles = useMemo(() => new Map(titleList), [titleList]);
 
   // reviewOf calculates the review again only when an earlier action of the same step changed the choices.
   const reviewOf = useCallback((made: ReviewChoices) => (made === choices ? review : reviewWith(made)), [choices, review, reviewWith]);
@@ -157,6 +165,9 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
       setInsurer: (id: string, insurerId: number) => act({ do: "insurer", id, insurerId }),
       setAnswer: (id: string, answer: WarningAnswer) => act({ do: "answer", id, answer }),
       setEndorsement: (id: string, identifier: string) => act({ do: "endorsement", id, identifier }),
+      setWording: (id: string, wording: TypedWording) => act({ do: "wording", id, wording }),
+      removeWording: (id: string) => act({ do: "no-wording", id }),
+      wordingFaults: (id: string, wording: TypedWording) => typedWordingFaults(wording, otherIdentifiers(latest.current.review, { id })),
       choosePair: (pairId: string, keep: string) => act({ do: "pair", pairId, keep }),
       divide: (id: string, sourceId?: string) => act({ do: "divide", id, ...(sourceId === undefined ? {} : { sourceId }) }),
       join: (id: string) => act({ do: "join", id }),
