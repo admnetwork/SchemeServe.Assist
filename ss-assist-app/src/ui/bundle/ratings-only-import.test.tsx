@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cloneElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { OFFSET, plan, RESOLVING, TARGET } from "../../../test/import-plan";
 import { question, setWithPages } from "../../../test/question-set-builder";
 import { TARGET_SCHEME, TARGET_SCHEME_ID } from "../../../test/target-scheme";
 import { openCookieSession } from "../../client/cookie-session";
-import { addEntry, emptyImportMap } from "../../domain/bundle/import-map";
+import { addDoneBatch, addEntry, emptyImportMap } from "../../domain/bundle/import-map";
 import type { ImportPlan, ImportStep } from "../../domain/bundle/import-plan";
 import { encodeBatchFile } from "../../domain/bundle/manifest";
 import { buildMappings, mappingKey, reviewMappings, type MappingChoice } from "../../domain/bundle/mapping";
@@ -17,6 +18,7 @@ import { ImportPanel } from "./ImportPanel";
 import { RULE_REVIEW_TEXT } from "./RuleMatchReview";
 import { TARGET_CHOICE_TEXT } from "./TargetChoice";
 import { RATINGS_RESULT_TEXT } from "../../jobs/import/ratings-words";
+import { proposalReply } from "../../jobs/import/words";
 import { useConfirm } from "../../jobs/useConfirm";
 import { useImportRun } from "../../jobs/import/useImportRun";
 import type { TargetRead } from "../../jobs/import/useTargetScheme";
@@ -97,7 +99,7 @@ const MAPPING = { status: "ready" as const, mappings: MAPPINGS, target: TARGET, 
 
 const READ: TargetRead = { status: "ready", schemeId: TARGET_SCHEME_ID, target: TARGET_SCHEME };
 
-const panel = (run: object) => (
+const panel = (run: object, onBuilt?: (built: ImportPlan) => void) => (
   <ImportPanel
     environment="dev"
     readOnly={false}
@@ -109,6 +111,7 @@ const panel = (run: object) => (
     onChoose={() => {}}
     choices={CHOICES}
     accountId={4471}
+    {...(onBuilt ? { onBuilt } : {})}
     runner={{ ...runner, ...run } as never}
     target={{ search: { status: "idle" }, read: READ, find: vi.fn(async () => {}), readScheme: vi.fn(async () => {}) }}
   />
@@ -209,6 +212,32 @@ describe("An import of ratings that goes on in the scheme of an earlier run", ()
     expect(route(0, 2)).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
     expect(readLater).toHaveBeenCalledTimes(2);
+  });
+
+  it("says the proposal in the conversation one time, after the read of the scheme ends", () => {
+    // A batch of the scheme is done, so the plan needs the insurers of the scheme.
+    const manifest: Manifest = {
+      ...MANIFEST,
+      units: [{ kind: "rule", sourceId: 45, batch: "rules-1.json" }, ...MANIFEST.units],
+      batches: [{ file: "rules-1.json", kinds: [], unitCount: 1, bytes: 1, sha256: "b".repeat(64), dependsOn: [] }, ...MANIFEST.batches],
+    };
+    const state = { ...STATE, check: { problems: [], manifest } };
+    const withDone = addDoneBatch(map, { file: "rules-1.json", sha256: "b".repeat(64) });
+    const onBuilt = vi.fn();
+    const page = (later: object | undefined) => cloneElement(panel({ map: withDone, later }, onBuilt), { state: state as never });
+    const view = render(page({ status: "reading", schemeId: 70002 }));
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    expect(screen.getByRole("list", { name: "Steps" })).toBeTruthy();
+    expect(onBuilt).not.toHaveBeenCalled();
+    view.rerender(page(later({ ok: true, list: [] })));
+    expect(onBuilt).toHaveBeenCalledOnce();
+    expect(proposalReply(onBuilt.mock.calls[0]![0] as ImportPlan, "dev")).toMatch(/Your Confirm adds the loaded batches to scheme 70002/);
+    view.rerender(page(later({ ok: true, list: [] })));
+    expect(onBuilt).toHaveBeenCalledOnce();
+    // A failed read ends the wait too. The block is then true.
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    view.rerender(page({ status: "failed", schemeId: 70002, reason: "The read failed." }));
+    expect(onBuilt).toHaveBeenCalledTimes(2);
   });
 
   const CONTINUES = "Continues with Synth Home (70002).";

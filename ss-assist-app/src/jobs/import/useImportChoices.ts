@@ -42,7 +42,7 @@ export type ImportChoicesInput = {
   earlierLeftOut?: readonly string[];
   // The account of the session, for the destination of each step.
   accountId?: number | string;
-  // Called once each time the person builds the proposal.
+  // Called once each time the person builds the proposal, after the reads that the plan needs end.
   onBuilt?: (plan: ImportPlan) => void;
   // True when the user is an AdmSuperUser, who can read back the scheme settings (Task 10a). Without it, a bundle with
   // settings blocks Confirm unless the person leaves out the scheme step.
@@ -122,6 +122,8 @@ export function useImportChoices({
   // The import proposal: shown after "Build the proposal", with the edits of the person. A new map drops both, and takes
   // the kept edits of the bundle (slice 2a Task 13). Each edit goes to onEdits, so that browser storage keeps it.
   const [built, setBuilt] = useState(false);
+  // True from the press of "Build the proposal" until onBuilt gets the plan.
+  const [replyDue, setReplyDue] = useState(false);
   const [edits, setEditsState] = useState<ImportEdits>(keptEdits ?? NO_EDITS);
   const kept = useRef(keptEdits);
   kept.current = keptEdits;
@@ -233,6 +235,16 @@ export function useImportChoices({
     if (unverified && unverified.length > 0 && readRules && targetSchemeId !== undefined) void readRules(targetSchemeId, unverified);
     // unverifiedKey stands for the list, so that a new plan with the same ids does not read again.
   }, [unverifiedKey, readRules, targetSchemeId]);
+  // A read that is still going is not a block, so the message waits for its end. A failed read ends the wait.
+  const isReading = createdRead?.status === "reading" || (readRules !== undefined && (unverified ?? []).some((id) => !ruleReads?.failed.some((item) => item.id === id)));
+  useEffect(() => {
+    if (!replyDue) return;
+    // The person dropped the proposal, or confirmed it already.
+    if (!built || running) return setReplyDue(false);
+    if (!plan || isReading) return;
+    setReplyDue(false);
+    onBuilt?.(plan);
+  }, [replyDue, built, running, plan, isReading, onBuilt]);
   const proposal = useMemo(() => (plan && manifest ? importProposal(plan, { manifest, accountId, sources: [], notRead: [] }) : undefined), [plan, manifest, accountId]);
   const issues = useMemo(() => (proposal ? validateProposal(proposal, { readOnly }) : []), [proposal, readOnly]);
   // The import map of an earlier run of this bundle on this environment, so that the proposal can say so.
@@ -292,8 +304,7 @@ export function useImportChoices({
     // Each build reads the scheme of the map again, so that the proposal shows a rating file that the person uploaded.
     const created = createdScheme(manifest, map);
     if (created && (hasRatings || laterScheme(manifest, map))) void readLater?.(created.targetId, hasRatings);
-    const next = planFor(edits, map);
-    if (next) onBuilt?.(next);
+    setReplyDue(true);
   };
 
   // The scheme that the import map names is not on the target. The page offers a new import map with the message, so the
