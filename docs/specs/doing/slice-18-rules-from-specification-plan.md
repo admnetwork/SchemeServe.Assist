@@ -600,13 +600,16 @@ Changes after the first run of the commercial combined specification (2026-12-31
 
 ### Changes after the second run of the commercial combined specification (2026-12-31)
 
-- **A text that stops one cover only.** The model gave a decline for "not available" texts, and the rule then stopped the whole case. SchemeServe has no action that stops one cover (`rules/one-cover.ts`).
-  - Code makes such a result a referral with an open question. It never declines the case without an answer of the person.
-  - Code knows two forms. The text says that the rest of the quote goes on. Or it says that something is not available, and the rule also tests that the client wants it.
-  - The second form needs a text, a title, and a header with no word for a decline. Each other text stays the decline of the model.
-  - The group question gives three answers: refer, leave out, or decline.
-- **An endorsement for every policy with an exception.** The model gives one entry with no condition and the kind `exception`. This is now a rule that always runs, and the question shows the exception. Each other kind of open text beside no condition is still a fault.
-- **The same rule from two texts.** A rule that is exactly a rule of another item goes under that item, also with another reason. The action, the insurer, and the level must be equal. The level can be a choice of the person. The view shows both quotes.
+- **A decline that can stop one cover.** The model gave a decline for texts about one cover. The rule then stopped the whole case. SchemeServe has no action that stops one cover (`rules/one-cover.ts`).
+  - Code does not read the words of the text. It reads the conditions. A decline can be about one cover when each of its entries tests that the client wants a cover. A client without that cover can still get a quote.
+  - The review then asks if the text stops the cover or the whole case. It asks in each wording, also when the text says "decline". The answers are: refer, leave out, or decline.
+  - The rule stays a decline until the person answers, also in the compare. So a referral for the same answers makes a pair, and no decline goes away with no question.
+  - Code finds the question of a cover in the question set (`spec-cover-words.ts`). It is the same check that decides the place of a cover. A yes or no question with a limit of its own also counts, and a chosen limit in a list. A question that shows only for the answer of a cover counts too.
+  - **Limits.** Code can miss a cover whose name does not say that it is one. It then has no limit and no cover beside it. A typed sum insured counts only when it shows for the answer of a cover. The covers of the rating are not used, because that call comes after the rules.
+  - A decline that does not test a cover stays a decline with no question, also when the text names a cover.
+  - In the saved runs, 2 declines or fewer ask in each run. In the property specification, these are the two rules on a sum insured of zero.
+- **An endorsement for every policy with an exception.** The model gives one entry with no condition and the kind `exception`. This is now a rule that always runs, and the question shows the exception. When a question of the build can test the exception, the result is a fault, and the model corrects it. Code compares the words of the question and of the exception. Each other kind of open text beside no condition is still a fault.
+- **The same rule from two texts.** A rule that is exactly a rule of another item goes under that item, also with another reason. The action, the insurer, and the level must be equal. The level can be a choice of the person. The view shows both quotes. The rule has the reasons of both texts, while the field has room (200 characters). The view shows a reason that has no room.
 - **Not done.** A question with its own check can stop one cover exactly. Core reads the text of a check from `WarningText`, and it does not check a hidden question (`SchemeServe.QuoteApi/DAL/ValidationData.cs`, `BLL/InternalValidationServiceDataProcessor.cs`). Assist does not build such a check yet.
 
 ### Task 11: The endorsement rules
