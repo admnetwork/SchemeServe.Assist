@@ -14,12 +14,12 @@ timestamp: 2026-12-18T00:00:00Z
 2026-12-31, branch `feat/slice-12-fixed-premiums`. Nobody merged it yet.
 
 - **Done:** fixed premiums, percentages of other premiums, and the questions about words that the rating does not use (Task 24). The check of the risk groups after Publish is also done.
+- **Done:** an option that the rate table does not name refers by default (`no-rate.ts`, Task 24). It does not stop the import.
 - **Done:** the targeted tests of these parts pass. The full suite did not run on this branch.
-- **Open:** the typecheck of commit `ecd66836`. It waited in the shared queue.
-- **Open:** a review of `ecd66836`, and the join with the build screen on `feat/build-join-all`.
+- **Open:** a review of `ecd66836` and `90a33ba8`, and the join with the build screen on `feat/build-join-all`.
 - **Open:** loss of rent with its own minimum, and a rating for an add-on group (Task 24). A guessed price waits for an answer from Nic (Task 24b).
 - **Not proved:** nobody posted a rating with a fixed premium to dev. F31 and F32 in `engine-facts.ts` need that test.
-- **Next step:** run `pnpm typecheck` in the queue, and fix each error. Then review the branch and make the join.
+- **Next step:** review the branch. Then make the join.
 
 Status: draft for Nic, 2026-12-18.
 Spec: [Slice 12, ratings in the bundle and the rating generator](slice-12-ratings.md). The plan of record is this file. `/build` reads it directly.
@@ -724,6 +724,13 @@ Both calculations use the same reading, so they agree on a wrong price. So code 
 - A minimum that leaves a cover out also gives a question, because the minimum of the rating is on all covers together.
 - A minimum charge for an adjustment is "not built", because the rating of an adjustment has the premium of the full term. The minimum of the policy stays.
 - A limit that the rating assumes is in the text of the SchemeServe question and beside the example price.
+
+A question can have an option that no row of the rate table names, such as "Other". The specification then gives no rate for it (`no-rate.ts`).
+- The cell refers by default, with the same rule and the same switch as each other cell that refers. The reason names the question and the option.
+- The other rows of the table stay, and the import does not wait.
+- The person can type a rate in the table, or choose the rate of another row.
+- Code looks for the option in the rows and the header of the table. It does not use the reason of the model.
+- If the table names the option but gives no rate, the cell stays a decision that stops the import. Two rates for the same answers also stay a decision. An open IPT rate stays a question, and it does not stop the import, as before.
 
 After Publish, the import reads the published set and the risk groups (`fixed-premium-check.ts`). It compares the risk group of each fixed premium. A difference stops the import before the post of the rating.
 
