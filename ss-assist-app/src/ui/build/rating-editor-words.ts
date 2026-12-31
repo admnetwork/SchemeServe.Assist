@@ -56,6 +56,7 @@ export const RATING_TEXT = {
   default: "The default of the specification:",
   noDefault: "No question asks this, and the specification gives no default.",
   leftTexts: "The rating does not use a part of each text. Read the list. One answer is for all of them.",
+  noRating: "SchemeServe gives no price for this scheme before it has a rating. The specification has prices, and Assist built no rate from them. One answer is for all of them.",
   plainTexts: "Other sentences of this section",
   noItemText: "The rating does not use this sentence.",
   noRate: "Options that the table does not name",

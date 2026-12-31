@@ -612,7 +612,7 @@ describe("What is not in the rating", () => {
   it("names the sections that Assist did not send, and a table that no item uses", () => {
     const read = kennelSpec();
     read.notSent = ["7. Areas", "8. Kinds"];
-    read.noItemTexts = [{ section: "4. Tools", text: 'The table "Kind | Premium" has 2 rows.', words: ["£6.50"], cells: [], table: { rows: [] } }];
+    read.noItemTexts = [{ section: "4. Tools", text: 'The table "Kind | Premium" has 2 rows.', words: ["£6.50"], cells: [], table: { unitIds: ["u1"] } }];
     render(<Page read={read} />);
     expect(screen.getByRole("region", { name: "Not in the rating" }).textContent).toContain('"7. Areas" and "8. Kinds"');
     const [line] = within(screen.getByRole("list", { name: "These words are not in the rating" })).getAllByRole("listitem");

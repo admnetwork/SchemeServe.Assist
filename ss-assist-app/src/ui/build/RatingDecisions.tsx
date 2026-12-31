@@ -1,4 +1,5 @@
 import type { RatingEdits, RatingRow } from "../../jobs/build/useRatingEdits";
+import { NO_RATING } from "../../domain/build/ratings/left-texts";
 import { EXAMPLE_IPT_RATE } from "../../domain/build/ratings/review";
 import { agreeText, editPlaceText, editValue, markedParts, RATING_TEXT, usesText, whenText } from "./rating-editor-words";
 
@@ -103,7 +104,7 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
           return (
             <li key={`${kind} ${item} ${label} ${reason}`} {...(kind === "cell" || blocks ? BLOCKS : {})}>
               <span>
-                <strong>{nameOf(item, label)}</strong>: {texts === undefined ? job.say(reason) : RATING_TEXT.leftTexts} {kind === "ipt" && RATING_TEXT.examplesIpt}
+                <strong>{nameOf(item, label)}</strong>: {item === NO_RATING ? RATING_TEXT.noRating : texts === undefined ? job.say(reason) : RATING_TEXT.leftTexts} {kind === "ipt" && RATING_TEXT.examplesIpt}
               </span>
               {texts?.some(({ isPlain }) => !isPlain) && (
                 <ul className="rating-decisions__texts" aria-label={label}>

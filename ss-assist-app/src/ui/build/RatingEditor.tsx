@@ -285,7 +285,7 @@ function Others({ job, items, drafts, onDraft, leaving }: Omit<TableProps, "rule
   );
 }
 
-function Absent({ job }: { job: RatingEdits }) {
+export function Absent({ job }: { job: RatingEdits }) {
   const { places, notBuilt, noRow } = job.review;
   // Two items can have one label, so the id gives the change to undo.
   const lines = [

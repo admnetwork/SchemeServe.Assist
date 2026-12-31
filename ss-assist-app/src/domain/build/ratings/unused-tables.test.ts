@@ -10,7 +10,7 @@ import { RATING_SETTINGS } from "./settings";
 
 // The tables and the sections with an amount that the rating does not use (slice 12 Part B Task 24). The scheme is made up.
 
-const set = garageSet(list("ToolKind", "Small", "Large"), { ...list("VisitLimit", "£5,000", "£9,000"), text: "Visit limit" });
+const set = garageSet(list("ToolKind", "Small", "Large"));
 const GROUP = "These words are not in the rating";
 const REASONS = ["question", "rule", "document", "test-case", "open-point", "summary", "method", "other-subject"] as const;
 const table = (title: string, header: string, ...rows: string[]) => `## ${title}\n\n${[header, "| --- | --- |", ...rows].join("\n")}\n`;
@@ -51,24 +51,31 @@ describe("A table with an amount that no item uses", () => {
   });
 
   const LIMITS = table("4. Questions about the stock premium", "| Question | Note |", "| Value of the stock (StockSI) | Refer over £80,000 |");
-  it("leaves out the rows that an accepted rule tests", () => {
-    expect(tablesOf(review(LIMITS))).toHaveLength(1);
-    expect(tablesOf(review(LIMITS, { accepted: [rule("MP_StockSI", "more-than", "80000")] }))).toEqual([]);
-    expect(tablesOf(review(LIMITS, { accepted: [rule("MP_StockSI", "more-than", "70000")] }))).toHaveLength(1);
+  const rowsOf = (own: ReturnType<typeof review>) => tablesOf(own).flatMap(({ table: one }) => one?.unitIds ?? []);
+  it("leaves out a row only when an accepted rule comes from that row", () => {
+    const [row] = rowsOf(review(LIMITS));
+    expect(tablesOf(review(LIMITS, { accepted: [rule("MP_StockSI", "more-than", "80000", row)] }))).toEqual([]);
+    expect(tablesOf(review(LIMITS, { accepted: [rule("MP_StockSI", "more-than", "80000")] }))).toHaveLength(1);
   });
 
-  it("leaves out the rows with a limit that a question already has", () => {
-    const limits = (header: string) => table("4. Choices", header, "| Visit limit | £5,000 |", "| Visit limit, large | £9,000 |");
-    expect(tablesOf(review(`${limits("| Limit | Value |")}\nThe premium can be £1.\n`))).toEqual([]);
-    // With a word of a price, the number can be a price that is equal to a limit by chance.
-    expect(tablesOf(review(limits("| Limit | Premium |")))).toHaveLength(1);
+  it("stays when a rule of one of its two rows is accepted", () => {
+    const [first] = rowsOf(review(STOCK));
+    expect(tablesOf(review(STOCK, { accepted: [rule("MP_StockSI", "more-than", "80000", first)] }))).toHaveLength(1);
+  });
+
+  it("keeps a table of loadings when a rule or a question has the same numbers and the same word", () => {
+    const own = garageSet({ ...list("GlassShare", "10%", "25%", "50%"), text: "Glass roof percentage" }, { ...list("TradeYears", "5 years", "10 years", "15 years"), text: "Trading years" });
+    const roof = table("4. Loadings", "| Feature | Percentage |", "| Glass roof | 25% |");
+    expect(tablesOf(review(roof, { own, accepted: [rule("MP_StockSI", "more-than", "25")] }))).toHaveLength(1);
+    expect(tablesOf(review(roof, { own }))).toHaveLength(1);
+    expect(tablesOf(review(table("4. Loadings", "| Business | Percentage |", "| 5 trading years | 5% |"), { own }))).toHaveLength(1);
   });
 
   it("needs no new answer when an accepted rule takes a table away", () => {
     const both = `${STOCK}\n${LIMITS.replace("4.", "5.")}`;
     const [open] = review(both).open.filter(({ label }) => label === GROUP);
     const edits = [{ kind: "agree" as const, item: open!.item, reason: open!.reason, label: open!.label }];
-    const later = reviewRating({ read: withTax(read(both).spec), set, edits, settings: RATING_SETTINGS, cases: [], rules: { levels: [7], accepted: [rule("MP_StockSI", "more-than", "80000")] } });
+    const later = reviewRating({ read: withTax(read(both).spec), set, edits, settings: RATING_SETTINGS, cases: [], rules: { levels: [7], accepted: [rule("MP_StockSI", "more-than", "80000", rowsOf(review(LIMITS.replace("4.", "5.")))[0])] } });
     expect(later.open.filter(({ label }) => label === GROUP)).toEqual([]);
   });
 });

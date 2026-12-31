@@ -2,6 +2,7 @@ import type { GivenItem } from "./reply";
 import { eachParts, hasAnyNumber, numberWords, oneParts, periodWords, sentencesOf, timesWords, wordNumbers } from "./left-over";
 import { contentWords, HEADING_STEMS, stemsOf } from "./price-words";
 import { rowCells } from "./source-words";
+import { hasPriceWord } from "./units";
 
 // Which item uses each sentence of a paragraph (slice 12 Part B Task 24). A specification in prose can give all its prices in one paragraph, and
 // each item then has the same unit. An item gives its unit and no quote, so code looks for the sentence of each item: its number, and the words
@@ -74,6 +75,10 @@ export function priceSigns(sentence: string): string[] {
   const found = strong.length > 0 ? strong : (sentence.match(PRICE_WORDS) ?? []);
   return found.filter((word, index) => !found.some((other, at) => at !== index && other.toLowerCase().includes(word.toLowerCase()) && (other.length > word.length || at < index)));
 }
+
+// True when a sentence gives a price: an amount with its sign, or a number or a multiplier beside a word of a price.
+export const givesPrice = (sentence: string): boolean =>
+  /[£€$%‰]|\b(?:GBP|EUR|USD|per ?cent)\b/i.test(sentence) ? hasAnyNumber(sentence) : (hasPriceWord(sentence) || sentence.search(PRICE_WORDS) !== -1) && (hasAnyNumber(sentence) || timesWords(sentence).length > 0 || eachParts(sentence).length > 0);
 
 // True when a sentence says nothing: it has no number, and each word is a general one. "Default rules:" is a heading.
 export const saysNothing = (sentence: string): boolean => !hasAnyNumber(sentence) && timesWords(sentence).length === 0 && periodWords(sentence).length === 0 && oneParts(sentence, false).length === 0 && eachParts(sentence).length === 0 && contentWords(sentence, new Set(sentence.endsWith(":") ? HEADING_STEMS : [])).length === 0;

@@ -1,9 +1,6 @@
-import type { QuestionSet } from "../../question-set/types";
 import type { RuleSource } from "../rules/record";
 import type { SpecUnit } from "../rules/units";
 import type { LeftText } from "./items";
-import { contentWords, stemsOf } from "./price-words";
-import { questionWords } from "./questions";
 import type { RateUnitState } from "./read";
 import type { NoRate } from "./reply";
 import { hasPriceWord } from "./units";
@@ -11,13 +8,11 @@ import { hasPriceWord } from "./units";
 // The tables with an amount or a percentage that no item uses (slice 12 Part B Task 24). The model can say that a table of prices is a summary or
 // a rule. Without a line here, the rating then has a price that is too low, and nobody sees it. Each table gives one line of the grouped list.
 //
-// A table of limits is not a price. Code knows this only when an accepted rule tests the number, or when a question has it as an answer. With a
-// doubt, the line stays.
+// A table of limits is not a price. Code knows this only when each row gave an accepted rule. With a doubt, the line stays.
 
 const AMOUNTS = /(?:[£€$]|\b(?:GBP|EUR|USD))\s?[0-9][0-9,]*(?:\.[0-9]+)?|[0-9]+(?:\.[0-9]+)?\s?(?:%|per ?cent\b)/gi;
 const PLAIN = /^[0-9][0-9,]*(?:\.[0-9]+)?$/;
 const HAS_SIGN = /[£€$%‰]|\b(?:GBP|EUR|USD|per ?cent(?:age)?s?|amounts?)\b/i;
-const numberOf = (amount: string) => Number(/[0-9][0-9,]*(?:\.[0-9]+)?/.exec(amount)![0].replaceAll(",", ""));
 
 // The amounts of a unit. A number with no sign is one when the header of its column says so, such as "Rate per mille".
 export function amountsOf({ source, text, cells, header }: SpecUnit): string[] {
@@ -39,6 +34,10 @@ const REASONS: Readonly<Record<NoRate["reason"], string>> = {
   method: "it is a method",
   "other-subject": "it is about another subject",
 };
+const NO_REASON = "The model gave no reason.";
+const saidText = (reasons: readonly string[]) => (reasons.length === 0 ? NO_REASON : `The model said that ${list.format(reasons)}.`);
+// Why the model gave no item for a unit. Undefined: the model did not refuse it.
+export const refusalOf = ({ state, reason }: Pick<RateUnitState, "state" | "reason">): string | undefined => (state !== "no-rate" && state !== "not-built" ? undefined : saidText(reason === null ? [] : [REASONS[reason]]));
 const list = new Intl.ListFormat("en-GB");
 const MOST = 6;
 const some = (all: readonly string[]) => list.format(all.length > MOST ? [...all.slice(0, MOST - 1), `${all.length - MOST + 1} more`] : all);
@@ -57,24 +56,11 @@ function tablesOf(states: readonly RateUnitState[]): RateUnitState[][] {
   return [...tables.values()];
 }
 
-// True when a question has each amount of the row as an answer, and the row names that question.
-function isLimitOf({ cells, header, text }: SpecUnit, amounts: readonly number[], set: QuestionSet): boolean {
-  if ([...header, text].some(hasPriceWord)) return false;
-  const { textOf } = questionWords(set);
-  const words = stemsOf(contentWords(cells.join(" ")).join(" "));
-  const fields = set.questionPages.flatMap(({ questions }) => questions).flatMap(({ formName, options, columns }) => [{ name: formName ?? "", options: options ?? [] }, ...columns.map((column) => ({ name: `${formName}_${column.formName}`, options: column.options ?? [] }))]);
-  return fields.some(({ name, options }) => {
-    const answers = options.flatMap(({ value }) => (value !== null && /^\D*[0-9][0-9,]*(?:\.[0-9]+)?\D*$/.test(value) ? [numberOf(value)] : []));
-    const named = stemsOf(contentWords(textOf(name)).join(" "));
-    return amounts.every((amount) => answers.includes(amount)) && named.length > 0 && named.every((word) => words.includes(word));
-  });
-}
-
-export function unusedTables(states: readonly RateUnitState[], set: QuestionSet): LeftText[] {
+export function unusedTables(states: readonly RateUnitState[]): LeftText[] {
   return tablesOf(states).flatMap((rows): LeftText[] => {
     // A table that an item uses in part has its own questions. A call that did not end has its own line.
     if (!rows.every(({ state }) => state === "no-rate" || state === "not-built") || rows.some(({ items }) => items.length > 0)) return [];
-    const open = rows.map(({ unit }) => ({ unit, amounts: amountsOf(unit) })).filter(({ unit, amounts }) => amounts.length > 0 && !isLimitOf(unit, amounts.map(numberOf), set));
+    const open = rows.map(({ unit }) => ({ unit, amounts: amountsOf(unit) })).filter(({ unit, amounts }) => amounts.length > 0);
     if (open.length === 0) return [];
     const { sectionTitle, header } = rows[0]!.unit;
     const words = [...new Set(open.flatMap(({ amounts }) => amounts))];
@@ -83,30 +69,20 @@ export function unusedTables(states: readonly RateUnitState[], set: QuestionSet)
     return [
       {
         section: sectionTitle,
-        text: `${name} has ${rows.length} ${rows.length === 1 ? "row" : "rows"} with ${some(words)}, and no price of the rating uses a row. ${reasons.length === 0 ? "The model gave no reason." : `The model said that ${list.format(reasons)}.`}`,
+        text: `${name} has ${rows.length} ${rows.length === 1 ? "row" : "rows"} with ${some(words)}, and no price of the rating uses a row. ${saidText(reasons)}`,
         words,
         cells: [],
-        table: { rows: open.map(({ unit, amounts }) => ({ unitId: unit.id, text: unit.text, amounts: amounts.map(numberOf), hasPriceWord: [...unit.header, unit.text].some(hasPriceWord) })) },
+        table: { unitIds: open.map(({ unit }) => unit.id) },
       },
     ];
   });
 }
 
-// Takes away the tables whose rows the accepted rules test. The rule must test each number of the row, and it must be the rule of the row or
-// name the same thing. A row with a word of a price stays, because its number can be equal to the number of a rule by chance.
-export function withoutTestedTables(texts: readonly LeftText[], set: QuestionSet, accepted: readonly RuleSource[]): LeftText[] {
-  const { textOf } = questionWords(set);
-  const rules = accepted.map(({ result }) => {
-    const tests = result.rules.flat();
-    return { unitId: result.unitId, numbers: tests.flatMap(({ testValue }) => (testValue.trim() === "" ? [] : [Number(testValue)])), about: new Set(stemsOf(tests.map(({ question, column }) => textOf(column === null ? question : `${question}_${column}`)).join("\n"))) };
-  });
-  return texts.filter(({ table }) =>
-    table === undefined || !table.rows.every((row) => {
-      const things = stemsOf(contentWords(row.text).filter((word) => word.length > 3).join(" "));
-      const own = rules.filter(({ unitId, about }) => unitId === row.unitId || things.some((thing) => about.has(thing)));
-      return !row.hasPriceWord && row.amounts.every((amount) => own.some(({ numbers }) => numbers.includes(amount)));
-    }),
-  );
+// Takes away a table when each of its rows with an amount gave an accepted rule. Equal numbers and equal words are no proof: a rule "more than
+// 25%" can stand beside a loading of 25%. A line that is not necessary costs one answer, and a table with no line gives a wrong price.
+export function withoutTestedTables(texts: readonly LeftText[], accepted: readonly RuleSource[]): LeftText[] {
+  const used = new Set(accepted.map(({ result }) => result.unitId));
+  return texts.filter(({ table }) => table === undefined || !table.unitIds.every((id) => used.has(id)));
 }
 
 // The titles of the sections that the model did not get and that have an amount.

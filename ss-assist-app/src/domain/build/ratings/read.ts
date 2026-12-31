@@ -15,7 +15,7 @@ import { fixedCoversOf, pricedCover, readItem, unitsOf, type ItemContext, type R
 import { isUplift } from "./quote-types";
 import type { GivenCover, GivenItem, NoRate, RatingsInput, RatingsReply } from "./reply";
 import { quoteOf } from "./sentences";
-import { notSentTitles, unusedTables } from "./unused-tables";
+import { notSentTitles, unusedTables, refusalOf } from "./unused-tables";
 import { rateUnits } from "./units";
 
 // The read of the rate tables of a specification (slice 12 Part B Task 19). Each call takes a group of units. Code checks each
@@ -308,7 +308,7 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
   found.spec.items = found.spec.items.map((item) => (item.covers === undefined ? item : { ...item, covers: item.covers.filter((name) => priced.has(name)) }));
   const fixedCovers = fixedCoversOf(read.groups.flatMap(({ items }) => items));
   const { found: words, noItem } = openWords({
-    units: states.map(({ unit, state, reason }) => ({ ...unit, before: read.units.get(unit.id)?.before ?? "", isRule: state === "no-rate" && reason === "rule" })),
+    units: states.map(({ unit, state, reason }) => ({ ...unit, before: read.units.get(unit.id)?.before ?? "", isRule: state === "no-rate" && reason === "rule", refusal: refusalOf({ state, reason }) })),
     built: [...givenOf].flatMap(([own, given]) => found.spec.items.filter(({ id }) => id === own.id).map((item) => ({ item, given, unitIds: unitsOf(given) }))),
     aside: found.aside.filter(({ given }) => !repeats.has(given)).map(({ given }) => ({ given, unitIds: unitsOf(given) })),
     named: new Set([...repeats, ...found.wrong.map(({ given }) => given)].flatMap(unitsOf)),
@@ -322,7 +322,7 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
     const own = words.get(item.id);
     return own === undefined ? item : { ...item, ...(own.openWords.length === 0 ? {} : { openWords: own.openWords }), ...(own.leftTexts.length === 0 ? {} : { leftTexts: own.leftTexts }), ...(own.around.length === 0 ? {} : { around: own.around }) };
   });
-  const noItemTexts = [...unusedTables(states, set), ...noItem];
+  const noItemTexts = [...unusedTables(states), ...noItem];
   if (noItemTexts.length > 0) found.spec.noItemTexts = noItemTexts;
   const notSent = notSentTitles(read.notSent);
   if (notSent.length > 0) found.spec.notSent = notSent;

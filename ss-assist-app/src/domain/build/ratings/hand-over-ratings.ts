@@ -1,4 +1,5 @@
 import { NO_RATINGS_TEXT } from "../../bundle/origin";
+import { leftLine, NO_PRICE_TEXT } from "./left-texts";
 import type { BundleInsurer } from "../../bundle/types";
 import { NO_ID, type AddPart } from "../built-parts";
 import { noPriceReferrals, noPriceText } from "../rules/no-price-rules";
@@ -63,7 +64,9 @@ export const RATINGS_HAND_OVER_TEXT = {
     `The Adjustment rating does not set the renewal uplift, because the case keeps it. Check the price of an adjustment after a renewal in SchemeServe.${example === undefined ? "" : ` Example after a renewal: ${example.label}. The sums insured are £${Number(FIRST_SUM).toLocaleString("en-GB")} and £${Number(OTHER_SUM).toLocaleString("en-GB")}. Assist expects a total of £${example.total}.`}`,
   noIptOthers: "SchemeServe gives the IPT rate of the scheme to a new case only. Give the IPT rate, or check IPT on an adjustment and a renewal in SchemeServe.",
   iptAdjustment: "On an adjustment, IPT is on the premium only, because SchemeServe calculates it from the difference of the premium.",
-  noRate: "Assist found no rate in the specification, so the bundle has no rating.",
+  noRate: `Assist built no rate from the specification, so the bundle has no rating. ${NO_PRICE_TEXT}`,
+  acceptNoRating: `The specification has prices, and Assist built no rate from them. ${NO_PRICE_TEXT} Accept this in the part "Rating", or choose to import with no ratings.`,
+  noRateTexts: (lines: readonly string[]) => `These texts of the specification have a price, and Assist built no rate from them: ${lines.map((line) => line.replace(/\.$/, "")).join("; ")}.`,
   noItem: (places: readonly string[]) => `Assist gives no rate for these parts of the specification: ${list.format(places)}. Compare them with the rating.`,
   noIpt: `The specification gives no IPT rate. The example prices use ${EXAMPLE_IPT_RATE}%, but the posted rating sets no IPT. A new case takes the IPT rate of the scheme.`,
   iptFees: (text: string) => `The specification names fees beside IPT: "${text}". The rating puts IPT on the premium only. You can change this with the switch for IPT.`,
@@ -76,7 +79,7 @@ export const RATINGS_HAND_OVER_TEXT = {
 } as const;
 
 export type RatingsHandOver = {
-  review: Pick<RatingReview, "read" | "spec" | "places" | "open" | "notBuilt" | "noPrice" | "referCells" | "iptRate" | "notEqual" | "afterRenewal">;
+  review: Pick<RatingReview, "read" | "spec" | "places" | "open" | "agreed" | "notBuilt" | "noPrice" | "referCells" | "iptRate" | "notEqual" | "afterRenewal">;
   settings: RatingSettings;
   // The names of the cells with a text that the editor did not take.
   refused?: readonly string[];
@@ -126,7 +129,7 @@ export function ratingsPart(given: RatingsHandOver | undefined, { withoutRatings
 
 function partOf({ review, settings, units, refused = [] }: RatingsHandOver, set: Parameters<AddPart>[0]["set"], rules: Parameters<AddPart>[0]["parts"]["rules"]): ReturnType<AddPart> {
   const TEXT = RATINGS_HAND_OVER_TEXT;
-  const { read, spec, places, open, notBuilt, noPrice, referCells, iptRate, notEqual, afterRenewal } = review;
+  const { read, spec, places, open, agreed, notBuilt, noPrice, referCells, iptRate, notEqual, afterRenewal } = review;
   const titles = (state: RateUnitState["state"]) => [...new Set(units.filter((one) => one.state === state).map(({ unit }) => (unit.sectionTitle.trim() === "" ? "a part with no title" : `"${unit.sectionTitle}"`)))];
   const some = (found: readonly string[], text: (places: readonly string[]) => string) => (found.length === 0 ? [] : [text(found)]);
   const itemOf = (id: string) => read.items.find((item) => item.id === id);
@@ -138,7 +141,12 @@ function partOf({ review, settings, units, refused = [] }: RatingsHandOver, set:
   const unread = [...some(titles("waiting"), TEXT.waiting), ...some(titles("failed"), TEXT.failed)];
   const missing = some(titles("not-built"), TEXT.noItem);
   const notSent = some(read.notSent ?? [], notSentText);
-  if (read.items.length === 0) return { reasons: unread, notes: [TEXT.noRate, ...missing, ...notBuilt.map((one) => TEXT.absent(one.label, one.reason, quoted(one.source))), ...notSent] };
+  if (read.items.length === 0) {
+    // The question is about the full read, so it comes after the last call.
+    const isOpen = unread.length === 0 && open.some(({ blocks }) => blocks);
+    const lines = [...open, ...agreed].flatMap(({ texts = [] }) => texts.map(leftLine));
+    return { reasons: [...unread, ...(isOpen ? [TEXT.acceptNoRating] : [])], notes: [TEXT.noRate, ...some(lines, TEXT.noRateTexts), ...missing, ...notBuilt.map((one) => TEXT.absent(one.label, one.reason, quoted(one.source))), ...notSent] };
+  }
 
   // The part of the rules comes first, so its records show that the caller gave it each referral.
   const ruleText = JSON.stringify(rules.map(({ record }) => record.body));

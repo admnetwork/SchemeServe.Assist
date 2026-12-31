@@ -4,7 +4,7 @@ import { eachParts, limitOf, limitWords, numberWords, oneParts, periodWords, sen
 import { contentWords, HEADING_STEMS, isFree, minimumWords, namesIt, stemsOf } from "./price-words";
 import { isUplift } from "./quote-types";
 import type { GivenItem } from "./reply";
-import { isProse, otherNumbers, ownersOf, priceSigns, saysNothing } from "./sentences";
+import { givesPrice, isProse, otherNumbers, ownersOf, priceSigns, saysNothing } from "./sentences";
 import { questionWords, ratedQuestions } from "./questions";
 import { canRefer, coverPhrase, rowCells } from "./source-words";
 
@@ -17,8 +17,8 @@ import { canRefer, coverPhrase, rowCells } from "./source-words";
 //
 // It takes no part of a known word from the label of an item, because the model writes the label.
 
-// before: the lines that introduce the unit. isRule: the reply gives the unit as a rule.
-export type TextUnit = { id: string; sectionId: string; sectionTitle: string; text: string; header: readonly string[]; before: string; isRule: boolean };
+// before: the lines that introduce the unit. isRule: the reply gives the unit as a rule. refusal: why the model gave no item for it.
+export type TextUnit = { id: string; sectionId: string; sectionTitle: string; text: string; header: readonly string[]; before: string; isRule: boolean; refusal?: string };
 export type HeldItem = { item: RatingItem; given: GivenItem; unitIds: readonly string[] };
 export type PriceTexts = {
   units: readonly TextUnit[];
@@ -337,19 +337,24 @@ export function openWords({ units, built, aside, absent, named, told, covers, de
   const absentOf = (id: string) => absent.filter(({ unitIds }) => unitIds.includes(id));
   const priceSections = new Set(units.filter(({ id }) => holders(id).length + absentOf(id).length > 0).map(({ sectionId }) => sectionId));
   const isLeft = (unit: TextUnit) => priceSections.has(unit.sectionId) && rowCells(unit.text).length === 0 && !unit.isRule && !told.has(unit.id) && !named.has(unit.id) && !skipped.has(unit.id);
+  // With no item that gives a price, no section has one. Then each sentence with a price that the model refused has its line, also a rule.
+  const hasPrice = built.some(({ item }) => item.basis !== "tax" && item.basis !== "commission");
+  const isRefused = (unit: TextUnit) => !hasPrice && unit.refusal !== undefined && !told.has(unit.id) && !named.has(unit.id);
   const noItem = units.flatMap((unit): LeftText[] => {
     if (rowCells(unit.text).length > 0) return [];
     const byOwner = owners.get(unit.id);
     const isHeld = holders(unit.id).length > 0;
     const all = absentOf(unit.id);
-    if (byOwner === undefined && (isHeld || (all.length === 0 && !isLeft(unit)))) return [];
+    if (byOwner === undefined && (isHeld || (all.length === 0 && !isLeft(unit) && !isRefused(unit)))) return [];
     return sentencesOf(unit.text).flatMap((sentence): LeftText[] => {
       const own = byOwner === undefined ? all : (byOwner.get(sentence) ?? []);
       if (own.some(isPriced) || defaults.includes(sentence) || read.has(`${unit.id}\n${sentence}`)) return [];
+      // A section with an item that is not in the rating shows each of its sentences, and another section only the ones with a price.
+      if (own.length === 0 && !isLeft(unit) && !givesPrice(sentence)) return [];
       const words = own.length === 0 ? priceSigns(sentence) : otherNumbers(sentence, own.map(({ given }) => given));
       if (own.length === 0 ? saysNothing(sentence) : words.length === 0) return [];
       const marked = [...new Set(words)];
-      return [{ section: unit.sectionTitle, text: cleanOf(sentence), words: marked, cells: [], ...(marked.length === 0 ? { isPlain: true as const } : limitOf([...marked, ...limitWords(sentence)])) }];
+      return [{ section: unit.sectionTitle, text: cleanOf(sentence), words: marked, cells: [], ...(own.length === 0 && isRefused(unit) ? { note: unit.refusal } : {}), ...(marked.length === 0 ? { isPlain: true as const } : limitOf([...marked, ...limitWords(sentence)])) }];
     });
   });
   return { found, noItem };

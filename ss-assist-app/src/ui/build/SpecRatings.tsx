@@ -11,7 +11,8 @@ import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { WorkingLine } from "../parts/WorkingLine";
 import type { ReportUnsent } from "../useUnsent";
 import { RATING_READ_TEXT, readFailureText } from "./rating-read-text";
-import { RatingEditor, type RuleOfCell } from "./RatingEditor";
+import { RatingDecisions } from "./RatingDecisions";
+import { Absent, RatingEditor, type RuleOfCell } from "./RatingEditor";
 import { useRatingRead } from "./useRatingRead";
 import { useSameContent } from "./useRulesReview";
 
@@ -43,8 +44,8 @@ export function useSpecRatings({ sections, set, callSet, calls: { send, onCall, 
   const units = useMemo(() => (read === undefined ? [] : readUnits(read, set)), [read, set]);
   const job = useRatingEdits({ read: found, set, owner: sections, rules });
   // The example prices of the review change when the person only moves to another row. The bundle must not change then.
-  const { read: source, spec, places, open, notBuilt, noPrice, referCells, iptRate, notEqual, afterRenewal } = job.review;
-  const review = useSameContent(useMemo(() => ({ read: source, spec, places, open, notBuilt, noPrice, referCells, iptRate, notEqual, afterRenewal }), [source, spec, places, open, notBuilt, noPrice, referCells, iptRate, notEqual, afterRenewal]));
+  const { read: source, spec, places, open, agreed, notBuilt, noPrice, referCells, iptRate, notEqual, afterRenewal } = job.review;
+  const review = useSameContent(useMemo(() => ({ read: source, spec, places, open, agreed, notBuilt, noPrice, referCells, iptRate, notEqual, afterRenewal }), [source, spec, places, open, agreed, notBuilt, noPrice, referCells, iptRate, notEqual, afterRenewal]));
   const { settings } = job;
   const refused = useSameContent(useMemo(() => job.refused.map(({ label }) => label), [job.refused]));
   // This is the one call of ratingsPart.
@@ -136,6 +137,12 @@ export function SpecRatings({ ratings: { reading, units, job, withoutRatings }, 
         {!isDone ? "" : sent.length === 0 ? RATING_READ_TEXT.nothing : hasItems ? RATING_READ_TEXT.done(sent.length) : RATING_READ_TEXT.noItem}
       </p>
       {hasItems && <RatingEditor job={job} ruleOf={ruleOf} onUnsent={onUnsent} />}
+      {isDone && !hasItems && (
+        <>
+          <RatingDecisions job={job} goTo={() => {}} />
+          <Absent job={job} />
+        </>
+      )}
     </section>
   );
 }

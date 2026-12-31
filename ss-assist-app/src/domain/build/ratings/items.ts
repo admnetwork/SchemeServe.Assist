@@ -46,7 +46,7 @@ export type OpenWords = { reason: string; does: string };
 // words. note: what the rating does. isOther: the note also has the text about the other cases (normal-rate.ts).
 // table: a table that no item uses, with its rows that have an amount. text then has the words of Assist, and not of the specification.
 // isPlain: a sentence that no price uses, and that has no number and no word of a price.
-export type LeftText = { section: string; text: string; words: string[]; cells: number[]; isLimit?: true; note?: string; isOther?: true; isPlain?: true; table?: { rows: { unitId: string; text: string; amounts: number[]; hasPriceWord: boolean }[] }; notes?: { row: string; note: string; cells: number[] }[] };
+export type LeftText = { section: string; text: string; words: string[]; cells: number[]; isLimit?: true; note?: string; isOther?: true; isPlain?: true; table?: { unitIds: string[] }; notes?: { row: string; note: string; cells: number[] }[] };
 
 // label: the case that has the number. texts: what the specification says about the other cases.
 export type OtherCases = { label?: string; texts: string[] };
