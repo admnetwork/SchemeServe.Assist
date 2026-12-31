@@ -23,10 +23,10 @@ describe("readWords", () => {
   it("gives the answer and the comparison, negated for a condition that is false", () => {
     const item = condition("Get Answer", "Greater_Than", "1000000", { QuestionName: "SynthSI" });
     expect(wordsText(readWords(item, "false", { kind: "answer", value: "620000" }, NAMES))).toBe(
-      "The answer to “Buildings sum insured” is 620000, which is not over 1000000.",
+      "The answer to “Buildings sum insured” is 620000, which is not over 1,000,000.",
     );
     expect(wordsText(readWords(item, "true", { kind: "answer", value: "1200000" }, NAMES))).toBe(
-      "The answer to “Buildings sum insured” is 1200000, which is over 1000000.",
+      "The answer to “Buildings sum insured” is 1200000, which is over 1,000,000.",
     );
   });
 

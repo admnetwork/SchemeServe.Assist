@@ -96,7 +96,7 @@ describe("conditionWords", () => {
       condition("Get Multipage Child (by name)", { QuestionName: "SynthPremises", ColumnName: "SynthBuildingsSum", FormulaOne: "", ColumnIndex: "" }, "Greater_Than", "250000"),
       NAMES,
     );
-    expect(text(words)).toBe("The answer to “Buildings sum insured” in “Premises” is over 250000");
+    expect(text(words)).toBe("The answer to “Buildings sum insured” in “Premises” is over 250,000");
   });
 
   it("uses the column form name when the Published set has no text for the column", () => {
@@ -295,7 +295,7 @@ describe("ruleSummary", () => {
     const premises = condition("Get Multipage Child (by name)", { QuestionName: "SynthPremises", ColumnName: "SynthBuildingsSum" }, "Greater_Than", "250000");
     expect(
       text(ruleSummary(rule([premises, flatRoof()], [refer(), action("Include Endorsement", { EndorsementValue: "084A" })]), NAMES)),
-    ).toBe("Refers and adds endorsement 084A when the answer to “Buildings sum insured” in “Premises” is over 250000 and the answer to “Flat roof?” is Yes");
+    ).toBe("Refers and adds endorsement 084A when the answer to “Buildings sum insured” in “Premises” is over 250,000 and the answer to “Flat roof?” is Yes");
   });
 
   it("joins three actions with commas and and", () => {

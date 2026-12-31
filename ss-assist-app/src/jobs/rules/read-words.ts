@@ -4,7 +4,7 @@ import type { RuleCondition, RuleOperator } from "../../domain/rules/types";
 import { comparisonWords, conditionSubject, type QuestionTexts, type WordPart, type Words } from "../../domain/rules/words";
 
 // The case value that a condition read, in the record style of artboard R06:
-// "The answer to “Buildings sum insured” is 620000, which is not over 1000000."
+// "The answer to “Buildings sum insured” is 620000, which is not over 1,000,000."
 // The words come from fixed templates. The value is a "case" part, which the UI shows in mono.
 // The words stay in the trace only: never in storage, a Source record, or the conversation.
 

@@ -9,6 +9,7 @@ import { parseFormula } from "../formula/parse";
 import { readDateLimit } from "./date-limit";
 import { formulaWords, isSingle, isTest } from "./formula-words";
 import { meaningParameters } from "./hidden-test-value";
+import { withSeparators } from "./number-words";
 import type { Rule, RuleAction, RuleCondition, RuleOperator, RuleParameter } from "./types";
 
 // One part of the words.
@@ -26,6 +27,10 @@ export type QuestionTexts = ReadonlyMap<string, string>;
 
 const text = (value: string): WordPart => ({ kind: "text", text: value });
 const value = (value: string): WordPart => ({ kind: "value", text: value });
+
+// A value that is an amount: a limit, a cover, or a fee. An identifier, a code, and a text to match use value, because
+// a separator changes them.
+const amount = (raw: string): WordPart => value(withSeparators(raw));
 
 // The question text of a form name, or the form name as a name part.
 function question(name: string, names: QuestionTexts): WordPart {
@@ -73,10 +78,10 @@ function apply<T>(template: Template<T> | undefined, parameters: readonly RulePa
 const OPERATOR_PHRASES: Readonly<Record<RuleOperator, (v: string) => Words>> = {
   Equal_To: (v) => [text(" is "), value(v)],
   Not_Equal_To: (v) => [text(" is not "), value(v)],
-  Greater_Than: (v) => [text(" is over "), value(v)],
-  Greater_Than_Or_EqualTo: (v) => [text(" is "), value(v), text(" or over")],
-  Less_Than: (v) => [text(" is under "), value(v)],
-  Less_Than_Or_Equal_To: (v) => [text(" is "), value(v), text(" or under")],
+  Greater_Than: (v) => [text(" is over "), amount(v)],
+  Greater_Than_Or_EqualTo: (v) => [text(" is "), amount(v), text(" or over")],
+  Less_Than: (v) => [text(" is under "), amount(v)],
+  Less_Than_Or_Equal_To: (v) => [text(" is "), amount(v), text(" or under")],
   Contains: (v) => [text(" contains "), value(v)],
   Not_Contains: (v) => [text(" does not contain "), value(v)],
   Regular_Expression: (v) => [text(" matches the pattern "), value(v)],
@@ -90,9 +95,9 @@ const OPERATOR_PHRASES: Readonly<Record<RuleOperator, (v: string) => Words>> = {
 const NEGATED_PHRASES: Readonly<Record<RuleOperator, (v: string) => Words>> = {
   Equal_To: OPERATOR_PHRASES.Not_Equal_To,
   Not_Equal_To: OPERATOR_PHRASES.Equal_To,
-  Greater_Than: (v) => [text(" is not over "), value(v)],
+  Greater_Than: (v) => [text(" is not over "), amount(v)],
   Greater_Than_Or_EqualTo: OPERATOR_PHRASES.Less_Than,
-  Less_Than: (v) => [text(" is not under "), value(v)],
+  Less_Than: (v) => [text(" is not under "), amount(v)],
   Less_Than_Or_Equal_To: OPERATOR_PHRASES.Greater_Than,
   Contains: OPERATOR_PHRASES.Not_Contains,
   Not_Contains: OPERATOR_PHRASES.Contains,
@@ -309,7 +314,7 @@ function setTo(subject: Words, to: string | undefined): ActionPhrases | null {
 // "<lead><value>, question <question>". It states the stored values and gives the question no role.
 function storedValues(lead: string, stored: string | undefined, name: string | undefined, names: QuestionTexts): ActionPhrases | null {
   if (!stored || !name) return null;
-  const words = [text(lead), value(stored), text(", question "), question(name, names)];
+  const words = [text(lead), amount(stored), text(", question "), question(name, names)];
   return { full: words, short: words };
 }
 
