@@ -132,6 +132,10 @@ describe("a result with an exception that no question tests", () => {
     const at = TEXT.indexOf("the country");
     const one = (id: string, place: number) => ({ id, at: place }) as Suggestion;
     expect(suggestionsFor(review.item("the country"), [one("a", at), one("b", 0)])).toEqual(["a"]);
+    // Any rule of the suggestion counts, and one suggestion is there one time.
+    const both = { ...one("c", TEXT.indexOf("Decline a dog")), more: [{ at }, { at: at + 1 }] } as Suggestion;
+    expect(suggestionsFor(review.item("the country"), [both])).toEqual(["c"]);
+    expect(suggestionsFor(review.item("a dog"), [both])).toEqual(["c"]);
   });
 });
 
@@ -792,12 +796,24 @@ describe("the counts", () => {
     ]),
     ...[["5", "9"], ["5"]].flatMap(([low, high]) => refer(name, "VetYN", { anyOf: [[test("Dogs", "more-than", low!), ...(high === undefined ? [] : [test("Dogs", "at-most", high)])]], authorityLevel: null })),
   ];
+  // Rules with a question that only the person can answer: a number that the model did not give, and a trigger that names no endorsement.
+  // Two rules can be the same with and without the question.
+  const asks = (name: string): GivenResult[] => [
+    refer(name, "Dogs", { quote: `${name} over 5 dogs`, anyOf: [[test("Dogs", "more-than")]] }),
+    refer(name, "Dogs", { quote: `${name} over 5 dogs`, anyOf: [[test("Dogs", "more-than")]], untested: "An agreement", untestedKinds: ["exception"] }),
+    refer(name, "Dogs", { anyOf: [[test("Dogs", "more-than", "5")]] }),
+    decline(name, "Dogs", { quote: `${name} over 5 dogs`, anyOf: [[test("Dogs", "more-than")]] }),
+    ...[null, null, "K-01", "K-02"].flatMap((endorsement) => ["AlarmYN", "VetYN"].map((question) => given(name, { kind: "endorsement-trigger", anyOf: [[test(question, "is", "No")]], reason: null, authorityLevel: null, endorsement }))),
+    adds(name, "", { endorsement: null, untested: "An agreement", untestedKinds: ["exception"] }),
+    adds(name, "", { endorsement: null, untested: "It has no name.", untestedKinds: ["remark"] }),
+  ];
+  const ASKS = `${listSpec(...starts.map((name) => `${name} rule over 5 dogs`))}\n## 2. Endorsements\n\n| Ref | Title | Wording |\n| --- | --- | --- |\n| K-01 | Turf | Turf is not covered. |\n| K-02 | Tin | Tin is not covered. |\n`;
   const seeds = (pick: string, length: number) => Array.from({ length }, (_, index) => [pick, index + 1] as const);
 
-  it.each([...seeds("all", 30), ...seeds("close", 100), ...seeds("inside", 100), ...seeds("grouped", 100)])("add up to the units, and no choice goes away, after each random action, with %s results and seed %i", (kind, seed) => {
+  it.each([...seeds("all", 30), ...seeds("close", 100), ...seeds("inside", 100), ...seeds("grouped", 100), ...seeds("asks", 20)])("add up to the units, and no choice goes away, after each random action, with %s results and seed %i", (kind, seed) => {
     const { next, pick } = randomOf(seed);
     const isClose = kind === "close" || kind === "inside";
-    const [results, names, text] = isClose ? [kind === "close" ? close : inside, starts.slice(0, 4), listSpec("A rule", "B rule", "C rule", "D rule")] : [kind === "all" ? pool : grouped, starts, TEXT];
+    const [results, names, text] = isClose ? [kind === "close" ? close : inside, starts.slice(0, 4), listSpec("A rule", "B rule", "C rule", "D rule")] : kind === "asks" ? [asks, starts, ASKS] : [kind === "all" ? pool : grouped, starts, TEXT];
     const replies = (): Replies => Object.fromEntries(names.map((name) => [`- ${name}`, !isClose && next() < 0.1 ? null : Array.from({ length: isClose ? 1 : Math.floor(next() * 4) }, () => pick(results(`${name} rule`)))]));
     const review = open(text, replies());
     const total = review.now().units.length;
@@ -861,6 +877,19 @@ describe("the counts", () => {
     // The last decision about the source, or about a result of its unit that came in its place and is not there now.
     const isLastOut = (key: string, unitId: string, present: ReadonlySet<string>) =>
       decisions.filter((one) => one.key === key || (one.unitId === unitId && !one.there.has(key) && !present.has(one.key))).at(-1)?.isOut ?? false;
+    // The endorsement that the person chose for a source, and the sources that the person accepted, and thus their number too.
+    const named = new Map<string, string>();
+    const agreed = new Set<string>();
+    const checkAsks = (step: string) => {
+      for (const { state, can, open: reasons, sources, rule: own } of review.now().items) {
+        const deciding = sources.filter(({ decides }) => decides);
+        if (can.endorsement && state !== "left-out" && !reasons.includes("endorsement")) expect(deciding.filter(({ key }) => !named.has(key)).map(({ key }) => key), `an endorsement that nobody chose after ${step}`).toEqual([]);
+        if (state !== "built") continue;
+        if (can.endorsement) expect(new Set(deciding.map(({ key }) => named.get(key))), `the endorsement after ${step}`).toEqual(new Set([own!.result.endorsement]));
+        if (deciding.length > 0 && deciding.every(({ proposed }) => proposed !== null)) expect(deciding.filter(({ key }) => !agreed.has(key)).map(({ key }) => key), `a number that nobody accepted after ${step}`).toEqual([]);
+      }
+    };
+    checkAsks("start");
     const settle = (keys: readonly string[]) => keys.forEach((key) => (out.delete(key), asked.delete(key)));
     const checkChoices = (step: string) => {
       const { items } = review.now();
@@ -881,9 +910,9 @@ describe("the counts", () => {
     checkChoices("start");
     for (let step = 0; step < 25; step += 1) {
       const { items, pairs } = review.now();
-      const action = pick(["accept", "leave-out", "leave-out", "set-back", "level", "insurer", "divide", "join", "pair", "pair", "again", "again", "set", ...(kind === "grouped" ? ["group", "group", "group", "group"] : [])]);
+      const action = pick(["accept", "leave-out", "leave-out", "set-back", "level", "insurer", "divide", "join", "pair", "pair", "again", "again", "set", ...(kind === "grouped" ? ["group", "group", "group", "group"] : []), ...(kind === "asks" ? ["endorsement", "endorsement", "endorsement", "number", "number", "group", "set-back"] : [])]);
       // An action that needs a special item gets one, when there is one.
-      const able = items.filter(({ can }) => (action === "divide" ? can.divide : action === "join" ? can.join : action === "level" ? can.level : true));
+      const able = items.filter(({ can, open: reasons }) => (action === "divide" ? can.divide : action === "join" ? can.join : action === "level" ? can.level : action === "endorsement" ? can.endorsement : action === "number" ? reasons.includes("number") : true));
       const item = items.length === 0 ? undefined : pick(able.length > 0 ? able : items);
       const id = item?.id ?? "";
       const pair = pairs.length === 0 ? undefined : pick(pairs);
@@ -897,13 +926,30 @@ describe("the counts", () => {
           review.act({ do: "accept", ids: [id] });
           if (!item?.can.accept) return;
           settle(keysOf(item));
+          keysOf(item).forEach((key) => agreed.add(key));
           record(item, items, false);
+        },
+        number: () => {
+          run.accept!();
+          // The number needs no other action. The other questions of the item stay.
+          if (item?.open.includes("number")) expect(review.now().items.find((one) => one.id === id)?.open ?? []).not.toContain("number");
+        },
+        endorsement: () => {
+          const now = () => JSON.stringify(review.now().items.map((one) => [one.id, one.state, one.open, one.choice]));
+          const before = now();
+          // An endorsement that is not there, or that the person left out, is no choice.
+          const identifier = pick(["K-01", "K-02", "K-99"]);
+          review.act({ do: "endorsement", id, identifier });
+          if (!item?.can.endorsement || !item.endorsementChoices.includes(identifier)) return expect(now() === before).toBe(true);
+          keysOf(item).forEach((key) => named.set(key, identifier));
+          saw(keysOf(item));
+          expect(review.now().items.find((one) => one.id === id)?.open ?? []).not.toContain("endorsement");
         },
         "leave-out": () => {
           review.act({ do: "leave-out", ids: [id] });
           if (!item?.can.leaveOut) return;
           settle(keysOf(item));
-          keysOf(item).forEach((key) => why(key).add("own"));
+          keysOf(item).forEach((key) => (agreed.delete(key), why(key).add("own")));
           record(item, items, true);
         },
         "set-back": () => {
@@ -913,7 +959,9 @@ describe("the counts", () => {
             for (const reasons of out.values()) reasons.delete(one.id);
             decisions = decisions.filter(({ pairId }) => pairId !== one.id);
           }
+          keysOf(item).forEach((key) => named.delete(key));
           if (item === undefined || item.open.includes("changed")) return;
+          keysOf(item).forEach((key) => agreed.delete(key));
           settle(keysOf(item));
           decisions = decisions.filter(({ key }) => !keysOf(item).includes(key));
         },
@@ -947,6 +995,7 @@ describe("the counts", () => {
             const others = pairs.filter(({ id: other, chosen, itemIds }) => other !== pair.id && itemIds.includes(side) && chosen !== null && chosen !== "both" && chosen !== side).map((one) => one.id);
             settle(keys);
             const isLost = keep !== "both" && keep !== side;
+            if (isLost) keys.forEach((key) => agreed.delete(key));
             for (const key of keys) for (const reason of [...others, ...(isLost ? [pair.id] : [])]) why(key).add(reason);
             record(items.find((one) => one.id === side)!, items, isLost, pair.id);
           }
@@ -971,6 +1020,7 @@ describe("the counts", () => {
               record(one, items, false, memberId);
             } else if (choice === "build-all" ? one.can.accept : one.can.leaveOut) {
               settle(keysOf(one));
+              keysOf(one).forEach((key) => (choice === "build-all" ? agreed.add(key) : agreed.delete(key)));
               if (choice === "leave-out-all") keysOf(one).forEach((key) => why(key).add("own"));
               record(one, items, choice === "leave-out-all");
             }
@@ -987,6 +1037,7 @@ describe("the counts", () => {
       check();
       checkGroups();
       checkChoices(`step ${step}, ${action}`);
+      checkAsks(`step ${step}, ${action}`);
     }
   });
 });

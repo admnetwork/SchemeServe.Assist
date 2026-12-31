@@ -234,7 +234,9 @@ The reply has a new field, `untestedKinds`. Code cannot see from the structure i
 | `default` | Triggers that need only the acceptance of a declared answer | No question. The person can change it |
 
 - The default uses the row "Endorsements that say accepted" of the slice specification. That row names HMO, listed building, and building works. Code uses the default for each trigger with only the kind `acceptance`.
-- A rule with a missing question joins a group only through `suggestionIds`. With no link, it is a single question. A suggestion has one place in the specification, so the country rules have no link today.
+- A rule with a missing question joins a group only through `suggestionIds`. With no link, it is a single question. A suggestion has the place of each rule that needs it (`placesOf` in `spec-suggest.ts`), and a rule in any of these places has the link.
+- Two parts of the specification can give the same question. Code joins their places when the text, the table, the type, and the answers agree. When they do not agree, code keeps both suggestions, and the person compares them.
+- **The country.** A rule cannot test a postcode. So when a rule needs the country and the set has only a postcode, the build can suggest a question for the country. The person accepts it or not. The report of E4 still does not count the country as a missing question (Nic, 2026-12-24). No run of the model proves yet that it makes this suggestion.
 - A `doubt`, a text with no kind, and an item with `changed`, `missing`, `number`, or `endorsement` are single questions.
 - The kind `all-rows` is for a text about all rows of a table. The conditions match one row, so the rule also applies when only some rows match. Core has no condition that counts the rows with an answer. The group is `partly-tested`.
 - A trigger can name no endorsement. When each of its cases is inside the trigger of exactly one endorsement, it goes under that item. Otherwise the person chooses the endorsement.
@@ -307,7 +309,7 @@ Notes from Task 6:
 Notes from Task 8a:
 
 - Give the hook the set with the accepted suggestions, `suggest` and `accept` of `useSpecBuild`, and the added questions of its result.
-- `suggestionIds` of an item has the suggestions whose words are in its unit. When it is empty, let the person choose from the full list.
+- `suggestionIds` of an item has the suggestions with a rule in its unit. Show each place of the suggestion (`placesOf`), so that the person sees which rules one question is for. When it is empty, let the person choose from the full list.
 - `PictureNote` in `SpecPictures.tsx` and `pagesOfSection` in `review-signs.ts` have the same test. Let the view use one of them.
 - For a pair, show both rules in words and one decision.
 - Show a source with `isCovered` as a narrower rule that the item includes. It has its own `words`, `reason`, and `authorityLevel`. `divide(id, sourceId)` makes an item of it, and `divide(id)` takes out all of them. `join` puts it back.

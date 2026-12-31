@@ -18,7 +18,7 @@ import { useRuleMatch, type RuleMatchState } from "./useRuleMatch";
 // - accepted: the ids of the accepted ones. added: the ones that are in the set, with their names there.
 // - canAccept: false while the calls of the build run.
 export type SuggestedQuestions = {
-  suggestions: readonly Pick<Suggestion, "id" | "at">[];
+  suggestions: readonly Pick<Suggestion, "id" | "at" | "more">[];
   accepted: readonly string[];
   added: readonly Pick<AcceptedQuestion, "id" | "name">[];
   canAccept: boolean;
@@ -34,7 +34,7 @@ type State = { sections: Options["sections"]; choices: ReviewChoices; asks: read
 
 export type RulesReview = Omit<Review, "items"> & {
   match: RuleMatchState;
-  // In the order of the list. suggestionIds has the suggested questions whose words are in a unit of the item.
+  // In the order of the list. suggestionIds has the suggested questions with a rule in a unit of the item.
   items: (ReviewItem & { suggestionIds: string[] })[];
   // The ids of the referrals with no authority level, for one choice for all of them.
   noLevel: string[];

@@ -1,6 +1,6 @@
 import { MAX_FAILED_CALLS } from "../../domain/build/spec-correct-loop";
-import { useId, useMemo } from "react";
-import { NO_CALL, isCurrent, isLastRun, likeFinder, type DroppedSuggestion, type Suggestion, type SuggestFailure, type SuggestState, type WhyNot, type WithAccepted } from "../../domain/build/spec-suggest";
+import { Fragment, useId, useMemo } from "react";
+import { NO_CALL, isCurrent, isLastRun, likeFinder, placesOf, type DroppedSuggestion, type Suggestion, type SuggestFailure, type SuggestState, type WhyNot, type WithAccepted } from "../../domain/build/spec-suggest";
 import type { Marked } from "../../domain/build/spec-rule-text";
 import { MAX_OPTION_CHARS } from "../../domain/build/spec-texts";
 import type { SpecSection } from "../../domain/build/spec-sections";
@@ -40,6 +40,8 @@ export const SUGGEST_TEXT = {
   again: "Try again to find missing questions",
   check: "Another section can change a rule. Check the specification when you are not sure.",
   from: (section: string) => `From the specification, section "${section}":`,
+  count: (count: number) => `${count} rules of the specification need this answer.`,
+  unused: (quote: string) => `Assist found no rule for these words of the model: "${quote}"`,
   whole: "the whole section",
   accept: "Accept",
   undo: "Undo",
@@ -56,12 +58,12 @@ export const SUGGEST_TEXT = {
   why: {
     quote: "The specification does not have the words that the model quoted.",
     "short-quote": "One word does not show which rule needs the question.",
+    "no-quote": "The model did not name a rule that needs the question.",
     type: "Assist does not add a question with this type of answer.",
     options: "A list needs two or more answers.",
     "long-option": `An answer of the list has more than ${MAX_OPTION_CHARS} characters.`,
     table: "The build does not have the table of the question.",
     asked: "The build asks this question already.",
-    repeated: "Another suggestion asks the same.",
     refused: "SchemeServe does not accept the question.",
   } satisfies Record<WhyNot, string>,
 } as const;
@@ -112,7 +114,8 @@ export function SpecSuggestions({ suggest = NO_CALL, built, isPart, suggested, s
   const like = useMemo(() => likeFinder(set), [set]);
   // The question of the build that each suggestion can repeat.
   const likes = useMemo(() => new Map(suggestions.map((one) => [one.id, [like(one, suggested.added.find((item) => item.id === one.id)?.name) ?? []].flat()])), [suggestions, like, suggested]);
-  const isAdded = (text: string) => suggested.added.some((item) => item.text === text);
+  // Two suggestions can have the same words and other answers.
+  const isAdded = (text: string, own: string) => suggested.added.some((item) => item.text === text && item.id !== own);
   const hasResults = suggestions.length + dropped.length + notes.length + droppedNotes > 0;
   return (
     <section className="export-card" aria-labelledby={id}>
@@ -146,12 +149,12 @@ export function SpecSuggestions({ suggest = NO_CALL, built, isPart, suggested, s
                 <SuggestionRow
                   key={one.id}
                   suggestion={one}
-                  sectionTitle={sections.find((section) => section.id === one.sectionId)?.title ?? ""}
+                  titleOf={(sectionId) => sections.find((section) => section.id === sectionId)?.title ?? ""}
                   place={placeText(one, set, suggested.added.find((item) => item.id === one.id)?.page ?? one.page)}
                   isAccepted={isAccepted}
                   notAdded={suggested.notAdded.find((item) => item.id === one.id)}
-                  asked={[...new Set([...(likes.get(one.id) ?? []), ...one.near.filter(isAdded)])]}
-                  near={one.near.filter((text) => !isAdded(text))}
+                  asked={[...new Set([...(likes.get(one.id) ?? []), ...one.near.filter((text) => isAdded(text, one.id))])]}
+                  near={one.near.filter((text) => !isAdded(text, one.id))}
                   off={off}
                   onChange={() => (isAccepted ? onUndo : onAccept)(one.id)}
                 />
@@ -196,10 +199,12 @@ const MarkedText = ({ text, mark }: Marked) => (
   </>
 );
 
-type RowProps = { suggestion: Suggestion; sectionTitle: string; place: string; isAccepted: boolean; notAdded: WithAccepted["notAdded"][number] | undefined; asked: readonly string[]; near: readonly string[]; off: boolean; onChange: () => void };
+type RowProps = { suggestion: Suggestion; titleOf: (sectionId: string) => string; place: string; isAccepted: boolean; notAdded: WithAccepted["notAdded"][number] | undefined; asked: readonly string[]; near: readonly string[]; off: boolean; onChange: () => void };
 
 // Accept and Undo are one button with two labels, so the focus stays on it.
-function SuggestionRow({ suggestion: { text, quote, mark, whole, type, options, reason }, sectionTitle, place, isAccepted, notAdded, asked, near, off, onChange }: RowProps) {
+function SuggestionRow({ suggestion, titleOf, place, isAccepted, notAdded, asked, near, off, onChange }: RowProps) {
+  const { text, type, options, reason, unused = [] } = suggestion;
+  const places = placesOf(suggestion);
   const action = isAccepted ? SUGGEST_TEXT.undo : SUGGEST_TEXT.accept;
   const isIn = isAccepted && notAdded === undefined;
   return (
@@ -208,17 +213,27 @@ function SuggestionRow({ suggestion: { text, quote, mark, whole, type, options, 
         <span className="mapping-row__name">{text}</span>
         <span className={`mapping-pill mapping-pill--${isIn ? "matched" : "choice"}`}>{isIn ? SUGGEST_TEXT.accepted : SUGGEST_TEXT.open}</span>
       </div>
-      <p className="compare__note">{SUGGEST_TEXT.from(sectionTitle)}</p>
-      <blockquote className="evidence-item__quote">
-        <MarkedText text={quote} mark={mark} />
-      </blockquote>
-      <Disclosure label={SUGGEST_TEXT.whole} of={text} verb="Read">
-        {() => (
-          <p className="spec-text">
-            <MarkedText {...whole} />
-          </p>
-        )}
-      </Disclosure>
+      {places.length > 1 && <p className="compare__note">{SUGGEST_TEXT.count(places.length)}</p>}
+      {places.map(({ quote, mark, whole, sectionId, at }, index) => (
+        <Fragment key={at}>
+          <p className="compare__note">{SUGGEST_TEXT.from(titleOf(sectionId))}</p>
+          <blockquote className="evidence-item__quote">
+            <MarkedText text={quote} mark={mark} />
+          </blockquote>
+          <Disclosure label={SUGGEST_TEXT.whole} of={places.length === 1 ? text : `${text}, rule ${index + 1}, section "${titleOf(sectionId)}"`} verb="Read">
+            {() => (
+              <p className="spec-text">
+                <MarkedText {...whole} />
+              </p>
+            )}
+          </Disclosure>
+        </Fragment>
+      ))}
+      {unused.map((words) => (
+        <p key={words} className="compare__note">
+          {SUGGEST_TEXT.unused(words)}
+        </p>
+      ))}
       <AssistSays text={reason} />
       <p className="compare__note">{`Answer: ${typeWords(type)}${options.length === 0 ? "" : ` with ${options.join(", ")}`}. Place: ${place}. The question is optional.`}</p>
       {notAdded === undefined &&
