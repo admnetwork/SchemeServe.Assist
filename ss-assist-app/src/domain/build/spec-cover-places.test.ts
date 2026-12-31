@@ -30,7 +30,7 @@ describe("coverPlaces", () => {
     ["an excess in another column", "| Cover | Excess | Applies |\n| --- | --- | --- |\n| Hull | 500 | per boat |\n| Trailer | 100 | per policy |"],
     ["a limit in another column", "| Cover | Limit | Per |\n| --- | --- | --- |\n| Hull | 500 | each boat |\n| Trailer | 100 | the policy |"],
     ["an excess, two sentences before the table", "The excess applies as follows. See the table.\n\n| Cover | Applies |\n| --- | --- |\n| Hull | per boat |\n| Trailer | per policy |"],
-    ["another first column", "| Excess | Asked for |\n| --- | --- |\n| Hull | per boat |\n| Trailer | the policy |"],
+    ["another first column", "| Excess | Chosen for |\n| --- | --- |\n| Hull | per boat |\n| Trailer | the policy |"],
     ["an excess, by the words before the table", "The excess applies like this:\n\n| Cover | Applies |\n| --- | --- |\n| Hull | per boat |\n| Trailer | per policy |"],
     ["a column with other values", "| Cover | Price |\n| --- | --- |\n| Hull | each boat |\n| Trailer | 20 per cent |"],
     ["only the policy", "| Cover | Arranged for |\n| --- | --- |\n| Hull | the policy |\n| Trailer | the policy |"],
@@ -40,11 +40,11 @@ describe("coverPlaces", () => {
     expect(coverPlaces(spec(places))).toEqual([]);
   });
 
-  it.each(["Refund", "Levy", "Surcharge", "Sublimit", "Retention", "Valuation", "Invoice", "Keys held", "Applies to", "Applies", "Per", "Level", "Basis", "Excess taken for", "Paid for"])("reads nothing under the heading %s", (heading) => {
+  it.each(["Refund", "Levy", "Surcharge", "Sublimit", "Retention", "Valuation", "Invoice", "Keys held", "Applies to", "Applies", "Per", "Level", "Basis", "Excess taken for", "Paid for", "Asked for", "Given for", "Cover is asked for"])("reads nothing under the heading %s", (heading) => {
     expect(coverPlaces(spec(`| Cover | ${heading} |\n| --- | --- |\n| Hull | each boat |\n| Trailer | the policy |`))).toEqual([]);
   });
 
-  it.each(["Taken for", "Arranged for", "Chosen for", "Cover is for", "Covers are arranged for", "Insured for", "Bought for", "Asked for", "Given for", "Cover taken for", "It is chosen for:"])("reads the places under the heading %s", (heading) => {
+  it.each(["Taken for", "Arranged for", "Chosen for", "Cover is for", "Covers are arranged for", "Insured for", "Bought for", "Cover taken for", "It is chosen for:"])("reads the places under the heading %s", (heading) => {
     expect(coverPlaces(spec(`| Cover | Limit | Price | ${heading} |\n| --- | --- | --- | --- |\n| Hull | 500 | 20 | each boat |\n| Trailer | 100 | 10 | the policy |`))).toMatchObject([{ cover: "Hull", noun: "boat" }, { cover: "Trailer", noun: null }]);
   });
 
@@ -58,7 +58,7 @@ describe("coverPlaces", () => {
   });
 
   it("gives no place to a cover with different places in two tables", () => {
-    const other = "| Cover | Asked for |\n| --- | --- |\n| Hull cover | the policy |\n| Trailer | each boat |";
+    const other = "| Cover | Chosen for |\n| --- | --- |\n| Hull cover | the policy |\n| Trailer | each boat |";
     expect(coverPlaces(spec(`${PLACES}\n\nAlso:\n\n${other}`)).map(({ cover }) => cover)).toEqual(["Trailer", "Crew liability"]);
   });
 });

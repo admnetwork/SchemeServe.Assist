@@ -764,10 +764,10 @@ describe("eval worker, POST /e4", () => {
 
 // The browser gives the same data to these calls (spec-calls.ts and useSpecBuild.ts).
 it("gives the section call and the correction call the row of the cover and the part that the section names", () => {
-  const text = `1. Boats\nSteel or timber.\n2. Places\n| Cover | Asked for |\n| --- | --- |\n| Hull | each boat |\n| Crew | the policy |\n\n3. Hull\nUse the list in section 1.\n${rows("K1 | Hull name | Text | Yes | ", "K2 | Hull colour | Text | Yes | ")}`;
+  const text = `1. Boats\nSteel or timber.\n2. Places\n| Cover | Chosen for |\n| --- | --- |\n| Hull | each boat |\n| Crew | the policy |\n\n3. Hull\nUse the list in section 1.\n${rows("K1 | Hull name | Text | Yes | ", "K2 | Hull colour | Text | Yes | ")}`;
   const own = { ...input, sections: specSections(text) };
   const plan: SpecPlan = { pages: [{ title: "Client Details", sectionIds: ["section-3"] }], notUsed: ["section-1", "section-2"].map((sectionId) => ({ sectionId, reason: "It asks nothing." })) };
-  const given = { general: ["| Cover | Asked for |\n| Hull | each boat |"], references: [{ title: "1. Boats", text: "1. Boats\nSteel or timber.\n" }] };
+  const given = { general: ["| Cover | Chosen for |\n| Hull | each boat |"], references: [{ title: "1. Boats", text: "1. Boats\nSteel or timber.\n" }] };
   expect(sectionBody(plan, "page-1~section-3", [], own)).toMatchObject(given);
   const line = { caseId: "page-1~section-3", value: { operations: [addQuestion("Page1", "HullName", "Text", "Hull name")], conditions: [], notBuilt: null } } as unknown as E1Line;
   expect(nextCorrection(plan, [line], own, () => true)?.body).toMatchObject(given);

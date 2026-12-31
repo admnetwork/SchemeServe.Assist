@@ -20,7 +20,7 @@ import { contentWords, plainWords } from "./spec-texts";
 export type CoverPlace = { cover: string; heading: string; words: string; noun: string | null; sectionId: string; row: string; short: string };
 
 const COVERS = /^(?:(?:the|our|optional) )?(?:name of (?:the )?)?(?:covers?|insurances?)$/;
-const PLACE_OF_COVER = /^(?:(?:the )?(?:covers?|insurance|it) (?:(?:is|are) )?(?:(?:taken|chosen|selected|arranged|insured|bought|asked|given) )?|(?:taken|chosen|selected|arranged|insured|bought|asked|given) )for$/;
+const PLACE_OF_COVER = /^(?:(?:the )?(?:covers?|insurance|it) (?:(?:is|are) )?(?:(?:taken|chosen|selected|arranged|insured|bought) )?|(?:taken|chosen|selected|arranged|insured|bought) )for$/;
 const EACH_ITEM = /^(?:(?:for|in|at|on|to) )?(?:(?:each|every)(?: one)?(?: of(?: (?:the|our|your|their))?)?|per) (\w+)$/;
 const THE_POLICY = /^(?:(?:for|on|to|per) )?(?:(?:the|a|each|one) )?(?:whole |entire )?policy$/;
 const LINE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/;

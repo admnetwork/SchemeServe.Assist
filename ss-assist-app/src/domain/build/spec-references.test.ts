@@ -78,11 +78,18 @@ describe("referencesOf", () => {
       "Spare parts 1.2",
       "Parts 1.5 and labour 2.5",
       "Section 3 says who is crew.",
+      "Complete the proposal form in section 3.",
+      "Is any boat registered in section 1?",
+      "The letter from the insurer: see section 3.",
+      "Send an email as in section 3.",
+      "The lease says so in section 1.2",
+      "Does the policy wording follow section 1.2?",
+      "The lease has a list in 1.2.",
     ])("finds nothing in: %s", (text) => {
       expect(titlesOf(text)).toEqual([]);
     });
 
-    it.each(["For the crew, see section 3.", "The crew is in section 3.", "Use the list in section 3 for each boat.", "The table at paragraph 3 has them.", "The crew of section 3 below.", "The crew, as in clause 3.", "As per section 3.", "The policy is for a year. The crew is in section 3."])("reads: %s", (text) => {
+    it.each(["For the crew, see section 3.", "For the crew, refer to section 3.", "The crew is in section 3.", "Use the list in section 3 for each boat.", "The table at paragraph 3 has them.", "The crew of section 3 below.", "The crew, as in clause 3.", "As per section 3.", "The policy is for a year. The crew is in section 3."])("reads: %s", (text) => {
       expect(titlesOf(text)).toEqual(["3. Crew"]);
     });
 

@@ -244,7 +244,7 @@ it("asks one time for the questions of the rules that need a fact, and takes a q
 });
 
 it("gives the correction call the row of the cover and the part that the section names", async () => {
-  const text = `1. Boats\nSteel or timber.\n2. Places\n| Cover | Asked for |\n| --- | --- |\n| Hull | each boat |\n| Crew | the policy |\n\n3. Hull\nUse the list in section 1.\n${rows("K1 | Hull name | Text | Yes | ", "K2 | Hull colour | Text | Yes | ")}`;
+  const text = `1. Boats\nSteel or timber.\n2. Places\n| Cover | Chosen for |\n| --- | --- |\n| Hull | each boat |\n| Crew | the policy |\n\n3. Hull\nUse the list in section 1.\n${rows("K1 | Hull name | Text | Yes | ", "K2 | Hull colour | Text | Yes | ")}`;
   const source: SpecSource = { file: "synth.txt", read: { ok: true, kind: "text", text, sections: specSections(text), startOnly: false, unread: [] } };
   const api = specAct({
     plan: () => planReply({ pages: [{ title: "Boats", sectionIds: ["section-3"] }], notUsed: ["section-1", "section-2"].map((sectionId) => ({ sectionId, reason: "It asks nothing." })) }),
@@ -256,5 +256,5 @@ it("gives the correction call the row of the cover and the part that the section
   act(() => hook.result.current.confirm());
   await waitFor(() => expect(api.bodies("build-correct").length).toBeGreaterThan(0));
   await waitFor(() => expect(hook.result.current.work).toBeUndefined());
-  expect(api.bodies("build-correct")[0]).toMatchObject({ general: ["| Cover | Asked for |\n| Hull | each boat |"], references: [{ title: "1. Boats", text: "1. Boats\nSteel or timber.\n" }] });
+  expect(api.bodies("build-correct")[0]).toMatchObject({ general: ["| Cover | Chosen for |\n| Hull | each boat |"], references: [{ title: "1. Boats", text: "1. Boats\nSteel or timber.\n" }] });
 });

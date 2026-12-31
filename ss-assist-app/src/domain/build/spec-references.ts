@@ -6,12 +6,12 @@ import { headingText, linesOf, ownTitle, type SpecSection } from "./spec-section
 //
 // A missed reference only leaves the call as it was, and a false one gives it the wrong text. So a number is a reference only when a section of the
 // specification has it, and when the words around it clearly name a place:
-// - A whole number, such as "section 3" or "part 3", only when the text points at it: after "see", "in", "as", "as per", or "the table at", or before
-//   "below" or "above". The next words must not make it a name, such as "section 8 notice". The sentence must not speak of another document, such as
-//   an Act or a policy.
-// - "section 1.1", "sections 1.1 and 1.2". A part of another document, such as "section 1.1 of the Act", is no reference.
+// - A whole number, such as "section 3" or "part 3", only when the text points at it: after "see", "refer to", "in", "as", "as per", or "the table at", or before
+//   "below" or "above". The next words must not make it a name, such as "section 8 notice".
+// - "section 1.1", "sections 1.1 and 1.2".
 // - A number with a dot directly after a word for a place in a text, or after that word and "in" or "at": "table 1.1", "the list in 1.1", "the
 //   list (1.1)". Also after "see" at the start of a clause, "as per", and the section sign. "Parts" can be goods, so "part 1.1" is no reference.
+// The sentence must not speak of another document, such as an Act, a policy, or a letter.
 // A number with a dot after only "in", "at", "from", "under", or "to" can be an amount or a date, so it is no reference.
 // "Part 3" is the text under the heading "Part 3", when the specification has such headings. In each other case it is section 3 with the
 // sections under it.
@@ -57,10 +57,10 @@ const OF_ANOTHER = [
 ];
 const AFTER_ANOTHER = new RegExp(String.raw`\b${DOCUMENT}(?:['’]s)?(?:\s+\d{4})?[\s,(]*$`, "i");
 // The words that point at a whole number. "See part 3 or part 1" points at both.
-const POINTS_AT = new RegExp(String.raw`\b(?:see(?:\s+also)?|in|as(?:\s+per)?|(?:lists?|tables?)\s+at)\s+(?:(?:section|part|chapter|clause|paragraph)s?\s+${NUMBER}${JOIN})*$`, "i");
+const POINTS_AT = new RegExp(String.raw`\b(?:see(?:\s+also)?|refer\s+to|in|as(?:\s+per)?|(?:lists?|tables?)\s+at)\s+(?:(?:section|part|chapter|clause|paragraph)s?\s+${NUMBER}${JOIN})*$`, "i");
 const NEAR = /^[ \t]+(?:below|above)\b/i;
 // A sentence that speaks of another document. A new line starts a sentence only in a list or a table.
-const SPEAKS_OF_ANOTHER = new RegExp(String.raw`\b(?:${DOCUMENT}|wordings|clauses|notices?|leases?|statutes?|law)\b|\bschedule\s+\d`, "i");
+const SPEAKS_OF_ANOTHER = new RegExp(String.raw`\b(?:${DOCUMENT}|wordings|clauses|notices?|leases?|statutes?|law|proposal\s+forms?|registers?|registered|letters?|e-?mails?)\b|\bschedule\s+\d`, "i");
 const SENTENCE_END = /[.!?]["”’)]?\s|\n\s*(?:\n|[|*•-]|\d+[.)]\s)/g;
 const sentenceAt = (text: string, at: number): string => {
   const ends = [...text.matchAll(SENTENCE_END)].map((found) => found.index + found[0].length);
@@ -136,7 +136,7 @@ function mentionsIn(text: string, sections: readonly SpecSection[]): Mention[] {
     const rest = text.slice(end);
     return AFTER.test(rest) || titles.some((title) => TITLE_NUMBER.exec(title)?.[1] === number && rest.trimStart().startsWith(title.replace(TITLE_NUMBER, "").trim()));
   };
-  const isOther = (at: number, end: number) => OF_ANOTHER.some((words) => words.test(text.slice(end, end + 200))) || AFTER_ANOTHER.test(text.slice(Math.max(0, at - 60), at));
+  const isOther = (at: number, end: number) => SPEAKS_OF_ANOTHER.test(sentenceAt(text, at)) || OF_ANOTHER.some((words) => words.test(text.slice(end, end + 200))) || AFTER_ANOTHER.test(text.slice(Math.max(0, at - 60), at));
   const worded = [...text.matchAll(WORDED)].flatMap((found): Mention[] => {
     const [whole, word, plural, list] = found as unknown as [string, string, string, string];
     const end = found.index + whole.length;
@@ -147,7 +147,7 @@ function mentionsIn(text: string, sections: readonly SpecSection[]): Mention[] {
     const isAll = endsWell(list, end) || (!isWhole && plural !== "");
     if (isWhole) {
       const isPointedAt = POINTS_AT.test(text.slice(Math.max(0, found.index - 100), found.index)) || NEAR.test(text.slice(end));
-      if (!isPointedAt || SPEAKS_OF_ANOTHER.test(sentenceAt(text, found.index)) || (!isAll && !endsWell(first, end - list.length + first.length))) return [];
+      if (!isPointedAt || (!isAll && !endsWell(first, end - list.length + first.length))) return [];
     }
     return [{ at: found.index, word: word.toLowerCase(), list: isAll ? list : first }];
   });
