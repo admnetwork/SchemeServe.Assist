@@ -119,6 +119,9 @@ describe("a column that Core would check in an empty list", () => {
     expect(made.reasons).toEqual([]);
     // A rule for "No" does not start for an empty answer.
     expect(run({ ...given, rules: [guard] }).reasons).toHaveLength(1);
+    // A price can also read "No", so an empty answer can lose a part of the price.
+    const priced: PricedQuestions = new Map([["Yard_NightGuardYN", "price"]]);
+    expect(of(run({ ...given, priced }), "Yard_NightGuardYN")).toMatchObject({ cannotRequire: "can-be-empty", blank: [BLANK_TEXT.price] });
   });
 
   it("can be asked with a cover of the same row", () => {
@@ -332,6 +335,19 @@ describe("an answer that shows that the client wants a cover", () => {
     expect(made.required).toEqual(["Yard_LockAge"]);
     expect(of(made, "Yard_TackLimit")).toMatchObject({ state: "optional", isCoverChoice: true });
     expect(made.reasons).toHaveLength(1);
+  });
+
+  // The hand over has the questions of the warnings in its set, and the page does not. The two must agree, or the import blocks with no choice.
+  it("does not count the question of a warning as another question", () => {
+    const one = rule("warning", test("Level", "Novice"));
+    const warning = { ...one, result: { ...one.result, reason: "Ask for the level again", rules: [[test("Level", "Novice")], [test("Level", "Expert")]] } };
+    const { set, added } = withWarnings(setOf(), [{ id: "w", result: warning.result, answer: "confirm" }]);
+    expect(added).toHaveLength(1);
+    for (const each of [setOf(), set]) {
+      const made = run({ set: each, rules: [rule("refer", test("Level", "Expert")), warning] });
+      expect(made.line("Level")).toMatchObject({ state: "required" });
+      expect([made.group, made.reasons]).toEqual([undefined, []]);
+    }
   });
 
   it("stays optional when the price takes it as the choice of a cover", () => {

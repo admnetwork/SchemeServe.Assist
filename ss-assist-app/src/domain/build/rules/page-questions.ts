@@ -14,14 +14,22 @@ import { testedIn } from "./warning-questions";
 // would then make each client take the cover. A yes/no question has an answer for "no".
 export const isCoverOfRating = (name: string, field: Question | TableColumn, priced: PricedQuestions): boolean => priced.get(name) === "cover" && parseControlType(field.controlType) !== "YesNo";
 
+// The questions of the warnings in the set. Such a question has the text of its warning. The set of the page does not have them, and the set of
+// the bundle does, so they must not change a decision.
+function warningNames(set: QuestionSet, results: readonly Result[]): Set<string> {
+  const texts = new Set(results.flatMap(({ kind, reason }) => (kind === "warning" && reason !== null ? [reason] : [])));
+  return new Set(controlsOf(set).flatMap((one) => (texts.has(one.field.text ?? "") ? [one.name] : [])));
+}
+
 // True when each answer of a list shows another question. The answer can then mean that the client wants a cover. It is no proof, so the person
-// decides.
-export function eachAnswerShows(set: QuestionSet, name: string, field: Question | TableColumn): boolean {
+// decides. The question of a warning is no such question.
+export function eachAnswerShows(set: QuestionSet, name: string, field: Question | TableColumn, results: readonly Result[]): boolean {
   if (parseControlType(field.controlType) === "YesNo") return false;
   const options = field.options ?? [];
   if (options.length === 0) return false;
+  const ofWarnings = warningNames(set, results);
   return shownWhen(set).some(({ action, anyOf, name: target }) => {
-    if (action !== "show" || target === name) return false;
+    if (action !== "show" || target === name || ofWarnings.has(target)) return false;
     const answers = new Set(anyOf.flatMap((tests) => (tests.length === 1 && tests[0]!.question === name && tests[0]!.test === "is" ? [tests[0]!.answer.toLowerCase()] : [])));
     return options.every(({ key, value }) => [key, value].some((one) => typeof one === "string" && answers.has(one.toLowerCase())));
   });
@@ -65,9 +73,8 @@ function wordsOf(set: QuestionSet): Map<string, string> {
 
 // open: the questions that wait for a choice. Their answer can be empty, so they cannot control another question.
 export function whenItMatters({ set, name, results, open, covers = [], isAlone = false }: MattersInput): WhenItMatters | undefined {
-  // The question of a warning has the text of the warning. Its condition is a rule in results, so the ways below have it.
-  const warnings = new Set(results.flatMap(({ kind, reason }) => (kind === "warning" && reason !== null ? [reason] : [])));
-  const ofWarnings = new Set(controlsOf(set).flatMap((one) => (warnings.has(one.field.text ?? "") ? [one.name] : [])));
+  // The condition of the question of a warning is a rule in results, so the ways below have it.
+  const ofWarnings = warningNames(set, results);
   const isRead = (tests: ShownWhen["anyOf"][number]) => tests.some(({ question }) => question === name) && !tests.some((one) => covers.some((cover) => testsCover(one, cover)));
   // Its own condition stays as it is, and a question that its answer shows must not go away.
   if (conditionsOf(set, name).length > 0 || shownWhen(set).some((one) => !ofWarnings.has(one.name) && one.anyOf.some(isRead))) return undefined;

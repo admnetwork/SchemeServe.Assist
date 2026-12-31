@@ -280,17 +280,17 @@ export function decisionQuestions({ set, rules, added, choices, priced = NO_PRIC
   };
   const isPossible = (one: Field, found: WhenItMatters | undefined) => found !== undefined && (found.isInRow || stateOf(one, "required") === "required");
   const isOnlyWith = (one: Field) => covers.onlyWith.has(one.name) && !isShown(one.name);
-  // The choice of a cover, when each rule reads only the answer that takes the cover. An empty answer then gives the same result as "No": the
+  // The choice of a cover, when each rule reads only the answer that takes the cover, and no price reads it for another reason. An empty answer then gives the same result as "No": the
   // client does not get the cover, and no rule about it is necessary.
   const isSameAsNo = (name: string) => {
     const answers = covers.covers.filter(({ choice }) => choice.question === name).map(({ choice }) => choice.answer.toLowerCase());
     const tests = results.flatMap(({ rules: all }) => all.flat()).filter((one) => nameOf(one) === name && one.measure !== "row-count");
-    return answers.length > 0 && tests.every((one) => one.measure === "answer" && one.operator === "Equal_To" && answers.includes(one.testValue.toLowerCase()));
+    return answers.length > 0 && priced.get(name) !== "price" && tests.every((one) => one.measure === "answer" && one.operator === "Equal_To" && answers.includes(one.testValue.toLowerCase()));
   };
   const mustDecide = (one: Field) => {
     const { name, field } = one;
     if (isCoverOfRating(name, field, priced)) return false;
-    if (optional.has(name) || onlyForOf(name) !== undefined || eachAnswerShows(set, name, field) || besideOf(name) !== undefined || !canHide(name)) return true;
+    if (optional.has(name) || onlyForOf(name) !== undefined || eachAnswerShows(set, name, field, results) || besideOf(name) !== undefined || !canHide(name)) return true;
     return !isOnlyWith(one) && stateOf(one, "required") !== "required" && !isSameAsNo(name);
   };
   const openNames = new Set(asked.filter(mustDecide).map(({ name }) => name));
@@ -333,7 +333,7 @@ export function decisionQuestions({ set, rules, added, choices, priced = NO_PRIC
       ...made,
       ...(choice === undefined ? {} : { choice }),
       ...(optional.has(name) ? { why: "specification" as const } : {}),
-      ...(eachAnswerShows(set, name, field) ? { isCoverChoice: true as const } : {}),
+      ...(eachAnswerShows(set, name, field, results) ? { isCoverChoice: true as const } : {}),
       ...(isAsked && (choice === "when-it-matters" || isShown(name)) ? { mustAnswer: "shown" as const } : isAsked && mustAnswer !== undefined ? { mustAnswer } : {}),
       ...(when === undefined ? {} : { when: when.text, ...(when === assumed ? { isAssumed: true as const } : {}) }),
       ...(most === "table" || most === "can-be-empty" ? { cannotRequire: most } : {}),
