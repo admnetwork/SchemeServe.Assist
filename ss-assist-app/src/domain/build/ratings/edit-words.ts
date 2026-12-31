@@ -17,4 +17,4 @@ export function editValue(edit: RatingEdit, value: CellState | string | string[]
   return value.state === "built" && value.discount ? `${text}, ${DISCOUNT}` : text;
 }
 
-export const editPlaceText = (edit: RatingEdit, item: RatingItem | undefined): string => `${item?.label ?? edit.item}${"cell" in edit ? `, ${edit.cell.label}` : ""}`;
+export const editPlaceText = (edit: RatingEdit, item: RatingItem | undefined): string => `${item?.label ?? edit.itemLabel ?? edit.item}${"cell" in edit ? `, ${edit.cell.label}` : ""}`;

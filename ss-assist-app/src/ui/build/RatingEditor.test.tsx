@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { kennelSet, kennelSpec, kennelSpecOthers } from "../../../test/rating-kennel";
 import type { RatingSpec } from "../../domain/build/ratings/items";
 import type { SpecReferrals } from "../../domain/build/rules/no-price-rules";
+import { checkResult } from "../../domain/build/rules/result";
 import { useRatingEdits } from "../../jobs/build/useRatingEdits";
 import type { ReportUnsent } from "../useUnsent";
 import { RATING_TEXT } from "./rating-editor-words";
@@ -255,7 +256,7 @@ describe("The decisions", () => {
     view.rerender(<Page read={next} />);
     const decisions = screen.getByRole("region", { name: "Decisions" });
     expect(decisions.textContent).toContain("Kennel buildings, Brick: you have 1.30, and the specification now has 1.25.");
-    expect(decisions.textContent).toContain("Your change of alarm, Monitored alarm goes: 6, Discount. The specification no longer has this row.");
+    expect(decisions.textContent).toContain("Your change of Alarm, Monitored alarm goes: 6, Discount. The specification no longer has this row.");
     fireEvent.click(within(decisions).getByRole("button", { name: "Use 1.25" }));
     expect(cellOf("Kennel buildings", "Brick", "value").textContent).toBe("1.25");
     fireEvent.click(within(decisions).getByRole("button", { name: "Remove the change" }));
@@ -290,6 +291,37 @@ describe("The referrals", () => {
   it("make no statement when the rules are not known", () => {
     open();
     expect(cellOf("Kennel buildings", "Other", "referral").textContent).toBe("Refers");
+  });
+});
+
+describe("A price in place of Refer", () => {
+  const rule = checkResult({ unitId: "u", kind: "refer", anyOf: [[{ question: "MP_KennelType", measure: "answer", test: "is", answers: ["Other"] }]], reason: "Other kennel", authorityLevel: 7, endorsement: null, untested: null, untestedKinds: [] }, { set, endorsements: [] });
+  if (!rule.ok) throw new Error("The rule has a fault.");
+  const accepted: SpecReferrals = { levels: [7], accepted: [{ result: rule.result, reference: "R7" }] };
+
+  it("does not refer, when no rule of the specification refers the case", () => {
+    open({ ruleOf: () => undefined });
+    type("Kennel buildings", "Other", "value", "2");
+    expect(cellOf("Kennel buildings", "Other", "referral").textContent).toBe("");
+  });
+
+  it("names the rule that still refers the case", () => {
+    render(<Page read={start} rules={accepted} />);
+    type("Kennel buildings", "Other", "value", "2");
+    expect(cellOf("Kennel buildings", "Other", "referral").textContent).toBe("RefersThe rule R7 still refers this case. Your price does not stop the referral.");
+  });
+});
+
+describe("A new read that gives a row other answers", () => {
+  it("shows the answers before and now", () => {
+    const { rerender } = render(<Page read={start} />);
+    type("Kennel buildings", "Brick", "value", "1.30");
+    const next = structuredClone(start);
+    const cell = next.items.find(({ id }) => id === "kennel-buildings")!.cells.find(({ label }) => label === "Brick")!;
+    const [before] = cell.when;
+    cell.when[0] = { kind: "answers", answers: [...(before!.kind === "answers" ? before!.answers : []), "Other"] };
+    rerender(<Page read={next} />);
+    expect(screen.getByRole("region", { name: "Decisions" }).textContent).toContain("Kennel buildings, Brick: this row was for Brick, and the specification now has it for Brick or Other. You have 1.30, and the specification has 1.20.");
   });
 });
 

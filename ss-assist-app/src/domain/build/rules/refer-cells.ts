@@ -9,13 +9,15 @@ import { checkResult, MAX_REASON_CHARS, type CheckedResult, type RuleFault, type
 // The referral of each cell of the rating that refers (slice 12 Part B Task 26c). SchemeServe gives such a case a premium of zero, or a price
 // that leaves out the property, and it refers nothing. So Assist makes a rule by default, as for a cover with no price (Nic, 2026-12-31).
 //
-// A cell is one row of a rate table. A cell of the specification with a number and a referral is one of them too. A number that the person
-// gives in place of Refer is not.
+// A cell is one row of a rate table. A cell with a number and a referral is one of them too. A number that the person gives in place of Refer
+// is not, so Assist makes no rule for it. But a rule of the specification can still refer its cases, and the price does not stop that rule.
+// A rule of the specification can also refer some answers of a cell only. The cell then has one view for each state, and label names the answers.
 
 // - state: see NoPriceView. source is the rule. Cells that share one rule have the same source.
 // - isWider: the rule does not test the cover, because the table has no key column. It then refers a property without the cover too.
+// - isPriced: the person gave a price in place of Refer. The state is then refers-already.
 // - key: the switch of the cell (cellsWithoutRule in ratings/settings.ts).
-export type ReferCellView = { key: string; item: string; itemLabel: string; cell: number; label: string; isWider?: true } & (
+export type ReferCellView = { key: string; item: string; itemLabel: string; cell: number; label: string; isWider?: true; isPriced?: true } & (
   | { state: "refers"; level: number; source: RuleSource }
   | { state: "refers-already"; references: string[] }
   | { state: "without" }
@@ -26,7 +28,8 @@ export type ReferCellView = { key: string; item: string; itemLabel: string; cell
 // read: the items of the specification. spec: the same items with the changes of the person. noPrice: the decisions about the covers.
 export type ReferCellsInput = { read: RatingSpec; spec: RatingSpec; set: QuestionSet; rules: SpecReferrals | undefined; noPrice: readonly NoPriceView[]; without: readonly string[]; level: number | undefined };
 
-type Found = { item: RatingItem; index: number; cell: Cell };
+// label: the name of the cell, with the answers when it is a part of the cell.
+type Found = { item: RatingItem; index: number; cell: Cell; label: string; isPriced: boolean };
 const list = new Intl.ListFormat("en-GB");
 
 function referReason(item: string, labels: readonly string[]): string {
@@ -35,11 +38,8 @@ function referReason(item: string, labels: readonly string[]): string {
   return `${start.length + end.length > MAX_REASON_CHARS ? `${start.slice(0, MAX_REASON_CHARS - end.length - 3)}...` : start}${end}`;
 }
 
-function refers({ item, index, cell }: Found, read: RatingSpec): boolean {
-  if (cell.state === "refer") return true;
-  const before = read.items.find(({ id }) => id === item.id)?.cells[index];
-  return cell.state === "built" && cell.alsoRefers === true && before?.state === "built" && before.alsoRefers === true;
-}
+const refers = (cell: Cell) => cell.state === "refer" || (cell.state === "built" && cell.alsoRefers === true);
+const isPriced = (cell: Cell, before: Cell | undefined) => cell.state === "built" && cell.alsoRefers !== true && before?.state === "refer";
 
 function conditionsOf(question: string, match: Match): RuleResultCondition[] {
   const one = (test: RuleResultCondition["test"], answers: string[]): RuleResultCondition => ({ question, measure: "answer", test, answers });
@@ -50,17 +50,50 @@ function conditionsOf(question: string, match: Match): RuleResultCondition[] {
 
 type Checked = { result: CheckedResult; isWider: boolean } | { faults: RuleFault[] };
 
-function ruleOf({ item, cell }: Found, labels: readonly string[], level: number | undefined, spec: RatingSpec, set: QuestionSet): Checked {
+function ruleOf({ item, cell, label }: Found, labels: readonly string[], level: number | undefined, spec: RatingSpec, set: QuestionSet): Checked {
   const chosen = item.target.kind === "cover" ? spec.covers.find(({ name }) => item.target.kind === "cover" && name === item.target.cover)?.selectedBy : undefined;
   const cover = chosen === undefined ? [] : conditionsOf(chosen.question, { kind: "answers", answers: [chosen.answer] });
   const own = item.factors.flatMap(({ question }, index) => conditionsOf(question, cell.when[index]!));
   const check = (entry: RuleResultCondition[]) =>
-    checkResult({ unitId: `refer:${item.id}:${cell.label}`, kind: "refer", anyOf: [entry], reason: referReason(item.label, labels), authorityLevel: isLevel(level) ? level : null, endorsement: null, untested: null, untestedKinds: [] }, { set, endorsements: [] });
+    checkResult({ unitId: `refer:${item.id}:${label}`, kind: "refer", anyOf: [entry], reason: referReason(item.label, labels), authorityLevel: isLevel(level) ? level : null, endorsement: null, untested: null, untestedKinds: [] }, { set, endorsements: [] });
   const full = check([...cover, ...own]);
   if (full.ok) return { result: full.result, isWider: false };
   // Without a key, two conditions can match two rows. The conditions of the cell alone still refer each case of the cell.
   const wider = cover.length > 0 && full.faults.every(({ kind }) => kind === "noKey") ? check(own) : full;
   return wider.ok ? { result: wider.result, isWider: true } : { faults: full.faults };
+}
+
+// One cell for each answer of the lists.
+const eachAnswer = (cell: Cell): Cell[] =>
+  cell.when.reduce<Match[][]>((all, match) => all.flatMap((when) => (match.kind === "answers" ? match.answers.map((answer): Match[] => [...when, { kind: "answers", answers: [answer] }]) : [[...when, match]])), [[]]).map((when) => ({ ...cell, when }));
+
+// Joins the cells that differ in the answers of one list only.
+function joinAnswers(cells: readonly Cell[]): Cell[] {
+  return cells.reduce<Cell[]>((all, cell) => {
+    let next = cell;
+    for (let index = all.length - 1; index >= 0; index -= 1) {
+      const other = all[index]!;
+      const [at, more] = other.when.flatMap((match, place) => (JSON.stringify(match) === JSON.stringify(next.when[place]) ? [] : [place]));
+      const [first, second] = at === undefined || more !== undefined ? [] : [other.when[at], next.when[at]];
+      if (first?.kind !== "answers" || second?.kind !== "answers") continue;
+      const both: Match = { kind: "answers", answers: [...first.answers, ...second.answers] };
+      next = { ...next, when: next.when.map((match, place) => (place === at ? both : match)) };
+      all.splice(index, 1);
+    }
+    return [...all, next];
+  }, []);
+}
+
+// The parts of a cell whose answers have different states, in the order of the states. One part when all the answers have the same one.
+function partsOf(one: Found, stateOf: (part: Found) => "accepted" | "left-out" | "none" | "never"): Found[] {
+  const answers = eachAnswer(one.cell).map((cell) => ({ cell, state: stateOf({ ...one, cell }) })).filter(({ state }) => state !== "never");
+  if (new Set(answers.map(({ state }) => state)).size < 2) return [one];
+  return (["accepted", "left-out", "none"] as const).flatMap((state) =>
+    joinAnswers(answers.filter((answer) => answer.state === state).map(({ cell }) => cell)).map((cell): Found => {
+      const own = cell.when.flatMap((match, index) => (match.kind === "answers" && JSON.stringify(match) !== JSON.stringify(one.cell.when[index]) ? [list.format(match.answers)] : []));
+      return { ...one, cell, label: `${one.label} (${own.join("; ")})` };
+    }),
+  );
 }
 
 // Two cells with the same conditions, except for one band, when the two bands touch. The joined cell has the band of both.
@@ -87,24 +120,39 @@ export function referCells({ read, spec, set, rules = {}, noPrice, without, leve
   const decided = new Set(noPrice.flatMap(({ cover, state }) => (state === "no-rule" ? [] : [cover])));
   return spec.items.flatMap((item) => {
     if (item.target.kind === "cover" && decided.has(item.target.cover)) return [];
-    const found = item.cells.map((cell, index): Found => ({ item, index, cell })).filter((one) => refers(one, read));
+    const before = read.items.find(({ id }) => id === item.id)?.cells;
+    const found = item.cells.map((cell, index): Found => ({ item, index, cell, label: cell.label, isPriced: isPriced(cell, before?.[index]) })).filter((one) => refers(one.cell) || one.isPriced);
+    const sameRule = (own: Checked, sources: readonly RuleSource[] | undefined) => ("faults" in own || rules.withoutRules ? undefined : refersEachCase(sources ?? [], own.result));
+    const stateOf = (part: Found) => {
+      const own = ruleOf(part, [part.label], level, spec, set);
+      if ("faults" in own && own.faults.every(({ kind }) => kind === "never")) return "never";
+      return sameRule(own, rules.accepted) !== undefined ? "accepted" : sameRule(own, rules.leftOut) !== undefined ? "left-out" : "none";
+    };
     const steps = item.factors.map(({ question }) => { const asked = questions.get(question); return (asked && stepOf(asked)) ?? 1; });
     const recordType = item.appliesTo === undefined ? {} : { recordType: RECORD_TYPE[item.appliesTo] };
 
-    const views = found.flatMap((one): { one: Found; view: ReferCellView }[] => {
-      const { cell, index } = one;
+    // Most cells have no rule of the specification, or one for all of their answers. Only the others need a look at each answer.
+    const isMixed = (one: Found) => {
+      const own = ruleOf(one, [one.label], level, spec, set);
+      if ("faults" in own || own.result.rules.length < 2) return false;
+      const states = own.result.rules.map((tests) => [rules.accepted, rules.leftOut].findIndex((sources) => sameRule({ ...own, result: { ...own.result, rules: [tests] } }, sources) !== undefined));
+      return new Set(states).size > 1;
+    };
+
+    const views = found.flatMap((one) => (isMixed(one) ? partsOf(one, stateOf) : [one])).flatMap((one): { one: Found; view: ReferCellView }[] => {
+      const { cell, index, label } = one;
       const key = JSON.stringify([item.id, cell.label, cell.when]);
-      const base = { key, item: item.id, itemLabel: item.label, cell: index, label: cell.label };
-      const own = ruleOf(one, [cell.label], level, spec, set);
+      const base = { key, item: item.id, itemLabel: item.label, cell: index, label };
+      const own = ruleOf(one, [label], level, spec, set);
       // No case has the cell, because the cover needs another answer of the same question.
       if ("faults" in own && own.faults.every(({ kind }) => kind === "never")) return [];
-      const same = (sources: readonly RuleSource[] | undefined) => ("faults" in own || rules.withoutRules ? undefined : refersEachCase(sources ?? [], own.result));
+      const already = sameRule(own, rules.accepted);
+      if (one.isPriced) return already === undefined ? [] : [{ one, view: { ...base, isPriced: true, state: "refers-already", references: already } }];
       const view = ((): ReferCellView => {
-        const already = same(rules.accepted);
         if (already !== undefined) return { ...base, state: "refers-already", references: already };
         if (without.includes(key)) return { ...base, state: "without" };
         if (rules.withoutRules) return { ...base, state: "no-rule", reason: NO_PRICE_RULE_TEXT.noRules };
-        if (same(rules.leftOut) !== undefined) return { ...base, state: "no-rule", reason: NO_PRICE_RULE_TEXT.leftOut };
+        if (sameRule(own, rules.leftOut) !== undefined) return { ...base, state: "no-rule", reason: NO_PRICE_RULE_TEXT.leftOut };
         if ("faults" in own) return { ...base, state: "no-rule", reason: own.faults.map(({ text }) => text).join(" ") };
         if (!isLevel(level)) return { ...base, state: "needs-level" };
         return { ...base, ...(own.isWider ? { isWider: true as const } : {}), state: "refers", level, source: { result: own.result, reference: null, ...recordType } };

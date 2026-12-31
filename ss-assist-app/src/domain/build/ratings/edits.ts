@@ -8,7 +8,8 @@ import { PLAIN_NUMBER } from "./source-numbers";
 // The cell as the specification gives it, also after a change of its band. The row of the cell can move in a new read.
 export type CellRef = { label: string; when: Match[] };
 export type BandEnd = "from" | "to";
-export type RatingEdit =
+// itemLabel: the name of the item, for the text of a change whose item is gone.
+export type RatingEdit = { itemLabel?: string } & (
   | { kind: "result"; item: string; cell: CellRef; was: CellState; to: CellState }
   // null: the band is open at that end.
   | { kind: "band"; item: string; cell: CellRef; factor: number; end: BandEnd; was: string | null; to: string | null }
@@ -17,13 +18,15 @@ export type RatingEdit =
   | { kind: "leave-out"; item: string }
   // The person accepts what Assist does about an open question of the checks.
   // label: the row of the question, because two rows can have one reason.
-  | { kind: "agree"; item: string; reason: string; label?: string };
+  | { kind: "agree"; item: string; reason: string; label?: string }
+);
 
 // - applied: the change is in the items.
-// - spec-changed: the change is in the items, and a new read gives another value than `was`. now is that value.
+// - spec-changed: the change is in the items, and a new read gives another value than `was`, or other answers for the row. now is the value,
+//   and whenNow is the answers when they are different.
 // - gone: the items have no place for the change now, so it does nothing.
 // row: the row of the item that a change of a cell is in now.
-export type EditPlace = { key: string; edit: RatingEdit; row?: number } & ({ state: "applied" } | { state: "spec-changed"; now: CellState | string | string[] | null } | { state: "gone" });
+export type EditPlace = { key: string; edit: RatingEdit; row?: number } & ({ state: "applied" } | { state: "spec-changed"; now: CellState | string | string[] | null; whenNow?: Match[] } | { state: "gone" });
 export type AppliedEdits = { spec: RatingSpec; places: EditPlace[] };
 
 const LEFT_OUT = "You left it out.";
@@ -46,6 +49,12 @@ export function stateOf({ label: _label, when: _when, source: _source, edited: _
 }
 
 const endOf = (match: Match | undefined, end: BandEnd): string | null | undefined => (match?.kind === "range" ? (match[end] ?? null) : match?.kind === "any" ? null : undefined);
+
+// The answers of the row now, when a new read gives it other ones. The end of a band that the person changed does not count here.
+function movedWhen(edit: Extract<RatingEdit, { cell: CellRef }>, now: Match[]): Match[] | undefined {
+  const answers = (when: Match[]) => (edit.kind === "band" ? when.map((match, index) => (index === edit.factor ? endOf(match, edit.end === "from" ? "to" : "from") : match)) : when);
+  return same(answers(edit.cell.when), answers(now)) ? undefined : now;
+}
 
 // The value that the items give now at the place of a change. Undefined: the items have no such place.
 function valueAt(spec: RatingSpec, edit: RatingEdit): CellState | string | string[] | null | undefined {
@@ -78,12 +87,17 @@ function place(read: RatingSpec, edits: readonly RatingEdit[], edit: RatingEdit,
   return at === -1 ? [...edits, edit] : edits.map((one, index) => (index === at ? edit : one));
 }
 
+function nameOf(read: RatingSpec, item: string): { item: string; itemLabel?: string } {
+  const label = read.items.find(({ id }) => id === item)?.label;
+  return { item, ...(label === undefined ? {} : { itemLabel: label }) };
+}
+
 // read is what Assist read from the specification, and index is the row in it.
 export function changeResult(read: RatingSpec, edits: readonly RatingEdit[], itemId: string, index: number, to: CellState): RatingEdit[] {
   const cell = read.items.find(({ id }) => id === itemId)?.cells[index];
   if (cell === undefined) return [...edits];
   const was = stateOf(cell);
-  return place(read, edits, { kind: "result", item: itemId, cell: { label: cell.label, when: cell.when }, was, to }, same(ordered(was), ordered(to)));
+  return place(read, edits, { kind: "result", ...nameOf(read, itemId), cell: { label: cell.label, when: cell.when }, was, to }, same(ordered(was), ordered(to)));
 }
 
 // The change of one column goes, and the change of the other one stays. A referral is one change, because it has no number and no direction.
@@ -107,7 +121,7 @@ export function changeBand(read: RatingSpec, edits: readonly RatingEdit[], itemI
   const cell = read.items.find(({ id }) => id === itemId)?.cells[index];
   const was = endOf(cell?.when[factor], end);
   if (cell === undefined || was === undefined) return [...edits];
-  return place(read, edits, { kind: "band", item: itemId, cell: { label: cell.label, when: cell.when }, factor, end, was, to }, sameEnd(was, to));
+  return place(read, edits, { kind: "band", ...nameOf(read, itemId), cell: { label: cell.label, when: cell.when }, factor, end, was, to }, sameEnd(was, to));
 }
 
 // defaults: the covers of the settings, for an item with no covers in the specification.
@@ -115,21 +129,24 @@ export function changeCovers(read: RatingSpec, edits: readonly RatingEdit[], ite
   const item = read.items.find(({ id }) => id === itemId);
   if (item === undefined) return [...edits];
   const was = item.covers ?? null;
-  return place(read, edits, { kind: "covers", item: itemId, was, to }, sameCovers(was ?? defaults ?? null, to));
+  return place(read, edits, { kind: "covers", ...nameOf(read, itemId), was, to }, sameCovers(was ?? defaults ?? null, to));
 }
 
-export const leaveOut = (read: RatingSpec, edits: readonly RatingEdit[], itemId: string): RatingEdit[] => (read.items.some(({ id }) => id === itemId) ? place(read, edits, { kind: "leave-out", item: itemId }, false) : [...edits]);
+export const leaveOut = (read: RatingSpec, edits: readonly RatingEdit[], itemId: string): RatingEdit[] => (read.items.some(({ id }) => id === itemId) ? place(read, edits, { kind: "leave-out", ...nameOf(read, itemId) }, false) : [...edits]);
 export function agree(edits: readonly RatingEdit[], itemId: string, reason: string, label?: string): RatingEdit[] {
   const edit: RatingEdit = { kind: "agree", item: itemId, reason, ...(label === undefined ? {} : { label }) };
   return [...undoEdit(edits, placeOf(edit)), edit];
 }
 export const undoEdit = (edits: readonly RatingEdit[], key: string): RatingEdit[] => edits.filter((edit) => placeOf(edit) !== key);
 
-// "Keep my change" after a new read: the change now holds the new value of the specification.
+// "Keep my change" after a new read: the change now holds the new value and the new answers of the specification.
 export function keepEdit(read: RatingSpec, edits: readonly RatingEdit[], key: string): RatingEdit[] {
   return edits.map((edit): RatingEdit => {
     const now = placeOf(edit) === key ? valueAt(read, edit) : undefined;
-    return now === undefined || !("was" in edit) ? edit : ({ ...edit, was: now } as RatingEdit);
+    if (now === undefined || !("was" in edit)) return edit;
+    const item = read.items.find(({ id }) => id === edit.item);
+    const cell = "cell" in edit && item !== undefined ? { cell: { label: edit.cell.label, when: item.cells[cellIndex(item, edit.cell)].when } } : {};
+    return { ...edit, ...cell, was: now } as RatingEdit;
   });
 }
 
@@ -169,17 +186,19 @@ export function applyEdits(read: RatingSpec, edits: readonly RatingEdit[]): Appl
     if (now === undefined || item === undefined) return [{ key, edit, state: "gone" }];
     if (isNow(edit, now)) return [];
     let row: { row?: number } = {};
+    let whenNow: Match[] | undefined;
     if (edit.kind === "leave-out") left.add(edit.item);
     if (edit.kind === "covers") item.covers = [...edit.to];
     if (edit.kind === "result" || edit.kind === "band") {
       // The rows of read and spec have the same order, so the row of the specification is the row of the change.
       const index = cellIndex(read.items[at], edit.cell);
       row = { row: index };
+      whenNow = movedWhen(edit, read.items[at].cells[index].when);
       change(item, index, edit);
       const numbers = numberOf(edit);
       if (numbers.length > 0) item.given = [...(item.given ?? []), ...numbers];
     }
-    return ["was" in edit && !same(now, edit.was) ? { key, edit, ...row, state: "spec-changed", now } : { key, edit, ...row, state: "applied" }];
+    return ["was" in edit && (whenNow !== undefined || !same(now, edit.was)) ? { key, edit, ...row, state: "spec-changed", now, ...(whenNow === undefined ? {} : { whenNow }) } : { key, edit, ...row, state: "applied" }];
   });
   if (left.size > 0) {
     // A price without the item names it.
@@ -221,8 +240,8 @@ export function resultFromText(typed: string, basis: Basis, state: CellState, re
   if (!PLAIN_NUMBER.test(value)) return { ok: false, message: value.includes(",") ? COMMA_TEXT : canRefer ? "Enter a number, or Refer." : "Enter a number." };
   const isDiscount = isLoading && (sign === undefined ? now.state === "built" && now.discount === true : sign === "-");
   if (isDiscount && Number(value) > 100) return { ok: false, message: "A discount cannot be more than 100%." };
-  // The rule of the specification still refers the case, also when the person gives a price.
-  const alsoRefers = now.state === "refer" || (now.state === "built" && now.alsoRefers === true);
+  // A price in place of Refer does not refer. A cell with a number and a referral still does, with another number.
+  const alsoRefers = now.state === "built" && now.alsoRefers === true;
   return { ok: true, to: { state: "built", value, ...(isDiscount ? { discount: true as const } : {}), ...(alsoRefers ? { alsoRefers: true as const } : {}) } };
 }
 

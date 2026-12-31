@@ -34,6 +34,7 @@ export const RATINGS_HAND_OVER_TEXT = {
   levelCells: (places: readonly string[]) => `Give the authority level for the referrals of the rating: ${places.join("; ")}.`,
   refersCells: (places: readonly string[], level: number) => `No rule of the specification refers these cases, so Assist made the rules with the authority level ${level}: ${places.join("; ")}. You can take a rule out here or in SchemeServe.`,
   widerCells: (places: readonly string[]) => `The table of the properties has no key column, so these rules do not test the cover. They also refer a property without the cover: ${places.join("; ")}.`,
+  pricedCells: (places: readonly string[]) => `You gave a price in place of Refer, but a rule of the specification still refers these cases: ${places.join("; ")}. The price does not stop the referral.`,
   withoutCells: (places: readonly string[]) => `You chose no referral for these cases of the rating: ${places.join("; ")}.`,
   noReferral: (covers: readonly string[]) => `The bundle has no referral for ${list.format(covers)}, and the rating has no full price for ${covers.length === 1 ? "it" : "them"}. Report this fault of Assist.`,
   refers: (cover: string, level: number) => `${cover} has no price in the rating. A case with it refers to an underwriter with the authority level ${level}. You can take the rule out here or in SchemeServe.`,
@@ -122,7 +123,7 @@ function partOf({ review, settings, units, refused = [] }: RatingsHandOver, set:
   const ruleText = JSON.stringify(rules.map(({ record }) => record.body));
   const noReferral = noPrice.filter((view) => (view.state === "refers" && !ruleText.includes(JSON.stringify(noPriceText(view.cover)))) || (view.state === "refers-already" && rules.length === 0));
   const cellsIn = (state: ReferCellView["state"]) => referCells.filter((view) => view.state === state);
-  const cellsNoReferral = referCells.filter((view) => (view.state === "refers" && !ruleText.includes(JSON.stringify(view.source.result.reason))) || (view.state === "refers-already" && rules.length === 0));
+  const cellsNoReferral = referCells.filter((view) => (view.state === "refers" && !ruleText.includes(JSON.stringify(view.source.result.reason))) || (view.state === "refers-already" && !view.isPriced && rules.length === 0));
   const blocking = [
     ...unread,
     ...some(cellPlaces(cellsIn("needs-level")), TEXT.levelCells),
@@ -174,6 +175,7 @@ function partOf({ review, settings, units, refused = [] }: RatingsHandOver, set:
       ...missing,
       ...referCells.flatMap((view) => (view.state === "refers" ? [view.level] : [])).slice(0, 1).map((level) => TEXT.refersCells(cellPlaces(cellsIn("refers")), level)),
       ...some(cellPlaces(referCells.filter(({ isWider }) => isWider)), TEXT.widerCells),
+      ...some(cellPlaces(referCells.filter(({ isPriced }) => isPriced)), TEXT.pricedCells),
       ...some(cellPlaces(cellsIn("without")), TEXT.withoutCells),
       ...noPrice.flatMap((view) => (view.state === "refers" ? [TEXT.refers(view.cover, view.level)] : view.state === "refers-already" ? [TEXT.refersAlready(view.cover, view.references)] : view.state === "without" ? [TEXT.without(view.cover)] : [])),
       ...(iptRate === undefined ? [TEXT.noIpt, TEXT.noIptOthers] : []),

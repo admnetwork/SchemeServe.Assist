@@ -49,11 +49,11 @@ describe("the referral of a cell", () => {
     expect(rulesOf(viewsOf(only("flat-roof", [band("High", "50.01", "75"), band("Highest", "80")])))).toHaveLength(2);
   });
 
-  it("also refers a cell of the specification with a number and a referral, and not a number of the person in place of Refer", () => {
+  it("also refers a cell with a number and a referral, and not a number of the person in place of Refer", () => {
     const read = only("listed");
     expect(viewsOf(read).map(({ label }) => label)).toEqual(["Grade II", "Grade II* or Grade I"]);
     const item = read.items[0]!;
-    const typed = { ...read, items: [{ ...item, cells: item.cells.map((cell) => (cell.state === "refer" ? { label: cell.label, when: cell.when, state: "built" as const, value: "20", alsoRefers: true as const, edited: true as const } : cell)) }] };
+    const typed = { ...read, items: [{ ...item, cells: item.cells.map((cell) => (cell.state === "refer" ? { label: cell.label, when: cell.when, state: "built" as const, value: "20", edited: true as const } : cell)) }] };
     expect(viewsOf(typed, { read }).map(({ label }) => label)).toEqual(["Grade II"]);
   });
 
@@ -81,6 +81,43 @@ describe("a rule of the specification", () => {
     ["one insurer", [[on("MP_FlatRoof", "more-than", "50")]], { insurerId: 7 }],
   ])("does not count with %s", (_, anyOf, own) => {
     expect(viewsOf(only("flat-roof"), { rules: { levels: [7], accepted: [given(anyOf, {}, own)] } })).toMatchObject([{ state: "refers" }]);
+  });
+
+  describe("that covers a part of the answers of a cell", () => {
+    const rates = only("buildings-rate");
+    const part = [given([[on("MP_Construction", "is", "Non-standard")]], {}, { reference: "R7" })];
+    const nonStandard = (more: Partial<ReferCellsInput>) => viewsOf(rates, more).filter(({ label }) => label.startsWith("Non-standard construction"));
+
+    it("makes no second rule for that part, and one for each other answer", () => {
+      const views = nonStandard({ rules: { levels: [7], accepted: part } });
+      expect(views).toMatchObject([
+        { label: "Non-standard construction (Non-standard)", state: "refers-already", references: ["R7"] },
+        { label: "Non-standard construction (Timber frame, Flat roof and Other)", state: "refers" },
+      ]);
+      expect(new Set(views.map(({ key }) => key)).size).toBe(2);
+      expect(rulesOf(views).map(({ tests }) => tests.at(-1)![2])).toEqual(["Timber frame", "Flat roof", "Other"]);
+    });
+
+    it("does not come back when the person left it out, and the other answers keep their rules", () => {
+      const rules = { levels: [7], leftOut: part };
+      const views = nonStandard({ rules });
+      expect(views).toMatchObject([{ state: "no-rule", reason: expect.stringContaining("You left out the rule") }, { state: "refers" }]);
+      expect(nonStandard({ rules, without: [views[0]!.key] })).toMatchObject([{ state: "without" }, { state: "refers" }]);
+    });
+
+    it("keeps one row when all the answers have the same state", () => {
+      expect(nonStandard({ rules: { levels: [7] } })).toMatchObject([{ label: "Non-standard construction", state: "refers" }]);
+    });
+  });
+
+  it("still refers a cell that the person gave a price, and nothing else does", () => {
+    const read = only("flat-roof");
+    const item = read.items[0]!;
+    const spec = { ...read, items: [{ ...item, cells: item.cells.map((cell) => (cell.state === "refer" ? { label: cell.label, when: cell.when, state: "built" as const, value: "20", edited: true as const } : cell)) }] };
+    const accepted = [given([[on("MP_FlatRoof", "more-than", "50")]])];
+    expect(viewsOf(spec, { read, rules: { levels: [7], accepted } })).toMatchObject([{ state: "refers-already", isPriced: true, references: ["R8"], cell: 1 }]);
+    expect(viewsOf(spec, { read, rules: { levels: [7], leftOut: accepted } })).toEqual([]);
+    expect(viewsOf(spec, { read })).toEqual([]);
   });
 
   it("does not come back when the person left it out", () => {

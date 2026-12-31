@@ -770,6 +770,9 @@ Not built: a new price for a cover that has no rate item, because the editor can
 - [x] The hand over blocks when the person left out that rule, or imports with no rules. "Import without these referrals" opens it again.
 - [x] The id of an item comes from its unit and its content. So a later read cannot move a change of the person to another item.
 - [x] The screen shows the state and the switch of each cell, in "Referrals of the rating" of the card "Rating".
+- [x] A price that the person types in place of Refer means that the cell does not refer, and Assist makes no rule. A rule of the specification can still refer the case. The editor and the notes then say so, and the editor names the rule.
+- [x] A rule of the specification can refer some answers of a cell only. Assist then makes rules for the other answers only. When the person left out that rule, the hand over blocks for those answers.
+- [x] When a new read gives a row other answers, the editor asks if the change stays.
 
 **Dependencies:** Task 26b.
 **Estimated scope:** M.
