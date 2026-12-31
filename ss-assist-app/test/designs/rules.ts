@@ -198,6 +198,9 @@ async function openPath() {
   await press("Confirm the plan and build", proposal());
   await press("Read the rules", proposal());
   await screen.findByRole("list", { name: "Rules to decide" });
+  await waitFor(() => {
+    if (proposal().queryByRole("button", { name: "Stop the reading" }) !== null) throw new Error("Assist reads the rules.");
+  });
 }
 
 const itemWith = (words: RegExp) => within(proposal().getAllByRole("group").find((one) => one.dataset.rule !== undefined && words.test(one.textContent ?? ""))!);
