@@ -55,6 +55,7 @@ export const RATING_TEXT = {
   refers: "Refers",
   default: "The default of the specification:",
   noDefault: "No question asks this, and the specification gives no default.",
+  leftTexts: "The rating does not use a part of each text. Read the list. One answer is for all of them.",
   noRate: "Options that the table does not name",
   noRateNote: "A case with such an option refers to an underwriter. You can use the rate of another row, or type a rate in the table.",
   referDefault: "Refer (default)",

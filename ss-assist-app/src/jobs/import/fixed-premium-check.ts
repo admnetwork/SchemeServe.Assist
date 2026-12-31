@@ -3,8 +3,8 @@ import { CALCULATION_PAGE_NAMES } from "../../domain/question-set/calculation-pa
 
 // The check of the fixed premiums after Publish and before the post of the rating (slice 12 Task 24).
 //
-// A fixed premium is a money question with the group "Calculation" and a risk group. Publish finds the risk group by its name or its report
-// name, with no change of the case. When it finds none, it gives the question group 0 with no error (SchemeServe.QuestionSetsApi/DAL/
+// A fixed premium is a money question with the group "Calculation" and a risk group. Publish finds the risk group by its name,
+// with no change of the case. When it finds none, it gives the question group 0 with no error (SchemeServe.QuestionSetsApi/DAL/
 // QuestionSetsData.cs:478-495, :551-577). The amount is then in no total, so each price is too low. The read of the set gives the name of
 // the group only, so the check needs the records of the risk groups too.
 
@@ -46,12 +46,13 @@ export function fixedPremiums(records: readonly BundleRecord[], { units }: Pick<
   return [...known, ...others.map((question) => ({ question, group: null }))];
 }
 
-export function lostPremiums(wanted: readonly FixedPremium[], published: unknown, records: readonly { name?: string | null; reportName?: string | null }[]): LostPremium[] {
+// names: the question of the target for a question of the bundle, when the person gave it another name (plan.questions.map).
+export function lostPremiums(wanted: readonly FixedPremium[], published: unknown, records: readonly { name?: string | null }[], names: Readonly<Record<string, string>> = {}): LostPremium[] {
   const now = new Map(premiumsOf(isObject(published) && Array.isArray(published.questionPages) ? published.questionPages : []).map(({ question, group }) => [question, group]));
   return wanted.flatMap((one) => {
-    const has = now.get(one.question) ?? null;
+    const has = now.get(Object.hasOwn(names, one.question) ? names[one.question]! : one.question) ?? null;
     const wantedGroup = one.group ?? has;
-    const isKnown = wantedGroup !== null && records.some(({ name, reportName }) => name === wantedGroup || reportName === wantedGroup);
+    const isKnown = wantedGroup !== null && records.some(({ name }) => name === wantedGroup);
     return has === wantedGroup && isKnown ? [] : [{ ...one, now: has === wantedGroup ? null : has }];
   });
 }
