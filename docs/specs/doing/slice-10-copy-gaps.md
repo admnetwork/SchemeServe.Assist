@@ -60,7 +60,7 @@ User stories, Part A:
 
 User stories, Part B:
 
-11. A lookup above the size limit is held in the bundle with its rows. Import uploads its body as a file and creates the lookup from the file.
+11. A lookup above the size limit is held in the bundle with its rows. Import creates it empty, and the person uploads its rows ([slice 19 Task 28](/docs/specs/doing/slice-19-v1-design-match-plan.md)). Before 2026-12-31, import created it from an uploaded file.
 
 User stories, Part C:
 
@@ -214,6 +214,8 @@ insurers (create only for an endorsement or template that needs one), lookups, e
 
 ## Part B: lookups over the request size limit
 
+Points 1 to 4 are out of date. On 2026-12-31, each create from a file of a large lookup gave a 500 on dev ([R28](/docs/core-issues/r28-large-lookup-fromfile-500.md)). Import does not use the file route now. It creates such a lookup empty, and the person uploads its rows ([slice 19 Task 28](/docs/specs/doing/slice-19-v1-design-match-plan.md)).
+
 1. A held lookup whose joined body exceeds `LOOKUP_POST_MAX_BYTES` uses the file route. The constant starts at 25 MB, under the server default of about 30 MB.
 2. The step uploads the JSON body of the create through `POST /fileuploads/upload`, then sends `POST /datalookups/fromfile` with the ids of the upload.
 3. When `fromfile` answers 400 with the text "File hasn't finished uploading yet", Assist waits and sends it again, up to five times. Core created nothing in that case. Any other failure follows the slice 7 rules.
@@ -336,7 +338,7 @@ Never:
 2. The rules that equal a target rule are skipped by default. A paired rule with only parameter differences shows its diff, and Replace changes only those values. The read-back matches.
 3. Nic sets the priority of an added rule, and the read-back shows that priority. He updates a matched endorsement with other text, and the read-back matches the bundle.
 4. A second batch of the same bundle adds to the same target scheme.
-5. On dev, a lookup above 25 MB imports through the file route, and the read-back matches its columns and row count.
+5. Replaced on 2026-12-31 by [slice 19 Task 28](/docs/specs/doing/slice-19-v1-design-match-plan.md). On dev, Assist creates a lookup above 25 MB empty and runs the rest of the import. The result names the lookup for a manual upload.
 6. On dev, a template case of Part C that slice 7 blocked now imports, or shows the reason why it cannot. A DOCX template with a source risk-group id shows the token, and the import maps it or warns.
 7. A user in `Administrators` and not in `AdmSuperUsers` sees the settings message when the bundle loads, before the mapping. That user can import into an existing scheme with no such message.
 8. Tests pass offline.

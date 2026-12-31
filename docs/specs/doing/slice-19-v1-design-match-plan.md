@@ -215,6 +215,23 @@ Assist makes and loads no QSD or HTML file today. It lists the names of the docu
 
 **Dependencies:** Task 26. **Size:** M.
 
+#### Task 28: Leave the rows of a too large lookup to the person
+
+On 2026-12-31, an import into dev stopped at three lookups of 1.77 to 2.55 million rows. Each create from a file gave a 500 ([R28](/docs/core-issues/r28-large-lookup-fromfile-500.md)), and the question set, the rules, and the ratings did not run. Nic: "drop on an import anything too big that we know is going to 500". The rest of the import must still run, and then Assist must "point out and go, these 3 files need uploading manually, please."
+
+A lookup is too large when its create body is over 25 MB (`LOOKUP_POST_MAX_BYTES` in `src/domain/bundle/large-lookups.ts`). The mapping measures it one time, so the review, the plan, and the run agree. This replaces the file route of slice 10 Task 10 in the import.
+
+- [ ] Assist creates such a lookup empty, with its columns. The rules, the questions, and the ratings get its target id, and each other step runs.
+- [ ] Before the run, the review and the proposal name each such lookup, with its rows and size. It is a warning, not a block.
+- [ ] The result says "These 3 lookups need a manual upload". Each line gives the name, the id, the expected row count, and what uses it.
+- [ ] The lookups are in one place with the rating files. The downloaded result has the same list.
+- [ ] The result tells the person to upload one file at a time. After a timeout of the page, the person looks at the row count first.
+- [ ] One download has a CSV file for each lookup and a list. Assist makes it at the click, one lookup at a time.
+- [ ] A later run with the same import map does not create the lookup again and does not change its rows. The list is there until the target has all of the rows.
+- [ ] Nic uploads one of the CSV files in SchemeServe on dev, and the row count agrees. Until then, Assist says that nobody tested the upload.
+
+**Dependencies:** Task 9. **Size:** M.
+
 ## Phase 3: Submission and quote
 
 #### Task 10: List the differences of the submission and the quote
