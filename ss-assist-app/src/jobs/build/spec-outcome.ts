@@ -3,6 +3,7 @@ import { emptyListsOf } from "../../domain/build/spec-compare";
 import { isToDecide, openFaults } from "../../domain/build/spec-correct-loop";
 import { isOpenSection } from "../../domain/build/spec-result";
 import { openPartsOf, faultsOf, type NotCoveredSection } from "./spec-not-covered";
+import type { PointKinds } from "./spec-compared";
 import type { RuleCheck } from "./spec-open-facts";
 import type { PageView } from "./spec-page-list";
 import { countsOf, openSuggestions, sectionMarks, sectionsOf } from "./spec-progress";
@@ -14,7 +15,8 @@ import { isBuilding, type SpecBuildState } from "./useSpecBuild";
 // reasons: what blocks the import. notCovered: the parts of the specification that the build does not have, or not in full.
 // openPoints: all that waits for the person, with the reasons and the parts that are not covered.
 // ruleCheck: why the rules are not all compared with the whole specification. Absent when they are, and before the reading of the rules.
-export type SpecOutcome = { canGo: boolean; reasons: number; notCovered: number; openPoints: number; ruleCheck?: RuleCheck };
+// settled: the points that the person compared with the specification. openPoints does not have them.
+export type SpecOutcome = { canGo: boolean; reasons: number; notCovered: number; openPoints: number; ruleCheck?: RuleCheck; settled?: PointKinds };
 
 // looking: the build ended, and Assist looks for missing questions. not-complete: a run stopped, or a section has no result.
 // open: nothing blocks the import, and a part is missing, a point waits for the person, or a check of the rules is not complete. complete: code knows of no open point.
@@ -104,11 +106,11 @@ function countedReasons(spec: SpecBuildState): number {
 // whole specification needs another try.
 export type OpenFacts = Record<"unread" | "notRead" | "base" | "plan" | "suggestions" | "rules" | "ruleCheck" | "rates" | "documents", number>;
 
-// checks: what Assist did not check, or is not sure of (specChecks in spec-checks.ts).
-export type Points = { reasons: number; missing: readonly NotCoveredSection[]; pages: readonly PageView[]; checks: number; facts: OpenFacts };
+// checks: what Assist did not check, or is not sure of (specChecks in spec-checks.ts). settled: the points that the person compared.
+export type Points = { reasons: number; missing: readonly NotCoveredSection[]; pages: readonly PageView[]; checks: number; facts: OpenFacts; settled?: number };
 
 // All that waits for the person. Each point of the line of a page is in it one time.
-export function openPointsOf(spec: SpecBuildState, { reasons, missing, pages, checks, facts }: Points): number {
+export function openPointsOf(spec: SpecBuildState, { reasons, missing, pages, checks, facts, settled = 0 }: Points): number {
   const sum = (counts: readonly number[]) => counts.reduce((all, count) => all + count, 0);
   return (
     Math.max(0, reasons - countedReasons(spec)) +
@@ -117,7 +119,8 @@ export function openPointsOf(spec: SpecBuildState, { reasons, missing, pages, ch
     spec.notCheckedCounts.decide +
     spec.notCheckedCounts.compare +
     againLater(spec, sectionsOf(spec)) +
-    checks +
+    checks -
+    settled +
     pages.filter(({ state }) => state === "empty").length +
     Number(spec.conditionsNotChecked) +
     Number(spec.partsNotChecked) +

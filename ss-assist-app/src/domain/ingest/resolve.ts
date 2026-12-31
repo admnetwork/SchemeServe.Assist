@@ -2,10 +2,10 @@ import { parseControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import type { DryRun } from "../quote/dry-run";
 import type { QuoteDraft } from "../quote/quote-answers";
-import { FORM_OFFER_MESSAGE, isNumberControl, isTickMarks, NOT_RESTORED_MESSAGE, TICK_READING_NOTE, UNCLEAR_TICK_NOTE, type AnswerPick, type CheckedMapping, type FormFailed, misreadText, type Misread, type OfWhichBlock } from "./check-mapping";
+import { ASKED_NOTE, FORM_OFFER_MESSAGE, isNumberControl, isTickMarks, NOT_RESTORED_MESSAGE, TICK_READING_NOTE, UNCLEAR_TICK_NOTE, type AnswerPick, type CheckedMapping, type FormFailed, misreadText, type Misread, type OfWhichBlock } from "./check-mapping";
 import { COVER_FIELD_LABELS, type CoverField } from "./facts";
 import { conventionFor, type Convention, type ConventionView } from "./conventions";
-import { asksYearCount, derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, previousAddressYears, todayIso, type DeriveRefusal, type Derivation, type ReferenceDate, type YearFact } from "./derived";
+import { asksYearCount, derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, NO_FULL_DATE, previousAddressYears, proposedDate, todayIso, type CodeDerivation, type DeriveRefusal, type Derivation, type ReferenceDate, type YearFact } from "./derived";
 import { isLongList } from "./long-lists";
 import { optionOf } from "./match-options";
 import { controlOf, hasFormProblem, rowParts, type RowControl, type RowPart } from "./manual-rows";
@@ -88,10 +88,11 @@ export type DecisionPick = Omit<AnswerPick, "options"> & {
 
 export type DecisionDetail =
   // value is the fact's value that fits no option. derivation names the calculation that code makes from it (T9f).
+  // asked is true when the value fits an option and the model still asks.
   // reading is true for a tick box whose column code cannot prove. value is then the model's value (Task 9v).
-  | { kind: "misfit"; value: string; derivation?: Derivation; reading?: true }
+  | { kind: "misfit"; value: string; derivation?: Derivation; reading?: true; asked?: true }
   // value is the fact's value. Code works out the number from it (T9f).
-  | { kind: "derive"; value: string; derivation: Derivation }
+  | { kind: "derive"; value: string; derivation: CodeDerivation }
   // targets are the questions that wait for the gate, each with the answer of the gate that shows it.
   | { kind: "gate"; targets: { name: string; gateValue: string }[] }
   // values are the different values of the facts, in fact order.
@@ -197,10 +198,11 @@ function messageOf(detail: DecisionDetail, control: DecisionControl): string {
   switch (detail.kind) {
     case "misfit":
       if (detail.reading === true) return TICK_READING_NOTE;
+      if (detail.asked === true) return ASKED_NOTE;
       if (control.kind === "tick") return UNCLEAR_TICK_NOTE;
       return control.kind === "no-options" ? "The question has no options, so no value can fit it." : "The value fits no option of the question. Pick the option that fits.";
     case "derive":
-      return "The question takes a number that code works out from the fact. Check the number.";
+      return detail.derivation === "date" ? NO_FULL_DATE : "The question takes a number that code works out from the fact. Check the number.";
     case "gate":
       return "The submission gives an answer that is in play only after this question. Answer this question.";
     case "conflict":
@@ -247,7 +249,8 @@ function clefTakes(control: DecisionControl): boolean {
 // list gets none, and the person picks with no proposal.
 export function wantsClef(decision: Decision): boolean {
   // A value that code derived needs no Clef call (T9f). A misfit value of tick marks only gets none either (Task 9t).
-  if (decision.kind === "misfit" && isTickMarks(decision.value)) return false;
+  // Nor does a value that fits an option while the model asks: the person picks with no proposal.
+  if (decision.kind === "misfit" && (decision.asked === true || isTickMarks(decision.value))) return false;
   return decision.derived === null && (decision.kind === "misfit" || decision.kind === "gate") && clefTakes(decision.control);
 }
 
@@ -260,7 +263,7 @@ export const listKey = ({ key, value }: { key: string; value: string }): string 
 
 // True for a misfit of a long list with a value that the model can match. The caller checks the data choice.
 export function wantsList(decision: Decision): decision is Extract<Decision, { kind: "misfit" }> {
-  if (decision.kind !== "misfit" || decision.closed !== null || decision.derived !== null || decision.convention !== null) return false;
+  if (decision.kind !== "misfit" || decision.asked === true || decision.closed !== null || decision.derived !== null || decision.convention !== null) return false;
   return decision.control.kind === "options" && isLongList(decision.control.options) && decision.value.trim() !== "" && !isTickMarks(decision.value);
 }
 
@@ -419,9 +422,10 @@ export function resolveDecisions(
         const otherNo = checked.answers.some((answer) => fold(answer.name) === fold(issue.name) && fold(answer.value.trim()) === "NO");
         const offered = misfitOptions(values, issue.options, otherNo);
         // A tick box with an unclear text keeps its own control, with no Clef call.
+        const asked = issue.asked === true ? { asked: true as const } : {};
         const natural = shapeOf(issue.name, behaviours, false);
         if (natural.control.kind === "tick") {
-          add({ key: `misfit:${fold(issue.name)}`, name: issue.name, shape: natural, factIds, detail: { kind: "misfit", value: issue.value }, clefAllowed: false });
+          add({ key: `misfit:${fold(issue.name)}`, name: issue.name, shape: natural, factIds, detail: { kind: "misfit", value: issue.value, ...asked }, clefAllowed: false });
           break;
         }
         const shape = shapeOf(issue.name, behaviours, false, { kind: "options", options: offered });
@@ -431,10 +435,11 @@ export function resolveDecisions(
           name: issue.name,
           shape: { ...shape, control },
           factIds,
-          detail: issue.derivation === undefined ? { kind: "misfit", value: issue.value } : { kind: "misfit", value: issue.value, derivation: issue.derivation },
+          detail: { kind: "misfit", value: issue.value, ...asked, ...(issue.derivation === undefined ? {} : { derivation: issue.derivation }) },
           // A long list gets no Clef call (Nic, 2026-11-27). Nor does a value of tick marks only: code and Clef cannot
           // tell which option the marked box stands for, so the person picks (Task 9t, sub-task 2).
-          clefAllowed: !isLongList(issue.options) && !isTickMarks(issue.value),
+          // Clef chooses for a value that fits no option, so it gets no value that fits one.
+          clefAllowed: issue.asked !== true && !isLongList(issue.options) && !isTickMarks(issue.value),
         });
         break;
       }
@@ -778,6 +783,12 @@ function derivedOf(
   if ((detail.kind !== "misfit" && detail.kind !== "derive") || detail.derivation === undefined) return none;
   const fact = facts.get(item.factIds[0] ?? "");
   if (fact === undefined) return none;
+  if (detail.derivation === "date") {
+    // Two facts that ask for one date can say different things, so the person enters the date.
+    const offer = item.factIds.length === 1 ? proposedDate({ value: detail.value, quote: fact.quote, reference }) : null;
+    // by: the date is an offer, so the person looks at each one, and "accept all" skips it.
+    return offer === null ? none : { derived: { value: offer.value, computed: null, note: offer.note, preselected: true, by: "model" }, derivedRefused: null };
+  }
   let options: { value: string; label: string }[] | null = null;
   if (detail.kind === "misfit") {
     if (item.shape.control.kind !== "options") return { derived: null, derivedRefused: "options-unparsed" };

@@ -18,6 +18,6 @@
   "liveRuns": 3,
   "clock": "2026-01-15T09:00:00Z",
   "knownProblems": [
-    "The quote check of the Worker drops three true facts of claim 2 in the claims table: settled (No), the reserve (1,250.00), and the total (1,250.00). The headers of these columns wrap over lines. Nic approved the baseline with this problem on 2026-12-30."
+    "The quote check of the Worker drops the fact of claim 2 in the claims table. Its cells wrap over lines, and the model gives the lines in another order. The conflict about the claims shows the count of claims, so the person still sees them."
   ]
 }

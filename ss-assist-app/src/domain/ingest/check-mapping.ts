@@ -1,7 +1,8 @@
 import { compositeSuffixes, DATE_QUESTION_TYPES, DATE_TYPES, NUMBER_QUESTION_TYPES, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, misreadValue, provenConversion, provenSplit, areTokensInOrder, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, type ProofKind, type SubLimit } from "./conversions";
-import type { Derivation } from "./derived";
+import { asksForClaims, listedClaim } from "./claims-answer";
+import { NO_FULL_DATE, todayIso, type CodeDerivation, type Derivation } from "./derived";
 import { isPlainTick, tickAnswer, unsureYesNo, type UnsureYesNo } from "./tick-box";
 import { isTickMarks, needsTickProof, proveTickReading } from "./tick-column";
 import { COVER_FIELDS, foldWhiteSpace, quoteLocator, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue, type PieceSpan } from "./facts";
@@ -108,9 +109,9 @@ export type IssueDetail =
     // derivation names the calculation that code makes from the value before an option fits (T9f). reading is true
     // for a mapped value of a tick box whose column code cannot prove (Task 9v). value is then the model's value, which
     // the decision preselects for the person's accept, and options is empty.
-    | { kind: "misfit"; name: string; value: string; options: string[]; derivation?: Derivation; reading?: true }
+    | { kind: "misfit"; name: string; value: string; options: string[]; derivation?: Derivation; reading?: true; asked?: true }
     // A number question that takes a value only after a calculation that code makes from the fact value (T9f).
-    | { kind: "derive"; name: string; value: string; derivation: Derivation }
+    | { kind: "derive"; name: string; value: string; derivation: CodeDerivation }
     | { kind: "lookup-not-read"; name: string; lookupId: string }
     // value is the value that failed the check (Task 9ai). The review shows it beside the fixed message.
     | { kind: "bad-form"; name: string; form: "date" | "number" | "postcode"; value: string }
@@ -182,6 +183,9 @@ export const UNCLEAR_TICK_NOTE = "The value does not say clearly whether the box
 
 // The state of a value that code cannot prove (Task 9l). The decision row and an answer of an "answers" decision show it.
 export const UNPROVEN_NOTE = "Value from the model. Not accepted yet.";
+
+// The note of a fact whose value fits an option, while the model asks if it answers the question (2026-12-31).
+export const ASKED_NOTE = "The model is not sure that this fact answers the question. Pick the answer.";
 
 // The draft name of a cover date that waits for the person's accept (Task 9l). The space keeps it apart from any form
 // name. The answer never goes to the body: checkMapping reads it into the cover field of the request.
@@ -707,9 +711,21 @@ function checkMapped(
   return { answers, disposition: filled, issue: null };
 }
 
+// The options that the person picks from when the model asks about a choice question, or null for any other question. A tick
+// box has its own control, so it takes no options.
+function optionsToAsk(target: Target, context: Context): readonly string[] | null {
+  if (target.part !== null) return null;
+  const question = context.behaviour.get(fold(target.scoped.name));
+  if (isPlainTick(question)) return [];
+  const type = parseControlType(target.scoped.controlType);
+  if (type === null || !CHOICE_TYPES.includes(type)) return null;
+  if (question?.options.kind === "list") return question.options.values;
+  return question?.options.kind === "lookup" ? (context.options.lookups?.get(question.options.lookupId) ?? null) : null;
+}
+
 // The issue of a clarification whose destination resolves (Nic, 2026-11-27). A choice value that fits no option is a
-// misfit, which gives a decision with Clef. Any other clarification stays unresolved, because the model's question
-// still stands. The raw value of a question that is not a choice gets no form check (Nic, 2026-11-27).
+// misfit, which gives a decision with Clef. A choice value that fits an option gives a decision with no proposal. Any other
+// clarification stays unresolved, because the model's question still stands. The raw value of a question that is not a choice gets no form check (Nic, 2026-11-27).
 // A clarification that names a calculation (T9f) carries the name to the misfit. On a number question it gives a
 // derive issue. resolve.ts makes the calculation. The value is always the fact value, never a number of the model.
 function clarifyIssue(fact: Fact, target: Target | CoverField, context: Context, derivation: Derivation | undefined): Draft {
@@ -720,8 +736,23 @@ function clarifyIssue(fact: Fact, target: Target | CoverField, context: Context,
   if (derivation !== undefined && target.part === null && type !== null && NUMBER_QUESTION_TYPES.includes(type)) {
     return { kind: "derive", factId: fact.id, blocking: true, name, value: fact.value, derivation };
   }
+  // A date question has a decision too, so that a default such as today does not stand while the model asks for the date
+  // (Nic, 2026-12-31). Code offers a date when the quote proves a part of it.
+  if (target.part === null && type === "DatePicker") {
+    return { kind: "derive", factId: fact.id, blocking: true, name, value: fact.value, derivation: "date" };
+  }
+  // A Yes or No control always takes these two answers, so the person gets a decision with them, as for a Radio.
+  if (target.part === null && (type === "YesNo" || type === "YesNoDropDown")) {
+    return { kind: "misfit", factId: fact.id, blocking: true, name, value: fact.value, options: ["Yes", "No"], ...(/^(?:yes|no)$/iu.test(fact.value.trim()) ? { asked: true as const } : {}) };
+  }
   const choice = matchChoice(fact, target, name, fact.value, context);
-  if (!("issue" in choice)) return unresolved;
+  if (!("issue" in choice)) {
+    // The value fits an option, and the model still asks. With no decision, the scheme default stood and no one saw the question
+    // (2026-12-31). The person picks. A question with no options that code knows stays unresolved.
+    const values = optionsToAsk(target, context);
+    if (values === null) return unresolved;
+    return { kind: "misfit", factId: fact.id, blocking: true, name, value: fact.value, options: [...values], asked: true, ...(derivation === undefined ? {} : { derivation }) };
+  }
   return choice.issue.kind === "misfit" && derivation !== undefined ? { ...choice.issue, derivation } : choice.issue;
 }
 
@@ -886,9 +917,10 @@ function messageOf(issue: Draft): string {
       if (issue.whole === true) return 'The value is the whole amount, but the submission states an "of which" part of it right after. Take the part out, or answer the question yourself.';
       return 'The value is not an amount of the fact. Code cannot prove it as an amount less its "of which" part.';
     case "misfit":
+      if (issue.asked === true) return ASKED_NOTE;
       return issue.reading === true ? TICK_READING_NOTE : "The value fits no option of the question.";
     case "derive":
-      return "The question takes a number that code works out from the value.";
+      return issue.derivation === "date" ? NO_FULL_DATE : "The question takes a number that code works out from the value.";
     case "lookup-not-read":
       return "The options of the question come from a data lookup that was not read.";
     case "bad-form":
@@ -1421,6 +1453,8 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   const isYesNoQuestion = (destination: Destination): boolean => {
     const resolved = resolver.resolve(destination);
     if (!resolved.ok || !("target" in resolved) || resolved.target.part !== null) return false;
+    const type = parseControlType(resolved.target.scoped.controlType);
+    if (type === "YesNo" || type === "YesNoDropDown") return true;
     const options = behaviour.get(fold(resolved.target.scoped.name))?.options;
     if (options?.kind !== "list" || options.values.length !== 2) return false;
     return [...options.values].map((value) => value.trim().toLowerCase()).sort().join(",") === "no,yes";
@@ -1475,6 +1509,13 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     const gate = gateYesOf(fact, list, isYesNoQuestion, isNumberQuestion, new Set(across.remainders.keys()));
     const others = gate === null ? list : list.filter((disposition) => disposition !== gate);
     if (others.length < 2) continue;
+    // An amount on its own question, and a question to the person about one gate (rule 11, Nic, 2026-12-31): the amount goes to
+    // the body, and the gate gets its decision. A total of jewellery does not say if cover away from the home is required.
+    const asked = others.filter((disposition) => disposition.state === "needs clarification" && disposition.destination !== undefined && isYesNoQuestion(disposition.destination));
+    const amount = others.filter((disposition) => disposition.state === "mapped" && isNumberQuestion(disposition.destination));
+    // A fact with two amounts can hold a part or a second cover, so it keeps its issue.
+    const oneAmount = (fact.value.match(/\d[\d,]*(?:\.\d+)?/gu) ?? []).length === 1;
+    if (gate === null && others.length === 2 && asked.length === 1 && amount.length === 1 && oneAmount) continue;
     const subLimit = subLimitParts(fact, others, isNumberQuestion);
     if (subLimit !== null) {
       for (const [disposition, part] of subLimit.parts) parts.set(disposition, part);
@@ -1689,6 +1730,34 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     targets.splice(targets.indexOf(entry), 1);
   }
 
+  // The model asks about one fact, and another fact gives the same answer or has its own decision. The other fact then keeps its
+  // place, and the fact stays open as one that the model asked about. A different answer of another fact is a conflict below.
+  // This runs before the claims check, so that no such fact turns that check off.
+  issues.forEach((issue, index) => {
+    if (issue.kind !== "misfit" || issue.asked !== true) return;
+    const same = answers.some((answer) => answer.factId !== issue.factId && fold(answer.name) === fold(issue.name) && foldOption(answer.value) === foldOption(issue.value));
+    const waits = issues.some((other) => other.kind === "unproven-conversion" && other.factId !== issue.factId && fold(other.name) === fold(issue.name));
+    if (same || waits) issues[index] = { kind: "unresolved", state: "needs clarification", factId: issue.factId, blocking: true };
+  });
+
+  // A No to claims beside a claim that the submission lists (claims-answer.ts). The fact of the claim becomes a misfit of the
+  // question, so the No leaves the body below, and one conflict decision shows both facts.
+  const days = [todayIso(options.now), ...covers.filter((answer) => answer.name === "inceptionDate").map((answer) => answer.value)];
+  for (const { factId, target, answers: given } of [...targets]) {
+    const [answer] = given;
+    const fact = byId.get(factId)?.fact;
+    if (answer === undefined || fact === undefined || given.length !== 1 || fold(answer.value) !== "NO" || !answers.includes(answer)) continue;
+    if (!isYesNoQuestion({ kind: "question", name: target.scoped.name }) || issues.some((issue) => issue.kind === "misfit" && fold(issue.name) === fold(answer.name))) continue;
+    // The question gives the subject. The words of the form can name more subjects than the question.
+    const question = target.scoped.question.text ?? "";
+    if (!asksForClaims(question)) continue;
+    const isReplaced = (id: string) => (own.get(id) ?? []).some((disposition) => disposition.state === "replaced");
+    const claim = listedClaim({ question, facts: facts.filter((other) => other.id !== factId && !isReplaced(other.id)), days });
+    if (claim === null) continue;
+    issues.push({ kind: "misfit", factId: claim.id, blocking: true, name: answer.name, value: claim.value, options: ["Yes", "No"] });
+    targets.push({ factId: claim.id, target, answers: [] });
+  }
+
   // The person's answer wins (plan Task 6). A mapped answer that differs from it is a conflict that does not block,
   // because the person already decided. The mapped answer leaves the body.
   answers = answers.filter((answer) => {
@@ -1723,6 +1792,13 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   // limit in one of the facts keeps its decision.
   const agreed = issues.filter((issue) => issue.kind === "unproven-conversion" && (issue.yesNo === "no-answer" || withoutAnswer.has(issue)) && answers.some((answer) => fold(answer.name) === fold(issue.name) && answer.value === (withoutAnswer.get(issue) ?? issue.value)));
   for (const issue of agreed) issues.splice(issues.indexOf(issue), 1);
+  // Another fact gives the date, so the date goes to the body, and the fact with a part of the date stays open as a fact that
+  // the model asked about. An offer beside it could replace the proven date unseen.
+  issues.forEach((issue, index) => {
+    if (issue.kind === "derive" && issue.derivation === "date" && (answers.some((answer) => fold(answer.name) === fold(issue.name)) || issues.some((other) => other.kind === "unproven-conversion" && fold(other.name) === fold(issue.name)))) {
+      issues[index] = { kind: "unresolved", state: "needs clarification", factId: issue.factId, blocking: true };
+    }
+  });
   const misfitOf = new Map<string, string>();
   for (const issue of issues) if ((issue.kind === "misfit" || issue.kind === "unproven-conversion") && issue.blocking && issue.factId !== null && !misfitOf.has(fold(issue.name))) misfitOf.set(fold(issue.name), issue.factId);
   const misfitPairs = new Set<string>();
@@ -1744,7 +1820,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   type Pass = { inPlay: ReturnType<typeof questionsInPlay>; shown: Set<string>; maybe: Set<string>; given: Map<string, string> };
   // Core shows the cells of a later row only when an answer names the row. A cell that waits for the person has no answer yet, so
   // it counts here as an empty one. The body does not get it.
-  const waiting = issues.flatMap((issue): [string, string][] => ((issue.kind === "misfit" || issue.kind === "unproven-conversion") && issue.blocking && ROW_SUFFIX.test(issue.name) ? [[issue.name, ""]] : []));
+  const waiting = issues.flatMap((issue): [string, string][] => ((issue.kind === "misfit" || issue.kind === "derive" || issue.kind === "unproven-conversion") && issue.blocking && ROW_SUFFIX.test(issue.name) ? [[issue.name, ""]] : []));
   const evaluate = (hidden: ReadonlySet<MappedAnswer>): Pass => {
     // Of two facts that give one name different values, the body sends the first until the person picks one (useIngest,
     // sendDraft). So the triggers read the first value too (review R1 of Task 9s).

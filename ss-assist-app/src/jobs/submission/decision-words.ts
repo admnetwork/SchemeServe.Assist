@@ -132,6 +132,10 @@ export const DECISION_TEXT = {
   modelChose: "The model read the tick box. Code cannot prove it. Not accepted yet.",
   modelMark: "Model",
   acceptModel: (value: string) => `Accept the model's reading, ${value}`,
+  // A date that code offers from a part of a date (Nic, 2026-12-31).
+  dateChose: "The submission gives no full date. Assist offers one. Not accepted yet.",
+  dateMark: "Offer",
+  acceptDate: (value: string) => `Accept the date that Assist offers, ${value}`,
   // Task 9l: a value with a conversion that code cannot prove.
   conversionKind: "Conversion",
   unprovenChose: UNPROVEN_NOTE,
@@ -275,6 +279,7 @@ export const STATUS_TEXT: Record<DecisionStatus, string> = {
 export function statusText(row: Pick<DecisionView, "status" | "kind" | "derived">): string {
   if (row.status === "derived-chose" && row.derived?.by === "list") return DECISION_TEXT.listChose;
   if (row.status !== "derived-chose" || row.derived?.by !== "model") return STATUS_TEXT[row.status];
+  if (row.kind === "derive") return DECISION_TEXT.dateChose;
   return row.kind === "conversion" ? DECISION_TEXT.unprovenChose : DECISION_TEXT.modelChose;
 }
 
@@ -312,6 +317,7 @@ export type Proposal = { option: string; preselected: boolean; mark: string; acc
 
 export function proposalOf(row: { kind: DecisionKind; clef: ClefView | null; derived?: DerivedView | null; convention?: ConventionView | null }): Proposal | null {
   if (row.derived?.by === "model" && row.kind === "conversion") return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.modelMark, accept: DECISION_TEXT.acceptUnproven };
+  if (row.derived?.by === "model" && row.kind === "derive") return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.dateMark, accept: DECISION_TEXT.acceptDate };
   if (row.derived?.by === "model") return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.modelMark, accept: DECISION_TEXT.acceptModel };
   if (row.derived?.by === "list") return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.listMark, accept: DECISION_TEXT.acceptList };
   if (row.derived) return { option: row.derived.value, preselected: row.derived.preselected, mark: DECISION_TEXT.derivedMark, accept: DECISION_TEXT.acceptDerived };

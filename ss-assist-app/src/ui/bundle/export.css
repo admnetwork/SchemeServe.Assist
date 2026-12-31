@@ -1293,6 +1293,20 @@
   display: none;
 }
 
+.compared-tick {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.compared-tick__label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .build-counts__open .change-tile__n {
   color: var(--state-warning);
 }

@@ -2,7 +2,7 @@ import { fireEvent } from "@testing-library/dom";
 import { json, type FetchHandler } from "../fake-fetch";
 import { addColumns, addPage, addQuestion, addTable, planReply, questionsReply, sectionReply, startsReply, type ActBody, type SectionReplyJson } from "../spec-build";
 import type { BoardState } from "./board";
-import { press, proposal } from "./steps";
+import { press, proposal, tick } from "./steps";
 
 // The build of a specification. The specification is made up, with the names of the pages of A03 and A04.
 
@@ -100,6 +100,11 @@ const FULL = (title: string): SectionReplyJson | undefined => ({ ...REPLIES[titl
 // The Declarations page of the plan gets no question, because its section puts it on another page.
 const ELSEWHERE = (title: string): SectionReplyJson | undefined => (title === "7. Declarations" ? { operations: [addQuestion("Page1", "Declaration", { text: "I confirm the declaration" })], notBuilt: null } : FULL(title));
 const board = { environment: "dev" as const, at: "2026-11-25T09:52:00Z" };
+const compareOne = async () => {
+  await press(/^Client Details/, proposal());
+  await tick(/^I have compared this page .*: Client Details$/, proposal());
+};
+
 export const BUILD_BOARDS: Record<string, BoardState> = {
   A03Drop: { ...board, like: "A03", answers: { "POST /apps/assist/api/act": act() }, steps: [open] },
   A03Plan: { ...board, like: "A03", answers: { "POST /apps/assist/api/act": act() }, steps: [open, drop, plan] },
@@ -114,6 +119,8 @@ export const BUILD_BOARDS: Record<string, BoardState> = {
   A03FailedLight: { ...board, like: "A03", theme: "light", answers: { "POST /apps/assist/api/act": act({ fail: ["5. Employers' liability"] }) }, steps: [open, drop, plan, build(/The build ended|not complete/), showText("5. Employers' liability")] },
   A04Ready: { ...board, like: "A04", theme: "light", answers: { "POST /apps/assist/api/act": act({ section: FULL }) }, steps: [open, drop, plan, build(/The build ended/), withoutRules] },
   A04ReadyDark: { ...board, like: "A04", theme: "dark", answers: { "POST /apps/assist/api/act": act({ section: FULL }) }, steps: [open, drop, plan, build(/The build ended/), withoutRules] },
+  // The person compared one page, and not the other ones.
+  A04Compared: { ...board, like: "A04", theme: "light", answers: { "POST /apps/assist/api/act": act({ section: FULL }) }, steps: [open, drop, plan, build(/The build ended/), withoutRules, compareOne] },
   A03Stopped: { ...board, like: "A03", theme: "light", answers: { "POST /apps/assist/api/act": act({ hold: ["6. Claims history", "7. Declarations"] }) }, steps: [open, drop, plan, build(/6 of 7/), async () => press("Stop build", proposal())] },
   A04NoQuestion: { ...board, like: "A04", theme: "light", answers: { "POST /apps/assist/api/act": act({ section: ELSEWHERE }) }, steps: [open, drop, plan, build(/The build ended/), withoutRules] },
   A04Long: { ...board, like: "A04", answers: { "POST /apps/assist/api/act": long }, steps: [open, dropOf(LONG_SPEC), plan, build(/The build ended/)] },
