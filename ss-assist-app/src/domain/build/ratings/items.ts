@@ -71,6 +71,8 @@ export type RatingItem = {
   leftTexts?: LeftText[];
   // The title, the line above, and the header of the price, when they have words that the rating does not use. The editor shows them beside it.
   around?: string[];
+  // The text about the other cases of an item with one normal number (normal-rate.ts).
+  otherCases?: string;
   factors: Factor[];
   cells: Cell[];
   // context: the title, the line above, and the header of the text. A unit such as "per GBP 1,000" can be there. header: the header of

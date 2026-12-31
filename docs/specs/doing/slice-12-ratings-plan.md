@@ -757,6 +757,14 @@ Words that wait. A word list never becomes complete, so the text beside each pri
 - In a row that an answer chooses, "one claim" is the answer. Only "for one claim" gives a question there.
 - A title or a header of a table can give an entry that changes no price, such as "Rating basis". The two saved runs have three of these.
 
+An item can have a number for the normal case, and another case with no number (`normal-rate.ts`). An example is a commission of 25%, unless an agreement with the broker applies.
+- The commission, a fee, and a minimum keep the normal number for each case. A renewal uplift and a fixed price do the same when no question asks for the fact.
+- A number for the answer "No" is the normal one. So is a number whose text has a word such as "unless" or "standard".
+- For the commission, a question that does not block names the other case, because the commission changes no price of the client. A person must set the other rate by hand.
+- For the other items, the list of the unused words names the other case, so the import waits.
+- With two or more numbers, the item is "not built", and its line gives each number with the text.
+- An item with no number gives way to an item of another part that has the number.
+
 After Publish, the import reads the published set and the risk groups (`fixed-premium-check.ts`). It compares the risk group of each fixed premium. A difference stops the import before the post of the rating.
 
 Not done: loss of rent, because it has its own minimum. An add-on with its own rating and the suggested question are also not done. Nobody posted such a rating to dev.

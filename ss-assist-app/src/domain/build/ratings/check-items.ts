@@ -196,6 +196,8 @@ function itemCheck(item: RatingItem, all: readonly Cover[], table: string | unde
       ...item.cells.flatMap((cell) => (cell.state === "decision" ? [{ item: item.id, label: cell.label, reason: cell.reason }] : [])),
       ...gaps.map((text) => ({ item: item.id, label: item.label, reason: gapText(item, text), does: item.basis === "loading" ? "Give no loading" : "Give no rate" })),
       ...[choiceText(item, cover?.name ?? "")].flatMap((one) => (one === undefined ? [] : [{ item: item.id, label: item.label, ...one }])),
+      // The commission changes no price of the client, so its other case does not stop the import. The other items are in the list of left-texts.ts.
+      ...(item.basis === "commission" && item.otherCases !== undefined ? [{ item: item.id, label: item.label, reason: `The specification says: "${sentenceOf(item.source.text)}". ${item.otherCases}`, does: "Use one rate for each case" }] : []),
       // An item that only refers has no price that the words can change.
       ...(item.cells.some(({ state }) => state === "built") ? (item.openWords ?? []) : []).map((one) => ({ item: item.id, label: item.label, ...one, blocks: true as const })),
       ...tickGaps(item, asked).map((reason) => ({ item: item.id, label: item.label, reason, does: "Give no rate" })),
@@ -204,6 +206,8 @@ function itemCheck(item: RatingItem, all: readonly Cover[], table: string | unde
     ],
   };
 }
+
+const sentenceOf = (text: string) => text.split("\n").map((line) => line.trim().replace(/^[-*•]\s+|^\|\s*|\s*\|$|\.$/g, "")).join("; ");
 
 // A question that shows only for some answers. When its item does not test the question that shows it, an empty or an old answer selects the
 // cell. SchemeServe clears a hidden answer to its default value only (docs/schemeserve-rules.md, reset-if-hidden). A rate runs only for a

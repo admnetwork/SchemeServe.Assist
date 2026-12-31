@@ -300,6 +300,14 @@ export function openWords({ units, built, aside, named, covers, defaults, set }:
         else words.leftTexts.push({ section: unit.sectionTitle, text: cleanOf(text), words: [...new Set(left)], cells: cellsOf(item, unit.text), ...limitOf(left), ...noteOf(item, text) });
       }
     }
+    if (item.otherCases !== undefined) {
+      // The question about the other case has the text of the item, so the list does not have it too.
+      const texts = new Set(own.flatMap(({ text }) => [...(rowCells(text).length > 0 ? [rowCells(text).join(" | ")] : []), ...sentencesOf(text)].map(cleanOf)));
+      const mineAt = words.leftTexts.findIndex((one) => one.notes === undefined && texts.has(one.text));
+      if (item.basis === "commission") words.leftTexts = words.leftTexts.filter((one) => one.notes !== undefined || !texts.has(one.text));
+      else if (mineAt !== -1) words.leftTexts[mineAt] = { ...words.leftTexts[mineAt]!, note: [item.otherCases, words.leftTexts[mineAt]!.note].filter((one) => one !== undefined).join(" ") };
+      else words.leftTexts.push({ section: own[0]?.sectionTitle ?? "", text: [...texts][0] ?? item.label, words: [], cells: builtCells(item), note: item.otherCases });
+    }
     words.openWords.push(...thingOf(item, own, set));
     if (words.openWords.length + words.leftTexts.length + words.around.length > 0) found.set(item.id, words);
   }

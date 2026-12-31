@@ -9,6 +9,7 @@ import type { Cell, NotBuilt, RatingItem, RatingSpec } from "./items";
 import { ratedQuestions } from "./questions";
 import { factOf } from "./choice";
 import { itemIds } from "./item-id";
+import { hasNumber, hasOneNumber } from "./normal-rate";
 import { openWords } from "./price-text";
 import { fixedCoversOf, pricedCover, readItem, unitsOf, type ItemContext, type ReadItem } from "./read-item";
 import type { GivenCover, GivenItem, NoRate, RatingsInput, RatingsReply } from "./reply";
@@ -205,8 +206,13 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
   const repeats = new Set<GivenItem>();
   const givenOf = new Map<RatingItem, GivenItem>();
   const numbers = (cells: readonly Cell[]) => cells.flatMap((cell) => (cell.state === "built" ? [`${Number(cell.value)} ${cell.discount === true}`] : []));
+  // Another part of the specification can name the commission and give no number. The item with the number then speaks for both.
+  const isEmpty = (one: ReadItem) => one.state === "built" && one.item.cells.every(({ state }) => state === "decision") && all.some((other) => other !== one && other.state !== "wrong" && subjectOf(other.given) === subjectOf(one.given) && hasNumber(other.given) && (other.state === "built" || hasOneNumber(one.given)));
   for (const one of all) {
-    if (one.state === "wrong") found.wrong.push(one);
+    if (one.state !== "wrong" && isEmpty(one)) {
+      found.aside.push({ state: "aside", given: one.given, reasons: ["Another item gives this already."] });
+      repeats.add(one.given);
+    } else if (one.state === "wrong") found.wrong.push(one);
     else if (one.state === "aside") found.aside.push(one);
     else {
       const key = oneTimeKey(one.item);
@@ -257,7 +263,8 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
     const table = tableOf(one);
     // A table with one subject in each row, such as a list of limits and fees, has items with no factor.
     const inTable = table === undefined ? [] : states.filter((other) => other.state === "item" && tableOf(other) === table).flatMap(({ items }) => items);
-    const item = inTable.find(({ given }) => given.factors.length > 0 && given.appliesTo === "new-business");
+    // A fee or a commission has one number, so the other rows are not its cases.
+    const item = inTable.find(({ given }) => given.factors.length > 0 && !hasOneNumber(given) && given.appliesTo === "new-business");
     return item === undefined ? [] : [{ label: item.given.label, reason: "No cell of the item has this row of its table.", source: one.unit.text }];
   });
   // An item that gives the price of a cover and is not in the rating has its own line.
