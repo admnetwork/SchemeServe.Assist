@@ -392,7 +392,7 @@ describe("the other sentences with a period", () => {
   };
 
   it("are beside the question of the group, with their section, before and after the rule", () => {
-    expect(saidIn("Welcome. The **turnover** is of last year. See each limit.", "\nThe limits are for the coming year.\n")).toEqual([[["1. Guide: The turnover is of last year.", "2. Refer: The limits are for the coming year."], 2]]);
+    expect(saidIn("Welcome. The **turnover** is of last year. See each limit.", "\nThe limits are for the coming year.\n")).toEqual([[["2. Refer: The limits are for the coming year.", "1. Guide: The turnover is of last year."], 2]]);
   });
 
   it("have a word for the time that decides, and a word for the amount", () => {
@@ -408,6 +408,23 @@ describe("the other sentences with a period", () => {
     const [[said, count]] = saidIn(row + [1, 2, 3, 4, 5].map((n) => `Turnover ${n} is of last year.`).join("\n\n")) as [[string[], number]];
     expect([said.length, said[0], said[4], count]).toEqual([5, "1. Guide: Turnover 1 is of last year.", "1. Guide: Turnover 5 is of last year.", 6]);
     expect(saidIn(row)).toEqual([[["1. Guide: Figures, of last year"], 1]]);
+  });
+
+  it("shows a sentence about all the limits first, also after five sentences about the amount", () => {
+    const five = [1, 2, 3, 4, 5].map((n) => `Turnover ${n} is of last year.`).join("\n\n");
+    const [[said, count]] = saidIn(`${five}\n\nAll limits are for the last financial year.`) as [[string[], number]];
+    expect([said.length, said[0], said[1], count]).toEqual([5, "1. Guide: All limits are for the last financial year.", "1. Guide: Turnover 1 is of last year.", 6]);
+  });
+
+  it.each([
+    "All values are for the last financial year.",
+    "The basis is the last financial year.",
+    "Unless stated, use the last financial year.",
+    "All thresholds use last year's accounts.",
+    "Each limit is for the last financial year.",
+    "Use the figure of last year.",
+  ])("shows %s", (sentence) => {
+    expect(saidIn(sentence)).toEqual([[[`1. Guide: ${sentence}`], 1]]);
   });
 
   it("are not the words of another rule", () => {
