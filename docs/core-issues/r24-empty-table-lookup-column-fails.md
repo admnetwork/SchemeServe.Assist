@@ -124,6 +124,10 @@ Requested change 1 corrects both cases.
 
 ## What Assist does until then
 
-Nothing. Assist cannot send an answer that gets past the check without adding a table row that the person did not ask for.
+Assist cannot make the quote pass. It does not send a copy of the answers with no row, because the check would then pass and the quote would have no claim.
+
+- Assist asks for each field of the first row once, in the row.
+- When the row has its answers and Core still refuses it, Assist names the columns and this fault. It does not ask for the same answers again.
+- The check stays Invalid, so the person cannot confirm the quote.
 For problem 1, a second copy of the row would pass the check, but the case would then hold a false second claim.
 The check and the quote show the platform message as it is.

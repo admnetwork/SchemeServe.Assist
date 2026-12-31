@@ -8,9 +8,10 @@
 // 2. A test that lists the source tree with readdir or import.meta.glob. These guards run each time.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { freemem } from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const CODE = /\.(ts|tsx|mjs|js)$/;
 const TEST = /\.test\.(ts|tsx|mjs)$/;
@@ -20,6 +21,8 @@ const READS_FILE = /readFile(Sync)?\(|\?raw/;
 const REACHES_ALL = new Set(["package.json", "pnpm-lock.yaml", "tsconfig.json", "vitest.config.ts", "test/no-native-canvas.ts", "test/fast-computed-style.ts", "test/no-empty-tables.ts"]);
 // vitest runs each test when it gets one of these names. The tests do not load vite.config.ts, because vitest.config.ts exists.
 const VITE_CONFIG = "vite.config.ts";
+// The tools of this repo that have tests. vitest.config.ts includes these tests. Their paths start with ../tools/ here.
+const TOOLS = [":(top,glob)tools/*.sh", ":(top,glob)tools/*.mjs"];
 const MIN_FREE_MB = 3000;
 // More test files than this is a heavy run, so it goes in the queue.
 const MAX_FILES = 250;
@@ -54,7 +57,8 @@ export function packageReachesTests(before, after) {
 
 /** Counts the test files that vitest selects, without a run. */
 async function countTests(root, files) {
-  const { createVitest } = await import("vitest/node");
+  // tools/ has no node_modules, so take vitest from the package.
+  const { createVitest } = await import(pathToFileURL(createRequire(path.join(root, "package.json")).resolve("vitest/node")).href);
   const vitest = await createVitest("test", { root, watch: false, related: files.map((file) => path.join(root, file)) });
   try {
     return (await vitest.getRelevantTestSpecifications()).length;
@@ -64,22 +68,23 @@ async function countTests(root, files) {
 }
 
 async function main(args) {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../ss-assist-app");
   const git = (...rest) => execFileSync("git", rest, { cwd: root, encoding: "utf8", maxBuffer: 1 << 28 });
   const lines = (text) => text.split("\0").filter(Boolean);
   const at = args.indexOf("--base");
   const base = git("merge-base", at === -1 ? "main" : args[at + 1], "HEAD").trim();
-  const untracked = lines(git("ls-files", "-z", "--others", "--exclude-standard"));
+  const untracked = lines(git("ls-files", "-z", "--others", "--exclude-standard", "--", ".", ...TOOLS));
   // Some tests read a guide in docs/ of the repo, such as docs/schemeserve-rules.md. No test reads a spec.
   const docs = lines(git("diff", "-z", "--name-only", "--no-renames", base, "--", ":/docs", ":(top,exclude)docs/specs"));
-  const changed = [...lines(git("diff", "-z", "--name-only", "--no-renames", "--relative", base)), ...untracked, ...docs].filter(
+  const tools = lines(git("diff", "-z", "--name-only", "--no-renames", base, "--", ...TOOLS)).map((file) => `../${file}`);
+  const changed = [...lines(git("diff", "-z", "--name-only", "--no-renames", "--relative", base)), ...untracked, ...tools, ...docs].filter(
     (file) => file !== "package.json" || packageReachesTests(git("show", `${base}:./package.json`), readFileSync(path.join(root, file), "utf8")),
   );
   if (changed.length === 0) {
-    console.log("test:changed: this branch changes no file of the package.");
+    console.log("test:changed: this branch changes no file of the package and no tool.");
     return 0;
   }
-  const code = [...lines(git("ls-files", "-z")), ...untracked].filter((file) => CODE.test(file) && existsSync(path.join(root, file)));
+  const code = [...lines(git("ls-files", "-z", "--", ".", ...TOOLS)), ...untracked].filter((file) => CODE.test(file) && existsSync(path.join(root, file)));
   const { all, files } = selectFiles(changed, new Map(code.map((file) => [file, readFileSync(path.join(root, file), "utf8")])));
   if (all.length > 0) {
     console.error(`test:changed: ${all.join(", ")} can change each test. No test ran. ${BY_NAME}`);

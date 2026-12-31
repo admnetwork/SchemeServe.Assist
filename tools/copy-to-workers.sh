@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Copy ss-assist-app/ into a Workers repo at workers/ss-assist-app/, then check the copy with npm.
-# Usage: scripts/copy-to-workers.sh <path-to-workers-repo>
+# Usage: tools/copy-to-workers.sh <path-to-workers-repo>
 # The script writes only inside workers/ss-assist-app/. It never commits, pushes, or switches branches.
 # Nic requests each real copy.
 set -euo pipefail
@@ -11,11 +11,11 @@ fail() {
 }
 
 if [[ $# -ne 1 ]]; then
-  fail "Usage: scripts/copy-to-workers.sh <path-to-workers-repo>"
+  fail "Usage: tools/copy-to-workers.sh <path-to-workers-repo>"
 fi
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
-package_dir="$(cd "$script_dir/.." && pwd -P)"
+package_dir="$(cd "$script_dir/../ss-assist-app" && pwd -P)"
 source_repo="$(git -C "$package_dir" rev-parse --show-toplevel)"
 source_repo="$(cd "$source_repo" && pwd -P)"
 
@@ -73,7 +73,7 @@ trap on_fail ERR
 trap 'on_fail; exit 130' INT
 trap 'on_fail; exit 143' TERM
 
-# Step 2: copy only the files that git tracks, and leave out eval/ and e2e/. scripts/copy-files.sh holds the excludes,
+# Step 2: copy only the files that git tracks, and leave out eval/ and e2e/. tools/copy-files.sh holds the excludes,
 # which are a second guard. --delete applies only inside the destination folder.
 bash "$script_dir/copy-files.sh" "$package_dir" "$dest"
 

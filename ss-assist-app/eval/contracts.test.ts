@@ -17,7 +17,7 @@ import e5ContextJson from "./e5/context.json";
 import { WORKER_CONTEXT_KEYS, type E5Case } from "./e5/score";
 
 // Tests that check the app code against the E1 and E5 fixtures. They live in eval/, because the copy to the
-// Workers repo leaves out eval/ (scripts/copy-files.sh). A test in src/ must not import a file from eval/.
+// Workers repo leaves out eval/ (tools/copy-files.sh). A test in src/ must not import a file from eval/.
 
 // Each source file of src/ and test/, as text, by path from this folder.
 const sources = import.meta.glob<string>(["../src/**/*.{ts,tsx,mts,mjs}", "../test/**/*.{ts,tsx,mts,mjs}"], {

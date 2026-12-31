@@ -49,6 +49,7 @@ Claims are parked. Payments are slice 16 (`docs/specs/idea/slice-16-payments.md`
 Layout (no application code exists yet):
 
 - `ss-assist-app/` - the Worker package. Its layout matches `workers/ss-assist-app` in the Workers repo, so deployment is a plain copy.
+- `tools/` - repo tools, outside the package. It holds the gate, `test:changed`, and the copy to the Workers repo.
 - `docs/` - project docs. `docs/specs/` holds specs and plans. They are the record. The `favro-local` tracker adapter mirrors them to Favro cards under Sch-9288 on the NB - Assist board.
 - `design/` - Claude Design briefs and handoffs.
 - `inputs/` - local source material. Git ignores it. Read `inputs/README.md` before you use it.

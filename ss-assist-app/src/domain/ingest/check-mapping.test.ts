@@ -2214,3 +2214,99 @@ describe("isTickMarks", () => {
     expect(isTickMarks(value)).toBe(false);
   });
 });
+
+describe("checkMapping: one line of a claim goes to the cells of one table row", () => {
+  const LINE = "03/02/2024 Burst pipe in kitchen £410.50";
+  const set = () => setOf([page("P", [q("Loss", "TableControl", { columns: [col("Date", "DatePicker"), col("Details", "Text"), col("Paid", "Money")] })])]);
+  const cell = (column: string): Destination => ({ kind: "cell", table: "Loss", column, row: 0 });
+  const run = (date: string, paid: string) => {
+    const f = fact(LINE, LINE);
+    const dispositions = [
+      mapped(f, cell("Date"), date, "Part «03/02/2024» of the fact is the date."),
+      mapped(f, cell("Details"), "Burst pipe in kitchen", "Part «Burst pipe in kitchen» of the fact is the detail."),
+      mapped(f, cell("Paid"), paid, "Part «£410.50» of the fact is the amount."),
+    ];
+    return checkMapping({ facts: [f], dispositions }, LINE, set(), "FirstPremium", { now: NOW });
+  };
+
+  it("accepts a date and an amount in the form of their questions, when the named part proves them", () => {
+    const result = run("2024-02-03", "410.50");
+    expect(result.issues).toEqual([]);
+    expect(result.answers.map(({ name, value }) => [name, value])).toEqual([
+      ["Loss_Date_Row#0", "2024-02-03"],
+      ["Loss_Details_Row#0", "Burst pipe in kitchen"],
+      ["Loss_Paid_Row#0", "410.50"],
+    ]);
+  });
+
+  it("gives the form of the question to a date that the model copies as it stands", () => {
+    expect(run("03/02/2024", "410.50").answers).toContainEqual(expect.objectContaining({ name: "Loss_Date_Row#0", value: "2024-02-03" }));
+  });
+
+  it("refuses a date with the day and the month exchanged, and an amount that the part does not hold", () => {
+    expect(run("2024-03-02", "410.50").issues.length).toBeGreaterThan(0);
+    expect(run("2024-02-03", "41050").issues.length).toBeGreaterThan(0);
+  });
+});
+
+describe("checkMapping: a part of a split that code cannot prove goes to the person", () => {
+  const set = setOf([page("P", [q("Loss", "TableControl", { columns: [col("Date", "DatePicker"), col("Details", "Text"), col("Paid", "Money")] })])]);
+  it.each([
+    ["Paid", "Leak £500 paid £900 reserve", "£500 paid £900 reserve", "900"],
+    ["Paid", "Leak £1,200 less £200", "£1,200 less £200", "200"],
+    ["Date", "Leak 03/02/2024 to 05/02/2024", "03/02/2024 to 05/02/2024", "2024-02-05"],
+    ["Paid", "Leak £1.5m", "5m", "5000000"],
+    ["Paid", "Leak £1,250", "250", "250"],
+    ["Paid", "Leak £410.50", "£410", "410"],
+    ["Paid", "Leak £1.5m roof which failed", "5m", "5m"],
+    ["Paid", "Leak £1,250 roof which failed", "250", "250"],
+    ["Paid", "Leak £1.5m of which £10 is excess", "5m", "5m"],
+    ["Paid", "Leak £1.5m of which £10 is excess", "5m", "5000000"],
+  ])("%s from «%s»", (column, line, part, value) => {
+    const f = fact(line, line);
+    const to = (name: string): Destination => ({ kind: "cell", table: "Loss", column: name, row: 0 });
+    const dispositions = [mapped(f, to("Details"), "Leak", "Part «Leak» of the fact."), mapped(f, to(column), value, `Part «${part}» of the fact.`)];
+    const result = checkMapping({ facts: [f], dispositions }, line, set, "FirstPremium", { now: NOW });
+    expect(result.answers.filter(({ name }) => name === `Loss_${column}_Row#0`)).toEqual([]);
+    expect(result.issues.some((issue) => issue.blocking)).toBe(true);
+  });
+});
+
+describe("checkMapping: a part that holds a whole amount passes", () => {
+  const set = setOf([page("P", [q("Sum", "Money"), q("Stock", "Money"), q("Day", "InceptionDate"), q("Note", "Text")])]);
+  const run = (value: string, quote: string, parts: [string, string, string][]) => {
+    const f = fact(value, quote);
+    const dispositions = parts.map(([name, part, given]) => mapped(f, question(name), given, `Part «${part}» of the fact.`));
+    const result = checkMapping({ facts: [f], dispositions }, quote, set, "FirstPremium", { now: NOW });
+    return result.answers.map(({ name, value: sent }) => [name, sent]);
+  };
+
+  it.each(["03/02/2024,£410.50,Leak", "03/02/2024,410.50,Leak"])("with commas between the values: %s", (line) => {
+    const amount = line.split(",")[1]!;
+    expect(run(line, line, [["Day", "03/02/2024", "2024-02-03"], ["Sum", amount, "410.50"], ["Note", "Leak", "Leak"]])).toEqual([["Day", "2024-02-03"], ["Sum", "410.50"], ["Note", "Leak"]]);
+  });
+
+  it.each(["£1,250,000", "1,250,000"])('in an "of which" pair with no currency sign on the part: %s', (whole) => {
+    expect(run(whole, `Contents ${whole} of which 250,000 is stock`, [["Sum", whole, whole.replace(/\D/gu, "")], ["Stock", "250,000", "250000"]])).toContainEqual(["Stock", "250000"]);
+  });
+});
+
+describe("checkMapping: a number of years and the option with the word years", () => {
+  const split = (quote: string) => {
+    const f = fact("3 & 9+", quote);
+    const dispositions = [mapped(f, question("BldCF"), "3", "Part «3» of the fact is for buildings."), mapped(f, question("CntCF"), "9+", "Part «9+» of the fact is for contents.")];
+    return checkMapping({ facts: [f], dispositions }, quote, joinSet(), "FirstPremium", { now: NOW });
+  };
+
+  it("takes the option when the quote speaks of years", () => {
+    const result = split("Years claim free: 3 & 9+");
+    expect(result.issues).toEqual([]);
+    expect(result.answers.map(({ name, value }) => [name, value])).toEqual([["BldCF", "3 years"], ["CntCF", "9+ years"]]);
+  });
+
+  it("asks the person when the quote is not a label that asks for years", () => {
+    expect(kinds(split("Claim free: 3 & 9+").issues)).toContain("misfit");
+    expect(kinds(split("Claims in the last 5 years: 3 & 9+").issues)).toContain("misfit");
+    expect(kinds(split("Years, less than: 3 & 9+").issues)).toContain("misfit");
+  });
+});

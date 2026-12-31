@@ -1,5 +1,5 @@
 // The local eval Worker of E1, E3, E4, E5, and E6. Only `wrangler dev --config eval/wrangler.toml --remote` runs it. It is never deployed.
-// eval/wrangler.toml gives it no route and no deploy environment, and scripts/copy-files.sh leaves eval/ out of the copy.
+// eval/wrangler.toml gives it no route and no deploy environment, and tools/copy-files.sh leaves eval/ out of the copy.
 //
 // POST /e1 takes { caseId, method, strict? }. The Worker builds the prompt of that case from the bundled E1 set and
 // the shortlist of the bundled E1 lookups for the request. It calls the model through the same adapter as the act
