@@ -67,15 +67,15 @@ describe("The covers with no price", () => {
 
   it("say that a case refers with the level of the other referrals, and a switch gives a price without the cover", () => {
     render(<Page read={read} rules={ONE_LEVEL} />);
-    expect(covers().getByText(/authority level 7/)).toBeTruthy();
+    expect(covers().getByText(/^A case with this cover .*authority level 7/)).toBeTruthy();
     expect(level()).toBeNull();
     const group = within(covers().getByRole("group", { name: "Liability" }));
     expect(group.getByRole<HTMLInputElement>("radio", { name: RATING_TEXT.refer }).checked).toBe(true);
     fireEvent.click(group.getByRole("radio", { name: RATING_TEXT.without }));
-    expect(covers().queryByText(/authority level 7/)).toBeNull();
+    expect(covers().queryByText(/^A case with this cover .*authority level 7/)).toBeNull();
     expect(screen.getByText("1 change")).toBeTruthy();
     fireEvent.click(group.getByRole("radio", { name: RATING_TEXT.refer }));
-    expect(covers().getByText(/authority level 7/)).toBeTruthy();
+    expect(covers().getByText(/^A case with this cover .*authority level 7/)).toBeTruthy();
     expect(screen.queryByText("1 change")).toBeNull();
   });
 
@@ -83,7 +83,7 @@ describe("The covers with no price", () => {
     render(<Page read={read} rules={rules} />);
     expect(level()!.closest("[data-rating-problem]")).toBeTruthy();
     fireEvent.change(level()!, { target: { value: "4" } });
-    expect(covers().getByText(/authority level 4/)).toBeTruthy();
+    expect(covers().getByText(/^A case with this cover .*authority level 4/)).toBeTruthy();
     // The person can still change the level.
     expect(level()!.value).toBe("4");
     expect(level()!.closest("[data-rating-problem]")).toBeNull();
@@ -281,10 +281,10 @@ describe("The switches", () => {
 });
 
 describe("The referrals", () => {
-  it("show the rule of a cell that refers, or say that no rule does", () => {
+  it("show the rule of a cell that refers, or say that Assist adds one", () => {
     open({ ruleOf: ({ label }) => (label === "Other" ? "Refer other kennels" : undefined) });
     expect(cellOf("Kennel buildings", "Other", "referral").textContent).toContain("Refer other kennels");
-    expect(cellOf("Number of dogs", "51 to 100 dogs", "referral").textContent).toContain("No rule refers this case.");
+    expect(cellOf("Number of dogs", "51 to 100 dogs", "referral").textContent).toContain(RATING_TEXT.madeRule);
   });
 
   it("make no statement when the rules are not known", () => {

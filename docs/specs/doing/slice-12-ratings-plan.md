@@ -756,7 +756,7 @@ Nic checks on dev: an adjustment that adds contents in the middle of the term, a
 **Dependencies:** Tasks 21 and 26, and the rules of slice 18.
 **Estimated scope:** M.
 
-Status (2026-12-31): the domain part works in the tests. `noPriceRules` in `src/domain/build/rules/no-price-rules.ts` gives the state of each cover, and `noPriceReferrals` gives the rules for `rulesParts`. `useRatingEdits` holds the choices in its settings: `pricedWithout` and `noPriceLevel`. `RatingNoPrice.tsx` shows them. With "Import with no ratings", the bundle has none of these rules. Nobody ran such a rule in SchemeServe.
+Status (2026-12-31): the domain part works in the tests. `noPriceRules` in `src/domain/build/rules/no-price-rules.ts` gives the state of each cover, and `noPriceReferrals` gives the rules for `rulesParts`. `useRatingEdits` holds the choices in its settings: `pricedWithout` and `noPriceLevel`. `RatingReferrals.tsx` shows them. With "Import with no ratings", the bundle has none of these rules. Nobody ran such a rule in SchemeServe.
 Not built: a new price for a cover that has no rate item, because the editor cannot add an item before Task 20c. The rule comes from the prices of the rating, so an item of Task 20c will take it away with no more code.
 
 #### Task 26c: The referral of a cell that refers
@@ -769,7 +769,7 @@ Not built: a new price for a cover that has no rate item, because the editor can
 - [x] Assist makes no second rule when a rule of the specification refers each case of the cell.
 - [x] The hand over blocks when the person left out that rule, or imports with no rules. "Import without these referrals" opens it again.
 - [x] The id of an item comes from its unit and its content. So a later read cannot move a change of the person to another item.
-- [ ] The screen shows the state and the switch of each cell. The join of slice 18 adds this.
+- [x] The screen shows the state and the switch of each cell, in "Referrals of the rating" of the card "Rating".
 
 **Dependencies:** Task 26b.
 **Estimated scope:** M.
