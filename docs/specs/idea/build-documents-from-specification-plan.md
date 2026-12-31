@@ -127,7 +127,7 @@ The join, after slice 18 changes the build panel:
 1. The view that holds the build calls `useDocumentsReview({ set, sections, report })`. The choices then stay when the person opens another step. `set` must have the questions of the warnings and the ratings, so take it from `withParts` with no documents.
 2. The panel shows `<DocumentsReview review={state} />` before the hand-over step.
 3. The panel gives the count of `report` to `InProgress.documents` in `src/jobs/leave.ts`. The question before a leave then names the changes.
-4. The last call of `withParts` gets `documents: documentsPart(state, { withoutRules })` with the parts of the rules and the ratings. The hand over, the import, and the download then need no change.
+4. The last call of `withParts` gets `documents: documentsPart(state)` with the parts of the rules and the ratings. The hand over, the import, and the download then need no change.
 
 Limits:
 
@@ -145,7 +145,7 @@ Limits:
 - [x] The person sees when SchemeServe makes each document, beside the words of the specification, and can change it.
 
 `documentsPart` in `hand-over-documents.ts` gives the templates, the rules, the reasons, and the notes.
-`production.ts` reads the statuses from the words of the specification. A text with a word that code does not know is a match to check.
+`production.ts` reads the statuses from the words of the specification. A text with a word that code does not know gives the default times, and the person must decide.
 
 Three things block the import:
 
@@ -153,13 +153,15 @@ Three things block the import:
 - Two documents with one name.
 - A name of more than 200 characters.
 
-A place with "Wording needed", an open decision, and a match to check are notes.
+A place with "Wording needed", an open decision, and a match to check are notes. `withParts` gives the choice "no rules" to the documents.
 
 Limits:
 
 - The person can choose one type of case for each document, or all types.
 - With "no rules", the bundle has the templates and no rule. A person then adds a document to a case by hand.
 - An import into an existing scheme can give a question another system id. The import does not change the file. The proposal names the question, because the document then prints an empty text there.
+- The target scheme can have a document with the same name, and a rule can then make the old one. The proposal warns, and the person changes a name.
+- The documents print no logo and no standard header.
 - No document of this build is tested on dev.
 
 **Dependencies:** Task 6, and slice 18 Task 9. **Size:** M.

@@ -165,6 +165,8 @@ Each text of these sections gives at least one item, so no text disappears.
 | Policy Schedule | `On Cover`. Record type `All` includes adjustments and renewals. |
 
 These are the defaults when the specification does not say when. Code reads the statuses from the specification first.
+When code does not understand all of the text, such as "never at quote", it uses the default and asks the person to decide.
+A rule sends no email. In the engine, an email of another rule at the same status can have these documents too.
 The person can choose other statuses, or one record type. A document with no status has no rule, and a person adds it to a case by hand.
 The condition of each rule is `Always Run`. The rules come after the other rules of the bundle.
 
