@@ -6,7 +6,9 @@ import { coverNeeds, pricedQuestions } from "../ratings/priced-questions";
 import { RATING_SETTINGS } from "../ratings/settings";
 import { withConditions } from "../spec-conditions";
 import { withFlags } from "../spec-required";
-import { decisionQuestions, decisionQuestionsText, ofBuild, type RequiredChoice } from "./decision-questions";
+import { decisionQuestions, decisionQuestionsText, followed, ofBuild, type RequiredChoice } from "./decision-questions";
+import { coverGate } from "./cover-condition";
+import type { RuleSource } from "./record";
 import { shownWhen } from "./shown-when";
 
 // A question that the price of a cover needs, and that came from the specification (slice 18). The scheme is made up: the stables are an item of
@@ -29,12 +31,12 @@ const condition = (target: string, question: string, answer = "Yes"): Change => 
   withConditions(set, [{ sectionId: "one", conditions: [{ target, hasTarget: true, required: false, question, test: "is", answers: [answer] }] }]);
 
 const rated = (set: QuestionSet, cases = [caseOf(none, [yard("Yes", "100000")])]) => review(cases, school(undefined, undefined, covers, set), RATING_SETTINGS, set);
-function run({ change = (set) => set, choices = {}, optional = [], added = [] }: { change?: Change; choices?: Record<string, RequiredChoice>; optional?: string[]; added?: string[] } = {}) {
+function run({ change = (set) => set, choices = {}, optional = [], added = [], rules = [] }: { rules?: RuleSource[]; change?: Change; choices?: Record<string, RequiredChoice>; optional?: string[]; added?: string[] } = {}) {
   const set = change(SET);
   const { spec, referCells } = rated(set);
   const made = decisionQuestions({
     set,
-    rules: [],
+    rules,
     added: added.map((name) => ({ id: `s-${name}`, sectionId: "s", quote: "", text: name, name, table: null, page: null })),
     choices: new Map(Object.entries(choices)),
     priced: pricedQuestions({ spec, referCells, settings: RATING_SETTINGS }),
@@ -124,7 +126,69 @@ describe("a sum insured from the specification", () => {
       const moved = first!.questions.filter(({ formName }) => formName === "SaddlesYN");
       return { ...set, questionPages: [{ ...first!, questions: first!.questions.filter((one) => !moved.includes(one)) }, { ...first!, questionPageId: "PageLater", questions: moved, questionTriggers: [] }, second!, ...rest] };
     };
-    expect(run({ change: later }).line("SaddleValue")).toMatchObject({ state: "optional", why: "condition" });
+    expect(run({ change: later }).line("SaddleValue")).toMatchObject({ state: "optional", why: "everyone" });
+  });
+
+  // A client with 60,000 and no cover is declined now. With the condition, the sum has no answer and the case would continue.
+  const test = (question: string, operator: "Greater_Than" | "Equal_To", testValue: string) => ({ measure: "answer" as const, question, column: null, operator, testValue });
+  const ruleOf = (kind: RuleSource["result"]["kind"], tests: RuleSource["result"]["rules"], more: Partial<RuleSource["result"]> = {}): RuleSource => ({
+    result: { unitId: "u", kind, reason: kind === "endorsement-trigger" ? null : "The saddles have a high value.", authorityLevel: null, endorsement: kind === "endorsement-trigger" ? "SAD1" : null, untested: null, untestedKinds: [], rules: tests, ...more },
+    reference: null,
+  });
+  const high = test("SaddleValue", "Greater_Than", "50000");
+  const withCover = test("SaddlesYN", "Equal_To", "Yes");
+
+  it.each([["decline", "The saddles have a high value."], ["refer", "The saddles have a high value."], ["warning", "The saddles have a high value."], ["endorsement-trigger", "SAD1"]] as const)("does not hide a sum that a rule of the kind %s reads without the cover", (kind, name) => {
+    const made = run({ rules: [ruleOf(kind, [[withCover, high], [high]])] });
+    expect(made.shows("SaddleValue")).toEqual([]);
+    expect(made.required).not.toContain("SaddleValue");
+    expect(made.line("SaddleValue")).toMatchObject({ state: "optional", why: "rule", readBy: [name] });
+    // Each way of the rule tests the cover too.
+    expect(run({ rules: [ruleOf(kind, [[withCover, high]])] }).shows("SaddleValue")).toEqual(["SaddlesYN Yes"]);
+  });
+
+  it("does not hide a column that a total reads, or a sum that shows another question", () => {
+    const total = ruleOf("refer", [[{ measure: "total", question: "Yard", column: "StableSI", operator: "Greater_Than", testValue: "900000" }]], { reason: "The stables have a high total." });
+    expect(run({ rules: [total] }).line(STABLES)).toMatchObject({ state: "can-be-empty", readBy: ["The stables have a high total."] });
+    const shows: Change = (set) => withConditions(set, [{ sectionId: "one", conditions: [{ target: "Horses", hasTarget: true, required: false, question: "SaddleValue", test: "more-than", answers: ["50000"] }] }]);
+    expect(run({ change: shows }).line("SaddleValue")).toMatchObject({ why: "rule", readBy: ["Horses"] });
+  });
+
+  // The question is hidden for a client who takes the cover, so its required setting does not help.
+  it("stays optional when its condition is too narrow for a cover", () => {
+    const tests = (...ways: [string, string][][]): Change => (set) => ({
+      ...set,
+      questionPages: set.questionPages.map((page, index) => (index > 0 ? page : { ...page, questionTriggers: [...page.questionTriggers, ...ways.map((own) => ({ action: "Show" as const, targetQuestion: "SaddleValue", rules: own.map(([question, answer]) => ({ testQuestionName: question, warningText: null, testParameter: "", testParameterColumnIndex: 1, actionType: "DisplayTrigger" as const, testType: "REGEX" as const, testValue: `^${answer}$`, testValueType: "String" as const })) }))] })),
+    });
+    const cases: Record<string, Change> = {
+      "with another test": tests([["SaddlesYN", "Yes"], ["Discipline", "Jumping"]]),
+      hide: (set) => {
+        const made = tests([["SaddlesYN", "Yes"]], [["ClaimsYN", "Yes"]])(set);
+        return { ...made, questionPages: made.questionPages.map((page) => ({ ...page, questionTriggers: page.questionTriggers.map((one, index) => (index === 1 ? { ...one, action: "Hide" as const } : one)) })) };
+      },
+      page: (set) => {
+        const made = tests([["SaddlesYN", "Yes"]])(set);
+        const [first] = tests([["ClaimsYN", "Yes"]])(set).questionPages;
+        const { targetQuestion: _target, ...trigger } = first!.questionTriggers[0]!;
+        return { ...made, pageTriggers: [...made.pageTriggers, { ...trigger, pageName: first!.questionPageId } as never] };
+      },
+    };
+    for (const [name, change] of Object.entries(cases)) expect([name, run({ change }).line("SaddleValue")]).toMatchObject([name, { state: "optional", why: "condition", empty: ["refer"] }]);
+    expect(run({ change: tests([["SaddlesYN", "Yes"], ["Discipline", "Jumping"]], [["SaddlesYN", "Yes"]]) }).line("SaddleValue")).toMatchObject({ state: "required" });
+  });
+
+  it("stays optional when it is the sum of two covers and shows for one of them only", () => {
+    const need = { covers: [{ question: "SaddlesYN", answer: "Yes" }, { question: "TicketsYN", answer: "Yes" }], isSum: true };
+    expect(coverGate(condition("SaddleValue", "SaddlesYN")(SET), "SaddleValue", need)).toEqual({ kind: "none", why: "condition" });
+    expect(coverGate(SET, "SaddleValue", need).kind).toBe("add");
+  });
+
+  it("follows a choice to the new name of the question, and says when the build has no such question", () => {
+    const chosen = new Map([[ofBuild("OldValue"), "required" as const], ["s-1", "optional" as const]]);
+    expect([...followed(chosen, new Map([["OldValue", "SaddleValue"]]))].sort()).toEqual([[ofBuild("SaddleValue"), "required"], ["s-1", "optional"]]);
+    expect(followed(new Map([...chosen, [ofBuild("SaddleValue"), "optional" as const]]), new Map([["OldValue", "SaddleValue"]])).get(ofBuild("SaddleValue"))).toBe("optional");
+    const made = run({ choices: { [ofBuild("OldValue")]: "required" } });
+    expect([made.lost, made.notes[0]]).toEqual([["OldValue"], decisionQuestionsText.lost(["OldValue"])]);
   });
 
   it("does not hide a sum that another price reads", () => {
