@@ -69,6 +69,7 @@ describe("buildRating", () => {
     ]);
     const spec = specItems();
     Object.assign(itemOf(spec, "claims").cells[4], { state: "built", value: "25" });
+    itemOf(spec, "claims").source.text += " 25%";
     const open = tableOf(built(spec), "claims").rows.flatMap((row) => row.conditions).find(({ rangeMin }) => rangeMin === 3);
     expect(open).toMatchObject({ value: `3-${OPEN_END}`, rangeMax: OPEN_END });
   });
