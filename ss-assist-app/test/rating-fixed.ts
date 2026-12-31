@@ -10,7 +10,7 @@ import { answers, anyAnswer, givenCell, givenItem, unitIdIn, unitsIn, type UnitI
 // limit, and amount is made up. The schemes have other covers and other words on purpose, so that no code can know them.
 
 const list = (formName: string, ...values: string[]): Question => ({ ...question(formName, "DropDown"), text: formName, options: values.map((value) => ({ key: value, value })) });
-const yesNo = (formName: string): Question => ({ ...question(formName, "YesNo"), text: formName, options: [] });
+const yesNo = (formName: string, text = formName): Question => ({ ...question(formName, "YesNo"), text, options: [] });
 
 function setOf(sum: string, ...own: Question[]): QuestionSet {
   const set = newSchemeSet();
@@ -66,7 +66,7 @@ export const GARAGE_TEXT = [
   "",
 ].join("\n");
 
-export const garageSet = (...more: Question[]) => setOf("StockSI", yesNo("LiabilityYN"), yesNo("BreakdownYN"), yesNo("KeysYN"), yesNo("WindscreenYN"), yesNo("ClaimsYN"), ...more);
+export const garageSet = (...more: Question[]) => setOf("StockSI", yesNo("LiabilityYN"), yesNo("BreakdownYN"), yesNo("KeysYN"), yesNo("WindscreenYN"), yesNo("ClaimsYN", "Previous claims"), ...more);
 export const limitQuestion = () => list("RoadLimit", "1m", "2m", "5m");
 
 export function garageReply(id: UnitId, limit: string | null = null): Reply {
@@ -180,7 +180,7 @@ export const workshopText = (order = "", transit = TRANSIT) =>
   ].join("\n");
 
 export function workshopSet(): QuestionSet {
-  const set = setOf("BuildingSI", yesNo("ClaimsYN"));
+  const set = setOf("BuildingSI", yesNo("ClaimsYN", "Previous claims"));
   const choices = ["Yes", "No"].map((value) => ({ key: value, value }));
   const [first, ...rest] = set.questionPages;
   const [places, ...others] = first!.questions;
@@ -234,8 +234,8 @@ export function boatSet(): QuestionSet {
 }
 
 // reason: the words of the model for a cell with no rate.
-export const boats = (reason = "The table does not name it.") =>
-  readOf(BOAT_TEXT, boatSet(), (id) => {
+export const boats = (reason = "The table does not name it.", change = (text: string) => text) =>
+  readOf(change(BOAT_TEXT), boatSet(), (id) => {
     const cell = (start: string, label: string, value: string | null, kinds: string[] | null, hulls: string[] | null) =>
       givenCell(id(start), label, value, [kinds === null ? anyAnswer : answers(...kinds), hulls === null ? anyAnswer : answers(...hulls)], value === null ? { result: "not-decided", reason } : {});
     return {
