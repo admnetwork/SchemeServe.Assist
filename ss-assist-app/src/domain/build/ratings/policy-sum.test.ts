@@ -124,3 +124,36 @@ describe("The second reply of a group", () => {
     expect(spec.covers.find(({ name }) => name === "Saddles")).toEqual({ name: "Saddles", sumInsured: "SaddleValue", selectedBy: { question: "SaddlesYN", answer: "Yes" } });
   });
 });
+
+// The limit goes down the side of the table, and the ticket sales go across.
+describe("A grid of fixed prices with its bands in the header", () => {
+  const GRID = "# Riding School Scheme\n\n## 1. Refunds\n\n| Limit | Sales up to £40,000 | Sales £40,001 to £90,000 |\n| --- | --- | --- |\n| Low | £15 | £25 |\n| High | £35 | £65 |\n";
+  const gridSet: QuestionSet = { ...set, questionPages: set.questionPages.map((page, index) => (index === 0 ? { ...page, questions: [...page.questions, list("RefundLimit", "Low", "High")] } : page)) };
+  const BANDS = [{ answers: null, from: null, to: "40000" }, { answers: null, from: "40001", to: "90000" }];
+  const grid = (bands = BANDS) =>
+    readOf(GRID, gridSet, (id) => ({
+      covers: [cover("Refunds", null, "SaddlesYN")],
+      items: [
+        givenItem("Refunds", "flat-premium", ([["Low", "15", "25"], ["High", "35", "65"]] as const).flatMap(([limit, ...prices]) => prices.map((price, at) => givenCell(id(`| ${limit}`), `${limit} ${at}`, price, [answers(limit), bands[at]!]))), {
+          target: "cover",
+          cover: "Refunds",
+          factors: [{ question: "RefundLimit", fact: "The limit" }, { question: "TicketSales", fact: "The sales" }],
+        }),
+      ],
+    }));
+
+  it("prices each cell of the grid", () => {
+    const { spec, wrong } = grid();
+    expect(wrong).toEqual([]);
+    const read = withTax(spec);
+    const priced = (RefundLimit: string, TicketSales: string) => ({ id: RefundLimit + TicketSales, label: "", priced: caseOf({ RefundLimit, TicketSales }) });
+    const found = reviewRating({ read, set: gridSet, edits: changeResult(read, [], "ipt", 0, { state: "built", value: "12" }), settings: RATING_SETTINGS, cases: [priced("Low", "40000"), priced("Low", "40001"), priced("High", "1000"), priced("High", "90000")], rules: { levels: [7] } });
+    expect(netsOf(found)).toEqual(["15.00", "25.00", "35.00", "65.00"]);
+    expect(found.notEqual).toEqual([]);
+  });
+
+  it("gives back a price with the band of another column", () => {
+    const { wrong } = grid([BANDS[1]!, BANDS[0]!]);
+    expect(wrong.flatMap(({ faults }) => faults)).toContain("The source text does not give 90000.");
+  });
+});

@@ -12,7 +12,7 @@ import { ratedQuestions, stepOf, type RatedQuestion } from "./questions";
 import { coverQuestions, rowChecks } from "./row-checks";
 import { isFree } from "./price-words";
 import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
-import { isBeside, unitCheck } from "./source-units";
+import { headerNumbers, isBeside, unitCheck } from "./source-units";
 
 // The checks of the rating items, slice 12 Part B Task 15. Spec: "The steps", steps 3 and 4. A fault stops the build, and
 // it goes back to the reader. An open decision goes to the person. No answer gets a price of zero with no word about it.
@@ -97,7 +97,7 @@ function targetFault({ basis, target, factors, cells }: RatingItem): { kind: Fau
 
 // The faults of the numbers of one match. "over 50" gives 50.01, and "under 10,000" gives 9,999.99. So the number one step
 // away can be the number of the text, but only when the text has such a word.
-function rangeFaults(match: Extract<Match, { kind: "range" }>, step: number, source: RatingItem["source"], own: ReadonlySet<number>): { kind: FaultKind; message: string }[] {
+function rangeFaults(match: Extract<Match, { kind: "range" }>, step: number, source: RatingItem["source"], own: ReadonlySet<number>, above: ReadonlySet<number>): { kind: FaultKind; message: string }[] {
   const given = numbersIn(source.text);
   if (match.from !== undefined && match.to !== undefined && Number(match.from) > Number(match.to)) return [{ kind: "wrong-cell", message: `The band from ${match.from} to ${match.to} ends before it starts.` }];
   return ([["from", -step], ["to", step]] as const).flatMap(([end, shift]): { kind: FaultKind; message: string }[] => {
@@ -105,7 +105,7 @@ function rangeFaults(match: Extract<Match, { kind: "range" }>, step: number, sou
     if (text === undefined) return [];
     if (!PLAIN_NUMBER.test(text)) return [{ kind: "bad-number", message: `${text} is not a plain number.` }];
     const value = Number(text);
-    return value === 0 || own.has(value) || given.has(value) || isBeside(end, Math.round((value + shift) * 10_000) / 10_000, source) ? [] : [{ kind: "not-in-source", message: `The source text does not give ${text}.` }];
+    return value === 0 || own.has(value) || given.has(value) || above.has(value) || isBeside(end, Math.round((value + shift) * 10_000) / 10_000, source) ? [] : [{ kind: "not-in-source", message: `The source text does not give ${text}.` }];
   });
 }
 
@@ -125,7 +125,7 @@ function cellFaults(item: RatingItem, asked: readonly RatedQuestion[]): { kind: 
     }
     const faults = cell.when.flatMap((match, index): { kind: FaultKind; message: string }[] => {
       if (match.kind === "any") return [];
-      if (match.kind === "range") return rangeFaults(match, stepOf(asked[index]) ?? 1, item.source, own);
+      if (match.kind === "range") return rangeFaults(match, stepOf(asked[index]) ?? 1, item.source, own, headerNumbers(item.source, cell.source ?? "", cell.state === "built" ? cell.value : undefined));
       return match.answers.filter((answer) => !asked[index].answers.includes(answer)).map((answer) => ({ kind: "unknown-answer", message: `${asked[index].name} has no answer ${answer}.` }));
     });
     if (cell.state !== "built") return faults;

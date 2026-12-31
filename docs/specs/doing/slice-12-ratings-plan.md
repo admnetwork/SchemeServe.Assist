@@ -791,6 +791,20 @@ An item can have a number for the normal case, and another case with no number (
 - A text that says only that no number is given goes away.
 - The question names the number that the rating uses, and the case that has it.
 
+A sum insured can also be one money question of the policy (`policy-sum.test.ts`, F33):
+
+- The premium is a question of the policy, with a value and a rate. It is charged one time, also with two or more properties.
+- A loading of each property cannot change it, so the person gets a question. A rate that depends on a property goes back to the model.
+- A rate for each slice of the sum, such as "the first £20,000", is not in the rating. One rate on the full sum would give another price.
+- The second reply of a call cannot remove the sum insured of a good item.
+
+A table with two or more amounts in one row goes to the model, also with no word of a price. The bands of a grid can be in its header. Each price can use only the band of its own column.
+
+Not done, and possible in SchemeServe:
+
+- An amount for each item, such as each vehicle. `SetCover` takes the number of items, and `SetRate` takes 100 times the amount.
+- A loading by the number of rows of a table. The condition `TableRowCount` gives the rows that are not deleted (`SchemeServe.RatingsApi/BLL/RatingsService.cs:488`). It does not test the date of a row.
+
 After Publish, the import reads the published set and the risk groups (`fixed-premium-check.ts`). It compares the risk group of each fixed premium. A difference stops the import before the post of the rating.
 
 Not done: loss of rent, because it has its own minimum. An add-on with its own rating and the suggested question are also not done. Nobody posted such a rating to dev.
