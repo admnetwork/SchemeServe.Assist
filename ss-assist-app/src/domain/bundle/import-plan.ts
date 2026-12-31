@@ -14,6 +14,7 @@ import { isNotesLookupName } from "../notes/table";
 import { isOwnSlot, mappingKey, namedByRule, NOTES_LOOKUP_TEXT, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
 import { isSchemeField, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
 import { mapResolver } from "./remap";
+import { REMOVED_TEXT, removedIdentifiers } from "./removed-endorsements";
 import { needsWordingMark, WORDING_NEEDED } from "./wording-needed";
 import { planRuleMatch, RULE_MATCH_TEXT, type RuleChoice, type RuleMatchRow } from "./rule-match";
 import { keptSchemeSettings, leaveOutSettings, leftOutSettingNote, type LeftOutSetting } from "./settings-access";
@@ -1169,6 +1170,9 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           const notes = (ruleMatch?.rows ?? [])
             .filter((row) => keptKeys.has(row.key) && row.priority !== row.sourcePriority)
             .map((row) => RULE_MATCH_TEXT.priorityNote(row.label, row.priority, row.sourcePriority));
+          // Slice 18 Task 11. An export has the rules of its own scheme, so only a built bundle gets the note.
+          const removed = manifest.origin ? removedIdentifiers(records.filter(({ unit }) => keptKeys.has(planUnitKey(unit)))) : [];
+          if (removed.length > 0) notes.push(REMOVED_TEXT(removed));
           if (notes.length > 0) step.notes = notes;
         }
         break;

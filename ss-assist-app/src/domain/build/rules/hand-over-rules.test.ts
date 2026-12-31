@@ -74,7 +74,7 @@ describe("the rules in the hand over", () => {
     expect(removedIdentifiers(parts.rules.map(({ record }) => record))).toEqual(["K-01"]);
     expect(parts.rules.map(({ endorsements }) => endorsements)).toEqual([[parts.endorsements[0]!.unit.sourceId], [], [parts.endorsements[0]!.unit.sourceId]]);
     expect(notes).toContain(REMOVED_TEXT(["K-01"]));
-    expect(REMOVED_TEXT(["K-01"])).toMatch(/K-01.*each quote.*did not test/s);
+    expect(REMOVED_TEXT(["K-01"])).toMatch(/At each quote.*K-01.*did not test/);
   });
 
   it("names the endorsements that the rules remove on the rules step of the import", async () => {
@@ -84,9 +84,11 @@ describe("the rules in the hand over", () => {
     expect(builtPlan(none.files, none.manifest).steps.find(({ kind }) => kind === "rules")?.notes).toBeUndefined();
   });
 
-  it("blocks a trigger whose identifier SchemeServe reads as two, because the rule could remove another endorsement", () => {
-    const { reasons } = open(SPEC.replace("K-01", "K-01/K-02"), { ...REPLIES, "- C": [adds("C rule", "K-01/K-02")] }).rules();
-    expect(reasons).toEqual([RULES_HAND_OVER_TEXT.splitIdentifier(["K-01/K-02"])]);
+  // SchemeServe reads "K-01/K-02" as two identifiers, so the rule could remove K-02, which only a person adds. Task 10 refuses the record.
+  it("gives no rule for an identifier that SchemeServe reads as two", () => {
+    const rules = open(SPEC.replace("K-01", "K-01/K-02"), { ...REPLIES, "- C": [adds("C rule", "K-01/K-02")] }).rules();
+    expect(rules.parts.rules).toHaveLength(1);
+    expect(rules.reasons).toEqual([RULES_HAND_OVER_TEXT.decisions(1, [{ title: "1. Rules", count: 1 }])]);
   });
 
   it("gives an import that writes the endorsements before the rules, and names the texts with the mark", async () => {

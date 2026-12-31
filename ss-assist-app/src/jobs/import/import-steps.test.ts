@@ -2141,7 +2141,7 @@ describe("importRuns: a built bundle", () => {
     // Two rules remove the endorsement: from the case, and from each kennel. The trigger adds it last.
     const endorsement = (actionTypeId: number) => ({ actions: [{ actionTypeId, parameters: [{ name: "EndorsementValue", value: "K-01" }] }] });
     const common = { schemeId, insurerId: 0, enabled: true };
-    const [remove, add] = [70, 3].map((id) => endorsement(id + OFFSET));
+    const [remove, add] = [70, 3].map((id) => endorsement(id));
     expect(rules).toMatchObject([{ ...common, ...remove }, { ...common, ...remove }, common, common, { ...common, ...add }]);
     expect(rules.map((rule) => (rule as { priority: number }).priority)).toEqual([1, 2, 3, 4, 5]);
     expect(JSON.stringify(core.posts)).not.toContain("b-rules-1");
