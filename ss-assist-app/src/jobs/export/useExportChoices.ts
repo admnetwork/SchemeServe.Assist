@@ -66,6 +66,8 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
   const [ratingFiles, setRatingFiles] = useState<string[]>([]);
   // Their names, in the same order, for the viewer.
   const [ratingNames, setRatingNames] = useState<readonly string[]>([]);
+  // The places in ratingFiles of the files that the person edited in the file viewer.
+  const [editedFiles, setEditedFiles] = useState<ReadonlySet<number>>(() => new Set());
   // The rating files of the last read. The same array as ratingFiles means that the read used them.
   const [readFiles, setReadFiles] = useState<string[]>([]);
   const [picked, setPicked] = useState<number[]>([]);
@@ -124,6 +126,7 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
     if (!next.has("lookups")) {
       ratingChoice.current += 1;
       setRatingFiles([]);
+      setEditedFiles(new Set());
     }
     setKinds(EXPORT_KINDS.filter((item) => next.has(item)));
   };
@@ -137,6 +140,7 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
     const keep = (texts: string[]) => {
       if (choice !== ratingChoice.current) return;
       setRatingFiles(texts);
+      setEditedFiles(new Set());
       setRatingNames(list.map(({ name }) => name));
     };
     void Promise.all(list.map((file) => file.text())).then(keep, () => keep([]));
@@ -148,6 +152,7 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
     if (busy || ratingFiles[index] === undefined) return false;
     ratingChoice.current += 1;
     setRatingFiles(ratingFiles.map((old, at) => (at === index ? text : old)));
+    setEditedFiles((old) => new Set(old).add(index));
     return true;
   };
 
@@ -295,6 +300,8 @@ export function useExportChoices({ version, state, off, onRead, onChoose, onDown
     // The names and the texts of the rating files, for the viewer.
     ratingFiles: ratingFiles.map((text, index) => ({ name: ratingNames[index] ?? `rating-${index + 1}.csv`, text })),
     editRatingFile,
+    // The count of the edited rating files. A UI asks before a click drops them.
+    editedFileCount: editedFiles.size,
     holdPick,
     read,
     holdRiskGroup,

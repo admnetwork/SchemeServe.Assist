@@ -76,9 +76,11 @@ export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props
   const leaving = useLeave();
   const hasList = run !== null && (run.status === "working" || run.parts.some(({ state }) => state === "answered"));
   // Before a search, a file is quick to add again. A text of the person is not.
-  const hasText = pasted.trim() !== "" || document?.input.browserInputKind === "pasted";
+  // Edits of the file viewer count as a text that the person typed (slice 19 Task 26).
+  const isEdited = document?.isEdited === true;
+  const hasText = isEdited || pasted.trim() !== "" || document?.input.browserInputKind === "pasted";
   useUnsent(document !== null || isReading || pasted.trim() !== "", onUnsent, (hasText || hasList) && !isDownloaded ? 1 : 0);
-  const askRemove = () => leaving.ask(dropQuestion("remove", { personal: hasList && !isDownloaded }), remove);
+  const askRemove = () => leaving.ask(dropQuestion("remove", { personal: (hasList || isEdited) && !isDownloaded }), remove);
   // The unread pages of a PDF have places in its text, so an edit of that text stays in the viewer.
   const edits: UseEdits | undefined =
     document === null || document.unread.length > 0

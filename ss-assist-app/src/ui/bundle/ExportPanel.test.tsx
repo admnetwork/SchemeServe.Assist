@@ -377,9 +377,10 @@ describe("ExportPanel rating lookups", () => {
   // Slice 19 Task 26: the edited text takes the place of the file, so Read checks it as a new file.
   it("shows a rating file, and gives the edited text to Read", async () => {
     const onRead = vi.fn();
+    const onUnsent = vi.fn();
     render(
       <FileAccessProvider accessGroup="Administrators">
-        <ExportPanel name="Synthetic shop" version="saved" state={{ status: "idle" }} off={false} onRead={onRead} onChoose={() => {}} onDownload={() => {}} />
+        <ExportPanel name="Synthetic shop" version="saved" state={{ status: "idle" }} off={false} onRead={onRead} onChoose={() => {}} onDownload={() => {}} onUnsent={onUnsent} />
       </FileAccessProvider>,
     );
     fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
@@ -390,6 +391,19 @@ describe("ExportPanel rating lookups", () => {
     fireEvent.change(viewer.getByDisplayValue("2"), { target: { value: "3" } });
     fireEvent.click(viewer.getByRole("button", { name: FILE_VIEWER_TEXT.use }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    // The used edits are work of the person, so a click that drops them asks.
+    expect(onUnsent).toHaveBeenLastCalledWith(true, 1);
+    const files = screen.getByLabelText(EXPORT_PANEL_TEXT.ratingFile);
+    for (const [drop, verb] of [
+      [() => fireEvent.change(files, { target: { files: [new File(["C"], "other.csv", { type: "text/csv" })] } }), "Replace"],
+      [() => fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" })), "Remove"],
+    ] as const) {
+      drop();
+      const ask = within(screen.getByRole("alertdialog"));
+      expect(ask.getByRole("heading").textContent).toBe(`You have 1 rating file that you edited. ${verb} it?`);
+      fireEvent.click(ask.getByRole("button", { name: "Stay here" }));
+    }
+    expect((screen.getByRole("checkbox", { name: "Lookups" }) as HTMLInputElement).checked).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "Read" }));
     expect(onRead.mock.calls[0]![2].ratingFiles[0].trim().split(/\r?\n/)).toEqual(["A,B", "1,3"]);
   });

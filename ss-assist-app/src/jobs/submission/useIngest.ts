@@ -1023,6 +1023,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     startForm,
     startByHand,
     takeEdits,
+    // True when the submission has used edits of the file viewer.
+    isEdited: "submission" in state && state.submission?.isEdited === true,
     mapOffer,
     mapOpen,
     needsClean,

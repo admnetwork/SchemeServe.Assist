@@ -31,6 +31,9 @@ import { useDebug } from "../debug";
 import { Chevron, JobIcon, LockIcon, StageIcon, WarningIcon } from "../icons";
 import { plural } from "../text";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
+import { dropQuestion } from "../../jobs/leave";
+import { useLeave } from "../../jobs/useLeave";
+import { LeaveBox } from "../parts/LeaveBox";
 import { ViewButton, ViewFiles } from "../parts/FileViewer";
 import { WorkingLine } from "../parts/WorkingLine";
 import { LoopStrip, type Stage } from "../Proposal";
@@ -296,7 +299,10 @@ function useCardFolds(state: ExportState, done: ExportDone | undefined, keepOpen
 export function ExportPanel({ name, settingsLimited = false, onUnsent, ...options }: ExportPanelProps) {
   const choices = useExportChoices(options);
   const { state, plan, done, making, busy, building, readOff, limitsOff, downloadOff, kinds, picked, shape, summary } = choices;
-  useUnsent(choices.hasUnsent, onUnsent);
+  // Only the edits of a rating file need a question before a leave. The other choices are quick to do again.
+  const edited = choices.editedFileCount;
+  useUnsent(choices.hasUnsent, onUnsent, edited);
+  const leaving = useLeave();
   const { debug } = useDebug();
   const heading = useRef<HTMLHeadingElement>(null);
   const versionId = useId();
@@ -354,6 +360,7 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
         </h1>
         <LoopStrip stages={stagesOf(state)} />
       </PanelHeader>
+      <LeaveBox leaving={leaving} />
       <p className="compare__lead">{EXPORT_PANEL_TEXT.lead}</p>
       <div className="export-flags">
         <span className="export-flags__item">
@@ -395,7 +402,11 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
           <div className="export-choices">
             {EXPORT_KINDS.map((kind) => (
               <label key={kind} className="export-grid__item">
-                <input type="checkbox" checked={kinds.includes(kind)} disabled={busy} onChange={(event) => choices.holdKind(kind, event.target.checked)} />
+                <input type="checkbox" checked={kinds.includes(kind)} disabled={busy} onChange={({ target }) => {
+                    const on = target.checked;
+                    // A clear of Lookups drops the rating files.
+                    leaving.ask(kind === "lookups" && !on ? dropQuestion("remove", { ratingEdits: edited }) : undefined, () => choices.holdKind(kind, on));
+                  }} />
                 <span>{KIND_LABELS[kind]}</span>
               </label>
             ))}
@@ -413,7 +424,11 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
               accept=".csv,text/csv"
               multiple
               disabled={busy}
-              onChange={(event) => choices.takeRatingFiles(event.target.files ?? [])}
+              onChange={({ target }) => {
+                const files = [...(target.files ?? [])];
+                // After "Stay here", the control must not name the files that Assist did not take.
+                leaving.ask(dropQuestion("replace", { ratingEdits: edited }), () => choices.takeRatingFiles(files), () => (target.value = ""));
+              }}
             />
             {choices.ratingFileCount > 0 && <p className="compare__note">{`${plural(choices.ratingFileCount, "rating file", "rating files")} read.`}</p>}
             <ViewFiles

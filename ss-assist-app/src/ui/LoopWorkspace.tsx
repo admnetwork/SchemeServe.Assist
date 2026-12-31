@@ -534,7 +534,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   const importWork = useRef<ImportWork>();
   const reportImport = useCallback((work: ImportWork | undefined) => void (importWork.current = work), []);
   function workNow(): InProgress {
-    const { submission, endorsements, endorsementLoad, synthetic, specification, tables, personal } = unsent.current;
+    const { submission, exports, endorsements, endorsementLoad, synthetic, specification, tables, personal } = unsent.current;
     const isOpen = ({ has, count }: Unsent) => has && count !== 0;
     const built = (part: { bundleId?: string } | undefined) => buildOpen && part !== undefined && !isBuildKept(part.bundleId);
     const { results, changes } = activity;
@@ -554,8 +554,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
       answerSets: generated.status === "ready" ? (generated.run?.sets.length ?? 0) : 0,
       submissionInput: !isCleaning && isOpen(submission),
       cleanCopy: isCleaning && isOpen(submission),
-      submission: ingest.state.kind === "empty" || isQuoteWritten(quoteWrite) ? undefined : { form: ingest.state.submission === null, answers: ingest.ownAnswers },
+      submission: ingest.state.kind === "empty" || isQuoteWritten(quoteWrite) ? undefined : { form: ingest.state.submission === null, answers: ingest.ownAnswers, isEdited: ingest.isEdited },
       personal: isOpen(personal),
+      ratingEdits: exports.has ? (exports.count ?? 0) : 0,
       specification: isOpen(specification),
       tables: isOpen(tables),
       proposal: waits?.number,

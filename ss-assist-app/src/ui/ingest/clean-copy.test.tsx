@@ -184,6 +184,19 @@ describe("the edited text of the submission", () => {
     expect((await viewFile(SUBMISSION_SOURCE_TEXT.viewText)).text).toContain("slate");
   });
 
+  it("asks before Remove drops used edits", async () => {
+    choose("real");
+    await open(server());
+    await drop();
+    await reviewed();
+    await useEdits(TEXT.replace("thatch", "slate"));
+    await reviewed();
+    click(/^Remove the submission/);
+    expect(within(screen.getByRole("alertdialog")).getByRole("heading").textContent).toBe("You have a submission with your edits. Remove it?");
+    leaveWork();
+    expect(await panel().findByLabelText("Submission file")).toBeTruthy();
+  });
+
   it("goes to the search for personal data and to the mapping, in place of the first text", async () => {
     const api = server();
     await open(api);

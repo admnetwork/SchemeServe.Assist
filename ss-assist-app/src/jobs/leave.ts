@@ -51,6 +51,8 @@ export type InProgress = Readonly<{
   cleanCopy?: boolean;
   submission?: SubmissionWork;
   personal?: boolean;
+  // The rating files of an export that the person edited in the file viewer.
+  ratingEdits?: number;
   specification?: boolean;
   tables?: boolean;
   // The number of the proposal that waits for Confirm.
@@ -65,8 +67,8 @@ export type InProgress = Readonly<{
   write?: boolean;
 }>;
 
-// form is true for a quote form with no submission.
-export type SubmissionWork = Readonly<{ form: boolean; answers: number }>;
+// form is true for a quote form with no submission. isEdited: the person edited the text in the file viewer.
+export type SubmissionWork = Readonly<{ form: boolean; answers: number; isEdited?: boolean }>;
 
 export type LeaveQuestion = Readonly<{
   title: string;
@@ -126,9 +128,17 @@ function buildItem({ sections, changes, running, reading }: NonNullable<InProgre
   };
 }
 
-const submissionName = ({ form, answers }: SubmissionWork): string => `${form ? "a quote form" : "a submission"}${answers > 0 ? ` with ${plural(answers, "answer", "answers")}` : ""}`;
+const submissionName = ({ form, answers, isEdited }: SubmissionWork): string => {
+  const parts = [...(isEdited ? ["your edits"] : []), ...(answers > 0 ? [plural(answers, "answer", "answers")] : [])];
+  return `${form ? "a quote form" : "a submission"}${parts.length > 0 ? ` with ${listOf(parts)}` : ""}`;
+};
 
-const submissionItem = (work: SubmissionWork): Item => ({ name: submissionName(work), line: `${work.form ? "The form" : "The submission"} and your answers go. Assist keeps no copy.` });
+const submissionItem = (work: SubmissionWork): Item => {
+  const parts = [work.form ? "The form" : "The submission", ...(work.isEdited ? ["your edits"] : []), ...(work.isEdited && work.answers === 0 ? [] : ["your answers"])];
+  // listOf puts no comma before "and".
+  const names = parts.length > 2 ? `${parts.slice(0, -1).join(", ")}, and ${parts[parts.length - 1]!}` : listOf(parts);
+  return { name: submissionName(work), line: `${names} go. Assist keeps no copy.` };
+};
 
 // Each kind of work, with the first exit that drops it, in the order of the words.
 function itemsOf(work: InProgress, exit: Exit): readonly { from: Exit; item: Item | false | undefined }[] {
@@ -147,6 +157,14 @@ function itemsOf(work: InProgress, exit: Exit): readonly { from: Exit; item: Ite
     { from: "panel", item: work.submissionInput && { name: "a text that you did not submit", line: "The text goes." } },
     { from: "panel", item: work.cleanCopy && { name: "a clean copy that is not finished", line: "The list of personal data and your changes to it go." } },
     { from: "panel", item: work.personal && { name: "a document in Sanitise data", line: "The document, the list of its personal data, and your changes go." } },
+    {
+      from: "panel",
+      item: work.ratingEdits !== undefined && work.ratingEdits > 0 && {
+        name: `${plural(work.ratingEdits, "rating file", "rating files")} that you edited`,
+        line: "Your edits go. Your own file does not have them. To keep them, open the file with View, and download it.",
+        many: work.ratingEdits > 1,
+      },
+    },
     { from: "panel", item: work.specification && { name: "a product specification that you did not download", line: "The read or the document goes. To get it back, read the scheme again." } },
     { from: "panel", item: work.tables && { name: "export tables that you did not download", line: "The read or the tables go. To get them back, read the scheme again." } },
     { from: "version", item: work.answerSets !== undefined && work.answerSets > 0 && { name: plural(work.answerSets, "answer set", "answer sets"), line: "The answer sets, their documents, and their check results go.", many: work.answerSets > 1 } },
@@ -246,9 +264,9 @@ export function closeImportQuestion(work: ImportWork, lead: string): LeaveQuesti
   return { title: `You have ${listOf(names)}. Close this import?`, lines: [hasResult(work) ? `${lead} ${IMPORT_RUN_GOES}` : lead, ...files.map(({ line }) => line)], stay: STAY, leave: "Yes, close this import" };
 }
 
-// "Remove the submission" and "Remove the form". The click asks for the removal, so only answers of the person need a question.
+// "Remove the submission" and "Remove the form". The click asks for the removal, so only answers and edits of the person need a question.
 export function removeSubmissionQuestion(work: SubmissionWork): LeaveQuestion | undefined {
-  if (work.answers === 0) return undefined;
+  if (work.answers === 0 && !work.isEdited) return undefined;
   const { name, line } = submissionItem(work);
   return { title: `You have ${name}. Remove it?`, lines: [line], stay: STAY, leave: `Yes, remove the ${work.form ? "form" : "submission"}` };
 }
