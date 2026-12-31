@@ -230,8 +230,10 @@ Nic makes no new recording (Nic, 2026-12-30). Use the two submission recordings 
 
 Move `useIngest`, the mapping run, the facts review, and `useQuoteWrite` to `src/jobs/submission/`.
 
-- [ ] A test takes a text from the drop to a quote proposal with the hooks only.
-- [ ] The existing tests pass with the same checks.
+- [x] A test takes a text from the drop to a quote proposal with the hooks only.
+- [x] The existing tests pass with the same checks.
+
+Status: built on 2026-12-31. The merge to `main` is open.
 
 **Dependencies:** Task 4. **Size:** L.
 
