@@ -520,6 +520,8 @@ export const PROPOSAL_RESULT_TEXT = {
   nothingLeft: "The run finished each included step, so a Confirm has nothing left to write. An edit of the proposal gives the button back.",
   noWrite: "Confirm writes nothing yet. The import steps come in a later task. Assist sends no write.",
   ready: "Ready. Every id that a kept unit needs has a mapping, and every check passed.",
+  readingScheme: (id: number) => `Assist is reading scheme ${id}.`,
+  confirmWaits: (id: number) => `Confirm is off until Assist ends the read of scheme ${id}.`,
   // Slice 12 Task 10b: the ready text of a plan with ratings gives the count of each route of the ratings.
   readyWithRatings: "Ready. Every id that a kept unit needs has a mapping.",
   // The counts agree with the count line of the ratings review. A part for pending ratings shows only when one is pending.

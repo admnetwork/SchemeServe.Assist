@@ -214,6 +214,35 @@ describe("An import of ratings that goes on in the scheme of an earlier run", ()
     expect(readLater).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps Confirm off during the read of the scheme, gives the reason, and says the proposal after it", () => {
+    const [start, onBuilt] = [vi.fn(), vi.fn()];
+    const page = (read: object) => panel({ map, start, later: read }, onBuilt);
+    const view = render(page({ status: "reading", schemeId: 70002 }));
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    const confirm = () => screen.getByRole<HTMLButtonElement>("button", { name: /^Confirm \d+ steps? on dev$/ });
+    expect(confirm().disabled).toBe(true);
+    fireEvent.click(confirm());
+    expect(start).not.toHaveBeenCalled();
+    expect(screen.getByText(IMPORT_PROPOSAL_TEXT.readingScheme(70002))).toBeTruthy();
+    expect(document.getElementById(confirm().getAttribute("aria-describedby")!.split(" ").at(-1)!)?.textContent).toBe(IMPORT_PROPOSAL_TEXT.confirmWaits(70002));
+    expect(screen.queryByText(/^Ready\./)).toBeNull();
+    view.rerender(page(later({ ok: true, list: [] })));
+    expect(onBuilt).toHaveBeenCalledOnce();
+    expect(screen.queryByText(IMPORT_PROPOSAL_TEXT.readingScheme(70002))).toBeNull();
+    fireEvent.click(confirm());
+    expect(start).toHaveBeenCalledOnce();
+  });
+
+  it("shows a failed read of the scheme when no batch is done, and reads again on request", () => {
+    const readLater = vi.fn(async () => {});
+    render(panel({ map, readLater, later: { status: "failed", schemeId: 70002, reason: "The read failed." } }));
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toBe("The read failed.");
+    fireEvent.click(within(alert.parentElement!).getByRole("button", { name: "Read again" }));
+    expect(readLater.mock.calls).toEqual([[70002, true], [70002, true]]);
+  });
+
   it("says the proposal in the conversation one time, after the read of the scheme ends", () => {
     // A batch of the scheme is done, so the plan needs the insurers of the scheme.
     const manifest: Manifest = {
