@@ -387,7 +387,7 @@ it("imports with no ratings when the person chooses it, asks before the changes 
 it("shows the questions, the rules, the rates, the documents, and the hand over in this order, and names the rule of a cell that refers", async () => {
   await openRates();
   const titles = panel().getAllByRole("heading").map(({ textContent }) => textContent);
-  const at = ["Built question set", RULES_TEXT.title, RATING_READ_TEXT.title, "Documents", STEP_TEXT.title].map((title) => titles.indexOf(title));
+  const at = [SPEC_BUILD_TEXT.pages, RULES_TEXT.title, RATING_READ_TEXT.title, "Documents", STEP_TEXT.title].map((title) => titles.indexOf(title));
   expect(at.every((place, index) => place > (at[index - 1] ?? -1))).toBe(true);
   // The read and the editor are one card with one title.
   expect(titles.filter((title) => title === "Rating" || title === "Rates")).toEqual(["Rating"]);
@@ -569,7 +569,8 @@ it("refers a cell of the rating that no rule of the specification refers, and th
   fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
   const flat = () => within(panel().getByRole("region", { name: RATING_TEXT.referrals })).getByRole<HTMLInputElement>("checkbox", { name: "Flat" });
   const note = () => panel().getByRole("list", { name: STEP_TEXT.notes }).textContent;
-  expect(note()).toContain(RATINGS_HAND_OVER_TEXT.refersCells(["Buildings rate: Flat"], 4));
+  // The rating also refers a property with the cover and no sum insured.
+  expect(note()).toContain(RATINGS_HAND_OVER_TEXT.refersCells(['Buildings rate: Flat and No answer to "Sum insured of the buildings"'], 4));
   fireEvent.click(flat());
   expect(note()).toContain(RATINGS_HAND_OVER_TEXT.withoutCells(["Buildings rate: Flat"]));
   fireEvent.click(flat());

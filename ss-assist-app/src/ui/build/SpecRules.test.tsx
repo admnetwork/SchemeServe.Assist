@@ -16,6 +16,13 @@ import { SpecRules, useHandedOver, useRulesActivity, useSpecRules } from "./Spec
 import { TWICE_NONE } from "../../domain/build/spec-asked-twice";
 import type { SpecBuildState } from "./useSpecBuild";
 
+// What the rating gets from the rules in the last render.
+const forRating = vi.hoisted(() => ({ rules: undefined as { required?: unknown } | undefined }));
+vi.mock("./SpecRatings", async (load) => {
+  const own = await load<typeof import("./SpecRatings")>();
+  return { ...own, useSpecRatings: (options: Parameters<typeof own.useSpecRatings>[0]) => { forRating.rules = options.rules; return own.useSpecRatings(options); } };
+});
+
 // What the review of the rules gets from the build (slice 18 Task 8b). Synthetic values only.
 
 // The page uses StrictMode (src/ui/main.tsx). It calls each updater two times, so one that is not pure fails here.
@@ -88,6 +95,8 @@ it("shows why a suggested question is required, and the choice of the person sta
   expect(screen.getByText(DECISION_QUESTIONS_TEXT.required({ uses: ["refer"], empty: ["rule"] }))).toBeTruthy();
   fireEvent.click(box()!);
   expect([box()!.checked, isRequired]).toEqual([false, false]);
+  // The rating uses the same choices for its referral of an empty sum.
+  expect(forRating.rules?.required).toEqual({ optional: [], choices: [["s-vet", "optional"]], added: [vet] });
   expect(screen.getByText(DECISION_QUESTIONS_TEXT.optional({ uses: ["refer"], empty: ["rule"] }))).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /^Open/ }));
   fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${RULES_TEXT.leaveOut}`) }));

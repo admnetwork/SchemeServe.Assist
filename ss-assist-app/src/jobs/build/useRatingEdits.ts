@@ -12,8 +12,8 @@ import type { QuestionSet } from "../../domain/question-set/types";
 // so each design of the UI can use it. It stays in React state only, and no browser storage gets it.
 
 export type RatingRow = { item: string; cell: number };
-export type SwitchKey = "loadings" | "shareOn" | "iptOnFee" | "loadingCovers" | "theftExposedCovers" | "pricedWithout" | "cellsWithoutRule" | "noPriceLevel";
-const SWITCHES: readonly SwitchKey[] = ["loadings", "shareOn", "iptOnFee", "loadingCovers", "theftExposedCovers", "pricedWithout", "cellsWithoutRule", "noPriceLevel"];
+export type SwitchKey = "loadings" | "addAsText" | "shareOn" | "iptOnFee" | "loadingCovers" | "theftExposedCovers" | "pricedWithout" | "cellsWithoutRule" | "textsWithPrice" | "noPriceLevel";
+const SWITCHES: readonly SwitchKey[] = ["loadings", "addAsText", "shareOn", "iptOnFee", "loadingCovers", "theftExposedCovers", "pricedWithout", "cellsWithoutRule", "textsWithPrice", "noPriceLevel"];
 
 export { ROW_CASE };
 
@@ -122,6 +122,13 @@ export function useRatingEdits({ read, set, owner, rules }: Options) {
     ...words,
     typeResult,
     typeBand,
+    // No loading for the numbers above the last band.
+    setNoLoading: (item: string, cell: number) => {
+      const reason = source.items.find(({ id }) => id === item)?.cells[cell]?.noRate;
+      if (reason === undefined) return;
+      setEdits((old) => changeResult(source, old, item, cell, { state: "not-built", reason }));
+      setChanged({ item, cell });
+    },
     setDiscount: (item: string, cell: number, isDiscount: boolean) => {
       const now = cellOf(review.shown, item, cell);
       if (now?.state.state !== "built") return;

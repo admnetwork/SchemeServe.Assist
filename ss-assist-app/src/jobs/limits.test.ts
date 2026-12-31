@@ -7,26 +7,6 @@ import { clientViolations, jobViolations, listProblems, splitViolations, viewVio
 // The panels that are not split yet, each with its view files. The task that splits a panel removes its entry. The check of
 // those files is then active. Do not add an entry for a new panel.
 const NOT_SPLIT: PanelList = {
-  "endorsement load": ["src/ui/build/EndorsementLoad.tsx"],
-  build: [
-    "src/ui/build/BuildOutcome.tsx",
-    "src/ui/build/BuildPanel.tsx",
-    "src/ui/build/BuiltSetView.tsx",
-    "src/ui/build/ChoicesView.tsx",
-    "src/ui/build/CompareView.tsx",
-    "src/ui/build/HandOverStep.tsx",
-    "src/ui/build/MultiPageStep.tsx",
-    "src/ui/build/ReferenceStep.tsx",
-    "src/ui/build/SpecBuild.tsx",
-    "src/ui/build/SpecCorrection.tsx",
-    "src/ui/build/SpecPages.tsx",
-    "src/ui/build/SpecPictures.tsx",
-    "src/ui/build/SpecPlan.tsx",
-    "src/ui/build/SpecSectionNotes.tsx",
-    "src/ui/build/SpecSuggestions.tsx",
-    "src/ui/build/SpecWords.tsx",
-    "src/ui/build/choice-parts.tsx",
-  ],
   chat: [
     "src/ui/Composer.tsx",
     "src/ui/Conversation.tsx",

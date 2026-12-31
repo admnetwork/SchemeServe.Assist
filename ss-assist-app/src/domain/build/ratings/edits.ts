@@ -1,4 +1,5 @@
 import type { Basis, Cell, CellState, Match, RatingItem, RatingSpec } from "./items";
+import { followRows } from "./rate-points";
 import { withoutCovers } from "./slice-sums";
 import { PLAIN_NUMBER } from "./source-numbers";
 
@@ -53,7 +54,7 @@ function cellIndex(item: RatingItem, { label, when }: CellRef): number {
   return named.length === 1 ? named[0] : (named.find((index) => same(item.cells[index].when, when)) ?? -1);
 }
 
-export function stateOf({ label: _label, when: _when, source: _source, edited: _edited, noRate: _noRate, toCome: _toCome, ...state }: Cell): CellState {
+export function stateOf({ label: _label, when: _when, source: _source, edited: _edited, noRate: _noRate, above: _above, toCome: _toCome, plus: _plus, ...state }: Cell): CellState {
   return state;
 }
 
@@ -197,7 +198,9 @@ const numberOf = (edit: RatingEdit): string[] => (edit.kind === "result" && edit
 function change(item: RatingItem, at: number, edit: Extract<RatingEdit, { cell: CellRef }>): void {
   const cell = item.cells[at];
   if (edit.kind === "result") {
-    item.cells[at] = { label: cell.label, when: cell.when, ...(cell.source === undefined ? {} : { source: cell.source }), edited: true, ...edit.to };
+    // With no value of the person, the note still says what the case above the last band gets.
+    const gap = cell.above === undefined || cell.noRate === undefined || edit.to.state === "built" ? {} : { noRate: cell.noRate, above: cell.above };
+    item.cells[at] = { label: cell.label, when: cell.when, ...(cell.source === undefined ? {} : { source: cell.source }), ...(cell.plus === undefined ? {} : { plus: cell.plus }), edited: true, ...gap, ...edit.to };
     return;
   }
   cell.edited = true;
@@ -213,6 +216,27 @@ function isNow(edit: RatingEdit, now: ReturnType<typeof valueAt>): boolean {
   if (edit.kind === "band") return (now === null || typeof now === "string") && sameEnd(now, edit.to);
   if (edit.kind === "choice" || edit.kind === "bands" || edit.kind === "sum-of") return now === edit.to;
   return edit.kind === "covers" && Array.isArray(now) && sameCovers(now, edit.to);
+}
+
+// A copied rate (cover-parts.ts) follows the changes of the rate that it comes from. A cell that the person changed in the copy keeps its own
+// value. The question of the copy then says what occurred, so an earlier "yes" does not answer it.
+function followSources(spec: RatingSpec, left: ReadonlySet<string>): void {
+  for (const item of spec.items) {
+    const { copyOf } = item;
+    const source = spec.items.find(({ id }) => id === copyOf?.item);
+    if (copyOf === undefined || source === undefined) continue;
+    const isOwn = item.cells.some(({ edited }) => edited) || item.bands?.byPerson === true;
+    const isChanged = source.cells.some(({ edited }) => edited) || source.bands?.byPerson === true;
+    if (isChanged && !left.has(source.id)) {
+      item.cells = item.cells.map((cell, index) => { const now = source.cells[index]; return cell.edited || !now?.edited ? cell : structuredClone(now); });
+      if (item.bands !== undefined && !item.bands.byPerson && source.bands?.byPerson) item.bands = { ...item.bands, used: source.bands.used, byPerson: true };
+      if (source.given !== undefined) item.given = [...(item.given ?? []), ...source.given];
+    }
+    const words = left.has(source.id) ? `You left out the rate of ${copyOf.cover}. This rate stays as the specification gives it.`
+      : isOwn ? `You gave this cover a number of its own, and that number does not change with the rate of ${copyOf.cover}.`
+      : isChanged ? `You changed the rate of ${copyOf.cover}, and this rate changed with it.` : undefined;
+    if (words !== undefined) item.asks = item.asks?.map((ask) => ({ ...ask, reason: `${ask.reason} ${words}` }));
+  }
 }
 
 // The items with the changes in them. read stays the same.
@@ -249,6 +273,8 @@ export function applyEdits(read: RatingSpec, edits: readonly RatingEdit[]): Appl
     }
     return ["was" in edit && (whenNow !== undefined || !same(now, edit.was)) ? { key, edit, ...row, state: "spec-changed", now, ...(whenNow === undefined ? {} : { whenNow }) } : { key, edit, ...row, state: "applied" }];
   });
+  spec.items.forEach(followRows);
+  followSources(spec, left);
   // A cover refers when the person chose it, when its limits are for the total, or when the person left out its only price.
   const isPrice = ({ appliesTo }: RatingItem) => appliesTo === undefined;
   const coverOf = ({ target }: RatingItem) => (target.kind === "cover" ? target.cover : undefined);

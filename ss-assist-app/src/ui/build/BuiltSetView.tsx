@@ -24,8 +24,8 @@ export const SET_TEXT = {
   premises: ({ multiPage, pageTitle }: ReferencePremises) => `Assist did not copy the product columns and the charges of "${multiPage}" on the page "${pageTitle}". The workbook does not ask them, so add the ones that the product needs in SchemeServe.`,
 } as const;
 
-// noteOf gives a note for a page, by its id.
-export function BuiltSetView({ build, lead = SET_TEXT.lead, noteOf }: { build: HandOverBuild; lead?: string; noteOf?: (pageId: string | null) => string }) {
+// The pages of a workbook build. A specification build shows its pages in SpecPageList.tsx.
+export function BuiltSetView({ build }: { build: HandOverBuild }) {
   const titleId = useId();
   const copied = new Set(build.fixedPages?.pages.map((page) => page.pageId));
   const lookups = lookupNames(build);
@@ -34,19 +34,21 @@ export function BuiltSetView({ build, lead = SET_TEXT.lead, noteOf }: { build: H
       <h2 id={titleId} className="export-card__title">
         {SET_TEXT.title}
       </h2>
-      <p className="compare__note">{lead}</p>
+      <p className="compare__note">{SET_TEXT.lead}</p>
       <ul className="build-list" aria-label="Built pages">
         {build.set.questionPages
           .filter((page) => !copied.has(page.questionPageId ?? ""))
           .map((page) => (
-            <PageItem key={page.questionPageId} page={page} lookups={lookups} {...(noteOf === undefined ? {} : { note: noteOf(page.questionPageId) })} />
+            <PageItem key={page.questionPageId} page={page} lookups={lookups} />
           ))}
       </ul>
       <p className="compare__note">{SET_TEXT.checks}</p>
-      <Disclosure label="the checks">{() => <Checks set={build.set} />}</Disclosure>
+      <SetChecks set={build.set} />
     </section>
   );
 }
+
+export const SetChecks = ({ set }: { set: QuestionSet }) => <Disclosure label="the checks">{() => <Checks set={set} />}</Disclosure>;
 
 // All the checks of slice 1. They run only while the list is open, so a change of a choice stays fast. The fail checks run
 // for each build, in acturisResult().
@@ -68,23 +70,30 @@ function PageItem({ page, lookups, note }: { page: QuestionPage; lookups: Readon
       <span className="build-item__name">{title}</span>
       <span className="mapping-row__source">{`${plural(page.questions.length, "question", "questions")}${columns === 0 ? "" : `, ${plural(columns, "column", "columns")}`}`}</span>
       {note !== undefined && <p className="compare__note">{note}</p>}
-      {page.questions.length > 0 && (
-        <Disclosure label={`the ${plural(page.questions.length, "question", "questions")}`} of={title}>
-          {() => (
-            <>
-              <ControlTable label={`Questions of ${title}`} controls={page.questions} lookups={lookups} />
-              {page.questions
-                .filter((question) => question.columns.length > 0)
-                .map((question) => (
-                  <Disclosure key={question.formName} label={`the ${plural(question.columns.length, "column", "columns")}`} of={question.formName ?? ""}>
-                    {() => <ControlTable label={`Columns of ${question.formName ?? ""}`} controls={question.columns} lookups={lookups} />}
-                  </Disclosure>
-                ))}
-            </>
-          )}
-        </Disclosure>
-      )}
+      <QuestionTables page={page} lookups={lookups} />
     </li>
+  );
+}
+
+// The questions of one page, and the columns of its tables.
+export function QuestionTables({ page, lookups, startsOpen = false }: { page: QuestionPage; lookups: ReadonlyMap<string, string>; startsOpen?: boolean }) {
+  const title = page.pageTitle ?? "";
+  if (page.questions.length === 0) return null;
+  return (
+    <Disclosure label={`the ${plural(page.questions.length, "question", "questions")}`} of={title} startsOpen={startsOpen}>
+      {() => (
+        <>
+          <ControlTable label={`Questions of ${title}`} controls={page.questions} lookups={lookups} />
+          {page.questions
+            .filter((question) => question.columns.length > 0)
+            .map((question) => (
+              <Disclosure key={question.formName} label={`the ${plural(question.columns.length, "column", "columns")}`} of={question.formName ?? ""}>
+                {() => <ControlTable label={`Columns of ${question.formName ?? ""}`} controls={question.columns} lookups={lookups} />}
+              </Disclosure>
+            ))}
+        </>
+      )}
+    </Disclosure>
   );
 }
 
@@ -118,7 +127,7 @@ function typeText({ controlType, fileLookup, required }: Question | TableColumn,
   return [controlType ?? "", ...(lookup === undefined ? [] : [`lookup "${lookup}"`]), ...(required === true ? ["required"] : [])].join(", ");
 }
 
-function lookupNames({ lookups }: Pick<ActurisBuild, "lookups">): Map<string, string> {
+export function lookupNames({ lookups }: Pick<ActurisBuild, "lookups">): Map<string, string> {
   return new Map(lookups.map(({ sourceId, name }) => [String(sourceId), name]));
 }
 

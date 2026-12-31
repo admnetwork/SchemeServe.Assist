@@ -150,15 +150,23 @@ export function prepareSet(source: QuestionSet, spec: RatingSpec, settings: Rati
   // loading of the group would change it, so each loading is then on the property.
   const hasBase = loadings.some((item) => isOnBase(item) || loadingCovers(item, spec, settings).some((cover) => isBeside(item, cover)));
   const others = loadings.filter((one) => !isUplift(one));
+  // A rate is on the running total. So when the loadings add, the factors come after the amounts.
+  const plain = others.filter(({ share }) => share === undefined);
+  // The loadings of a section that add are amounts too. A second such section is on the charge with the amounts of the first one.
+  const sectionOf = ({ adds }: RatingItem) => (settings.loadings === "multiply" && settings.addAsText ? adds?.section : undefined);
+  const sections = [...new Set(plain.flatMap((item) => sectionOf(item) ?? []))];
+  const inOrder = settings.loadings === "add" ? [...plain.filter(({ isFactor }) => !isFactor), ...plain.filter(({ isFactor }) => isFactor)] : [...sections.flatMap((section) => plain.filter((item) => sectionOf(item) === section)), ...plain.filter((item) => sectionOf(item) === undefined)];
   // An uplift is on the premium with its other loadings, so it is on the group and comes last (F8, F17).
-  for (const item of [...others.filter(({ share }) => share === undefined), ...others.filter((one) => one.share !== undefined && !isOnBase(one)), ...others.filter(isOnBase), ...loadings.filter(isUplift)]) {
+  for (const item of [...inOrder, ...others.filter((one) => one.share !== undefined && !isOnBase(one)), ...others.filter(isOnBase), ...loadings.filter(isUplift)]) {
     const isOfProperty = hasPropertyFactor(item, questions);
     for (const cover of loadingCovers(item, spec, settings)) {
       const isShareAmount = isBeside(item, cover);
       // Loadings that add are amounts on the charge of a property, so each one is on the property.
-      const isAmount = item.share === undefined ? settings.loadings === "add" && !isUplift(item) : isOnBase(item) || isShareAmount;
+      const isAmount = item.share === undefined ? sectionOf(item) !== undefined || (settings.loadings === "add" && !isUplift(item) && !item.isFactor) : isOnBase(item) || isShareAmount;
       const isOnProperty = !isUplift(item) && (isAmount || item.share !== undefined || hasBase);
-      const on = isShareAmount ? { on: loads.filter((load) => load.cover === cover && spec.items.some(({ id, share }) => id === load.item && share === undefined)).map(({ name }) => name) } : {};
+      const section = sectionOf(item);
+      const before = section === undefined ? [] : loads.filter((load) => load.cover === cover && sections.indexOf(section) > sections.indexOf(sectionOf(spec.items.find(({ id }) => id === load.item)!) ?? "")).map(({ name }) => name);
+      const on = before.length > 0 ? { on: before } : isShareAmount ? { on: loads.filter((load) => load.cover === cover && spec.items.some(({ id, share }) => id === load.item && share === undefined)).map(({ name }) => name) } : {};
       const group = groups.find((found) => found.cover === cover);
       const table = tables.get(cover);
       // A premium of the policy has no property, so a loading of a property cannot change it.

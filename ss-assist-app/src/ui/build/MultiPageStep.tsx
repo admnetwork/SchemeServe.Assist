@@ -3,7 +3,7 @@ import type { BuiltPart, KeyQuestion, Setting } from "../../domain/build/acturis
 import type { BuildChoices, ChoiceProblem, ColumnRef } from "../../domain/build/choices";
 import type { QuestionUnit } from "../../domain/build/units";
 import { plural } from "../text";
-import { setMultiPage, setRepeat } from "./choice-edits";
+import { setMultiPage, setRepeat } from "../../jobs/build/choice-edits";
 import { CommitInput, Disclosure, Problems } from "./choice-parts";
 import type { Change } from "./ChoicesView";
 

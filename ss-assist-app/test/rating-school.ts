@@ -4,6 +4,7 @@ import { changeResult } from "../src/domain/build/ratings/edits";
 import type { GivenCover, GivenItem } from "../src/domain/build/ratings/reply";
 import { reviewRating, withTax } from "../src/domain/build/ratings/review";
 import { RATING_SETTINGS, type RatingSettings } from "../src/domain/build/ratings/settings";
+import type { SpecReferrals } from "../src/domain/build/rules/no-price-rules";
 import type { QuestionSet } from "../src/domain/question-set/types";
 import { column, question } from "./question-set-builder";
 import { list, readOf, yesNo } from "./rating-fixed";
@@ -43,8 +44,8 @@ export const caseOf = (own: Record<string, string> = {}, yards = [{ Yard_StableS
   answers: { SaddlesYN: "Yes", SaddleValue: "8000", TicketsYN: "Yes", TicketSales: "30000", ClaimsYN: "No", Discipline: "Jumping", Horses: "4", ...own },
   properties: yards,
 });
-export function review(cases: PriceCase[], { spec }: Pick<ReturnType<typeof school>, "spec"> = school(), settings: RatingSettings = RATING_SETTINGS, own = set) {
+export function review(cases: PriceCase[], { spec }: Pick<ReturnType<typeof school>, "spec"> = school(), settings: RatingSettings = RATING_SETTINGS, own = set, rules: SpecReferrals = {}) {
   const read = withTax(spec);
-  return reviewRating({ read, set: own, edits: changeResult(read, [], "ipt", 0, { state: "built", value: "12" }), settings, cases: cases.map((priced, index) => ({ id: `case-${index}`, label: "", priced })), rules: { levels: [7] } });
+  return reviewRating({ read, set: own, edits: changeResult(read, [], "ipt", 0, { state: "built", value: "12" }), settings, cases: cases.map((priced, index) => ({ id: `case-${index}`, label: "", priced })), rules: { levels: [7], ...rules } });
 }
 export const netsOf = (found: ReturnType<typeof review>) => found.examples.map(({ now }) => ("amounts" in now ? now.amounts.net : now.text));

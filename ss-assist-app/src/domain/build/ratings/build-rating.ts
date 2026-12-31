@@ -143,7 +143,11 @@ function tablesOf(spec: RatingSpec, prepared: PreparedSet, iptRate: string | und
     }, item.bands?.used === "slices" && !testsChoice(item, cover) ? chosen(cover) : []))];
   });
   // A percentage of the premium of other covers can use the amounts of the other loadings, so its table comes after them.
-  const ordered = [...of("loading").filter(({ share }) => share === undefined), ...of("loading").filter(({ share }) => share !== undefined)];
+  // The amounts of a section of loadings that add can also use the amounts of the section before it, so these tables have the order of prepare-set.ts.
+  const isLate = (item: RatingItem) => loads.some((load) => load.item === item.id && load.isAmount && load.on !== undefined);
+  const plain = of("loading").filter(({ share }) => share === undefined);
+  const placeOf = (item: RatingItem) => loads.findIndex((load) => load.item === item.id);
+  const ordered = [...plain.filter((item) => !isLate(item)), ...plain.filter(isLate).sort((a, b) => placeOf(a) - placeOf(b)), ...of("loading").filter(({ share }) => share !== undefined)];
   const loadings = ordered.map((item) =>
     cellTable(item, ({ value, discount }) =>
       loads.filter((load) => load.item === item.id).map(({ name, cover, isAmount, on = [] }) => {

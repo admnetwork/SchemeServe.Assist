@@ -8,7 +8,7 @@ import { adds, decline, listSpec, refer, type Replies } from "../../../test/rule
 import { FULL, VET, button, choose, count, details, expectSum, open, press, pressIn, row, rows, sourceLines, status, type Answer, without } from "../../../test/rules-review-view";
 import { specSections } from "../../domain/build/spec-sections";
 import { writeQuestion } from "../../domain/build/spec-suggest";
-import { QUESTION_TEXT } from "./rules-groups-text";
+import { GROUP_TEXT, QUESTION_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
 import { WARNING_TEXT } from "./RulesReviewWarning";
 import { WARNING_REASON } from "../../domain/build/rules/warning-questions";
@@ -615,6 +615,69 @@ describe("a question that can repeat one of the build", () => {
     press("Add this question too");
     await waitFor(() => expect(bodies).toHaveLength(3));
     await waitFor(() => expect(screen.queryByText(RULES_TEXT.stillUntested(FENCE))).toBeNull());
+  });
+
+  it("says that the text was read again only after a result", async () => {
+    const wait = deferred<Replies>();
+    const { bodies } = await open(listSpec("Decline no vet"), {}, { answer: (_body, call) => (call === 1 ? { "- Decline": [missing] } : wait.promise), set: without("VetYN"), suggestions: [{ ...VET, text: AGAIN }] });
+    pressAdd();
+    press("Use the question of the build");
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(screen.queryByText(RULES_TEXT.stillUntested(FENCE))).toBeNull();
+    press(RULES_TEXT.stop);
+    await waitFor(() => expect(screen.queryByRole("button", { name: RULES_TEXT.stop })).toBeNull());
+    expect(screen.queryByText(RULES_TEXT.stillUntested(FENCE))).toBeNull();
+    expect(bodies).toHaveLength(2);
+    wait.resolve({ "- Decline": [missing] });
+  });
+
+  it("keeps the selected rules when the person closes the box, and clears them after an answer", async () => {
+    const both = { "- Decline a": [{ ...missing, quote: "Decline a" }], "- Decline b": [{ ...missing, quote: "Decline b" }] };
+    const { bodies } = await open(listSpec("Decline a", "Decline b"), both, { set: without("VetYN"), suggestions: [{ ...VET, text: AGAIN, at: 0, more: [] }] });
+    const opener = screen.queryByRole("button", { name: GROUP_TEXT.select.open(false) });
+    expect(opener).not.toBeNull();
+    fireEvent.click(opener!);
+    const boxes = () => screen.getAllByRole<HTMLInputElement>("checkbox").filter((one) => one.closest(".rule-group__form") !== null);
+    for (const one of boxes()) fireEvent.click(one);
+    const send = () => fireEvent.submit(document.querySelector(".rule-group__form")!);
+    send();
+    expect(box()).not.toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(boxes().map(({ checked }) => checked)).toEqual([true, true]);
+    send();
+    press("Use the question of the build");
+    expect(document.querySelector(".rule-group__form")).toBeNull();
+    await waitFor(() => expect(bodies).toHaveLength(2));
+  });
+
+  it("sends a second question that waits for a reading one time, also when its reply has no delay", async () => {
+    const gate = deferred<void>();
+    const texts = ["Decline no vet", "Decline no cat"];
+    const answer: Answer = async (body, call) => {
+      if (call === 2) await gate.promise;
+      // A loop stops here, so that the test ends.
+      if (call > 6) await new Promise(() => undefined);
+      const own = texts.filter((text) => body.units.some((unit) => unit.text.includes(text)));
+      return Object.fromEntries(own.map((text) => [`- ${text}`, [call === 1 ? { ...missing, quote: text } : decline(text, "FenceYN", { reason: text })]]));
+    };
+    const { bodies } = await open(listSpec(...texts), {}, { answer, set: without("VetYN"), suggestions: [{ ...VET, text: AGAIN }] });
+    const add = (text: string) => {
+      if (screen.queryByRole("button", { name: new RegExp(`^${RULES_TEXT.askAgain}.*${text}`) }) === null) press(new RegExp(`^${RULES_TEXT.addQuestion}.*${text}`));
+      press(new RegExp(`^${RULES_TEXT.askAgain}.*${text}`));
+      press("Use the question of the build");
+    };
+    // Not in act, because React then renders the start and the end of a fast call together, as in the browser.
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 150));
+    add(texts[0]!);
+    await settle();
+    add(texts[1]!);
+    await settle();
+    expect(bodies).toHaveLength(2);
+    gate.resolve();
+    await settle();
+    await settle();
+    expect(bodies.slice(1).map(({ units }) => units.map(({ text }) => text))).toEqual(texts.map((text) => [`- ${text}`]));
+    expect(count(RULES_TEXT.count.built)).toBe("2");
   });
 
   it("does nothing on the Escape key", async () => {

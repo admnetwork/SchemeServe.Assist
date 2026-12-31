@@ -40,7 +40,7 @@ const pressWhenOn = async (name: string) => {
   press(name);
 };
 const asked = () => screen.queryByRole("alertdialog", { name: /^You have (an import .+ and )?a build with \d+ sections?\. Leave (it|them)\?$/ });
-const isBuildThere = () => panel().queryByRole("listitem", { name: "1. Proposer" }) !== null;
+const isBuildThere = () => panel().queryByRole("button", { name: /^Client Details / }) !== null;
 
 // Holds each request of an import run while it has a value.
 const importHold: { wait?: Promise<Response> } = {};

@@ -1,12 +1,11 @@
 import { Fragment, memo, useId, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { REFERENCE_READ_TEXT, type LoadedReference } from "../../domain/build/reference-bundle";
-import { compareBundles, type BundleCompare, type CompareItem, type ComparedQuestion, type CompareSide, type SideCounts } from "../../domain/bundle/compare";
-import { lostLinksOf, readComparedBundle, type ComparedBundle, type ComparedRead } from "../../domain/bundle/compare-read";
-import { questionSetRecords } from "../../domain/bundle/question-set";
+import type { BundleCompare, CompareItem, ComparedQuestion, SideCounts } from "../../domain/bundle/compare";
 import type { BuiltFileKind, BuiltOrigin, IdKind, Unmoved, UnmovedItem } from "../../domain/bundle/types";
 import { isBlank } from "../../domain/question-set/blank";
 import { CALCULATION_PAGE_ID, CALCULATION_PAGE_NAMES } from "../../domain/question-set/calculation-page";
 import type { QuestionSet } from "../../domain/question-set/types";
+import { referenceSide, useCompare, type CompareLoad as Load, type ComparedSide as Side, type CurrentBuild } from "../../jobs/build/useCompare";
 import { REFUSAL_TEXT } from "../../jobs/import/problem-words";
 import { ProblemRows } from "../bundle/ImportPanel";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -25,12 +24,12 @@ import { Disclosure } from "./choice-parts";
 
 const count = (value: number) => value.toLocaleString("en-GB");
 const items = (value: number) => `${count(value)} ${value === 1 ? "item" : "items"}`;
-const day = (time: string) => new Date(time).toLocaleDateString("en-GB");
 
 type SideLabel = "finished scheme" | "built side";
 
 export const COMPARE_TEXT = {
   title: "Compare with a finished scheme (optional)",
+  more: "What the compare does",
   lead: "Load the bundle of a finished scheme that Assist exported. Assist shows what the build has, what it misses, and what differs. The browser reads the files. It sends nothing and writes nothing.",
   notReference: "The finished scheme is only for this compare. It is not the reference scheme of the build, and it never changes the build.",
   finishedInput: "Bundle of the finished scheme",
@@ -75,40 +74,9 @@ export const COMPARE_TEXT = {
   noTitle: "Page with no title",
 } as const;
 
-export type CurrentBuild = { set: QuestionSet; file: string; fileKind: BuiltFileKind; state: string };
+export type { CurrentBuild };
 
 type Props = { build: CurrentBuild | undefined; reference?: LoadedReference };
-
-// One side with the words that name it.
-// - bundleId: absent for the current build, because a build gets its id at the hand-over.
-// - lost: the triggers and validators with no target. The records can hold them, but the counts do not include them.
-type Side = CompareSide & { about: string; bundleId?: string; origin?: BuiltOrigin; riskGroupCut: readonly string[]; unmoved: readonly Unmoved[]; lost: readonly Unmoved[] };
-
-type Load = { status: "none" } | { status: "reading" } | { status: "failed"; read: Exclude<ComparedRead, { ok: true }> } | { status: "loaded"; side: Side };
-
-function aboutBundle({ source, origin }: ComparedBundle): string {
-  if (origin) return `"${origin.schemeName}", a bundle that Assist built from "${origin.file}" on ${day(origin.builtAt)}. It is not an export of a scheme.`;
-  return aboutExport(source);
-}
-
-function aboutExport({ schemeName, schemeId, environment, questionSetVersion, readAt }: Pick<NonNullable<ComparedBundle["source"]>, "schemeName" | "schemeId" | "environment" | "questionSetVersion" | "readAt">): string {
-  return `"${schemeName}" from ${environment}. Scheme id ${String(schemeId)}, ${questionSetVersion} question set, exported ${day(readAt)}.`;
-}
-
-function bundleSide(bundle: ComparedBundle): Side {
-  const { records, bundleId, origin, riskGroupCut, unmoved } = bundle;
-  return { records, bundleId, origin, riskGroupCut, unmoved, about: aboutBundle(bundle), lost: lostLinksOf(records) };
-}
-
-function referenceSide({ set, source, exported, unmoved }: LoadedReference): Side {
-  const { records } = questionSetRecords(set);
-  return { records, bundleId: source.bundleId, about: aboutExport({ ...source, ...exported }), riskGroupCut: [], unmoved, lost: lostLinksOf(records) };
-}
-
-function currentSide(set: QuestionSet): Side {
-  const { records, unmoved } = questionSetRecords(set);
-  return { records, unmoved, about: "", riskGroupCut: [], lost: lostLinksOf(records) };
-}
 
 // The note when the built side copied questions from the finished scheme. An export does not name the reference of its
 // build, so its note is conditional.
@@ -118,46 +86,24 @@ function copiedNote(from: Side, to: Side, build: CurrentBuild | undefined, refer
   return COMPARE_TEXT.copied[to.bundleId === undefined ? build.fileKind : "export"];
 }
 
-// The load of one side. A newer load replaces an older one that is still in progress.
-function useLoad() {
-  const [load, setLoad] = useState<Load>({ status: "none" });
-  const token = useRef(0);
-  const set = (next: Load) => {
-    token.current++;
-    setLoad(next);
-  };
-  async function take(files: File[]) {
-    set({ status: "reading" });
-    const mine = token.current;
-    const read = await readComparedBundle(files);
-    if (mine !== token.current) return;
-    setLoad(read.ok ? { status: "loaded", side: bundleSide(read.bundle) } : { status: "failed", read });
-  }
-  return { load, set, take };
-}
-
 // The panel renders at each drag event and each letter of the scheme name, so the view renders only for a new value.
 export const CompareView = memo(
   function CompareView({ build, reference }: Props) {
     const id = useId();
-    const finished = useLoad();
-    const other = useLoad();
+    const { finished, other, isCurrent, from, to, compare } = useCompare(build);
     const chooseFinished = useRef<HTMLButtonElement>(null);
     const chooseBuilt = useRef<HTMLButtonElement>(null);
-    const from = finished.load.status === "loaded" ? finished.load.side : undefined;
-    const isCurrent = other.load.status === "none";
-    const set = isCurrent && from !== undefined ? build?.set : undefined;
-    const current = useMemo((): Side | undefined => (set === undefined ? undefined : currentSide(set)), [set]);
-    const to = other.load.status === "loaded" ? other.load.side : current;
-    const compare = useMemo(() => (from === undefined || to === undefined ? undefined : compareBundles(from, to)), [from, to]);
     return (
       <div className="build-steps">
         <section className="export-card" aria-labelledby={id}>
           <h2 id={id} className="export-card__title">
             {COMPARE_TEXT.title}
           </h2>
-          <p className="compare__note">{COMPARE_TEXT.lead}</p>
           <p className="compare__note">{COMPARE_TEXT.notReference}</p>
+          <details className="submission-drop__more">
+            <summary>{COMPARE_TEXT.more}</summary>
+            <p className="compare__note">{COMPARE_TEXT.lead}</p>
+          </details>
           <LoadState load={finished.load} side="finished scheme" name="Finished scheme" />
           <div className="export-row">
             <FileButton buttonRef={chooseFinished} text={COMPARE_TEXT.chooseFinished} label={COMPARE_TEXT.finishedInput} name="compare-finished" onFiles={(files) => void finished.take(files)} />

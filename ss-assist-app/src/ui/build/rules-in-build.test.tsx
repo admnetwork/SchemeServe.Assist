@@ -139,6 +139,7 @@ it("asks before another reference scheme drops the build and the review", async 
 
 it("asks before the removal of the reference scheme drops the build, and keeps the focus in the step", async () => {
   await build({ hasReference: true });
+  fireEvent.click(screen.getByRole("button", { name: `Show ${REFERENCE_TEXT.title}` }));
   const remove = screen.getByRole("button", { name: REFERENCE_TEXT.remove });
   remove.focus();
   fireEvent.click(remove);

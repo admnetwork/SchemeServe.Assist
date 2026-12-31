@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { openPages } from "../../../test/build-pages";
 import { afterEach, expect, it, vi } from "vitest";
 import { importWithNoRules } from "../../../test/no-rules";
 import { buildJobs } from "../../../test/build-hand-over";
@@ -47,7 +48,10 @@ const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", {
 const accept = (text: string) => button(`${SUGGEST_TEXT.accept}: ${text}`);
 const undo = (text: string) => button(`${SUGGEST_TEXT.undo}: ${text}`);
 const row = (text: string) => within(within(screen.getByRole("list", { name: SUGGEST_TEXT.title })).getByRole("listitem", { name: text }));
-const pages = () => screen.getByRole("list", { name: "Built pages" }).textContent ?? "";
+const pages = () => {
+  openPages();
+  return screen.getByRole("list", { name: "Pages of the build" }).textContent ?? "";
+};
 const textOf = ({ files }: BuiltBundle) => [...files.values()].map((bytes) => new TextDecoder().decode(bytes)).join("\n");
 const never = () => new Promise<Response>(() => undefined);
 
@@ -159,7 +163,7 @@ it("adds a suggestion after Accept, says so in the coverage, and removes it afte
 it("lets the person import the build while the call runs, and keeps the build after a stop", async () => {
   let isHeld = true;
   await build(() => (isHeld ? never() : sectionReply(SUGGESTED)));
-  await waitFor(() => expect(status()).toContain(SUGGEST_TEXT.ready));
+  await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.ready));
   expect(button(STEP_TEXT.import).disabled).toBe(false);
   fireEvent.click(button(SPEC_BUILD_TEXT.stop));
   expect(status()).toContain(SPEC_BUILD_TEXT.done);
@@ -199,7 +203,7 @@ it("makes the call after a resume of a stopped build", async () => {
   let isHeld = true;
   const api = await build(() => sectionReply(SUGGESTED), (body) => (isHeld && body.section.title.startsWith("3") ? never() : sectionReply(REPLIES[body.section.title])));
   await waitFor(() => expect(api.bodies("build-page")).toHaveLength(3));
-  fireEvent.click(button(SPEC_BUILD_TEXT.stop));
+  fireEvent.click(button(SPEC_BUILD_TEXT.stopBuild));
   expect(api.bodies("build-suggest")).toEqual([]);
   isHeld = false;
   fireEvent.click(button(SPEC_BUILD_TEXT.goOn));
@@ -234,7 +238,7 @@ it("looks now when the person asks for it, and says that a suggestion can repeat
   await finished();
   fireEvent.click(button(SUGGEST_TEXT.now));
   await waitFor(() => expect(status()).toContain(SUGGEST_TEXT.working));
-  expect(status()).not.toContain(SUGGEST_TEXT.ready);
+  expect(status()).not.toContain(SPEC_BUILD_TEXT.ready);
   expect(status()).toContain("1 problem blocks");
   fireEvent.click(button(SPEC_BUILD_TEXT.stop));
   isHeld = false;
@@ -248,7 +252,7 @@ it("gives the button to look now for a stopped build, and calls again after the 
   const api = await build(() => sectionReply(SUGGESTED), (body) => (isHeld && body.section.title.startsWith("3") ? never() : sectionReply(REPLIES[body.section.title])));
   await waitFor(() => expect(api.bodies("build-page")).toHaveLength(3));
   expect(screen.queryByRole("button", { name: SUGGEST_TEXT.now })).toBeNull();
-  fireEvent.click(button(SPEC_BUILD_TEXT.stop));
+  fireEvent.click(button(SPEC_BUILD_TEXT.stopBuild));
   fireEvent.click(button(SUGGEST_TEXT.now));
   await waitFor(() => expect(row(AGE.question).getByText(AGE.quote)).toBeTruthy());
   expect(button(SPEC_BUILD_TEXT.goOn)).toBeTruthy();
@@ -262,6 +266,8 @@ it("gives the button to look now for a stopped build, and calls again after the 
 it("keeps the button to look now after a reason not to build the last section that failed", async () => {
   await build(() => sectionReply(SUGGESTED), heatingFails());
   await finished();
+  openPages();
+  fireEvent.click(button("Do not build: 3. Heating"));
   fireEvent.change(screen.getByLabelText("Reason not to build 3. Heating"), { target: { value: "By hand." } });
   fireEvent.submit(screen.getByLabelText("Reason not to build 3. Heating").closest("form")!);
   expect(status()).toContain(SPEC_BUILD_TEXT.ready);
@@ -314,8 +320,8 @@ it("names the number of open suggestions in the status", async () => {
   await build(() => sectionReply(SUGGESTED));
   await finished();
   expect(status()).toContain("Nothing blocks the import. You can accept 2 suggested questions.");
-  // Suggestions alone are no problem, so the status is not red.
-  expect(document.querySelector(".spec-status")!.className).toContain("banner--all-done");
+  // Suggestions alone are no problem, so the status is not red. It is amber for the section on no page.
+  expect(document.querySelector(".spec-status")!.className).toContain("banner--unknown-outcome");
   expect(screen.queryByRole("button", { name: SPEC_BUILD_TEXT.toProblem(1) })).toBeNull();
   fireEvent.click(button(SPEC_BUILD_TEXT.toSuggestions));
   expect(document.activeElement).toBe(screen.getByRole("heading", { name: SUGGEST_TEXT.title }));
