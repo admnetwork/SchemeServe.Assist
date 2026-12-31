@@ -96,9 +96,10 @@ export const RulesReviewItem = memo(
           .filter((one) => one !== reason && one !== "pair")
           .map((one) => (
             <p key={one} className="rule-question">
-              {one === "untested" && row.question === "always" ? RULES_TEXT.always : one === "untested" && row.question === "sum" ? RULES_TEXT.sum : one === "untested" && isOnlyRows(row) && row.can.accept && !row.can.action ? RULES_TEXT.rowsOrAll : one === "levels" ? RULES_TEXT.levels(rule?.levels ?? []) : one === "record" && row.can.wording ? RULES_TEXT.noWording : one === "untested" && row.can.action ? RULES_TEXT.noAction : one === "untested" && !row.can.accept ? RULES_TEXT.untestedOnly : one === "untested" && row.question === "too-wide" ? RULES_TEXT.tooWide[rule?.result.kind === "decline" ? "decline" : "refer"] : RULES_TEXT.why[one]}
+              {one === "untested" && row.question === "always" ? RULES_TEXT.always : one === "untested" && row.question === "sum" ? sumText(row) : one === "untested" && isOnlyRows(row) && row.can.accept && !row.can.action ? RULES_TEXT.rowsOrAll : one === "levels" ? RULES_TEXT.levels(rule?.levels ?? []) : one === "record" && row.can.wording ? RULES_TEXT.noWording : one === "untested" && row.can.action ? RULES_TEXT.noAction : one === "untested" && !row.can.accept ? RULES_TEXT.untestedOnly : one === "untested" && row.question === "too-wide" ? RULES_TEXT.tooWide[rule?.result.kind === "decline" ? "decline" : "refer"] : RULES_TEXT.why[one]}
             </p>
           ))}
+        {row.question !== "sum" && open.includes("untested") && sumText(row) !== null && <p className="rule-question">{sumText(row)}</p>}
         <WarningQuestionLine row={row} label={label} context={context} />
         {row.can.action && open.includes("untested") && !testsAll(row) && <Note>{RULES_TEXT.declineTooMany}</Note>}
         {row.isDefault && <Note>{GROUP_TEXT.isDefault}</Note>}
@@ -262,6 +263,8 @@ export function UnitText({ unit, quote = null, from = 0, to = unit.text.length, 
   );
 }
 
+const sumText = ({ sum, rule }: Row): string | null => (sum === null || rule === undefined ? null : RULES_TEXT.sum(sum, rule.result.kind));
+
 // The words of the accept, or null when an accept changes nothing that the person sees.
 function acceptText(row: Row): string | null {
   const { can, kind, state, open, choice, reason, rule, question } = row;
@@ -271,7 +274,7 @@ function acceptText(row: Row): string | null {
   if (kind !== "rule" && kind !== "warning" && kind !== "endorsement") return RULES_TEXT.acceptNotBuilt;
   if (state === "left-out") return RULES_TEXT.acceptAfterAll;
   if (open.includes("untested") && question === "always") return RULES_TEXT.acceptAlways;
-  if (open.includes("untested") && question === "sum" && !open.includes("number")) return RULES_TEXT.acceptSum;
+  if (open.includes("untested") && question === "sum") return open.includes("number") ? RULES_TEXT.acceptNumberSum : row.sum?.isClear ? RULES_TEXT.acceptSum : RULES_TEXT.acceptEachAlone;
   if (open.includes("untested") && question === "too-wide" && !open.includes("number")) return RULES_TEXT.acceptWide[rule?.result.kind === "decline" ? "decline" : "refer"];
   if (open.includes("untested") && isOnlyRows(row) && !open.includes("number")) return RULES_TEXT.acceptRows;
   if (open.includes("untested")) return open.includes("number") ? RULES_TEXT.acceptNumberWithout : RULES_TEXT.acceptWithout;
@@ -299,9 +302,10 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
   );
   // Its answer makes such a rule right, so the button comes first.
   const isFirst = (row.question === "too-wide" || row.question === "sum") && open.includes("untested");
+  const addText = isFirst && row.question === "sum" && !row.sum?.isClear ? RULES_TEXT.addTotal : RULES_TEXT.addQuestion;
   const addQuestion = can.question && (
-    <button type="button" className="small-button" aria-expanded={isAdding} aria-controls={isAdding ? addId : undefined} aria-label={`${RULES_TEXT.addQuestion}: ${label}`} onClick={() => setAdding(!isAdding)}>
-      {RULES_TEXT.addQuestion}
+    <button type="button" className="small-button" aria-expanded={isAdding} aria-controls={isAdding ? addId : undefined} aria-label={`${addText}: ${label}`} onClick={() => setAdding(!isAdding)}>
+      {addText}
     </button>
   );
   const wording = can.wording && <EndorsementWording row={row} label={label} context={context} />;
@@ -380,8 +384,9 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
             </select>
           </label>
         )}
-        {isFirst && addQuestion}
+        {isFirst && addText === RULES_TEXT.addQuestion && addQuestion}
         {accept !== null && button(accept, done.accept(label), () => context.accept([id]))}
+        {isFirst && addText === RULES_TEXT.addTotal && addQuestion}
         {can.action &&
           (["refer", "decline"] as const)
             .filter((one) => one !== choice.action || open.includes("changed"))

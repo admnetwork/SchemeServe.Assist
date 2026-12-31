@@ -16,7 +16,7 @@ const ROWS = "\n## 2. Endorsements\n\n| Ref | Title | Full wording |\n| --- | --
 it("asks if an endorsement goes on every case, and builds it with one press", async () => {
   await open(listSpec(EVERY) + ROWS, { [`- ${EVERY}`]: [adds(EVERY, "E1", { anyOf: [], untested: "It goes on each policy.", untestedKinds: ["remark"] })] });
   const item = () => row(/^Adds endorsement E1 to every case$/);
-  expect(item().getByText("This endorsement has no condition, so it goes on every case. Does the text say that?")).toBeTruthy();
+  expect(item().getByText("This endorsement has no condition, so it goes on every case. Does the text say that? If the text has a condition, leave this rule out, and add it in SchemeServe with that condition.")).toBeTruthy();
   expect(item().queryByText(RULES_TEXT.untestedOnly)).toBeNull();
   expect(item().getAllByRole("button").map(({ textContent }) => textContent)).toEqual(["Build it for every case", "Leave out", "Open details"]);
   pressIn(/^Adds endorsement E1 to every case$/, "Build it for every case");

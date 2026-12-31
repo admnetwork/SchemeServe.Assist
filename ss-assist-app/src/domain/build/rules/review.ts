@@ -4,14 +4,14 @@ import { oncePer } from "../once-per-source";
 import { specOutline } from "../spec-rule-text";
 import type { SpecSection } from "../spec-sections";
 import { contentWords } from "../spec-texts";
-import { isUnnamed, type ComparedItem, type ItemPair } from "./compare";
+import { isUnnamed, type ComparedItem, type ItemPair, type ItemSource } from "./compare";
 import type { BuiltEndorsement } from "./endorsement-record";
 import type { MatchedUnit, ProposedNumber } from "./match";
 import { isDateMeasure, isForEach, isOnRow, type CheckedResult, type RuleTest } from "./result";
 import { decidingKeys, type Choice, type ReviewChoices, type RiskAction } from "./review-choice";
 import type { DoubtfulNumber } from "./quote-numbers";
 import { draftsOf, sameIdentifier, type Draft, type ReviewInput, type ReviewSource } from "./review-items";
-import { isSumInParts } from "./sum-in-parts";
+import { sumInParts, type SumInParts } from "./sum-in-parts";
 import { tooWideFinder } from "./too-wide";
 import { wordingKey } from "./typed-wording";
 import type { SpecUnit } from "./units";
@@ -81,6 +81,8 @@ export type ReviewItem = Omit<Draft, "isMissing" | "sources" | "near" | "wording
   state: ItemState;
   open: OpenReason[];
   question: UntestedQuestion | null;
+  // One limit of a text that the rule tests on each answer alone. It can be there beside another question.
+  sum: SumInParts | null;
   isDefault: boolean;
   unitIds: string[];
   words: (Words | null)[];
@@ -326,6 +328,15 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     return wordsOf().some(([identifier, own]) => near.some((name) => sameIdentifier(name, identifier)) || texts.some((text) => [...own].some((word) => text.has(word))));
   };
 
+  // The model can give one result for each answer, with the same words. The text for the look at the sum then has the words of all of them.
+  const unitOf = new Map(units.map((one) => [one.unit.id, one]));
+  const sumOf = ({ unitId, quote, result }: ItemSource): SumInParts | null => {
+    const { unit, results } = unitOf.get(unitId)!;
+    const near = results.filter((one) => one.quote.start < quote.end && quote.start < one.quote.end);
+    const [start, end] = [Math.min(quote.start, ...near.map((one) => one.quote.start)), Math.max(quote.end, ...near.map((one) => one.quote.end))];
+    return sumInParts(result, { text: unit.text.slice(start, end), untested: result.untested, beside: near.flatMap((one) => one.result.rules) }, (name) => names.get(name) ?? name);
+  };
+
   const alone = chosen.map((one): ReviewItem => {
     const { isMissing, own, near, joined, wordingFor: ofItem, ...item } = one;
     const { id, kind, reason, choice, rule, sources, wrong, parts } = item;
@@ -349,8 +360,10 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     const lacksDate = isRule && [...rule!.sources, ...rule!.covers].some(({ result }) => result.rules.flat().some(({ measuredAt }) => measuredAt === "not-said"));
     const untested = sources.some((source) => source.decides && source.untested !== null);
     const asked = isBuildable ? untestedQuestion(sources.filter((source) => !joined.has(source.id)), { kind: needsRules ? rule!.result.kind : null, hasRules: hasRules || !needsRules, isWide: isRule && untested && isWide(rule!.result), isAlways: isRule && isForEach(rule!.result) }) : null;
-    const isSum = isRule && isBuildable && isSumInParts(rule!.result, deciding.map(({ quote, unit }) => (quote === null ? unit.text : unit.text.slice(quote.start, quote.end))), deciding.flatMap(({ untested: text }) => text ?? []));
-    const question = orSum(asked, isSum);
+    // Also for the text of a narrower rule inside this one. The clear one comes first.
+    const sums = needsRules && isBuildable && hasRules ? [...rule!.sources, ...rule!.covers].flatMap((source) => sumOf(source) ?? []) : [];
+    const sum = sums.find(({ isClear }) => isClear) ?? sums[0] ?? null;
+    const question = orSum(asked, sum);
     const isDone = isOut(one) || (isMissing && choice.isAccepted === true);
     const open = isDone
       ? []
@@ -388,6 +401,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
       state,
       open,
       question,
+      sum,
       isDefault: question === "default" && state === "built" && !choice.isAccepted,
       unitIds: unique(sources.map(({ unitId }) => unitId)),
       words,
@@ -415,7 +429,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
         answer: warning !== undefined && isBuildable,
         divide: isRule && (own.length > 1 || sources.some(({ isCovered }) => isCovered)),
         join: parts.length > 0 || (isRule && choice.isAlone === true && sources.length === 1),
-        question: (needsRules && isBuildable && (untested || question === "sum") && question !== "always") || (wrong?.faults.some((fault) => fault.kind === "question") ?? false),
+        question: (needsRules && isBuildable && (untested || sum !== null) && question !== "always") || (wrong?.faults.some((fault) => fault.kind === "question") ?? false),
       },
     };
   });

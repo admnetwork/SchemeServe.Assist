@@ -62,8 +62,9 @@ const KINDS = Object.keys(CHOICES) as GroupKind[];
 
 type Seen = Pick<Review, "items" | "pairs">;
 
-// Such an item needs a look of its own: the choices do not agree, code could not read a result, or a number or an endorsement needs the person.
-const isAlone = ({ open }: ReviewItem) => open.some((why) => ["changed", "missing", "number", "endorsement"].includes(why));
+// Such an item needs a look of its own: the choices do not agree, code could not read a result, or a number, an endorsement, or a limit for
+// two answers needs the person.
+const isAlone = ({ open, sum }: ReviewItem) => sum !== null || open.some((why) => ["changed", "missing", "number", "endorsement"].includes(why));
 const untestedOf = ({ sources }: ReviewItem) => sources.flatMap(({ unitId, untested, untestedKinds }) => (untested === null ? [] : [{ unitId, text: untested, kinds: untestedKinds }]));
 
 const isLeftOut = ({ state }: ReviewItem) => state === "left-out";

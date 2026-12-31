@@ -214,8 +214,8 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
   const facts = useMemo(() => {
     const lacking = review.items.filter((item) => item.kind === "rule" && item.open.includes("untested") && item.can.question && suggestionsFor(item, suggestions).length === 0);
     const isDecline = ({ rule }: ReviewItem) => rule?.result.kind === "decline";
-    return [...lacking.filter(isDecline), ...lacking.filter((item) => !isDecline(item))].flatMap(({ question, sources }) =>
-      sources.flatMap(({ decides, unit, lead, untested, untestedKinds }) => (decides && ((untested !== null && untestedKinds.includes("missing-fact")) || question === "sum") ? [{ id: unit.id, text: unit.text, sectionTitle: unit.sectionTitle, lead, start: unit.start, fact: untested ?? SUM_FACT }] : [])),
+    return [...lacking.filter(isDecline), ...lacking.filter((item) => !isDecline(item))].flatMap(({ sum, sources }) =>
+      sources.flatMap(({ decides, unit, lead, untested, untestedKinds }) => (decides && ((untested !== null && untestedKinds.includes("missing-fact")) || sum !== null) ? [{ id: unit.id, text: unit.text, sectionTitle: unit.sectionTitle, lead, start: unit.start, fact: untestedKinds.includes("missing-fact") ? (untested ?? SUM_FACT) : SUM_FACT }] : [])),
     );
   }, [review, suggestions]);
   const askFacts = useCallback(
