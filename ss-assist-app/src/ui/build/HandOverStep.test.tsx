@@ -43,7 +43,7 @@ it("shows what the person left out, with the declines first, and the endorsement
     { itemId: "5", kind: "warning", words: [], isLostPair: false, texts: text("Warn about the roof") },
   ];
   const byHand = [{ identifier: "K-01", title: "Turf", isRuleLeftOut: true }, { identifier: "K-03", title: "Lead", isRuleLeftOut: false, onlyFor: [5] }];
-  const { rerender } = render(<LastLook leftOut={leftOut} unbuilt={text("Decline a bad vet")} byHand={byHand} insurers={[{ id: 5, name: "Aldgate" }]} />);
+  const { rerender } = render(<LastLook leftOut={leftOut} unbuilt={[{ itemId: "6", texts: text("Decline a bad vet") }]} byHand={byHand} insurers={[{ id: 5, name: "Aldgate" }]} />);
   const lines = within(screen.getByRole("list", { name: LAST_LOOK_TEXT.leftOut(5) })).getAllByRole("listitem").map(({ textContent }) => textContent!);
   expect(lines.map((line) => line.split(":")[0])).toEqual(["Decline", "Referral", "Warning", "Endorsement", "Text that Assist did not read"]);
   expect(lines[0]).toContain("“Decline a thatch roof”");

@@ -500,7 +500,7 @@ describe("the last look before the hand over", () => {
   it("has each decline that Assist cannot build, until the person leaves it out", () => {
     const own = open([() => decline("Words that are not there", "VetYN"), () => refer("Not there", "FenceYN"), (quote) => decline(quote, "TruthYN")]);
     expect(unbuiltDeclines(own.review()).map(({ texts }) => texts)).toEqual([[{ quote: "- A rule", sectionTitle: expect.any(String), reference: null }]]);
-    own.act("A", "leave-out");
+    own.fault("A");
     expect(unbuiltDeclines(own.review())).toEqual([]);
     expect(leftOutRules(own.review()).map(({ kind }) => kind)).toEqual(["decline"]);
   });

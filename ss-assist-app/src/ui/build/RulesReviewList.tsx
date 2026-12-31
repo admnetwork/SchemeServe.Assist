@@ -2,6 +2,7 @@ import { useId, useState, type ReactNode } from "react";
 import { endorsementsByHand } from "../../domain/build/rules/decision-groups";
 import type { ReviewPair } from "../../domain/build/rules/review";
 import { isBroken, levelledRules, PAGE_ROWS, placeOf, quotedOf, titleOf, type Entry, type Group, type ListState, type Row, type Seen } from "./rules-review-list";
+import { byHandLine } from "./LastLook";
 import { RULES_TEXT } from "./rules-review-text";
 import { RulesReviewItem, UnitText, type ItemContext } from "./RulesReviewItem";
 import type { RulesReview } from "./useRulesReview";
@@ -153,8 +154,8 @@ export function SectionNotes({ review: { notes: all, units, items }, labels, ins
             {RULES_TEXT.byHand(byHand.length)}
           </p>
           <ul className="build-limits" aria-labelledby={byHandId}>
-            {byHand.map(({ identifier, title, isRuleLeftOut, onlyFor }) => (
-              <li key={identifier}>{`${RULES_TEXT.endorsement(identifier, title)}. ${onlyFor !== undefined ? RULES_TEXT.byHandFor(onlyFor.map(insurerName)) : RULES_TEXT.byHandWhy[isRuleLeftOut ? "leftOut" : "none"]}`}</li>
+            {byHand.map((one) => (
+              <li key={one.identifier}>{byHandLine(one, insurerName)}</li>
             ))}
           </ul>
         </>

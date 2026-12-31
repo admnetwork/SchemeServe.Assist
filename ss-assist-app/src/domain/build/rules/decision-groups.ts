@@ -175,7 +175,11 @@ export function decideGroup(choices: ReviewChoices, review: Seen, group: Decisio
 // - texts: the quoted words of each text of the rule, with their place.
 // - isLostPair: the person kept the other rule of a pair.
 export type LeftOutKind = ResultKind | "unread";
-export type LeftOutRule = { itemId: string; kind: LeftOutKind; words: ReviewItem["words"]; isLostPair: boolean; texts: { quote: string; sectionTitle: string; reference: string | null }[] };
+export type QuotedText = { quote: string; sectionTitle: string; reference: string | null };
+export type LeftOutRule = { itemId: string; kind: LeftOutKind; words: ReviewItem["words"]; isLostPair: boolean; texts: QuotedText[] };
+
+const quotedTexts = (sources: ReviewItem["sources"]): QuotedText[] =>
+  sources.filter(({ decides }) => decides).map(({ unit, quote, reference }) => ({ quote: (quote === null ? unit.text : unit.text.slice(quote.start, quote.end)).replace(/\s+/g, " ").trim(), sectionTitle: unit.sectionTitle, reference }));
 
 export function leftOutRules({ items }: Pick<Review, "items">): LeftOutRule[] {
   return items.flatMap(({ id, kind, state, rule, wrong, words, choice, sources }) => {
@@ -186,13 +190,17 @@ export function leftOutRules({ items }: Pick<Review, "items">): LeftOutRule[] {
       kind: rule?.result.kind ?? wrong?.given.kind ?? (kind === "unit" ? "unread" : "endorsement"),
       words,
       isLostPair: kind === "rule" && !choice.isLeftOut,
-      texts: sources.filter(({ decides }) => decides).map(({ unit, quote, reference }) => ({ quote: (quote === null ? unit.text : unit.text.slice(quote.start, quote.end)).replace(/\s+/g, " ").trim(), sectionTitle: unit.sectionTitle, reference })),
+      texts: quotedTexts(sources),
     }];
   });
 }
 
 // SchemeServe can give a price for a case of such a rule.
 export const leftOutDeclines = (review: Pick<Review, "items">): Omit<LeftOutRule, "kind">[] => leftOutRules(review).flatMap(({ kind, ...one }) => (kind === "decline" ? [one] : []));
+
+// The declines that Assist cannot build and that the person did not leave out. The new scheme does not have them.
+export const unbuiltDeclines = ({ items }: Pick<Review, "items">): { itemId: string; texts: QuotedText[] }[] =>
+  items.flatMap(({ id, state, wrong, sources }) => (state === "not-built" && wrong?.given.kind === "decline" ? [{ itemId: id, texts: quotedTexts(sources) }] : []));
 
 // The endorsements that the import creates and that no rule adds for any insurer, so an underwriter must add each one by hand.
 // onlyFor: the insurers whose cases get it from a rule. It is there only when a rule does this. The cases of each other insurer do not get it.
