@@ -11,6 +11,7 @@ import type { MeasuredAt } from "../../domain/rules/date-limit";
 import { typedWordingFaults, type TypedWording } from "../../domain/build/rules/typed-wording";
 import { plainText } from "../plain-text";
 import { hasWords, type QuestionDraft } from "./RulesQuestionForm";
+import { useOpposites, type Opposites } from "../../jobs/build/useOpposites";
 import { useRuleMatch, type RuleMatchState } from "./useRuleMatch";
 
 // The review of the rules, the warnings, and the endorsements of a specification (slice 18 Task 8a). It joins the match calls
@@ -46,6 +47,8 @@ type State = { drafts: ReadonlyMap<string, TypedWording>; questionDrafts: Readon
 
 export type RulesReview = Omit<Review, "items"> & {
   match: RuleMatchState;
+  // The check of the rules against the whole specification.
+  opposites: Opposites;
   // In the order of the list. suggestionIds has the suggested questions with a rule in a unit of the item.
   // draft is the wording that the person typed for its endorsement and did not use.
   items: (ReviewItem & { suggestionIds: string[]; draft?: TypedWording })[];
@@ -124,7 +127,9 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
 
   const endorsements = useMemo(() => specEndorsements(sections), [sections]);
   const asking = useMemo(() => new Set(asks.flatMap(({ unitIds }) => unitIds)), [asks]);
-  const reviewWith = useCallback((made: ReviewChoices) => buildReview({ units, set, endorsements, sections, pictures, toPlain: plainText, asking }, made), [units, set, endorsements, sections, pictures, asking]);
+  const opposites = useOpposites({ send: options.send, onCall: options.onCall, onSessionEnded: options.onSessionEnded, sections, units, set, isReading: work !== undefined || asks.length > 0 });
+  const { found } = opposites;
+  const reviewWith = useCallback((made: ReviewChoices) => buildReview({ units, set, endorsements, sections, pictures, toPlain: plainText, asking, opposites: found }, made), [units, set, endorsements, sections, pictures, asking, found]);
   const review = useMemo(() => reviewWith(choices), [reviewWith, choices]);
   // Only new results change the order, and not an action of the person.
   if (state.rankedFor !== units) {
@@ -262,5 +267,5 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
     }),
     [act, setDraft],
   );
-  return { ...review, match, items, drafts: drafts.size, questionDrafts, typedQuestions: [...questionDrafts.values()].filter(hasWords).length, setQuestionDraft, factsFailed, askFactsAgain, noLevel, withWarnings: built, ...actions, addQuestion, writeQuestion, decisions, chooseGroup, titles };
+  return { ...review, match, opposites, items, drafts: drafts.size, questionDrafts, typedQuestions: [...questionDrafts.values()].filter(hasWords).length, setQuestionDraft, factsFailed, askFactsAgain, noLevel, withWarnings: built, ...actions, addQuestion, writeQuestion, decisions, chooseGroup, titles };
 }

@@ -76,9 +76,9 @@ type Handed = { build: (SpecResult["build"] & { added: Added }) | undefined; doc
 // each review gets the set after the parts before it, from the same function and the same parts as the build of the bundle.
 export function useHandedOver(result: SpecResult | undefined, base: QuestionSet, { review, required, sections, set: callSet, suggested, withoutRules }: SpecRulesState, calls: RatingCalls): Handed {
   // With no rules, a change of the review changes nothing in the bundle.
-  const { items, open, units, accepted, toMake } = withoutRules ? NO_REVIEW : { ...review, toMake: review.decisions.toMake };
+  const { items, open, units, accepted, toMake, oppositeCheck } = withoutRules ? NO_REVIEW : { ...review, toMake: review.decisions.toMake, oppositeCheck: review.opposites.check };
   const { added } = suggested;
-  const ofRules = useMemo(() => rulesParts({ items, open, units, accepted, toMake }, { withoutRules, suggested: added, required }), [items, open, units, accepted, toMake, withoutRules, added, required]);
+  const ofRules = useMemo(() => rulesParts({ items, open, units, accepted, toMake, oppositeCheck }, { withoutRules, suggested: added, required }), [items, open, units, accepted, toMake, oppositeCheck, withoutRules, added, required]);
   const { set: ruledSet, reasons: ofRulesReasons } = useAfter(result, base, ofRules);
   const referring = useSameContent(useMemo(() => specReferrals({ items, accepted }, withoutRules), [items, accepted, withoutRules]));
   const ratings = useSpecRatings({ sections, set: ruledSet, callSet, calls, rules: referring });
@@ -88,7 +88,7 @@ export function useHandedOver(result: SpecResult | undefined, base: QuestionSet,
   const priced = useSameContent(useMemo(() => (hasRating ? [...pricedQuestions({ spec, referCells, settings: job.settings })] : NOTHING), [hasRating, spec, referCells, job.settings]));
   const prices = useMemo<PricedQuestions>(() => new Map(priced), [priced]);
   // The rating gives a rule for each cover with no price. Such a rule changes no question, so the set of the rating stays the same.
-  const parts = useMemo(() => ({ ...rulesParts({ items, open, units, accepted, toMake }, { withoutRules, referrals, suggested: added, required }), ratings: settledPart(ratings.part, { rules: [...accepted.rules, ...referrals], priced: prices, added, choices: required }) }), [items, open, units, accepted, toMake, withoutRules, referrals, added, required, ratings.part, prices]);
+  const parts = useMemo(() => ({ ...rulesParts({ items, open, units, accepted, toMake, oppositeCheck }, { withoutRules, referrals, suggested: added, required }), ratings: settledPart(ratings.part, { rules: [...accepted.rules, ...referrals], priced: prices, added, choices: required }) }), [items, open, units, accepted, toMake, oppositeCheck, withoutRules, referrals, added, required, ratings.part, prices]);
   const { set, reasons: allReasons } = useAfter(result, base, parts);
   // The list of the questions of the warnings in this set. A question of the specification can have a name that looks the same.
   const { added: ofWarnings } = review.withWarnings;

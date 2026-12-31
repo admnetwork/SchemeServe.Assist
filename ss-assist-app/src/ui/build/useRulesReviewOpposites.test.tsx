@@ -1,0 +1,75 @@
+// @vitest-environment jsdom
+import { cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { fakeFetch, json } from "../../../test/fake-fetch";
+import { replyFor } from "../../../test/rule-match";
+import { decline, listSpec, reviewSet } from "../../../test/rules-review";
+import { open, pressIn, row, status } from "../../../test/rules-review-view";
+import type { OppositeInput } from "../../domain/build/rules/opposite-reply";
+import { RULES_HAND_OVER_TEXT } from "../../domain/build/rules/hand-over-rules";
+import type { SpecResult } from "../../domain/build/spec-result";
+import { specSections } from "../../domain/build/spec-sections";
+import { SpecRules, useHandedOver, useSpecRules } from "./SpecRules";
+import type { SpecBuildState } from "./useSpecBuild";
+import { RULES_TEXT } from "./rules-review-text";
+
+// The review of the rules with the check against the whole specification switched on (slice 18). Synthetic values only.
+
+vi.mock("../../domain/build/rules/opposite", async (load) => ({ ...(await load<typeof import("../../domain/build/rules/opposite")>()), CHECKS_OPPOSITES: true }));
+
+configure({ reactStrictMode: true });
+afterEach(cleanup);
+
+const [VET, WELCOME] = ["Decline a boat with a vet", "A boat with a vet needs no contact with us"];
+const RULE = /^Declines when/;
+
+it("opens an accepted rule again when the check finds a text later, and the person can work while it runs", async () => {
+  let release: (value: Response) => void = () => undefined;
+  const check = new Promise<Response>((resolve) => (release = resolve));
+  let input: OppositeInput | undefined;
+  await open(listSpec(WELCOME, VET), {}, {
+    answer: (body) => {
+      const { task } = body as unknown as { task: string };
+      if (task !== "build-opposites") return { "- Decline a": [decline(VET, "VetYN", { untested: "A boat", untestedKinds: [] })] } as never;
+      input = body as unknown as OppositeInput;
+      return check;
+    },
+  });
+  await waitFor(() => expect(screen.getByText(RULES_TEXT.opposites.running)).toBeTruthy());
+  expect(input!.rules.map(({ quotes }) => quotes)).toEqual([[VET]]);
+  pressIn(RULE, RULES_TEXT.acceptWithout);
+  expect(status()).toContain("No decision is open");
+  release(json(200, { reply: { rules: [{ id: "rule-1", against: [{ kind: "opposite", quote: WELCOME }] }] } }));
+  await waitFor(() => expect(status()).toContain("1 decision is open"));
+  expect(screen.getByText(RULES_TEXT.opposites.done)).toBeTruthy();
+  expect(row(RULE).getByText(RULES_TEXT.oppositeLater)).toBeTruthy();
+  pressIn(RULE, RULES_TEXT.acceptOpposite);
+  expect(status()).toContain("No decision is open");
+});
+
+it("tells the import that the check runs or failed, and never blocks it", async () => {
+  let release: (value: Response) => void = () => undefined;
+  const check = new Promise<Response>((resolve) => (release = resolve));
+  const api = fakeFetch((_url, init) => {
+    const body = JSON.parse(String(init.body)) as { task: string; units: { id: string; text: string }[] };
+    return body.task === "build-opposites" ? check : json(200, { reply: replyFor(body.units, { "- Decline a": [decline(VET, "VetYN")] }), model: "synth-model", durationMs: 1, issues: [] });
+  });
+  const spec = { sections: specSections(listSpec(WELCOME, VET)), build: { pages: [{ sections: [{ state: "built" }] }] }, corrections: {}, canGoOn: false, accept: vi.fn() } as unknown as SpecBuildState;
+  const set = reviewSet();
+  const result = { build: { set, lookups: [] }, suggested: { added: [], notAdded: [] } } as unknown as SpecResult;
+  const calls = { send: api.fetch, onSessionEnded: vi.fn() };
+  let handed: ReturnType<typeof useHandedOver> | undefined;
+  const Whole = () => {
+    const rules = useSpecRules({ spec, result, reference: undefined, off: false, calls });
+    handed = useHandedOver(result, set, rules, calls);
+    return <SpecRules rules={rules} calls={calls} />;
+  };
+  render(<Whole />);
+  fireEvent.click(screen.getByRole("button", { name: RULES_TEXT.start }));
+  await waitFor(() => expect(handed!.build!.added.notes).toContain(RULES_HAND_OVER_TEXT.opposites.running));
+  expect(handed!.reasons.rules).toEqual([]);
+  release(json(502, { error: "unavailable" }));
+  await waitFor(() => expect(handed!.build!.added.notes).toContain(RULES_HAND_OVER_TEXT.opposites.failed));
+  expect(handed!.reasons.rules).toEqual([]);
+  expect(screen.getByRole("button", { name: RULES_TEXT.opposites.again })).toBeTruthy();
+});
