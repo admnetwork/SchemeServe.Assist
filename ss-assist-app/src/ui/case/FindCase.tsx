@@ -5,8 +5,9 @@ import { CASE_DATE_TYPES, CASE_TYPES, isTargetStatus, statusPickerLabel, type Ca
 import type { Source } from "../../domain/proposal";
 import { NothingRead } from "../EmptyPanels";
 import { EnvTag } from "../EnvTag";
-import { Chevron, FindTabIcon } from "../icons";
-import { formatTime, NotReadRow, SourceRow } from "../parts/SourceRow";
+import { Chevron, FindTabIcon, SchemeIcon } from "../icons";
+import { PanelHeader } from "../parts/PanelHeader";
+import { formatTime, NotReadCard, SourceRow } from "../parts/SourceRow";
 import { LoopStrip, type Stage } from "../Proposal";
 import { useReadOnly } from "../read-only";
 import { plural } from "../text";
@@ -102,7 +103,7 @@ export function FindCase(props: FindCaseProps) {
 
   return (
     <article className="proposal find-case">
-      <header className="proposal__header">
+      <PanelHeader>
         <div className="find-case__title-row">
           <h1 className="proposal__title" tabIndex={-1}>
             {title}
@@ -114,7 +115,7 @@ export function FindCase(props: FindCaseProps) {
           )}
         </div>
         <LoopStrip stages={stages} />
-      </header>
+      </PanelHeader>
       <div className="find-case__body">
         <div role="group" aria-labelledby={labelId} className="find-case__tabs">
           <span id={labelId} className="find-case__tabs-label">
@@ -540,6 +541,9 @@ export function FindContext({ scheme, environment, list, caseOpen }: FindContext
       {scheme && (
         <li className="source-row">
           <div className="source-row__head">
+            <span className="source-row__icon">
+              <SchemeIcon />
+            </span>
             <span className="source-row__name">{scheme.name || `Scheme ${scheme.schemeId}`}</span>
             {readOnly && <span className="source-row__read-only">Read only</span>}
           </div>
@@ -554,10 +558,7 @@ export function FindContext({ scheme, environment, list, caseOpen }: FindContext
       {list.sources.map((source) => (
         <SourceRow key={source.id} source={source} />
       ))}
-      {list.notRead.map((text, index) => (
-        <NotReadRow key={`${index}:${text}`} text={text} />
-      ))}
-      {scheme && !caseOpen && <NotReadRow text={TEXT.noCase} />}
+      <NotReadCard lines={scheme && !caseOpen ? [...list.notRead, TEXT.noCase] : list.notRead} />
     </ul>
   );
 }

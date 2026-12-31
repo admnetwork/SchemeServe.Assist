@@ -6,7 +6,8 @@ import { isReferred, recordText, type CaseRecord } from "../../domain/rule-test/
 import { NothingRead } from "../EmptyPanels";
 import { CaseMarkIcon, FindTabIcon, WarningIcon } from "../icons";
 import { Banner } from "../parts/Banner";
-import { formatSize } from "../parts/SourceRow";
+import { PanelHeader } from "../parts/PanelHeader";
+import { formatSize, NotReadCard } from "../parts/SourceRow";
 import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
 import { CaseAnswers } from "./CaseAnswers";
@@ -189,25 +190,6 @@ function answersSummary(openCase: OpenCase): string {
   return `${countText(answers.length, "answer", "answers")}, ${cells === 1 ? "1 of them a table cell" : `${cells} of them table cells`}`;
 }
 
-// What Assist did not read, in one box, as in C03.
-function NotReadBox({ lines }: { lines: readonly string[] }) {
-  return (
-    <li className="source-row source-row--not-read case-not-read">
-      <span className="case-not-read__icon">
-        <CaseMarkIcon name="not-read" size={16} />
-      </span>
-      <span className="case-not-read__text">
-        <span className="case-not-read__title">Not read</span>
-        <ul className="case-not-read__list">
-          {lines.map((text, index) => (
-            <li key={`${index}:${text}`}>{text}</li>
-          ))}
-        </ul>
-      </span>
-    </li>
-  );
-}
-
 // Part 1 for the open case, as in C03: the latest record, the client, the history, the answers, the question set of the
 // answers, and the referrals. Each source starts open. Then the card of the documents on the case (slice 7 Task 21),
 // which reads nothing until Show. Then what was not read.
@@ -264,7 +246,7 @@ export function CaseContext({ state, questions }: { state: OpenCaseState; questi
         </CaseSourceRow>
       )}
       {recordSource && <CaseDocumentsRow caseId={caseId} environment={recordSource.environment} />}
-      <NotReadBox lines={notRead} />
+      <NotReadCard lines={notRead} />
     </ul>
   );
 }
@@ -300,11 +282,11 @@ export function CaseColumn({ state, questions, readOnly, onTestRules, onFindAnot
   if (state.kind === "reading") {
     return (
       <article className="proposal">
-        <header className="proposal__header">
+        <PanelHeader>
           <h1 className="proposal__title" tabIndex={-1}>
             Opening case {state.caseId}
           </h1>
-        </header>
+        </PanelHeader>
         <WorkingLine text={`Reading case ${state.caseId}`} />
       </article>
     );
@@ -312,11 +294,11 @@ export function CaseColumn({ state, questions, readOnly, onTestRules, onFindAnot
   if (state.kind === "failed") {
     return (
       <article className="proposal">
-        <header className="proposal__header">
+        <PanelHeader>
           <h1 className="proposal__title" tabIndex={-1}>
             Case {state.caseId} not opened
           </h1>
-        </header>
+        </PanelHeader>
         <p className="error" role="alert">
           {state.text}
         </p>
@@ -344,12 +326,12 @@ function OpenCaseColumn({
   ];
   return (
     <article className="proposal case-view">
-      <header className="proposal__header">
+      <PanelHeader>
         <h1 className="proposal__title" tabIndex={-1}>
           Case {openCase.caseId}: no proposal open
         </h1>
         <LoopStrip stages={stages} />
-      </header>
+      </PanelHeader>
       <div className="case-view__body">
         <div className="case-view__case">
           <div role="group" aria-label="Latest record" className="case-summary">

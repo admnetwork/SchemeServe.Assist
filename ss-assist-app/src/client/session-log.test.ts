@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json, tokenResponse, type FetchHandler } from "../../test/fake-fetch";
 import { routeOf, OTHER_ROUTE } from "../domain/session-log/routes";
-import { createJobs, USAGE_ROUTE } from "../ui/usage/job";
+import { createJobs, USAGE_ROUTE } from "../jobs/usage/job";
 import { CHECK_ROUTES, READ_POST_ROUTES, WRITE_ROUTES } from "./allowlist";
 import { createApiClient, RawFile } from "./api";
 import { signIn } from "./auth";

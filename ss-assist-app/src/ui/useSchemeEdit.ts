@@ -22,11 +22,11 @@ import { createEditLock, publishStep, SAVE_TEXT, saveStep, type PendingSave } fr
 import { buildSchemeEditProposal, requestCoverage, withLookups, type EditBase, type InsurersRead, type OpenBase, type RequestCoverage, type SchemeEditReply } from "./scheme-edit-proposal";
 import { listIssues, OTHER_WORDS_ISSUE, OTHER_WORDS_UNREADABLE_ISSUE } from "./system-id-list-issues";
 import { readFlaggedEndorsements, readOutsidePlaces } from "./system-id-outside-read";
-import { RUNNER_TEXT, type ConfirmRun, type RunCleanup, type StepFn, type StepRun } from "./useConfirm";
+import { RUNNER_TEXT, type ConfirmRun, type RunCleanup, type StepFn, type StepRun } from "../jobs/useConfirm";
 import { changeName } from "./planned-changes";
 import { pagesNotNamed, pageTitleOf } from "../domain/chat/named-page";
-import { changeMade } from "./usage/job";
-import { useJobs } from "./usage/useJobs";
+import { changeMade } from "../jobs/usage/job";
+import { useJobs } from "../jobs/usage/useJobs";
 import type { WriteRecorder } from "./useWriteResume";
 import { checkSavedUnchanged, WRITE_RESUME_TEXT } from "./write-resume";
 import { parsedSetHash, rawSetHash, storedWritePlan } from "../domain/change/write-plan-store";

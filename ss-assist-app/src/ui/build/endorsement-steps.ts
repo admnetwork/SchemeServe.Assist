@@ -6,15 +6,15 @@ import type { EndorsementToCreate, TargetInsurer } from "../../domain/build/endo
 import { normaliseHtml } from "../../domain/build/endorsements/markdown";
 import { ENVIRONMENTS, type EnvironmentName } from "../../domain/environments";
 import type { Proposal, ReadBackRow, Source } from "../../domain/proposal";
-import type { StepFn, StepOutcome } from "../useConfirm";
-import { failureText, notSent } from "../step-failure";
+import type { StepFn, StepOutcome } from "../../jobs/useConfirm";
+import { failureText, notSent } from "../../jobs/step-failure";
 import { plural } from "../text";
 
 // The write and the read-back of an endorsement load, slice 11 Task 4. Spec: docs/specs/doing/
 // slice-11-build-from-specification.md, "Load", step 5. Plan: Task 4.
 // The proposal has one step: create each endorsement of the review (LoadReview.toCreate). Only the person's Confirm runs
 // it, through the step runner of the workspace (useConfirm.ts). The step uses the rules of the endorsement step of the
-// slice 7 import (src/ui/bundle/import-steps.ts, endorsementsStep):
+// slice 7 import (src/jobs/import/import-steps.ts, endorsementsStep):
 // 1. Read the library of the scheme once, at the start. The review data can be stale (Task 3 review), so an endorsement
 //    of the same identifier and insurer on the scheme now stops the step before any write.
 // 2. Check each body before any write: the scheme id is the open scheme, and the insurer is 0 or an insurer of the

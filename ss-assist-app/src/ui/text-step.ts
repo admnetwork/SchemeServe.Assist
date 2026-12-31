@@ -8,7 +8,7 @@ import { contentHash } from "../domain/change/content-hash";
 import { applyTokenEdits, storedWriteRecord, textFieldKey, type HashedTextField, type RecordResult, type StoredWriteStep, type WriteStep } from "../domain/change/write-steps";
 import type { ReadBackRow } from "../domain/proposal";
 import { stopWrite } from "./step-records";
-import type { StepOutcome } from "./useConfirm";
+import type { StepOutcome } from "../jobs/useConfirm";
 
 // The endorsement step and the email template step of a scheme edit, slice 15 Task 9. Plan:
 // docs/specs/doing/slice-15-system-id-change-plan.md, Task 9. The step runner in useConfirm calls it after Confirm,

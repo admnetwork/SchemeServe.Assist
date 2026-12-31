@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { openLines } from "../../../test/review-rows";
 import { BLOCKED_UNITS, keyOf, MANIFEST, MAPPINGS, plan, RECORDS, RESOLVING, reviewOf, SCHEME_10A, TARGET, variantPlan } from "../../../test/import-plan";
 import { encodeBatchFile } from "../../domain/bundle/manifest";
 import { unitKeyText } from "../../domain/bundle/types";
@@ -8,7 +9,8 @@ import { buildImportPlan, importProposal, NO_EDITS, PLAN_TEXT, planUnitKey, type
 import { addDoneBatch, addEntry, emptyImportMap } from "../../domain/bundle/import-map";
 import { buildMappings, mappingKey, reviewMappings } from "../../domain/bundle/mapping";
 import { validateProposal } from "../../domain/validate-proposal";
-import { IMPORT_TEXT, ImportPanel, mappingReply, proposalReply } from "./ImportPanel";
+import { mappingReply, proposalReply } from "../../jobs/import/words";
+import { IMPORT_TEXT, ImportPanel } from "./ImportPanel";
 import { liveNote } from "../parts/ConfirmBox";
 import { IMPORT_PROPOSAL_TEXT, ImportProposal } from "./ImportProposal";
 import { MappingReview } from "./MappingReview";
@@ -28,11 +30,11 @@ function fieldsWithoutName(): string[] {
   return [...document.querySelectorAll("input, select, textarea")].filter((field) => !field.getAttribute("id") && !field.getAttribute("name")).map((field) => field.outerHTML);
 }
 
+// The radio buttons of one group share a name, so a group counts one time.
 function namesOf(): string[] {
-  return [...document.querySelectorAll("input, select, textarea")].flatMap((field) => {
-    const name = field.getAttribute("name");
-    return name ? [name] : [];
-  });
+  const fields = [...document.querySelectorAll("input, select, textarea")];
+  const groups = new Set(fields.filter((field) => field.getAttribute("type") === "radio").map((field) => field.getAttribute("name") ?? ""));
+  return [...groups, ...fields.filter((field) => field.getAttribute("type") !== "radio").map((field) => field.getAttribute("name") ?? "")].filter((name) => name !== "");
 }
 
 describe("The mapping review", () => {
@@ -47,6 +49,8 @@ describe("The mapping review", () => {
   it("gives every form field an id or a name, and no name twice", () => {
     const review = reviewOf([...RESOLVING, [keyOf("primary-category", 4), { kind: "use", target: { id: 6, name: "" } }]]);
     render(<MappingReview schemeName="Synth Home" sourceEnvironment="labs" environment="dev" review={review} insurers={TARGET.insurers} lookups={TARGET.lookups} onChoose={() => {}} />);
+    openLines();
+    for (const button of screen.getAllByRole("button", { name: /^Change / })) fireEvent.click(button);
     expect(document.querySelectorAll("input, select").length).toBeGreaterThan(5);
     expect(fieldsWithoutName()).toEqual([]);
     const names = namesOf();

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { openLines } from "../../../test/review-rows";
 import { keyOf, MANIFEST, OFFSET, RECORDS, TARGET, variantPlan } from "../../../test/import-plan";
 import { importProposal, NO_EDITS, type ImportPlan } from "../../domain/bundle/import-plan";
 import { buildMappings, reviewMappings, type ReviewedMapping } from "../../domain/bundle/mapping";
@@ -42,6 +43,7 @@ describe("The mapping review: the endorsement title", () => {
     const review = reviewMappings(buildMappings(MANIFEST, withTitles(RECORDS, { 21: TITLE, 22: "" }), TARGET), new Map(), TARGET);
     renderReview(review.mappings.filter(({ idKind }) => idKind === "endorsement"));
     const row = within(screen.getByRole("listitem", { name: "Endorsements to create" }));
+    openLines();
     const names = row.getAllByRole("listitem").map((item) => item.textContent);
     expect(names).toEqual([`END1: ${TITLE}`, "END2"]);
   });
@@ -65,7 +67,7 @@ describe("The mapping review: the endorsement title", () => {
     const row = within(screen.getByRole("listitem", { name: "Endorsement LEI001A: Synth source title" }));
     expect(row.getByText("LEI001A: Synth source title")).toBeTruthy();
     expect(row.getByText("LEI001A: Synth target title")).toBeTruthy();
-    expect(row.getByText(`dev ${23 + OFFSET}`)).toBeTruthy();
+    expect(row.getByText(String(23 + OFFSET))).toBeTruthy();
   });
 
   it("shows the identifier only for an endorsement with no title", () => {

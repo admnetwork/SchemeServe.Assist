@@ -2,6 +2,7 @@
 import { StrictMode } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { leaveWork } from "../../../test/leave-work";
 import { makeUnits, type UnitFields } from "../../../test/acturis-units";
 import { NO_CALLS, noHandOver } from "../../../test/build-hand-over";
 import type * as ResultModule from "../../domain/build/acturis-result";
@@ -123,6 +124,8 @@ describe("a new workbook", () => {
     expect(screen.getAllByText(MULTI_PAGE_TEXT.accepted)).toHaveLength(3);
     for (const source of [second, first]) {
       await load(source);
+      // Only the first workbook has a change.
+      if (source === second) leaveWork();
       expect(await screen.findByText("built with the defaults")).toBeTruthy();
       expect(screen.getByRole("button", { name: "Open the questions of Short drop-downs" })).toBeTruthy();
       expect(screen.queryByText(MULTI_PAGE_TEXT.accepted)).toBeNull();

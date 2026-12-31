@@ -42,6 +42,26 @@ describe("readBundleFiles", () => {
     expect([...read.files.keys()].sort()).toEqual([...bundle.keys()].sort());
   });
 
+  // Slice 19 Task 8, P18: the person dropped the zip of the rating files into the import.
+  it("names the files of the ratings, in a zip or loose, but not when a manifest is with them", async () => {
+    const list = file("rating-files.csv", new Uint8Array([1]));
+    const zip = (entries: Record<string, Uint8Array>) => readBundleFiles([file("rating-files-dev-scheme-5.zip", zipSync(entries))]);
+    const refused = { ok: false, refusal: "rating-files" };
+    expect(await zip({ "rating-files.csv": new Uint8Array([1]), "Synth NewBusiness.csv": new Uint8Array([2]) })).toEqual(refused);
+    expect(await zip({ "ratings/rating-files.csv": new Uint8Array([1]) })).toEqual(refused);
+    expect(await readBundleFiles([list, file("Synth NewBusiness.csv", new Uint8Array([2]))])).toEqual(refused);
+    expect((await zip({ "rating-files.csv": new Uint8Array([1]), "manifest.json": new Uint8Array([123, 125]) })).ok).toBe(true);
+  });
+
+  // The review of Task 8, N1: the set holds a bundle, so it is not true that the files are only rating files.
+  it("tells the list of the rating files beside a bundle from rating files alone", async () => {
+    const bundle = await syntheticBundle();
+    const list = file("rating-files.csv", new Uint8Array([1]));
+    const refused = { ok: false, refusal: "rating-files-with-others" };
+    expect(await readBundleFiles([list, file("bundle.zip", zipBundle(bundle))])).toEqual(refused);
+    expect(await readBundleFiles([file(MANIFEST_FILE, bundle.get(MANIFEST_FILE) ?? new Uint8Array()), list])).toEqual(refused);
+  });
+
   it("refuses no file, a file of another kind, two files with one name, a zip with other files, and a broken zip", async () => {
     const bundle = await syntheticBundle();
     const manifest = bundle.get(MANIFEST_FILE) ?? new Uint8Array();

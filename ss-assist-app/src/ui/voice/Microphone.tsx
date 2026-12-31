@@ -47,7 +47,7 @@ export function MicrophoneButton({ dictation, input, off, asSpoken = false }: Pa
       )}
       <button
         type="button"
-        className={isOn ? "small-button microphone__button microphone__button--on" : "small-button microphone__button"}
+        className={isOn ? "icon-button microphone__button microphone__button--on" : "icon-button microphone__button"}
         aria-label={label}
         title={label}
         aria-describedby={off !== undefined ? id : asSpoken ? lineId : undefined}

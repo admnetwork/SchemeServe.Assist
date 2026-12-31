@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import type { Proposal, Source } from "../domain/proposal";
 import { NothingRead } from "./EmptyPanels";
 import { SchemeSourceRow, type SchemeSource } from "./parts/SchemeSourceRow";
-import { formatTime, NotReadRow, SourceRow } from "./parts/SourceRow";
+import { formatTime, NotReadCard, SourceRow } from "./parts/SourceRow";
 
 // Task 9ae (Nic, 2026-11-30): the main sources show as cards, as in S03, A06, A04, and C03. A secondary source of a kind
 // that a job reads many times folds into one row per kind. The only such kind is one data lookup read by its id, such as
@@ -124,9 +124,7 @@ export function ContextPart({ context, scheme, notes = [] }: { context: Proposal
           {text}
         </li>
       ))}
-      {context.notRead.map((text, index) => (
-        <NotReadRow key={`${index}:${text}`} text={text} />
-      ))}
+      <NotReadCard lines={context.notRead} />
     </ul>
   );
   if (scheme || context.sources.length === 0) return list;

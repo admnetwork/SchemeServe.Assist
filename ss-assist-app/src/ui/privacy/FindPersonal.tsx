@@ -2,11 +2,16 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefO
 import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
 import { CONVERT_MIME } from "../../domain/ingest/submission";
+import { isMarkdownName, markdownDocument } from "../../domain/office/file-document";
 import { documentParts, findPersonal, imageCount, isListWhole, isShortList, lineRanges, stretchesOf, type Stretch } from "../../domain/privacy/find";
 import type { CleanCopy } from "../../domain/privacy/replace";
 import type { UnitFailureKind } from "../ingest/mapping-run";
 import { CONVERT_REFUSAL } from "../ingest/SubmissionDrop";
-import type { ModelProgress } from "../parts/model-progress";
+import type { ModelProgress } from "../../jobs/usage/model-progress";
+import { FILE_VIEWER_TEXT, ViewButton } from "../parts/FileViewer";
+import { dropQuestion } from "../../jobs/leave";
+import { useLeave } from "../../jobs/useLeave";
+import { LeaveBox } from "../parts/LeaveBox";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
@@ -66,7 +71,14 @@ type Props = { session: Session; fetch: FetchLike; onSessionEnded: () => void; o
 export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props) {
   const { document, run, progress, isReading, refusal, usePasted, useFile, find, stop, remove } = useFindPersonal({ session, fetch, onSessionEnded });
   const [pasted, setPasted] = useState("");
-  useUnsent(document !== null || isReading || pasted.trim() !== "", onUnsent);
+  // True after the download of the clean copy, until the person changes a decision.
+  const [isDownloaded, setIsDownloaded] = useState(false);
+  const leaving = useLeave();
+  const hasList = run !== null && (run.status === "working" || run.parts.some(({ state }) => state === "answered"));
+  // Before a search, a file is quick to add again. A text of the person is not.
+  const hasText = pasted.trim() !== "" || document?.input.browserInputKind === "pasted";
+  useUnsent(document !== null || isReading || pasted.trim() !== "", onUnsent, (hasText || hasList) && !isDownloaded ? 1 : 0);
+  const askRemove = () => leaving.ask(dropQuestion("remove", { personal: hasList && !isDownloaded }), remove);
   const id = useId();
   const line = useRef<HTMLParagraphElement>(null);
   return (
@@ -115,10 +127,11 @@ export function FindPersonal({ session, fetch, onSessionEnded, onUnsent }: Props
         </>
       ) : (
         <>
-          <Search document={document} run={run} progress={progress} onFind={find} onStop={stop} onRemove={remove} line={line} />
-          <Found document={document} run={run} line={line} />
+          <Search document={document} run={run} progress={progress} onFind={find} onStop={stop} onRemove={askRemove} line={line} />
+          <Found document={document} run={run} line={line} onDownloaded={setIsDownloaded} />
         </>
       )}
+      <LeaveBox leaving={leaving} />
     </section>
   );
 }
@@ -170,6 +183,7 @@ export function Search({ document, run, progress, onFind, onStop, onRemove, line
             Remove the document
           </button>
         )}
+        {isMarkdownName(document.name) && <ViewButton label={`${FILE_VIEWER_TEXT.view} ${document.name}`} file={() => markdownDocument(document.name, document.text, "personal-document")} />}
       </div>
       {isWorking && <WorkingLine text={(atWork) => `Assist has the answer for ${answered} of ${plural(count, "part", "parts")}${atWork}`} progress={progress} stop="keeps" startedAt={run.startedAt} />}
       {isWorking && <p className="synthetic__hint">{TEXT.slow}</p>}
@@ -178,9 +192,10 @@ export function Search({ document, run, progress, onFind, onStop, onRemove, line
 }
 
 // It stays while the document stays, so a second search of the open parts keeps the choices of the person.
-// onUse takes the copy that the person signed off.
-export function Found({ document, run, line, onUse }: { document: PersonalDocument; run: PersonalRun | null; line: RefObject<HTMLParagraphElement>; onUse?: (copy: CleanCopy) => void }) {
+// onUse takes the copy that the person signed off. onDownloaded is told if a file has each decision of the person.
+export function Found({ document, run, line, onUse, onDownloaded }: { document: PersonalDocument; run: PersonalRun | null; line: RefObject<HTMLParagraphElement>; onUse?: (copy: CleanCopy) => void; onDownloaded?: (isDownloaded: boolean) => void }) {
   const review = useCleanCopy(run !== null && run.parts.every(({ state }) => state === "answered"));
+  useUnsent(review.isDownloaded, onDownloaded);
   return run === null || run.status === "working" ? null : <Result document={document} run={run} line={line} review={review} onUse={onUse} />;
 }
 

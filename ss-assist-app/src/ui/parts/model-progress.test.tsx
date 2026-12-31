@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { createModelProgress, PHASE_TEXT, quietCallsText, SETTLE_MS, SILENT_MS, type OpenCall } from "./model-progress";
+import { createModelProgress, PHASE_TEXT, quietCallsText, SETTLE_MS, SILENT_MS, type OpenCall } from "../../jobs/usage/model-progress";
 import partsCss from "../parts.css?raw";
 import { WorkingLine } from "./WorkingLine";
 

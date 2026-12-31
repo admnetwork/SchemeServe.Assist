@@ -15,7 +15,7 @@ import { ANY_INSURER, checkIdentifier, checkTitle, parseType, READ_TEXT, type En
 //
 // The insurer of a section is a name. It maps only to an insurer of the target scheme, by exact name. "Any insurer"
 // maps to 0. So each endorsement to create holds target ids only. The identifier compare is exact, as the lost-save
-// guard of the slice 7 import steps compare it (src/ui/bundle/import-steps.ts).
+// guard of the slice 7 import steps compare it (src/jobs/import/import-steps.ts).
 //
 // The key of a row is its identifier and its target insurer id (Nic, 2026-12-04), as in that guard. One code can have a
 // row for each insurer of a panel scheme. The insurer id is the mapped id, or the id that the person chose.

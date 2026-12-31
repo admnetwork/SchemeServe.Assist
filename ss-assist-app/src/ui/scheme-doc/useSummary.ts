@@ -5,7 +5,7 @@ import { buildSummary, summaryInput, summaryUnits, unitsCover } from "../../doma
 import type { Fact } from "../../domain/scheme-doc/types";
 import type { JobOutcome } from "../../domain/usage/event";
 import type { JobContext } from "../../domain/usage/job-context";
-import { useJobs } from "../usage/useJobs";
+import { useJobs } from "../../jobs/usage/useJobs";
 import { runSummaryUnits, stoppedUnits, waitingUnit, type UnitProgress } from "./summary-run";
 
 // The summary of the document that shows (slice 13 Task 33). The press of the person starts the calls, and nothing else does. The

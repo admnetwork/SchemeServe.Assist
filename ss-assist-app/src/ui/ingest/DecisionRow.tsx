@@ -1,4 +1,4 @@
-import { useId, type KeyboardEvent } from "react";
+import { useId, type KeyboardEvent, type ReactNode } from "react";
 import type { ManualRow, RowPart } from "../../domain/ingest/manual-rows";
 import type { ConventionView } from "../../domain/ingest/conventions";
 import type { ClefView, DecisionKind, DerivedView } from "../../domain/ingest/resolve";
@@ -127,6 +127,8 @@ export type DecisionRowProps = {
   onShowFact?: (factId: string) => void;
   // The facts review: the actions of the answers of an "answers" decision (Task 9aa).
   onPicks?: PickActions;
+  // "Add a value to this list", for a question whose options come from a data lookup. It shows for a row with one control.
+  addValue?: (label: string) => ReactNode;
 };
 
 export const DECISION_TEXT = {
@@ -685,7 +687,7 @@ function PickList({ picks, values, actions, onAnswer }: { picks: readonly PickRo
   );
 }
 
-export function DecisionRow({ id, number, row: manual, view, messageAt = null, values, lookup, onAnswer, onSelect, onKeyDown, selected = false, onAcceptClef, onShowFact, onPicks }: DecisionRowProps) {
+export function DecisionRow({ id, number, row: manual, view, messageAt = null, values, lookup, onAnswer, onSelect, onKeyDown, selected = false, onAcceptClef, onShowFact, onPicks, addValue }: DecisionRowProps) {
   const textId = useId();
   const messageId = useId();
   const row = view ?? (manual ? manualRowView(manual) : null);
@@ -783,6 +785,7 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
           })}
         </div>
       )}
+      {onePart && !row.noOptions && row.picks === undefined && row.choices === undefined && addValue?.(label)}
       {/* The parts of a composite question share one Accept for the model's values (review of Task 9l). */}
       {row.status === "derived-chose" && row.derived?.parts !== undefined && !onePart && onAcceptClef !== undefined && (
         <div className="decision-row__controls">

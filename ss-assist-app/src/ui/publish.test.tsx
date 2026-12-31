@@ -6,6 +6,8 @@ import { deferred, fakeAccessToken, fakeFetch, json, type FetchCall, type FetchH
 import { lockUrls, lockRoutes } from "../../test/edit-lock-double";
 import { SEARCH_SIZE } from "../client/schemes";
 import type { OneChange } from "../domain/change/one-change";
+import { leaveWork } from "../../test/leave-work";
+import { pickProposal } from "../../test/history";
 import { App } from "./App";
 import { startOnLive } from "../../test/live-sessions";
 
@@ -409,3 +411,36 @@ describe("Publish as step 2", () => {
     expect(api.calls.filter((call) => call.url.startsWith(`${DEV}/`)).every((call) => call.init.method === "GET")).toBe(true);
   });
 });
+
+// Slice 19 Task 24: the answer sets go when the scheme opens again.
+async function makeAnswerSet() {
+  fireEvent.click(screen.getByRole("button", { name: "Make answer sets" }));
+  await proposalPanel().findByLabelText("Outcome");
+  fireEvent.click(screen.getByRole("button", { name: "Make" }));
+  await proposalPanel().findByRole("article", { name: /^Answer set 1/ }, { timeout: 15_000 });
+  await waitFor(() => expect(proposalPanel().queryByRole("button", { name: "Stop" })).toBeNull());
+  pickProposal(2);
+  await proposalPanel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
+}
+const LISTS: Record<string, FetchHandler> = {
+  [`${DEV}/rules/`]: () => json(200, []),
+  [`${DEV}/insurers/`]: () => json(200, page([], 100)),
+  [`${DEV}/endorsements/`]: () => json(200, page([], 100)),
+  [`${DEV}/documenttemplates/`]: () => json(200, page([], 100)),
+};
+
+it("asks before Read the published set drops the answer sets", async () => {
+  await start(server({ ...LISTS, [PUBLISH_URL]: () => json(500, {}) }));
+  await openScheme();
+  await proposalReady();
+  await confirmAndWait();
+  await makeAnswerSet();
+  const again = () => fireEvent.click(part("Result").getByRole("button", { name: TEXT.readPublished }));
+  again();
+  expect(screen.getByRole("alertdialog", { name: "You have 1 answer set. Leave it?" })).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Stay here" }));
+  expect(proposalPanel().getByRole("heading", { name: `Proposal 2: ${REQUEST}` })).toBeTruthy();
+  again();
+  leaveWork();
+  expect(await proposalPanel().findByRole("heading", { name: `Proposal 3: Open ${SCHEME_NAME}` })).toBeTruthy();
+}, 30_000);

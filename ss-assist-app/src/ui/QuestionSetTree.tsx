@@ -20,7 +20,8 @@ import { plainText } from "./plain-text";
 import { useDebug } from "./debug";
 import { NoteButton } from "./notes/NoteMarks";
 import { Chevron, CopyIcon, FactIcon, PageIcon, QuestionIcon, type FactIconName } from "./icons";
-import { isCorePage, questionCount } from "./question-counts";
+import { isCorePage } from "../domain/question-set/core-page";
+import { questionCount } from "./question-counts";
 import {
   buildQuestionSearchIndex,
   matchSummary,

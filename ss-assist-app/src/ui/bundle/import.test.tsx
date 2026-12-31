@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { openRow } from "../../../test/review-rows";
 import { BUNDLE_ID, BUNDLE_SCHEME, changedJson, syntheticBundle } from "../../../test/bundle";
 import { BUILT_FILE, BUILT_SCHEME, builtBundle } from "../../../test/built-bundle";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
@@ -17,7 +18,7 @@ import { existingTargetEntry } from "../../domain/bundle/target-scheme";
 import { unitKeyText } from "../../domain/bundle/types";
 import { IMPORT_TEXT, ImportPanel } from "./ImportPanel";
 import { TARGET_CHOICE_TEXT } from "./TargetChoice";
-import type { TargetRead } from "./useTargetScheme";
+import type { TargetRead } from "../../jobs/import/useTargetScheme";
 
 // Slice 7 Task 6: load a bundle and check it. The import entry shows with no scheme open, when the session can write.
 // A whole bundle shows its summary. A missing file, a changed hash, an unknown version, or a split lookup that is not
@@ -111,7 +112,8 @@ describe("Load a bundle and check it", () => {
     expect(panel.getByText("Saved")).toBeTruthy();
     expect(panel.getByText(/^Kinds: question set, rules, lookups\./)).toBeTruthy();
     expect(panel.getByText(/Risk groups: Buildings\./)).toBeTruthy();
-    expect(panel.getByText("1 lookup, 1 question-set settings unit, 1 page, 1 rule. 5 units in all.")).toBeTruthy();
+    const counts = within(panel.getByRole("list", { name: "Counts" })).getAllByRole("listitem");
+    expect(counts.map((item) => item.textContent)).toEqual(["1 lookup", "1 question-set settings unit", "1 page", "1 rule", "5 units in all"]);
     const table = within(panel.getByRole("table", { name: "Batches" }));
     const rows = table.getAllByRole("row").slice(1);
     expect(rows.map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent))).toEqual([
@@ -257,7 +259,8 @@ describe("Load a bundle and check it", () => {
     fireEvent.click(screen.getByRole("button", { name: "Import a bundle" }));
     await proposalPanel().findByRole("heading", { name: "Import a bundle: no proposal open" });
     expect(proposalPanel().queryByRole("heading", { name: `Bundle of ${BUNDLE_SCHEME}` })).toBeNull();
-    expect(screen.getByText("No bundle loaded yet.")).toBeTruthy();
+    // With no bundle, the view has nothing to read, so it has no Context (slice 19, F9).
+    expect(screen.queryByRole("region", { name: "Context" })).toBeNull();
   });
 
   it("says that a zip suits a bundle below 50 MB", async () => {
@@ -426,6 +429,7 @@ describe("ImportPanel: the target of the import (slice 10 Task 4)", () => {
     expect((screen.getByRole("radio", { name: TARGET_CHOICE_TEXT.newScheme }) as HTMLInputElement).checked).toBe(true);
     expect(build().disabled).toBe(false);
     const picker = () => screen.getByRole("combobox", { name: "Insurer on dev for Calder Re" });
+    fireEvent.click(openRow("Insurer Calder Re").getByRole("radio", { name: "Pick another insurer" }));
     expect(within(picker()).getAllByRole("option").map((option) => (option as HTMLOptionElement).value)).toEqual(["", "1007", "1050"]);
     fireEvent.click(screen.getByRole("radio", { name: TARGET_CHOICE_TEXT.existingScheme }));
     expect(build().disabled).toBe(true);
@@ -433,7 +437,7 @@ describe("ImportPanel: the target of the import (slice 10 Task 4)", () => {
     expect(build().disabled).toBe(false);
     expect(within(picker()).getAllByRole("option").map((option) => (option as HTMLOptionElement).value)).toEqual(["", "1007"]);
     fireEvent.click(build());
-    expect(screen.getByText(new RegExp(`existing scheme Synth Home Dev \\(id ${TARGET_SCHEME_ID}\\)`))).toBeTruthy();
+    expect(screen.getByText(new RegExp(`adds to the existing scheme Synth Home Dev \\(id ${TARGET_SCHEME_ID}\\)`))).toBeTruthy();
   });
 
   it("reads the scheme that the import map names, and fixes the choice to it", () => {

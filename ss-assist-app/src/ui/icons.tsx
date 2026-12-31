@@ -38,11 +38,80 @@ export function SchemeIcon() {
 }
 
 // A panel with a side bar: the Context rail button, artboard R09a.
-export function PanelIcon() {
+export function PanelIcon({ size = 16 }: { size?: number }) {
   return (
-    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" className="icon">
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" className="icon">
       <rect x="3" y="4" width="18" height="16" rx="2" />
       <path d="M9 4v16" />
+    </svg>
+  );
+}
+
+// The state of a stage in the strip of the loop, artboards A02 to E16: a tick, a clock, an arc, a lock, a cross, and a dash.
+const STAGE_PATHS = {
+  done: "M5 12.5l4.5 4.5L19 7.5",
+  waiting: "M12 3.5a8.5 8.5 0 110 17 8.5 8.5 0 010-17zM12 7.5V12l3 2",
+  busy: "M12 3.5a8.5 8.5 0 108.5 8.5",
+  blocked: "M7 11h10a2 2 0 012 2v5a2 2 0 01-2 2H7a2 2 0 01-2-2v-5a2 2 0 012-2zM8 11V8a4 4 0 018 0v3",
+  stopped: "M6 6l12 12M18 6L6 18",
+  none: "M5 12h14",
+} as const;
+
+export type StageState = keyof typeof STAGE_PATHS;
+
+export function StageIcon({ state }: { state: StageState }) {
+  return (
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" className="icon loop-strip__icon" data-state={state}>
+      <path d={STAGE_PATHS[state]} />
+    </svg>
+  );
+}
+
+// The mark of a source or a record that Assist only reads.
+export function LockIcon() {
+  return (
+    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" className="icon">
+      <path d={STAGE_PATHS.blocked} />
+    </svg>
+  );
+}
+
+// The buttons of the subject bar and the start cards, artboards Main and E03. A button with no artboard has an icon of the
+// same set.
+const JOB_PATHS = {
+  start: "M4 11l8-7 8 7v9H4zM10 20v-6h4v6",
+  compare: "M10 8h8a2 2 0 012 2v8a2 2 0 01-2 2h-8a2 2 0 01-2-2v-8a2 2 0 012-2zM16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2",
+  page: "M7 3h7l5 5v13H7zM14 3v5h5",
+  up: "M12 19V5M6 11l6-6 6 6",
+  down: "M12 5v14M6 13l6 6 6-6",
+  answers: "M8 6h12M8 12h12M8 18h12M3.500 6l1 1 1.500-2M3.500 12l1 1 1.500-2M3.500 18l1 1 1.500-2",
+  words: "M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6",
+  table: "M5 5h14a2 2 0 012 2v10a2 2 0 01-2 2H5a2 2 0 01-2-2V7a2 2 0 012-2zM3 10h18M9 5v14",
+  shield: "M12 3l7 3v5c0 4.500-3 8-7 10-4-2-7-5.500-7-10V6z",
+  chart: "M4 20h16M7 16v-5M12 16V6M17 16v-8",
+  search: "M11 5a6 6 0 110 12 6 6 0 010-12zM20 20l-4.500-4.500",
+  person: "M12 4.500a3.500 3.500 0 110 7 3.500 3.500 0 010-7zM5 20a7 7 0 0114 0",
+  pencil: "M4 20l1-4L16 5l3 3L8 19zM14 7l3 3",
+  layers: "M12 4l9 5-9 5-9-5zM3 14l9 5 9-5",
+  list: "M8 6h12M8 12h12M8 18h12M4 6h.1M4 12h.1M4 18h.1",
+  again: "M20 12a8 8 0 11-2.300-5.600M20 4v5h-5",
+} as const;
+
+export type JobIconName = keyof typeof JOB_PATHS;
+
+export function JobIcon({ name, size = 14, className = "" }: { name: JobIconName; size?: number; className?: string }) {
+  return (
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" className={`icon ${className}`.trim()}>
+      <path d={JOB_PATHS[name]} />
+    </svg>
+  );
+}
+
+// A new conversation: a message with a plus.
+export function NewChatIcon() {
+  return (
+    <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" className="icon">
+      <path d="M5 5h14a1 1 0 011 1v10a1 1 0 01-1 1h-8l-4 3v-3H5a1 1 0 01-1-1V6a1 1 0 011-1zM12 8v6M9 11h6" />
     </svg>
   );
 }

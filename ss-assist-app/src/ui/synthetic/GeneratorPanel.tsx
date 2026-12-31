@@ -1,12 +1,16 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { NO_INSURER_REASON } from "../../domain/rule-test/run";
 import { RECORD_TYPE } from "../../domain/synthetic/case";
-import { MAX_SETS, outcomeName, type GeneratorData, type MadeSet, type SetRequest } from "../../domain/synthetic/make-sets";
+import { MAX_SETS, outcomeName, requestProblem, type GeneratorData, type MadeSet, type SetRequest } from "../../domain/synthetic/make-sets";
 import { blockerText, countText, firedRules, FIXED_NOTE_TEXT, MADE_UP, NOT_SURE_TEXT, openRules, READING_TEXT, reasonsOf, ruleText, STATE_TEXT, STOP_TEXT, VERDICT_TEXT, verdictCounts } from "../../domain/synthetic/outcome-words";
 import type { ScenarioOutcome } from "../../domain/synthetic/scenario";
 import type { QuoteType } from "../../domain/ingest/set-behaviour";
 import type { EnvironmentName } from "../../domain/environments";
 import { EnvTag } from "../EnvTag";
+import { dropQuestion } from "../../jobs/leave";
+import { useLeave } from "../../jobs/useLeave";
+import { LeaveBox } from "../parts/LeaveBox";
+import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import { insurerLabel } from "../rules/insurer-label";
 import { statusOptions } from "../rules/RuleTest";
@@ -77,19 +81,22 @@ export type GeneratorPanelProps = {
 export function GeneratorPanel({ name, version, environment, generator, check, onUnsent, presentation }: GeneratorPanelProps) {
   const { state, read } = generator;
   const heading = useRef<HTMLHeadingElement>(null);
-  useEffect(() => heading.current?.focus(), []);
+  useEffect(() => focusTitle(heading.current), []);
+  // A new Make and a new read drop the sets.
+  const leaving = useLeave();
+  const askDrop = (go: () => void) => leaving.ask(dropQuestion("replace", { answerSets: state.status === "ready" ? (state.run?.sets.length ?? 0) : 0 }), go);
   const isNew = state.status === "none";
   useEffect(() => {
     if (isNew) void read();
   }, [isNew, read]);
   return (
     <article className="proposal export-panel synthetic">
-      <header className="proposal__header">
+      <PanelHeader>
         <h1 ref={heading} className="proposal__title" tabIndex={-1}>
           Answer sets for {name}: no proposal open
         </h1>
         <EnvTag environment={environment} />
-      </header>
+      </PanelHeader>
       <p className="compare__lead">{TEXT.lead}</p>
       <p className="compare__note">
         Assist uses the {version} question set. {READING_TEXT}
@@ -101,17 +108,18 @@ export function GeneratorPanel({ name, version, environment, generator, check, o
         </p>
       )}
       {(state.status === "failed" || (state.status === "ready" && state.run?.working == null && !check.running)) && (
-        <button type="button" className="small-button" onClick={() => void read()}>
+        <button type="button" className="small-button" onClick={() => askDrop(() => void read())}>
           {TEXT.readAgain}
         </button>
       )}
-      {state.status === "ready" && <Ready data={state.data} run={state.run} generator={generator} isChecking={check.running} onUnsent={onUnsent} presentation={presentation} />}
+      {state.status === "ready" && <Ready data={state.data} run={state.run} generator={generator} askDrop={askDrop} isChecking={check.running} onUnsent={onUnsent} presentation={presentation} />}
+      <LeaveBox leaving={leaving} />
       {state.status === "ready" && <BulkResult check={check} data={state.data} environment={environment} />}
     </article>
   );
 }
 
-function Ready({ data, run, generator, isChecking, onUnsent, presentation }: { data: GeneratorData; run: GeneratorRun | null; isChecking: boolean } & Pick<GeneratorPanelProps, "generator" | "onUnsent" | "presentation">) {
+function Ready({ data, run, generator, askDrop, isChecking, onUnsent, presentation }: { data: GeneratorData; run: GeneratorRun | null; askDrop: (go: () => void) => void; isChecking: boolean } & Pick<GeneratorPanelProps, "generator" | "onUnsent" | "presentation">) {
   // The Agent fields that a run asked for, with the values of the person. They come back with the last request.
   const [agent, setAgent] = useState<ReadonlyMap<string, string>>(() => new Map(run?.request.agentAnswers));
   const [problem, setProblem] = useState<string | null>(null);
@@ -136,7 +144,11 @@ function Ready({ data, run, generator, isChecking, onUnsent, presentation }: { d
         onAgent={(field, value) => setAgent(new Map(agent).set(field, value))}
         problem={problem}
         onProblem={setProblem}
-        onMake={(request) => setProblem(generator.make(request))}
+        onMake={(request) => {
+          const problem = requestProblem(request, data);
+          if (problem !== null) return setProblem(problem);
+          askDrop(() => setProblem(generator.make(request)));
+        }}
         onStop={generator.stop}
         onUnsent={onUnsent}
       />
@@ -201,7 +213,11 @@ function RequestForm({ data, start, isWorking, isChecking, asked, agent, onAgent
     seed,
     ...(fixed.ok && fixed.fixed ? { fixed: fixed.fixed } : {}),
   };
-  useUnsent(!fixed.ok || choicesOf(chosen, agent) !== choicesOf(start ?? {}, new Map(start?.agentAnswers)), onUnsent);
+  // Only the typed answers need a question before a leave. The other choices take a few seconds.
+  const startAgent = new Map(start?.agentAnswers);
+  const typedOf = (fixed: SetRequest["fixed"], agent: ReadonlyMap<string, string>) => choicesOf({ fixed }, agent);
+  const hasTyped = !fixed.ok || typedOf(fixed.fixed, agent) !== typedOf(start?.fixed, startAgent);
+  useUnsent(!fixed.ok || choicesOf(chosen, agent) !== choicesOf(start ?? {}, startAgent), onUnsent, hasTyped ? 1 : 0);
 
   const submit = (event: FormEvent) => {
     event.preventDefault();

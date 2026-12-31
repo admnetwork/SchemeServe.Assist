@@ -28,7 +28,9 @@
   flex: 1;
   min-height: 0;
   min-width: 0;
-  display: flex;
+  display: grid;
+  grid-template-columns: auto 0 auto 0 minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
 }
 
 /* Panels */
@@ -37,7 +39,7 @@
   display: flex;
   flex-direction: column;
   min-height: 0;
-  background: var(--surface);
+  background: var(--panel);
 }
 
 .panel--conversation,
@@ -45,12 +47,56 @@
   flex: none;
 }
 
+/* The conversation takes the whole height. The band takes the first row beside it, above Context and the panel. */
+.panel--conversation,
+.panel--conversation + .divider {
+  grid-row: 1 / -1;
+}
+
+.panel--conversation {
+  grid-column: 1;
+}
+
+.panel--conversation + .divider {
+  grid-column: 2;
+}
+
+.panel--context,
+.context-rail {
+  grid-area: 2 / 3;
+}
+
+.panel--context {
+  background: var(--surface-page);
+}
+
+.panel--context + .divider {
+  grid-area: 2 / 4;
+}
+
+.panel--proposal {
+  display: contents;
+}
+
+.panel-band {
+  grid-area: 1 / 3 / auto / -1;
+  min-width: 0;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--border);
+  background: var(--panel);
+}
+
+.panel-band:empty {
+  display: none;
+}
+
 /* Each scroll box is positioned, so that it holds its absolute descendants, such as a .visually-hidden label.
    Without it, such a label at the end of a long panel makes the page taller than the window, and the page scrolls. */
-.panel--proposal {
+.panel__scroll {
   position: relative;
-  flex: 1;
+  grid-area: 2 / 5;
   min-width: 0;
+  min-height: 0;
   overflow-y: auto;
   background: var(--surface-page);
 }
@@ -76,6 +122,35 @@
   color: var(--text-strong);
 }
 
+.panel__subtitle {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* The heads of the two columns, artboards Main and E03. */
+.panel--conversation .panel__header {
+  min-height: 40px;
+  padding: 0 8px 0 14px;
+}
+
+.panel--conversation .panel__title {
+  font-size: 12px;
+}
+
+.panel--context .panel__header {
+  min-height: 0;
+  padding: 14px 12px 0 16px;
+  border-bottom: 0;
+}
+
+.panel--context .panel__title {
+  font-size: 14px;
+}
+
+.panel--context .panel__body {
+  padding: 10px 16px 20px;
+}
+
 .panel__body {
   position: relative;
   flex: 1;
@@ -87,10 +162,12 @@
 /* The conversation keeps a useful height when a form or the data choice is open below it. The footer then scrolls. */
 .panel--conversation .panel__body {
   min-height: 140px;
+  padding: 14px 12px;
 }
 
 .panel--conversation .panel__footer {
   min-height: 0;
+  padding: 12px;
   overflow-y: auto;
 }
 
@@ -102,7 +179,7 @@
 .panel__body--proposal {
   flex: none;
   overflow: visible;
-  padding: 24px;
+  padding: 14px 20px 24px;
 }
 
 .panel__footer {
@@ -120,12 +197,12 @@
   align-items: center;
   justify-content: center;
   flex: none;
-  width: 20px;
-  height: 20px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
-  background: var(--accent);
-  color: var(--accent-text);
-  font-size: 11px;
+  background: var(--text-strong);
+  color: var(--panel);
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -168,10 +245,12 @@
   font-size: 12px;
   font-weight: 700;
   color: var(--text-strong);
+  white-space: nowrap;
 }
 
-/* One press on the rail opens Context over the view, beside the rail. */
+/* One press on the rail opens Context over the view, beside the rail. The grid row puts it below the band. */
 .panel--context-over {
+  grid-row: 2;
   position: absolute;
   top: 0;
   bottom: 0;
@@ -241,9 +320,9 @@
   flex-direction: column;
   gap: 8px;
   max-height: 50%;
-  padding: 10px 16px;
+  padding: 8px 12px 12px;
   border-top: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--panel);
 }
 
 .dock__bar {
@@ -251,6 +330,7 @@
   align-items: center;
   gap: 10px;
   min-width: 0;
+  font-size: 12px;
 }
 
 .dock__last {
@@ -263,7 +343,7 @@
 
 .dock__speaker {
   font-weight: 700;
-  color: var(--text-strong);
+  color: var(--accent-ink);
 }
 
 /* The minimum keeps the conversation in view beside the open data choice. The dock then scrolls. */
@@ -285,13 +365,24 @@
 
 .message-bubble--you .message-bubble__text {
   background: var(--surface);
+  border-color: var(--border);
+  border-radius: 10px 10px 2px 10px;
+}
+
+.message-bubble__time {
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.message-bubble__time::before {
+  content: ", ";
 }
 
 .message-bubble__speaker {
   margin-bottom: 4px;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 700;
-  color: var(--text-strong);
+  color: var(--accent-ink);
 }
 
 /* Words of the model in a reply, apart from the text of Assist. */
@@ -305,11 +396,15 @@
 
 .message-bubble__text {
   margin: 0;
-  padding: 10px 12px;
-  border: 1px solid var(--border-soft);
-  border-radius: 10px;
-  background: var(--surface-page);
+  padding: 8px 11px;
+  border: 1px solid var(--accent-soft-border);
+  border-radius: 10px 10px 10px 2px;
+  background: var(--accent-soft);
   color: var(--text);
+  max-width: 94%;
+  width: fit-content;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
 }
 
 /* The older history lines of a request fold above its latest line (slice 2a, Task 7). */
@@ -346,10 +441,11 @@
 }
 
 .composer__box {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 8px;
+  gap: 4px;
+  padding: 8px 8px 6px 10px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--surface-input);
@@ -360,16 +456,36 @@
 .composer__input {
   box-sizing: border-box;
   field-sizing: content;
-  min-height: calc(2 * 1.5em + 4px);
+  min-height: calc(2 * 1.4em + 4px);
   max-height: 40vh;
-  padding: 2px;
-  line-height: 1.5;
+  padding: 2px 0;
+  line-height: 1.4;
   resize: none;
   border: 0;
   background: transparent;
   color: var(--text-strong);
   font-family: var(--font-sans);
   font-size: 13px;
+}
+
+/* The focus ring goes around the box, not around the text only. */
+.composer__box .composer__input:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.composer__box .composer__input:focus-visible + .composer__actions::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: 10px;
+  outline: 2px solid var(--focus);
+  pointer-events: none;
+}
+
+/* One line in the dock, until the text needs more. */
+.dock .composer__input {
+  min-height: calc(1.4em + 4px);
 }
 
 /* A small switch with its choices side by side (SegmentedChoice). */
@@ -398,6 +514,8 @@
   margin: 0;
   opacity: 0;
   cursor: pointer;
+  width: 100%;
+  height: 100%;
 }
 
 .segmented__choice span {
@@ -432,6 +550,11 @@
   gap: 6px;
 }
 
+/* The Send of the message box stands at the right, also when the controls take two lines. */
+.composer__actions > .primary-button {
+  margin-left: auto;
+}
+
 .composer__note {
   margin: 0;
   font-size: 11px;
@@ -446,13 +569,6 @@
 }
 
 /* The microphone of a box (slice 13 Task 25): the button beside Send, and its words in the line below the box. */
-.microphone__button {
-  box-sizing: border-box;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-}
 
 .microphone__button[aria-disabled="true"] {
   color: var(--muted);
@@ -542,7 +658,7 @@
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: flex-start;
-  gap: 2px 14px;
+  gap: 4px 12px;
 }
 
 .composer__foot-button {
@@ -561,9 +677,9 @@
   color: var(--text-strong);
 }
 
-/* The buttons stand together at the right of the note. */
-.composer__foot > .composer__foot-button:first-of-type {
-  margin-left: auto;
+/* The note has a line of its own, and the settings stand together below it. */
+.composer__foot > :first-child {
+  flex-basis: 100%;
 }
 
 /* Give feedback (slice 13 Task 23) */
@@ -744,17 +860,17 @@
 }
 
 .primary-button--small {
-  height: 28px;
-  padding: 0 12px;
-  font-size: 12px;
+  padding: 6px 12px;
+  font-size: 13px;
 }
 
 /* Empty proposal, artboard Main */
 .empty-proposal {
   display: flex;
   flex-direction: column;
-  gap: 20px;
-  max-width: 920px;
+  gap: 22px;
+  max-width: 1040px;
+  padding: 14px 10px 4px;
 }
 
 .empty-proposal__title {
@@ -766,11 +882,12 @@
 .empty-proposal__lead {
   margin: 4px 0 0;
   color: var(--muted);
+  font-size: 14px;
 }
 
 .starting-points {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(max(220px, 30%), 1fr));
   gap: 12px;
 }
 
@@ -782,7 +899,7 @@
   padding: 14px;
   text-align: left;
   font-family: var(--font-sans);
-  font-size: 13px;
+  font-size: 12px;
   color: var(--text);
 }
 
@@ -790,9 +907,14 @@
   cursor: default;
 }
 
+.starting-point__icon {
+  color: var(--accent-ink);
+}
+
 .starting-point__title {
   font-weight: 700;
   color: var(--text-strong);
+  font-size: 14px;
 }
 
 .starting-point__reads,
@@ -805,64 +927,81 @@
   font-style: italic;
 }
 
+/* The loop and the four parts, artboard Main: three white boxes, then four dashed boxes with a dark number. */
 .loop-card {
-  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
 }
 
 .loop-card__title,
 .loop-card__subtitle {
-  margin: 0 0 12px;
+  margin: 0;
   font-size: 14px;
   font-weight: 700;
   color: var(--text-strong);
 }
 
 .loop-card__subtitle {
-  margin-top: 18px;
-  font-size: 13px;
+  margin-top: 12px;
 }
 
 .loop-steps,
 .parts-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
   margin: 0;
   padding: 0;
   list-style: none;
-  display: grid;
-  gap: 10px;
-}
-
-.loop-steps {
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
 }
 
 .loop-steps__item,
 .parts-list__item {
+  box-sizing: border-box;
   display: flex;
+  flex: 1 1 180px;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
 }
 
 .parts-list__item {
   display: grid;
-  grid-template-columns: 20px 90px 1fr;
-  align-items: baseline;
-  gap: 8px;
+  flex-basis: 150px;
+  grid-template-columns: 22px 1fr;
+  align-content: start;
+  align-items: center;
+  gap: 0 8px;
+  border-style: dashed;
+  background: transparent;
 }
 
 .loop-steps__name,
 .parts-list__name {
+  font-size: 13px;
   font-weight: 700;
   color: var(--text-strong);
 }
 
 .loop-steps__text,
 .parts-list__text {
+  font-size: 12px;
   color: var(--muted);
 }
 
+.parts-list__text {
+  grid-column: 2;
+}
+
 .loop-card__rule {
-  margin: 18px 0 0;
-  color: var(--text-strong);
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
 }
 
 /* Below 640 later parts stack before and after. Slice 0 has nothing more to stack. */
@@ -870,13 +1009,7 @@
   padding: 16px;
 }
 
-.workspace.narrow .parts-list__item {
-  grid-template-columns: 20px 1fr;
-}
 
-.workspace.narrow .parts-list__text {
-  grid-column: 2;
-}
 
 /* A chat reply (slice 13 Task 10) */
 .chat-reply {

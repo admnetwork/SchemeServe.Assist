@@ -41,10 +41,8 @@ function setup(core: { handler: FetchHandler }, { mode = "cookie", environment =
   const fake = fakeFetch((url, init) => (url.startsWith("/") ? json(200, { text: heard, audioMs: 1000, speechMs: 1000 }) : core.handler(url, init)));
   // The scheme and the count of the notes of each render.
   const seen: [number, number][] = [];
-  let leaveTo: (go: () => void) => void = () => {};
   function Page({ scheme }: { scheme: NotesScheme | null }) {
     const notes = useNotes({ session, fetch: fake.fetch, scheme: scheme ?? undefined });
-    leaveTo = notes.leaveTo;
     if (notes.view) seen.push([notes.view.schemeId, notes.view.index.size]);
     return (
       <NotesProvider value={notes.view}>
@@ -66,7 +64,7 @@ function setup(core: { handler: FetchHandler }, { mode = "cookie", environment =
     );
   }
   const view = render(<Page scheme={scheme} />);
-  return { calls: fake.calls, seen, leaveTo: (go: () => void) => leaveTo(go), open: (next: NotesScheme | null) => view.rerender(<Page scheme={next} />), container: view.container };
+  return { calls: fake.calls, seen, open: (next: NotesScheme | null) => view.rerender(<Page scheme={next} />), container: view.container };
 }
 
 const editor = () => screen.getByRole("region", { name: /^Note on / });
@@ -739,40 +737,6 @@ describe("an open editor", () => {
     expect(editor().getAttribute("aria-label")).toBe("Note on the rule 1234");
     go();
     await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
-  });
-});
-
-describe("a sign-out during a save", () => {
-  it("asks, and the question goes when the result comes", async () => {
-    const slow = holdOne(fakeLookups([lookupOf([makeNote()])]), isPut);
-    const { leaveTo } = setup(slow);
-    const go = vi.fn();
-    await openRule();
-    type("New.");
-    fireEvent.click(confirm());
-    await waitFor(() => expect(slow.isWaiting()).toBe(true));
-    act(() => leaveTo(go));
-    expect(screen.getByText(NOTE_TEXT.leadSaving)).toBeTruthy();
-    expect(go).not.toHaveBeenCalled();
-    await slow.go();
-    await within(editor()).findByText(SAVE_NOTE_TEXT.saved);
-    expect(screen.queryByRole("group", { name: NOTE_TEXT.ask })).toBeNull();
-    act(() => leaveTo(go));
-    expect(go).toHaveBeenCalledTimes(1);
-  });
-
-  it("goes on when the person says so", async () => {
-    const slow = holdOne(fakeLookups([lookupOf([makeNote()])]), isPut);
-    const { leaveTo } = setup(slow);
-    const go = vi.fn();
-    await openRule();
-    type("New.");
-    fireEvent.click(confirm());
-    await waitFor(() => expect(slow.isWaiting()).toBe(true));
-    act(() => leaveTo(go));
-    press(NOTE_TEXT.leaveSaving);
-    expect(go).toHaveBeenCalledTimes(1);
-    await slow.go();
   });
 });
 

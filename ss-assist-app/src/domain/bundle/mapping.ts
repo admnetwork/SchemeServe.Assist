@@ -84,6 +84,10 @@ export type MappingState = (typeof MAPPING_STATES)[number];
 // A unit of the bundle that needs the id, with a label for the panel. The label holds ids and names of the bundle only.
 export type MappingUse = { unit: UnitKey; label: string };
 
+// Slice 19 Task 8, P5. gone: the source has no such item. refused: the account of the export may not read it.
+// other-insurer: the identifier is only under another insurer.
+export type BrokenCause = "gone" | "refused" | "other-insurer";
+
 export type Mapping = {
   // One key for each mapping. The choices of the person use it.
   key: string;
@@ -100,6 +104,12 @@ export type Mapping = {
   candidates: TargetItem[];
   // Fixed text from code that says why, never record text.
   reason?: string;
+  // Why the reference is broken on the source too. Only for the state broken.
+  broken?: BrokenCause;
+  // For a type matched by the same id: Assist does not know the type table of the target, so it did not check the name.
+  nameNotChecked?: true;
+  // For a type matched by the same id: SchemeServe renamed it (type-table.ts).
+  renamed?: true;
   // The source record of an insurer of the source scheme, for a create.
   insurer?: BundleInsurer;
   // The columns and row count of a reference-only lookup.
@@ -361,18 +371,19 @@ type Found = { idKind: IdKind; sourceId: SourceId | null; name: string; referenc
 // identifier that exists only under another insurer or not in the library, a document name that no template of the
 // scheme has, and a lookup that the export could not read (403 or 404). Import reads the reason code. It matches the
 // text only for a bundle from before the codes, which has no code.
-const BROKEN_CODES: ReadonlySet<ReasonCode> = new Set<ReasonCode>([
-  "endorsement:other-insurer",
-  "endorsement:no-endorsement",
-  "template:no-template",
-  "lookup:forbidden",
-  "lookup:not-found",
+type Causes = ReadonlyMap<string, BrokenCause>;
+const BROKEN_CODES: ReadonlyMap<ReasonCode, BrokenCause> = new Map<ReasonCode, BrokenCause>([
+  ["endorsement:other-insurer", "other-insurer"],
+  ["endorsement:no-endorsement", "gone"],
+  ["template:no-template", "gone"],
+  ["lookup:forbidden", "refused"],
+  ["lookup:not-found", "gone"],
 ]);
-const BROKEN_BY_NAME: ReadonlyMap<IdKind, ReadonlySet<string>> = new Map<IdKind, ReadonlySet<string>>([
-  ["endorsement", new Set([REFERENCE_REASON.otherInsurer, REFERENCE_REASON.noEndorsement])],
-  ["template", new Set([REFERENCE_REASON.noTemplate])],
+const BROKEN_BY_NAME: ReadonlyMap<IdKind, Causes> = new Map<IdKind, Causes>([
+  ["endorsement", new Map<string, BrokenCause>([[REFERENCE_REASON.otherInsurer, "other-insurer"], [REFERENCE_REASON.noEndorsement, "gone"]])],
+  ["template", new Map<string, BrokenCause>([[REFERENCE_REASON.noTemplate, "gone"]])],
 ]);
-const BROKEN_LOOKUP: ReadonlySet<string> = new Set([LOOKUP_UNMOVED_TEXT.forbidden, LOOKUP_UNMOVED_TEXT.notFound]);
+const BROKEN_LOOKUP: Causes = new Map<string, BrokenCause>([[LOOKUP_UNMOVED_TEXT.forbidden, "refused"], [LOOKUP_UNMOVED_TEXT.notFound, "gone"]]);
 
 export const BROKEN_TEXT = {
   byName: "Broken on the source too. It moves as the source text, with no id mapped for it. It does not block.",
@@ -380,18 +391,23 @@ export const BROKEN_TEXT = {
     "Broken on the source too: the export could not read this lookup. Assist never sends its source id, so the import leaves out each unit that needs it. Pick a lookup to keep those units.",
 } as const;
 
-// The reason of the export when a reference is broken on the source too, or undefined.
-function brokenReason(item: Found, manifest: Manifest): string | undefined {
-  const broken = (entry: { reason?: string; code?: ReasonCode } | undefined, texts: ReadonlySet<string> | undefined): boolean => {
-    if (!entry || entry.reason === undefined) return false;
-    if (entry.code !== undefined) return BROKEN_CODES.has(entry.code) && entry.code.startsWith(`${item.idKind}:`);
-    return texts?.has(entry.reason) === true;
+// The reason of the export and its cause when a reference is broken on the source too, or undefined.
+function brokenOf(item: Found, manifest: Manifest): { reason: string; cause: BrokenCause } | undefined {
+  const broken = (entry: { reason?: string; code?: ReasonCode } | undefined, texts: Causes | undefined) => {
+    if (!entry || entry.reason === undefined) return undefined;
+    const ownCode = entry.code?.startsWith(`${item.idKind}:`) ? entry.code : undefined;
+    const cause = entry.code === undefined ? texts?.get(entry.reason) : ownCode && BROKEN_CODES.get(ownCode);
+    return cause && { reason: entry.reason, cause };
   };
-  const reference = item.reference;
-  if (item.sourceId === null) return broken(reference, BROKEN_BY_NAME.get(item.idKind)) ? reference?.reason : undefined;
+  if (item.sourceId === null) return broken(item.reference, BROKEN_BY_NAME.get(item.idKind));
   if (item.idKind !== "lookup" || item.held) return undefined;
-  if (broken(reference, BROKEN_LOOKUP)) return reference?.reason;
-  return manifest.unmoved.find((entry) => entry.kind === "lookup" && entry.sourceId === item.sourceId && broken(entry, BROKEN_LOOKUP))?.reason;
+  const fromReference = broken(item.reference, BROKEN_LOOKUP);
+  if (fromReference) return fromReference;
+  for (const entry of manifest.unmoved) {
+    const found = entry.kind === "lookup" && entry.sourceId === item.sourceId ? broken(entry, BROKEN_LOOKUP) : undefined;
+    if (found) return found;
+  }
+  return undefined;
 }
 
 // Slice 13 Task 28.
@@ -510,9 +526,9 @@ export function buildMappings(manifest: Manifest, records: readonly BundleRecord
       mappings.push({ ...plain, held: false, reason: NOTES_LOOKUP_TEXT });
       continue;
     }
-    const broken = brokenReason(item, manifest);
-    if (broken !== undefined) {
-      mappings.push({ ...base, state: "broken", reason: `${item.sourceId === null ? BROKEN_TEXT.byName : BROKEN_TEXT.lookup} ${broken}` });
+    const broken = brokenOf(item, manifest);
+    if (broken) {
+      mappings.push({ ...base, state: "broken", reason: `${item.sourceId === null ? BROKEN_TEXT.byName : BROKEN_TEXT.lookup} ${broken.reason}`, broken: broken.cause });
       continue;
     }
     mappings.push(mapOne(base, item, target, env));
@@ -659,6 +675,7 @@ function mapOne(base: Mapping, item: Found, target: MappingTarget, env: string):
           ...base,
           state: "matched",
           target: { id, name: base.name },
+          nameNotChecked: true,
           reason: `Matched by the same id. Assist does not know the type table of ${env}, so it could not check the name on ${env}. The type ids are the same on every environment (Nic, 2026-11-29).`,
         };
       }
@@ -670,6 +687,7 @@ function mapOne(base: Mapping, item: Found, target: MappingTarget, env: string):
           ...base,
           state: "matched",
           target: { id, name: row.name },
+          renamed: true,
           reason: `On ${env}, ${what} ${id} has the name "${row.name}". The bundle names it "${base.name}". SchemeServe renamed this type. It has the same id and the same parameters, so Assist uses it with no confirmation.`,
         };
       }

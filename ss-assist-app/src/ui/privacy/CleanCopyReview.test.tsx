@@ -1,15 +1,17 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { leaveWork } from "../../../test/leave-work";
 import { strFromU8, unzipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { viewFile } from "../../../test/file-viewer";
 import { App } from "../App";
-import { downloadFile } from "../bundle/download";
+import { downloadFile } from "../../jobs/download";
 import { pressGuard } from "./FindPersonal";
 
 // The review and the clean copy (slice 13 Task 43). Each value is made up. No call goes to a model.
 
-vi.mock("../bundle/download", () => ({ downloadFile: vi.fn(() => () => undefined) }));
+vi.mock("../../jobs/download", () => ({ downloadFile: vi.fn(() => () => undefined) }));
 
 type Items = [string, string][];
 const panel = () => within(screen.getByRole("region", { name: "Proposal" }));
@@ -106,9 +108,13 @@ describe("the review of a clean copy", { timeout: 20_000 }, () => {
     expect(inside.closest("li")!.textContent).toMatch(/It stays, because you kept a longer value\./);
     expect((panel().getByRole("checkbox", { name: "Replace Jane in line 2" }) as HTMLInputElement).checked).toBe(true);
     expect(panel().queryByRole("list", { name: "Original text in the copy" })).toBeNull();
+    // Slice 19 Task 25: the copy shows in the viewer only after the review, as the download.
+    expect(button("View Markdown").disabled).toBe(true);
     fireEvent.click(signOff());
     press("Download Markdown");
     press("Download DOCX");
+    const [name, text] = saved()[0]!;
+    expect(await viewFile("View Markdown")).toEqual({ name, text });
     expect(saved()[0]![1]).toContain("Jane Penworth called.");
     const docx = strFromU8(unzipSync(vi.mocked(downloadFile).mock.calls[1]![1])["word/document.xml"]!);
     expect(docx).toContain("Jane Penworth called.");
@@ -328,6 +334,7 @@ describe("the download", { timeout: 20_000 }, () => {
     await search("Jane met Tom.", [["Person", "Jane"]]);
     press("Keep the original of Jane");
     press("Remove the document");
+    leaveWork();
     expect(panel().queryByRole("heading", { name: "Clean copy" })).toBeNull();
     expect(document.body.textContent).not.toContain("Jane met");
   });

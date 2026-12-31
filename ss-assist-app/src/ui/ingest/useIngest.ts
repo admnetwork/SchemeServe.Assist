@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient, type ApiClient, type ApiFailureKind } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
 import { getDataLookup } from "../../client/data-lookups";
+import { lookupValues } from "../../domain/ingest/lookup-row";
 import { initialise, validateAll } from "../../client/quote";
 import { getQuestionSetById } from "../../client/schemes";
 import { StaleSessionError, type Session } from "../../client/session";
@@ -9,7 +10,7 @@ import { checkMapping, coverAnswerName, firstAnswers, isTickMarks, withoutCoverA
 import { foldedAnswers } from "../../domain/ingest/in-play";
 import { COVER_FIELDS, type CoverField, type Mapping } from "../../domain/ingest/facts";
 import { isPlaceholder, lookupOptions } from "../../domain/ingest/set-behaviour";
-import { manualRows, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
+import { lookupIdOf, manualRows, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
 import { acceptAllPicks, acceptClef, acceptConvention, acceptDerived, acceptPick, CLEF_THRESHOLD, listKey, resolveDecisions, undoPick, wantsList, type ClefProposal, type Decision, type ListSuggestion } from "../../domain/ingest/resolve";
 import { tickAnswer } from "../../domain/ingest/tick-box";
 import { checkConventions } from "../../domain/ingest/conventions";
@@ -44,6 +45,7 @@ import type { QuoteType } from "../../domain/ingest/set-behaviour";
 import type { CaseAnswer } from "../../domain/rule-test/case";
 import { plainText } from "../plain-text";
 import { failureReason } from "../text";
+import type { LookupWrite } from "../../jobs/submission/useAddLookupValue";
 import { DECISION_TEXT, type BecauseCondition, type DecisionView, type IssueFactRef, type LookupState, type PickRow } from "./DecisionRow";
 import { SAMPLE_CLEF, SAMPLE_MAPPING, sampleSubmission } from "../../domain/ingest/sample-review";
 import { isLongList } from "../../domain/ingest/long-lists";
@@ -51,7 +53,7 @@ import { namedLookupIds } from "../../domain/ingest/mapping-context";
 import { withoutNeverShown } from "../../domain/ingest/never-show";
 import { setBehaviour } from "../../domain/ingest/set-behaviour";
 import type { JobContext } from "../../domain/usage/job-context";
-import { useJobs } from "../usage/useJobs";
+import { useJobs } from "../../jobs/usage/useJobs";
 import { convertFile, type ConvertResult } from "./convert-file";
 import type { ConvertKind } from "../../domain/ingest/submission";
 import { unreadBlock } from "../../domain/ingest/pdf-layout";
@@ -696,6 +698,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     setHeld(false);
     setNamed(new Set());
     setLookups(new Map());
+    setAddedValues(new Map());
     setSources([]);
     setConventionRead(null);
     setNotRead([]);
@@ -1400,6 +1403,52 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     });
   }, []);
 
+  // One new value of a data lookup (AddLookupValue.tsx). The list of the read-back replaces the options in the rows, in the
+  // review, and in the sources. The value is the answer of the person, and the check runs again, also for the same answers.
+  const [addedValues, setAddedValues] = useState<ReadonlyMap<number, readonly string[]>>(() => new Map());
+  const [addingValue, setAddingValue] = useState(false);
+  const lookupWrite = useMemo((): LookupWrite | undefined => {
+    if (!loaded || session.identity.readOnly) return undefined;
+    const own = token.current;
+    const ids = new Map<string, number>();
+    for (const page of setBehaviour(loaded.set, loaded.quoteType).pages) {
+      for (const { name, options } of page.questions) {
+        const id = options.kind === "lookup" ? lookupIdOf(options.lookupId) : null;
+        if (id !== null) ids.set(fold(name), id);
+      }
+    }
+    return {
+      environment,
+      api: clientOf(loaded.jobId),
+      idOf: (formName) => (formName === null ? null : (ids.get(fold(formName)) ?? null)),
+      added: addedValues,
+      onWriting: setAddingValue,
+      onAdded: (name, value, record) => {
+        if (!isCurrent(own)) return;
+        const id = record.dataLookupId;
+        const options = lookupOptions(lookupValues(record).map((item) => [item]));
+        requested.current.set(id, Promise.resolve(options));
+        setLookups((current) => new Map(current).set(id, { kind: "read", options }));
+        setState((current) => (current.kind === "ready" && current.review ? { ...current, review: { ...current.review, lookups: new Map(current.review.lookups).set(String(id), options) } } : current));
+        // A value that now fits closes its misfit, and the review keeps that decision as it was. It gets the new options too.
+        const withOptions = <Control extends { kind: string }>(control: Control) => (control.kind === "options" ? { ...control, options } : control);
+        setRegistry((current) =>
+          new Map(
+            [...current].map(([key, item]) => {
+              const { decision } = item;
+              if (decision.formName === null || ids.get(fold(decision.formName)) !== id) return [key, item];
+              return [key, { ...item, decision: { ...decision, control: withOptions(decision.control), parts: decision.parts.map((part) => ({ ...part, control: withOptions(part.control) })) } }];
+            }),
+          ),
+        );
+        setSources((current) => current.map((source) => (source.id === `ingest-lookup-${id}` ? { ...source, readAt: new Date().toISOString(), size: { rows: options.length } } : source)));
+        setAddedValues((current) => new Map(current).set(id, [...(current.get(id) ?? []), value]));
+        answer(name, value);
+        setSent(null);
+      },
+    };
+  }, [loaded, session, environment, clientOf, addedValues, isCurrent, answer]);
+
   // Accept Clef's preselected option of one open decision. Below the threshold nothing is selected, so there is
   // nothing to accept. acceptClef also refuses a decision that the person closed.
   const acceptClefOf = useCallback((key: string) => {
@@ -1814,6 +1863,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     readAgain,
     removedAnswers,
     answer,
+    lookupWrite,
+    addingValue,
     checkNow,
     review,
     // The defaults of the body, for the score of a made-up document (slice 13 Task 39).
@@ -1858,6 +1909,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     convert,
     jobs,
     beginWrite,
+    // The answers and the marks of the person. A quote request gives its own answers, so they do not count.
+    ownAnswers: [...draftState.values()].filter(({ source }) => source !== "request").length + notNeeded.size + leftOut.size + declined.size,
     quote,
     schemeId,
   };

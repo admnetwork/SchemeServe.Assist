@@ -21,6 +21,7 @@ Read `handoff/assist-main-screen/B02-components.dc.html` first. It lists the com
 `canvas.json` holds the artboard list and the panel behaviour in words.
 
 To view a page, serve the handoff folder with a local web server and open a `.dc.html` file.
+To compare an artboard with the V1 panel, run `pnpm designs E03` from `ss-assist-app/`. The picture goes to `designs-out/`. With no argument, the command lists the boards.
 
 | File | Shows |
 |---|---|
@@ -169,137 +170,7 @@ The designer names four things that the brief does not ask for and that are not 
 
 ## Where the build differs from the artboards
 
-The artboards are right about layout and components. Some of their sample content shows things that the platform cannot do.
-The build follows the rules in `docs/rewrite-brief.md` in these places.
-
-| Artboard | Shows | Build |
-|---|---|---|
-| `E03` | All endorsements as check boxes in the Cut card. | Real schemes have more than 1,000 endorsements. The endorsements are in a closed list under the lookups, with a count of the cleared ones. The lookups show their row count and size, largest first (slice 7 Task 5b). |
-| `E03`, `E04` | Every batch in the plan table. | The table shows the first 10 batches and a control for the rest. A real scheme gave 20 batches. |
-| `E03` | No historic items. | The Cut card has a "Historic items" group, from slice 7 Task 5a, which came after the handoff. |
-| `E06` | `summary.md` open beside the panel in a text editor. | The browser saves the file. Assist does not show it. |
-| `E02` | A Stop control, a time estimate, and a notice when the read ends out of view. | The designer named these as not asked for. They are not built. |
-| `E07`, `E08` | "Load an import map", and "A later batch can load with the manifest alone." | Not built in slice 7 Task 6. A later batch and the import map come in Task 12. Until then, every batch file that the manifest lists must load. |
-| `E07` | A greeting about the import when the panel opens. | The greeting stays the general one. Assist adds one line to the conversation after each check. |
-| `E08` | The title "This bundle cannot be used as loaded", and "Nothing was read from the target and nothing was written." | Active voice: "Assist cannot use this bundle", and "Assist did not read or write anything on the target." |
-| `E07` | No limit on the size of a zip. | The drop says that a zip suits a bundle below 50 MB, and that a larger bundle loads as its JSON files. Assist refuses a zip whose JSON files unzip to more than 512 MB. |
-| `E08` | "This Assist reads versions 1 to 3." | Assist reads format version 1 only, and the text names that version. |
-| `E08` | A split lookup with a missing part as its own problem, beside "A file is missing". | `checkBundle` gives one missing-file problem for the batch. When that batch holds a part of a split lookup, the panel shows the problem as "A split lookup is not complete", with the batches of the group. |
-| `E09` | "Hash of each file against the manifest" in Context, with each hash. | Context shows the bundle id, the counts, and the note on browser storage. The panel says that every check passed. A changed hash shows as a problem. |
-| `E09` | "Map to labs" as the next step. | The control shows, but it is off until the mapping review of Task 7. A note under it says so. |
-| `E09` | No drop zone after a whole bundle loads. | The drop zone stays under the result, so the person can load another bundle. |
-| `E10` | The primary category as a choice from a list of the target. | The category keeps its source id, because the scheme type ids are the same on every environment (Nic, 2026-11-29). The row shows "Matched". The person can type another id. Core has no route that lists the categories. |
-| `E10` | Condition and action types read from the target account, mapped by name. | Each type keeps its source id (Nic, 2026-11-29). Core has no route that lists them (contract question 22). On dev, Assist checks the name against a committed table from Nic's query of 2026-11-25: a new name needs "Confirm the same id", and an id that is not in the table is not resolved. On labs and beta, each type is matched with a note that Assist could not check the name. |
-| `E10` | A held lookup with an exact name match is reused. | It is reused only with the same columns. Else the row needs a choice: pick another lookup, or "Create it from the bundle" (Nic, 2026-11-29). |
-| `E10` | "Assist's reading" note on a digits-only RiskGroup parameter. | Not built in Task 7. The risk groups show as created by the question-set save. |
-| `E10` | No rows for the ids that SchemeServe sets on create. | A group "Set by SchemeServe on create" lists each such id kind with its count, so that the review covers every id kind. |
-| `E10` | A reference-only lookup with no match on the target is not drawn. | The row offers "Pick a lookup" and "Create it empty, with its columns" (Nic, 2026-11-29). An empty create shows a warning and names each rule and question that uses the lookup. |
-| `E10` | "Build the proposal" as the next step. | The control builds the import proposal of Task 8 under the review. The note under it gives the open counts. |
-| `E11` | "Search the 14 insurers of labs". | A select list of the insurers of the target, with no search. |
-| `E10` | No state for a reference that is broken on the source. | A group "Broken on the source too" lists each endorsement, document name, and unreadable lookup that was broken before the export (Nic, 2026-11-30). It does not block. |
-| `E12`, `E13` | The proposal as a full loop view: Context, Action, Change, and Result parts, with a history entry. | The proposal is a card in the import panel, under the mapping review. Context stays in the context column. The card shows the name, the insurers, the steps, the blocked units, the units left out, the broken references, and the checks. |
-| `E12`, `E13` | Confirm is on when the proposal is ready. | Confirm stays off in slice 7 Task 8, also when the proposal is ready. The note says that Confirm writes nothing yet. Tasks 10 and 11 add the writes. |
-| `E12` | The insurer step lists an insurer that is not resolved. | The insurer step lists only the insurers to create. An insurer that is not resolved shows as "not resolved" in the insurer list and blocks the scheme step. |
-| `E12`, `E13` | "Add or remove insurers" as one control. | Each insurer has a Remove control, and a select adds an insurer of the target. A removed insurer can come back. Each unit of a removed insurer is left out. |
-| `E12` | Blocked by mappings only, with no way past them in the proposal. | Each open mapping lists the units that it blocks, with "Leave out the units that need it" (Nic, 2026-11-30). The proposal lists each unit left out, with the reason, and each can come back. |
-| `E13` | Publish included. | Publish is off by default (Nic, 2026-11-29). A check box turns it on. |
-| `E12`, `E13` | Categories read from the target, and a template step absent with no note. | Core has no route that lists the categories. Templates have no step until Task 14: each template unit is left out, and each unit that needs a template is blocked. |
-| `E13` | "Loaded: 4 of 6 batch files". | Not built in Task 8. A later batch comes in Task 12. |
-| `E13` | A note on triggers that test a question on a left-out page. | A warning names each kept rule that tests a question on a left-out page, and the page. It does not block, as the export keeps a rule with the missing-question signal (manager's decision, 2026-11-30). |
-| `E12` | Insurers removed with no effect on the question set. | An insurer that a risk group names as its default insurer, or in an insurer value, blocks the question-set settings when the person removes it. The reason names the risk group. The person puts the insurer back or leaves out the question-set step (manager's decision, 2026-11-30). |
-| `A05` | Rules removed, and existing rules changed in place. | The API cannot delete a rule or save its filing fields. Show create, and edits to condition and action rows only. A new rule can take a priority at create. |
-| `A05` | Selectors named A to D. | The real selectors: insurer, record type, status. |
-| `A06`, `A07` | A premium from a dry run "on the platform" before the quote exists. | The platform returns no premium before create. Show valid or not valid, and "Premium after create". |
-| `A06` | A status named "Quoted". | Use real statuses: Quotation, User Saved, Pending, On Cover. Invited is the admin screens' name for Pending ("Pending / Invited"). |
-| `A07`, `B02` | Consequences marked "will run". | The list comes from Assist's rule test. Mark it as Assist's reading. Keep "may run" for what the test cannot evaluate. |
-| `A09` | Change 3 ran after change 2 had no answer. | Stop at an unknown outcome. Check it before any later change runs. |
-| `A03`, `A09` | "Held" used for two things. | Held means the platform accepted the step and the record is not in the intended state. A change that was left out shows "Not run". |
-| `A03` | A group marked "accepted". | A review mark only. It does not gate Confirm. |
-| All | Fonts from Google, and the model name `ss-assist-large-2`. | Load fonts as the other SchemeServe apps do. Show the real model id. |
-| `A13a`, `A13b` | Dark theme by swapped values and some fixed colours. | Use semantic colour tokens from the start, so dark is a token set and not a second stylesheet. |
-| Several | Ids in titles and buttons in the text font. | Ids are in mono everywhere. |
-| `R01` to `R10b` | Ids in the form `SCH-19644` and `CAS-790312`. | Show the number, as slice 1 does. |
-| `R02`, `R06` | Rule summaries with question words, such as "buildings sum insured". No question set among the sources. | The words come from the question text. So the question set is a source in Context. When code cannot find the text, it uses the form name. |
-| `R02`, `R04` | "Fires when both conditions are true." | Core stores no AND or OR between conditions. All conditions true is Assist's assumption. The slice 3 spec decides how the view says so. |
-| `R02` | A `Refer` action with its message only. | A `Refer` also has an `AuthLevel` parameter on 762 of 762 uses (query D). Show it. |
-| None | A deleted condition under a live rule. | Query D found one on dev. The list route returns it. The slice 3 spec decides how Assist finds and ignores it. |
-| `C01` to `C11b`, `B02` | A client name on a case record row, the case chip, the summary card, and the model's reply. | A case record holds `clientId` only. On 2026-11-27 Nic decided that the case page shows the client name in the summary card. Assist reads it once with `GET /clients/{id}` when a case opens. The name stays in React state only. The client Source holds the client id and a count only. The model context holds ids only (`case-request-context.ts`). The conversation line holds counts only. The find list rows and the case chip show the client id. A client search shows the names that it read. |
-| `C02`, `B02` | "N case records" on each client row. | The client list has no count. Show the count only for the picked client, after its records are read. |
-| `C02` | No mark on a client's records on another scheme. | Mark them. A client's records can be on other schemes. |
-| `B02` | "Showing the first 50 clients". | One page of 100. |
-| `B02` | "No case has the id N on this scheme". | The case id lookup is not limited to the open scheme. A case on another scheme opens that scheme. |
-| `C07`, `B02` | Each referral reason names its rule, and the held result says which rule Assist misread. | `GET /cases/caserecords/{id}/referrals` gives the reason and the authority level, with no rule id. Show no rule id, and make no rule comparison. |
-| `C05`, `C08` | A referred case with documents and an email marked "Would run", and "Referrals: none read". | Core calls `SetStatusNoDocumentsIfReferredOrDeclined` (`QA/BLL/CaseRecordCreationService.cs:2481`), whose source is not in Core. Mark each document, and each email without "(Even if Referred)", as "May not send" when the record is referred, the target is Declined, or a rule of the test refers or may refer the case. An email with "(Even if Referred)" still sends (Nic, 2026-11-27). Reading `REFERRED_OR_DECLINED_SENDS`. |
-| `B02` | "Ends the case" and "Draft" notes labelled a platform fact. `on-cover-from-status` labelled an underwriter convention. | The first two are assumptions. `on-cover-from-status` comes from Core. Use the source of each warning in the slice 4 spec. |
-| `C04`, `C10b`, `C11b` | The Confirm box says only "On beta these emails are real". | Use the full text of `C05`: emails go to the scheme's own recipients. |
-| `C05`, `S07` | "On labs these emails are real: they go to the scheme's own recipients, not to a test inbox." | Say "On labs the emails that the platform sends are real: they go to the scheme's own recipients, not to a test inbox." The same warning shows for a status change and a quote, and "these emails" has no earlier sentence about emails in a quote. A quote sends emails only when the scheme sets `EmailOnCreation`. The warning shows on labs and beta, not on dev, and names no recipient. `ConfirmBox` (`emailWarning`) holds it. |
-| `C04`, `C05`, `C10b`, `C11b` | The Confirm box says "Documents and emails go out unless the rules refer or decline the case". | Say "Documents and emails may not go out while the record is referred or declined, except emails marked (Even if Referred)." Core calls `SetStatusNoDocumentsIfReferredOrDeclined` (`QA/BLL/CaseRecordCreationService.cs:2481`), whose source is not in Core, and Nic stated on 2026-11-27 that emails marked (Even if Referred) still send. Reading `REFERRED_OR_DECLINED_SENDS`. Assist cannot tell from a read why the record is referred. |
-| None | The Confirm box on dev. | The same text as `C04`, with the last sentence "Documents and emails go to the scheme's own recipients." Core does not read `sendAllEmailsTo` (R11). |
-| `C07` | The held reply says "the case is still at Quotation: the rules referred it". | Say "SchemeServe accepted the change, but the record read again is at X, not Y." A read shows the status, not the reason for it. The rules may not be the cause. |
-| `B02` | A failed state with Core's error text. | Show the read-back sentence first, then "SchemeServe said: <text>". The text is only the `title` of a ProblemDetails body or the `Message` of an Error body, up to 500 characters. The outcome comes from the read, not from this text. |
-| `C01` to `C09` | The model id `ss-assist-large-2`. | Show the real model id. |
-| `C01` to `C11b`, `B02` | `SCH-19644`, `CAS-790312`, and a client shown by `CL-118402`. | Show the number. Show `clientRef` as a field, not as a source name. |
-| `B02` | "After Invited", and "Status: Invited". | Invited is Pending. Show "Pending (Invited)", and send `Pending`. |
-| `B02` | A failed state with "409 StatusChangeNotAllowed ... locked by another user". | Show Core's real error. That message is invented. |
-| `C06`, `C07`, `B02` | "Check the case screen for documents" labelled a platform fact. | It is Assist's words. Use the assistant style. |
-| `C04`, `B02` | "If it does, the platform holds the case and sends nothing", in the platform style. | It is Assist's reading. Use the assistant style. |
-| `C04` | The consequences block as its own list of lines. | The block uses its own line list (`Consequences.tsx`), not `CombinedResult` of `R06`. `CombinedResult` shows every action group and needs the rules view to open a rule. The block shows the referrals, declines, endorsements, documents, and emails only. |
-| `C04` | The answered question in part 2, Action, in words such as "checks if the user is an agent". | The question card and the answered question show inside the consequences block. The answered row names the `Agent.<field>` that the rule reads. |
-| `C04` | An "Open template" button on a document line. | No button. Assist does not open a document template in this slice. |
-| `C04` | Consequences lines from the rules at the target status only, with no group mark. | The block also runs the rules filed under On Save Questions, because the platform runs them when the status change is written (Nic, 2026-11-27). Each line shows its group mark: "at <target>" or "on save questions". The target status lines come first, then the On Save Questions lines, each in run order. In the On Save Questions group, `[Record.Status]` reads the target status. The rules filed under Referral never show. The heading says "what the rules would give when the status change to <target> is written". The label of each line for a screen reader also names its group mark. Reading `ON_SAVE_QUESTIONS_ON_STATUS_CHANGE`. |
-| None | An insurer choice for the consequences. | The block uses the one insurer of the case's matrix. When the test needs an insurer and the matrix names none or more than one, the block shows the refusal of the rule test, with no insurer picker. |
-| `C01` | Find with a scheme open only. | With no scheme open, "Open or find" shows the scheme search and the find panel together, so that the Case id tab stays reachable. C01 does not draw this state. |
-| `C01`, `canvas.json` | The note `findpanel`: the find panel takes the column when no case is open. | With a case open, "Open or find" also shows the find panel in place of the case view. The case chip in the subject bar shows the case again. |
-| `C01` | One value for each filter, such as "Status: Quotation". | The status and type filters take more than one value, as check boxes, so that a typed request can set them. The status filter offers all 12 statuses that a record can have. The status proposal offers the 10 target statuses only. |
-| `C02` | A client row with no mark. | A client with `badClient` set shows the badge "Marked as a bad client". |
-| `C03` | A table cell in "row 1". | Show "row 0". Core starts rows at 0 (`QuoteApi/BLL/MultiRowIterator.cs:112`). |
-| `C03` | The answers source counts the answers and the table cells. | The answers source gives the count of answers only. |
-| `C08` | A "How the typed request was read" block that repeats the typed text. | No such block. The typed text can hold a client name. |
-| `C08` | A code badge and a model badge. | The model badge only. |
-| `C08` | "The case is referred; see the notes." | Two sentences: "The case is referred. See the notes." |
-| `C08` | No reply of the kind `none`. | The model's reason in a `none` reply shows in its own quoted block. Code removes quote marks, control characters, and format characters from it. A reply that arrives after the view, the scheme, or the case changed does not run. |
-| `S01` to `S15b`, `B02` | `SCH-19644`, `CL-131877`, `AG-0192`, `ATT-55102`, and the model `ss-assist-large-2`. | Show the numbers. Show `clientRef` as a field. Show the real model id. |
-| `S01`, `B02` | "One file, up to 10 MB", with PDF and DOCX from the start. | Show the character limit of the submission. Phase 1 takes `.txt` and `.md`. PDF and DOCX come in phase 6. |
-| `S01` | "Renewal: open a case first". | Say both conditions: an On Cover record, on a renewable scheme. |
-| `S02`, `S03`, `S12` | Page numbers in a DOCX, and in a converted PDF. | A DOCX has no pages, and the converted text may keep no page breaks. Use a locator that the text can prove. |
-| `S12` | Two files dropped at once. | One submission at a time. Slice 5 Task 18f changed this: see the bundle row below. |
-| `S03` to `S14a` | Options for a `FileLookup` question. | The question set holds none. Read them from the question's data lookup. |
-| `S03`, `S04`, `B02` | The option `10000000`. | Show the option label, such as `£10,000,000`. Send the option value, such as `10000000`. Core's check compares the answer with the values only (spec A11, Nic, 2026-11-27). |
-| `S03` to `S10`, `B02` | Multi-page answer names with no row. | Use `<MP>_<Child>_Row#<n>`. Link a validation message in either name form to its one row. |
-| `S05`, `S13b` | "Value must be at least 1000 when MP_NearWater is Yes". | Show Core's `validationError` text. That message is invented. |
-| `S06`, `S07`, `S14b`, `B02` | "212 questions at the scheme's defaults", each with its default as "before". | A default can be a token, such as `Today`, or a placeholder, such as `- Select -`. Mark it so. Never show it as a "before" value without a note. |
-| `S06`, `S07`, `B02` | Client kind "Business". | Core stores no client kind. Mark it as Assist's reading of the answers. |
-| `S07`, `B02` | "The quote is created for this agent." | A master user may name any permitted agent. Others may name only their own account. Show Core's refusal when it comes. |
-| `S07` | Emails go to the agent and to the client's email in the answers. | Core has no email redirect, and sends only when `EmailOnCreation` is set. Use the `C05` text. Do not name recipients. |
-| `S06` | The client row with no pick says only that the platform creates the client. | With no pick, the row shows the new client card: the fields that the platform sets from the answers, with a value, and no edit control. One client search goes with the proposed name, and its matches show with a Pick button. A name of `TEMP` or of spaces only blocks Confirm (slice 5 Task 20). |
-| `S08` | A client name on the case chip. | A case record holds `clientId` only. Show the name only after Assist reads the client. |
-| `S08`, `B02` | The read-back compares every answer sent with the answer stored. | Turn `Today` into its date, and `_Row<n>` into `_Row#<n>`, before the compare. |
-| `S08` | "The platform stores postcodes in capitals." | No source proves it. Show it as Assist's reading. |
-| `S08` | "Documents the platform produced not read. Check the case screen." | Keep the words. Use the assistant style. |
-| `S09`, `B02` | Referral reasons "from rule 48190". | The referral reply has no rule id. Show the reason and the authority level only. |
-| `S09`, `B02` | Held shows referred only. | Also show held for status `Declined`. A referred quote returns the figures as 0. Never show them as figures. |
-| `S09`, `B02` | Failed with "400 QuoteRejected: ...". | A validation failure is a 200 with `validationErrors` and no record. Show each entry. That message is invented. |
-| `S10` | The check runs on the case answers with 3 changes. | The adjustment check body is an open question in the slice 5 spec. |
-| `S10` | The effective date comes from the submission, with no control. | Show a date control, filled from the fact. |
-| `S10` | The attach lands on the case. | The attach takes the record id of the new record from step 1. |
-| `S11` | "Mapped 5 facts", and "Question set not sent to the model". | The two contradict. Say that the mapping did not run. |
-| `S13a`, `S13b` | "Read only on live", while the check runs. | The check is a POST that saves a copy of the request on the platform. Say so. |
-| `S01`, `S12` | One file for each drop. | A drop takes several files at once, including `.eml` and `.msg`, as one bundle. Each attachment of an email is a file of the bundle. Each file has its own source row, and a bundle row gives the totals. Each line of the review names its file. A file that Assist cannot read shows as "not read" with its name (slice 5 Task 18f). A quote request body goes on its own. |
-| `S12` | "PDF converted" on the platform. | The browser reads a PDF with pdf.js and writes a transcript in layout mode, with each tick box as `[x]` or `[ ]`. A page that code cannot place is not read (Task 18b). An image of each such page goes to the vision model, also inside a bundle. A fact quoted from such a page shows "read from an image". A vision page that code cannot check against a known state of each box shows "Not checked" (Tasks 18c and 18g). DOCX still converts on the platform. |
-| `S02` | Each unit as its own row, with its state. | "Model calls" folds to one summary line, with the counts of calls, retried units, and failed units, and the model time. It starts open only when a unit failed for good (Task 9ae). A unit that fails with the kind `unavailable`, `rate-limited`, `failed`, or `bad-reply` gets one more call by itself. The kinds `session-ended`, `forbidden`, and `too-large` get none. Its failure line adds "platform error <code>" when the platform gives a code (Task 9o). |
-| `S03` | The groups: decisions, mapped facts by page, then not relevant and replaced. | More groups: "Facts with an issue", "No question in this scheme takes these facts" with "Mark all as not needed" (Task 9n), and "Facts that a failed unit may take". Each fact with an issue has "Mark as not needed" and "Undo". An open fact blocks Confirm. Each group folds, with its counts in the header, and starts open only when it holds an open fact (Task 9ac). |
-| `S03`, `S04` | An accepted decision stays in its place in the list. | Closed decisions move to a group "Done" at the end of the decisions, folded, one line each, with the same number. A fact whose value came from a closed decision shows one line, "<label>: <value>, from D<n>" (Task 9z). |
-| `S03` | No copy control. | "Copy the review as text" copies each fact, decision, source, and dropped fact as plain text, from memory only (Tasks 9q and 9ad). |
-| `S04` | A Required decision with no reason. | A Required or Invalid decision shows "Shown because <question> (<name>) is <value>", with the source of that answer: a fact, the scheme default, the person, or Clef (Task 9s). |
-| `S04` | Clef is the only source of a prefilled choice. | A scheme convention can prefill a decision with no answer. It shows a dashed option marked "Convention" and its basis, and is never sent until the person accepts it. "Accept the N conventions" is separate from "Accept the N choices Clef made" (Task 9u). |
-| `S04` | One answer for each fact. | A fact with several answers that code cannot prove becomes an "Answers" decision. Each answer is a row with "Accept" and "Not this", and the decision has "Accept all" (Task 9aa). |
-| `S03` | Each source in Context as its own card. | Data lookups that a job reads one by one fold into one row, "N data lookups read" (Task 9ae). A card opens to its content with "Show", one page at a time, with "More". A search box filters the cards by name, id, and path, and reads no data. A filter in an open viewer filters only the rows read so far (Task 9af). |
-| None | A quote request body as the submission. | The drop also takes the JSON body of a `POST /quote/`, `/quote/adjustment`, or `/quote/renewal` call, with no model call. Each issue row has "Leave out". A note lists the differences from a Postman call. The result has "Run again" and keeps one line for the previous run (quote request input, Tasks 21 to 25). |
-| The conversation | A reply in the conversation links to its proposal. | A reply has no proposal link, and a ready proposal gets no "Proposal N is ready." line. History in the top bar lists the proposals of the session and selects one. Nic decided this on 2026-11-27. |
-| `canvas.json` | The check "writes nothing ... no cost to running it". | It saves request and response copies each time. See the slice 5 spec for how often it runs on live. |
-
-Not drawn, so the first spec that needs each must decide it: Publish enabled and its result, a stopped build and its resume.
-History opened is not drawn. The build shows a list under the button, with the number and the title of each proposal.
+`DIFFERENCES.md` has the list, with the decision for each difference.
 
 ## Sample data
 

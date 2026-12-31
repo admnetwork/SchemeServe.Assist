@@ -30,6 +30,24 @@ describe("TopBar", () => {
     expect(bar.children).toHaveLength(2);
   });
 
+  it("shows the account name in place of the account id", () => {
+    render(<TopBar identity={IDENTITY} accountName="Synthetic Underwriting" />);
+    expect(screen.getByText("Synthetic Underwriting").getAttribute("data-clarity-mask")).toBe("true");
+    expect(screen.queryByText("acct 7")).toBeNull();
+  });
+
+  it("shows the account id beside the account name when Debug is on", () => {
+    const storage = fakeStorage();
+    storage.setItem(DEBUG_KEY, "true");
+    render(
+      <DebugProvider available storage={storage}>
+        <TopBar identity={IDENTITY} accountName="Synthetic Underwriting" />
+      </DebugProvider>,
+    );
+    expect(screen.getByText("Synthetic Underwriting")).toBeTruthy();
+    expect(screen.getByText("acct 7")).toBeTruthy();
+  });
+
   it.each([
     [0, "History, 0 proposals"],
     [1, "History, 1 proposal"],

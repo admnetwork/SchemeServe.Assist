@@ -78,12 +78,6 @@
   margin: 0;
 }
 
-/* The subject chip for an open case */
-.subject-chip__kind {
-  font-weight: 700;
-  color: var(--text-strong);
-}
-
 /* Task 15: the run, the coverage, the trace, and the combined result, artboard R06. */
 .rule-test__run {
   display: flex;

@@ -83,7 +83,14 @@ export type OpenCaseState =
 // What to do with a case on a scheme other than openSchemeId.
 // - "open": open the case. The result names the other scheme, so that the caller can open it too.
 // - "refuse": do not open the case. The rule test uses it, because it tests a case only on the rules of its own scheme.
-export type OpenOptions = { openSchemeId: number | undefined; otherScheme: "open" | "refuse" };
+export type OpenOptions = {
+  openSchemeId: number | undefined;
+  otherScheme: "open" | "refuse";
+  // Asks the person after the read, before the case replaces the case that is open. False keeps the case that was open.
+  agrees?: (otherScheme: OtherScheme | null) => Promise<boolean>;
+  // A failed read then keeps the case that was open.
+  keepOnFailure?: boolean;
+};
 
 // The scheme of the case when it is not openSchemeId. name is null when Assist could not read it.
 export type OtherScheme = { schemeId: number; name: string | null };
@@ -92,6 +99,8 @@ export type OpenCaseResult =
   | { kind: "open"; openCase: OpenCase; otherScheme: OtherScheme | null }
   | { kind: "failed"; caseId: number; text: string }
   | { kind: "other-scheme"; caseId: number; caseRecordId: number; schemeId: number; schemeName: string | null }
+  // The person stayed with the case that was open.
+  | { kind: "declined" }
   | { kind: "dropped" };
 
 type Outcome = OpenCaseResult | { kind: "session-ended" };
@@ -345,8 +354,11 @@ export function useOpenCase({ session, fetch, onSessionEnded }: OpenCaseOptions)
   const stateRef = useRef<OpenCaseState>(state);
   const change = useCallback((next: OpenCaseState) => {
     stateRef.current = next;
+    if (next.kind !== "reading") settled.current = next;
     setState(next);
   }, []);
+  // The state before the reads that go on now. A refusal puts it back, also when a second open started during the first.
+  const settled = useRef<OpenCaseState>(state);
   const latest = useRef(0);
   const nextOpen = useRef(1);
   const mounted = useRef(false);
@@ -370,7 +382,7 @@ export function useOpenCase({ session, fetch, onSessionEnded }: OpenCaseOptions)
     async (caseId: number, options: OpenOptions, client?: ApiClient): Promise<OpenCaseResult> => {
       const request = ++latest.current;
       // A refusal keeps the case that was open before.
-      const before = stateRef.current;
+      const before = settled.current;
       change({ kind: "reading", caseId });
       const openId = `case-${session.identity.revision}-${nextOpen.current++}`;
       const current = () => mounted.current && request === latest.current && session.current() === session.identity;
@@ -388,10 +400,15 @@ export function useOpenCase({ session, fetch, onSessionEnded }: OpenCaseOptions)
         return { kind: "dropped" };
       }
       if (outcome.kind === "dropped" || !current()) return { kind: "dropped" };
+      if (outcome.kind === "open" && options.agrees && !(await options.agrees(outcome.otherScheme))) {
+        if (current()) change(before.kind === "open" ? before : { kind: "none" });
+        return { kind: "declined" };
+      }
+      if (!current()) return { kind: "dropped" };
       if (outcome.kind === "open") opener.current = client && { openId, client };
       if (outcome.kind === "open") change({ kind: "open", openCase: outcome.openCase });
-      else if (outcome.kind === "failed") change({ kind: "failed", caseId, text: outcome.text });
-      // A refused case is not open. The case that was open before stays open.
+      else if (outcome.kind === "failed" && !(options.keepOnFailure && before.kind === "open")) change({ kind: "failed", caseId, text: outcome.text });
+      // The case that was open before stays open after a refusal, and after a failed read with keepOnFailure.
       else change(before.kind === "open" ? before : { kind: "none" });
       return outcome;
     },

@@ -1,13 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { leaveWork } from "../../../test/leave-work";
 import { pdfOf } from "../../../test/pdf-fixture";
 import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { specAct } from "../../../test/spec-build";
 import { summariesOf } from "../../../test/usage-jobs";
 import { openCookieSession } from "../../client/cookie-session";
 import { buildIds } from "../../domain/build/built-bundle";
-import { createJobs, USAGE_ROUTE } from "../usage/job";
+import { createJobs, USAGE_ROUTE } from "../../jobs/usage/job";
 import { BUILD_TEXT, BuildPanel, type BuildActivity } from "./BuildPanel";
 import { SPEC_PAGES_TEXT } from "./SpecPages";
 import { PICTURE_TEXT } from "./SpecPictures";
@@ -179,6 +180,8 @@ it("stops the read when a new file comes, and ends its job", async () => {
   press(SPEC_PAGES_TEXT.read(3));
   await waitFor(() => expect(read).toEqual([2, 3]));
   drop(new File(["1. Boat\nAsk the name of the boat."], "boat.txt"));
+  expect(screen.getByRole("alertdialog", { name: "You have a document that Assist reads now. Replace it?" })).toBeTruthy();
+  leaveWork();
   const view = await holds();
   held.resolve(await good(2));
   await waitFor(() => expect(summariesOf(api)).toMatchObject([{ outcome: "not-confirmed", browserInputKind: "pdf" }]));

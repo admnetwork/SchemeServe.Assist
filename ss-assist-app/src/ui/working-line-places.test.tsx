@@ -6,10 +6,10 @@ import { DEFAULT_HISTORIC_CUT } from "../domain/bundle/historic";
 import type { Manifest } from "../domain/bundle/types";
 import { EXPORT_PANEL_TEXT, ExportPanel } from "./bundle/ExportPanel";
 import { ImportPanel } from "./bundle/ImportPanel";
-import type { ExportPlan } from "./bundle/useExport";
+import type { ExportPlan } from "../jobs/export/useExport";
 import { Conversation } from "./Conversation";
 import { MappingRunDetails, RUN_TEXT } from "./ingest/MappingRunView";
-import { PHASE_TEXT, type ModelProgress } from "./parts/model-progress";
+import { PHASE_TEXT, type ModelProgress } from "../jobs/usage/model-progress";
 import { Search } from "./privacy/FindPersonal";
 import { SUGGEST_TEXT } from "./build/SpecSuggestions";
 import { CaseAnswers } from "./case/CaseAnswers";
@@ -247,7 +247,7 @@ function plan(): ExportPlan {
     references: { total: 0, held: 0 },
     units: 1,
     batches: 1,
-    batchList: [{ file: "rules-1.json", kinds: ["rules"], unitCount: 1, bytes: 500, dependsOn: [], overLimit: false }],
+    batchList: [{ file: "rules-1.json", kinds: ["rules"], unitCount: 1, bytes: 500, dependsOn: [], parts: [], overLimit: false }],
     limits: DEFAULT_BATCH_LIMITS,
     bytes: 500,
     unmoved: 0,

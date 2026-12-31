@@ -1,6 +1,7 @@
 import { useId, useRef } from "react";
 import type { LoadedReference, ReferenceRead } from "../../domain/build/reference-bundle";
-import { ProblemRows, REFUSAL_TEXT } from "../bundle/ImportPanel";
+import { REFUSAL_TEXT } from "../../jobs/import/problem-words";
+import { ProblemRows } from "../bundle/ImportPanel";
 import { WorkingLine } from "../parts/WorkingLine";
 
 // The reference scheme of the build (slice 11 Task 15): a bundle that Assist exported. It is optional. The browser reads

@@ -1,0 +1,323 @@
+# Differences between V1 and the artboards
+
+Date: 2026-12-30. This is the one list of differences for slice 19. It covers the frame, the export, and the import. Later tasks add the other panels.
+
+## How to mark
+
+1. Read the 8 questions below. They need your decision.
+2. For all other rows, an empty decision means that you agree with the proposal.
+3. To change a row, write **fix**, **keep**, or **V2** in its last column, with the date.
+
+- **fix**: V1 changes to match the design.
+- **keep**: V1 stays as it is.
+- **V2**: V1 stays as it is, and V2 solves it.
+
+No row removes a function.
+
+| Section | fix | keep | V2 | Rows |
+|---|---|---|---|---|
+| Frame and shared parts | 15 | 2 | 1 | 18 |
+| Export | 10 | 1 | 0 | 11 |
+| Import | 16 | 2 | 1 | 19 |
+| Problems of the recordings | 17 | 0 | 4 | 21 |
+| Total | 58 | 5 | 6 | 69 |
+
+Nic answered the 8 questions on 2026-12-30, and agreed with each proposal.
+
+### The 8 rows that need your decision
+
+| Id | Question | Proposed |
+|---|---|---|
+| I2 | Can V1 fold a finished step of the import? This is the largest change of the list. | fix |
+| I6 | Can the `Confirm` area change its look? The spec says to ask you first. | fix |
+| I7 | Is one short line enough for a reused lookup? The long warning was a decision of slice 11. | fix |
+| I10 | Is the import a card with numbered parts now, and a full proposal in V2? | fix |
+| I17 | Can the buttons for an unknown answer wait for V2? | V2 |
+| X3 | Do the Read card and the Cut card fold after the download? The artboard is not clear. | fix |
+| P6 | Is "All insurers" a choice of its own in V1? | fix |
+| P11 | Do the buttons of the bar stay in one flat list until V2? | V2 |
+
+## How this list was made
+
+- We compared the artboards with pictures of V1 for `Main`, `E01`, `E03`, `E06`, `E07`, `E09`, `E10`, `E12`, `E13`, `E18a`, `E18b`, `E19a`, and `E19b`.
+- `E02`, `E04`, `E05`, `E08`, `E11`, and `E14` to `E16` have no picture of V1 yet. For these, we compared the artboard with the code. Compare them again in Tasks 6, 8, and 9.
+- In each table, the rows with the most effect for a user are first.
+
+## Frame and shared parts
+
+| Id | Artboard | The design | V1 now | Proposed | Decision |
+|---|---|---|---|---|---|
+| F1 | `E01` to `E16` | One band across the full width, above Context and the panel. It holds the title and the Load, Act, Apply strip, with an icon for each state and arrows between them. | The title and the strip are inside the panel column. The strip has no icons and no arrows. The export has no strip. | **fix** | |
+| F2 | `E01` to `E13` | The next step is one large purple button: `Read`, `Download`, `Map to`, `Build the proposal`, `Confirm`. | Each of these is a small white button, equal to the other buttons beside it. | **fix** | |
+| F3 | `E03`, `E10` | Purple check boxes and radio buttons. Text boxes and select lists have the border and height of the design. | The browser draws the check boxes, radio buttons, and select lists. Ticks are blue. | **fix** | |
+| F4 | All | Cards with radius 10 and small gaps. Notes are 11 px and grey. | Cards with radius 8 or 10. Notes are 13 px paragraphs with a margin of their own, so the pages are longer. | **fix** | |
+| F5 | `B02`, `E09`, `E12` | A message has a thin coloured border, an icon, and a bold first line. | A message is a filled colour block with no icon. | **fix** | |
+| F6 | `B02`, `E10` | Each state pill has a dot. "Needs a choice" is amber, and "Create" is blue. | The pills have no dot. "Needs a choice" and "Create" are both blue, so an open choice does not stand out. | **fix** | |
+| F7 | `E01` to `E16` | Each source in Context has an icon, an id, a read time, and a count. A press on the row opens it. All that was not read is in one card. The number of Context is in a dark circle, beside the words "what was read". | Each source has a `Show` button and no icon. Each item that was not read is a card of its own. The number of Context is purple, with no words beside the title. | **fix** | |
+| F8 | `E18a`, `E18b` | Below 1000 px, Context folds to a thin rail. | Context keeps its width in the export and the import. Only the rules view and the find panel fold it. | **fix** | |
+| F9 | `Main`, `E07` | No Context column on the first page or on the import entry. | An empty Context column, with "Nothing read yet." on the first page. | **fix** | |
+| F10 | `Main` | Start cards in 3 columns, each with an icon. The loop shows as three boxes, and the four parts as four boxes. | Cards in 2 columns at 1440 px, with no icons. One card holds the loop and the parts as plain lists. | **fix** | |
+| F11 | `B02`, `Main` | Assist speaks in a light purple bubble. The name is purple, with a time. | The bubble is grey. The name is black, with no time. | **fix** | |
+| F12 | `Main`, `E01` | A button folds the conversation. Context has a pin button and a fold button. | No such buttons on a wide window. | **V2**. It is a new function, and V2 changes the columns. | |
+| F13 | `E03` | Buttons with icons, and a mark on the open job. The scheme shows an icon and the word "Scheme". | Up to 12 buttons in two lines. Only `Open or find` has an icon, and no button shows the open job. | **fix**. Change the look only. Every button stays. See P11. | |
+| F14 | `E19a`, `E19b` | The dark pages use the same shapes, with a lighter purple. | The dark pages have the differences of F3, F5, F6, and F11. | **fix** | |
+| F15 | `Main` | The top bar has the logo and the account name. | No logo and no account name. V1 adds `Debug` and the theme switch. | **fix**. Add the logo. Keep the two controls. Show the account name from `GET /agents/{id}`. Debug adds the account id. With no name, the bar shows the id (Nic, 2026-12-30). | |
+| F16 | `Main`, `E03` | The message box has an attach button and one line of help. | The message box has Fast and Deep, and the choice for personal data. It has no attach button. | **fix**. Nic called this box very poorly laid out (2026-12-30). Use the layout of the artboard, and keep each control of slice 13. | |
+| F17 | `E01` to `E06` | The tag says "LIVE, read only". | The tag says "LIVE" in a session that can write. | **keep**. Assist can write to live since 2026-12-23. | |
+| F18 | `Main` | The handle between two columns is a thin line near the top. | The handle is larger, with a border, in the middle. | **keep**. Slice 2a Task 14 set this handle. | |
+
+## Export
+
+| Id | Artboard | The design | V1 now | Proposed | Decision |
+|---|---|---|---|---|---|
+| X1 | `E03` | Check boxes in 2 or 3 tight columns. One short grey note is under each group. | Wide gaps, and a paragraph under most groups. The choices take much more height. | **fix** | |
+| X2 | `E03`, `E04` | The plan table lines up its numbers on the right. An empty cell has a dash. A purple link shows the other batch files. | The heads `Units` and `Size` are on the left, above numbers on the right. A small button shows the other files. | **fix** | |
+| X3 | `E06` | After the download, the page shows the Bundle card only. | The Read card and the Cut card stay open above the Bundle card. | **fix**. Fold the two cards to one line each. The artboard may only leave them out to save space. | **fix** (Nic, 2026-12-30) |
+| X4 | `E02` | A failed read shows a box with a bold title, the reason, and a `Read` button. | One message with the reason. The `Read` button is above it, with the kinds. | **fix** | |
+| X5 | `E04` | The row of a split lookup says "Lookup 77, part 1 of 3. Load all 3 parts in the same import." | The table does not say that the file is a part. | **fix** | |
+| X6 | `E01` | Before a read, a dashed box says that the cut and the plan come after the read. | The box shows only during the read. | **fix** | |
+| X7 | `E03` | A cleared lookup says beside its name that the manifest lists it as not held. | One long note above the list says so for all items. | **fix** | |
+| X8 | `E03`, `E05`, `E06` | The two safety notes are small, on one line, with icons. A bad limit gives one red line below the fields. The green message after a download also names the items that did not move. | Each safety note has its own line, with no icon. A bad limit gives a full message block. The green message and the items that did not move are apart. | **fix** | |
+| X9 | `E03` | Context counts the pages, questions, triggers, and rules. It says that cases, quotes, and clients were not read. | Context gives one count of units, and has no such line. | **fix** | |
+| X10 | None | Not drawn. | "Export endorsements" is directly below the export card, with the same safety note again. | **fix**. Add space and remove the second note. The function stays. | |
+| X11 | `E03` | Four kinds: question set, rules, endorsements, lookups. | V1 adds templates, ratings, historic items, and other lookups of the account. Endorsements are in a closed list. | **keep**. These are real functions, and real schemes have more than 1,000 endorsements. | |
+
+## Import
+
+| Id | Artboard | The design | V1 now | Proposed | Decision |
+|---|---|---|---|---|---|
+| I1 | `E10` | A matched item is one line: name, source id, arrow, target id, "Matched". | A matched item has its list of uses, a select list, and its buttons, the same as an open item. | **fix**. Put the choices behind a `Change` control. | |
+| I2 | `E09`, `E10`, `E12` | One step fills the page. The proposal links back with "Open the mapping review". | All steps stay open in one long page: files, target, mapping, proposal, import map, drop zone. | **fix**. Fold each finished step to one line that opens again. | **fix** (Nic, 2026-12-30) |
+| I3 | `E10` | An open item has its choices as radio buttons in the row. The suggested item is first. | Buttons and select lists in two lines, and the suggested item is one of the buttons. | **fix** | |
+| I4 | `E10` | The counts are purple links: "2 need a choice", "2 not resolved". | The counts are plain text. | **fix** | |
+| I5 | `E12` | One red box says "Blocks sign-off", with the reason and a link to the mapping. | The same block shows in up to 4 places. Most of them have no link to the mapping. | **fix** | |
+| I6 | `E12`, `E13` | A box with a purple border says what the button does. The button is large: `Confirm 7 steps on dev`. One line says that only this button writes. | A small button after a long paragraph. | **fix**. The rules that turn `Confirm` on do not change. | **fix** (Nic, 2026-12-30) |
+| I7 | `E10` | A matched lookup says "reused, not created again" in small grey text. | A bold amber warning of 3 lines, on every reused lookup. | **fix**. Use one short line: "reused, rows not compared". Keep the full text behind it. | **fix** (Nic, 2026-12-30) |
+| I8 | `E12`, `E13` | Each step is one line with a number, an arrow that opens it, and a switch. | Each step is a card with a check box and its details always open. | **fix** | |
+| I9 | `E14` | A table of what Assist sent and what it read back. Each done step has a green pill. | Plain text for the state of each step. Only the first 20 differences show. | **fix**. Show the differences first, and the matches behind a control. | |
+| I10 | `E12` to `E16` | The proposal has the numbered parts Action, Change, and Result. "Proposal 1" is in the list of the session. | The proposal is a card in the import page, with no numbers and no entry in the history. | **fix**. Add the three numbered parts. An entry in the history goes to V2. | **fix**, numbered parts only (Nic, 2026-12-30) |
+| I11 | `E10` | "Blocks 2 endorsements and 96 rules." | A list of 10 ids, and "Show 99 more". | **fix**. Show the count, with the ids behind it. | |
+| I12 | `E10` | Action types, risk groups, and endorsements take one line for each group when nothing is open. | Each of these items has its own row. | **fix** | |
+| I13 | `E07` | The drop zone is first, with `Choose a file` and `Load an import map` side by side. | The "Import map" cards are above the drop zone, before the person loads a file. | **fix**. Show the map cards only when a map exists. | |
+| I14 | `E12`, `E13` | The insurers are small chips in one line. The name shows its count of characters beside it. | Each insurer is a full row with `Remove`. | **fix**. Change the look only. `Remove` and the select list stay. | |
+| I15 | `E11` | After an edit, the fields of a new insurer fold to one line with `Edit fields`. | All the fields stay open. | **fix** | |
+| I16 | `E08`, `E09` | A problem has a full red border and an icon. The facts of the manifest are in one box, and the counts are chips. | Each problem has a red line at its left. The facts and the counts are plain lines. | **fix** | |
+| I17 | `E15` | An unknown answer gives three buttons: `Check on dev`, `Send it again`, `Leave it`. A failed run gives "Propose again from step 7". | The result says that the outcome is unknown. A second `Confirm` continues from the import map. | **V2**. New buttons change how Assist writes, and slice 19 changes no write rule. | **V2** (Nic, 2026-12-30) |
+| I18 | `E10` | `Build the proposal` is off until every item has an answer. | The button is on, and the proposal names the open items. | **keep**. The person can leave out the blocked units (2026-11-30). Show the open count in red beside it. | |
+| I19 | `E09`, `E10` | Only a new scheme, and four groups of items. | V1 adds an existing scheme, the rule match, question names, new pages, ratings, templates, and units left out. | **keep**. These are real functions. Use the shared parts for their look. | |
+
+## Problems of the recordings that no artboard solves
+
+These come from the export and import recordings of 2026-12-30. The build recording belongs to step 4 of the slice.
+
+| Id | What the recording showed | The artboards | Proposed | Decision |
+|---|---|---|---|---|
+| P1 | The person missed the open choices, because the count does not lead to them. | The counts of `E10` are links to a group. | **fix**. The count goes to the next open choice, and then to the one after it. | |
+| P2 | A block gave only "Leave out the units". The person left out rules that they wanted. | `E12` has a link to the mapping, but no choice beside the block. | **fix**. Show the choices of the item beside the block. Put "Leave out" last. | |
+| P3 | The run shows one line of text. The person cannot see what is complete. | `E14` shows the steps after the run only. | **fix**. Show all steps with their state and count during the run. Add a percentage of the full run. | |
+| P4 | A long list of target items has no search. | `E11` has a search for insurers only. | **fix**. Add a search to each long list. This replaces the older decision on `E11`. | |
+| P5 | "Broken on the source" was not clear. It covers an item that is gone, and an item that the account may not read. | Not drawn. | **fix**. Use different words for the two cases. | |
+| P6 | No tick means every insurer. The person ticked every box to be sure. | `E03` uses the same rule. | **fix**. Add "All insurers" as a choice of its own. | **fix** (Nic, 2026-12-30) |
+| P7 | A second list shows all the lookups of the account, and makes the page long. | Not drawn. | **fix**. Fold the list, with its count. | |
+| P8 | A click on the product name does not open the first page. | Not drawn. | **fix**. It does the same as `Start`. | |
+| P9 | The main button is at the end of a long page. The person cannot see what is still open, or what a choice changed. | Not drawn. | **V2**. It needs a fixed bar, one list of decisions, and Undo. | |
+| P10 | Context does not help with the choice. A lookup with no name does not show the questions that use it. | Not drawn. | **V2**. The new Context panel answers this. | |
+| P11 | The bar has too many buttons. The person called it very busy. | The artboards draw 4 buttons. | **V2**. Group the buttons by job. F13 improves the look in V1. | **V2** (Nic, 2026-12-30) |
+| P12 | Each kind starts its own bar at 0%, so the person cannot see how much of the export is left. | `E02` draws one bar for one kind. | **V2**. It needs a list of all kinds with their counts. | |
+| P13 | The person asked the chat to close the build panel. The chat refused, and the person did not find how to close it. | Not drawn. | **fix**. The reply gives a `Close the build` button, which asks first. | |
+| P14 | Before the summary of a specification, the person could not see how many rules the scheme has. So they could not judge the wait. | Not drawn. | **fix**. Show the count of rules and the expected time beside the button. | |
+| P15 | A click on `Start` or the product name leaves an import with no question. The person can lose choices by accident. | Not drawn. | **fix**. Ask first, on each panel with work in progress. Plan Task 24. | **fix** (Nic, 2026-12-30) |
+| P16 | The person did not know what `Strip table` does, or if a rating fails without it. The text does not say that the rating file keeps every table. | Not drawn. | **fix**. Say first what happens to the rating: a post, or a file with every table. Then say that a strip lets Assist post the rating without that table. | |
+| P17 | The step of the ratings said `Done`, but the scheme had no rating. The person did not see the small button for the rating files. | Not drawn. | **fix**. End the result with one box, such as "Not finished: upload 3 rating files in the admin site". Put the button and the steps in it. | |
+| P18 | The person dropped the zip of the rating files into the import. The message said that `manifest.json` is missing. | Not drawn. | **fix**. Name the zip as rating files, and say where to upload them. | |
+| P19 | SchemeServe refused a rating with empty values after the Confirm. The proposal gave only a warning about empty items. | Not drawn. | **fix**. Say before the Confirm that SchemeServe refuses an empty value, so the rating goes in a file. Core proved this on 2026-12-30. | |
+| P20 | Assist never posts a rating into a scheme that an earlier run created. It does not read the live ratings of that scheme. | Not drawn. | **fix**. Read the live ratings of the scheme, and then use the same post rule. This changes a write path, so it needs its own review. | |
+| P21 | The person saw an import map after a full reload, and thought that the page had old code. | Not drawn. | **fix**. Say which run made the map, which scheme it created, and that a reload does not clear it. | |
+
+The artboards already solve these problems of `PROMPT-long-panels.md`, or part of them:
+
+- Matched items are as large as open ones: `E10`, rows I1 and I12.
+- Most matched lookups have a warning: `E10`, row I7.
+- The cause of a block is far from its effect: the link of `E12`, row I5. P2 has the rest.
+- Text takes the space in the export: `E03`, rows F4 and X1.
+- The main button does not stand out: rows F2 and I6. P9 has the rest.
+- The indentation, colours, and icons do not agree: rows F1 to F7.
+
+One problem needs no row yet. A tick in the export reacted late. A fix of 2026-12-30 removed the slow redraw, but it does not explain the full delay of the recording. The next recording must show if the delay is still there.
+
+## Values for the match
+
+V1 has the names of its CSS classes. A size with no unit is in pixels.
+
+| Id | Part | The design | V1 now |
+|---|---|---|---|
+| F1 | Band | Padding 12px 20px, white, line below. Title 16px bold. Strip: gap 8, padding 5px 10px, radius 5, 14px state icons, 12px arrows | `.panel__body--proposal` padding 24. Title 16px bold. `.loop-strip` gap 14 |
+| F2 | Main button | Padding 9px 18px, 14px bold, radius 5, primary-500. Off: neutral-100 with neutral-400 text | `.small-button`: 4px 8px, 12px, weight 500. `.primary-button` exists: 38px high, 0 16px, 14px, weight 500 |
+| F3 | Check box, radio button | 16px, radius 3, white tick on primary-500. Radio button 16px with an 8px dot. Label 12px, gap 6, padding 3px 4px | Browser default. `accent-color` is set only in `usage.css` |
+| F3 | Text box | 32px high, padding 0 10px, radius 5, 13px | Browser default in the import. `.export-limit input` is 120px wide |
+| F4 | Panel | Gap 22, padding 14px 20px 24px. Title 18px bold, lead 12px | `.proposal` gap 22, `.proposal__title` 16px, padding 24, lead 13px |
+| F4 | Card | Radius 10, padding 12px 14px, gap 10, title 14px bold, subtitle 12px, label 12px bold, note 11px | `.export-card` radius 8, padding 14px 16px, gap 12, title 15px, label 13px. `.compare__note` 13px with a margin of 12px |
+| F5 | Message | 1px border in the state colour, radius 5, padding 8px 12px, bg-subtle, 15px icon, title 13px bold, text 12px | `.banner` padding 10px 14px, filled, browser margins |
+| F6 | Pill | Padding 3px 12px, 12px, round, 6px dot, gap 6. Amber: warning-100 with #8A5500 | `.mapping-pill` padding 1px 8px, 12px, no dot |
+| F7 | Source row | Radius 5, padding 10px 12px, gap 8, 14px arrow, 16px icon in primary-600, name 13px bold, time 11px, count 12px | `.source-row` radius 5, padding 10px 12px, gap 6 |
+| F7 | Not read | Dashed border, icon in #8A5500, title 12px bold, list 12px | One `.source-row` for each item |
+| F8 | Rail | Below 1000 px | 44px, only with `contextRail` |
+| F10 | Start page | Padding 28px 30px, width at most 1040, gap 22, 3 columns, card padding 14, icon 20px, title 14px, example 12px, reads 11px | Gap 20, width at most 920, columns of 240px or more, title 13px |
+| F11 | Bubble | primary-25, border primary-100, radius 10px 10px 10px 2px, padding 8px 11px, width at most 94%. Name 11px bold in primary-600 | Radius 10, padding 10px 12px, grey |
+| F7 | Part number | 22px, fg-strong, white 12px bold | `.part-number` 20px, 11px, accent |
+| F3 to F11 | Colours | primary-25 #F6F3FC, primary-100 #E4DAF6, primary-500 #6A35D0, primary-600 #5427AA, bg-subtle #FBFBFB | No token for primary-25, primary-100, primary-600 as text, or bg-subtle |
+| X1 | Grid | 2 or 3 columns, gap 2px 12px | `.export-grid` columns of 200px or more, gap 6px 18px |
+| X4 | Progress bar | 8px, round, on border-soft. Text 12px bold | 6px |
+| X6 | Dashed box | 1px dashed, radius 5, padding 10px 12px, 12px grey text | The same part exists as `pending` |
+| I1 | Mapping row | 1px border, radius 5, padding 7px 10px, 15px state icon, name 13px bold, 13px arrow. Not resolved: border #B81C1C | `.mapping-row` 3px line at the left, radius 6, padding 8px 12px |
+| I1 | New item | A chip "new": 1px dashed primary-500, 11px bold | The word "new" as text |
+| I6 | `Confirm` box | 1px primary-500, radius 10, padding 12px 14px, gap 10. Text 12px, last line 11px | `.confirm-box` exists: radius 10, padding 14, grey border. The import does not use it |
+| I8 | Step row | Radius 5, padding 8px 12px, number box 22px. Switch 34px by 20px with a 16px knob | `.mapping-row` with a check box |
+| I9 | Table | Heads 11px bold grey, cells 12px mono, padding 5px 8px | A list of `.mapping-row` |
+| I13 | Drop zone | 2px dashed, radius 10, padding 36px 24px, icon 32px, title 16px bold, text 13px | `.submission-drop__zone` padding 28px 20px, title 15px, no icon |
+| I14 | Chip | Padding 1px 6px, radius 5, 11px, gap 6 | `.mapping-row` |
+| I16 | Problem, facts, counts | Problem: 1px #B81C1C on #FDF1F1, padding 9px 12px, 16px icon. Facts: neutral-50, 12px mono, padding 7px 10px. Count: 12px, padding 3px 9px | `.mapping-row` and plain text |
+
+## Decisions from earlier slices
+
+This table was in `README.md`. The decisions stay valid, except where a row above gives a new one.
+The artboards are right about layout and components. Some of their sample content shows things that the platform cannot do.
+The build follows the rules in `docs/rewrite-brief.md` in these places.
+
+Some rows describe an early task of slice 7, and V1 now does more. These parts are out of date:
+
+- `E07`, `E08`, `E13`: a later batch and the import map now work.
+- `E09`: `Map to` is now on.
+- `E12`, `E13`: `Confirm` now writes, and templates have a step.
+
+| Artboard | Shows | Build |
+|---|---|---|
+| `E03` | All endorsements as check boxes in the Cut card. | Real schemes have more than 1,000 endorsements. The endorsements are in a closed list under the lookups, with a count of the cleared ones. The lookups show their row count and size, largest first (slice 7 Task 5b). |
+| `E03`, `E04` | Every batch in the plan table. | The table shows the first 10 batches and a control for the rest. A real scheme gave 20 batches. |
+| `E03` | No historic items. | The Cut card has a "Historic items" group, from slice 7 Task 5a, which came after the handoff. |
+| `E06` | `summary.md` open beside the panel in a text editor. | The browser saves the file. `View summary` also shows it in Assist, formatted and as source (Nic, 2026-12-30, plan Task 25). |
+| `E02` | A Stop control, a time estimate, and a notice when the read ends out of view. | The designer named these as not asked for. They are not built. |
+| `E07`, `E08` | "Load an import map", and "A later batch can load with the manifest alone." | Not built in slice 7 Task 6. A later batch and the import map come in Task 12. Until then, every batch file that the manifest lists must load. |
+| `E07` | A greeting about the import when the panel opens. | The greeting stays the general one. Assist adds one line to the conversation after each check. |
+| `E08` | The title "This bundle cannot be used as loaded", and "Nothing was read from the target and nothing was written." | Active voice: "Assist cannot use this bundle", and "Assist did not read or write anything on the target." |
+| `E07` | No limit on the size of a zip. | The drop says that a zip suits a bundle below 50 MB, and that a larger bundle loads as its JSON files. Assist refuses a zip whose JSON files unzip to more than 512 MB. |
+| `E08` | "This Assist reads versions 1 to 3." | Assist reads format version 1 only, and the text names that version. |
+| `E08` | A split lookup with a missing part as its own problem, beside "A file is missing". | `checkBundle` gives one missing-file problem for the batch. When that batch holds a part of a split lookup, the panel shows "A split lookup is not complete". It also names the batches of the group. |
+| `E09` | "Hash of each file against the manifest" in Context, with each hash. | Context shows the bundle id, the counts, and the note on browser storage. The panel says that every check passed. A changed hash shows as a problem. |
+| `E09` | "Map to labs" as the next step. | The control shows, but it is off until the mapping review of Task 7. A note under it says so. |
+| `E09` | No drop zone after a whole bundle loads. | The drop zone stays under the result, so the person can load another bundle. |
+| `E10` | The primary category as a choice from a list of the target. | The category keeps its source id, because the scheme type ids are the same on every environment (Nic, 2026-11-29). The row shows "Matched". The person can type another id. Core has no route that lists the categories. |
+| `E10` | Condition and action types read from the target account, mapped by name. | Each type keeps its source id (Nic, 2026-11-29). Core has no route that lists them (contract question 22). On dev, Assist checks the name against a committed table from Nic's query of 2026-11-25. A new name needs `Confirm the same id`. An id that is not in the table is not resolved. On labs and beta, each type is matched with a note that Assist could not check the name. |
+| `E10` | A held lookup with an exact name match is reused. | It is reused only with the same columns. Else the row needs a choice: pick another lookup, or "Create it from the bundle" (Nic, 2026-11-29). |
+| `E10` | "Assist's reading" note on a digits-only RiskGroup parameter. | Not built in Task 7. The risk groups show as created by the question-set save. |
+| `E10` | No rows for the ids that SchemeServe sets on create. | A group "Set by SchemeServe on create" lists each such id kind with its count, so that the review covers every id kind. |
+| `E10` | A reference-only lookup with no match on the target is not drawn. | The row offers "Pick a lookup" and "Create it empty, with its columns" (Nic, 2026-11-29). An empty create shows a warning and names each rule and question that uses the lookup. |
+| `E10` | "Build the proposal" as the next step. | The control builds the import proposal of Task 8 under the review. The note under it gives the open counts. |
+| `E11` | "Search the 14 insurers of labs". | A select list of the insurers of the target, with no search. |
+| `E10` | No state for a reference that is broken on the source. | A group "Broken on the source too" lists each endorsement, document name, and unreadable lookup that was broken before the export (Nic, 2026-11-30). It does not block. |
+| `E12`, `E13` | The proposal as a full loop view: Context, Action, Change, and Result parts, with a history entry. | The proposal is a card in the import panel, under the mapping review. Context stays in the context column. The card shows the name, the insurers, the steps, the blocked units, the units left out, the broken references, and the checks. |
+| `E12`, `E13` | `Confirm` is on when the proposal is ready. | `Confirm` stays off in slice 7 Task 8, also when the proposal is ready. The note says that `Confirm` writes nothing yet. Tasks 10 and 11 add the writes. |
+| `E12` | The insurer step lists an insurer that is not resolved. | The insurer step lists only the insurers to create. An insurer that is not resolved shows as "not resolved" in the insurer list and blocks the scheme step. |
+| `E12`, `E13` | "Add or remove insurers" as one control. | Each insurer has a Remove control, and a select adds an insurer of the target. A removed insurer can come back. Each unit of a removed insurer is left out. |
+| `E12` | Blocked by mappings only, with no way past them in the proposal. | Each open mapping lists the units that it blocks, with "Leave out the units that need it" (Nic, 2026-11-30). The proposal lists each unit left out, with the reason, and each can come back. |
+| `E13` | Publish included. | Publish is off by default (Nic, 2026-11-29). A check box turns it on. |
+| `E12`, `E13` | Categories read from the target, and a template step absent with no note. | Core has no route that lists the categories. Templates have no step until Task 14: each template unit is left out, and each unit that needs a template is blocked. |
+| `E13` | "Loaded: 4 of 6 batch files". | Not built in Task 8. A later batch comes in Task 12. |
+| `E13` | A note on triggers that test a question on a left-out page. | A warning names each kept rule that tests a question on a left-out page, and the page. It does not block, as the export keeps a rule with the missing-question signal (manager's decision, 2026-11-30). |
+| `E12` | Insurers removed with no effect on the question set. | An insurer that a risk group names as its default insurer, or in an insurer value, blocks the question-set settings when the person removes it. The reason names the risk group. The person puts the insurer back or leaves out the question-set step (manager's decision, 2026-11-30). |
+| `A05` | Rules removed, and existing rules changed in place. | The API cannot remove a rule or save its filing fields. Show create, and edits to condition and action rows only. A new rule can take a priority at create. |
+| `A05` | Selectors named A to D. | The real selectors: insurer, record type, status. |
+| `A06`, `A07` | A premium from a dry run "on the platform" before the quote exists. | The platform returns no premium before create. Show valid or not valid, and "Premium after create". |
+| `A06` | A status named "Quoted". | Use real statuses: Quotation, User Saved, Pending, On Cover. Invited is the admin screens' name for Pending ("Pending / Invited"). |
+| `A07`, `B02` | Consequences marked "will run". | The list comes from Assist's rule test. Mark it as Assist's reading. Keep "may run" for what the test cannot evaluate. |
+| `A09` | Change 3 ran after change 2 had no answer. | Stop at an unknown outcome. Check it before any later change runs. |
+| `A03`, `A09` | "Held" used for two things. | Held means the platform accepted the step and the record is not in the intended state. A change that was left out shows "Not run". |
+| `A03` | A group marked "accepted". | A review mark only. It does not gate `Confirm`. |
+| All | Fonts from Google, and the model name `ss-assist-large-2`. | Load fonts as the other SchemeServe apps do. Show the real model id. |
+| `A13a`, `A13b` | Dark theme by swapped values and some fixed colours. | Use semantic colour tokens from the start, so dark is a token set and not a second stylesheet. |
+| Several | Ids in titles and buttons in the text font. | Ids are in mono everywhere. |
+| `R01` to `R10b` | Ids in the form `SCH-19644` and `CAS-790312`. | Show the number, as slice 1 does. |
+| `R02`, `R06` | Rule summaries with question words, such as "buildings sum insured". No question set among the sources. | The words come from the question text. So the question set is a source in Context. When code cannot find the text, it uses the form name. |
+| `R02`, `R04` | "Fires when both conditions are true." | Core stores no AND or OR between conditions. All conditions true is Assist's assumption. The slice 3 spec decides how the view says so. |
+| `R02` | A `Refer` action with its message only. | A `Refer` also has an `AuthLevel` parameter on 762 of 762 uses (query D). Show it. |
+| None | A `deleted` condition under a live rule. | Query D found one on dev. The list route returns it. The slice 3 spec decides how Assist finds and ignores it. |
+| `C01` to `C11b`, `B02` | A client name on a case record row, the case chip, the summary card, and the model's reply. | A case record holds `clientId` only. On 2026-11-27 Nic decided that the case page shows the client name in the summary card. Assist reads it once with `GET /clients/{id}` when a case opens. The name stays in React state only. The client Source holds the client id and a count only. The model context holds ids only (`case-request-context.ts`). The conversation line holds counts only. The find list rows and the case chip show the client id. A client search shows the names that it read. |
+| `C02`, `B02` | "N case records" on each client row. | The client list has no count. Show the count only for the picked client, after its records are read. |
+| `C02` | No mark on a client's records on another scheme. | Mark them. A client's records can be on other schemes. |
+| `B02` | "Showing the first 50 clients". | One page of 100. |
+| `B02` | "No case has the id N on this scheme". | The case id lookup is not limited to the open scheme. A case on another scheme opens that scheme. |
+| `C07`, `B02` | Each referral reason names its rule, and the held result says which rule Assist misread. | `GET /cases/caserecords/{id}/referrals` gives the reason and the authority level, with no rule id. Show no rule id, and make no rule comparison. |
+| `C05`, `C08` | A referred case with documents and an email marked "Would run", and "Referrals: none read". | Core calls `SetStatusNoDocumentsIfReferredOrDeclined` (`QA/BLL/CaseRecordCreationService.cs:2481`), whose source is not in Core. Mark each document, and each email without "(Even if Referred)", as "May not send" in three cases. The record is referred, the target is Declined, or a rule of the test refers or may refer the case. An email with "(Even if Referred)" still sends (Nic, 2026-11-27). Reading `REFERRED_OR_DECLINED_SENDS`. |
+| `B02` | "Ends the case" and "Draft" notes labelled a platform fact. `on-cover-from-status` labelled an underwriter convention. | The first two are assumptions. `on-cover-from-status` comes from Core. Use the source of each warning in the slice 4 spec. |
+| `C04`, `C10b`, `C11b` | The `Confirm` box says only "On beta these emails are real". | Use the full text of `C05`: emails go to the scheme's own recipients. |
+| `C05`, `S07` | "On labs these emails are real: they go to the scheme's own recipients, not to a test inbox." | Say `On labs the emails that the platform sends are real: they go to the scheme's own recipients, not to a test inbox.` The same warning shows for a status change and a quote. In a quote, "these emails" has no earlier sentence about emails. A quote sends emails only when the scheme sets `EmailOnCreation`. The warning shows on labs and beta, not on dev, and names no recipient. `ConfirmBox` (`emailWarning`) holds it. |
+| `C04`, `C05`, `C10b`, `C11b` | The `Confirm` box says "Documents and emails go out unless the rules refer or decline the case". | Say `Documents and emails may not go out while the record is referred or declined, except emails marked (Even if Referred).` Core calls `SetStatusNoDocumentsIfReferredOrDeclined` (`QA/BLL/CaseRecordCreationService.cs:2481`), whose source is not in Core. Nic stated on 2026-11-27 that emails marked (Even if Referred) still send. Reading `REFERRED_OR_DECLINED_SENDS`. Assist cannot tell from a read why the record is referred. |
+| None | The `Confirm` box on dev. | The same text as `C04`, with the last sentence "Documents and emails go to the scheme's own recipients." Core does not read `sendAllEmailsTo` (R11). |
+| `C07` | The held reply says "the case is still at Quotation: the rules referred it". | Say "SchemeServe accepted the change, but the record read again is at X, not Y." A read shows the status, not the reason for it. The rules may not be the cause. |
+| `B02` | A failed state with Core's error text. | Show the read-back sentence first, then "SchemeServe said: <text>". The text is only the `title` of a ProblemDetails body or the `Message` of an Error body, up to 500 characters. The outcome comes from the read, not from this text. |
+| `C01` to `C09` | The model id `ss-assist-large-2`. | Show the real model id. |
+| `C01` to `C11b`, `B02` | `SCH-19644`, `CAS-790312`, and a client shown by `CL-118402`. | Show the number. Show `clientRef` as a field, not as a source name. |
+| `B02` | "After Invited", and "Status: Invited". | Invited is Pending. Show "Pending (Invited)", and send `Pending`. |
+| `B02` | A failed state with "409 StatusChangeNotAllowed ... locked by another user". | Show Core's real error. That message is invented. |
+| `C06`, `C07`, `B02` | "Check the case screen for documents" labelled a platform fact. | It is Assist's words. Use the assistant style. |
+| `C04`, `B02` | "If it does, the platform holds the case and sends nothing", in the platform style. | It is Assist's reading. Use the assistant style. |
+| `C04` | The consequences block as its own list of lines. | The block uses its own line list (`Consequences.tsx`), not `CombinedResult` of `R06`. `CombinedResult` shows every action group and needs the rules view to open a rule. The block shows the referrals, declines, endorsements, documents, and emails only. |
+| `C04` | The answered question in part 2, Action, in words such as "checks if the user is an agent". | The question card and the answered question show inside the consequences block. The answered row names the `Agent.<field>` that the rule reads. |
+| `C04` | An "Open template" button on a document line. | No button. Assist does not open a document template in this slice. |
+| `C04` | Consequences lines from the rules at the target status only, with no group mark. | The block also runs the rules filed under On Save Questions, because the platform runs them when the status change is written (Nic, 2026-11-27). Each line shows its group mark: "at <target>" or "on save questions". The target status lines come first, then the On Save Questions lines, each in run order. In the On Save Questions group, `[Record.Status]` reads the target status. The rules filed under Referral never show. The heading says "what the rules would give when the status change to <target> is written". The label of each line for a screen reader also names its group mark. Reading `ON_SAVE_QUESTIONS_ON_STATUS_CHANGE`. |
+| None | An insurer choice for the consequences. | The block uses the one insurer of the case's matrix. The test can need an insurer when the matrix names none or more than one. The block then shows the refusal of the rule test, with no insurer picker. |
+| `C01` | Find with a scheme open only. | With no scheme open, "Open or find" shows the scheme search and the find panel together, so that the Case id tab stays reachable. C01 does not draw this state. |
+| `C01`, `canvas.json` | The note `findpanel`: the find panel takes the column when no case is open. | With a case open, "Open or find" also shows the find panel in place of the case view. The case chip in the subject bar shows the case again. |
+| `C01` | One value for each filter, such as "Status: Quotation". | The status and type filters take more than one value, as check boxes, so that a typed request can set them. The status filter offers all 12 statuses that a record can have. The status proposal offers the 10 target statuses only. |
+| `C02` | A client row with no mark. | A client with `badClient` set shows the badge "Marked as a bad client". |
+| `C03` | A table cell in "row 1". | Show "row 0". Core starts rows at 0 (`QuoteApi/BLL/MultiRowIterator.cs:112`). |
+| `C03` | The answers source counts the answers and the table cells. | The answers source gives the count of answers only. |
+| `C08` | A "How the typed request was read" block that repeats the typed text. | No such block. The typed text can hold a client name. |
+| `C08` | A code badge and a model badge. | The model badge only. |
+| `C08` | `The case is referred; see the notes.` | Two sentences: "The case is referred. See the notes." |
+| `C08` | No reply of the kind `none`. | The model's reason in a `none` reply shows in its own quoted block. Code removes quote marks, control characters, and format characters from it. A reply that arrives after the view, the scheme, or the case changed does not run. |
+| `S01` to `S15b`, `B02` | `SCH-19644`, `CL-131877`, `AG-0192`, `ATT-55102`, and the model `ss-assist-large-2`. | Show the numbers. Show `clientRef` as a field. Show the real model id. |
+| `S01`, `B02` | "One file, up to 10 MB", with PDF and DOCX from the start. | Show the character limit of the submission. Phase 1 takes `.txt` and `.md`. PDF and DOCX come in phase 6. |
+| `S01` | "Renewal: open a case first". | Say both conditions: an On Cover record, on a renewable scheme. |
+| `S02`, `S03`, `S12` | Page numbers in a DOCX, and in a converted PDF. | A DOCX has no pages, and the converted text may keep no page breaks. Use a locator that the text can prove. |
+| `S12` | Two files dropped at once. | One submission at a time. Slice 5 Task 18f changed this: see the bundle row below. |
+| `S03` to `S14a` | Options for a `FileLookup` question. | The question set holds none. Read them from the question's data lookup. |
+| `S03`, `S04`, `B02` | The option `10000000`. | Show the option label, such as `£10,000,000`. Send the option value, such as `10000000`. Core's check compares the answer with the values only (spec A11, Nic, 2026-11-27). |
+| `S03` to `S10`, `B02` | Multi-page answer names with no row. | Use `<MP>_<Child>_Row#<n>`. Link a validation message in either name form to its one row. |
+| `S05`, `S13b` | "Value must be at least 1000 when MP_NearWater is Yes". | Show Core's `validationError` text. That message is invented. |
+| `S06`, `S07`, `S14b`, `B02` | "212 questions at the scheme's defaults", each with its default as "before". | A default can be a token, such as `Today`, or a placeholder, such as `- Select -`. Mark it so. Never show it as a "before" value without a note. |
+| `S06`, `S07`, `B02` | Client kind "Business". | Core stores no client kind. Mark it as Assist's reading of the answers. |
+| `S07`, `B02` | "The quote is created for this agent." | A master user may name any permitted agent. Others may name only their own account. Show Core's refusal when it comes. |
+| `S07` | Emails go to the agent and to the client's email in the answers. | Core has no email redirect, and sends only when `EmailOnCreation` is set. Use the `C05` text. Do not name recipients. |
+| `S06` | The client row with no pick says only that the platform creates the client. | With no pick, the row shows the new client card. The card has the fields that the platform sets from the answers, with a value, and no edit control. One client search goes with the proposed name, and its matches show with a Pick button. A name of `TEMP` or of spaces only blocks `Confirm` (slice 5 Task 20). |
+| `S08` | A client name on the case chip. | A case record holds `clientId` only. Show the name only after Assist reads the client. |
+| `S08`, `B02` | The read-back compares every answer sent with the answer stored. | Turn `Today` into its date, and `_Row<n>` into `_Row#<n>`, before the compare. |
+| `S08` | "The platform stores postcodes in capitals." | No source proves it. Show it as Assist's reading. |
+| `S08` | "Documents the platform produced not read. Check the case screen." | Keep the words. Use the assistant style. |
+| `S09`, `B02` | Referral reasons "from rule 48190". | The referral reply has no rule id. Show the reason and the authority level only. |
+| `S09`, `B02` | Held shows referred only. | Also show held for status `Declined`. A referred quote returns the figures as 0. Never show them as figures. |
+| `S09`, `B02` | Failed with "400 QuoteRejected: ...". | A validation failure is a 200 with `validationErrors` and no record. Show each entry. That message is invented. |
+| `S10` | The check runs on the case answers with 3 changes. | The adjustment check body is an open question in the slice 5 spec. |
+| `S10` | The effective date comes from the submission, with no control. | Show a date control, filled from the fact. |
+| `S10` | The attach lands on the case. | The attach takes the record id of the new record from step 1. |
+| `S11` | "Mapped 5 facts", and "Question set not sent to the model". | The two contradict. Say that the mapping did not run. |
+| `S13a`, `S13b` | "Read only on live", while the check runs. | The check is a POST that saves a copy of the request on the platform. Say so. |
+| `S01`, `S12` | One file for each drop. | A drop takes several files at once, including `.eml` and `.msg`, as one bundle. Each attachment of an email is a file of the bundle. Each file has its own source row, and a bundle row gives the totals. Each line of the review names its file. A file that Assist cannot read shows as "not read" with its name (slice 5 Task 18f). A quote request body goes on its own. |
+| `S12` | "PDF converted" on the platform. | The browser reads a PDF with pdf.js and writes a transcript in layout mode, with each tick box as `[x]` or `[ ]`. A page that code cannot place is not read (Task 18b). An image of each such page goes to the vision model, also inside a bundle. A fact quoted from such a page shows "read from an image". A vision page that code cannot check against a known state of each box shows "Not checked" (Tasks 18c and 18g). DOCX still converts on the platform. |
+| `S02` | Each unit as its own row, with its state. | "Model calls" folds to one summary line, with the counts of calls, retried units, and failed units, and the model time. It starts open only when a unit failed for good (Task 9ae). A unit that fails with the kind `unavailable`, `rate-limited`, `failed`, or `bad-reply` gets one more call by itself. The kinds `session-ended`, `forbidden`, and `too-large` get none. Its failure line adds "platform error <code>" when the platform gives a code (Task 9o). |
+| `S03` | The groups: decisions, mapped facts by page, then not relevant and replaced. | Three more groups. The first is "Facts with an issue". The second is "No question in this scheme takes these facts", with "Mark all as not needed" (Task 9n). The third is "Facts that a failed unit may take". Each fact with an issue has "Mark as not needed" and "Undo". An open fact blocks `Confirm`. Each group folds, with its counts in the header, and starts open only when it holds an open fact (Task 9ac). |
+| `S03`, `S04` | An accepted decision stays in its place in the list. | Closed decisions move to a group "Done" at the end of the decisions, folded, one line each, with the same number. A fact whose value came from a closed decision shows one line, "<label>: <value>, from D<n>" (Task 9z). |
+| `S03` | No copy control. | "Copy the review as text" copies each fact, decision, source, and dropped fact as plain text, from memory only (Tasks 9q and 9ad). |
+| `S04` | A Required decision with no reason. | A Required or Invalid decision shows "Shown because <question> (<name>) is <value>". It gives the source of that answer: a fact, the scheme default, the person, or Clef (Task 9s). |
+| `S04` | Clef is the only source of a prefilled choice. | A scheme convention can prefill a decision with no answer. It shows a dashed option marked "Convention" and its basis, and is never sent until the person accepts it. "Accept the N conventions" is separate from "Accept the N choices Clef made" (Task 9u). |
+| `S04` | One answer for each fact. | A fact with several answers that code cannot prove becomes an "Answers" decision. Each answer is a row with "Accept" and "Not this", and the decision has "Accept all" (Task 9aa). |
+| `S03` | Each source in Context as its own card. | Data lookups that a job reads one by one fold into one row, "N data lookups read" (Task 9ae). A card opens to its content with "Show", one page at a time, with "More". A search box filters the cards by name, id, and path, and reads no data. A filter in an open viewer filters only the rows read so far (Task 9af). |
+| None | A quote request body as the submission. | The drop also takes the JSON body of a `POST /quote/`, `/quote/adjustment`, or `/quote/renewal` call, with no model call. Each issue row has "Leave out". A note lists the differences from a Postman call. The result has "Run again" and keeps one line for the previous run (quote request input, Tasks 21 to 25). |
+| The conversation | A reply in the conversation links to its proposal. | A reply has no proposal link, and a ready proposal gets no "Proposal N is ready." line. History in the top bar lists the proposals of the session and selects one. Nic decided this on 2026-11-27. |
+| `canvas.json` | The check "writes nothing ... no cost to running it". | It saves request and response copies each time. See the slice 5 spec for how often it runs on live. |
+
+Not drawn, so the first spec that needs each must decide it: Publish enabled and its result, a stopped build and its resume.
+History opened is not drawn. The build shows a list under the button, with the number and the title of each proposal.
+
+Not drawn, so the first spec that needs each must decide it: Publish enabled and its result, a stopped build and its resume.
+History opened is not drawn. The build shows a list under the button, with the number and the title of each proposal.
