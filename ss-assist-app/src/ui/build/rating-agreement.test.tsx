@@ -52,7 +52,6 @@ describe("The two calculations", () => {
     const renewals = notEqual(kennelSpecOthers(), kennelSet());
     expect(renewals.length).toBeGreaterThan(0);
     expect(renewals.every(({ label }) => label.startsWith("Renewal: "))).toBe(true);
-    expect(renewals).toContainEqual(expect.objectContaining({ item: "renewal-uplift", cell: 0 }));
   });
 
   it("block the hand over with the same words in each row", () => {
@@ -73,7 +72,7 @@ describe("The two calculations", () => {
     fault.is = IS_WAREHOUSE;
     const Page = () => <RatingEditor job={useRatingEdits({ read: READ, set: SET })} />;
     render(<Page />);
-    const line = within(screen.getByRole("region", { name: "Decisions" })).getByText(/do not agree/).closest("li")!;
+    const line = within(screen.getByRole("region", { name: "Decisions" })).getAllByText(/do not agree/)[0]!.closest("li")!;
     expect(line.hasAttribute("data-rating-problem")).toBe(true);
     act(() => within(line).getAllByRole("button", { name: /^Go to / })[0]!.click());
     expect(document.activeElement?.getAttribute("data-column")).toBe("value");

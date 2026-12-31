@@ -2,7 +2,7 @@ import type { QuestionSet } from "../../question-set/types";
 import type { PriceCase } from "./case";
 import { matches } from "./coverage";
 import type { Cell, Match, RatingItem, RatingSpec } from "./items";
-import { itemsFor } from "./quote-types";
+import { itemsFor, type QuoteType } from "./quote-types";
 import { ratedQuestions, type RatedQuestion } from "./questions";
 
 // The made-up cases of the example prices in the editor, slice 12 Part B Task 20. Code makes them from the items and the
@@ -93,9 +93,10 @@ export function exampleCases(all: RatingSpec, set: QuestionSet): ExampleCase[] {
 }
 
 // A case that uses one row, so that the person sees what a change of the row does. Undefined: the items have no such row.
-// An item of an adjustment or a renewal is not in the price of a new policy, and the prices of its type show it (other-prices.ts).
-export function caseForCell(all: RatingSpec, set: QuestionSet, itemId: string, cell: number): PriceCase | undefined {
-  const spec = { ...all, items: all.items.filter(({ appliesTo }) => appliesTo === undefined) };
+// type: the rating that the case is for. A case of "all" has an answer for each question of the three ratings. An item of an adjustment or a renewal is not in the price of a new policy, and the prices of its type
+// show it (other-prices.ts).
+export function caseForCell(all: RatingSpec, set: QuestionSet, itemId: string, cell: number, type: QuoteType | "all" = "new-business"): PriceCase | undefined {
+  const spec = type === "all" ? all : itemsFor(all, type);
   const item = spec.items.find(({ id }) => id === itemId);
   const found = item?.cells[cell];
   if (item === undefined || found === undefined) return undefined;

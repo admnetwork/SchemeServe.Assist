@@ -279,7 +279,7 @@ export function RatingEditor({ job, onUnsent, ruleOf }: Props) {
   return (
     <div ref={box} className="rating-editor">
       <div className="export-card__head">
-        <h2 className="export-card__title">{RATING_TEXT.title}</h2>
+        <p className="export-card__line">{RATING_TEXT.lead}</p>
         {changes > 0 && (
           <>
             <span className="mapping-pill mapping-pill--quiet">{changesText(changes)}</span>
@@ -288,7 +288,6 @@ export function RatingEditor({ job, onUnsent, ruleOf }: Props) {
             </button>
           </>
         )}
-        <p className="export-card__line">{RATING_TEXT.lead}</p>
       </div>
       <RatingDecisions job={job} goTo={goTo} />
       <RatingPrices examples={review.examples} usesDefaultIpt={review.iptRate === undefined} hasChanges={changes > 0} absent={review.notBuilt.filter(({ isOtherType }) => !isOtherType).length + review.noRow.length} say={job.say} />

@@ -4,7 +4,7 @@ import { plural } from "../text";
 // The words of the read of the rates (slice 12 Task 19).
 
 export const RATING_READ_TEXT = {
-  title: "Rates",
+  title: "Rating",
   lead: "Assist reads the rates of the specification and makes a First Premium rating from them. Compare each value with its text.",
   start: "Read the rates",
   startNote: "The model gets the parts of the specification that can have a rate, with the questions of the build.",

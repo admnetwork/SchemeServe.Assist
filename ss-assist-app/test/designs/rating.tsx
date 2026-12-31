@@ -10,7 +10,11 @@ import type { BoardState } from "./board";
 function Editor() {
   const [read] = useState(kennelSpecOthers);
   const [set] = useState(kennelSet);
-  return <RatingEditor job={useRatingEdits({ read, set })} ruleOf={({ item }) => (item.id === "dogs" ? "Refer more than 50 dogs" : undefined)} />;
+  return (
+    <section className="export-card" aria-label="Rating">
+      <RatingEditor job={useRatingEdits({ read, set })} ruleOf={({ item }) => (item.id === "dogs" ? "Refer more than 50 dogs" : undefined)} />
+    </section>
+  );
 }
 
 function cellOf(table: string, row: string, column: string): HTMLElement {
@@ -29,7 +33,7 @@ export async function change(table: string, row: string, column: string, text: s
 }
 
 const open = async () => {
-  await screen.findByRole("heading", { name: "Rating" });
+  await screen.findByRole("region", { name: "Rating" });
 };
 const base = { environment: "dev", like: "E10", at: "2026-12-31T09:00:00Z", answers: {}, view: () => <Editor /> } as const;
 

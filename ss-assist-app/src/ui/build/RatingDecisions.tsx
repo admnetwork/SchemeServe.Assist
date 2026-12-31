@@ -24,7 +24,7 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
     const place = itemOf(item)?.label;
     return place === undefined || place === label ? label : `${place}, ${label}`;
   };
-  if (crossed.length + review.open.length + review.agreed.length + reasons.length + covers.length === 0) return null;
+  if (crossed.length + review.open.length + review.agreed.length + reasons.length + covers.length + review.notEqual.length === 0) return null;
   return (
     <section className="export-card rating-decisions" aria-label={RATING_TEXT.decisions}>
       <h3 className="export-card__title">{RATING_TEXT.decisions}</h3>
@@ -42,6 +42,18 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
                 Put {label} back
               </button>
             ))}
+          </li>
+        ))}
+        {review.notEqual.map(({ label, item, cell }) => (
+          <li key={`not equal ${label}`} {...BLOCKS}>
+            <span>
+              <strong>{label}</strong>: {RATING_TEXT.notEqual}
+            </span>
+            {item !== undefined && cell !== undefined && (
+              <button type="button" className="small-button" onClick={() => goTo({ item, cell })}>
+                Go to {label}
+              </button>
+            )}
           </li>
         ))}
         {crossed.map((place) => {

@@ -3,14 +3,14 @@ import { buildRating, type BuildRatingResult } from "./build-rating";
 import { checkItems, type ItemFault, type OpenDecision } from "./check-items";
 import { priceDifferences } from "./compare-prices";
 import { applyEdits, placeOf, type EditPlace, type RatingEdit } from "./edits";
-import type { ExampleCase } from "./example-cases";
+import { caseForCell, exampleCases, type ExampleCase } from "./example-cases";
 import { expectedPrice } from "./expected-price";
 import { itemId } from "./read-item";
 import type { NotBuilt, RatingItem, RatingSpec } from "./items";
 import { otherViews, type OtherView } from "./other-prices";
 import { prepareSet, type PreparedSet } from "./prepare-set";
 import { priceState } from "./price-state";
-import { itemsFor, QUOTE_TYPE_LIST, type QuoteType } from "./quote-types";
+import { itemsFor, QUOTE_TYPE_LIST, RECORD_TYPE, type QuoteType } from "./quote-types";
 import { priceRating } from "./price";
 import { HIGH_VALUE, LOW_VALUE, RATING_SETTINGS, type CoverChoice, type RatingSettings } from "./settings";
 
@@ -36,6 +36,9 @@ export type ExampleView = ExampleCase & { before: PriceView; now: PriceView; cha
 // - ipt: the IPT rate. cell: a cell with no value. check: a question of the checks, and the person can agree with the default.
 export type OpenQuestion = OpenDecision & { kind: "ipt" | "cell" | "check"; cell?: number };
 
+// item and cell: the place to change. An example has none.
+export type NotEqual = { label: string; item?: string; cell?: number };
+
 export type RatingReview = {
   // What Assist read, with a place for the IPT rate.
   read: RatingSpec;
@@ -55,6 +58,8 @@ export type RatingReview = {
   notBuilt: NotBuilt[];
   iptRate: string | undefined;
   examples: ExampleView[];
+  // The cells and the examples for which the two calculations do not agree. It never changes with the row that the person is in.
+  notEqual: NotEqual[];
   // An example price of an adjustment and of a renewal.
   others: OtherView[];
 };
@@ -184,8 +189,24 @@ export function noRowsOf(spec: RatingSpec, set: QuestionSet, settings: RatingSet
   return [...new Map(all.map((one) => [JSON.stringify(one), one])).values()];
 }
 
-// before gives the prices of the specification with each default. A caller that has them saves the work.
-export function reviewRating({ read: source, set, edits, settings, cases }: ReviewInput, before = specPrices(source, set, cases)): RatingReview {
+// Compares the two calculations for one case of each cell, and for the examples, in each of the three ratings.
+export function notEqualOf({ read, set, edits, settings }: Omit<ReviewInput, "cases">): NotEqual[] {
+  const { spec } = applyEdits(withTax(read), edits);
+  // One case serves the three ratings. Many cells give the same case, and one price is enough for them.
+  const cells = spec.items.flatMap(({ id: item, label, cells }) => cells.flatMap((one, cell) => ({ item, cell, label: one.label === label ? label : `${label}, ${one.label}`, priced: caseForCell(spec, set, item, cell, "all") })));
+  const examples = exampleCases(spec, set).map(({ label, priced }) => ({ label, priced }));
+  return QUOTE_TYPE_LIST.flatMap((type) => {
+    const ids = new Set(itemsFor(spec, type).items.map(({ id }) => id));
+    const own = [...cells.filter(({ item }) => ids.has(item)), ...examples].flatMap(({ priced, ...place }) => (priced === undefined ? [] : [{ place, priced }]));
+    const cases = [...new Map(own.reverse().map((one) => [JSON.stringify(one.priced), one])).values()].reverse();
+    const prices = pricesOf(spec, set, settings, cases.map(({ place, priced }, index) => ({ id: String(index), label: place.label, priced })), type);
+    return cases.flatMap(({ place }, index) => (isNotEqual(prices[index]!) ? [{ ...place, label: type === "new-business" ? place.label : `${RECORD_TYPE[type]}: ${place.label}` }] : []));
+  });
+}
+const isNotEqual = (price: PriceView) => price.kind === "unknown" && price.reasons.includes(NOT_EQUAL);
+
+// before gives the prices of the specification with each default, and notEqual the result of notEqualOf. A caller that has them saves the work.
+export function reviewRating({ read: source, set, edits, settings, cases }: ReviewInput, before = specPrices(source, set, cases), notEqual = notEqualOf({ read: source, set, edits, settings })): RatingReview {
   const read = withTax(source);
   const { spec, places } = applyEdits(read, edits);
   const iptRate = iptRateOf(spec);
@@ -207,6 +228,7 @@ export function reviewRating({ read: source, set, edits, settings, cases }: Revi
     ],
     iptRate,
     examples: cases.map((one, index) => ({ ...one, before: before[index], now: now[index], change: totalChange(before[index], now[index]) })),
+    notEqual,
     others: othersOf(read, spec, set, settings, cases),
   };
 }

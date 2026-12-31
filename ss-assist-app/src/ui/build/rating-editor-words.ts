@@ -8,7 +8,6 @@ import { EXAMPLE_IPT_RATE } from "../../domain/build/ratings/review";
 export { editPlaceText, editValue, valueText } from "../../domain/build/ratings/edit-words";
 
 export const RATING_TEXT = {
-  title: "Rating",
   lead: "These are the rates that Assist read. Change a value in its cell. Nothing goes to SchemeServe before Confirm.",
   goBack: "Go back to the specification",
   decisions: "Decisions",
@@ -18,6 +17,7 @@ export const RATING_TEXT = {
   pricesNote: "The cases are made up. The price of SchemeServe can differ until a person checks it in SchemeServe.",
   examplesIpt: `The example prices use ${EXAMPLE_IPT_RATE}%, the standard rate in the UK.`,
   useIpt: `Use ${EXAMPLE_IPT_RATE}%`,
+  notEqual: "The two calculations of Assist do not agree for this case, so Assist does not know if the rating is correct. Change the value, or import with no ratings.",
   removeChange: "Remove the change",
   switches: "Switches",
   noChange: "No change",

@@ -8,7 +8,7 @@ import { loadingCovers, SOURCE_INSURER_ID } from "./prepare-set";
 import { OTHER_TYPES, QUOTE_TYPE_LIST, type QuoteType } from "./quote-types";
 import { questionWords } from "./questions";
 import type { RateUnitState } from "./read";
-import { EXAMPLE_IPT_RATE, NOT_EQUAL, noRowsOf, ratingOf, type RatingReview } from "./review";
+import { EXAMPLE_IPT_RATE, noRowsOf, ratingOf, type RatingReview } from "./review";
 import type { RatingSettings } from "./settings";
 
 // What the rating gives to the hand over (slice 12 Part B Task 21): the question set with its groups and charges, one record for
@@ -26,7 +26,7 @@ export const RATINGS_HAND_OVER_TEXT = {
   failed: (places: readonly string[]) => `The call for the rates failed for these parts of the specification: ${list.format(places)}. Run them again.`,
   decision: (place: string, reason: string) => `The rating needs a decision for ${place}. ${reason}`,
   answer: (place: string, reason: string) => `The rating needs your answer for ${place}. ${reason}`,
-  notEqual: (cases: readonly string[]) => `The two calculations of Assist do not agree for ${cases.length === 1 ? "this example" : "these examples"}: ${list.format(cases)}. So Assist does not know if the rating is correct. Change the values of the rating, or import with no ratings.`,
+  notEqual: (cases: readonly string[]) => `The two calculations of Assist do not agree for ${cases.length === 1 ? "this case" : "these cases"}: ${list.format(cases)}. So Assist does not know if the rating is correct. Change the values of the rating, or import with no ratings.`,
   gone: (place: string) => `Your change of ${place} is not in the rating, because the specification no longer has this row. Remove the change, or make it again.`,
   fault: (reason: string) => `The rating: ${reason}`,
   // The name of the insurer in the mapping review. SchemeServe never gets it, because the person chooses the insurer there.
@@ -53,17 +53,14 @@ export const RATINGS_HAND_OVER_TEXT = {
 } as const;
 
 export type RatingsHandOver = {
-  review: Pick<RatingReview, "read" | "spec" | "places" | "open" | "notBuilt" | "iptRate" | "examples">;
+  review: Pick<RatingReview, "read" | "spec" | "places" | "open" | "notBuilt" | "iptRate" | "notEqual">;
   settings: RatingSettings;
   // The units of the read (readUnits).
   units: readonly Pick<RateUnitState, "state" | "unit">[];
 };
 
-const isNotEqual = ({ now }: RatingReview["examples"][number]) => now.kind === "unknown" && now.reasons.includes(NOT_EQUAL);
-
-// The part of a review that the hand over uses. The prices of the examples change when the person only moves to another row, so it has only
-// the examples that block.
-export const handedReview = ({ read, spec, places, open, notBuilt, iptRate, examples }: RatingsHandOver["review"]): RatingsHandOver["review"] => ({ read, spec, places, open, notBuilt, iptRate, examples: examples.filter(isNotEqual) });
+// A fault of one rule of the calculation can be in each cell, so a long list names the first ones and the count of the others.
+const shortList = (names: readonly string[]) => (names.length <= 6 ? names : [...names.slice(0, 5), `${names.length - 5} more`]);
 
 // The lines of the tax item that name fees, such as "taxable premium and taxable fees".
 const feeWords = ({ items }: RatingSpec): string[] =>
@@ -84,7 +81,7 @@ export function ratingsPart(given: RatingsHandOver | undefined, { withoutRatings
 
 function partOf({ review, settings, units }: RatingsHandOver, set: Parameters<AddPart>[0]["set"]): ReturnType<AddPart> {
   const TEXT = RATINGS_HAND_OVER_TEXT;
-  const { read, spec, places, open, notBuilt, iptRate, examples } = review;
+  const { read, spec, places, open, notBuilt, iptRate, notEqual } = review;
   const titles = (state: RateUnitState["state"]) => [...new Set(units.filter((one) => one.state === state).map(({ unit }) => (unit.sectionTitle.trim() === "" ? "a part with no title" : `"${unit.sectionTitle}"`)))];
   const some = (found: readonly string[], text: (places: readonly string[]) => string) => (found.length === 0 ? [] : [text(found)]);
   const itemOf = (id: string) => read.items.find((item) => item.id === id);
@@ -101,7 +98,7 @@ function partOf({ review, settings, units }: RatingsHandOver, set: Parameters<Ad
     ...unread,
     ...open.filter(({ kind }) => kind === "cell").map((one) => TEXT.decision(placeOf(one), one.reason)),
     ...open.filter(({ blocks }) => blocks).map((one) => TEXT.answer(placeOf(one), one.reason)),
-    ...some(examples.filter(isNotEqual).map(({ label }) => label), TEXT.notEqual),
+    ...some(shortList(notEqual.map(({ label }) => label)), TEXT.notEqual),
     ...places.filter(({ state }) => state === "gone").map(({ edit }) => TEXT.gone(editPlaceText(edit, itemOf(edit.item)))),
   ];
   const { rating, prepared } = ratingOf(spec, set, settings, iptRate);

@@ -3,7 +3,7 @@ import { agree, bandFromText, changeBand, changeCovers, changeResult, keepEdit, 
 import { caseForCell, exampleCases } from "../../domain/build/ratings/example-cases";
 import type { Basis, CellState, RatingSpec } from "../../domain/build/ratings/items";
 import { questionWords } from "../../domain/build/ratings/questions";
-import { coversOf, reviewRating, settingEffects, specPrices, withoutLeaveOut, withTax } from "../../domain/build/ratings/review";
+import { coversOf, notEqualOf, reviewRating, settingEffects, specPrices, withoutLeaveOut, withTax } from "../../domain/build/ratings/review";
 import { RATING_SETTINGS, type RatingSettings } from "../../domain/build/ratings/settings";
 import type { QuestionSet } from "../../domain/question-set/types";
 
@@ -47,13 +47,15 @@ export function useRatingEdits({ read, set, owner }: Options) {
   // The cases come from the specification, so a change of the person does not change the case that shows its effect.
   const cases = useMemo(() => exampleCases(source, set), [source, set]);
   const before = useMemo(() => specPrices(source, set, cases), [source, set, cases]);
+  // Each cell needs two calculations, so a move to another row does not make them again.
+  const notEqual = useMemo(() => notEqualOf({ read: source, set, edits, settings }), [source, set, edits, settings]);
   const review = useMemo(() => {
     const priced = row === null ? undefined : caseForCell(withoutLeaveOut(source, edits), set, row.item, row.cell);
-    if (row === null || priced === undefined) return reviewRating({ read: source, set, edits, settings, cases }, before);
+    if (row === null || priced === undefined) return reviewRating({ read: source, set, edits, settings, cases }, before, notEqual);
     const label = source.items.find(({ id }) => id === row.item)?.cells[row.cell]?.label ?? "";
     const own = { id: ROW_CASE, label, priced };
-    return reviewRating({ read: source, set, edits, settings, cases: [...cases, own] }, [...before, ...specPrices(source, set, [own])]);
-  }, [source, set, edits, settings, cases, before, row]);
+    return reviewRating({ read: source, set, edits, settings, cases: [...cases, own] }, [...before, ...specPrices(source, set, [own])], notEqual);
+  }, [source, set, edits, settings, cases, before, notEqual, row]);
   const effects = useMemo(() => settingEffects({ read: source, set, edits, settings, cases }), [source, set, edits, settings, cases]);
   const switched = useMemo(() => SWITCHES.filter((key) => sorted(settings[key]) !== sorted(RATING_SETTINGS[key])), [settings]);
 

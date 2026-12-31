@@ -5,7 +5,6 @@
   flex-direction: column;
   gap: 14px;
   min-width: 0;
-  padding: 16px 20px;
 }
 
 /* The prices stay in view while the person edits. In a low window they take less than half of it, and scroll. */

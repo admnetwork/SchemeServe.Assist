@@ -1,6 +1,6 @@
 import { useId, useMemo, useRef, useState } from "react";
 import type { FetchLike } from "../../client/auth";
-import { handedReview, ratingsPart } from "../../domain/build/ratings/hand-over-ratings";
+import { ratingsPart } from "../../domain/build/ratings/hand-over-ratings";
 import type { RatingSpec } from "../../domain/build/ratings/items";
 import { ratingSpecOf, readUnits } from "../../domain/build/ratings/read";
 import type { SpecSection } from "../../domain/build/spec-sections";
@@ -40,8 +40,9 @@ export function useSpecRatings({ sections, set, callSet, calls: { send, onCall, 
   const found = useMemo(() => (read === undefined ? NO_ITEMS : ratingSpecOf(read, set).spec), [read, set]);
   const units = useMemo(() => (read === undefined ? [] : readUnits(read, set)), [read, set]);
   const job = useRatingEdits({ read: found, set, owner: sections });
-  // The review also has the example prices, and they change when the person only moves to another row. The bundle must not change then.
-  const review = useSameContent(useMemo(() => handedReview(job.review), [job.review]));
+  // The example prices of the review change when the person only moves to another row. The bundle must not change then.
+  const { read: source, spec, places, open, notBuilt, iptRate, notEqual } = job.review;
+  const review = useSameContent(useMemo(() => ({ read: source, spec, places, open, notBuilt, iptRate, notEqual }), [source, spec, places, open, notBuilt, iptRate, notEqual]));
   const { settings } = job;
   // This is the one call of ratingsPart.
   const part = useMemo(() => ratingsPart(read === undefined ? undefined : { review, settings, units }, { withoutRatings }), [read, review, settings, units, withoutRatings]);
@@ -68,69 +69,67 @@ export function SpecRatings({ ratings: { reading, units, job, withoutRatings }, 
   const hasItems = job.review.read.items.length > 0;
   const isDone = read !== undefined && work === undefined && !canGoOn && failed.length === 0;
   return (
-    <>
-      <section className="export-card" aria-labelledby={id} data-ratings="">
-        <h2 ref={heading} id={id} data-rating-problem={isDone ? undefined : ""} className="export-card__title" tabIndex={-1}>
-          {RATING_READ_TEXT.title}
-        </h2>
-        <p className="compare__note">{RATING_READ_TEXT.lead}</p>
-        {withoutRatings && <p className="compare__note">{RATING_READ_TEXT.withoutRatings}</p>}
-        {read === undefined && work === undefined && (
-          <>
-            <p className="compare__note">{RATING_READ_TEXT.startNote}</p>
-            <div className="export-row">
-              <button type="button" className="primary-button primary-button--small" disabled={!isReady} onClick={then(reading.start)}>
-                {RATING_READ_TEXT.start}
-              </button>
-              {!isReady && <span className="mapping-row__source">{RATING_READ_TEXT.notReady}</span>}
-            </div>
-          </>
-        )}
-        {work !== undefined && (
-          <>
-            <WorkingLine
-              key={work.startedAt}
-              live={false}
-              startedAt={work.startedAt}
-              progress={progress}
-              phaseBelow
-              stop="keeps"
-              text={(atWork) => `${RATING_READ_TEXT.working(sent.filter(({ state }) => state !== "waiting").length, sent.length, atWork)}${tryingAgain > 0 ? RATING_READ_TEXT.tryingAgain(tryingAgain) : ""}`}
-            />
-            <p className="compare__note">{RATING_READ_TEXT.keepOpen}</p>
-            <div className="export-row">
-              <button type="button" className="small-button" onClick={then(reading.stop)}>
-                {RATING_READ_TEXT.stop}
-              </button>
-            </div>
-          </>
-        )}
-        {canGoOn && (
+    <section className="export-card" aria-labelledby={id} data-ratings="">
+      <h2 ref={heading} id={id} data-rating-problem={isDone ? undefined : ""} className="export-card__title" tabIndex={-1}>
+        {RATING_READ_TEXT.title}
+      </h2>
+      <p className="compare__note">{RATING_READ_TEXT.lead}</p>
+      {withoutRatings && <p className="compare__note">{RATING_READ_TEXT.withoutRatings}</p>}
+      {read === undefined && work === undefined && (
+        <>
+          <p className="compare__note">{RATING_READ_TEXT.startNote}</p>
           <div className="export-row">
-            <button type="button" className="small-button" disabled={!isReady} onClick={then(reading.goOn)}>
-              {RATING_READ_TEXT.goOn}
+            <button type="button" className="primary-button primary-button--small" disabled={!isReady} onClick={then(reading.start)}>
+              {RATING_READ_TEXT.start}
             </button>
-            <span className="mapping-row__source">{stopped === undefined ? RATING_READ_TEXT.notComplete : RATING_READ_TEXT.stopped[stopped]}</span>
+            {!isReady && <span className="mapping-row__source">{RATING_READ_TEXT.notReady}</span>}
           </div>
-        )}
-        {work === undefined && failed.map(({ groupId, failure, count }) => (
-          <div key={groupId}>
-            <p className="error">{readFailureText(failure, count)}</p>
-            {/* "Go on" also calls each other failed part. */}
-            {failure.kind === "too-large" && (
-              <div className="export-row">
-                <button type="button" className="small-button" disabled={!isReady} onClick={then(() => reading.runAgain(groupId))}>
-                  {RATING_READ_TEXT.again}
-                </button>
-              </div>
-            )}
+        </>
+      )}
+      {work !== undefined && (
+        <>
+          <WorkingLine
+            key={work.startedAt}
+            live={false}
+            startedAt={work.startedAt}
+            progress={progress}
+            phaseBelow
+            stop="keeps"
+            text={(atWork) => `${RATING_READ_TEXT.working(sent.filter(({ state }) => state !== "waiting").length, sent.length, atWork)}${tryingAgain > 0 ? RATING_READ_TEXT.tryingAgain(tryingAgain) : ""}`}
+          />
+          <p className="compare__note">{RATING_READ_TEXT.keepOpen}</p>
+          <div className="export-row">
+            <button type="button" className="small-button" onClick={then(reading.stop)}>
+              {RATING_READ_TEXT.stop}
+            </button>
           </div>
-        ))}
-        <p role="status" aria-label={RATING_READ_TEXT.title} className="compare__note">
-          {!isDone ? "" : sent.length === 0 ? RATING_READ_TEXT.nothing : hasItems ? RATING_READ_TEXT.done(sent.length) : RATING_READ_TEXT.noItem}
-        </p>
-      </section>
+        </>
+      )}
+      {canGoOn && (
+        <div className="export-row">
+          <button type="button" className="small-button" disabled={!isReady} onClick={then(reading.goOn)}>
+            {RATING_READ_TEXT.goOn}
+          </button>
+          <span className="mapping-row__source">{stopped === undefined ? RATING_READ_TEXT.notComplete : RATING_READ_TEXT.stopped[stopped]}</span>
+        </div>
+      )}
+      {work === undefined && failed.map(({ groupId, failure, count }) => (
+        <div key={groupId}>
+          <p className="error">{readFailureText(failure, count)}</p>
+          {/* "Go on" also calls each other failed part. */}
+          {failure.kind === "too-large" && (
+            <div className="export-row">
+              <button type="button" className="small-button" disabled={!isReady} onClick={then(() => reading.runAgain(groupId))}>
+                {RATING_READ_TEXT.again}
+              </button>
+            </div>
+          )}
+        </div>
+      ))}
+      <p role="status" aria-label={RATING_READ_TEXT.title} className="compare__note">
+        {!isDone ? "" : sent.length === 0 ? RATING_READ_TEXT.nothing : hasItems ? RATING_READ_TEXT.done(sent.length) : RATING_READ_TEXT.noItem}
+      </p>
       {hasItems && <RatingEditor job={job} ruleOf={ruleOf} onUnsent={onUnsent} />}
-    </>
+    </section>
   );
 }
