@@ -4,6 +4,7 @@ import type { LoadedReference } from "../../domain/build/reference-bundle";
 import { documentsPart } from "../../domain/build/documents/hand-over-documents";
 import { ruleFinder } from "../../domain/build/ratings/referring-rule";
 import { rulesParts, type ReviewForHandOver } from "../../domain/build/rules/hand-over-rules";
+import { specReferrals } from "../../domain/build/rules/no-price-rules";
 import type { PicturePage } from "../../domain/build/rules/review-signs";
 import type { SpecResult } from "../../domain/build/spec-result";
 import type { QuestionSet } from "../../domain/question-set/types";
@@ -68,8 +69,11 @@ export function useHandedOver(result: SpecResult | undefined, base: QuestionSet,
   const { items, open, units, accepted, toMake } = withoutRules ? NO_REVIEW : { ...review, toMake: review.decisions.toMake };
   const ofRules = useMemo(() => rulesParts({ items, open, units, accepted, toMake }, { withoutRules }), [items, open, units, accepted, toMake, withoutRules]);
   const { set: ruledSet, reasons: ofRulesReasons } = useAfter(result, base, ofRules);
-  const ratings = useSpecRatings({ sections, set: ruledSet, callSet, calls });
-  const parts = useMemo(() => ({ ...ofRules, ratings: ratings.part }), [ofRules, ratings.part]);
+  const referring = useSameContent(useMemo(() => specReferrals({ items, accepted }, withoutRules), [items, accepted, withoutRules]));
+  const ratings = useSpecRatings({ sections, set: ruledSet, callSet, calls, rules: referring });
+  const { referrals } = ratings;
+  // The rating gives a rule for each cover with no price. Such a rule changes no question, so the set of the rating stays the same.
+  const parts = useMemo(() => ({ ...rulesParts({ items, open, units, accepted, toMake }, { withoutRules, referrals }), ratings: ratings.part }), [items, open, units, accepted, toMake, withoutRules, referrals, ratings.part]);
   const { set, reasons: allReasons } = useAfter(result, base, parts);
   const documents = useDocumentsReview({ set, sections });
   const { review: reviewed, set: reviewedSet } = documents;

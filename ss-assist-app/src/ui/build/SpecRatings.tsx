@@ -3,6 +3,7 @@ import type { FetchLike } from "../../client/auth";
 import { ratingsPart } from "../../domain/build/ratings/hand-over-ratings";
 import type { RatingSpec } from "../../domain/build/ratings/items";
 import { ratingSpecOf, readUnits } from "../../domain/build/ratings/read";
+import { noPriceReferrals, type SpecReferrals } from "../../domain/build/rules/no-price-rules";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { useRatingEdits } from "../../jobs/build/useRatingEdits";
@@ -20,14 +21,15 @@ import { useSameContent } from "./useRulesReview";
 // The calls go through the usage job of the build, so their cost counts there.
 export type RatingCalls = { send: FetchLike; onCall?: (failed: boolean) => void; onSessionEnded: () => void };
 // - sections: a new list is a new build, so the read, the changes, and the choice go.
+// - rules: what the review of the rules gives for the covers with no price.
 // - set: the set after the warnings and the rules. The rating starts from it. callSet: the set that the model gets, with no such question.
-type Options = { sections: readonly SpecSection[]; set: QuestionSet; callSet: QuestionSet; calls: RatingCalls };
+type Options = { sections: readonly SpecSection[]; set: QuestionSet; callSet: QuestionSet; calls: RatingCalls; rules?: SpecReferrals };
 
 const NO_ITEMS: RatingSpec = { covers: [], items: [] };
 
 export type SpecRatingsState = ReturnType<typeof useSpecRatings>;
 
-export function useSpecRatings({ sections, set, callSet, calls: { send, onCall, onSessionEnded } }: Options) {
+export function useSpecRatings({ sections, set, callSet, calls: { send, onCall, onSessionEnded }, rules }: Options) {
   const reading = useRatingRead({ send, onCall, onSessionEnded, sections, set: callSet });
   const { read } = reading;
   const [held, setHeld] = useState({ sections, withoutRatings: false });
@@ -39,15 +41,18 @@ export function useSpecRatings({ sections, set, callSet, calls: { send, onCall, 
   const { withoutRatings } = own;
   const found = useMemo(() => (read === undefined ? NO_ITEMS : ratingSpecOf(read, set).spec), [read, set]);
   const units = useMemo(() => (read === undefined ? [] : readUnits(read, set)), [read, set]);
-  const job = useRatingEdits({ read: found, set, owner: sections });
+  const job = useRatingEdits({ read: found, set, owner: sections, rules });
   // The example prices of the review change when the person only moves to another row. The bundle must not change then.
-  const { read: source, spec, places, open, notBuilt, iptRate, notEqual } = job.review;
-  const review = useSameContent(useMemo(() => ({ read: source, spec, places, open, notBuilt, iptRate, notEqual }), [source, spec, places, open, notBuilt, iptRate, notEqual]));
+  const { read: source, spec, places, open, notBuilt, noPrice, iptRate, notEqual } = job.review;
+  const review = useSameContent(useMemo(() => ({ read: source, spec, places, open, notBuilt, noPrice, iptRate, notEqual }), [source, spec, places, open, notBuilt, noPrice, iptRate, notEqual]));
   const { settings } = job;
   // This is the one call of ratingsPart.
   const part = useMemo(() => ratingsPart(read === undefined ? undefined : { review, settings, units }, { withoutRatings }), [read, review, settings, units, withoutRatings]);
+  // The rules for the covers with no price. A bundle with no rating has none.
+  const hasRating = !withoutRatings && review.read.items.length > 0;
+  const referrals = useMemo(() => (hasRating ? noPriceReferrals(review.noPrice) : []), [hasRating, review]);
   const chooseWithoutRatings = (chosen: boolean) => setHeld((old) => ({ ...old, withoutRatings: chosen }));
-  return { reading, units, job, part, withoutRatings, chooseWithoutRatings };
+  return { reading, units, job, part, referrals, withoutRatings, chooseWithoutRatings };
 }
 
 type Props = { ratings: SpecRatingsState; isReady: boolean; progress?: ModelProgress; ruleOf?: RuleOfCell; onUnsent?: ReportUnsent };

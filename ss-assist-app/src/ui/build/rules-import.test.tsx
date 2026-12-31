@@ -47,7 +47,7 @@ const ACCOUNT = 4471;
 const panel = () => within(screen.getByRole("region", { name: "Proposal" }));
 const button = (name: string | RegExp) => panel().getByRole<HTMLButtonElement>("button", { name });
 const press = async (name: string | RegExp) => {
-  await waitFor(() => expect(button(name).disabled).toBe(false));
+  await waitFor(() => expect(button(name).disabled, `${name}: ${reasons()}`).toBe(false));
   fireEvent.click(button(name));
 };
 const reasons = () => panel().queryByRole("list", { name: "Reasons that block the import" })?.textContent ?? "";
@@ -362,6 +362,8 @@ it("refers a case with a cover that has no price, with the level of the other re
   const core = await openBuild(UNPRICED_SPEC);
   fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
   await readRules();
+  // A column of the properties has the same name as the question of this warning.
+  pressIn(/^Shows a warning when .*material of the roof/, RULES_TEXT.leaveOut);
   await decide();
   await press(RATING_READ_TEXT.start);
   await panel().findByRole("grid", { name: "Buildings rate" });

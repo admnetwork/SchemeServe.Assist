@@ -126,7 +126,7 @@ function ratesOf(units: readonly { id: string; text: string }[]) {
       one("- Commission", "Commission", "commission", "20"),
       one("- IPT", "IPT", "tax", "12"),
     ],
-    noRate: [],
+    noRate: units.filter(({ text }) => text.includes("liability")).map(({ id: unitId }) => ({ unitId, reason: "open-point" })),
   };
 }
 

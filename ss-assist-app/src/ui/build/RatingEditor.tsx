@@ -11,6 +11,7 @@ import { LeaveBox } from "../parts/LeaveBox";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import { RatingDecisions } from "./RatingDecisions";
 import { bandText, changesText, directionText, matchText, RATING_TEXT, sourceText, startText, unitNote, VALUE_HEAD, valueText } from "./rating-editor-words";
+import { RatingNoPrice } from "./RatingNoPrice";
 import { PriceTable, RatingPrices } from "./RatingPrices";
 import { RatingSwitches } from "./RatingSwitches";
 
@@ -290,6 +291,7 @@ export function RatingEditor({ job, onUnsent, ruleOf }: Props) {
         )}
       </div>
       <RatingDecisions job={job} goTo={goTo} />
+      <RatingNoPrice job={job} />
       <RatingPrices examples={review.examples} usesDefaultIpt={review.iptRate === undefined} hasChanges={changes > 0} absent={review.notBuilt.filter(({ isOtherType }) => !isOtherType).length + review.noRow.length} say={job.say} />
       <RatingSwitches job={job} />
       <p className="compare__note">{EDIT_TABLE_TEXT.hint}</p>

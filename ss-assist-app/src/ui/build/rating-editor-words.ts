@@ -1,6 +1,7 @@
 import { DISCOUNT, LOADING } from "../../domain/build/ratings/edit-words";
 import type { Basis, CellState, Match } from "../../domain/build/ratings/items";
 import type { OpenQuestion, PriceView, SettingEffect } from "../../domain/build/ratings/review";
+import type { NoPriceView } from "../../domain/build/rules/no-price-rules";
 import { EXAMPLE_IPT_RATE } from "../../domain/build/ratings/review";
 
 // The words of the rating editor (slice 12 Part B Task 20b).
@@ -19,6 +20,12 @@ export const RATING_TEXT = {
   useIpt: `Use ${EXAMPLE_IPT_RATE}%`,
   notEqual: "The two calculations of Assist do not agree for this case, so Assist does not know if the rating is correct. Change the value, or import with no ratings.",
   removeChange: "Remove the change",
+  noPrice: "Covers with no price",
+  noPriceNote: "The client can choose these covers, and the rating has no price for them. SchemeServe gives a price without the cover, and it does not say so. So Assist adds a rule that refers such a case. An underwriter can also take the rule out in SchemeServe later.",
+  noPriceLevel: "Authority level of these referrals",
+  noLevel: "Choose a level",
+  refer: "Refer the case (default)",
+  without: "Give a price without this cover",
   switches: "Switches",
   noChange: "No change",
   noExample: "No example uses this.",
@@ -71,6 +78,21 @@ export const matchText = (match: Match | undefined): string => (match?.kind === 
 export const bandText = (match: Match | undefined, end: "from" | "to"): string => (match?.kind === "range" ? (match[end] ?? "") : "");
 // The row of the specification with no "|" at its ends.
 export const sourceText = (source: string | undefined): string => (source ?? "").trim().replace(/^\|\s*|\s*\|$/g, "");
+
+export const noPriceLine = (view: NoPriceView): string => {
+  switch (view.state) {
+    case "refers":
+      return `A case with this cover refers to an underwriter with the authority level ${view.level}.`;
+    case "refers-already":
+      return `A rule of the specification${view.references.length === 0 ? "" : ` (${view.references.join(", ")})`} already refers a case with this cover.`;
+    case "without":
+      return "A case with this cover gets a price that is too low, and no rule refers it.";
+    case "needs-level":
+      return "Give the authority level first. The rules have no level for this, or more than one.";
+    case "no-rule":
+      return view.reason;
+  }
+};
 
 export const changesText = (count: number): string => `${count} ${count === 1 ? "change" : "changes"}`;
 

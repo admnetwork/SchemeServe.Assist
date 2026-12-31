@@ -3,7 +3,7 @@ import { EXAMPLE_IPT_RATE } from "../../domain/build/ratings/review";
 import { agreeText, editPlaceText, editValue, RATING_TEXT } from "./rating-editor-words";
 
 // "Go to the problem" of a build finds each thing here that blocks the import.
-const BLOCKS = { "data-rating-problem": "", tabIndex: -1 };
+export const BLOCKS = { "data-rating-problem": "", tabIndex: -1 };
 
 // What only the person can decide. It comes before the prices and the tables: a change that a new read crosses, a missing IPT rate, a cell
 // with no value, and a question of the checks.
