@@ -138,7 +138,7 @@ describe("a group", () => {
     expect(own.now().toMake).toBe(1);
     own.act("B", "leave-out");
     expect(own.names()).toEqual(["exception?: A B C"]);
-    expect(actsOn(own.group("exception"))).toHaveLength(2);
+    expect(actsOn(own.group("exception"), "build-all")).toHaveLength(2);
     own.choose(own.group("exception"), "build-all");
     expect(own.states()).toEqual({ A: "built", B: "left-out", C: "built" });
     expect(own.now().toMake).toBe(0);
