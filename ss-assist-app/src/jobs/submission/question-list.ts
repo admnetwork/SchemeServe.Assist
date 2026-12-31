@@ -2,7 +2,7 @@ import type { QuestionPageRows, QuestionRow } from "../../domain/ingest/all-ques
 import { answerFormProblem } from "../../domain/ingest/manual-rows";
 import { NOT_TICKED_TEXT } from "../../domain/ingest/review";
 import { upper } from "../../domain/ingest/rule-match";
-import type { ShownBecause } from "../../domain/ingest/shown-because";
+import type { InPlayResult } from "../../domain/ingest/in-play";
 import { TICKED } from "../../domain/ingest/tick-box";
 import type { AnswerSource } from "../../domain/quote/quote-answers";
 import { plainText } from "../plain-text";
@@ -122,17 +122,21 @@ export function firstRowOf(pages: readonly QuestionPageRows[], name: string): Qu
   return pages.flatMap((page) => page.rows).find((row) => same(row.name, cell) || answerNames(row).some((own) => same(own, cell)));
 }
 
-// The questions in play whose answers show the columns, each once. names holds column names with no row. reasons holds
-// the "Shown because" reasons by answer name in upper case (shownBecauseOf).
-export function causesOf(names: readonly string[], pages: readonly QuestionPageRows[], reasons: ReadonlyMap<string, ShownBecause>): QuestionRow[] {
-  const causes = new Map<string, QuestionRow>();
+// A table that the platform cannot check, and the questions in play whose answers show it.
+export type TableCause = { table: string; causes: QuestionRow[] };
+
+// names holds column names with no row. inPlay is the result for the answers that the check sent, with the reasons. The reason is
+// that of the table itself, because the reason of a column can be another cell of the row. A table with no such reason
+// always shows, so it is left out.
+export function tableCausesOf(names: readonly string[], pages: readonly QuestionPageRows[], inPlay: InPlayResult): TableCause[] {
+  const tables = new Map<string, QuestionRow[]>();
   for (const name of names) {
     const cell = firstRowOf(pages, name);
-    if (cell === undefined) continue;
-    for (const condition of (reasons.get(upper(cell.name)) ?? []).flat()) {
-      const row = placeOf(pages, condition.name)?.row;
-      if (row !== undefined) causes.set(row.name, row);
-    }
+    const parent = inPlay.questions.find((question) => cell !== undefined && same(question.name, cell.name))?.parent;
+    if (parent === undefined || parent === null || tables.has(parent)) continue;
+    const reasons = inPlay.questions.find((question) => question.name === parent)?.shownBy ?? [];
+    const rows = reasons.flatMap((reason) => reason.conditions.flatMap((condition) => placeOf(pages, condition.name)?.row ?? []));
+    tables.set(parent, [...new Set(rows)]);
   }
-  return [...causes.values()];
+  return [...tables].flatMap(([table, causes]) => (causes.length === 0 ? [] : [{ table, causes }]));
 }

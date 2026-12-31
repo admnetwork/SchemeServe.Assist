@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { EnvironmentName } from "../../domain/environments";
 import { Banner } from "../parts/Banner";
 import { removeSubmissionQuestion } from "../../jobs/leave";
@@ -16,6 +16,7 @@ import { DecisionRow } from "./DecisionRow";
 import { CHECK_ID, FactsReview, focusFactGroup, focusId, refusedNav, reviewDecisionId } from "./FactsReview";
 import { SubmissionDrop } from "./SubmissionDrop";
 import type { Ingest } from "../../jobs/submission/useIngest";
+import type { QuestionRow } from "../../domain/ingest/all-questions";
 import type { CheckState } from "../../jobs/submission/submission-state";
 import { CLEAN_TEXT, unreadPagesText } from "../../jobs/submission/clean-rule";
 import { MappingProgressView, MappingRunDetails, MappingRunNotes } from "./MappingRunView";
@@ -62,7 +63,7 @@ export const INGEST_COLUMN_TEXT = {
   rowNotChecked:
     "The platform does not read the first row of a table. It checks the columns below with no row, and refuses this quote. An answer in the first row does not correct this. It is a known fault of the platform (R24).",
   notCheckedList: "Table columns that the platform cannot check",
-  tableCauses: "This table is in the quote because of the answer below.",
+  tableCause: (table: string, count: number) => `The table ${table} is in the quote because of ${count === 1 ? "this answer" : "these answers"}:`,
   messageLabel: "Message from the platform",
   checkNow: "Check now",
   checkNowAnyway: "Check now anyway",
@@ -140,7 +141,7 @@ type CheckStatusProps = {
 };
 
 function CheckStatus({ check, rows, pages, causes, onChange, onCheck }: CheckStatusProps) {
-  const changeLink = (row: Ingest["tableCauses"][number]) => (
+  const changeLink = (row: QuestionRow) => (
     <button type="button" className="check-status__link" onClick={() => onChange(row.name)}>
       {ALL_QUESTIONS_TEXT.changeOf(titleOf(row))}
     </button>
@@ -217,16 +218,16 @@ function CheckStatus({ check, rows, pages, causes, onChange, onCheck }: CheckSta
                 );
               })}
             </ul>
-            {causes.length > 0 && (
-              <>
-                <p className="check-status__text">{INGEST_COLUMN_TEXT.tableCauses}</p>
-                <ul className="check-status__list" aria-label={INGEST_COLUMN_TEXT.tableCauses}>
-                  {causes.map((row) => (
+            {causes.map((item) => (
+              <Fragment key={item.table}>
+                <p className="check-status__text">{INGEST_COLUMN_TEXT.tableCause(item.table, item.causes.length)}</p>
+                <ul className="check-status__list" aria-label={INGEST_COLUMN_TEXT.tableCause(item.table, item.causes.length)}>
+                  {item.causes.map((row) => (
                     <li key={row.name}>{changeLink(row)}</li>
                   ))}
                 </ul>
-              </>
-            )}
+              </Fragment>
+            ))}
           </>
         )}
       </>
