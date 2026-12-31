@@ -1,0 +1,87 @@
+import { useId } from "react";
+import type { TwiceGroup, TwiceChoice, TwiceWhy } from "../../domain/build/spec-asked-twice";
+import type { SpecSection } from "../../domain/build/spec-sections";
+import type { LeaveQuestion } from "../../jobs/leave";
+import { useLeave } from "../../jobs/useLeave";
+import { LeaveBox } from "../parts/LeaveBox";
+
+// The questions that two sections built (slice 11). Assist keeps one, and the person can change that. spec-asked-twice.ts has the rule.
+
+const said = (texts: readonly string[]) => texts.map((text) => `"${text}"`).join(", ");
+const WHY: Readonly<Record<TwiceWhy, string>> = {
+  conditions: "They do not show at the same time.",
+  asked: "The specification asks for it in each of these sections, so the two can be about two things.",
+  order: "A question on an earlier page needs the answer.",
+};
+
+export const ASKED_TWICE_TEXT = {
+  title: "Questions that were built two times",
+  kept: (place: string, count: number) => `${count === 1 ? "This question was" : "These questions were"} built two times. Assist kept the ${count === 1 ? "one" : "ones"} ${place}.`,
+  chosen: (place: string, count: number) => `${count === 1 ? "This question was" : "These questions were"} built two times. You kept the ${count === 1 ? "one" : "ones"} ${place}.`,
+  both: (count: number) => `${count === 1 ? "This question was" : "These questions were"} built two times. You kept both.`,
+  open: (why: TwiceWhy, count: number) => `${count === 1 ? "This question was" : "These questions were"} built two times. ${WHY[why]} Assist kept both. Say which one is correct.`,
+  keep: (place: string) => `Keep the one ${place}`,
+  keepBoth: "Keep both",
+  onPage: (page: string) => `on page "${page}"`,
+  ofSection: (title: string) => `of the section "${title}"`,
+  shows: (place: string, text: string, shows: string | null) => `The one ${place}: "${text}" ${shows === null ? "always shows" : `shows when ${shows}`}.`,
+  // A change after the reading of the rules or the rates.
+  ask: ({ rules, rates }: { rules: boolean; rates: boolean }): LeaveQuestion | undefined => {
+    const what = [...(rules ? ["the rules"] : []), ...(rates ? ["the rates"] : [])].join(" and ");
+    if (what === "") return undefined;
+    return {
+      title: "Change the question that stays?",
+      lines: [`Assist read ${what} with the other question. A part that names a question that goes cannot be built until Assist reads it again. The lists of ${what} show these parts.`, "Your decisions stay on this page. They apply again when you go back to the question of before."],
+      stay: "Stay here",
+      leave: "Yes, change the question",
+    };
+  },
+} as const;
+
+type Props = { groups: readonly TwiceGroup[]; sections: readonly SpecSection[]; off: boolean; isRead: { rules: boolean; rates: boolean }; onKeep: (group: string, choice: TwiceChoice) => void };
+
+export function SpecAskedTwice({ groups, sections, off, isRead, onKeep }: Props) {
+  const title = useId();
+  const leaving = useLeave();
+  if (groups.length === 0) return null;
+  const T = ASKED_TWICE_TEXT;
+  const isOpen = groups.some(({ state }) => state === "open");
+  return (
+    <section className="export-card" aria-labelledby={title}>
+      <h2 id={title} className="export-card__title" tabIndex={-1} {...(isOpen ? { "data-to-decide": "" } : {})}>
+        {T.title}
+      </h2>
+      <ul className="build-limits">
+        {groups.map(({ id, state, kept, why, byPerson, sides, questions }) => {
+          const pages = sides.map(({ page }) => page);
+          const placeOf = (sectionId: string) => {
+            const page = sides.find((side) => side.sectionId === sectionId)?.page ?? "";
+            return page !== "" && pages.filter((one) => one === page).length === 1 ? T.onPage(page) : T.ofSection(sections.find((one) => one.id === sectionId)?.title ?? "");
+          };
+          const count = questions.length;
+          const line = state === "both" ? T.both(count) : kept === null ? T.open(why ?? "conditions", count) : (byPerson ? T.chosen : T.kept)(placeOf(kept), count);
+          const choose = (keep: string) => leaving.ask(T.ask(isRead), () => onKeep(id, { keep }));
+          return (
+            <li key={id}>
+              {said(questions.map(({ text }) => text))}. {line}
+              {why === "conditions" && questions.flatMap(({ text, copies }) => copies.map(({ sectionId, name, shows }) => <p key={name} className="compare__note">{T.shows(placeOf(sectionId), text, shows)}</p>))}
+              <div className="export-row">
+                {sides.filter(({ sectionId }) => sectionId !== kept).map(({ sectionId }) => (
+                  <button key={sectionId} type="button" className="small-button" disabled={off} onClick={() => choose(sectionId)}>
+                    {T.keep(placeOf(sectionId))}
+                  </button>
+                ))}
+                {state !== "both" && (
+                  <button type="button" className="small-button" disabled={off} onClick={() => choose("both")}>
+                    {T.keepBoth}
+                  </button>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ul>
+      <LeaveBox leaving={leaving} onNoOpener={() => document.getElementById(title)?.focus()} />
+    </section>
+  );
+}

@@ -995,7 +995,7 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
         - A condition of a question on itself is not built, and the question then becomes optional. It always shows, so it can stay required.
         - A question can move with its cover when its row has a condition that code cannot read. The condition can need another question.
         - "Run again" starts the corrections from zero. The view says it beside the button, but the earlier corrections do not stay.
-        - Two sections can build the same question from two places of the text. Assist shows a doubt and does not join them.
+        - Two sections can build the same question from two places of the text. Assist showed a doubt and did not join them. Since 2026-12-31, "One question from two sections" below has the rule.
         - `isTableInRow` can read a sentence such as "the rating table cannot include these rows" as a table inside a row.
     - The adapter stops a call when the model repeats itself (`src/worker/repeat-watch.ts`). The page makes that call one more time.
         - The rule needs the same block of at least 200 characters, 20 times in a row, or 10,000 blank characters. It has no limit of length or time.
@@ -1235,6 +1235,28 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 ### Checkpoint: Complete
 - [ ] Every success criterion of the spec is met, or Nic has recorded why not. Criterion 9, the build by James, is a follow-up and does not hold the slice (Nic, 2026-12-24).
 - [ ] Each phase ended with a feature that Nic used on dev.
+
+#### One question from two sections (built on 2026-12-31)
+
+The page calls do not see each other. When a later sentence of the specification adds a new question, each call gets that sentence. So two sections can build the question, and the broker answers it two times.
+
+`spec-asked-twice.ts` works on the set after the correction, and before the rules, the rates, the documents, and the bundle. The build itself keeps both questions, so each choice can change later.
+
+- Two questions are one when the text, the type, the options, and the conditions are the same. Both must be in the policy or in the same table. A question and its follow-up question are one group.
+- Code keeps the question of the section that holds the later sentence. If that section built none, code keeps the one whose own text asks for it, and then the first one.
+- The person can keep the other question, or both. When Assist already read the rules or the rates, the page asks first and says what Assist must read again.
+- Code keeps both questions and asks in these cases. The question is then in the open decisions, and the import can continue:
+    - The conditions differ. The page shows the two conditions.
+    - The specification asks for the question in each of the two sections. The questions can then be about two things, such as the names of two people.
+    - A question on an earlier page would wait for an answer on a later page.
+- A condition or a note about the question that goes is then about the one that stays. A page with no other question also goes.
+- Limits: code joins no questions with other words or with other options. It joins no question of the policy with a column. One section that builds a question two times also stays as it is.
+
+Not built: stop the second question in the page call. A call can build a question whose words are only in the later sentences, and not in its own section.
+
+- Code can leave out that question when the section that holds the sentence builds it. The prompt does not change.
+- If that section does not build it, the question must stay. So code must wait for the end of all the page calls.
+- The second call of the last section can use the question of another section. Without that question, the last section needs a new run.
 
 ## Follow-ups after this slice
 

@@ -1,5 +1,6 @@
 import { MAX_FAILED_CALLS } from "../../domain/build/spec-correct-loop";
 import { Fragment, useId, useMemo } from "react";
+import { notesOfKept } from "../../domain/build/spec-asked-twice";
 import { NO_CALL, isCurrent, isLastRun, likeFinder, placesOf, type DroppedSuggestion, type Suggestion, type SuggestFailure, type SuggestState, type WhyNot, type WithAccepted } from "../../domain/build/spec-suggest";
 import type { Marked } from "../../domain/build/spec-rule-text";
 import { MAX_OPTION_CHARS } from "../../domain/build/spec-texts";
@@ -91,6 +92,8 @@ function whyText({ why, same, quote }: Omit<DroppedSuggestion, "text">): string 
 type Props = {
   // Undefined before the first run.
   suggest: SuggestState | undefined;
+  // Each question that went, with the one in its place (spec-asked-twice.ts).
+  names: ReadonlyMap<string, string>;
   // The set of the build, without the accepted suggestions.
   built: QuestionSet;
   // True when a section failed or did not run, also when the person gave a reason not to build it.
@@ -108,9 +111,10 @@ type Props = {
   onLook: () => void;
 };
 
-export function SpecSuggestions({ suggest = NO_CALL, built, isPart, suggested, set, sections, off, canLook, onAccept, onUndo, onLook }: Props) {
+export function SpecSuggestions({ suggest = NO_CALL, names, built, isPart, suggested, set, sections, off, canLook, onAccept, onUndo, onLook }: Props) {
   const id = useId();
-  const { suggestions, accepted, missing, dropped, droppedNotes, notes, seen } = suggest;
+  const { suggestions, accepted, missing, dropped, droppedNotes, seen } = suggest;
+  const notes = notesOfKept(suggest.notes, names);
   const isNew = useMemo(() => isCurrent(suggest, built), [suggest, built]);
   const failed = useMemo(() => (isLastRun(suggest, built) ? failedParts(suggest) : []), [suggest, built]);
   const like = useMemo(() => likeFinder(set), [set]);

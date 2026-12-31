@@ -1,0 +1,101 @@
+// @vitest-environment jsdom
+import { StrictMode } from "react";
+import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, expect, it, vi } from "vitest";
+import { buildJobs, noHandOver } from "../../../test/build-hand-over";
+import { json } from "../../../test/fake-fetch";
+import { importWithNoRules } from "../../../test/no-rules";
+import { given, replyFor } from "../../../test/rule-match";
+import { test } from "../../../test/rule-result";
+import { addQuestion, REPLIES, sectionReply, SPEC, specAct } from "../../../test/spec-build";
+import type { RulesInput } from "../../domain/build/rules/match-reply";
+import { BuildPanel } from "./BuildPanel";
+import { STEP_TEXT } from "./HandOverStep";
+import { RULES_TEXT } from "./rules-review-text";
+import { ASKED_TWICE_TEXT } from "./SpecAskedTwice";
+import { SPEC_BUILD_TEXT } from "./SpecBuild";
+import { SPEC_PLAN_TEXT } from "./SpecPlan";
+import { CORRECTION_TEXT } from "./SpecCorrection";
+
+// The questions that two sections built, in the build panel (slice 11). Synthetic values only.
+
+configure({ asyncUtilTimeout: 4000 });
+afterEach(cleanup);
+
+const TEXT = "Does the site keep any geese?";
+const twice = (title: string) => {
+  const reply = REPLIES[title]!;
+  const fields = { text: TEXT, controlType: "YesNo" };
+  return title.startsWith("1.") ? { ...reply, operations: [...reply.operations, addQuestion("Page1", "GeeseYN", fields)] } : title.startsWith("2.") ? { ...reply, operations: [...reply.operations, addQuestion("PagePremises", "HasGeeseYN", fields)] } : reply;
+};
+const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
+const list = () => within(screen.getByRole("region", { name: ASKED_TWICE_TEXT.title }));
+
+async function build(sectionOf: (title: string) => object = twice) {
+  const quote = "Refer a property over 100 years old";
+  const api = specAct({
+    section: (body) => sectionReply(sectionOf(body.section.title)),
+    rules: (body) => json(200, { reply: replyFor((body as unknown as RulesInput).units, { "Ask each property": [given(quote, { anyOf: [[test("GeeseYN", "is", "Yes")]], reason: quote, authorityLevel: 5 })] }), model: "synth-model", durationMs: 1, issues: [] }),
+  });
+  render(<StrictMode><BuildPanel handOver={noHandOver()} jobs={buildJobs(api.fetch)} onSessionEnded={vi.fn()} onActivity={vi.fn()} /></StrictMode>);
+  fireEvent.change(screen.getByLabelText("Source specification"), { target: { files: [new File([SPEC], "synth.txt")] } });
+  fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.make }));
+  fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm }));
+  await waitFor(() => expect(screen.getByRole("status", { name: SPEC_BUILD_TEXT.statusLabel }).textContent).toContain(SPEC_BUILD_TEXT.done));
+  await waitFor(() => expect(button(RULES_TEXT.start).disabled).toBe(false));
+  return api;
+}
+
+it("says which question stays, sends only that one to the rules, and does not list the pair again", async () => {
+  const api = await build();
+  expect(list().getByText(new RegExp(`Assist kept the one on page "Client Details"`))).toBeTruthy();
+  expect(screen.queryByRole("list", { name: CORRECTION_TEXT.unsure })?.textContent ?? "").not.toContain(TEXT);
+  fireEvent.click(button(RULES_TEXT.start));
+  await waitFor(() => expect(api.bodies("build-rules")).toHaveLength(1));
+  const sent = JSON.stringify(api.bodies("build-rules")[0]);
+  expect([sent.includes('"GeeseYN"'), sent.includes('"HasGeeseYN"')]).toEqual([true, false]);
+});
+
+it("changes the question at once before the reading, and asks first after it", async () => {
+  await build();
+  fireEvent.click(button('Keep the one on page "Premises"'));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(list().getByText(/You kept the one on page "Premises"/)).toBeTruthy();
+  fireEvent.click(button('Keep the one on page "Client Details"'));
+  fireEvent.click(button(RULES_TEXT.start));
+  await waitFor(() => expect(screen.queryByRole("button", { name: RULES_TEXT.stop })).toBeNull());
+  await screen.findByRole("group", { name: RULES_TEXT.counts });
+  const rules = () => screen.getByRole("status", { name: RULES_TEXT.statusLabel }).textContent;
+  const before = rules();
+  fireEvent.click(button(ASKED_TWICE_TEXT.keepBoth));
+  expect(screen.getByRole("alertdialog").textContent).toMatch(/Assist read the rules with the other question/);
+  fireEvent.click(button("Stay here"));
+  expect(list().getByText(/You kept the one on page "Client Details"/)).toBeTruthy();
+  fireEvent.click(button('Keep the one on page "Premises"'));
+  fireEvent.click(button("Yes, change the question"));
+  expect(list().getByText(/You kept the one on page "Premises"/)).toBeTruthy();
+  // The rule names the question that went, and the person can read it again.
+  await screen.findByRole("heading", { name: new RegExp(RULES_TEXT.groups.broken) });
+  expect(screen.getAllByRole("button", { name: new RegExp(RULES_TEXT.readAgain) }).length).toBeGreaterThan(0);
+  fireEvent.click(button('Keep the one on page "Client Details"'));
+  fireEvent.click(button("Yes, change the question"));
+  await waitFor(() => expect(rules()).toBe(before));
+});
+
+it("asks when the conditions differ, counts it as a decision, and does not block the import", async () => {
+  await build((title) => {
+    const reply = twice(title);
+    if (!title.startsWith("2.")) return reply;
+    const yard = addQuestion("PagePremises", "HasYardYN", { text: "Is there a yard?", controlType: "YesNo" });
+    return { ...reply, operations: [...reply.operations, yard], conditions: [{ show: ["HasGeeseYN"], question: "HasYardYN", test: "is", answers: ["Yes"] }] };
+  });
+  expect(list().getByText(/They do not show at the same time/)).toBeTruthy();
+  expect(list().getByText(/The one on page "Client Details": .* always shows\./)).toBeTruthy();
+  expect(list().getByText(/The one on page "Premises": .* shows when "Is there a yard\?" is Yes\./)).toBeTruthy();
+  const decide = () => screen.queryByRole("button", { name: CORRECTION_TEXT.toDecide(1) });
+  expect(decide()).not.toBeNull();
+  importWithNoRules();
+  await waitFor(() => expect(button(STEP_TEXT.import).disabled).toBe(false));
+  fireEvent.click(button(ASKED_TWICE_TEXT.keepBoth));
+  expect(decide()).toBeNull();
+});

@@ -1,6 +1,7 @@
 import { useId, useMemo, useRef, useState, type FormEvent } from "react";
 import { compareBuild, matchesOf, unlistedAnswers, type SectionComparison, type Unsure } from "../../domain/build/spec-compare";
 import { faultId, type CorrectionChange, type FieldView, type NotKept, type Refused } from "../../domain/build/spec-correct";
+import type { TwiceGroup } from "../../domain/build/spec-asked-twice";
 import type { GivenText } from "../../domain/build/spec-given-text";
 import { MAX_ROUNDS, isToDecide, openFaults, type CorrectionState, type OpenCause } from "../../domain/build/spec-correct-loop";
 import { typeWords, withoutNames } from "../../domain/build/spec-fault-words";
@@ -315,12 +316,13 @@ function notUsedTexts(notKept: NotKept | null, refused: readonly Refused[], text
 
 const NO_PARTS: PartsNotChecked = { decide: [], compare: [], optional: [], policyCovers: [], besideTable: [], unclear: [], unclearGiven: [], kept: [], notUsed: [], notUsedClosed: [], notSaid: [], counts: { decide: 0, compare: 0 } };
 
-type Props = { corrections: CorrectionState; sections: readonly SpecSection[]; off: boolean; canCorrectAgain: boolean; onCorrectAgain: () => void; canReadAgain: boolean; onReadAgain: () => void; onAddOptions: AddOptions };
+// twice: the questions that two sections built. They have their own list (SpecAskedTwice.tsx).
+type Props = { corrections: CorrectionState; sections: readonly SpecSection[]; twice?: readonly TwiceGroup[]; off: boolean; canCorrectAgain: boolean; onCorrectAgain: () => void; canReadAgain: boolean; onReadAgain: () => void; onAddOptions: AddOptions };
 
 // Adds the options to the question with this form name, or gives why SchemeServe does not take them.
 type AddOptions = (name: string, question: string, options: string[]) => NotKept | null;
 
-export function SpecCorrection({ corrections, sections, off, canCorrectAgain, onCorrectAgain, canReadAgain, onReadAgain, onAddOptions }: Props) {
+export function SpecCorrection({ corrections, sections, twice = [], off, canCorrectAgain, onCorrectAgain, canReadAgain, onReadAgain, onAddOptions }: Props) {
   const id = useId();
   const { texts: givenTexts, required, moves, notMoved, stayed, given, changes, problems, build, checklist } = corrections;
   const faults = useMemo(() => openFaults(corrections), [corrections]);
@@ -346,7 +348,9 @@ export function SpecCorrection({ corrections, sections, off, canCorrectAgain, on
   const hasMoved = new Set(moves.map(({ name }) => name));
   // "Changed by Assist" has a line for a question that code moved.
   const isSaid = (one: Unsure) => placeOnly(one) !== null && hasMoved.has(one.built[0]!.name);
-  const unsure = compared.flatMap(({ sectionId, unsure: list }) => list.filter((item) => !isSaid(item)).map((item) => lineOf(unsureText(item, models.get(sectionId), placeOnly(item)) + from(sectionId), sectionId, item.item === null ? item.built.map(({ name }) => name) : [item.item.id], item.item?.text ?? ofAll(item.built.map(({ text }) => text)))));
+  const twiceNames = twice.map(({ questions }) => new Set(questions.flatMap(({ copies }) => copies.map(({ name }) => name))));
+  const isTwice = ({ built }: Unsure) => built.length > 1 && twiceNames.some((names) => built.every(({ name }) => names.has(name)));
+  const unsure = compared.flatMap(({ sectionId, unsure: list }) => list.filter((item) => !isSaid(item) && !isTwice(item)).map((item) => lineOf(unsureText(item, models.get(sectionId), placeOnly(item)) + from(sectionId), sectionId, item.item === null ? item.built.map(({ name }) => name) : [item.item.id], item.item?.text ?? ofAll(item.built.map(({ text }) => text)))));
   const refused = refusedReads(checklist);
   const refusedQuestions = refused.flatMap(({ sectionId, questions }) => questions.map((text) => text + from(sectionId)));
   const refusedParts = refused.reduce((sum, one) => sum + one.parts, 0);
