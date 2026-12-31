@@ -7,6 +7,7 @@ import { isNumberControl } from "../ingest/check-mapping";
 import { DATE_TYPES, type ControlType } from "../question-set/control-types";
 import type { Rule } from "../question-set/types";
 import { hasRealContact, hasRealEmail, isMadeUpEmail, madeUpCompany, madeUpPerson, madeUpPlace, SORT_CODES, TITLES } from "./people";
+import { passwords } from "./passwords";
 import { between, seededRandom, shuffled, type Random } from "./scenario";
 
 // One valid value for one answer name of a question. Code makes candidates for the type, and keeps the first one that
@@ -22,7 +23,6 @@ export const UNFILLED_TEXT = {
   "rule-not-read": "A validator of the question reads data that Assist cannot check.",
   "date-range": "The date limits of the question leave no date.",
   file: "The question needs a file.",
-  password: "Assist does not make a password.",
   "outside-service": "The answer comes from a service outside the question set.",
   "set-by-scheme": "The person cannot change the question, and it has no default.",
   "bad-default": "The person cannot change the question, and its default is not valid.",
@@ -44,7 +44,6 @@ export const NO_ANSWER_TYPES: readonly ControlType[] = ["Title", "SmallTitle", "
 
 const NOT_FILLED: Readonly<Partial<Record<ControlType, UnfilledReason>>> = {
   FileUpload: "file",
-  "Client.EmailAndPassword": "password",
   ePostcode_Address_Lookup: "outside-service",
   DvlaLookup: "outside-service",
   DataLookupCascade: "outside-service",
@@ -425,6 +424,8 @@ function partCandidates(random: Random, part: string, request: ValueRequest, con
       return { values: [person.surname] };
     case "Email":
       return { values: [person.email] };
+    case "Password":
+      return { values: passwords(random) };
     case "AddressLine1":
       return { values: [place.line1] };
     case "AddressLine2":

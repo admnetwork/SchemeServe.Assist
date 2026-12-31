@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } fr
 import { NO_INSURER_REASON } from "../../domain/rule-test/run";
 import { RECORD_TYPE } from "../../domain/synthetic/case";
 import { MAX_SETS, outcomeName, requestProblem, type GeneratorData, type MadeSet, type SetRequest } from "../../domain/synthetic/make-sets";
-import { blockerText, countText, firedRules, FIXED_NOTE_TEXT, MADE_UP, NOT_SURE_TEXT, openRules, READING_TEXT, reasonsOf, ruleText, STATE_TEXT, STOP_TEXT, VERDICT_TEXT, verdictCounts } from "../../domain/synthetic/outcome-words";
+import { blockerText, countText, firedRules, FIXED_NOTE_TEXT, MADE_UP, NOT_SURE_TEXT, openRules, READING_TEXT, reasonsOf, ruleText, shownAnswers, STATE_TEXT, STOP_TEXT, VERDICT_TEXT, verdictCounts } from "../../domain/synthetic/outcome-words";
 import type { ScenarioOutcome } from "../../domain/synthetic/scenario";
 import type { QuoteType } from "../../domain/ingest/set-behaviour";
 import type { EnvironmentName } from "../../domain/environments";
@@ -445,12 +445,12 @@ function SetView({ set, data, presentation }: { set: MadeSet; data: GeneratorDat
               </tr>
             </thead>
             <tbody>
-              {answers.answers.map(({ questionName, value }) => (
-                <tr key={questionName}>
+              {shownAnswers(answers, data.set).map(({ name, text }) => (
+                <tr key={name}>
                   <td>
-                    <code>{questionName}</code>
+                    <code>{name}</code>
                   </td>
-                  <td>{value === "" ? "(empty)" : value}</td>
+                  <td>{text}</td>
                 </tr>
               ))}
             </tbody>

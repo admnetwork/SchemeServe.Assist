@@ -72,7 +72,9 @@ export function submissionPlan(data: Pick<GeneratorData, "set" | "rules" | "look
   // The question and the part of each answer name with no row.
   const known = new Map<string, { scoped: ScopedQuestion; part: string | null }>();
   for (const scoped of scope.questions) {
-    for (const suffix of compositeSuffixes(scoped.controlType)) known.set(upper(`${scoped.name}_${suffix}`), { scoped, part: suffix });
+    // Core gives no part names for this type (control-types.ts), and the check of Core reads these two.
+    const isEmail = parseControlType(scoped.controlType) === "Client.EmailAndPassword";
+    for (const suffix of isEmail ? ["Email", "ConfirmEmail"] : compositeSuffixes(scoped.controlType)) known.set(upper(`${scoped.name}_${suffix}`), { scoped, part: suffix });
     known.set(upper(scoped.name), { scoped, part: null });
   }
   const options = choiceOptionsOf(data.set, data.lookups);

@@ -1,12 +1,22 @@
+import type { QuestionSet } from "../question-set/types";
 import type { Rule, RuleCondition } from "../rules/types";
 import { conditionRaw, conditionWords, ruleSummary, wordsText, type QuestionTexts } from "../rules/words";
 import type { FixedNote, GeneratedAnswers, Verdict } from "./answers";
 import type { Blocker, OutcomeResult, OutcomeState, OutcomeStop, Unread } from "./outcome";
+import { passwordNames } from "./passwords";
 import { UNFILLED_TEXT } from "./values";
 
 // The words for a made answer set. The generator panel and the chat tool use the same words.
 
 export const MADE_UP = "Made up";
+
+export const HIDDEN_PASSWORD = "Made up, hidden";
+
+// The answers of a set as the page shows them. A password never shows.
+export function shownAnswers({ answers }: Pick<GeneratedAnswers, "answers">, set: QuestionSet): { name: string; text: string }[] {
+  const isPassword = passwordNames(set);
+  return answers.map(({ questionName, value }) => ({ name: questionName, text: value === "" ? "(empty)" : isPassword(questionName) ? HIDDEN_PASSWORD : value }));
+}
 
 export const VERDICT_TEXT: Readonly<Record<Verdict, { label: string; text: string }>> = {
   valid: { label: "Valid", text: "The answers pass each check of the question set that Assist knows." },
