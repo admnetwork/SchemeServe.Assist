@@ -90,7 +90,7 @@ it("blocks the Confirm of a scheme edit while Assist continues the write of anot
   press("Send");
   await panel().findByRole("heading", { name: `Proposal 3: ${REQUEST}` });
   expect(confirmButton().disabled).toBe(true);
-  expect(panel().getByText("A write of this scheme did not finish. Continue it or dismiss it before a new write.")).toBeTruthy();
+  expect(panel().getByText("Assist continues a write that did not finish. Wait until it ends.")).toBeTruthy();
   fireEvent.click(confirmButton());
   expect(api.writes()).toEqual([patch]);
 

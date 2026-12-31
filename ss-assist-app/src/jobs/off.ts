@@ -58,6 +58,7 @@ export const OFF_TEXT = {
   editReload: "Load the scheme again before a new save.",
   editOlderBase: "This proposal starts from an earlier load of the scheme. Send the request again.",
   writeWaits: "A write of this scheme did not finish. Continue it or dismiss it before a new write.",
+  writeContinues: "Assist continues a write that did not finish. Wait until it ends.",
   notesUndecided: "Decide about the notes first.",
   noteSaves: "Assist saves a note now. Wait for the result.",
   endorsementTyped: "A form has text that you did not use. Use it, or press Cancel in the form.",
@@ -232,7 +233,9 @@ export function editConfirmOffReason(facts: EditConfirmFacts & Facts<"bulkChecki
   if (!facts.canApply) return undefined;
   if (facts.retired) return OFF_TEXT.editReload;
   if (!facts.current) return OFF_TEXT.editOlderBase;
-  if (facts.writeWaits || facts.resuming) return OFF_TEXT.writeWaits;
+  // The write that continues can be of another scheme, which the person cannot continue or dismiss here.
+  if (facts.resuming) return OFF_TEXT.writeContinues;
+  if (facts.writeWaits) return OFF_TEXT.writeWaits;
   if (facts.notesUndecided) return OFF_TEXT.notesUndecided;
   return facts.movesNotes && facts.noteSaving ? OFF_TEXT.noteSaves : undefined;
 }

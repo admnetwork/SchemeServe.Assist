@@ -192,6 +192,7 @@ describe("the Confirm of a status change", () => {
 describe("the Confirm of a scheme edit", () => {
   const READY = { bulkChecking: false, confirming: false, canApply: true, retired: false, current: true, writeWaits: false, resuming: false, notesUndecided: false, movesNotes: false, noteSaving: false };
   const BLOCKED = "A write of this scheme did not finish. Continue it or dismiss it before a new write.";
+  const CONTINUES = "Assist continues a write that did not finish. Wait until it ends.";
   // Each reason, in the order in which the first one counts.
   const REASONS: [string, Partial<typeof READY>, string | undefined][] = [
     ["a check of answer sets runs", { bulkChecking: true }, "Assist checks answer sets with SchemeServe now. Wait until the check ends, or stop it."],
@@ -199,8 +200,8 @@ describe("the Confirm of a scheme edit", () => {
     ["the proposal has nothing to apply, so it has its own reason", { canApply: false }, undefined],
     ["an unclear save retired the base", { retired: true }, "Load the scheme again before a new save."],
     ["the proposal starts from an older base", { current: false }, "This proposal starts from an earlier load of the scheme. Send the request again."],
+    ["Assist continues a write of this or another scheme", { resuming: true }, CONTINUES],
     ["a write of the scheme did not finish", { writeWaits: true }, BLOCKED],
-    ["Assist continues that write", { resuming: true }, BLOCKED],
     ["the notes need a decision", { notesUndecided: true }, "Decide about the notes first."],
     ["a note saves, and the proposal moves the notes", { movesNotes: true, noteSaving: true }, "Assist saves a note now. Wait for the result."],
   ];
