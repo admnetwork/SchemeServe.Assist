@@ -252,7 +252,10 @@ export function askedTwice(input: Input): AskedTwice {
   const names = new Map<string, string>();
   const required = new Set<string>();
 
-  const groups = groupsOf(set, classes).map((group): TwiceGroup => {
+  // Each question that goes, with all the questions that a choice put in its place.
+  const placed = new Map<string, Set<string>>();
+
+  const groupView = (group: Class[]): TwiceGroup => {
     const copies = group.flatMap((one) => one.copies);
     const inGroup = new Set(copies.map(({ built }) => built.name));
     const keptOf = ({ copies: all }: Class, sectionId: string) => all.find((one) => one.sectionId === sectionId) ?? all[0]!;
@@ -285,7 +288,11 @@ export function askedTwice(input: Input): AskedTwice {
       for (const one of group) {
         const stays = keptOf(one, kept).built.name;
         if (one.copies.some(({ built }) => built.field.required)) required.add(stays);
-        for (const { built } of one.copies) if (built.name !== stays) names.set(built.name, stays);
+        for (const { built } of one.copies) {
+          if (built.name === stays) continue;
+          names.set(built.name, stays);
+          placed.set(built.name, (placed.get(built.name) ?? new Set()).add(stays));
+        }
       }
     }
     return {
@@ -300,9 +307,25 @@ export function askedTwice(input: Input): AskedTwice {
         copies: one.copies.map((copy) => ({ sectionId: copy.sectionId, name: copy.built.name, text: copy.built.text, shows: showsOf(copy), words: wordsOf(copy, from) })),
       })),
     };
-  });
+  };
+  const groups = groupsOf(set, classes).map(groupView);
   // A question can be in a near pair and in a class with one text. The one that stays in the first can then go in the second.
   const lastOf = (name: string): string => (names.has(name) ? lastOf(names.get(name)!) : name);
+  // Two choices about one question can also leave two questions for its fact. These two then get a line of their own, until one or both stay by a choice.
+  const copyOf = new Map(classes.flatMap(({ copies }) => copies.map((copy) => [copy.built.name, copy] as const)));
+  const shown = new Set<string>();
+  const leftPair = (): Class | undefined => {
+    for (const stays of placed.values()) {
+      const left = [...new Set([...stays].map(lastOf))].map((name) => copyOf.get(name)!).sort((a, b) => sections.findIndex(({ id }) => id === a.sectionId) - sections.findIndex(({ id }) => id === b.sectionId));
+      const key = JSON.stringify(["left", ...left.map(({ built }) => built.name)]);
+      // One section that asks two questions saw both.
+      if (new Set(left.map(({ sectionId }) => sectionId)).size < 2 || shown.has(key)) continue;
+      shown.add(key);
+      return { key, copies: left.filter((one, index) => left.findIndex(({ sectionId }) => sectionId === one.sectionId) === index) };
+    }
+    return undefined;
+  };
+  for (let left = leftPair(); left !== undefined; left = leftPair()) groups.push(groupView([left]));
   for (const [gone, kept] of names) names.set(gone, lastOf(kept));
   for (const name of [...required]) required.add(lastOf(name));
   return { set: names.size === 0 ? set : withoutQuestions(set, names, required), groups, names };

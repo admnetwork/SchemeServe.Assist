@@ -217,6 +217,17 @@ describe("a sum insured from the specification", () => {
     expect(seen.notes).toContain(decisionQuestionsText.requiredOfSeen(['"SaddleValue"']));
   });
 
+  // The page has the question of the cover too, so its condition does not stop the condition of the cover. The rule does.
+  it("says that each client who sees the sum must answer it when only its page has a condition", () => {
+    const onPage: Change = (set) => {
+      const { targetQuestion: _target, ...trigger } = condition("SaddleValue", "ClaimsYN")(set).questionPages[0]!.questionTriggers[0]!;
+      return { ...set, pageTriggers: [...set.pageTriggers, { ...trigger, pageName: set.questionPages[0]!.questionPageId } as never] };
+    };
+    const made = run({ change: onPage, choices: { [ofBuild("SaddleValue")]: "required" }, rules: [ruleOf("decline", [[high]])] });
+    expect(made.line("SaddleValue")).toMatchObject({ state: "required", mustAnswer: "seen" });
+    expect(made.notes).toContain(decisionQuestionsText.requiredOfSeen(['"SaddleValue"']));
+  });
+
   it("says that a total counts only the items with the cover, when the rule tests the cover too", () => {
     const inRow = { measure: "answer" as const, question: "Yard", column: "StableYN", operator: "Equal_To" as const, testValue: "Yes" };
     const total = { measure: "total" as const, question: "Yard", column: "StableSI", operator: "Greater_Than" as const, testValue: "900000" };
