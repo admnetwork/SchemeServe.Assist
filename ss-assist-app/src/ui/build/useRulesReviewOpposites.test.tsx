@@ -8,6 +8,8 @@ import { open, pressIn, row, status } from "../../../test/rules-review-view";
 import type { OppositeInput } from "../../domain/build/rules/opposite-reply";
 import { RULES_HAND_OVER_TEXT } from "../../domain/build/rules/hand-over-rules";
 import type { SpecResult } from "../../domain/build/spec-result";
+import { TWICE_NONE } from "../../domain/build/spec-asked-twice";
+import { specChecklist } from "../../domain/build/spec-checklist";
 import { specSections } from "../../domain/build/spec-sections";
 import { SpecRules, useHandedOver, useRulesActivity, useSpecRules } from "./SpecRules";
 import type { SpecBuildState } from "./useSpecBuild";
@@ -54,7 +56,7 @@ it("tells the import that the check runs or failed, and never blocks it", async 
     const body = JSON.parse(String(init.body)) as { task: string; units: { id: string; text: string }[] };
     return body.task === "build-opposites" ? check : json(200, { reply: replyFor(body.units, { "- Decline a": [decline(VET, "VetYN")] }), model: "synth-model", durationMs: 1, issues: [] });
   });
-  const spec = { sections: specSections(listSpec(WELCOME, VET)), build: { pages: [{ sections: [{ state: "built" }] }] }, corrections: {}, canGoOn: false, accept: vi.fn() } as unknown as SpecBuildState;
+  const spec = { sections: specSections(listSpec(WELCOME, VET)), build: { pages: [{ sections: [{ state: "built" }] }] }, corrections: { checklist: specChecklist([]), build: { set: reviewSet(), pages: [] } }, askedTwice: TWICE_NONE, canGoOn: false, accept: vi.fn() } as unknown as SpecBuildState;
   const set = reviewSet();
   const result = { build: { set, lookups: [] }, suggested: { added: [], notAdded: [] } } as unknown as SpecResult;
   const calls = { send: api.fetch, onSessionEnded: vi.fn() };
@@ -81,7 +83,7 @@ it("says that the scheme already has the rule when the reply comes after the imp
     const body = JSON.parse(String(init.body)) as { task: string; units: { id: string; text: string }[] };
     return body.task === "build-opposites" ? check : json(200, { reply: replyFor(body.units, { "- Decline a": [decline(VET, "VetYN")] }), model: "synth-model", durationMs: 1, issues: [] });
   });
-  const spec = { sections: specSections(listSpec(WELCOME, VET)), build: { pages: [{ sections: [{ state: "built" }] }] }, corrections: {}, canGoOn: false, accept: vi.fn() } as unknown as SpecBuildState;
+  const spec = { sections: specSections(listSpec(WELCOME, VET)), build: { pages: [{ sections: [{ state: "built" }] }] }, corrections: { checklist: specChecklist([]), build: { set: reviewSet(), pages: [] } }, askedTwice: TWICE_NONE, canGoOn: false, accept: vi.fn() } as unknown as SpecBuildState;
   const result = { build: { set: reviewSet(), lookups: [] }, suggested: { added: [], notAdded: [] } } as unknown as SpecResult;
   const calls = { send: api.fetch, onSessionEnded: vi.fn() };
   let scheme: { id: number; name: string } | undefined;

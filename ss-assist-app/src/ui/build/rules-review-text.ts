@@ -104,6 +104,8 @@ export const RULES_TEXT = {
   reason: (reason: string) => `Reason on the case: ${reason}`,
   warningText: (text: string) => `Text of the warning: ${text}`,
   notTested: "No question of the build tests this:",
+  // The person named a question of the build for the rule, and the next reading did not use it.
+  stillUntested: (question: string) => `Assist read the text again with the question "${question}" of the build. The rule still has a part that no question tests. Assist gives the reason. You can still add a question, or leave the rule out.`,
   remark: "A remark about this text, and not a part of the rule:",
   // A text that gives no action, at a rule of another text that gives one.
   actionElsewhere: "Another text of this rule gives the action. About this text:",

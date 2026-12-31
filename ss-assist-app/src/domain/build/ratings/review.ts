@@ -1,12 +1,15 @@
+import { addedToAsk } from "./added-loadings";
+import { leftOutNote, minimumNote } from "./example-notes";
 import type { QuestionSet } from "../../question-set/types";
 import { chargesWithNoPrice, noBasePrice, openCharges } from "./no-base-price";
 import { sumsToAsk } from "./slice-sums";
 import { inEachCase, ratesToCome } from "./to-come";
-import type { NoPriceView, SpecReferrals } from "../rules/no-price-rules";
+import { noPriceReferrals, type NoPriceView, type SpecReferrals } from "../rules/no-price-rules";
 import { amountOf, eachCaseRefers, hasCover, unpricedViews, type UnpricedCover } from "./unpriced";
 import { referCells, type ReferCellView } from "../rules/refer-cells";
 import { emptyNumbers } from "./empty-number";
 import { buildRating, type BuildRatingResult } from "./build-rating";
+import { absentCharges } from "./absent-charges";
 import { inUse } from "./choice";
 import { checkItems, type ItemFault, type OpenDecision } from "./check-items";
 import { priceDifferences } from "./compare-prices";
@@ -15,10 +18,12 @@ import { caseForCell, exampleCases, type ExampleCase } from "./example-cases";
 import { expectedPrice } from "./expected-price";
 import { TAX_ID } from "./item-id";
 import { leftLine, withoutTested } from "./left-texts";
+import { withoutIdleWords } from "./no-price-texts";
 import type { CellState, Cover, NotBuilt, RatingItem, RatingSpec } from "./items";
 import { afterRenewalView, otherViews, type OtherView } from "./other-prices";
 import { prepareSet, type PreparedSet } from "./prepare-set";
 import { priceState } from "./price-state";
+import { coverNeeds } from "./priced-questions";
 import { isUplift, itemsFor, QUOTE_TYPE_LIST, RECORD_TYPE, type QuoteType } from "./quote-types";
 import { priceRating } from "./price";
 import { HIGH_VALUE, LOW_VALUE, RATING_SETTINGS, type CoverChoice, type RatingSettings } from "./settings";
@@ -121,7 +126,8 @@ function pricesOf(all: RatingSpec, set: QuestionSet, settings: RatingSettings, c
   const iptRate = iptRateOf(spec) ?? EXAMPLE_IPT_RATE;
   const { rating, prepared } = ratingOf(spec, set, settings, iptRate, type);
   const none = (...reasons: string[]): PriceView => ({ kind: "unknown", text: NO_PRICE_TEXT, reasons });
-  return cases.map(({ priced }): PriceView => {
+  return cases.map((example): PriceView => {
+    const { priced } = example;
     if (!rating.ok || prepared === undefined) return none(...(rating.ok ? [] : rating.reasons));
     const expected = expectedPrice(spec, priced, { iptRate, settings, type });
     if (!expected.ok) return none(expected.reason);
@@ -131,7 +137,7 @@ function pricesOf(all: RatingSpec, set: QuestionSet, settings: RatingSettings, c
     if (kind === "none") return { kind, text: text ?? "", reasons };
     if (priceDifferences(calculated.price, expected.price).length > 0) return none(NOT_EQUAL);
     const { net, ipt, fee, total, insurerCommission } = calculated.price;
-    return { kind, text, reasons, notes, amounts: { net, ipt, fee, total, insurerCommission } };
+    return { kind, text, reasons, notes: [...notes, ...minimumNote(expected.price), ...leftOutNote(example, refersFor, hasCover)], amounts: { net, ipt, fee, total, insurerCommission } };
   });
 }
 
@@ -201,7 +207,7 @@ function cellsWithNoRule(views: readonly ReferCellView[]): OpenDecision[] {
   }));
 }
 
-const NO_RATE = "Options with no rate";
+export const NO_RATE = "Options with no rate";
 // The options and the numbers that no row gives (no-rate.ts, higher-numbers.ts). Most of them refer by default. The others get no loading.
 function optionsWithNoRate({ items }: RatingSpec): OpenDecision[] {
   const reasonsFor = (wanted: CellState["state"]) => items.flatMap(({ label, cells }) => cells.flatMap(({ state, noRate }) => (state === wanted && noRate !== undefined ? [`${label}: ${noRate}`] : [])));
@@ -221,15 +227,16 @@ const sharesToAsk = ({ items }: RatingSpec, { shareOn }: RatingSettings): OpenDe
       : [{ item: id, label, reason: `The specification does not say if the percentage of ${share.cover} is on the premium with its loadings or without them. The rating puts the amount in the premiums of ${new Intl.ListFormat("en-GB").format(covers)}.${beside}`, does: `Use the premium ${shareOn === "base" ? "without" : "with"} its loadings` }];
   });
 
-function openQuestions(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, edits: readonly RatingEdit[], noPrice: readonly NoPriceView[], cells: readonly ReferCellView[], accepted: SpecReferrals["accepted"]): Pick<RatingReview, "open" | "agreed"> {
+function openQuestions(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, edits: readonly RatingEdit[], noPrice: readonly NoPriceView[], cells: readonly ReferCellView[], { accepted, warnings = [] }: SpecReferrals): Pick<RatingReview, "open" | "agreed"> {
   const undecided = spec.items.flatMap((item) =>
     item.cells.flatMap((cell, index): OpenQuestion[] => (cell.state === "decision" ? [{ kind: item.basis === "tax" ? "ipt" : "cell", item: item.id, label: cell.label, reason: cell.reason, cell: index }] : [])),
   );
   // The person agreed with a list. A shorter list needs no new answer.
-  const agreementOf = ({ item, label, reason, texts }: OpenDecision) =>
-    edits.find((edit) => edit.kind === "agree" && edit.item === item && (edit.reason === reason || (texts !== undefined && texts.every((text) => edit.reason.includes(leftLine(text))))) && (edit.label ?? label) === label);
+  const agreementOf = ({ item, label, reason, texts, agreeTo = reason }: OpenDecision) =>
+    edits.find((edit) => edit.kind === "agree" && edit.item === item && (edit.reason === agreeTo || (texts !== undefined && texts.every((text) => edit.reason.includes(leftLine(text))))) && (edit.label ?? label) === label);
   const isCell = (one: OpenDecision) => undecided.some(({ item, label, reason }) => item === one.item && label === one.label && reason === one.reason);
-  const asked = [...checkItems(withoutTested(spec, set, accepted), set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...sumsToAsk(spec), ...sharesToAsk(spec, settings), ...optionsWithNoRate(spec), ...ratesToCome(spec), ...eachCaseRefers(noPrice, inEachCase(spec)), ...noBasePrice(noPrice, openCharges(spec, set)), ...leftOutOfPrice(noPrice), ...cellsWithNoRule(cells)];
+  const { spec: shown, idle } = withoutIdleWords(withoutTested(spec, set, accepted), set, [...(accepted ?? []), ...warnings], settings.textsWithPrice);
+  const asked = [...checkItems(shown, set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...sumsToAsk(spec), ...sharesToAsk(spec, settings), ...addedToAsk(spec, settings), ...optionsWithNoRate(spec), ...ratesToCome(spec), ...eachCaseRefers(noPrice, inEachCase(spec)), ...noBasePrice(noPrice, openCharges(spec, set)), ...leftOutOfPrice(noPrice), ...cellsWithNoRule(cells), ...absentCharges(spec), ...idle];
   const checks = asked.filter((one) => agreementOf(one) === undefined).map((one): OpenQuestion => ({ ...one, kind: "check" }));
   const order = { ipt: 0, cell: 1, check: 2 } as const;
   return {
@@ -301,7 +308,9 @@ export function reviewRating({ read: source, set, edits, settings, cases, rules 
   const refersFor = unpriced.filter(({ name }) => !spec.covers.some((cover) => cover.name === name) && noPrice.some(({ cover, state }) => cover === name && state !== "without" && state !== "no-rule"));
   const now = pricesOf(spec, set, settings, cases, "new-business", refersFor);
   const switches = { rules, noPrice, without: settings.cellsWithoutRule, level: settings.noPriceLevel };
-  const cells = [...referCells({ read, spec, set, ...switches }), ...emptyNumbers({ spec, set, ...switches })];
+  const refers = referCells({ read, spec, set, ...switches });
+  const referrals = [...noPriceReferrals(noPrice), ...refers.flatMap((view) => (view.state === "refers" ? [view.source] : []))];
+  const cells = [...refers, ...emptyNumbers({ spec, set, needs: coverNeeds({ spec, referCells: [] }), referrals, ...switches })];
   return {
     read,
     spec,
@@ -310,7 +319,7 @@ export function reviewRating({ read: source, set, edits, settings, cases, rules 
     rating,
     prepared,
     faults: checkItems(spec, set).faults,
-    ...openQuestions(spec, set, settings, edits, noPrice, cells, rules?.accepted),
+    ...openQuestions(spec, set, settings, edits, noPrice, cells, rules ?? {}),
     noPrice,
     referCells: cells,
     noRow: noRowsOf(spec, set, settings, iptRate),
@@ -331,7 +340,7 @@ export const specPrices = (read: RatingSpec, set: QuestionSet, cases: readonly E
 // What the other choice of a switch does to the total, on the example that it changes most.
 export type SettingEffect = { change: string; example: string } | null;
 export type CoverSetting = "loadingCovers" | "theftExposedCovers";
-export type SettingEffects = { loadings: SettingEffect; iptOnFee: SettingEffect; shareOn: SettingEffect } & Record<CoverSetting, Record<string, SettingEffect>>;
+export type SettingEffects = { loadings: SettingEffect; addAsText: SettingEffect; iptOnFee: SettingEffect; shareOn: SettingEffect } & Record<CoverSetting, Record<string, SettingEffect>>;
 
 // all has the covers of the rating. "all" leaves out the ones with a fixed price.
 export const coversOf = (choice: CoverChoice, all: readonly Cover[]): readonly string[] => (choice === "all" ? all.flatMap(({ name, sumInsured }) => (sumInsured === undefined ? [] : [name])) : choice);
@@ -355,6 +364,7 @@ export function settingEffects({ read: source, set, edits, settings, cases }: Re
   const covers = (key: CoverSetting) => Object.fromEntries(spec.covers.map(({ name }) => [name, effect({ [key]: otherCovers(settings[key], name, spec.covers) })]));
   return {
     loadings: effect({ loadings: settings.loadings === "multiply" ? "add" : "multiply" }),
+    addAsText: effect({ addAsText: !settings.addAsText }),
     shareOn: effect({ shareOn: settings.shareOn === "base" ? "loaded" : "base" }),
     iptOnFee: effect({ iptOnFee: !settings.iptOnFee }),
     loadingCovers: covers("loadingCovers"),

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FetchLike } from "../../client/auth";
-import { openReadGroups, runReadAgain, startRead, type RatingRead } from "../../domain/build/ratings/read";
+import { openReadGroups, readFromStart, runReadAgain, startRead, type RatingRead } from "../../domain/build/ratings/read";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { runRead } from "./rating-run";
@@ -26,6 +26,8 @@ export type RatingReadState = Pick<State, "read" | "work" | "stopped" | "tryingA
   goOn: () => void;
   canGoOn: boolean;
   runAgain: (groupId: string) => void;
+  // Calls each of these groups again from its start.
+  readAgain: (groupIds: readonly string[]) => void;
   stop: () => void;
 };
 
@@ -101,6 +103,13 @@ export function useRatingRead({ send, onCall, onSessionEnded, sections, set }: O
     },
     [callGroups],
   );
+  const readAgain = useCallback(
+    (groupIds: readonly string[]) => {
+      const { read } = latest.current;
+      if (read !== undefined) void callGroups(readFromStart(read, groupIds), groupIds);
+    },
+    [callGroups],
+  );
   const stop = useCallback(() => {
     if (run.current === null) return;
     abort();
@@ -109,5 +118,5 @@ export function useRatingRead({ send, onCall, onSessionEnded, sections, set }: O
 
   const { work, stopped, tryingAgain } = state;
   const canGoOn = useMemo(() => read !== undefined && work === undefined && openReadGroups(read, set).length > 0, [read, work, set]);
-  return { read, work, stopped, tryingAgain, start, goOn, canGoOn, runAgain, stop };
+  return { read, work, stopped, tryingAgain, start, goOn, canGoOn, runAgain, readAgain, stop };
 }

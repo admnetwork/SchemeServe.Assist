@@ -1,6 +1,7 @@
 import type { RatingEdits, RatingRow } from "../../jobs/build/useRatingEdits";
 import { NO_RATING } from "../../domain/build/ratings/left-texts";
-import { EXAMPLE_IPT_RATE } from "../../domain/build/ratings/review";
+import { EXAMPLE_IPT_RATE, NO_RATE } from "../../domain/build/ratings/review";
+import { AboveChoices } from "./NoRateRows";
 import { agreeText, editPlaceText, editValue, markedParts, RATING_TEXT, usesText, whenText } from "./rating-editor-words";
 
 // "Go to the problem" of a build finds each thing here that blocks the import.
@@ -90,12 +91,27 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
             </li>
           );
         })}
-        {review.open.map(({ kind, item, label, reason, cell, does, blocks, bands, sums, texts }) => {
+        {review.open.map(({ kind, item, label, reason, cell, does, blocks, bands, sums, texts, idle, agreeTo = reason }) => {
           return (
             <li key={`${kind} ${item} ${label} ${reason}`} {...(kind === "cell" || blocks ? BLOCKS : {})}>
               <span>
-                <strong>{nameOf(item, label)}</strong>: {item === NO_RATING ? RATING_TEXT.noRating : texts === undefined ? job.say(reason) : RATING_TEXT.leftTexts} {kind === "ipt" && RATING_TEXT.examplesIpt}
+                <strong>{nameOf(item, label)}</strong>: {item === NO_RATING ? RATING_TEXT.noRating : idle !== undefined ? RATING_TEXT.idleLead(idle.length) : texts === undefined ? job.say(reason) : RATING_TEXT.leftTexts} {kind === "ipt" && RATING_TEXT.examplesIpt}
               </span>
+              {item === NO_RATE && <AboveChoices job={job} />}
+              {idle && (
+                <ul className="rating-decisions__texts" aria-label={label}>
+                  {idle.map((one) => (
+                    <li key={one.key}>
+                      <span>
+                        <strong>{one.label}</strong>: "{one.text}". {job.say(one.reason)}
+                      </span>{" "}
+                      <button type="button" className="small-button" aria-label={`${RATING_TEXT.hasPrice}: ${one.text}`} onClick={() => job.setSettings({ textsWithPrice: [...job.settings.textsWithPrice, one.key] })}>
+                        {RATING_TEXT.hasPrice}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
               {texts?.some(({ isPlain }) => !isPlain) && (
                 <ul className="rating-decisions__texts" aria-label={label}>
                   {texts.filter(({ isPlain }) => !isPlain).map((one) => (
@@ -171,7 +187,7 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
                 </button>
               )}
               {kind === "check" && !bands && !sums && (
-                <button type="button" className="small-button" onClick={() => job.agree(item, reason, label)}>
+                <button type="button" className="small-button" onClick={() => job.agree(item, agreeTo, label)}>
                   {agreeText({ does }, itemOf(item)?.basis)}
                 </button>
               )}

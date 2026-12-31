@@ -3,10 +3,11 @@ import type { QuestionSet } from "../../question-set/types";
 import type { SpecUnit } from "../rules/units";
 import { specQuoteFinder } from "../spec-quote";
 import { checkItems } from "./check-items";
-import type { BandRates, Basis, Cell, Cover, Match, RatingItem, ShareOn } from "./items";
+import type { BandRates, Basis, Cell, Cover, Match, OpenWords, RatingItem, ShareOn } from "./items";
 import { questionWords, ratedQuestions, stepOf, type RatedQuestion } from "./questions";
 import type { GivenCell, GivenCover, GivenItem, GivenMatch } from "./reply";
 import { defaultOf, factOf } from "./choice";
+import { closeSmallGaps } from "./band-gaps";
 import { countedOf, OF_WHOLE, type PriceText } from "./each-thing";
 import { eachThing, sentencesOf } from "./left-over";
 import { columnHeader, hasMixedUnits } from "./price-places";
@@ -17,7 +18,9 @@ import { referUnnamed, type SpecText } from "./no-rate";
 import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
 import { SUM_OF_ALL, sumOf } from "./slice-sums";
 import { toCome } from "./to-come";
+import { asPercentages } from "./factor-words";
 import { withRowCount } from "./row-count";
+import { itemInPlace } from "./same-question";
 import { isProse, sentencesFor } from "./sentences";
 import { readBands } from "./slices";
 import { coverPhrase, hasWords, wordsOf } from "./source-words";
@@ -36,8 +39,10 @@ export type ReadItem =
 // above and before are the texts above the unit. A unit of a rate, such as "for each 1,000", can be there.
 export type PlacedUnit = SpecUnit & { above?: string[]; before?: string };
 // texts: each text of the specification outside the rules.
+// inPlace: the required question to use in place of an optional one (same-question.ts).
+// partOf: the cover of each part that code made (cover-parts.ts).
 // fixedCovers: the covers with a fixed price and no rate, in lower case (fixedCoversOf).
-export type ItemContext = { set: QuestionSet; units: ReadonlyMap<string, PlacedUnit>; covers: readonly GivenCover[]; fixedCovers?: ReadonlySet<string>; texts?: readonly SpecText[] };
+export type ItemContext = { set: QuestionSet; units: ReadonlyMap<string, PlacedUnit>; covers: readonly GivenCover[]; fixedCovers?: ReadonlySet<string>; texts?: readonly SpecText[]; inPlace?: ReadonlyMap<string, string>; partOf?: ReadonlyMap<string, string> };
 
 export const unitsOf = ({ cells, alsoFrom }: GivenItem): string[] => [...new Set([...cells.map(({ unitId }) => unitId), ...alsoFrom])];
 
@@ -89,12 +94,15 @@ function formFaults(given: GivenItem, context: ItemContext, questions: ReadonlyM
   const text = unitsOf(given).map((id) => context.units.get(id)?.text ?? "").join("\n");
   const named = [...(given.cover === null ? [] : [given.cover]), ...(given.covers ?? [])];
   const used = named.flatMap((name) => coverOf(context, name) ?? []);
+  const faults = used.map((cover) => coverFaults(cover, context));
+  // A loading stays on its good covers. The rate of the cover with the fault names the fault, and that cover then has no price.
+  const isPartOnly = given.basis === "loading" && used.some((cover, index) => faults[index]?.length === 0 && pricedCover(cover, context) !== undefined);
   return [
     ...given.alsoFrom.filter((id) => !context.units.has(id)).map((id) => `${id} is not a unit of the call.`),
     ...given.cells.flatMap((cell) => cellFaults(cell, given, context)),
     ...given.factors.flatMap(({ question }) => (question === null || questions.has(question) ? [] : [`The question set has no question ${question}.`])),
     ...named.filter((name) => coverOf(context, name) === undefined).map((name) => `The list "covers" of the reply has no cover ${name}.`),
-    ...new Set(used.flatMap((cover) => coverFaults(cover, context))),
+    ...(isPartOnly ? [] : new Set(faults.flat())),
     ...((given.target === "cover") === (given.cover !== null) ? [] : ['"cover" must have a name when the target is cover, and only then.']),
     ...(ON_COVER.includes(given.basis) && given.target !== "cover" ? [`The basis ${given.basis} needs the target cover.`] : []),
     ...(given.coverWords === null || specQuoteFinder(text)(given.coverWords) !== null ? [] : [`The text of the units does not have the words "${given.coverWords}".`]),
@@ -141,7 +149,7 @@ function plainFixed(given: GivenItem, cover: GivenCover | undefined): { given: G
   let next = given;
   if (at !== -1 && chosen !== null) {
     const isOther = ({ when }: GivenCell) => { const wanted = when[at]!.answers; return wanted !== null && !wanted.includes(chosen.answer); };
-    if (given.cells.some((cell) => isOther(cell) && !(cell.result === "no-change" || (cell.result === "number" && Number(cell.value) === 0)))) return undefined;
+    if (given.cells.some((cell) => isOther(cell) && (cell.result === "refer" || (cell.result === "number" && Number(cell.value) !== 0)))) return undefined;
     next = without({ ...given, cells: given.cells.filter((cell) => !isOther(cell)) }, (index) => index === at);
   }
   const asked = next.factors.filter(({ question }) => question !== null).length;
@@ -217,7 +225,7 @@ function cellOf({ label, when, result, value, isDiscount, alsoRefers, reason }: 
 // default of the settings applies. The model can leave the words out, so code looks for them too.
 function loadingCoversOf(given: GivenItem, units: readonly PlacedUnit[], context: ItemContext): Pick<RatingItem, "covers" | "theftExposedOnly" | "coverWords"> {
   const near = units.flatMap(({ text, header, before = "", sectionTitle }) => [text, ...header, before, sectionTitle]).map(wordsOf);
-  const names = [...(given.covers ?? []), ...(given.cover === null ? [] : [given.cover])].filter((name) => near.some((words) => hasWords(words, wordsOf(name))));
+  const names = [...(given.covers ?? []), ...(given.cover === null ? [] : [given.cover])].filter((name) => near.some((words) => hasWords(words, wordsOf(context.partOf?.get(name) ?? name))));
   const covers = names.flatMap((name) => coverOf(context, name) ?? []).filter((cover) => pricedCover(cover, context) !== undefined).map(({ name }) => name);
   if (covers.length > 0) return { covers: [...new Set(covers)] };
   const words = given.coverWords ?? units.flatMap(({ text }) => coverPhrase(text) ?? [])[0];
@@ -261,7 +269,9 @@ function shareOf(given: GivenItem, context: ItemContext, questions: ReadonlyMap<
   const text = context.units.get(cell.unitId)!.text;
   if (OWN_LIMIT.test(text)) return { reason: "The percentage has its own minimum or maximum, and Assist cannot build that yet." };
   const words = wordsOf(premiumWords(text));
-  const named = context.covers.filter((other) => other !== cover && hasWords(words, wordsOf(other.name)));
+  // A cover with parts has its premium in the parts.
+  const partsOwner = (name: string) => [...(context.partOf?.values() ?? [])].includes(name);
+  const named = context.covers.filter((other) => other !== cover && !partsOwner(other.name) && hasWords(words, wordsOf(context.partOf?.get(other.name) ?? other.name)));
   if (named.length === 0) return { reason: "The text does not name the covers whose premium the percentage uses." };
   const open = named.find((other) => pricedCover(other, context) === undefined);
   if (open !== undefined) return { reason: `${open.name} has no price, and the percentage uses its premium.` };
@@ -291,17 +301,19 @@ function choiceOf(given: GivenItem, plain: GivenItem, context: ItemContext): Pic
 }
 
 // id is the id that code made for the item.
-export function readItem(source: GivenItem, all: ItemContext, id: string): ReadItem {
+export function readItem(reply: GivenItem, all: ItemContext, id: string): ReadItem {
+  const source = itemInPlace(reply, all.inPlace ?? new Map());
   const context: ItemContext = { ...all, fixedCovers: all.fixedCovers ?? fixedCoversOf([source]) };
   const questions = ratedQuestions(context.set);
   const wrong = formFaults(source, context, questions);
-  if (wrong.length > 0) return { state: "wrong", given: source, faults: wrong };
+  if (wrong.length > 0) return { state: "wrong", given: reply, faults: wrong };
   const rows = withRowCount(source, context.set);
   const counted = countedOf(source, pricesOf(source, context), context.set, questions);
   const each = counted?.each;
-  const own = readGiven(counted?.given ?? rows.given, { each, eachAsk: counted?.asks, counted: rows.counted }, context, questions, id);
+  const factors = asPercentages(rows.given, ({ unitId }) => context.units.get(unitId));
+  const own = readGiven(counted?.given ?? factors?.given ?? rows.given, { each, eachAsk: counted?.asks, counted: rows.counted, calculated: factors?.ask === undefined ? factors?.numbers : undefined, factorAsk: factors?.ask }, context, questions, id);
   // The state keeps what the model gave.
-  return { ...own, given: source };
+  return { ...own, given: reply };
 }
 
 // What the text says about the sum of the bands, when it is a question of each property.
@@ -315,7 +327,7 @@ function sumPlace(given: GivenItem, sum: string, { set, units }: ItemContext): P
   return found === undefined ? {} : { sum: found };
 }
 
-function readGiven(given: GivenItem, { each, eachAsk, counted }: { each: string | undefined; eachAsk: string | undefined; counted: string | undefined }, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>, id: string): ReadItem {
+function readGiven(given: GivenItem, { each, eachAsk, counted, calculated, factorAsk }: { each: string | undefined; eachAsk: string | undefined; counted: string | undefined; calculated: string[] | undefined; factorAsk: OpenWords | undefined }, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>, id: string): ReadItem {
   const normal = normalRate(given, unitsOf(given).map((unitId) => context.units.get(unitId)?.text ?? ""));
   const plain = normal !== undefined ? { given: normal.given, isUnasked: false } : given.basis === "flat-premium" ? plainFixed(given, coverOf(context, given.cover ?? "")) : { given, isUnasked: false };
   if (plain === undefined) return { state: "aside", given, reasons: ["It gives a price for an answer that does not choose the cover."] };
@@ -327,13 +339,13 @@ function readGiven(given: GivenItem, { each, eachAsk, counted }: { each: string 
   if (share !== undefined && "reason" in share) return { state: "aside", given, reasons: [share.reason] };
   const basis = BASES[given.basis];
   if (reasons.length > 0 || (basis === undefined && share === undefined)) return { state: "aside", given, reasons };
-  const made: RatingItem = share !== undefined || basis === undefined ? share!.item : { ...itemOf(banded?.given ?? plain.given, basis, context, questions, id), ...(plain.isUnasked ? choiceOf(given, plain.given, context) : {}), ...(normal === undefined ? {} : { otherCases: normal.others }), ...(each === undefined ? {} : { each }), ...(eachAsk === undefined ? {} : { eachAsk }), ...(counted === undefined ? {} : { counted }), ...(banded === undefined ? {} : { bands: banded.bands }) };
+  const made: RatingItem = share !== undefined || basis === undefined ? share!.item : { ...itemOf(banded?.given ?? plain.given, basis, context, questions, id), ...(plain.isUnasked ? choiceOf(given, plain.given, context) : {}), ...(normal === undefined ? {} : { otherCases: normal.others }), ...(each === undefined ? {} : { each }), ...(eachAsk === undefined ? {} : { eachAsk }), ...(counted === undefined ? {} : { counted }), ...(calculated === undefined ? {} : { given: calculated, isFactor: true as const }), ...(factorAsk === undefined ? {} : { asks: [factorAsk] }), ...(banded === undefined ? {} : { bands: banded.bands }) };
   // The other rows of its table too, because the model can give one of them as a rule.
   const own = unitsOf(given).flatMap((unitId) => context.units.get(unitId) ?? []);
   const isOfTable = (unit: PlacedUnit) => own.some((one) => one.source === "row" && unit.source === "row" && one.sectionId === unit.sectionId && one.header.join("|") === unit.header.join("|"));
   const table = [...new Set([...own, ...[...context.units.values()].filter(isOfTable)])];
   const isOfOther = ({ covers }: SpecText) => covers.length > 0 && covers.every((name) => name !== null && given.cover !== null && !sameName(name, given.cover));
-  const item = toCome(referHigherNumbers(referUnnamed(made, table, context.set, (context.texts ?? []).filter((text) => !table.some(({ id: unit }) => unit === text.id) && !isOfOther(text))), context.set), own.map(({ text }) => text));
+  const item = toCome(referHigherNumbers(referUnnamed(closeSmallGaps(made, questions), table, context.set, (context.texts ?? []).filter((text) => !table.some(({ id: unit }) => unit === text.id) && !isOfOther(text))), context.set), own.map(({ text }) => text));
   const covers = context.covers.flatMap((cover) => pricedCover(cover, context) ?? []);
   const found = checkItems({ covers, items: [item] }, context.set).faults.filter((fault) => fault.item === id && fault.kind !== "no-rate");
   return found.length > 0 ? { state: "wrong", given, faults: found.map(({ message }) => message) } : { state: "built", given, item };

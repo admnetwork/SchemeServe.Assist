@@ -116,7 +116,7 @@ export function rowChecks(item: RatingItem, questions: readonly RatedQuestion[])
   const factor = rowFactor(item, questions);
   for (const cell of item.cells) {
     // No row gives a cell with noRate or toCome, so its text is about other answers.
-    if ((cell.state !== "built" && cell.state !== "refer") || cell.noRate !== undefined || cell.toCome) continue;
+    if ((cell.state !== "built" && cell.state !== "refer") || cell.noRate !== undefined || cell.toCome || cell.plus !== undefined) continue;
     if (cell.edited) {
       if (cell.state === "built" && Number(cell.value) === 0) found.asked.push({ label: cell.label, reason: zeroText(cell), blocks: true });
       continue;
@@ -144,9 +144,10 @@ export function coverQuestions(covers: readonly Cover[]): OpenDecision[] {
     const before = covers.slice(0, index);
     const others = covers.filter((other) => other !== cover);
     const sum = cover.sumInsured === undefined ? undefined : before.find(({ sumInsured }) => sumInsured === cover.sumInsured);
-    const same = before.find((other) => cover.selectedBy !== undefined && choice(other) === choice(cover));
+    const same = before.find((other) => cover.selectedBy !== undefined && choice(other) === choice(cover) && (cover.partOf === undefined || other.partOf !== cover.partOf));
     const used = [...(cover.sumInsured === undefined ? [] : [cover.sumInsured]), ...(cover.selectedBy === undefined ? [] : [cover.selectedBy.question])];
     return [
+      ...(cover.asks ?? []).map(({ reason, does }) => ({ ...decision(cover, reason, does), blocks: true as const })),
       ...(sum === undefined ? [] : [decision(cover, `${sum.name} and ${cover.name} have the same sum insured, ${cover.sumInsured}. Say if this is correct.`, "Use one sum insured for both")]),
       ...(same === undefined ? [] : [decision(cover, `${same.name} and ${cover.name} have the same choice, ${cover.selectedBy!.question}. Say if this is correct.`, "Use one choice for both")]),
       ...used.flatMap((question) => {

@@ -20,9 +20,10 @@ import type { TableSettingRecords } from "./spec-table";
 // The reason of the person for each section that the build leaves out, by section id.
 export type LeftOut = Readonly<Record<string, string>>;
 
+// set: the set of the build without the questions that two sections built (spec-asked-twice.ts). Absent for the set of the build.
 // accepted holds the suggestions that the person accepted (spec-suggest.ts). canGiveOptions is true when the view shows the list
 // "Faults that stay" with its form for the options.
-export type SpecInput = { sections: readonly SpecSection[]; plan: SpecPlan; build: SpecBuild; leftOut: LeftOut; accepted?: readonly Suggestion[]; canGiveOptions?: boolean };
+export type SpecInput = { sections: readonly SpecSection[]; plan: SpecPlan; build: SpecBuild; leftOut: LeftOut; accepted?: readonly Suggestion[]; set?: QuestionSet; canGiveOptions?: boolean };
 
 export type SpecResult = {
   // The set has the accepted suggestions too. The set of SpecBuild does not have them.
@@ -65,8 +66,8 @@ function recordOf(section: SectionState, leftOut: LeftOut): UnitRecord {
   return { unitId, state: "failed", reason: section.state === "failed" ? SPEC_REASON.sectionFailed : SPEC_REASON.sectionNotRun };
 }
 
-export function specResult({ sections, plan, build, leftOut, accepted = [], canGiveOptions = false }: SpecInput): SpecResult {
-  const { set, ...suggested } = withAccepted(build.set, accepted);
+export function specResult({ sections, plan, build, leftOut, accepted = [], set: from = build.set, canGiveOptions = false }: SpecInput): SpecResult {
+  const { set, ...suggested } = withAccepted(from, accepted);
   const states = build.pages.flatMap((page) => page.sections);
   const records = [...states.map((section) => recordOf(section, leftOut)), ...plan.notUsed.map(({ sectionId, reason }): UnitRecord => ({ unitId: sectionId, state: "not-built", reason }))];
   const coverage = coverageOf(sections.map(({ id }) => id), records);

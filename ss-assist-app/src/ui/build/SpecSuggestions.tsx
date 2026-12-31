@@ -1,10 +1,14 @@
 import { MAX_FAILED_CALLS } from "../../domain/build/spec-correct-loop";
 import { Fragment, useId, useMemo } from "react";
+import { notesOfKept } from "../../domain/build/spec-asked-twice";
 import { NO_CALL, isCurrent, isLastRun, likeFinder, placesOf, type DroppedSuggestion, type Suggestion, type SuggestFailure, type SuggestState, type WhyNot, type WithAccepted } from "../../domain/build/spec-suggest";
 import type { Marked } from "../../domain/build/spec-rule-text";
 import { MAX_OPTION_CHARS } from "../../domain/build/spec-texts";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import type { QuestionSet } from "../../domain/question-set/types";
+import { useLeave } from "../../jobs/useLeave";
+import { LeaveBox } from "../parts/LeaveBox";
+import { repeatQuestion } from "./repeat-question";
 import { AssistSays } from "../SchemeEditParts";
 import { plural } from "../text";
 import { Disclosure } from "./choice-parts";
@@ -91,6 +95,8 @@ function whyText({ why, same, quote }: Omit<DroppedSuggestion, "text">): string 
 type Props = {
   // Undefined before the first run.
   suggest: SuggestState | undefined;
+  // Each question that went, with the one in its place (spec-asked-twice.ts).
+  names: ReadonlyMap<string, string>;
   // The set of the build, without the accepted suggestions.
   built: QuestionSet;
   // True when a section failed or did not run, also when the person gave a reason not to build it.
@@ -108,9 +114,11 @@ type Props = {
   onLook: () => void;
 };
 
-export function SpecSuggestions({ suggest = NO_CALL, built, isPart, suggested, set, sections, off, canLook, onAccept, onUndo, onLook }: Props) {
+export function SpecSuggestions({ suggest = NO_CALL, names, built, isPart, suggested, set, sections, off, canLook, onAccept, onUndo, onLook }: Props) {
   const id = useId();
-  const { suggestions, accepted, missing, dropped, droppedNotes, notes, seen } = suggest;
+  const leaving = useLeave();
+  const { suggestions, accepted, missing, dropped, droppedNotes, seen } = suggest;
+  const notes = notesOfKept(suggest.notes, names);
   const isNew = useMemo(() => isCurrent(suggest, built), [suggest, built]);
   const failed = useMemo(() => (isLastRun(suggest, built) ? failedParts(suggest) : []), [suggest, built]);
   const like = useMemo(() => likeFinder(set), [set]);
@@ -158,7 +166,7 @@ export function SpecSuggestions({ suggest = NO_CALL, built, isPart, suggested, s
                   asked={[...new Set([...(likes.get(one.id) ?? []), ...one.near.filter((text) => isAdded(text, one.id))])]}
                   near={one.near.filter((text) => !isAdded(text, one.id))}
                   off={off}
-                  onChange={() => (isAccepted ? onUndo : onAccept)(one.id)}
+                  onChange={() => (isAccepted ? onUndo(one.id) : leaving.ask(repeatQuestion(likes.get(one.id)?.[0], one.text), () => onAccept(one.id)))}
                 />
               );
             })}
@@ -180,6 +188,7 @@ export function SpecSuggestions({ suggest = NO_CALL, built, isPart, suggested, s
       )}
       <TextList title={SUGGEST_TEXT.dropped(dropped.length)} texts={dropped.map((one) => `"${one.text}": ${whyText(one)}`)} />
       {droppedNotes > 0 && <p className="compare__note">{SUGGEST_TEXT.droppedNotes(droppedNotes)}</p>}
+      <LeaveBox leaving={leaving} />
     </section>
   );
 }

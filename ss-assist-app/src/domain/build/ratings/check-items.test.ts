@@ -192,7 +192,7 @@ describe("checkItems", () => {
   it("reads the unit from the header too, and asks the person when no text gives it", () => {
     const listed = (context?: string) => checked((spec) => void (item(spec, "listed").source = { section: "6.7", text: "| Grade II | 10 |", ...(context === undefined ? {} : { context, header: [context] }) }));
     expect(listed("Loading %").decisions.some(({ item: id, reason }) => id === "listed" && reason.includes("percentages"))).toBe(false);
-    expect(listed()).toMatchObject({ faults: [], decisions: expect.arrayContaining([{ item: "listed", label: "Listed building", reason: "The source text does not say that the numbers are percentages." }]) });
+    expect(listed()).toMatchObject({ faults: [], decisions: expect.arrayContaining([{ item: "listed", label: "Listed building", reason: expect.stringMatching(/^The source text does not say that the numbers are percentages\. The rating uses 10% of the premium\./), blocks: true, does: "Use percentages of the premium" }]) });
   });
 
   it("refuses a factor and a cover on another table than the properties", () => {

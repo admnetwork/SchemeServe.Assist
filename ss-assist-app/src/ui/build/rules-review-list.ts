@@ -137,6 +137,9 @@ export function untestedOf({ sources, question }: Row): Map<string, string> {
   }));
 }
 
+// The questions of the build that the person named for the texts of the rows.
+export const namedFor = (rows: readonly Pick<Row, "unitIds">[], named: ReadonlyMap<string, string>): string[] => [...new Set(rows.flatMap(({ unitIds }) => unitIds.flatMap((id) => named.get(id) ?? [])))];
+
 const isByLevel = ({ rule, state }: Row, { id }: ReviewSource): boolean => {
   const result = rule?.covers.find((cover) => cover.id === id)?.result;
   return state !== "left-out" && result?.kind === "refer" && result.authorityLevel === null && (rule?.levels.length ?? 0) > 0;
