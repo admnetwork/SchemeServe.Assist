@@ -238,7 +238,8 @@ Result of Task 8b:
 - Items that pairs link show one time, side by side, with one choice for each pair.
 - An item is compact: the rule in words, the question that the person must answer, the place, and the actions. The text, the reason on the case, and the points to check open on a click. A row of a table shows its cells with their headings.
 - A text with no result shows all of its words, because the person must read it.
-- A pair counts as one decision, in the status and in the leave question.
+- A pair counts as one decision, in the status and in the leave question. The status and the headings use the same count. The other counts are counts of texts, and their line says so.
+- A page plan with no build also asks before a click drops it.
 - The status says "No decision is open" only when Assist read each text. Else it gives the number of texts that Assist did not read.
 - A file or a click that drops the review asks first. `rules` in `leave.ts` holds the number of decisions. A download of the bundle does not remove this question, because the bundle does not have the rules.
 - A change or a removal of the reference scheme also asks first, because it removes the build and the review.

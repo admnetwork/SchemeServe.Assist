@@ -105,7 +105,7 @@ async function buildKennel() {
 async function readRules() {
   await press("Read the rules", proposal());
   await within(await proposal().findByRole("group", { name: "Count of the texts" })).findByText("Ready to build");
-  await screen.findByRole("list", { name: "Decisions" });
+  await screen.findByRole("list", { name: "Rules to decide" });
   // One item with its details open, for the row of a table.
   fireEvent.click(proposal().getAllByRole("button", { name: /^Open details/ })[0]!);
 }

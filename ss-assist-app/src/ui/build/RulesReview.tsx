@@ -185,7 +185,9 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
               {RULES_TEXT.brokenCount(broken)}
             </p>
           )}
-          <dl className="import-facts" role="group" aria-label={RULES_TEXT.counts}>
+          {/* The status has the number of the decisions. These are counts of texts, and two texts can need one decision. */}
+          <p className="compare__note">{RULES_TEXT.countsNote}</p>
+          <dl className="import-facts rule-counts" role="group" aria-label={RULES_TEXT.counts}>
             {(
               [
                 [RULES_TEXT.count.needsDecision, counts.needsDecision],
@@ -203,7 +205,6 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
               </div>
             ))}
           </dl>
-          <p className="compare__note">{RULES_TEXT.countsNote}</p>
           {insurers.length === 0 && <p className="compare__note">{RULES_TEXT.anyInsurerOnly}</p>}
         </>
       )}
@@ -217,7 +218,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
               {`${RULES_TEXT.stateLabel} `}
               <select aria-label={RULES_TEXT.stateLabel} value={filters.state} onChange={({ target }) => filter({ ...filters, state: target.value as StateFilter })}>
                 {STATE_FILTERS.map((state) => (
-                  <option key={state} value={state}>{`${RULES_TEXT.filters[state]} (${state === "all" ? rows.length : rows.filter((row) => row.state === state).length})`}</option>
+                  <option key={state} value={state}>{RULES_TEXT.filters[state]}</option>
                 ))}
               </select>
             </label>

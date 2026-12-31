@@ -730,6 +730,14 @@
   background: var(--subtle);
 }
 
+/* The counts of the texts, on one line when the width permits. */
+.build-steps .rule-counts {
+  display: flex;
+  flex-flow: row wrap;
+  gap: 2px 16px;
+  font-size: 13px;
+}
+
 /* The question that the person must answer for an item. */
 .rule-question {
   margin: 0;

@@ -40,9 +40,9 @@ export const RULES_TEXT = {
   unknown: (count: number) => `The model gave ${plural(count, "result", "results")} for a text that was not in the call. Assist did not use ${count === 1 ? "it" : "them"}.`,
 
   counts: "Count of the texts",
-  countsNote: "A text is one row, one list item, or one paragraph of the specification. One text can give more than one rule.",
+  countsNote: "Count of the texts. A text is one row, one list item, or one paragraph of the specification. One text can give more than one rule.",
   count: {
-    needsDecision: "Need a decision",
+    needsDecision: "Texts with an open decision",
     built: "Ready to build",
     leftOut: "Left out",
     notBuilt: "Not built",
@@ -62,7 +62,7 @@ export const RULES_TEXT = {
   allKinds: "All kinds",
   groups: {
     broken: "Rules that Assist can no longer build",
-    decisions: "Decisions",
+    decisions: "Rules to decide",
     refer: "Referrals",
     decline: "Declines",
     trigger: "Rules that add an endorsement",
@@ -70,7 +70,7 @@ export const RULES_TEXT = {
     warning: "Warnings",
     text: "Texts with no usable result",
   } satisfies Record<GroupId, string>,
-  heading: (title: string, count: number, open: number) => `${title} (${count})${open === 0 ? "" : `, ${open} open`}`,
+  heading: (title: string, count: number, open: number) => `${title} (${count})${open === 0 ? "" : `, ${plural(open, "decision", "decisions")} open`}`,
   openGroup: (title: string, isOpen: boolean) => `${isOpen ? "Close" : "Open"} the list: ${title}`,
   more: (count: number) => `Show ${count} more`,
   brokenCount: (count: number) => `Assist could build ${plural(count, "rule", "rules")} before, and cannot build ${count === 1 ? "it" : "them"} now. A change of the questions caused this. The first list below has ${count === 1 ? "it" : "them"}.`,
