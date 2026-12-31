@@ -67,18 +67,18 @@ const namesInRating = ({ tables }: Row): string[] =>
   ]);
 
 // One line for each optional question or column that a rule or a rating of the import reads. With no answer, the rule can stay quiet and the
-// price can be too low.
-export function optionalQuestionsRead(posts: readonly Post[]): string[] {
+// price can be too low. whenNeeded: the questions that show when a rule needs them, in the words of the page. They are not in the list.
+export function optionalQuestionsRead(posts: readonly Post[], whenNeeded: readonly string[] = []): string[] {
   const own = (path: string) => posts.filter((one) => one.path === path).map(({ body }) => body);
   const readers = [
     ...own("/rules/").sort((a, b) => Number(a.priority) - Number(b.priority)).map((rule) => ({ by: `rule ${String(rule.priority)}`, names: listOf(rule.conditions).flatMap(namesInCondition) })),
     ...own("/ratings/").map((rating) => ({ by: `the rating ${String(rating.recordType)}`, names: namesInRating(rating) })),
   ];
   const asked = listOf(savedSet(posts)?.questionPages).flatMap((page) => listOf(page.questions)).flatMap((one) => [
-    { name: String(one.formName), text: String(one.text), one },
-    ...listOf(one.columns).map((column) => ({ name: `${String(one.formName)}_${String(column.formName)}`, text: `${String(column.text)}, in "${String(one.text)}"`, one: column })),
+    { name: String(one.formName), text: String(one.text), onPage: words(one.text), one },
+    ...listOf(one.columns).map((column) => ({ name: `${String(one.formName)}_${String(column.formName)}`, text: `${String(column.text)}, in "${String(one.text)}"`, onPage: words(`${String(column.text)} (${String(one.text)})`), one: column })),
   ]);
-  return asked.filter(({ one }) => one.required !== true && one.controlType !== "Total").flatMap(({ name, text }) => {
+  return asked.filter(({ one, onPage }) => !whenNeeded.includes(onPage) && one.required !== true && one.controlType !== "Total").flatMap(({ name, text }) => {
     const by = [...new Set(readers.filter(({ names }) => names.includes(name)).map((reader) => reader.by))];
     return by.length === 0 ? [] : [`${text} (${name}): ${by.join(", ")}`];
   });

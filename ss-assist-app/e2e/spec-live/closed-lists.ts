@@ -1,7 +1,7 @@
 import type { PageButton } from "./page-state";
 import type { Screen } from "./steps";
 
-// Opens each closed list of the page before the run saves the text, and closes them after it, so that the next step starts with the page
+// Opens each closed page of the build, card, and list before the run saves the text, and closes them after it, so that the next step starts with the page
 // of the person. The details of one rule, the text of a section, and the previews stay closed, because there are hundreds of them and the
 // lists have the same words.
 
@@ -24,7 +24,7 @@ async function pressEach(screen: Screen, find: (buttons: readonly PageButton[]) 
 
 // Gives the names of the lists that it opened, for closeLists. Two lists can have the same name.
 export async function openLists(screen: Screen): Promise<string[]> {
-  const opened = await pressEach(screen, (buttons) => buttons.find(({ name, isToggle, isOpen }) => (isToggle && !isOpen && LIST.test(name) && !NOT_A_LIST.test(name)) || MORE.test(name)));
+  const opened = await pressEach(screen, (buttons) => buttons.find(({ name, isToggle, isOpen, isPart }) => (isToggle && !isOpen && (isPart === true || (LIST.test(name) && !NOT_A_LIST.test(name)))) || MORE.test(name)));
   return opened.filter((name) => !MORE.test(name)).map(keyOf);
 }
 

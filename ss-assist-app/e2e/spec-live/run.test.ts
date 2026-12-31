@@ -53,11 +53,17 @@ const suggestingModel: typeof pathModel = (url, init) =>
     ? sectionReply({ suggestions: [{ quotes: ["Refer a thatch roof, after a talk with the client"], question: TALK, controlType: "YesNo", options: [], table: null, page: "PageKennel", reason: "The rule needs the talk." }], notes: [] })
     : pathModel(url, init);
 
+// The check of the rules against the whole specification: no text disagrees with a rule.
+function disagree(init: RequestInit): Response | undefined {
+  const { task, rules = [] } = JSON.parse(String(init.body)) as { task: string; rules?: { id: string }[] };
+  return task === "build-opposites" ? json(200, { reply: { rules: rules.map(({ id }) => ({ id, against: [] })) } }) : undefined;
+}
+
 function appScreen(core: ReturnType<typeof specCore>, model = pathModel, text = PATH_SPEC): Screen {
   const api = fakeFetch(async (url, init) => {
     if (url.endsWith("/api/session")) return json(200, { mode: "local" });
     if (url.endsWith("/api/usage")) return new Response(null, { status: 204 });
-    if (url.endsWith("/api/act")) return model(url, init);
+    if (url.endsWith("/api/act")) return disagree(init) ?? model(url, init);
     if (!url.startsWith("http")) return json(404, {});
     const answer = await core.answer({ method: init.method ?? "GET", url, body: (init.body ?? undefined) as string | Blob | undefined, headers: Object.fromEntries(new Headers(init.headers)) });
     if (answer === undefined) throw new TypeError("The router stopped the request.");
@@ -318,6 +324,42 @@ it("types a test wording when no endorsement of the list matches the text, and t
   expect(nextMove(show(NONE, false), "first")?.words).toBe("Endorsement: 0001");
   // The pages with no such note.
   expect(nextMove(show("", false))?.words).toBe("Endorsement: 0001");
+  document.body.innerHTML = "";
+});
+
+it("keeps a rule that another text does not agree with, and names the two texts in a part of their own", () => {
+  const words = "We take boats of any age";
+  const show = (accept: string, more = "") => {
+    document.body.innerHTML = `<div data-rule="r"><span data-rule-name>Declines when the age is over 20</span><span class="mapping-pill">Needs a decision</span>
+      <p class="rule-question">Is this rule right? Another text of the specification does not agree with it. If the other text is right, leave the rule out.</p>
+      <p class="rule-question">Another text of the specification gives another outcome for the same case: “${words}”. From the section "Boats".</p>${more}
+      <ul class="rule-sources"><li><span class="rule-sources__words">“No boat over 20 years”. </span>From the section "Rules".</li></ul>
+      <button>${accept}: A</button><button>Build only this rule: A</button><button>Leave the rule out: A</button></div>`;
+    return readPage().decisions;
+  };
+  const other = '<p class="compare__note">The other text also gives a rule: “Refers when the age is over 10”. That rule stays, also when you leave out this one.</p>';
+  for (const policy of ["careful", "first"] as const) {
+    expect(nextMove(show("The rule is right"), policy)).toMatchObject({ words: "The rule is right: A", disagrees: true });
+    expect(nextMove(show("The rules are right", other), policy)).toMatchObject({ words: "The rules are right: A", disagrees: true });
+  }
+  const { entries = [] } = nextMove(show("The rules are right", other))!;
+  expect(entries).toEqual([expect.stringMatching(/^Rule: Declines when the age is over 20 <- .*“No boat over 20 years”/), `Another text of the specification gives another outcome for the same case: “${words}”. From the section "Boats".`, "The other text also gives a rule: “Refers when the age is over 10”. That rule stays, also when you leave out this one."]);
+  document.body.innerHTML = '<div class="export-row"><span class="compare__note">Assist now compares each decline and each referral with the whole specification. You can work on this page.</span></div>';
+  expect(readPage().oppositeCheck).toMatch(/^Assist now compares/);
+  document.body.innerHTML = "";
+  expect(readPage().oppositeCheck).toBeNull();
+  const notes = { "check of the rules against the whole specification": "Assist compared each decline and each referral with the whole specification.", choices: [{ kind: "item", decision: "D", choice: "The rules are right: A", disagrees: true, entries }] };
+  const report = { file: "F", ok: true, failedStep: null, builtInPage: [], leftOut: [], stillOpen: [], steps: [{ step: "make the choices", ok: true, notes }] } as unknown as Parameters<typeof overviewText>[0];
+  expect(overviewText(report, [], [])).toMatch(/RULES THAT ANOTHER TEXT OF THE SPECIFICATION DOES NOT AGREE WITH\n  Assist compared each decline .+\n  The rules are right\n    Rule: .+“No boat over 20 years”.*\n    Another text .+“We take boats of any age”.+\n    The other text also gives a rule/);
+});
+
+it("opens the form of a section with no question, and opens the pages and the cards for the text", () => {
+  const row = (form: string) => (document.body.innerHTML = `<button data-page="p" aria-expanded="false">Boats 2 questions Built</button><button class="export-card__toggle" aria-expanded="false" aria-label="Show What to check">Show</button><ul><li><span data-section="s1" data-problem="">Notes</span><button aria-expanded="false" aria-label="Do not build: Notes">Do not build</button>${form}</li></ul><button aria-expanded="false">Open the text of Notes</button>`);
+  row("");
+  expect(readPage().leftSections).toEqual([{ title: "Notes", fieldAt: null, button: expect.objectContaining({ name: "Do not build: Notes" }) }]);
+  expect(readPage().buttons.filter(({ isPart }) => isPart).map(({ name }) => name)).toEqual(["Boats 2 questions Built", "Show What to check"]);
+  row('<div><form><input aria-label="Reason not to build Notes"><button type="submit">Do not build</button></form></div>');
+  expect(readPage().leftSections).toEqual([{ title: "Notes", fieldAt: 0, button: expect.objectContaining({ name: "Do not build" }) }]);
   document.body.innerHTML = "";
 });
 
@@ -648,6 +690,21 @@ it("knows the words of the dialog and of the card about questions that can be th
   expect([ASKED_TWICE_TEXT.title, ASKED_TWICE_TEXT.keepBoth, ASKED_TWICE_TEXT.keepAll, ASKED_TWICE_TEXT.both, ASKED_TWICE_TEXT.kept("P", 2)]).toEqual(["Questions that can be the same", "Keep both", "Keep both for all", "You kept both.", "You kept the ones P."]);
 });
 
+it("shows a question only when a rule needs it, and makes it required when the page has no such choice", async () => {
+  const field = (text: string, note: string, names: string[]) => `<fieldset><legend>${text}</legend><p>${note}</p>${names.map((name) => `<label><input type="radio" name="${text}"> ${name}</label>`).join("")}</fieldset>`;
+  const [when, why] = ['Ask it only when it matters: "Level?" is Expert', 'With no answer, this decline does not start: "No guard".'];
+  document.body.innerHTML = `<section><h4>Questions that a decline, a referral, or a price uses</h4><ul></ul><h5>Questions that not each client must answer</h5><p>Choose for each question.</p>${field("Guard? (Yards)", why, [when, "Required", "Optional"])}${field("Height?", "With no answer, the case still gets a price, but without that part.", ["Required", "Optional"])}</section><button>Import as a new scheme</button><h2>Bundle of A</h2>`;
+  const { own, saved } = deps(specCore(), { ...appScreen(specCore()), toggle: async (index) => void document.querySelectorAll("input")[index]!.click() });
+  const report = await runSteps(STEPS.filter(({ name }) => name === "hand over"), { ...own, quietMs: 20 });
+  expect(report.steps[0]!.notes.choices).toEqual([
+    { kind: "setting", decision: "Guard? (Yards)", choice: when, entries: [why] },
+    { kind: "setting", decision: "Height?", choice: "Required", entries: ["With no answer, the case still gets a price, but without that part."] },
+  ]);
+  const overview = saved.get("overview.txt")!;
+  expect(overview).toContain(`WITH THE RULES THAT READ THEM\n  Guard? (Yards): ${when}\n    ${why}\n  Height?: Required\n`);
+  document.body.innerHTML = "";
+}, 60_000);
+
 it("names each optional question that a rule or a price reads", () => {
   const ask = (formName: string, more: object = {}) => ({ formName, text: `${formName}?`, controlType: "Number", ...more });
   const set = { questionPages: [{ questions: [ask("Dogs"), ask("Cats", { required: true }), ask("Birds"), ask("Net", { controlType: "Total" }), ask("Fish"), ask("Homes", { required: true, columns: [ask("Sum"), ask("Kind")] })] }] };
@@ -659,6 +716,8 @@ it("names each optional question that a rule or a price reads", () => {
     'Sum?, in "Homes?" (Homes_Sum): the rating FirstPremium',
     'Kind?, in "Homes?" (Homes_Kind): rule 2',
   ]);
+  // A question that shows when a rule needs it is not in the list.
+  expect(optionalQuestionsRead([{ path: "/questionsets/scheme/1/", body: set }, { path: "/rules/", body: rule }, { path: "/rules/", body: inTable }], ["Kind? (Homes?)"])).toEqual(["Dogs? (Dogs): rule 3"]);
 });
 
 it("asks the suggested question of a rule that declines before its group goes out", () => {
@@ -1192,7 +1251,9 @@ it("knows each button of the decisions, so a new one needs a look at the policy"
   // {text} is a choice of GROUP_TEXT.choices, the question for an amount, or the level of all the rules.
   expect(buttonTexts("ui/build/RulesReviewGroups.tsx")).toEqual(["{GROUP_TEXT.askFactsAgain}", '{GROUP_TEXT.choices["add-question"]("missing-question", new Set(own.flatMap(({ unitIds }) => unitIds)).size, rows.length)}', "{text}", "{text}", "{text}"]);
   expect(Object.keys(GROUP_TEXT).filter((name) => name.startsWith("set"))).toEqual(["setQuestion", "setLevel"]);
-  expect(buttonTexts("ui/build/RulesReviewItem.tsx")).toEqual(['(open.includes("number") ? RULES_TEXT.numberActions : RULES_TEXT.actions)[one]', "RULES_TEXT.divide", "RULES_TEXT.join", "RULES_TEXT.leaveOut", "RULES_TEXT.setBack", "accept", "{RULES_TEXT.askAgain}", "{RULES_TEXT.readAgain}", "{RULES_TEXT.takeOut}", "{text}"]);
+  // fix/rule-contradictions adds the question about another text. When it is on main, take the first form out.
+  const hasOpposites = sourceOf("ui/build/RulesReviewItem.tsx").includes("RULES_TEXT.onlyThis");
+  expect(buttonTexts("ui/build/RulesReviewItem.tsx")).toEqual(['(open.includes("number") ? RULES_TEXT.numberActions : RULES_TEXT.actions)[one]', "RULES_TEXT.divide", "RULES_TEXT.join", ...(hasOpposites ? ["RULES_TEXT.onlyThis"] : ["RULES_TEXT.leaveOut"]), "RULES_TEXT.setBack", "accept", ...(hasOpposites ? ["others.length > 0 ? RULES_TEXT.onlyOther : RULES_TEXT.leaveOut"] : []), "{RULES_TEXT.askAgain}", "{RULES_TEXT.readAgain}", "{RULES_TEXT.takeOut}", "{text}"]);
   // The policy knows the question for an amount by its name. Each other list gets its first value, or the start of the policy.
   expect(listNames("ui/build/RulesReviewItem.tsx")).toEqual(["${RULES_TEXT.endorsementLabel}: ${label}", "${RULES_TEXT.insurerLabel}: ${label}", "${RULES_TEXT.levelLabel}: ${label}", "${RULES_TEXT.measuredAtLabel}: ${label}", "${RULES_TEXT.questionLabel}: ${label}", "${name}: ${label}"]);
   expect(listNames("ui/build/RulesReviewGroups.tsx")).toEqual(["${RULES_TEXT.levelLabel}: ${words.name}"]);

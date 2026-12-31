@@ -94,9 +94,9 @@ async function press(context: StepContext, name: string | RegExp): Promise<void>
 
 // Waits for the end of a job of the page, and goes on with it when some calls failed.
 // canBePart: a job that is not complete is no failure of the run.
-async function finish(context: StepContext, { stop, goOn, isDone, canBePart = false }: { stop: string; goOn: string; isDone: (state: PageState) => boolean; canBePart?: boolean }): Promise<PageState> {
+async function finish(context: StepContext, { stop, goOn, isDone, canBePart = false }: { stop: string | RegExp; goOn: string; isDone: (state: PageState) => boolean; canBePart?: boolean }): Promise<PageState> {
   for (let times = 0; ; times += 1) {
-    const state = await waitFor(context, `the end of the job with the button "${stop}"`, (page) => buttonOf(page, stop) === undefined && (isDone(page) || canPress(page, goOn)));
+    const state = await waitFor(context, `the end of the job with the button "${String(stop)}"`, (page) => buttonOf(page, stop) === undefined && (isDone(page) || canPress(page, goOn)));
     context.note("times that the run pressed go on", times);
     if (!canPress(state, goOn)) return state;
     if (times === MOST_GO_ON && canBePart) return state;
@@ -117,9 +117,14 @@ export const NO_RATE_OPTIONS = "options that the table does not name";
 // The note of the questions that a rule or a price uses and that the page leaves optional. The run changes no switch.
 export const STAY_OPTIONAL = "questions that stay optional";
 export const EXAMPLES = "prices of the example cases";
+// The note about the check of the rules against the whole specification, in the words of the page.
+export const OPPOSITE_CHECK = "check of the rules against the whole specification";
 const pointsOf = (place: string, texts: readonly string[]) => texts.map((text) => ({ place, text }));
 
 const count = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].reduce((sum, match) => sum + Number(match[1]), 0);
+
+// The button of a call. During the build it is "Stop build".
+const STOP = /^Stop( build)?$/;
 
 const signIn: Step = {
   name: "sign in",
@@ -148,9 +153,9 @@ const makePlan: Step = {
   name: "make the page plan",
   run: async (context) => {
     await press(context, "Make the page plan");
-    const state = await waitFor(context, "the page plan", (page) => buttonOf(page, "Stop") === undefined && (canPress(page, "Confirm the plan and build") || canPress(page, "Make the plan again") || canPress(page, "Make the page plan")));
+    const state = await waitFor(context, "the page plan", (page) => buttonOf(page, STOP) === undefined && (canPress(page, "Confirm the plan and build") || canPress(page, "Make the plan again") || canPress(page, "Make the page plan")));
     if (!canPress(state, "Confirm the plan and build")) throw new Error("Assist has no page plan that it can use. The text of the page gives the reason.");
-    context.note("sections", /[\d,]+ sections?, [\d,]+ characters/.exec(state.text)?.[0] ?? "");
+    context.note("sections", state.size);
     // With no heading in the text, the model finds the sections first, in the same job.
     const byModel = state.text.includes("The model found the places where a new subject starts");
     const byCode = state.text.includes("the model gave no sections that Assist can use");
@@ -164,14 +169,18 @@ const buildPages: Step = {
   run: async (context) => {
     await press(context, "Confirm the plan and build");
     const isDone = ({ text }: PageState) => text.includes("The build ended.");
-    let state = await finish(context, { stop: "Stop", goOn: "Go on with the build", isDone: (page) => isDone(page) || page.text.includes("The build is not complete.") });
+    let state = await finish(context, { stop: STOP, goOn: "Go on with the build", isDone: (page) => isDone(page) || page.text.includes("The build is not complete.") });
     // A section with no question blocks the import until it has a reason.
     const titles: string[] = [];
     while (state.leftSections.length > 0) {
-      const [{ title, fieldAt, button }] = state.leftSections as [PageState["leftSections"][number]];
+      const [first] = state.leftSections as [PageState["leftSections"][number]];
+      const { title } = first;
       if (titles.includes(title)) throw new Error(`The section "${title}" still asks for a reason.`);
       titles.push(title);
-      await context.screen.fillAt(fieldAt, "The start-to-end run leaves it out.");
+      const formOf = (page: PageState) => page.leftSections.find((one) => one.title === title && one.fieldAt !== null);
+      if (formOf(state) === undefined) await context.screen.press(first.button);
+      const { fieldAt, button } = formOf(await waitFor(context, `the form for the reason of "${title}"`, (page) => formOf(page) !== undefined, SHORT_MS))!;
+      await context.screen.fillAt(fieldAt!, "The start-to-end run leaves it out.");
       await context.screen.press(button);
       state = await waitFor(context, `the reason of "${title}"`, (page) => !page.leftSections.some((one) => one.title === title), SHORT_MS);
     }
@@ -233,7 +242,9 @@ const RULES_JOB = { stop: "Stop the reading", goOn: "Go on with the reading" };
 // After a reading, Assist can ask for the questions that the rules still need, with one more call. The buttons that add a question are off until its end.
 async function settle(context: StepContext): Promise<void> {
   await context.pause(POLL_MS);
-  await waitFor(context, "the end of each call", (page) => buttonOf(page, "Stop") === undefined && buttonOf(page, RULES_JOB.stop) === undefined);
+  // Then it compares the rules with the whole specification, and a rule can open again. That call has no button.
+  const { oppositeCheck } = await waitFor(context, "the end of each call", (page) => buttonOf(page, STOP) === undefined && buttonOf(page, RULES_JOB.stop) === undefined && !(page.oppositeCheck ?? "").startsWith("Assist now compares"));
+  if (oppositeCheck !== null) context.note(OPPOSITE_CHECK, oppositeCheck);
 }
 
 const readRules: Step = {
@@ -308,7 +319,7 @@ export function readingLines({ decisions, builtRules }: Pick<PageState, "decisio
 
 // entries: each text that the choice is for, when one question has a list of them.
 // covers: what the page then shows as referred, when the choice removes a price of a cover: the cover, or its cells for one type of quote.
-export type Choice = { kind: string; decision: string; choice: string; losesPart?: true; entries?: string[]; covers?: string[] };
+export type Choice = { kind: string; decision: string; choice: string; losesPart?: true; disagrees?: true; entries?: string[]; covers?: string[] };
 const leavesOut = ({ choice, losesPart }: Choice) => losesPart === true || (!choice.startsWith("Use “") && /^Leave |without/i.test(choice.split(":")[0]!));
 const choicePoints = (place: string, moves: readonly Choice[]) => pointsOf(place, moves.filter(leavesOut).flatMap(({ decision, choice, entries = [decision] }) => entries.map((one) => `${one} (${choice.split(":")[0]})`)));
 
@@ -354,7 +365,7 @@ async function makeAll(context: StepContext, decisionsOf: (state: PageState) => 
     const times = (seen.get(id) ?? 0) + 1;
     seen.set(id, times);
     if (move.opens === true) opened.push(id);
-    else moves.push({ kind, decision: text, choice: move.words, ...(move.losesPart === true ? { losesPart: true } : {}), ...(entries === undefined ? {} : { entries }) });
+    else moves.push({ kind, decision: text, choice: move.words, ...(move.losesPart === true ? { losesPart: true } : {}), ...(move.disagrees === true ? { disagrees: true } : {}), ...(entries === undefined ? {} : { entries }) });
     if (times > MOVES_EACH || moves.length > MOST_MOVES) throw new Error(`The same choice has no effect: "${move.words}" for "${text}".`);
     const repeat = await makeMove(context, move, state.suggestions);
     if (repeat !== undefined) moves.splice(-1, 1, repeat);
@@ -503,10 +514,28 @@ const makeRatings: Step = {
   },
 };
 
+// Chooses for each question that not each client must answer. The first choice shows it only when a rule needs it. A price needs the answer in
+// each case, so the page then has no such choice, and the question is required.
+export const SETTING = "setting";
+async function chooseSettings(context: StepContext): Promise<Choice[]> {
+  const made: Choice[] = [];
+  for (;;) {
+    const open = (await look(context)).settings.find(({ choices }) => !choices.some(({ isOn }) => isOn));
+    if (open === undefined) return made;
+    const choice = open.choices.find(({ name }) => name.startsWith("Ask it only when it matters")) ?? open.choices.find(({ name }) => name === "Required");
+    if (choice === undefined) throw new Error(`The script does not know these choices for "${open.text}": ${open.choices.map(({ name }) => `"${name}"`).join(", ")}.`);
+    if (made.length > MOST_MOVES || made.filter(({ decision }) => decision === open.text).length >= MOVES_EACH) throw new Error(`The same choice has no effect: "${choice.name}" for "${open.text}".`);
+    await context.screen.toggle(choice.index);
+    made.push({ kind: SETTING, decision: open.text, choice: choice.name, entries: open.notes });
+  }
+}
+
 const handOver: Step = {
   name: "hand over",
   showsResult: true,
   run: async (context) => {
+    const settings = await chooseSettings(context);
+    if (settings.length > 0) context.note("choices", settings);
     const state = await look(context);
     context.note("warnings with a question on a page", count(state.text, /The warnings of the specification gave (\d+) questions?/g));
     context.note("reasons that block the import", state.blocks);

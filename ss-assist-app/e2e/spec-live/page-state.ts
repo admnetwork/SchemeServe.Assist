@@ -1,8 +1,9 @@
 // What the start-to-end run of "Build from a specification" reads from the page (steps.ts). readPage runs in the page, so it uses nothing
 // from outside itself. A button, a list, and a field have their place in the document, so that the run can use exactly that one.
 
-// isToggle: the button opens or closes a part of the page, so it is no answer. isOpen: that part is open.
-export type PageButton = { index: number; name: string; isOff: boolean; isToggle: boolean; isOpen: boolean };
+// isToggle: the button opens or closes a part of the page, so it is no answer. isOpen: that part is open. isPart: the part is a page of the
+// build or a full card.
+export type PageButton = { index: number; name: string; isOff: boolean; isToggle: boolean; isOpen: boolean; isPart?: true };
 // isOff: the person cannot change it, such as a step that the import needs.
 export type PageSwitch = { index: number; name: string; isOn: boolean; isOff: boolean };
 // A suggested question that the person did not accept. asks: the question of the build that can be the same, or null. sections: the sections of
@@ -19,7 +20,7 @@ export type PagePair = { text: string; words: string[]; isOpen: boolean; keepBot
 // - group: the group that has the actions of an item. hasDecline: a rule of a group declines.
 // - rules: the rules of a group with their text, or the rule of an item. form: the open form for a question that the person writes for them.
 // - sides: the two rules of a pair, each with its button and its quotes.
-// - quotes: the quoted words of each text of an item.
+// - quotes: the quoted words of each text of an item. against: the other texts that do not agree with its rule.
 // - matchesNone: the page says that no endorsement of the list matches the text.
 // - isRating: a decision of the rating.
 // - wording: the open form for the wording of an endorsement. entries: each text of one question about more than one text.
@@ -29,7 +30,7 @@ export type PageWording = { identifier: { at: number; value: string }; title: { 
 export type PageRule = { name: string; quote: string; does: "declines" | "refers" | "other"; fact: string; isDecided: boolean; isStillUntested?: true; check?: { at: number; isOn: boolean } };
 // problem: why the build cannot have the question, or "".
 export type PageForm = { textAt: number; typeAt: number; placeAt: number; places: string[]; send: PageButton; problem: string };
-export type PageDecision = { kind: "group" | "pair" | "item"; key: string; text: string; buttons: PageButton[]; question: string | null; losesPriceOf?: string; isRating?: true; group?: string; hasDecline?: boolean; matchesNone?: boolean; quotes?: string; wording?: PageWording; entries?: string[]; rules?: PageRule[]; form?: PageForm; sides?: { button: string; quotes: string }[]; list: { at: number; name: string; values: string[]; texts?: string[] } | null };
+export type PageDecision = { kind: "group" | "pair" | "item"; key: string; text: string; buttons: PageButton[]; question: string | null; losesPriceOf?: string; isRating?: true; group?: string; hasDecline?: boolean; matchesNone?: boolean; against?: string[]; quotes?: string; wording?: PageWording; entries?: string[]; rules?: PageRule[]; form?: PageForm; sides?: { button: string; quotes: string }[]; list: { at: number; name: string; values: string[]; texts?: string[] } | null };
 // An item of the mapping review with no target. radios are its choices, and index is the place of each one in the document.
 export type PageMapping = { name: string; radios: { index: number; name: string; isOn: boolean }[]; list: PageDecision["list"] };
 // What the page shows as open, missing, or limited, by the title of its part.
@@ -43,13 +44,19 @@ export type PageState = {
   pairs: PagePair[];
   // One button that keeps both for each open pair.
   keepAllPairs: PageButton | null;
-  // The titles of the sections that need a reason, each with its field and its button.
-  leftSections: { title: string; fieldAt: number; button: PageButton }[];
+  // The titles of the sections that need a reason. fieldAt is null while the form is closed, and the button then opens it.
+  leftSections: { title: string; fieldAt: number | null; button: PageButton }[];
+  // What the page says about the check of the rules against the whole specification.
+  oppositeCheck: string | null;
   decisions: PageDecision[];
   // The rules that the page shows as built.
   builtRules: { name: string; quotes: string }[];
   // The questions that a rule or a price uses and that stay optional, each with the reason of the page.
   stayOptional: string[];
+  // The number of sections and characters of the specification, from its own line. The text of the page can join it to the number before it.
+  size: string;
+  // The questions that not each client must answer, each with its choices. notes has the rules that read it. The page wants one choice for each.
+  settings: { text: string; notes: string[]; choices: { index: number; name: string; isOn: boolean }[] }[];
   // The reasons that block the import.
   blocks: string[];
   headings: string[];
@@ -85,7 +92,7 @@ export function readPage(): PageState {
   const allButtons = [...document.querySelectorAll("button")];
   const allSelects = [...document.querySelectorAll("select")];
   const allInputs = [...document.querySelectorAll("input")];
-  const buttonOf = (one: HTMLButtonElement): PageButton => ({ index: allButtons.indexOf(one), name: nameOf(one), isOff: one.disabled, isToggle: one.hasAttribute("aria-expanded"), isOpen: one.getAttribute("aria-expanded") === "true" });
+  const buttonOf = (one: HTMLButtonElement): PageButton => ({ index: allButtons.indexOf(one), name: nameOf(one), isOff: one.disabled, isToggle: one.hasAttribute("aria-expanded"), isOpen: one.getAttribute("aria-expanded") === "true", ...(one.matches("[data-page], .export-card__toggle") ? { isPart: true as const } : {}) });
   // The form for a new question is apart. Its button and its lists are no answer to the decision.
   const FORM = 'form[aria-label^="New question: "]';
   const buttonsIn = (box: ParentNode) => [...box.querySelectorAll("button")].filter((one) => isShown(one) && one.closest(FORM) === null).map(buttonOf);
@@ -137,6 +144,11 @@ export function readPage(): PageState {
       };
     }));
   };
+  // The texts of the specification that do not agree with the rule, each with its section, and the rule that such a text gave.
+  const againstIn = (box: Element) => {
+    const lines = [...box.querySelectorAll(".rule-question, .compare__note")].map((one) => clean(one.textContent)).filter((one) => /^(Another text of the specification gives another |The other text also gives a rule: |A wider rule covers the rule of the other text: )/.test(one));
+    return lines.length === 0 ? {} : { against: lines };
+  };
   const quotesIn = (box: Element) => {
     const own = [...box.querySelectorAll(".rule-sources__words")].map((one) => clean(one.textContent).replace(/\.$/, ""));
     return own.length > 0 ? own.join(" ") : `“${ruleIn(box).quote}”`;
@@ -158,7 +170,7 @@ export function readPage(): PageState {
   // The question of a pair is not at its two rules, so an open rule can have no question of its own.
   const items = shown("[data-rule]")
     .filter((box) => ["Needs a decision", "Not built"].includes(clean(box.querySelector(".mapping-pill")?.textContent)) && box.closest(".rule-pair")?.querySelector(".rule-pair__choice:not(:has([aria-pressed='true']))") == null)
-    .map((box) => ({ kind: "item" as const, key: box.dataset.rule ?? "", text: clean(`${box.querySelector("[data-rule-name]")?.textContent ?? ""} ${[...box.querySelectorAll(".rule-question")].map((one) => one.textContent).join(" ")}`), buttons: buttonsIn(box), question: questionIn(box), group: box.closest<HTMLElement>("[data-group]")?.dataset.group, matchesNone: [...box.querySelectorAll(".compare__note")].some((one) => clean(one.textContent).startsWith("No endorsement in the list matches the words of this text")), quotes: quotesIn(box), wording: wordingIn(box), rules: [ruleIn(box)], form: formIn(box), list: listIn(box) }));
+    .map((box) => ({ kind: "item" as const, key: box.dataset.rule ?? "", text: clean(`${box.querySelector("[data-rule-name]")?.textContent ?? ""} ${[...box.querySelectorAll(".rule-question")].map((one) => one.textContent).join(" ")}`), buttons: buttonsIn(box), question: questionIn(box), group: box.closest<HTMLElement>("[data-group]")?.dataset.group, ...againstIn(box), matchesNone: [...box.querySelectorAll(".compare__note")].some((one) => clean(one.textContent).startsWith("No endorsement in the list matches the words of this text")), quotes: quotesIn(box), wording: wordingIn(box), rules: [ruleIn(box)], form: formIn(box), list: listIn(box) }));
   const leaveOuts = shown(".rating-editor button").filter((one) => /^Leave out /.test(nameOf(one))) as HTMLButtonElement[];
   const ratingDecisions = shown(".rating-decisions > ul > li").map((box) => {
     const own = buttonsIn(box);
@@ -186,7 +198,7 @@ export function readPage(): PageState {
     const lost = out !== undefined && isPrice ? { losesPriceOf: nameOf(out).slice("Leave out ".length) } : {};
     return { kind: "item" as const, key: text, text, buttons: out !== undefined ? [...own, buttonOf(out)] : own, question: null, list: null, isRating: true as const, ...lost, ...(entries.length > 0 ? { entries } : {}) };
   });
-  const referralBox = shown("section h3").find((one) => clean(one.textContent) === "Referrals of the rating")?.closest("section");
+  const referralBox = shown("section :is(h3, h4)").find((one) => clean(one.textContent) === "Referrals of the rating")?.closest("section");
   const partsOfReferrals = [...(referralBox?.children ?? [])].filter((one) => one.querySelector(".export-card__label") !== null);
   const levelList = referralBox ? listIn(referralBox) : null;
   const noPriceLevel = levelList === null ? [] : [{ kind: "item" as const, key: "no-price-level", text: "The referrals of the rating have no authority level", buttons: [], question: null, list: { ...levelList, name: "Authority level of these referrals" } }];
@@ -212,7 +224,7 @@ export function readPage(): PageState {
     ...shown("[role='alert'], .not-finished").map((one) => ({ place: placeOf(one), text: short(one.textContent) })),
   ].filter(({ text }) => text !== "");
   const [dialogBox] = shown('[role="alertdialog"], dialog[open]');
-  const pairBox = shown("section h2").find((one) => clean(one.textContent) === "Questions that can be the same")?.closest("section");
+  const pairBox = shown("section :is(h2, h3, h4)").find((one) => clean(one.textContent) === "Questions that can be the same")?.closest("section");
   const samePairs = [...(pairBox?.querySelectorAll(":scope > ul > li") ?? [])].map((one): PagePair => {
     const text = clean([...one.childNodes].filter((node) => node.nodeType === 3).map((node) => node.textContent).join(""));
     return { text, words: [...one.querySelectorAll("p")].map((line) => clean(line.textContent)), isOpen: !/ You kept (both|the ones? .+)\.$/.test(text), keepBoth: buttonsIn(one).find(({ name }) => name === "Keep both") ?? null };
@@ -267,10 +279,15 @@ export function readPage(): PageState {
     dialog: dialogBox === undefined ? null : { title: clean(dialogBox.querySelector("h1, h2, h3")?.textContent) || clean(dialogBox.textContent).slice(0, 200), lines: [...dialogBox.querySelectorAll("p")].map((one) => clean(one.textContent)), buttons: buttonsIn(dialogBox) },
     pairs: samePairs,
     keepAllPairs: pairBox == null ? null : (buttonsIn(pairBox).find(({ name }) => name === "Keep both for all") ?? null),
-    leftSections: shown('input[aria-label^="Reason not to build "]').flatMap((field) => {
-      const button = field.closest("form")?.querySelector("button");
-      return button ? [{ title: nameOf(field).slice("Reason not to build ".length), fieldAt: allInputs.indexOf(field as HTMLInputElement), button: buttonOf(button) }] : [];
+    // The first button of a section opens the form. A page with two or more such sections also has one button for all of them.
+    leftSections: [...document.querySelectorAll<HTMLElement>("[data-section][data-problem]")].flatMap((name) => {
+      const row = name.closest("li");
+      if (row === null || !isShown(row)) return [];
+      const field = [...row.querySelectorAll<HTMLInputElement>('input[aria-label^="Reason not to build "]')].find(isShown);
+      const button = field === undefined ? [...row.querySelectorAll("button")].find((one) => nameOf(one).startsWith("Do not build: ")) : field.closest("form")?.querySelector("button");
+      return button ? [{ title: clean(name.textContent), fieldAt: field === undefined ? null : allInputs.indexOf(field), button: buttonOf(button) }] : [];
     }),
+    oppositeCheck: shown(".export-row > .compare__note").map((one) => clean(one.textContent)).find((one) => /^(Assist (now compares|did not compare|compared) .*with the whole specification|The model did not compare \d+ rules? with the whole specification)/.test(one)) ?? null,
     decisions: [...groups, ...pairs, ...items],
     builtRules,
     stayOptional: shown("section h4")
@@ -278,6 +295,15 @@ export function readPage(): PageState {
       .flatMap((one) => [...(one.closest("section")?.querySelectorAll(":scope > ul > li") ?? [])])
       .map((line) => ({ text: clean(line.querySelector("span")?.textContent).replace(/^Required: /, ""), why: clean(line.querySelector("p")?.textContent) }))
       .flatMap(({ text, why }) => (why.startsWith("Optional") ? [`${text}: ${why}`] : [])),
+    size: shown("p, span").flatMap((one) => /^[\d,]+ sections?, [\d,]+ characters/.exec(clean(one.textContent))?.[0] ?? [])[0] ?? "",
+    settings: shown("section h5")
+      .filter((one) => clean(one.textContent) === "Questions that not each client must answer")
+      .flatMap((one) => [...(one.closest("section")?.querySelectorAll(":scope > fieldset") ?? [])])
+      .map((one) => ({
+        text: clean(one.querySelector("legend")?.textContent),
+        notes: [...one.querySelectorAll("p")].map((note) => clean(note.textContent)).filter((note) => note !== ""),
+        choices: [...one.querySelectorAll<HTMLInputElement>('input[type="radio"]')].map((radio) => ({ index: allInputs.indexOf(radio), name: labelOf(radio), isOn: radio.checked })),
+      })),
     blocks: listed("Reasons that block the import"),
     headings: shown("h1, h2, h3").map((one) => clean(one.textContent)),
     results: listed("Result"),

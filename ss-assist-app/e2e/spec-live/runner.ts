@@ -4,7 +4,7 @@ import { callLines, totalsOf, type CallLine, type CallTotals, type ModelCall } f
 import type { OpenPoint, PageState } from "./page-state";
 import { newMemory, TEST_WORDING, type PolicyName } from "./policy";
 import { basesOfPrices, builtParts, optionalQuestionsRead, type Post, type SentDocument } from "./records";
-import { LEFT_OUT, NO_RATE_OPTIONS, EXAMPLES, notesAtStop, STAY_OPTIONAL, STILL_OPEN, TEST_WORDINGS, type Choice, type Step, type StepContext } from "./steps";
+import { LEFT_OUT, NO_RATE_OPTIONS, OPPOSITE_CHECK, SETTING, EXAMPLES, notesAtStop, STAY_OPTIONAL, STILL_OPEN, TEST_WORDINGS, type Choice, type Step, type StepContext } from "./steps";
 
 // Runs the steps in order, and saves what each one left: the picture and the text of the page, the console errors, the failed requests,
 // the time, and the calls of the model. It saves run.json after each step, so a run that breaks keeps what it has.
@@ -133,6 +133,7 @@ export function overviewText(report: RunReport, posts: readonly Post[], document
   const pointLines = (points: readonly OpenPoint[]) => [...new Set(points.map(({ place, text }) => `${place}: ${text}`))];
   const choices = steps.flatMap(({ notes }) => (Array.isArray(notes.choices) ? (notes.choices as Choice[]) : []));
   const part = (title: string, lines: readonly string[]) => ["", title, ...(lines.length === 0 ? ["  nothing"] : lines.map((line) => `  ${line}`))];
+  const settings = choices.filter(({ kind }) => kind === SETTING);
   const built = builtParts(posts, documents);
   return `${[
     `The result of the run on ${file}. Nothing compares it with an answer key.`,
@@ -146,11 +147,16 @@ export function overviewText(report: RunReport, posts: readonly Post[], document
       : built.flatMap(({ title, lines }) => part(title, lines))),
     ...part("WHAT WAS LEFT OUT", pointLines(leftOut)),
     ...part("WHAT IS OPEN", pointLines(stillOpen)),
+    ...part("RULES THAT ANOTHER TEXT OF THE SPECIFICATION DOES NOT AGREE WITH", [
+      steps.flatMap(({ notes }) => (notes[OPPOSITE_CHECK] as string | undefined) ?? []).at(-1) ?? "The page did not say that it compared the rules with the whole specification.",
+      ...choices.filter(({ disagrees }) => disagrees === true).flatMap(({ choice, entries = [] }) => [choice.split(":")[0]!, ...entries.map((one) => `  ${one}`)]),
+    ]),
     ...part("THE PRICES OF THE EXAMPLE CASES", steps.flatMap(({ notes }) => (notes[EXAMPLES] as string[] | undefined) ?? [])),
     ...part("THE QUESTION THAT EACH PRICE USES", posts.length === 0 ? ["not known, because the import wrote nothing"] : basesOfPrices(posts)),
     ...part("QUESTIONS THAT STAY OPTIONAL, WITH THE REASON OF THE PAGE", steps.flatMap(({ notes }) => (notes[STAY_OPTIONAL] as string[] | undefined) ?? [])),
-    ...part("OPTIONAL QUESTIONS THAT A RULE OR A PRICE READS", posts.length === 0 ? ["not known, because the import wrote nothing"] : optionalQuestionsRead(posts)),
+    ...part("QUESTIONS THAT NOT EACH CLIENT MUST ANSWER, WITH THE RULES THAT READ THEM", settings.flatMap(({ decision, choice, entries = [] }) => [`${decision}: ${choice}`, ...entries.map((one) => `  ${one}`)])),
+    ...part("OPTIONAL QUESTIONS THAT A RULE OR A PRICE READS", posts.length === 0 ? ["not known, because the import wrote nothing"] : optionalQuestionsRead(posts, settings.filter(({ choice }) => choice.startsWith("Ask it only when it matters")).map(({ decision }) => decision))),
     ...part("OPTIONS THAT NO RATE TABLE NAMES", steps.flatMap(({ notes }) => (notes[NO_RATE_OPTIONS] as string[] | undefined) ?? [])),
-    ...part("THE CHOICES OF THE RUN", choices.flatMap(({ decision, choice, entries = [] }) => [`${choice} <- ${decision}`, ...entries.map((one) => `  ${one}`)])),
+    ...part("THE CHOICES OF THE RUN", choices.filter(({ kind }) => kind !== SETTING).flatMap(({ decision, choice, entries = [] }) => [`${choice} <- ${decision}`, ...entries.map((one) => `  ${one}`)])),
   ].join("\n")}\n`;
 }

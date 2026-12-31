@@ -19,6 +19,10 @@ import type { PageButton, PageDecision, PageDialog, PageMapping, PageRule, PageS
 //   weaker than the text, so overview.txt has each one under "Rules that lose a part".
 // - A rating can need the answer that the text of the specification supports, such as to add a percentage to the rate. When the page says that
 //   its only answer gives or can give a wrong price, the item goes out. overview.txt has it with its text under "What was left out".
+// - Another text of the specification can give another outcome or another amount for the case of a rule. The run says that the rule is right, or
+//   that the two rules are right, because it cannot know which text is right. overview.txt has the two texts of each pair in a part of its own.
+// - The page wants a choice for each question that not each client must answer. The run takes "Ask it only when it matters", and "Required" when
+//   the page does not have that choice (steps.ts). overview.txt has each question with the rules that read it.
 // - A group of a new kind, and a new button of the rating, get no answer. The run then stops, and names the buttons.
 // - Assist can think that some texts change no price. The run agrees, and overview.txt has each text with the reason of Assist in the choices.
 // - A number above the last band keeps the default too, which is no loading or a referral. overview.txt has each one.
@@ -63,8 +67,9 @@ export type PolicyName = "careful" | "first";
 export type WrittenByRun = { from: string; question: string; textAt: number; typeAt: number; placeAt: number; place: string; toggles: number[] };
 export type TestWording = { identifier: string; fields: { at: number; value: string }[]; textAt: number };
 // opens: the press only opens a part of the page, so it is no choice. adds: the press starts a reading.
+// disagrees: two texts of the specification do not agree, and the run keeps the rule. entries has the two.
 // losesPart: the rule is built, and it tests one limit on each answer alone.
-export type Move = { decision: PageDecision; words: string; opens?: true; adds?: true; losesPart?: true; choose?: { at: number; value: string }; wording?: TestWording; write?: WrittenByRun; entries?: string[]; press?: { index: number; name: string } };
+export type Move = { decision: PageDecision; words: string; opens?: true; adds?: true; losesPart?: true; choose?: { at: number; value: string }; wording?: TestWording; write?: WrittenByRun; entries?: string[]; press?: { index: number; name: string }; disagrees?: true };
 
 export const TEST_WORDING = "TEST WORDING of the start-to-end run. Not an insurance wording.";
 const NO_WORDING_GROUP = "no-wording";
@@ -123,6 +128,9 @@ const RATING_ANSWER = new RegExp(`^(${[
 // This one has a row of the specification in its words, such as "Use £2 million".
 const isDefaultRow = (name: string, text: string) => name.startsWith("Use ") && text.includes("No question asks this: ");
 const isKnown = ({ kind, key }: PageDecision) => kind !== "group" || KNOWN_GROUPS.includes(key.split(":")[0]!);
+
+// The answer when another text of the specification does not agree with the rule. The run cannot know which text is right.
+const RULE_IS_RIGHT = /^The (rule is|rules are) right\b/;
 
 // The answer to a question about bands that chooses no price. It can be for one type of quote only.
 export const REFER_COVER = /^Refer each (case|adjustment|renewal) with this cover$/;
@@ -277,6 +285,8 @@ const leavesGroupOut = ({ kind, buttons }: PageDecision) => kind === "group" && 
 
 // One answer builds the rule, and settles the question about the limit too. So the rule is then in the list of the rules that lose a part.
 function moveFor(decision: PageDecision, policy: PolicyName, memory: Memory): Move | undefined {
+  const right = decision.kind === "item" ? pressOf(decision, decision.buttons.find(({ name, isOff }) => !isOff && RULE_IS_RIGHT.test(name))) : undefined;
+  if (right !== undefined) return { ...right, disagrees: true, entries: [`Rule: ${decision.rules?.[0]?.name ?? decision.text.split(" Is this rule right?")[0]!} <- ${decision.quotes ?? "the page shows no quote"}`, ...(decision.against ?? [])] };
   const move = answerFor(decision, policy, memory);
   const isBuilt = decision.kind === "item" && move?.press !== undefined && move.opens !== true && move.adds !== true && move.wording === undefined && !move.words.startsWith("Leave ");
   const [rule] = decision.rules ?? [];
