@@ -390,17 +390,36 @@ describe("likeFinder", () => {
     expect(likeFinder(after.set)(suggestions[0]!, after.added[0]!.name)).toBe("Heating");
   });
 
-  it("compares many suggestions with a large set in a short time", () => {
-    const { set } = kennel({ operations: Array.from({ length: 1000 }, (_, index) => q(`Q${index}`, `Has the kennel item${index} a door that is number ${index} of the building?`)) });
-    const startedAt = performance.now();
+  // A clock limit failed on a busy machine. The time comes from the words of the set, so this counts the reads of its texts.
+  it("reads the words of the set one time for all the suggestions", () => {
+    const { set } = kennel({ operations: Array.from({ length: 5 }, (_, index) => q(`Q${index}`, `Has the kennel item${index} a door?`)) });
+    let reads = 0;
+    for (const question of questionsOf(set)) {
+      const { text } = question;
+      Object.defineProperty(question, "text", { get: () => ((reads += 1), text) });
+    }
     const like = likeFinder(set);
-    const { suggestions: [one] } = check(COUNT);
-    for (let index = 0; index < 200; index += 1) expect(like({ ...one!, text: `What type of item${index} does the kennel have at door number ${index}?` })).not.toBeUndefined();
-    expect(performance.now() - startedAt).toBeLessThan(400);
+    const before = reads;
+    expect(before).toBeGreaterThan(0);
+    const found = Array.from({ length: 20 }, (_, index) => like({ table: null, text: `Has the kennel item${index} a door?` }));
+    expect(found).not.toContain(null);
+    expect(reads).toBe(before);
   });
 
   it("does not compare a question with its own table", () => {
     expect(likeFinder(SET)(check(BITE).suggestions[0]!)).toBeNull();
+  });
+});
+
+describe("a rule that needs the country", () => {
+  const { set } = kennel({ operations: [q("Postcode", "Postcode of the kennel", "Postcode")] });
+  const country = { quote: COUNT.quote, question: "In which country is the kennel?", controlType: "DropDown", options: ["England", "Wales", "Other"], table: null, page: "PageKennel", reason: "The rule needs the country." };
+
+  // A rule can test the country, and it cannot test a postcode. The person accepts the suggestion or not.
+  it("offers its question also when the set has the postcode", () => {
+    const { suggestions, dropped } = checkSuggestions(reply([country]), set, SECTIONS);
+    expect(suggestions).toMatchObject([{ text: "In which country is the kennel?", type: "DropDown" }]);
+    expect(dropped).toEqual([]);
   });
 });
 
