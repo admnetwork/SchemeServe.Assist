@@ -1,6 +1,6 @@
 import type { QuestionSet } from "../../question-set/types";
 import { oncePer } from "../once-per-source";
-import { specQuoteFinder } from "../spec-quote";
+import { ruleQuoteFinder } from "./row-quote";
 import { specOutline } from "../spec-rule-text";
 import type { SpecSection } from "../spec-sections";
 import { compareUnits, isUnnamed, itemOf, sourcesOf, type ComparedItem, type ItemPair, type ItemSource } from "./compare";
@@ -247,7 +247,7 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
       const count = (seen.get(base) ?? 0) + 1;
       seen.set(base, count);
       const id = count === 1 ? base : `${base}:${count}`;
-      return draft(id, "fault", "fault", [sourceOf(unit, id, one.given, { quote: specQuoteFinder(unit.text)(one.given.quote), untested: one.given.untested })], { wrong: one });
+      return draft(id, "fault", "fault", [sourceOf(unit, id, one.given, { quote: ruleQuoteFinder(unit.text)(one.given.quote), untested: one.given.untested })], { wrong: one });
     });
     drafts.push(...faults);
     const isMissing = state === "not-built" && (faults.length === 0 || notRead > 0);

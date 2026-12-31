@@ -344,3 +344,22 @@ describe("a unit that needs a new question", () => {
     expect(askUnitsAgain(match, [{ unitIds: ["unit-ffffffff"], questions: ["Region"] }])).toEqual({ match, groupIds: [] });
   });
 });
+
+describe("a quote with no quoted words", () => {
+  // The model can end the text of a cell at a quotation mark, because the mark also ends a text of JSON.
+  const ROW = '| Region is "Far away", first or second | 4 |';
+  const text = `## 3. Limits\n\n| What | Level |\n| --- | --- |\n${ROW}\n| Dogs over 20 | 1 |\n`;
+  const read = (quote: string) => {
+    const match = start(text);
+    return unitOf(record(match, replyFor(input(match)!.units, { "| Region": [given(quote, { anyOf: [[test("Region", "is", "North")]], reason: "Far", authorityLevel: 4 })], "| Dogs": [] })), "| Region");
+  };
+
+  it.each(["| Region is | 4 |", "Region is | 4", "| Region is , first or second | 4 |", "| Region is first or second | 4 |"])("is the row, and its level stays: %s", (quote) => {
+    expect(read(quote)).toMatchObject({ wrong: [], results: [{ result: { authorityLevel: 4 }, quote: { start: 0, end: ROW.length } }] });
+  });
+
+  it.each(["| Region is far | 4 |", "| Region | 4 |", "| Region is | 5 |"])("is still a fault when other words are missing or different: %s", (quote) => {
+    const faults = read(quote).wrong.flatMap((one) => one.faults.map(({ kind }) => kind));
+    expect(faults).toEqual(["quote"]);
+  });
+});
