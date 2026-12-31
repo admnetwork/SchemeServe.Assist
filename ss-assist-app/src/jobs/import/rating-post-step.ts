@@ -24,11 +24,10 @@ import { readLiveRatings, type LiveRating, type LiveRatingsRead } from "./target
 // 3. Assist reads the live ratings of the scheme again, with the owner check of Task 6 (readLiveRatings). The live
 //    ratings of the target group must be the ratings of the proposal, and the newest must be a First Premium rating.
 //    Else Assist does not post the rating, and it goes in the rating files with the reason. A proposal
-//    that is built again has the live ratings of that time. For the scheme of an earlier run, a live rating with other
-//    content then gives a file by default (otherContent in rating-plan.ts), so a manual upload stays unless the person
-//    chooses the post over it. One exception: when the newest live rating is a First
-//    Premium rating with the same content, an earlier post with an unknown outcome wrote it. The map records it. The same
-//    applies when the proposal has that rating, because Assist read the live ratings after the failed post.
+//    that is built again has the live ratings of that time. For the scheme of an earlier run, a live rating that
+//    the import map does not name gives a file (notOfImport in rating-plan.ts), so a manual upload stays. One
+//    exception: when the newest live rating is a First Premium rating with the same content, an earlier post with
+//    an unknown outcome wrote it. The map records it. The same applies when the proposal has that rating, because Assist read the live ratings after the failed post.
 // 4. Assist posts the mapped body with the person's own token (createRating), records the new id in the import map at
 //    once, then reads the new rating back and compares it with readsAsPosted.
 // 5. A 400 from the post means that Core wrote nothing and deleted nothing: Core runs ValidateRating before the write and
@@ -139,8 +138,7 @@ export type RatingPostResult =
   | { stopped: false; state: StepState; posted: ReadonlySet<string>; lines: string[]; rows: ReadBackRow[]; results: RatingResults }
   | { stopped: true; state: StepState; lines: string[]; rows: ReadBackRow[]; results: RatingResults };
 
-// isOver: the proposal showed that the newest live rating has other content, and the person chose the post over it (otherContent).
-type Candidate = { rating: PlannedRating; body: RatingBody; expected: readonly number[]; isOver: boolean };
+type Candidate = { rating: PlannedRating; body: RatingBody; expected: readonly number[] };
 
 // The facts of a rating for the read-back table. The table shows no item of a rating.
 function ratingShape(body: RatingBody): Record<string, unknown> {
@@ -241,11 +239,11 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
       lines.push(RATING_POST_TEXT.notPosted(rating.label, RATING_POST_RULE_TEXT.unread));
       continue;
     }
-    candidates.push({ rating, body: strip?.body ?? rating.mapping.body, expected: proposal.target.state === "read" ? proposal.target.live.map(({ id }) => id) : [], isOver: proposal.otherContent === true });
+    candidates.push({ rating, body: strip?.body ?? rating.mapping.body, expected: proposal.target.state === "read" ? proposal.target.live.map(({ id }) => id) : [] });
   }
 
   input.progress?.(0, candidates.length);
-  for (const [at, { rating, body, expected, isOver }] of candidates.entries()) {
+  for (const [at, { rating, body, expected }] of candidates.entries()) {
     const { label } = rating;
     // A rating that the step does not post goes in the files. The progress moves on.
     const skip = (line: string) => {
@@ -285,9 +283,8 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
       skip(RATING_POST_TEXT.live(label, newest.id));
       continue;
     }
-    // The person can choose the post over the newest live rating, when Assist showed that its content is not the same.
-    const chosen = isOver ? newest?.id : undefined;
-    const other = input.isOwnScheme ? group.find(({ id }) => id !== chosen && input.postedFor(id) === undefined) : undefined;
+    // A person can have uploaded or changed a rating that the import map does not name.
+    const other = input.isOwnScheme ? group.find(({ id }) => input.postedFor(id) === undefined) : undefined;
     if (other) {
       skip(RATING_POST_TEXT.notPosted(label, RATING_POST_RULE_TEXT.notOfImport(other.id)));
       continue;

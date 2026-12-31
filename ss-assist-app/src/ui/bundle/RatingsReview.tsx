@@ -211,7 +211,8 @@ function PostedRow({ rating, id, environment, targetInsurers }: { rating: Planne
 function RatingRow({ rating, environment, targetInsurers, posted, onLeaveOut, onAsFile, onKeep, onIndex }: RowProps) {
   const { mapping } = rating;
   const notMoved = expectedRoute(rating) === "not moved";
-  const isFile = rating.asFile === true || (!rating.post.post && rating.post.reason === RATING_POST_RULE_TEXT.otherContent);
+  // Only the choice of the person can go back to the post. Another reason stays.
+  const isFile = !rating.post.post && rating.post.reason === RATING_POST_RULE_TEXT.asFile;
   // Task 10d: when the strip applies, the warnings are of the post body (strip.warnings).
   const warnings = mapping.state === "blocked" ? [] : mapping.strip && stripApplies(rating) && !rating.kept ? mapping.strip.warnings : (mapping.warnings ?? []);
   const rowClass = notMoved ? "unresolved" : ROW_CLASS[mapping.state];
@@ -281,7 +282,7 @@ export function RatingsReview({ ratings, environment, targetInsurers, edits, onE
   const expired = open.filter((rating) => rating.expired).map(({ key }) => key);
   const leaveOut = (keys: readonly string[]) => onEdit(withUnitsLeftOut(edits, keys));
   const onKeep = (key: string, keep: boolean) => onEdit(withRatingKept(edits, key, keep));
-  const onAsFile = (rating: PlannedRating, asFile: boolean) => onEdit(withRatingAsFile(edits, rating, asFile));
+  const onAsFile = (rating: PlannedRating, asFile: boolean) => onEdit(withRatingAsFile(edits, rating.key, asFile));
   const onIndex = (key: string, table: number, strip: boolean) => onEdit(withTableStripped(edits, key, table, strip));
   return (
     <>

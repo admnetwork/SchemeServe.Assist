@@ -98,8 +98,6 @@ export type ImportEdits = {
   indexStrips?: readonly string[];
   // Slice 12 Part B Task 21: the keys of the rating units (planUnitKey) that the person takes as a file, in place of the post.
   fileRatings?: readonly string[];
-  // The live ratings that the person lets Assist replace, although somebody can have changed them (postOverKey of rating-plan.ts).
-  postRatings?: readonly string[];
 };
 
 export const NO_EDITS: ImportEdits = { removedInsurers: [], addedInsurers: [], leftOutSteps: [], leftOutUnits: [], publish: false };
@@ -1481,7 +1479,6 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
             return mapping ? RATING_PLAN_TEXT.newInsurer(mapping.name || String(mapping.sourceId)) : undefined;
           },
           ...targets,
-          postsOver: (choice) => edits.postRatings?.includes(choice) ?? false,
           // Slice 12 Task 10b: a name warning names the set of the existing target scheme.
           ...(existing ? { namesSet: RATING_IMPORT_TEXT.savedSet(existing.schemeId) } : {}),
           ...(ownMap ? { postedId: (sourceId: SourceId) => postedRatingOf(ownMap, sourceId), postedFor: (ratingId: number) => postedSourceOf(ownMap, ratingId) } : {}),

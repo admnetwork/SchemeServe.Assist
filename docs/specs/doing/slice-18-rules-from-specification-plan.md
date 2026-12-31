@@ -34,6 +34,7 @@ Open:
 - `feat/slice-12-fixed-premiums` is not merged. Its review found wrong prices at `bcb78477`. Merge it only when the review accepts a later commit.
 - Nobody ran the full suite, the build, or e2e on this branch. The typecheck and the tests of the changed files passed after the merge of `main`.
 - In a pair where one rule refers and the other one declines, the decline is first. Each button has the words and the section of its rule (`465fd11e`).
+- A continued import never posts over a live rating that the import map does not name. The rating goes in a file, and the page gives the reason. When the newest live rating has the same content, Assist adds it to the import map.
 - A person can accept two suggested questions that ask for the same fact in other words. The page only warns.
 - Nobody tried these rules and ratings in SchemeServe.
 

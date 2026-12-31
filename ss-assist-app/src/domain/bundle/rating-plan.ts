@@ -1,4 +1,4 @@
-import { parseRatingRead, ratingContentHash, readsAsPosted, type RatingBody, type RatingRead } from "../change/rating-names";
+import { parseRatingRead, readsAsPosted, type RatingBody, type RatingRead } from "../change/rating-names";
 import type { QuestionTargets } from "./question-map";
 import { answerTextOf, ratingCsv } from "./rating-csv";
 import { emptyItemWarning, isPostRefused, mappedRating, unmappedRiskGroupWarnings } from "./rating-import";
@@ -112,10 +112,6 @@ export type PlannedRating = {
   kept?: true;
   // Slice 12 Part B Task 21: true when the person takes the rating as a file, in place of the post.
   asFile?: true;
-  // True when the scheme of an earlier run has a rating with other content for the group.
-  otherContent?: true;
-  // The choice to post over that rating, for ImportEdits.postRatings.
-  postOver?: string;
 };
 
 export type RatingPlanInput = {
@@ -139,14 +135,12 @@ export type RatingPlanInput = {
   // Slice 12 Task 6: the live ratings of the target scheme, or the reason that the plan does not know them.
   // read: the content of the rating, for isContinued.
   targetRatings: { live: readonly LiveContent[] } | { unread: string };
-  // True when the person chose the post over that live rating (postOverKey).
-  postsOver?: (choice: string) => boolean;
   // The id of the new rating that an earlier run posted for a source rating, from the import map.
   postedId?: (sourceId: SourceId) => number | undefined;
   // The source rating that this import posted as a live rating, from the import map.
   postedFor?: (ratingId: number) => SourceId | undefined;
   // True when the import continues in the scheme that an earlier run created (ratingTargets). A live
-  // rating with other content then stays by default, because somebody can have changed it.
+  // rating that the import map does not name then stays, because a person can have uploaded or changed it.
   isContinued?: boolean;
   questionNames: QuestionTargets;
   // Slice 12 Task 10: true for a rating of the bundle that the person left out. The post rule counts the First Premium
@@ -186,7 +180,6 @@ export const RATING_POST_RULE_TEXT = {
   recordType: (recordType: string) =>
     `Until Core request R21 is fixed, Assist posts only a First Premium rating. This rating is ${recordType === "" ? "of no record type" : recordType}.`,
   blocked: "The rating is blocked, so Assist does not post it.",
-  otherContent: "SchemeServe has a rating with other content for this group. Somebody can have changed it.",
   asFile: "You take this rating as a file, so Assist does not post it.",
   unknownGroup:
     "Assist does not know the target insurer or risk group of each First Premium rating of the bundle. So it cannot tell if another one has the same group. Assist does not post the rating.",
@@ -196,7 +189,8 @@ export const RATING_POST_RULE_TEXT = {
   unread: "Assist did not read the live ratings of this group, so it does not post the rating.",
   newestOther: (id: number, recordType: string) =>
     `The newest live rating of this group is rating ${id} (${recordType}). A post would delete it, so Assist does not post this rating.`,
-  notOfImport: (id: number) => `Rating ${id} is on the scheme already, and the import map does not name it. Assist does not replace it.`,
+  notOfImport: (id: number) =>
+    `The environment has a live rating that this import did not post (rating ${id}). Assist does not replace it. If this rating has a file, you can upload that file in SchemeServe.`,
 } as const;
 
 // Publish comes before the ratings, so a scheme with each rating in a file has no price for some time.
@@ -206,9 +200,6 @@ export const hasNoLiveRating = (ratings: RatingPlanInput["targetRatings"]): bool
 
 // The content of a live rating, when Assist could read it.
 const contentAt = ({ targetRatings }: RatingPlanInput, id: number): RatingRead | undefined => ("live" in targetRatings ? targetRatings.live.find((rating) => rating.id === id)?.read : undefined);
-
-// The choice of the person holds the id and the content of the live rating. After a later change of either one, Assist asks again.
-export const postOverKey = (key: string, ratingId: number, content: string): string => JSON.stringify([key, ratingId, content]);
 
 // Slice 12 Task 10b: the one route of a rating.
 // - post: Assist posts the rating when the import runs.
@@ -267,7 +258,7 @@ export function isFirstPremium(recordType: string): boolean {
 // - in a continued import, the import map names each live rating of the group. The person most likely uploaded any other
 //   rating from the rating files of the earlier run, and that file can hold tables that a post strips.
 // The step reads the live ratings of the group again before each post (rating-post-step.ts).
-function firstPremiumPost(rating: Omit<PlannedRating, "post">, planned: readonly Omit<PlannedRating, "post">[], input: RatingPlanInput): RatingPost {
+function firstPremiumPost(rating: Omit<PlannedRating, "post">, planned: readonly Omit<PlannedRating, "post">[], input: RatingPlanInput, isLiveAlready: boolean): RatingPost {
   if (!isFirstPremium(rating.recordType)) return { post: false, reason: RATING_POST_RULE_TEXT.recordType(rating.recordType) };
   if (rating.mapping.state === "blocked") return { post: false, reason: RATING_POST_RULE_TEXT.blocked };
   const inPlan = planned.filter((other) => other.group === rating.group && isFirstPremium(other.recordType)).length;
@@ -298,14 +289,13 @@ function firstPremiumPost(rating: Omit<PlannedRating, "post">, planned: readonly
   const { target } = rating;
   if (target.state === "unread") return { post: false, reason: RATING_POST_RULE_TEXT.unread };
   // The newest live rating can have the content of this rating, from a post with no clear answer. The step then adds it to the import map.
-  // With other content, the person can choose the post over it (otherContent). No post goes over a rating that Assist cannot compare.
-  const compared = target.state === "read" && target.replaces !== undefined && contentAt(input, target.replaces.id) !== undefined ? target.replaces.id : undefined;
-  const other = target.state === "read" && input.isContinued ? target.live.find(({ id }) => id !== compared && input.postedFor?.(id) === undefined) : undefined;
+  // No post goes over any other live rating that the import map does not name.
+  const same = isLiveAlready && target.state === "read" ? target.replaces?.id : undefined;
+  const other = target.state === "read" && input.isContinued ? target.live.find(({ id }) => id !== same && input.postedFor?.(id) === undefined) : undefined;
   if (other) return { post: false, reason: RATING_POST_RULE_TEXT.notOfImport(other.id) };
   if (target.state === "read" && target.replaces && !isFirstPremium(target.replaces.recordType)) {
     return { post: false, reason: RATING_POST_RULE_TEXT.newestOther(target.replaces.id, target.replaces.recordType) };
   }
-  if (rating.otherContent && !(rating.postOver !== undefined && input.postsOver?.(rating.postOver) === true)) return { post: false, reason: RATING_POST_RULE_TEXT.otherContent };
   if (rating.asFile) return { post: false, reason: RATING_POST_RULE_TEXT.asFile };
   // Task 10d, review item 3: after the group rule, the person keeps the historic tables, or Core's check refuses the post
   // body.
@@ -504,18 +494,14 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
     return live.length > 0 ? { state: "read", live, replaces: live[0] } : { state: "read", live };
   };
 
-  const isChanged = (target: TargetGroupRatings, body: RatingBody | undefined): boolean => {
-    if (!input.isContinued || target.state !== "read" || target.replaces === undefined) return false;
+  // True when the newest live rating of a continued import has the content that Assist would post.
+  const isLiveAlready = (target: TargetGroupRatings, body: RatingBody | undefined): boolean => {
+    if (!input.isContinued || target.state !== "read" || target.replaces === undefined || body === undefined) return false;
     const read = contentAt(input, target.replaces.id);
-    return read !== undefined && (body === undefined || !readsAsPosted(read, body));
+    return read !== undefined && readsAsPosted(read, body);
   };
 
-  const overOf = (key: string, target: TargetGroupRatings): string => {
-    const id = target.state === "read" ? target.replaces?.id : undefined;
-    const read = id === undefined ? undefined : contentAt(input, id);
-    return postOverKey(key, id ?? 0, read === undefined ? "not read" : `${read.isMainRiskGroup} ${ratingContentHash(read.body)}`);
-  };
-
+  const sameAsLive = new Set<string>();
   const planned = input.records.map(({ key, label, record }) => {
     const scheme = targetAt(record, "schemeId");
     const insurer = targetAt(record, "insurerId");
@@ -526,6 +512,7 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
     const target = targetOf(scheme.target, insurer.target, riskGroup.target);
     const mapId = input.postedId?.(record.unit.sourceId);
     const isPosted = mapId !== undefined && target.state === "read" && target.live.some(({ id }) => id === mapId);
+    if (isLiveAlready(target, postBody)) sameAsLive.add(key);
     return {
       key,
       label,
@@ -540,13 +527,12 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
       ...(isPosted ? { posted: mapId } : {}),
       ...(kept ? { kept } : {}),
       ...(input.asFile?.(key) ? { asFile: true as const } : {}),
-      ...(!isPosted && isFirstPremium(size.recordType) && isChanged(target, postBody) ? { otherContent: true as const, postOver: overOf(key, target) } : {}),
     };
   });
   const sizes = new Map<string, number>();
   for (const { group } of planned) sizes.set(group, (sizes.get(group) ?? 0) + 1);
   const sized = planned.map((rating) => ({ ...rating, groupSize: sizes.get(rating.group) ?? 1 }));
-  return sized.map((rating) => ({ ...rating, post: firstPremiumPost(rating, sized, input) }));
+  return sized.map((rating) => ({ ...rating, post: firstPremiumPost(rating, sized, input, sameAsLive.has(rating.key)) }));
 }
 
 // Each placeholder in a name of the strip changes back to its source id, so no placeholder leaves the plan.

@@ -622,7 +622,7 @@ In the import proposal, the person can take the rating as a file. The files are 
 A value of 0 and a very high or very low value block the hand over until the person answers. A cover with no price and no referral rule (Task 26b) also blocks it. Two calculations that do not agree block it too. Assist compares them in the three ratings, for each cell at each end of its band. So the block stays the same in each row of the editor.
 A text that the editor did not take blocks the import too, and the reason names the cell.
 A run after a post with no clear answer reads the live ratings of the scheme first. It takes the live rating with the same content, and it does not post again. When Assist cannot read them, the file says that the person must check SchemeServe first.
-When the live rating has other content, somebody can have changed it by hand. The rating is then a file by default, and the person can still choose the post.
+When the live rating has other content, somebody can have changed it by hand. The rating is then a file, and there is no choice to post it. The person can upload the file in SchemeServe.
 The proposal and the result say when the scheme is published with no rating.
 Not built: the choice between two insurers. The proposal names each insurer with no rating. Task 26 adds the files for an adjustment and a renewal.
 
