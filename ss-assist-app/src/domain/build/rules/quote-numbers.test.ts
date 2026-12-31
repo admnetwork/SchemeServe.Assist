@@ -159,9 +159,9 @@ describe("a number that the words of the rule do not have", () => {
   it.each([
     ["Decline over 20 dogs", "Dogs", "at-most", "20", "over 20"],
     ["Refer under 20 dogs", "Dogs", "at-least", "20", "under 20"],
-    ["Decline a load over 20%", "Load", "less-than", "20", "over 20"],
+    ["Decline a load over 20%", "Load", "less-than", "20", "over 20%"],
   ] as const)("is there when the test is on the wrong side of the limit: %s, %s %s %s", (quote, name, side, number, edge) => {
-    expect(doubtOf(quote, test(name, side, number))).toMatchObject([{ number, edge }]);
+    expect(doubtOf(quote, test(name, side, number))).toMatchObject([{ number, edge, isOtherSide: true }]);
   });
 
   it.each([

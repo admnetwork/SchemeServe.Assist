@@ -98,9 +98,17 @@ function edgeOf(text: string, { text: words, start }: Found): { text: string; is
   return null;
 }
 
+// The words that refer or decline a side of a number, such as "Decline over 20". With the other words, the text can give the side to accept.
+const ACTS = /\b(?:refer|declin)/i;
+const CAN_ACCEPT = /\b(?:accept\w*|must|need\w*|requir\w*|no|not|never|none|unless|except|only|otherwise|without|within|if less|can|may|allow\w*|permit\w*)\b|n['’]t\b/i;
+const ABOVE = /^(?:(?:more|greater|higher|larger|longer|older) than|over|above|exceed)/i;
+const BELOW = /^(?:(?:less|fewer|lower|smaller|shorter|younger) than|under|below)/i;
+const isAboveOf = (words: string) => (ABOVE.test(words) ? true : BELOW.test(words) ? false : null);
+
 // The number of a condition that the words of the rule do not have. inText has the numbers that they have. edge has the words of the text
-// when only the limit is wrong by one, such as "at least 20" for "over 20".
-export type DoubtfulNumber = { question: string; test: ResultTest; number: string; inText: string[]; edge: string | null };
+// when only the limit is wrong by one, such as "at least 20" for "over 20". isOtherSide: true when the condition is on the other side of the
+// number, such as "at most 20" for "Decline over 20". edge then has the words too.
+export type DoubtfulNumber = { question: string; test: ResultTest; number: string; inText: string[]; edge: string | null; isOtherSide?: true };
 
 // For whole numbers, "over 50" is "at least 51". This is the number of the text for each test, from the number of the condition.
 const STEP: Partial<Record<ResultTest, number>> = { "at-least": -1, "less-than": -1, "more-than": 1, "at-most": 1 };
@@ -125,6 +133,8 @@ export function doubtfulNumbers({ quote, authorityLevel, anyOf }: { quote: strin
       if (number === IS_ANY[test] || (number === 0 && NOTHING.test(quote))) return [];
       const own = amounts.filter(({ values, metres }) => values.some((one) => (one === number || (step !== undefined && one === number + step)) && !(isMoney && metres.includes(one))));
       const edges = step === undefined ? [] : own.map((one) => ({ values: one.values, edge: edgeOf(text, one) }));
+      const sides = ACTS.test(text) && !CAN_ACCEPT.test(text) && test in STEP ? own.flatMap((one) => edgeOf(text, one)?.text ?? "") : [];
+      if (sides.length > 0 && sides.every((words) => isAboveOf(words) === (test === "at-most" || test === "less-than"))) return [{ question, test, number: answer, inText, edge: sides[0]!, isOtherSide: true }];
       // The limit of the condition is half a step after or before its number.
       const limit = number + (test === "more-than" || test === "at-most" ? 0.5 : -0.5);
       const isGood = own.length > 0 && (edges.length === 0 || edges.some(({ values, edge }) => edge === null || values.some((one) => one + (edge.isAfter ? 0.5 : -0.5) === limit)));
