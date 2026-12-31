@@ -267,3 +267,47 @@ describe("model text with broken encoding", () => {
     expect(read.ok && read.repaired).toBe(0);
   });
 });
+
+// The model gave a statement that wraps as one text, with the marks at its end (2026-12-31). Made-up statements only.
+describe("factsFromExtraction: a statement that wraps, with its tick boxes on another line", () => {
+  const pad = (left: string, middle: string, marks = "") => `${left.padEnd(30)}${middle.padEnd(60)}${marks}`.trimEnd();
+  const FORM = [
+    pad("Tick each one that", "", "Yes No"),
+    pad("applies to any", "had a boat, a barge, or a raft that was not"),
+    pad("owner:", "moored in a dock or that has any", "[ ]   [x]"),
+    pad("Also tell us if", "repairs to do"),
+    pad("they have, at", ""),
+    pad("", "been the owner of a kite or been the owner of"),
+    pad("any time", "", "[ ]   [x]"),
+    pad("", "a glider or a balloon"),
+    pad("", "had a lamp refused", "[x]   [ ]"),
+  ].join("\n");
+  const read = (quote: string, form = FORM) => factsFromExtraction([{ quote, value: "No", label: "Made up" }], form);
+
+  it("puts the marks back on the last line of the quote", () => {
+    const { facts, dropped } = read("had a boat, a barge, or a raft that was not moored in a dock or that has any      [ ]   [x]");
+    expect(dropped).toEqual([]);
+    expect(facts[0]).toMatchObject({ value: "No", quoteParts: ["had a boat, a barge, or a raft that was not", "moored in a dock or that has any", "[ ]   [x]"] });
+  });
+
+  it("puts the marks back on the line between two lines of the statement", () => {
+    const { facts, dropped } = read("been the owner of a kite or been the owner of a glider or a balloon      [ ]   [x]");
+    expect(dropped).toEqual([]);
+    expect(facts[0]).toMatchObject({ quoteParts: ["been the owner of a kite or been the owner of", "[ ]   [x]", "a glider or a balloon"] });
+  });
+
+  it.each([
+    ["other marks", "been the owner of a kite or been the owner of a glider or a balloon [x] [ ]"],
+    ["other words", "been the owner of a kite or been the owner of a glider or a drone [ ] [x]"],
+    ["a skipped line", "had a boat, a barge, or a raft that was not repairs to do [ ] [x]"],
+    ["two statements", "a glider or a balloon had a lamp refused [ ] [x]"],
+    ["a part of a line", "the owner of a kite or been the owner of a glider or a balloon [ ] [x]"],
+    ["marks of the next statement", "been the owner of a kite or been the owner of [ ] [x]"],
+  ])("still drops a quote with %s", (_name, quote) => {
+    expect(read(quote).dropped).toHaveLength(1);
+  });
+
+  it("still drops a quote that has two places", () => {
+    expect(read("been the owner of a kite or been the owner of a glider or a balloon [ ] [x]", `${FORM}\n\n${FORM}`).dropped).toHaveLength(1);
+  });
+});

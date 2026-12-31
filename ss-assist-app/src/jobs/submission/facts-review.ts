@@ -1,3 +1,4 @@
+import type { QuestionPageRows } from "../../domain/ingest/all-questions";
 import type { Decision, DecisionKind } from "../../domain/ingest/resolve";
 import type { IssueFact, ReviewModel } from "../../domain/ingest/review";
 import type { ManualRow } from "../../domain/ingest/manual-rows";
@@ -59,8 +60,10 @@ export function lookupOf(lookups: ReadonlyMap<number, LookupState>, { control }:
   return control.kind === "lookup" && control.lookupId !== null ? lookups.get(control.lookupId) : undefined;
 }
 
-// The first text of "Add a value to this list": the value of the submission that no option matches.
-export function seedOf(decision: Decision): string {
+// The first text of "Add a value to this list": the value of the submission that no option matches, or the value of the
+// body that SchemeServe did not find in the lookup, such as a default.
+export function seedOf(decision: Decision, pages: readonly QuestionPageRows[]): string {
+  if (decision.kind === "invalid") return pages.flatMap((page) => page.rows).find((row) => row.name.toLowerCase() === decision.name.toLowerCase())?.values[decision.name] ?? "";
   return decision.kind === "misfit" || decision.kind === "conversion" ? decision.value : "";
 }
 

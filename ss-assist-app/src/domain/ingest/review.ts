@@ -22,6 +22,13 @@ function fold(name: string): string {
   return upper(name);
 }
 
+// The message of a decision tells the person to accept a value. A fact with an issue has no such control, so its text
+// gives the reason only. The note of the group says what the person can do.
+export const NO_CONTROL_TEXT = "The submission does not give this value in the form that the question takes.";
+function reasonOf(issue: CheckedMapping["issues"][number]): string {
+  return issue.kind === "unproven-conversion" ? NO_CONTROL_TEXT : issue.message;
+}
+
 // The span of each piece of the quote in the text, as quoteMatcher finds them (facts.ts): under each fold in the order
 // of QUOTE_FOLDS. A quote of one text is one piece. Null when the quote is empty or not in the text.
 export function findQuoteParts(text: string, quote: string | readonly string[]): QuoteSpan[] | null {
@@ -382,7 +389,7 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
       continue;
     }
     if (issue !== undefined) {
-      const item: IssueFact = { id: fact.id, label: fact.label, value: fact.value, ...where(fact), message: issue.message, issueKey: issueKeyOf(checked, fact.id) };
+      const item: IssueFact = { id: fact.id, label: fact.label, value: fact.value, ...where(fact), message: reasonOf(issue), issueKey: issueKeyOf(checked, fact.id) };
       if (unusedState) item.reason = disposition.reason;
       if ((issue.kind === "bad-form" || issue.kind === "join-value") && issue.value !== undefined) item.failedValue = issue.value;
       if (issue.kind === "unresolved" && issue.state === "not mapped") {

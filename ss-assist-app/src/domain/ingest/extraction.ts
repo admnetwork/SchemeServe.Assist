@@ -1,5 +1,6 @@
 import { hasExactKeys, quoteMatcher, isObject, quoteOfPieces, readDisposition, readQuoteParts, type Disposition, type Fact } from "./facts";
 import { repairMojibake, repairModelText } from "./mojibake";
+import { statementPieces } from "./quote-lines";
 
 // Extract once (Nic, 2026-11-27, slice 5 Task 9b). The mapping of a submission has two steps:
 // 1. The extract-facts task: the model gets the submission alone, with no question set, and gives the list of facts.
@@ -72,6 +73,16 @@ function repairedFact(item: ExtractedFact): ExtractedFact | null {
   return { quote, ...(quoteMore.length > 0 ? { quoteMore } : {}), value: repairMojibake(item.value).text, ...label };
 }
 
+// The fact with the pieces of its quote in the order of the page, when the model moved the tick marks to the end of a
+// statement that wraps (quote-lines.ts). The fact stays as it is when its own quote passes or the new pieces do not.
+function inPageOrder(item: ExtractedFact, found: ReturnType<typeof quoteMatcher>, submission: string): ExtractedFact {
+  if (found(piecesOf(item))) return item;
+  const [quote, ...quoteMore] = statementPieces(piecesOf(item).join(" "), submission) ?? [];
+  if (quote === undefined || !found([quote, ...quoteMore])) return item;
+  const { quoteMore: _old, ...rest } = item;
+  return { ...rest, quote, ...(quoteMore.length > 0 ? { quoteMore } : {}) };
+}
+
 function piecesOf(item: ExtractedFact): string[] {
   return [item.quote, ...(item.quoteMore ?? [])];
 }
@@ -90,7 +101,8 @@ export function factsFromExtraction(
   const facts: Fact[] = [];
   const dropped: ExtractDrop[] = [];
   const repaired: ExtractRepair[] = [];
-  extracted.forEach((given, index) => {
+  extracted.forEach((reply, index) => {
+    const given = inPageOrder(reply, found, submission);
     let item = given;
     if (!found(piecesOf(given))) {
       const repair = repairedFact(given);

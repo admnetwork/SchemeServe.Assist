@@ -353,6 +353,11 @@ function partOf(name: string, questions: Iterable<QuestionBehaviour>): { questio
   return null;
 }
 
+// True for a value of the model for one whole question: no parts, no cover date, no failed form, and no lost value.
+function isPlainConversion(issue: Extract<CheckedMapping["issues"][number], { kind: "unproven-conversion" }>): boolean {
+  return issue.parts === undefined && issue.cover === undefined && issue.formFailed === undefined && !issue.notRestored;
+}
+
 type Pending = { key: string; name: string; shape: Omit<Shape, "control"> & { control: DecisionControl }; factIds: string[]; detail: DecisionDetail; clefAllowed: boolean };
 
 // The decisions of a checked mapping, in issue order, then the invalid questions of Core's check.
@@ -544,6 +549,16 @@ export function resolveDecisions(
     }
   }
 
+  // Each fact whose value for the name waits for the person belongs to the decision of that name. A conflict issue names
+  // two facts only, so a third fact stayed out of the decision, under "Facts with an issue" with no control (2026-12-31).
+  for (const item of pending) {
+    if (item.detail.kind !== "conflict") continue;
+    for (const issue of blocking) {
+      if ((issue.kind !== "misfit" && issue.kind !== "unproven-conversion") || issue.factId === null || fold(issue.name) !== fold(item.name)) continue;
+      if (!item.factIds.includes(issue.factId)) item.factIds.push(issue.factId);
+    }
+  }
+
   // The values of each conflict, in fact order.
   for (const item of pending) {
     if (item.detail.kind !== "conflict") continue;
@@ -565,6 +580,13 @@ export function resolveDecisions(
       }
     }
     item.detail.values = values;
+    // Facts that all give one value do not conflict. The value still has no proof, so the person accepts it.
+    const first = unproven[0];
+    const hasMisfit = blocking.some((issue) => issue.kind === "misfit" && fold(issue.name) === name);
+    if (values.length === 1 && !hasMisfit && first?.kind === "unproven-conversion" && first.value === values[0] && isPlainConversion(first)) {
+      item.key = `conversion:${name}`;
+      item.detail = { kind: "conversion", value: first.value, conversion: first.conversion };
+    }
   }
 
   if (options.dryRun?.status === "Invalid") {

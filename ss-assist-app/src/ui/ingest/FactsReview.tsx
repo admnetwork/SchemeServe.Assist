@@ -507,7 +507,7 @@ function ReviewDecisionRow({ item, ingest, onKeyDown, setAnnouncement, onChangeA
       selected={sameIds(decision.factIds, ingest.selected)}
       onChangeAnswer={onChangeAnswer}
       refused={refusedNav(refusedRows(ingest), decision.number)}
-      addValue={addValueOf(ingest.lookupWrite, decision, seedOf(decision))}
+      addValue={addValueOf(ingest.lookupWrite, decision, seedOf(decision, ingest.questions))}
       onPicks={
         decision.kind === "answers"
           ? pickActions(ingest, decision.key)
