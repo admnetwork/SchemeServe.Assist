@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { SCHEME_NAME_MAX, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
+import { LARGE_LOOKUP_TEXT } from "../../domain/bundle/large-lookups";
 import type { MappingChoice, ReviewedMapping, TargetItem } from "../../domain/bundle/mapping";
 import type { BundleRecord } from "../../domain/bundle/types";
 import type { EnvironmentName } from "../../domain/environments";
@@ -340,6 +341,7 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
         <BrokenReferences plan={plan} />
 
         {run && run.state.status === "idle" && run.map && run.map.entries.some(({ how }) => how === "created") && <p className="compare__note">{IMPORT_PROPOSAL_TEXT.continues(run.map.entries.length)}</p>}
+        {plan.largeLookups && !run?.isComplete && <p className="export-panel__flag export-panel__flag--warning">{LARGE_LOOKUP_TEXT.beforeConfirm(plan.largeLookups)}</p>}
         <ImportConfirm plan={plan} environment={environment} ready={ready} run={run} />
       </ProposalPart>
 

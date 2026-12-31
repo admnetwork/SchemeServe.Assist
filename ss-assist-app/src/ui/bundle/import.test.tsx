@@ -263,10 +263,10 @@ describe("Load a bundle and check it", () => {
     expect(screen.queryByRole("region", { name: "Context" })).toBeNull();
   });
 
-  it("says that a zip suits a bundle below 50 MB", async () => {
+  it("names the largest zip that it loads", async () => {
     await start("dev");
     await openImport();
-    expect(proposalPanel().getByText(/A zip suits a bundle below 50 MB\. Load a larger bundle as its JSON files\./)).toBeTruthy();
+    expect(proposalPanel().getByText(/Assist loads a zip whose files have a total size of up to 512 MB\. Load a larger bundle as its JSON files\./)).toBeTruthy();
   });
 
   it("refuses a file that is not a zip or a JSON file", async () => {

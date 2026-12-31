@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import type { SessionIdentity } from "../client/session";
 import { Conversation } from "./Conversation";
 import { MappingRunDetails, MappingRunNotes } from "./ingest/MappingRunView";
-import type { MappingResult } from "./ingest/mapping-run";
+import type { MappingResult } from "../jobs/submission/mapping-run";
 import { SubmissionSource } from "./ingest/SubmissionSource";
 import { SignIn } from "./SignIn";
 import { TopBar } from "./TopBar";

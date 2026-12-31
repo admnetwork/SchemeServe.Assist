@@ -14,7 +14,7 @@ import { LoopWorkspace } from "../LoopWorkspace";
 import { PANEL_SIZES_KEY } from "../Workspace";
 
 // The tests run the legacy build of pdf.js in Node. The page loads the browser build and its worker from its own origin.
-vi.mock("./pdf-js", () => ({ loadPdfJs: () => import("pdfjs-dist/legacy/build/pdf.mjs") }));
+vi.mock("../../jobs/submission/pdf-js", () => ({ loadPdfJs: () => import("pdfjs-dist/legacy/build/pdf.mjs") }));
 
 // Slice 5 Task 3: the manual form. With a scheme open, "Add a submission" opens the drop. A .txt or .md file, or pasted
 // text, becomes a source. Assist reads :initialise, runs the check with the defaults, and shows a "Required" row for
@@ -344,6 +344,27 @@ describe("the submission drop", () => {
 });
 
 describe("the manual form", () => {
+  it("lists every question in play, so that the person can change a default that asks nothing", async () => {
+    const api = await start();
+    await openScheme();
+    await openDrop();
+    chooseFile(submissionFile());
+    await (await checkStatus()).findByText("Invalid: 3 questions");
+    const details = proposalPanel().getByText(/^All questions \(\d+\)$/).closest("details") as HTMLDetailsElement;
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+    fireEvent.change(proposalPanel().getByRole("searchbox", { name: "Find a question or an answer" }), { target: { value: "broker" } });
+    const broker = () => within(proposalPanel().getByRole("listitem", { name: "Question BrokerName" }));
+    expect(broker().getByText(`${DEFAULT_BROKER} (the scheme default)`)).toBeTruthy();
+    fireEvent.click(broker().getByRole("button", { name: "Change the answer of Broker name" }));
+    fireEvent.change(broker().getByRole("textbox", { name: "Broker name" }), { target: { value: "Synthetic Brokers" } });
+    fireEvent.click(broker().getByRole("button", { name: "Save" }));
+    expect(broker().getByText("Synthetic Brokers (you)")).toBeTruthy();
+    await answerAll();
+    await (await checkStatus()).findByText("Valid");
+    expect(checkBodies(api).at(-1)!.answers.find((answer) => answer.questionName === "BrokerName")?.value).toBe("Synthetic Brokers");
+  });
+
   it("drop, :initialise, check, three required rows, three answers, the check by itself, Valid", async () => {
     const api = await start();
     await openScheme();

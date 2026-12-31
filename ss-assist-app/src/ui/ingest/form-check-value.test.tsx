@@ -7,10 +7,11 @@ import type { Disposition, Fact } from "../../domain/ingest/facts";
 import { resolveDecisions } from "../../domain/ingest/resolve";
 import { buildReview } from "../../domain/ingest/review";
 import { optionLabels } from "../../domain/ingest/set-behaviour";
-import { DecisionRow, DECISION_TEXT } from "./DecisionRow";
-import { REVIEW_DATA_MARKER, type ReviewData } from "./review-data";
-import { reviewText } from "./review-text";
-import { decisionView } from "./useIngest";
+import { DecisionRow } from "./DecisionRow";
+import { DECISION_TEXT } from "../../jobs/submission/decision-words";
+import { REVIEW_DATA_MARKER, type ReviewData } from "../../jobs/submission/review-data";
+import { reviewText } from "../../jobs/submission/review-text";
+import { decisionView } from "../../jobs/submission/decision-view";
 
 // Task 9ai (Nic, 2026-12-02): the review shows the model's value that failed a form check, and a Required decision names
 // the fact with an issue on its question, with a link to the fact row. Synthetic data only.

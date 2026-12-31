@@ -160,7 +160,7 @@ export function HandOverStep({ build, reference, file, fileKind = "acturis", nam
     make(async ({ files, manifest }, isCurrent) => {
       const zipName = zipNameOf(name);
       for await (const item of bundleDownloads(files, manifest, { shape: "zip", zipName, summary: bundleSummary(manifest) })) {
-        if (isCurrent()) (actions.download ?? downloadFile)(item.name, item.bytes, item.type);
+        if (isCurrent()) (actions.download ?? downloadFile)(item.name, item.content, item.type);
       }
       return zipName;
     });

@@ -2,8 +2,8 @@ import { Fragment, useId, useState, type FormEvent } from "react";
 import type { AgentRow } from "../../client/agents";
 import type { ClientRow } from "../../domain/case/clients";
 import { hasValue, PROPOSED_CLIENT_FIELDS, PROPOSED_CLIENT_TEXT, type ProposedClientResult } from "../../domain/quote/proposed-client";
-import { CLIENT_SEARCH_TEXT, clientName, type ClientSearchResult } from "../case/useClientSearch";
-import { QUOTE_WRITE_TEXT, type AgentSearch, type PickNoteView } from "./useQuoteWrite";
+import { CLIENT_SEARCH_TEXT, clientName, type ClientSearchResult } from "../../jobs/case/useClientSearch";
+import { proposedMatches, QUOTE_WRITE_TEXT, type AgentSearch, type PickNoteView } from "../../jobs/submission/useQuoteWrite";
 import { WorkingLine } from "../parts/WorkingLine";
 
 // "Who the quote is for", artboard S06: the client and the agent of a new business quote. Spec A2 and A3.
@@ -182,11 +182,7 @@ function PickNote({ note, locked }: { note: PickNoteView | null | undefined; loc
 export function ClientAgentPick(props: ClientAgentPickProps) {
   const { locked, viaAgent, client, agent } = props;
   const newClient = client === null ? (props.newClient ?? null) : null;
-  // The automatic search is the search with the proposed name.
-  const search = props.autoClientSearch ?? { kind: "none" };
-  const autoQuery = newClient?.client.name.trim() ?? "";
-  const autoSearch = newClient !== null && autoQuery !== "" && search.kind !== "none" && search.kind !== "blank" && search.query === autoQuery ? search : null;
-  const noMatch = autoSearch?.kind === "listed" && autoSearch.clients.length === 0;
+  const { autoSearch, noMatch } = proposedMatches(newClient, props.autoClientSearch);
   const [findClient, setFindClient] = useState(false);
   const [findAgent, setFindAgent] = useState(false);
   const pickClient = (picked: ClientRow) => {

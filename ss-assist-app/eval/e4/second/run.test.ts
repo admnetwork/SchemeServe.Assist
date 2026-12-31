@@ -6,7 +6,7 @@ import { divideText } from "../../../src/domain/build/spec-divide";
 import type { SpecPlan } from "../../../src/domain/build/spec-plan";
 import { specSections } from "../../../src/domain/build/spec-sections";
 import { quoteFinder } from "../../../src/domain/ingest/facts";
-import { readPdf, type PdfJsLib } from "../../../src/ui/ingest/pdf-text";
+import { readPdf, type PdfJsLib } from "../../../src/jobs/submission/pdf-text";
 import { FakeAi, choicesReply, withUsage } from "../../../test/fake-ai";
 import { e4InputHash, PRODUCT_EFFORTS } from "../../prompt";
 import { parseRunArgs, readLines, runCommand, type CommandIo } from "../../runner";

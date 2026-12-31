@@ -9,25 +9,30 @@ import { useLeave } from "../../jobs/useLeave";
 import { LeaveBox } from "../parts/LeaveBox";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { formatTime } from "../parts/SourceRow";
-import { LoopStrip, Part, type Stage } from "../Proposal";
+import { LoopStrip, Part } from "../Proposal";
 import { plural } from "../text";
 import { MAP_BUTTON } from "../../domain/chat/tools/ingest";
 import { addValueOf } from "./AddLookupValue";
+import { AllQuestions } from "./AllQuestions";
 import { DecisionRow } from "./DecisionRow";
 import { FactsReview, reviewDecisionId } from "./FactsReview";
-import { SubmissionDrop, type Purpose } from "./SubmissionDrop";
-import type { AdjustTarget, CheckState, Ingest } from "./useIngest";
-import type { MappingProgress } from "./mapping-run";
-import { CLEAN_TEXT, unreadPagesText } from "./clean-rule";
-import { MappingRunDetails, MappingRunNotes, retryingText } from "./MappingRunView";
+import { SubmissionDrop } from "./SubmissionDrop";
+import type { Ingest } from "../../jobs/submission/useIngest";
+import type { CheckState } from "../../jobs/submission/submission-state";
+import { CLEAN_TEXT, unreadPagesText } from "../../jobs/submission/clean-rule";
+import { MappingRunDetails, MappingRunNotes } from "./MappingRunView";
+import { progressText } from "../../jobs/submission/run-words";
 import { UnreadPagesNote } from "./UnreadPagesNote";
 import { WorkingLine } from "../parts/WorkingLine";
 import { QuoteChange, QuoteResultPart } from "./QuoteProposal";
-import { isQuoteWritten, type QuoteWrite } from "./useQuoteWrite";
-import type { ManualRow } from "../../domain/ingest/manual-rows";
-import { offerView, type AdjustmentOffer } from "./adjustment-offer";
-import { COVER_KEYS, ID_KEYS, requestNote, type RequestIssue } from "../../domain/quote/quote-request";
+import { isQuoteWritten, type QuoteWrite } from "../../jobs/submission/useQuoteWrite";
+import { caseTarget, offerView, type AdjustmentOffer } from "../../jobs/submission/adjustment-offer";
+import { requestNote } from "../../domain/quote/quote-request";
 import type { ReportUnsent } from "../useUnsent";
+import { issueName, issueText, REQUEST_ISSUE_TEXT } from "../../jobs/submission/request-issue-words";
+import { canRetry, decisionOf, decisionTargets, isOutdatedShown, mapOfferShown, submissionStages, type DecisionTarget } from "../../jobs/submission/submission-status";
+import { isMapOff, isSubmissionRemoveOff } from "../../jobs/off";
+import { lookupOf } from "../../jobs/submission/facts-review";
 
 // The proposal column of a submission, artboard S01 before the drop. After it: the progress of the model job, then the
 // facts review (slice 5 Tasks 10 and 11), or the manual form (Tasks 3 and 4). With the check Valid, part 3 shows the new
@@ -39,7 +44,6 @@ export const INGEST_COLUMN_TEXT = {
   formTitle: "New quote: answer the required questions",
   removeForm: "Remove the form",
   reading: "Reading the scheme defaults and the question set.",
-  extracting: "Reading the facts of the submission with the model.",
   byHand: "Answer the required questions by hand",
   decisions: "Decisions",
   // The chat names this button (slice 13 Task 17).
@@ -75,41 +79,6 @@ export const INGEST_COLUMN_TEXT = {
   // Only for a read-only session, which is the own login on live.
   liveCheck: "On live, Assist sends the check only. SchemeServe saves a copy of each check.",
 } as const;
-
-// The rows of the issues of a quote request (slice 5 Task 22). Each issue blocks Confirm until the person leaves it out.
-// A left-out issue shows as one line with Undo, as a fact marked as not needed does. The texts hold answer names only.
-export const REQUEST_ISSUE_TEXT = {
-  heading: "Issues of the quote request",
-  leaveOut: "Leave out",
-  undo: "Undo",
-  leftOut: "left out",
-  unknownName: (name: string) => `${name}: the published question set has no question or column of this name. Leave out removes the answer from the body.`,
-  coverDate: (key: string) => `${key}: Assist cannot read this date. Use yyyy-MM-dd, or yyyy-MM-ddT00:00:00. Leave out sends no ${key}.`,
-  sameCell: (plain: string, hash: string) => `${plain} and ${hash} are the same cell. Leave out sends ${hash} only.`,
-  // Quote request plan Task 25.
-  renewalDate: (key: string) => `${key}: a renewal has no date. SchemeServe starts the renewal on the renewal date of the case. Leave out sends no ${key}.`,
-  expiryOrder: (expiry: string, from: string) =>
-    `ExpiryDate: ${expiry} is on or before ${from}. SchemeServe writes the expiry date with no check. Leave out sends no ExpiryDate.`,
-  unusedId: (key: string, purpose: string) => `${key}: not used for ${purpose}. The case keeps its own. Leave out sends no ${key}.`,
-} as const;
-
-// The name of an issue, for its row label and its left-out line.
-function issueName(issue: RequestIssue): string {
-  if (issue.kind === "unknown-name") return issue.name;
-  if (issue.kind === "cover-date" || issue.kind === "renewal-date") return COVER_KEYS[issue.field];
-  if (issue.kind === "unused-id") return ID_KEYS[issue.field];
-  if (issue.kind === "expiry-order") return COVER_KEYS.expiryDate;
-  return `${issue.names[0]} and ${issue.names[1]}`;
-}
-
-function issueText(issue: RequestIssue): string {
-  if (issue.kind === "unknown-name") return REQUEST_ISSUE_TEXT.unknownName(issue.name);
-  if (issue.kind === "cover-date") return REQUEST_ISSUE_TEXT.coverDate(COVER_KEYS[issue.field]);
-  if (issue.kind === "renewal-date") return REQUEST_ISSUE_TEXT.renewalDate(COVER_KEYS[issue.field]);
-  if (issue.kind === "expiry-order") return REQUEST_ISSUE_TEXT.expiryOrder(issue.expiry, issue.from);
-  if (issue.kind === "unused-id") return REQUEST_ISSUE_TEXT.unusedId(ID_KEYS[issue.field], issue.purpose === "renewal" ? "a renewal" : "an adjustment");
-  return REQUEST_ISSUE_TEXT.sameCell(issue.names[0], issue.names[1]);
-}
 
 function RequestIssues({ ingest }: { ingest: Ingest }) {
   const { requestIssues, leftOut } = ingest;
@@ -159,16 +128,6 @@ function focusDecision(n: number) {
   element.scrollIntoView?.({ block: "nearest" });
   element.focus();
 }
-
-// The number of the decision row of an invalid question, by its name or a part name, with no regard to case.
-function decisionOf(rows: readonly DecisionTarget[], name: string): number | null {
-  const key = name.toLowerCase();
-  const row = rows.find((item) => item.name.toLowerCase() === key || item.parts.some((part) => part.name.toLowerCase() === key));
-  return row === undefined ? null : row.number;
-}
-
-// A decision row as the validation status links to it.
-type DecisionTarget = { number: number; name: string; parts: readonly { name: string }[] };
 
 function checkedText(at: string, answerCount: number): string {
   return `Checked at ${formatTime(at)} with ${plural(answerCount, "answer", "answers")}.`;
@@ -309,16 +268,6 @@ function CleanReviewNotes({ ingest: { state, cleanReview, choiceNote, sayRight }
   );
 }
 
-// The progress of the model job, in fixed text with counts only.
-function progressText(progress: MappingProgress, atWork: string): string {
-  if (progress.step === "extract") return INGEST_COLUMN_TEXT.extracting;
-  if (progress.step === "units") {
-    const done = `Mapping the facts: ${progress.done} of ${plural(progress.total, "unit", "units")} done${atWork}.`;
-    return progress.retrying === undefined ? done : `${done} ${retryingText(progress.retrying)}`;
-  }
-  return `Clef is choosing options: ${progress.done} of ${plural(progress.total, "decision", "decisions")} done${atWork}.`;
-}
-
 export type IngestColumnProps = {
   ingest: Ingest;
   schemeName: string;
@@ -338,24 +287,6 @@ export type IngestColumnProps = {
   clean?: ReactNode;
 };
 
-// The case of the purpose: the target of an offered adjustment or renewal, or null for new business.
-function caseTarget(purpose: Purpose, adjustment: AdjustmentOffer | undefined, renewal: AdjustmentOffer | undefined): AdjustTarget | null {
-  if (purpose === "adjustment" && adjustment?.offered) return adjustment.target;
-  if (purpose === "renewal" && renewal?.offered) return renewal.target;
-  return null;
-}
-
-// The Apply stage of the loop strip.
-function applyStatus(quote: QuoteWrite | undefined): string {
-  if (quote === undefined) return "nothing to apply";
-  if (!quote.writable) return "not available on live";
-  if (quote.progress?.kind === "running") return "running";
-  // After the run, the state of step 1: done, held, failed, not run, or outcome unknown (artboards S08 and S09).
-  if (quote.progress?.kind === "finished") return quote.progress.run.result.steps[0]?.state ?? "not run";
-  if (quote.outdated) return "blocked";
-  return quote.proposal === null ? "waiting for a Valid check" : "waiting for Confirm";
-}
-
 // The Markdown file of the person, also while the model reads it (slice 19 Task 25). "Sanitise data" has its own View.
 function SubmissionView({ submission }: { submission: Submission | null }) {
   if (submission?.kind !== "markdown") return null;
@@ -369,11 +300,7 @@ function SubmissionView({ submission }: { submission: Submission | null }) {
 
 export function IngestColumn({ ingest, schemeName, environment, quote, adjustment, renewal, caseId, onUnsent, score, clean }: IngestColumnProps) {
   const { state, rows, values, lookups, check, review } = ingest;
-  const open = review !== null ? review.counts.needYou : rows.filter((row) => row.open).length;
-  const targets: DecisionTarget[] =
-    review !== null
-      ? ingest.reviewRows.map(({ decision }) => ({ number: decision.number, name: decision.name, parts: decision.parts }))
-      : rows.map((row: ManualRow, index) => ({ number: index + 1, name: row.name, parts: row.parts }));
+  const targets = decisionTargets(ingest);
   // The write knows whether the session can write (useQuoteWrite). A read-only session is the own login on live.
   const readOnly = quote !== undefined && !quote.writable;
   // A button that goes away on a press moves the focus to the title.
@@ -390,8 +317,8 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
     action();
   };
   const leaving = useLeave();
-  // A quote that the person confirmed needs no new check.
-  const outdated = ingest.outdated && quote?.confirmed !== true;
+  const outdated = isOutdatedShown(ingest, quote);
+  const mapOffer = mapOfferShown(ingest, quote);
   const checkArea = (
     <>
       {/* The element is always there, so a screen reader hears the text when it comes. */}
@@ -423,40 +350,13 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
   const noSubmission = "submission" in state && state.submission === null;
   // The sample is made-up data, and each check on live saves a copy. So no session on live gets the sample.
   const sample = environment !== "live";
-  const sources = ingest.sources.length;
-  const stages: Stage[] = [
-    { name: "Load", status: `${plural(sources, "source", "sources")} read`, done: sources > 0, current: state.kind === "loading" },
-    {
-      name: "Act",
-      status:
-        state.kind === "empty"
-          ? "waiting for a submission"
-          : state.kind === "ready"
-            ? `${plural(open, "decision", "decisions")} open`
-            : state.kind === "failed"
-              ? "stopped"
-              : state.kind === "mapping"
-                ? "the model maps the submission"
-                : state.kind === "cleaning"
-                  ? "waiting for your clean copy"
-                : "waiting",
-      done: state.kind === "ready" && open === 0,
-      current: state.kind === "ready" || state.kind === "mapping" || state.kind === "cleaning",
-    },
-    {
-      name: "Apply",
-      status: applyStatus(quote),
-      done: quote?.progress?.kind === "finished" && quote.progress.run.result.steps[0]?.state === "done",
-      current: quote?.proposal !== null && quote?.proposal !== undefined && quote.progress?.kind !== "finished",
-    },
-  ];
   return (
     <article className="proposal manual-form">
       <PanelHeader>
         <h1 ref={title} className="proposal__title" tabIndex={-1}>
           {noSubmission ? INGEST_COLUMN_TEXT.formTitle : INGEST_COLUMN_TEXT.title}
         </h1>
-        <LoopStrip stages={stages} />
+        <LoopStrip stages={submissionStages(ingest, quote)} />
       </PanelHeader>
       {readOnly && <Banner kind="read-only" message={INGEST_COLUMN_TEXT.liveCheck} />}
       {score}
@@ -504,7 +404,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
                 {state.review?.run !== undefined && <MappingRunNotes run={state.review.run} />}
                 <CleanReviewNotes ingest={ingest} />
                 <FactsReview ingest={ingest} />
-                {state.review?.run !== undefined && <MappingRunDetails run={state.review.run} onRetry={ingest.needsClean && ingest.cleanReview === null ? undefined : (unitId) => void ingest.retryUnit(unitId)} retrying={ingest.retrying} progress={ingest.jobs.progress} />}
+                {state.review?.run !== undefined && <MappingRunDetails run={state.review.run} onRetry={canRetry(ingest) ? (unitId) => void ingest.retryUnit(unitId) : undefined} retrying={ingest.retrying} progress={ingest.jobs.progress} />}
                 {checkArea}
               </>
             )}
@@ -525,7 +425,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
                           messageAt={ingest.messageAt}
                           row={row}
                           values={values}
-                          lookup={row.control.kind === "lookup" && row.control.lookupId !== null ? lookups.get(row.control.lookupId) : undefined}
+                          lookup={lookupOf(lookups, row)}
                           onAnswer={ingest.answer}
                           addValue={addValueOf(ingest.lookupWrite, row)}
                         />
@@ -533,23 +433,24 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
                     ))}
                   </ul>
                 )}
+                <AllQuestions ingest={ingest} />
                 {checkArea}
               </>
             )}
-            {ingest.mapOffer !== undefined && quote?.confirmed !== true && (
+            {mapOffer !== undefined && (
               <>
-                <button type="button" className="small-button" disabled={ingest.mapOffer.off !== undefined || quote?.running === true} aria-describedby={ingest.mapOffer.off && mapOffId} onClick={thenTitle(() => ingest.mapOpen())}>
+                <button type="button" className="small-button" disabled={isMapOff({ offer: mapOffer, confirming: quote?.running === true })} aria-describedby={mapOffer.off && mapOffId} onClick={thenTitle(() => ingest.mapOpen())}>
                   {!ingest.needsClean ? INGEST_COLUMN_TEXT.mapNow : ingest.hasSignedCopy ? CLEAN_TEXT.mapAgain : CLEAN_TEXT.makeCopy}
                 </button>
-                {ingest.mapOffer.off !== undefined && (
+                {mapOffer.off !== undefined && (
                   <p id={mapOffId} className="proposal-part__text">
-                    {ingest.mapOffer.off}
+                    {mapOffer.off}
                   </p>
                 )}
               </>
             )}
             {/* The quote run reads this submission's answers, so Remove waits until the run ends. */}
-            <button type="button" className="small-button" disabled={quote?.progress?.kind === "running" || ingest.addingValue} onClick={() => leaving.ask(isQuoteWritten(quote) ? undefined : removeSubmissionQuestion({ form: noSubmission, answers: ingest.ownAnswers }), thenTitle(ingest.clear))}>
+            <button type="button" className="small-button" disabled={isSubmissionRemoveOff({ quoteRuns: quote?.progress?.kind === "running", addingValue: ingest.addingValue })} onClick={() => leaving.ask(isQuoteWritten(quote) ? undefined : removeSubmissionQuestion({ form: noSubmission, answers: ingest.ownAnswers }), thenTitle(ingest.clear))}>
               {noSubmission ? INGEST_COLUMN_TEXT.removeForm : INGEST_COLUMN_TEXT.remove}
             </button>
           </Part>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createApiClient, type ApiClient, type ApiFailureKind } from "../../client/api";
+import { createApiClient, type ApiClient } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
 import {
   CASE_LIST_PAGE_SIZE,
@@ -14,7 +14,8 @@ import type { ListSchemeCasesRequest } from "../../domain/case/case-request";
 import type { CaseRecordRow } from "../../domain/case/record-list";
 import { CASE_TYPES, type CaseDateType, type CaseType } from "../../domain/case/statuses";
 import type { Source } from "../../domain/proposal";
-import { failureReason, plural } from "../text";
+import { CASE_LIST_TEXT, caseListFailure } from "../../jobs/case/case-list-words";
+import { plural } from "../text";
 
 // The case records of the open scheme for the find panel, one page of 100 at a time.
 // The rows stay in React state only. Nothing here writes to browser storage.
@@ -25,14 +26,6 @@ import { failureReason, plural } from "../text";
 // A record added between two reads moves them down, and a row can come twice. The list shows such a row once.
 
 export const CASE_LIST_SOURCE_ID = "case-record-list";
-
-export const CASE_LIST_TEXT = {
-  sourceName: "Case records of the scheme",
-  failed: "Assist could not read the case records of this scheme.",
-  reversedDates: "The From date is after the To date.",
-  moreFailed: "Assist could not read the next page of case records.",
-  unexpected: "Assist stopped because of an unexpected error.",
-} as const;
 
 // The filters as the controls hold them. An empty list is no filter. from and to are dates as YYYY-MM-DD, or "".
 export type CaseListFilters = {
@@ -77,13 +70,6 @@ export type CaseListState =
       readAt: string;
       next: CaseListPage;
     };
-
-// The reason of a failed read of the list. Core gives 403 for the whole list when the user may not read one item
-// (BaseApi/Controllers/CrudController.cs:116-127). So the text says "may".
-export function caseListFailure(base: string, kind: ApiFailureKind, status: number | undefined): string {
-  if (kind === "http" && status === 403) return `${base} SchemeServe returned status 403: a record of the list may belong to another site.`;
-  return failureReason(base, kind, status);
-}
 
 function toFilter(schemeId: number, filters: CaseListFilters): CaseListFilter {
   const filter: CaseListFilter = { schemeId };

@@ -1,17 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CHAT_MODES, type ChatMode } from "../../domain/chat/request";
+import { DATA_CHOICES, type DataChoice } from "../../jobs/data-choice";
+
+export type { DataChoice };
 
 // The two settings of the chat (slice 13 Task 11): Fast or Deep, and the use of personal data. The browser keeps them.
 // They are settings of the person. They hold no case data, no client data, and no text of the conversation.
 
 export const CHAT_MODE_KEY = "ss-assist.chat-mode";
 export const CHAT_DATA_KEY = "ss-assist.chat-data";
-
-// The data choices that this version has. A stored value that is not in this list is no choice, so the chat asks again. Such a
-// value thus never turns into real data.
-const DATA_CHOICES = ["real", "hide"] as const;
-
-export type DataChoice = (typeof DATA_CHOICES)[number];
 
 export type SettingsStorage = {
   getItem(key: string): string | null;

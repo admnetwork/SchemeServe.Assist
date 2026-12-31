@@ -2,7 +2,7 @@ import type { FetchLike } from "../src/client/auth";
 import { ACT_STREAM_TYPE, fetchAct, type ModelPhase } from "../src/domain/act-stream";
 import { UNIT_PARALLEL_LIMIT } from "../src/domain/ingest/units";
 import { neuronsOf, usdOf, type CallCounts } from "../src/domain/usage/rates";
-import { retryWait, UNIT_RETRY } from "../src/ui/ingest/mapping-run";
+import { retryWait, UNIT_RETRY } from "../src/jobs/submission/mapping-run";
 
 // The cost of a run and the time that a person waits, for the comparison of a choice before and after a change. The price
 // comes from the rate table of the product.

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { leaveWork } from "../../../test/leave-work";
 import { OFF_TEXT } from "../../jobs/off";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { expectSteadyMark } from "../../../test/drag";
 import { viewFile } from "../../../test/file-viewer";
 import { READ_TEXT, readEndorsementFile } from "../../domain/build/endorsements/file";
 import { LOAD_TEXT, type LoadTarget } from "../../domain/build/endorsements/load";
@@ -68,6 +69,23 @@ afterEach(() => {
 });
 
 describe("EndorsementLoad", () => {
+  it("keeps the mark of the drop zone while the person drags over the elements in it", () => {
+    show();
+    expectSteadyMark(screen.getByRole("group", { name: "Endorsement file drop" }));
+  });
+
+  it("takes a dropped file, but not while Assist reads another one", () => {
+    const file = new File([FILE], "synth.md");
+    const drop = () => fireEvent.drop(screen.getByRole("group", { name: "Endorsement file drop" }), { dataTransfer: { files: [file] } });
+    const onLoad = show({ status: "reading", fileName: "first.md" });
+    drop();
+    expect(onLoad).not.toHaveBeenCalled();
+    cleanup();
+    show({ status: "idle" }, onLoad);
+    drop();
+    expect(onLoad).toHaveBeenCalledExactlyOnceWith(file);
+  });
+
   // Slice 19 Task 25.
   it("shows the file that the person loaded", async () => {
     show();

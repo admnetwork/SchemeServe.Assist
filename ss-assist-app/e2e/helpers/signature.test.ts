@@ -7,11 +7,11 @@ import { SAMPLE_CLEF, SAMPLE_MAPPING, SAMPLE_SUBMISSION_TEXT } from "../../src/d
 import { optionLabels } from "../../src/domain/ingest/set-behaviour";
 import type { Submission } from "../../src/domain/ingest/submission";
 import { quoteAnswers, sourcedAnswers, type DraftAnswer, type SourcedAnswer } from "../../src/domain/quote/quote-answers";
-import type { DecisionView, PickRow } from "../../src/ui/ingest/DecisionRow";
-import type { MappingCall } from "../../src/ui/ingest/mapping-run";
-import { REVIEW_DATA_MARKER } from "../../src/ui/ingest/review-data";
-import { reviewText } from "../../src/ui/ingest/review-text";
-import { decisionView } from "../../src/ui/ingest/useIngest";
+import type { DecisionView, PickRow } from "../../src/jobs/submission/decision-words";
+import type { MappingCall } from "../../src/jobs/submission/mapping-run";
+import { REVIEW_DATA_MARKER } from "../../src/jobs/submission/review-data";
+import { reviewText } from "../../src/jobs/submission/review-text";
+import { decisionView } from "../../src/jobs/submission/decision-view";
 import type { Decision } from "../../src/domain/ingest/resolve";
 import { diffSignatures, signatureOf } from "./signature";
 

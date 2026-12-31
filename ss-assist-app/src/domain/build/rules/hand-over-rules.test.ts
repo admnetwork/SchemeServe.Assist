@@ -162,7 +162,7 @@ describe("the rules in the hand over", () => {
   it("gives the same import from the downloaded zip", async () => {
     const { files, manifest } = await builtBundle(contentOf(open(SPEC, REPLIES).build()), ID);
     const loaded = [];
-    for await (const { name, bytes } of bundleDownloads(files, manifest, { shape: "zip", zipName: "a.zip", summary: bundleSummary(manifest) })) loaded.push(loadedFile(name, bytes));
+    for await (const { name, content } of bundleDownloads(files, manifest, { shape: "zip", zipName: "a.zip", summary: bundleSummary(manifest) })) loaded.push(loadedFile(name, new Uint8Array(await (content as Blob).arrayBuffer())));
     const read = await readBundleFiles(loaded);
     if (!read.ok) throw new Error(JSON.stringify(read));
     const check = await checkBundle(read.files);

@@ -248,6 +248,10 @@ export const leaveOutQuestion = (label: string): LeaveQuestion => ({
   leave: "Yes, leave it out",
 });
 
+// The list "All questions" of a submission has one open question. The question before a click that closes it, when the person
+// typed an answer and did not save it.
+export const dropAnswerQuestion = (): LeaveQuestion => dropOf("remove", [{ name: "an answer that you did not save", line: "The question closes, and the text that you typed goes. To keep it, press Save." }]);
+
 // The count of the rating files that the question of a load names.
 export const loadNamesFiles = ({ shown, notAskedFiles = 0 }: Pick<ImportWork, "shown" | "notAskedFiles">): number => shown?.ratingFiles || notAskedFiles;
 

@@ -80,7 +80,7 @@ const TEXTS = {
   },
   submission: {
     what: "A quote, an adjustment, or a renewal from a submission or from answers by hand.",
-    // LoopWorkspace.tsx: onSubmission. ingest/useIngest.ts: due, held, and checkNow.
+    // LoopWorkspace.tsx: onSubmission. jobs/submission/useIngest.ts: due, held, and checkNow.
     where: '"Add a submission" at the top, with a scheme open. The person uses "Choose a file" or "Paste text" there.',
     person: `The person closes the open decisions. ${CHECK_CASES} Only the person can press Confirm, and no quote is written before that. ${NO_CONFIRM}`,
     tools: ["read_submission", "read_submission_facts", "map_submission", "propose_quote"],

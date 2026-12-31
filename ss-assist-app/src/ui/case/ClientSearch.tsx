@@ -3,7 +3,7 @@ import type { ClientRow } from "../../domain/case/clients";
 import { Chevron, FindTabIcon, TickIcon, WarningIcon } from "../icons";
 import { countText, numberText } from "./find-format";
 import { RecordRow, recordsPerCase } from "./RecordRow";
-import { CLIENT_SEARCH_TEXT, clientName, unreadClientRecords, type ClientRecords, type ClientSearchState } from "./useClientSearch";
+import { CLIENT_SEARCH_TEXT, clientName, unreadClientRecords, type ClientRecords, type ClientSearchState } from "../../jobs/case/useClientSearch";
 import { WorkingLine } from "../parts/WorkingLine";
 
 // The Client name tab of the find panel, artboard C02. The search text and the client names come from React state only.

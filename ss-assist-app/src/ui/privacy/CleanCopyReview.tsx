@@ -6,7 +6,7 @@ import { cleanCopy, decide, isReplaced, piecesOf, readSource, reviewValues, type
 import { DOCX_MIME } from "../../domain/office/docx";
 import { bytesOf, markdownDocument, type FileDocument } from "../../domain/office/file-document";
 import { downloadFile } from "../../jobs/download";
-import { CLEAN_TEXT } from "../ingest/clean-rule";
+import { CLEAN_TEXT } from "../../jobs/submission/clean-rule";
 import { ViewButton } from "../parts/FileViewer";
 import { plural } from "../text";
 import "./clean-copy.css";

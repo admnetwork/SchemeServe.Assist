@@ -2,7 +2,8 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ManualRow } from "../../domain/ingest/manual-rows";
-import { DecisionRow, manualRowView, type LookupState } from "./DecisionRow";
+import { DecisionRow } from "./DecisionRow";
+import { manualRowView, type LookupState } from "../../jobs/submission/decision-words";
 
 // Slice 5 Task 3: the "Required" decision row and its controls. Synthetic rows only.
 

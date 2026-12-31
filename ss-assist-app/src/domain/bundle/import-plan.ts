@@ -8,6 +8,7 @@ import { endorsementCreateOpen } from "./endorsement-create-check";
 import { endorsementMatchesOf, endorsementOpenOf, importMapTarget, withEndorsementMatches, type EndorsementMatch } from "./endorsement-update";
 import { emptyImportMap, entryOf, type ImportMap } from "./import-map";
 import { firstSaveOf } from "./import-set";
+import { LARGE_LOOKUP_TEXT, largeLookupOf, type LargeLookup } from "./large-lookups";
 import { doneBatches, earlierBatchProblems, laterScheme } from "./later-batch";
 import { CORE_SET_IDS } from "./slots";
 import { isNotesLookupName } from "../notes/table";
@@ -220,6 +221,8 @@ export type ImportPlan = {
   // an earlier run saved and did not publish. `renames` holds the valid new names, by bundle question name, and
   // `renameTargets` adds each derived name.
   addedPages?: AddedPages;
+  // Slice 19 Task 28: the lookups that the import creates empty, because they are too large to send.
+  largeLookups?: LargeLookup[];
 };
 
 export type AddedPage = { key: string; sourceId: SourceId; label: string };
@@ -625,7 +628,9 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   for (const mapping of review.mappings) {
     if (mapping.state === "create" && mapping.create?.kind === "empty-lookup" && !(later && inMap(mapping.key))) {
       const key = `empty-lookup:${mapping.key}`;
-      units.set(key, { key, label: `Lookup ${mapping.name}`, kind: "empty-lookup", needs: manifest.origin ? [schemeKey] : [], units: [], insurers: [], otherInsurers: [], steps: [] });
+      // The records of a lookup that is too large are a unit too. When the person left that unit out, the empty lookup stays out.
+      const held = mapping.create.manual && mapping.sourceId !== null ? planUnitKey({ kind: "lookup", sourceId: mapping.sourceId }) : undefined;
+      units.set(key, { key, label: `Lookup ${mapping.name}`, kind: "empty-lookup", needs: manifest.origin ? [schemeKey] : [], units: held !== undefined && units.has(held) ? [held] : [], insurers: [], otherInsurers: [], steps: [] });
     }
   }
 
@@ -681,6 +686,8 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
         list = list.filter((key) => !reused.includes(key));
         // A held lookup that the person creates empty is created by the empty-lookups step, without its rows.
         list = list.filter((key) => byKey.get(units.get(key)?.own ?? "")?.create?.kind !== "empty-lookup");
+        // No step sends the rows of a lookup that is too large, also when an earlier run created it.
+        list = list.filter((key) => !byKey.get(units.get(key)?.own ?? "")?.tooLarge);
       }
       // Slice 10 Task 9: a held endorsement that maps to a target endorsement is used, not created.
       if (kind === "endorsements") list = list.filter((key) => !matchedEndorsements.has(key));
@@ -1271,7 +1278,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     findings: mappingFindings,
   });
   const emptyFindings: Finding[] = review.mappings
-    .filter((mapping) => mapping.state === "create" && mapping.create?.kind === "empty-lookup")
+    .filter((mapping) => mapping.state === "create" && mapping.create?.kind === "empty-lookup" && !mapping.create.manual)
     .map((mapping) => ({
       target: mapping.key,
       message: `Lookup ${mapping.name} is created empty. ${mapping.uses.length > 0 ? `Used by ${mapping.uses.map(({ label }) => label).join(", ")}.` : "No unit of the bundle uses it."} An In_File or Not_In_File test against an empty lookup gives a different result, with no error.`,
@@ -1283,6 +1290,18 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     source: "Nic, 2026-11-29: mark each empty create and name each rule and question that uses it",
     state: emptyFindings.length > 0 ? "failed" : "passed",
     findings: emptyFindings,
+  });
+  // Slice 19 Task 28: the lookups that this plan creates empty for their size.
+  const largeLookups = review.mappings
+    .filter(({ key, create }) => create?.kind === "empty-lookup" && create.manual && units.has(`empty-lookup:${key}`) && !left.has(`empty-lookup:${key}`) && !inMap(key))
+    .map(largeLookupOf);
+  checks.push({
+    id: "import:large-lookups",
+    level: "warn",
+    title: "Lookups that you upload after the import",
+    source: "Nic, 2026-12-31: the import drops what is too large, runs the rest, and names the files to upload manually",
+    state: largeLookups.length > 0 ? "failed" : "passed",
+    findings: largeLookups.map((lookup) => ({ target: lookup.key, message: LARGE_LOOKUP_TEXT.finding(lookup) })),
   });
   checks.push({
     id: "import:broken-on-source",
@@ -1525,6 +1544,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     ...(later ? { later: { schemeId: later.targetId, schemeName: later.name, ...(schemeInsurers ? { insurers: [...schemeInsurers] } : {}), ...(existing ? { existing: true as const } : {}) } } : {}),
     notLoaded,
     unitSteps: unitStepsOf(units),
+    ...(largeLookups.length > 0 ? { largeLookups } : {}),
     templateTypes,
     templateIds: templateIds.map(({ result }) => result),
     ...(questions ? { questions: { rows: questions.rows, map: questionTargets, cleared: clearedQuestionNames(edits.questionNames) } } : {}),

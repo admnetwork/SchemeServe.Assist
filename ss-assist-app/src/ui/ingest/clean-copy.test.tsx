@@ -8,22 +8,22 @@ import { question, setWithPages } from "../../../test/question-set-builder";
 import { MAP_BUTTON } from "../../domain/chat/tools/ingest";
 import { App } from "../App";
 import { pressGuard } from "../privacy/FindPersonal";
-import { CLEAN_TEXT } from "./clean-rule";
+import { CLEAN_TEXT } from "../../jobs/submission/clean-rule";
 
 // The mapping of a clean copy with "Hide personal data" (slice 13 Task 44). Each value is made up. No call goes to a model.
 vi.setConfig({ testTimeout: 30_000 });
 
 const vision = vi.hoisted(() => ({ reads: 0, pdf: null as unknown }));
-vi.mock("./page-vision-run", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./page-vision-run")>();
+vi.mock("../../jobs/submission/page-vision-run", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../jobs/submission/page-vision-run")>();
   return { ...actual, readUnreadPages: async ({ submission }: { submission: unknown }) => ((vision.reads += 1), { submission, reads: [] }) };
 });
-vi.mock("./convert-file", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./convert-file")>();
+vi.mock("../../jobs/submission/convert-file", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../jobs/submission/convert-file")>();
   return { ...actual, convertFile: async (...args: Parameters<typeof actual.convertFile>) => (vision.pdf === null ? actual.convertFile(...args) : vision.pdf) };
 });
-vi.mock("./mapping-run", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./mapping-run")>();
+vi.mock("../../jobs/submission/mapping-run", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../jobs/submission/mapping-run")>();
   return { ...actual, runMapping: (input: Parameters<typeof actual.runMapping>[0]) => actual.runMapping({ ...input, retryWaits: { firstDelayMs: 0, stepMs: 0 } }) };
 });
 

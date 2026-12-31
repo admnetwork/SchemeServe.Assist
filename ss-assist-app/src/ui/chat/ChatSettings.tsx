@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import type { ChatMode } from "../../domain/chat/request";
-import { CLEAN_TEXT } from "../ingest/clean-rule";
+import { CLEAN_TEXT } from "../../jobs/submission/clean-rule";
 import { SegmentedChoice } from "../SegmentedChoice";
 import type { ChatSettingsState, DataChoice } from "./chat-settings";
 

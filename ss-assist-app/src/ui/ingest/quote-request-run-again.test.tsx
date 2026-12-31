@@ -5,7 +5,7 @@ import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../te
 import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
-import { INGEST_TEXT } from "./useIngest";
+import { INGEST_TEXT } from "../../jobs/submission/submission-state";
 
 // Slice 5 Task 24: "Run again" on the result of a quote from a quote request. It keeps the draft, the left-out items,
 // and the picks. It reads :initialise again, runs the check with the new requestId, and shows the proposal again. Only

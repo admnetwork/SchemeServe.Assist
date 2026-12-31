@@ -3,10 +3,13 @@ import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "
 import { strFromU8, unzipSync } from "fflate";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { loadedFile } from "../../../test/reference-bundle";
 import { sectionReply } from "../../../test/spec-build";
 import { openLines } from "../../../test/review-rows";
 import { FLAT, PATH_SPEC, pathCore, pathModel, RATED_SPEC } from "../../../test/rules-path";
 import { RATINGS_HAND_OVER_TEXT } from "../../domain/build/ratings/hand-over-ratings";
+import { checkBundle } from "../../domain/bundle/check";
+import { readBundleFiles } from "../../domain/bundle/read";
 import { RULES_HAND_OVER_TEXT } from "../../domain/build/rules/hand-over-rules";
 import { WARNING_REASON } from "../../domain/build/rules/warning-questions";
 import { downloadFile } from "../../jobs/download";
@@ -276,9 +279,17 @@ it("takes an edited rate to the rating that the import posts", async () => {
   expect(JSON.stringify(posted)).not.toMatch(/900000\d{3}/);
 }, 90_000);
 
-it("gives the edited rating as a file in place of the post", async () => {
+it("gives the edited rating as a file in place of the post, and a zip that loads again", async () => {
   const core = await openRates();
   await editRate("Thatch", "3.10");
+  await press("Download bundle");
+  await screen.findByText(/^Assist saved /);
+  const [name, zip] = vi.mocked(downloadFile).mock.calls.at(-1)!;
+  const read = await readBundleFiles([loadedFile(name, new Uint8Array(await (zip as Blob).arrayBuffer()))]);
+  if (!read.ok) throw new Error(read.refusal);
+  const check = await checkBundle(read.files);
+  expect(check.problems).toEqual([]);
+  expect(check.manifest?.ratings).toHaveLength(1);
   await proposeRates();
   await press(/^Take .+ as a file, do not post it/);
   await confirmSteps();

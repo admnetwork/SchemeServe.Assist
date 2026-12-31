@@ -14,7 +14,7 @@ import { plural } from "../text";
 import { ClientSearch } from "./ClientSearch";
 import { countText, findDateText, numberText } from "./find-format";
 import { RecordRow, recordsPerCase } from "./RecordRow";
-import type { ClientSearchState } from "./useClientSearch";
+import type { ClientSearchState } from "../../jobs/case/useClientSearch";
 import { unreadCount, type CaseListFilters, type CaseListState } from "./useCaseList";
 import { OPEN_CASE_TEXT } from "./useOpenCase";
 import { WorkingLine } from "../parts/WorkingLine";

@@ -1,6 +1,6 @@
 import type { FetchLike } from "../../client/auth";
 import { parsePersonalItems, type DocumentPart, type ModelItem } from "../../domain/privacy/find";
-import { callUnits, failureOf, sendAct, UNIT_RETRY_KINDS, type RetryWaits, type UnitFailureKind } from "../ingest/mapping-run";
+import { callUnits, failureOf, sendAct, UNIT_RETRY_KINDS, type RetryWaits, type UnitFailureKind } from "../../jobs/submission/mapping-run";
 
 // The calls that list the personal data of a document (slice 13 Task 42): one call for each part, and at most one more after a
 // failed call. A body holds the original text of the part only. Nothing here logs or stores a value.

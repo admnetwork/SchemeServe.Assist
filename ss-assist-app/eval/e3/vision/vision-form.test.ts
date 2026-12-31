@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { judgePage, pageOptions } from "../../../src/domain/ingest/page-vision";
 import { layoutPdf } from "../../../src/domain/ingest/pdf-layout";
-import { readPdfPages, type PdfJsLib } from "../../../src/ui/ingest/pdf-text";
+import { readPdfPages, type PdfJsLib } from "../../../src/jobs/submission/pdf-text";
 import { bytesOfDataUri } from "../../../test/data-uri";
 import pdfUri from "./vision-form.pdf?inline";
 

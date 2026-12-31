@@ -2,9 +2,11 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { syntheticDocx, syntheticPdf, SYNTHETIC_LINE } from "../../../test/convert-fixtures";
+import { expectSteadyMark } from "../../../test/drag";
 import { CONVERT_MAX_BYTES } from "../../domain/ingest/submission";
-import type { ConvertResult } from "./convert-file";
-import { CONVERT_REFUSAL, DROP_TEXT, SubmissionDrop } from "./SubmissionDrop";
+import type { ConvertResult } from "../../jobs/submission/convert-file";
+import { DROP_TEXT, SubmissionDrop } from "./SubmissionDrop";
+import { CONVERT_REFUSAL } from "../../jobs/submission/drop-words";
 
 // Slice 5 Task 18: the drop offers PDF and DOCX. It sends the file to convert, and the converted text becomes the
 // submission under the original name. Synthetic files only.
@@ -26,6 +28,11 @@ function held() {
 }
 
 describe("SubmissionDrop with PDF and DOCX", () => {
+  it("keeps its mark while the person drags over the elements in it", () => {
+    setup(vi.fn());
+    expectSteadyMark(screen.getByRole("group", { name: "Submission drop" }));
+  });
+
   it("offers PDF and DOCX in the file picker and in the kinds line", () => {
     const { input } = setup(vi.fn());
     for (const accepted of [".pdf", ".docx", "application/pdf"]) expect(input.accept).toContain(accepted);

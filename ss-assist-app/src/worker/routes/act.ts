@@ -71,7 +71,7 @@
 //   parts, and checks each quote against the text (src/domain/privacy/find.ts).
 // - task "match-options": the route calls GLM 5.3 once, at its default effort, for the option of a full list that fits each value
 //   with no match (slice 13 Task 49). The body holds those values, their questions, and the options only. The browser sends it
-//   only with "Use real data", and takes an option only when it is in the list (src/ui/ingest/list-run.ts).
+//   only with "Use real data", and takes an option only when it is in the list (src/jobs/submission/list-run.ts).
 // - task "scheme-summary": the route calls GLM 5.3 once, at its default effort, for the summary of one unit of the facts and
 //   the notes of a scheme (slice 13 Task 33): sentences, and a subject for each rule that refers or declines. The body holds
 //   the texts and the ids that code gave only. The browser makes the units, and it checks the sentences and writes the rules
@@ -261,7 +261,7 @@ const MAX_MESSAGE_CHARS = 20_000;
 // limits together.
 export const MAX_SUBMISSION_CHARS = 200_000;
 // The limit of the image of the read-page task, in characters of its data URI (PAGE_IMAGE_MAX_CHARS of page-vision.ts:
-// 6 MiB). The browser renders a page at 1600 pixels on its long side as a JPEG (src/ui/ingest/page-render.ts), which is
+// 6 MiB). The browser renders a page at 1600 pixels on its long side as a JPEG (src/jobs/submission/page-render.ts), which is
 // far under it. The limit and the option words stay under MAX_BODY_BYTES, so a body at the limits never gets 413. A
 // test ties the limits together.
 export const MAX_PAGE_IMAGE_CHARS = PAGE_IMAGE_MAX_CHARS;

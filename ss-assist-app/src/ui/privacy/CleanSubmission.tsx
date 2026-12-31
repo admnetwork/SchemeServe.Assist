@@ -3,7 +3,7 @@ import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
 import type { Submission } from "../../domain/ingest/submission";
 import type { CleanCopy } from "../../domain/privacy/replace";
-import { CLEAN_TEXT, unreadPagesText } from "../ingest/clean-rule";
+import { CLEAN_TEXT, unreadPagesText } from "../../jobs/submission/clean-rule";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import { Found, Search } from "./FindPersonal";
 import { useFindPersonal, type PersonalDocument } from "./useFindPersonal";

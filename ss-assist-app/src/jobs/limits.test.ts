@@ -8,18 +8,6 @@ import { clientViolations, jobViolations, listProblems, splitViolations, viewVio
 // those files is then active. Do not add an entry for a new panel.
 const NOT_SPLIT: PanelList = {
   "endorsement load": ["src/ui/build/EndorsementLoad.tsx"],
-  submission: [
-    "src/ui/ingest/DecisionRow.tsx",
-    "src/ui/ingest/FactRow.tsx",
-    "src/ui/ingest/FactsReview.tsx",
-    "src/ui/ingest/IngestColumn.tsx",
-    "src/ui/ingest/MappingRunView.tsx",
-    "src/ui/ingest/SubmissionDrop.tsx",
-    "src/ui/ingest/SubmissionSource.tsx",
-    "src/ui/ingest/UnreadPagesNote.tsx",
-    "src/ui/ingest/VisionMarks.tsx",
-  ],
-  quote: ["src/ui/ingest/ClientAgentPick.tsx", "src/ui/ingest/QuotePlaces.tsx", "src/ui/ingest/QuoteProposal.tsx"],
   build: [
     "src/ui/build/BuildOutcome.tsx",
     "src/ui/build/BuildPanel.tsx",
