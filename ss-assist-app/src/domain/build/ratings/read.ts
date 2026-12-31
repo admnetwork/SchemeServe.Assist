@@ -242,7 +242,7 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
     { label: given.label, source: textsOf(given), ...(given.appliesTo === "new-business" ? { reason: reasons.join(" ") } : { reason: [OTHER_TYPE[given.appliesTo], ...reasons].join(" "), isOtherType: true as const }) },
   ];
   for (const one of empty) {
-    const text = otherText(one.given, textsOf(one.given), one.given.cover);
+    const text = otherText(one.given, textsOf(one.given));
     const host = found.spec.items.find((item) => { const given = givenOf.get(item); return given !== undefined && isSame(one, { state: "built", given, item }); });
     found.aside.push({ state: "aside", given: one.given, reasons: ["Another item gives the number, and this text gives none."] });
     // With no such item in the rating, the text has a line of its own.
