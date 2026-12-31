@@ -1,4 +1,5 @@
-import { decline, listSpec, refer, reviewSet, runMatch, withoutInsurer } from "../../../test/rules-review";
+import { test as given } from "../../../test/rule-result";
+import { adds, decline, listSpec, refer, reviewSet, runMatch, withoutInsurer } from "../../../test/rules-review";
 import { builtBundle as builtBundleOf, builtContent } from "../../domain/build/built-bundle";
 import { specEndorsements } from "../../domain/build/rules/endorsement-record";
 import { buildWithRules, rulesHandOver } from "../../domain/build/rules/hand-over-rules";
@@ -2121,9 +2122,9 @@ describe("importRuns: a built bundle", () => {
 
   // Slice 18 Task 9: the rules and the endorsements of a specification build.
   it("creates the endorsements before the rules, on the new scheme, and reads each rule back", async () => {
-    const spec = `${listSpec("A rule", "C rule")}\n## 2. Endorsements\n\n| Ref | Title | Wording |\n| --- | --- | --- |\n| K-01 | Turf | Turf is not covered. |\n`;
+    const spec = `${listSpec("A rule", "C rule", "T rule")}\n## 2. Endorsements\n\n| Ref | Title | Wording |\n| --- | --- | --- |\n| K-01 | Turf | Turf is not covered. |\n`;
     const [sections, set] = [specSections(spec), withoutInsurer(reviewSet())];
-    const units = matchedUnits(runMatch(sections, { "- A": [refer("A rule", "VetYN")], "- C": [decline("C rule", "FenceYN")] }, set), set);
+    const units = matchedUnits(runMatch(sections, { "- A": [refer("A rule", "VetYN")], "- C": [decline("C rule", "FenceYN")], "- T": [adds("T rule", "K-01", { anyOf: [[given("Kennels_Roof", "is", "Thatch")]] })] }, set), set);
     const review = buildReview({ units, set, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (html) => html }, NO_CHOICES);
     const build = buildWithRules({ set, lookups: [] }, rulesHandOver(review, withWarnings(set, review.accepted.warnings)));
     const bundle = await builtBundleOf(builtContent({ build, file: "kennel.txt", fileKind: "specification", schemeName: "Kennels" }), { bundleId: "b-rules-1", builtAt: "2026-12-31T10:00:00.000Z" });
@@ -2137,7 +2138,12 @@ describe("importRuns: a built bundle", () => {
     const paths = core.posts.map(({ path }) => path);
     expect(paths.findIndex((path) => path.includes("endorsement"))).toBeLessThan(paths.indexOf("/rules/"));
     const rules = core.posts.filter(({ path }) => path === "/rules/").map(({ body }) => body);
-    expect(rules).toMatchObject([{ schemeId, insurerId: 0, enabled: true }, { schemeId, insurerId: 0, enabled: true }]);
+    // Two rules remove the endorsement: from the case, and from each kennel. The trigger adds it last.
+    const endorsement = (actionTypeId: number) => ({ actions: [{ actionTypeId, parameters: [{ name: "EndorsementValue", value: "K-01" }] }] });
+    const common = { schemeId, insurerId: 0, enabled: true };
+    const [remove, add] = [70, 3].map((id) => endorsement(id + OFFSET));
+    expect(rules).toMatchObject([{ ...common, ...remove }, { ...common, ...remove }, common, common, { ...common, ...add }]);
+    expect(rules.map((rule) => (rule as { priority: number }).priority)).toEqual([1, 2, 3, 4, 5]);
     expect(JSON.stringify(core.posts)).not.toContain("b-rules-1");
   });
 

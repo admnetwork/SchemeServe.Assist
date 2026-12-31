@@ -3,6 +3,7 @@ import { builtPlan } from "../../../../test/built-plan";
 import { loadedFile } from "../../../../test/reference-bundle";
 import { KENNEL_SPEC } from "../../../../test/rule-match";
 import { adds, listSpec, refer, reviewSet, runMatch, withoutInsurer, type Replies } from "../../../../test/rules-review";
+import { removedIdentifiers, REMOVED_TEXT } from "../../bundle/removed-endorsements";
 import { needsWordingMark, WORDING_NEEDED } from "../../bundle/wording-needed";
 import { checkBundle } from "../../bundle/check";
 import { bundleRecords } from "../../bundle/mapping";
@@ -53,7 +54,8 @@ describe("the rules in the hand over", () => {
     expect((await checkBundle(files)).problems).toEqual([]);
     expect(manifest.cut.kinds).toEqual(["question-set", "rules", "endorsements"]);
     const records = bundleRecords(files, manifest);
-    expect(bodies(records, "rule")).toMatchObject([{ schemeId: "b-9", insurerId: 0, enabled: true, priority: 1, caseRecordType: "All", caseRecordStatus: "Quotation", actions: [{ parameters: [{ name: "AuthLevel", value: "9" }, { name: "Reason", value: "A rule" }] }] }]);
+    expect(bodies(records, "rule")).toHaveLength(3);
+    expect(bodies(records, "rule").slice(1, 2)).toMatchObject([{ schemeId: "b-9", insurerId: 0, enabled: true, priority: 2, caseRecordType: "All", caseRecordStatus: "Quotation", actions: [{ parameters: [{ name: "AuthLevel", value: "9" }, { name: "Reason", value: "A rule" }] }] }]);
     expect(bodies(records, "endorsement").map(({ identifier, schemeId }) => [identifier, schemeId])).toEqual([["K-01", "b-9"], ["K-02", "b-9"]]);
     expect(JSON.stringify(bodies(records, "page"))).toContain("B rule");
   });
@@ -64,10 +66,27 @@ describe("the rules in the hand over", () => {
     expect(parts.endorsements.map(needsWordingMark)).toEqual([true, false]);
   });
 
-  it("keeps the trigger of an endorsement out, and says so", () => {
+  // Slice 18 Task 11. No trigger adds K-02, so only a person adds it, and no rule removes it.
+  it("removes the endorsement of the trigger first, adds it last, never names an endorsement that only a person adds, and says so", () => {
     const { parts, notes } = open(SPEC, REPLIES).rules();
-    expect(parts.rules).toHaveLength(1);
-    expect(notes).toContain(RULES_HAND_OVER_TEXT.triggersOut(["K-01"]));
+    const values = parts.rules.map(({ record }) => (record.body as { actions: { parameters: { name: string; value: string }[] }[] }).actions.flatMap(({ parameters }) => parameters.filter(({ name }) => name === "EndorsementValue").map(({ value }) => value)));
+    expect(values).toEqual([["K-01"], [], ["K-01"]]);
+    expect(removedIdentifiers(parts.rules.map(({ record }) => record))).toEqual(["K-01"]);
+    expect(parts.rules.map(({ endorsements }) => endorsements)).toEqual([[parts.endorsements[0]!.unit.sourceId], [], [parts.endorsements[0]!.unit.sourceId]]);
+    expect(notes).toContain(REMOVED_TEXT(["K-01"]));
+    expect(REMOVED_TEXT(["K-01"])).toMatch(/K-01.*each quote.*did not test/s);
+  });
+
+  it("names the endorsements that the rules remove on the rules step of the import", async () => {
+    const { files, manifest } = await builtBundle(contentOf(open(SPEC, REPLIES).rules()), ID);
+    expect(builtPlan(files, manifest).steps.find(({ kind }) => kind === "rules")?.notes).toEqual([REMOVED_TEXT(["K-01"])]);
+    const none = await builtBundle(contentOf(open(SPEC, { ...REPLIES, "- C": [] }).rules()), ID);
+    expect(builtPlan(none.files, none.manifest).steps.find(({ kind }) => kind === "rules")?.notes).toBeUndefined();
+  });
+
+  it("blocks a trigger whose identifier SchemeServe reads as two, because the rule could remove another endorsement", () => {
+    const { reasons } = open(SPEC.replace("K-01", "K-01/K-02"), { ...REPLIES, "- C": [adds("C rule", "K-01/K-02")] }).rules();
+    expect(reasons).toEqual([RULES_HAND_OVER_TEXT.splitIdentifier(["K-01/K-02"])]);
   });
 
   it("gives an import that writes the endorsements before the rules, and names the texts with the mark", async () => {
@@ -92,7 +111,7 @@ describe("the rules in the hand over", () => {
 
   it("does not say that a parameter can be deleted, because no scheme gave these rules", async () => {
     const { manifest } = await builtBundle(contentOf(open(SPEC, REPLIES).rules()), ID);
-    expect(bundleSummary(manifest)).toContain("1 rule");
+    expect(bundleSummary(manifest)).toContain("3 rules");
     expect(bundleSummary(manifest)).not.toContain(SUMMARY_TEXT.deletedParameters);
   });
 
@@ -125,7 +144,7 @@ describe("the block of the hand over", () => {
   it("does not say that Assist builds no rule when the build has rules", () => {
     const { notes } = state(open(SPEC, REPLIES).rules());
     expect(notes).not.toContain(HAND_OVER_TEXT.questionsOnly);
-    expect(notes).toContain(RULES_HAND_OVER_TEXT.built(1, 2, 1));
+    expect(notes).toContain(RULES_HAND_OVER_TEXT.built(3, 2, 1));
   });
 });
 

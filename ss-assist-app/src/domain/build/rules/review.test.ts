@@ -10,6 +10,7 @@ import type { Suggestion } from "../spec-suggest";
 import { specEndorsements } from "./endorsement-record";
 import { askUnitsAgain, MATCH_FAULT, matchedUnits, recordMatch, startMatch, type RuleMatch } from "./match";
 import type { GivenResult } from "./match-reply";
+import { removedIdentifiers } from "../../bundle/removed-endorsements";
 import { rulesHandOver } from "./hand-over-rules";
 import { ruleItems } from "./record";
 import type { CheckedResult } from "./result";
@@ -702,21 +703,27 @@ it("gives the accepted items to ruleItems in the order of the specification", ()
   expect(rules.map(({ actions: [action] }) => [action!.actionTypeName, action!.parameters.find(({ name }) => name === "AuthLevel")?.value])).toEqual([["Decline", undefined], ["Refer", "5"], ["Decline", undefined], ["Refer", "5"]]);
 });
 
-// The hand over has exactly the built items: each rule but the triggers of endorsements, each record, and the question of each warning. It has
+// The hand over has exactly the built items: the rules that remove the endorsements of the triggers, each rule, each record, and the question of each warning. It has
 // nothing of an item that is open, left out, or not built, and an open item blocks it (slice 18 Task 9).
 function expectInBundle(now: ReturnType<Opened["now"]>) {
   const set = reviewSet();
   const warnings = withWarnings(set, now.accepted.warnings);
   const { parts, reasons } = rulesHandOver(now, warnings);
   const built = now.items.filter(({ state }) => state === "built");
-  const ofRule = (item: ReviewItem) => item.kind === "rule" && item.rule!.result.kind !== "endorsement-trigger";
+  const ofRule = (item: ReviewItem) => item.kind === "rule";
+  const ACTION = { refer: "Refer", decline: "Decline", "endorsement-trigger": "Add" } as Record<string, string>;
   // Each rule with its action, its insurer, its level, and its conditions. The reason can have a reference or a number after it.
-  const given = built.filter(ofRule).flatMap(({ rule }) => rule!.result.rules.map((tests) => [rule!.result.kind === "refer" ? "Refer" : "Decline", rule!.insurerId, rule!.result.kind === "refer" ? String(rule!.result.authorityLevel) : undefined, tests.map(({ testValue }) => testValue)]));
+  const given = built.filter(ofRule).flatMap(({ rule }) => rule!.result.rules.map((tests) => [ACTION[rule!.result.kind], rule!.insurerId, rule!.result.kind === "refer" ? String(rule!.result.authorityLevel) : rule!.result.kind === "endorsement-trigger" ? rule!.result.endorsement : undefined, tests.map(({ testValue }) => testValue)]));
   const names = (record: { body: unknown }) => record.body as { insurerId: number; identifier: string; conditions: { testValue: string }[]; actions: { parameters: { name: string; value: string }[] }[] };
-  const inBundle = parts.rules.map(({ record }) => {
+  // The rules that remove an endorsement are first. They name the endorsements of the triggers, and no other.
+  const removed = parts.rules.filter(({ record }) => removedIdentifiers([record]).length > 0);
+  expect(parts.rules.slice(0, removed.length)).toEqual(removed);
+  expect(new Set(removedIdentifiers(removed.map(({ record }) => record)))).toEqual(new Set(built.filter(ofRule).flatMap(({ rule }) => (rule!.result.kind === "endorsement-trigger" ? [rule!.result.endorsement] : []))));
+  const inBundle = parts.rules.slice(removed.length).map(({ record }) => {
     const { insurerId, conditions, actions: [action] } = names(record);
     const level = action!.parameters.find(({ name }) => name === "AuthLevel")?.value;
-    return [level === undefined ? "Decline" : "Refer", insurerId, level, conditions.map(({ testValue }) => testValue)];
+    const added = action!.parameters.find(({ name }) => name === "EndorsementValue")?.value;
+    return [added !== undefined ? "Add" : level === undefined ? "Decline" : "Refer", insurerId, added ?? level, conditions.map(({ testValue }) => testValue)];
   });
   expect(inBundle).toEqual(given);
   expect(parts.endorsements.map((record) => names(record).identifier)).toEqual(built.flatMap(({ endorsement }) => endorsement?.identifier ?? []));
