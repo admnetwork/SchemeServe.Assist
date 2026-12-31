@@ -20,8 +20,14 @@ const GENERAL = new Set(
     add added adding addition additional extra plus optional option flat fixed basic base full whole available offered offer
     calculate calculated apply applied applies applicable relevant use used using give given gives get gets set take taken
     year yearly annual annually annum time case quote endorsement thousand million billion
+    can buy bought sell sold carry keep receive broker issue arrangement
   `),
 );
+
+// For a minimum, these words say which premiums it is for. So "£50, plus any optional covers" is not a minimum of all covers together.
+const PARTS = new Set(stemsOf("plus add added adds addition additional extra optional option base basic"));
+const OF_COVER = /\beach\b(?!\s+(?:policy|year|case|quote|client)\b)|\b(?:for|each)\s+(?:the\s+|each\s+|any\s+)?covers?\b/gi;
+export const minimumWords = (text: string): string[] => [...new Set([...(text.match(/[a-z]+/gi) ?? []).filter((word) => stemsOf(word).some((one) => PARTS.has(one))), ...(text.match(OF_COVER) ?? []).flatMap((words) => words.split(/\s+/))])];
 
 // A count has a check of its own, as each other number (left-over.ts).
 export const COUNTS = ["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];

@@ -1,5 +1,5 @@
-import { DISCOUNT, LOADING } from "../../domain/build/ratings/edit-words";
-import type { Basis, CellState, Match } from "../../domain/build/ratings/items";
+import { DISCOUNT, LOADING, valueText } from "../../domain/build/ratings/edit-words";
+import type { Basis, CellState, Match, RatingItem } from "../../domain/build/ratings/items";
 import type { OpenQuestion, PriceView, SettingEffect } from "../../domain/build/ratings/review";
 import type { NoPriceView } from "../../domain/build/rules/no-price-rules";
 import type { ReferCellView } from "../../domain/build/rules/refer-cells";
@@ -99,6 +99,21 @@ export const whenText = (when: readonly Match[]): string =>
 export const bandText = (match: Match | undefined, end: "from" | "to"): string => (match?.kind === "range" ? (match[end] ?? "") : "");
 // The row of the specification with no "|" at its ends.
 export const sourceText = (source: string | undefined): string => (source ?? "").trim().replace(/^\|\s*|\s*\|$/g, "");
+
+// The parts of a text, so that the page can mark the words that the rating does not use.
+export function markedParts(text: string, words: readonly string[]): { text: string; isMarked: boolean }[] {
+  if (words.length === 0) return [{ text, isMarked: false }];
+  const any = [...words].sort((a, b) => b.length - a.length).map((word) => word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  return text.split(new RegExp(`(?<![a-z0-9])(${any})(?![a-z0-9])`, "gi")).flatMap((part, index) => (part === "" ? [] : [{ text: part, isMarked: index % 2 === 1 }]));
+}
+
+// The prices that the rating uses at an entry of the list.
+export function usesText(item: RatingItem | undefined, cells: readonly number[]): string {
+  const own = cells.flatMap((index) => item?.cells[index] ?? []);
+  if (item === undefined || own.length === 0) return "";
+  const priceOf = (cell: CellState) => (cell.state !== "built" ? valueText(cell) : ["loading", "commission", "tax", "percent"].includes(item.basis) ? `${cell.value}%` : `${pounds(cell.value)}${item.basis === "per-1000" ? " for each £1,000" : ""}`);
+  return `The rating uses ${own.length === 1 ? priceOf(own[0]!) : own.map((cell) => `${cell.label}: ${priceOf(cell)}`).join(", ")}.`;
+}
 
 export const noPriceLine = (view: NoPriceView): string => {
   switch (view.state) {

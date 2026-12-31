@@ -419,7 +419,7 @@ describe("The words that are not in the rating", () => {
     const { spec } = garage(garageSet(), null, { "## 3.": "## 3. Premiums\n\nFor taxis:", "| Limit": "| Limit | Premium with an alarm |" });
     const Around = () => <RatingEditor job={useRatingEdits({ read: spec, set: garageSet() })} />;
     render(<Around />);
-    const row = (table: string, name: string) => within(screen.getByRole("table", { name: table })).getByRole("rowheader", { name }).closest("tr")!.textContent;
+    const row = (table: string, name: string) => within(screen.getByRole("grid", { name: table })).getByRole("rowheader", { name }).closest("tr")!.textContent;
     expect(row("The policy", "Policy fee")).toContain("For taxis:");
     expect(row("The policy", "Smallest premium")).toContain("For taxis:");
     expect(row("Breakdown", "Breakdown")).toContain("For taxis:");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boats, boatSet, garage, garageSet } from "../../../../test/rating-fixed";
+import { boats, boatSet, garage, garageReply, garageSet } from "../../../../test/rating-fixed";
 import { checkResult } from "../rules/result";
 import type { SpecReferrals } from "../rules/no-price-rules";
 import { agree } from "./edits";
@@ -119,34 +119,57 @@ describe("The words around a price", () => {
 });
 
 describe("The last cases of the review", () => {
+  // The reply has the value that the changed sentence gives.
+  type Reply = ReturnType<typeof garageReply>;
+  const VALUES: Record<string, string> = { "Smallest premium": "50", "Policy fee": "20", Breakdown: "70" };
+  const blockingWith = (lines: Record<string, string>) => {
+    const text = Object.values(lines).join("\n");
+    const change = (reply: Reply): Reply => ({ ...reply, items: reply.items.map((item) => (text.includes(`£${VALUES[item.label]} `) || text.includes(`£${VALUES[item.label]},`) || text.endsWith(`£${VALUES[item.label]}`) ? { ...item, cells: item.cells.map((cell) => ({ ...cell, value: VALUES[item.label]! })) } : item)) });
+    return review(garage(set, null, lines, change).spec).open.filter(({ blocks }) => blocks);
+  };
   const after = (line: string, next: string) => ({ [line]: `${line} premium of a policy is £100\n${next}` });
   it.each([
     ["a minimum before the optional covers, hand price 120.00", { "- The smallest": "- The smallest premium is £50, plus any optional covers" }, ["plus", "optional"]],
     ["a minimum for each cover", { "- The smallest": "- The smallest premium is £50 for each cover" }, ["each", "cover"]],
     ["a minimum of the base premium", { "- The smallest": "- The smallest base premium of a policy is £50" }, ["base"]],
     ["a next text that adds a cover", after("- The smallest", "- Then add breakdown"), ["Then", "add"]],
-    ["a fee plus IPT, hand price 408.80", { "- A policy": "- A policy fee is £20 plus IPT" }, ["plus", "IPT"]],
+    ["a fee plus IPT, hand price 408.80", { "- A policy": "- A policy fee is £20 plus IPT" }, ["IPT"]],
     ["a fee subject to IPT", { "- A policy": "- A policy fee is £20 subject to IPT" }, ["subject", "IPT"]],
     ["a price or more", { "- Breakdown": "- Breakdown costs £48 or more for the policy" }, ["or more"]],
     ["a loading or more", { "- Previous": "- Previous claims: 10% or more" }, ["or more"]],
     ["a cover that the insurer requires", { "- Breakdown": "- Breakdown costs £48 for the policy when the insurer requires it" }, ["when", "requires"]],
   ])("ask: %s", (_, lines, words) => {
-    const open = blocking(lines as Record<string, string>);
+    const open = blockingWith(lines as Record<string, string>);
     expect(open.map(({ label }) => label)).toEqual([GROUP]);
     expect(open[0]!.texts).toHaveLength(1);
     expect(open[0]!.texts![0]!.words).toEqual(expect.arrayContaining(words));
   });
 
   it("point to the switch for IPT on the fee", () => {
-    const open = blocking({ "- A policy": "- A policy fee is £20 plus IPT" });
+    const open = blockingWith({ "- A policy": "- A policy fee is £20 plus IPT" });
     expect(open[0]!.reason).toContain('The switch "IPT" says if the fee has IPT.');
   });
 
   // 3 insured at £70: the hand price is 485.00.
-  it.each(["for each insured", "for one insured", "for each additional insured", "for an additional insured"])("ask in a question of their own: %s", (words) => {
-    const open = blocking({ "- Breakdown": `- Breakdown costs £70 ${words}` });
+  it.each(["for one insured", "for an additional insured"])("ask in a question of their own: %s", (words) => {
+    const open = blockingWith({ "- Breakdown": `- Breakdown costs £70 ${words}` });
     expect(open.map(({ label }) => label)).toEqual(["Breakdown"]);
     expect(open[0]!.reason).toContain(words.replace(/^for an? /, ""));
+  });
+
+  it("put a tax before the other words, and a taxi is not a tax", () => {
+    const open = blocking({ "- Breakdown": "- Breakdown costs £48 for the policy for taxis", "- Key": "- Key cover costs £12 for the policy including tax" });
+    expect(open[0]!.texts!.map(({ label, isLimit }) => [label, isLimit])).toEqual([["Key cover", true], ["Breakdown", undefined]]);
+  });
+
+  it("do not take the count of a row as a price for one thing", () => {
+    expect(blocking({ "- Previous": "- Previous claims, one claim: 10% loading" }).map(({ reason }) => reason)).toEqual([]);
+    expect(blocking({ "- Previous": "- Previous claims: 10% for one claim" }).map(({ label }) => label)).toEqual(["Previous claims"]);
+  });
+
+  it.each(["for each insured", "for each additional insured"])("go aside, because the rating has one price for the policy: %s", (words) => {
+    const { aside } = garage(set, null, { "- Breakdown": `- Breakdown costs £48 ${words}` });
+    expect(aside.map(({ given }) => given.label)).toContain("Breakdown");
   });
 
   it.each([

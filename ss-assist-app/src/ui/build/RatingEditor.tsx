@@ -106,7 +106,8 @@ function referralCell(job: RatingEdits, item: RatingItem, index: number, ruleOf:
   return { text: RATING_TEXT.refers, note: ruleOf === undefined ? undefined : (ruleOf({ item, label: cell.label, cell: index }) ?? (hasMadeRule(job.review, item, index) ? RATING_TEXT.madeRule : RATING_TEXT.noRule)) };
 }
 
-const sourceCell = (cell: Cell): EditTableCell => ({ text: sourceText(cell.source), isQuiet: true });
+// The words around the price can change it too, so they stay beside it.
+const sourceCell = (cell: Cell, { around }: RatingItem): EditTableCell => ({ text: sourceText(cell.source), note: around === undefined ? undefined : `Around it: ${around.join(" / ")}`, isQuiet: true });
 
 // The rows of each table with a text that the rating did not take.
 type Drafts = Readonly<Record<string, readonly string[]>>;
@@ -208,7 +209,7 @@ function ItemTable({ job, item, ruleOf, drafts, onDraft, leaving }: TableProps &
       { text: cell.label },
       ...item.factors.flatMap(({ kind }, factor): EditTableCell[] => (kind === "range" ? [bandCell(job, item, index, factor, "from"), bandCell(job, item, index, factor, "to")] : [{ text: matchText(cell.when[factor]) }])),
       valueCell(job, item, index),
-      sourceCell(cell),
+      sourceCell(cell, item),
       ...(item.basis === "loading" ? [directionCell(job, item, index)] : []),
       referralCell(job, item, index, ruleOf),
     ],
@@ -237,7 +238,7 @@ const POLICY_COLUMNS: EditTableColumn[] = [
 ];
 
 function PolicyTable({ job, items, drafts, onDraft, leaving }: Omit<TableProps, "ruleOf"> & { items: readonly RatingItem[] }) {
-  const rows = items.flatMap((item) => item.cells.map((cell, index): EditTableRow => ({ id: rowId({ item: item.id, cell: index }), cells: [{ text: cell.label }, valueCell(job, item, index), sourceCell(cell)] })));
+  const rows = items.flatMap((item) => item.cells.map((cell, index): EditTableRow => ({ id: rowId({ item: item.id, cell: index }), cells: [{ text: cell.label }, valueCell(job, item, index), sourceCell(cell, item)] })));
   return (
     <section className="export-card" aria-label={RATING_TEXT.policy}>
       <h3 className="export-card__title">{RATING_TEXT.policy}</h3>
@@ -257,7 +258,7 @@ function Others({ job, items, drafts, onDraft, leaving }: Omit<TableProps, "rule
   const { others } = job.review;
   if (items.length === 0 && others.length === 0) return null;
   const columns: EditTableColumn[] = [{ id: "name", head: "Name", isHead: true }, { id: "type", head: "Used for" }, ...POLICY_COLUMNS.slice(1)];
-  const rows = items.flatMap((item) => item.cells.map((cell, index): EditTableRow => ({ id: rowId({ item: item.id, cell: index }), cells: [{ text: cell.label }, { text: typeText(item) }, valueCell(job, item, index), sourceCell(cell)] })));
+  const rows = items.flatMap((item) => item.cells.map((cell, index): EditTableRow => ({ id: rowId({ item: item.id, cell: index }), cells: [{ text: cell.label }, { text: typeText(item) }, valueCell(job, item, index), sourceCell(cell, item)] })));
   return (
     <section className="export-card" aria-label={RATING_TEXT.others}>
       <h3 className="export-card__title">{RATING_TEXT.others}</h3>
