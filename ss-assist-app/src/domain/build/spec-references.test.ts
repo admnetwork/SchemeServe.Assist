@@ -32,7 +32,7 @@ describe("referencesOf", () => {
     ["See 1.1 Hulls.", ["1.1 Hulls"]],
     ["The hull, as per 1.1", ["1.1 Hulls"]],
     ["The hull (\u00a71.1)", ["1.1 Hulls"]],
-    ["The boats that we refuse are in Part 3.", ["Part 3. Boats we refuse"]],
+    ["Boats that we refuse: listed in Part 3.", ["Part 3. Boats we refuse"]],
     ["See Part 3 or Part 1.", ["Part 3. Boats we refuse", "1.1 Hulls", "1.2 Engines"]],
     ["The lists are in Part 1.", ["1.1 Hulls", "1.2 Engines"]],
     ["Section 1.1 of this specification has the hulls.", ["1.1 Hulls"]],

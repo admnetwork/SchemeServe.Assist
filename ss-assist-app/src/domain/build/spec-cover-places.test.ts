@@ -48,7 +48,7 @@ describe("coverPlaces", () => {
     expect(coverPlaces(spec(`| Cover | Limit | Price | ${heading} |\n| --- | --- | --- | --- |\n| Hull | 500 | 20 | each boat |\n| Trailer | 100 | 10 | the policy |`))).toMatchObject([{ cover: "Hull", noun: "boat" }, { cover: "Trailer", noun: null }]);
   });
 
-  it.each(["Schedule of covers", "Covers and limits", "The covers and what they cost", "Claims and covers"])("reads the table in a section with the title %s", (title) => {
+  it.each(["Schedule of covers", "Covers and limits", "Our covers with their prices", "Claims and covers"])("reads the table in a section with the title %s", (title) => {
     const text = `## 1. Boats\n\nThe boats.\n\n## 2. ${title}\n\nThe price is in each section.\n\n${PLACES}\n\n## 3. Hull\n\nThe amount.\n`;
     expect(coverPlaces(specChecklist(specSections(text)))).toHaveLength(3);
   });
