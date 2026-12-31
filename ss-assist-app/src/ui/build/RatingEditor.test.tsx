@@ -387,6 +387,32 @@ describe("What is not in the rating", () => {
   });
 });
 
+describe("The way to the problem", () => {
+  const problems = () => [...document.querySelectorAll<HTMLElement>("[data-rating-problem]")];
+
+  it("goes to the fault of a table", () => {
+    open();
+    expect(problems()).toEqual([]);
+    type("Number of dogs", "21 to 50 dogs", "from-0", "60");
+    const alert = within(screen.getByRole("region", { name: "Number of dogs" })).getByRole("alert");
+    expect(problems()).toContain(alert);
+    alert.focus();
+    expect(document.activeElement).toBe(alert);
+  });
+
+  it("goes to a text that the rating did not take, and stops there no more after the correction", () => {
+    open();
+    refused("Kennel buildings", "Brick");
+    const line = within(decisions()).getByText(/did not take/).closest("li")!;
+    expect(line.textContent).toContain("Kennel buildings, Brick");
+    expect(problems()).toEqual([line]);
+    fireEvent.click(within(line).getByRole("button", { name: /^Go to / }));
+    expect(document.activeElement).toBe(screen.getByRole("textbox"));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "1.30" } });
+    expect(problems()).toEqual([]);
+  });
+});
+
 describe("A text that the rating does not have yet", () => {
   it("asks before its table or its row goes, and then no longer counts", () => {
     const onUnsent = vi.fn();

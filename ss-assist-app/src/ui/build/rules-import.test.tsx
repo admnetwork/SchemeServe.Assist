@@ -318,6 +318,29 @@ it("gives the edited rating as a file in place of the post, and a zip that loads
   }
 }, 90_000);
 
+const leavePage = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+
+it("stops the import for a text that the rating did not take, and names its cell", async () => {
+  await openRates();
+  fireEvent.doubleClick(rateCell("Thatch", "value"));
+  const box = await within(rateCell("Thatch", "value")).findByRole("textbox");
+  fireEvent.change(box, { target: { value: "3.1o" } });
+  fireEvent.blur(box);
+  expect(reasons()).toContain(RATINGS_HAND_OVER_TEXT.refused(["Buildings rate, Thatch"]));
+  expect(button(STEP_TEXT.import).disabled).toBe(true);
+  expect(button("Download bundle").disabled).toBe(true);
+  fireEvent.keyDown(box, { key: "Escape" });
+  await waitFor(() => expect(button(STEP_TEXT.import).disabled).toBe(false));
+}, 60_000);
+
+it("asks before a reload drops the work of the build", async () => {
+  await openRates();
+  await editRate("Thatch", "3.10");
+  expect(leavePage()).toBe(false);
+  cleanup();
+  expect(leavePage()).toBe(true);
+}, 60_000);
+
 it("imports with no ratings when the person chooses it, asks before the changes go, and drops the old bundle after a change", async () => {
   const core = await openRates();
   await openImport();
@@ -432,10 +455,15 @@ it("goes to the rules when only the rules block, and to the rates when only the 
   fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
   go();
   expect(document.activeElement?.textContent).toBe(RATING_READ_TEXT.title);
-  // Both parts block, so no one part is the problem.
+  // Both parts block, so the button goes to the first one, and each reason goes to its part.
   fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
   go();
-  expect(document.activeElement?.textContent).toContain(RATINGS_HAND_OVER_TEXT.notRead);
+  expect(document.activeElement?.textContent).toBe(RULES_TEXT.title);
+  const line = (text: string) => within(within(panel().getByRole("list", { name: "Reasons that block the import" })).getByText(text).closest("li")!);
+  fireEvent.click(line(RATINGS_HAND_OVER_TEXT.notRead).getByRole("button", { name: `Go to "${RATING_READ_TEXT.title}"` }));
+  expect(document.activeElement?.textContent).toBe(RATING_READ_TEXT.title);
+  fireEvent.click(line(RULES_HAND_OVER_TEXT.notRead).getByRole("button", { name: `Go to "${RULES_TEXT.title}"` }));
+  expect(document.activeElement?.textContent).toBe(RULES_TEXT.title);
 }, 60_000);
 
 it("ends the changes of the documents after a download with no rules, but not a change of the times", async () => {
