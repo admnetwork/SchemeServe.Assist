@@ -82,7 +82,12 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
 
   const latest = useRef({ review, suggested });
   latest.current = { review, suggested };
-  const act = useCallback((action: ReviewAction) => setState((old) => ({ ...old, choices: decide(old.choices, latest.current.review, action) })), []);
+  // The review of the moment of the click. An updater must not read latest: React can call it again (StrictMode does), and latest then has
+  // the review with the answer, so the action finds nothing to change.
+  const act = useCallback((action: ReviewAction) => {
+    const { review } = latest.current;
+    setState((old) => ({ ...old, choices: decide(old.choices, review, action) }));
+  }, []);
 
   const addQuestion = useCallback((itemIds: string | readonly string[], suggestionId: string) => {
     const { review, suggested } = latest.current;
@@ -96,7 +101,7 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
   const chooseGroup = useCallback(
     (group: DecisionGroup, choice: GroupChoice) => {
       const { review } = latest.current;
-      if (choice !== "add-question") return setState((old) => ({ ...old, choices: decideGroup(old.choices, latest.current.review, group, choice) }));
+      if (choice !== "add-question") return setState((old) => ({ ...old, choices: decideGroup(old.choices, review, group, choice) }));
       if (group.suggestionId !== null) addQuestion(stillSame(review, group, choice).map(({ id }) => id), group.suggestionId);
     },
     [addQuestion],

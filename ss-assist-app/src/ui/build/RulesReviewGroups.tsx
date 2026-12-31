@@ -223,7 +223,7 @@ export function SelectForQuestion({ rows, labels, suggestions, notAdded, canAsk,
                 <input
                   type="checkbox"
                   checked={selected.has(row.id)}
-                  onChange={({ target }) => setSelected((old) => new Set(target.checked ? [...old, row.id] : [...old].filter((id) => id !== row.id)))}
+                  onChange={({ target: { checked } }) => setSelected((old) => new Set(checked ? [...old, row.id] : [...old].filter((id) => id !== row.id)))}
                 />
                 <span>{labels.get(row.id)}</span>
               </label>
