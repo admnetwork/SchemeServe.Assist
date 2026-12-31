@@ -2,13 +2,13 @@ import type { ActionKind, ResultLine } from "../../domain/rule-test/actions";
 import type { RuleTestResult } from "../../domain/rule-test/run";
 import type { RuleAction } from "../../domain/rules/types";
 import { RAW_GAP, type QuestionTexts } from "../../domain/rules/words";
-import { documentEmail, resultActions, resultWords, type DocumentEmail } from "../../jobs/rules/result-words";
+import { documentEmailLine, resultActions, resultWords, type DocumentEmailLine as EmailLine } from "../../jobs/rules/result-words";
 import { useDebug } from "../debug";
 import { ResultIcon, type ResultIconName } from "../icons";
 import { useRuleMarks } from "./rule-marks";
 import { ReadingLabel } from "./ReadingLabel";
 import { WordsText } from "./WordsText";
-import { ruleList } from "../../jobs/rules/test-text";
+import { ruleList } from "../../domain/rules/rule-list";
 
 // The combined result of the rule test, artboard R06: what the rules that fired would do, by group.
 // Each line names its rule. Each value comes from the rule record, never from model text.
@@ -76,8 +76,8 @@ function Line({ line, action, names }: { line: ResultLine; action: RuleAction | 
   );
 }
 
-// The email that a document sends. The document itself is in its own group, with each of its values.
-function DocumentEmailLine({ ruleId, email }: { ruleId: number; email: DocumentEmail }) {
+// The email that a document sends, or why it sends none. The document itself is in its own group, with each of its values.
+function DocumentEmailLine({ ruleId, email }: { ruleId: number; email: EmailLine }) {
   return (
     <li className="combined-line">
       <div className="combined-line__head">
@@ -95,7 +95,7 @@ export function CombinedResult({ result, names }: { result: RuleTestResult; name
   const { fired } = coverage;
   const actions = resultActions(result);
   const documentEmails = lines.flatMap((line) => {
-    const email = documentEmail(line);
+    const email = documentEmailLine(line);
     return email === null ? [] : [{ line, email }];
   });
   return (
@@ -111,8 +111,8 @@ export function CombinedResult({ result, names }: { result: RuleTestResult; name
         {GROUPS.map((group) => {
           const items = lines.filter((line) => group.kinds.includes(line.kind));
           const emails = group.kinds.includes("email") ? documentEmails : [];
-          // An email that Assist cannot read is not in the count.
-          const count = items.length + emails.filter(({ email }) => email.isCertain).length;
+          // A document that sends no email is not in the count.
+          const count = items.length + emails.filter(({ email }) => email.sends).length;
           const isEmpty = items.length + emails.length === 0;
           if (isEmpty && !group.always) return null;
           return (

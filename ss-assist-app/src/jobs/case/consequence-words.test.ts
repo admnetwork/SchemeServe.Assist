@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ConsequenceLine } from "../../domain/rule-test/consequences";
-import { canSendEmail, consequenceWords, rulesText, shareReasons } from "./consequence-words";
+import { canSendEmail, consequenceWords, shareReasons } from "./consequence-words";
 
 const line = (over: Partial<ConsequenceLine>, parameters: Record<string, string> = {}): ConsequenceLine => ({
   kind: "document",
@@ -18,7 +18,8 @@ const line = (over: Partial<ConsequenceLine>, parameters: Record<string, string>
 
 const TEMPLATES = new Map([[501, "Made-up schedule"]]);
 
-const NO_VALUE = "also sends an email, because SendEmail has no value";
+const NO_VALUE = "also sends an email, because SendEmail has no value, with";
+const NOT_TRUE = "sends no email, because SendEmail is “true” and not “True”";
 
 describe("consequenceWords", () => {
   it("names a document template only when Assist read its name", () => {
@@ -31,10 +32,11 @@ describe("consequenceWords", () => {
   // The parameter names of Generate Document: docs/core-contract-questions.md, query D1.
   it.each([
     [{ SendEmail: "True", EmailTemplateSystemName: "SynthMail", Visible: "True" }, ["also sends an email with template SynthMail", "visible"]],
-    [{ SendEmail: "true" }, ["also sends an email, and Assist cannot read its template"]],
+    [{ SendEmail: "True" }, ["also sends an email with the template of policy documents"]],
+    [{ SendEmail: "true" }, [NOT_TRUE]],
     [{ SendEmail: "False", Visible: "False" }, ["sends no email", "not visible"]],
-    [{}, [NO_VALUE]],
-    [{ EmailTemplateSystemName: "SynthMail" }, [`${NO_VALUE}, with template SynthMail`]],
+    [{}, [`${NO_VALUE} the template of policy documents`]],
+    [{ EmailTemplateSystemName: "SynthMail" }, [`${NO_VALUE} template SynthMail`]],
   ])("says if a document with %j also sends an email, and if it is visible", (parameters, details) => {
     expect(consequenceWords(line({}, { DocumentName: "Made-up letter", ...parameters }), TEMPLATES)).toEqual({ name: "Made-up letter", details, stored: [] });
   });
@@ -42,7 +44,6 @@ describe("consequenceWords", () => {
   it("shows each stored parameter that the words do not cover", () => {
     const stored = (item: ConsequenceLine) => consequenceWords(item, TEMPLATES).stored;
     expect(stored(line({}, { DocumentName: "A", SendEmail: "maybe", Visible: "2", Synthetic: "x" }))).toEqual([
-      { name: "SendEmail", value: "maybe" },
       { name: "Visible", value: "2" },
       { name: "Synthetic", value: "x" },
     ]);
@@ -55,9 +56,18 @@ describe("consequenceWords", () => {
     expect(stored(line({ kind: "endorsement-remove", actionType: "Remove Endorsement" }, { EndorsementValue: "SYN1", Reason: "R" }))).toEqual([{ name: "Reason", value: "R" }]);
   });
 
-  it("does not say that a send action with no SendEmail value also sends an email", () => {
-    const words = consequenceWords(line({ actionType: "Generate document and send to client" }, { DocumentName: "Made-up letter" }), TEMPLATES);
-    expect(words).toEqual({ name: "Made-up letter", details: ["to client"], stored: [] });
+  it.each([
+    ["Generate document and send to agent", "to agent"],
+    ["Generate document and send to client", "to client"],
+    ["Generate document and send to client and agent", "to client and agent"],
+  ])("says that %s with no SendEmail value also sends an email", (actionType, recipient) => {
+    const words = consequenceWords(line({ actionType }, { DocumentName: "Made-up letter" }), TEMPLATES);
+    expect(words).toEqual({ name: "Made-up letter", details: [recipient, `${NO_VALUE} the template of policy documents`], stored: [] });
+  });
+
+  it("says that a document is not visible for a value that the engine does not take as True, and shows the value", () => {
+    const words = consequenceWords(line({}, { DocumentName: "A", SendEmail: "False", Visible: "true" }), TEMPLATES);
+    expect(words).toEqual({ name: "A", details: ["sends no email", "not visible"], stored: [{ name: "Visible", value: "true" }] });
   });
 
   it.each([
@@ -87,12 +97,14 @@ describe("canSendEmail", () => {
   it.each([
     [line({ kind: "email", actionType: "Send Email" }), true],
     [line({}, { SendEmail: "True" }), true],
-    [line({}, { SendEmail: "maybe" }), true],
+    [line({}, { SendEmail: "maybe" }), false],
+    [line({}, { SendEmail: "true" }), false],
+    [line({}, { SendEmail: "" }), false],
     [line({}), true],
     [line({}, { SendEmail: "false" }), false],
     [line({ actionType: "Generate document and send to agent" }), true],
     [line({ kind: "referral", actionType: "Refer" }), false],
-  ])("counts a line that can send an email: %j", (item, sends) => {
+  ])("counts a line that sends an email: %j", (item, sends) => {
     expect(canSendEmail(item)).toBe(sends);
   });
 });
@@ -103,9 +115,5 @@ describe("shareReasons", () => {
     const { shared, own } = shareReasons(lines);
     expect(shared).toEqual([{ text: "Same.", ruleIds: [1, 2] }]);
     expect(lines.map(own)).toEqual([[], ["Own."], ["Other."]]);
-  });
-
-  it("names the rules", () => {
-    expect([rulesText([1]), rulesText([1, 2]), rulesText([1, 2, 3])]).toEqual(["Rule 1", "Rules 1 and 2", "Rules 1, 2, and 3"]);
   });
 });

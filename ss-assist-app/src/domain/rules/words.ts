@@ -7,6 +7,7 @@
 // A non-empty parameter that a template does not know gives null, because the words would leave out its meaning.
 import { parseFormula } from "../formula/parse";
 import { readDateLimit } from "./date-limit";
+import { documentFlag } from "./document-actions";
 import { formulaWords, isSingle, isTest } from "./formula-words";
 import { meaningParameters } from "./hidden-test-value";
 import { withSeparators } from "./number-words";
@@ -318,13 +319,14 @@ function storedValues(lead: string, stored: string | undefined, name: string | u
   return { full: words, short: words };
 }
 
-// "True" or "False" in any case, as yes or no. Another value gives undefined.
-function yesNo(raw: string | undefined): "yes" | "no" | null | undefined {
+// The flag of a document action as yes or no. Another value gives undefined. The engine takes only the text "True" as yes (documentFlag),
+// so "true" is no, and the words also name the stored value.
+function yesNo(raw: string | undefined): string | null | undefined {
   if (raw === undefined) return null;
+  if (documentFlag(raw)) return "yes";
   const lower = raw.toLowerCase();
-  if (lower === "true") return "yes";
   if (lower === "false") return "no";
-  return undefined;
+  return lower === "true" ? `no (the rule has “${raw}”)` : undefined;
 }
 
 // The action types that query D lists, with their parameters. Set Rate, Set Excess, and Send Email are not

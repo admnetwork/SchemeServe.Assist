@@ -1,4 +1,6 @@
-import { DOCUMENT_ACTION_TYPES, DOCUMENT_NAME } from "../../domain/rules/document-actions";
+import { DOCUMENT_ACTION_TYPES, DOCUMENT_NAME, documentFlag } from "../../domain/rules/document-actions";
+import { documentEmail } from "../../domain/rules/document-email";
+import { wordsText } from "../../domain/rules/words";
 import type { ActionParameter } from "../../domain/rule-test/actions";
 import type { ConsequenceLine } from "../../domain/rule-test/consequences";
 
@@ -12,29 +14,18 @@ export const CONSEQUENCE_WORDS = {
   noEndorsement: "the rule names no endorsement",
   noReason: "the rule gives no reason",
   authority: (level: string) => `authority level ${level}`,
-  sends: (template: string | undefined) => (template === undefined ? "also sends an email, and Assist cannot read its template" : `also sends an email with template ${template}`),
-  sendsNoValue: (template: string | undefined) => `also sends an email, because SendEmail has no value${template === undefined ? "" : `, with template ${template}`}`,
-  sendsNone: "sends no email",
   visible: "visible",
   notVisible: "not visible",
 } as const;
 
 // The parameters of Generate Document (docs/core-contract-questions.md, query D1). Send Email can have the same name of the
 // template, or EmailTemplate. No source shows the parameters of Send Email.
-const GENERATE_DOCUMENT = "Generate Document";
-const SEND_EMAIL = "SendEmail";
 const EMAIL_TEMPLATE_NAMES = ["EmailTemplateSystemName", "EmailTemplate"] as const;
 
 // stored has each parameter of the record that the words do not cover, so the line hides no fact.
 export type ConsequenceWords = { name: string; details: string[]; stored: ActionParameter[] };
 
 const isId = (value: string) => /^\d+$/.test(value.trim());
-
-// "True" or "False" in any case. Another value, or none, gives undefined.
-function yesNo(value: string | undefined): boolean | undefined {
-  const lower = value?.trim().toLowerCase();
-  return lower === "true" ? true : lower === "false" ? false : undefined;
-}
 
 export function consequenceWords({ kind, actionType, parameters }: ConsequenceLine, templates: ReadonlyMap<number, string>): ConsequenceWords {
   const covered = new Set<ActionParameter>();
@@ -50,18 +41,15 @@ export function consequenceWords({ kind, actionType, parameters }: ConsequenceLi
       const recipient = DOCUMENT_ACTION_TYPES.get(actionType);
       const details = recipient?.startsWith("to ") ? [recipient] : [];
       const name = use(DOCUMENT_NAME) ?? documentTemplate(use("DocumentTemplate"), templates);
-      const send = find(SEND_EMAIL);
-      const sends = yesNo(send?.value);
-      if (sends !== undefined) use(SEND_EMAIL);
-      if (sends === true) details.push(CONSEQUENCE_WORDS.sends(use("EmailTemplateSystemName")));
-      if (sends === false) details.push(CONSEQUENCE_WORDS.sendsNone);
-      // Generate Document sends an email when the rule has no SendEmail value (GenerateDocumentWrapper.SendEmail, as in documentRules
-      // of src/domain/build/rules/record.ts). No source says this of the other types.
-      if (send === undefined && actionType === GENERATE_DOCUMENT) details.push(CONSEQUENCE_WORDS.sendsNoValue(use("EmailTemplateSystemName")));
-      const visible = yesNo(find("Visible")?.value);
+      const email = documentEmail(parameters);
+      email.covered.forEach(use);
+      details.push(wordsText(email.words));
+      const visible = find("Visible")?.value;
       if (visible !== undefined) {
-        use("Visible");
-        details.push(visible ? CONSEQUENCE_WORDS.visible : CONSEQUENCE_WORDS.notVisible);
+        const isVisible = documentFlag(visible);
+        // Another value, such as "true", stays in the line, because the engine reads it as False.
+        if (isVisible || visible.toLowerCase() === "false") use("Visible");
+        details.push(isVisible ? CONSEQUENCE_WORDS.visible : CONSEQUENCE_WORDS.notVisible);
       }
       return words(name, details);
     }
@@ -86,22 +74,14 @@ function documentTemplate(template: string | undefined, templates: ReadonlyMap<n
   return isId(template) ? (templates.get(Number(template)) ?? CONSEQUENCE_WORDS.template(template)) : template;
 }
 
-// True for an email, and for a document that sends one or can send one. Only SendEmail False says that a document sends none.
+// True for an email, and for a document that sends one.
 export function canSendEmail({ kind, parameters }: ConsequenceLine): boolean {
-  if (kind === "email") return true;
-  return kind === "document" && yesNo(parameters.find(({ name }) => name === SEND_EMAIL)?.value) !== false;
+  return kind === "email" || (kind === "document" && documentEmail(parameters).sends);
 }
 
 const textsOf = ({ reason, notes }: ConsequenceLine): string[] => [...(reason === undefined ? [] : [reason]), ...notes];
 
 export type SharedReason = { text: string; ruleIds: number[] };
-
-// "Rule 402", "Rules 402 and 403", "Rules 1, 2, and 3".
-export function rulesText(ids: readonly number[]): string {
-  const [first, second] = ids;
-  if (ids.length < 2) return `Rule ${first}`;
-  return ids.length === 2 ? `Rules ${first} and ${second}` : `Rules ${ids.slice(0, -1).join(", ")}, and ${ids.at(-1)}`;
-}
 
 // A reason that two or more lines have shows one time, with the rules that it is for. own gives the other reasons of a line.
 export function shareReasons(lines: readonly ConsequenceLine[]): { shared: SharedReason[]; own: (line: ConsequenceLine) => string[] } {

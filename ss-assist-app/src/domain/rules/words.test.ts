@@ -267,10 +267,12 @@ describe("actionWords", () => {
       "Generates document Schedule",
     );
     expect(actionWords(action("Generate Document", { DocumentName: "Schedule", SendEmail: "maybe" }), NAMES)).toBeNull();
+    // The engine takes only "True" as yes.
+    expect(text(actionWords(action("Generate Document", { DocumentName: "Schedule", SendEmail: "true" }), NAMES))).toBe("Generates document Schedule, send email no (the rule has “true”)");
   });
 
   it("keeps the email in the short form of a Generate Document action that sends one", () => {
-    const send = action("Generate Document", { DocumentName: "Schedule", SendEmail: "true" });
+    const send = action("Generate Document", { DocumentName: "Schedule", SendEmail: "True" });
     const noSend = action("Generate Document", { DocumentName: "Schedule", SendEmail: "False" });
     const flatRoof = condition("Get Answer", { QuestionName: "SynthFlatRoof" });
     expect(text(ruleSummary(rule([flatRoof], [send]), NAMES))).toBe("Generates document Schedule, sends email when the answer to “Flat roof?” is Yes");

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { ActionKind, ResultLine } from "../../domain/rule-test/actions";
 import type { RuleAction } from "../../domain/rules/types";
 import { wordsText } from "../../domain/rules/words";
-import { documentEmail, plainName, resultWords } from "./result-words";
+import { documentEmailLine, plainName, resultWords } from "./result-words";
 
 // Slice 19, row RT6. Synthetic values only.
 const NAMES = new Map([["SynthBand", "Risk band"]]);
@@ -33,22 +33,24 @@ describe("the words of the combined result", () => {
 // The parameter names of Generate Document: docs/core-contract-questions.md, query D1.
 describe("the email of a document", () => {
   const email = (parameters: Record<string, string>, kind: ActionKind = "document") => {
-    const found = documentEmail({ kind, parameters: Object.entries({ DocumentName: "Synthetic schedule", ...parameters }).map(([name, value]) => ({ name, value })) });
-    return found === null ? null : [wordsText(found.words), found.isCertain];
+    const found = documentEmailLine({ kind, parameters: Object.entries({ DocumentName: "Synthetic schedule", ...parameters }).map(([name, value]) => ({ name, value })) });
+    return found === null ? null : [wordsText(found.words), found.sends];
   };
   const LEAD = "Document Synthetic schedule also sends an email";
 
   it.each([
     [{ SendEmail: "True", EmailTemplateSystemName: "SynthMail", Visible: "True" }, `${LEAD} with template SynthMail`],
-    [{ SendEmail: "True" }, `${LEAD}, and Assist cannot read its template`],
-    [{}, `${LEAD}, because SendEmail has no value`],
+    [{ SendEmail: "True" }, `${LEAD} with the template of policy documents`],
+    [{}, `${LEAD}, because SendEmail has no value, with the template of policy documents`],
     [{ EmailTemplateSystemName: "SynthMail" }, `${LEAD}, because SendEmail has no value, with template SynthMail`],
   ])("shows it for %j", (parameters, words) => {
     expect(email(parameters)).toEqual([words, true]);
   });
 
-  it("says when Assist cannot read SendEmail", () => {
-    expect(email({ SendEmail: "maybe", EmailTemplateSystemName: "SynthMail" })).toEqual(["Assist cannot read if document Synthetic schedule also sends an email. SendEmail is maybe, with template SynthMail", false]);
+  it("says why a document sends no email for a value that the engine does not take as True", () => {
+    const why = (value: string) => `Document Synthetic schedule sends no email, because SendEmail is ${value} and not “True”`;
+    expect(email({ SendEmail: "true", EmailTemplateSystemName: "SynthMail" })).toEqual([why("“true”"), false]);
+    expect(email({ SendEmail: "" })).toEqual([why("an empty text"), false]);
   });
 
   it("gives none for a document that sends no email, and for another action", () => {

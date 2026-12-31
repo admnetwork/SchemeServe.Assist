@@ -880,16 +880,16 @@ describe("run the test on the Test tab", () => {
 
   it("shows the email of a document in the Emails group, and counts the document one time", async () => {
     const document = (ruleId: number, values: Record<string, string>) => rule(ruleId, { conditions: [alwaysRun()], actions: [rawAction("Generate Document", { DocumentName: `Synthetic ${ruleId}`, Visible: "True", ...values })] });
-    const rules = [document(301, { SendEmail: "True", EmailTemplateSystemName: "SynthMail" }), document(302, { SendEmail: "False" }), document(303, { SendEmail: "maybe" })];
+    const rules = [document(301, { SendEmail: "True", EmailTemplateSystemName: "SynthMail" }), document(302, { SendEmail: "False" }), document(303, { SendEmail: "true" })];
     await readCaseForRun(runRoutes({ [`${DEV}/rules/`]: () => json(200, rules) }));
     runTest();
     const group = (name: string) => within(combined().getByRole("region", { name }));
     expect(group("Documents").getByText("Documents, 3")).toBeTruthy();
-    // The email that Assist cannot read is not in the count.
+    // The engine sends no email for "true", so the line is not in the count.
     expect(group("Emails").getByText("Emails, 1")).toBeTruthy();
     expect(group("Emails").getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual([
       "Document Synthetic 301 also sends an email with template SynthMailfrom rule301",
-      "Assist cannot read if document Synthetic 303 also sends an email. SendEmail is maybefrom rule303",
+      "Document Synthetic 303 sends no email, because SendEmail is “true” and not “True”from rule303",
     ]);
     expect(group("Emails").getByRole("button", { name: "Open rule 301" })).toBeTruthy();
   });

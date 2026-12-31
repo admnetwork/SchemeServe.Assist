@@ -2,6 +2,7 @@ import type { ResultLine } from "../../domain/rule-test/actions";
 import type { RuleTestResult } from "../../domain/rule-test/run";
 import type { RuleAction } from "../../domain/rules/types";
 import { DOCUMENT_NAME } from "../../domain/rules/document-actions";
+import { documentEmail } from "../../domain/rules/document-email";
 import { actionWords, type QuestionTexts, type WordPart, type Words } from "../../domain/rules/words";
 
 // The words of one line of the combined result, artboard R06 (row RT6 of slice 19). They are the words of the rules view.
@@ -36,34 +37,21 @@ export function resultWords(line: ResultLine, action: RuleAction | undefined, na
     const reason = line.parameters.find(({ name }) => name === "Reason")?.value;
     return reason === undefined ? words : [...words, text(`: “${reason}”`)];
   }
-  const values = line.parameters.flatMap(({ name, value }, index): WordPart[] => {
+  const values = line.parameters.filter(({ value }) => value.trim() !== "").flatMap(({ name, value }, index): WordPart[] => {
     const found = QUESTION_PARAMETERS.includes(name) ? names.get(value) : undefined;
     return [text(`${index === 0 ? ": " : ", "}${plainName(name)} `), found === undefined ? { kind: "name", text: value } : { kind: "question", text: found }];
   });
   return [text(line.actionType), ...values];
 }
 
-// The email that a document action also sends. The case page has the same sentences (jobs/case/consequence-words.ts). The rule engine
-// sends one when the rule has no SendEmail value, for each document action (docs/rule-engine.md, "Actions").
-const DOCUMENT_EMAIL_WORDS = {
-  sends: (template: string | undefined) => (template === undefined ? "also sends an email, and Assist cannot read its template" : "also sends an email with template "),
-  sendsNoValue: (template: string | undefined) => `also sends an email, because SendEmail has no value${template === undefined ? "" : ", with template "}`,
-} as const;
+// The line of the Emails group for a document. sends is false for a value such as "true", which sends no email. Null for a document that
+// sends none by its rule, and for another action.
+export type DocumentEmailLine = { words: Words; sends: boolean };
 
-// isCertain is false when Assist cannot read SendEmail. Null for a document that sends no email, and for another action.
-export type DocumentEmail = { words: Words; isCertain: boolean };
-
-export function documentEmail({ kind, parameters }: Pick<ResultLine, "kind" | "parameters">): DocumentEmail | null {
+export function documentEmailLine({ kind, parameters }: Pick<ResultLine, "kind" | "parameters">): DocumentEmailLine | null {
   if (kind !== "document") return null;
-  const valueOf = (name: string) => parameters.find((item) => item.name === name)?.value;
-  const [document, template, send] = [valueOf(DOCUMENT_NAME), valueOf("EmailTemplateSystemName"), valueOf("SendEmail")];
-  const name = (value: string | undefined): Words => (value === undefined ? [] : [{ kind: "name", text: value }]);
-  const lower = send?.trim().toLowerCase();
-  if (lower === "false") return null;
-  if (send !== undefined && lower !== "true") {
-    const lead = document === undefined ? "a document" : "document ";
-    return { words: [text(`Assist cannot read if ${lead}`), ...name(document), text(" also sends an email. SendEmail is "), ...name(send), ...(template === undefined ? [] : [text(", with template "), ...name(template)])], isCertain: false };
-  }
-  const sentence = send === undefined ? DOCUMENT_EMAIL_WORDS.sendsNoValue(template) : DOCUMENT_EMAIL_WORDS.sends(template);
-  return { words: [text(document === undefined ? "A document" : "Document "), ...name(document), text(` ${sentence}`), ...name(template)], isCertain: true };
+  const { sends, isExpected, words } = documentEmail(parameters);
+  if (!sends && isExpected) return null;
+  const document = parameters.find(({ name }) => name === DOCUMENT_NAME)?.value;
+  return { words: [...(document === undefined ? [text("A document ")] : [text("Document "), { kind: "name" as const, text: document }, text(" ")]), ...words], sends };
 }

@@ -6,7 +6,7 @@ import { Chevron } from "../icons";
 import { plural } from "../text";
 import { useRuleMarks } from "./rule-marks";
 import { ReadingLabel } from "./ReadingLabel";
-import { ruleList } from "../../jobs/rules/test-text";
+import { ruleList, ruleListAtStart } from "../../domain/rules/rule-list";
 import { laterReaders, outcomeCount, traceMatches, type LaterReads, type OutcomeKind, type TraceFilter } from "../../jobs/rules/rule-trace";
 import { changeWords, readWords, unknownChangeWords } from "../../jobs/rules/read-words";
 import { WordsText } from "./WordsText";
@@ -175,7 +175,7 @@ function Reads({ entry, names }: { entry: TraceEntry; names: QuestionTexts }) {
   return <div className="trace-row__links">{lines}</div>;
 }
 
-const below = (readers: readonly number[]) => `R${ruleList(readers).slice(1)} below ${readers.length === 1 ? "reads" : "read"}`;
+const below = (readers: readonly number[]) => `${ruleListAtStart(readers)} below ${readers.length === 1 ? "reads" : "read"}`;
 
 // What this rule changed: the old and the new value of each answer, and the later rules that read it (row RT5 of slice 19).
 // The line does not say that a later rule fires because of the change. Code ran no test without the change.
