@@ -147,7 +147,7 @@ export function MarkdownBody({ state, change }: BodyProps) {
   const [tab, setTab] = useState<Tab>("view");
   const isView = tab === "view";
   // Each key in Source changes the text, so the blocks wait for the tab that shows them.
-  const blocks = useMemo(() => (isView ? readBlocks(shown, false, true) : []), [shown, isView]);
+  const blocks = useMemo(() => (isView ? readBlocks(shown, false) : []), [shown, isView]);
   const isCut = useMemo(() => leavesCellsOut(blocks), [blocks]);
   return (
     <SourceTabs state={state} change={change} tab={tab} onTab={setTab} label={FILE_BODY_TEXT.formatted} notes={[firstNote(state), isView && isCut && FILE_BODY_TEXT.cells]}>

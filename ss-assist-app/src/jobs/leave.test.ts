@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { closeImportQuestion, dropFormQuestion, dropQuestion, leaveQuestion, loadImportQuestion, referenceQuestion, removeSubmissionQuestion, type Exit, type ImportWork, type InProgress } from "./leave";
+import { closeImportQuestion, closeNoteQuestion, closeNotesFileQuestion, dropFormQuestion, dropQuestion, dropRecordingQuestion, leaveQuestion, loadImportQuestion, newConversationQuestion, referenceQuestion, removeSubmissionQuestion, type Exit, type ImportWork, type InProgress } from "./leave";
 
 // The question before a click drops work in progress (slice 19 Task 24).
 
@@ -195,5 +195,30 @@ describe("The changes of a rating (slice 12 Part B Task 20)", () => {
     expect(leaveQuestion("view", { ratingEdits: 0 })).toBeUndefined();
     expect(leaveQuestion("view", { ratingEdits: 3 })).toMatchObject({ title: "You have a rating with 3 changes. Leave it?", lines: ["Your changes to the rating go. Assist does not keep them."] });
     expect(dropQuestion("remove", { ratingEdits: 1 })).toMatchObject({ title: "You have a rating with 1 change. Remove it?" });
+  });
+});
+
+// Slice 19 Task 21.
+describe("the questions of the chat, the microphone, and the notes", () => {
+  it("names the conversation, says that a reply stops, and says what stays", () => {
+    expect(newConversationQuestion(false)).toEqual({
+      title: "You have a conversation with Assist. Start a new conversation?",
+      lines: ["The messages of the chat go, and Assist keeps no copy. The proposals of this session stay."],
+      stay: "Stay here",
+      leave: "Yes, start a new conversation",
+    });
+    expect(newConversationQuestion(true).lines[0]).toMatch(/^The reply that runs now stops\. The messages/);
+  });
+
+  it("names the speech with no text, of a whole recording or of one part", () => {
+    expect(dropRecordingQuestion()).toMatchObject({ title: "You have speech that has no text yet. Throw it away?", stay: "Stay here", leave: "Yes, throw it away" });
+    expect(dropRecordingQuestion(2).title).toBe("You have speech in part 2 that has no text yet. Throw it away?");
+  });
+
+  it("names the text of a note, its file, or both", () => {
+    expect(closeNoteQuestion({ hasText: true, hasFile: false })).toMatchObject({ title: "You have a note that you did not save. Leave it?", lines: ["The text of the note goes."], leave: "Yes, leave it" });
+    expect(closeNoteQuestion({ hasText: false, hasFile: true }).title).toBe("You have a file of notes that you did not download. Leave it?");
+    expect(closeNoteQuestion({ hasText: true, hasFile: true })).toMatchObject({ title: "You have a note that you did not save and a file of notes that you did not download. Leave them?", leave: "Yes, leave them" });
+    expect(closeNotesFileQuestion()).toMatchObject({ title: "You have a file of notes that you did not download. Throw it away?", stay: "Stay here", leave: "Yes, throw it away" });
   });
 });

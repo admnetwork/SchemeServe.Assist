@@ -1,7 +1,7 @@
 // The reader of the small part of Markdown that a chat reply can use: paragraphs, headings, lists, bold text, code,
-// tables, and rules (slice 13 Task 10). It gives data, and Markdown.tsx makes the elements. Each other mark stays as text, such as
+// tables, quotes, and rules (slice 13 Task 10). It gives data, and Markdown.tsx makes the elements. Each other mark stays as text, such as
 // a link, an image, or HTML. Each function reads the text one time, so a long reply cannot make it slow.
-// The file viewer uses the same blocks (slice 19 Task 25). isFile is then true, and a quote is a block too.
+// The file viewer uses the same blocks (slice 19 Task 25).
 
 export type Inline = string | { code: string } | { bold: Inline[] } | { italic: Inline[] };
 
@@ -10,7 +10,6 @@ export type ListBlock = { kind: "list"; ordered: boolean; from: number; items: {
 export type Block =
   | { kind: "paragraph" | "code"; text: string }
   | { kind: "heading"; level: number; text: string }
-  // Of a file only.
   | { kind: "quote"; blocks: Block[] }
   // A line across the reply, from a line such as "---".
   | { kind: "rule" }
@@ -166,7 +165,7 @@ function listAt(lines: readonly string[], start: number, open: boolean): { block
 }
 
 // The blocks of some lines, each with the line where it starts. quotes is the number of the quotes that a line can still open.
-function blocksOf(lines: readonly string[], open: boolean, quotes = 0): { block: Block; line: number }[] {
+function blocksOf(lines: readonly string[], open: boolean, quotes = MAX_QUOTES): { block: Block; line: number }[] {
   const found: { block: Block; line: number }[] = [];
   const isQuote = (line: string): boolean => quotes > 0 && QUOTE.test(line);
   let at = 0;
@@ -180,7 +179,9 @@ function blocksOf(lines: readonly string[], open: boolean, quotes = 0): { block:
     if (isQuote(line)) {
       const quoted: string[] = [];
       for (; at < lines.length && QUOTE.test(lines[at]); at += 1) quoted.push(lines[at].replace(QUOTE, ""));
-      found.push({ block: { kind: "quote", blocks: blocksOf(quoted, open, quotes - 1).map(({ block }) => block) }, line: start });
+      // More text can come in the last quote only. A line end can stand after it.
+      const isAtEnd = at === lines.length || (at === lines.length - 1 && lines[at] === "");
+      found.push({ block: { kind: "quote", blocks: blocksOf(quoted, open && isAtEnd, quotes - 1).map(({ block }) => block) }, line: start });
       continue;
     }
     const fence = fenceOf(line);
@@ -237,8 +238,8 @@ function blocksOf(lines: readonly string[], open: boolean, quotes = 0): { block:
 const linesOf = (text: string): string[] => text.split("\n").map((line) => (line.endsWith("\r") ? line.slice(0, -1) : line));
 
 // open is true while more text can come.
-export function readBlocks(text: string, open: boolean, isFile = false): Block[] {
-  return blocksOf(linesOf(text), open, isFile ? MAX_QUOTES : 0).map(({ block }) => block);
+export function readBlocks(text: string, open: boolean): Block[] {
+  return blocksOf(linesOf(text), open).map(({ block }) => block);
 }
 
 // The blocks of a text that grows. More text cannot change the first kept blocks. restAt is the place in the text after them.
