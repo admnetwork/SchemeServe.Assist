@@ -249,3 +249,8 @@ export function quoteConfirmOffReason(facts: Readonly<{ issues: readonly Readonl
   if (facts.outdated) return OFF_TEXT.quoteOutdated;
   return facts.confirming ? OFF_TEXT.confirmRuns : undefined;
 }
+
+// "Make" of the answer sets. New sets would replace the sets that SchemeServe checks now.
+export function makeSetsOffReason(facts: Facts<"bulkChecking">): string | undefined {
+  return facts.bulkChecking ? OFF_TEXT.bulkRuns : undefined;
+}

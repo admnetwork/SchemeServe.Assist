@@ -120,6 +120,7 @@ describe("the page during a run", () => {
     expect(status()).toMatch(/checking answer set 1 of 2/);
     // Another scheme, another version, another panel, and new sets wait, as during a Confirm.
     expect(button("Make").disabled).toBe(true);
+    expect(document.getElementById(button("Make").getAttribute("aria-describedby")!)!.textContent).toBe("Assist checks answer sets with SchemeServe now. Wait until the check ends, or stop it.");
     expect(panel().queryByRole("button", { name: "Read again" })).toBeNull();
     for (const name of ["Open or find", "Saved", "Published", "Start", "Export"]) expect(button(name).disabled, name).toBe(true);
     expect(button("Published").title).toMatch(/until the check ends/);
@@ -128,6 +129,8 @@ describe("the page during a run", () => {
     expect(status()).toMatch(/stops after this set/);
     await act(async () => held.resolve(json(200, { status: "Valid", questions: {}, pages: {} })));
     await waitFor(() => expect(status()).toBe("1 of 1 valid, 1 not checked. You stopped the check."));
+    expect(button("Make").disabled).toBe(false);
+    expect(button("Make").getAttribute("aria-describedby")).toBeNull();
     for (const name of ["Open or find", "Saved", "Published"]) expect(button(name).disabled, name).toBe(false);
     expect(posts(api)).toHaveLength(1);
     // The result stays with its sets, and goes when the person makes new sets.

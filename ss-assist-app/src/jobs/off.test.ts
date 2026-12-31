@@ -29,6 +29,7 @@ import {
   quoteConfirmOffReason,
   versionOffReason,
   type OffFacts,
+  makeSetsOffReason,
 } from "./off";
 
 // Each rule for "off" against a table of facts. The tables come from the expressions that LoopWorkspace.tsx had before
@@ -275,4 +276,9 @@ it("keeps a submission while its quote runs or a value of a list saves", () => {
 it("turns the mapping off for the reason of its offer, or while a Confirm runs", () => {
   expect(isMapOff({ offer: {}, confirming: false })).toBe(false);
   expect([isMapOff({ offer: { off: "The person gave answers." }, confirming: false }), isMapOff({ offer: {}, confirming: true })]).toEqual([true, true]);
+});
+
+it("turns off a new Make of answer sets while SchemeServe checks the sets, and says why", () => {
+  expect(makeSetsOffReason({ bulkChecking: false })).toBeUndefined();
+  expect(makeSetsOffReason({ bulkChecking: true })).toBe("Assist checks answer sets with SchemeServe now. Wait until the check ends, or stop it.");
 });

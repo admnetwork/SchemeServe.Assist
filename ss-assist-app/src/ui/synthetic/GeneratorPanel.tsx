@@ -9,6 +9,7 @@ import type { QuoteType } from "../../domain/ingest/set-behaviour";
 import type { EnvironmentName } from "../../domain/environments";
 import { EnvTag } from "../EnvTag";
 import { dropQuestion } from "../../jobs/leave";
+import { makeSetsOffReason } from "../../jobs/off";
 import { useLeave } from "../../jobs/useLeave";
 import { LeaveBox } from "../parts/LeaveBox";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
@@ -109,18 +110,20 @@ export function GeneratorPanel({ name, version, environment, generator, check, o
         </p>
       )}
       {(state.status === "failed" || (state.status === "ready" && state.run?.working == null && !check.running)) && (
-        <button type="button" className="small-button" onClick={() => askDrop(() => void read())}>
-          {TEXT.readAgain}
-        </button>
+        <div className="export-row">
+          <button type="button" className="small-button" onClick={() => askDrop(() => void read())}>
+            {TEXT.readAgain}
+          </button>
+        </div>
       )}
-      {state.status === "ready" && <Ready data={state.data} run={state.run} generator={generator} askDrop={askDrop} isChecking={check.running} onUnsent={onUnsent} presentation={presentation} />}
+      {state.status === "ready" && <Ready data={state.data} run={state.run} generator={generator} askDrop={askDrop} isChecking={check.running} isNext={check.target === undefined || check.problem !== null} onUnsent={onUnsent} presentation={presentation} />}
       <LeaveBox leaving={leaving} />
       {state.status === "ready" && <BulkResult check={check} data={state.data} environment={environment} />}
     </article>
   );
 }
 
-function Ready({ data, run, generator, askDrop, isChecking, onUnsent, presentation }: { data: GeneratorData; run: GeneratorRun | null; askDrop: (go: () => void) => void; isChecking: boolean } & Pick<GeneratorPanelProps, "generator" | "onUnsent" | "presentation">) {
+function Ready({ data, run, generator, askDrop, isChecking, isNext, onUnsent, presentation }: { data: GeneratorData; run: GeneratorRun | null; askDrop: (go: () => void) => void; isChecking: boolean; isNext: boolean } & Pick<GeneratorPanelProps, "generator" | "onUnsent" | "presentation">) {
   // The Agent fields that a run asked for, with the values of the person. They come back with the last request.
   const [agent, setAgent] = useState<ReadonlyMap<string, string>>(() => new Map(run?.request.agentAnswers));
   const [problem, setProblem] = useState<string | null>(null);
@@ -140,6 +143,7 @@ function Ready({ data, run, generator, askDrop, isChecking, onUnsent, presentati
         start={run?.request}
         isWorking={isWorking}
         isChecking={isChecking}
+        isNext={isNext}
         asked={[...asked]}
         agent={agent}
         onAgent={(field, value) => setAgent(new Map(agent).set(field, value))}
@@ -165,6 +169,8 @@ type FormProps = {
   isWorking: boolean;
   // True during the bulk check. New sets then wait.
   isChecking: boolean;
+  // "Make" is the next action. With sets to check, that is "Check".
+  isNext: boolean;
   asked: readonly string[];
   agent: ReadonlyMap<string, string>;
   onAgent: (field: string, value: string) => void;
@@ -188,7 +194,7 @@ const choicesOf = (request: Partial<SetRequest>, agent: ReadonlyMap<string, stri
     [...agent].filter(([, value]) => value.trim() !== "").sort(([a], [b]) => a.localeCompare(b)),
   ]);
 
-function RequestForm({ data, start, isWorking, isChecking, asked, agent, onAgent, problem, onProblem, onMake, onStop, onUnsent }: FormProps) {
+function RequestForm({ data, start, isWorking, isChecking, isNext, asked, agent, onAgent, problem, onProblem, onMake, onStop, onUnsent }: FormProps) {
   const id = useId();
   const { rules, insurerNames, questionTexts, checkSources } = data.rules;
   const [kind, setKind] = useState<ScenarioOutcome["kind"]>(start?.outcome.kind ?? "clean");
@@ -220,6 +226,7 @@ function RequestForm({ data, start, isWorking, isChecking, asked, agent, onAgent
   const hasTyped = !fixed.ok || typedOf(fixed.fixed, agent) !== typedOf(start?.fixed, startAgent);
   useUnsent(!fixed.ok || choicesOf(chosen, agent) !== choicesOf(start ?? {}, startAgent), onUnsent, hasTyped ? 1 : 0);
 
+  const off = makeSetsOffReason({ bulkChecking: isChecking });
   const submit = (event: FormEvent) => {
     event.preventDefault();
     if (isWorking || isChecking) return;
@@ -341,7 +348,7 @@ function RequestForm({ data, start, isWorking, isChecking, asked, agent, onAgent
         </p>
       )}
       <div className="export-row">
-        <button type="submit" className="small-button" disabled={isWorking || isChecking}>
+        <button type="submit" className={isNext ? "primary-button primary-button--small" : "small-button"} disabled={isWorking || isChecking} aria-describedby={off && `${id}-off`}>
           Make
         </button>
         {isWorking && (
@@ -350,6 +357,11 @@ function RequestForm({ data, start, isWorking, isChecking, asked, agent, onAgent
           </button>
         )}
       </div>
+      {off !== undefined && (
+        <p id={`${id}-off`} className="synthetic__hint">
+          {off}
+        </p>
+      )}
     </form>
   );
 }
