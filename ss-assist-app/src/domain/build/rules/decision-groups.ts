@@ -23,10 +23,10 @@ export type GroupChoice = Exclude<GroupAnswer, "set-level"> | { level: number };
 // - isOut: the rule is left out, or one side of the pair is.
 // - hasOwnLevel: the person set the level for this item, and not for the group.
 // - action: the choice of the person for a text that gives none.
-// - canRefer, canDecline: what one choice for the group can do with such a text. A rule with no condition cannot be built. A decline whose
-//   conditions do not test all of the text declines too many cases with no look of a person, so the person decides it alone.
+// - testsAll: one choice of an action for the group can build this text. Without a condition for each part of the text, the rule applies to too
+//   many cases, so the person decides about it alone.
 // - untested: the texts that no condition tests, with their kinds, so that the person knows what a rule does not do.
-export type GroupMember = { id: string; itemIds: string[]; key: string; isOpen: boolean; isOut: boolean; hasOwnLevel: boolean; action?: RiskAction; canRefer: boolean; canDecline: boolean; untested: { unitId: string; text: string; kinds: UntestedKind[] }[] };
+export type GroupMember = { id: string; itemIds: string[]; key: string; isOpen: boolean; isOut: boolean; hasOwnLevel: boolean; action?: RiskAction; testsAll: boolean; untested: { unitId: string; text: string; kinds: UntestedKind[] }[] };
 // choices has what one choice can do. The person can always decide about one member with the actions of the review.
 export type DecisionGroup = { id: string; kind: GroupKind; suggestionId: string | null; members: GroupMember[]; choices: GroupAnswer[]; isOpen: boolean };
 
@@ -38,7 +38,7 @@ export type Decisions = { groups: DecisionGroup[]; singles: { itemId: string; wh
 const CHOICES: Readonly<Record<GroupKind, GroupAnswer[]>> = {
   "missing-question": ["add-question", "leave-out-all"],
   "missing-fact": ["leave-out-all"],
-  "no-action": ["refer-all", "decline-all", "leave-out-all"],
+  "no-action": ["leave-out-all", "refer-all", "decline-all"],
   exception: ["build-all", "leave-out-all"],
   "partly-tested": ["build-all"],
   "underwriter-decision": ["leave-out-all"],
@@ -64,7 +64,7 @@ export const testsAll = (item: Pick<ReviewItem, "sources">) => item.sources.ever
 const keyOf = (item: ReviewItem) => [decidingKeys(item), coveredTexts(item)];
 
 function itemMember(item: ReviewItem, why: OpenReason): GroupMember {
-  return { id: item.id, itemIds: [item.id], key: JSON.stringify(keyOf(item)), isOpen: item.open.includes(why), isOut: isLeftOut(item), hasOwnLevel: item.choice.level !== undefined && !item.choice.isGroupLevel, action: item.choice.action, canRefer: item.can.action, canDecline: item.can.action && testsAll(item), untested: untestedOf(item) };
+  return { id: item.id, itemIds: [item.id], key: JSON.stringify(keyOf(item)), isOpen: item.open.includes(why), isOut: isLeftOut(item), hasOwnLevel: item.choice.level !== undefined && !item.choice.isGroupLevel, action: item.choice.action, testsAll: item.can.action && testsAll(item), untested: untestedOf(item) };
 }
 
 // A pair with a side that needs a look of its own is a question of its own too. Else one choice for the group answers "changed".
@@ -76,7 +76,7 @@ function membersOf({ items, pairs }: Seen, kind: GroupKind): GroupMember[] {
   if (kind === "limits") {
     return pairs.filter((pair) => isLimits(pair, byId)).map(({ id, itemIds, isOpen }: ReviewPair) => {
       const sides = itemIds.map((itemId) => byId.get(itemId)!);
-      return { id, itemIds: [...itemIds], key: JSON.stringify(sides.map(keyOf)), isOpen, isOut: sides.some(isLeftOut), hasOwnLevel: false, canRefer: false, canDecline: false, untested: sides.flatMap(untestedOf) };
+      return { id, itemIds: [...itemIds], key: JSON.stringify(sides.map(keyOf)), isOpen, isOut: sides.some(isLeftOut), hasOwnLevel: false, testsAll: false, untested: sides.flatMap(untestedOf) };
     });
   }
   const rules = items.filter((item) => item.kind === "rule" && !isAlone(item));
@@ -131,11 +131,12 @@ export function decisionGroups(review: Seen, suggestionIds: (item: ReviewItem) =
 // - leave-out-all: all of them.
 // - a level: the ones whose level came from the group.
 // - the others: the ones that are not out, or all of them when all are out. So the person can bring back a group that they left out.
+const ACTIONS: Readonly<Record<"refer-all" | "decline-all", RiskAction>> = { "refer-all": "refer", "decline-all": "decline" };
 // An action changes only the ones that can get it, and that do not have it.
 export function actsOn(group: DecisionGroup, choice: GroupChoice): GroupMember[] {
   const members = changeable(group, choice);
-  if (choice === "refer-all") return members.filter(({ canRefer, action }) => canRefer && action !== "refer");
-  return choice === "decline-all" ? members.filter(({ canDecline, action }) => canDecline && action !== "decline") : members;
+  if (choice !== "refer-all" && choice !== "decline-all") return members;
+  return members.filter((one) => one.testsAll && one.action !== ACTIONS[choice]);
 }
 
 function changeable({ members }: DecisionGroup, choice: GroupChoice): GroupMember[] {
@@ -162,7 +163,24 @@ export function decideGroup(choices: ReviewChoices, review: Seen, group: Decisio
   const act = (action: ReviewAction) => decide(choices, review, action);
   if (typeof choice !== "string") return act({ do: "level", ids, level: choice.level, isGroup: true });
   if (choice === "build-all") return act({ do: "accept", ids });
-  if (choice === "refer-all" || choice === "decline-all") return act({ do: "action", ids, action: choice === "refer-all" ? "refer" : "decline" });
+  if (choice === "refer-all" || choice === "decline-all") return act({ do: "action", ids, action: ACTIONS[choice] });
   if (choice === "leave-out-all") return act({ do: "leave-out", ids });
   return choice === "keep-all" ? ids.reduce((all, pairId) => decide(all, review, { do: "pair", pairId, keep: "both" }), choices) : choices;
+}
+
+// A decline that the person left out, for the last look before the hand over. SchemeServe can then give a price for such a case.
+// - words: one text for each rule. Empty for a rule with no condition, and for one that Assist cannot build.
+// - texts: the quoted words of each text of the rule, with their place.
+// - isLostPair: the person kept the other rule of a pair.
+export type LeftOutDecline = { itemId: string; words: ReviewItem["words"]; isLostPair: boolean; texts: { quote: string; sectionTitle: string; reference: string | null }[] };
+
+export function leftOutDeclines({ items }: Pick<Review, "items">): LeftOutDecline[] {
+  return items.flatMap(({ id, state, rule, wrong, words, choice, sources }) =>
+    state !== "left-out" || (rule?.result.kind ?? wrong?.given.kind) !== "decline" ? [] : [{
+      itemId: id,
+      words,
+      isLostPair: !choice.isLeftOut,
+      texts: sources.filter(({ decides }) => decides).map(({ unit, quote, reference }) => ({ quote: (quote === null ? unit.text : unit.text.slice(quote.start, quote.end)).replace(/\s+/g, " ").trim(), sectionTitle: unit.sectionTitle, reference })),
+    }],
+  );
 }

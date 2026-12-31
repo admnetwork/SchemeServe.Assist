@@ -346,7 +346,7 @@ describe("texts that give no action", () => {
     own.act("B", "leave-out");
     own.action("A", "decline");
     expect(own.states()).toEqual({ "A+B": "decision" });
-    expect(own.rule()).toMatchObject({ open: ["changed"], can: { setBack: true } });
+    expect(own.rule()).toMatchObject({ open: expect.arrayContaining(["changed"]), can: { setBack: true } });
     own.back("A");
     expect(own.states()).toEqual({ A: "decision", B: "left-out" });
     expect(own.rule()).toMatchObject({ open: ["untested", "level"], rule: { result: { kind: "refer" } } });

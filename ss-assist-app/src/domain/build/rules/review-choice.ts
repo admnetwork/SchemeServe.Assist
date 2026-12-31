@@ -32,7 +32,8 @@ export const NO_CHOICES: ReviewChoices = { items: new Map(), pairs: new Map() };
 // - accept: build the item as it is, also with no exception for an "untested" text. For a unit that code could not read, it says that the
 //   person read the unit. For an item that Assist cannot build, it closes only the question "changed", and the item stays not built.
 // - set-back: the item has no choice, and each pair with it is open. A divided item stays divided. It does not settle "changed": the
-//   choices that do not agree stay until an accept, a leave-out, or a choice for a pair of the item.
+//   choices that do not agree stay until an accept, a leave-out, or a choice for a pair of the item. An action of a text
+//   goes away in each case.
 // - action: builds a text that gives no action as a referral or a decline.
 // - divide: makes an item of each deciding source. A covered rule becomes an item too. With sourceId, only that covered rule does.
 // - join: puts the parts of a divided item together. A covered rule that the person took out can go under the wider rule again.
@@ -123,7 +124,8 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
       for (const { id, itemIds, chosen } of review.pairs) if (chosen !== null && itemIds.includes(item.id)) pairs.delete(id);
       const hasChanged = item.open.includes("changed");
       // The insurer of a covered rule is a choice about that rule only.
-      edit(item.sources.filter(({ isCovered }) => !isCovered), (old) => without(old, "insurerId", "endorsement", ...(hasChanged ? [] : ["action" as const, "isAccepted" as const, "isLeftOut" as const, "level" as const, "isGroupLevel" as const])));
+      // A text with no action asks again, also when the action put it at a rule with another choice.
+      edit(item.sources.filter(({ isCovered }) => !isCovered), (old) => without(old, "insurerId", "endorsement", ...(hasChanged && old.action === undefined ? [] : ["action" as const, "isAccepted" as const, "isLeftOut" as const, "level" as const, "isGroupLevel" as const])));
       break;
     }
     case "pair": {

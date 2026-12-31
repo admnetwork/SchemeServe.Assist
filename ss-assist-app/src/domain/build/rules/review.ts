@@ -2,7 +2,7 @@ import type { Words } from "../../rules/words";
 import { isUnnamed, type ComparedItem, type ItemPair } from "./compare";
 import type { BuiltEndorsement } from "./endorsement-record";
 import type { MatchedUnit, ProposedNumber } from "./match";
-import { decidingKeys, type Choice, type ReviewChoices } from "./review-choice";
+import { decidingKeys, type Choice, type ReviewChoices, type RiskAction } from "./review-choice";
 import { draftsOf, sameIdentifier, type Draft, type ReviewInput, type ReviewSource } from "./review-items";
 import { isSettled, untestedQuestion, type UntestedQuestion } from "./untested-question";
 import { formulaOptions, hiddenFinder, resultWords, ruleTexts } from "./review-signs";
@@ -36,7 +36,8 @@ export type ItemState = "built" | "decision" | "left-out" | "not-built";
 export type OpenReason = "changed" | "pair" | "untested" | "number" | "endorsement" | "level" | "levels" | "record" | "missing" | "waiting" | "failed";
 
 // words of a source: one text for each of its rules. A covered rule has its own ones, and the other sources have those of the item.
-export type ShownSource = ReviewSource & { words: (Words | null)[] };
+// chosen: the action that the person chose for this text, which gives none.
+export type ShownSource = ReviewSource & { words: (Words | null)[]; chosen: RiskAction | null };
 
 // - rule: the compared item of a result, with the level and the identifier that the hand over gets. words has one text for each rule.
 // - endorsement, refused, wrong: the record, the refused row, or the result with a fault.
@@ -244,13 +245,14 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     const result = rule === undefined ? undefined : { ...rule.result, authorityLevel: canLevel ? (choice.level ?? null) : rule.result.authorityLevel, endorsement: record?.identifier ?? endorsement };
     // A set back with "changed" keeps the choices that do not agree, so there it only opens the pairs and clears the insurer.
     const hasOwn = (...names: (keyof Choice)[]) => own.some(({ choice: one }) => names.some((name) => one[name] !== undefined));
-    const setBack = pairs.hasChoice(id) || hasOwn("insurerId", "endorsement") || (!open.includes("changed") && hasOwn("isAccepted", "isLeftOut", "level", "action"));
+    const setBack = pairs.hasChoice(id) || hasOwn("insurerId", "endorsement", "action") || (!open.includes("changed") && hasOwn("isAccepted", "isLeftOut", "level"));
     const hasRuleWords = isRule || kind === "warning";
     const words = hasRuleWords ? resultWords({ ...rule!, result: result! }, set, names) : [];
     const coverOf = (source: ReviewSource) => (source.isCovered ? rule!.covers.find((cover) => cover.id === source.id) : undefined);
     const shown = sources.map((source): ShownSource => {
       const cover = coverOf(source);
-      return { ...source, words: cover === undefined ? words : resultWords({ ...cover, insurerId: rule!.insurerId }, set, names) };
+      const chosen = own.find((other) => other.source.id === source.id)?.choice.action ?? null;
+      return { ...source, chosen, words: cover === undefined ? words : resultWords({ ...cover, insurerId: rule!.insurerId }, set, names) };
     });
     return {
       ...item,
