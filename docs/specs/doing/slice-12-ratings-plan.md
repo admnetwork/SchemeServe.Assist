@@ -897,19 +897,32 @@ These forms came from the second run of a commercial combined specification (202
 
 The hand prices of two cases are in `eval/e4/third/hand-prices.json`. They are a draft that no underwriter approved. `pnpm eval:e4:third <folder>` compares them with a saved run, with no model call.
 
-The amount that a rate multiplies (`rate-base.ts`, `cover-parts.ts`):
+The amount that each price multiplies (`rate-base.ts`, `cover-parts.ts`):
 
-- The model names one amount for each cover. It can name a limit of the cover, and the price then looks normal.
-- Two or more rates of one cover can each have their own amount question. Each rate is then a part of the cover, and the parts add up. A question blocks when the rates are not rows of one table.
-- The text can say what a rate is a percentage of. The words can be in the header of its column, after the number, or in a line above. Each word of that thing must be in the amount question. If not, a question blocks and names both.
-- A question that Assist suggested for a rule can be the amount of a rate. Such an amount always blocks.
-- A rule can refer or decline a high answer to the amount question. When the text does not name the amount, one question that blocks lists all these covers.
+- The model names one amount for each cover. It can name a limit, or a part of the right amount. The price then looks normal, and no check of words can prove it.
+- One question that blocks has each amount of the rating. It has one row for each cover, with the price and the amount question.
+- A count that multiplies a premium has a row too. A flat premium has none.
+- Two or more rates of one cover can each have their own amount question. Each rate is then a part of the cover, and the parts add up. The person can use only one of them.
+- The person can give each row another amount question. That opens the question again. A new price does not.
+- A doubtful row comes first, with a reason in one short sentence. The reasons are:
+  - The specification names another thing.
+  - Another amount question fits too.
+  - Assist suggested the question for a rule.
+  - A rule has a limit on the amount.
+  - The parts add up.
 - Two covers can have one sum insured. An example with only one of them keeps the sum.
+
+A charge that is not in the rating (`absent-charges.ts`). Nic decided the referral on 2026-12-31:
+
+- The question still blocks until the person says to use the price without the charge.
+- An answer or an amount can show that a case has the charge. Such a case refers by default, as for a cover with no price. The person can price it without the charge and with no referral.
+- When no question of the build shows the charge, no case refers for it, and the question says so. The same is true for a charge that depends on a band.
+- A question whose answers all have a charge shows nothing. The question of a cover with a price, or its amount, shows nothing either.
 
 Known limits of these forms:
 
 - "Increase the rate by 15%" stays a percentage of the premium when it is 1% or more, and ten times the rate or more. There is no question. "Add 15% to the rate" always gives a question that blocks.
-- "The rate is on the takings" has no "percentage of". Code then does not compare it with the amount question.
+- "The rate is on the takings" has no "percentage of". The row of the cover then has no reason, but it is in the list.
 - The client can type 0 as a required sum insured. The cover then has no premium, and no rule refers the case.
 - "1.5% on the sum insured" has no "of", so it gives no question when it is larger than the rate.
 - The person can change the end of the last band, and the row above it then overlaps. The fault must say that the row above overlaps the changed band. This is later work.
