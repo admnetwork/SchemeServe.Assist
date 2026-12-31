@@ -141,7 +141,7 @@ type Found = { by: string[]; isOff: boolean; isCertain: boolean };
 function printedOf({ sections }: DocumentLayout): Printed[] {
   return sections.flatMap(({ heading, blocks, isOff: sectionOff = false }) => blocks.flatMap((block): Printed[] => {
     if (block.kind === "case") return [{ label: heading, item: block.item, table: null, isOff: sectionOff }];
-    if (block.kind === "table") return [{ label: block.name, item: null, table: null, isOff: sectionOff }];
+    if (block.kind === "table") return [{ label: block.heading, item: null, table: null, isOff: sectionOff }];
     if (block.kind !== "rows" && block.kind !== "each") return [];
     const table = block.kind === "each" ? block.table : null;
     // A row with a text is a standard excess. It is no proof that the document has the cover.

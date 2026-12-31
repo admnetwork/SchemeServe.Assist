@@ -1,42 +1,44 @@
-import { isMultiRow, parseControlType, type ControlType } from "../../question-set/control-types";
-import { buildNameIndex, type NameEntry } from "../../question-set/names";
-import type { QuestionSet } from "../../question-set/types";
-import { formsOf, readTokens, type SyntaxFault, type TokenUse } from "./tokens";
+import { isMultiRow, parseControlType } from "../../question-set/control-types";
+import { buildNameIndex } from "../../question-set/names";
+import type { Question, QuestionSet, TableColumn } from "../../question-set/types";
+import { readTokens, wholeTable, writtenTokens, type AnswerField, type SyntaxFault, type TokenUse } from "./tokens";
 
 // The check of a document file against the question set. SchemeServe accepts a file with a wrong name and prints an empty text or 0.00,
-// so this check is the only one before a document prints.
+// so this check is the only one before a document prints. It permits only the tokens that Assist writes for the questions of the set.
 
 // - unknown-name: no question, column, or fact of the case has the name.
 // - not-in-block: a column outside the block of its table, or a row number outside a block.
 // - block-table: a block of a name that is no table.
-// - wrong-form: the form does not fit the type, such as money of a text, or endorsements of a table with no key column.
+// - wrong-form: Assist does not write this token for the question, such as money of a text, or endorsements of a table with no key column.
 export type FileFault = SyntaxFault | { kind: "unknown-name" | "not-in-block" | "block-table" | "wrong-form"; source: string };
 
-function typeOf(set: QuestionSet, { pageIndex, questionIndex, columnIndex }: NameEntry): ControlType | null {
-  const question = set.questionPages[pageIndex]?.questions[questionIndex];
-  return parseControlType((columnIndex === null ? question?.controlType : question?.columns[columnIndex]?.controlType) ?? null);
-}
+const fieldsOf = (table: string | null, items: readonly (Question | TableColumn)[]): AnswerField[] =>
+  items.flatMap(({ formName, controlType }) => {
+    const type = parseControlType(controlType);
+    return type === null || formName === null ? [] : [{ table, name: formName, controlType: type }];
+  });
 
 export function checkFile(html: string, set: QuestionSet): FileFault[] {
   const { byName } = buildNameIndex(set);
   const { uses, faults, blocks } = readTokens(html);
-  const tables = new Set(set.questionPages.flatMap(({ questions }) => questions.filter(({ controlType }) => isMultiRow(controlType)).map(({ formName }) => formName)));
-  // SchemeServe prints no endorsement of a row without a key column.
-  const keyed = new Set(set.questionPages.flatMap(({ questions }) => questions.filter((question) => question.controlType === "MultiPage" && question.columns.some(({ key }) => key)).map(({ formName }) => formName)));
-  const nameFault = ({ name, form, block, source }: TokenUse): FileFault[] => {
-    if (form === "case") return [];
-    if (form === "_RowNumber") return name === block ? [] : [{ kind: "not-in-block", source }];
-    if (form === "endorsements") {
-      if (name !== block) return [{ kind: "not-in-block", source }];
-      return keyed.has(name) ? [] : [{ kind: "wrong-form", source }];
-    }
+  const questions = set.questionPages.flatMap((page) => page.questions);
+  const tables = questions.flatMap(({ formName, controlType, columns }) => (formName !== null && isMultiRow(controlType) ? [{ name: formName, columns, hasKey: controlType === "MultiPage" && columns.some(({ key }) => key) }] : []));
+  // The tokens that can be in each place. A block can also hold those of the policy.
+  const common = new Set([...writtenTokens(fieldsOf(null, questions), null), ...tables.map(({ name }) => wholeTable(name))]);
+  const inBlock = new Map(tables.map((table) => [table.name, new Set(writtenTokens(fieldsOf(table.name, table.columns), table))]));
+
+  const nameFault = ({ name, form, block }: TokenUse): "unknown-name" | "not-in-block" | null => {
+    if (form === "case") return null;
+    if (form === "_RowNumber" || form === "endorsements") return name === block ? null : "not-in-block";
     const entry = byName.get(name)?.[0];
-    if (entry === undefined) return [{ kind: "unknown-name", source }];
+    if (entry === undefined) return "unknown-name";
     const table = entry.columnIndex === null ? null : (set.questionPages[entry.pageIndex]?.questions[entry.questionIndex]?.formName ?? null);
-    if (table !== null && table !== block) return [{ kind: "not-in-block", source }];
-    const type = typeOf(set, entry);
-    const forms = entry.kind === "composite" ? ["_Value"] : tables.has(name) ? ["plain"] : type === null ? [] : formsOf(type);
-    return forms.includes(form) ? [] : [{ kind: "wrong-form", source }];
+    return table !== null && table !== block ? "not-in-block" : null;
   };
-  return [...faults, ...blocks.filter((table) => !tables.has(table)).map((table): FileFault => ({ kind: "block-table", source: table })), ...uses.flatMap(nameFault)];
+  const faultOf = (use: TokenUse): FileFault[] => {
+    const kind = nameFault(use);
+    if (kind !== null) return [{ kind, source: use.source }];
+    return common.has(use.whole) || (use.block !== null && inBlock.get(use.block)?.has(use.whole)) ? [] : [{ kind: "wrong-form", source: use.whole }];
+  };
+  return [...faults, ...blocks.filter((table) => !inBlock.has(table)).map((table): FileFault => ({ kind: "block-table", source: table })), ...uses.flatMap(faultOf)];
 }

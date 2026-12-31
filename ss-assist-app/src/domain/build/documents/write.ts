@@ -27,14 +27,16 @@ function rowHtml({ label, value, onAdjustment }: Row): string {
 
 const tableHtml = (rows: readonly Row[]) => ['<table style="width:100%;border-collapse:collapse">', ...rows.filter(({ isOff }) => !isOff).map(rowHtml), "</table>"].join("\n");
 
+const headingHtml = (html: string) => `<h3 style="font-size:10pt">${html}</h3>`;
+
 function blockHtml(block: Block): string {
   switch (block.kind) {
     case "rows":
       return tableHtml(block.rows);
     case "each":
-      return eachRow(block.table, `<h3 style="font-size:10pt">${escapeText(block.heading)} ${rowNumber(block.table)}</h3>\n${tableHtml(block.rows)}${block.withEndorsements ? `\n${rowEndorsements(block.table)}` : ""}`);
+      return eachRow(block.table, `${headingHtml(`${escapeText(block.heading)} ${rowNumber(block.table)}`)}\n${tableHtml(block.rows)}${block.withEndorsements ? `\n${rowEndorsements(block.table)}` : ""}`);
     case "table":
-      return wholeTable(block.name);
+      return `${headingHtml(escapeText(block.heading))}\n${wholeTable(block.name)}`;
     case "case":
       return caseToken(block.item);
     case "text":

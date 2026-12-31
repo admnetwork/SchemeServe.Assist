@@ -12,14 +12,14 @@ export type Row = { label: string; value: RowValue; isOff?: boolean; onAdjustmen
 // - rows: a table of labels and values.
 // - each: such a table for each row of a multi-page. The heading gets the number of the row. withEndorsements adds the endorsements
 //   of the row, and needs a key column.
-// - table: a table question. SchemeServe prints it with its headings.
+// - table: a table question. SchemeServe prints its columns with their headings, but not the text of the question. So heading has it.
 // - case: a part that SchemeServe writes, such as the endorsements.
 // - text: a notice. needsWording is true when text is only the subject, and a person must write the wording. subject stays when the
 //   person writes the wording, so that Assist can still find the notice.
 export type Block =
   | { kind: "rows"; rows: Row[] }
   | { kind: "each"; table: string; heading: string; rows: Row[]; withEndorsements?: boolean }
-  | { kind: "table"; name: string }
+  | { kind: "table"; name: string; heading: string }
   | { kind: "case"; item: CaseItem }
   | { kind: "text"; text: string; needsWording: boolean; subject?: string; onAdjustment?: boolean };
 

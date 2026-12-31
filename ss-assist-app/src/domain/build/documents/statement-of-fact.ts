@@ -5,15 +5,17 @@ import { HIDDEN_TRIGGER_VALUE } from "../../question-set/row-facts";
 import type { Question, QuestionPage, QuestionSet, TableColumn } from "../../question-set/types";
 import { neverShows } from "../fixed-pages";
 import { toWrite, type Block, type DocumentLayout, type Row, type Section } from "./layout";
-import { answerToken, type AnswerField, type TokenRefusal } from "./tokens";
+import { answerToken, isPlainId, type AnswerField, type TokenRefusal } from "./tokens";
+import { singularOf } from "./words";
 
 // The Statement of Fact of a question set: a section for each page, and a row for each question. Code makes all of it.
 
 // - schemeserve-page: a page that SchemeServe makes, such as the calculations.
 // - never-shows: no person ever sees the question.
 // - excluded: the question set keeps it out of documents.
-export type LeftOutReason = TokenRefusal | "schemeserve-page" | "never-shows" | "excluded";
-// name is "<table>_<column>" for a column.
+// - no-columns: a table with no columns.
+export type LeftOutReason = TokenRefusal | "schemeserve-page" | "never-shows" | "excluded" | "no-columns";
+// name is "<table>_<column>" for a column. For a table with no columns, it is the table.
 export type LeftOutQuestion = { name: string; table: string | null; page: string; reason: LeftOutReason };
 export type StatementOfFact = { layout: DocumentLayout; leftOut: LeftOutQuestion[] };
 // reliance is the wording that a person gave.
@@ -79,16 +81,20 @@ export function pageSection(set: QuestionSet, page: QuestionPage): { section: Se
       continue;
     }
     // A table that is out takes all of its columns with it.
-    const out = reasonOf(question, name);
-    if (out !== null) question.columns.forEach((column) => leave(name, column.formName ?? "", out));
+    const out = reasonOf(question, name) ?? (type === "TableControl" && !isPlainId(name) ? "name" : null);
+    if (question.columns.length === 0) leave(null, name, out ?? "no-columns");
+    else if (out !== null) question.columns.forEach((column) => leave(name, column.formName ?? "", out));
     else if (type === "MultiPage") {
       const rows = question.columns.flatMap((column) => rowOf(name, column) ?? []);
-      if (rows.length > 0) blocks.push({ kind: "each", table: name, heading: labelOf(question.text, name), rows });
+      if (rows.length > 0) blocks.push({ kind: "each", table: name, heading: singularOf(labelOf(question.text, name)), rows });
     } else {
-      // SchemeServe prints each column that is not excluded, also one that never shows.
-      const excluded = question.columns.filter(({ excludeOnDocuments }) => excludeOnDocuments === true);
-      excluded.forEach((column) => leave(name, column.formName ?? "", "excluded"));
-      if (excluded.length < question.columns.length) blocks.push({ kind: "table", name });
+      // SchemeServe writes this table, and it leaves out only an excluded column. So a column that never shows prints too, with no answers.
+      const isIn = question.columns.map((column) => {
+        const reason = reasonOf(column, fullName(name, column.formName ?? ""));
+        if (reason !== null) leave(name, column.formName ?? "", reason);
+        return reason === null;
+      });
+      if (isIn.includes(true)) blocks.push({ kind: "table", name, heading: labelOf(question.text, name) });
     }
   }
   return { section: { heading: title, blocks }, leftOut };
