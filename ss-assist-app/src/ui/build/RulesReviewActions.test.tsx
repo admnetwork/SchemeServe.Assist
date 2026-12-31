@@ -85,14 +85,14 @@ it("shows a long text with no rule one time, and does not cut it", async () => {
   expect(line).toContain(long);
 });
 
-const FACT = /^3 rules need a fact that no question asks for\. Do you leave them out\?/;
+const FACT = /^3 rules need a fact that no question asks for\. Do you add a question\?/
 const missing = (make: typeof refer, quote: string) => make(quote, "VetYN", { anyOf: [], untested: `A fact about ${quote}`, untestedKinds: ["missing-fact"] });
 const FACTS: [string, Replies] = [listSpec("Refer an island", "Decline a ruin", "Decline a swamp"), { "- Refer an": [missing(refer, "Refer an island")], "- Decline a ruin": [missing(decline, "Decline a ruin")], "- Decline a swamp": [missing(decline, "Decline a swamp")] }];
 
 it("asks one time about the rules that need a fact, says what happens then, and keeps each decline on the page", async () => {
   await open(...FACTS);
   expect(status()).toContain("1 decision is open");
-  expect(group(FACT).getByText(/^SchemeServe does not check these facts\. If you leave a rule out, the underwriter must check it by hand on each case\./)).toBeTruthy();
+  expect(group(FACT).getByText(/SchemeServe does not check a fact with no question\. If you leave a rule out, the underwriter must check it by hand on each case\./)).toBeTruthy();
   expect(group(FACT).getByText("2 of these rules decline a case. With no such rule, SchemeServe can give a price for that case.")).toBeTruthy();
   expect(lines(FACT)[1]).toMatch(/Decline a ruin.*The text declines the case\..*A fact about Decline a ruin/);
   expect(lines(FACT)[0]).toContain("The text asks for a referral.");

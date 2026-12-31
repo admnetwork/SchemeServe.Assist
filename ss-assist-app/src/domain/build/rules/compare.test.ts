@@ -291,6 +291,47 @@ describe("two limits for the same action", () => {
   });
 });
 
+describe("a wide and a narrow rule for the same endorsement", () => {
+  const LICENCE = test("LicenceYN", "is", "No");
+  const wide: Row = ["P16 | Empty", adds([[EMPTY]])];
+  const narrow: Row = ["K-01 | Empty over 30 days", adds([[EMPTY, DAYS_30]])];
+
+  it("asks which one to keep, in each order, because the wide one makes the narrow one useless", () => {
+    expect(compare([wide, narrow])).toMatchObject({ names: ["P16", "K-01"], open: ["P16", "K-01"], links: ["wider: P16 / K-01"] });
+    expect(compare([narrow, wide]).links).toEqual(["wider: K-01 / P16"]);
+  });
+
+  it("asks one time when another rule is inside the wide one or the narrow one", () => {
+    const either: Row = ["S3 | Empty, or no licence", adds([[EMPTY], [LICENCE]])];
+    expect(compare([either, narrow, wide])).toMatchObject({ names: ["S3", "K-01"], links: ["wider: S3 / K-01"] });
+    const country = (...names: string[]) => adds([[test("Kennels_Country", "is", ...names), EMPTY]]);
+    expect(compare([wide, ["T1 | Two countries", country("Wales", "Other")], ["T2 | One country", country("Wales")]])).toMatchObject({ names: ["P16", "T1"], links: ["wider: P16 / T1"] });
+  });
+
+  it("does not ask for a rule that differs only in the number of its options, for another endorsement or insurer, or in one text", () => {
+    const country = (...names: string[]) => adds([[test("Kennels_Country", "is", ...names)]]);
+    expect(compare([["T1 | Two", country("Wales", "Other")], ["T2 | One", country("Wales")]])).toMatchObject({ names: ["T1"], links: [] });
+    expect(compare([wide, ["K-02 | Other", adds([[EMPTY, DAYS_30]], { endorsement: "K-02" })]]).links).toEqual([]);
+    expect(compare([["P16 | Both", adds([[EMPTY]]), adds([[EMPTY, DAYS_30]])]]).links).toEqual([]);
+  });
+});
+
+describe("a wide referral with no level beside a narrower one with a level", () => {
+  const wide: Row = ["S3 | Empty", refer([[EMPTY]], { authorityLevel: null })];
+  const narrow: Row = ["R12 | Empty over 30 days", refer([[EMPTY, DAYS_30]], { authorityLevel: 9 })];
+
+  it("is no pair, and the wide one names the narrower one", () => {
+    const found = compare([wide, narrow, ["R9 | No licence", refer([[test("LicenceYN", "is", "No")]])]]);
+    expect(found).toMatchObject({ names: ["S3", "R12", "R9"], links: [] });
+    expect([...found.narrower]).toEqual([[found.items[0]!.id, [found.items[1]!.id]]]);
+  });
+
+  it("names none when the wide one has a level, or when the narrower one has none", () => {
+    expect(compare([["S3 | Empty", refer([[EMPTY]], { authorityLevel: 2 })], narrow]).narrower.size).toBe(0);
+    expect(compare([wide, ["P18 | Empty, no licence", refer([[EMPTY, test("LicenceYN", "is", "No")]], { authorityLevel: null, reason: "Other" })]]).narrower.size).toBe(0);
+  });
+});
+
 describe("two wordings of one endorsement", () => {
   it("asks, and does not compare them with a trigger", () => {
     const wording = (endorsement: string) => ruleResult([], { kind: "endorsement", endorsement, reason: null, authorityLevel: null });

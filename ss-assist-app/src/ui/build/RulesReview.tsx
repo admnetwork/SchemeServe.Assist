@@ -3,16 +3,18 @@ import type { FetchLike } from "../../client/auth";
 import { ruleTexts } from "../../domain/build/rules/review-signs";
 import { actsOn } from "../../domain/build/rules/decision-groups";
 import type { SpecSection } from "../../domain/build/spec-sections";
-import { placesOf, type Suggestion } from "../../domain/build/spec-suggest";
+import { pagesOf, placesOf, type Suggestion } from "../../domain/build/spec-suggest";
+import { isMultiRow } from "../../domain/question-set/control-types";
 import type { QuestionSet } from "../../domain/question-set/types";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { plainText } from "../plain-text";
 import { DecisionGroupView, SelectForQuestion } from "./RulesReviewGroups";
 import { besideGroups, entriesIn, groupsSeenNow, needsFact, NO_GROUPS_SEEN, openIn, shownGroups } from "./rules-review-groups";
-import { GROUP_TEXT } from "./rules-groups-text";
+import { GROUP_TEXT, QUESTION_TEXT } from "./rules-groups-text";
 import { agreesWith, countsOf, decidedCount, entriesOf, filtered, groupsOf, isBroken, isJoined, isFiltered, isNotRead, KINDS, namesOf, NO_FILTERS, NOT_SEEN, PAGE_ROWS, seenNow, STATE_FILTERS, withMade, type Filters, type GroupId, type ListState, type Made, type Row, type RowKind, type StateFilter } from "./rules-review-list";
 import { RULES_TEXT } from "./rules-review-text";
 import { RulesReviewCalls } from "./RulesReviewCalls";
+import type { QuestionPlace } from "./RulesQuestionForm";
 import { type Insurer, type ItemContext, type SuggestedText } from "./RulesReviewItem";
 import { NoRuleLists, RulesReviewGroup, SectionNotes } from "./RulesReviewList";
 import { typeWords } from "./SpecCorrection";
@@ -183,7 +185,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
   const broken = rows.filter((row) => row.state !== "left-out" && isBroken(row, now)).length;
   const notAdded = useMemo(() => suggested.accepted.filter((one) => !suggested.added.some((item) => item.id === one)), [suggested.accepted, suggested.added]);
   const groupOf = useMemo(() => new Map(units.map(({ unit, groupId }) => [unit.id, groupId])), [units]);
-  const { accept, setAction, leaveOut, setBack, setLevel: setLevels, setMeasuredAt, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, addQuestion, setAnswer, titles } = review;
+  const { accept, setAction, leaveOut, setBack, setLevel: setLevels, setMeasuredAt, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, addQuestion, writeQuestion, setAnswer, titles } = review;
   const { runAgain } = match;
   const suggestions = useMemo(() => suggestedTexts(suggested.suggestions, sections), [suggested.suggestions, sections]);
   // Reads the texts of the rules again with the question. The focus goes to the new result of the first text.
@@ -203,6 +205,13 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
       setAdded(question);
     },
     [run],
+  );
+  const places = useMemo(
+    (): QuestionPlace[] => pagesOf(set).flatMap(({ id: page, title, questions }) => [
+      { value: `page:${page}`, text: QUESTION_TEXT.page(title || page), page, table: null },
+      ...questions.filter(({ type }) => isMultiRow(type)).map(({ name, text }) => ({ value: `table:${name}`, text: QUESTION_TEXT.table(text || name), page: null, table: name })),
+    ]),
+    [set],
   );
   // It is the same object while nothing of it changes, so an action draws only the items that it changes.
   const context = useMemo(
@@ -259,6 +268,13 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
           runAgain(groupId);
         }),
       ask: (row, question) => askFor([row], question, () => addQuestion(row.id, question.id)),
+      write: (own, question) => {
+        const result = writeQuestion(own.map((row) => row.id), question);
+        if ("why" in result) return result;
+        askFor(own, { id: result.id, text: question.question.trim(), rules: [] }, () => undefined);
+        return null;
+      },
+      places,
       groupOf,
       names,
       pages,
@@ -269,7 +285,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
       canAsk: isReady,
       canRead: isReady && !running,
     }),
-    [make, accept, setAction, leaveOut, setBack, setLevels, setMeasuredAt, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, run, runAgain, addQuestion, askFor, setAnswer, groupOf, names, pages, insurers, titles, suggestions, notAdded, isReady, running],
+    [make, accept, setAction, leaveOut, setBack, setLevels, setMeasuredAt, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, run, runAgain, addQuestion, writeQuestion, askFor, places, setAnswer, groupOf, names, pages, insurers, titles, suggestions, notAdded, isReady, running],
   );
   const goToFirst = () => {
     const next: Filters = { ...NO_FILTERS, state: "decision" };

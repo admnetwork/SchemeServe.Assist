@@ -51,6 +51,8 @@ function open({ spec = KENNEL_SPEC, replies = () => ({}), fits = true, canAccept
             accepts(id);
             setAccepted((old) => [...old, id]);
           },
+          write: () => ({ why: "refused" as const }),
+          suggestFor: () => true,
         }),
         [accepted, isIn],
       );

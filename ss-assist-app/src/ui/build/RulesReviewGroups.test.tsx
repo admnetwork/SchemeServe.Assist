@@ -229,7 +229,7 @@ it("says what the person can do when rules miss a fact and there is no suggestio
   const missing = { "- Decline A": [decline("Decline A", "VetYN", { anyOf: [], ...lacks("The fact", "missing-fact") })] };
   await open(listSpec("Decline A"), missing);
   const note = group("1 rule needs a fact that no question asks for");
-  expect(note.getByText(/no suggested question/).textContent).toMatch(/Leave .+ out.+SchemeServe after the import.+specification.+removes this build and your decisions/);
+  expect(note.getByText(/no suggested question/).textContent).toMatch(/Use “Add a question” at the rule, and write the question\. Or leave the rule out\./);
   expect(note.queryByRole("button")).toBeNull();
   // An answer closes the note.
   pressIn("Decline A", RULES_TEXT.leaveOut);

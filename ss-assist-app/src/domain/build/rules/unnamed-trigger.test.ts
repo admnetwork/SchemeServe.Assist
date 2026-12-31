@@ -79,6 +79,41 @@ describe("a trigger with no endorsement", () => {
   });
 });
 
+describe("a trigger that got its endorsement from the person", () => {
+  const remark = { untested: "No identifier.", untestedKinds: ["remark" as const] };
+  const fence = (quote: string, ...more: ReturnType<typeof test>[]) => given(quote, { ...none, ...remark, anyOf: [[test("FenceYN", "is", "No"), ...more]] });
+  const triggers = (now: ReturnType<typeof open>["now"]) => now().items.filter(({ rule }) => rule?.result.kind === "endorsement-trigger");
+
+  it("is one rule with another one that has the same conditions and the same choice", () => {
+    const { item, now, act } = open(["No fence needs a text", "A site with no fence"], { "- No fence": [fence("No fence needs a text")], "- A site": [given("A site with no fence", { ...none, ...remark, anyOf: [[test("FenceYN", "is", "No")], [test("VetYN", "is", "No")]] })] });
+    act({ do: "endorsement", id: item("No fence").id, identifier: "E3" });
+    act({ do: "endorsement", id: item("A site").id, identifier: "E3" });
+    expect(triggers(now)).toMatchObject([{ state: "built", open: [], rule: { result: { endorsement: "E3" } }, sources: [{ decides: true }, { isCovered: true }] }]);
+    expect(now().accepted.rules).toHaveLength(1);
+    act({ do: "set-back", id: triggers(now)[0]!.id });
+    expect(item("A site")).toMatchObject({ open: ["endorsement"], can: { endorsement: true } });
+  });
+
+  it("is a source of the rule that names the endorsement and has the same conditions", () => {
+    const { item, now, act } = open(["Alarm answered No", "Alarm is off", "No alarm"], { ...E1, "- Alarm is off": [adds("Alarm is off", "E3")], "- No alarm": [given("No alarm", { ...none, ...remark, anyOf: [[test("AlarmYN", "is", "No")]] })] });
+    act({ do: "endorsement", id: item("No alarm").id, identifier: "E3" });
+    expect(triggers(now).map(({ state, sources }) => [state, sources.length])).toEqual([["built", 1], ["built", 2]]);
+    act({ do: "set-back", id: triggers(now)[1]!.id });
+    expect(triggers(now)).toHaveLength(3);
+  });
+
+  it("is a pair with a narrower rule for the same endorsement, and one of the two is built", () => {
+    const { item, now, act } = open(["No fence needs a text", "No fence with over 30 dogs"], { "- No fence needs": [fence("No fence needs a text")], "- No fence with": [{ ...fence("No fence with over 30 dogs", test("Dogs", "more-than", "30")), endorsement: "E3", untested: null, untestedKinds: [] }] });
+    act({ do: "endorsement", id: item("No fence needs").id, identifier: "E3" });
+    expect(now().pairs).toMatchObject([{ kind: "wider", isOpen: true }]);
+    act({ do: "pair", pairId: now().pairs[0]!.id, keep: item("with over").id });
+    expect(now().accepted.rules.map(({ sources }) => sources.length)).toEqual([1]);
+    expect(item("with over").state).toBe("built");
+    expect(item("No fence needs").state).toBe("left-out");
+    expect(now().open).toEqual([]);
+  });
+});
+
 describe("the remark of a trigger with no endorsement", () => {
   it("is at the item beside the question, also for a trigger that is inside another one", () => {
     const remark = { untested: "The list comes later.", untestedKinds: ["remark" as const] };

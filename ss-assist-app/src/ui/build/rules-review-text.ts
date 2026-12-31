@@ -108,6 +108,8 @@ export const RULES_TEXT = {
   unnamed: "This text names no endorsement. Assist matched it because the conditions are the same.",
   unnamedInside: "This text names no endorsement. Assist matched it because its conditions are inside the conditions of this rule.",
   takeOut: "Take it out",
+  // A referral with no level, beside a rule that refers only some of its cases. Both can be right.
+  narrower: (quote: string, place: string, level: number) => `Another text already refers some of these cases, at authority level ${level}: “${quote}”. ${place}`,
   tookNumber: (numbers: readonly string[]) => `Assist took this number from the text: ${numbers.join(", ")}.`,
   // A rule on an age or a period.
   noDate: (question: string, { isDecline, isInEach, isMandatory }: { isDecline: boolean; isInEach: boolean; isMandatory: boolean }) =>
@@ -120,7 +122,7 @@ export const RULES_TEXT = {
   aboveList: (words: string) => `Above the list: “${words}”`,
   rowsOrAll: "Is this text about one row of the table, or about all the rows together? For all the rows together, this rule applies to too many cases.",
   // The text can be about the full policy, and the rule tests each property alone.
-  allRows: "This rule also applies when only some of the properties match.",
+  allRows: "This rule also applies when only some of the rows match.",
   levels: (levels: readonly number[]) => `Which authority level? The texts give ${levels.join(" and ")}.`,
   hidden: (questions: readonly string[]) => `SchemeServe can hide ${questions.map((text) => `"${text}"`).join(" and ")}, and an old answer can then start this rule. Check when the question shows.`,
   formulas: (options: readonly string[]) => `SchemeServe can read ${options.map((option) => `"${option}"`).join(" and ")} as a calculation or a date. Test this rule on the first quote.`,
@@ -209,6 +211,9 @@ export const RULES_TEXT = {
 
   accept: "Accept",
   acceptWithout: "Build it without that part",
+  // For a text that can be about all the rows. Each part of it has a condition, so nothing is left out.
+  acceptRows: "Build it for each row",
+  rowsNote: "“Build it for each row” applies the rule when one or more rows match, also when the other rows do not match.",
   acceptWide: { refer: "Refer each case with these answers", decline: "Decline each case with these answers" },
   acceptNumber: "Accept the number",
   acceptNumberWithout: "Accept the number, and build it without that part",
@@ -248,13 +253,14 @@ export const RULES_TEXT = {
   questionAlsoFor: (count: number) => `${plural(count, "other text", "other texts")} of the specification ${count === 1 ? "needs" : "need"} this answer. Assist does not read ${count === 1 ? "it" : "them"} again:`,
   questionPlace: (section: string, words: string) => `From the section "${section}": “${words}”`,
   otherQuestions: "No suggested question comes from this text. These are all the suggestions:",
-  noQuestions: "Assist has no suggested question to add here. Leave the rule out, or add it in SchemeServe after the import.",
+  noQuestions: "Assist has no suggested question to add here, so write one:",
   notAdded: "You accepted this question, but it is not in the build. See the list of suggested questions.",
 
   pairTitle: (count: number) => `${count} rules to compare`,
   pair: {
     conflict: "One rule refers and the other one declines for the same answer. Which one do you keep?",
     limits: "These rules do the same, but their limits are different. Which one do you keep?",
+    wider: "These rules add the same endorsement, and one of them applies to more cases. With both, the other one does nothing. Which one do you keep?",
     "maybe-same": "These rules can be the same rule. Which one do you keep?",
   },
   keep: (rule: string) => `Keep: ${rule}`,

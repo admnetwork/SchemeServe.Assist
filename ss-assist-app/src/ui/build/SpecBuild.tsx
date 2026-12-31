@@ -472,6 +472,7 @@ function workText(spec: SpecBuildState, work: SpecWork, sections: readonly SpecS
   if (work.step === "divide") return SPEC_BUILD_TEXT.dividing;
   if (work.step === "list") return SPEC_BUILD_TEXT.listing(work.reading.done, work.reading.of, atWork);
   if (work.step === "plan") return SPEC_BUILD_TEXT.planning;
+  if (work.step === "suggest" && work.isForRules) return SUGGEST_TEXT.forRules;
   if (work.step === "suggest") {
     const { done, of } = suggest === undefined ? { done: 0, of: 0 } : progressOf(suggest);
     return `${SUGGEST_TEXT.working} ${SUGGEST_TEXT.progress(done, of, atWork)} ${reasons === 0 ? SUGGEST_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}`;

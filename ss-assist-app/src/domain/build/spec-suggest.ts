@@ -28,7 +28,7 @@ import { MAX_OPTION_CHARS, canBeSameWords, contentWords, countWords, hasAllOf, o
 // in the list. The name of a column is "<table>_<column>".
 export type SetField = { name: string; text: string; type: string; options?: string[]; moreOptions?: number };
 export type SetPage = { id: string; title: string; questions: (SetField & { columns?: SetField[] })[] };
-export type SuggestInput = { sections: { title: string; above: string[]; text: string }[]; otherSections: string[]; pages: SetPage[]; changes?: string[] };
+export type SuggestInput = { sections: { title: string; above: string[]; text: string }[]; otherSections: string[]; pages: SetPage[]; changes?: string[]; facts?: { rule: string; fact: string }[] };
 
 // A list of a reference scheme can have thousands of answers, and the model needs only their kind.
 export const MAX_SHOWN_OPTIONS = 40;
@@ -170,7 +170,8 @@ export type RulePlace = { quote: string; mark: { start: number; end: number }; w
 // A suggestion that code accepted. It has the first rule itself, and more has the other rules in the order of the
 // specification. near has the text of each other suggestion that can ask for the same fact. unused has the words of the model
 // that name no rule. more and unused are not there when they are empty.
-export type Suggestion = RulePlace & { id: string; text: string; type: string; options: string[]; table: string | null; page: string | null; reason: string; near: string[]; more?: RulePlace[]; unused?: string[] };
+// isWritten: the person wrote the question, so reason is empty.
+export type Suggestion = RulePlace & { id: string; text: string; type: string; options: string[]; table: string | null; page: string | null; reason: string; near: string[]; more?: RulePlace[]; unused?: string[]; isWritten?: true };
 
 // Each rule that needs the answer, in the order of the specification.
 export function placesOf({ quote, mark, whole, sectionId, at, more = [] }: RulePlace & Pick<Suggestion, "more">): RulePlace[] {
@@ -239,7 +240,8 @@ export function likeFinder(set: QuestionSet): (suggestion: Pick<Suggestion, "tex
 }
 
 type FoundQuote = RulePlace & { words: string };
-type Place = { start: number; end: number };
+export type PlaceInSpec = { start: number; end: number };
+type Place = PlaceInSpec;
 
 const spanOf = ({ at, mark }: RulePlace): Place => ({ start: at, end: at + mark.end - mark.start });
 const isShared = (a: Place, b: Place) => a.start < b.end && b.start < a.end;
@@ -558,6 +560,60 @@ export function stopSuggestions(state: SuggestState, failure: SuggestFailure = {
 
 export function acceptSuggestion(state: SuggestState, id: string): SuggestState {
   return state.accepted.includes(id) || !state.suggestions.some((one) => one.id === id) ? state : { ...state, accepted: [...state.accepted, id] };
+}
+
+// A rule whose fact no question gives. The reading of the rules finds it, and fact says what is missing. text is the text of the rule, start is
+// its place in the specification, and lead is the sentence above its list.
+export type MissingFact = { text: string; sectionTitle: string; lead: string | null; start: number; fact: string };
+
+// The input of the one call after the reading of the rules. A call for the full specification can miss a fact that a rule needs, so this one
+// has only the texts of these rules, each with its fact. set has the accepted suggestions.
+export function factsInput(set: QuestionSet, sections: readonly SpecSection[], facts: readonly MissingFact[], changes?: readonly Change[]): SuggestInput {
+  const titles = facts.map(({ sectionTitle }) => sectionTitle);
+  return {
+    sections: facts.map(({ sectionTitle: title, lead, text: words }) => ({ title, above: lead === null ? [] : [lead], text: words })),
+    otherSections: sections.map(({ title }) => title).filter((title) => !titles.includes(title)),
+    pages: pagesOf(set),
+    facts: facts.map(({ text: rule, fact }) => ({ rule, fact })),
+    ...changesOf(changes, sections[0]),
+  };
+}
+
+// Adds the reply of this call to the replies of the parts, so that its suggestions stay when another call ends later.
+export function recordFacts(state: SuggestState = NO_CALL, set: QuestionSet, sections: readonly SpecSection[], reply: SuggestReply): SuggestState {
+  const kept = acceptedOf(state);
+  const replies = [...(isCurrent(state, set) ? state.replies : []), { reply }];
+  return { ...state, ...checkReplies(replies, withAccepted(set, kept).set, sections, kept), seen: seenOf(set), replies };
+}
+
+// A question that the person writes for rules that need a fact, when no suggestion gives it. It has only the types that a rule can test.
+export const WRITTEN_TYPES = ["DropDown", "YesNo", "Number", "Money", "Percentage", "DatePicker"] as const;
+export type WrittenQuestion = Pick<SuggestedQuestion, "question" | "controlType" | "options" | "table" | "page">;
+export type NotWritten = { why: WhyNot | "no-text"; same?: string };
+
+// Adds the question as an accepted suggestion. places has the words of each rule that needs it. set is the set of the build with no accepted
+// suggestion. The state stays as it is when the set cannot have the question.
+export function writeQuestion(state: SuggestState = NO_CALL, set: QuestionSet, sections: readonly SpecSection[], { question, controlType: type, options: given, table, page }: WrittenQuestion, places: readonly PlaceInSpec[]): { state: SuggestState; id: string } | NotWritten {
+  const words = question.trim();
+  if (words === "") return { why: "no-text" };
+  if (!(WRITTEN_TYPES as readonly string[]).includes(type)) return { why: "type" };
+  const options = type === "DropDown" ? answersOf(given) : [];
+  if (type === "DropDown" && options.length < 2) return { why: "options" };
+  if (options.some((option) => option.length > MAX_OPTION_CHARS)) return { why: "long-option" };
+  const outline = specOutline(sections);
+  const rules = apart(places.map((place): RulePlace => {
+    const { text: quote, mark } = outline.around(place);
+    let last = 0;
+    return { quote, mark, whole: outline.whole(place), sectionId: sections.find((section) => (last += section.text.length) > place.start)!.id, at: place.start };
+  }));
+  const [first, ...more] = rules;
+  if (first === undefined) return { why: "no-quote" };
+  const id = `written:${table ?? ""}:${sameKey(words)}:${answerKey({ type, options })}`;
+  const own: Suggestion = { ...first, id, text: words, type, options, table, page: table === null ? page : null, reason: "", near: [], ...(more.length === 0 ? {} : { more }), isWritten: true };
+  const suggestions = [...state.suggestions.filter((one) => one.id !== id), own];
+  const next = { ...state, suggestions: inOrder(suggestions), accepted: [...state.accepted.filter((one) => one !== id), id] };
+  const lost = withAccepted(set, acceptedOf(next)).notAdded.find((one) => one.id === id);
+  return lost === undefined ? { state: next, id } : { why: lost.why, ...(lost.same === undefined ? {} : { same: lost.same }) };
 }
 
 export function undoSuggestion(state: SuggestState, id: string): SuggestState {

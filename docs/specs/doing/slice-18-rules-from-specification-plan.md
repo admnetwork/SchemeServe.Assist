@@ -336,16 +336,26 @@ Result of the view of Task 8c:
 - The open groups and the counts of the lists add up to `toMake`.
 - "Select rules for one question" shows for two or more rules that need a fact, when the build has a suggestion.
 - The status says "No decision is open so far" while a text is not read.
-- When rules need a fact and the build has no suggestion, the view says what the person can do. A person cannot add a question to a build by hand. So the text names the import and a new load of the specification.
+- When rules need a fact and the build has no suggestion, the person writes the question in the group or at the rule (`RulesQuestionForm.tsx`).
 - The question before leaving counts one decision for each choice of the person, for a group or for one rule (`decidedCount`).
 
 - The item shows the number that Assist took from the text, beside the quote. "Accept the number" closes the question.
 - The question "Which endorsement does this text mean?" has a list with the identifier and the title of each endorsement. An accept does not close it.
 - A covered text with no endorsement says why Assist put it there. When its conditions are narrower, it says that, and not that they are the same.
 - `resultWords` gives the words "Adds an endorsement when" for a trigger with no endorsement, so that the person sees the conditions. After the choice, the words have the endorsement.
-- A rule with the kind `all-rows` says that it also applies when only some of the properties match.
+- A rule with the kind `all-rows` says that it also applies when only some of the rows match.
 - Where the person chooses a suggested question, the review shows "One question for N rules", with the section and the words of each one. A group shows only the texts that are not in its own lines. Two suggestions with the same words have their answers in the name.
 - The notes for a full section are in one open list above the rules. The list of the texts with no rule does not have them again.
+
+Changes after the first complete run of the property specification (2026-12-31):
+
+- **A rule with no question.** The group `missing-fact` first offers "Add one question for these rules", and then "Leave all out". The person selects the rules, and writes the question, its answers, and its place. `writeQuestion` in `spec-suggest.ts` checks it, and puts it in the build as an accepted suggestion. Assist then reads the texts again. The typed words stay when the form closes.
+- **One more call.** After the reading, one `build-suggest` call gets only the rules that still need a fact, each with its missing fact. The declines come first. Each text is in one such call only. A failed call adds nothing, and the person can still write the question.
+- The prompt of `build-suggest` now says that a rule cannot test an address, a postcode, a name, or a free text. In the run, the model left out the question for the country because the address can give it. No live run proves the new prompt yet.
+- **All the rows.** When `all-rows` is the only open kind, the conditions test each part of the text. The first answer is then "Build it for each row", and the page says what it does.
+- **The endorsement that the person chose.** The compare now uses it (`endorsements` in `compare.ts`), so the same rule is built one time. Set back takes the choice away. Such a choice does not move another text that names no endorsement.
+- **Wider.** Two texts can add one endorsement, where one also tests another question. They are a pair of the kind `wider`, with all their quotes. The page has no "Keep the two rules" for it, because the narrower rule then does nothing.
+- **A wide referral.** A referral with no level shows each narrower referral that has a level, with its quote (`narrower`). This is no question, because both can be right.
 
 An updater of the state must be pure. It calculates the review from the choices that it gets, with the input of the moment of the click. It must not read `latest`, because React can call it again after the review changed. The tests of the review run under StrictMode for this reason.
 

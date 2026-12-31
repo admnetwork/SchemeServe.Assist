@@ -4,8 +4,9 @@ import type { ReviewSource, ShownSource } from "../../domain/build/rules/review"
 import { wordsText, type QuestionTexts } from "../../domain/rules/words";
 import { markedText } from "../ingest/SubmissionSource";
 import { AssistSays } from "../SchemeEditParts";
-import { cellsOf, coveredText, allRowsText, isJoined, noDateTexts, placeOf, quotedOf, sameRow, titleOf, untestedOf, type Row } from "./rules-review-list";
-import { GROUP_TEXT } from "./rules-groups-text";
+import { cellsOf, coveredText, allRowsText, isJoined, isOnlyRows, narrowerTexts, noDateTexts, placeOf, quotedOf, sameRow, titleOf, untestedOf, type Row } from "./rules-review-list";
+import { GROUP_TEXT, QUESTION_TEXT } from "./rules-groups-text";
+import { NO_DRAFT, QuestionForm, type QuestionPlace, type WriteQuestion } from "./RulesQuestionForm";
 import { RULES_TEXT } from "./rules-review-text";
 import { EndorsementWording } from "./EndorsementWording";
 import { PICTURE_TEXT } from "./SpecPictures";
@@ -31,6 +32,9 @@ export type ItemContext = Pick<RulesReview, "accept" | "setAction" | "leaveOut" 
   // Reads the group of calls of the item again.
   readAgain: (row: Row, groupId: string) => void;
   ask: (row: Row, question: SuggestedText) => void;
+  // Adds a question that the person wrote, and reads the texts of the rules again. places has where it can go.
+  write: WriteQuestion;
+  places: readonly QuestionPlace[];
   groupOf: ReadonlyMap<string, string>;
   names: QuestionTexts;
   // The titles of the pages, by id.
@@ -82,18 +86,23 @@ export const RulesReviewItem = memo(
         {noDateTexts(row).map((text) => (
           <Note key={text}>{text}</Note>
         ))}
+        {narrowerTexts(row).map((text) => (
+          <Note key={text}>{text}</Note>
+        ))}
         {/* The question of a pair is below its two rules. */}
         {open
           .filter((one) => one !== reason && one !== "pair")
           .map((one) => (
             <p key={one} className="rule-question">
-              {one === "levels" ? RULES_TEXT.levels(rule?.levels ?? []) : one === "record" && row.can.wording ? RULES_TEXT.noWording : one === "untested" && row.can.action ? RULES_TEXT.noAction : one === "untested" && !row.can.accept ? RULES_TEXT.untestedOnly : one === "untested" && row.question === "too-wide" ? RULES_TEXT.tooWide[rule?.result.kind === "decline" ? "decline" : "refer"] : RULES_TEXT.why[one]}
+              {one === "untested" && isOnlyRows(row) && row.can.accept && !row.can.action ? RULES_TEXT.rowsOrAll : one === "levels" ? RULES_TEXT.levels(rule?.levels ?? []) : one === "record" && row.can.wording ? RULES_TEXT.noWording : one === "untested" && row.can.action ? RULES_TEXT.noAction : one === "untested" && !row.can.accept ? RULES_TEXT.untestedOnly : one === "untested" && row.question === "too-wide" ? RULES_TEXT.tooWide[rule?.result.kind === "decline" ? "decline" : "refer"] : RULES_TEXT.why[one]}
             </p>
           ))}
         <WarningQuestionLine row={row} label={label} context={context} />
         {row.can.action && open.includes("untested") && !testsAll(row) && <Note>{RULES_TEXT.declineTooMany}</Note>}
         {row.isDefault && <Note>{GROUP_TEXT.isDefault}</Note>}
-        {allRowsText(row) !== null && <p className="rule-question">{allRowsText(row)}</p>}
+        {/* The question above can have the same words. */}
+        {allRowsText(row) !== null && !(open.includes("untested") && isOnlyRows(row) && allRowsText(row) === RULES_TEXT.rowsOrAll) && <p className="rule-question">{allRowsText(row)}</p>}
+        {open.includes("untested") && isOnlyRows(row) && <Note>{RULES_TEXT.rowsNote}</Note>}
         {row.doubtful.map(({ question, number, inText, edge, isOtherSide }) => (
           <p key={`${question} ${number}`} className="rule-question">
             {isOtherSide && edge !== null ? RULES_TEXT.otherSide(context.names.get(question) ?? question, edge) : edge === null ? RULES_TEXT.doubtful(context.names.get(question) ?? question, number, inText) : RULES_TEXT.edge(context.names.get(question) ?? question, edge)}
@@ -252,13 +261,15 @@ export function UnitText({ unit, quote = null, from = 0, to = unit.text.length, 
 }
 
 // The words of the accept, or null when an accept changes nothing that the person sees.
-function acceptText({ can, kind, state, open, choice, reason, rule, question }: Row): string | null {
+function acceptText(row: Row): string | null {
+  const { can, kind, state, open, choice, reason, rule, question } = row;
   // Such a text gets an action in place of an accept.
   if (!can.accept || can.action) return null;
   if (kind === "unit" && reason === null) return RULES_TEXT.acceptRead;
   if (kind !== "rule" && kind !== "warning" && kind !== "endorsement") return RULES_TEXT.acceptNotBuilt;
   if (state === "left-out") return RULES_TEXT.acceptAfterAll;
   if (open.includes("untested") && question === "too-wide" && !open.includes("number")) return RULES_TEXT.acceptWide[rule?.result.kind === "decline" ? "decline" : "refer"];
+  if (open.includes("untested") && isOnlyRows(row) && !open.includes("number")) return RULES_TEXT.acceptRows;
   if (open.includes("untested")) return open.includes("number") ? RULES_TEXT.acceptNumberWithout : RULES_TEXT.acceptWithout;
   if (open.includes("number")) return RULES_TEXT.acceptNumber;
   // An accept does not choose for a pair, a level, an endorsement, or a record.
@@ -270,6 +281,7 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
   const { run, insurers, titles, canRead, groupOf } = context;
   const { id, can, choice, rule, kind, reason, open } = row;
   const [isAdding, setAdding] = useState(false);
+  const [draft, setDraft] = useState(NO_DRAFT);
   const addId = useId();
   const accept = acceptText(row);
   const group = kind === "fault" || (kind === "unit" && reason === null) ? groupOf.get(row.unitIds[0] ?? "") : undefined;
@@ -385,6 +397,7 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
       {can.question && isAdding && (
         <div id={addId}>
           <AddQuestion row={row} label={label} context={context} />
+          <QuestionForm rows={[row]} name={label} places={context.places} canAsk={context.canAsk} draft={draft} onDraft={setDraft} onWrite={context.write} />
         </div>
       )}
     </>
@@ -448,6 +461,7 @@ function AddQuestion({ row, label, context: { ask, suggestions, notAdded, canAsk
       </div>
       <QuestionPlaces rules={question.rules} title={RULES_TEXT.questionFor} />
       {isLost && <Note>{RULES_TEXT.notAdded}</Note>}
+      <Note>{QUESTION_TEXT.suggested}</Note>
     </>
   );
 }

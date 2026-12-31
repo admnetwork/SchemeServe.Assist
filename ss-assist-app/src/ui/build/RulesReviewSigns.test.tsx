@@ -97,7 +97,7 @@ it("does not say that the conditions are the same when they are narrower", async
 });
 
 it("says that a rule on each property also applies when only some of them match, at the item and in a group", async () => {
-  const words = "This rule also applies when only some of the properties match.";
+  const words = "This rule also applies when only some of the rows match.";
   const all = { untested: "If all the buildings are empty", untestedKinds: ["all-rows" as const] };
   await open(listSpec("Refer A"), { "- Refer A": [refer("Refer A", "VetYN", all)] });
   expect(row(/The VetYN/).getByText(words)).toBeTruthy();
@@ -185,6 +185,12 @@ it("asks if a decline is about one row or about all rows, and says it one time",
   expect(row(rule).getByText(RULES_TEXT.rowsOrAll)).toBeTruthy();
   expect(row(rule).queryByText(RULES_TEXT.allRows)).toBeNull();
   expect(row(rule).getByText(ALL_ROWS_TEXT)).toBeTruthy();
+  // Each part of the text has a condition, so the first answer builds the rule, and it says what it does.
+  expect(row(rule).queryByText(RULES_TEXT.why.untested)).toBeNull();
+  expect(row(rule).getAllByRole("button")[0]!.textContent).toBe("Build it for each row");
+  expect(row(rule).getByText(/applies the rule when one or more rows match/)).toBeTruthy();
+  pressIn(rule, "Build it for each row");
+  expect(status()).toContain("No decision is open");
 });
 
 it("tells a text about the rules of a section apart from a text that gave no rule", async () => {
@@ -252,4 +258,21 @@ it("says which endorsements no rule adds, and why", async () => {
   press(RULES_TEXT.openGroup(RULES_TEXT.groups.trigger, false));
   pressIn(/^Adds endorsement E1/, RULES_TEXT.leaveOut);
   expect(within(screen.getByRole("list", { name: RULES_TEXT.byHand(2) })).getAllByRole("listitem")[0]!.textContent).toBe("Endorsement E1: Alarm. You left out its rule.");
+});
+
+it("shows a wide and a narrow rule for one endorsement as a pair with the two quotes, and no button to keep both", async () => {
+  const [wide, narrow] = ["No fence needs E1", "No fence and over 30 dogs adds E1"];
+  const fence = test("FenceYN", "is", "No");
+  await open(listSpec(wide, narrow), { [`- ${wide}`]: [adds(wide, "E1", { anyOf: [[fence]] })], [`- ${narrow}`]: [adds(narrow, "E1", { anyOf: [[fence, test("Dogs", "more-than", "30")]] })] });
+  const pair = within(screen.getByRole("group", { name: RULES_TEXT.pair.wider }));
+  expect(pair.getByText(new RegExp(`“${wide}”`))).toBeTruthy();
+  expect(pair.getByText(new RegExp(`“${narrow}”`))).toBeTruthy();
+  expect(pair.getAllByRole("button")).toHaveLength(2);
+});
+
+it("shows the narrower referral with a level at a wide referral with no level", async () => {
+  const [wide, narrow] = ["Refer a site with no fence", "Refer no fence and over 30 dogs"];
+  const fence = test("FenceYN", "is", "No");
+  await open(listSpec(wide, narrow), { [`- ${wide}`]: [refer(wide, "FenceYN", { anyOf: [[fence]], authorityLevel: null })], [`- ${narrow}`]: [refer(narrow, "FenceYN", { anyOf: [[fence, test("Dogs", "more-than", "30")]], authorityLevel: 9 })] });
+  expect(row(/The FenceYN” is No$/).getByText(new RegExp(`^Another text already refers some of these cases, at authority level 9: “${narrow}”`))).toBeTruthy();
 });

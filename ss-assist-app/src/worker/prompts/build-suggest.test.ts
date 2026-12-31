@@ -47,6 +47,23 @@ describe("the fixed part", () => {
     expect(fixed).toMatch(/A related answer is not sufficient/);
   });
 
+  it("says that a rule cannot test an address, a postcode, or a free text", () => {
+    expect(fixed).toContain("A rule can test only an answer of a list, a yes or no answer, a number, an amount, or a date.");
+    expect(fixed).toContain("An address, a postcode, a name, or a free text never gives a fact for a rule");
+    expect(fixed).toContain('Give the question a type that a rule can test');
+  });
+
+  it("gives the missing facts as data in the user message, and reads them from the body", () => {
+    const facts = [{ rule: "Decline a boat in the south port", fact: "No question gives the port." }];
+    const input = { sections: [{ title: "Rules", above: [], text: facts[0]!.rule }], otherSections: [], pages: [], facts };
+    expect(readBuildSuggestInput(input, [])).toEqual(input);
+    expect(readBuildSuggestInput({ ...input, facts: [{ rule: 1 }] }, [])).toBe("facts must be a list of items with only rule and fact, as texts.");
+    const [system, user] = buildSuggestMessages(input);
+    expect(user!.content).toContain(`The facts that no question gives, one for each of these rules:\n${JSON.stringify(facts)}`);
+    expect(system!.content).not.toContain("south port");
+    expect(buildSuggestMessages({ sections: input.sections, otherSections: [], pages: [] })[1]!.content).not.toContain("The facts that no question gives");
+  });
+
   it("gives an example that the parser reads", () => {
     const examples = fixed.split("\n").filter((line) => line.startsWith("Example: ")).map((line) => JSON.parse(line.slice("Example: ".length)) as unknown);
     expect(examples).toHaveLength(1);

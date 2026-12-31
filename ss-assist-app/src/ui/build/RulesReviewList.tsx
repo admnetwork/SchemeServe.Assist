@@ -104,15 +104,18 @@ function PairChoice({ pair: { id, kind, itemIds, chosen }, items, labels, contex
             {RULES_TEXT.keep(names[index] ?? "")}
           </button>
           <p id={`${textId}-${index}`} className="compare__note">
-            {row.sources.filter(({ decides }) => decides).map((source) => `“${quotedOf(row, source) ?? titleOf(row)}”. ${placeOf(source, null)}`).join(" ")}
+            {row.sources.filter(({ decides, isCovered }) => decides || (kind === "wider" && isCovered)).map((source) => `“${quotedOf(row, source) ?? titleOf(row)}”. ${placeOf(source, null)}`).join(" ")}
           </p>
         </div>
       ))}
-      <div className="export-row">
-        <button type="button" className="small-button" aria-pressed={chosen === "both"} aria-label={RULES_TEXT.keepBothOf(names)} onClick={() => choose("both", null)}>
-          {RULES_TEXT.keepBoth}
-        </button>
-      </div>
+      {/* With both rules of such a pair, the narrower one does nothing. */}
+      {kind !== "wider" && (
+        <div className="export-row">
+          <button type="button" className="small-button" aria-pressed={chosen === "both"} aria-label={RULES_TEXT.keepBothOf(names)} onClick={() => choose("both", null)}>
+            {RULES_TEXT.keepBoth}
+          </button>
+        </div>
+      )}
     </div>
   );
 }
