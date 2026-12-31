@@ -2,14 +2,16 @@
 import { cleanup, configure, fireEvent, render, screen as page } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { createRating, getRating, listRatings } from "../../src/client/ratings";
+import { fakeCore } from "../../test/fake-core";
 import { fakeFetch, json } from "../../test/fake-fetch";
 import { PATH_SPEC, pathModel } from "../../test/rules-path";
 import { App } from "../../src/ui/App";
 import { CREDENTIALS, specCore } from "./core";
-import { readPage } from "./page-state";
+import { readPage, type PageDecision } from "./page-state";
 import { nextMove } from "./policy";
 import { reportText, runSteps, type RunnerDeps } from "./runner";
-import { STEPS, type Screen, type Step } from "./steps";
+import { STEPS, stepsOf, type Screen, type Step } from "./steps";
 
 // The steps of the start-to-end run on the real app in jsdom, with a fake model and the fake SchemeServe of the run. It finds a change of the
 // words or the form of the page before a person starts the real run. Synthetic values only.
@@ -34,7 +36,7 @@ function appScreen(core: ReturnType<typeof specCore>): Screen {
     if (url.endsWith("/api/usage")) return new Response(null, { status: 204 });
     if (url.endsWith("/api/act")) return pathModel(url, init);
     if (!url.startsWith("http")) return json(404, {});
-    const answer = await core.answer({ method: init.method ?? "GET", url, body: init.body as string | undefined, headers: Object.fromEntries(new Headers(init.headers)) });
+    const answer = await core.answer({ method: init.method ?? "GET", url, body: (init.body ?? undefined) as string | Blob | undefined, headers: Object.fromEntries(new Headers(init.headers)) });
     if (answer === undefined) throw new TypeError("The router stopped the request.");
     return answer;
   });
@@ -88,11 +90,30 @@ it("goes from the sign-in to the records of the import, and saves each step", as
   expect(report).toMatchObject({ ok: true, failedStep: null, refusedRequests: [] });
   const notes = Object.assign({}, ...report.steps.map((one) => one.notes)) as Record<string, unknown>;
   // The two referrals with no level are one choice. The policy builds the thatch roof without the talk, and leaves out the warning with no place.
-  expect((notes.choices as { choice: string }[]).map(({ choice }) => choice.split(":")[0])).toEqual(["Authority level 1", "Build it without that part", "Leave out"]);
+  expect((notes.choices as { choice: string }[]).map(({ choice }) => choice.replace(/: \D.*/, ""))).toEqual(["Authority level: 1", "Build it without that part", "Accept the number", "Leave out", "Endorsement: 0001"]);
   expect(notes["warnings with a question on a page"]).toBe(1);
-  // The page of the build has its four questions and the one of the warning. The other pages come with each new set.
-  expect(notes.records).toMatchObject({ schemes: 1, questionsByPage: { Kennel: 5 }, rules: 5, rulesByAction: { Refer: 3, "Include Endorsement": 1, "Remove Endorsement": 1 }, endorsements: 1, templates: 0, ratings: 0 });
-  expect(pictures).toHaveLength(STEPS.length);
+  // The Kennel page also has the question of the warning. The other pages come with each new set.
+  expect(notes.records).toMatchObject({
+    schemes: 1,
+    questionsByPage: { Kennel: 6 },
+    rules: 10,
+    rulesByAction: { Refer: 4, "Include Endorsement": 2, "Remove Endorsement": 1, "Generate Document": 3 },
+    rulesThatMakeADocument: 3,
+    endorsements: 1,
+    templates: 2,
+    wordingNeeded: { "Statement of Fact": 1, "Policy Schedule": 2, endorsements: 1 },
+    ratings: 0,
+  });
+  // The defaults of the documents are in use, and each preview has a picture.
+  expect(notes["pressed the defaults of the documents"]).toBe(false);
+  expect(pictures).toHaveLength(STEPS.length + 2);
+  expect(pictures).toEqual(expect.arrayContaining(["07-read-the-documents-preview-of-Statement-of-Fact.png", "07-read-the-documents-preview-of-Policy-Schedule.png"]));
+  expect(saved.get("document-Policy-Schedule.html")).toContain("Wording needed");
+  // The person still sees the decisions of the documents after the hand over, and the notes about the import.
+  const open = report.stillOpen.map(({ step, place, text }) => `${step} | ${place} | ${text}`).join("\n");
+  expect(open).toMatch(/hand over \| Documents \| Number of dogs\. Decision needed/);
+  expect(open).toMatch(/hand over \| What to know before the import: \| .*no category, no insurer/);
+  expect(reportText(report)).toContain("What the person still sees as open or missing:");
   expect(pictures[0]).toBe("01-sign-in.png");
   expect(saved.get("06-make-the-choices.txt")).toContain("No decision is open");
   expect(JSON.parse(saved.get("run.json")!)).toEqual(report);
@@ -120,9 +141,9 @@ it("keeps the reason of the failure when the picture fails too", async () => {
 
 it("waits while the model gives a sign, and fails when nothing changes but the clock", async () => {
   let time = 0;
-  const reads = (signs: () => number) => deps(specCore(), { ...quiet, read: async () => ({ ...(await quiet.read()), buttons: [{ index: 0, name: "Make the page plan", isOff: false }] }), press: async () => {} } as Screen, { signs, now: () => time, pause: async () => void (time += 1000), quietMs: 60_000 }).own;
+  const reads = (signs: () => number) => deps(specCore(), { ...quiet, read: async () => ({ ...(await quiet.read()), buttons: [{ index: 0, name: "Make the page plan", isOff: false, isToggle: false }] }), press: async () => {} } as Screen, { signs, now: () => time, pause: async () => void (time += 1000), quietMs: 60_000 }).own;
   // The page offers no plan and no second try, so the wait for the plan goes on.
-  const plan = [step("wait", async (context) => STEPS[2]!.run({ ...context, screen: { ...context.screen, read: async () => ({ ...(await context.screen.read()), buttons: time < 1 ? [{ index: 0, name: "Make the page plan", isOff: false }] : [{ index: 0, name: "Stop", isOff: false }] }), press: async () => void (time = 1) } }))];
+  const plan = [step("wait", async (context) => STEPS[2]!.run({ ...context, screen: { ...context.screen, read: async () => ({ ...(await context.screen.read()), buttons: time < 1 ? [{ index: 0, name: "Make the page plan", isOff: false, isToggle: false }] : [{ index: 0, name: "Stop", isOff: false, isToggle: false }] }), press: async () => void (time = 1) } }))];
   const silent = await runSteps(plan, reads(() => 0));
   expect(silent.steps[0]!.error).toMatch(/Nothing changed for 60 seconds/);
   expect(time).toBeLessThan(70_000);
@@ -144,16 +165,48 @@ it("refuses each request that the fake SchemeServe does not know, and each other
   expect(posts.filter(({ path }) => path !== "/logs/sink")).toEqual([]);
 });
 
-it("gives each kind of decision the choice of the policy", () => {
-  const button = (name: string, index = 0, isOff = false) => ({ name, index, isOff });
-  const one = (kind: "group" | "pair" | "item", names: string[], levelAt: number | null = null) => nextMove([{ kind, key: "k", text: "t", levelAt, buttons: names.map((name, index) => button(name, index)) }]);
-  expect(one("group", ["Build all without the exception: rules", "Leave all out: rules"])?.press?.index).toBe(0);
-  expect(one("group", ["Leave all out: rules that depend on the underwriter", "Build all: rules"])?.words).toMatch(/^Build all/);
-  expect(one("group", ["Leave all out: rules"])?.words).toBe("Leave all out: rules");
-  expect(one("group", ["Set the level of all"], 3)).toMatchObject({ levelAt: 3, press: { index: 0 } });
-  expect(one("pair", ["Keep: A", "Keep: B", "Keep the two rules: A, and B"])?.press?.name).toBe("Keep: A");
-  expect(one("item", ["Open details: A", "Leave out: A", "Continue without this rule: A"])?.words).toBe("Continue without this rule: A");
-  expect(one("item", ["Leave out: A"], 2)).toMatchObject({ levelAt: 2 });
-  expect(one("item", ["Open details: A"])).toBeUndefined();
+it("reads the choice from the buttons and the lists of a decision, also for a new kind", () => {
+  const one = (kind: "group" | "pair" | "item", names: string[], list: PageDecision["list"] = null, off: string[] = []) =>
+    nextMove([{ kind, key: "k", text: "t", list, buttons: [...names, "Open details"].map((name, index) => ({ name, index, isOff: off.includes(name), isToggle: name === "Open details" })) }]);
+  const words = (...given: Parameters<typeof one>) => one(...given)?.words;
+  expect(words("group", ["Build all without the exception", "Leave all out"])).toBe("Build all without the exception");
+  expect(words("group", ["Leave all out"])).toBe("Leave all out");
+  expect(words("group", ["Refer 2 of the 5", "Decline 1 of the 5", "Leave all out"])).toBe("Refer 2 of the 5");
+  expect(words("group", ["Add the question and read 3 texts again", "Leave all out"])).toBe("Leave all out");
+  expect(one("group", ["Set the level of all"], { at: 3, name: "Authority level: referrals", values: ["1", "2"] }, ["Set the level of all"])).toMatchObject({ choose: { at: 3, value: "1" }, press: { index: 0 } });
+  expect(words("pair", ["Keep: A", "Keep: B", "Keep the two rules"])).toBe("Keep: A");
+  expect(words("item", ["Leave out: A", "Accept the number: A"])).toBe("Accept the number: A");
+  expect(words("item", ["Read this text again: A", "Add a question: A", "Leave out: A"])).toBe("Leave out: A");
+  expect(one("item", ["Leave out: A"], { at: 2, name: "Endorsement: A", values: ["0002", "0001"] })).toMatchObject({ choose: { at: 2, value: "0002" } });
+  expect(words("item", ["Leave out: A"], { at: 2, name: "Endorsement: A", values: [] })).toBe("Leave out: A");
+  expect(words("item", ["Use 12%", "Go to IPT"])).toBe("Use 12%");
+  expect(words("item", ["Go to Flats"])).toBeUndefined();
 });
 
+it("keeps the step of the rating out until the run asks for it", () => {
+  expect(stepsOf({ hasRatings: false })).toBe(STEPS);
+  expect(stepsOf({ hasRatings: true }).map(({ name }) => name)).toEqual(STEPS.flatMap(({ name }) => (name === "hand over" ? ["make the rating", name] : [name])));
+});
+
+it("answers the decisions of the rating, and names the ones with no default", async () => {
+  document.body.innerHTML = '<h2>Rating</h2><section class="rating-decisions"><ul><li id="ipt"><span>IPT: no rate</span><button>Use 12%</button><button>Go to IPT</button></li><li><span>Flats: no rate</span><button>Go to Flats</button></li></ul></section>';
+  document.querySelector("button")!.addEventListener("click", () => document.querySelector("#ipt")!.remove());
+  const screen = { read: async () => readPage(), press: async ({ index }) => void fireEvent.click(document.querySelectorAll("button")[index]!) } as Screen;
+  const step = stepsOf({ hasRatings: true }).filter(({ name }) => name === "make the rating");
+  const report = await runSteps(step, deps(specCore(), screen).own);
+  expect(report.steps[0]).toMatchObject({ ok: true, notes: { choices: [{ decision: "IPT: no rate", choice: "Use 12%" }], "decisions of the rating that stay open": ["Flats: no rate"] } });
+  document.body.innerHTML = "";
+});
+
+it("keeps a rating in the fake SchemeServe, and gives it to the reads of the import", async () => {
+  const { api } = fakeCore();
+  const body = { schemeId: 9, insurerId: 1007, riskGroupId: 5, recordType: "FirstPremium", tables: [] };
+  await createRating(api, body);
+  expect(await createRating(api, { ...body, riskGroupId: 0 })).toMatchObject({ ok: true });
+  // The third one takes the place of the first one.
+  await createRating(api, body);
+  const list = await listRatings(api, 9);
+  expect(list).toMatchObject({ ok: true, data: [{ insurerId: 1007, riskGroupId: null }, { insurerId: 1007, riskGroupId: 5, recordType: "FirstPremium" }] });
+  expect(await listRatings(api, 8)).toMatchObject({ ok: true, data: [] });
+  expect(await getRating(api, list.ok ? list.data[1]!.ratingId : 0)).toMatchObject({ ok: true, data: { ...body, isMainRiskGroup: false } });
+});

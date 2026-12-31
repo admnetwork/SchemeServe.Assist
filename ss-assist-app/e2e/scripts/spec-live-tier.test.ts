@@ -61,9 +61,10 @@ describe("mainSpecLive", () => {
   });
 
   it("takes a file from the folder of the shell", async () => {
-    const { root, calls, deps } = setup({ args: ["--", "other.md"] });
+    const { root, calls, deps } = setup({ args: ["--", "other.md", "--ratings"] });
     expect(await mainSpecLive(deps)).toBe(0);
     expect(calls[1]!.env.ASSIST_E2E_SPEC_FILE).toBe(join(root, "other.md"));
+    expect(calls[1]!.env.ASSIST_E2E_SPEC_RATINGS).toBe("1");
   });
 
   it("starts no child with no token, no file, a wrong argument, or a folder that git does not ignore", async () => {
@@ -84,5 +85,5 @@ describe("mainSpecLive", () => {
 
 it("counts the folders of one day", () => {
   expect(nextFolder(["spec-live-2026-12-31-9", "spec-live-2026-12-31-10", "spec-live-2026-12-30-40", "e4"], "2026-12-31")).toBe("spec-live-2026-12-31-11");
-  expect(parseSpecArgs([])).toBeUndefined();
+  expect(parseSpecArgs([])).toEqual({ file: undefined, hasRatings: false });
 });
