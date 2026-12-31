@@ -6,6 +6,7 @@ import type { SpecSection } from "../../domain/build/spec-sections";
 import { pagesOf, placesOf, type Suggestion } from "../../domain/build/spec-suggest";
 import { isMultiRow } from "../../domain/question-set/control-types";
 import type { QuestionSet } from "../../domain/question-set/types";
+import type { Opposites } from "../../jobs/build/useOpposites";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { plainText } from "../plain-text";
 import { DecisionGroupView, SelectForQuestion } from "./RulesReviewGroups";
@@ -31,7 +32,8 @@ export type RulesActivity = { running: boolean; decisions?: number; drafts?: num
 export type RulesCalls = { send: FetchLike; onCall?: (failed: boolean) => void; onSessionEnded: () => void; onActivity?: (activity: RulesActivity | undefined) => void };
 
 type Props = {
-  review: Review;
+  // opposites is absent while no call compares the rules with the whole specification.
+  review: Review & { opposites?: Omit<Opposites, "found"> };
   sections: readonly SpecSection[];
   // The set with the accepted suggestions.
   set: QuestionSet;
@@ -61,6 +63,23 @@ function suggestedTexts(suggestions: readonly Suggestion[], sections: readonly S
 
 const NO_TEXTS: ReadonlySet<string> = new Set();
 const sourceIdsOf = (row: Row | undefined) => row?.sources.map((source) => source.id) ?? [];
+
+// The state of the check against the whole specification (jobs/build/useOpposites.ts). It blocks nothing.
+export function OppositesLine({ opposites }: { opposites: Omit<Opposites, "found"> | undefined }) {
+  if (opposites?.check === undefined) return null;
+  const { check, missing, runAgain } = opposites;
+  const text = check === "done" && missing > 0 ? RULES_TEXT.opposites.missing(missing) : RULES_TEXT.opposites[check];
+  return (
+    <div className="export-row">
+      <span className="compare__note">{text}</span>
+      {(check === "failed" || missing > 0) && check !== "running" && (
+        <button type="button" className="small-button" onClick={runAgain}>
+          {RULES_TEXT.opposites.again}
+        </button>
+      )}
+    </div>
+  );
+}
 
 export function RulesReview({ review, sections, set, suggested, insurers, isReady, withoutRules = false, calls, progress }: Props) {
   const id = useId();
@@ -353,6 +372,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
         onStop={() => run(undefined, "", match.stop)}
         onGoOn={() => run(undefined, "", match.goOn)}
       />
+      <OppositesLine opposites={review.opposites} />
       {units.length > 0 && (
         <>
           {broken > 0 && (

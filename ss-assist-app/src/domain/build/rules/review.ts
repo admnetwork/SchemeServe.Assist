@@ -9,6 +9,7 @@ import type { BuiltEndorsement } from "./endorsement-record";
 import type { MatchedUnit, ProposedNumber } from "./match";
 import { isDateMeasure, isForEach, isOnRow, type CheckedResult, type RuleTest } from "./result";
 import { decidingKeys, type Choice, type ReviewChoices, type RiskAction } from "./review-choice";
+import { oppositesByItem, type Opposite } from "./opposite";
 import type { DoubtfulNumber } from "./quote-numbers";
 import { draftsOf, sameIdentifier, type Draft, type ReviewInput, type ReviewSource } from "./review-items";
 import { sumInParts, type SumInParts } from "./sum-in-parts";
@@ -49,9 +50,10 @@ export type ItemState = "built" | "decision" | "left-out" | "not-built";
 // - together: the question of a warning does not fit in the question set with that of another warning. warning.notWith names the other one.
 // - number: Assist took the number of a condition from the text, because the model gave none. The person must accept it.
 // - endorsement: the text of the trigger names no endorsement, so the person must choose one.
+// - opposite: another text of the specification disagrees with the rule, and the person did not accept the rule with that text on the page.
 // - reasons: the texts of the rule have reasons that name different levels, insurers, or amounts.
 // - missing: the model gave no result that code can read.
-export type OpenReason = "changed" | "pair" | "untested" | "number" | "endorsement" | "reasons" | "level" | "levels" | "measured-at" | "amount" | "record" | "place" | "together" | "missing" | "waiting" | "failed";
+export type OpenReason = "changed" | "pair" | "opposite" | "untested" | "number" | "endorsement" | "reasons" | "level" | "levels" | "measured-at" | "amount" | "record" | "place" | "together" | "missing" | "waiting" | "failed";
 
 // words of a source: one text for each of its rules. A covered rule has its own ones, and the other sources have those of the item.
 // chosen: the action that the person chose for this text, which gives none.
@@ -70,6 +72,7 @@ export type ShownSource = ReviewSource & { words: (Words | null)[]; chosen: Risk
 // - proposed: the numbers that Assist took from the text. Empty when another text of the item gives the same rule with its number.
 // - doubtful: the numbers of the rule that its text does not have, each with the numbers of the text. One text with such a number is sufficient
 //   for the question, because the rule of that text is then lost.
+// - opposite: the texts that disagree with the rule (opposite.ts). They stay after the answer of the person.
 // - remarks: the remarks of a text that names no endorsement. They make no question, so the view shows them beside the item.
 // - endorsementChoices: the endorsements of the hand over, for a trigger whose text names none. The ones with near conditions are first.
 // - can: the actions that change the item now. divide is also for an item with a covered rule. question is for "Add a question".
@@ -97,6 +100,7 @@ export type ReviewItem = Omit<Draft, "isMissing" | "sources" | "near" | "wording
   formulas: string[];
   proposed: ProposedNumber[];
   doubtful: DoubtfulNumber[];
+  opposite: Opposite[];
   remarks: string[];
   endorsementChoices: string[];
   // No one of them has near conditions, or a word of its own in the text of the rule.
@@ -324,6 +328,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
   for (const id of chosen.flatMap((one) => textOf(one) ?? [])) inText.set(id, (inText.get(id) ?? 0) + 1);
 
   const isOut = ({ id, choice }: Chosen) => choice.isLeftOut === true || pairs.isOut(id);
+  const oppositesOf = oppositesByItem(chosen, input.opposites ?? [], found, isOut);
   const recordFor = (identifier: string | null) => chosen.find((item) => item.kind === "endorsement" && !isOut(item) && [item.endorsement!.identifier, item.wordingFor ?? ""].some((name) => name !== "" && sameIdentifier(name, identifier ?? "")))?.endorsement;
   // An endorsement with a text in the specification needs no other wording, also when the person left it out.
   const hasText = (name: string) => chosen.some(({ kind, endorsement }) => kind === "endorsement" && wordingKey(endorsement!.identifier) === wordingKey(name));
@@ -379,12 +384,16 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     const question = orSum(asked, sum);
     // An accept does not say if the text stops the cover or the case.
     const asksCover = isRule && hasRules && deciding.filter((source) => !joined.has(source.id)).some((source) => source.isOneCover);
+    // An accept answers only the texts that were on the page.
+    const opposite = oppositesOf.get(id) ?? [];
+    const hasNewOpposite = opposite.some((other) => own.some(({ source }) => !choices.items.get(source.key)?.seen.includes(other.id)));
     const isDone = isOut(one) || (isMissing && choice.isAccepted === true);
     const open = isDone
       ? []
       : ([
           [isChanged, "changed"],
           [pairs.hasOpen(id), "pair"],
+          [opposite.length > 0 && (hasNewOpposite || !choice.isAccepted), "opposite"],
           // With no condition there is no rule, so an accept cannot settle it.
           [!isSettled(question) && !(choice.isAccepted && (hasRules || !needsRules) && hasSeen(one) && !(asksCover && choice.action === undefined)), "untested"],
           [canLevel && choice.level === undefined, rule?.levels.length === 0 ? "level" : "levels"],
@@ -430,6 +439,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
       formulas: needsRules ? formulaOptions(rule!.result) : [],
       proposed,
       doubtful,
+      opposite,
       remarks: unique(sources.flatMap(({ isUnnamed: isNone, untested: text, untestedKinds: kinds }) => (isNone && text !== null && kinds.length > 0 && kinds.every((one) => one === "remark") ? [text] : []))),
       endorsementChoices,
       matchesNoEndorsement: endorsementChoices.length > 0 && !isNamedIn(one, near),

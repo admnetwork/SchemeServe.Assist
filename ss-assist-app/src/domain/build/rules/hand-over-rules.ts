@@ -6,6 +6,7 @@ import type { QuestionSet } from "../../question-set/types";
 import type { AddPart } from "../built-parts";
 import type { AcceptedQuestion } from "../spec-suggest";
 import { decisionQuestions, type RequiredChoices } from "./decision-questions";
+import type { OppositeCheck } from "./opposite";
 import { bundleRules, type RuleSource } from "./record";
 import type { Review } from "./review";
 import { withWarnings } from "./warning-questions";
@@ -30,6 +31,11 @@ export const RULES_HAND_OVER_TEXT = {
   notBuilt: (count: number, places: readonly Place[]) => `${many(count, "item of the rules is", "items of the rules are")} not in the bundle, because Assist cannot build ${count === 1 ? "it" : "them"}: ${placesText(places)}. The list of the rules gives the reason. Add ${count === 1 ? "it" : "them"} in SchemeServe after the import.`,
   warningOut: (warning: string, reason: string) => `Assist cannot add the question of the warning "${warning}". ${reason} Leave out the warning to go on.`,
   warnings: (count: number) => `The bundle has ${many(count, "question", "questions")} for the warnings of the specification.`,
+  // The check against the whole specification (opposite.ts). It is an extra check, so these notes block nothing.
+  opposites: {
+    running: "Assist still compares the rules with the whole specification. The import does not wait for this check. If you wait, Assist can find a text that does not agree with a rule.",
+    failed: "Assist did not compare the rules with the whole specification, because the call failed. You can import without this check, or press \"Compare again\" in the list of the rules.",
+  },
   // removals: the rules that Assist adds, so they do not come from the specification.
   built: (rules: number, removals: number, endorsements: number) => {
     const own = [...(rules === 0 ? [] : [many(rules, "rule", "rules")]), ...(endorsements === 0 ? [] : [many(endorsements, "endorsement", "endorsements")])].join(" and ");
@@ -37,8 +43,8 @@ export const RULES_HAND_OVER_TEXT = {
   },
 } as const;
 
-// toMake is the count of the choices to make (decision-groups.ts).
-export type ReviewForHandOver = Pick<Review, "items" | "open" | "units" | "accepted"> & { toMake: number };
+// toMake is the count of the choices to make (decision-groups.ts). oppositeCheck is the state of the check of opposite.ts.
+export type ReviewForHandOver = Pick<Review, "items" | "open" | "units" | "accepted"> & { toMake: number; oppositeCheck?: OppositeCheck };
 
 const NO_REQUIRED: RequiredChoices = new Map();
 
@@ -61,7 +67,7 @@ function warningsOf({ accepted }: ReviewForHandOver, source: QuestionSet): Retur
 }
 
 // set has the questions of the warnings.
-function rulesOf({ items, open, units, accepted, toMake }: ReviewForHandOver, set: Parameters<AddPart>[0]["set"], referrals: readonly RuleSource[]): ReturnType<AddPart> {
+function rulesOf({ items, open, units, accepted, toMake, oppositeCheck }: ReviewForHandOver, set: Parameters<AddPart>[0]["set"], referrals: readonly RuleSource[]): ReturnType<AddPart> {
   const sources = [...accepted.rules, ...referrals];
   if (sources.some(({ result }) => result.kind === "refer" && result.authorityLevel === null)) throw new Error("An accepted referral has no authority level.");
 
@@ -94,6 +100,7 @@ function rulesOf({ items, open, units, accepted, toMake }: ReviewForHandOver, se
       ...textOf(RULES_HAND_OVER_TEXT.failed, open.filter((item) => isFailed(item) && !isWaiting(item))),
     ],
     notes: [
+      ...(oppositeCheck === "running" || oppositeCheck === "failed" ? [RULES_HAND_OVER_TEXT.opposites[oppositeCheck]] : []),
       ...(rules.length + endorsements.length === 0 ? [] : [RULES_HAND_OVER_TEXT.built(rules.length - removals, removals, endorsements.length)]),
       ...(removed.length === 0 ? [] : [REMOVED_TEXT(removed)]),
       // An item that waits or failed is also in this state. It has its own reason above.

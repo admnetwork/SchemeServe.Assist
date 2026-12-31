@@ -100,6 +100,12 @@ export const RulesReviewItem = memo(
               {one === "untested" && row.question === "always" ? RULES_TEXT.always : one === "untested" && row.question === "sum" ? sumText(row) : one === "untested" && isOnlyRows(row) && row.can.accept && !row.can.action ? RULES_TEXT.rowsOrAll : one === "levels" ? RULES_TEXT.levels(rule?.levels ?? []) : one === "record" && row.can.wording ? RULES_TEXT.noWording : one === "untested" && row.can.action ? (row.question === "one-cover" ? RULES_TEXT.oneCover : row.question === "too-wide" ? RULES_TEXT.tooWide[rule?.result.kind === "decline" ? "decline" : "refer"] : RULES_TEXT.noAction) : one === "untested" && !row.can.accept ? RULES_TEXT.untestedOnly : one === "untested" && row.question === "too-wide" ? RULES_TEXT.tooWide[rule?.result.kind === "decline" ? "decline" : "refer"] : RULES_TEXT.why[one]}
             </p>
           ))}
+        {row.opposite.map(({ id, kind: why, text, sectionTitle }) => (
+          <p key={id} className={open.includes("opposite") ? "rule-question" : "compare__note"}>
+            {RULES_TEXT.opposite[why](text, RULES_TEXT.source(RULES_TEXT.place(sectionTitle, null), null))}
+          </p>
+        ))}
+        {open.includes("opposite") && choice.isAccepted && choice.action === undefined && <Note>{RULES_TEXT.oppositeLater}</Note>}
         {row.question !== "sum" && open.includes("untested") && sumText(row) !== null && <p className="rule-question">{sumText(row)}</p>}
         {row.question === "too-wide" && row.can.action && open.includes("untested") && <p className="rule-question">{RULES_TEXT.oneCover}</p>}
         <WarningQuestionLine row={row} label={label} context={context} />
@@ -271,8 +277,8 @@ const sumText = ({ sum, rule }: Row): string | null => (sum === null || rule ===
 // The words of the accept, or null when an accept changes nothing that the person sees.
 function acceptText(row: Row): string | null {
   const { can, kind, state, open, choice, reason, rule, question } = row;
-  // Such a text gets an action in place of an accept.
-  if (!can.accept || can.action) return null;
+  // Such a text gets an action in place of an accept. The action does not answer the question about another text.
+  if (!can.accept || (can.action && !(open.includes("opposite") && !open.includes("untested")))) return null;
   if (kind === "unit" && reason === null) return RULES_TEXT.acceptRead;
   if (kind !== "rule" && kind !== "warning" && kind !== "endorsement") return RULES_TEXT.acceptNotBuilt;
   if (state === "left-out") return RULES_TEXT.acceptAfterAll;
@@ -282,6 +288,7 @@ function acceptText(row: Row): string | null {
   if (open.includes("untested") && isOnlyRows(row) && !open.includes("number")) return RULES_TEXT.acceptRows;
   if (open.includes("untested")) return open.includes("number") ? RULES_TEXT.acceptNumberWithout : RULES_TEXT.acceptWithout;
   if (open.includes("number")) return RULES_TEXT.acceptNumber;
+  if (open.includes("opposite")) return RULES_TEXT.acceptOpposite;
   if (open.includes("reasons")) return RULES_TEXT.acceptReasons;
   // An accept does not choose for a pair, a level, an endorsement, or a record.
   return open.includes("changed") || (open.length === 0 && !choice.isAccepted) ? RULES_TEXT.accept : null;
