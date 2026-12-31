@@ -356,7 +356,9 @@ it("keeps a rule that another text does not agree with, and names the two texts 
 
 it("reads the open points of a closed page of the build, and closes the page again", async () => {
   document.body.innerHTML = `<button data-page="p" aria-expanded="false">Boats 2 questions</button><div hidden><ul class="build-limits" aria-label="Not built in full"><li>The mooring is not in the build.</li></ul></div>
-    <ul><li class="not-covered__row"><div><strong>4. Moorings</strong><p>The build does not have 1 condition of this section.</p><button>Show the section</button></div><span>Not covered</span></li></ul>`;
+    <ul><li class="not-covered__row"><div><strong>4. Moorings</strong><p>The build does not have 1 condition of this section.</p><button>Show the section</button></div><span>Not covered</span></li></ul><button class="small-button export-card__toggle">Remove all changes</button>`;
+  const remove = vi.fn();
+  document.querySelector(".export-card__toggle")!.addEventListener("click", remove);
   const page = document.querySelector<HTMLElement>("[data-page]")!;
   page.addEventListener("click", () => {
     const isOpen = page.getAttribute("aria-expanded") === "true";
@@ -367,6 +369,8 @@ it("reads the open points of a closed page of the build, and closes the page aga
   expect(readPage().openPoints).toEqual([row]);
   expect((await readOpened(appScreen(specCore()), isClosedPart)).openPoints).toEqual([{ place: "Not built in full", text: "The mooring is not in the build." }, row]);
   expect(page.getAttribute("aria-expanded")).toBe("false");
+  // This button has the class of a card, but it opens nothing.
+  expect(remove).not.toHaveBeenCalled();
   document.body.innerHTML = "";
 });
 

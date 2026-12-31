@@ -47,5 +47,5 @@ export async function readOpened(screen: Screen, isWanted: Find): Promise<PageSt
   await closeLists(screen, opened);
   return state;
 }
-export const isClosedPart: Find = ({ isOpen, isPart }) => isPart === true && !isOpen;
+export const isClosedPart: Find = ({ isToggle, isOpen, isPart }) => isToggle && isPart === true && !isOpen;
 export const isClosedNoPage: Find = ({ name, isToggle, isOpen }) => isToggle && !isOpen && name.startsWith("Open the sections on no page");

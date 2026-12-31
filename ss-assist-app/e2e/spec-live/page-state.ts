@@ -2,7 +2,7 @@
 // from outside itself. A button, a list, and a field have their place in the document, so that the run can use exactly that one.
 
 // isToggle: the button opens or closes a part of the page, so it is no answer. isOpen: that part is open. isPart: the part is a page of the
-// build or a full card.
+// build or a full card. The rating has buttons with the class of a card that open nothing, such as the one that removes all changes.
 export type PageButton = { index: number; name: string; isOff: boolean; isToggle: boolean; isOpen: boolean; isPart?: true };
 // isOff: the person cannot change it, such as a step that the import needs.
 export type PageSwitch = { index: number; name: string; isOn: boolean; isOff: boolean };
@@ -92,7 +92,7 @@ export function readPage(): PageState {
   const allButtons = [...document.querySelectorAll("button")];
   const allSelects = [...document.querySelectorAll("select")];
   const allInputs = [...document.querySelectorAll("input")];
-  const buttonOf = (one: HTMLButtonElement): PageButton => ({ index: allButtons.indexOf(one), name: nameOf(one), isOff: one.disabled, isToggle: one.hasAttribute("aria-expanded"), isOpen: one.getAttribute("aria-expanded") === "true", ...(one.matches("[data-page], .export-card__toggle") ? { isPart: true as const } : {}) });
+  const buttonOf = (one: HTMLButtonElement): PageButton => ({ index: allButtons.indexOf(one), name: nameOf(one), isOff: one.disabled, isToggle: one.hasAttribute("aria-expanded"), isOpen: one.getAttribute("aria-expanded") === "true", ...(one.matches("[data-page][aria-expanded], .export-card__toggle[aria-expanded]") ? { isPart: true as const } : {}) });
   // The form for a new question is apart. Its button and its lists are no answer to the decision.
   const FORM = 'form[aria-label^="New question: "]';
   const buttonsIn = (box: ParentNode) => [...box.querySelectorAll("button")].filter((one) => isShown(one) && one.closest(FORM) === null).map(buttonOf);
