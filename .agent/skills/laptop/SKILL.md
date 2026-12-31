@@ -7,6 +7,8 @@ description: Run a heavy command of Assist, such as the full gate, on Nic's seco
 
 **Local to this repo. It is not in the harness template, and an upgrade does not change it.** It works only with Nic's setup. For another setup, change the settings file and `run.sh`.
 
+**Are you on the laptop now?** Then `run.sh` is not for you, and there is no settings file. Run a named test or a typecheck in the usual way. When work is ready for `main`, push the branch. Then a session on the other machine can put it in a shared run. You can also run `pnpm gate` here, if `.agent/tools/run-heavy.sh --status` says that nothing else runs.
+
 ## SSH or a session
 
 - **SSH is the default** (Nic, 2026-12-31). Use it for each run that needs no person: the full gate, a suite, a build, e2e, or a typecheck. It uses no tokens on the laptop, and the run goes on if the connection stops. Do not ask Nic to open a session there for this.
