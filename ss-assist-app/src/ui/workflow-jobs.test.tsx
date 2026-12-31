@@ -584,7 +584,7 @@ describe("the job of a case request", () => {
     fireEvent.change(within(screen.getByRole("region", { name: "Proposal" })).getByRole("textbox"), { target: { value: "Synthetic words" } });
     press("Use this text");
     await screen.findByRole("button", { name: "Remove the submission" });
-    press("Open or find");
+    listCases();
     api.acts.push(propose());
     await send("First");
     fireEvent.click(await screen.findByRole("button", { name: "Stay here" }));

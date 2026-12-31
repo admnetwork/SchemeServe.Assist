@@ -84,6 +84,8 @@ function chooseTwo() {
 async function pickScheme(name: string, id: number) {
   if (button("Open or find").getAttribute("aria-expanded") !== "true") press("Open or find");
   fireEvent.change(await screen.findByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  // The export panel below has such a control too.
+  fireEvent.click(within(screen.getByRole("dialog", { name: "Open or find" })).getByRole("radio", { name: "Saved" }));
   press("Find");
   await screen.findByRole("button", { name: `Open ${name}, id ${id}` });
   press(`Open ${name}, id ${id}`);

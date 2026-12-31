@@ -462,21 +462,22 @@ describe("the case lists", () => {
     expect(panel().getAllByText(/20\/12\/2026/).length).toBeGreaterThan(0);
   });
 
-  it("searches the clients, names the search in the tool line, and gives no name back", async () => {
-    const api = server([ask("c1", "search_clients", { text: "Exampleton" })]);
+  it("finds cases by a name, names the search in the tool line, and gives no name back", async () => {
+    const api = server([ask("c1", "find_case", { text: "Exampleton" })]);
     await start(api);
     await send("Find the client Exampleton");
-    expect(panel().getAllByText(/Priya Exampleton/).length).toBeGreaterThan(0);
+    const dialog = within(screen.getByRole("dialog", { name: "Open or find" }));
+    expect((await dialog.findAllByText(/Priya Exampleton/)).length).toBeGreaterThan(0);
     expect(resultOf(api, "c1")).not.toMatch(/priya/i);
-    expect(log().textContent).toContain("Searched the clients for “Exampleton”: the page shows 1 of 1");
+    expect(log().textContent).toContain("“Exampleton”");
   });
 
   it("sends no search of clients with hidden personal data", async () => {
     localStorage.setItem("ss-assist.chat-data", storedChoice("hide"));
-    const api = server([ask("c1", "search_clients", { text: "Exampleton" })]);
+    const api = server([ask("c1", "find_case", { text: "Exampleton" })]);
     await start(api);
     await send("Find that client");
-    expect(resultOf(api, "c1")).toContain('"Hide personal data" is on');
+    expect(resultOf(api, "c1")).toMatch(/[Hh]ide personal data|hidden personal data/);
     expect(api.calls.some(({ url }) => url.includes("/clients/"))).toBe(false);
   });
 

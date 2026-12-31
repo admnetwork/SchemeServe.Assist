@@ -21,19 +21,17 @@ const answers: Record<string, FetchHandler> = {
 };
 const oneFails: typeof answers = { ...answers, "GET /clients/": () => json(400, {}) };
 
-const EMPTY = [
-  () => openScheme(SCHEME_NAME, SCHEME_ID),
-  async () => {
-    await press("Open or find");
-    await type("Client name", "");
-  },
-];
+const open = async () => {
+  await press("Open or find");
+  await type("Client name", "");
+};
+const EMPTY = [open];
 const search = async () => {
   await type("Client name", "harbour");
   await press("Find");
   await screen.findByRole("button", { name: /case 620140/ });
 };
-const FOUND = [...EMPTY, search];
+const FOUND = [() => openScheme(SCHEME_NAME, SCHEME_ID), open, search];
 const FAILED = [
   ...FOUND,
   async () => {

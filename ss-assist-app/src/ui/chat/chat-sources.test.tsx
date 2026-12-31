@@ -522,7 +522,7 @@ describe("an open of a scheme by the chat", () => {
   });
 
   it.each([["opens", () => json(200, SET)], ["does not open", () => json(500, {})]])("keeps the switch off when the scheme %s after it", async (_name, answer) => {
-    const { api, wait } = await opening("/questionsets/scheme/40066/saved");
+    const { api, wait } = await opening("/questionsets/scheme/40066/published");
     turn("Open scheme");
     await act(async () => wait.resolve(answer()));
     await log().findByText("Made-up reply 3.");

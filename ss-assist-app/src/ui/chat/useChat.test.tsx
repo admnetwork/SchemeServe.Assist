@@ -50,6 +50,7 @@ function server(replies: (ChatEvent[] | Handler)[] = [], extra: Record<string, F
     table[`${DEV}/schemes/${id}`] ??= () => json(200, scheme(id));
     table[`${DEV}/questionsets/scheme/${id}/saved`] ??= () => new Response(validRaw, { status: 200 });
     table[`${DEV}/questionsets/scheme/${id}/published`] ??= () => new Response(validRaw, { status: 200 });
+    table[`${DEV}/questionsets/scheme/${id}/published`] ??= () => new Response(validRaw, { status: 200 });
   }
   return fakeFetch((url, init) => {
     const parsed = new URL(url, "https://assist.invalid");
@@ -169,7 +170,7 @@ describe("a conversation about a scheme", () => {
       caseOpen: false,
       caseShared: false,
       hasLabels: false,
-      tools: ["find_scheme", "open_scheme", "read_open_scheme", "read_question_set", "search_scheme", "read_rules", "read_endorsements", "read_lookups", "read_ratings", "read_checks", "read_notes", "read_case", "read_case_answers", "read_submission", "read_submission_facts", "show_rules", "show_rule", "show_warnings", "compare_insurers", "show_insurer_change", "compare_schemes", "list_cases", "search_clients", "open_case", "open_panel", "open_specification", "open_export_tables", "test_rules", "compare_versions", "make_answer_sets", "draft_note", "propose_scheme_change", "report_problem", "give_feedback", "propose_status_change", "map_submission", "propose_quote", "read_session_log", "read_help"],
+      tools: ["find_scheme", "open_scheme", "read_open_scheme", "read_question_set", "search_scheme", "read_rules", "read_endorsements", "read_lookups", "read_ratings", "read_checks", "read_notes", "read_case", "read_case_answers", "read_submission", "read_submission_facts", "show_rules", "show_rule", "show_warnings", "compare_insurers", "show_insurer_change", "compare_schemes", "list_cases", "find_case", "open_case", "open_panel", "open_specification", "open_export_tables", "test_rules", "compare_versions", "make_answer_sets", "draft_note", "propose_scheme_change", "report_problem", "give_feedback", "propose_status_change", "map_submission", "propose_quote", "read_session_log", "read_help"],
     });
     const last = messagesOf(chatCalls(api)[2]);
     expect(last.map((message) => message.role)).toEqual(["user", "assistant", "tool", "assistant", "tool", "tool"]);
@@ -201,7 +202,7 @@ describe("a conversation about a scheme", () => {
     await log().findByText("shop name");
     await idle();
     const core = api.calls.filter((call) => call.url.startsWith(DEV));
-    expect(core.some((call) => call.url === `${DEV}/questionsets/scheme/55/saved`)).toBe(true);
+    expect(core.some((call) => call.url === `${DEV}/questionsets/scheme/55/published`)).toBe(true);
     expect(core.map((call) => call.init.method).filter((method) => method !== "GET")).toEqual([]);
     expect(core.filter((call) => call.url.includes("/interfaceaccess"))).toEqual([]);
   });
@@ -217,7 +218,7 @@ describe("a conversation about a scheme", () => {
     const messages = messagesOf(chatCalls(api)[3]);
     expect(messages.at(-4)).toEqual({ role: "assistant", content: "It asks for the **shop name**." });
     expect(messages.at(-3)).toEqual({ role: "user", content: "And the age?" });
-    expect(openIn(messages.at(-1))).toMatchObject({ schemeId: 55, version: "saved" });
+    expect(openIn(messages.at(-1))).toMatchObject({ schemeId: 55, version: "published" });
     expect(api.calls.some((call) => call.url === ACT_URL)).toBe(false);
     expectGoodRequests(api);
   });
@@ -927,10 +928,10 @@ describe("an open scheme and unsaved work", () => {
 
   it("cancels the open of a scheme when the person stops the turn", async () => {
     const wait = deferred<Response>();
-    const api = server([[done(OPEN)]], { [`${DEV}/questionsets/scheme/55/saved`]: () => wait.promise });
+    const api = server([[done(OPEN)]], { [`${DEV}/questionsets/scheme/55/published`]: () => wait.promise });
     await start(api);
     send("Open it");
-    await waitFor(() => expect(api.calls.some((call) => call.url === `${DEV}/questionsets/scheme/55/saved`)).toBe(true));
+    await waitFor(() => expect(api.calls.some((call) => call.url === `${DEV}/questionsets/scheme/55/published`)).toBe(true));
     fireEvent.click(button("Stop") as HTMLButtonElement);
     await act(async () => {
       wait.resolve(new Response(validRaw, { status: 200 }));
