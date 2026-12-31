@@ -132,6 +132,14 @@ describe("ratingSpecOf", () => {
     expect(aside.at(-1)).toMatchObject({ given: { label: "Admin charge" }, reasons: ["Policy fee gives this already. Compare the two."] });
   });
 
+  it("names what only an adjustment or a renewal uses, the covers with no price, and an open point with an amount", () => {
+    const liability = { name: "Liability", sumInsured: null, chosenBy: null };
+    const { spec } = ratingSpecOf(record(start, { ...GOOD, covers: [...GOOD.covers, liability], items: GOOD.items.filter(({ label }) => label !== "Smallest premium"), noRate: [...GOOD.noRate, { unitId: id("- The smallest"), reason: "open-point" }] }), set);
+    expect(spec.notBuilt).toContainEqual(expect.objectContaining({ label: "Renewal fee", reason: "It is for a renewal." }));
+    expect(spec.notBuilt).toContainEqual(expect.objectContaining({ reason: "The specification leaves this open, and it gives £250.", source: expect.stringContaining("The smallest") }));
+    expect(spec.noPrice).toEqual(["Liability"]);
+  });
+
   it("puts a copy of a loading aside", () => {
     const { spec, aside } = ratingSpecOf(record(start, { ...GOOD, items: [...GOOD.items, { ...GOOD.items[1]!, label: "Grade" }] }), set);
     expect(spec.items.filter(({ basis }) => basis === "loading")).toHaveLength(1);

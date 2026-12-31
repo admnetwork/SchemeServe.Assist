@@ -229,4 +229,17 @@ describe("What a condition cannot show by itself", () => {
     expect(checkItems(spec, gated).decisions).toContainEqual({ item: "unoccupied", label: "Unoccupied property", reason, does: "Use the answer as it is" });
     expect(checkItems(spec, set).decisions.map((one) => one.reason)).not.toContain(reason);
   });
+
+  it("asks the same about a question of a page that shows only for some answers", () => {
+    const set = specSet();
+    const [first, ...rest] = set.questionPages;
+    const shows = { id: null, testQuestionName: "MP_Empty", testColumnName: null, testType: "EQUAL", testValue: "Yes" } as unknown as Rule;
+    const page = set.questionPages.find(({ questions }) => questions.some(({ name }) => name === "MP"))!;
+    const gated = { ...set, questionPages: [first!, ...rest], pageTriggers: [{ action: "Show", pageName: page.questionPageId, rules: [shows] }] } as unknown as QuestionSet;
+    const spec = specItems();
+    const own = item(spec, "unoccupied");
+    own.factors = own.factors.slice(1);
+    own.cells = own.cells.slice(1).map((cell) => ({ ...cell, when: cell.when.slice(1) }));
+    expect(checkItems(spec, gated).decisions.map((one) => one.reason)).toContain("MP_EmptyDays shows only for some answers of MP_Empty, and Unoccupied property does not test MP_Empty. A hidden question can be empty or keep an old answer.");
+  });
 });
