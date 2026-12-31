@@ -7,12 +7,15 @@ import type { BoardState } from "./board";
 
 // The editor of the rating items (slice 12 Part B Task 20b). The board shows it alone. RatesInBuild in rules.ts shows it in a build. The scheme, the names, and the rates are made up.
 
+// Two levels, so the editor asks for one.
+const RULES = { levels: [4, 7] };
+
 function Editor() {
-  const [read] = useState(kennelSpecOthers);
+  const [read] = useState(() => ({ ...kennelSpecOthers(), noPrice: [{ name: "Liability", chosenBy: [{ question: "MP_Alarm", answer: "Monitored" }] }] }));
   const [set] = useState(kennelSet);
   return (
     <section className="export-card" aria-label="Rating">
-      <RatingEditor job={useRatingEdits({ read, set })} ruleOf={({ item }) => (item.id === "dogs" ? "Refer more than 50 dogs" : undefined)} />
+      <RatingEditor job={useRatingEdits({ read, set, rules: RULES })} ruleOf={({ item }) => (item.id === "dogs" ? "Refer more than 50 dogs" : undefined)} />
     </section>
   );
 }

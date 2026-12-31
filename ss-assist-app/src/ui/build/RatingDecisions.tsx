@@ -55,7 +55,7 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
           </li>
         ))}
         {review.notEqual.map(({ label, item, cell }) => (
-          <li key={`not equal ${label}`} {...BLOCKS}>
+          <li key={`not equal ${item} ${cell} ${label}`} {...BLOCKS}>
             <span>
               <strong>{label}</strong>: {RATING_TEXT.notEqual}
             </span>

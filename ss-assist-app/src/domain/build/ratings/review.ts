@@ -203,19 +203,21 @@ export function noRowsOf(spec: RatingSpec, set: QuestionSet, settings: RatingSet
   return [...new Map(all.map((one) => [JSON.stringify(one), one])).values()];
 }
 
-// Compares the two calculations for one case of each cell, and for the examples, in each of the three ratings.
+// Compares the two calculations for one case of each cell, at each end of its band, and for the examples, in each of the three ratings.
 export function notEqualOf({ read, set, edits, settings }: Omit<ReviewInput, "cases" | "rules">): NotEqual[] {
   const { spec } = applyEdits(withTax(read), edits);
   // One case serves the three ratings. Many cells give the same case, and one price is enough for them.
-  const cells = spec.items.flatMap(({ id: item, label, cells }) => cells.flatMap((one, cell) => ({ item, cell, label: one.label === label ? label : `${label}, ${one.label}`, priced: caseForCell(spec, set, item, cell, "all") })));
+  const cells = spec.items.flatMap(({ id: item, label, cells }) => cells.flatMap((one, cell) => (["from", "to"] as const).map((end) => ({ item, cell, label: one.label === label ? label : `${label}, ${one.label}`, priced: caseForCell(spec, set, item, cell, "all", end) }))));
   const examples = exampleCases(spec, set).map(({ label, priced }) => ({ label, priced }));
-  return QUOTE_TYPE_LIST.flatMap((type) => {
+  const found = QUOTE_TYPE_LIST.flatMap((type) => {
     const ids = new Set(itemsFor(spec, type).items.map(({ id }) => id));
     const own = [...cells.filter(({ item }) => ids.has(item)), ...examples].flatMap(({ priced, ...place }) => (priced === undefined ? [] : [{ place, priced }]));
     const cases = [...new Map(own.reverse().map((one) => [JSON.stringify(one.priced), one])).values()].reverse();
     const prices = pricesOf(spec, set, settings, cases.map(({ place, priced }, index) => ({ id: String(index), label: place.label, priced })), type);
     return cases.flatMap(({ place }, index) => (isNotEqual(prices[index]!) ? [{ ...place, label: type === "new-business" ? place.label : `${RECORD_TYPE[type]}: ${place.label}` }] : []));
   });
+  // The two ends of a band have one name.
+  return [...new Map(found.map((one) => [JSON.stringify(one), one])).values()];
 }
 const isNotEqual = (price: PriceView) => price.kind === "unknown" && price.reasons.includes(NOT_EQUAL);
 

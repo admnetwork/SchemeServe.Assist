@@ -22,7 +22,7 @@ export const RATING_TEXT = {
   refused: "The rating did not take the text that you typed. Correct the text, or press Escape in the cell to keep the old value.",
   removeChange: "Remove the change",
   noPrice: "Covers with no price",
-  noPriceNote: "The client can choose these covers, and the rating has no price for them. SchemeServe gives a price without the cover, and it does not say so. So Assist adds a rule that refers such a case. An underwriter can also take the rule out in SchemeServe later.",
+  noPriceNote: "The client can choose these covers, and the rating has no price for them. SchemeServe gives a price without the cover, and it does not say so. By default, Assist adds a rule that refers such a case. An underwriter can also take the rule out in SchemeServe later.",
   noPriceLevel: "Authority level of these referrals",
   noLevel: "Choose a level",
   refer: "Refer the case (default)",

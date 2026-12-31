@@ -390,7 +390,8 @@ The join in the app:
 - The read of the rates starts with a button. The rules and the rates do not read at the same time, because they share the line that shows what the model does. A specification with no rate needs no read.
 - The page has this order: questions, rules, rates, documents, hand over. `rules-import.test.tsx` proves the way from an edited rate to the posted rating, to the rating file, and to a zip that loads again.
 - `ruleFinder` in `ratings/referring-rule.ts` gives the name of the rule that refers a cell. The rule must refer or decline each case of the cell. If not, the cell says that no rule refers it.
-- "Go to the problem" goes to the rules or to the rates when only that part blocks. In the rates, it goes to the question that blocks.
+- "Go to the problem" goes to the first part that blocks. In the rating, it goes to the question, the text, or the fault that blocks. Each reason in the list at the end has a button to its part.
+- A reload asks before it drops the rules, the rating, or the documents of a build.
 - A later part must keep the names, the options, the key columns, the triggers, the loadings, and the order of the pages.
 - When the review changes after the hand over, the old bundle goes away, also in the import panel. After a run made something, it stays. A run that Assist refused before its first step does not keep it.
 - The review and the hand over show one count of the decisions, `toMake`. An open `number` and an open `endorsement` block the hand over too, and `rules-import.test.tsx` proves it.

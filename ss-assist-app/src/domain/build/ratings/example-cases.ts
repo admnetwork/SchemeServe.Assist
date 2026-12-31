@@ -93,9 +93,10 @@ export function exampleCases(all: RatingSpec, set: QuestionSet): ExampleCase[] {
 }
 
 // A case that uses one row, so that the person sees what a change of the row does. Undefined: the items have no such row.
+// end: the end of each band that the case has.
 // type: the rating that the case is for. A case of "all" has an answer for each question of the three ratings. An item of an adjustment or a renewal is not in the price of a new policy, and the prices of its type
 // show it (other-prices.ts).
-export function caseForCell(all: RatingSpec, set: QuestionSet, itemId: string, cell: number, type: QuoteType | "all" = "new-business"): PriceCase | undefined {
+export function caseForCell(all: RatingSpec, set: QuestionSet, itemId: string, cell: number, type: QuoteType | "all" = "new-business", end: "from" | "to" = "from"): PriceCase | undefined {
   const spec = type === "all" ? all : itemsFor(all, type);
   const item = spec.items.find(({ id }) => id === itemId);
   const found = item?.cells[cell];
@@ -103,7 +104,7 @@ export function caseForCell(all: RatingSpec, set: QuestionSet, itemId: string, c
   const fixed = Object.fromEntries(
     found.when.flatMap((match, index): [string, string][] => {
       if (match.kind === "any") return [];
-      return [[item.factors[index].question, match.kind === "answers" ? (match.answers[0] ?? "") : (match.from ?? match.to ?? "0")]];
+      return [[item.factors[index].question, match.kind === "answers" ? (match.answers[0] ?? "") : (match[end] ?? match.from ?? match.to ?? "0")]];
     }),
   );
   const covers = spec.covers.map(({ name }) => name);
