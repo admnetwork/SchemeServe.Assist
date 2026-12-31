@@ -728,7 +728,9 @@ Two such percentages of one premium add, because one is not on the other: 20% an
 Both calculations use the same reading, so they agree on a wrong price. So code compares the text of each price with what the rating uses (`price-text.ts`). It also reads the next bullet or sentence, and each text of the section that names the cover.
 - Code takes away the words that the reading used, and the general words of a price (`price-words.ts`). Each other word goes to the person. When you are not sure about a word, do not put it in the list of the general words.
 - A number, a multiplier such as "doubled", a period such as "monthly", and "for each claim" have a question of their own.
-- Such a question blocks only when its words can change the price. Each other word needs a reason (`no-price-texts.ts`), and then its text is in the closed list "Texts that change no price". The list blocks nothing.
+- Such a question blocks only when its words can change the price. Each other word needs a reason (`no-price-texts.ts`).
+- Code cannot prove that a text with a reason is harmless. So one open question that blocks has all these texts. It asks if they change no price. The person can also say that one text does change the price. That text then gets its own question that blocks.
+- A new text, or a later change of the rating, opens this question again.
 - The reasons are general. Examples: a rule tests the number, a list of limits has it, or another question has it. It can also be a limit of the cover, or an example of the loadings that add.
 - A number with "£" or "%" that nothing uses has no reason, so it blocks.
 - Each other text goes in one question for the scheme, "These words are not in the rating". It is a list with the price, the text, and the section. One answer agrees with all.
@@ -864,6 +866,8 @@ The numbers above the last band of a loading (`higher-numbers.ts`). The rule is 
 
 - The loading rises with the number: a higher number refers by default. "No change" or a discount at the low end is a part of the rise.
 - The loading falls, or the discount grows: a higher number gets no loading. The person sees it in the group that does not block.
+- This is not so when the last band is one number with its own loading or discount, such as "ten years: 10% off". Eleven years can have the discount too, so the case refers.
+- The person can choose at the note: no loading above the last band, or a referral. The default does not block.
 - One loading with one open limit, such as "less than three years" or "before 1950": a higher number gets no loading. There is no question.
 - When the number counts claims, losses, accidents, or convictions, or is their amount, a higher number refers also after "less than" and "under".
 - One other loading, such as "one claim", "from 1950 to 1960", or "up to £5,000": the band stops, so a higher number refers.
@@ -884,17 +888,19 @@ These forms came from the second run of a commercial combined specification (202
 
 - A gap of £1 between two bands in whole pounds closes: the next band takes it, and the person sees it (`band-gaps.ts`). Each other gap blocks.
 - "Add 0.15% to the rate" gives each row of the rate a second row with the two numbers together (`rate-points.ts`). It asks a question that blocks. When Assist cannot build it, the question says that the price is wrong.
-- A loading that is not larger than the largest rate of its covers gives a question that blocks, whatever the text says. A rate can be the meaning, and the size is the only safe sign.
+- A loading below 1% gives a question that blocks. So does a loading that is not larger than the largest rate of its covers, as a percentage. A rate of £4 for each £1,000 is 0.4%.
+- There is no such question when the text says "to the premium", "of the premium", or "off the premium" directly after the number.
 - A loading with no percentage for its number in the text gives a question that blocks. The number can be a factor.
 - A section can say that its loadings add. They are then amounts on the charge, and the other loadings are rates after them (`added-loadings.ts`). The question has the words of the text, and it blocks. A switch multiplies them all.
-- An empty sum insured of one property refers when the client takes the cover (`empty-number.ts`). The rule tests the two answers in one row, which needs a key column. With no key column, there is no rule when the sum can be required with the cover (`cover-condition.ts`). When it cannot, the rule tests the sum only, and the notes say that it also refers a property without the cover.
+- An empty sum insured of one property refers when the client takes the cover (`empty-number.ts`). The rule tests the two answers in one row, which needs a key column. With no key column, there is no rule when the sum can be required with the cover (`cover-condition.ts`). The sum cannot be required, or the specification or the person can make it optional. The rule then tests the sum only. The notes say that it also refers a property without the cover.
 
 The hand prices of two cases are in `eval/e4/third/hand-prices.json`. They are a draft that no underwriter approved. `pnpm eval:e4:third <folder>` compares them with a saved run, with no model call.
 
 Known limits of these forms:
 
 - "Add 15% to the rate" stays a percentage of the premium when it is ten times the rate or more. There is no question.
-- The text can add a percentage to the rate in words that code does not know. When that percentage is larger than the rate, it stays a percentage of the premium.
+- The text can add a percentage to the rate in words that code does not know. When that percentage is 1% or more and larger than the rate, it stays a percentage of the premium.
+- One loading can have a factor and a percentage, such as 1.40 in one row and 15% in another row. Assist does not find this mix by itself. This is later work.
 - A run that stopped before its rules has no rule to compare with, so each number of a rule blocks.
 - Assist cannot add 0.15% to a rate for each £1,000, a rate with bands on its own sum, or a copied rate. The question blocks.
 - The text about the loadings that add must be in the section of the loadings. A text in another section gives no question.
