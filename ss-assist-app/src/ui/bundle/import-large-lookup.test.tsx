@@ -77,6 +77,15 @@ it("says before Confirm that the lookup is created empty, then names the manual 
   const id = [...core.lookups].find(([, { displayName }]) => displayName === "Synth Towns")![0];
   expect(manual.getByText(`Synth Towns (id ${id} on dev)`)).toBeTruthy();
   expect(manual.getByText(/Expected row count: 2\./)).toBeTruthy();
+  // The person searches SchemeServe for the exact name (Nic, 2026-12-31).
+  const writeText = vi.fn<(text: string) => Promise<void>>().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error("refused"));
+  vi.stubGlobal("navigator", Object.assign(Object.create(navigator) as Navigator, { clipboard: { writeText } }));
+  fireEvent.click(manual.getByRole("button", { name: "Copy the lookup name Synth Towns" }));
+  expect(await manual.findByText("Copied Synth Towns.")).toBeTruthy();
+  expect(writeText).toHaveBeenLastCalledWith("Synth Towns");
+  fireEvent.click(manual.getByRole("button", { name: "Copy the lookup name Synth Towns" }));
+  expect(await manual.findByText(/The browser did not copy it\./)).toBeTruthy();
+  vi.unstubAllGlobals();
   expect(manual.getByText("Upload one file at a time.")).toBeTruthy();
   expect(manual.getByText(/the SchemeServe page can time out or show an error page, such as 520\. .* Do not upload the file again because of that page\./)).toBeTruthy();
   expect(manual.getByText(/can be wrong, with no error/)).toBeTruthy();
