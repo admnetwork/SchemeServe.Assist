@@ -38,6 +38,15 @@ describe("policySchedule", () => {
     expect(facts("Premium")).toEqual([["Net premium", '##[TotalPremiumNet_Result].ToString("C2")##', false], ["Policy fee", '##[PolicyFee_Result].ToString("C2")##', false], ["Commission", "£[TotalCommission_1]", false], ["Insurance Premium Tax", '##[IPT_Result].ToString("C2")##', false], ["Total premium", '##[TotalPremium_Result].ToString("C2")##', false]]);
   });
 
+  it("uses the answers for the broker, and the account when the build does not ask", () => {
+    const shown = (of: DocumentLayout) => rows("Broker", of).filter(({ isOff }) => !isOff).map(({ label, value }) => [label, value.kind === "answer" ? value.name : value.kind === "case" && value.item]);
+    expect(shown(layout)).toEqual([["Broker name", "FQ8"], ["Broker reference", "FQ9"]]);
+    const without = perfectBuild();
+    for (const page of without.questionPages) page.questions = page.questions.filter(({ formName }) => formName !== "FQ9");
+    expect(shown(policySchedule(without, NEEDS))).toEqual([["Broker name", "FQ8"], ["Broker account reference", "broker-reference"]]);
+    expect(writeDocument(layout)).not.toContain("Agent.");
+  });
+
   it("has the name, the address, and the contact details of the insured, and no other question", () => {
     expect(labels("Insured")).toEqual(["Proposer name", "Correspondence address", "Contact name", "Contact email", "Contact telephone"]);
   });

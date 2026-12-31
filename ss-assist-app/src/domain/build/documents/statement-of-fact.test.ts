@@ -44,7 +44,17 @@ describe("statementOfFact", () => {
 
   it("has the facts of the case with their labels", () => {
     const facts = statementOfFact(setOf()).layout.sections[0]!.blocks.flatMap((block) => (block.kind === "rows" ? block.rows : [])).map(({ label, value }) => [label, value.kind === "case" && caseToken(value.item)]);
-    expect(facts).toEqual([["Scheme", "[SchemeName]"], ["Reference", "[PolicyReference]"], ["Broker", "##[Agent.Name]##"], ["Broker reference", "##[Agent.AccountRef]##"], ["Cover starts", '##[Policy.InceptionDate].ToString("dd MMMM yyyy")##'], ["Cover ends", "[ExpiryDate]"], ["Date of this document", "[CurrentDate]"]]);
+    expect(facts).toEqual([["Scheme", "[SchemeName]"], ["Reference", "[PolicyReference]"], ["Broker", "##[Agent.Name]##"], ["Broker account reference", "##[Agent.AccountRef]##"], ["Cover starts", '##[Policy.InceptionDate].ToString("dd MMMM yyyy")##'], ["Cover ends", "[ExpiryDate]"], ["Date of this document", "[CurrentDate]"]]);
+  });
+
+  it("prints the broker one time, and keeps the account of the broker as a switch", () => {
+    const own = statementOfFact(setOf(page("Client", [q("Firm", "Text", { text: "Broker name" }), q("Ref", "Text", { text: "Broker reference" })]))).layout;
+    const rows = own.sections[0]!.blocks.flatMap((block) => (block.kind === "rows" ? block.rows : []));
+    expect(rows.filter(({ isOff }) => isOff).map(({ label }) => label)).toEqual(["Broker account name", "Broker account reference"]);
+    const file = writeDocument(own);
+    expect(file.split("Broker name")).toHaveLength(2);
+    expect(file.split("Broker reference")).toHaveLength(2);
+    expect(file).not.toContain("Agent.");
   });
 
   it("puts the name of one item above each block, when code knows it", () => {
