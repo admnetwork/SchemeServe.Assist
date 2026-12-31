@@ -156,7 +156,7 @@ Match the proposal, the progress, and the result to `E12` to `E16`.
 - [x] The run shows each step and what is complete.
 - [ ] Nic imports one bundle on dev.
 
-**State, 2026-12-30:** built on `feat/s19-import-result`, with tests. The proposal has the parts Action, Change, and Result. One box names what blocks the import, with the choices of each item. The state, the count, and the percentage of a run come from the results of the steps (`src/jobs/import/run-progress.ts`). The result keeps the step names of its own run when a later batch gives another proposal. P20 stays open, because it changes a write path. The first box stays open until Nic looks at the pictures.
+**State, 2026-12-30:** on `main` since 2026-12-31, with tests. The proposal has the parts Action, Change, and Result. One box names what blocks the import, with the choices of each item. The state, the count, and the percentage of a run come from the results of the steps (`src/jobs/import/run-progress.ts`). The result keeps the step names of its own run when a later batch gives another proposal. P20 stays open, because it changes a write path. The first box stays open until Nic looks at the pictures.
 
 **Dependencies:** Task 8. **Size:** M.
 
@@ -222,7 +222,7 @@ Assist makes and loads no QSD or HTML file today. It lists the names of the docu
 Nic makes no new recording (Nic, 2026-12-30). Use the two submission recordings of 2026-12-30, from 21:54 and 22:50 UTC. They stop before a quote, so use pictures with made-up data for the quote. Add the rows to `design/DIFFERENCES.md`.
 
 - [x] Each of `S01` to `S15b`, `A06`, and `A07` has a check.
-- [ ] Nic marks each row.
+- [x] Nic marks each row (2026-12-31).
 
 **Dependencies:** Task 1. **Size:** S.
 
