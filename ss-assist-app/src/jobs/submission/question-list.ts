@@ -2,6 +2,7 @@ import type { QuestionPageRows, QuestionRow } from "../../domain/ingest/all-ques
 import { answerFormProblem } from "../../domain/ingest/manual-rows";
 import { NOT_TICKED_TEXT } from "../../domain/ingest/review";
 import { upper } from "../../domain/ingest/rule-match";
+import type { ShownBecause } from "../../domain/ingest/shown-because";
 import { TICKED } from "../../domain/ingest/tick-box";
 import type { AnswerSource } from "../../domain/quote/quote-answers";
 import { plainText } from "../plain-text";
@@ -113,4 +114,25 @@ export function answerNames(row: QuestionRow): string[] {
 // True when a typed answer is not a number or a date that the check takes.
 export function hasBadForm(row: QuestionRow, typed: Readonly<Record<string, string>>): boolean {
   return row.parts.some((part) => answerFormProblem(part.control, typed[part.name] ?? "") !== null);
+}
+
+// The question of the first row of a table, for the name of a column or of its part with no row.
+export function firstRowOf(pages: readonly QuestionPageRows[], name: string): QuestionRow | undefined {
+  const cell = `${name}_Row#0`;
+  return pages.flatMap((page) => page.rows).find((row) => same(row.name, cell) || answerNames(row).some((own) => same(own, cell)));
+}
+
+// The questions in play whose answers show the columns, each once. names holds column names with no row. reasons holds
+// the "Shown because" reasons by answer name in upper case (shownBecauseOf).
+export function causesOf(names: readonly string[], pages: readonly QuestionPageRows[], reasons: ReadonlyMap<string, ShownBecause>): QuestionRow[] {
+  const causes = new Map<string, QuestionRow>();
+  for (const name of names) {
+    const cell = firstRowOf(pages, name);
+    if (cell === undefined) continue;
+    for (const condition of (reasons.get(upper(cell.name)) ?? []).flat()) {
+      const row = placeOf(pages, condition.name)?.row;
+      if (row !== undefined) causes.set(row.name, row);
+    }
+  }
+  return [...causes.values()];
 }
