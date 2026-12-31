@@ -38,16 +38,17 @@ function typeOf(kind: TypeKind, name: string): number {
 type Parameters = readonly (readonly [name: string, value: string])[];
 
 // The date test of an age or a period: a longer period is an earlier date. An age counts full years, so "over 70" is a birthday of 71 years.
+// Each test is "before a day" or "on a day or later", so a time in the stored date never changes the result (date-limit.ts).
 // A date that the text does not say is the start of the policy, until the person chooses (review.ts).
 function dateTest({ measure, operator, testValue, measuredAt }: RuleTest): { operator: RuleOperator; testValue: string } {
   if (!isDateMeasure(measure) || testValue === "") return { operator, testValue };
   const [count, isAge] = [Number(testValue), measure === "age"];
-  const limit = (more: number): DateLimit => ({ unit: isAge ? "Years" : measure === "days-since" ? "Days" : "Months", count: count + more, at: measuredAt === "today" ? "today" : "start" });
-  const made = (own: RuleOperator, more = 0) => ({ operator: own, testValue: dateLimitFormula(limit(more)) });
-  if (operator === "Less_Than") return made("Greater_Than");
-  if (operator === "Greater_Than_Or_EqualTo") return made("Less_Than_Or_Equal_To");
-  if (operator === "Greater_Than") return isAge ? made("Less_Than_Or_Equal_To", 1) : made("Less_Than");
-  if (operator === "Less_Than_Or_Equal_To") return isAge ? made("Greater_Than", 1) : made("Greater_Than_Or_EqualTo");
+  const limit = (more: number, isNextDay: boolean): DateLimit => ({ unit: isAge ? "Years" : measure === "days-since" ? "Days" : "Months", count: count + more, at: measuredAt === "today" ? "today" : "start", isNextDay });
+  const made = (own: RuleOperator, isNextDay = true, more = 0) => ({ operator: own, testValue: dateLimitFormula(limit(more, isNextDay)) });
+  if (operator === "Less_Than") return made("Greater_Than_Or_EqualTo");
+  if (operator === "Greater_Than_Or_EqualTo") return made("Less_Than");
+  if (operator === "Greater_Than") return isAge ? made("Less_Than", true, 1) : made("Less_Than", false);
+  if (operator === "Less_Than_Or_Equal_To") return isAge ? made("Greater_Than_Or_EqualTo", true, 1) : made("Greater_Than_Or_EqualTo", false);
   throw new Error(`Assist has no date test for the operator ${operator}.`);
 }
 

@@ -1,5 +1,4 @@
-import { isBlank } from "../../question-set/blank";
-import { ENDORSEMENT_ROW_TEXT, SPLITS, writtenEndorsement, type BuiltEndorsement } from "./endorsement-record";
+import { ENDORSEMENT_ROW_TEXT, printsWords, SPLITS, writtenEndorsement, type BuiltEndorsement } from "./endorsement-record";
 import { checkBodyHtml, markdownToHtml } from "../endorsements/markdown";
 import { checkIdentifier, checkTitle, READ_TEXT } from "../endorsements/file";
 import type { SpecUnit } from "./units";
@@ -27,7 +26,7 @@ export function typedWordingFaults({ identifier, title, text }: TypedWording, ot
     ["identifier", others.some((other) => wordingKey(other) === wordingKey(identifier)) ? TYPED_WORDING_TEXT.taken(identifier.trim()) : undefined],
     ["title", checkTitle(title.trim())],
     ["title", inNames.length > 0 ? ENDORSEMENT_ROW_TEXT.unsafe(inNames) : undefined],
-    ["text", isBlank(text) ? TYPED_WORDING_TEXT.noText : unsafe.length > 0 ? READ_TEXT.unsafe(unsafe) : undefined],
+    ["text", unsafe.length > 0 ? READ_TEXT.unsafe(unsafe) : printsWords(text) ? undefined : TYPED_WORDING_TEXT.noText],
   ];
   return faults.flatMap(([field, reason]) => (reason === undefined ? [] : [{ field, reason }]));
 }

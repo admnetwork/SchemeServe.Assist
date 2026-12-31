@@ -4,7 +4,7 @@ import type { ReviewSource, ShownSource } from "../../domain/build/rules/review"
 import { wordsText, type QuestionTexts } from "../../domain/rules/words";
 import { markedText } from "../ingest/SubmissionSource";
 import { AssistSays } from "../SchemeEditParts";
-import { cellsOf, coveredText, allRowsText, isJoined, placeOf, quotedOf, sameRow, titleOf, untestedOf, type Row } from "./rules-review-list";
+import { cellsOf, coveredText, allRowsText, isJoined, noDateTexts, placeOf, quotedOf, sameRow, titleOf, untestedOf, type Row } from "./rules-review-list";
 import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
 import { EndorsementWording } from "./EndorsementWording";
@@ -26,7 +26,7 @@ export type SuggestedText = { id: string; text: string; rules: readonly { sectio
 // - groupOf has the group of calls of each text, for "Read this text again".
 // - suggestions has all the suggested questions. notAdded has the accepted ones that do not fit the build.
 // - canAsk: a question can go in the build now. canRead: a call can start now.
-export type ItemContext = Pick<RulesReview, "accept" | "setAction" | "leaveOut" | "setBack" | "setLevel" | "setMeasuredAt" | "setInsurer" | "setEndorsement" | "setWording" | "removeWording" | "wordingFaults" | "choosePair" | "divide" | "join" | "setAnswer"> & {
+export type ItemContext = Pick<RulesReview, "accept" | "setAction" | "leaveOut" | "setBack" | "setLevel" | "setMeasuredAt" | "setInsurer" | "setEndorsement" | "setWording" | "setDraft" | "removeWording" | "wordingFaults" | "choosePair" | "divide" | "join" | "setAnswer"> & {
   run: (row: Row, words: string, action: () => void) => void;
   // Reads the group of calls of the item again.
   readAgain: (row: Row, groupId: string) => void;
@@ -79,6 +79,9 @@ export const RulesReviewItem = memo(
         )}
         {words.length === 1 && words[0] === null && <Note>{RULES_TEXT.noWords}</Note>}
         {row.rowsOf.length > 0 && <Note>{RULES_TEXT.eachRow(row.rowsOf.map(({ text }) => text))}</Note>}
+        {noDateTexts(row).map((text) => (
+          <Note key={text}>{text}</Note>
+        ))}
         {/* The question of a pair is below its two rules. */}
         {open
           .filter((one) => one !== reason && one !== "pair")

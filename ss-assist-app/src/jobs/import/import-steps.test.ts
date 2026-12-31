@@ -2173,7 +2173,7 @@ describe("importRuns: a built bundle", () => {
     const { result } = await run(core, setup({ leftOutUnits: [], publish: true }, bundleRecords(bundle.files, bundle.manifest), manifest), emptyImportMap("b-rules-2", "dev"));
     expect(result.steps.map(({ state }) => state)).toEqual(result.steps.map(() => "done"));
     const rules = core.posts.filter(({ path }) => path === "/rules/").map(({ body }) => JSON.stringify(body));
-    for (const years of [18, 21]) expect(rules.filter((one) => one.includes(JSON.stringify(`[Policy.InceptionDate].AddYears(-${years}).ToString("yyyy-MM-dd")`)))).toHaveLength(1);
+    for (const years of [18, 21]) expect(rules.filter((one) => one.includes(JSON.stringify(`[Policy.InceptionDate].AddYears(-${years}).AddDays(1).ToString("yyyy-MM-dd")`)))).toHaveLength(1);
     expect(rules.at(-1)).toContain('"VET-1"');
     expect(JSON.stringify(core.posts.filter(({ path }) => path.includes("endorsement")))).toContain("The vet must visit each month.");
   });

@@ -102,11 +102,12 @@ type Loaded = { status: "empty" } | { status: "spec"; n: number; source: SpecSou
 // - plan: the page plan is complete, and no section is built from it.
 // - rules: the review of the rules has results, or Assist reads the rules now. running does not count this reading: it changes nothing in
 //   the build, so it holds no control outside the panel, and the question before a click protects it. A download with the rules ends this work.
+//   drafts counts the wordings that the person typed and did not use.
 //   bundleId is the last bundle with them that went to the import panel.
 // - ratings: the changes of the person to the ratings, in the same way.
 // - documents: the changes of the person to the documents, with the last bundle that has them.
 // reading: Assist reads the pages of a document now. running is then true too.
-export type BuildActivity = { running: boolean; reading?: boolean; plan?: boolean; results?: { bundleId?: string; sections: number }; changes?: { bundleId?: string; count: number }; rules?: { bundleId?: string; decisions: number; running?: boolean }; ratings?: { bundleId?: string; count: number }; documents?: { bundleId?: string; count: number } };
+export type BuildActivity = { running: boolean; reading?: boolean; plan?: boolean; results?: { bundleId?: string; sections: number }; changes?: { bundleId?: string; count: number }; rules?: { bundleId?: string; decisions: number; drafts?: number; running?: boolean }; ratings?: { bundleId?: string; count: number }; documents?: { bundleId?: string; count: number } };
 export const NO_ACTIVITY: BuildActivity = { running: false };
 
 export type BuildHandOver = HandOverActions;
@@ -243,7 +244,7 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
   const status = useRef<HTMLParagraphElement>(null);
   const changed = countChoices(choices);
   const workbook = useWorkbookActivity(choices, source === undefined ? 0 : changed, actions);
-  const now = useMemo<BuildActivity>(() => ({ ...activity.now, ...workbook.now, running: activity.now.running || readsPages, ...(readsPages ? { reading: true } : {}), ...(rules === undefined || (!rules.running && rules.decisions === undefined) ? {} : { rules: { decisions: rules.decisions ?? 0, ...(rules.running ? { running: true } : {}), ...(rules.bundleId === undefined ? {} : { bundleId: rules.bundleId }) } }), ...(ratings === undefined ? {} : { ratings }), ...(documents === undefined ? {} : { documents }) }), [activity.now, workbook.now, readsPages, rules, ratings, documents]);
+  const now = useMemo<BuildActivity>(() => ({ ...activity.now, ...workbook.now, running: activity.now.running || readsPages, ...(readsPages ? { reading: true } : {}), ...(rules === undefined || (!rules.running && rules.decisions === undefined && rules.drafts === undefined) ? {} : { rules: { decisions: rules.decisions ?? 0, ...(rules.drafts === undefined ? {} : { drafts: rules.drafts }), ...(rules.running ? { running: true } : {}), ...(rules.bundleId === undefined ? {} : { bundleId: rules.bundleId }) } }), ...(ratings === undefined ? {} : { ratings }), ...(documents === undefined ? {} : { documents }) }), [activity.now, workbook.now, readsPages, rules, ratings, documents]);
   useEffect(() => onActivity?.(now), [onActivity, now]);
   // A reload drops the same work as a new file. The browser has its own words for this question.
   useUnloadAsk(dropped() !== undefined);

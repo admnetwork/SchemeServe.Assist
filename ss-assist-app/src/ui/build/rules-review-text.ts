@@ -8,6 +8,8 @@ import type { GroupId, StateFilter } from "./rules-review-list";
 
 type FaultKind = WrongResult["faults"][number]["kind"];
 
+// The page asks for the date of an age at a rule, and at a group of rules.
+export const START_ON_ADJUSTMENT = "On an adjustment, the start of the policy is the start of the current term.";
 const isAre = (count: number) => (count === 1 ? "is" : "are");
 
 export const RULES_TEXT = {
@@ -107,6 +109,9 @@ export const RULES_TEXT = {
   unnamedInside: "This text names no endorsement. Assist matched it because its conditions are inside the conditions of this rule.",
   takeOut: "Take it out",
   tookNumber: (numbers: readonly string[]) => `Assist took this number from the text: ${numbers.join(", ")}.`,
+  // A rule on an age or a period.
+  noDate: (question: string, { isDecline, isInEach, isMandatory }: { isDecline: boolean; isInEach: boolean; isMandatory: boolean }) =>
+    `${isDecline && isInEach ? `This rule never declines when “${question}” is empty.` : isInEach ? `When “${question}” is empty, this rule does nothing.` : `When “${question}” is empty, the age or the period from it never starts this rule.`} ${isMandatory ? "The question is mandatory in the question set." : "The question is not mandatory, so a person can leave it empty."}`,
   // The number of the model, and the numbers of the text.
   doubtful: (question: string, number: string, inText: readonly string[]) => `The rule has the number ${number} for “${question}”. The text does not have this number. It has ${inText.length < 2 ? inText.join("") : `${inText.slice(0, -1).join(", ")} and ${inText.at(-1)}`}.`,
   // Code adds the text about the effect, and this question goes with it.
@@ -134,7 +139,7 @@ export const RULES_TEXT = {
     endorsement: "Which endorsement does this text mean?",
     level: "Which authority level? The specification gives none.",
     levels: "Which authority level?",
-    "measured-at": "On which date does the age or the period count? The text does not say it.",
+    "measured-at": `On which date does the age or the period count? The text does not say it. ${START_ON_ADJUSTMENT}`,
     record: "Do you leave out this rule? Its endorsement is not ready to build. You can also undo your answer for the endorsement.",
     place: "Do you leave out this warning? Its question has no place in the build. You can also change the questions of the build.",
     together: "Do you leave out this warning, or the other one? The build cannot have the questions of both.",
@@ -149,6 +154,7 @@ export const RULES_TEXT = {
   removeWording: "Remove the wording",
   saveWording: "Use this wording",
   typed: {
+    notUsed: "You typed a wording here and did not use it yet.",
     note: "Use the approved wording. Assist does not write it and does not change its words.",
     fields: { identifier: "Identifier, at most 25 characters", title: "Title", text: "Wording" },
   },

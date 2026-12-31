@@ -130,8 +130,11 @@ function useSentWith(content: unknown, isWhole: boolean, actions: HandOverAction
 // The review as work in progress.
 export function useRulesActivity(review: Pick<Review, "accepted">, withoutRules: boolean, given: HandOverActions, calls: RulesCalls): { actions: HandOverActions; calls: RulesCalls } {
   const [activity, setActivity] = useState<RulesActivity>();
-  const { isDownloaded, bundleId, actions } = useSentWith(review.accepted, !withoutRules, given);
-  const isDone = isDownloaded && activity?.running === false;
+  const { isDownloaded, bundleId: sent, actions } = useSentWith(review.accepted, !withoutRules, given);
+  // No bundle has a wording that the person did not use.
+  const hasDrafts = activity?.drafts !== undefined;
+  const bundleId = hasDrafts ? undefined : sent;
+  const isDone = isDownloaded && !hasDrafts && activity?.running === false;
   const { onActivity } = calls;
   useEffect(() => onActivity?.(activity === undefined ? undefined : isDone ? { running: false } : { ...activity, bundleId }), [onActivity, activity, isDone, bundleId]);
   useEffect(() => () => onActivity?.(undefined), [onActivity]);

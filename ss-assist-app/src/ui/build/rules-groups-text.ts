@@ -1,5 +1,6 @@
 import type { GroupAnswer, GroupKind } from "../../domain/build/rules/decision-groups";
 import { plural } from "../text";
+import { START_ON_ADJUSTMENT } from "./rules-review-text";
 
 // The words of the groups of the decisions (slice 18 Task 8c), for an underwriter. The other words of the review are in
 // rules-review-text.ts.
@@ -63,7 +64,7 @@ const KINDS: Record<GroupKind, Words> = {
   },
   "measured-at": {
     title: (count) => `On which date ${count === 1 ? "does the age or the period" : "do the ages and the periods"} of ${rules(count)} count?`,
-    note: "The specification does not say it. SchemeServe works out each age or period from the date in the answers, so nobody types it. With the start of the policy, a birthday between the quote and the start counts.",
+    note: "The specification does not say it. SchemeServe works out each age or period from the date in the answers, so nobody types it. With the start of the policy, a birthday between the quote and the start counts. " + START_ON_ADJUSTMENT,
     name: "rules on an age or a period",
   },
   "no-wording": {

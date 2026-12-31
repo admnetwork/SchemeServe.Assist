@@ -515,20 +515,50 @@ The first live run of the motor trade specification lost a decline. A date quest
 - The rule engine can compare a date answer with a formula (`docs/rule-engine.md`). This also works for each row of a table. `src/domain/rules/date-limit.ts` writes and reads the formula.
 - The model gives a measure: `age`, `years-since`, `months-since`, or `days-since`. An age counts full years, so "over 70" is 71 or more. Each other period is exact.
 - On the birthday itself, the person has the new age. A person born on 29 February has the new age on 1 March in a year with no 29 February. With no date, the rule does not apply.
+- A stored date can have a time. So "under 18" is "on the day after the 18-year date, or later", and "at least 18" is "before that day". A time then never changes the result. The words of a rule also know the earlier form, which has no added day.
+- Each rule on a date says what happens when the date is empty, and if the question is mandatory. Assist does not make the question mandatory.
+- On an adjustment, the start of the policy is the start of the current term. The page says so where it asks for the date.
 - The model also gives the date up to which the age counts. When the text does not say it, the group `measured-at` asks one time for all these rules. The choices are the start of the policy and the day of the quote.
-- **Limit.** Nobody proved on a live case how SchemeServe stores a date answer. The engine reads it with the regional settings of the server. Test one such rule on the first quote.
+- **Limit.** Nobody proved on a live case how SchemeServe stores a date answer. The engine reads it with the regional settings of the server. The test on dev below must prove it.
 - **Limit.** "The day of the quote" is the time at which SchemeServe evaluates the rules. A later evaluation uses the later day.
 - **Limit.** Assist does not build a rule on a future date, or on a set day of the calendar. It also builds no warning on an age.
 - The rule test on a case gives no outcome for such a condition.
+
+**Test on dev.** Nic does this test. It is not done yet.
+
+1. Build two rules on one date question in a multi-page question: decline under 18, and refer under 21. Both count at the start of the policy.
+2. Start the policy on 15 June 2026.
+3. Enter each date in the form that the site uses. For the row with a time, send the answer through the API.
+4. Read back the stored text of each answer, and write it down.
+
+| Case | Expected result | What another result proves |
+|---|---|---|
+| 14 June 2008 | Refer only | |
+| 15 June 2008 | Refer only | |
+| 16 June 2008 | Decline and refer | |
+| 15 June 2005 | Nothing | |
+| 16 June 2005 | Refer only | |
+| 31/12/1980 | Nothing | A decline proves a compare as text. |
+| 05/07/2008 | Decline and refer | Refer only proves a swap of the day and the month. |
+| 07/05/2008 | Refer only | A decline proves a swap of the day and the month. |
+| Empty | Nothing | |
+| 2008-06-15T10:30:00, through the API | Refer only | |
+| Two rows: 31/12/1980 and 16 June 2008 | Decline and refer | |
+| An adjustment on 15 July 2026 that adds 1 July 2008 | Decline and refer | Refer only proves that the date of the adjustment counts. |
+
+`dates.test.ts` has these cases with a simulation of the engine, except the two rows. The simulation is our reading of the code, and it is no proof.
 
 **An endorsement with no wording.** No model and no code writes a wording.
 
 - The rule was not ready because no row of a table gave a text for its endorsement.
 - The person types or pastes the wording at the rule, or at the text that names the endorsement (`typed-wording.ts`). One wording makes each rule of that endorsement ready.
 - A trigger with no name can get a wording too.
+- A wording that the person typed and did not use stays, also when its group closes. Each rule of the same endorsement shows the same words.
+- When a click drops the review, the question names the wordings that the person did not use. "Remove the wording" asks first.
+- Assist refuses a wording that prints no letter and no number, such as `&nbsp;`, an empty paragraph, or a comment.
 - With more than one such rule, the group `no-wording` can leave all of them out with one choice.
 - An endorsement with no wording goes to the list to add by hand, with its rules in words. The import does not create it.
-- **Limit.** The wording is in browser memory only, as each other choice of the review. A form that was not saved loses its words when its group closes.
+- **Limit.** The wording is in browser memory only, as each other choice of the review.
 
 ### Task 11: The endorsement rules
 
