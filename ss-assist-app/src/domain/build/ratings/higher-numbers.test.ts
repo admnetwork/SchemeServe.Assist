@@ -26,6 +26,10 @@ const review = (got: ReturnType<typeof read>, ...cases: Record<string, string>[]
   reviewRating({ read: withTax(got.spec), set, edits: [], settings: RATING_SETTINGS, cases: cases.map((own, index) => ({ id: String(index), label: "", priced: caseOf({ SaddlesYN: "No", TicketsYN: "No", ...own }) })), rules: { levels: [7] } });
 const group = (got: ReturnType<typeof read>) => review(got).open.filter(({ label }) => label === "Options with no rate").map(({ reason, does, blocks }) => [reason, does, blocks ?? false]);
 
+const setWithFact = (text: string, controlType: string): QuestionSet => ({ ...schoolSet, questionPages: schoolSet.questionPages.map((page, index) => (index === 0 ? { ...page, questions: [...page.questions, { ...question("Fact", controlType), text }] } : page)) });
+const countCells = (asked: string, source: string, bands: Band[], controlType = "Number") =>
+  cellsOf(school((items, id: UnitId) => [...items, givenItem("Extra", "loading", bands.map((one, index) => given(one, id("- Extra"), index)), { factors: [{ question: "Fact", fact: "The fact" }] })], `- Ticket income: £3.00 for each £1,000 of the ticket sales\n- Extra. ${source}`, undefined, setWithFact(asked, controlType)));
+
 // A number question and the rows of a table work in the same way.
 describe.each([["Horses", 'in "Horses on the site"'], ["Falls", 'rows of "Each fall of a rider"']])("A number above the last band of %s", (asked, words) => {
   const text = (from: string) => `The specification gives no loading for ${from} or more ${words}.`;
@@ -81,6 +85,26 @@ describe("The numbers above the last band", () => {
     ["None gives 5% off. One, no change. At least two adds 20%", []],
   ])("closes the last count when the text gives it no open end: %s", (source, cells) => {
     expect(cellsOf(read(source, [[band("0"), "5", true], [band("1"), null], [band("2", null), "20"]], "Falls"))).toEqual(cells);
+  });
+
+  // The type of the question and whole numbers say that it is a count. A word for a time in its text says nothing.
+  it.each(["How many ponies in any week of the season", "Number of falls when the site was last inspected", "Ponies on the day of the show", "Ponies aged over ten", "Months in the sun"])("closes the last count of each number question: %s", (text) => {
+    expect(countCells(text, "None gives 5% off. One, no change. Two adds 20%", [[band("0"), "5", true], [band("1"), null], [band("2", null), "20"]])).toEqual([["3 or more", "refer"]]);
+    expect(countCells(text, "One, no change. Two or more adds 20%", [[band("1"), null], [band("2", null), "20"]])).toEqual([]);
+  });
+
+  it.each<[string, string, Band[], string]>([
+    ["Year that the barn went up", "Before 1950, no change. 1950 or later adds 20%", [[band(null, "1949"), null], [band("1950", null), "20"]], "Number"],
+    ["Year that the barn went up", "Before 1950, no change. A barn built since 1950 adds 20%", [[band(null, "1949"), null], [band("1950", null), "20"]], "Number"],
+    ["Age of the groom", "Under 60, no change. 60 and older adds 20%", [[band(null, "59"), null], [band("60", null), "20"]], "Number"],
+    ["Ticket sales", "Under £500, no change. £500 adds 20%", [[band(null, "499.99"), null], [band("500", null), "20"]], "Money"],
+    ["Hours of teaching", "Up to 1.5, no change. 1.51 adds 20%", [[band(null, "1.5"), null], [band("1.51", null), "20"]], "Number"],
+  ])("does not close a band with an open end, an amount, or a part of a number: %s, %s", (text, source, bands, type) => {
+    expect(countCells(text, source, bands, type)).toEqual([]);
+  });
+
+  it.each([["Number of claims at any time of year", [["3 or more", "refer"]]], ["Claims when last insured", [["3 or more", "refer"]]], ["Years since the last claim", []]])("knows a count of losses by what it counts: %s", (text, cells) => {
+    expect(countCells(text, "Less than three adds 10%", [[band(null, "2"), "10"]])).toEqual(cells);
   });
 
   it("prices the established firm with no loading, and refers the one with more claims", () => {

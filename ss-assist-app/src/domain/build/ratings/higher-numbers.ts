@@ -45,14 +45,22 @@ const hasLimit = (words: RegExp, { cell, to }: Band, { source }: RatingItem, ste
 // "Claims in the last five years" counts claims, and "Years since the last claim" counts years.
 const PERIOD = /\b(?:last|past|previous)\s+(?:\w+\s+)?(?:years?|months?)\b/gi;
 const EACH_YEAR = /\b(?:per|a|each|every|any|this|next)\s+(?:year|month|day)\b/gi;
-const TIME = /\b(?:years?|months?|days?|ages?|dates?|experience|how long|when)\b/i;
-// True for a number of things, such as horses. A year, a period, an amount, and a percentage count nothing.
-const countsThings = (controlType: string, text: string) => controlType === "Number" && !TIME.test(text.replace(PERIOD, " ").replace(EACH_YEAR, " "));
-const countsLosses = (text: string) => /\b(?:claims?|loss(?:es)?|accidents?|convictions?)\b/i.test(text) && !/\b(?:years?|months?|days?|ages?|experience|how long)\b/i.test(text.replace(PERIOD, " "));
+// True for a number question with whole numbers in each band. An amount and a percentage have a type of their own. The text of the question does
+// not decide it: "how many horses at any time of year" counts horses. A year and an age come with it, and their bands then stop too, which refers.
+const isWhole = (end: string | undefined) => end === undefined || Number.isInteger(Number(end));
+const countsThings = (controlType: string, { cells }: RatingItem, at: number) => controlType === "Number" && cells.every(({ when }) => { const match = when[at]; return match?.kind !== "range" || (isWhole(match.from) && isWhole(match.to)); });
+// The question counts what it names first: "years since the last claim" counts years, and "claims in each year" counts claims.
+const LOSS = /\b(?:claims?|loss(?:es)?|accidents?|convictions?)\b/i;
+const SPAN = /\b(?:years?|months?|days?|ages?|experience|how long)\b/i;
+function countsLosses(text: string): boolean {
+  const plain = text.replace(PERIOD, " ").replace(EACH_YEAR, " ");
+  const [loss, span] = [plain.search(LOSS), plain.search(SPAN)];
+  return loss !== -1 && (span === -1 || loss < span);
+}
 
 // "Two claims, add 15%" says nothing about three claims, and the model can give this band no end. Without a word for an open end, the band has the
 // count of the text only.
-const OPEN_END = /\b(?:more|over|above|least|plus|minimum|exceed\w*|from|onwards?|upwards?|greater|higher|up|any|every|other|all)\b|\+/i;
+const OPEN_END = /\b(?:more|over|above|least|plus|minimum|exceed\w*|from|onwards?|upwards?|greater|higher|up|any|every|other|all|since|after|later|older|newer|beyond)\b|\+/i;
 function closed(item: RatingItem, at: number): RatingItem {
   const ends = (cell: Cell): Cell => {
     const [match, text] = [cell.when[at], cell.source ?? item.source.text];
@@ -85,7 +93,7 @@ function forFactor(given: RatingItem, at: number, set: QuestionSet): RatingItem 
   if (factor?.kind !== "range" || asked === undefined || step === undefined) return given;
   const text = questionWords(set).textOf(asked.rowsOf ?? asked.name);
   const isLosses = ["Number", "Money"].includes(asked.controlType) && countsLosses(text);
-  const isCount = asked.rowsOf !== undefined || countsThings(asked.controlType, text);
+  const isCount = asked.rowsOf !== undefined || countsThings(asked.controlType, given, at);
   const item = isCount ? closed(given, at) : given;
   const others = (when: readonly Match[]) => when.filter((_, index) => index !== at);
   const lines = new Map(item.cells.filter(({ when }) => when[at]?.kind === "range").flatMap(({ when }) => single(others(when))).map((when) => [JSON.stringify(when), when]));
