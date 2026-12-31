@@ -424,12 +424,19 @@ describe("Workspace with the Context rail", () => {
     render(
       <Workspace width={990} storage={null} conversation={null} composer={null} messageCount={0} context={<p>The text</p>} contextRail={{ sources: 4, notRead: 0 }} proposal={<ShowInSubmission onSelect={onSelect} />} />,
     );
-    fireEvent.click(screen.getByRole("button", { name: "Show in the submission" }));
+    const opener = screen.getByRole("button", { name: "Show in the submission" });
+    opener.focus();
+    fireEvent.click(opener);
     expect(onSelect).toHaveBeenCalledTimes(1);
     expect(screen.getByText("The text")).toBeTruthy();
     expect(document.activeElement).toBe(railButton());
     fireEvent.keyDown(railButton(), { key: "Escape" });
     expect(screen.queryByText("The text")).toBeNull();
+    // The focus goes back to the control that opened Context. A press on the rail button gives it back to that button.
+    expect(document.activeElement).toBe(opener);
+    fireEvent.click(railButton());
+    fireEvent.keyDown(railButton(), { key: "Escape" });
+    expect(document.activeElement).toBe(railButton());
   });
 
   it("adds the not-read count to the name of the rail button only", () => {
