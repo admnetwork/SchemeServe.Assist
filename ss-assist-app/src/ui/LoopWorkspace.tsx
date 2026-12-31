@@ -32,7 +32,7 @@ import type { SchemeChoice } from "./FindScheme";
 import { CaseColumn, CaseContext } from "./case/CaseContext";
 import { caseSchemeSet, useCaseQuestions } from "./case/useCaseQuestions";
 import { FindCase, FindContext, findContextCounts, type FindTab } from "./case/FindCase";
-import { clientSearchContext, useClientSearch } from "./case/useClientSearch";
+import { clientSearchContext, useClientSearch } from "../jobs/case/useClientSearch";
 import { caseListContext, listFilters, useCaseList } from "./case/useCaseList";
 import { openCaseReply, useOpenCase, type OpenCaseResult, type OpenOptions, type OtherScheme } from "./case/useOpenCase";
 import { StatusPicker } from "./case/StatusPicker";

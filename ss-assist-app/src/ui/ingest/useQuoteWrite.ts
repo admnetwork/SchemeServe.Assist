@@ -21,7 +21,7 @@ import {
   type NewBusinessInput,
   type RenewalInput,
 } from "../../domain/quote/quote-proposal";
-import { useClientSearch } from "../case/useClientSearch";
+import { useClientSearch } from "../../jobs/case/useClientSearch";
 import { failureReason } from "../text";
 import type { StepFn, useConfirm } from "../../jobs/useConfirm";
 import type { Loop } from "../useLoop";

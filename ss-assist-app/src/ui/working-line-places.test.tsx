@@ -18,7 +18,7 @@ import { ClientSearch } from "./case/ClientSearch";
 import { CONSEQUENCES_UI_TEXT, ConsequencesBlock } from "./case/Consequences";
 import { FindCase } from "./case/FindCase";
 import { NO_FILTERS } from "./case/useCaseList";
-import type { ClientSearchState } from "./case/useClientSearch";
+import type { ClientSearchState } from "../jobs/case/useClientSearch";
 import { COMPARE_TEXT, CompareVersions } from "./CompareVersions";
 import { ClientAgentPick } from "./ingest/ClientAgentPick";
 import { QuoteResultPart } from "./ingest/QuoteProposal";

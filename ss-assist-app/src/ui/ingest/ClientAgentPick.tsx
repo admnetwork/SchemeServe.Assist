@@ -2,7 +2,7 @@ import { Fragment, useId, useState, type FormEvent } from "react";
 import type { AgentRow } from "../../client/agents";
 import type { ClientRow } from "../../domain/case/clients";
 import { hasValue, PROPOSED_CLIENT_FIELDS, PROPOSED_CLIENT_TEXT, type ProposedClientResult } from "../../domain/quote/proposed-client";
-import { CLIENT_SEARCH_TEXT, clientName, type ClientSearchResult } from "../case/useClientSearch";
+import { CLIENT_SEARCH_TEXT, clientName, type ClientSearchResult } from "../../jobs/case/useClientSearch";
 import { QUOTE_WRITE_TEXT, type AgentSearch, type PickNoteView } from "./useQuoteWrite";
 import { WorkingLine } from "../parts/WorkingLine";
 
