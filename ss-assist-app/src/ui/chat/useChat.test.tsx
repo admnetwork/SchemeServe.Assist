@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { localToday } from "../../jobs/case/useCaseRequest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { findCase } from "../../../test/find";
-import { callOf, done, openReply, reply, say, storedChoice, turnChatOn, type OpenReply } from "../../../test/chat-page";
+import { callOf, done, openReply, reply, say, storedChoice, turnChatOn, type OpenReply, startNewConversation } from "../../../test/chat-page";
 import { deferred, fakeAccessToken, fakeFetch, json, tokenResponse, type FakeFetch, type FetchCall, type FetchHandler } from "../../../test/fake-fetch";
 import { dataOf } from "../../../test/chat-reads";
 import { jobIdsOf, summariesOf } from "../../../test/usage-jobs";
@@ -683,11 +683,23 @@ describe("a reply that fails", () => {
   ])("gives a fixed text for %s, and offers to send again", async (_label, handler, text) => {
     await start(server([handler]));
     send("Go");
-    expect(await log().findByText(text)).toBeTruthy();
+    // Slice 19 Task 21: the box of a problem, and the button below its text.
+    expect((await log().findByText(text)).className).toBe("chat-reply__note chat-reply__note--problem");
     await idle();
     expect(button("Continue")).toBeNull();
     expect(button("Try in Fast")).toBeNull();
-    expect(button("Send again")).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "Send again" })).toHaveLength(1);
+    expect(log().getByText(text).nextElementSibling).toBe(button("Send again"));
+  });
+
+  it("shows a reply that the person stopped as a usual note", async () => {
+    const { replies, handler } = held();
+    await start(server([handler]));
+    send("Go");
+    await waitFor(() => expect(replies).toHaveLength(1));
+    fireEvent.click(button("Stop") as HTMLButtonElement);
+    expect(log().getByText("You stopped this reply.").className).toBe("chat-reply__note");
+    expect(button("Send again")).toBeNull();
   });
 });
 
@@ -755,7 +767,10 @@ describe("the words of a message that got no reply", () => {
     const api = server([[say("A part"), { type: "error", error: "unavailable", message: "Synthetic." }]]);
     await start(api);
     send("Add a roof age question.");
-    fireEvent.click(await screen.findByRole("button", { name: "Send again" }));
+    const again = await screen.findByRole("button", { name: "Send again" });
+    again.focus();
+    fireEvent.click(again);
+    expect(document.activeElement).toBe(composer());
     await log().findByText("Made-up last reply.");
     expect(messagesOf(chatCalls(api)[1])).toEqual([{ role: "user", content: "Add a roof age question." }]);
     expect(log().getAllByText("Add a roof age question.")).toHaveLength(1);
@@ -771,12 +786,12 @@ describe("the words of a message that got no reply", () => {
     await start(api);
     send("Add a roof age question.");
     await screen.findByRole("button", { name: "Send again" });
-    fireEvent.click(button("New conversation") as HTMLButtonElement);
+    startNewConversation();
     expect(composer().value).toBe("Add a roof age question.");
     send("Another question.");
     await screen.findByRole("button", { name: "Send again" });
     fireEvent.change(composer(), { target: { value: "My next thought" } });
-    fireEvent.click(button("New conversation") as HTMLButtonElement);
+    startNewConversation();
     expect(composer().value).toBe("My next thought");
   });
 });
@@ -1067,6 +1082,16 @@ describe("a turn that must not go on", () => {
     const fresh = button("New conversation") as HTMLButtonElement;
     fresh.focus();
     fireEvent.click(fresh);
+    // Slice 19 Task 21: the first button keeps the conversation, and so does Escape.
+    const question = () => screen.queryByRole("alertdialog");
+    expect(question()?.textContent).toContain("The reply that runs now stops.");
+    expect(document.activeElement).toBe(button("Stay here"));
+    fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+    expect(question()).toBeNull();
+    expect(replies[0].closed()).toBe(false);
+    expect(log().getByText("Old reply")).toBeTruthy();
+    expect(document.activeElement).toBe(fresh);
+    startNewConversation();
     expect(replies[0].closed()).toBe(true);
     expect(log().queryByText("Private old text")).toBeNull();
     expect(log().queryByText("Old reply")).toBeNull();

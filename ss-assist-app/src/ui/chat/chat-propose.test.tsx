@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { findCase } from "../../../test/find";
-import { callOf, done, reply, say, storedChoice, turnChatOn } from "../../../test/chat-page";
+import { callOf, done, reply, say, storedChoice, turnChatOn, startNewConversation } from "../../../test/chat-page";
 import { lockRoutes } from "../../../test/edit-lock-double";
 import { noteOf, rawRule } from "../../../test/chat-reads";
 import { deferred, fakeAccessToken, fakeFetch, json, type FakeFetch } from "../../../test/fake-fetch";
@@ -332,7 +332,7 @@ describe("the injection boundary of a scheme change", () => {
     await proposal(2);
     const note = panel().getByText(/^The chat used a case in this conversation\./);
     expect(inOrder(note, confirm())).toBe(true);
-    press("New conversation");
+    startNewConversation();
     await send(REQUEST);
     await proposal(3);
     expect(panel().queryByText(/^The chat used a case/)).toBeNull();
@@ -480,7 +480,7 @@ describe("a scheme change with Hide personal data", () => {
     const text = log().textContent ?? "";
     expect(text).toContain("Your earlier messages for proposal 2 hold personal data: client last name");
     expect(text).toContain('select "New conversation"');
-    press("New conversation");
+    startNewConversation();
     await send(REQUEST);
     await proposal(3);
     expect(acts(api)[1].request).toBe(REQUEST);
@@ -684,7 +684,7 @@ describe("the state of the proposals of the conversation", () => {
     await waitFor(() => expect(composer().disabled).toBe(false));
     await send("And now?");
     expect(states(api)).toContain('"proposals":[{"number":2,"state":"not-saved","message":1}]');
-    press("New conversation");
+    startNewConversation();
     await send("What is open now?");
     expect(states(api)).toBeUndefined();
   });

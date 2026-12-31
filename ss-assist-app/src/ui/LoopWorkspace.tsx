@@ -291,6 +291,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     showPanel,
   });
   const { chat, sources } = pageChat;
+  const messageBox = useRef<HTMLTextAreaElement>(null);
+  const offerOff = chatSettings.data === undefined;
   const { voice, noteVoice } = usePageVoice({ session, fetch, loop, scheme, chatOn, settings: chatSettings, whyNot: chat.whyNot, notedQuestion: notes.editing?.item.kind === "question" ? notes.editing.item.id : undefined });
   const composerBusy =
     edit.busy || requests.busy || caseRequest.busy || chat.busy || (subject !== undefined && scheme.status === "opening");
@@ -785,9 +787,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
               width={width}
               storage={storage}
               conversation={
-                <Conversation environment={environment} messages={loop.messages} chat={chatOn} working={caseRequest.busy ? caseJobs.progress : requests.busy ? requests.progress : undefined} />
+                <Conversation environment={environment} messages={loop.messages} chat={chatOn} working={caseRequest.busy ? caseJobs.progress : requests.busy ? requests.progress : undefined} offer={chatOn && chat.offer ? { ...chat.offer, isOff: composerBusy || offerOff, input: messageBox } : undefined} />
               }
-              composer={<Composer voice={voice} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, reset: chat.reset && pageChat.newConversation, offerOff: chatSettings.data === undefined, settings: { ...chatSettings, asks: (next) => (next === "real" && ingest.cleanToLose() ? CLEAN_TEXT.asks : undefined), onAgreed: ingest.dropClean }, sources: { items: pageChat.sourceItems, set: sources.set, shareAll: sources.shareAll }, feedback: pageChat.feedback, report: pageChat.report } : undefined} />}
+              composer={<Composer box={messageBox} voice={voice} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, reset: chat.reset && pageChat.newConversation, offerOff, settings: { ...chatSettings, asks: (next) => (next === "real" && ingest.cleanToLose() ? CLEAN_TEXT.asks : undefined), onAgreed: ingest.dropClean }, sources: { items: pageChat.sourceItems, set: sources.set, shareAll: sources.shareAll }, feedback: pageChat.feedback, report: pageChat.report } : undefined} />}
               lastReply={lastReply}
               messageCount={1 + loop.messages.length}
               context={context === undefined ? undefined : (

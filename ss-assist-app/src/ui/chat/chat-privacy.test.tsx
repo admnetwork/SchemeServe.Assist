@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { findCase } from "../../../test/find";
-import { callOf, done, openReply, reply, say, storedChoice, turnChatOn, type OpenReply } from "../../../test/chat-page";
+import { callOf, done, openReply, reply, say, storedChoice, turnChatOn, type OpenReply, startNewConversation } from "../../../test/chat-page";
 import { fakeAccessToken, fakeFetch, json, type FakeFetch } from "../../../test/fake-fetch";
 import { column, question, setWithPages } from "../../../test/question-set-builder";
 import { CHAT_TOOLS } from "../../domain/chat/registry";
@@ -259,7 +259,7 @@ describe("a conversation with Hide personal data", () => {
     send("a@example.com");
     await log().findByText("Made-up reply 1.");
     await idle();
-    press("New conversation");
+    startNewConversation();
     send("b@example.com");
     await log().findByText("Made-up reply 2.");
     expect(messages(api, 1)).toEqual([{ role: "user", content: "[Email 1]" }]);
@@ -414,7 +414,7 @@ describe("a case that Assist did not read", () => {
     expect(await log().findByText(notRead(NEW))).toBeTruthy();
     await idle();
     expect(texts(api)).toEqual([]);
-    press("New conversation");
+    startNewConversation();
     send("Hello");
     await log().findByText("Made-up reply 1.");
     expect(talk(api, 0)).toEqual([{ role: "user", content: "Hello" }]);

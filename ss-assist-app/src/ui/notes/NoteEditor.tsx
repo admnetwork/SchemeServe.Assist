@@ -11,7 +11,7 @@ import { numberText } from "../../jobs/case/find-format";
 import { ConfirmBox } from "../parts/ConfirmBox";
 import { ViewButton } from "../parts/FileViewer";
 import { useGrow } from "../useGrow";
-import { MicrophoneButton, MicrophoneLine } from "../voice/Microphone";
+import { MicrophoneButton, MicrophoneLine, MicrophoneOff } from "../voice/Microphone";
 import type { RecordingBrowser } from "../voice/recording";
 import { useDictation } from "../voice/useDictation";
 import { NoteBody } from "./NoteMarks";
@@ -323,6 +323,8 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
           {`${numberText(draft.length)} of ${numberText(NOTE_LIMIT)} characters`}
         </p>
       )}
+      {/* While the note saves, the box of Confirm shows the same words. */}
+      {voice && <MicrophoneOff dictation={dictation} off={off} isHidden={!messageRecords} />}
       {voice && <MicrophoneLine dictation={dictation} input={input} asSpoken={voice.asSpoken} note="" />}
       {/* The status element stays in the page, so a screen reader announces each result. */}
       <div ref={result} role="status" tabIndex={-1} className="note-editor__result">

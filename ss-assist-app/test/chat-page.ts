@@ -1,3 +1,4 @@
+import { fireEvent, screen } from "@testing-library/dom";
 import { CHAT_META_NAME } from "../src/domain/chat/flag";
 import { CHAT_STREAM_TYPE, chatLine, type ChatEvent } from "../src/domain/chat/stream";
 import type { ToolCall } from "../src/domain/chat/tool";
@@ -50,3 +51,9 @@ export function reply(...events: ChatEvent[]): Response {
 
 // The stored data choice of the user of fakeAccessToken on dev (chat-settings.ts, slice 13 Task 14).
 export const storedChoice = (data: string, owner = "dev/7/42"): string => `${data} ${owner}`;
+
+// Presses "New conversation", and says yes to its question.
+export function startNewConversation(): void {
+  fireEvent.click(screen.getByRole("button", { name: "New conversation" }));
+  fireEvent.click(screen.getByRole("button", { name: "Yes, start a new conversation" }));
+}

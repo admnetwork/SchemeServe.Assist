@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { OfferInBoxContext } from "./chat/offer-place";
 import { Divider } from "./Divider";
 import { PanelIcon } from "./icons";
 import { ShowContext } from "./ingest/ShowInSubmission";
@@ -374,7 +375,7 @@ export function Workspace(props: WorkspaceProps) {
             )}
           </div>
           {dockOpen && <div className="dock__messages">{props.conversation}</div>}
-          {props.composer}
+          <OfferInBoxContext.Provider value={!dockOpen}>{props.composer}</OfferInBoxContext.Provider>
         </section>
       )}
     </main>

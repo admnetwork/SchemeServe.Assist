@@ -7,7 +7,7 @@ import type { LeaveQuestion } from "../../jobs/leave";
 // inert while it is open. src/jobs/leave.ts has the words, and useLeave holds the question.
 
 type Props = {
-  leaving: Leaving;
+  leaving: Pick<Leaving, "question" | "stay" | "leave" | "close">;
   // The control that the person pressed. Without it, the control with the focus gets the focus back.
   opener?: RefObject<HTMLElement | null>;
   // Runs when that control is gone, so that the focus does not go to the page.

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { callOf, done, reply, say, storedChoice, turnChatOn } from "../../../test/chat-page";
+import { callOf, done, reply, say, storedChoice, turnChatOn, startNewConversation } from "../../../test/chat-page";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { App } from "../App";
@@ -249,7 +249,7 @@ describe("the tools", () => {
     await send("Open scheme 55.", "Opened it.");
     expect(await saved()).toContain("- Scheme: 55, Saved");
   };
-  const events: [string, () => Promise<void> | void][] = [["a new conversation", () => void press("New conversation")], ["another scheme", openScheme]];
+  const events: [string, () => Promise<void> | void][] = [["a new conversation", () => void startNewConversation()], ["another scheme", openScheme]];
 
   it("says that the draft has the real values, with Hide personal data only", async () => {
     await hiddenDraft();

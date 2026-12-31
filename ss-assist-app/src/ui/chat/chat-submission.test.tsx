@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { callOf, done, reply, say, storedChoice, turnChatOn } from "../../../test/chat-page";
+import { callOf, done, reply, say, storedChoice, turnChatOn, startNewConversation } from "../../../test/chat-page";
 import { fakeAccessToken, fakeFetch, json, type FakeFetch } from "../../../test/fake-fetch";
 import { question, setWithPages } from "../../../test/question-set-builder";
 import type { ChatTurnMessage } from "../../domain/chat/request";
@@ -292,7 +292,7 @@ describe("an open form with Hide personal data", () => {
     drop();
     await type("Priya Exampleton");
     await send("Is it Priya Exampleton?");
-    fireEvent.click(button("New conversation")!);
+    startNewConversation();
     await send("Is it Priya Exampleton?");
     expect(sent(api)).toHaveLength(2);
     expect(sent(api).join()).not.toMatch(PRIVATE);
@@ -346,7 +346,7 @@ describe("an open form with Hide personal data", () => {
     await failed();
     await send("Hello");
     expect(log()).toContain(`${NO_ANSWERS} Remove the submission, or choose "Use real data". Then send the message again.`);
-    fireEvent.click(button("New conversation")!);
+    startNewConversation();
     await send("Hello");
     expect(sent(api)).toEqual([]);
     remove();
@@ -419,7 +419,7 @@ describe("an open form with Hide personal data", () => {
     expect(sent(api)).toHaveLength(before);
     expect(log()).toContain(`${NO_ANSWERS} Answer by hand or map a clean copy, if the panel offers it.`);
     expect(log()).toContain(EARLIER);
-    fireEvent.click(button("New conversation")!);
+    startNewConversation();
     await send("Hello");
     expect(sent(api)).toHaveLength(before + 1);
   });

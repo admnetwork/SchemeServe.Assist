@@ -394,7 +394,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
   // The turn runs no more. The reply shows the note.
   const rest = useCallback((turn: Turn, note: string | undefined, said: string) => {
     current.current = undefined;
-    turn.reply.set({ open: false, thinkingSince: undefined, note });
+    turn.reply.set({ open: false, thinkingSince: undefined, note, isProblem: said === CHAT_TEXT.status.failed });
     setBusy(false);
     setStatus(said);
   }, []);
@@ -553,7 +553,7 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
       setBusy(true);
       wait(undefined);
       setStatus(CHAT_TEXT.status.started);
-      turn.reply.set({ open: true, note: undefined });
+      turn.reply.set({ open: true, note: undefined, isProblem: false });
       const { reply } = turn;
       const isOpen = () => session.current() === session.identity;
       const send = jobs.send(turn.job);
