@@ -24,9 +24,10 @@ function setWith(...texts: string[]): QuestionSet {
 }
 const over = (quote: string, limit = "500", name = "Amount1", more: Partial<GivenResult> = {}) => given(quote, { reason: quote, authorityLevel: 2, anyOf: [[test(name, "more-than", limit)]], ...more });
 
-function open(results: readonly GivenResult[], set = setWith(LAST, NEXT), text = listSpec(...results.map(({ quote }) => quote))) {
+function open(results: readonly GivenResult[], first = setWith(LAST, NEXT), text = listSpec(...new Set(results.map(({ quote }) => quote)))) {
   const sections = specSections(text);
-  const match = runMatch(sections, Object.fromEntries(results.map((one) => [`- ${one.quote}`, [one]])), set);
+  let set = first;
+  const match = runMatch(sections, Object.fromEntries(results.map(({ quote }) => [`- ${quote}`, results.filter((one) => one.quote === quote)])), set);
   let choices = NO_CHOICES;
   const review = () => buildReview({ units: matchedUnits(match, set), set, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (html) => html }, choices);
   const decisions = () => decisionGroups(review(), () => []);
@@ -34,6 +35,8 @@ function open(results: readonly GivenResult[], set = setWith(LAST, NEXT), text =
   return {
     review,
     groups,
+    swap: (next: QuestionSet) => void (set = next),
+    limits: () => review().items.map(({ rule }) => rule!.result.rules.map((tests) => tests.filter(({ testValue }) => testValue !== "").map(({ question, testValue }) => `${question} ${testValue}`))),
     toMake: () => decisions().toMake,
     choose: (choice: GroupChoice, index = 0) => void (choices = decideGroup(choices, review(), groups()[index]!, choice)),
     act: (action: "leave-out" | "set-back", index: number) => void (choices = decide(choices, review(), action === "set-back" ? { do: action, id: review().items[index]!.id } : { do: action, ids: [review().items[index]!.id] })),
@@ -105,5 +108,86 @@ describe("a limit that fits two questions", () => {
     expect(review().items).toHaveLength(2);
     choose({ question: "Amount2" });
     expect(review().items).toMatchObject([{ state: "built", sources: [{}, {}] }]);
+  });
+});
+
+const over2 = (quote: string, ...anyOf: GivenResult["anyOf"]) => given(quote, { reason: quote, authorityLevel: 2, anyOf });
+
+describe("a choice whose question leaves the build", () => {
+  it("opens the decision again, and the question that is left settles it", () => {
+    const { review, groups, choose, swap, toMake, questions } = open([over("Refer wages over £500")]);
+    choose({ question: "Amount2" });
+    swap(setWith(LAST));
+    expect(review().items).toMatchObject([{ state: "decision", open: ["amount"], choice: {} }]);
+    expect(questions()).toEqual(["Amount1"]);
+    expect(groups()).toMatchObject([{ isOpen: true, questions: [{ name: "Amount1" }] }]);
+    choose({ question: "Amount1" });
+    expect([toMake(), review().items[0]!.state]).toEqual([0, "built"]);
+    swap(setWith(LAST, NEXT));
+    expect([toMake(), questions()]).toEqual([0, ["Amount1"]]);
+  });
+
+  it("is there again when the question comes back", () => {
+    const { choose, swap, toMake, questions } = open([over("Refer wages over £500")]);
+    choose({ question: "Amount2" });
+    swap(setWith(LAST));
+    swap(setWith(LAST, NEXT));
+    expect([toMake(), questions()]).toEqual([0, ["Amount2"]]);
+  });
+});
+
+describe("a rule that names two amounts", () => {
+  it.each([
+    ["and", over2("Refer if wages last year are under £500 and estimated wages are over £900", [test("Amount1", "less-than", "500"), test("Amount2", "more-than", "900")]), [["Amount1 500", "Amount2 900"]]],
+    ["or", over2("Refer if last year's wages or the estimated wages are over £500", [test("Amount1", "more-than", "500")], [test("Amount2", "more-than", "500")]), [["Amount1 500"], ["Amount2 500"]]],
+  ])("is no question, with %s", (_name, rule, limits) => {
+    const now = open([rule]);
+    expect(now.groups()).toEqual([]);
+    expect(now.limits()).toEqual([limits]);
+  });
+
+  it("is no question when the model gives one result for each amount", () => {
+    const quote = "Refer if last year's wages or the estimated wages are over £500";
+    expect(open([over(quote, "500", "Amount1", { reason: "High wages last year" }), over(quote, "500", "Amount2", { reason: "High wages next year" })]).groups()).toEqual([]);
+  });
+
+  it("changes only the limit that is in doubt, with its test for an empty answer", () => {
+    const { groups, choose, limits, review } = open([over2("Refer if wages last year are over £900 or wages are under £500", [test("Amount1", "more-than", "900")], [test("Amount1", "less-than", "500")])]);
+    expect(groups()).toMatchObject([{ questions: [{ name: "Amount1" }, { name: "Amount2" }] }]);
+    choose({ question: "Amount2" });
+    expect(limits()).toEqual([[["Amount1 900"], ["Amount2 500"]]]);
+    expect(review().items[0]!.rule!.result.rules[1]!.every(({ question }) => question === "Amount2")).toBe(true);
+  });
+
+  it("always has the question of the model as a choice", () => {
+    const { groups } = open([over("Refer estimated wages over £500")]);
+    expect(groups()[0]!.questions!.map(({ name }) => name)).toContain("Amount1");
+  });
+});
+
+describe("the words about the time", () => {
+  it.each([
+    ["Refer wages over £500 with a claim in the last 5 years", "Amount1"],
+    ["Refer wages over £500 when the next inspection is late", "Amount2"],
+    ["Refer a claim last year, or wages over £500", "Amount1"],
+  ])("do not count when they are about another fact: %s", (quote, name) => {
+    expect(open([over(quote, "500", name)]).groups()).toHaveLength(1);
+  });
+
+  it.each([
+    ["Refer last year's wages over £500", "Amount1"],
+    ["Refer wages for the previous financial year over £500", "Amount1"],
+    ["Refer over £500 of estimated annual wages", "Amount2"],
+    ["Refer the expected payroll over £500", "Amount2"],
+  ])("count beside the amount: %s", (quote, name) => {
+    expect(open([over(quote, "500", name)]).groups()).toEqual([]);
+  });
+
+  it.each([
+    ["What were last year's wages?", "What are your estimated wages?"],
+    ["Wages in the last financial year", "Estimated wages"],
+    ["Wages in the previous year", "Next year’s wages"],
+  ])("do not make two amounts of one: %s", (...texts) => {
+    expect(open([over("Refer wages over £500")], setWith(...texts)).groups()).toHaveLength(1);
   });
 });

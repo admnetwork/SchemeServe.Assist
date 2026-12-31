@@ -16,7 +16,7 @@ import { tooWideFinder } from "./too-wide";
 import { wordingKey } from "./typed-wording";
 import type { SpecUnit } from "./units";
 import { answerFor, withWarnings, type AcceptedWarning, type WarningAnswer, type WarningQuestion } from "./warning-questions";
-import { withAmounts } from "./which-amount";
+import { withAmounts, type ChosenAmounts } from "./which-amount";
 import { isSettled, orSum, untestedQuestion, type UntestedQuestion } from "./untested-question";
 import { formulaOptions, hiddenFinder, resultWords, ruleTexts } from "./review-signs";
 
@@ -53,8 +53,8 @@ export type ItemState = "built" | "decision" | "left-out" | "not-built";
 export type OpenReason = "changed" | "pair" | "untested" | "number" | "endorsement" | "level" | "levels" | "measured-at" | "amount" | "record" | "place" | "together" | "missing" | "waiting" | "failed";
 
 // words of a source: one text for each of its rules. A covered rule has its own ones, and the other sources have those of the item.
-// chosen: the action that the person chose for this text, which gives none. chosenAmounts: its questions for the amounts.
-export type ShownSource = ReviewSource & { words: (Words | null)[]; chosen: RiskAction | null; chosenAmounts: Readonly<Record<string, string>> };
+// chosen: the action that the person chose for this text, which gives none.
+export type ShownSource = ReviewSource & { words: (Words | null)[]; chosen: RiskAction | null };
 
 // - rule: the compared item of a result, with the level and the identifier that the hand over gets. words has one text for each rule.
 // - endorsement, refused, wrong: the record, the refused row, or the result with a fault.
@@ -165,11 +165,14 @@ function lostChoices({ units, asking }: ReviewInput, drafts: readonly Draft[], c
 
 function withChoice(draft: Draft, choices: ReviewChoices, lostFor: ReturnType<typeof lostChoices>): Chosen {
   const own = draft.sources.filter(({ decides }) => decides).map((source): Chosen["own"][number] => {
-    const { at, choice } = choices.items.get(source.key) ?? { at: 0, choice: {} };
+    const { at, choice: saved } = choices.items.get(source.key) ?? { at: 0, choice: {} };
+    // A question for an amount can be out of the build now.
+    const { amounts: _saved, ...rest } = saved;
+    const choice: Choice = Object.keys(source.chosenAmounts).length > 0 ? { ...rest, amounts: source.chosenAmounts } : rest;
     // Two results that the person left out agree.
     const isStale = at > 0 && lostFor(source).some((newer) => newer.at > at && !(choice.isLeftOut && newer.choice.isLeftOut));
-    const { isAccepted: _accepted, isLeftOut: _leftOut, ...rest } = choice;
-    return { source, choice: isStale ? rest : choice, isStale };
+    const { isAccepted: _accepted, isLeftOut: _leftOut, ...undecided } = choice;
+    return { source, choice: isStale ? undecided : choice, isStale };
   });
   const all = own.map(({ choice }) => choice);
   const answers = unique(all.flatMap(({ answer }) => answer ?? []));
@@ -335,7 +338,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
   // The model can give one result for each answer, with the same words. The text for the look at the sum then has the words of all of them.
   const unitOf = new Map(units.map((one) => [one.unit.id, one]));
   // The questions that the person chose for the amounts of a text. The rules of the match have the ones of the model.
-  const amountsIn = (unitId: string): Readonly<Record<string, string>> => Object.assign({}, ...drafts.flatMap(({ sources }) => sources.flatMap((source) => (source.unitId === unitId ? [choices.items.get(source.key)?.choice.amounts ?? {}] : []))));
+  const amountsIn = (unitId: string): ChosenAmounts => Object.assign({}, ...drafts.flatMap(({ sources }) => sources.flatMap((source) => (source.unitId === unitId ? [source.chosenAmounts] : []))));
   const sumOf = ({ unitId, quote, result }: ItemSource): SumInParts | null => {
     const { unit, results } = unitOf.get(unitId)!;
     const near = results.filter((one) => one.quote.start < quote.end && quote.start < one.quote.end);
@@ -364,7 +367,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     const isChanged = hasChanged(one);
     // The compare already put in the date that the person chose.
     const lacksDate = isRule && [...rule!.sources, ...rule!.covers].some(({ result }) => result.rules.flat().some(({ measuredAt }) => measuredAt === "not-said"));
-    const lacksAmount = isRule && sources.some(({ key, amounts }) => amounts.some(({ question: name }) => choices.items.get(key)?.choice.amounts?.[name] === undefined));
+    const lacksAmount = isRule && sources.some(({ amounts, chosenAmounts }) => amounts.some(({ id: limit }) => chosenAmounts[limit] === undefined));
     const untested = sources.some((source) => source.decides && source.untested !== null);
     const asked = isBuildable ? untestedQuestion(sources.filter((source) => !joined.has(source.id)), { kind: needsRules ? rule!.result.kind : null, hasRules: hasRules || !needsRules, isWide: isRule && untested && isWide(rule!.result), isAlways: isRule && isForEach(rule!.result) }) : null;
     // Also for the text of a narrower rule inside this one. The clear one comes first.
@@ -399,7 +402,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     const shown = sources.map((source): ShownSource => {
       const cover = coverOf(source);
       const chosen = own.find((other) => other.source.id === source.id)?.choice.action ?? null;
-      return { ...source, chosen, chosenAmounts: choices.items.get(source.key)?.choice.amounts ?? {}, words: cover === undefined ? words : resultWords({ ...cover, insurerId: rule!.insurerId }, set, names) };
+      return { ...source, chosen, words: cover === undefined ? words : resultWords({ ...cover, insurerId: rule!.insurerId }, set, names) };
     });
     return {
       ...item,

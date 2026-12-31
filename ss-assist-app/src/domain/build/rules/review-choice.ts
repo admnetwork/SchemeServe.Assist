@@ -1,6 +1,6 @@
 import type { MeasuredAt } from "../../rules/date-limit";
 import type { Review, ReviewItem, ReviewSource } from "./review";
-import { amountKey } from "./which-amount";
+import { amountKey, type ChosenAmounts } from "./which-amount";
 import { typedWordingReasons, wordingKey, type TypedWording, type TypedWordings } from "./typed-wording";
 import type { WarningAnswer } from "./warning-questions";
 
@@ -20,9 +20,9 @@ import type { WarningAnswer } from "./warning-questions";
 // - action: refer or decline, for a text that gives no action. The compare uses it in place of the kind of the result.
 // - measuredAt: the date of an age or a period, for a text that does not say it. Each source of the item has it, also a covered one, so that
 //   a narrower rule stays inside the wider one.
-// - amounts: the question for each amount that fits two or more, by the question that the model chose. Each source of the item has it.
+// - amounts: the question for each amount that fits two or more, by the limit (which-amount.ts). Each source of the item has it.
 // - isInPair: the person chose for a pair with this source. The pair has the choice.
-export type Choice = { isAccepted?: true; isLeftOut?: true; level?: number; isGroupLevel?: true; insurerId?: number; answer?: WarningAnswer; endorsement?: string; isAlone?: true; isInPair?: true; action?: RiskAction; measuredAt?: MeasuredAt; amounts?: Readonly<Record<string, string>> };
+export type Choice = { isAccepted?: true; isLeftOut?: true; level?: number; isGroupLevel?: true; insurerId?: number; answer?: WarningAnswer; endorsement?: string; isAlone?: true; isInPair?: true; action?: RiskAction; measuredAt?: MeasuredAt; amounts?: ChosenAmounts };
 export type RiskAction = "refer" | "decline";
 
 // beside has the keys of the sources of the same unit at the time of the choice. A source that was there is not a new result.
@@ -134,7 +134,7 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
         if (!can.amount) continue;
         for (const source of sources) {
           const own = source.amounts.filter(({ among }) => amountKey(among) === action.among && among.some(({ name }) => name === action.question));
-          if (own.length > 0) edit([source], (old) => ({ ...old, amounts: { ...old.amounts, ...Object.fromEntries(own.map(({ question }) => [question, action.question])) } }));
+          if (own.length > 0) edit([source], (old) => ({ ...old, amounts: { ...old.amounts, ...Object.fromEntries(own.map(({ id }) => [id, action.question])) } }));
         }
       }
       break;
@@ -175,7 +175,7 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
       for (const { id, itemIds, chosen } of review.pairs) if (chosen !== null && itemIds.includes(item.id)) pairs.delete(id);
       const hasChanged = item.open.includes("changed");
       edit(item.sources.filter(({ asksDate }) => asksDate), (old) => without(old, "measuredAt"));
-      edit(item.sources.filter(({ amounts }) => amounts.length > 0), (old) => without(old, "amounts"));
+      edit(item.sources.filter(({ key }) => items.get(key)?.choice.amounts !== undefined), (old) => without(old, "amounts"));
       // The insurer of a covered rule is a choice about that rule only.
       // A text with no action asks again, also when the action put it at a rule with another choice.
       edit(item.sources.filter(({ isCovered }) => !isCovered), (old) => without(old, "insurerId", "endorsement", ...(hasChanged && old.action === undefined ? [] : ["action" as const, "isAccepted" as const, "isLeftOut" as const, "level" as const, "isGroupLevel" as const, "answer" as const])));

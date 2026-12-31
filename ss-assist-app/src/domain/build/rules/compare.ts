@@ -1,7 +1,7 @@
 import { isNumberControl } from "../../ingest/check-mapping";
 import { parseControlType } from "../../question-set/control-types";
 import type { QuestionSet } from "../../question-set/types";
-import { withAmounts } from "./which-amount";
+import { withAmounts, type ChosenAmounts } from "./which-amount";
 import type { MeasuredAt } from "../../rules/date-limit";
 import { controlsOf, findControl, listAnswers } from "../spec-conditions";
 import type { MatchedResult, MatchedUnit, ProposedNumber } from "./match";
@@ -89,7 +89,7 @@ export type Comparison = { near: ReadonlyMap<string, string[]>; narrower: Readon
 // measuredAt has the date that the person chose for the ages and the periods of a text that does not say it, by the id of a source.
 // amounts has the questions that the person chose for the amounts of a text, by the id of a source (which-amount.ts).
 // notWide and notCovered have the ids of sources. The first ones cover no other rule, and the second ones are always in an item.
-export type CompareOptions = { set: QuestionSet; insurers?: ReadonlyMap<string, number>; actions?: ReadonlyMap<string, "refer" | "decline">; endorsements?: ReadonlyMap<string, string>; measuredAt?: ReadonlyMap<string, MeasuredAt>; amounts?: ReadonlyMap<string, Readonly<Record<string, string>>>; notWide?: ReadonlySet<string>; notCovered?: ReadonlySet<string> };
+export type CompareOptions = { set: QuestionSet; insurers?: ReadonlyMap<string, number>; actions?: ReadonlyMap<string, "refer" | "decline">; endorsements?: ReadonlyMap<string, string>; measuredAt?: ReadonlyMap<string, MeasuredAt>; amounts?: ReadonlyMap<string, ChosenAmounts>; notWide?: ReadonlySet<string>; notCovered?: ReadonlySet<string> };
 
 // The numbers that make a condition true. not has the numbers between the limits that do not.
 type Range = { low: number; hasLow: boolean; high: number; hasHigh: boolean; not: number[]; isWhole: boolean };

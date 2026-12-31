@@ -70,7 +70,7 @@ const KINDS: Record<GroupKind, Words> = {
   },
   amount: {
     title: (count) => `Which question gives the amount for ${rules(count)}?`,
-    note: "The words of each rule fit all these questions, and do not say which one. Assist used one of them. Read the rules below, and choose the question.",
+    note: "The words of each rule do not say which question they mean, or a question that you chose is not in the build now. Assist used one of the questions. Read the rules below, and choose the question.",
     name: "rules with an amount that fits more than one question",
   },
   "no-wording": {

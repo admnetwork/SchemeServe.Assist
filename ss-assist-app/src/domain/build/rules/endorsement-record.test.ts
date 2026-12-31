@@ -299,3 +299,66 @@ describe("a wording in a paragraph", () => {
     expect(read("The wordings", `BT1 Life jackets. ${JACKETS}`, "BT1 Life jackets. Wear one.")).toMatchObject({ built: [], refused: [{}, {}] });
   });
 });
+
+describe("where the wording of a paragraph starts and ends", () => {
+  const TRIGGERS = "| Ref | Title | Goes on when |\n| --- | --- | --- |\n| K1 | Turf | Has turf |\n| K2 | Fence | Has a fence |\n";
+  const found = (body: string, table = TRIGGERS, list = "When they apply", title = "Endorsement wordings") => {
+    const { built, refused, unread } = specEndorsements(specSections(`## 5. Endorsements\n\n### 5.1 ${list}\n\n${table}\n### 5.2 ${title}\n\n${body}\n`));
+    return { texts: built.map((one) => [one.identifier, one.text]), marks: built.map((one) => one.needsWording), warnings: built.map((one) => one.warnings), types: built.map(({ record }) => endorsementOf(record.body)?.type), refused: refused.map(({ reasons }) => reasons), unread: unread.map(({ text }) => text) };
+  };
+  const { moreParagraph, moreTable, otherLine, textBefore, longerTitle, twoWordings } = ENDORSEMENT_ROW_TEXT;
+  const BOTH = [["K1", "Mend the turf."], ["K2", "Paint the fence."]];
+  const tableWith = (heading: string, words: string) => `| Ref | Title | ${heading} |\n| --- | --- | --- |\n| K1 | Turf | ${words} |\n`;
+
+  it.each([
+    ["a line break", "K1 Turf. Mend the turf.\nK2 Fence. Paint the fence."],
+    ["a hard break with spaces", "K1 Turf. Mend the turf.  \nK2 Fence. Paint the fence."],
+    ["a hard break with a sign", "K1 Turf. Mend the turf.\\\nK2 Fence. Paint the fence."],
+    ["a carriage return", "K1 Turf. Mend the turf.\r\nK2 Fence. Paint the fence."],
+  ])("starts a new wording at each line with an identifier and title, after %s", (_name, body) => {
+    expect(found(body)).toMatchObject({ texts: BOTH, marks: [false, false], warnings: [[], []], refused: [] });
+  });
+
+  it("has a warning for a line with an identifier that no table gives, and for a text before the first one", () => {
+    expect(found("K1 Turf. Mend the turf.\nK3 Gate. Shut the gate.")).toMatchObject({ marks: [true], warnings: [[otherLine("K3")]] });
+    expect(found("For each site:\nK1 Turf. Mend the turf.")).toMatchObject({ texts: [["K1", "Mend the turf."]], marks: [true], warnings: [[textBefore]] });
+  });
+
+  it("has a warning for a table before the next identifier", () => {
+    const limits = "| Item | Limit |\n| --- | --- |\n| Mower | 500 |\n| Roller | 900 |\n";
+    expect(found(`K1 Turf. We pay up to these limits.\n\n${limits}\nK2 Fence. Paint the fence.`)).toMatchObject({ marks: [true, false], warnings: [[moreTable], []] });
+    expect(found(`K1 Turf. We pay up to these limits.\n\n${limits.replace("Item | Limit", "Name | Details")}\nK2 Fence. Paint the fence.`)).toMatchObject({ marks: [true, false], warnings: [[moreTable], []] });
+    expect(found(`K1 Turf. Mend the turf.\n\nK2 Fence. Paint the fence.\n\n${tableWith("Goes on when", "Has turf")}`)).toMatchObject({ texts: BOTH, warnings: [[], []] });
+  });
+
+  it("has a warning for a text under a heading inside the wording", () => {
+    expect(found("K1 Turf. Mend the turf.\n\n#### Limits\n\nWe do not pay for moles.\n\n### 5.3 Other\n\nHello there.")).toMatchObject({ marks: [true], warnings: [[moreParagraph]] });
+    expect(found("K1 Turf. Mend the turf.\n\n### 5.3 Other\n\nHello there.")).toMatchObject({ marks: [false], warnings: [[]] });
+  });
+
+  it.each(["Description", "Summary", "Details", "Short wording"])("takes the paragraph when the table has only a column %s", (heading) => {
+    for (const list of ["Endorsement list", "When endorsements apply", "Endorsement triggers"]) {
+      expect(found("K1 Turf. Mend the turf.", tableWith(heading, "Added for turf."), list)).toMatchObject({ texts: [["K1", "Mend the turf."]], marks: [false], refused: [] });
+      expect(found("Hello.", tableWith(heading, "Added for turf."), list)).toMatchObject({ texts: [["K1", "Added for turf."]], marks: [true], refused: [] });
+    }
+  });
+
+  it("takes the paragraph when the wording column only points to it, or is empty", () => {
+    for (const words of ["See section 5.2.", "See 5.2", "As per section 5.2", "Refer to the wordings below.", "-"]) expect(found("K1 Turf. Mend the turf.", tableWith("Wording", words), "Endorsement list")).toMatchObject({ texts: [["K1", "Mend the turf."]], marks: [false], refused: [] });
+  });
+
+  it("keeps one of two full wordings that differ, with a mark and a warning", () => {
+    const table = tableWith("Full wording", "Cut the turf.");
+    expect(found("K1 Turf. Mend the turf.", table, "Endorsement list")).toMatchObject({ texts: [["K1", "Cut the turf."]], marks: [true], warnings: [[twoWordings("5.2 Endorsement wordings")]], refused: [] });
+    expect(found("K1 Turf. Cut  the turf.", table, "Endorsement list")).toMatchObject({ texts: [["K1", "Cut the turf."]], marks: [false], warnings: [[]], refused: [] });
+  });
+
+  it("keeps the type that the table gives", () => {
+    const table = "| Ref | Title | Type | Description |\n| --- | --- | --- | --- |\n| K1 | Turf | Conditions | For turf. |\n";
+    expect(found("K1 Turf. Mend the turf.", table, "Endorsement list")).toMatchObject({ texts: [["K1", "Mend the turf."]], types: ["Conditions"] });
+  });
+
+  it("has a warning when the title in the paragraph can be longer", () => {
+    expect(found("K1 Turf - synthetic pitches only. Mend the turf.")).toMatchObject({ marks: [true], warnings: [[longerTitle]] });
+  });
+});
