@@ -25,7 +25,7 @@ import { addQuestion, sectionReply, startsReply, type ActBody } from "../../test
 import { CREDENTIALS, specCore } from "./core";
 import { readPage, type PageDecision } from "./page-state";
 import { KNOWN_GROUPS, newMemory, nextMapping, nextMove, nextSuggestion, questionFrom, repeatOf, TEST_WORDING, unknownButtons, USE_BUILD } from "./policy";
-import { optionalQuestionsRead, ruleLines } from "./records";
+import { basesOfPrices, optionalQuestionsRead, ruleLines } from "./records";
 import { overviewText, reportText, runSteps, type RunnerDeps } from "./runner";
 import { choicesOf, exampleLines, STEPS, stepsOf, type Screen, type Step } from "./steps";
 
@@ -183,6 +183,7 @@ it("reads the rates, refers a cover with no price, and imports the rating", asyn
   expect(notes.records).toMatchObject({ ratings: 1 });
   expect(saved.get("rules.txt")).toContain("Vet liability has no price in the rating");
   expect(saved.get("overview.txt")).toMatch(/Rating, First Premium: \d+\n[^]*Thatch => SetRate \S+ 0\.24/);
+  expect(saved.get("overview.txt")).toMatch(/THE QUESTION THAT EACH PRICE USES\n  Buildings: 0\.085%, 0\.24% of “Sum insured of the buildings/);
   // The person uploads the other two ratings.
   expect(report.stillOpen.some(({ text }) => /upload 2 rating files/.test(text))).toBe(true);
 }, 90_000);
@@ -317,6 +318,40 @@ it("types a test wording when no endorsement of the list matches the text, and t
   expect(nextMove(show(NONE, false), "first")?.words).toBe("Endorsement: 0001");
   // The pages with no such note.
   expect(nextMove(show("", false))?.words).toBe("Endorsement: 0001");
+  document.body.innerHTML = "";
+});
+
+it("names the question that each price uses", () => {
+  const set = { questionPages: [{ questions: [
+    { formName: "Limit", text: "What limit does the firm want?", controlType: "Money" }, { formName: "Vans", text: "How many vans?", controlType: "Number" }, { formName: "Sales", text: "Sales", controlType: "Money" },
+    { formName: "StaffCalc", text: "Staff premium", riskGroup: "Staff", controlType: "Money" }, { formName: "VanCalc", text: "Van premium", riskGroup: "Vans", controlType: "Money" }, { formName: "SalesCalc", text: "Sales premium", riskGroup: "Liability", controlType: "Money" },
+    { formName: "Sites", text: "The sites", controlType: "MultiPage", columns: [{ formName: "Profit", text: "Gross profit", controlType: "Money" }] },
+  ] }] };
+  const row = (...actions: [string, string, string][]) => ({ conditions: [], actions: actions.map(([name, parameter, value]) => ({ name, parameter, value })) });
+  const rating = { recordType: "First Premium", tables: [{ rows: [
+    row(["SetCover", "StaffCalc", "0"], ["SetRate", "StaffCalc", "0"]), row(["SetCover", "StaffCalc", "[Limit_Cover]"]), row(["SetRate", "StaffCalc", "0.09"]), row(["SetRate", "StaffCalc", "0.7"]),
+    row(["SetCover", "VanCalc", "[Vans_Cover]"], ["SetRate", "VanCalc", "4500"]), row(["SetCover", "SalesCalc", "[Sales_Cover]"]), row(["SetFee", "SalesCalc", "([Sales_Cover]*7)/10000"]),
+    row(["SetCover", "Sites_BusinessInterruptionSICalc", "[Sites_Profit_Cover]"]), row(["SetRate", "Sites_BusinessInterruptionSICalc", "0.28"]), row(["SetFee", "Sites_Alarm", "[Sites_BusinessInterruptionSICalc_Result]*5/100"]),
+  ] }] };
+  expect(basesOfPrices([{ path: "/questionsets/scheme/1/", body: set }, { path: "/ratings/", body: rating }])).toEqual([
+    "Staff: 0.09%, 0.7% of “What limit does the firm want?” (Limit)",
+    "Vans: £45 for each of “How many vans?” (Vans)",
+    "Liability: a formula with “Sales” (Sales)",
+    'Business interruption: 0.28% of “Gross profit, in "The sites"” (Sites_Profit)',
+  ]);
+});
+
+it("builds an endorsement for every case without the part that no question tests, but not one that a person adds by hand", () => {
+  const show = (name: string, quote: string) => {
+    document.body.innerHTML = `<div data-rule="r"><span data-rule-name>${name}</span><span class="mapping-pill">Needs a decision</span><p class="rule-question">Do you build the rule without the part that no question tests?</p><ul class="rule-sources"><li><span class="rule-sources__words">“${quote}”. </span>From the section "Rules".</li></ul><button>Build it without that part: A</button><button>Leave out: A</button></div>`;
+    return nextMove(readPage().decisions, "careful", newMemory());
+  };
+  const all = "Adds endorsement E1 to every case";
+  expect(show(all, "Every policy, unless we have agreed the sales")).toMatchObject({ words: "Build it without that part: A", losesPart: true });
+  expect(show(all, "Every policy, put on by hand")?.words).toBe("Leave out: A");
+  expect(show("Adds endorsement E1 when A is Yes", "A, unless we agree")?.words).toBe("Leave out: A");
+  for (const name of ["Refers the case, with no condition", "Declines the case, with no condition", "Always refers the case"]) expect(show(name, "Every case, unless we agree")?.words).toBe("Leave out: A");
+  expect(show("Refers when A is Yes", "A, unless we agree")?.words).toBe("Build it without that part: A");
   document.body.innerHTML = "";
 });
 

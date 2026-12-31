@@ -46,7 +46,9 @@ import type { PageButton, PageDecision, PageDialog, PageMapping, PageRule, PageS
 //   have a second line, so the choice of one rule loses something.
 // - It decides each rule that tests only a part of its text alone. The same is true for a rule that applies to each case with an answer, and for one that
 //   tests each answer of a total alone. A referral is built, because an underwriter then sees each case. Each
-//   other rule is left out, because it can decline or change too many cases with no look of a person.
+//   other rule is left out, because it can decline or change too many cases with no look of a person. An endorsement for every case is built
+//   too, but not when the text says that a person adds it by hand. A referral for every case is left out. overview.txt has each rule that is
+//   built so under "Rules that lose a part".
 //   The page still offers a question that is in the build, so the run asks each rule one time, and not for a question of the first point.
 // - The page can ask if one limit is for each of two answers, or for their total. With a word for a sum in the quoted text, it adds a question for
 //   the total. With no such word, it takes each answer alone. overview.txt lists each rule that is built so under "Rules that lose a part".
@@ -100,6 +102,12 @@ const SUM = /\b(total(s|led|ling)?|together(?!\s+with\b)|altogether|combined|agg
 const ONE_COVER = "applies only when the client wants a cover";
 const LACKS_FACT = "Do you add a question for the missing fact?";
 const ONE_COVER_GROUP = "one-cover";
+
+// An endorsement for every case, and a referral or a decline that would stop every case.
+const ADDS_TO_ALL = /^Adds (an endorsement|endorsement .+) to every case\b/;
+const STOPS_ALL = /^(Refers|Declines)\b.*(, with no condition| to (every|each) case)\b/;
+const BY_HAND = /\bby hand\b|\bmanual(ly)?\b|\b(never|not) automatic/i;
+const isByHand = ({ group, quotes = "", rules = [] }: PageDecision) => group === "underwriter-decision" || BY_HAND.test([quotes, ...rules.flatMap(({ quote, fact }) => [quote, fact])].join(" "));
 
 // The groups that the run knows. An amount and a suggested question have more in their key.
 export const KNOWN_GROUPS: readonly string[] = ["missing-question", "missing-fact", "no-action", ONE_COVER_GROUP, "exception", "partly-tested", "remark", "remark-referral", "default", "underwriter-decision", "process", "limits", "level", "measured-at", "amount", "no-wording"];
@@ -243,7 +251,9 @@ function carefulMove(decision: PageDecision, memory: Memory): Move | "wait" | un
   if (write !== undefined) return write;
   if (refer !== undefined) return refer;
   const isInPart = eachAlone !== undefined || buttons.some(({ name }) => IN_PART.test(name));
-  if (isInPart && !text.startsWith("Refers ")) return pressOf(decision, buttons.find(({ name, isOff }) => !isOff && name.startsWith("Leave out")));
+  const inPart = isInPart ? pressOf(decision, buttons.find(({ name, isOff }) => !isOff && name.startsWith("Build it without that part"))) : undefined;
+  if (inPart !== undefined && ADDS_TO_ALL.test(text) && !isByHand(decision)) return { ...inPart, losesPart: true, ...(own.length === 0 ? {} : { entries: own.map(({ name, quote, fact }) => `${name} <- “${quote}” (${fact})`) }) };
+  if (isInPart && (!text.startsWith("Refers ") || STOPS_ALL.test(text))) return pressOf(decision, buttons.find(({ name, isOff }) => !isOff && name.startsWith("Leave out")));
   // An endorsement of the specification comes first, for a text that names none, but not when the page says that no one matches.
   if (decision.matchesNone !== true && (decision.list?.values.length ?? 0) > 0) return undefined;
   const openForm = opening(/^Type or paste the wording/);

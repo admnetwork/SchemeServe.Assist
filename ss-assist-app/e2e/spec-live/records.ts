@@ -84,6 +84,30 @@ export function optionalQuestionsRead(posts: readonly Post[]): string[] {
   });
 }
 
+// One line for each question whose answer a price of the rating multiplies, with the cover, its rates, and the text of the question. A wrong
+// question is then easy to see. SchemeServe stores £45 for
+// each vehicle as the rate 4500. A price with a formula has no rate of its own.
+export function basesOfPrices(posts: readonly Post[]): string[] {
+  const fields = new Map(listOf(savedSet(posts)?.questionPages).flatMap((page) => listOf(page.questions)).flatMap((one) => [
+    [String(one.formName), { one, text: words(one.text) }] as const,
+    ...listOf(one.columns).map((column) => [`${String(one.formName)}_${String(column.formName)}`, { one: column, text: `${words(column.text)}, in "${words(one.text)}"` }] as const),
+  ]));
+  return posts.filter(({ path }) => path === "/ratings/").flatMap(({ body }) => {
+    const actions = listOf(body.tables).flatMap(({ rows }) => listOf(rows)).flatMap((row) => listOf(row.actions)).map(({ name, parameter, value }) => ({ name: String(name), to: String(parameter), value: String(value ?? "") }));
+    const basesIn = (value: string) => [...value.matchAll(/\[(\w+)_Cover\]/g)].map(([, base]) => base!);
+    const pairs = new Map(actions.flatMap(({ to, value }) => basesIn(value).map((base) => [`${to} ${base}`, { to, base }] as const)));
+    return [...pairs.values()].map(({ to, base }) => {
+      const rates = [...new Set(actions.filter((one) => one.name === "SetRate" && one.to === to && Number(one.value) !== 0).map(({ value }) => value))];
+      const isFormula = actions.some((one) => one.name !== "SetCover" && one.to === to && basesIn(one.value).includes(base));
+      const isMoney = fields.get(base)?.one.controlType === "Money";
+      const price = isFormula || rates.length === 0 ? "a formula with" : isMoney ? `${rates.map((rate) => `${rate}%`).join(", ")} of` : `${rates.map((rate) => `£${Number(rate) / 100}`).join(", ")} for each of`;
+      // The price of a column is no column of the set, so its name gives the cover: "Premises_BusinessInterruptionSICalc".
+      const cover = words(fields.get(to)?.one.riskGroup) || to.replace(/^[^_]*_/, "").replace(/(SI)?Calc$/, "").replace(/([a-z])([A-Z])/g, (_, end: string, next: string) => `${end} ${next.toLowerCase()}`);
+      return `${cover}: ${price} “${fields.get(base)?.text ?? base}” (${base})`;
+    });
+  });
+}
+
 const words = (value: unknown) => String(value ?? "").replace(/\s+/g, " ").trim();
 const optionsText = ({ options }: Row) => (listOf(options).length === 0 ? "" : ` [${listOf(options).map(({ key, value }) => words(value ?? key)).join(" / ")}]`);
 const questionText = (one: Row) => `${words(one.text) || words(one.formName)} (${words(one.formName)}), ${words(one.controlType)}${one.required === true ? ", required" : ""}${optionsText(one)}`;
