@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { leaveWork } from "../../../test/leave-work";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { ownLiveSession } from "../../../test/live-sessions";
-import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
+import { col, page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { SESSION_ENDED_MESSAGE } from "../../client/cookie-session";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { presentationPdf } from "../../../test/pdf-fixture";
@@ -497,6 +497,47 @@ describe("the manual form", () => {
     expect(
       (await checkStatus()).getByText("SchemeServe named no question that Assist can show. A saved default of a table or multi-page row may have failed the check."),
     ).toBeTruthy();
+  });
+
+  // R24: Core skips "_Row#0" of a table, and with no later row it refuses each column by its name with no row.
+  describe("a table with one row", () => {
+    const start24 = async (rowValue: string) => {
+      const set = { ...setOf([page("Page1", [q("Loss", "TableControl", { columns: [col("Cause", "Text", { required: true })] })])]), schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID };
+      const reply = {
+        requestId: REQUEST_ID,
+        schemeId: SCHEME_ID,
+        questionSetId: QUESTION_SET_ID,
+        status: "Invalid",
+        pages: { Page1: { isVisible: true, isValid: false } },
+        questions: { Loss_Cause: { isVisible: true, isValid: false, validationError: "This question is required for Loss_Cause" } },
+      };
+      await start(
+        routes({
+          [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, set),
+          [`${DEV}${INITIALISE_PATH}`]: () => json(200, { ...initialiseReply(), answers: [{ questionName: "Loss_Cause_Row#0", value: rowValue }] }),
+          [`${DEV}${CHECK_PATH}`]: () => json(200, reply),
+        }),
+      );
+      await openScheme();
+      await openDrop();
+      chooseFile(submissionFile());
+    };
+
+    it("asks for the cell of the first row once, when it has no answer", async () => {
+      await start24("");
+      await (await checkStatus()).findByText("Invalid: 1 question");
+      expect(proposalPanel().getAllByRole("group", { name: /Loss_Cause/ })).toHaveLength(1);
+      expect((await checkStatus()).getByText("Loss_Cause_Row#0")).toBeTruthy();
+    });
+
+    it("names the platform fault and asks nothing, when the first row has its answer", async () => {
+      await start24("Burst pipe");
+      const status = await checkStatus();
+      await status.findByText("Invalid");
+      expect(status.getByText(/The platform cannot check the first row of a table\./)).toBeTruthy();
+      expect(within(status.getByRole("list", { name: "Table columns that the platform cannot check" })).getByText("Loss_Cause")).toBeTruthy();
+      expect(proposalPanel().queryByRole("group", { name: /Loss_Cause/ })).toBeNull();
+    });
   });
 
   it("says why the check did not run when :initialise fails", async () => {
