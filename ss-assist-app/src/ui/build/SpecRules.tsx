@@ -75,7 +75,10 @@ export function useHandedOver(result: SpecResult | undefined, base: QuestionSet,
   // The rating gives a rule for each cover with no price. Such a rule changes no question, so the set of the rating stays the same.
   const parts = useMemo(() => ({ ...rulesParts({ items, open, units, accepted, toMake }, { withoutRules, referrals }), ratings: ratings.part }), [items, open, units, accepted, toMake, withoutRules, referrals, ratings.part]);
   const { set, reasons: allReasons } = useAfter(result, base, parts);
-  const documents = useDocumentsReview({ set, sections });
+  // The list of the questions of the warnings in this set. A question of the specification can have a name that looks the same.
+  const { added: ofWarnings } = review.withWarnings;
+  const prompts = useSameContent(useMemo(() => (withoutRules ? [] : ofWarnings.map(({ name }) => name)), [withoutRules, ofWarnings]));
+  const documents = useDocumentsReview({ set, sections, prompts });
   const { review: reviewed, set: reviewedSet } = documents;
   const build = useMemo(
     () => (result === undefined ? undefined : withParts(result.build, { ...parts, documents: documentsPart({ review: reviewed, set: reviewedSet }) })),

@@ -7,7 +7,7 @@ import { proposedLimits, type Proposal } from "./limits";
 import { DEFAULT_STATUSES, readTimes, sortedStatuses, type DocumentTimes, type RuleCaseType } from "./production";
 import { LIMITS, policySchedule, PROPERTY_SECTION, SCHEDULE_SECTIONS } from "./policy-schedule";
 import { readRequests, requestCounts, requestStates, scheduleNeeds, subjectOf, WEAK, type DocumentKind, type DocumentRequest, type RequestCounts, type RequestedItem } from "./requested";
-import { statementOfFact, type LeftOutQuestion } from "./statement-of-fact";
+import { NO_PROMPTS, statementOfFact, type LeftOutQuestion, type PromptNames } from "./statement-of-fact";
 import { hasWords, wordsOf } from "./words";
 
 // The choices of a person for the two documents, and the documents that they give. Assist gives a default, and the person can change it.
@@ -72,11 +72,11 @@ function questionsOf({ sections }: DocumentLayout): DocumentQuestion[] {
   }));
 }
 
-export function documentDefaults(set: QuestionSet, sections: readonly SpecSection[]): DocumentDefaults {
+export function documentDefaults(set: QuestionSet, sections: readonly SpecSection[], prompts: PromptNames = NO_PROMPTS): DocumentDefaults {
   const { items: requests, mentions, intros } = readRequests(sections);
-  const { layout: statement, leftOut } = statementOfFact(set);
+  const { layout: statement, leftOut } = statementOfFact(set, { prompts });
   const needs = scheduleNeeds(requests);
-  const { layout: schedule, empty } = policySchedule(set, needs);
+  const { layout: schedule, empty } = policySchedule(set, needs, prompts);
   return { statement, schedule, empty, leftOut, requests, mentions, intros, questions: questionsOf(statement), times: { statement: timesOf("statement", requests), schedule: timesOf("schedule", requests) }, limits: proposedLimits(sections, needs.covers) };
 }
 

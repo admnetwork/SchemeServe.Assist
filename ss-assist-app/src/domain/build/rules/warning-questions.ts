@@ -37,10 +37,6 @@ export type WithWarnings = { set: QuestionSet; added: WarningQuestion[]; notAdde
 
 // The form name that the question of a warning starts with. A number can follow it, when the name is in use.
 export const warningName = (text: string): string => `Warning${nameFor({ text: text.replace(/\bplease\b/gi, ""), type: "TextArea" })}`;
-export const isWarningQuestion = ({ formName, text }: { formName: string; text: string }): boolean => {
-  const base = warningName(text);
-  return formName.startsWith(base) && /^\d*$/.test(formName.slice(base.length));
-};
 
 // SchemeServe prints a TableControl as a whole, and it leaves out only a column with this setting. The question of a warning is a prompt
 // for the broker, so the client must not see it in a document.

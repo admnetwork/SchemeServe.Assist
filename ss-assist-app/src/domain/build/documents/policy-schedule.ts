@@ -2,7 +2,7 @@ import type { ControlType } from "../../question-set/control-types";
 import type { QuestionSet } from "../../question-set/types";
 import { brokerRows } from "./broker";
 import { answerKey, pointingText, toWrite, type Block, type DocumentLayout, type Row } from "./layout";
-import { pageSection } from "./statement-of-fact";
+import { NO_PROMPTS, pageSection, type PromptNames } from "./statement-of-fact";
 import { hasWords, wordsOf } from "./words";
 
 // The Policy Schedule of a question set. Code makes all of it, from the questions and from the things that the specification names.
@@ -70,8 +70,8 @@ function insuredRows(rows: readonly Row[]): Row[] {
 // empty has the heading of each section that the build cannot fill. For example, no question has the type of a client name.
 export type PolicySchedule = { layout: DocumentLayout; empty: string[] };
 
-export function policySchedule(set: QuestionSet, { covers, excesses, hasSpecialExcesses, notices }: ScheduleNeeds): PolicySchedule {
-  const pages = set.questionPages.map((page) => pageSection(set, page).section.blocks);
+export function policySchedule(set: QuestionSet, { covers, excesses, hasSpecialExcesses, notices }: ScheduleNeeds, prompts: PromptNames = NO_PROMPTS): PolicySchedule {
+  const pages = set.questionPages.map((page) => pageSection(set, page, prompts).section.blocks);
   const rowsOf = (blocks: readonly Block[]) => blocks.flatMap((block) => (block.kind === "rows" ? block.rows : []));
   const tables = pages.flat().flatMap((block) => (block.kind === "each" ? [block] : []));
   const keys = new Map(set.questionPages.flatMap(({ questions }) => questions.map(({ formName, columns }) => [formName, columns.find(({ key }) => key)?.formName ?? null] as const)));
