@@ -71,6 +71,13 @@ function appScreen(core: ReturnType<typeof specCore>, model = pathModel, text = 
     toggle: async (index) => void fireEvent.click(at("input", index)),
     fillAt: async (index, value) => void fireEvent.change(at("input", index), { target: { value } }),
     writeAt: async (index, value) => void fireEvent.change(at("textarea", index), { target: { value } }),
+    retype: async (index, value) => {
+      const cell = at('[data-column="value"]', index);
+      fireEvent.doubleClick(cell);
+      const box = cell.querySelector("input")!;
+      fireEvent.change(box, { target: { value } });
+      fireEvent.keyDown(box, { key: "Enter" });
+    },
     fill: async (label, value) => void fireEvent.change(page.getAllByLabelText(label)[0]!, { target: { value } }),
     has: async (label) => page.queryAllByLabelText(label).length > 0,
     attach: async (label) => void fireEvent.change(await page.findByLabelText(label), { target: { files: [new File([text], "Kennel scheme.md")] } }),
@@ -545,6 +552,51 @@ it("agrees to the words that a price leaves over, and refers an option that the 
   expect(notes.records).toMatchObject({ ratings: 1 });
 }, 90_000);
 
+// Two bands of the sum insured, and no word about what the rate of a band is on.
+const BANDED = RATED_SPEC.replace("| Roof | Rate |", "| Sum insured | Rate |").replace("| Tile | £0.85 |\n| Thatch | £2.40 |\n| Flat | Refer |", "| Up to £200,000 | £2.00 |\n| £200,001 to £900,000 | £1.00 |\n| Over £900,000 | Refer |");
+const bandedModel: typeof pathModel = async (url, init) => {
+  const body = JSON.parse(String(init.body)) as ActBody & { units: { id: string; text: string }[] };
+  if (body.task !== "build-ratings") return pathModel(url, init);
+  // The fake reply looks for the rows of the roofs.
+  const rows = ["| Up to", "| £200,001", "| Over"].map((start) => body.units.find(({ text }) => text.startsWith(start))!.id);
+  const roofs = ["| Tile", "| Thatch", "| Flat"].map((text, at) => ({ id: rows[at]!, text }));
+  const given = (await (await pathModel(url, { ...init, body: JSON.stringify({ ...body, units: [...body.units, ...roofs] }) })).json()) as { reply: { items: { label: string; factors: unknown[]; cells: Record<string, unknown>[] }[] } };
+  const item = given.reply.items.find(({ label }) => label === "Buildings rate")!;
+  item.factors = [{ question: "MP_BuildingsSI", fact: "The sum insured" }];
+  const bands = [["Low", "2.00", null, "200000"], ["Middle", "1.00", "200001", "900000"], ["High", null, "900000.01", null]] as const;
+  bands.forEach(([label, value, from, to], at) => Object.assign(item.cells[at]!, { label, value, when: [{ answers: null, from, to }] }));
+  return json(200, given);
+};
+
+it.each(["careful", "first"] as const)("refers each band when the text does not say what its rate is on, with the policy %s", async (policy) => {
+  const core = specCore();
+  const { own, saved } = deps(core, appScreen(core, bandedModel, BANDED), { policy });
+  const report = await runSteps(stepsOf({ hasRatings: true, policy }), own);
+  expect(report.steps.find(({ ok }) => !ok)).toBeUndefined();
+  const making = report.steps.find((one) => one.step === "make the rating")!.notes;
+  const bands = (making.choices as { decision: string; choice: string }[]).filter(({ decision }) => decision.includes("only for the part in the band?"));
+  // The first choice keeps the question with the two prices. The second one closes the question when no band has a rate.
+  expect(bands).toEqual([
+    expect.objectContaining({ decision: expect.stringMatching(/For a sum of £300,000, the full sum gives £300\.00, and the parts give £500\.00\./), choice: expect.stringMatching(/^Refer each band/) }),
+    expect.objectContaining({ choice: expect.stringMatching(/^Close the question with "Use the full sum"/) }),
+  ]);
+  const overview = saved.get("overview.txt")!;
+  expect(overview).toMatch(/WHAT WAS LEFT OUT[^]+the full sum gives £300\.00, and the parts give £500\.00\.[^]+WHAT IS OPEN/);
+  expect(overview).toMatch(/THE PRICES OF THE EXAMPLE CASES\n  A normal case refers\. .+\n  One property, Buildings only: Refers, no price\./);
+  expect(making["covers with no price"]).toEqual([expect.stringMatching(/^Buildings: /)]);
+  // No band has a rate in the rating that goes to SchemeServe.
+  const sent = JSON.stringify(core.posts.filter(({ path }) => /rating/i.test(path)));
+  expect(notesOf(report).records).toMatchObject({ ratings: 1 });
+  expect(sent).not.toMatch(/200001|900000/);
+}, 90_000);
+
+it("lists the price of each example case, and says that a normal case has a price", async () => {
+  const core = specCore();
+  const { own, saved } = deps(core, appScreen(core, pathModel, RATED_SPEC));
+  expect((await runSteps(STEPS, own)).ok).toBe(true);
+  expect(saved.get("overview.txt")!).toMatch(/THE PRICES OF THE EXAMPLE CASES\n  A normal case does not refer because of its price\. .+\n  One property, Buildings only: £\d+\.\d\d\. Premium £/);
+}, 90_000);
+
 it("imports with no ratings when the run asks for it", async () => {
   const core = specCore();
   const report = await runSteps(stepsOf({ hasRatings: false }), deps(core, appScreen(core, pathModel, RATED_SPEC)).own);
@@ -840,7 +892,11 @@ const listNames = (path: string) => [...sourceOf(path).matchAll(/<select\b[^>]*?
 
 it("knows each button of the decisions, so a new one needs a look at the policy", () => {
   // The answers have a test of their own above and below. The other ones take back an answer, or start a reading.
-  expect(buttonTexts("ui/build/RatingDecisions.tsx")).toEqual(["Ask again", "Go to {label}", "Go to {label}", "Go to {label}", "Go to {one.label}", "Keep {own}", "Put {label} back", "Use {now}", "{RATING_TEXT.removeChange}", "{RATING_TEXT.useIpt}", "{agreeText({ does }, itemOf(item)?.basis)}"]);
+  expect(buttonTexts("ui/build/RatingDecisions.tsx")).toEqual(["Ask again", "Go to {label}", "Go to {label}", "Go to {label}", "Go to {one.label}", "Keep {own}", "Put {label} back", "Use {now}", "{RATING_TEXT.removeChange}", "{RATING_TEXT.useIpt}", "{RATING_TEXT.usePart}", "{agreeText({ does }, itemOf(item)?.basis)}", "{does}"]);
+  // The policy knows the question about the bands by these two names, and it answers it with no rate in the bands.
+  expect(RATING_TEXT.usePart).toBe("Use the part in each band");
+  expect(sourceOf("domain/build/ratings/slices.ts")).toContain('does: "Use the full sum"');
+  expect([RATING_TEXT.noRate, RATING_TEXT.prices]).toEqual(["Options and numbers that the table does not give", "Example prices"]);
   // {text} is a choice of GROUP_TEXT.choices, the question for an amount, or the level of all the rules.
   expect(buttonTexts("ui/build/RulesReviewGroups.tsx")).toEqual(["{GROUP_TEXT.askFactsAgain}", '{GROUP_TEXT.choices["add-question"]("missing-question", new Set(own.flatMap(({ unitIds }) => unitIds)).size, rows.length)}', "{text}", "{text}", "{text}"]);
   expect(Object.keys(GROUP_TEXT).filter((name) => name.startsWith("set"))).toEqual(["setQuestion", "setLevel"]);

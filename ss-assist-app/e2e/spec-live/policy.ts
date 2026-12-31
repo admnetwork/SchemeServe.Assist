@@ -13,6 +13,10 @@ import type { PageButton, PageDecision, PageMapping, PageRule, PageSuggestion } 
 //   gives the price of a cover is never left out, so the run then stops at the rating (steps.ts).
 // - Words of the specification that a price does not use get the answer to use the price without them. run.json and overview.txt have each
 //   quote, so a person can check them.
+// - The page asks what the rate of a band is on only when the text does not say it. The two answers give two prices, so the run chooses none
+//   of them. It types "Refer" in each band, so a case with that rate refers. The page then still asks, and the run presses one answer, which
+//   changes no price. To leave out the table is no way: the cover then has no rate, and the page blocks the import. overview.txt has the
+//   question with its two example prices under "What was left out".
 // - An option that a rate table does not name keeps the default, which refers the case. overview.txt has each one.
 // - A cover with no price and a cell that refers keep the default of Assist, which refers the case.
 // - When two or more questions can give the amount of a rule, the one that asks for an estimate or for the coming period gives it. With no such
@@ -51,7 +55,7 @@ export type WrittenByRun = { from: string; question: string; textAt: number; typ
 export type TestWording = { identifier: string; fields: { at: number; value: string }[]; textAt: number };
 // opens: the press only opens a part of the page, so it is no choice. adds: the press starts a reading.
 // losesPart: the rule is built, and it tests one limit on each answer alone.
-export type Move = { decision: PageDecision; words: string; opens?: true; adds?: true; losesPart?: true; choose?: { at: number; value: string }; wording?: TestWording; write?: WrittenByRun; entries?: string[]; press?: { index: number; name: string } };
+export type Move = { decision: PageDecision; words: string; opens?: true; adds?: true; retype?: { at: number[]; value: string }; losesPart?: true; choose?: { at: number; value: string }; wording?: TestWording; write?: WrittenByRun; entries?: string[]; press?: { index: number; name: string } };
 
 export const TEST_WORDING = "TEST WORDING of the start-to-end run. Not an insurance wording.";
 const NO_WORDING_GROUP = "no-wording";
@@ -228,11 +232,21 @@ function moveFor(decision: PageDecision, policy: PolicyName, memory: Memory): Mo
   return { ...move, losesPart: true, entries: [`${decision.rules?.[0]?.name ?? decision.text} <- ${decision.quotes ?? ""}`] };
 }
 
+// A question about bands with no table on the page gets no answer, so the run stops.
+function bandsMove(decision: PageDecision): Move | undefined {
+  const values = decision.bands ?? [];
+  const at = values.filter(({ text }) => text !== "Refer").map((one) => one.at);
+  if (at.length > 0) return { decision, words: "Refer each band, because the text does not say what its rate is on", losesPart: true, retype: { at, value: "Refer" } };
+  const [first] = values.length === 0 ? [] : answersOf(decision.buttons);
+  return first && { ...pressOf(decision, first)!, words: `Close the question with "${first.name}", which changes no price, because each band refers` };
+}
+
 function answerFor(decision: PageDecision, policy: PolicyName, memory: Memory): Move | undefined {
   const { kind, list } = decision;
   const each = decision.buttons.find(({ name, isToggle, isOpen, isOff }) => isToggle && !isOpen && !isOff && name.startsWith("Decide each rule"));
   const amount = amountMove(decision, () => each && { ...pressOf(decision, each)!, opens: true });
   if (amount !== undefined) return amount === "wait" ? undefined : amount;
+  if (decision.bands !== undefined) return bandsMove(decision);
   const careful = policy === "careful" ? carefulMove(decision, memory) : undefined;
   if (careful === "wait") return undefined;
   if (careful !== undefined) return careful;

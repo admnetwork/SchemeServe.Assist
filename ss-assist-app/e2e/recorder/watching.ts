@@ -4,10 +4,11 @@ import { errorText } from "./errorText";
 
 // The binding of the watch mode, for the start-to-end run on the real model (e2e/spec-live). It gives the stream of the model to the
 // adapter at once, part by part, as in production. The record binding does that too, but it gives no sign of a call that runs, no time,
-// usage, or effort, and it keeps no reply that broke. It also cannot mix saved replies with the model. This one posts the start, a sign, and the end of each call to the collector on 127.0.0.1, with counts only.
-// Before the end it posts the request and the reply, so that the results folder has them for a replay. It never has a header or a token.
-// When the collector does not answer the start, no model call goes out. A collector that has the replies of an earlier run says so in its
-// answer. The binding then asks it for the reply of the same request, and the model gets only a request that has none.
+// usage, or effort, and it keeps no reply that broke. It also cannot mix saved replies with the model. This one posts the start, a sign,
+// and the end of each call to the collector on 127.0.0.1, with counts only. Before the end it posts the request and the reply, so that the
+// results folder has them for a replay. It never has a header or a token. When the collector does not answer the start, no model call goes
+// out. A collector that has the replies of an earlier run says so in its answer. The binding then asks it for the reply of the same
+// request, and the model gets only a request that has none.
 //
 // The adapter cancels the stream at [DONE], and the page then closes its request. The platform stops each open fetch of a request that ended,
 // so an end that goes out after [DONE] is lost. So the end goes out before the part with [DONE], and hold keeps the request open for each other end.

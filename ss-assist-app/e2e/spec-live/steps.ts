@@ -18,6 +18,8 @@ export type Screen = {
   fillAt(at: number, value: string): Promise<void>;
   // The same for a text of more than one line.
   writeAt(at: number, value: string): Promise<void>;
+  // The same for a value in a table of the rating, by its place among the values.
+  retype(at: number, value: string): Promise<void>;
   fill(label: string, value: string): Promise<void>;
   has(label: string): Promise<boolean>;
   attach(label: string, path: string): Promise<void>;
@@ -100,6 +102,7 @@ export const LEFT_OUT = "left out";
 export const TEST_WORDINGS = "endorsements with a test wording";
 // The note of the options that a rate table does not name. Each one refers by default, and the run changes none.
 export const NO_RATE_OPTIONS = "options that the table does not name";
+export const EXAMPLES = "prices of the example cases";
 const pointsOf = (place: string, texts: readonly string[]) => texts.map((text) => ({ place, text }));
 
 const count = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].reduce((sum, match) => sum + Number(match[1]), 0);
@@ -206,7 +209,7 @@ const readRules: Step = {
   },
 };
 
-async function makeMove(context: StepContext, { decision, choose, wording, write, press: button, adds }: Move): Promise<void> {
+async function makeMove(context: StepContext, { decision, choose, wording, write, retype, press: button, adds }: Move): Promise<void> {
   const { screen, pause, memory } = context;
   if (write !== undefined) {
     memory.written.push({ from: write.from, question: write.question });
@@ -229,6 +232,7 @@ async function makeMove(context: StepContext, { decision, choose, wording, write
     await screen.writeAt(wording.textAt, TEST_WORDING);
     if (!memory.wordings.includes(wording.identifier)) memory.wordings.push(wording.identifier);
   }
+  for (const at of retype?.at ?? []) await screen.retype(at, retype!.value);
   if (button !== undefined) await screen.press(button);
   if (adds !== true && write === undefined) return;
   if (adds === true) {
@@ -349,6 +353,17 @@ async function leaveOutRating(context: StepContext, isTry = false): Promise<stri
   return own;
 }
 
+// The first example has the best answer to each question, so it is the normal case. The rules of the specification are not in it.
+export function exampleLines(examples: PageState["examples"], noPrice: readonly string[]): string[] {
+  const [normal] = examples;
+  if (normal === undefined) return [];
+  const always = noPrice.filter((line) => line.includes("Each case of this scheme refers"));
+  const refers = always.length > 0 || [normal.price, ...normal.notes].some((text) => text.startsWith("Refers"));
+  const isKnown = /\d/.test(normal.price) || normal.price.startsWith("No price.");
+  const answer = refers ? "A normal case refers." : isKnown ? "A normal case does not refer because of its price." : "It is not known if a normal case refers, because the page has no price for it.";
+  return [`${answer} The normal case is "${normal.name}". A rule of the specification can also refer it.`, ...always, ...examples.map(({ name, price, notes }) => `${name}: ${[price, ...notes].map((text) => text.replace(/\.$/, "")).join(". ")}.`)];
+}
+
 const makeRatings: Step = {
   name: "make the rating",
   run: async (context) => {
@@ -361,7 +376,8 @@ const makeRatings: Step = {
     await finish(context, { ...RATES_JOB, isDone: ({ text }) => RATES_READ.test(text), canBePart: true });
     const moves = await makeAll(context, ({ ratings }) => ratings, async () => false);
     state = await context.screen.read();
-    const { ratings, noPrice, notInRating, referCells, noRateOptions } = state;
+    const { ratings, noPrice, notInRating, referCells, noRateOptions, examples } = state;
+    context.note(EXAMPLES, exampleLines(examples, noPrice));
     context.note("cells that refer", referCells);
     context.note(NO_RATE_OPTIONS, noRateOptions);
     context.note("covers with no price", noPrice);
