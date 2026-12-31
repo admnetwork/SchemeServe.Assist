@@ -94,13 +94,14 @@ The test is a correct build of the test specification. The two documents have 63
 
 | State | Items |
 |---|---|
-| Built, and the match is certain | 35 |
-| Built, and the person must check the match | 16 |
-| Needs a decision | 10 |
+| Built, and the match is certain | 53 |
+| Built, and the person must check the match | 0 |
+| Needs a decision | 8 |
 | Not built | 2 |
 
-The saved build of the same specification has one match less to check, 15.
-Of the 10, three have no match. The other seven need the wording of a person.
+The build of the first live run has the same counts. Before, it had 16 matches to check.
+Of the 8, one has no match: "Material disclosures". The other seven need the wording of a person.
+`certain.ts` has the rules for a match that is certain. Each rule accepts a small number of question forms or answer types. Another form stays a match to check.
 
 Limits of the match in code:
 

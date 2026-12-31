@@ -102,7 +102,7 @@ The table is our reading of the code of the engine. No form is proved on dev unt
 | A condition on a row | `style="display:##IF([X_Value]='','none','')##"` on the element |
 | Premium of this record | `##[TotalPremiumNet_Result].ToString("C2")##`, and the same for `IPT`, `PolicyFee`, and `TotalPremium`. The commission is `£[TotalCommission_1]`. `[TotalPremium]` and `[Commission]` give the whole policy. |
 | Endorsements | `[Underwriting.Memorandum.Policy]` for the policy. `[Underwriting.Memorandum.MP]` in the block for one property. |
-| Insurer and broker | `[InsurerFullName]`, `##[Agent.Name]##`, `##[Agent.AccountRef]##` |
+| Insurer and broker account | `[InsurerFullName]`, `##[Agent.Name]##`, `##[Agent.AccountRef]##`. When a question asks for the broker name or the broker reference, the documents print the answer, and the fact of the account is off. |
 | Policy | `[PolicyReference]`, `[SchemeName]`, `[ExpiryDate]`, `[CurrentDate]`, `##[Record.Type]##`, `##[Record.Status]##` |
 | Start of the term | `##[Policy.InceptionDate].ToString("dd MMMM yyyy")##`. `[InceptionDate]` is the date of the record, so on an adjustment it is the date of the change. |
 
@@ -141,7 +141,7 @@ Code writes both documents. It uses one standard layout for each, with the house
 | Schedule: covers | Code, from the cover questions that the listed items name |
 | Schedule: limits and special excesses | A person writes them. The specification names them and gives no values. |
 | Standard excesses | Code. It copies the table of the specification as static text. |
-| A listed item that code cannot match, such as "Unoccupancy status" | The person picks the question from a list in the review. Code puts the likely questions first. |
+| A listed item that code cannot match, such as "Material disclosures" | The person picks the question from a list in the review. Code puts the likely questions first. |
 | Notices and legal text | The specification or a person. The model never writes it. |
 
 Code leaves out the calculation pages, questions that never show, helper columns, and questions with `excludeOnDocuments`.
@@ -267,4 +267,4 @@ Nic gave this rule on 2026-12-31: Assist uses a sensible default, and the person
 
 4. The Statement of Fact has no referral notes by default, because the client gets this document and the notes are internal. A switch in the layout data puts them in. Assist lists the item as not built, with the reason "off", until a person switches it on.
 5. The Policy Schedule has no commission by default, for the same reason. The specification asks for it "if shown". The manager decided this on 2026-12-31. The review has a switch.
-6. Task 5 makes no model call (the manager, 2026-12-31). In the test specification, code finds no match for 3 of the 63 items, and that does not justify a call. The person picks the question from a list in the review, and code puts the likely ones first. Look at this again when a second specification has many items with no match.
+6. Task 5 makes no model call (the manager, 2026-12-31). In the test specification, code finds no match for 1 of the 63 items, and that does not justify a call. The person picks the question from a list in the review, and code puts the likely ones first. Look at this again when a second specification has many items with no match.
