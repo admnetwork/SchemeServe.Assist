@@ -1,0 +1,106 @@
+import { plainText } from "../../change/system-id-references";
+import { parseControlType } from "../../question-set/control-types";
+import { isCorePage } from "../../question-set/core-page";
+import { HIDDEN_TRIGGER_VALUE } from "../../question-set/row-facts";
+import type { Question, QuestionPage, QuestionSet, TableColumn } from "../../question-set/types";
+import { neverShows } from "../fixed-pages";
+import type { Block, DocumentLayout, Row, Section } from "./layout";
+import { answerToken, type AnswerField, type TokenRefusal } from "./tokens";
+
+// The Statement of Fact of a question set: a section for each page, and a row for each question. Code makes all of it.
+
+// - schemeserve-page: a page that SchemeServe makes, such as the calculations.
+// - never-shows: no person ever sees the question.
+// - excluded: the question set keeps it out of documents.
+export type LeftOutReason = TokenRefusal | "schemeserve-page" | "never-shows" | "excluded";
+// name is "<table>_<column>" for a column.
+export type LeftOutQuestion = { name: string; table: string | null; page: string; reason: LeftOutReason };
+export type StatementOfFact = { layout: DocumentLayout; leftOut: LeftOutQuestion[] };
+// reliance is the wording that a person gave.
+export type StatementTexts = { reliance?: string };
+
+const CASE_ROWS: readonly Row[] = [
+  { label: "Scheme", value: { kind: "case", item: "scheme" } },
+  { label: "Reference", value: { kind: "case", item: "reference" } },
+  { label: "Broker", value: { kind: "case", item: "broker" } },
+  { label: "Broker reference", value: { kind: "case", item: "broker-reference" } },
+  { label: "Cover starts", value: { kind: "case", item: "start" } },
+  { label: "Cover ends", value: { kind: "case", item: "end" } },
+  { label: "Date of this document", value: { kind: "case", item: "today" } },
+];
+const RELIANCE_SUBJECT = "The insurer relies on this information, and incorrect or incomplete information can affect the cover.";
+
+type Shown = { showOnFirstPremiumQuote: boolean; showOnMtaQuote: boolean; showOnRenewalQuote: boolean };
+const isOff = (item: Shown) => !item.showOnFirstPremiumQuote && !item.showOnMtaQuote && !item.showOnRenewalQuote;
+const labelOf = (text: string | null | undefined, name: string) => plainText(text ?? "").replace(/\s+/g, " ").trim() || name;
+
+function pageReason(set: QuestionSet, page: QuestionPage): LeftOutReason | null {
+  if (isCorePage(page)) return "schemeserve-page";
+  const own = set.pageTriggers.filter(({ pageName }) => pageName === page.questionPageId);
+  return isOff(page) || own.some(neverShows) ? "never-shows" : null;
+}
+
+function pageSection(set: QuestionSet, page: QuestionPage): { section: Section; leftOut: LeftOutQuestion[] } {
+  const title = labelOf(page.pageTitle, page.questionPageId ?? "");
+  const leftOut: LeftOutQuestion[] = [];
+  const blocks: Block[] = [];
+  const whole = pageReason(set, page);
+  const hidden = new Set(page.questionTriggers.filter(({ rules }) => rules.some(({ testValue }) => testValue === HIDDEN_TRIGGER_VALUE)).map(({ targetQuestion }) => targetQuestion));
+
+  const fullName = (table: string | null, name: string) => (table === null ? name : `${table}_${name}`);
+  const leave = (table: string | null, name: string, reason: LeftOutReason) => leftOut.push({ name: fullName(table, name), table, page: title, reason });
+  const reasonOf = (item: Question | TableColumn, name: string): LeftOutReason | null => {
+    if (whole !== null) return whole;
+    if (isOff(item) || hidden.has(name)) return "never-shows";
+    // Core declares the setting on a column. A question can have it in the file of an older scheme.
+    return "excludeOnDocuments" in item && item.excludeOnDocuments === true ? "excluded" : null;
+  };
+  // The row of a question or a column, or null when it is left out.
+  const rowOf = (table: string | null, item: Question | TableColumn): Row | null => {
+    const name = item.formName ?? "";
+    const reason = reasonOf(item, fullName(table, name));
+    const controlType = parseControlType(item.controlType);
+    const field: AnswerField | null = controlType === null ? null : { table, name, controlType };
+    const token = field === null ? null : answerToken(field);
+    if (reason === null && field !== null && token?.ok) return { label: labelOf(item.text, name), value: { kind: "answer", ...field } };
+    leave(table, name, reason ?? (token === null || token.ok ? "type" : token.reason));
+    return null;
+  };
+
+  for (const question of page.questions) {
+    const name = question.formName ?? "";
+    const type = parseControlType(question.controlType);
+    if (type !== "MultiPage" && type !== "TableControl") {
+      const row = rowOf(null, question);
+      const last = blocks.at(-1);
+      if (row === null) continue;
+      if (last?.kind === "rows") last.rows.push(row);
+      else blocks.push({ kind: "rows", rows: [row] });
+      continue;
+    }
+    // A table that is out takes all of its columns with it.
+    const out = reasonOf(question, name);
+    if (out !== null) question.columns.forEach((column) => leave(name, column.formName ?? "", out));
+    else if (type === "MultiPage") {
+      const rows = question.columns.flatMap((column) => rowOf(name, column) ?? []);
+      if (rows.length > 0) blocks.push({ kind: "each", table: name, heading: labelOf(question.text, name), rows });
+    } else {
+      // SchemeServe prints each column that is not excluded, also one that never shows.
+      const excluded = question.columns.filter(({ excludeOnDocuments }) => excludeOnDocuments === true);
+      excluded.forEach((column) => leave(name, column.formName ?? "", "excluded"));
+      if (excluded.length < question.columns.length) blocks.push({ kind: "table", name });
+    }
+  }
+  return { section: { heading: title, blocks }, leftOut };
+}
+
+export function statementOfFact(set: QuestionSet, { reliance }: StatementTexts = {}): StatementOfFact {
+  const pages = set.questionPages.map((page) => pageSection(set, page));
+  const notice: Block = { kind: "text", text: reliance ?? RELIANCE_SUBJECT, needsWording: reliance === undefined };
+  const sections: Section[] = [
+    { heading: "Policy and broker", blocks: [{ kind: "rows", rows: [...CASE_ROWS] }] },
+    ...pages.map(({ section }) => section).filter(({ blocks }) => blocks.length > 0),
+    { heading: "Important", blocks: [notice] },
+  ];
+  return { layout: { title: "Statement of Fact", sections }, leftOut: pages.flatMap((page) => page.leftOut) };
+}

@@ -1,0 +1,45 @@
+import type { Block, DocumentLayout, Row, RowValue } from "./layout";
+import { answerToken, caseToken, eachRow, escapeText, rowNumber, showUnless, wholeTable } from "./tokens";
+
+// The file of a document template: a QSD file, which is HTML text with tokens. It is a part of a page. SchemeServe adds the page and its
+// style sheet (HtmlWrapper.cs in SchemeServe.HtmlToPdfApi). Each style is on its element, as in the templates of real schemes.
+
+// The mark of a notice that has no wording. It prints in the document, so that nobody sends the document by mistake.
+export const WORDING_NEEDED = "Wording needed";
+
+const FONT = "font-family:Arial,sans-serif";
+const CELL = "border:1px solid #cccccc;padding:4px;vertical-align:top;font-size:9pt";
+
+function valueToken(value: RowValue): { print: string; emptyWhen: string | null } {
+  if (value.kind === "case") return { print: caseToken(value.item), emptyWhen: null };
+  const token = answerToken(value);
+  // The code that makes the layout leaves out each question with no token.
+  if (!token.ok) throw new Error("The layout holds a question that no document can print.");
+  return token;
+}
+
+function rowHtml({ label, value }: Row): string {
+  const { print, emptyWhen } = valueToken(value);
+  const hide = emptyWhen === null ? "" : `;${showUnless(emptyWhen)}`;
+  return `<tr style="page-break-inside:avoid${hide}"><td style="${CELL};width:45%">${escapeText(label)}</td><td style="${CELL}">${print}</td></tr>`;
+}
+
+const tableHtml = (rows: readonly Row[]) => ['<table style="width:100%;border-collapse:collapse">', ...rows.map(rowHtml), "</table>"].join("\n");
+
+function blockHtml(block: Block): string {
+  switch (block.kind) {
+    case "rows":
+      return tableHtml(block.rows);
+    case "each":
+      return eachRow(block.table, `<h3 style="font-size:10pt">${escapeText(block.heading)} ${rowNumber(block.table)}</h3>\n${tableHtml(block.rows)}`);
+    case "table":
+      return wholeTable(block.name);
+    case "text":
+      return `<p style="font-size:9pt">${block.needsWording ? `<strong>${WORDING_NEEDED}: ${escapeText(block.text)}</strong>` : escapeText(block.text)}</p>`;
+  }
+}
+
+export function writeDocument({ title, sections }: DocumentLayout): string {
+  const parts = sections.flatMap(({ heading, blocks }) => [`<h2 style="font-size:12pt">${escapeText(heading)}</h2>`, ...blocks.map(blockHtml)]);
+  return [`<div style="${FONT}">`, `<h1 style="font-size:16pt">${escapeText(title)}</h1>`, ...parts, "</div>", ""].join("\n");
+}

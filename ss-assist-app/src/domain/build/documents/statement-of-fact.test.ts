@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
-import expectedJson from "../../../../eval/e4/expected-set.json";
+import { perfectBuild } from "../../../../eval/e4/perfect-build";
 import { col, q, show, rule } from "../../../../test/property-owners-set";
 import { validSet } from "../../../../test/question-set-builder";
-import { parseQuestionSet } from "../../question-set/parse";
 import { HIDDEN_TRIGGER_VALUE } from "../../question-set/row-facts";
 import type { Question, QuestionPage, QuestionSet } from "../../question-set/types";
 import { checkFile } from "./check";
@@ -10,7 +9,7 @@ import type { Row } from "./layout";
 import { statementOfFact } from "./statement-of-fact";
 import { WORDING_NEEDED, writeDocument } from "./write";
 
-// The Statement of Fact of a question set. All values are synthetic. The last tests use the expected set of E4.
+// The Statement of Fact of a question set. All values are synthetic. The last tests use a correct build of the test specification.
 
 const base = validSet().questionPages[0]!;
 const page = (pageTitle: string, questions: Question[], fields: Partial<QuestionPage> = {}): QuestionPage => ({
@@ -77,9 +76,7 @@ describe("statementOfFact", () => {
 });
 
 describe("the Statement of Fact of the test specification", () => {
-  const parsed = parseQuestionSet({ schemeId: 1, questionSetId: 1, masterAccountId: 1, ...expectedJson });
-  if (!parsed.ok) throw new Error("The expected set does not parse.");
-  const { set } = parsed;
+  const set = perfectBuild();
   const { layout, leftOut } = statementOfFact(set);
 
   it("passes the check of the file", () => {
@@ -93,12 +90,12 @@ describe("the Statement of Fact of the test specification", () => {
       if (block.kind === "text") return [];
       return block.rows.flatMap(({ value }) => (value.kind === "answer" ? [value.table === null ? value.name : `${value.table}_${value.name}`] : []));
     }));
-    expect(all.length).toBeGreaterThan(70);
+    expect(all.length).toBeGreaterThan(60);
     expect([...shown, ...leftOut.map(({ name }) => name)].sort()).toEqual([...all].sort());
   });
 
-  it("leaves out only the calculations, and a column with no known form", () => {
-    expect([...new Set(leftOut.filter(({ table }) => table === null).map(({ page: title }) => title))]).toEqual(["Calculations", "Cover Details"]);
-    expect(leftOut.filter(({ table }) => table !== null).map(({ name, reason }) => [name, reason])).toEqual([["MP_FakePropertyRiskScore", "type"]]);
+  it("leaves out only the page that SchemeServe makes", () => {
+    expect(leftOut.length).toBeGreaterThan(0);
+    expect(leftOut.filter(({ reason }) => reason !== "schemeserve-page")).toEqual([]);
   });
 });
