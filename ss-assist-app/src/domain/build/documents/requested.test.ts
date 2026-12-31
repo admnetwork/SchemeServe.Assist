@@ -193,6 +193,16 @@ describe("a requested item of another specification", () => {
     }
   });
 
+  it("gives an item to each sentence, so that the wording of one does not answer the others", () => {
+    expect(read(SPECS["a paragraph"]!).states.map(({ kind, state }) => [kind, state])).toEqual([["part", "needs-decision"], ["reliance", "needs-decision"], ["part", "needs-decision"]]);
+  });
+
+  it("names a table of excesses that is outside the sections of the schedule", () => {
+    const { mentions: outside, items: own } = read(`# 11. Policy Schedule\n\n- Net premium\n\n# 12. Standard amounts\n\n${table("Cover | Standard excess", "Fire | GBP 250")}`);
+    expect(own.map(({ text }) => text)).toEqual(["Net premium"]);
+    expect(outside.map(({ cells }) => cells)).toEqual([["Fire", "GBP 250"]]);
+  });
+
   it("gives an item to each document of one row or one title", () => {
     const documents = (text: string) => read(text).items.map(({ document, kind }) => [document, kind]);
     expect(documents(`# 9. Outputs\n\n${table("Document | When", "Statement of Fact and Policy Schedule | On cover")}`)).toEqual([["statement", "production"], ["schedule", "production"]]);
@@ -236,7 +246,7 @@ describe("a requested item of another specification", () => {
   it("is not certain that a fact of another thing is the fact of this policy", () => {
     expect(brief(wanted("Previous insurance | Insurer, policy number, policy period")).map(([, state, , isCertain]) => [state, isCertain])).toEqual([["built", false], ["built", false], ["built", false]]);
     expect(brief(wanted("Policy heading | Insurer, policy number, policy period")).map(([, , , isCertain]) => isCertain)).toEqual([true, true, true]);
-    expect(brief(wanted("Lender details | Year built")).map(([, , , isCertain]) => isCertain)).toEqual([false]);
+    expect(brief(wanted("Lender details | Proposer name")).map(([, state, , isCertain]) => [state, isCertain])).toEqual([["built", false]]);
   });
 
   it("builds an item in part when one part is off", () => {
@@ -246,7 +256,7 @@ describe("a requested item of another specification", () => {
 
   it("is not certain of an item when one part is not certain", () => {
     expect(read("# 10. Statement of Fact\n\n- Year built and flood\n").states[0]).toMatchObject({ state: "built", isCertain: false });
-    expect(read("# 10. Statement of Fact\n\n- The declarations that we need\n").states[0]?.isCertain).not.toBe(true);
+    expect(read("# 10. Statement of Fact\n\n- Declarations\n").states[0]).toMatchObject({ state: "built", isCertain: false, by: ["The declarations"] });
   });
 
   it("is not certain of a page by some of its words", () => {

@@ -39,20 +39,24 @@ const BROKER_ROWS: readonly Row[] = [
   { label: "Broker reference", value: { kind: "case", item: "broker-reference" } },
 ];
 
-const CHOICES: readonly ControlType[] = ["YesNo", "YesNoDropDown", "Radio", "DropDown"];
+const CHOICES: readonly ControlType[] = ["YesNo", "YesNoDropDown", "Radio", "DropDown", "CheckBox"];
 const ADDRESSES: readonly ControlType[] = ["Address", "AddressNoPostCode"];
-const AMOUNT_OF_COVER = /\b(?:sums? insured|limit|indemnity)\b/i;
-const ASKS_FOR_COVER = /\bcover\b|\brequired\?\s*$/i;
+const AMOUNT_OF_COVER = /\b(?:sums? insured|indemnity)\b/i;
+const ASKS_FOR_COVER = /\bcover\b|\b(?:required|insured)\?\s*$|\b(?:want|need|require|include)\b/i;
+// A question about another policy or about the past is no cover of this policy.
+const OTHER_POLICY = /\b(?:refused?|declined?|cancell?ed|previous(?:ly)?|existing|current(?:ly)?|another|last|before|credit)\b/i;
 
 const typeOf = ({ value }: Row): ControlType | null => (value.kind === "answer" ? value.controlType : null);
 const isType = (row: Row, types: readonly ControlType[]) => types.some((type) => type === typeOf(row));
 
-// A declaration can name a cover too, such as "The sums insured are adequate". It is no cover.
+// A declaration can name a cover too, such as "The sums insured are adequate". It is no cover. This choice can be wrong, so the review shows
+// it, and the person can add or remove a question.
 function isCover(row: Row, covers: readonly string[]): boolean {
-  if (typeOf(row) === "Money") return AMOUNT_OF_COVER.test(row.label);
+  if (OTHER_POLICY.test(row.label)) return false;
+  const isListed = covers.some((cover) => hasWords(row.label, wordsOf(cover)));
+  if (typeOf(row) === "Money") return AMOUNT_OF_COVER.test(row.label) || (/\blimit\b/i.test(row.label) && (isListed || /\bcover\b/i.test(row.label)));
   if (!isType(row, CHOICES)) return false;
-  if (covers.length === 0) return /\brequired\?\s*$/i.test(row.label);
-  return ASKS_FOR_COVER.test(row.label) && covers.some((cover) => hasWords(row.label, wordsOf(cover)));
+  return covers.length === 0 ? /\brequired\?\s*$/i.test(row.label) : ASKS_FOR_COVER.test(row.label) && isListed;
 }
 
 // The name, the address, and the contact details of the client. An address counts only on the page of the client.
@@ -62,7 +66,10 @@ function insuredRows(rows: readonly Row[]): Row[] {
   return rows.filter((row) => isClient(row) || isType(row, [...ADDRESSES, "Standard.ContactName"]));
 }
 
-export function policySchedule(set: QuestionSet, { covers, excesses, hasSpecialExcesses, notices }: ScheduleNeeds): DocumentLayout {
+// empty has the heading of each section that the build cannot fill. For example, no question has the type of a client name.
+export type PolicySchedule = { layout: DocumentLayout; empty: string[] };
+
+export function policySchedule(set: QuestionSet, { covers, excesses, hasSpecialExcesses, notices }: ScheduleNeeds): PolicySchedule {
   const pages = set.questionPages.map((page) => pageSection(set, page).section.blocks);
   const rowsOf = (blocks: readonly Block[]) => blocks.flatMap((block) => (block.kind === "rows" ? block.rows : []));
   const tables = pages.flat().flatMap((block) => (block.kind === "each" ? [block] : []));
@@ -95,5 +102,8 @@ export function policySchedule(set: QuestionSet, { covers, excesses, hasSpecialE
     { heading: "Endorsements", blocks: [{ kind: "case" as const, item: "policy-endorsements" as const }, ...ownEndorsements] },
     { heading: "Important notices", blocks: notices.map(toWrite) },
   ];
-  return { title: "Policy Schedule", sections: sections.filter(({ blocks }) => blocks.length > 0) };
+  return {
+    layout: { title: "Policy Schedule", sections: sections.filter(({ blocks }) => blocks.length > 0) },
+    empty: sections.filter(({ blocks }) => blocks.length === 0).map(({ heading }) => heading),
+  };
 }
