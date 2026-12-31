@@ -225,20 +225,25 @@ The reply has a new field, `untestedKinds`. Code cannot see from the structure i
 | `process` | Texts about a step such as a renewal | Leave out |
 | `limits` | Pairs with a closed range inside a wider rule with the same action | Keep both rules of each pair |
 | `level` | Referrals with no authority level | Set one level |
+| `remark` | Declines and triggers with only a remark | Build all, or leave out |
+| `remark-referral` | Referrals with only a remark | No question. The person can change it |
 | `default` | Triggers that need only the acceptance of a declared answer | No question. The person can change it |
 
 - The default uses the row "Endorsements that say accepted" of the slice specification. That row names HMO, listed building, and building works. Code uses the default for each trigger with only the kind `acceptance`.
 - A rule with a missing question joins a group only through `suggestionIds`. With no link, it is a single question. A suggestion has one place in the specification, so the country rules have no link today.
 - A `doubt`, a text with no kind, and an item with `changed` or `missing` are single questions.
-- A `remark` makes no question. A wrong remark hides a decision, so the report of the rules run names each one.
+- A `remark` on a referral makes no question, because an underwriter sees each case. A wrong remark can hide a decision, so the report of the rules run names each one.
+- The kind `other-option` is for another option that could mean the same. A narrower rule with only this kind goes under its wider rule. The wider item then has the text and the question. A new text after an accept asks again.
 
 The interface for Task 8b, from `useRulesReview`:
 
-- `decisions.groups` has the open and the answered groups. Each has `kind`, `members`, `choices`, `isOpen`, and `suggestionId`.
-- A member has `itemIds`, `isOpen`, and `untested`. Always show the `untested` texts of `partly-tested`, because these rules can miss cases.
+- `decisions.groups` has the open and the answered groups. Each has `id`, `kind`, `members`, `choices`, `isOpen`, and `suggestionId`.
+- A member has `id`, `itemIds`, `isOpen`, `isOut`, `hasOwnLevel`, and `untested`. Each text of `untested` has `unitId`, `text`, and `kinds`. One text can have more than one kind, so mark it as a remark only when `remark` is its only kind. Always show the `untested` texts of `partly-tested`, because these rules can miss cases.
 - `decisions.singles` and `decisions.pairs` have the questions that no group has. `decisions.toMake` is the number of choices.
 - `chooseGroup(group, choice)` takes the group object that the view showed. The choice is one of `group.choices`. For `set-level`, give `{ level }`.
-- `chooseGroup` acts on the open members. When no member is open, it acts on all of them. `actsOn(group)` gives these members.
+- `chooseGroup` acts on the open members. When no member is open, a choice to build or to keep does not change a member that is out, unless all are out. A level then changes only the levels that came from the group. `actsOn(group, choice)` gives these members.
+- A pair with a side that has `changed` is in `pairs`, and not in `limits`.
+- `textId` of an item is the same for the items of one text with one action. Show them together. `rowsOf` has the tables whose rows the rule tests. Say that such a rule works for each row, and not for the full policy.
 - "One by one" is no choice. The view opens the group and uses the actions of Task 8a.
 - `addQuestion` also takes a list of item ids. So the person can select rules with no link and give them one question.
 - An item can be in two groups, for example `exception` and `level`.

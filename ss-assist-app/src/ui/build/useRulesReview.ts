@@ -97,7 +97,7 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
     (group: DecisionGroup, choice: GroupChoice) => {
       const { review } = latest.current;
       if (choice !== "add-question") return setState((old) => ({ ...old, choices: decideGroup(old.choices, latest.current.review, group, choice) }));
-      if (group.suggestionId !== null) addQuestion(stillSame(review, group).map(({ id }) => id), group.suggestionId);
+      if (group.suggestionId !== null) addQuestion(stillSame(review, group, choice).map(({ id }) => id), group.suggestionId);
     },
     [addQuestion],
   );
