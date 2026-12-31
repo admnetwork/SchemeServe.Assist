@@ -10,7 +10,7 @@ import type * as CompareModule from "../../domain/build/spec-compare";
 import type * as PartsModule from "../../domain/build/spec-not-checked";
 import { BuildPanel } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
-import { LONG_CALL_MS } from "./open-calls";
+import { LONG_CALL_MS } from "../../jobs/build/open-calls";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
 import { CORRECTION_TEXT } from "./SpecCorrection";
 import { SPEC_PLAN_TEXT, NotUsed } from "./SpecPlan";

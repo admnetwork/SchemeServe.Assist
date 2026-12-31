@@ -13,7 +13,7 @@
 //   may overlap, up to concurrency calls. E3 runs UNIT_PARALLEL_LIMIT calls at one time. The other sets run one.
 // - On a 429 it waits with backoff and tries again, up to maxRetries times. The line records each 429.
 // - E4 makes a call one more time when the adapter stopped it because the model gave no sign, as the browser does
-//   (src/ui/build/again-if-silent.ts). Each line has the times of the chunks: firstChunkMs and longestGapMs.
+//   (src/jobs/build/again-if-silent.ts). Each line has the times of the chunks: firstChunkMs and longestGapMs.
 // - Each set makes a call one more time when the eval Worker gives no byte (noAnswerTries). A call has one second try in total.
 // - It appends one JSON line for each result as the result arrives.
 // - Only a value or a bad-reply is a model result. rate-limited, unavailable, failed, and no-binding are setup or

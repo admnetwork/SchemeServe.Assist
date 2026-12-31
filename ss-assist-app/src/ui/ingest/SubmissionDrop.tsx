@@ -8,9 +8,6 @@ import { WorkingLine } from "../parts/WorkingLine";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import { useSubmissionDrop, type SubmissionDropInput } from "../../jobs/submission/useSubmissionDrop";
 
-// The build panel takes the words from here until its own split (slice 19 Task 15).
-export { CONVERT_REFUSAL } from "../../jobs/submission/drop-words";
-
 // The submission drop, artboard S01, with the build rules of design/README.md: the character limit, .txt and .md only
 // in phase 1, one submission at a time, and both conditions of a renewal. Phase 1 takes new business only.
 // The text goes to onSubmission and stays in React state. Nothing here logs or stores it.

@@ -3,7 +3,7 @@ import { mergeVisionPages, type VisionRead } from "../../domain/ingest/page-visi
 import { unreadBlock, type UnreadPage } from "../../domain/ingest/pdf-layout";
 import type { Submission } from "../../domain/ingest/submission";
 import { specSections } from "../../domain/build/spec-sections";
-import type { PageRead } from "../ingest/page-vision-run";
+import type { PageRead } from "../submission/page-vision-run";
 import { specChecklist } from "../../domain/build/spec-checklist";
 import { givenTexts } from "../../domain/build/spec-alone";
 import { joinPages, NO_PAGE_TEXT, pagesToRead, submissionOf, withDividers, type PagesToRead } from "./spec-pages";

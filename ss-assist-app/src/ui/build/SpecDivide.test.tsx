@@ -14,7 +14,7 @@ import { PHASE_TEXT } from "../../jobs/usage/model-progress";
 import { BuildPanel } from "./BuildPanel";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
 import { SPEC_PLAN_TEXT } from "./SpecPlan";
-import { SPEC_READ_TEXT } from "./spec-read";
+import { SPEC_READ_TEXT } from "../../jobs/build/spec-read";
 import { useSpecBuild, type SpecSource } from "./useSpecBuild";
 
 // The build of a long specification with no heading (slice 11 Task 35): the model first finds the sections. Synthetic values only.

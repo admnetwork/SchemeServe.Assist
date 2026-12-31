@@ -16,7 +16,7 @@ import type { ReportUnsent } from "../useUnsent";
 import { RATING_READ_TEXT, readFailureText } from "./rating-read-text";
 import { RatingDecisions } from "./RatingDecisions";
 import { Absent, RatingEditor, type RuleOfCell } from "./RatingEditor";
-import { useRatingRead } from "./useRatingRead";
+import { useRatingRead } from "../../jobs/build/useRatingRead";
 import { useSameContent } from "./useRulesReview";
 
 // The ratings of a specification build (slice 12 Part B Tasks 19 to 21): the calls that read the rates, the editor, and what the bundle gets.

@@ -3,7 +3,7 @@ import { FakeMarkdown, markdownReply } from "../../../test/convert-fixtures";
 import { specDocx, specDocxData, specMarkdown, specPdf, SPEC_TITLES } from "../../../test/spec-fixture";
 import { CONVERT_MAX_BYTES, CONVERT_MIME, SUBMISSION_MAX_CHARACTERS } from "../../domain/ingest/submission";
 import worker, { type Env } from "../../worker/index";
-import type { PdfJsLib } from "../ingest/pdf-text";
+import type { PdfJsLib } from "../submission/pdf-text";
 import { readSpecification, specKind } from "./spec-read";
 
 // Slice 11 Task 19: the browser turns a specification into text and sections. Plain text is read as is. A DOCX goes to

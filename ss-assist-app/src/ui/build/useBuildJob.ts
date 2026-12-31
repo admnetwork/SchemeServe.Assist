@@ -3,7 +3,7 @@ import type { FetchLike } from "../../client/auth";
 import type { JobOutcome } from "../../domain/usage/event";
 import type { JobContext } from "../../domain/usage/job-context";
 import type { Jobs } from "../../jobs/usage/job";
-import { specKind } from "./spec-read";
+import { specKind } from "../../jobs/build/spec-read";
 
 // The usage job of a specification build (slice 14 Task 13). It opens at the drop of the file, so that the conversion of
 // a DOCX is in it. It has the plan, each section, and each retry. It ends when a new file replaces the build or the panel

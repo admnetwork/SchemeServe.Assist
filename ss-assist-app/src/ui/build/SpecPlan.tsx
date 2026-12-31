@@ -15,7 +15,7 @@ import { Disclosure } from "./choice-parts";
 import { RATING_READ_TEXT } from "./rating-read-text";
 import { RULES_TEXT } from "./rules-review-text";
 import { SpecWords } from "./SpecWords";
-import { SPEC_READ_TEXT } from "./spec-read";
+import { SPEC_READ_TEXT } from "../../jobs/build/spec-read";
 import { PictureList, PictureNote } from "./SpecPictures";
 import type { SpecDivision, SpecSource } from "./useSpecBuild";
 

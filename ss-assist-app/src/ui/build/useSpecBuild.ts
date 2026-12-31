@@ -26,10 +26,10 @@ import { CALLS_IN_FLIGHT, planNeeds, runPool } from "../../domain/build/spec-sch
 import type { SpecSection } from "../../domain/build/spec-sections";
 import { runParts } from "../../domain/build/spec-suggest-parts";
 import type { QuestionSet } from "../../domain/question-set/types";
-import { againIfSilent } from "./again-if-silent";
-import { createOpenCalls, type OpenCalls } from "./open-calls";
-import { CALL_TEXT, correctionCall, listCall, planCall, sectionCall, sectionsCall, suggestCall, type ListResult } from "./spec-calls";
-import { SPEC_READ_TEXT, type SpecReadResult } from "./spec-read";
+import { againIfSilent } from "../../jobs/build/again-if-silent";
+import { createOpenCalls, type OpenCalls } from "../../jobs/build/open-calls";
+import { CALL_TEXT, correctionCall, listCall, planCall, sectionCall, sectionsCall, suggestCall, type ListResult } from "../../jobs/build/spec-calls";
+import { SPEC_READ_TEXT, type SpecReadResult } from "../../jobs/build/spec-read";
 
 // The state of a specification build (slice 11 Task 22): the call that finds the sections when the text has no heading (Task 35,
 // spec-divide.ts), the plan call, the Confirm of the plan, and one call for each
