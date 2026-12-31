@@ -238,11 +238,11 @@ A lookup is too large when its create body is over 25 MB (`LOOKUP_POST_MAX_BYTES
 
 Nic tried this on an imported scheme on 2026-12-31. The answer maker gave "Not valid" and "Outcome not reached".
 
-- [ ] A question with an email and a password gets a made-up email and a made-up password. The page, the document, and the model never get the password.
-- [ ] A rule that one plain answer stops, such as `Yes` to building works, does not stop a clean set.
-- [ ] A condition with a `TestValueHidden` value that is the same as its test value is evaluated. A different value is still not evaluated. Evidence: 62 of 62 uses in one real bundle have the same value.
-- [ ] The set avoids an answer that makes a rule impossible to evaluate, when another valid answer exists.
-- [ ] "What stopped it" groups the rules by reason, names each rule in words, and starts with what the person can do.
+- [x] A question with an email and a password gets a made-up email and a made-up password. The page, the document, and the model never get the password.
+- [x] A rule that one plain answer stops, such as `Yes` to building works, does not stop a clean set.
+- [x] A condition with a `TestValueHidden` value that is the same as its test value is evaluated. A different value is still not evaluated. Evidence: 62 of 62 uses in one real bundle have the same value.
+- [x] The set avoids an answer that makes a rule impossible to evaluate, when another valid answer exists.
+- [x] "What stopped it" groups the rules by reason, names each rule in words, and starts with what the person can do.
 - [ ] Nic makes one clean set for the imported scheme on dev.
 
 **Dependencies:** none. **Size:** L.

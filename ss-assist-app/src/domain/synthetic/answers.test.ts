@@ -61,7 +61,7 @@ describe("each question type", () => {
     "Client.ContactName": ["Q_Title", "Q_Firstname", "Q_Surname"],
     "Client.Phone": ["Q"],
     "Client.MobilePhone": ["Q"],
-    "Client.EmailAndPassword": { reason: "password" },
+    "Client.EmailAndPassword": ["Q_Email", "Q_ConfirmEmail", "Q_Password", "Q_ConfirmPassword"],
     "Client.Email": ["Q_Email", "Q_ConfirmEmail"],
     Address: ["Q_AddressLine1", "Q_TownCity", "Q_County", "Q_Postcode"],
     EmployersReferenceNumber: ["Q_taxOfficeNumber", "Q_employersReferenceNumber"],
@@ -107,6 +107,28 @@ describe("each question type", () => {
     const answers = record(run(one(q("Q", "Client.Email", { required: true }))));
     expect(answers.Q_ConfirmEmail).toBe(answers.Q_Email);
     expect(answers.Q_Email).toMatch(/@example\.com$/);
+  });
+
+  it("makes a password that differs for each seed, with its confirmation", () => {
+    const set = one(q("Q", "Client.EmailAndPassword", { required: true }));
+    const made = ["1", "2", "3", "4", "5", "6"].map((seed) => {
+      const result = run(set, { seed });
+      expect(result.verdict).toBe("valid");
+      const { Q_Password: password, Q_ConfirmPassword: copy, Q_Email: email } = record(result);
+      expect(password).toMatch(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[^A-Za-z0-9]).{8,}$/);
+      expect(copy).toBe(password);
+      expect(email).toMatch(/@example\.com$/);
+      return password;
+    });
+    expect(new Set(made).size).toBe(made.length);
+    expect(record(run(set, { seed: "1" })).Q_Password).toBe(made[0]);
+  });
+
+  it("obeys the limit and the validators of the password, and names a limit that is too short", () => {
+    const limited = (maxWordLength: number) => run(one(q("Q", "Client.EmailAndPassword", { required: true, maxWordLength })), { fixed: { Q_Email: "a@example.com" } });
+    expect(record(run(one(q("Q", "Client.EmailAndPassword", { required: true }), [rule("Q_Password", "REGEX", "String", "^.{9,11}$")]))).Q_Password).toHaveLength(10);
+    expect(record(limited(13)).Q_Password).toHaveLength(12);
+    expect(limited(7).unfilled).toEqual([expect.objectContaining({ name: "Q", reason: "validator" })]);
   });
 
   it("uses the default of a question that the person cannot change", () => {

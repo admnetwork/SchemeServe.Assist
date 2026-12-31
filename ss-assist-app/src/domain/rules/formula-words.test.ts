@@ -83,6 +83,10 @@ describe("conditionWords for a Formula condition", () => {
     expect(parts(result)).toEqual(["text:The result of ", "name:SynthNet", "text: is ", "text:the answer to ", "question:Trade"]);
   });
 
+  it("words the count of the rows of a table", () => {
+    expect(words("[SynthPremises_RowCount]>5")).toBe("The number of rows of “Premises” is over 5");
+  });
+
   it("gives null for a bare reference whose name is not a question of the Published set", () => {
     expect(words("[SynthUnknown]='Yes'")).toBeNull();
     expect(words("[SynthFlatRoof]='Yes' OR [SynthUnknown]='Yes'")).toBeNull();

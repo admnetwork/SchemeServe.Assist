@@ -207,7 +207,7 @@ Each rule of reading below has a source or is marked as an assumption. The Debug
 | Ties | Two rules with the same priority run by rule id. The view and the trace show no tie mark. The `TIES` reading records the assumption. | An underwriter observed on 2026-11-26 that rules run in the order that the admin "Editing Rules" screen shows. No Core source confirms the order by rule id. |
 | Conditions | A rule fires when every condition is true. | Core stores no AND or OR. One corpus screenshot shows AND. |
 | Formula condition | The formula in `FormulaOne` gives a value. The condition compares that value with `testValue` through the operator. | Query D1 shows the parameter shape. |
-| Get Answer | Compares the answer that `QuestionName` names with `testValue`. When `TestValueHidden` has a value, the condition is not evaluated. | Query D1. The purpose of `TestValueHidden` is not known. |
+| Get Answer | Compares the answer that `QuestionName` names with `testValue`. When `TestValueHidden` has another text than the test value, the condition is not evaluated. | Query D1. No source gives the purpose of `TestValueHidden`. Since slice 19, the same text has no effect. |
 | Get Multipage Child (by name) | `QuestionName` is the parent, `ColumnName` the child. | The experiment's dev reads. |
 | Get Table Column, Get Multipage | `QuestionName` is the table, `ColumnIndex` the column, in question-set order. The first column is 0. | The experiment's dev reads. |
 | Referred cases | An email action without "(Even if Referred)" may not send when the case is referred. The result says "may not send". | The action names. |
@@ -256,6 +256,7 @@ The 71616 response, saved on 2026-11-26, has 797 formulas. The corpus subset alo
 | Record reference | `[Record.Type]`, `[Record.Status]`, `[Record.InceptionDate]`, `[Record.TotalPremium]`, and each other field of the case record | `Status` comes from the test inputs. Follow-up, slice 4, 2026-11-27: at the test status On Save Questions, `Status` comes from the case record (`ON_SAVE_QUESTIONS_TESTED`). Each other field comes from `GET /cases/caserecords/{id}` (`CA/Models/CaseRecord.cs:14-32`, `:69-117`). The `FORMULA_RECORD_FIELDS` reading records it. |
 | Now | `[Now]` | The time of the test |
 | Risk group insurer | `[RiskGroup_1721.Insurer.Name]`. 170 uses. | The name of the test insurer, from `GET /insurers/{id}`, when risk group `1721` is on the case. Rules under any insurer use it to pick an insurer by formula. |
+| Row count | `[Claims_RowCount]` | Since slice 19. The answer `<Name>_RowCount`, the count of the rows that are not deleted. Reading `ROW_COUNT_REFERENCE`. |
 | Bare question reference | `[MP_Trade]`. 29 uses. | The answer from `/answers`. The corpus says that a bare name usually fails or reads the wrong value, so this is an assumption in the readings. |
 | Endorsement method | `[Record].HasEndorsement("084A")`. 21 uses. | True when the case has an endorsement with that identifier, from `GET /cases/caserecords/{id}/endorsements`. The test's own adds and removes change it. |
 | Policy and agent | `[Policy.InceptionDate]`, `[Agent.AccountRef]`. 19 uses. | `Policy.InceptionDate` comes from the case record. `Agent.*` is asked with the question card. |

@@ -88,6 +88,8 @@ function referenceText(reference: Reference): string {
       return `[${reference.name}_Row#${reference.row}_${reference.column}]`;
     case "bare":
       return `[${reference.name}]`;
+    case "row-count":
+      return `[${reference.name}_RowCount]`;
     case "record":
       return `[Record.${reference.field}]`;
     case "now":
@@ -153,6 +155,9 @@ function reference(ref: Reference, facts: Facts, answers: AgentAnswers): Evaluat
     case "bare":
       // Reading BARE_QUESTION_REFERENCE.
       return answerValue(facts.answer(ref.name), what, `The case has no answer to ${what}.`, false);
+    case "row-count":
+      // Reading ROW_COUNT_REFERENCE.
+      return answerValue(facts.answer(`${ref.name}_RowCount`), what, `The case has no answer to ${what}.`, false);
     case "matrix": {
       const field = MATRIX_COLUMNS.get(ref.value);
       return field ? matrixNumber(facts.matrixValue(ref.name, field), what, field) : notEvaluated(`Assist cannot read ${what}.`);

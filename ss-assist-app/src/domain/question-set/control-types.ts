@@ -112,6 +112,10 @@ export const COMPOSITE_SUFFIXES: Readonly<Partial<Record<ControlType, readonly s
   "Standard.ContactName": ["Title", "Firstname", "Surname"],
 };
 
+// The composite types whose own name holds the text that the request gives. Core stores that text beside the parts
+// (SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:495-541), and a rule can read it. Without it the answer is empty.
+export const TEXT_COMPOSITES: readonly ControlType[] = ["Client.ContactName", "Standard.ContactName", "Address", "AddressNoPostCode", "Client.Address", "Client.AddressNoPostCode"];
+
 // The column types that Core permits in each multi-row type, in Core's order: PermittedTableChildren (QCT:465-483) and
 // PermittedMultiPageChildren (QCT:486-515). Core's save and its checks do not read these lists. Assist refuses a
 // column type change to a type outside the list of the parent type (slice 2a Task 3, review R1). Each type in the
@@ -238,6 +242,13 @@ export function compositeSuffixes(value: string | null): readonly string[] {
   const type = parseControlType(value);
   const suffixes = type === null ? undefined : COMPOSITE_SUFFIXES[type];
   return suffixes !== undefined && suffixes.length > 1 ? suffixes : [];
+}
+
+// The parts that Core stores for a question of a case. The question set gives no parts for Client.EmailAndPassword, so
+// compositeSuffixes has none. The quote API adds these four before it stores the answers
+// (SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:537-600, :2752-2761).
+export function storedParts(value: string | null): readonly string[] {
+  return parseControlType(value) === "Client.EmailAndPassword" ? ["Email", "ConfirmEmail", "Password", "ConfirmPassword"] : compositeSuffixes(value);
 }
 
 // The load or discount type that the value names, as Core spells it, or null. IsLoadOrDiscount: QCT:150-156.

@@ -54,6 +54,18 @@ describe("submissionPlan", () => {
     expect([...new Set(rows.map((row) => row!.number))].slice(0, 2)).toEqual([1, 2]);
   });
 
+  it("holds back the password and its confirmation, also when the person typed it", () => {
+    const set = setOf([page("Page1", [q("Contact", "Client.EmailAndPassword", { required: true, text: "Contact email" })])]);
+    for (const fixed of [{}, { Contact_Password: "Typed-By-A-Person-1" }]) {
+      const { answers, plan: made } = plan(fixed, set);
+      const password = answers.answers.find(({ questionName }) => questionName === "Contact_Password")!.value;
+      expect(password).toMatch("Contact_Password" in fixed ? /^Typed-By-A-Person-1$/ : /^.{8,}$/);
+      expect(made.sections[0]!.items).toEqual([expect.objectContaining({ label: "Contact email", values: [expect.stringMatching(/@example\.com$/)] })]);
+      expect(made.withheld).toEqual(["Contact_Password", "Contact_ConfirmPassword"]);
+      expect(JSON.stringify([made.sections, made.typed])).not.toContain(password);
+    }
+  });
+
   it("holds back a password, the default of a hidden question, and a held value of a rule", () => {
     const rule = schemeRule(1, [{ type: "Get Answer", values: { QuestionName: "PortalPassword" }, test: "SECRETWORD" }], [{ type: "Refer" }]);
     const set = setOf([page("Page1", [...SET.questionPages[0]!.questions, q("Notes", "TextArea", { required: true, text: "Notes" })])]);

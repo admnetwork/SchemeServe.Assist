@@ -229,7 +229,7 @@ describe("two-document-rules", () => {
       expect(pair([unknown], [getAnswer("SYN_DocVersion", "2")]).state).toBe("failed");
     });
 
-    it("warns when a Get Answer condition has no question name, a TestValueHidden value, or another type name", () => {
+    it("warns when a Get Answer condition has no question name, another TestValueHidden value, or another type name", () => {
       const noName: RuleCondition = { ...getAnswer("", "1"), parameters: [] };
       expect(pair([noName], [getAnswer("SYN_DocVersion", "2")]).state).toBe("failed");
       const hidden: RuleCondition = {
@@ -237,6 +237,9 @@ describe("two-document-rules", () => {
         parameters: [...getAnswer("SYN_DocVersion", "1").parameters, { parameterValueId: 99, name: "TestValueHidden", value: "x" }],
       };
       expect(pair([hidden], [getAnswer("SYN_DocVersion", "2")]).state).toBe("failed");
+      // The same text as the test value has no effect.
+      const same: RuleCondition = { ...hidden, parameters: hidden.parameters.map((item) => (item.name === "TestValueHidden" ? { ...item, value: "1" } : item)) };
+      expect(pair([same], [getAnswer("SYN_DocVersion", "2")]).state).toBe(pair([getAnswer("SYN_DocVersion", "1")], [getAnswer("SYN_DocVersion", "2")]).state);
       const twoNames: RuleCondition = {
         ...getAnswer("SYN_DocVersion", "1"),
         parameters: [...getAnswer("SYN_DocVersion", "1").parameters, { parameterValueId: 99, name: "QuestionName", value: "SYN_Other" }],
