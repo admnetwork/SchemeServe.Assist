@@ -18,7 +18,7 @@ it("asks if an endorsement goes on every case, and builds it with one press", as
   const item = () => row(/^Adds endorsement E1 to every case$/);
   expect(item().getByText("This endorsement has no condition, so it goes on every case. Does the text say that?")).toBeTruthy();
   expect(item().queryByText(RULES_TEXT.untestedOnly)).toBeNull();
-  expect(item().getAllByRole("button").map(({ textContent }) => textContent)).toEqual(["Add it to every case", "Leave out", "Open details"]);
-  pressIn(/^Adds endorsement E1 to every case$/, "Add it to every case");
+  expect(item().getAllByRole("button").map(({ textContent }) => textContent)).toEqual(["Build it for every case", "Leave out", "Open details"]);
+  pressIn(/^Adds endorsement E1 to every case$/, "Build it for every case");
   expect(status()).toContain("No decision is open");
 });

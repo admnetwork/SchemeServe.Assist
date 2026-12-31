@@ -218,7 +218,7 @@ export const RULES_TEXT = {
   // For a text that can be about all the rows. Each part of it has a condition, so nothing is left out.
   acceptRows: "Build it for each row",
   rowsNote: "“Build it for each row” applies the rule when one or more rows match, also when the other rows do not match. With no rows, or with an empty answer, this rule does nothing.",
-  acceptAlways: "Add it to every case",
+  acceptAlways: "Build it for every case",
   acceptSum: "Build it for each answer alone",
   acceptWide: { refer: "Refer each case with these answers", decline: "Decline each case with these answers" },
   acceptNumber: "Accept the number",
