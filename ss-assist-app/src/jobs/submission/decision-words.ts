@@ -35,6 +35,11 @@ export type BecauseSource =
 // One true condition of the reason: the answer name, the question text, the value, and its source, or null.
 export type BecauseCondition = { name: string; text: string | null; value: string; source: BecauseSource | null };
 
+// The questions of a reason line, each name once.
+export function causeNames(because: readonly (readonly BecauseCondition[])[]): string[] {
+  return [...new Map(because.flat().map(({ name }) => [name.toLowerCase(), name])).values()];
+}
+
 // A fact with an issue on the question of a Required or Invalid decision (Task 9ai): its id, label, line, and the
 // quote as code found it in the submission.
 export type IssueFactRef = { factId: string; label: string; line: number | null; file?: string; quote: string };
@@ -94,6 +99,7 @@ export type DecisionView = {
 };
 
 export const DECISION_TEXT = {
+  changeCause: (name: string) => `Change the answer of ${name}`,
   kind: "Required",
   invalidKind: "Invalid",
   messageLabel: "Message from the platform",

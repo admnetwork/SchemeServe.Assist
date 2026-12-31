@@ -344,6 +344,27 @@ describe("the submission drop", () => {
 });
 
 describe("the manual form", () => {
+  it("lists every question in play, so that the person can change a default that asks nothing", async () => {
+    const api = await start();
+    await openScheme();
+    await openDrop();
+    chooseFile(submissionFile());
+    await (await checkStatus()).findByText("Invalid: 3 questions");
+    const details = proposalPanel().getByText(/^All questions \(\d+\)$/).closest("details") as HTMLDetailsElement;
+    details.open = true;
+    fireEvent(details, new Event("toggle"));
+    fireEvent.change(proposalPanel().getByRole("searchbox", { name: "Find a question or an answer" }), { target: { value: "broker" } });
+    const broker = () => within(proposalPanel().getByRole("listitem", { name: "Question BrokerName" }));
+    expect(broker().getByText(`${DEFAULT_BROKER} (the scheme default)`)).toBeTruthy();
+    fireEvent.click(broker().getByRole("button", { name: "Change the answer of Broker name" }));
+    fireEvent.change(broker().getByRole("textbox", { name: "Broker name" }), { target: { value: "Synthetic Brokers" } });
+    fireEvent.click(broker().getByRole("button", { name: "Save" }));
+    expect(broker().getByText("Synthetic Brokers (you)")).toBeTruthy();
+    await answerAll();
+    await (await checkStatus()).findByText("Valid");
+    expect(checkBodies(api).at(-1)!.answers.find((answer) => answer.questionName === "BrokerName")?.value).toBe("Synthetic Brokers");
+  });
+
   it("drop, :initialise, check, three required rows, three answers, the check by itself, Valid", async () => {
     const api = await start();
     await openScheme();

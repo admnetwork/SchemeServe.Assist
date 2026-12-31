@@ -71,7 +71,8 @@ export type DerivedView = { value: string; computed: number | null; note: string
 export type ClosedBy = "clef" | "person" | "derived" | "convention";
 
 // A closed decision: the answers of its parts in the draft, and who gave them. The person's answer wins.
-export type Closed = { source: ClosedBy; answers: { name: string; value: string }[] };
+// emptied marks an answer that the person removed. An empty value with no mark is a tick box that is not ticked.
+export type Closed = { source: ClosedBy; answers: { name: string; value: string; emptied?: true }[] };
 
 // One answer of an "answers" decision (Task 9aa). key is stable for the fact, the question, and the model's value. text
 // is the question text. parts are the parts of the question's control for an answer of the state "choose", else none.
@@ -294,7 +295,7 @@ export function closedOf(draft: QuoteDraft, parts: readonly RowPart[]): Closed |
   let source: ClosedBy = "clef";
   const given = (part: RowPart) => {
     const answer = draftAnswer(draft, part.name);
-    return answer !== undefined && (answer.source === "person" || answer.source === "clef" || answer.source === "derived" || answer.source === "convention") && (answer.value.trim() !== "" || (part.control.kind === "tick" && !part.required))
+    return answer !== undefined && (answer.source === "person" || answer.source === "clef" || answer.source === "derived" || answer.source === "convention") && (answer.value.trim() !== "" || (!part.required && (part.control.kind === "tick" || answer.source === "person")))
       ? answer
       : undefined;
   };
@@ -306,7 +307,8 @@ export function closedOf(draft: QuoteDraft, parts: readonly RowPart[]): Closed |
     if (answer.source === "person") source = "person";
     else if (answer.source === "derived" && source !== "person") source = "derived";
     else if (answer.source === "convention" && source === "clef") source = "convention";
-    answers.push({ name: part.name, value: answer.value });
+    const emptied = answer.value.trim() === "" && part.control.kind !== "tick";
+    answers.push({ name: part.name, value: answer.value, ...(emptied ? { emptied } : {}) });
   }
   return { source, answers };
 }

@@ -1,5 +1,6 @@
 import { useEffect, useMemo } from "react";
 import { checkMapping, coverAnswerName, firstAnswers, withoutCoverAnswers } from "../../domain/ingest/check-mapping";
+import { allQuestions } from "../../domain/ingest/all-questions";
 import { foldedAnswers } from "../../domain/ingest/in-play";
 import { manualRows, type ManualRow } from "../../domain/ingest/manual-rows";
 import { resolveDecisions, type ListSuggestion } from "../../domain/ingest/resolve";
@@ -16,7 +17,7 @@ import type { QuoteType } from "../../domain/ingest/set-behaviour";
 import type { CaseAnswer } from "../../domain/rule-test/case";
 import { decisionView, type ListState } from "./decision-view";
 import { COVER_FIELDS } from "../../domain/ingest/facts";
-import { inceptionQuestionNames, type QuoteInput, type ReviewRow, type IngestState, type Checked, EMPTY_DRAFT, rightKey, fold, draftValue, withAnswer } from "./submission-state";
+import { inceptionQuestionNames, personInception, type QuoteInput, type ReviewRow, type IngestState, type Checked, EMPTY_DRAFT, rightKey, fold, draftValue, withAnswer } from "./submission-state";
 
 // What code works out from the state of a submission: the issues of a quote request, the draft, the body of the check, the
 // decisions and their counts, the review, and the input of the quote. It holds no state and makes no call. It saves the
@@ -58,11 +59,12 @@ export function useSubmissionReview({ state, publishes, draftState, checked, nam
     () => (loaded && request ? requestIssues(request, loaded.set, loaded.adjust?.purpose ?? "new-business", today) : []),
     [loaded, request, today],
   );
-  // A left-out answer leaves the draft, so it leaves the body and the proposal. Undo puts it back.
+  // A left-out answer leaves the draft, so it leaves the body and the proposal. Undo puts it back. An answer that the person
+  // gave to the question stays.
   const draft: QuoteDraft = useMemo(() => {
     const names = new Set(leftOutNames(issuesOfRequest, leftOut).map(fold));
     if (names.size === 0) return draftState;
-    return new Map([...draftState].filter(([name]) => !names.has(fold(name))));
+    return new Map([...draftState].filter(([name, answer]) => answer.source === "person" || !names.has(fold(name))));
   }, [draftState, issuesOfRequest, leftOut]);
   const openRequestIssues = issuesOfRequest.filter((issue) => !leftOut.has(issue.key)).length;
   // The base of the body: the case's answers for an adjustment (spec A13), and nothing more for new business.
@@ -157,6 +159,8 @@ export function useSubmissionReview({ state, publishes, draftState, checked, nam
     [loaded, base, sendDraft, today, choiceOptions],
   );
   const body = useMemo(() => plainAnswers(sourcedBody), [sourcedBody]);
+  // Every question in play with its answer, for the list "All questions".
+  const questions = useMemo(() => (loaded ? allQuestions(loaded.set, sourcedBody, draft, quoteType) : []), [loaded, sourcedBody, draft, quoteType]);
   // Each answer that the form has, for "Hide personal data" of the chat (slice 13 Task 20). The body has one answer for each question
   // in play. So the other two lists give an answer that the person left out, and the second of two facts that conflict.
   const answerLists = useMemo(
@@ -248,6 +252,9 @@ export function useSubmissionReview({ state, publishes, draftState, checked, nam
     const dates: QuoteInput["cover"] = { ...fromRequest };
     if (cover?.inceptionDate !== undefined) dates.inceptionDate = cover.inceptionDate.value;
     if (cover?.expiryDate !== undefined) dates.expiryDate = cover.expiryDate.value;
+    // The person changed the inception date question of a quote request. Core refuses a request date that differs from the
+    // answer (CaseRecordCreationService.cs:526-528), so the answer of the person gives the date.
+    if (fromRequest.inceptionDate !== undefined && loaded.adjust === null) dates.inceptionDate = personInception(loaded.set, sendDraft) ?? dates.inceptionDate;
     const input: QuoteInput = {
       submission,
       schemeId: loaded.initialise.schemeId,
@@ -271,7 +278,7 @@ export function useSubmissionReview({ state, publishes, draftState, checked, nam
       // control only when it changes the case (effectiveDateFact).
       const inceptionQuestions = inceptionQuestionNames(loaded.set);
       const names = new Set(inceptionQuestions.map((name) => name.toLowerCase()));
-      const changes = adjustmentDelta(adjust.answers, today, sendDraft);
+      const changes = adjustmentDelta(adjust.answers, today, sendDraft, loaded.initialise.answers);
       const changed = new Set(changes.map((change) => change.questionName.toLowerCase()));
       const candidates: DateCandidate[] = [];
       if (cover?.inceptionDate !== undefined) candidates.push({ value: cover.inceptionDate.value, inDelta: false });
@@ -306,6 +313,7 @@ export function useSubmissionReview({ state, publishes, draftState, checked, nam
     defaults,
     conventions,
     body,
+    questions,
     answerLists,
     key,
     rows,

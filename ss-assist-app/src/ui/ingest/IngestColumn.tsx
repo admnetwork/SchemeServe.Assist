@@ -13,6 +13,7 @@ import { LoopStrip, Part } from "../Proposal";
 import { plural } from "../text";
 import { MAP_BUTTON } from "../../domain/chat/tools/ingest";
 import { addValueOf } from "./AddLookupValue";
+import { AllQuestions } from "./AllQuestions";
 import { DecisionRow } from "./DecisionRow";
 import { FactsReview, reviewDecisionId } from "./FactsReview";
 import { SubmissionDrop } from "./SubmissionDrop";
@@ -432,6 +433,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
                     ))}
                   </ul>
                 )}
+                <AllQuestions ingest={ingest} />
                 {checkArea}
               </>
             )}

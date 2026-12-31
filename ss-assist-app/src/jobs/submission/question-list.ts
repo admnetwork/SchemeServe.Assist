@@ -1,0 +1,105 @@
+import type { QuestionPageRows, QuestionRow } from "../../domain/ingest/all-questions";
+import { NOT_TICKED_TEXT } from "../../domain/ingest/review";
+import { upper } from "../../domain/ingest/rule-match";
+import { TICKED } from "../../domain/ingest/tick-box";
+import { ISO_DATE, type AnswerSource } from "../../domain/quote/quote-answers";
+import { plainText } from "../plain-text";
+
+// The words and the logic of the list "All questions": the answer line, the search, and the answers of one save.
+
+export const ALL_QUESTIONS_TEXT = {
+  title: (count: number) => `All questions (${count})`,
+  note: "Each question that the answers bring into play. You can change any answer.",
+  find: "Find a question or an answer",
+  none: "No question in play has this text.",
+  noAnswer: "No answer",
+  emptied: "No answer (you)",
+  change: "Change",
+  changeOf: (name: string) => `Change the answer of ${name}`,
+  save: "Save",
+  cancel: "Cancel",
+  clear: "Remove the answer",
+  takeBack: "Take back my answer",
+  badDate: "Give a date with a year of four digits.",
+  saved: (name: string) => `Saved your answer of ${name}.`,
+  tookBack: (name: string) => `Took back your answer of ${name}.`,
+  status: "Answer changes",
+} as const;
+
+export const ANSWER_SOURCE_TEXT: Record<AnswerSource, string> = {
+  person: "you",
+  fact: "from the submission",
+  clef: "Clef",
+  derived: "worked out by code",
+  convention: "a convention of the scheme",
+  request: "from the quote request",
+  case: "from the case",
+  default: "the scheme default",
+};
+
+const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+
+export function titleOf(row: QuestionRow): string {
+  const text = plainText(row.text) || row.formName;
+  return row.rowNumber === null ? text : `${text}, row ${row.rowNumber}`;
+}
+
+// The option labels of each question, by its form name in upper case.
+type Labels = ReadonlyMap<string, ReadonlyMap<string, string>>;
+
+// The answer as the person reads it, or "" for no answer.
+function shownValue(row: QuestionRow, all: Labels): string {
+  const labels = all.get(upper(row.formName));
+  const values = row.parts.map((part) => {
+    const value = row.values[part.name] ?? "";
+    if (part.control.kind === "tick") return value === "" ? (row.source === null ? "" : NOT_TICKED_TEXT) : value === TICKED ? "Ticked" : value;
+    return labels?.get(value) ?? value;
+  });
+  return values.filter((value) => value !== "").join(", ");
+}
+
+export function answerText(row: QuestionRow, labels: Labels): string {
+  const shown = shownValue(row, labels);
+  if (shown !== "") return `${shown} (${ANSWER_SOURCE_TEXT[row.source ?? "default"]})`;
+  return row.byPerson ? ALL_QUESTIONS_TEXT.emptied : ALL_QUESTIONS_TEXT.noAnswer;
+}
+
+// Every question in play by its answer name.
+export function questionsByName(pages: readonly QuestionPageRows[]): Map<string, QuestionRow> {
+  return new Map(pages.flatMap((page) => page.rows.map((row) => [row.name.toLowerCase(), row] as const)));
+}
+
+export function questionOf(questions: ReadonlyMap<string, QuestionRow>, name: string | null): QuestionRow | undefined {
+  return name === null ? undefined : questions.get(name.toLowerCase());
+}
+
+// The answer of the person that replaced the value of a fact, or undefined.
+export function changedAnswer(row: QuestionRow, labels: Labels): string | undefined {
+  return row.byPerson ? shownValue(row, labels) : undefined;
+}
+
+// The page and the row of a jump, or undefined when the question is not in play.
+export function placeOf(pages: readonly QuestionPageRows[], name: string): { page: QuestionPageRows; row: QuestionRow } | undefined {
+  for (const page of pages) for (const row of page.rows) if (same(row.name, name)) return { page, row };
+  return undefined;
+}
+
+// The questions whose text, name, or answer holds the text.
+export function questionsWith(pages: readonly QuestionPageRows[], text: string, labels: Labels): readonly QuestionPageRows[] {
+  const wanted = text.trim().toLowerCase();
+  if (wanted === "") return pages;
+  return pages.flatMap((page) => {
+    const rows = page.rows.filter((row) => [titleOf(row), row.name, shownValue(row, labels), ...Object.values(row.values)].some((item) => item.toLowerCase().includes(wanted)));
+    return rows.length === 0 ? [] : [{ ...page, rows }];
+  });
+}
+
+// The answer names of a question, with each copy, such as the email confirmation.
+export function answerNames(row: QuestionRow): string[] {
+  return row.parts.flatMap((part) => [part.name, ...(part.copies ?? [])]);
+}
+
+// True when a typed date is not yyyy-MM-dd.
+export function hasBadDate(row: QuestionRow, typed: Readonly<Record<string, string>>): boolean {
+  return row.parts.some((part) => part.control.kind === "date" && (typed[part.name] ?? "") !== "" && !ISO_DATE.test(typed[part.name]!));
+}

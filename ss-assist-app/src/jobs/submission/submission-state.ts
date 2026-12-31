@@ -6,7 +6,7 @@ import type { Source } from "../../domain/proposal";
 import { summarizeQuestionSet } from "../../domain/question-set/summary";
 import type { QuestionSet } from "../../domain/question-set/types";
 import type { DryRun, InvalidQuestion } from "../../domain/quote/dry-run";
-import type { DraftAnswer, Initialise, QuoteAnswer, QuoteDraft, SourcedAnswer } from "../../domain/quote/quote-answers";
+import { ISO_DATE, type DraftAnswer, type Initialise, type QuoteAnswer, type QuoteDraft, type SourcedAnswer } from "../../domain/quote/quote-answers";
 import type { AdjustmentChange } from "../../domain/quote/adjustment-delta";
 import { parseControlType } from "../../domain/question-set/control-types";
 import type { QuoteType } from "../../domain/ingest/set-behaviour";
@@ -78,6 +78,13 @@ export function inceptionQuestionNames(set: QuestionSet): string[] {
   return set.questionPages.flatMap((page) =>
     page.questions.flatMap((question) => (question.formName !== null && parseControlType(question.controlType) === "InceptionDate" ? [question.formName] : [])),
   );
+}
+
+// The date that the person gave for an inception date question, or undefined.
+export function personInception(set: QuestionSet, draft: QuoteDraft): string | undefined {
+  return inceptionQuestionNames(set)
+    .map((name) => draftValue(draft, name))
+    .find((answer) => answer?.source === "person" && ISO_DATE.test(answer.value))?.value;
 }
 
 // A mapping to review, with Clef's proposals by decision key. lookups holds the options of each data lookup that the

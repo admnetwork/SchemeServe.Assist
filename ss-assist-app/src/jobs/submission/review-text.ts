@@ -1,5 +1,5 @@
 import type { ClosedBy, Decision } from "../../domain/ingest/resolve";
-import { closedValue, issueText, lineText, NO_AMOUNT_NOTE, tickText, type DecidedFact, type FactView, type IssueFact, type QuoteSpan, type ReviewModel, type UnusedFact } from "../../domain/ingest/review";
+import { closedValue, issueText, lineText, NO_AMOUNT_NOTE, closedText, tickText, type DecidedFact, type FactView, type IssueFact, type QuoteSpan, type ReviewModel, type UnusedFact } from "../../domain/ingest/review";
 import { NOT_READ_TEXT, type BundleFile } from "../../domain/ingest/file-bundle";
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
 import type { VisionPage } from "../../domain/ingest/page-vision";
@@ -56,7 +56,7 @@ function openValue(view: DecisionView): { value: string; source: ReviewDataValue
 // The value of a decision: the answers that close it, else the value that code worked out or Clef's option.
 function decisionValue(decision: Decision, view: DecisionView): string | null {
   if (decision.closed !== null) {
-    const value = decision.closed.answers.map((answer) => (decision.closed!.answers.length > 1 ? `${answer.name} = ${tickText(answer.value)}` : tickText(answer.value))).join(", ");
+    const value = decision.closed.answers.map((answer) => (decision.closed!.answers.length > 1 ? `${answer.name} = ${closedText(answer)}` : closedText(answer))).join(", ");
     return decision.closed.source === "convention" ? `${value} (convention)` : value;
   }
   const open = openValue(view);

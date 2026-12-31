@@ -168,6 +168,8 @@ Run `/harness-audit` when this file, `docs/index.md` or `.agent/harness.config.j
 
 The harness is installed from the template without changes. Do not add harness features here. Make a harness change in `../claude-code-harness-template`, then run `upgrade-harness` here. Ideas for the harness go in `../claude-code-harness-template/docs/intent/`.
 
+One exception (Nic, 2026-12-31): the skill `laptop` is local to this repo. It runs a heavy command, such as the full gate, on Nic's second machine. Read `.agent/skills/laptop/SKILL.md` before a full gate. Do not move it to the template, and do not remove it as drift. Its host and paths stay in a file outside the repo.
+
 Favro tracking:
 
 - The ticket tracker is `favro-local`. The local specs and plans are the record. `.agent/tools/favro.py` mirrors them to Favro. The `favro` object in `.agent/harness.config.json` holds the settings. The credentials are in KDE Wallet under the `arden` namespace, the same entries that the Arden CLI uses.
