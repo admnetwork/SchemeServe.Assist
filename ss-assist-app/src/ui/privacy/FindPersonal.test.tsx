@@ -7,6 +7,7 @@ import { actPhaseLine } from "../../domain/act-stream";
 import { PHASE_TEXT } from "../../jobs/usage/model-progress";
 import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { viewFile } from "../../../test/file-viewer";
+import { FILE_VIEWER_TEXT } from "../parts/FileViewer";
 import { openSession } from "../../client/session";
 import { sessionLog } from "../../client/session-log";
 import { App } from "../App";
@@ -86,6 +87,32 @@ describe("before the press", () => {
     expect(await panel().findByText(/^proposal\.md/)).toBeTruthy();
     expect(await viewFile("View proposal.md")).toEqual({ name: "proposal.md", text: TEXT });
     expect(api.calls.filter(({ init }) => init.method === "POST")).toHaveLength(0);
+  });
+});
+
+// Slice 19 Task 26: "Use edits" of the file viewer.
+describe("the edited text of the document", () => {
+  it("shows a pasted text, asks before it drops the list, and then searches the new text", async () => {
+    const api = server(() => list(["Person", "Jane Testley"]));
+    await open(api);
+    paste(TEXT);
+    press("Send the original text and find");
+    await panel().findByRole("table", { name: "Personal data that Assist found" });
+    fireEvent.click(panel().getByRole("button", { name: /^View Pasted/ }));
+    const viewer = within(await screen.findByRole("dialog"));
+    fireEvent.click(viewer.getByRole("tab", { name: "Source" }));
+    const source = viewer.getByRole("textbox", { name: "Source text" });
+    const use = () => fireEvent.click(viewer.getByRole("button", { name: FILE_VIEWER_TEXT.use }));
+    fireEvent.change(source, { target: { value: "Jane Testley left." } });
+    use();
+    const ask = within(viewer.getByRole("alertdialog"));
+    expect(panel().getByRole("table", { name: "Personal data that Assist found" })).toBeTruthy();
+    fireEvent.click(ask.getAllByRole("button").find((one) => !/keep|stay|cancel|go back/i.test(one.textContent ?? ""))!);
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(panel().queryByRole("table", { name: "Personal data that Assist found" })).toBeNull();
+    press("Send the original text and find");
+    await panel().findByRole("table", { name: "Personal data that Assist found" });
+    expect(acts(api).map(({ init }) => (JSON.parse(String(init.body)) as { text: string }).text)).toEqual([TEXT, "Jane Testley left."]);
   });
 });
 

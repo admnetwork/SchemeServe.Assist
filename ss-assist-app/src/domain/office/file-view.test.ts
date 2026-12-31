@@ -1,7 +1,7 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { CSV_ROW_CAP, gridAddColumn, gridAddRow, gridSetCell } from "./csv-grid";
 import { bytesOf, fileDocument, markdownDocument, TEXT_LIMIT } from "./file-document";
-import { isEdited, isPdf, jsonText, jsonView, openView, viewedFile, withGrid, withText } from "./file-view";
+import { isEdited, isPdf, JSON_PARSE_CAP, jsonText, jsonView, openView, viewedFile, withGrid, withText } from "./file-view";
 
 // A port of test/doc-viewer.test.ts and test/doc-viewer-kinds.test.ts of ss-intent-assistant. All values are made up.
 
@@ -135,5 +135,14 @@ describe("isPdf", () => {
     ["", false],
   ])("reads the header of %j", (text, answer) => {
     expect(isPdf(new TextEncoder().encode(text))).toBe(answer);
+  });
+});
+
+describe("a very long JSON text", () => {
+  it("shows as text, with no parse", () => {
+    const parse = vi.spyOn(JSON, "parse");
+    expect(jsonView(" ".repeat(JSON_PARSE_CAP + 1))).toEqual({ ok: false, isLarge: true });
+    expect(parse).not.toHaveBeenCalled();
+    parse.mockRestore();
   });
 });

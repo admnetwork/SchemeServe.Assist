@@ -4,7 +4,8 @@ import { unzipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
-import { viewFile } from "../../../test/file-viewer";
+import { viewFile, viewWords } from "../../../test/file-viewer";
+import { FILE_VIEWER_TEXT } from "../parts/FileViewer";
 import { withoutSummaries } from "../../../test/usage-jobs";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { checkBundle } from "../../domain/bundle/check";
@@ -211,6 +212,14 @@ describe("Export a question set", () => {
     // Slice 19 Task 25: the viewer shows the text of the zip, with no new read and no new download.
     const reads = api.calls.length;
     expect(await viewFile("View summary")).toEqual({ name: "summary.md", text: new TextDecoder().decode(files["summary.md"]) });
+    expect([api.calls.length, downloads.length]).toEqual([reads, 1]);
+    // Slice 19 Task 26: each JSON file of the bundle opens too.
+    for (const name of ["manifest.json", "question-set-1.json"]) {
+      fireEvent.change(screen.getByLabelText(FILE_VIEWER_TEXT.fileToView), { target: { value: name } });
+      const shown = await viewWords("View");
+      expect(shown.name).toBe(name);
+      for (const part of Object.keys(JSON.parse(new TextDecoder().decode(files[name])) as object)) expect(shown.words).toContain(part);
+    }
     expect([api.calls.length, downloads.length]).toEqual([reads, 1]);
 
     // Export only reads.

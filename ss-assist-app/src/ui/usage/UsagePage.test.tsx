@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { coreRow, fakeArden, guid, isCoreSearch, makeCall, makeConversion, makeSummary, searchBody, searchPage, SEARCH_URL, usageRow, usageSession } from "../../../test/usage-rows";
+import { viewWords } from "../../../test/file-viewer";
 import type { Session } from "../../client/session";
 import { JOB_GROUP_SIZE } from "../../client/logs";
 import type { UsageEvent } from "../../domain/usage/event";
@@ -490,6 +491,9 @@ describe("Export CSV", () => {
     expect(files[0]).toMatchObject({ name: "assist-usage-dev-2026-12-10-to-2026-12-10.csv", type: "text/csv;charset=utf-8" });
     expect(files[0]!.text).toMatch(/^\uFEFFTable,Environment,/);
     expect(files[0]!.text).toContain(JOB_A);
+    // Slice 19 Task 26: the viewer shows the same file.
+    expect((await viewWords("View")).name).toBe(files[0]!.name);
+    expect(files).toHaveLength(1);
     expect(api.calls).toHaveLength(calls);
     expect(setItem).not.toHaveBeenCalled();
   });
