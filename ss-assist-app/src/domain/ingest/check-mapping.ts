@@ -401,7 +401,19 @@ function matchChoice(fact: Fact, target: Target, name: string, value: string, co
   // compares with one trailing % removed from each side, the fold that rule 17 of the prompt allows (review of T9f).
   const match = values.find((option) => foldOption(option) === foldOption(value)) ?? values.find((option) => withoutPercent(option) === withoutPercent(value));
   if (match !== undefined) return { value: match };
+  const years = yearsOption(fact, part ?? fact.value, values);
+  if (years !== undefined) return { value: years };
   return { issue: { kind: "misfit", factId: fact.id, blocking: true, name, value: part ?? fact.value, options: [...values] } };
+}
+
+// The one option that is the text of the fact with the word "year" or "years" after it, such as "9+ years" for "9+". The quote of
+// the fact must speak of years, so that the number is a number of years. Undefined when no option or more than one fits.
+function yearsOption(fact: Fact, text: string, options: readonly string[]): string | undefined {
+  if (!quotePieces(fact).some((piece) => /\byears?\b/iu.test(piece))) return undefined;
+  const start = `${foldOption(text)} `;
+  if (start === " ") return undefined;
+  const found = options.filter((option) => foldOption(option).startsWith(start) && /^years?$/iu.test(foldOption(option).slice(start.length)));
+  return found.length === 1 ? found[0] : undefined;
 }
 
 // The option fold with one trailing % removed.
@@ -459,6 +471,17 @@ function formCandidate(kind: ProofKind, text: string): string | null {
   const [year, month, day] = parts;
   const iso = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
   return isIsoDate(iso) ? iso : null;
+}
+
+// The value of a part of a split in the form that a date or a number question takes, when code proves it from the named part
+// alone: "18/02/2022" gives 2022-02-18, and "£309.50" gives 309.5. The value of the model must be the part itself or a value that
+// the part proves. Null for any other question or value.
+function splitForm(kind: ProofKind, value: string, part: string): string | null {
+  if (kind === "text") return null;
+  const passes = (text: string) => (kind === "date" ? isIsoDate(text) : PLAIN_NUMBER.test(text)) && provenConversion(kind, [part], text) !== null;
+  if (passes(value)) return value;
+  const own = isSplitValue(value, part) ? formCandidate(kind, part) : null;
+  return own !== null && passes(own) ? own : null;
 }
 
 // The value of the fact that code offers when the model's value failed the number or date form check of a whole
@@ -531,7 +554,10 @@ function checkMapped(
       // question takes the option that the part itself fits, or gives a misfit with the part. Any other question blocks.
       const type = parseControlType(target.scoped.controlType);
       const choice = target.part === null && type !== null && CHOICE_TYPES.includes(type);
-      if (isSplitValue(value, split)) parts = [[target.part, value]];
+      const kind = proofKind(target);
+      const inForm = kind === null ? null : splitForm(kind, value, split);
+      if (inForm !== null) parts = [[target.part, inForm]];
+      else if (isSplitValue(value, split)) parts = [[target.part, value]];
       else if (choice) parts = [[target.part, split]];
       else return none({ kind: "split-value", factId: fact.id, blocking: true, name: label });
     } else {

@@ -498,7 +498,7 @@ function reasonOf(state: Visibility, built: Built, scoped: ScopedQuestion, row: 
 }
 
 // The row suffixes of a column in the result: each row that Core validates, or the name with no row when Core reads no
-// row (IVS:50-69). A table with an answer in "_Row#0" gives that row too, in place of the name with no row.
+// row (IVS:50-69). A table with an answer in "_Row#0", or with no row, gives that row too, in place of the name with no row.
 function rowsOf(scoped: ScopedQuestion, indexes: RowIndexes): (string | null)[] {
   if (scoped.parent === null) return [null];
   const read = indexes.read.get(scoped.parent);
@@ -547,6 +547,9 @@ function evaluate(set: QuestionSet, answers: Readonly<Record<string, string>>, q
   const built = buildTriggers(set, scope, quoteType);
   const indexes = multiRowIndexes(scope, Object.keys(answers));
   if (!withTableRowZero) indexes.tableRowZero.clear();
+  // A table with no row at all: Core checks the names with no row, but POST /quote drops an answer with such a name, and the
+  // row with it (CaseRecordCreationService.cs, AddMultiRowDataFromRequest). So a caller that writes a quote gets the first row.
+  else for (const [name, type] of scope.multiRow) if (type !== "MultiPage" && !indexes.read.has(name)) indexes.tableRowZero.add(name);
   const state = new Visibility(answers, indexes, now);
   const loadError = built.issues.length > 0;
   // IVS:131-181. A repeated state means that the triggers loop for ever.

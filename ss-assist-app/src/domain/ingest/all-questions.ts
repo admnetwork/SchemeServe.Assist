@@ -63,8 +63,7 @@ export function allQuestions(set: QuestionSet, body: readonly SourcedAnswer[], d
     if (type === null || NO_ANSWER.includes(type)) return null;
     const behaviour = behaviours.get(question.formName);
     const control = controlOf(type, behaviour);
-    // A column of a table with no row yet is the first row, because a quote cannot hold a cell with no row.
-    const row = question.row ?? (question.parent === null ? null : "_Row#0");
+    const { row } = question;
     const name = `${question.formName}${row ?? ""}`;
     const parts = rowParts({ formName: question.formName, name, row, type, required: question.required, isColumn: question.parent !== null }, control);
     const given = parts.flatMap((part) => answers.get(fold(part.name)) ?? []);

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import invalidRaw from "../../../test/fixtures/quote/validate-invalid.json?raw";
-import { readDryRun, withoutAnsweredSince } from "./dry-run";
+import { col, page, q, setOf } from "../../../test/property-owners-set";
+import { readDryRun, withoutAnsweredSince, withTableRows, type DryRun } from "./dry-run";
 
 // The fixture copies the shape of the failed :validate-all reply on dev of 2026-11-27, request 6: 19 visible invalid
 // questions, keyed questions and pages, and each multi-page cell in both the _Row0 and the _Row#0 form. Its names
@@ -134,5 +135,50 @@ describe("withoutAnsweredSince", () => {
 
   it("keeps a Valid result", () => {
     expect(withoutAnsweredSince({ status: "Valid" }, [], { Trade_Kind: "Designers" })).toEqual({ status: "Valid" });
+  });
+});
+
+// R24: Core skips "_Row#0" of a table, and with no later row it checks each column by its name with no row.
+describe("withTableRows", () => {
+  const set = setOf([
+    page("Page1", [
+      q("Notes", "Text"),
+      q("Loss", "TableControl", { columns: [col("Date", "DatePicker", { required: true }), col("Site", "Address", { required: true }), col("Kind", "DropDown")] }),
+      q("Unit", "MultiPage", { columns: [col("Use", "Text", { required: true })] }),
+    ]),
+  ]);
+  const invalid = (...names: string[]): DryRun => ({ status: "Invalid", questions: names.map((name) => ({ name, message: `Required: ${name}` })), pages: ["Page1"] });
+  const read = (result: DryRun, answers: Record<string, string> = {}) =>
+    withTableRows(result, set, "FirstPremium", Object.entries(answers).map(([questionName, value]) => ({ questionName, value })));
+
+  it("gives a message on a required column with no row to the first row, when that cell has no answer", () => {
+    expect(read(invalid("Loss_Date", "Loss_Site_Postcode"), { "Loss_Date_Row#0": " " })).toEqual({
+      status: "Invalid",
+      questions: [
+        { name: "Loss_Date_Row#0", message: "Required: Loss_Date" },
+        { name: "Loss_Site_Postcode_Row#0", message: "Required: Loss_Site_Postcode" },
+      ],
+      pages: ["Page1"],
+    });
+  });
+
+  it("asks nothing again when the first row has the answer, and stays Invalid", () => {
+    expect(read(invalid("Loss_Date"), { "loss_date_row#0": "2026-01-02" })).toEqual({
+      status: "Invalid",
+      questions: [],
+      pages: ["Page1"],
+      notChecked: [{ name: "Loss_Date", message: "Required: Loss_Date" }],
+    });
+  });
+
+  it("asks nothing for an optional column that Core refuses with no row", () => {
+    const result = read(invalid("Loss_Kind"));
+    expect(result.status === "Invalid" && [result.questions, result.notChecked?.map(({ name }) => name)]).toEqual([[], ["Loss_Kind"]]);
+  });
+
+  it("keeps each message on a later row, a multi-page, and a question outside a table", () => {
+    const result = invalid("Loss_Date_Row#1", "Unit_Use_Row#0", "Unit_Use", "Notes");
+    expect(read(result)).toEqual(result);
+    expect(read({ status: "Valid" })).toEqual({ status: "Valid" });
   });
 });
