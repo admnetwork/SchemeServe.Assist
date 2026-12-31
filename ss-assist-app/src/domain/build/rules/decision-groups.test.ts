@@ -450,7 +450,8 @@ describe("a rule that applies to each case with an answer, when its text is only
     ["a list with all its options, in different conditions", [[test("Region", "is", "North")], [test("Region", "is-not", "North")]]],
     ["a number over 0", [[test("Load", "more-than", "0")]]],
     ["at least one row", [[kennels("Kennels", "at-least", "1")]]],
-    ["a yes answer together with another condition", [[test("VetYN", "is", "Yes"), test("Region", "is", "North")]]],
+    ["two yes or no answers", [[test("VetYN", "is", "Yes"), test("FenceYN", "is", "No")]]],
+    ["a yes answer together with a list with all its options", [[test("VetYN", "is", "Yes"), test("Region", "is", "North", "South", "East")]]],
     ["a tick box together with a number over 0", [[test("FireCover", "is", "ticked"), test("Load", "more-than", "0")]]],
   ])("is also a question of its own for %s", (_name, anyOf) => {
     const own = open([covers(anyOf)]);
@@ -460,6 +461,8 @@ describe("a rule that applies to each case with an answer, when its text is only
 
   it.each<[string, GivenResult["anyOf"]]>([
     ["some options of a list", [[test("Region", "is", "North", "South")]]],
+    ["a yes answer together with an option of a list", [[test("VetYN", "is", "Yes"), test("Region", "is", "North")]]],
+    ["a yes answer together with a limit", [[test("VetYN", "is", "Yes"), test("Load", "more-than", "5")]]],
     ["more than one row", [[kennels("Kennels", "at-least", "2")]]],
     ["a number below a limit", [[test("Load", "less-than", "5")]]],
   ])("stays in the group for %s", (_name, anyOf) => {
