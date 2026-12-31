@@ -5,9 +5,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildJobs } from "../../../test/build-hand-over";
 import { deferred, type FakeFetch } from "../../../test/fake-fetch";
 import { importWithNoRules } from "../../../test/no-rules";
-import { SPEC, addPage, addQuestion, modelFailure, planReply, sectionReply, specAct, startsReply, REPLIES, type ActBody } from "../../../test/spec-build";
+import { SPEC, addPage, addQuestion, modelFailure, planReply, sectionReply, specAct, questionsReply, startsReply, REPLIES, type ActBody } from "../../../test/spec-build";
 import { q, rows } from "../../../test/spec-kennel";
 import { buildIds } from "../../domain/build/built-bundle";
+import type { MissingPart } from "../../jobs/build/spec-not-covered";
+import { buildState, openPointsOf, toneOf as toneOfState, type BuildState, type OpenFacts } from "../../jobs/build/spec-outcome";
+import type { PageView } from "../../jobs/build/spec-page-list";
+import type { SpecBuildState } from "../../jobs/build/useSpecBuild";
 import type { SpecContext } from "../../jobs/build/spec-context";
 import { BuildPanel } from "./BuildPanel";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
@@ -67,23 +71,41 @@ const KENNEL = `1. Kennel\n${rows("K1 | Kennel name | Text | Yes | ", "K2 | Vet 
 const kennelPlan = () => planReply({ pages: [{ title: "Kennel", sectionIds: ["section-1"] }], notUsed: [] });
 const kennel = () => sectionReply({ operations: [addPage("PageKennel", "Kennel"), q("KennelName", "Kennel name")], notBuilt: null });
 
+const wholeKennel = () => sectionReply({ operations: [addPage("PageKennel", "Kennel"), q("KennelName", "Kennel name"), q("VetName", "Vet name"), q("FenceHeight", "Fence height"), q("OwnerAge", "Owner age")], notBuilt: null });
+
 type Tone = "working" | "stop" | "open" | "done";
 const TONE_OF: Record<string, Tone> = { "spec-status--working": "working", "banner--stop": "stop", "banner--unknown-outcome": "open", "banner--all-done": "done" };
 const toneOf = () => Object.entries(TONE_OF).find(([name]) => box().classList.contains(name))?.[1];
 const stage = (name: string) => [...title().parentElement!.querySelectorAll("li")].find((one) => one.textContent?.includes(name))!;
 
+const noQuestion = () => questionsReply([]);
+const failedReading = { plan: onOnePage, section: own, list: () => modelFailure() };
+// The second call of the section about the owner waits when the person stops.
+async function stopInSecondCall() {
+  let calls = 0;
+  const again = () => { calls += 1; return calls === 1 ? sectionReply({ operations: [addQuestion("Page1", "Own")], notBuilt: null, needs: ["section-2"] }) : never(); };
+  await start(specAct({ plan: () => planReply({ pages: [{ title: "Client Details", sectionIds: ["section-1", "section-2"] }], notUsed: [], needs: { "section-1": [], "section-2": [] } }), section: (body) => (body.section.title.includes("Owner") ? again() : own(body)) }), TWO);
+  importWithNoRules();
+  await waitFor(() => expect(calls).toBe(2));
+  press(SPEC_BUILD_TEXT.stopBuild);
+  leaveOutTexts();
+}
+
 type Case = { name: string; run: () => Promise<void>; tone: Tone; title: RegExp; act: RegExp; points: number };
 const CASES: Case[] = [
   { name: "running", run: async () => { await start(specAct({ plan: onOnePage, section: (body) => (body.section.title.includes("Fence") ? never() : own(body)) }), TWO); await waitFor(() => expect(pillOf("Client Details").textContent).toBe("In progress")); }, tone: "working", title: /: building 2 of 2$|: building, 1 of 2 complete$/, act: /building/, points: 4 },
-  { name: "stopped in the sections", run: async () => { await start(specAct({ plan: onOnePage, section: (body) => (body.section.title.includes("Fence") ? never() : own(body)) }), TWO); await waitFor(() => expect(pillOf("Client Details").textContent).toBe("In progress")); press(SPEC_BUILD_TEXT.stopBuild); }, tone: "stop", title: /: not complete$/, act: /not complete/, points: 5 },
-  { name: "stopped in the reading of the text", run: async () => { let calls = 0; await start(specAct({ plan: onOnePage, section: own, list: () => { calls += 1; return never(); } }), TWO); importWithNoRules(); await waitFor(() => expect(calls).toBeGreaterThan(0)); await waitFor(() => expect(status().textContent).toContain(SPEC_BUILD_TEXT.inProgress)); press(SPEC_BUILD_TEXT.stopBuild); }, tone: "open", title: /: not complete$/, act: /not complete/, points: 3 },
-  { name: "stopped in the correction", run: async () => { let calls = 0; await start(specAct({ plan: kennelPlan, section: kennel, correct: () => { calls += 1; return never(); } }), KENNEL); importWithNoRules(); await waitFor(() => expect(calls).toBe(1)); press(SPEC_BUILD_TEXT.stopBuild); }, tone: "open", title: /: not complete$/, act: /not complete/, points: 6 },
-  { name: "failed", run: async () => { await start(specAct({ plan: onOnePage, section: (body) => (body.section.title.includes("Fence") ? modelFailure(3046) : own(body)) }), TWO); importWithNoRules(); await ended(); }, tone: "stop", title: /: not complete$/, act: /not complete/, points: 4 },
-  { name: "built in part", run: async () => { await start(specAct({ plan: onOnePage, section: (body) => sectionReply({ operations: [addQuestion("Page1", body.section.title.includes("Owner") ? "Own" : "Fence")], notBuilt: body.section.title.includes("Fence") ? "The gate is a rule." : null }) }), TWO); importWithNoRules(); await ended(); }, tone: "open", title: /: ready to import, 1 part not covered$/, act: /built, 1 part not covered/, points: 4 },
-  { name: "a page with no question", run: async () => { await start(specAct({ plan: onTwoPages, section: own }), TWO); importWithNoRules(); await ended(); leaveOutTexts(); }, tone: "open", title: /: ready to import, 1 open point$/, act: /built, 1 open point/, points: 1 },
-  { name: "a section on no page", run: async () => { await start(specAct({ plan: () => planReply({ pages: [{ title: "Client Details", sectionIds: ["section-1"] }], notUsed: [{ sectionId: "section-2", reason: "It asks nothing." }] }), section: own }), TWO); importWithNoRules(); await ended(); leaveOutTexts(); }, tone: "open", title: /: ready to import, 1 part not covered$/, act: /built, 1 part not covered/, points: 1 },
-  { name: "open document texts", run: async () => { await start(specAct({ plan: onOnePage, section: own }), TWO); importWithNoRules(); await ended(); }, tone: "open", title: /: ready to import, 3 open points$/, act: /built, 3 open points/, points: 3 },
-  { name: "all complete", run: async () => { await start(specAct({ plan: onOnePage, section: own }), TWO); importWithNoRules(); await ended(); leaveOutTexts(); }, tone: "done", title: /: ready to import$/, act: /built$/, points: 0 },
+  { name: "stopped in the sections", run: async () => { await start(specAct({ plan: onOnePage, section: (body) => (body.section.title.includes("Fence") ? never() : own(body)) }), TWO); await waitFor(() => expect(pillOf("Client Details").textContent).toBe("In progress")); press(SPEC_BUILD_TEXT.stopBuild); }, tone: "stop", title: /: not complete$/, act: /not complete/, points: 7 },
+  { name: "stopped in the reading of the text", run: async () => { let calls = 0; await start(specAct({ plan: onOnePage, section: own, list: () => { calls += 1; return never(); } }), TWO); importWithNoRules(); await waitFor(() => expect(calls).toBeGreaterThan(0)); await waitFor(() => expect(status().textContent).toContain(SPEC_BUILD_TEXT.inProgress)); press(SPEC_BUILD_TEXT.stopBuild); }, tone: "open", title: /: not complete$/, act: /not complete/, points: 6 },
+  { name: "stopped in the correction", run: async () => { let calls = 0; await start(specAct({ plan: kennelPlan, section: kennel, correct: () => { calls += 1; return never(); } }), KENNEL); importWithNoRules(); await waitFor(() => expect(calls).toBe(1)); press(SPEC_BUILD_TEXT.stopBuild); }, tone: "open", title: /: not complete$/, act: /not complete/, points: 7 },
+  { name: "failed", run: async () => { await start(specAct({ plan: onOnePage, section: (body) => (body.section.title.includes("Fence") ? modelFailure(3046) : own(body)) }), TWO); importWithNoRules(); await ended(); }, tone: "stop", title: /: not complete$/, act: /not complete/, points: 6 },
+  { name: "built in part", run: async () => { await start(specAct({ plan: onOnePage, section: (body) => sectionReply({ operations: [addQuestion("Page1", body.section.title.includes("Owner") ? "Own" : "Fence")], notBuilt: body.section.title.includes("Fence") ? "The gate is a rule." : null }) }), TWO); importWithNoRules(); await ended(); }, tone: "open", title: /: ready to import, 1 part not covered$/, act: /built, 1 part not covered/, points: 6 },
+  { name: "a page with no question", run: async () => { await start(specAct({ plan: onTwoPages, section: own }), TWO); importWithNoRules(); await ended(); leaveOutTexts(); }, tone: "open", title: /: ready to import, 3 open points$/, act: /built, 3 open points/, points: 3 },
+  { name: "a section on no page", run: async () => { await start(specAct({ plan: () => planReply({ pages: [{ title: "Client Details", sectionIds: ["section-1"] }], notUsed: [{ sectionId: "section-2", reason: "It asks nothing." }] }), section: own }), TWO); importWithNoRules(); await ended(); leaveOutTexts(); }, tone: "open", title: /: ready to import, 1 part not covered$/, act: /built, 1 part not covered/, points: 2 },
+  { name: "open document texts", run: async () => { await start(specAct({ plan: onOnePage, section: own }), TWO); importWithNoRules(); await ended(); }, tone: "open", title: /: ready to import, 5 open points$/, act: /built, 5 open points/, points: 5 },
+  { name: "all complete", run: async () => { await start(specAct({ plan: kennelPlan, section: wholeKennel }), KENNEL); importWithNoRules(); await ended(); leaveOutTexts(); }, tone: "done", title: /: ready to import$/, act: /built$/, points: 0 },
+  { name: "each reading of the text failed", run: async () => { await start(specAct(failedReading), TWO); importWithNoRules(); await ended(); leaveOutTexts(); }, tone: "open", title: /: ready to import, 2 open points$/, act: /built, 2 open points/, points: 2 },
+  { name: "the model found no question in the text", run: async () => { await start(specAct({ plan: onOnePage, section: own, list: noQuestion }), TWO); importWithNoRules(); await ended(); leaveOutTexts(); }, tone: "open", title: /: ready to import, 2 open points$/, act: /built, 2 open points/, points: 2 },
+  { name: "stopped while a second call waits", run: stopInSecondCall, tone: "open", title: /: not complete$/, act: /not complete/, points: 4 },
 ];
 
 describe("one state for the whole build", () => {
@@ -103,10 +125,91 @@ describe("one state for the whole build", () => {
   });
 });
 
+it("counts a second call that waits on the line of its page", async () => {
+  await stopInSecondCall();
+  expect(status().textContent).toContain(SPEC_BUILD_TEXT.againLater(1));
+  // Assist did not compare the 2 sections yet, and one of them needs one more call.
+  expect(pillOf("Client Details").textContent).toBe("3 open points");
+  expect(pillOf("Client Details").className).toContain("choice");
+});
+
+const SECTION = { sectionId: "section-1", state: "built", items: [], notBuilt: null };
+const COMPLETE = {
+  work: undefined, build: { pages: [{ title: "Kennel", sections: [SECTION] }] }, plan: { pages: [], notUsed: [] }, planProblems: [], canGoOn: false, leftOut: {}, leftOutConditions: [], corrections: undefined, buildsAgain: [],
+  notCheckedCounts: { decide: 0, compare: 0 }, conditionsNotChecked: false, partsNotChecked: false, suggest: undefined, result: undefined, askedTwice: { groups: [], names: new Map() }, canSuggestAgain: false, askedAgainst: [], noAsks: [],
+};
+const NO_FACTS: OpenFacts = { unread: 0, notRead: 0, base: 0, plan: 0, suggestions: 0, rules: 0, rates: 0, documents: 0 };
+type Fact = { spec?: object; section?: object; reasons?: number; missing?: MissingPart; empty?: true; checks?: number; facts?: Partial<OpenFacts> };
+const FACTS: [string, BuildState, Fact][] = [
+  ["the build runs", "working", { spec: { work: { step: "sections", running: [], waiting: [] } } }],
+  ["Assist looks for missing questions", "looking", { spec: { work: { step: "suggest" } } }],
+  ["a section failed", "not-complete", { section: { state: "failed" }, missing: { kind: "failed" } }],
+  ["a section did not run", "not-complete", { section: { state: "not-run" }, missing: { kind: "not-run" } }],
+  ["a stopped run can go on", "not-complete", { spec: { canGoOn: true } }],
+  ["a second call waits", "open", { spec: { buildsAgain: [{ sectionId: "section-1" }] } }],
+  ["a reason blocks the import", "blocked", { reasons: 1 }],
+  ["a section has a reason of the person", "open", { missing: { kind: "left-out", reason: "Not here" } }],
+  ["a section has a reason of the model", "open", { missing: { kind: "not-built", reason: "A rule" } }],
+  ["a section is built in part", "open", { missing: { kind: "in-part", reason: "A rule" } }],
+  ["parts of a reply are not used", "open", { missing: { kind: "skipped", count: 1 } }],
+  ["a section did not see a table", "open", { missing: { kind: "not-seen", count: 1 } }],
+  ["a question is missing", "open", { missing: { kind: "questions", count: 1 } }],
+  ["a condition is missing", "open", { missing: { kind: "conditions", count: 1 } }],
+  ["a section that asks is on no page", "open", { missing: { kind: "asks" } }],
+  ["a section is on no page", "open", { missing: { kind: "no-page" } }],
+  ["a page has no question", "open", { empty: true }],
+  ["a part to decide", "open", { spec: { notCheckedCounts: { decide: 1, compare: 0 } } }],
+  ["a part to compare", "open", { spec: { notCheckedCounts: { decide: 0, compare: 1 } } }],
+  ["the check of the conditions failed", "open", { spec: { conditionsNotChecked: true } }],
+  ["the check of the parts failed", "open", { spec: { partsNotChecked: true } }],
+  ["a section, a text, a match, a place, or an answer that Assist did not check", "open", { checks: 1 }],
+  ["a suggestion waits", "open", { spec: { suggest: { suggestions: [{ id: "a" }], accepted: [], notes: [], missing: [] } } }],
+  ["a PDF page that Assist cannot read", "open", { facts: { unread: 1 } }],
+  ["a part not read for missing questions", "open", { facts: { notRead: 1 } }],
+  ["a part that the reference scheme does not have", "open", { facts: { base: 1 } }],
+  ["a point of the plan", "open", { facts: { plan: 1 } }],
+  ["a point of the suggestions", "open", { facts: { suggestions: 1 } }],
+  ["a rule that Assist cannot build", "open", { facts: { rules: 1 } }],
+  ["a rate that Assist did not build", "open", { facts: { rates: 1 } }],
+  ["a decision, a text, or a match of the documents", "open", { facts: { documents: 1 } }],
+];
+
+function stateWith({ spec = {}, section = {}, reasons = 0, missing, empty, checks = 0, facts = {} }: Fact) {
+  const now = { ...COMPLETE, build: { pages: [{ title: "Kennel", sections: [{ ...SECTION, ...section }] }] }, ...spec } as unknown as SpecBuildState;
+  const parts = missing === undefined ? [] : [{ sectionId: "section-1", title: "Kennel", isOnPage: true, blocks: false, parts: [missing] }];
+  const pages = empty ? [{ state: "empty" } as PageView] : [];
+  const openPoints = openPointsOf(now, { reasons, missing: parts, pages, checks, facts: { ...NO_FACTS, ...facts } });
+  const outcome = { canGo: reasons === 0, reasons, notCovered: parts.length, openPoints };
+  return { state: buildState(now, outcome), tone: toneOfState(buildState(now, outcome), outcome) };
+}
+
+it("is green only with no open fact", () => expect(stateWith({})).toEqual({ state: "complete", tone: "done" }));
+
+it.each(FACTS)("is not green when %s", (_name, state, fact) => {
+  const now = stateWith(fact);
+  expect(now.state).toBe(state);
+  expect(now.tone).not.toBe("done");
+});
+
+it("says that Assist keeps the words only when there are typed words", async () => {
+  let isGood = false;
+  await start(specAct({ plan: onOnePage, section: (body) => (isGood ? own(body) : modelFailure(3046)) }), TWO);
+  await ended();
+  press(/^Do not build these 2 sections/);
+  press(/^Cancel: do not build the 2 open sections/);
+  isGood = true;
+  for (const name of ["1. Owner", "2. Fence"]) {
+    press(`${SPEC_BUILD_TEXT.runAgain}: ${name}`);
+    await ended();
+  }
+  await waitFor(() => expect(pillOf("Client Details").textContent).not.toContain("failed"));
+  expect(screen.queryByText(PAGE_TEXT.noneOpen)).toBeNull();
+});
+
 it("gives an open state to a planned page with no question", async () => {
   await start(specAct({ plan: onTwoPages, section: own }), TWO);
   await ended();
-  expect(pillOf("Fences").textContent).toBe("No question");
+  expect(pillOf("Fences").textContent).toBe("No question, 1 open point");
   expect(pillOf("Fences").className).toContain("choice");
   await waitFor(() => expect(lineOf("Fences").getAttribute("aria-expanded")).toBe("true"));
 });
@@ -119,7 +222,8 @@ it("counts the missing questions on the line of the page, and in the total, also
   press(SPEC_BUILD_TEXT.stopBuild);
   leaveOutTexts();
   expect(pillOf("Kennel").textContent).toBe("3 open points");
-  expect(openPoints()).toBe(3);
+  // Assist did not look for missing questions yet.
+  expect(openPoints()).toBe(4);
 });
 
 it("puts the focus on a section that has only a note of the model", async () => {
@@ -179,7 +283,7 @@ it("keeps the typed reason for a group when fewer than 2 of its sections stay op
   await ended();
   expect(reason().value).toBe("Another system");
   fireEvent.submit(reason().closest("form")!);
-  await waitFor(() => expect(pillOf("Client Details").textContent).toBe("1 left out"));
+  await waitFor(() => expect(pillOf("Client Details").textContent).toBe("1 left out, 1 open point"));
   expect(screen.queryByRole("textbox", { name: /of Client Details/ })).toBeNull();
 });
 

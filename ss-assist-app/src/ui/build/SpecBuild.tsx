@@ -25,6 +25,7 @@ import type { OpenCalls } from "../../jobs/build/open-calls";
 import { useLongCall } from "../../jobs/build/useLongCall";
 import { completeOf, countOnPage, countsOf, openSuggestions, sectionMarks, sectionsOf, stepProgress, type Counts } from "../../jobs/build/spec-progress";
 import { buildState, faultsToCheck, openPointsOf, toneOf, type BuildState, type SpecOutcome, type Tone } from "../../jobs/build/spec-outcome";
+import { openDocumentItems, openPlanPoints, openRates, openRules, openSuggestPoints } from "../../jobs/build/spec-open-facts";
 import { usePageFolds } from "../../jobs/build/usePageFolds";
 import { useSpecHandOver } from "../../jobs/build/useSpecHandOver";
 import { useSpecLists } from "../../jobs/build/useSpecLists";
@@ -214,7 +215,18 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   // From its values, because the state can be a new object at each render. A new outcome for the same values makes the panel render again and again.
   const [canGo, reasonCount] = [state?.canGo ?? false, state?.reasons.length];
   const documentsOpen = openWork(documents.review);
-  const openPoints = openPointsOf(spec, { reasons: reasonCount ?? 0, missing: lists.missing.sections, pages: lists.pages, unread: source.read.unread.length, notRead: notReadOf(spec), documents: documentsOpen.decisions.length + documentsOpen.texts.length });
+  const notRead = notReadOf(spec);
+  const facts = {
+    unread: source.read.unread.length,
+    notRead,
+    base: missing.length,
+    plan: openPlanPoints(spec),
+    suggestions: openSuggestPoints(spec, notRead),
+    rules: ruled.withoutRules ? 0 : openRules(ruled.review),
+    rates: ratings.withoutRatings ? 0 : openRates(ratings, state?.notes ?? []),
+    documents: documentsOpen.decisions.length + documentsOpen.texts.length + openDocumentItems(documents.review.items, documents.base.items),
+  };
+  const openPoints = openPointsOf(spec, { reasons: reasonCount ?? 0, missing: lists.missing.sections, pages: lists.pages, checks: lists.checks.total, facts });
   const outcome = useMemo((): SpecOutcome | undefined => (reasonCount === undefined ? undefined : { canGo, reasons: reasonCount, notCovered: lists.count, openPoints }), [canGo, reasonCount, lists.count, openPoints]);
   // Before the paint, so the title and the status never disagree.
   useLayoutEffect(() => onOutcome?.(outcome), [outcome, onOutcome]);

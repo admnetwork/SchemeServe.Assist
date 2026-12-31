@@ -93,6 +93,8 @@ This note is the input for the V2 spec. Each file is in `src/jobs/build/`. A sec
 | `usePageFolds` | The pages that are open. The choice of the person wins, and no page opens by itself while a build runs. |
 | `useSpecContext` | The specification for Context: its sections, their states, and the section with its text open. |
 | `spec-outcome.ts` | The one state of the build, the state of each page, and the number of open points. The status, the title, the strip, and the pages read it, so they agree. |
+| `spec-checks.ts` | What Assist did not check in the compare, by section. `useSpecFaults` and the number of open points use the same lists. |
+| `spec-open-facts.ts` | The points of the plan, the suggestions, the rules, the rates, and the documents that are open and block nothing. |
 | `useSpecFaults` | The open faults after the corrections, the matches that are not certain, and the parts that code cannot check. |
 | `spec-progress.ts` | The counts: sections built, failed, not run, and left out, parts lost from a reply, and questions on a page. |
 | `useLongCall` | The longest model call after 2 minutes, and the action that makes only this call again. |

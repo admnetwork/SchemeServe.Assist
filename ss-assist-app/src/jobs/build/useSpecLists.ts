@@ -1,7 +1,8 @@
 import { useMemo } from "react";
 import type { HandOverBuild } from "../../domain/build/hand-over";
 import type { ConditionRecord } from "../../domain/build/spec-conditions";
-import type { SpecSource, SpecBuildState } from "./useSpecBuild";
+import { isBuilding, type SpecSource, type SpecBuildState } from "./useSpecBuild";
+import { NO_CHECKS, specChecks } from "./spec-checks";
 import { notCovered } from "./spec-not-covered";
 import { pageList, totalsOf } from "./spec-page-list";
 
@@ -12,16 +13,19 @@ type Options = { spec: SpecBuildState; source: SpecSource; set: HandOverBuild["s
 const NO_CONDITIONS: readonly ConditionRecord[] = [];
 
 export function useSpecLists({ spec, source, set, conditions = NO_CONDITIONS }: Options) {
-  const { build, plan, work, leftOut, corrections, leftOutConditions, leftOutAsks, buildsAgain, decideSections, sections } = spec;
+  const { build, plan, work, leftOut, corrections, leftOutConditions, leftOutAsks, buildsAgain, decideSections, sections, askedTwice } = spec;
   return useMemo(() => {
     const missing = notCovered(spec, sections, conditions);
+    // The correction still changes these lists while the build runs.
+    const checks = isBuilding(work) ? NO_CHECKS : specChecks(spec);
     return {
       missing,
+      checks,
       // The pages of the PDF that Assist could not read are not in the build either.
       count: missing.sections.length + source.read.unread.length,
-      pages: set === undefined ? [] : pageList({ spec, set, missing: missing.sections, conditions }),
+      pages: set === undefined ? [] : pageList({ spec, set, missing: missing.sections, conditions, checks }),
       totals: set === undefined ? undefined : totalsOf(set, conditions),
     };
     // spec is a new object at each render. These are the fields that the lists read.
-  }, [build, plan, work, leftOut, corrections, leftOutConditions, leftOutAsks, buildsAgain, decideSections, sections, conditions, set, source]);
+  }, [build, plan, work, leftOut, corrections, leftOutConditions, leftOutAsks, buildsAgain, decideSections, sections, askedTwice, conditions, set, source]);
 }

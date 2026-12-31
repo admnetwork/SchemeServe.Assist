@@ -52,10 +52,19 @@ export function toneOf(state: BuildState, outcome: SpecOutcome | undefined): Ton
   }
 }
 
-// The worst state of a page of the plan. points: its open points, without the page itself.
+// The sections that wait for a second call when no build runs. A section with no result is counted for that.
+const againLater = (spec: SpecBuildState, sections: readonly SectionState[]): number => {
+  const again = new Set(isBuilding(spec.work) ? [] : spec.buildsAgain.map(({ sectionId }) => sectionId));
+  return sections.filter((section) => again.has(section.sectionId) && !isOpenSection(section)).length;
+};
+
+// The worst state of a page of the plan. points: its open points, without the page itself. toCheck: what Assist did not check or is not sure
+// of. The page is then not green, but it does not open for that only, because each section of a long specification can have such a point.
 // empty: each section ended, and the page has no question, so the new scheme has nothing of it.
-export function pageState(spec: SpecBuildState, sections: readonly SectionState[], points: number, questions: number): Pick<PageView, "state" | "count" | "points" | "needsPerson"> {
+export function pageState(spec: SpecBuildState, sections: readonly SectionState[], { points: found, toCheck, questions }: { points: number; toCheck: number; questions: number }): Pick<PageView, "state" | "count" | "points" | "needsPerson"> {
   const { leftOut, work } = spec;
+  const mustSee = found + againLater(spec, sections);
+  const points = mustSee + toCheck;
   const running = new Set(sectionMarks(spec).running);
   const open = sections.filter((section) => isOpenSection(section) && leftOut[section.sectionId] === undefined && !running.has(section.sectionId));
   const failed = open.filter(({ state }) => state === "failed").length;
@@ -65,10 +74,11 @@ export function pageState(spec: SpecBuildState, sections: readonly SectionState[
   if (notRun > 0 && !isBuilding(work)) return { state: "not-started", count: notRun, points, needsPerson: true };
   if (inWork > 0) return { state: "running", count: 0, points, needsPerson: false };
   if (notRun > 0) return { state: "waiting", count: 0, points, needsPerson: false };
-  if (points > 0) return { state: "open", count: points, points, needsPerson: true };
+  if (mustSee > 0) return { state: "open", count: points, points, needsPerson: true };
   const out = sections.filter(({ sectionId, state }) => state !== "built" && leftOut[sectionId] !== undefined).length;
   if (out > 0) return { state: "left-out", count: out, points, needsPerson: false };
-  return questions === 0 ? { state: "empty", count: 1, points: 1, needsPerson: true } : { state: "built", count: 0, points, needsPerson: false };
+  if (questions === 0) return { state: "empty", count: 1, points: points + 1, needsPerson: true };
+  return toCheck > 0 ? { state: "open", count: points, points, needsPerson: false } : { state: "built", count: 0, points, needsPerson: false };
 }
 
 const hasNoOptions = ({ id }: { id: string }) => id.startsWith("no-options:");
@@ -87,23 +97,28 @@ function countedReasons(spec: SpecBuildState): number {
   return new Set(open.map(({ state }) => state)).size + Number(isFault) + Number(isBuilding(work));
 }
 
-// notRead: the parts of the text that Assist did not read for the missing questions. unread: the pages of the PDF that it could not read.
-type Points = { reasons: number; missing: readonly NotCoveredSection[]; pages: readonly PageView[]; unread: number; notRead: number; documents: number };
+// What each part of the page shows as open. unread: the pages of the PDF that Assist could not read. notRead: the parts of the text that it did
+// not read for the missing questions. base: the parts that the reference scheme does not have.
+export type OpenFacts = Record<"unread" | "notRead" | "base" | "plan" | "suggestions" | "rules" | "rates" | "documents", number>;
+
+// checks: what Assist did not check, or is not sure of (specChecks in spec-checks.ts).
+export type Points = { reasons: number; missing: readonly NotCoveredSection[]; pages: readonly PageView[]; checks: number; facts: OpenFacts };
 
 // All that waits for the person. Each point of the line of a page is in it one time.
-export function openPointsOf(spec: SpecBuildState, { reasons, missing, pages, unread, notRead, documents }: Points): number {
+export function openPointsOf(spec: SpecBuildState, { reasons, missing, pages, checks, facts }: Points): number {
   const sum = (counts: readonly number[]) => counts.reduce((all, count) => all + count, 0);
   return (
     Math.max(0, reasons - countedReasons(spec)) +
     sum(missing.map(openPartsOf)) +
     sum([...faultsOf(spec).other.values()]) +
     spec.notCheckedCounts.decide +
+    spec.notCheckedCounts.compare +
+    againLater(spec, sectionsOf(spec)) +
+    checks +
     pages.filter(({ state }) => state === "empty").length +
     Number(spec.conditionsNotChecked) +
     Number(spec.partsNotChecked) +
     openSuggestions(spec) +
-    unread +
-    notRead +
-    documents
+    sum(Object.values(facts))
   );
 }

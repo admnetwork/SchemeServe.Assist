@@ -11,7 +11,7 @@ import type { SpecBuildState } from "../../jobs/build/useSpecBuild";
 import { Chevron } from "../icons";
 import { plural } from "../text";
 import { lookupNames, QuestionTables, SET_TEXT, SetChecks } from "./BuiltSetView";
-import { ReasonStep } from "./choice-parts";
+import { ReasonStep, type ReasonUse } from "./choice-parts";
 import { SPEC_BUILD_TEXT } from "./spec-build-text";
 import { TextList } from "./SpecCorrection";
 import { itemTexts, oldNoteTexts, SectionRow, setIndex, type SectionRowData } from "./SpecSectionRow";
@@ -36,7 +36,7 @@ export const PAGE_TEXT = {
   } satisfies Record<PageView["state"], (count: number) => string>,
   // The state, and then the open points that the number of the state does not have.
   pill: ({ state, count, points }: PageView) => {
-    const more = state === "open" || state === "empty" ? 0 : points - (state === "failed" || state === "not-started" ? count : 0);
+    const more = state === "open" ? 0 : points - (state === "failed" || state === "not-started" || state === "empty" ? count : 0);
     return `${PAGE_TEXT.states[state](count)}${more > 0 ? `, ${plural(more, "open point", "open points")}` : ""}`;
   },
   counts: ({ sections, done, questions, columns, conditions }: PageView) =>
@@ -199,9 +199,11 @@ const PageRow = memo(function PageRow({ view, open, body, actions }: RowProps) {
   );
 }, sameContent);
 
+const NOT_USED: ReasonUse = { isOpen: false, hasWords: false };
+
 function PageSections({ title, body: { rows, open, off }, actions }: { title: string; body: PageBody; actions: Actions }) {
-  // The step for a group stays from its first use until the person gives the reason, because a result must not drop typed words.
-  const [isUsed, setUsed] = useState(false);
+  // The step for a group stays while its form is open or has words, because a result must not drop typed words.
+  const [{ isOpen, hasWords }, setUse] = useState<ReasonUse>(NOT_USED);
   return (
     <>
       <ul className="mapping-list" aria-label={PAGE_TEXT.sectionsOf(title)}>
@@ -209,19 +211,19 @@ function PageSections({ title, body: { rows, open, off }, actions }: { title: st
           <SectionRow key={row.section.id} {...row} off={off} onReason={(reason) => actions.onReason([row.section.id], reason)} onRunAgain={() => actions.onRunAgain(row.section.id)} />
         ))}
       </ul>
-      {(open.length > 1 || isUsed) && (
+      {(open.length > 1 || isOpen || hasWords) && (
         <ReasonStep
           of={open.length === 1 ? `the open section of ${title}` : `the ${open.length} open sections of ${title}`}
           label={PAGE_TEXT.leaveOut(Math.max(1, open.length))}
           disabled={off || open.length === 0}
-          onOpen={() => setUsed(true)}
+          onUse={setUse}
           onReason={(reason) => {
-            setUsed(false);
+            setUse(NOT_USED);
             actions.onReason(open, reason);
           }}
         />
       )}
-      {isUsed && open.length === 0 && <p className="compare__note">{PAGE_TEXT.noneOpen}</p>}
+      {hasWords && open.length === 0 && <p className="compare__note">{PAGE_TEXT.noneOpen}</p>}
     </>
   );
 }

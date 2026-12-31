@@ -53,9 +53,9 @@ it("shows one line for each page, and opens only the page that needs the person"
   await ended();
   // The model says that it did not build a part of section 2.
   await waitFor(() => expect(isOpen("Premises")).toBe(true));
-  expect(lineOf("Premises").textContent).toMatch(/2 sections, 1 question, 3 columns.*1 open point$/);
+  expect(lineOf("Premises").textContent).toMatch(/2 sections, 1 question, 3 columns.*3 open points$/);
   expect(isOpen("Client Details")).toBe(false);
-  expect(lineOf("Client Details").textContent).toMatch(/1 section, \d+ questions?.*Built$/);
+  expect(lineOf("Client Details").textContent).toMatch(/1 section, \d+ questions?.*1 open point$/);
   expect(screen.queryByRole("listitem", { name: "1. Proposer" })).toBeNull();
   press(/^Client Details /);
   expect(screen.getByRole("listitem", { name: "1. Proposer" })).toBeTruthy();

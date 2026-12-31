@@ -4,6 +4,7 @@ import type { ConditionRecord } from "../../domain/build/spec-conditions";
 import { pageKey } from "../../domain/build/spec-plan";
 import { isOpenSection } from "../../domain/build/spec-result";
 import type { QuestionPage } from "../../domain/question-set/types";
+import type { SpecChecks } from "./spec-checks";
 import { faultsOf, openPartsOf, type NotCoveredSection } from "./spec-not-covered";
 import { pageState } from "./spec-outcome";
 import type { SpecBuildState } from "./useSpecBuild";
@@ -38,9 +39,9 @@ export type PageView = {
 
 const columnsOf = ({ questions }: QuestionPage) => questions.reduce((sum, { columns }) => sum + columns.length, 0);
 
-type Options = { spec: SpecBuildState; set: HandOverBuild["set"]; missing: readonly NotCoveredSection[]; conditions: readonly ConditionRecord[] };
+type Options = { spec: SpecBuildState; set: HandOverBuild["set"]; missing: readonly NotCoveredSection[]; conditions: readonly ConditionRecord[]; checks: SpecChecks };
 
-export function pageList({ spec, set, missing, conditions }: Options): PageView[] {
+export function pageList({ spec, set, missing, conditions, checks }: Options): PageView[] {
   const { build } = spec;
   if (build === undefined) return [];
   const { other, missing: missingOf } = faultsOf(spec);
@@ -63,8 +64,9 @@ export function pageList({ spec, set, missing, conditions }: Options): PageView[
     const at = left.findIndex((page) => pageKey(page.pageTitle ?? "") === pageKey(title));
     const [page] = at === -1 ? [] : left.splice(at, 1);
     const sumOf = (counts: ReadonlyMap<string, number>) => sections.reduce((sum, { sectionId }) => sum + (counts.get(sectionId) ?? 0), 0);
+    const toCheck = sumOf(checks.bySection);
     const compare = sumOf(other) + sumOf(spec.decideSections);
-    return { ...viewOf(`plan:${title}`, title, sections, page), ...pageState(spec, sections, sumOf(points) + compare, page?.questions.length ?? 0), compare: compare + sumOf(missingOf) };
+    return { ...viewOf(`plan:${title}`, title, sections, page), ...pageState(spec, sections, { points: sumOf(points) + compare, toCheck, questions: page?.questions.length ?? 0 }), compare: compare + toCheck + sumOf(missingOf) };
   });
   const others = left.map((page, index) => ({ ...viewOf(`set:${page.questionPageId ?? index}`, page.pageTitle ?? "", [], page), state: "from-start" as const, count: 0, points: 0, compare: 0, needsPerson: false }));
   return [...planned, ...others];

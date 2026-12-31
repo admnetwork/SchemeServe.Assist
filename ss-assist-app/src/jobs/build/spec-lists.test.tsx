@@ -6,6 +6,7 @@ import { json } from "../../../test/fake-fetch";
 import { SPEC, REPLIES, sectionReply, specAct } from "../../../test/spec-build";
 import { buildIds } from "../../domain/build/built-bundle";
 import { notCovered, openPartsOf } from "./spec-not-covered";
+import { NO_CHECKS } from "./spec-checks";
 import { faultsToCheck, openPointsOf } from "./spec-outcome";
 import { pageList, totalsOf } from "./spec-page-list";
 import { openSuggestions } from "./spec-progress";
@@ -34,7 +35,7 @@ function open(api: ReturnType<typeof specAct>) {
     const conditions = review.review?.conditions ?? [];
     const missing = notCovered(build.spec, build.specSource?.read.sections ?? [], conditions);
     const set = build.spec.result!.build.set;
-    return { missing, pages: pageList({ spec: build.spec, set, missing: missing.sections, conditions }), totals: totalsOf(set, conditions) };
+    return { missing, pages: pageList({ spec: build.spec, set, missing: missing.sections, conditions, checks: NO_CHECKS }), totals: totalsOf(set, conditions) };
   };
   return { now, lists };
 }
@@ -85,9 +86,9 @@ it("counts each failed section one time as an open point, although one reason na
   expect(reasons.filter((text) => text.includes("2 sections failed"))).toHaveLength(1);
   const { sections } = view.lists().missing;
   expect(sections.filter(({ blocks }) => blocks)).toHaveLength(2);
-  const points = (reasonCount: number) => openPointsOf(job.spec, { reasons: reasonCount, missing: sections, pages: [], unread: 0, notRead: 0, documents: 0 });
+  const points = (reasonCount: number) => openPointsOf(job.spec, { reasons: reasonCount, missing: sections, pages: [], checks: 0, facts: { unread: 0, notRead: 0, base: 0, plan: 0, suggestions: 0, rules: 0, rates: 0, documents: 0 } });
   const parts = sections.reduce((sum, one) => sum + openPartsOf(one), 0);
-  expect(points(1)).toBe(parts + openSuggestions(job.spec) + job.spec.notCheckedCounts.decide + faultsToCheck(job.spec));
+  expect(points(1)).toBe(parts + openSuggestions(job.spec) + job.spec.notCheckedCounts.decide + job.spec.notCheckedCounts.compare + faultsToCheck(job.spec));
   // Each more reason, such as rules that Assist did not read, is one more point.
   expect(points(3)).toBe(points(1) + 2);
 });

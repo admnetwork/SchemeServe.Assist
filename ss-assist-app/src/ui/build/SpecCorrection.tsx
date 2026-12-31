@@ -1,5 +1,5 @@
 import { useId, useRef, useState, type FormEvent } from "react";
-import type { SectionComparison, Unsure } from "../../domain/build/spec-compare";
+import type { Unsure } from "../../domain/build/spec-compare";
 import type { CorrectionChange, FieldView, NotKept, Refused } from "../../domain/build/spec-correct";
 import type { TwiceGroup } from "../../domain/build/spec-asked-twice";
 import type { GivenText } from "../../domain/build/spec-given-text";
@@ -11,11 +11,11 @@ import type { CompareRow, DecideRow, NotUsed, Unclear } from "../../domain/build
 import type { PlaceDoubt, PlaceMove, PlaceStay } from "../../domain/build/spec-place";
 import type { RequiredChange } from "../../domain/build/spec-required";
 import type { Checklist, ChecklistSection } from "../../domain/build/spec-checklist";
-import { textNotChecked } from "../../domain/build/spec-checklist-text";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import { MAX_OPTION_CHARS } from "../../domain/build/spec-texts";
 import type { ApplyProblem } from "../../domain/change/apply";
 import type { QuestionSet } from "../../domain/question-set/types";
+import type { Unchecked } from "../../jobs/build/spec-checks";
 import { useSpecFaults } from "../../jobs/build/useSpecFaults";
 import { problemText } from "../change-problems";
 import { AssistSays } from "../SchemeEditParts";
@@ -212,23 +212,22 @@ function unsureText({ why, item, built, totalOf }: Unsure, model: ChecklistSecti
 const UNKNOWN = "a question that the build does not have";
 const PART_WORDS = { text: "the text", type: "the answer type", options: "the answers" } as const;
 
-// Why Assist did not check a section. missing is a section that the compare does not have, because the compare failed.
-function uncheckedText(title: string, state: SectionComparison["state"] | "missing", model: ChecklistSection["model"]): string | null {
-  if (state === "compared" || state === "not-read") {
-    if (model?.state === "failed") return `Assist did not check the text of "${title}". ${model.why}`;
-    if (model?.state === "not-run") return `Assist did not check the text of "${title}", because the model did not read it yet.`;
-    if (model?.state === "read" && state === "not-read") return model.refused.length > 0 ? `Assist refused each question that the model read in the text of "${title}". The list of the refused questions says why.` : `The model found no question in the text of "${title}".`;
-  }
-  switch (state) {
-    // The caller counts the sections on no page. "Sections on no page" (SpecPlan.tsx) has their titles.
-    case "compared":
-    case "not-in-plan":
-      return null;
-    case "not-read":
+// Why Assist did not check a section. "What the build did not cover" has the titles of the sections on no page.
+function uncheckedText({ title, why }: Unchecked): string {
+  switch (why.kind) {
+    case "failed":
+      return `Assist did not check the text of "${title}". ${why.why}`;
+    case "not-run":
+      return `Assist did not check the text of "${title}", because the model did not read it yet.`;
+    case "refused":
+      return `Assist refused each question that the model read in the text of "${title}". The list of the refused questions says why.`;
+    case "no-question":
+      return `The model found no question in the text of "${title}".`;
+    case "no-table":
       return `Assist can read no table of questions in "${title}".`;
     case "no-result":
       return `Assist has no result for "${title}".`;
-    case "missing":
+    case "no-compare":
       return `Assist could not compare "${title}".`;
   }
 }
@@ -317,8 +316,8 @@ type AddOptions = (name: string, question: string, options: string[]) => NotKept
 
 export function SpecCorrection({ corrections, sections, twice = [], off, canCorrectAgain, onCorrectAgain, canReadAgain, onReadAgain, onAddOptions }: Props) {
   const id = useId();
-  const { texts: givenTexts, required, moves, notMoved, stayed, given, changes, problems, build, checklist } = corrections;
-  const { faults, open, texts, hasUnlisted, models, placeOnly, unsure: unsureParts, parts, emptyLists, states } = useSpecFaults(corrections, twice);
+  const { texts: givenTexts, required, moves, given, changes, problems, build, checklist } = corrections;
+  const { faults, open, texts, hasUnlisted, models, placeOnly, unsure: unsureParts, parts, emptyLists, unchecked: notChecked, textLeft: leftTexts, notMoved, stayed } = useSpecFaults(corrections, sections, twice);
   // The reason of the model for a fault that is in the parts to decide.
   const reasonOf = (name: string) => {
     const reason = faults.find((fault) => isToDecide(fault) && fault.id.endsWith(`:${name}`))?.reason;
@@ -352,9 +351,8 @@ export function SpecCorrection({ corrections, sections, twice = [], off, canCorr
   ];
   const notUsed = problems.map(({ sectionId, notKept, refused }) => `Section "${titleOf(sectionId)}": ${notUsedTexts(notKept, refused, texts).join(" ")}`);
   const places = listPlaces([...emptyLists.values()], build.set);
-  const noPage = sections.filter(({ id: sectionId }) => states.get(sectionId) === "not-in-plan").length;
-  const unchecked = [...sections.flatMap(({ id: sectionId, title }) => uncheckedText(title, states.get(sectionId) ?? "missing", models.get(sectionId)) ?? []), ...(noPage === 0 ? [] : [CORRECTION_TEXT.noPage(noPage)])];
-  const textLeft = checklist.sections.filter(({ sectionId }) => states.get(sectionId) === "compared").flatMap((section) => textNotChecked(section).map((text) => `"${text}"${from(section.sectionId)}`));
+  const unchecked = [...notChecked.sections.map(uncheckedText), ...(notChecked.noPage === 0 ? [] : [CORRECTION_TEXT.noPage(notChecked.noPage)])];
+  const textLeft = leftTexts.map(({ sectionId, text }) => `"${text}"${from(sectionId)}`);
   return (
     <section className="export-card" aria-labelledby={id}>
       <h2 id={id} className="export-card__title">
@@ -401,7 +399,7 @@ export function SpecCorrection({ corrections, sections, twice = [], off, canCorr
       <TextList title={CORRECTION_TEXT.refusedList} texts={refusedQuestions} />
       <TextList title={CORRECTION_TEXT.textLeft} lead={CORRECTION_TEXT.textLeftLead} texts={textLeft} />
       <TextList title={CORRECTION_TEXT.unsure} lead={CORRECTION_TEXT.unsureLead} texts={unsure} />
-      <TextList title={CORRECTION_TEXT.notMoved} lead={CORRECTION_TEXT.notMovedLead} texts={[...notMovedTexts(notMoved.filter((one) => !one.isPolicyCover), from), ...stayedTexts(stayed.filter((one) => !one.isPolicyCover && !one.isToCompare))]} />
+      <TextList title={CORRECTION_TEXT.notMoved} lead={CORRECTION_TEXT.notMovedLead} texts={[...notMovedTexts(notMoved, from), ...stayedTexts(stayed)]} />
       <TextList title={CORRECTION_TEXT.notUsed} texts={notUsed} />
       {decide.length + parts.counts.compare > 0 && <h3 className="export-card__label" tabIndex={-1} data-to-decide="">{CORRECTION_TEXT.notChecked(parts.counts.decide, parts.counts.compare)}</h3>}
       {decide.length > 0 && (

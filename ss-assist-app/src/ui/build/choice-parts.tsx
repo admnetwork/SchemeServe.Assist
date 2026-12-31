@@ -49,7 +49,7 @@ export function Disclosure({ label, of, verb: opens = "Open", startsOpen = false
 
 // The reason for an item that the build leaves out. Nothing changes until the person gives one. input gives the caller the
 // field, for the focus.
-export function ReasonForm({ of, onReason, input, submit: submitText = "Do not build", disabled = false }: { of: string; onReason: (reason: string) => void; input?: Ref<HTMLInputElement>; submit?: string; disabled?: boolean }) {
+export function ReasonForm({ of, onReason, input, submit: submitText = "Do not build", disabled = false, onWords }: { of: string; onReason: (reason: string) => void; onWords?: (has: boolean) => void; input?: Ref<HTMLInputElement>; submit?: string; disabled?: boolean }) {
   const id = useId();
   const [reason, setReason] = useState("");
   const [empty, setEmpty] = useState(false);
@@ -76,6 +76,7 @@ export function ReasonForm({ of, onReason, input, submit: submitText = "Do not b
         onChange={(event) => {
           setReason(event.target.value);
           setEmpty(false);
+          onWords?.(event.target.value !== "");
         }}
       />
       <button type="submit" className="small-button" disabled={disabled}>
@@ -90,18 +91,25 @@ export function ReasonForm({ of, onReason, input, submit: submitText = "Do not b
   );
 }
 
+export type ReasonUse = { isOpen: boolean; hasWords: boolean };
+
 // The two steps of an item that the build leaves out (BU11 of slice 19): a button, and then the reason. actions are the other buttons of the
 // item, in the same row. The form stays on the page from its first use, so a run or a second press drops no typed word.
-// onOpen tells the caller that the form is in use, so the caller keeps the step while it can have typed words.
-export function ReasonStep({ of, label = "Do not build", disabled, onReason, onOpen, actions, button }: { of: string; label?: string; disabled: boolean; onReason: (reason: string) => void; onOpen?: () => void; actions?: ReactNode; button?: Ref<HTMLButtonElement> }) {
+// onUse tells the caller if the form is open or has typed words, so the caller keeps the step and drops no word.
+export function ReasonStep({ of, label = "Do not build", disabled, onReason, onUse, actions, button }: { of: string; label?: string; disabled: boolean; onReason: (reason: string) => void; onUse?: (use: ReasonUse) => void; actions?: ReactNode; button?: Ref<HTMLButtonElement> }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [used, setUsed] = useState(false);
+  const [hasWords, setHasWords] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const toggle = () => {
     setUsed(true);
-    onOpen?.();
+    onUse?.({ isOpen: !open, hasWords });
     setOpen(!open);
+  };
+  const words = (has: boolean) => {
+    setHasWords(has);
+    onUse?.({ isOpen: open, hasWords: has });
   };
   useEffect(() => {
     if (open) input.current?.focus();
@@ -116,7 +124,7 @@ export function ReasonStep({ of, label = "Do not build", disabled, onReason, onO
       </div>
       {used && (
         <div id={id} className="build-open" hidden={!open}>
-          <ReasonForm of={of} onReason={onReason} input={input} submit={label} disabled={disabled} />
+          <ReasonForm of={of} onReason={onReason} onWords={words} input={input} submit={label} disabled={disabled} />
         </div>
       )}
     </>
