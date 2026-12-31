@@ -93,7 +93,7 @@ export type MatchedResult = { given: GivenResult; result: CheckedResult; quote: 
 export type WrongResult = { given: GivenResult; faults: (RuleFault | { kind: "quote" | "added"; text: string; question?: undefined })[] };
 
 // The words of a text about all rows of a table together. A condition on a column is true when one row matches (docs/rule-engine.md).
-const ALL_ROWS = /\b(neither|no|none|not one)\b/i;
+const ALL_ROWS = /\b(neither|no|none|not one|not any|all|every)\b/i;
 
 // A decline on a column whose words can be about all rows. The model does not always say it, and the rule can then decline a good case.
 function withAllRows(result: CheckedResult, words: string): CheckedResult {

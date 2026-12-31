@@ -137,6 +137,7 @@ it("shows the sentence above the list in the group with no action, and in the gr
   const lacks = (quote: string) => decline(quote, "VetYN", { anyOf: [], untested: `A fact: ${quote}`, untestedKinds: ["missing-fact"] });
   await open(text, { "- Risk A": [unclear("Risk A", "VetYN")], "- Risk B": [unclear("Risk B", "FenceYN")], "- Risk C": [lacks("Risk C")], "- Risk D": [lacks("Risk D")] });
   const all = screen.getAllByRole("listitem").filter((one) => one.dataset.member !== undefined).map(({ textContent }) => textContent);
-  expect(all).toHaveLength(4);
+  // The two rules with no action are also in the group about the authority level.
+  expect(all).toHaveLength(6);
   for (const line of all) expect(line).toContain("Above the list: “The scheme is not intended for:”");
 });

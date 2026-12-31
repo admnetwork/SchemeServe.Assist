@@ -1,5 +1,7 @@
 import type { QuestionSet } from "../../question-set/types";
+import { oncePer } from "../once-per-source";
 import { specQuoteFinder } from "../spec-quote";
+import { specOutline } from "../spec-rule-text";
 import type { SpecSection } from "../spec-sections";
 import { compareUnits, isUnnamed, itemOf, sourcesOf, type ComparedItem, type ItemPair, type ItemSource } from "./compare";
 import type { BuiltEndorsement, RefusedEndorsement, SpecEndorsements } from "./endorsement-record";
@@ -32,6 +34,7 @@ export type NotBuiltReason = "warning" | "refused" | "no-record" | "fault" | "wa
 // - isUnnamed: true for a trigger whose text names no endorsement. When it is covered, Assist took the endorsement of the item because of the
 //   conditions, so the view must say so.
 // - lacksAction: the text does not say to refer or to decline. Then the kind of the rule can be the choice of the person.
+// - lead: the sentence above the list of an item, because it can say what to do with the item.
 // - proposed: the number that Assist took from the text (match.ts). doubtful: the numbers of the model that the text does not have.
 // - reason, authorityLevel: those of the result of this source. authorityLevel is null when the specification gives none.
 // - quote: the place of the words in the text of the unit, or null for the whole unit.
@@ -44,6 +47,7 @@ export type ReviewSource = {
   decides: boolean;
   isCovered: boolean;
   isUnnamed: boolean;
+  lead: string | null;
   lacksAction: boolean;
   proposed: ProposedNumber | null;
   doubtful: DoubtfulNumber[];
@@ -89,9 +93,13 @@ const RULE_KINDS = ["refer", "decline", "endorsement-trigger"];
 export const sameIdentifier = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 const keyOf = (id: string, content: unknown) => `${id}\n${JSON.stringify(content)}`;
 
+const outlineOf = oncePer(specOutline);
+const leadsIn = (sections: readonly SpecSection[], units: ReviewInput["units"]) => new Map(units.flatMap(({ unit }) => (unit.source === "item" ? [[unit.id, outlineOf(sections).lead(unit.start)] as const] : [])));
+
 export function draftsOf({ units, set, endorsements, sections, pictures, asking }: ReviewInput, choices: ReviewChoices): { drafts: Draft[]; pairs: ItemPair[] } {
   const byId = new Map(units.map((one, index) => [one.unit.id, { ...one, index }]));
   const pages = new Map(sections.map((section) => [section.id, pagesOfSection(section, pictures)]));
+  const leads = leadsIn(sections, units);
   const sourceOf = (unit: SpecUnit, id: string, content: unknown, more: Partial<ReviewSource> = {}): ReviewSource => ({
     id,
     key: keyOf(id, content),
@@ -100,6 +108,7 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
     decides: true,
     isCovered: false,
     isUnnamed: false,
+    lead: leads.get(unit.id) ?? null,
     lacksAction: false,
     proposed: null,
     doubtful: [],

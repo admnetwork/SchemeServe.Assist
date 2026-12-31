@@ -70,7 +70,10 @@ export function EntryItem({ entry: { items, pairs }, seen, labels, context }: Li
   return (
     <li className="rule-pair" aria-label={isOneText ? RULES_TEXT.sameText(items.length) : RULES_TEXT.pairTitle(items.length)}>
       {isOneText && first !== undefined && source !== undefined && (
-        <p className="rule-question">{`“${quotedOf(first, source) ?? titleOf(first)}”. ${placeOf(source, first.rule?.result.kind === "refer" ? source.authorityLevel : null)}`}</p>
+        <>
+          <p className="rule-question">{`“${quotedOf(first, source) ?? titleOf(first)}”. ${placeOf(source, first.rule?.result.kind === "refer" ? source.authorityLevel : null)}`}</p>
+          {source.lead !== null && <p className="compare__note">{RULES_TEXT.lead(source.lead)}</p>}
+        </>
       )}
       <div className="rule-pair__sides">{rows}</div>
       {pairs.map((pair) => (
@@ -106,12 +109,12 @@ function PairChoice({ pair: { id, kind, itemIds, chosen }, items, labels, contex
   );
 }
 
-// The texts that can change each rule of their section. They start open, because the person must read them before the rules.
+// The rows that Assist possibly missed, and the texts that can change each rule of their section. They start open, because the person must
+// read them before the rules.
 export function SectionNotes({ review: { notes: all, units } }: { review: RulesReview }) {
-  const notes = all.filter(({ isAboutRules }) => isAboutRules);
   const byId = new Map(units.map(({ unit }) => [unit.id, unit]));
-  return (
-    <TextGroup title={RULES_TEXT.notes} note={RULES_TEXT.notesNote} count={notes.length} startsOpen>
+  const group = (title: string, note: string, notes: RulesReview["notes"]) => (
+    <TextGroup title={title} note={note} count={notes.length} startsOpen>
       {(from, to) => notes.slice(from, to).map(({ unitId, sectionTitle }) => {
         const unit = byId.get(unitId);
         return (
@@ -124,14 +127,20 @@ export function SectionNotes({ review: { notes: all, units } }: { review: RulesR
       })}
     </TextGroup>
   );
+  return (
+    <>
+      {group(RULES_TEXT.missedRows, RULES_TEXT.missedRowsNote, all.filter(({ isMissedRow }) => isMissedRow))}
+      {group(RULES_TEXT.notes, RULES_TEXT.notesNote, all.filter(({ isAboutRules }) => isAboutRules))}
+    </>
+  );
 }
 
 // The texts with no rule, and the lines that no rule uses. They start closed, and the person can find a rule that the model missed.
 export function NoRuleLists({ review: { noRule: all, notes, units } }: { review: RulesReview }) {
-  const isAbout = new Map(notes.map(({ unitId, isAboutRules }) => [unitId, isAboutRules]));
+  const isAbove = new Map(notes.map(({ unitId, isAboutRules, isMissedRow }) => [unitId, isAboutRules || isMissedRow]));
   // A text in a section with rules comes first, because Assist can have missed a rule there.
-  const beside = all.filter(({ unit }) => isAbout.get(unit.id) === false);
-  const noRule = [...beside, ...all.filter(({ unit }) => !isAbout.has(unit.id))];
+  const beside = all.filter(({ unit }) => isAbove.get(unit.id) === false);
+  const noRule = [...beside, ...all.filter(({ unit }) => !isAbove.has(unit.id))];
   const withLines = units.filter(({ state, openLines }) => state !== "waiting" && openLines.length > 0);
   return (
     <>
@@ -139,7 +148,7 @@ export function NoRuleLists({ review: { noRule: all, notes, units } }: { review:
         {(from, to) => noRule.slice(from, to).map(({ unit }) => (
             <PlainText key={unit.id} section={unit.sectionTitle}>
               <UnitText unit={unit} of={unit.sectionTitle} />
-              {isAbout.has(unit.id) && <p className="compare__note">{RULES_TEXT.besideRules}</p>}
+              {isAbove.has(unit.id) && <p className="compare__note">{RULES_TEXT.besideRules}</p>}
             </PlainText>
           ))}
       </TextGroup>

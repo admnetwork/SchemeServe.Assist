@@ -108,6 +108,8 @@ export const RULES_TEXT = {
   // The number of the model, and the numbers of the text.
   doubtful: (question: string, number: string, inText: readonly string[]) => `The rule has the number ${number} for “${question}”. The text does not have this number. It has ${inText.length < 2 ? inText.join("") : `${inText.slice(0, -1).join(", ")} and ${inText.at(-1)}`}.`,
   // Code adds the text about the effect, and this question goes with it.
+  edge: (question: string, words: string) => `The limit of the rule for “${question}” is wrong by one. The text says “${words}”.`,
+  lead: (words: string) => `Above the list: “${words}”`,
   rowsOrAll: "Is this text about one row of the table, or about all the rows together? For all the rows together, this rule applies to too many cases.",
   // The text can be about the full policy, and the rule tests each property alone.
   allRows: "This rule also applies when only some of the properties match.",
@@ -229,11 +231,13 @@ export const RULES_TEXT = {
 
   notes: "Notes for a full section",
   notesNote: "The model found no rule in these texts, but they can change each rule of their section. Read them before you decide. Assist does not add them to a rule.",
+  missedRows: "Rows with no rule in a table of referrals or declines",
+  missedRowsNote: "The model found no rule in these rows, but the other rows of such a table are rules. Read each row. If it has a rule, add the rule in SchemeServe after the import.",
   noRule: "Texts with no rule",
   noRuleNote: "The model found no rule in these texts. If one of them has a rule, add the rule in SchemeServe after the import.",
   besideRules: "Assist made no rule from this text, and its section has rules.",
   noRuleFirst: "The texts in sections with rules come first.",
-  noRuleNotes: "The notes for a full section have a list of their own, above the rules.",
+  noRuleNotes: "The other texts with no rule are in the open lists above the rules.",
   openLines: "Lines that no rule uses",
   openLinesNote: "Another line of the same text has a rule. If one of these lines also has a rule, add that rule in SchemeServe after the import.",
 

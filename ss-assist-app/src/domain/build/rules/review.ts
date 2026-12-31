@@ -8,6 +8,7 @@ import type { MatchedUnit, ProposedNumber } from "./match";
 import { decidingKeys, type Choice, type ReviewChoices, type RiskAction } from "./review-choice";
 import type { DoubtfulNumber } from "./quote-numbers";
 import { draftsOf, sameIdentifier, type Draft, type ReviewInput, type ReviewSource } from "./review-items";
+import type { SpecUnit } from "./units";
 import { isSettled, untestedQuestion, type UntestedQuestion } from "./untested-question";
 import { formulaOptions, hiddenFinder, resultWords, ruleTexts } from "./review-signs";
 
@@ -91,13 +92,14 @@ export type OpenItem = { itemId: string; unitIds: string[]; why: OpenReason[] };
 // - notes: the paragraphs and the items with no rule, of a section that has rules and of each section above it. An example is "These are
 //   declined, unless the scheme agrees". isAboutRules is true when the words can say when the rules apply. The text is then about each rule
 //   of its section, and the view shows it one time for the section. For another text, the view says only that Assist made no rule from it.
+//   isMissedRow is true for a row with no result in a table that refers or declines. It is the most important text to read again.
 // - accepted: the input of Task 9. ruleItems (record.ts) takes rules as they are.
 export type Review = {
   items: ReviewItem[];
   pairs: ReviewPair[];
   units: readonly MatchedUnit[];
   noRule: MatchedUnit[];
-  notes: { unitId: string; sectionId: string; sectionTitle: string; text: string; isAboutRules: boolean }[];
+  notes: { unitId: string; sectionId: string; sectionTitle: string; text: string; isAboutRules: boolean; isMissedRow: boolean }[];
   counts: ReviewCounts;
   open: OpenItem[];
   accepted: { rules: ComparedItem[]; endorsements: BuiltEndorsement[] };
@@ -106,6 +108,14 @@ export type Review = {
 const unique = <T>(items: readonly T[]): T[] => [...new Set(items)];
 // The words of a permission or an exception. A wrong answer changes only the words of a note, and it hides nothing.
 const ABOUT_RULES = /\b(unless|except|exceptions?|may|can|could|agree[ds]?|agreements?|permit(s|ted)?|permission|allow(s|ed)?|discretion|override|waive[ds]?|choose|decide)\b/i;
+// The words of a table that refers or declines. They mark a row for the person, and they make no rule. "Reference" is not one of them.
+const REFERS = /\b(refer(s|red|rals?)?|declin(e|es|ed|ing))\b/i;
+const HAS_NOTHING = /^([^\p{L}\p{N}]*|no|none|n\/a)$/iu;
+// A row of such a table. When only the header of a column has these words, the row must have something in that column.
+function isRefersRow({ source, sectionTitle, cells, header }: SpecUnit): boolean {
+  const own = header.flatMap((name, index) => (REFERS.test(name) ? [cells[index] ?? ""] : []));
+  return source === "row" && (own.length > 0 ? own.some((cell) => !HAS_NOTHING.test(cell.trim())) : REFERS.test(sectionTitle));
+}
 // The sections above each section, by id.
 const parentsOf = oncePer((sections: readonly SpecSection[]) => {
   const outline = specOutline(sections);
@@ -314,7 +324,12 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
   const withRule = new Set(items.flatMap(({ kind, sources }) => (kind === "unit" ? [] : sources.map(({ unit }) => unit.sectionId))));
   const parents = parentsOf(input.sections);
   const withNotes = new Set([...withRule].flatMap((id) => [id, ...(parents.get(id) ?? [])]));
-  const notes = units.flatMap(({ unit, state, results }) => (unit.source !== "row" && state === "done" && results.length === 0 && withNotes.has(unit.sectionId) && !/^#{1,6}\s.*$/.test(unit.text.trim()) ? [{ unitId: unit.id, sectionId: unit.sectionId, sectionTitle: unit.sectionTitle, text: unit.text, isAboutRules: ABOUT_RULES.test(unit.text) }] : []));
+  const isNote = (unit: SpecUnit) => unit.source !== "row" && withNotes.has(unit.sectionId) && !/^#{1,6}\s.*$/.test(unit.text.trim());
+  const notes = units.flatMap(({ unit, state, results }) => {
+    const isMissedRow = isRefersRow(unit);
+    if (state !== "done" || results.length > 0 || !(isMissedRow || isNote(unit))) return [];
+    return [{ unitId: unit.id, sectionId: unit.sectionId, sectionTitle: unit.sectionTitle, text: unit.text, isAboutRules: !isMissedRow && ABOUT_RULES.test(unit.text), isMissedRow }];
+  });
   const built = items.filter(({ state }) => state === "built");
   return {
     items,

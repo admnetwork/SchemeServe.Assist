@@ -86,9 +86,9 @@ export const RulesReviewItem = memo(
         {row.can.action && open.includes("untested") && !testsAll(row) && <Note>{RULES_TEXT.declineTooMany}</Note>}
         {row.isDefault && <Note>{GROUP_TEXT.isDefault}</Note>}
         {allRowsText(row) !== null && <p className="rule-question">{allRowsText(row)}</p>}
-        {row.doubtful.map(({ question, number, inText }) => (
+        {row.doubtful.map(({ question, number, inText, edge }) => (
           <p key={`${question} ${number}`} className="rule-question">
-            {RULES_TEXT.doubtful(context.names.get(question) ?? question, number, inText)}
+            {edge === null ? RULES_TEXT.doubtful(context.names.get(question) ?? question, number, inText) : RULES_TEXT.edge(context.names.get(question) ?? question, edge)}
           </p>
         ))}
         {[...untested].map(([text, about]) => (
@@ -103,6 +103,7 @@ export const RulesReviewItem = memo(
         {refused !== undefined && <Lines texts={refused.reasons} />}
         {wrong !== undefined && <Lines texts={[...new Set(wrong.faults.map(({ kind }) => RULES_TEXT.faults[kind]))]} />}
         {endorsement?.needsWording && <Note>{RULES_TEXT.needsWording}</Note>}
+        {isText && sources[0]?.lead && <Note>{RULES_TEXT.lead(sources[0].lead)}</Note>}
         {isText && sources.map((source) => <Source key={source.id} source={source} of={label} isWhole />)}
         {sources.length > (isQuoted ? 1 : 0) && (
           <ul className="rule-sources" aria-label={RULES_TEXT.sources}>
@@ -112,6 +113,7 @@ export const RulesReviewItem = memo(
                 <li key={source.id}>
                   {quoted !== null && <span className="rule-sources__words">{`“${quoted}”. `}</span>}
                   {placeOf(source, source.isCovered ? source.authorityLevel : (levels.get(source.id) ?? null))}
+                  {source.lead !== null && !isText && <Note>{RULES_TEXT.lead(source.lead)}</Note>}
                   {isJoined(row, source) && source.chosen !== null && <Note>{RULES_TEXT.joinedAt[source.chosen]}</Note>}
                   {source.isCovered && <Covered row={row} source={source} label={label} context={context} />}
                 </li>

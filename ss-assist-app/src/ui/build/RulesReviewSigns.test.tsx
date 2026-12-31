@@ -198,6 +198,7 @@ it("shows a row with no rule of a decline table open above the rules, and not in
   await open("## 1. Decline rules\n\n| Ref | Text |\n| --- | --- |\n| D1 | No vet |\n| D2 | A pool |\n\nA kennel with a pool is a high risk.\n", { "| D1": [decline("No vet", "VetYN")] });
   const items = (name: string) => within(screen.getByRole("list", { name })).getAllByRole("listitem").filter((one) => one.parentElement?.getAttribute("aria-label") === name).map(({ textContent }) => textContent);
   expect(items(RULES_TEXT.missedRows)).toEqual([expect.stringContaining("Text: A pool")]);
+  press(RULES_TEXT.openGroup(RULES_TEXT.groups.decline, false));
   const [list, rule] = [screen.getByRole("list", { name: RULES_TEXT.missedRows }), screen.getByRole("group", { name: /^Declines when/ })];
   expect(list.compareDocumentPosition(rule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(screen.queryByRole("list", { name: RULES_TEXT.notes })).toBeNull();
@@ -208,5 +209,6 @@ it("shows a row with no rule of a decline table open above the rules, and not in
 
 it("shows the sentence above a list at the rule of each item", async () => {
   await open("## 1. Rules\n\nThe scheme is not intended for:\n\n- No vet\n", { "- No vet": [decline("No vet", "VetYN")] });
+  press(RULES_TEXT.openGroup(RULES_TEXT.groups.decline, false));
   expect(sourceLines(/^Declines when/)[0]).toContain("Above the list: “The scheme is not intended for:”");
 });
