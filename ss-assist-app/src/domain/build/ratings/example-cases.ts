@@ -19,15 +19,17 @@ type Answers = Record<string, string>;
 const answerOf = (question: string, kind: "answers" | "range", answers: Answers) => (kind === "range" ? Number(answers[question] ?? "0") : (answers[question] ?? ""));
 const cellsFor = (item: RatingItem, answers: Answers): Cell[] => item.cells.filter((cell) => cell.when.every((match, index) => matches(match, answerOf(item.factors[index].question, item.factors[index].kind, answers))));
 
-// The lower number is the better case. A rate must have a number. plain: a loading is a cost. loaded: a loading is a gain.
-function costOf(spec: RatingSpec, answers: Answers, wants: "plain" | "loaded"): number {
+// The lower number is the better case. A rate must have a number. plain: a loading is a cost. loaded: a loading is a gain. both: a
+// loading and a discount are a gain, so the example uses the switches of the two.
+type Wants = "plain" | "loaded" | "both";
+function costOf(spec: RatingSpec, answers: Answers, wants: Wants): number {
   return spec.items.reduce((cost, item) => {
     if (item.factors.length === 0) return cost;
     const found = cellsFor(item, answers);
     if (item.basis !== "loading") return cost + (found.some(({ state }) => state === "built") ? 0 : 100) + (found.some(({ state }) => state === "refer") ? 50 : 0);
     const loading = found.find(({ state }) => state === "built");
     const refers = found.some((cell) => cell.state === "refer" || (cell.state === "built" && cell.alsoRefers));
-    return cost + (refers ? (wants === "plain" ? 10 : 20) : 0) + (loading?.state !== "built" || loading.discount ? 0 : wants === "plain" ? 1 : -30);
+    return cost + (refers ? (wants === "plain" ? 10 : 20) : 0) + (loading?.state !== "built" || (loading.discount && wants !== "both") ? 0 : wants === "plain" ? 1 : -30);
   }, 0);
 }
 
@@ -46,7 +48,7 @@ function choicesOf(spec: RatingSpec, questions: ReadonlyMap<string, RatedQuestio
 
 const ends = (match: Match | undefined): string[] => (match?.kind === "range" ? [match.from, match.to].flatMap((end) => (end === undefined || !Number.isFinite(Number(end)) ? [] : [end])) : []);
 
-type Wish = { wants: "plain" | "loaded"; covers: readonly string[]; fixed?: Answers; sum?: string };
+type Wish = { wants: Wants; covers: readonly string[]; fixed?: Answers; sum?: string };
 
 function makeCase(spec: RatingSpec, set: QuestionSet, { wants, covers, fixed = {}, sum }: Wish): PriceCase {
   const questions = ratedQuestions(set);
@@ -76,10 +78,15 @@ function makeCase(spec: RatingSpec, set: QuestionSet, { wants, covers, fixed = {
 export function exampleCases(spec: RatingSpec, set: QuestionSet): ExampleCase[] {
   const names = spec.covers.map(({ name }) => name);
   if (names.length === 0) return [];
+  const loaded = makeCase(spec, set, { wants: "loaded", covers: names });
+  const both = makeCase(spec, set, { wants: "both", covers: names });
+  const loadings = spec.items.filter(({ basis }) => basis === "loading");
+  const hasDiscount = loadings.some(({ cells }) => cells.some((cell) => cell.state === "built" && cell.discount));
   return [
     { id: "one-cover", label: `One property, ${names[0]} only`, priced: makeCase(spec, set, { wants: "plain", covers: names.slice(0, 1) }) },
     ...(names.length > 1 ? [{ id: "each-cover", label: "One property, each cover", priced: makeCase(spec, set, { wants: "plain", covers: names }) }] : []),
-    ...(spec.items.some(({ basis }) => basis === "loading") ? [{ id: "loadings", label: "One property, each cover, with loadings", priced: makeCase(spec, set, { wants: "loaded", covers: names }) }] : []),
+    ...(loadings.length > 0 ? [{ id: "loadings", label: "One property, each cover, with loadings", priced: loaded }] : []),
+    ...(hasDiscount && JSON.stringify(both) !== JSON.stringify(loaded) ? [{ id: "loadings-discount", label: "One property, each cover, with loadings and a discount", priced: both }] : []),
   ];
 }
 

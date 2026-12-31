@@ -1,8 +1,9 @@
 import { useCallback, useMemo, useState } from "react";
-import { agree, bandFromText, changeBand, changeCovers, changeResult, keepEdit, leaveOut, resultFromText, stateOf, undoEdit, type BandEnd, type RatingEdit } from "../../domain/build/ratings/edits";
+import { agree, bandFromText, changeBand, changeCovers, changeResult, keepEdit, leaveOut, resultFromText, stateOf, undoEdit, undoPart, type BandEnd, type RatingEdit } from "../../domain/build/ratings/edits";
 import { caseForCell, exampleCases } from "../../domain/build/ratings/example-cases";
 import type { Basis, CellState, RatingSpec } from "../../domain/build/ratings/items";
-import { reviewRating, settingEffects, specPrices, withoutLeaveOut, withTax } from "../../domain/build/ratings/review";
+import { questionWords } from "../../domain/build/ratings/questions";
+import { coversOf, reviewRating, settingEffects, specPrices, withoutLeaveOut, withTax } from "../../domain/build/ratings/review";
 import { RATING_SETTINGS, type RatingSettings } from "../../domain/build/ratings/settings";
 import type { QuestionSet } from "../../domain/question-set/types";
 
@@ -26,7 +27,12 @@ const sorted = (value: unknown) => JSON.stringify(Array.isArray(value) ? [...val
 export function useRatingEdits({ read, set }: Options) {
   const [edits, setEdits] = useState<readonly RatingEdit[]>([]);
   const [settings, setAll] = useState<RatingSettings>(RATING_SETTINGS);
-  const [row, setRow] = useState<RatingRow | null>(null);
+  // The row that the person is in, and the row of the last change. Enter moves the person to the next row, and the example must still show
+  // what the change did. So the changed row stays until the next change.
+  const [focused, setFocused] = useState<RatingRow | null>(null);
+  const [changed, setChanged] = useState<RatingRow | null>(null);
+  const row = changed ?? focused;
+  const words = useMemo(() => questionWords(set), [set]);
   const source = useMemo(() => withTax(read), [read]);
   // The cases come from the specification, so a change of the person does not change the case that shows its effect.
   const cases = useMemo(() => exampleCases(source, set), [source, set]);
@@ -45,20 +51,23 @@ export function useRatingEdits({ read, set }: Options) {
   const typeResult = (item: string, cell: number, text: string): string | undefined => {
     const now = cellOf(review.shown, item, cell);
     if (now === undefined) return undefined;
-    const typed = resultFromText(text, now.basis, now.state);
+    const typed = resultFromText(text, now.basis, now.state, cellOf(source, item, cell)?.state);
     if (!typed.ok) return typed.message;
     setEdits((old) => changeResult(source, old, item, cell, typed.to));
+    setChanged({ item, cell });
     return undefined;
   };
   const typeBand = (item: string, cell: number, factor: number, end: BandEnd, text: string): string | undefined => {
     const typed = bandFromText(text);
     if (!typed.ok) return typed.message;
     setEdits((old) => changeBand(source, old, item, cell, factor, end, typed.to));
+    setChanged({ item, cell });
     return undefined;
   };
   const undoAll = useCallback(() => {
     setEdits([]);
     setAll(RATING_SETTINGS);
+    setChanged(null);
   }, []);
 
   return {
@@ -69,7 +78,9 @@ export function useRatingEdits({ read, set }: Options) {
     // The switches that are not at their default.
     switched,
     // The number of the changes that a leave drops.
-    changes: edits.length + switched.length,
+    changes: review.places.filter(({ edit }) => edit.kind !== "agree").length + review.agreed.length + switched.length,
+    // The words of the questions of the set.
+    ...words,
     typeResult,
     typeBand,
     setDiscount: (item: string, cell: number, isDiscount: boolean) => {
@@ -77,16 +88,26 @@ export function useRatingEdits({ read, set }: Options) {
       if (now?.state.state !== "built") return;
       const { discount: _, ...state } = now.state;
       setEdits((old) => changeResult(source, old, item, cell, isDiscount ? { ...state, discount: true } : state));
+      setChanged({ item, cell });
     },
-    setCovers: (item: string, covers: string[]) => setEdits((old) => changeCovers(source, old, item, covers)),
+    setCovers: (item: string, covers: string[]) => {
+      const isExposed = source.items.find(({ id }) => id === item)?.theftExposedOnly;
+      const defaults = coversOf(isExposed ? settings.theftExposedCovers : settings.loadingCovers, source.covers.map(({ name }) => name));
+      setEdits((old) => changeCovers(source, old, item, covers, defaults));
+    },
     leaveOut: (item: string) => setEdits((old) => leaveOut(source, old, item)),
-    agree: (item: string, reason: string) => setEdits((old) => agree(old, item, reason)),
+    agree: (item: string, reason: string, label?: string) => setEdits((old) => agree(old, item, reason, label)),
     keep: (key: string) => setEdits((old) => keepEdit(source, old, key)),
+    // The way back of one column of a cell.
+    undoPart: (item: string, cell: number, part: "value" | "direction") => {
+      setEdits((old) => undoPart(source, old, item, cell, part));
+      setChanged({ item, cell });
+    },
     undo: (key: string) => setEdits((old) => undoEdit(old, key)),
     undoAll,
     setSettings: (change: Partial<Pick<RatingSettings, SwitchKey>>) => setAll((old) => ({ ...old, ...change })),
-    // The row that the person is in. The last example then uses it.
-    showRow: useCallback((next: RatingRow | null) => setRow((old) => (old?.item === next?.item && old?.cell === next?.cell ? old : next)), []),
+    // The row that the person is in. The last example uses it before the first change.
+    showRow: useCallback((next: RatingRow | null) => setFocused((old) => (old?.item === next?.item && old?.cell === next?.cell ? old : next)), []),
   };
 }
 

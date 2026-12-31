@@ -4,6 +4,7 @@ import { NO_ID, type AddPart } from "../built-parts";
 import { builtRatingRecord } from "./bundle-rating";
 import { editPlaceText, editValue } from "./edit-words";
 import { loadingCovers, SOURCE_INSURER_ID } from "./prepare-set";
+import { questionWords } from "./questions";
 import type { RateUnitState } from "./read";
 import { ratingOf, type RatingReview } from "./review";
 import type { RatingSettings } from "./settings";
@@ -53,7 +54,11 @@ const NO_INSURER: Omit<BundleInsurer, "sourceId" | "name"> = { prefix: "", polic
 export function ratingsPart(given: RatingsHandOver | undefined, { withoutRatings = false }: { withoutRatings?: boolean } = {}): AddPart {
   if (withoutRatings) return () => ({ withoutRatings: true, notes: [NO_RATINGS_TEXT] });
   if (given === undefined) return () => ({ reasons: [RATINGS_HAND_OVER_TEXT.notRead] });
-  return ({ set }) => partOf(given, set);
+  return ({ set }) => {
+    const { say } = questionWords(set);
+    const { reasons = [], notes = [], ...part } = partOf(given, set);
+    return { ...part, reasons: reasons.map(say), notes: notes.map(say) };
+  };
 }
 
 function partOf({ review, settings, units }: RatingsHandOver, set: Parameters<AddPart>[0]["set"]): ReturnType<AddPart> {
@@ -69,7 +74,7 @@ function partOf({ review, settings, units }: RatingsHandOver, set: Parameters<Ad
 
   const unread = [...some(titles("waiting"), TEXT.waiting), ...some(titles("failed"), TEXT.failed)];
   const missing = some(titles("not-built"), TEXT.noItem);
-  if (read.items.length === 0) return { reasons: unread, notes: [TEXT.noRate, ...missing] };
+  if (read.items.length === 0) return { reasons: unread, notes: [TEXT.noRate, ...missing, ...notBuilt.map(({ label, reason }) => TEXT.absent(label, reason))] };
 
   const blocking = [
     ...unread,

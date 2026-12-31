@@ -3,13 +3,13 @@ import type { RatingEdit } from "../../domain/build/ratings/edits";
 import type { Cell, RatingItem } from "../../domain/build/ratings/items";
 import { coversOf } from "../../domain/build/ratings/review";
 import type { RatingEdits, RatingRow } from "../../jobs/build/useRatingEdits";
-import { dropQuestion } from "../../jobs/leave";
-import { useLeave } from "../../jobs/useLeave";
+import { dropQuestion, leaveOutQuestion } from "../../jobs/leave";
+import { useLeave, type Leaving } from "../../jobs/useLeave";
 import { EDIT_TABLE_TEXT, EditTable, type EditTableCell, type EditTableColumn, type EditTableRow } from "../parts/EditTable";
 import { LeaveBox } from "../parts/LeaveBox";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import { RatingDecisions } from "./RatingDecisions";
-import { bandText, changesText, directionText, matchText, questionText, RATING_TEXT, sourceText, startText, unitNote, VALUE_HEAD, valueText } from "./rating-editor-words";
+import { bandText, changesText, directionText, matchText, RATING_TEXT, sourceText, startText, unitNote, VALUE_HEAD, valueText } from "./rating-editor-words";
 import { RatingPrices } from "./RatingPrices";
 import { RatingSwitches } from "./RatingSwitches";
 
@@ -24,9 +24,9 @@ const isOfPolicy = ({ basis }: RatingItem) => basis === "minimum" || basis === "
 const rowId = ({ item, cell }: RatingRow) => `${item}/${cell}`;
 const rowFrom = (id: string): RatingRow => ({ item: id.slice(0, id.lastIndexOf("/")), cell: Number(id.slice(id.lastIndexOf("/") + 1)) });
 
-// The changes of the job by their place, for one cell. read is the cell as the specification gives it.
-function changesOf(job: RatingEdits, item: string, read: Cell | undefined) {
-  const own = job.review.places.filter(({ state, edit }) => state !== "gone" && "cell" in edit && edit.item === item && edit.cell.label === read?.label && JSON.stringify(edit.cell.when) === JSON.stringify(read?.when));
+// The changes of the job by their place, for one cell.
+function changesOf(job: RatingEdits, item: string, index: number) {
+  const own = job.review.places.filter(({ edit, row }) => row === index && edit.item === item);
   const result = own.find((one): one is typeof one & { edit: Extract<RatingEdit, { kind: "result" }> } => one.edit.kind === "result");
   const band = (factor: number, end: "from" | "to") => own.find((one): one is typeof one & { edit: Extract<RatingEdit, { kind: "band" }> } => one.edit.kind === "band" && one.edit.factor === factor && one.edit.end === end);
   return { result, band };
@@ -34,25 +34,22 @@ function changesOf(job: RatingEdits, item: string, read: Cell | undefined) {
 
 function valueCell(job: RatingEdits, item: RatingItem, index: number): EditTableCell {
   const cell = item.cells[index];
-  const read = job.review.read.items.find(({ id }) => id === item.id)?.cells[index];
-  const { result } = changesOf(job, item.id, read);
+  const { result } = changesOf(job, item.id, index);
   const was = result?.edit.was;
   const isChanged = was !== undefined && valueText(was) !== valueText(cell);
-  // The value and the direction are one change. When both changed, a way back of one keeps the other one.
-  const back = () => (was?.state === "built" && directionText(was) !== directionText(cell) ? void job.typeResult(item.id, index, was.value) : result && job.undo(result.key));
   return {
     text: valueText(cell),
     note: isOfPolicy(item) && cell.state === "built" ? unitNote(item.basis) : undefined,
     isQuiet: cell.state !== "built",
     edit: { label: `${isOfPolicy(item) ? "Value" : VALUE_HEAD[item.basis]} of ${cell.label}`, start: startText(cell), onCommit: (text) => job.typeResult(item.id, index, text) },
-    ...(isChanged ? { change: { was: valueText(was), backLabel: `Go back to ${valueText(was)} for ${cell.label}`, onBack: back } } : {}),
+    ...(isChanged ? { change: { was: valueText(was), backLabel: `Go back to ${valueText(was)} for ${cell.label}`, onBack: () => job.undoPart(item.id, index, "value") } } : {}),
   };
 }
 
 function directionCell(job: RatingEdits, item: RatingItem, index: number): EditTableCell {
   const cell = item.cells[index];
   if (cell.state !== "built") return { text: "" };
-  const { result } = changesOf(job, item.id, job.review.read.items.find(({ id }) => id === item.id)?.cells[index]);
+  const { result } = changesOf(job, item.id, index);
   const was = result?.edit.was;
   const isChanged = was?.state === "built" && directionText(was) !== directionText(cell);
   return {
@@ -66,13 +63,13 @@ function directionCell(job: RatingEdits, item: RatingItem, index: number): EditT
       ],
       onCommit: (text) => void job.setDiscount(item.id, index, text === "discount"),
     },
-    ...(isChanged ? { change: { was: directionText(was), backLabel: `Go back to ${directionText(was)} for ${cell.label}`, onBack: () => job.setDiscount(item.id, index, was.discount === true) } } : {}),
+    ...(isChanged ? { change: { was: directionText(was), backLabel: `Go back to ${directionText(was)} for ${cell.label}`, onBack: () => job.undoPart(item.id, index, "direction") } } : {}),
   };
 }
 
 function bandCell(job: RatingEdits, item: RatingItem, index: number, factor: number, end: "from" | "to"): EditTableCell {
   const cell = item.cells[index];
-  const { band } = changesOf(job, item.id, job.review.read.items.find(({ id }) => id === item.id)?.cells[index]);
+  const { band } = changesOf(job, item.id, index);
   const change = band(factor, end);
   const text = bandText(cell.when[factor], end);
   const was = change?.edit.was ?? "no end";
@@ -92,7 +89,9 @@ function referralCell(item: RatingItem, index: number, ruleOf: RuleOfCell | unde
 
 const sourceCell = (cell: Cell): EditTableCell => ({ text: sourceText(cell.source), isQuiet: true });
 
-type TableProps = { job: RatingEdits; ruleOf?: RuleOfCell; onDraft: (table: string, has: boolean) => void };
+// The rows of each table with a text that the rating did not take.
+type Drafts = Readonly<Record<string, readonly string[]>>;
+type TableProps = { job: RatingEdits; ruleOf?: RuleOfCell; drafts: Drafts; onDraft: (table: string, rows: readonly string[]) => void; leaving: Leaving };
 
 function Covers({ job, item }: { job: RatingEdits; item: RatingItem }) {
   const names = job.review.spec.covers.map(({ name }) => name);
@@ -124,16 +123,26 @@ function Faults({ job, items }: { job: RatingEdits; items: readonly RatingItem[]
   const faults = job.review.faults.filter(({ item }) => items.some(({ id }) => id === item));
   return faults.length === 0 ? null : (
     <p className="error" role="alert">
-      {faults.map(({ message }) => message).join(" ")}
+      {faults.map(({ message }) => job.say(message)).join(" ")}
     </p>
   );
 }
 
-function ItemTable({ job, item, ruleOf, onDraft }: TableProps & { item: RatingItem }) {
+// A click that drops a text of the person asks first.
+function LeaveOut({ job, item, drafts, leaving }: Pick<TableProps, "job" | "drafts" | "leaving"> & { item: RatingItem }) {
+  const has = Object.values(drafts).some((rows) => rows.some((row) => rowFrom(row).item === item.id));
+  return (
+    <button type="button" className={isOfPolicy(item) ? "small-button" : "small-button export-card__toggle"} onClick={() => leaving.ask(has ? leaveOutQuestion(item.label) : undefined, () => job.leaveOut(item.id))}>
+      Leave out {item.label}
+    </button>
+  );
+}
+
+function ItemTable({ job, item, ruleOf, drafts, onDraft, leaving }: TableProps & { item: RatingItem }) {
   const columns: EditTableColumn[] = [
-    { id: "name", head: "Name" },
+    { id: "name", head: "Name", isHead: true },
     ...item.factors.flatMap(({ question, kind }, index): EditTableColumn[] => {
-      const head = questionText(question);
+      const head = job.textOf(question);
       return kind === "range" ? [{ id: `from-${index}`, head: `${head}, from`, isNumber: true }, { id: `to-${index}`, head: `${head}, to`, isNumber: true }] : [{ id: `factor-${index}`, head }];
     }),
     { id: "value", head: VALUE_HEAD[item.basis], isNumber: true },
@@ -157,35 +166,31 @@ function ItemTable({ job, item, ruleOf, onDraft }: TableProps & { item: RatingIt
       <div className="export-card__head">
         <h3 className="export-card__title">{item.label}</h3>
         {item.source.section !== "" && <span className="export-card__subtitle">{item.source.section}</span>}
-        <button type="button" className="small-button export-card__toggle" onClick={() => job.leaveOut(item.id)}>
-          Leave out {item.label}
-        </button>
+        <LeaveOut job={job} item={item} drafts={drafts} leaving={leaving} />
       </div>
       {item.basis === "loading" && <Covers job={job} item={item} />}
       <Faults job={job} items={[item]} />
-      <EditTable label={item.label} columns={columns} rows={rows} onRow={(id) => job.showRow(rowFrom(id))} onDraft={(has) => onDraft(item.id, has)} />
+      <EditTable label={item.label} columns={columns} rows={rows} onRow={(id) => job.showRow(rowFrom(id))} onDraft={(open) => onDraft(item.id, open)} />
     </section>
   );
 }
 
 const POLICY_COLUMNS: EditTableColumn[] = [
-  { id: "name", head: "Name" },
+  { id: "name", head: "Name", isHead: true },
   { id: "value", head: "Value", isNumber: true },
   { id: "source", head: RATING_TEXT.source },
 ];
 
-function PolicyTable({ job, items, onDraft }: Omit<TableProps, "ruleOf"> & { items: readonly RatingItem[] }) {
+function PolicyTable({ job, items, drafts, onDraft, leaving }: Omit<TableProps, "ruleOf"> & { items: readonly RatingItem[] }) {
   const rows = items.flatMap((item) => item.cells.map((cell, index): EditTableRow => ({ id: rowId({ item: item.id, cell: index }), cells: [{ text: cell.label }, valueCell(job, item, index), sourceCell(cell)] })));
   return (
     <section className="export-card" aria-label={RATING_TEXT.policy}>
       <h3 className="export-card__title">{RATING_TEXT.policy}</h3>
       <Faults job={job} items={items} />
-      <EditTable label={RATING_TEXT.policy} columns={POLICY_COLUMNS} rows={rows} onRow={(id) => job.showRow(rowFrom(id))} onDraft={(has) => onDraft(RATING_TEXT.policy, has)} />
+      <EditTable label={RATING_TEXT.policy} columns={POLICY_COLUMNS} rows={rows} onRow={(id) => job.showRow(rowFrom(id))} onDraft={(open) => onDraft(RATING_TEXT.policy, open)} />
       <div className="rating-switch__buttons">
-        {items.filter(({ basis }) => basis !== "tax").map(({ id, label }) => (
-          <button key={id} type="button" className="small-button" onClick={() => job.leaveOut(id)}>
-            Leave out {label}
-          </button>
+        {items.filter(({ basis }) => basis !== "tax").map((item) => (
+          <LeaveOut key={item.id} job={job} item={item} drafts={drafts} leaving={leaving} />
         ))}
       </div>
     </section>
@@ -193,28 +198,33 @@ function PolicyTable({ job, items, onDraft }: Omit<TableProps, "ruleOf"> & { ite
 }
 
 function Absent({ job }: { job: RatingEdits }) {
-  const { places, notBuilt, noRow, read } = job.review;
-  const left = places.flatMap(({ key, edit }) => (edit.kind === "leave-out" ? [{ key, label: read.items.find(({ id }) => id === edit.item)?.label ?? edit.item }] : []));
-  const lines = [...notBuilt, ...noRow];
+  const { places, notBuilt, noRow } = job.review;
+  // Two items can have one label, so the id gives the change to undo.
+  const lines = [
+    ...notBuilt.map((one) => ({ ...one, undo: places.find(({ edit }) => edit.kind === "leave-out" && edit.item === one.item)?.key })),
+    ...noRow.map(({ label, reason }) => ({ label, reason, source: undefined, undo: undefined })),
+  ];
   if (lines.length === 0) return null;
   return (
     <section className="export-card" aria-label={RATING_TEXT.absent}>
       <h3 className="export-card__title">{RATING_TEXT.absent}</h3>
       <p className="compare__note">{RATING_TEXT.absentNote}</p>
       <ul className="rating-decisions__list">
-        {lines.map(({ label, reason }) => {
-          const own = left.find((one) => one.label === label);
-          return (
-            <li key={`${label} ${reason}`}>
-              <span>{`${label}: ${reason}`}</span>
-              {own !== undefined && (
-                <button type="button" className="small-button" onClick={() => job.undo(own.key)}>
-                  Put {label} back
-                </button>
-              )}
-            </li>
-          );
-        })}
+        {lines.map(({ label, reason, source, undo }, index) => (
+          <li key={undo ?? `${index} ${label}`}>
+            <span>{`${label}: ${job.say(reason)}`}</span>
+            {undo !== undefined && (
+              <button type="button" className="small-button" onClick={() => job.undo(undo)}>
+                Put {label} back
+              </button>
+            )}
+            {source !== undefined && source !== "" && (
+              <span className="rating-decisions__source">
+                {RATING_TEXT.source}: {source.split("\n").map(sourceText).join("; ")}
+              </span>
+            )}
+          </li>
+        ))}
       </ul>
     </section>
   );
@@ -223,13 +233,12 @@ function Absent({ job }: { job: RatingEdits }) {
 export function RatingEditor({ job, onUnsent, ruleOf }: Props) {
   const box = useRef<HTMLDivElement>(null);
   const leaving = useLeave();
-  const [drafts, setDrafts] = useState<readonly string[]>([]);
-  const onDraft = useCallback((table: string, has: boolean) => setDrafts((old) => (has ? [...old.filter((one) => one !== table), table] : old.filter((one) => one !== table))), []);
+  const [drafts, setDrafts] = useState<Drafts>({});
+  const onDraft = useCallback((table: string, rows: readonly string[]) => setDrafts((old) => ({ ...old, [table]: rows })), []);
   const { review, changes } = job;
-  // A table that went, such as one that the person left out, holds no text.
   const shown = review.shown.items.filter(({ id }) => review.spec.items.some((item) => item.id === id));
   const policy = shown.filter(isOfPolicy);
-  const open = drafts.filter((table) => table === RATING_TEXT.policy || shown.some(({ id }) => id === table)).length;
+  const open = Object.values(drafts).flat().length;
   useUnsent(changes + open > 0, onUnsent, changes + open);
 
   const goTo = (row: RatingRow) => {
@@ -253,13 +262,13 @@ export function RatingEditor({ job, onUnsent, ruleOf }: Props) {
         <p className="export-card__line">{RATING_TEXT.lead}</p>
       </div>
       <RatingDecisions job={job} goTo={goTo} />
-      <RatingPrices examples={review.examples} usesDefaultIpt={review.iptRate === undefined} />
+      <RatingPrices examples={review.examples} usesDefaultIpt={review.iptRate === undefined} hasChanges={changes > 0} absent={review.notBuilt.length + review.noRow.length} say={job.say} />
       <RatingSwitches job={job} />
       <p className="compare__note">{EDIT_TABLE_TEXT.hint}</p>
       {shown.filter((item) => !isOfPolicy(item)).map((item) => (
-        <ItemTable key={item.id} job={job} item={item} ruleOf={ruleOf} onDraft={onDraft} />
+        <ItemTable key={item.id} job={job} item={item} ruleOf={ruleOf} drafts={drafts} onDraft={onDraft} leaving={leaving} />
       ))}
-      {policy.length > 0 && <PolicyTable job={job} items={policy} onDraft={onDraft} />}
+      {policy.length > 0 && <PolicyTable job={job} items={policy} drafts={drafts} onDraft={onDraft} leaving={leaving} />}
       <Absent job={job} />
       <LeaveBox leaving={leaving} onNoOpener={() => box.current?.querySelector<HTMLElement>('[data-column][tabindex="0"]')?.focus()} />
     </div>

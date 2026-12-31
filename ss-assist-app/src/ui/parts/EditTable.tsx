@@ -1,10 +1,15 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 
 // A table that a person edits in place (slice 12 Part B Task 20b). It knows no rating, so another view can use it, such as the CSV viewer
 // of slice 19 Task 26. The caller holds the values. A cell gives a typed text to onCommit, and a message keeps it open.
 //
 // Keys: the arrow keys, Home, and End move to each cell. Tab moves to the next cell that the person can edit, and out of the table after
 // the last one. Enter, F2, a double click, or a typed character opens a cell. Enter keeps the text and goes down. Escape drops it.
+//
+// Two points for the CSV viewer of slice 19 Task 26, which can have 5,000 rows:
+// - A paste into a closed cell does nothing. Only a character of the keyboard, or an open cell, takes a text.
+// - Each move of the focus renders each row again, because the stop of the Tab key is in the state of the table, and onRow can change the
+//   state of the caller. A large table needs rows that do not render again, or only the rows that are in view.
 
 export const EDIT_TABLE_TEXT = {
   count: "Row",
@@ -14,7 +19,8 @@ export const EDIT_TABLE_TEXT = {
   hint: "Double-click a cell, or press Enter, to change it. Enter keeps the value, and Escape drops it.",
 } as const;
 
-export type EditTableColumn = { id: string; head: string; isNumber?: boolean };
+export type EditTableColumn = { id: string; head: string; isNumber?: boolean; isHead?: boolean };
+// isHead: the column that names the row.
 // start is the text of the box when the cell opens. choices give a list in place of a box. onCommit gives the message of a wrong text.
 type CellEdit = { label: string; start: string; choices?: readonly { value: string; label: string }[]; onCommit: (text: string) => string | undefined };
 export type EditTableCell = { text: string; note?: string; isQuiet?: boolean; edit?: CellEdit; change?: { was: string; backLabel: string; onBack: () => void } };
@@ -26,8 +32,8 @@ type Props = {
   rows: readonly EditTableRow[];
   // The row that the person is in.
   onRow?: (id: string) => void;
-  // True while a cell has a text that the table did not keep.
-  onDraft?: (has: boolean) => void;
+  // The rows with a text that the table did not keep. It is empty again when the person corrects the text, or when the row goes.
+  onDraft?: (rows: readonly string[]) => void;
 };
 
 type Step = "stay" | "down" | "next" | "back";
@@ -51,19 +57,39 @@ export function EditTable({ label, columns, rows, onRow, onDraft }: Props) {
   const [stop, setStop] = useState<string>();
   // The open cells, with the text that each one starts with. A wrong text stays open, so there can be more than one.
   const [open, setOpen] = useState<ReadonlyMap<string, string>>(new Map());
-  const drafts = useRef(new Set<string>());
+  // The key of each cell with such a text, and its row.
+  const drafts = useRef(new Map<string, string>());
   const move = useRef<Move>();
 
   const firstEdit = rows.flatMap((row) => columns.flatMap(({ id }, index) => (row.cells[index]?.edit ? [keyOf(row.id, id)] : [])))[0];
   const has = (key: string | undefined) => key !== undefined && rows.some((row) => columns.some(({ id }) => keyOf(row.id, id) === key));
   const tabStop = has(stop) ? stop : (firstEdit ?? (rows[0] && columns[0] ? keyOf(rows[0].id, columns[0].id) : undefined));
 
-  const setDraft = (key: string, isDraft: boolean) => {
-    const before = drafts.current.size > 0;
-    if (isDraft) drafts.current.add(key);
+  const tell = useRef(onDraft);
+  tell.current = onDraft;
+  const setDraft = (key: string, row: string, isDraft: boolean) => {
+    if (drafts.current.has(key) === isDraft) return;
+    if (isDraft) drafts.current.set(key, row);
     else drafts.current.delete(key);
-    if (drafts.current.size > 0 !== before) onDraft?.(!before);
+    onDraft?.([...new Set(drafts.current.values())]);
   };
+
+  // A row can go while one of its cells is open. Its text goes too, so it no longer counts, and the row does not come back open.
+  useLayoutEffect(() => {
+    const ids = new Set(rows.map(({ id }) => id));
+    const isGone = (key: string) => !ids.has((JSON.parse(key) as [string, string])[0]);
+    setOpen((old) => ([...old.keys()].some(isGone) ? new Map([...old].filter(([key]) => !isGone(key))) : old));
+    const gone = [...drafts.current.keys()].filter(isGone);
+    if (gone.length === 0) return;
+    for (const key of gone) drafts.current.delete(key);
+    tell.current?.([...new Set(drafts.current.values())]);
+  }, [rows]);
+  useLayoutEffect(
+    () => () => {
+      if (drafts.current.size > 0) tell.current?.([]);
+    },
+    [],
+  );
 
   // The cell closes in this render, so the focus can go to its next place now.
   useLayoutEffect(() => {
@@ -78,9 +104,9 @@ export function EditTable({ label, columns, rows, onRow, onDraft }: Props) {
   });
 
   const openCell = (key: string, start: string) => setOpen((old) => new Map(old).set(key, start));
-  const closeCell = (key: string, step?: Step) => {
+  const closeCell = (key: string, row: string, step?: Step) => {
     if (step !== undefined) move.current = { cell: key, step };
-    setDraft(key, false);
+    setDraft(key, row, false);
     setOpen((old) => new Map([...old].filter(([one]) => one !== key)));
   };
 
@@ -143,8 +169,8 @@ export function EditTable({ label, columns, rows, onRow, onDraft }: Props) {
                       onRow?.(row.id);
                     }}
                     onOpen={(start) => openCell(key, start)}
-                    onClose={(step) => closeCell(key, step)}
-                    onDraft={(isDraft) => setDraft(key, isDraft)}
+                    onClose={(step) => closeCell(key, row.id, step)}
+                    onDraft={(isDraft) => setDraft(key, row.id, isDraft)}
                   />
                 );
               })}
@@ -173,6 +199,7 @@ type CellProps = {
 function Cell({ id, column, cell, openWith, isStop, onFocus, onOpen, onClose, onDraft }: CellProps) {
   const { edit, change } = cell;
   const isOpen = edit !== undefined && openWith !== undefined;
+  const Tag = column.isHead ? "th" : "td";
   const classes = [column.isNumber ? "export-table__number" : "", cell.isQuiet ? "edit-table__quiet" : ""].filter(Boolean).join(" ");
   const onKeyDown = (event: KeyboardEvent<HTMLTableCellElement>) => {
     if (edit === undefined || isOpen || event.target !== event.currentTarget || event.ctrlKey || event.metaKey || event.altKey) return;
@@ -182,7 +209,8 @@ function Cell({ id, column, cell, openWith, isStop, onFocus, onOpen, onClose, on
     onOpen(isText && edit.choices === undefined ? event.key : edit.start);
   };
   return (
-    <td
+    <Tag
+      scope={column.isHead ? "row" : undefined}
       data-column={column.id}
       data-key={id}
       data-edit={edit === undefined ? undefined : "true"}
@@ -207,7 +235,7 @@ function Cell({ id, column, cell, openWith, isStop, onFocus, onOpen, onClose, on
             aria-label={change.backLabel}
             onClick={(event) => {
               // The button goes with the change, so the cell takes the focus first.
-              event.currentTarget.closest("td")?.focus();
+              event.currentTarget.closest<HTMLElement>("[data-column]")?.focus();
               change.onBack();
             }}
           >
@@ -215,7 +243,7 @@ function Cell({ id, column, cell, openWith, isStop, onFocus, onOpen, onClose, on
           </button>
         </span>
       )}
-    </td>
+    </Tag>
   );
 }
 
@@ -223,6 +251,7 @@ function CellBox({ edit, openWith, onClose, onDraft }: { edit: CellEdit; openWit
   const box = useRef<HTMLInputElement & HTMLSelectElement>(null);
   const [text, setText] = useState(openWith);
   const [message, setMessage] = useState<string>();
+  const errorId = useId();
   // The browser can send a blur when the box goes. It must not keep a text that Escape dropped.
   const isDone = useRef(false);
 
@@ -272,6 +301,7 @@ function CellBox({ edit, openWith, onClose, onDraft }: { edit: CellEdit; openWit
         autoComplete="off"
         aria-label={edit.label}
         aria-invalid={message === undefined ? undefined : true}
+        aria-describedby={message === undefined ? undefined : errorId}
         className="edit-table__box"
         value={text}
         onChange={(event) => {
@@ -283,7 +313,7 @@ function CellBox({ edit, openWith, onClose, onDraft }: { edit: CellEdit; openWit
         onBlur={() => keep(text)}
       />
       {message !== undefined && (
-        <span role="alert" className="error edit-table__error">
+        <span id={errorId} role="alert" className="error edit-table__error">
           {message}
         </span>
       )}

@@ -4,6 +4,15 @@
   border-left: 1px solid var(--border-soft);
 }
 
+/* The name of a row is a head for a screen reader, and it looks like a cell. */
+.edit-table tbody th {
+  border-bottom: 0;
+  border-left: 1px solid var(--border-soft);
+  border-top: 1px solid var(--border-soft);
+  vertical-align: top;
+  color: var(--text);
+}
+
 .edit-table .edit-table__count {
   width: 1%;
   border-left: 0;
@@ -12,20 +21,20 @@
   text-align: right;
 }
 
-.edit-table td[data-edit] {
+.edit-table [data-edit] {
   cursor: cell;
 }
 
-.edit-table td[data-edit]:hover {
+.edit-table [data-edit]:hover {
   background: var(--accent-soft);
 }
 
-.edit-table td[data-column]:focus {
+.edit-table [data-column]:focus {
   outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 
-.edit-table td[data-changed] {
+.edit-table [data-changed] {
   background: var(--accent-soft);
 }
 

@@ -76,7 +76,7 @@ describe("checkItems", () => {
       claims.source.text += " 9,000";
     });
     expect(faults).toEqual([]);
-    expect(decisions.find(({ item: id }) => id === "claims")?.reason).toBe("No cell covers 1, 9000.01 to 9999.99.");
+    expect(decisions.find(({ item: id }) => id === "claims")?.reason).toBe("No row gives a loading for 1, 9000.01 to 9999.99.");
   });
 
   it("does not call the days below the first band of a loading a gap", () => {
@@ -89,7 +89,7 @@ describe("checkItems", () => {
       rate.factors = [{ question: "MP_EmptyDays", kind: "range" }];
       rate.cells = [{ label: "a", when: [{ kind: "range", from: "1000", to: "1000" }], state: "built", value: "2.00" }];
     });
-    expect(decisions.find(({ item: id }) => id === "contents-rate")?.reason).toBe("No cell covers less than 1000 and more than 1000.");
+    expect(decisions.find(({ item: id }) => id === "contents-rate")?.reason).toBe("No row gives a rate for less than 1000 and more than 1000 in MP_EmptyDays.");
   });
 
   it("refuses an answer of zero, because SchemeServe matches it to each condition with no range", () => {
@@ -126,7 +126,7 @@ describe("checkItems", () => {
       spec.items.push(made);
     });
     expect(faults).toEqual([]);
-    expect(decisions.filter(({ item: id }) => id === "empty")).toEqual([{ item: "empty", label: "Empty", reason: "Unoccupied property and Empty can both change the same case. Say if both apply." }]);
+    expect(decisions.filter(({ item: id }) => id === "empty")).toEqual([{ item: "empty", label: "Empty", reason: "Unoccupied property and Empty can both change the same case. Say if both apply.", does: "Use both" }]);
   });
 
   it("refuses a cover with no rate, and a rate that is not for a cover", () => {

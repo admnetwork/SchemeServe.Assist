@@ -27,7 +27,7 @@ function namedOptions(row: string | undefined, options: readonly string[]): { na
 
 const textOf = (cell: Cell, item: RatingItem) => cell.source ?? item.source.text;
 
-type Found = { faults: string[]; asked: { label: string; reason: string }[] };
+type Found = { faults: string[]; asked: { label: string; reason: string; does?: string }[] };
 
 const zeroText = ({ label }: Cell) => `The number for ${label} is 0. Say if this is correct.`;
 
@@ -121,18 +121,18 @@ export function rowChecks(item: RatingItem, questions: readonly RatedQuestion[])
     if (cell.source !== undefined) seen.add(cell.source);
     if (band !== undefined) found.asked.push({ label: cell.label, reason: band });
     if (cell.state === "built") add(numberWords(item, cell));
-    else if (cell.source !== undefined && hasAmountThatRefers(cell.source) && !item.cells.some(({ source, state }) => source === cell.source && state === "built")) found.asked.push({ label: cell.label, reason: `The text of ${cell.label} gives a number and refers, and the cell has no number.` });
+    else if (cell.source !== undefined && hasAmountThatRefers(cell.source) && !item.cells.some(({ source, state }) => source === cell.source && state === "built")) found.asked.push({ label: cell.label, reason: `The text of ${cell.label} gives a number and refers, and the cell has no number.`, does: "Refer the case" });
   }
   if (isRate(item)) {
     for (const rate of item.cells.filter(({ state }) => state === "built")) for (const other of item.cells) if (other.state === "refer" && cellsMeet(rate, other)) found.asked.push({ label: rate.label, reason: `${rate.label} gives a rate and ${other.label} refers for the same answers. Say which one applies.` });
   }
-  if (item.basis === "loading" && item.covers === undefined && item.coverWords !== undefined) found.asked.push({ label: item.label, reason: `The text says "${item.coverWords}". Say which covers ${item.label} changes.` });
+  if (item.basis === "loading" && item.covers === undefined && item.coverWords !== undefined) found.asked.push({ label: item.label, reason: `The text says "${item.coverWords}". Say which covers ${item.label} changes.`, does: "Use the default covers" });
   return found;
 }
 
 // The questions about the covers together. A wrong question gives a wrong sum insured or a free cover, and both calculations agree.
 export function coverQuestions(covers: readonly Cover[]): OpenDecision[] {
-  const decision = (cover: Cover, reason: string): OpenDecision => ({ item: cover.name, label: cover.name, reason });
+  const decision = (cover: Cover, reason: string, does: string): OpenDecision => ({ item: cover.name, label: cover.name, reason, does });
   const choice = ({ selectedBy }: Cover) => selectedBy && `${selectedBy.question}\n${selectedBy.answer}`;
   const names = ({ name }: Cover, question: string) => question.toLowerCase().includes(wordsOf(name).join(""));
   return covers.flatMap((cover, index) => {
@@ -142,14 +142,14 @@ export function coverQuestions(covers: readonly Cover[]): OpenDecision[] {
     const same = before.find((other) => cover.selectedBy !== undefined && choice(other) === choice(cover));
     const used = [cover.sumInsured, ...(cover.selectedBy === undefined ? [] : [cover.selectedBy.question])];
     return [
-      ...(sum === undefined ? [] : [decision(cover, `${sum.name} and ${cover.name} have the same sum insured, ${cover.sumInsured}. Say if this is correct.`)]),
-      ...(same === undefined ? [] : [decision(cover, `${same.name} and ${cover.name} have the same choice, ${cover.selectedBy!.question}. Say if this is correct.`)]),
+      ...(sum === undefined ? [] : [decision(cover, `${sum.name} and ${cover.name} have the same sum insured, ${cover.sumInsured}. Say if this is correct.`, "Use one sum insured for both")]),
+      ...(same === undefined ? [] : [decision(cover, `${same.name} and ${cover.name} have the same choice, ${cover.selectedBy!.question}. Say if this is correct.`, "Use one choice for both")]),
       ...used.flatMap((question) => {
         const owner = names(cover, question) ? undefined : others.find((other) => names(other, question));
-        return owner === undefined ? [] : [decision(cover, `${question} looks like a question of ${owner.name}, and ${cover.name} uses it.`)];
+        return owner === undefined ? [] : [decision(cover, `${question} looks like a question of ${owner.name}, and ${cover.name} uses it.`, "Use this question")];
       }),
-      ...(cover.selectedBy === undefined && others.some(({ selectedBy }) => selectedBy !== undefined) ? [decision(cover, `No question says that the client wants ${cover.name}, so each case pays for it.`)] : []),
-      ...(cover.selectedBy !== undefined && /^no$/i.test(cover.selectedBy.answer) ? [decision(cover, `The answer No of ${cover.selectedBy.question} selects ${cover.name}.`)] : []),
+      ...(cover.selectedBy === undefined && others.some(({ selectedBy }) => selectedBy !== undefined) ? [decision(cover, `No question says that the client wants ${cover.name}, so each case pays for it.`, "Price it in each case")] : []),
+      ...(cover.selectedBy !== undefined && /^no$/i.test(cover.selectedBy.answer) ? [decision(cover, `The answer No of ${cover.selectedBy.question} selects ${cover.name}.`, "Use the answer No")] : []),
     ];
   });
 }

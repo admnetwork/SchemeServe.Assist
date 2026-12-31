@@ -2,6 +2,8 @@
 // defaults of 7 and 9 on 2026-12-31, and the person can switch each one that SchemeServe can do. Assist shows the effect of
 // a default in pounds, and it does not stop. Question 11 is still open.
 
+import type { Basis } from "./items";
+
 // "all": each cover with a rate.
 export type CoverChoice = readonly string[] | "all";
 
@@ -20,6 +22,10 @@ export type RatingSettings = {
   // Question 11: the person who approved the prices of the key. Undefined: nobody, so the key is a draft.
   keyApprovedBy: string | undefined;
 };
+
+// Above this number, the editor asks if the value is correct. A slip of a point or a comma makes a value of this size. A person can
+// agree with it, because SchemeServe takes each number.
+export const HIGH_VALUE: Record<Basis, number> = { "per-1000": 100, percent: 10, fixed: 100_000, loading: 100, minimum: 10_000, fee: 1_000, commission: 50, tax: 30 };
 
 export const RATING_SETTINGS: RatingSettings = {
   loadingCovers: "all",

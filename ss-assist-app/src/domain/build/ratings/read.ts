@@ -5,7 +5,7 @@ import { specOutline } from "../spec-rule-text";
 import type { SpecSection } from "../spec-sections";
 import { pagesOf, type SetField, type SetPage } from "../spec-suggest";
 import { clashOf } from "./item-clash";
-import type { RatingItem, RatingSpec } from "./items";
+import type { NotBuilt, RatingItem, RatingSpec } from "./items";
 import { ratedQuestions } from "./questions";
 import { itemId, pricedCover, readItem, unitsOf, type ItemContext, type ReadItem } from "./read-item";
 import type { GivenCover, GivenItem, NoRate, RatingsInput, RatingsReply } from "./reply";
@@ -210,12 +210,17 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
       }
     }
   }
-  // A cover that the reply gives and no item prices, and a minimum that the rating cannot have. A price without them can be too low.
+  // Each part of a new policy that the rating does not have: a cover with no price, an item that Assist cannot build yet, an item with a
+  // fault, and a text with no item. A price without them can be wrong, so the editor and the hand over name each one.
+  const textsOf = (given: GivenItem) => unitsOf(given).flatMap((id) => read.units.get(id)?.unit.text ?? []).join("\n");
+  const named = (given: GivenItem, reasons: readonly string[]) => (given.appliesTo === "new-business" ? [{ label: given.label, reason: reasons.join(" "), source: textsOf(given) }] : []);
+  const lost = readUnits(read, set).filter(({ state, items }) => state === "not-built" && items.length === 0);
   const priced = new Set(found.spec.items.flatMap(({ target }) => (target.kind === "cover" ? [target.cover] : [])));
-  const minimums = found.aside.filter(({ given }) => given.basis === "minimum" && given.appliesTo === "new-business");
-  const notBuilt = [
+  const notBuilt: NotBuilt[] = [
     ...allCovers(read).filter(({ name }) => !priced.has(name)).map(({ name }) => ({ label: name, reason: "No rate item gives its price." })),
-    ...minimums.map(({ given, reasons }) => ({ label: given.label, reason: reasons.join(" ") })),
+    ...found.aside.flatMap(({ given, reasons }) => named(given, reasons)),
+    ...found.wrong.flatMap(({ given, faults }) => named(given, faults)),
+    ...lost.map(({ unit, problem }) => ({ label: unit.sectionTitle.trim() === "" ? "A part with no title" : unit.sectionTitle, reason: problem ?? READ_PROBLEM.missing, source: unit.text })),
   ];
   if (notBuilt.length > 0) found.spec.notBuilt = notBuilt;
   // A loading of a cover with no price has no charge to change. buildRating says so when it then changes no cover.

@@ -566,7 +566,7 @@ Status: built (2026-12-31). `src/domain/build/ratings/edits.ts` and `review.ts` 
 **Files likely touched:** `src/ui/build/RatingEditor.tsx` (new), `src/ui/build/SpecBuild.tsx`, tests.
 **Estimated scope:** L.
 
-Status: the editor is built (2026-12-31), but no screen shows it yet. It takes the name of the rule through `ruleOf`. The join with slice 18 must supply that function, start `runRead`, and show the editor in `SpecBuild.tsx`. `pnpm designs Rating RatingEdit` makes a picture of it. The table is `src/ui/parts/EditTable.tsx`. It knows no rating, so slice 19 Task 26 can use it.
+Status: the editor is built (2026-12-31), but no screen shows it yet. It takes the name of the rule through `ruleOf`. The join with slice 18 must supply that function, start `runRead`, and show the editor in `SpecBuild.tsx`. `pnpm designs Rating RatingEdit` makes a picture of it. The table is `src/ui/parts/EditTable.tsx`. It knows no rating, so slice 19 Task 26 can use it. A review found seven faults, and they are corrected (2026-12-31). The editor now names each part of the specification that is not in the rating, with its source text.
 
 #### Task 20c: Rows, factors, and new items
 
@@ -602,17 +602,22 @@ Status: the editor is built (2026-12-31), but no screen shows it yet. It takes t
 
 **Acceptance criteria:**
 - [ ] The proposal shows the new groups, the charges, and the rating before `Confirm`.
-- [ ] An open decision or an item with a fault blocks the hand over and says which one.
-- [ ] With no insurer, the proposal blocks the rating with the reason.
+- [x] An open decision or an item with a fault blocks the hand over and says which one.
+- [x] With no insurer, the proposal blocks the rating with the reason.
 - [ ] With two insurers, the person chooses which ones get the rating.
 - [ ] The import posts after Publish with target ids, and reads the rating back.
-- [ ] The person can download the same rating as a file, in place of the post by Assist. The file and the post come from one record.
-- [ ] The record holds each edit of the person.
+- [x] The person can download the same rating as a file, in place of the post by Assist. The file and the post come from one record.
+- [x] The record holds each edit of the person.
 - [ ] A bundle with no ratings stays the same as today.
 
 **Dependencies:** Tasks 16, 17, and 20b, and slice 18 Task 9. Task 20d adds the edits of the built tables.
 **Files likely touched:** `src/domain/build/built-bundle.ts`, `src/domain/build/hand-over.ts`, `src/domain/bundle/import-plan.ts`, `src/domain/bundle/rating-plan.ts`, tests.
 **Estimated scope:** L.
+
+Status (2026-12-31): the domain part works in the tests. `ratingsPart` in `hand-over-ratings.ts` gives the rating to `withParts`. The join of slice 18 must call it, and must show the editor and the choice "Import with no ratings". Until then, no screen gives a rating to a built bundle.
+The proof is `import-steps-built-ratings.test.ts`, with a fake Core. The posted rating has the target ids. The calculator gives the prices of the screen for it. Nobody posted a built rating to SchemeServe.
+In the import proposal, the person can take the rating as a file. The files are then in the result of the import, after Publish.
+Not built: the choice between two insurers. A built bundle has First Premium only, so it gives no file for an adjustment or a renewal before Task 26.
 
 ### Checkpoint: The first price
 - [ ] Nic builds the test specification and imports it on dev with one insurer.

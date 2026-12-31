@@ -56,6 +56,11 @@
   gap: 6px 10px;
 }
 
+.rating-decisions__source {
+  flex-basis: 100%;
+  color: var(--muted);
+}
+
 .rating-decisions .rating-decisions__list,
 .rating-decisions .export-card__title {
   color: var(--warning-text);
@@ -101,7 +106,7 @@
   margin: 0;
 }
 
-/* The arrow keys move the focus under the fixed prices without this space. */
-.rating-editor td[data-column] {
+/* The focus can go under the fixed prices without this space. */
+.rating-editor :is([data-column], button, input, select, .rating-switch) {
   scroll-margin-top: 48vh;
 }

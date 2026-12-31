@@ -124,6 +124,6 @@ describe("An item with a Yes or No question", () => {
     expect(wrong).toEqual([]);
     const made = prepareSet(set, spec);
     const rating = made.ok ? buildRating(spec, made.prepared) : undefined;
-    expect(rating?.ok && rating.decisions).toEqual([{ item: "kennel-rate", label: "Kennel rate", reason: "No cell gives a rate when Sites_HeatedBox has no tick." }]);
+    expect(rating?.ok && rating.decisions).toEqual([{ item: "kennel-rate", label: "Kennel rate", reason: "No cell gives a rate when Sites_HeatedBox has no tick.", does: "Give no rate" }]);
   });
 });

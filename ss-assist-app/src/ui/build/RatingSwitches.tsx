@@ -5,9 +5,9 @@ import { effectText, RATING_TEXT, signedPounds } from "./rating-editor-words";
 
 // The choices that the specification leaves open, each with its default (questions 7 to 9 of the spec).
 
-type ChoiceProps = { legend: string; options: readonly { label: string; isOn: boolean; onPick: () => void }[]; effect: SettingEffect };
+type ChoiceProps = { legend: string; note?: string; options: readonly { label: string; isOn: boolean; onPick: () => void }[]; effect: SettingEffect };
 
-function Choice({ legend, options, effect }: ChoiceProps) {
+function Choice({ legend, note, options, effect }: ChoiceProps) {
   const name = useId();
   const other = effectText(effect);
   return (
@@ -18,6 +18,7 @@ function Choice({ legend, options, effect }: ChoiceProps) {
           <input type="radio" name={name} checked={isOn} onChange={onPick} /> {label}
         </label>
       ))}
+      {note !== undefined && <span className="compare__note">{note}</span>}
       {other !== undefined && <span className="compare__note">{other}</span>}
     </fieldset>
   );
@@ -34,7 +35,7 @@ function CoverChoice({ job, setting, legend }: { job: RatingEdits; setting: Cove
         return (
           <label key={name} className="rating-switch__option">
             <input type="checkbox" checked={now.includes(name)} aria-label={name} onChange={() => job.setSettings({ [setting]: otherCovers(job.settings[setting], name, names) })} /> {name}
-            {effect && <span className="compare__note">The other choice: {signedPounds(effect.change)}</span>}
+            {effect && <span className="compare__note">{Number(effect.change) === 0 ? RATING_TEXT.noExample : `The other choice: ${signedPounds(effect.change)}`}</span>}
           </label>
         );
       })}
@@ -60,6 +61,7 @@ export function RatingSwitches({ job }: { job: RatingEdits }) {
         <Choice
           legend="Two loadings on one case"
           effect={effects.loadings}
+          note={settings.loadings === "multiply" ? RATING_TEXT.multiply : RATING_TEXT.add}
           options={[
             { label: "Multiply (default)", isOn: settings.loadings === "multiply", onPick: () => setSettings({ loadings: "multiply" }) },
             { label: "Add", isOn: settings.loadings === "add", onPick: () => setSettings({ loadings: "add" }) },

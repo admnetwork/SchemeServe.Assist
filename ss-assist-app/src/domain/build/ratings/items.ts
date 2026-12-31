@@ -53,5 +53,8 @@ export type RatingItem = {
   given?: string[];
 };
 
-// notBuilt: what the specification asks and no item gives, such as a cover with no rate. Each price names it.
-export type RatingSpec = { covers: Cover[]; items: RatingItem[]; notBuilt?: { label: string; reason: string }[] };
+// What the specification asks and the rating does not have, such as a cover with no rate, or a loading with a fault. source is its text.
+// item: the id of an item that the person left out.
+export type NotBuilt = { label: string; reason: string; source?: string; item?: string };
+// Each price names what notBuilt has.
+export type RatingSpec = { covers: Cover[]; items: RatingItem[]; notBuilt?: NotBuilt[] };

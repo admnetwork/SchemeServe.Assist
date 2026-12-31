@@ -2,15 +2,15 @@ import type { QuestionSet } from "../../question-set/types";
 import { buildRating, type BuildRatingResult } from "./build-rating";
 import { checkItems, type ItemFault, type OpenDecision } from "./check-items";
 import { priceDifferences } from "./compare-prices";
-import { applyEdits, type EditPlace, type RatingEdit } from "./edits";
+import { applyEdits, placeOf, type EditPlace, type RatingEdit } from "./edits";
 import type { ExampleCase } from "./example-cases";
 import { expectedPrice } from "./expected-price";
 import { itemId } from "./read-item";
-import type { RatingItem, RatingSpec } from "./items";
+import type { NotBuilt, RatingItem, RatingSpec } from "./items";
 import { prepareSet, type PreparedSet } from "./prepare-set";
 import { priceState } from "./price-state";
 import { priceRating } from "./price";
-import { RATING_SETTINGS, type CoverChoice, type RatingSettings } from "./settings";
+import { HIGH_VALUE, RATING_SETTINGS, type CoverChoice, type RatingSettings } from "./settings";
 
 // What the editor shows of a rating, slice 12 Part B Task 20: the items with the changes in them, the checks, the open
 // decisions, and the example prices before and after. It is pure code, so each design of the UI can use it.
@@ -47,8 +47,10 @@ export type RatingReview = {
   prepared: PreparedSet | undefined;
   faults: ItemFault[];
   open: OpenQuestion[];
+  // The questions that the person agreed with. key is the change to undo, and Assist then asks again.
+  agreed: (OpenDecision & { key: string })[];
   noRow: OpenDecision[];
-  notBuilt: { label: string; reason: string }[];
+  notBuilt: NotBuilt[];
   iptRate: string | undefined;
   examples: ExampleView[];
 };
@@ -119,15 +121,26 @@ export function totalChange(before: PriceView, now: PriceView): string | null {
   return `${change < 0n ? "-" : ""}${size / 100n}.${String(size % 100n).padStart(2, "0")}`;
 }
 
-function openQuestions(spec: RatingSpec, set: QuestionSet, edits: readonly RatingEdit[]): OpenQuestion[] {
+const HIGH_TEXT: Record<RatingItem["basis"], string> = { "per-1000": "a rate for each £1,000", percent: "a percentage of the sum insured", fixed: "a premium in pounds", loading: "a loading or a discount", minimum: "a minimum in pounds", fee: "a fee in pounds", commission: "a commission", tax: "a tax" };
+const highValues = ({ items }: RatingSpec): OpenDecision[] =>
+  items.flatMap(({ id, basis, cells }) => cells.flatMap((cell) => (cell.state === "built" && Number(cell.value) > HIGH_VALUE[basis] ? [{ item: id, label: cell.label, reason: `${cell.value} is very high for ${HIGH_TEXT[basis]}. Say if it is correct.` }] : [])));
+
+function openQuestions(spec: RatingSpec, set: QuestionSet, edits: readonly RatingEdit[]): Pick<RatingReview, "open" | "agreed"> {
   const cells = spec.items.flatMap((item) =>
     item.cells.flatMap((cell, index): OpenQuestion[] => (cell.state === "decision" ? [{ kind: item.basis === "tax" ? "ipt" : "cell", item: item.id, label: cell.label, reason: cell.reason, cell: index }] : [])),
   );
-  const isAgreed = ({ item, reason }: OpenDecision) => edits.some((edit) => edit.kind === "agree" && edit.item === item && edit.reason === reason);
+  const agreementOf = ({ item, label, reason }: OpenDecision) => edits.find((edit) => edit.kind === "agree" && edit.item === item && edit.reason === reason && (edit.label ?? label) === label);
   const isCell = (one: OpenDecision) => cells.some(({ item, label, reason }) => item === one.item && label === one.label && reason === one.reason);
-  const checks = checkItems(spec, set).decisions.filter((one) => !isCell(one) && !isAgreed(one)).map((one): OpenQuestion => ({ ...one, kind: "check" }));
+  const asked = [...checkItems(spec, set).decisions.filter((one) => !isCell(one)), ...highValues(spec)];
+  const checks = asked.filter((one) => agreementOf(one) === undefined).map((one): OpenQuestion => ({ ...one, kind: "check" }));
   const order = { ipt: 0, cell: 1, check: 2 } as const;
-  return [...cells, ...checks].sort((a, b) => order[a.kind] - order[b.kind]);
+  return {
+    open: [...cells, ...checks].sort((a, b) => order[a.kind] - order[b.kind]),
+    agreed: asked.flatMap((one) => {
+      const edit = agreementOf(one);
+      return edit === undefined ? [] : [{ ...one, key: placeOf(edit) }];
+    }),
+  };
 }
 
 // before gives the prices of the specification with each default. A caller that has them saves the work.
@@ -145,11 +158,11 @@ export function reviewRating({ read: source, set, edits, settings, cases }: Revi
     rating,
     prepared,
     faults: checkItems(spec, set).faults,
-    open: openQuestions(spec, set, edits),
+    ...openQuestions(spec, set, edits),
     noRow: rating.ok ? rating.noRow : [],
     notBuilt: [
       ...(spec.notBuilt ?? []),
-      ...spec.items.filter(({ basis }) => basis === "minimum").flatMap(({ cells }) => cells.flatMap((cell) => (cell.state === "not-built" ? [{ label: cell.label, reason: cell.reason }] : []))),
+      ...spec.items.filter(({ basis }) => basis === "minimum").flatMap(({ cells }) => cells.flatMap((cell) => (cell.state === "not-built" ? [{ label: cell.label, reason: cell.reason, source: cell.source }] : []))),
     ],
     iptRate,
     examples: cases.map((one, index) => ({ ...one, before: before[index], now: now[index], change: totalChange(before[index], now[index]) })),

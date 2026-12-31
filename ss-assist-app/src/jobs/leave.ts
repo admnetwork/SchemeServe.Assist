@@ -213,6 +213,14 @@ export function dropFormQuestion(form: "edit" | "leave"): LeaveQuestion {
   ]);
 }
 
+// A person leaves out a part of a rating while one of its cells has a text that the rating did not take.
+export const leaveOutQuestion = (label: string): LeaveQuestion => ({
+  title: `You have a value that the rating does not have yet. Leave out ${label}?`,
+  lines: [`${label} goes from the rating, and the text in its open cell goes. You can put ${label} back, but not the text.`],
+  stay: STAY,
+  leave: "Yes, leave it out",
+});
+
 // The count of the rating files that the question of a load names.
 export const loadNamesFiles = ({ shown, notAskedFiles = 0 }: Pick<ImportWork, "shown" | "notAskedFiles">): number => shown?.ratingFiles || notAskedFiles;
 

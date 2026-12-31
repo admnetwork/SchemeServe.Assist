@@ -34,7 +34,8 @@ export type FaultKind =
 
 // item: the id of the rating item, or the name of the cover.
 export type ItemFault = { item: string; kind: FaultKind; message: string };
-export type OpenDecision = { item: string; label: string; reason: string };
+// does: what the rating does when the person agrees, as the words of a button. Undefined: the rating uses the value.
+export type OpenDecision = { item: string; label: string; reason: string; does?: string };
 export type ItemCheck = { faults: ItemFault[]; decisions: OpenDecision[] };
 
 type Questions = ReadonlyMap<string, RatedQuestion>;
@@ -134,6 +135,9 @@ function tickGaps(item: RatingItem, asked: readonly RatedQuestion[]): string[] {
   return asked.filter(({ controlType, answers }, index) => parseControlType(controlType) === "CheckBox" && answers.length === 1 && item.cells.every(({ when }) => when[index].kind !== "any")).map(({ name }) => `No cell gives a rate when ${name} has no tick.`);
 }
 
+// The hole between two bands. With one question, the text names it.
+const gapText = ({ basis, factors }: RatingItem, text: string) => `No row gives a ${basis === "loading" ? "loading" : "rate"} for ${text}${factors.length === 1 ? ` in ${factors[0].question}` : ""}.`;
+
 function itemCheck(item: RatingItem, all: readonly Cover[], table: string | undefined, questions: Questions): ItemCheck {
   const covers = new Set(all.map(({ name }) => name));
   const stop = (...faults: { kind: FaultKind; message: string }[]): ItemCheck => ({ faults: faults.map((fault) => ({ item: item.id, ...fault })), decisions: [] });
@@ -172,8 +176,8 @@ function itemCheck(item: RatingItem, all: readonly Cover[], table: string | unde
     faults: missing.map((text) => ({ item: item.id, kind: "no-cell", message: `No cell covers ${text}.` })),
     decisions: [
       ...item.cells.flatMap((cell) => (cell.state === "decision" ? [{ item: item.id, label: cell.label, reason: cell.reason }] : [])),
-      ...gaps.map((text) => ({ item: item.id, label: item.label, reason: `No cell covers ${text}.` })),
-      ...tickGaps(item, asked).map((reason) => ({ item: item.id, label: item.label, reason })),
+      ...gaps.map((text) => ({ item: item.id, label: item.label, reason: gapText(item, text), does: item.basis === "loading" ? "Give no loading" : "Give no rate" })),
+      ...tickGaps(item, asked).map((reason) => ({ item: item.id, label: item.label, reason, does: "Give no rate" })),
       ...rows.asked.map((one) => ({ item: item.id, ...one })),
       ...(unit === "silent" ? [{ item: item.id, label: item.label, reason: `The source text does not say that the numbers are ${unitText}.` }] : []),
     ],
@@ -196,7 +200,7 @@ export function checkItems(spec: RatingSpec, set: QuestionSet): ItemCheck {
     decisions: [
       ...coverQuestions(spec.covers),
       ...checks.flatMap(({ decisions }) => decisions),
-      ...pairs.flatMap(({ first, second, clash }) => (clash === "ask" ? [{ item: second.id, label: second.label, reason: `${first.label} and ${second.label} can both change the same case. Say if both apply.` }] : [])),
+      ...pairs.flatMap(({ first, second, clash }) => (clash === "ask" ? [{ item: second.id, label: second.label, reason: `${first.label} and ${second.label} can both change the same case. Say if both apply.`, does: "Use both" }] : [])),
     ],
   };
 }

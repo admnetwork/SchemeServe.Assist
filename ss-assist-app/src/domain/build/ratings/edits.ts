@@ -16,12 +16,14 @@ export type RatingEdit =
   | { kind: "covers"; item: string; was: string[] | null; to: string[] }
   | { kind: "leave-out"; item: string }
   // The person accepts what Assist does about an open question of the checks.
-  | { kind: "agree"; item: string; reason: string };
+  // label: the row of the question, because two rows can have one reason.
+  | { kind: "agree"; item: string; reason: string; label?: string };
 
 // - applied: the change is in the items.
 // - spec-changed: the change is in the items, and a new read gives another value than `was`. now is that value.
 // - gone: the items have no place for the change now, so it does nothing.
-export type EditPlace = { key: string; edit: RatingEdit } & ({ state: "applied" } | { state: "spec-changed"; now: CellState | string | string[] | null } | { state: "gone" });
+// row: the row of the item that a change of a cell is in now.
+export type EditPlace = { key: string; edit: RatingEdit; row?: number } & ({ state: "applied" } | { state: "spec-changed"; now: CellState | string | string[] | null } | { state: "gone" });
 export type AppliedEdits = { spec: RatingSpec; places: EditPlace[] };
 
 const LEFT_OUT = "You left it out.";
@@ -30,7 +32,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 // The name of the place of a change. Two changes of one place replace each other.
 export function placeOf(edit: RatingEdit): string {
   const cell = "cell" in edit ? [edit.cell.label, edit.cell.when] : [];
-  return JSON.stringify([edit.kind, edit.item, ...cell, ...(edit.kind === "band" ? [edit.factor, edit.end] : []), ...(edit.kind === "agree" ? [edit.reason] : [])]);
+  return JSON.stringify([edit.kind, edit.item, ...cell, ...(edit.kind === "band" ? [edit.factor, edit.end] : []), ...(edit.kind === "agree" ? [edit.reason, edit.label ?? null] : [])]);
 }
 
 // One cell with the label is the cell. When two cells have it, the answers must be the same too.
@@ -47,6 +49,8 @@ const endOf = (match: Match | undefined, end: BandEnd): string | null | undefine
 
 // The value that the items give now at the place of a change. Undefined: the items have no such place.
 function valueAt(spec: RatingSpec, edit: RatingEdit): CellState | string | string[] | null | undefined {
+  // A question about a cover has the name of the cover, and not the id of an item.
+  if (edit.kind === "agree" && spec.covers.some(({ name }) => name === edit.item)) return null;
   const item = spec.items.find(({ id }) => id === edit.item);
   if (item === undefined) return undefined;
   if (edit.kind === "covers") return item.basis === "loading" ? (item.covers ?? null) : undefined;
@@ -56,10 +60,19 @@ function valueAt(spec: RatingSpec, edit: RatingEdit): CellState | string | strin
   return edit.kind === "result" ? stateOf(cell) : item.factors[edit.factor]?.kind === "range" ? endOf(cell.when[edit.factor], edit.end) : undefined;
 }
 
+// A new read can change the band of a row. The row is then still the same one, so its place comes from the items and not from the key.
+function isOnePlace(read: RatingSpec, a: RatingEdit, b: RatingEdit): boolean {
+  if (placeOf(a) === placeOf(b)) return true;
+  if (!("cell" in a) || !("cell" in b) || a.kind !== b.kind || a.item !== b.item) return false;
+  if (a.kind === "band" && b.kind === "band" && (a.factor !== b.factor || a.end !== b.end)) return false;
+  const item = read.items.find(({ id }) => id === a.item);
+  const row = item === undefined ? -1 : cellIndex(item, a.cell);
+  return item !== undefined && row !== -1 && row === cellIndex(item, b.cell);
+}
+
 // Puts the change in its place, or removes the change when it is what the specification says.
-function place(edits: readonly RatingEdit[], edit: RatingEdit, isSame: boolean): RatingEdit[] {
-  const key = placeOf(edit);
-  const at = edits.findIndex((one) => placeOf(one) === key);
+function place(read: RatingSpec, edits: readonly RatingEdit[], edit: RatingEdit, isSame: boolean): RatingEdit[] {
+  const at = edits.findIndex((one) => isOnePlace(read, one, edit));
   const others = edits.filter((_, index) => index !== at);
   if (isSame) return others;
   return at === -1 ? [...edits, edit] : edits.map((one, index) => (index === at ? edit : one));
@@ -70,27 +83,46 @@ export function changeResult(read: RatingSpec, edits: readonly RatingEdit[], ite
   const cell = read.items.find(({ id }) => id === itemId)?.cells[index];
   if (cell === undefined) return [...edits];
   const was = stateOf(cell);
-  return place(edits, { kind: "result", item: itemId, cell: { label: cell.label, when: cell.when }, was, to }, same(ordered(was), ordered(to)));
+  return place(read, edits, { kind: "result", item: itemId, cell: { label: cell.label, when: cell.when }, was, to }, same(ordered(was), ordered(to)));
 }
 
+// The change of one column goes, and the change of the other one stays. A referral is one change, because it has no number and no direction.
+export function undoPart(read: RatingSpec, edits: readonly RatingEdit[], itemId: string, index: number, part: "value" | "direction"): RatingEdit[] {
+  const cell = read.items.find(({ id }) => id === itemId)?.cells[index];
+  if (cell === undefined) return [...edits];
+  const was = stateOf(cell);
+  const wanted: RatingEdit = { kind: "result", item: itemId, cell: { label: cell.label, when: cell.when }, was, to: was };
+  const own = edits.find((one) => isOnePlace(read, one, wanted));
+  if (own?.kind !== "result" || own.to.state !== "built" || was.state !== "built") return place(read, edits, wanted, true);
+  const [value, direction] = part === "value" ? [was, own.to] : [own.to, was];
+  const { discount: _, ...state } = value;
+  return changeResult(read, edits, itemId, index, direction.discount ? { ...state, discount: true } : state);
+}
+
+const sameEnd = (a: string | null, b: string | null) => (a === null || b === null ? a === b : Number(a) === Number(b));
+const sameCovers = (a: readonly string[] | null, b: readonly string[]) => a !== null && same([...a].sort(), [...b].sort());
 const ordered = (state: CellState) => (state.state === "built" ? [Number(state.value), state.discount === true, state.alsoRefers === true] : state);
 
 export function changeBand(read: RatingSpec, edits: readonly RatingEdit[], itemId: string, index: number, factor: number, end: BandEnd, to: string | null): RatingEdit[] {
   const cell = read.items.find(({ id }) => id === itemId)?.cells[index];
   const was = endOf(cell?.when[factor], end);
   if (cell === undefined || was === undefined) return [...edits];
-  return place(edits, { kind: "band", item: itemId, cell: { label: cell.label, when: cell.when }, factor, end, was, to }, was === null || to === null ? was === to : Number(was) === Number(to));
+  return place(read, edits, { kind: "band", item: itemId, cell: { label: cell.label, when: cell.when }, factor, end, was, to }, sameEnd(was, to));
 }
 
-export function changeCovers(read: RatingSpec, edits: readonly RatingEdit[], itemId: string, to: string[]): RatingEdit[] {
+// defaults: the covers of the settings, for an item with no covers in the specification.
+export function changeCovers(read: RatingSpec, edits: readonly RatingEdit[], itemId: string, to: string[], defaults?: readonly string[]): RatingEdit[] {
   const item = read.items.find(({ id }) => id === itemId);
   if (item === undefined) return [...edits];
   const was = item.covers ?? null;
-  return place(edits, { kind: "covers", item: itemId, was, to }, same(was && [...was].sort(), [...to].sort()));
+  return place(read, edits, { kind: "covers", item: itemId, was, to }, sameCovers(was ?? defaults ?? null, to));
 }
 
-export const leaveOut = (read: RatingSpec, edits: readonly RatingEdit[], itemId: string): RatingEdit[] => (read.items.some(({ id }) => id === itemId) ? place(edits, { kind: "leave-out", item: itemId }, false) : [...edits]);
-export const agree = (edits: readonly RatingEdit[], itemId: string, reason: string): RatingEdit[] => place(edits, { kind: "agree", item: itemId, reason }, false);
+export const leaveOut = (read: RatingSpec, edits: readonly RatingEdit[], itemId: string): RatingEdit[] => (read.items.some(({ id }) => id === itemId) ? place(read, edits, { kind: "leave-out", item: itemId }, false) : [...edits]);
+export function agree(edits: readonly RatingEdit[], itemId: string, reason: string, label?: string): RatingEdit[] {
+  const edit: RatingEdit = { kind: "agree", item: itemId, reason, ...(label === undefined ? {} : { label }) };
+  return [...undoEdit(edits, placeOf(edit)), edit];
+}
 export const undoEdit = (edits: readonly RatingEdit[], key: string): RatingEdit[] => edits.filter((edit) => placeOf(edit) !== key);
 
 // "Keep my change" after a new read: the change now holds the new value of the specification.
@@ -117,30 +149,41 @@ function change(item: RatingItem, at: number, edit: Extract<RatingEdit, { cell: 
   cell.when = cell.when.map((one, index) => (index === edit.factor ? (band.from === undefined && band.to === undefined ? { kind: "any" } : band) : one));
 }
 
+// The specification can come to the value of the person with a new read. Then there is no change, and nothing to ask.
+function isNow(edit: RatingEdit, now: ReturnType<typeof valueAt>): boolean {
+  if (edit.kind === "result") return now !== null && typeof now === "object" && !Array.isArray(now) && same(ordered(now), ordered(edit.to));
+  if (edit.kind === "band") return (now === null || typeof now === "string") && sameEnd(now, edit.to);
+  return edit.kind === "covers" && Array.isArray(now) && sameCovers(now, edit.to);
+}
+
 // The items with the changes in them. read stays the same.
 export function applyEdits(read: RatingSpec, edits: readonly RatingEdit[]): AppliedEdits {
   const spec = structuredClone(read);
   const left = new Set<string>();
-  const places = edits.map((edit): EditPlace => {
+  const places = edits.flatMap((edit): EditPlace[] => {
     const key = placeOf(edit);
     const now = valueAt(read, edit);
     const at = spec.items.findIndex(({ id }) => id === edit.item);
     const item = spec.items[at];
-    if (now === undefined || item === undefined) return { key, edit, state: "gone" };
+    if (edit.kind === "agree") return now === undefined ? [] : [{ key, edit, state: "applied" }];
+    if (now === undefined || item === undefined) return [{ key, edit, state: "gone" }];
+    if (isNow(edit, now)) return [];
+    let row: { row?: number } = {};
     if (edit.kind === "leave-out") left.add(edit.item);
     if (edit.kind === "covers") item.covers = [...edit.to];
     if (edit.kind === "result" || edit.kind === "band") {
       // The rows of read and spec have the same order, so the row of the specification is the row of the change.
-      const original = read.items[at];
-      change(item, cellIndex(original, edit.cell), edit);
+      const index = cellIndex(read.items[at], edit.cell);
+      row = { row: index };
+      change(item, index, edit);
       const numbers = numberOf(edit);
       if (numbers.length > 0) item.given = [...(item.given ?? []), ...numbers];
     }
-    return "was" in edit && !same(now, edit.was) ? { key, edit, state: "spec-changed", now } : { key, edit, state: "applied" };
+    return ["was" in edit && !same(now, edit.was) ? { key, edit, ...row, state: "spec-changed", now } : { key, edit, ...row, state: "applied" }];
   });
   if (left.size > 0) {
     // A price without the item names it.
-    spec.notBuilt = [...(spec.notBuilt ?? []), ...spec.items.filter(({ id }) => left.has(id)).map(({ label }) => ({ label, reason: LEFT_OUT }))];
+    spec.notBuilt = [...(spec.notBuilt ?? []), ...spec.items.filter(({ id }) => left.has(id)).map(({ id, label }) => ({ label, reason: LEFT_OUT, item: id }))];
     spec.items = spec.items.filter(({ id }) => !left.has(id));
   }
   return { spec, places };
@@ -152,11 +195,20 @@ const IS_PERCENT: readonly Basis[] = ["percent", "loading", "commission", "tax"]
 const CAN_REFER: readonly Basis[] = ["per-1000", "percent", "fixed", "loading"];
 
 // The number of a typed text, with no pound sign, percent sign, or comma of thousands.
-const plain = (text: string) => text.replace(/^(?:£|GBP\s?)/i, "").replace(/\s?%$/, "").replace(/,(?=\d{3}(?:\D|$))/g, "").trim();
+const plain = (text: string) => {
+  const number = text.replace(/^(?:£|GBP\s?)/i, "").replace(/\s?%$/, "").trim();
+  return (THOUSANDS.test(number) ? number.replaceAll(",", "") : number).replace(/^\./, "0.");
+};
+// "0,850" is not a number with a comma of thousands. It can be 0.850 or 850, so Assist does not take it.
+const THOUSANDS = /^[1-9]\d{0,2}(?:,\d{3})+(?:\.\d+)?$/;
+const COMMA_TEXT = "Use a comma for thousands only, such as 1,250, and a point for a part of 1.";
 
-// What a typed text means in a cell. now is the state of the cell, and it gives what the text does not say.
-export function resultFromText(typed: string, basis: Basis, now: CellState): ReadText<CellState> {
-  const text = typed.trim();
+// What a typed text means in a cell. now is the state of the cell, and it gives what the text does not say. After a referral of the
+// person it says nothing, so read, which is the cell of the specification, gives it.
+export function resultFromText(typed: string, basis: Basis, state: CellState, read?: CellState): ReadText<CellState> {
+  const now = state.state === "refer" && read !== undefined ? read : state;
+  // A word processor makes a long line from a minus.
+  const text = typed.trim().replace(/^[\u2212\u2013]/, "-");
   const canRefer = CAN_REFER.includes(basis);
   if (canRefer && /^refer$/i.test(text)) return { ok: true, to: { state: "refer" } };
   const isLoading = basis === "loading";
@@ -166,7 +218,7 @@ export function resultFromText(typed: string, basis: Basis, now: CellState): Rea
   if (isPercent && /^(?:£|GBP)/i.test(amount)) return { ok: false, message: "This cell has a percentage, not an amount in pounds." };
   if (!isPercent && /%$/.test(amount)) return { ok: false, message: `This cell has ${basis === "per-1000" ? "a rate for each £1,000" : "an amount in pounds"}, not a percentage.` };
   const value = plain(amount);
-  if (!PLAIN_NUMBER.test(value)) return { ok: false, message: canRefer ? "Enter a number, or Refer." : "Enter a number." };
+  if (!PLAIN_NUMBER.test(value)) return { ok: false, message: value.includes(",") ? COMMA_TEXT : canRefer ? "Enter a number, or Refer." : "Enter a number." };
   const isDiscount = isLoading && (sign === undefined ? now.state === "built" && now.discount === true : sign === "-");
   if (isDiscount && Number(value) > 100) return { ok: false, message: "A discount cannot be more than 100%." };
   // The rule of the specification still refers the case, also when the person gives a price.
@@ -177,5 +229,5 @@ export function resultFromText(typed: string, basis: Basis, now: CellState): Rea
 export function bandFromText(typed: string): ReadText<string | null> {
   const value = plain(typed.trim());
   if (value === "") return { ok: true, to: null };
-  return PLAIN_NUMBER.test(value) ? { ok: true, to: value } : { ok: false, message: "Enter a number, or leave the cell empty for a band with no end." };
+  return PLAIN_NUMBER.test(value) ? { ok: true, to: value } : { ok: false, message: value.includes(",") ? COMMA_TEXT : "Enter a number, or leave the cell empty for a band with no end." };
 }

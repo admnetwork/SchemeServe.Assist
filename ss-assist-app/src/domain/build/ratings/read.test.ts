@@ -142,9 +142,9 @@ describe("ratingSpecOf", () => {
     const each = givenItem("Smallest for one building", "minimum", [givenCell(id("- The smallest"), "Smallest", "250")], { target: "property" });
     const contents = { name: "Contents", sumInsured: "MP_ContentsSI", chosenBy: null };
     const { spec } = ratingSpecOf(record(start, { ...GOOD, covers: [BUILDINGS, contents], items: [...GOOD.items, each] }), set);
-    expect(spec.notBuilt).toEqual([
+    expect(spec.notBuilt).toMatchObject([
       { label: "Contents", reason: "No rate item gives its price." },
-      { label: "Smallest for one building", reason: "SchemeServe has no action for a minimum for each property." },
+      { label: "Smallest for one building", reason: "SchemeServe has no action for a minimum for each property.", source: expect.stringContaining("£250") },
     ]);
     const price = expectedPrice(spec, caseOf([house()]));
     expect(price.ok && price.price.notBuilt).toEqual(["Contents: No rate item gives its price.", "Smallest for one building: SchemeServe has no action for a minimum for each property."]);

@@ -97,9 +97,9 @@ describe("The effect of each default", () => {
 describe("The example cases", () => {
   it("have a price from both calculations, and one has two or more loadings", () => {
     const cases = exampleCases(specItems(), set);
-    expect(cases.map(({ id }) => id)).toEqual(["one-cover", "each-cover", "loadings"]);
+    expect(cases.map(({ id }) => id)).toEqual(["one-cover", "each-cover", "loadings", "loadings-discount"]);
     const { examples } = review([], { cases });
-    expect(examples.map(({ now }) => now.kind)).toEqual(["price", "price", "price"]);
+    expect(examples.map(({ now }) => now.kind)).toEqual(["price", "price", "price", "price"]);
     const { loadings } = settingEffects({ read: specItems(), set, edits: [], settings: RATING_SETTINGS, cases });
     expect(loadings).not.toBeNull();
     expect(loadings?.change).not.toBe("0.00");
