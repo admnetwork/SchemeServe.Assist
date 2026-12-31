@@ -9,7 +9,7 @@ import { FactRow } from "./FactRow";
 import { showFactRow } from "./show-fact";
 import { QuotePlaces } from "./QuotePlaces";
 import { VisionMarks } from "./VisionMarks";
-import { refusedLinks, refusedRows } from "../../jobs/submission/submission-status";
+import { refusedLinks, refusedRows, type FactGroup } from "../../jobs/submission/submission-status";
 import type { Ingest } from "../../jobs/submission/useIngest";
 import { changedAnswer, questionOf, questionsByName } from "../../jobs/submission/question-list";
 import type { ReviewRow } from "../../jobs/submission/submission-state";
@@ -64,6 +64,13 @@ export const REVIEW_TEXT = {
 // The element id of decision row n. The validation status links to it.
 export function reviewDecisionId(n: number): string {
   return `ingest-decision-${n}`;
+}
+
+// The element ids of the groups of open facts. The strip of the loop links to them (P27 of slice 19).
+const FACT_GROUP_ID: Readonly<Record<FactGroup, string>> = { issues: "ingest-facts-issues", notMapped: "ingest-facts-not-mapped", unplaced: "ingest-facts-unplaced" };
+
+export function focusFactGroup(group: FactGroup) {
+  focusId(FACT_GROUP_ID[group]);
 }
 
 // The element id of the validation check. A refused decision links back to it (P25 of slice 19).
@@ -124,9 +131,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
   const ids = {
     decisions: useId(),
     mapped: useId(),
-    issues: useId(),
-    notMapped: useId(),
-    unplaced: useId(),
+    ...FACT_GROUP_ID,
     unused: useId(),
   };
   // Task 9ac: each new mapping mounts the groups again, so that the open or collapsed rule applies to the new review.

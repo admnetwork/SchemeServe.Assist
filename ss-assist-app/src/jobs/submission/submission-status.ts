@@ -1,5 +1,6 @@
 import { plural } from "../text";
-import type { IngestState } from "./submission-state";
+import type { IssueFact } from "../../domain/ingest/review";
+import { unmarkedIds } from "./facts-review";
 import type { Ingest } from "./useIngest";
 import type { QuoteWrite } from "./useQuoteWrite";
 
@@ -46,47 +47,97 @@ export function canRetry({ needsClean, cleanReview }: Pick<Ingest, "needsClean" 
   return !needsClean || cleanReview !== null;
 }
 
-// The Act stage. open is the count of the open decisions.
-export function actStatus(state: IngestState, open: number): string {
-  if (state.kind === "empty") return "waiting for a submission";
-  if (state.kind === "ready") return `${plural(open, "decision", "decisions")} open`;
-  if (state.kind === "failed") return "stopped";
-  if (state.kind === "mapping") return "the model maps the submission";
-  return state.kind === "cleaning" ? "waiting for your clean copy" : "waiting";
+// The groups of the review whose facts block Confirm until the person marks each one.
+export type FactGroup = "issues" | "notMapped" | "unplaced";
+export type OpenFacts = { group: FactGroup; count: number; text: string };
+
+const FACT_GROUP_TEXT: Readonly<Record<FactGroup, string>> = { issues: "with an issue", notMapped: "with no question", unplaced: "of a failed unit" };
+
+// The open facts of each group, for the Act stage (P27 of slice 19). A group with no open fact has no entry.
+export function openFactGroups({ review, notNeeded }: Pick<Ingest, "review" | "notNeeded">): OpenFacts[] {
+  if (review === null) return [];
+  const groups: [FactGroup, readonly IssueFact[]][] = [["issues", review.withIssue], ["notMapped", review.notMapped], ["unplaced", review.unplaced]];
+  return groups.flatMap(([group, items]) => {
+    const count = unmarkedIds(items, notNeeded).length;
+    return count === 0 ? [] : [{ group, count, text: `${plural(count, "fact", "facts")} ${FACT_GROUP_TEXT[group]}` }];
+  });
 }
 
-// The Apply stage.
-export function applyStatus(quote: QuoteWrite | undefined): string {
-  if (quote === undefined) return "nothing to apply";
-  if (!quote.writable) return "not available on live";
-  if (quote.progress?.kind === "running") return "running";
-  // After the run, the state of step 1: done, held, failed, not run, or outcome unknown (artboards S08 and S09).
-  if (quote.progress?.kind === "finished") return quote.progress.run.result.steps[0]?.state ?? "not run";
-  if (quote.outdated) return "blocked";
-  return quote.proposal === null ? "waiting for a Valid check" : "waiting for Confirm";
-}
+export type StageView = { name: string; status: string; done: boolean; current: boolean; state?: "busy" | "blocked" | "stopped" | "none"; facts?: OpenFacts[] };
 
-// The three stages, each with its words, and whether it is done and is the one in progress.
-export function submissionStages(ingest: Pick<Ingest, "state" | "sources" | "review" | "rows">, quote: QuoteWrite | undefined) {
-  const { state } = ingest;
+type StageInput = Pick<Ingest, "state" | "sources" | "review" | "reviewRows" | "rows" | "check" | "notNeeded">;
+
+// The words and the mark of the Act stage (N5 of slice 19). The decisions that the person did not answer come first, then the
+// questions that the check refuses, then the open facts. It is done only when nothing of them is left and the check is Valid.
+function actStage(ingest: StageInput, quote: QuoteWrite | undefined): Omit<StageView, "name" | "current"> {
+  const { state, check } = ingest;
+  if (state.kind === "empty") return { status: "waiting for a submission", done: false };
+  if (state.kind === "failed") return { status: "stopped", done: false, state: "stopped" };
+  if (state.kind === "cleaning") return { status: "waiting for your clean copy", done: false };
+  if (state.kind === "loading") return { status: "waiting", done: false };
+  if (state.kind === "mapping") {
+    const { progress } = state;
+    if (progress.step === "extract") return { status: "the model reads the facts", done: false, state: "busy" };
+    return { status: progress.step === "units" ? `${progress.done} of ${plural(progress.total, "unit", "units")} done` : "Clef chooses options", done: false, state: "busy" };
+  }
+  const changes = quote?.proposal?.change.steps.length ?? 0;
+  const drafted = `${plural(changes, "change", "changes")} drafted`;
+  // After Confirm, the answers are fixed, and the result is in the Apply stage.
+  if (quote?.confirmed === true) return { status: drafted, done: true };
+  const facts = openFactGroups(ingest);
+  const withFacts = facts.length === 0 ? {} : { facts };
   const open = openDecisions(ingest);
+  const unanswered = open - refusedRows(ingest).length;
+  if (unanswered > 0) return { status: `${plural(open, "decision", "decisions")} open`, done: false, state: "blocked", ...withFacts };
+  if (check.kind === "invalid") {
+    const count = check.questions.length;
+    return { status: count === 0 ? "check Invalid" : plural(count, "invalid question", "invalid questions"), done: false, state: "blocked", ...withFacts };
+  }
+  if (open > 0) return { status: `${plural(open, "decision", "decisions")} open`, done: false, state: "blocked", ...withFacts };
+  if (check.kind === "checking") return { status: "checking", done: false, state: "busy", ...withFacts };
+  if (check.kind !== "valid") return { status: "not checked", done: false, ...withFacts };
+  if (facts.length > 0) return { status: "Valid", done: false, state: "blocked", facts };
+  return { status: changes === 0 ? "Valid" : `Valid, ${drafted}`, done: true };
+}
+
+// The words and the mark of the Apply stage. acts is the Act stage.
+function applyStage(ingest: StageInput, quote: QuoteWrite | undefined, act: Pick<StageView, "state" | "facts">): Omit<StageView, "name" | "current"> {
+  if (quote === undefined || ingest.state.kind === "empty") return { status: "nothing to apply", done: false };
+  if (!quote.writable) return { status: "not available on live", done: false, state: "none" };
+  if (quote.progress?.kind === "running") return { status: "running", done: false, state: "busy" };
+  // After the run, the state of step 1: done, held, failed, not run, or outcome unknown (artboards S08 and S09).
+  if (quote.progress?.kind === "finished") {
+    const status = quote.progress.run.result.steps[0]?.state ?? "not run";
+    return status === "done" ? { status, done: true } : { status, done: false, state: "stopped" };
+  }
+  if (ingest.state.kind !== "ready") return { status: "opens when Valid", done: false };
+  if (quote.outdated || act.state === "blocked" || (quote.proposal !== null && quote.issues.some((issue) => issue.blocking))) return { status: "blocked", done: false, state: "blocked" };
+  return { status: quote.proposal === null ? "opens when Valid" : "waiting for Confirm", done: false };
+}
+
+// The three stages, each with its words, its mark, and whether it is done and is the one in progress.
+export function submissionStages(ingest: StageInput, quote: QuoteWrite | undefined): StageView[] {
+  const { state } = ingest;
   const sources = ingest.sources.length;
-  const progress = quote?.progress;
+  const act = actStage(ingest, quote);
   return [
     { name: "Load", status: `${plural(sources, "source", "sources")} read`, done: sources > 0, current: state.kind === "loading" },
-    {
-      name: "Act",
-      status: actStatus(state, open),
-      done: state.kind === "ready" && open === 0,
-      current: state.kind === "ready" || state.kind === "mapping" || state.kind === "cleaning",
-    },
-    {
-      name: "Apply",
-      status: applyStatus(quote),
-      done: progress?.kind === "finished" && progress.run.result.steps[0]?.state === "done",
-      current: quote !== undefined && quote.proposal !== null && progress?.kind !== "finished",
-    },
+    { name: "Act", ...act, current: state.kind === "ready" || state.kind === "mapping" || state.kind === "cleaning" },
+    { name: "Apply", ...applyStage(ingest, quote, act), current: quote !== undefined && quote.proposal !== null && quote.progress?.kind !== "finished" },
   ];
+}
+
+const KIND_TITLE = { "new-business": "New business", adjustment: "Adjustment", renewal: "Renewal" } as const;
+
+// The title of a submission after the drop (N4 of slice 19): the kind of the proposal, and the state of the proposal. The strip
+// beside it says what blocks it. A submission has no proposal number, because it has no line in the history of proposals.
+export function submissionTitle(ingest: StageInput & Pick<Ingest, "purpose">, quote: QuoteWrite | undefined): string {
+  const { status, done, state } = applyStage(ingest, quote, actStage(ingest, quote));
+  let words = "no proposal yet";
+  if (state === "none") words = "no proposal on live";
+  else if (quote?.progress !== undefined) words = done ? "done" : status;
+  else if (status === "waiting for Confirm") words = "proposal ready";
+  return `${KIND_TITLE[ingest.purpose]} from a submission: ${words}`;
 }
 
 type Confirmed = Pick<QuoteWrite, "confirmed"> | undefined;

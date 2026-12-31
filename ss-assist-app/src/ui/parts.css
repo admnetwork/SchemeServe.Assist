@@ -130,6 +130,17 @@ button.session-chip:focus-visible {
   color: var(--muted);
 }
 
+.loop-strip__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--state-danger);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
 .loop-strip .icon {
   color: var(--muted);
 }

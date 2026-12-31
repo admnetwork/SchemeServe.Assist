@@ -15,7 +15,7 @@ import { MAP_BUTTON } from "../../domain/chat/tools/ingest";
 import { addValueOf } from "./AddLookupValue";
 import { AllQuestions } from "./AllQuestions";
 import { DecisionRow } from "./DecisionRow";
-import { CHECK_ID, FactsReview, focusId, refusedNav, reviewDecisionId } from "./FactsReview";
+import { CHECK_ID, FactsReview, focusFactGroup, focusId, refusedNav, reviewDecisionId } from "./FactsReview";
 import { SubmissionDrop } from "./SubmissionDrop";
 import type { Ingest } from "../../jobs/submission/useIngest";
 import type { CheckState } from "../../jobs/submission/submission-state";
@@ -30,7 +30,7 @@ import { caseTarget, offerView, type AdjustmentOffer } from "../../jobs/submissi
 import { requestNote } from "../../domain/quote/quote-request";
 import type { ReportUnsent } from "../useUnsent";
 import { issueName, issueText, REQUEST_ISSUE_TEXT } from "../../jobs/submission/request-issue-words";
-import { canRetry, decisionOf, decisionTargets, isOutdatedShown, mapOfferShown, refusedRows, submissionStages, type DecisionTarget } from "../../jobs/submission/submission-status";
+import { canRetry, decisionOf, decisionTargets, isOutdatedShown, mapOfferShown, refusedRows, submissionStages, submissionTitle, type DecisionTarget } from "../../jobs/submission/submission-status";
 import { isMapOff, isSubmissionRemoveOff } from "../../jobs/off";
 import { lookupOf } from "../../jobs/submission/facts-review";
 
@@ -349,9 +349,9 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
     <article className="proposal manual-form">
       <PanelHeader>
         <h1 ref={title} className="proposal__title" tabIndex={-1}>
-          {noSubmission ? INGEST_COLUMN_TEXT.formTitle : INGEST_COLUMN_TEXT.title}
+          {noSubmission ? INGEST_COLUMN_TEXT.formTitle : state.kind === "empty" ? INGEST_COLUMN_TEXT.title : submissionTitle(ingest, quote)}
         </h1>
-        <LoopStrip stages={submissionStages(ingest, quote)} />
+        <LoopStrip stages={submissionStages(ingest, quote).map(({ facts, ...stage }) => ({ ...stage, links: facts?.map(({ group, text }) => ({ text, onPress: () => focusFactGroup(group) })) }))} />
       </PanelHeader>
       {readOnly && <Banner kind="read-only" message={INGEST_COLUMN_TEXT.liveCheck} />}
       {score}

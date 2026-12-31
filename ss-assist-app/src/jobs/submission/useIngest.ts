@@ -936,8 +936,12 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     return [...sources, row];
   }, [sources, conventionRead, conventions, environment]);
 
+  // The kind of the proposal, also before the reads end. start sets it before each change of the state.
+  const purpose = (loaded === undefined ? lastAdjust.current : loaded.adjust)?.purpose ?? "new-business";
+
   return {
     state,
+    purpose,
     submissionId,
     answerLists,
     rows,
