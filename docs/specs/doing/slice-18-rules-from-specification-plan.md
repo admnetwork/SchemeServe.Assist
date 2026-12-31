@@ -36,7 +36,7 @@ Open:
 - Nobody looked at the pictures of the new screens. Nobody ran the full suite, the build, or e2e on this branch.
 - Nobody tried these rules and ratings in SchemeServe.
 
-Next step: run the typecheck. Then merge the fixed premiums, and use `key` for each view in `review.referCells`. Then run the full gate one time.
+Next step: run the typecheck. Then merge `feat/slice-12-fixed-premiums`, and use `key` for each view in `review.referCells`. Then run the full gate one time.
 
 ## Phase 1: Facts and an honest page
 
