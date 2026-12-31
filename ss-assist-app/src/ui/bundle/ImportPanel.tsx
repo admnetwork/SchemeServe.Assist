@@ -2,7 +2,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, ty
 import type { EnvironmentName } from "../../domain/environments";
 import type { MappingChoice } from "../../domain/bundle/mapping";
 import { sourceSchemeName } from "../../domain/bundle/origin";
-import { splitLookups } from "../../domain/bundle/read";
+import { splitLookups, ZIP_READ_MAX_BYTES } from "../../domain/bundle/read";
 import { SETTINGS_ACCESS_TEXT } from "../../domain/bundle/settings-access";
 import type { BuiltFileKind, Manifest } from "../../domain/bundle/types";
 import { sizeText } from "../../jobs/export/words";
@@ -51,7 +51,7 @@ export const IMPORT_TEXT = {
   dropTitle: "Drop a bundle here: a zip, or its JSON files",
   dropLead: "Assist checks the whole bundle against its manifest, then maps each reference to this environment by name. Nothing is written until you press Confirm.",
   choose: "Choose a file",
-  kinds: "A zip from an export, or manifest.json with its batch files. A zip suits a bundle below 50 MB. Load a larger bundle as its JSON files. Assist does not check summary.md.",
+  kinds: `A zip from an export, or manifest.json with its batch files. Assist loads a zip whose files have a total size of up to ${ZIP_READ_MAX_BYTES / (1024 * 1024)} MB. Load a larger bundle as its JSON files. Assist does not check summary.md.`,
   later: "For a later batch, load manifest.json with only the batch files to run now. Assist skips each batch that the import map records as done.",
   mapNeedsBundle: "An import map of an earlier run needs its bundle. Load its bundle first.",
   again: "Load another bundle, or an import map",

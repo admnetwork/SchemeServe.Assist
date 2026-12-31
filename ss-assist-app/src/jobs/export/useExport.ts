@@ -32,7 +32,7 @@ import { offeredLookups } from "../../domain/change/lookups";
 import { schemeRecord } from "../../domain/bundle/scheme-record";
 import { templateInsurerIds } from "../../domain/bundle/templates";
 import { DEFAULT_HISTORIC_CUT, historicLeftOut, type HistoricCut, type HistoricItem } from "../../domain/bundle/historic";
-import { BundleChangedError, bundleDownloads, recommendShape, type BundleShape } from "../../domain/bundle/shape";
+import { BundleChangedError, bundleDownloads, recommendShape, type BatchCount, type BundleShape } from "../../domain/bundle/shape";
 import { bundleSummary } from "../../domain/bundle/summary";
 import { MANIFEST_FILE, type BundleInsurer, type BundleKind, type BundleProblem, type CutItem, type ManifestBatch, type ManifestUnit, type SourceId } from "../../domain/bundle/types";
 import type { Source, SourceRecord } from "../../domain/proposal";
@@ -216,8 +216,9 @@ export type ExportState =
   // problem kinds only, never values, except after an unexpected error: then it holds the name and the message of
   // the error, which can hold record text. The panel shows debug only when Debug is on.
   | { status: "failed"; reason: string; debug?: string }
-  // building is true while a change of the cut builds the bundle again.
-  | { status: "ready"; plan: ExportPlan; building: boolean; done?: ExportDone };
+  // building is true while a change of the cut builds the bundle again. making is the batch in progress while Assist makes
+  // the files of a download.
+  | { status: "ready"; plan: ExportPlan; building: boolean; making?: BatchCount; done?: ExportDone };
 
 // The state and the actions of the export of one scheme. useExportChoices takes them.
 export type SchemeExport = {
@@ -232,7 +233,7 @@ type ExportOptions = {
   fetch: FetchLike;
   onSessionEnded: () => void;
   // Gives a file to the person. Tests give a double.
-  download?: (name: string, bytes: Uint8Array, type: string) => void;
+  download?: (name: string, content: Uint8Array | Blob, type: string) => void;
 };
 
 // The id of the lookup whose read failed. An id is not case or client data.
@@ -710,7 +711,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
   const choose = useCallback(
     async (id: number, cut: ExportCut) => {
       const last = lastRead.current;
-      if (!last || last.id !== id) return;
+      if (!last || last.id !== id || downloading.current) return;
       const job = openJob.current;
       const request = ++latest.current;
       const identity = session.identity;
@@ -761,8 +762,8 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
   );
 
   // Give the files of the plan in the chosen shape. It reads nothing and builds nothing new, apart from the zip and
-  // summary.md. The separate files go one at a time: each batch file is made, checked against its hash, given, and
-  // then dropped, before the next one.
+  // summary.md. In each shape, a batch file is made, checked against its hash, put in the zip or given, and then dropped,
+  // before the next one. The state counts the batches, because a large bundle takes some seconds.
   const downloadPlan = useCallback(
     async (id: number, shape: BundleShape, summary: boolean) => {
       const last = lastRead.current;
@@ -770,6 +771,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
       const { manifest, files } = last.built;
       const given: string[] = [];
       const job = openJob.current;
+      const isShown = () => mounted.current && lastRead.current === last;
       let text: { summaryText?: string };
       downloading.current = true;
       try {
@@ -778,22 +780,26 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
           shape,
           zipName: zipName(last.environment, id, last.version),
           ...(text.summaryText === undefined ? {} : { summary: text.summaryText }),
+          onBatch: (making) => {
+            if (isShown()) setState((previous) => (previous.status === "ready" ? { status: "ready", plan: previous.plan, building: false, making } : previous));
+          },
+          isCurrent: () => mounted.current,
         });
         for await (const item of downloads) {
-          download(item.name, item.bytes, item.type);
+          download(item.name, item.content, item.type);
           given.push(item.name);
         }
-        jobs.end(job, "confirmed");
+        jobs.end(job, mounted.current ? "confirmed" : "not-confirmed");
       } catch (error) {
         jobs.end(job, "failed");
-        if (!mounted.current) return;
+        if (!isShown()) return;
         setState(error instanceof BundleChangedError ? { status: "failed", reason: EXPORT_TEXT.changed } : { status: "failed", ...unexpectedFailure(error) });
         lastRead.current = undefined;
         return;
       } finally {
         downloading.current = false;
       }
-      if (!mounted.current || lastRead.current !== last) return;
+      if (!isShown()) return;
       setState({ status: "ready", plan: planOf(last), building: false, done: { shape, files: given, summary, ...text } });
     },
     [state, jobs, download],

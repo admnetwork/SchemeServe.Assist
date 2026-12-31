@@ -15,6 +15,7 @@ import {
   doneText,
   EXPORT_RESULT_TEXT,
   LOOKUP_FILE_MEGABYTES,
+  makingText,
   manyBatchesText,
   overText,
   partsText,
@@ -293,7 +294,7 @@ function useCardFolds(state: ExportState, done: ExportDone | undefined, keepOpen
 
 export function ExportPanel({ name, settingsLimited = false, onUnsent, ...options }: ExportPanelProps) {
   const choices = useExportChoices(options);
-  const { state, plan, done, busy, building, readOff, limitsOff, downloadOff, kinds, picked, shape, summary } = choices;
+  const { state, plan, done, making, busy, building, readOff, limitsOff, downloadOff, kinds, picked, shape, summary } = choices;
   useUnsent(choices.hasUnsent, onUnsent);
   const { debug } = useDebug();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -732,13 +733,14 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                   type="button"
                   className="primary-button"
                   disabled={downloadOff}
-                  aria-disabled={downloadOff}
+                  aria-disabled={downloadOff || making !== undefined}
                   onClick={choices.download}
                 >
                   {EXPORT_PANEL_TEXT.download}
                 </button>
                 {done?.summaryText !== undefined && <ViewButton label={EXPORT_PANEL_TEXT.viewSummary} file={() => markdownDocument(SUMMARY_FILE, done.summaryText!, "export-summary")} />}
               </div>
+              {making && <WorkingLine text={makingText(making)} className="compare__note" />}
               {done && (
                 <div role="status" className="banner banner--all-done">
                   <strong className="banner__title">{doneText(done, plan)}</strong>

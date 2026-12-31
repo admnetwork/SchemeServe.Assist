@@ -100,6 +100,40 @@ describe("ExportPanel while the plan builds", () => {
   });
 });
 
+// Nic, 2026-12-31: a zip of 280 MB takes some seconds to make.
+describe("ExportPanel while Assist makes the files", () => {
+  const making = (onDownload = () => {}, change = {}) => (
+    <ExportPanel
+      name="Synthetic shop"
+      version="saved"
+      state={{ status: "ready", plan: { ...plan(29), ...change }, building: false, making: { batch: 5, total: 29 } }}
+      off={false}
+      onRead={() => {}}
+      onChoose={() => {}}
+      onDownload={onDownload}
+    />
+  );
+
+  it("shows the batch in progress, holds the choices, and takes no second click on Download", () => {
+    const onDownload = vi.fn();
+    render(making(onDownload));
+    expect(screen.getByText("Assist is making the files. Batch 5 of 29.")).toBeTruthy();
+    expect((screen.getByRole("checkbox", { name: "Rules" }) as HTMLInputElement).disabled).toBe(true);
+    const button = screen.getByRole("button", { name: "Download" }) as HTMLButtonElement;
+    // The button stays on, so it keeps the focus.
+    expect([button.disabled, button.getAttribute("aria-disabled")]).toEqual([false, "true"]);
+    fireEvent.click(button);
+    expect(onDownload).not.toHaveBeenCalled();
+  });
+
+  it("recommends the zip up to 512 MB, and says why above it", () => {
+    const { rerender } = render(making(undefined, { bytes: 280 * 1024 * 1024, recommended: "zip" }));
+    expect(screen.getByText(/total size of 280\.0 MB\. Assist recommends the zip, because the size is not more than 512\.0 MB\.$/)).toBeTruthy();
+    rerender(making(undefined, { bytes: 600 * 1024 * 1024, recommended: "files" }));
+    expect(screen.getByText(/Assist recommends separate files, because the size is more than 512\.0 MB\. Assist cannot load a zip above that size\.$/)).toBeTruthy();
+  });
+});
+
 describe("ExportPanel batch count", () => {
   it("warns when the plan gives more than the set number of batches", () => {
     show(MANY_BATCHES + 1);
