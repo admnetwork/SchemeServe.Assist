@@ -152,9 +152,12 @@ it("draws the actions of a rule with two questions at one place only", async () 
 
 it("opens an answered group again for a new rule, says why, and asks only about the new one", async () => {
   const [text, replies] = exceptions(3);
-  const answer: Answer = (_body, call) => (call === 1 ? { ...replies, "- Decline AlarmYN": [decline("Decline AlarmYN, unless agreed", "Ghost")] } : replies);
+  let isWrong = true;
+  const answer: Answer = () => (isWrong ? { ...replies, "- Decline AlarmYN": [decline("Decline AlarmYN, unless agreed", "Ghost")] } : replies);
   await open(text, {}, { answer });
   pressOf(/^Do you build 2 rules with no exception/, /^Build all with no exception/);
+  isWrong = false;
+  fireEvent.click(screen.getByRole("button", { name: RULES_TEXT.openGroup(RULES_TEXT.groups.decline, false) }));
   press(new RegExp(`^${RULES_TEXT.readAgain}`));
   await screen.findByRole("group", { name: /^Do you build 3 rules with no exception/ });
   expect(group(EXCEPTION).getByText(/^This question is open again/).textContent).toMatch(/1 rule is new/);
@@ -207,7 +210,8 @@ it("asks to add the suggested question that several rules need", async () => {
   expect(lines(MISSING)).toHaveLength(2);
   pressOf(MISSING, /^Add the question/);
   await waitFor(() => expect(bodies).toHaveLength(2));
-  expect(status()).toContain("Does a vet visit?");
+  expect(bodies[1]!.units.map(({ text }) => text)).toEqual(["| Decline A and B | |"]);
+  expect(document.activeElement).not.toBe(document.body);
 });
 
 it("shows a rule inside a wider rule with its words, its reason, and its level, and takes it out", async () => {
@@ -229,12 +233,14 @@ it("shows a rule inside a wider rule with its words, its reason, and its level, 
 it("keeps the focus when the person reads a text again", async () => {
   const gate = deferred<void>();
   const good = [decline("Decline no vet", "VetYN")];
-  const answer: Answer = async (body, call) => {
-    if (call === 1) return { "- Decline": null };
+  let isLost = true;
+  const answer: Answer = async (body) => {
+    if (isLost) return { "- Decline": null };
     await gate.promise;
     return json(200, { reply: replyFor(body.units, { "- Decline": good }), model: "synth-model", durationMs: 1, issues: [] });
   };
   await open(listSpec("Decline no vet"), {}, { answer });
+  isLost = false;
   press(new RegExp(`^${RULES_TEXT.readAgain}`));
   await screen.findByRole("button", { name: RULES_TEXT.stop });
   gate.resolve();

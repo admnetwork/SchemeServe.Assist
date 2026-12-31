@@ -2,7 +2,7 @@
 import { cleanup, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { deferred, json } from "../../../test/fake-fetch";
-import { KENNEL_SPEC, given, replyFor } from "../../../test/rule-match";
+import { KENNEL_SPEC, given, replyFor, THATCH } from "../../../test/rule-match";
 import { test } from "../../../test/rule-result";
 import { adds, decline, listSpec, refer, type Replies } from "../../../test/rules-review";
 import { FULL, VET, button, choose, count, details, expectSum, open, press, pressIn, row, rows, sourceLines, status, type Answer, without } from "../../../test/rules-review-view";
@@ -16,6 +16,9 @@ afterEach(cleanup);
 
 const NO_VET = "Refers when the answer to “The VetYN” is Yes";
 const DECLINES_VET = "Declines when the answer to “The VetYN” is Yes";
+
+// Two decisions with different questions, so no group has them.
+const SINGLES: Replies = { "| K2": [{ ...THATCH, authorityLevel: 5, untested: "An earlier agreement" }] };
 
 it("makes no call before the person asks for it, and says what the import has today", async () => {
   const { bodies } = await open(KENNEL_SPEC, {}, {}, false);
@@ -33,7 +36,7 @@ it("cannot start while the build is not complete, and says why", async () => {
 });
 
 it("shows the decisions first and open, and each kind of the other items closed with its count", async () => {
-  await open(KENNEL_SPEC);
+  await open(KENNEL_SPEC, SINGLES);
   expect(rows(RULES_TEXT.groups.decisions).map((one) => one.getAttribute("aria-label"))).toEqual([expect.stringContaining("The Dogs"), expect.stringContaining("The Roof")]);
   expect(status()).toContain("2 decisions are open");
   const headings = screen.getAllByRole("heading", { level: 3 }).map(({ textContent }) => textContent);
@@ -85,17 +88,12 @@ it("shows what no question tests, and an accept builds the rule with no such tes
   expect(item().getByText(RULES_TEXT.states.decision)).toBeTruthy();
 });
 
-it("sets the level of one referral, and of all that have none", async () => {
-  const texts = ["VetYN", "FenceYN", "AlarmYN"];
-  await open(listSpec(...texts.map((name) => `Refer ${name}`)), Object.fromEntries(texts.map((name) => [`- Refer ${name}`, [refer(`Refer ${name}`, name, { authorityLevel: null })]])));
+it("sets the level of one referral", async () => {
+  await open(listSpec("Refer no vet"), { "- Refer": [refer("Refer no vet", "VetYN", { authorityLevel: null })] });
   choose(`${RULES_TEXT.levelLabel}: ${NO_VET}`, "4");
   expect(row(NO_VET).getByText(RULES_TEXT.states.built)).toBeTruthy();
-  expect(status()).toContain("2 decisions are open");
-  choose(RULES_TEXT.allLevels(2), "7");
-  press(RULES_TEXT.setAllLevels(2));
   expect(status()).toContain(RULES_TEXT.noDecision);
   expect(screen.getByRole<HTMLSelectElement>("combobox", { name: `${RULES_TEXT.levelLabel}: ${NO_VET}` }).value).toBe("4");
-  expect(screen.getByRole<HTMLSelectElement>("combobox", { name: /FenceYN/ }).value).toBe("7");
 });
 
 it("leaves an item out and sets it back", async () => {
@@ -254,7 +252,7 @@ it("stops the calls, keeps the results, and goes on", async () => {
 });
 
 it("filters by state, kind, and words, and a decided item stays until the filter changes", async () => {
-  await open(KENNEL_SPEC);
+  await open(KENNEL_SPEC, SINGLES);
   choose(RULES_TEXT.stateLabel, "decision");
   expect(screen.getAllByRole("group").filter((one) => one.dataset.rule !== undefined)).toHaveLength(2);
   choose(new RegExp(`^${RULES_TEXT.levelLabel}: .+Dogs`), "3");
@@ -283,7 +281,7 @@ it("shows a part of a long list, and the focus goes to the first new item", asyn
 });
 
 it("reports the results and the decisions of the person", async () => {
-  const { activity } = await open(KENNEL_SPEC);
+  const { activity } = await open(KENNEL_SPEC, SINGLES);
   expect(activity).toHaveBeenLastCalledWith({ running: false, decisions: 0 });
   choose(new RegExp(`^${RULES_TEXT.levelLabel}: .+Dogs`), "3");
   expect(activity).toHaveBeenLastCalledWith({ running: false, decisions: 1 });
@@ -316,7 +314,7 @@ const FAILED: [string, () => Response][] = [
 ];
 it.each(FAILED)("gives the number of texts that Assist did not read after %s", async (_name, answer) => {
   const { activity } = await open(listSpec("Refer no vet", "Refer no fence"), {}, { answer });
-  expect(status()).toBe(RULES_TEXT.unfinished(2));
+  expect(status()).toBe(`${RULES_TEXT.noDecisionYet} ${RULES_TEXT.unfinished(2)}`);
   expect(count(RULES_TEXT.count.notRead)).toBe("2");
   expectSum();
   // Nothing was read, so a click that leaves the review loses nothing.
@@ -327,7 +325,7 @@ it("stops after too many failed calls, and says how many texts stay", async () =
   const long = Array.from({ length: 400 }, (_, index) => `Refer number ${index} ${"word ".repeat(60)}`);
   const { bodies } = await open(listSpec(...long), {}, { answer: () => json(500, { error: "x", message: "The call failed." }) });
   expect(bodies.reduce((sum, { units }) => sum + units.length, 0)).toBeLessThan(400);
-  expect(status()).toBe(`${RULES_TEXT.stopped.failures} ${RULES_TEXT.unfinished(400)}`);
+  expect(status()).toBe(`${RULES_TEXT.stopped.failures} ${RULES_TEXT.noDecisionYet} ${RULES_TEXT.unfinished(400)}`);
   expect(button(RULES_TEXT.goOn).disabled).toBe(false);
 });
 
@@ -359,7 +357,7 @@ it("does not promise a call for a question that does not fit the build", async (
 });
 
 it("keeps the focus in the review after the start, and opens the closed list of the first decision", async () => {
-  await open(KENNEL_SPEC, {}, {}, false);
+  await open(KENNEL_SPEC, SINGLES, {}, false);
   press(RULES_TEXT.start);
   expect(document.activeElement).toBe(screen.getByRole("status", { name: RULES_TEXT.statusLabel }));
   expect(status()).toBe(RULES_TEXT.done.start);
@@ -513,7 +511,7 @@ it("has one number for the texts that Assist did not read, also for a text with 
 });
 
 it("keeps open details when the person goes to the first open decision", async () => {
-  await open(KENNEL_SPEC);
+  await open(KENNEL_SPEC, SINGLES);
   details(/The Dogs/);
   press(RULES_TEXT.toFirst);
   expect(row(/The Dogs/).getByRole("button", { name: new RegExp(`^${RULES_TEXT.details(true)}`) })).toBeTruthy();

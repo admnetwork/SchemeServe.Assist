@@ -116,12 +116,6 @@ export function quotedOf(row: Row, { quote, unit }: ReviewSource): string | null
   return words === nameOf(row) ? null : words;
 }
 
-// The decisions that are open: one for each pair, and one for each item with another question.
-export function openCount(rows: readonly Row[], pairs: readonly ReviewPair[]): number {
-  const ids = new Set(rows.map(({ id }) => id));
-  return pairs.filter(({ isOpen, itemIds }) => isOpen && itemIds.some((id) => ids.has(id))).length + rows.filter(({ state, open }) => state === "decision" && open.some((why) => why !== "pair")).length;
-}
-
 // The decisions of the person: one for each pair, and one for each item with a choice of its own.
 export function decidedCount(rows: readonly Row[], pairs: readonly ReviewPair[]): number {
   const chosen = pairs.filter((pair) => pair.chosen !== null);
@@ -184,9 +178,13 @@ export const isFiltered = ({ state, kind, search }: Filters) => state !== "all" 
 const textOf = (row: Row) => [nameOf(row), row.rule?.result.reason ?? "", row.endorsement?.text ?? "", ...row.sources.flatMap(({ unit }) => [unit.sectionTitle, unit.text])].join("\n").toLowerCase();
 
 // kept has the items that had the state at the last change of a filter. So an item that the person decides does not go away.
-export function filtered(entries: readonly Entry[], { state, kind, search }: Filters, kept: ReadonlySet<string>): Entry[] {
+export function agreesWith({ state, kind, search }: Filters, kept: ReadonlySet<string>): (row: Row) => boolean {
   const words = search.trim().toLowerCase();
-  const agrees = (row: Row) => (state === "all" || row.state === state || kept.has(row.id)) && (kind === "all" || kindOf(row) === kind) && (words === "" || textOf(row).includes(words));
+  return (row) => (state === "all" || row.state === state || kept.has(row.id)) && (kind === "all" || kindOf(row) === kind) && (words === "" || textOf(row).includes(words));
+}
+
+export function filtered(entries: readonly Entry[], filters: Filters, kept: ReadonlySet<string>): Entry[] {
+  const agrees = agreesWith(filters, kept);
   return entries.filter(({ items }) => items.some(agrees));
 }
 

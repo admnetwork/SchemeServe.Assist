@@ -6,7 +6,7 @@ import { matchedUnits, type MatchedUnit } from "../../domain/build/rules/match";
 import { buildReview, type ReviewPair } from "../../domain/build/rules/review";
 import { NO_CHOICES } from "../../domain/build/rules/review-choice";
 import { specSections } from "../../domain/build/spec-sections";
-import { cellsOf, countsOf, decidedCount, entriesOf, filtered, groupsOf, namesOf, NO_FILTERS, NOT_SEEN, openCount, sameRow, seenNow, type Row } from "./rules-review-list";
+import { cellsOf, countsOf, decidedCount, entriesOf, filtered, groupsOf, namesOf, NO_FILTERS, NOT_SEEN, sameRow, seenNow, type Row } from "./rules-review-list";
 
 // The list of the review of the rules (slice 18 Task 8b). Synthetic values only.
 
@@ -41,10 +41,7 @@ describe("three linked rules", () => {
     expect(groupsOf(entriesOf(REVIEW.rows, CHAIN), seen, new Set()).map(({ id, entries, count }) => [id, entries.length, count])).toEqual([["decisions", 1, 3], ["decline", 1, 1]]);
   });
 
-  it("give one decision for each open pair, and one for each rule with another question", () => {
-    const rows = [A, B, C].map((row): Row => ({ ...row, state: "decision", open: row === B ? ["pair", "level"] : ["pair"] }));
-    expect(openCount(rows, CHAIN)).toBe(3);
-    expect(openCount([D], CHAIN)).toBe(0);
+  it("give one decision of the person for each pair with a choice, and one for each rule with a choice of its own", () => {
     const chosen = [pair(A, B, { chosen: A.id, isOpen: false }), CHAIN[1]!];
     const done = (row: Row, choice: Row["choice"] = {}): Row => ({ ...row, choice, can: { ...row.can, setBack: true } });
     expect(decidedCount([done(A), done(B), C], chosen)).toBe(1);

@@ -1,6 +1,7 @@
 import { fireEvent, screen, within } from "@testing-library/dom";
 import type { GivenResult } from "../../src/domain/build/rules/match-reply";
 import type { FetchHandler } from "../fake-fetch";
+import type { UntestedKind } from "../../src/domain/build/rules/result";
 import { given } from "../rule-match";
 import { test } from "../rule-result";
 import { addPage, addQuestion, planReply, questionsReply, sectionReply, type ActBody } from "../spec-build";
@@ -23,12 +24,25 @@ Ask the number of dogs, if a vet visits, if the site has a fence, and the materi
 | R2 | Refer more than 30 dogs | |
 | R3 | Refer a site with no fence | 5 |
 | R4 | Refer when no vet visits | 5 |
+| R5 | Refer 31 to 60 dogs | 5 |
+| R6 | Refer a heated kennel with an old boiler | 5 |
+| R7 | Refer an outdoor run with a low wall | 5 |
+| R8 | Refer a night guard with no radio | |
+| R9 | Refer a training school | |
 
 ## 3. Unacceptable risks
 
 - Decline when no vet visits
 - Decline a thatch roof, unless the underwriter agreed
 - Decline a kennel outside England
+- Decline a kennel for pets that are ill, unless the underwriter agreed
+- Decline a breeder with no licence, unless it is applied for
+- Decline a site near a river that flooded
+- Decline a kennel that is for sale
+- Decline a kennel when the underwriter does not like the manager
+- Decline a kennel when the underwriter does not like the site
+- Decline at renewal when the premium is not paid
+- Decline at renewal when the survey is late
 
 ## 4. Warnings
 
@@ -43,21 +57,39 @@ Ask the number of dogs, if a vet visits, if the site has a fence, and the materi
 ## 6. When to add an endorsement
 
 - Add 0001 when the site has no fence
+- Add 0001 when the underwriter accepted a site with no night guard
 `;
 
 const more = (quote: string, limit: string) => given(quote, { anyOf: [[test("Dogs", "more-than", limit)]], reason: `More than ${limit} dogs`, authorityLevel: null });
 const no = (quote: string, name: string, reason: string, fields: Partial<GivenResult> = {}) => given(quote, { anyOf: [[test(name, "is", "No")]], reason, authorityLevel: 5, ...fields });
 const DECLINE = { kind: "decline", authorityLevel: null } as const;
+const yes = (quote: string, name: string, reason: string, fields: Partial<GivenResult> = {}) => no(quote, name, reason, { anyOf: [[test(name, "is", "Yes")]], ...fields });
+const lacks = (untested: string, ...untestedKinds: UntestedKind[]) => ({ untested, untestedKinds });
+const never = (quote: string, untested: string, kind: UntestedKind) => given(quote, { ...DECLINE, anyOf: [], reason: quote, ...lacks(untested, kind) });
 const RESULTS: readonly (readonly [string, GivenResult])[] = [
   ["| R1", more("Refer more than 20 dogs", "20")],
   ["| R2", more("Refer more than 30 dogs", "30")],
   ["| R3", no("Refer a site with no fence", "FenceYN", "The site has no fence")],
   ["| R4", no("Refer when no vet visits", "VetYN", "No vet visits")],
   ["- Decline when", no("Decline when no vet visits", "VetYN", "No vet visits", DECLINE)],
-  ["- Decline a thatch", given("Decline a thatch roof", { ...DECLINE, anyOf: [[test("Roof", "is", "Thatch")]], reason: "Thatch roof", untested: "If the underwriter agreed to the roof" })],
-  ["- Decline a kennel", given("Decline a kennel outside England", { ...DECLINE, anyOf: [], reason: "Outside England", untested: "The country of the kennel" })],
+  ["- Decline a thatch", given("Decline a thatch roof", { ...DECLINE, anyOf: [[test("Roof", "is", "Thatch")]], reason: "Thatch roof", ...lacks("If the underwriter agreed to the roof", "exception") })],
+  ["- Decline a kennel outside", never("Decline a kennel outside England", "The country of the kennel", "missing-fact")],
+  ["- Decline a kennel for pets", yes("Decline a kennel for pets that are ill, unless the underwriter agreed", "IllYN", "Pets that are ill", { ...DECLINE, ...lacks("If the underwriter agreed", "exception") })],
+  ["- Decline a breeder", no("Decline a breeder with no licence, unless it is applied for", "LicenceYN", "No licence", { ...DECLINE, ...lacks("If the breeder applied for the licence", "exception") })],
+  ["- Decline a site near", never("Decline a site near a river that flooded", "The distance to the river, and if it flooded", "missing-fact")],
+  ["- Decline a kennel that is", never("Decline a kennel that is for sale", "If the kennel is for sale", "missing-fact")],
+  ["- Decline a kennel when the underwriter does not like the manager", never("Decline a kennel when the underwriter does not like the manager", "The opinion of the underwriter about the manager", "underwriter-decision")],
+  ["- Decline a kennel when the underwriter does not like the site", never("Decline a kennel when the underwriter does not like the site", "The opinion of the underwriter about the site", "underwriter-decision")],
+  ["- Decline at renewal when the premium", never("Decline at renewal when the premium is not paid", "The payment at the renewal", "process")],
+  ["- Decline at renewal when the survey", never("Decline at renewal when the survey is late", "The survey at the renewal", "process")],
+  ["| R5", given("Refer 31 to 60 dogs", { anyOf: [[test("Dogs", "at-least", "31"), test("Dogs", "at-most", "60")]], reason: "31 to 60 dogs", authorityLevel: 5 })],
+  ["| R6", yes("Refer a heated kennel with an old boiler", "HeatedYN", "Old boiler", lacks("The age of the boiler", "missing-fact"))],
+  ["| R7", yes("Refer an outdoor run with a low wall", "RunYN", "Low wall", lacks("The height of the wall", "missing-fact"))],
+  ["| R8", yes("Refer a night guard with no radio", "GuardYN", "No radio", { authorityLevel: null, ...lacks("The scheme pays for the radio", "remark") })],
+  ["| R9", yes("Refer a training school", "SchoolYN", "Training school", { authorityLevel: null })],
+  ["- Add 0001 when the underwriter", no("Add 0001 when the underwriter accepted a site with no night guard", "GuardYN", "", { kind: "endorsement-trigger", reason: null, authorityLevel: null, endorsement: "0001", ...lacks("The underwriter accepted the site", "acceptance") })],
   ["- Warn", given("Warn the broker when the roof is flat", { kind: "warning", anyOf: [[test("Roof", "is", "Flat")]], reason: "Give the age of the flat roof", authorityLevel: null })],
-  ["- Add 0001", no("Add 0001 when the site has no fence", "FenceYN", "", { kind: "endorsement-trigger", reason: null, authorityLevel: null, endorsement: "0001" })],
+  ["- Add 0001 when the site", no("Add 0001 when the site has no fence", "FenceYN", "", { kind: "endorsement-trigger", reason: null, authorityLevel: null, endorsement: "0001" })],
 ];
 
 const question = (name: string, text: string, controlType: string, ...values: string[]) => addQuestion("PageKennel", name, { text, controlType, options: values.map((value) => ({ key: value, value })) });
@@ -67,6 +99,12 @@ const BUILT = {
     question("Dogs", "How many dogs are there?", "Number"),
     question("VetYN", "Does a vet visit each month?", "YesNo"),
     question("FenceYN", "Does the site have a fence?", "YesNo"),
+    question("IllYN", "Are there pets that are ill?", "YesNo"),
+    question("LicenceYN", "Does the breeder have a licence?", "YesNo"),
+    question("HeatedYN", "Is the kennel heated?", "YesNo"),
+    question("RunYN", "Is there an outdoor run?", "YesNo"),
+    question("GuardYN", "Is there a night guard?", "YesNo"),
+    question("SchoolYN", "Is there a training school?", "YesNo"),
     question("Roof", "What is the material of the roof?", "DropDown", "Tile", "Thatch", "Flat"),
   ],
   notBuilt: null,

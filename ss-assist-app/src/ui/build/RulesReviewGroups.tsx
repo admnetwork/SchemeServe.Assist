@@ -1,0 +1,233 @@
+import { useId, useState } from "react";
+import type { DecisionGroup, GroupAnswer, GroupChoice, GroupMember } from "../../domain/build/rules/decision-groups";
+import { AssistSays } from "../SchemeEditParts";
+import { nameOf, quotedOf, type Row } from "./rules-review-list";
+import { answerOf, changedBy, openedAgain, type GroupsSeen } from "./rules-review-groups";
+import { GROUP_TEXT } from "./rules-groups-text";
+import { RULES_TEXT } from "./rules-review-text";
+import { LevelOptions, type SuggestedText } from "./RulesReviewItem";
+import { EntryItem, type ListProps } from "./RulesReviewList";
+import type { RulesReview } from "./useRulesReview";
+
+// The groups of the decisions (slice 18 Task 8c): one question, each rule with its quoted words, and one choice for all of them. After the
+// choice, the group stays with the answer and "Change".
+
+// - entries: the rules whose actions this group has. isOneByOne: the person opened them.
+// - listed: the ids of the rules that have their actions in the lists below.
+type GroupProps = Omit<ListProps, "entry"> & {
+  group: DecisionGroup;
+  entries: readonly ListProps["entry"][];
+  rows: ReadonlyMap<string, Row>;
+  pairs: RulesReview["pairs"];
+  remembered: GroupsSeen;
+  listed: ReadonlySet<string>;
+  isOneByOne: boolean;
+  onOneByOne: () => void;
+  onChoose: (choice: GroupChoice, words: string) => void;
+};
+
+export function DecisionGroupView({ group, entries, rows, pairs, remembered, listed, isOneByOne, onOneByOne, onChoose, ...list }: GroupProps) {
+  const { id, kind, members, isOpen, choices, suggestionId } = group;
+  const titleId = useId();
+  const [isChanging, setChanging] = useState(false);
+  const [level, setLevel] = useState("");
+  const { suggestions, notAdded, canAsk } = list.context;
+  const words = GROUP_TEXT.kinds[kind];
+  const question = suggestions.find((one) => one.id === suggestionId);
+  const answer = GROUP_TEXT.answer(answerOf(group, rows, pairs));
+  const again = openedAgain(group, remembered);
+  const canChoose = isOpen || isChanging;
+  const isLost = suggestionId !== null && notAdded.includes(suggestionId);
+  const all = members.length;
+  const counts = choices.map((choice) => ({ choice, count: changedBy(group, choice, rows).length }));
+  const most = Math.max(...counts.map(({ count }) => count));
+  const inOwn = new Set(entries.flatMap(({ items }) => items.map((row) => row.id)));
+  const choose = (choice: GroupChoice, text: string) => {
+    setChanging(false);
+    setLevel("");
+    onChoose(choice, GROUP_TEXT.done(text, words.name));
+  };
+  const textOf = (choice: GroupAnswer, count: number) => (choice === "set-level" ? GROUP_TEXT.setLevel(count, all) : GROUP_TEXT.choices[choice](kind, count, all));
+  // The rules whose actions are at another place, or all of them while the group is not open one by one.
+  const short = isOneByOne ? members.filter(({ itemIds }) => !itemIds.some((itemId) => inOwn.has(itemId))) : canChoose || words === GROUP_TEXT.kinds.remark ? members : [];
+  return (
+    <div role="group" aria-labelledby={titleId} data-group={id} className={`rule-group${isOpen ? " rule-group--open" : ""}`}>
+      <h3 id={titleId} tabIndex={-1} data-group-title="" className="rule-group__title">
+        {words.title(all, question?.text ?? "", isOpen || answer !== "")}
+      </h3>
+      {words.note !== "" && canChoose && <p className="compare__note">{words.note}</p>}
+      {again !== null && <p className="rule-question">{GROUP_TEXT.openAgain(again.added.size, again.back)}</p>}
+      {answer !== "" && <p className="rule-question">{answer}</p>}
+      {kind === "default" && members.some((member) => rows.get(member.id)?.isDefault) && <p className="compare__note">{GROUP_TEXT.isDefault}</p>}
+      {isLost && canChoose && <p className="compare__note">{RULES_TEXT.notAdded}</p>}
+      <div className="export-row">
+        {canChoose &&
+          counts.map(({ choice, count }) => {
+            if (count === 0) return null;
+            const text = textOf(choice, count);
+            if (choice !== "set-level") {
+              return (
+                <button key={choice} type="button" className="small-button" disabled={choice === "add-question" && (isLost || !canAsk)} aria-label={`${text}: ${words.name}`} onClick={() => choose(choice, text)}>
+                  {text}
+                </button>
+              );
+            }
+            return (
+              <form
+                key={choice}
+                className="export-row"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  if (level !== "") choose({ level: Number(level) }, `${RULES_TEXT.levelLabel} ${level}`);
+                }}
+              >
+                <label>
+                  {`${RULES_TEXT.levelLabel} `}
+                  <select aria-label={`${RULES_TEXT.levelLabel}: ${words.name}`} value={level} onChange={({ target }) => setLevel(target.value)}>
+                    <LevelOptions />
+                  </select>
+                </label>
+                <button type="submit" className="small-button" disabled={level === ""}>
+                  {text}
+                </button>
+              </form>
+            );
+          })}
+        {!isOpen && (
+          <button type="button" className="small-button" aria-expanded={isChanging} aria-label={`${GROUP_TEXT.change}: ${words.name}`} onClick={() => setChanging(!isChanging)}>
+            {GROUP_TEXT.change}
+          </button>
+        )}
+        <button type="button" className="small-button" aria-expanded={isOneByOne} aria-label={`${isOneByOne ? GROUP_TEXT.allTogether : GROUP_TEXT.oneByOne}: ${words.name}`} onClick={onOneByOne}>
+          {isOneByOne ? GROUP_TEXT.allTogether : GROUP_TEXT.oneByOne}
+        </button>
+      </div>
+      {canChoose && most > 0 && most < all && <p className="compare__note">{GROUP_TEXT.changes(most, all, kind === "limits" ? "pairs" : "rules")}</p>}
+      {isOneByOne && entries.length > 0 && (
+        <ul className="mapping-list" aria-label={GROUP_TEXT.listOf(words.name)}>
+          {entries.map((entry) => (
+            <EntryItem key={entry.key} entry={entry} {...list} />
+          ))}
+        </ul>
+      )}
+      {short.length > 0 && (
+        <ul className="rule-lines" aria-label={words.name}>
+          {short.map((member) => (
+            <Line key={member.id} member={member} rows={rows} isNew={again?.added.has(member.id) ?? false} elsewhere={isOneByOne ? GROUP_TEXT.elsewhere[member.itemIds.some((itemId) => listed.has(itemId)) ? "list" : "group"] : null} />
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+// One short line for each rule: its words, the quoted words of each text with the place, and what no question tests.
+function Line({ member: { itemIds, isOpen, untested }, rows, isNew, elsewhere }: { member: GroupMember; rows: ReadonlyMap<string, Row>; isNew: boolean; elsewhere: string | null }) {
+  const texts = [...new Set(untested.map(({ text }) => text))];
+  return (
+    <li data-member="" className="rule-lines__item">
+      {itemIds.map((itemId) => {
+        const row = rows.get(itemId);
+        if (row === undefined) return null;
+        return (
+          <div key={itemId}>
+            <span className="rule-lines__name">{nameOf(row)}</span>
+            {!isOpen && ` ${RULES_TEXT.states[row.state]}.`}
+            {row.sources
+              .filter(({ isCovered }) => !isCovered)
+              .map((source) => {
+                const quoted = quotedOf(row, source);
+                return (
+                  <div key={source.id} className="rule-sources">
+                    {quoted !== null && <span className="rule-sources__words">{`“${quoted}”. `}</span>}
+                    {RULES_TEXT.source(RULES_TEXT.place(source.unit.sectionTitle, source.reference), null)}
+                  </div>
+                );
+              })}
+          </div>
+        );
+      })}
+      {texts.map((text) => (
+        <AssistSays key={text} text={text} />
+      ))}
+      {isNew && <p className="rule-question">{GROUP_TEXT.isNew}</p>}
+      {elsewhere !== null && <p className="compare__note">{elsewhere}</p>}
+    </li>
+  );
+}
+
+// One suggested question for several rules that need a fact. The model does not link such rules, for example the ones about a country.
+type SelectProps = { rows: readonly Row[]; labels: ReadonlyMap<string, string>; suggestions: readonly SuggestedText[]; notAdded: readonly string[]; canAsk: boolean; onAsk: (rows: readonly Row[], question: SuggestedText) => void };
+
+export function SelectForQuestion({ rows, labels, suggestions, notAdded, canAsk, onAsk }: SelectProps) {
+  const titleId = useId();
+  const formId = useId();
+  const [isOpen, setOpen] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const [chosen, setChosen] = useState("");
+  const own = rows.filter(({ id }) => selected.has(id));
+  // With one suggestion there is nothing to choose.
+  const question = suggestions.find(({ id }) => id === chosen) ?? (suggestions.length === 1 ? suggestions[0] : undefined);
+  const isLost = question !== undefined && notAdded.includes(question.id);
+  const { select } = GROUP_TEXT;
+  if (rows.length < 2 || suggestions.length === 0) return null;
+  return (
+    <div role="group" aria-labelledby={titleId} className="rule-group">
+      <h3 id={titleId} className="rule-group__title">
+        {select.title(rows.length)}
+      </h3>
+      <p className="compare__note">{select.note}</p>
+      <div className="export-row">
+        <button type="button" className="small-button" aria-expanded={isOpen} aria-controls={isOpen ? formId : undefined} onClick={() => setOpen(!isOpen)}>
+          {select.open(isOpen)}
+        </button>
+      </div>
+      {isOpen && (
+        <form
+          id={formId}
+          className="rule-group__form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (question === undefined || own.length === 0 || isLost || !canAsk) return;
+            onAsk(own, question);
+            setSelected(new Set());
+            setOpen(false);
+          }}
+        >
+          <fieldset className="rule-group__choices">
+            <legend>{select.legend}</legend>
+            {rows.map((row) => (
+              <label key={row.id} className="rule-group__choice">
+                <input
+                  type="checkbox"
+                  checked={selected.has(row.id)}
+                  onChange={({ target }) => setSelected((old) => new Set(target.checked ? [...old, row.id] : [...old].filter((id) => id !== row.id)))}
+                />
+                <span>{labels.get(row.id)}</span>
+              </label>
+            ))}
+          </fieldset>
+          <label>
+            {`${select.question} `}
+            <select className="mapping-row__picker" value={question?.id ?? ""} onChange={({ target }) => setChosen(target.value)}>
+              <option value="" disabled>
+                {select.choose}
+              </option>
+              {suggestions.map(({ id, text }) => (
+                <option key={id} value={id}>
+                  {text}
+                </option>
+              ))}
+            </select>
+          </label>
+          {isLost && <p className="compare__note">{RULES_TEXT.notAdded}</p>}
+          <div className="export-row">
+            <button type="submit" className="small-button" disabled={question === undefined || own.length === 0 || isLost || !canAsk}>
+              {GROUP_TEXT.choices["add-question"]("missing-question", new Set(own.flatMap(({ unitIds }) => unitIds)).size, rows.length)}
+            </button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}

@@ -1,9 +1,10 @@
 import { memo, useId, useState, type ReactNode } from "react";
-import type { ReviewSource } from "../../domain/build/rules/review";
+import type { ReviewSource, ShownSource } from "../../domain/build/rules/review";
 import { wordsText, type QuestionTexts } from "../../domain/rules/words";
 import { markedText } from "../ingest/SubmissionSource";
 import { AssistSays } from "../SchemeEditParts";
 import { cellsOf, nameOf, quotedOf, sameRow, type Row } from "./rules-review-list";
+import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
 import { PICTURE_TEXT } from "./SpecPictures";
 import { SpecWords } from "./SpecWords";
@@ -23,7 +24,8 @@ export type SuggestedText = { id: string; text: string };
 // - canAsk: a question can go in the build now. canRead: a call can start now.
 export type ItemContext = Pick<RulesReview, "accept" | "leaveOut" | "setBack" | "setLevel" | "setInsurer" | "choosePair" | "divide" | "join"> & {
   run: (row: Row, words: string, action: () => void) => void;
-  readAgain: (groupId: string) => void;
+  // Reads the group of calls of the item again.
+  readAgain: (row: Row, groupId: string) => void;
   ask: (row: Row, question: SuggestedText) => void;
   groupOf: ReadonlyMap<string, string>;
   names: QuestionTexts;
@@ -48,7 +50,7 @@ export const RulesReviewItem = memo(
     const tone = { built: "matched", decision: "choice", "left-out": "", "not-built": "unresolved", broken: "unresolved" }[shown];
     // A text with no result has no rule in words, so the person must read all of it.
     const isText = kind === "unit";
-    const untested = [...new Set(sources.flatMap((source) => (source.untested === null ? [] : [source.untested])))];
+    const untested = new Map(sources.flatMap(({ untested, untestedKinds, isCovered }) => (untested === null || isCovered ? [] : [[untested, untestedKinds.length > 0 && untestedKinds.every((one) => one === "remark")] as const])));
     // The level that each text gives, also when the texts do not agree.
     const levels = new Map((rule?.result.kind === "refer" ? rule.sources : []).map((source) => [source.id, source.result.authorityLevel]));
     const points = Number(hidden.length > 0) + Number(formulas.length > 0) + Number(sources.some(({ openLines }) => openLines.length > 0)) + Number(!isText && sources.some(({ pages }) => pages.length > 0)) + (endorsement?.warnings.length ?? 0);
@@ -75,10 +77,11 @@ export const RulesReviewItem = memo(
               {one === "levels" ? RULES_TEXT.levels(rule?.levels ?? []) : one === "untested" && !row.can.accept ? RULES_TEXT.untestedOnly : RULES_TEXT.why[one]}
             </p>
           ))}
-        {untested.map((text) => (
+        {row.isDefault && <Note>{GROUP_TEXT.isDefault}</Note>}
+        {[...untested].map(([text, isRemark]) => (
           <div key={text}>
             {/* The question above says the same. */}
-            {!open.includes("untested") && <Note>{RULES_TEXT.notTested}</Note>}
+            {!open.includes("untested") && !row.isDefault && <Note>{isRemark ? RULES_TEXT.remark : RULES_TEXT.notTested}</Note>}
             <AssistSays text={text} />
           </div>
         ))}
@@ -94,7 +97,8 @@ export const RulesReviewItem = memo(
             return (
               <li key={source.id}>
                 {quoted !== null && <span className="rule-sources__words">{`“${quoted}”. `}</span>}
-                {RULES_TEXT.source(RULES_TEXT.place(source.unit.sectionTitle, source.reference), levels.get(source.id) ?? null)}
+                {RULES_TEXT.source(RULES_TEXT.place(source.unit.sectionTitle, source.reference), source.isCovered ? source.authorityLevel : (levels.get(source.id) ?? null))}
+                {source.isCovered && <Covered row={row} source={source} label={label} context={context} />}
               </li>
             );
           })}
@@ -119,6 +123,22 @@ export const RulesReviewItem = memo(
   },
   (a, b) => a.label === b.label && a.isBroken === b.isBroken && a.context === b.context && sameRow(a.row, b.row),
 );
+
+// A narrower rule that the item includes. The person sees what goes away, and can make a rule of it.
+function Covered({ row, source: { id, words, reason, untested }, label, context: { run, divide } }: { row: Row; source: ShownSource; label: string; context: ItemContext }) {
+  const name = words.map((one) => (one === null ? RULES_TEXT.noWords : wordsText(one))).join(" ");
+  return (
+    <div className="rule-covered">
+      <Note>{RULES_TEXT.covered}</Note>
+      <p className="rule-question">{name}</p>
+      {reason !== null && <AssistSays text={RULES_TEXT.reason(reason)} />}
+      {untested !== null && <AssistSays text={untested} />}
+      <button type="button" className="small-button" aria-label={`${RULES_TEXT.takeOut}: ${name}, ${label}`} onClick={() => run(row, RULES_TEXT.done.takeOut(name), () => divide(row.id, id))}>
+        {RULES_TEXT.takeOut}
+      </button>
+    </div>
+  );
+}
 
 const Note = ({ children }: { children: ReactNode }) => <p className="compare__note">{children}</p>;
 
@@ -265,13 +285,13 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
         )}
         {can.leaveOut && button(RULES_TEXT.leaveOut, done.leaveOut(label), () => context.leaveOut([id]))}
         {can.setBack && button(RULES_TEXT.setBack, done.setBack(label), () => context.setBack(id))}
-        {can.divide && button(RULES_TEXT.divide, done.divide(label), () => context.divide(id))}
+        {can.divide && row.sources.filter(({ isCovered }) => !isCovered).length > 1 && button(RULES_TEXT.divide, done.divide(label), () => context.divide(id))}
         {can.join && button(RULES_TEXT.join, done.join(label), () => context.join(id))}
         {children}
       </div>
       {group !== undefined && (
         <div className="export-row">
-          <button type="button" className="small-button" disabled={!canRead} aria-label={`${RULES_TEXT.readAgain}: ${label}`} onClick={() => run(row, "", () => context.readAgain(group))}>
+          <button type="button" className="small-button" disabled={!canRead} aria-label={`${RULES_TEXT.readAgain}: ${label}`} onClick={() => context.readAgain(row, group)}>
             {RULES_TEXT.readAgain}
           </button>
           <span className="mapping-row__source">{RULES_TEXT.readAgainNote}</span>

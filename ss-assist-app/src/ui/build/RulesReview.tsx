@@ -2,19 +2,23 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import type { FetchLike } from "../../client/auth";
 import type { PicturePage } from "../../domain/build/rules/review-signs";
 import { ruleTexts } from "../../domain/build/rules/review-signs";
+import { actsOn } from "../../domain/build/rules/decision-groups";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import type { QuestionSet } from "../../domain/question-set/types";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { plainText } from "../plain-text";
-import { countsOf, decidedCount, entriesOf, filtered, groupsOf, isBroken, isFiltered, KINDS, namesOf, NO_FILTERS, openCount, NOT_SEEN, PAGE_ROWS, seenNow, STATE_FILTERS, type Filters, type GroupId, type ListState, type Row, type RowKind, type StateFilter } from "./rules-review-list";
+import { DecisionGroupView, SelectForQuestion } from "./RulesReviewGroups";
+import { besideGroups, entriesIn, groupsSeenNow, needsFact, NO_GROUPS_SEEN, openIn, shownGroups } from "./rules-review-groups";
+import { GROUP_TEXT } from "./rules-groups-text";
+import { agreesWith, countsOf, decidedCount, entriesOf, filtered, groupsOf, isBroken, isFiltered, isNotRead, KINDS, namesOf, NO_FILTERS, NOT_SEEN, PAGE_ROWS, seenNow, STATE_FILTERS, type Filters, type GroupId, type ListState, type Row, type RowKind, type StateFilter } from "./rules-review-list";
 import { RULES_TEXT } from "./rules-review-text";
 import { RulesReviewCalls } from "./RulesReviewCalls";
-import { LevelOptions, type Insurer, type ItemContext, type SuggestedText } from "./RulesReviewItem";
+import { type Insurer, type ItemContext, type SuggestedText } from "./RulesReviewItem";
 import { NoRuleLists, RulesReviewGroup } from "./RulesReviewList";
 import { useRulesReview, type SuggestedQuestions } from "./useRulesReview";
 
 // The review of the rules, declines, warnings, and endorsements of a specification (slice 18 Task 8b). useRulesReview has the state, and
-// this view draws it. The items that need a decision come first. Nothing here writes to SchemeServe, and the bundle of the build does not
+// this view draws it. The groups of decisions come first (Task 8c), and then the single ones. Nothing here writes to SchemeServe, and the bundle of the build does not
 // have the rules yet (Task 9).
 
 // running: a call is in progress. decisions: the items that the person decided. It is absent before the first result.
@@ -40,7 +44,7 @@ const sourceIdsOf = (row: Row | undefined) => row?.sources.map((source) => sourc
 export function RulesReview({ sections, set, pictures, suggested, insurers, isReady, calls, progress }: Props) {
   const id = useId();
   const review = useRulesReview({ send: calls.send, onCall: calls.onCall, onSessionEnded: calls.onSessionEnded, sections, set, pictures, suggested });
-  const { items, pairs, units, match, noLevel } = review;
+  const { items, pairs, units, match, decisions } = review;
   const counts = useMemo(() => countsOf(review), [review.items, review.counts]);
   const [seen, setSeen] = useState(NOT_SEEN);
   let now = seen;
@@ -52,6 +56,21 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
   const rows = useMemo(() => items.filter(({ reason }) => reason !== "waiting"), [items]);
   const entries = useMemo(() => entriesOf(rows, pairs), [rows, pairs]);
   const labels = useMemo(() => namesOf(rows), [rows]);
+  const byId = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
+  const [remembered, setRemembered] = useState(NO_GROUPS_SEEN);
+  let groupsSeen = remembered;
+  if (groupsSeen.decisions !== decisions) {
+    groupsSeen = groupsSeenNow(groupsSeen, decisions, rows, pairs);
+    setRemembered(groupsSeen);
+  }
+  const groups = useMemo(() => shownGroups(decisions, groupsSeen), [decisions, groupsSeen]);
+  // An item with a rule that Assist can no longer build stays in the first list.
+  const single = useMemo(() => {
+    const beside = new Set(besideGroups(entries, groups, groupsSeen));
+    return entries.filter((entry) => beside.has(entry) || entry.items.some((row) => isBroken(row, now)));
+  }, [entries, groups, groupsSeen, now]);
+  // The groups that the person opened one by one.
+  const [oneByOne, setOneByOne] = useState<ReadonlySet<string>>(new Set());
   const names = useMemo(() => ruleTexts(set, plainText), [set]);
 
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
@@ -63,9 +82,9 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
     setFilters(next);
     setKept(new Set(next.state === "all" ? [] : rows.filter(({ state }) => state === next.state).map((row) => row.id)));
   };
-  // The texts that the person added a question for. Their new results stay with the decisions.
+  // The texts that the person added a question for, or read again. Their new results stay with the decisions.
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
-  const shown = useMemo(() => groupsOf(filtered(entries, filters, kept), now, asked), [entries, filters, kept, now, asked]);
+  const shown = useMemo(() => groupsOf(filtered(single, filters, kept), now, asked), [single, filters, kept, now, asked]);
 
   const root = useRef<HTMLElement>(null);
   const status = useRef<HTMLParagraphElement>(null);
@@ -74,32 +93,40 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
   const [added, setAdded] = useState<SuggestedText>();
   // The texts of the last question, until Assist read them again. Their new results are new items, and the control with the focus goes.
   const askedLast = useRef<readonly string[]>();
+  // The focus is on the status only because the item went away. A person who moves the focus keeps it.
+  const isParked = useRef(false);
   const focusItem = (row: Row | undefined) => {
     const box = [...(root.current?.querySelectorAll<HTMLElement>("[data-rule]") ?? [])].find((one) => one.dataset.rule === row?.id);
-    (box?.querySelector<HTMLElement>("[data-rule-name]") ?? status.current)?.focus();
+    const name = box?.querySelector<HTMLElement>("[data-rule-name]");
+    isParked.current = !name;
+    (name ?? status.current)?.focus();
   };
   // Where the focus goes after the next render. An action keeps the focus on its control when the control is still there.
-  const focus = useRef<{ sourceIds: readonly string[]; isMove: boolean }>();
+  const focus = useRef<{ sourceIds: readonly string[]; groupId?: string; isMove: boolean }>();
   useLayoutEffect(() => {
     const next = focus.current;
     focus.current = undefined;
     if (next === undefined || (!next.isMove && document.activeElement !== document.body)) return;
-    focusItem(items.find(({ sources }) => sources.some((source) => next.sourceIds.includes(source.id))));
+    const title = [...(root.current?.querySelectorAll<HTMLElement>("[data-group]") ?? [])].find((one) => one.dataset.group === next.groupId)?.querySelector<HTMLElement>("[data-group-title]");
+    if (title) return title.focus();
+    // The first source goes first, so that a rule that the person takes out does not take the focus with it.
+    focusItem(next.sourceIds.map((sourceId) => items.find(({ sources }) => sources.some((source) => source.id === sourceId))).find((row) => row !== undefined));
   });
   // "Show more" changes only its group, so the review renders too.
   const [, setMoves] = useState(0);
-  const run = useCallback((row: Row | undefined, words: string, action: () => void) => {
-    focus.current = { sourceIds: sourceIdsOf(row), isMove: false };
+  const run = useCallback((row: Row | undefined, words: string, action: () => void, groupId?: string) => {
+    focus.current = { sourceIds: sourceIdsOf(row), groupId, isMove: false };
     setSaid(words);
     setAdded(undefined);
     action();
   }, []);
-  const goTo = (row: Row | undefined) => {
-    focus.current = { sourceIds: sourceIdsOf(row), isMove: true };
+  const goTo = (row: Row | undefined, groupId?: string) => {
+    focus.current = { sourceIds: sourceIdsOf(row), groupId, isMove: true };
     setMoves((old) => old + 1);
   };
 
-  const decisions = openCount(rows, pairs);
+  const { toMake } = decisions;
+  const openInEntry = useMemo(() => openIn(decisions, groups), [decisions, groups]);
   const decided = decidedCount(items, pairs);
   const { notRead } = counts;
   // A failed call gives nothing that a click can lose.
@@ -118,19 +145,37 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
     // The question can wait for the end of another reading.
     if (match.stopped === undefined && own.some(({ reason }) => reason === "waiting")) return;
     askedLast.current = undefined;
-    if (document.activeElement === document.body) focusItem(own.find(({ kind }) => kind !== "unit") ?? own[0]);
+    const { activeElement } = document;
+    if (activeElement === document.body || (isParked.current && activeElement === status.current)) focusItem(own.find(({ kind }) => kind !== "unit") ?? own[0]);
   }, [running, items, match.stopped]);
   const { onActivity } = calls;
   useEffect(() => onActivity?.({ running, ...(hasResult ? { decisions: decided } : {}) }), [onActivity, running, hasResult, decided]);
   useEffect(() => () => onActivity?.(undefined), [onActivity]);
 
   const broken = rows.filter((row) => row.state !== "left-out" && isBroken(row, now)).length;
-  const [level, setLevel] = useState("");
   const notAdded = useMemo(() => suggested.accepted.filter((one) => !suggested.added.some((item) => item.id === one)), [suggested.accepted, suggested.added]);
   const groupOf = useMemo(() => new Map(units.map(({ unit, groupId }) => [unit.id, groupId])), [units]);
   const { accept, leaveOut, setBack, setLevel: setLevels, setInsurer, choosePair, divide, join, addQuestion } = review;
   const { runAgain } = match;
   const { suggestions } = suggested;
+  // Reads the texts of the rules again with the question. The focus goes to the new result of the first text.
+  const askFor = useCallback(
+    (own: readonly Row[], question: SuggestedText, action: () => void, groupId?: string) => {
+      const unitIds = [...new Set(own.flatMap((row) => row.unitIds))];
+      run(
+        own[0],
+        unitIds.length === 1 ? RULES_TEXT.done.question(question.text) : RULES_TEXT.done.questions(question.text, unitIds.length),
+        () => {
+          askedLast.current = unitIds;
+          setAsked((old) => new Set([...old, ...unitIds]));
+          action();
+        },
+        groupId,
+      );
+      setAdded(question);
+    },
+    [run],
+  );
   // It is the same object while nothing of it changes, so an action draws only the items that it changes.
   const context = useMemo(
     (): ItemContext => ({
@@ -143,15 +188,13 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
       divide,
       join,
       run,
-      readAgain: runAgain,
-      ask: (row, question) => {
-        run(row, RULES_TEXT.done.question(question.text), () => {
+      readAgain: (row, groupId) =>
+        run(row, "", () => {
           askedLast.current = row.unitIds;
           setAsked((old) => new Set([...old, ...row.unitIds]));
-          addQuestion(row.id, question.id);
-        });
-        setAdded(question);
-      },
+          runAgain(groupId);
+        }),
+      ask: (row, question) => askFor([row], question, () => addQuestion(row.id, question.id)),
       groupOf,
       names,
       insurers,
@@ -160,17 +203,34 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
       canAsk: isReady,
       canRead: isReady && !running,
     }),
-    [accept, leaveOut, setBack, setLevels, setInsurer, choosePair, divide, join, run, runAgain, addQuestion, groupOf, names, insurers, suggestions, notAdded, isReady, running],
+    [accept, leaveOut, setBack, setLevels, setInsurer, choosePair, divide, join, run, runAgain, addQuestion, askFor, groupOf, names, insurers, suggestions, notAdded, isReady, running],
   );
   const goToFirst = () => {
     const next: Filters = { ...NO_FILTERS, state: "decision" };
     filter(next);
     // This opens the lists again, also when the person closed one of them.
     setLists({});
-    goTo(groupsOf(filtered(entries, next, new Set()), now, asked)[0]?.entries[0]?.items.find(({ state }) => state === "decision"));
+    const group = groups.find(({ isOpen }) => isOpen);
+    const entry = groupsOf(filtered(single, next, new Set()), now, asked).flatMap((one) => one.entries).find((one) => openInEntry(one) > 0);
+    goTo(entry?.items.find(({ state }) => state === "decision"), group?.id);
   };
   // "No decision is open" is true only when Assist read each text.
-  const stateWords = running || units.length === 0 ? [] : [match.stopped === undefined ? "" : RULES_TEXT.stopped[match.stopped], notRead === 0 ? "" : RULES_TEXT.unfinished(notRead), decisions > 0 ? RULES_TEXT.decisions(decisions) : notRead === 0 && hasEnded ? RULES_TEXT.noDecision : ""];
+  const openWords = toMake > 0 ? RULES_TEXT.decisions(toMake) : !hasEnded ? "" : notRead === 0 ? RULES_TEXT.noDecision : RULES_TEXT.noDecisionYet;
+  const stateWords = running || units.length === 0 ? [] : [match.stopped === undefined ? "" : RULES_TEXT.stopped[match.stopped], openWords, notRead === 0 ? "" : RULES_TEXT.unfinished(notRead)];
+  // A filter shows a group when it agrees with one of its rules. The group stays whole, because a choice acts on all of it.
+  const agrees = agreesWith(filters, kept);
+  const rowAgrees = (row: Row | undefined) => row !== undefined && agrees(row);
+  const visible = groups.filter(({ members }) => members.some(({ itemIds }) => itemIds.some((itemId) => rowAgrees(byId.get(itemId)))));
+  // Each entry has its actions at one place: in the lists, or in the first group that the person opened.
+  const listed = new Set(shown.flatMap((group) => group.entries.flatMap((entry) => entry.items.map((row) => row.id))));
+  const taken = new Set(listed);
+  const placed = visible.map((group) => {
+    const isOneByOne = oneByOne.has(group.id);
+    const own = isOneByOne ? entriesIn(entries, group).filter((entry) => !entry.items.some((row) => taken.has(row.id))) : [];
+    for (const row of own.flatMap((entry) => entry.items)) taken.add(row.id);
+    return { group, own, isOneByOne };
+  });
+  const lacking = rows.filter(needsFact);
   const lost = added !== undefined && notAdded.includes(added.id) ? RULES_TEXT.done.notAdded(added.text) : undefined;
   const statusWords = [lost ?? said, ...stateWords].filter((text) => text !== "").join(" ");
 
@@ -227,7 +287,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
       {rows.length > 0 && (
         <>
           <div className="export-row">
-            <button type="button" className="small-button" disabled={decisions === 0} onClick={goToFirst}>
+            <button type="button" className="small-button" disabled={toMake === 0} onClick={goToFirst}>
               {RULES_TEXT.toFirst}
             </button>
             <label>
@@ -252,28 +312,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
             <input type="search" className="input build-input" aria-label={RULES_TEXT.searchLabel} placeholder={RULES_TEXT.searchLabel} value={filters.search} onChange={({ target }) => filter({ ...filters, search: target.value })} />
           </div>
           {filters.state !== "all" && <p className="compare__note">{RULES_TEXT.filterNote}</p>}
-          {noLevel.length > 1 && (
-            <form
-              className="export-row"
-              onSubmit={(event) => {
-                event.preventDefault();
-                if (level === "") return;
-                run(undefined, RULES_TEXT.done.levels(Number(level), noLevel.length), () => review.setLevel(noLevel, Number(level)));
-                setLevel("");
-              }}
-            >
-              <label>
-                {`${RULES_TEXT.allLevels(noLevel.length)} `}
-                <select aria-label={RULES_TEXT.allLevels(noLevel.length)} value={level} onChange={({ target }) => setLevel(target.value)}>
-                  <LevelOptions />
-                </select>
-              </label>
-              <button type="submit" className="small-button" disabled={level === ""}>
-                {RULES_TEXT.setAllLevels(noLevel.length)}
-              </button>
-            </form>
-          )}
-          {shown.length === 0 && (
+          {shown.length === 0 && visible.length === 0 && (
             <div className="export-row">
               <span className="compare__note">{RULES_TEXT.noMatch}</span>
               <button type="button" className="small-button" onClick={() => run(undefined, "", () => filter(NO_FILTERS))}>
@@ -281,9 +320,39 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
               </button>
             </div>
           )}
-          {/* The decision groups go here, above the single decisions: one choice for the items that need the same answer. */}
+          {placed.map(({ group, own, isOneByOne }) => (
+            <DecisionGroupView
+              key={group.id}
+              group={group}
+              entries={own}
+              rows={byId}
+              pairs={pairs}
+              remembered={groupsSeen}
+              listed={listed}
+              isOneByOne={isOneByOne}
+              onOneByOne={() => setOneByOne((old) => new Set(isOneByOne ? [...old].filter((one) => one !== group.id) : [...old, group.id]))}
+              onChoose={(choice, words) => {
+                const question = choice === "add-question" ? suggestions.find((one) => one.id === group.suggestionId) : undefined;
+                const action = () => review.chooseGroup(group, choice);
+                if (question === undefined) run(undefined, words, action, group.id);
+                else askFor(actsOn(group).flatMap((member) => byId.get(member.id) ?? []), question, action, group.id);
+              }}
+              seen={now}
+              labels={labels}
+              context={context}
+            />
+          ))}
+          <SelectForQuestion
+            rows={lacking}
+            labels={labels}
+            suggestions={suggestions}
+            notAdded={notAdded}
+            canAsk={isReady}
+            onAsk={(own, question) => askFor(own, question, () => addQuestion(own.map((row) => row.id), question.id))}
+          />
+          {placed.length > 0 && shown.length > 0 && <p className="compare__note">{GROUP_TEXT.notInLists}</p>}
           {shown.map((group) => (
-            <RulesReviewGroup key={group.id} group={group} list={lists[group.id] ?? { limit: PAGE_ROWS }} onList={(next) => setLists((old) => ({ ...old, [group.id]: next }))} startsOpen={group.id === "broken" || group.id === "decisions" || isFiltered(filters)} seen={now} labels={labels} context={context} onMore={goTo} />
+            <RulesReviewGroup key={group.id} group={group} list={lists[group.id] ?? { limit: PAGE_ROWS }} onList={(next) => setLists((old) => ({ ...old, [group.id]: next }))} startsOpen={group.id === "broken" || group.id === "decisions" || group.entries.some(({ items }) => items.some(isNotRead)) || isFiltered(filters)} openIn={openInEntry} seen={now} labels={labels} context={context} onMore={goTo} />
           ))}
         </>
       )}

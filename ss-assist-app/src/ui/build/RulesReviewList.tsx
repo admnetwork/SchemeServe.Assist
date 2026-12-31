@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
 import type { ReviewPair } from "../../domain/build/rules/review";
-import { isBroken, openCount, PAGE_ROWS, type Entry, type Group, type ListState, type Row, type Seen } from "./rules-review-list";
+import { isBroken, PAGE_ROWS, type Entry, type Group, type ListState, type Row, type Seen } from "./rules-review-list";
 import { RULES_TEXT } from "./rules-review-text";
 import { RulesReviewItem, UnitText, type ItemContext } from "./RulesReviewItem";
 import type { RulesReview } from "./useRulesReview";
@@ -29,16 +29,17 @@ const More = ({ left, onMore }: { left: number; onMore: () => void }) =>
   );
 
 // labels has the name of each item (namesOf). list is in the review, so a reset of the lists keeps each item with its open details. Its isOpen
-// wins over startsOpen, which can change with the search.
-type GroupProps = { group: Group; list: ListState; onList: (next: ListState) => void; startsOpen: boolean; seen: Seen; labels: ReadonlyMap<string, string>; context: ItemContext; onMore: (first: Row | undefined) => void };
+// wins over startsOpen, which can change with the search. openIn gives the open choices of an entry that no decision group asks.
+export type ListProps = { entry: Entry; seen: Seen; labels: ReadonlyMap<string, string>; context: ItemContext };
+type GroupProps = Omit<ListProps, "entry"> & { group: Group; list: ListState; onList: (next: ListState) => void; startsOpen: boolean; openIn: (entry: Entry) => number; onMore: (first: Row | undefined) => void };
 
-export function RulesReviewGroup({ group: { id, entries, count }, list: { isOpen: chosen, limit }, onList, startsOpen, seen, labels, context, onMore }: GroupProps) {
+export function RulesReviewGroup({ group: { id, entries, count }, list: { isOpen: chosen, limit }, onList, startsOpen, openIn, seen, labels, context, onMore }: GroupProps) {
   const listId = useId();
   const isOpen = chosen ?? startsOpen;
   const title = RULES_TEXT.groups[id];
   return (
     <>
-      <Head title={title} count={count} open={entries.reduce((sum, { items, pairs }) => sum + openCount(items, pairs), 0)} isOpen={isOpen} listId={listId} onToggle={() => onList({ isOpen: !isOpen, limit })} />
+      <Head title={title} count={count} open={entries.reduce((sum, entry) => sum + openIn(entry), 0)} isOpen={isOpen} listId={listId} onToggle={() => onList({ isOpen: !isOpen, limit })} />
       {isOpen && (
         <>
           <ul id={listId} className="mapping-list" aria-label={title}>
@@ -59,7 +60,7 @@ export function RulesReviewGroup({ group: { id, entries, count }, list: { isOpen
   );
 }
 
-function EntryItem({ entry: { items, pairs }, seen, labels, context }: { entry: Entry; seen: Seen; labels: ReadonlyMap<string, string>; context: ItemContext }) {
+export function EntryItem({ entry: { items, pairs }, seen, labels, context }: ListProps) {
   const rows = items.map((row) => <RulesReviewItem key={row.id} row={row} label={labels.get(row.id) ?? ""} isBroken={isBroken(row, seen)} context={context} />);
   if (items.length === 1) return <li>{rows}</li>;
   return (

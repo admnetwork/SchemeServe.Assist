@@ -783,6 +783,72 @@
   overflow-y: auto;
 }
 
+/* A narrower rule that is inside the rule of the item. */
+.rule-covered {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 4px 0 4px 12px;
+}
+
+/* One question for many rules (slice 18 Task 8c). */
+.rule-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--border);
+  border-radius: 8px;
+}
+
+.rule-group--open {
+  border-left-color: var(--accent);
+}
+
+.rule-group__title {
+  margin: 0;
+  color: var(--text-strong);
+  font-size: 14px;
+}
+
+.rule-lines {
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.rule-lines__item {
+  padding: 6px 0;
+  border-top: 1px solid var(--border-soft);
+}
+
+.rule-lines__name {
+  color: var(--text-strong);
+  font-weight: 700;
+}
+
+.rule-group__form,
+.rule-group__choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.rule-group__choice {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
 .rule-pair__sides {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
