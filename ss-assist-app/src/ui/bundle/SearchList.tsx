@@ -1,10 +1,11 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, useRef, useState, type ReactNode } from "react";
 import { Chevron } from "../icons";
 
 // A long list with a search, and a list that folds to one line (slice 19 Task 9). A search only hides the other items, so an
 // item keeps its state, such as an open form.
 
-export type SearchItem = { key: string; text: string; node: (isHidden: boolean) => ReactNode };
+// isProblem: the person must repair the item, so a search never hides it.
+export type SearchItem = { key: string; text: string; isProblem?: boolean; node: (isHidden: boolean) => ReactNode };
 
 const NO_SEARCH_MAX = 10;
 
@@ -18,13 +19,18 @@ export function SearchList({ label, name, className, items, reveal }: SearchList
     setRevealed(reveal);
     setText("");
   }
+  // A repair does not hide the item under the hands of the person. The next search does.
+  const shown = useRef({ text, keys: new Set<string>() });
+  if (shown.current.text !== text) shown.current = { text, keys: new Set() };
+  for (const { key, isProblem } of items) if (isProblem) shown.current.keys.add(key);
   const noteId = useId();
   const find = text.trim().toLowerCase();
-  const isHidden = (item: SearchItem) => find !== "" && !item.text.toLowerCase().includes(find);
-  const found = find === "" ? items.length : items.filter((item) => !isHidden(item)).length;
+  const matches = (item: SearchItem) => item.text.toLowerCase().includes(find);
+  const found = items.filter(matches).length;
   return (
     <>
-      {items.length > NO_SEARCH_MAX && (
+      {/* The list can become short during a search. The text must then stay in reach, because it still hides items. */}
+      {(items.length > NO_SEARCH_MAX || text !== "") && (
         <span className="search-picker">
           <input
             type="search"
@@ -43,7 +49,7 @@ export function SearchList({ label, name, className, items, reveal }: SearchList
         </span>
       )}
       <ul className={className} aria-label={label}>
-        {items.map((item) => item.node(isHidden(item)))}
+        {items.map((item) => item.node(!matches(item) && !shown.current.keys.has(item.key)))}
       </ul>
     </>
   );

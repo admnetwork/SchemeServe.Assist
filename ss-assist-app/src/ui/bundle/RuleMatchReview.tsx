@@ -157,7 +157,7 @@ export function RuleMatchReview({ match, edits, onEdit, reads, onReadAgain }: Ru
         end={<></>}
       >
         {() => (
-          <SearchList label={title} name={`rule-match-${kind}`} className="map-list" items={inOrder(kind, rows).map((row) => ({ key: row.key, text: row.label, node: (isHidden: boolean) => ruleRow(row, isHidden) }))} />
+          <SearchList label={title} name={`rule-match-${kind}`} className="map-list" items={inOrder(kind, rows).map((row) => ({ key: row.key, text: row.label, isProblem: isBad(row), node: (isHidden: boolean) => ruleRow(row, isHidden) }))} />
         )}
       </SharedLine>
     );

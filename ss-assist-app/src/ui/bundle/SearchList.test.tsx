@@ -27,6 +27,29 @@ describe("A list with a search", () => {
     expect(screen.getByRole("status").textContent).toBe("No item matches.");
   });
 
+  it("keeps the search while it has text, so that a list that became short never hides items with no way back", () => {
+    const view = render(list(11));
+    fireEvent.change(search()!, { target: { value: "item 10" } });
+    view.rerender(list(10));
+    expect(screen.queryAllByRole("listitem")).toHaveLength(0);
+    fireEvent.change(search()!, { target: { value: "" } });
+    expect(screen.getAllByRole("listitem")).toHaveLength(10);
+    expect(search()).toBeNull();
+  });
+
+  it("never hides an item with a problem", () => {
+    const rows = (bad: number) => <SearchList label="Made-up items" name="made-up" className="map-list" items={items(30).map((item, index) => ({ ...item, isProblem: index === bad }))} />;
+    const view = render(rows(4));
+    fireEvent.change(search()!, { target: { value: "item 29" } });
+    expect(screen.getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual(["Item 4", "Item 29"]);
+    expect(screen.getByRole("status").textContent).toBe("1 of 30 match.");
+    // The row does not go while the person repairs it.
+    view.rerender(rows(-1));
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+    fireEvent.change(search()!, { target: { value: "item 2" } });
+    expect(screen.getByText("Item 4").closest("[hidden]")).toBeTruthy();
+  });
+
   it("clears the search when the page goes to an item, so that the item shows", () => {
     const view = render(list(30));
     fireEvent.change(search()!, { target: { value: "item 29" } });
