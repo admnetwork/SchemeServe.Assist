@@ -144,18 +144,20 @@ const comparison = (condition: RuleCondition) => comparisonWords(condition);
 function periodWords(subject: Words, condition: RuleCondition): Words | null {
   const limit = readDateLimit(condition.testValue);
   if (limit === null || !condition.operator.known) return null;
-  const { unit, count, at } = limit;
-  const operator = condition.operator.name;
+  const { unit, count, at, isNextDay } = limit;
+  const { name } = condition.operator;
+  // "On the next day or later" is "after the day", and "before the next day" is "on the day or earlier".
+  const operator = isNextDay ? ({ Greater_Than_Or_EqualTo: "Greater_Than", Less_Than: "Less_Than_Or_Equal_To" } as const)[name as string] : name;
   if (unit === "Years") {
     if (operator !== "Greater_Than" && operator !== "Less_Than_Or_Equal_To") return null;
     const [first, ...rest] = subject;
     const age = first?.kind === "text" && first.text === ANSWER_TO ? [text("the age from "), ...rest] : [text("the age from "), ...subject];
     return [...age, ...(operator === "Greater_Than" ? [text(" is under "), value(String(count))] : [text(" is "), value(String(count)), text(" or over")]), text(at === "today" ? " today" : " at the start of the policy")];
   }
-  const [number, name] = unit === "Months" && count > 0 && count % 12 === 0 ? [count / 12, "year"] : [count, unit === "Months" ? "month" : "day"];
+  const [number, period] = unit === "Months" && count > 0 && count % 12 === 0 ? [count / 12, "year"] : [count, unit === "Months" ? "month" : "day"];
   const [lead, tail] = { Less_Than: ["more than ", ""], Less_Than_Or_Equal_To: ["", " or more"], Greater_Than: ["less than ", ""], Greater_Than_Or_EqualTo: ["", " or less"] }[operator as string] ?? [];
   if (lead === undefined) return null;
-  return [...subject, text(` is ${lead}`), value(`${number} ${name}${number === 1 ? "" : "s"}`), text(`${tail} before ${at === "today" ? "today" : "the start of the policy"}`)];
+  return [...subject, text(` is ${lead}`), value(`${number} ${period}${number === 1 ? "" : "s"}`), text(`${tail} before ${at === "today" ? "today" : "the start of the policy"}`)];
 }
 
 function withComparison(subject: Words | null, condition: RuleCondition): Words | null {

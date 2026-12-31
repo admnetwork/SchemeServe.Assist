@@ -160,6 +160,9 @@ export function coveredText(row: Row, source: ReviewSource): string {
   return JSON.stringify(own) === JSON.stringify(rule?.result.rules) ? RULES_TEXT.unnamed : RULES_TEXT.unnamedInside;
 }
 
+// What each empty date does to a rule on an age or a period.
+export const noDateTexts = ({ rule, dateQuestions }: Row): string[] => dateQuestions.map((one) => RULES_TEXT.noDate(one.text, { ...one, isDecline: rule?.result.kind === "decline" }));
+
 // The question about all rows, or null. When the text of the effect is on the page, the question does not say the effect again.
 export function allRowsText(row: Row): string | null {
   if (!isOnAllRows(row)) return null;

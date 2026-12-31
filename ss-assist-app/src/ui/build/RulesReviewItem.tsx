@@ -4,7 +4,7 @@ import type { ReviewSource, ShownSource } from "../../domain/build/rules/review"
 import { wordsText, type QuestionTexts } from "../../domain/rules/words";
 import { markedText } from "../ingest/SubmissionSource";
 import { AssistSays } from "../SchemeEditParts";
-import { cellsOf, coveredText, allRowsText, isJoined, placeOf, quotedOf, sameRow, titleOf, untestedOf, type Row } from "./rules-review-list";
+import { cellsOf, coveredText, allRowsText, isJoined, noDateTexts, placeOf, quotedOf, sameRow, titleOf, untestedOf, type Row } from "./rules-review-list";
 import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
 import { EndorsementWording } from "./EndorsementWording";
@@ -79,6 +79,9 @@ export const RulesReviewItem = memo(
         )}
         {words.length === 1 && words[0] === null && <Note>{RULES_TEXT.noWords}</Note>}
         {row.rowsOf.length > 0 && <Note>{RULES_TEXT.eachRow(row.rowsOf.map(({ text }) => text))}</Note>}
+        {noDateTexts(row).map((text) => (
+          <Note key={text}>{text}</Note>
+        ))}
         {/* The question of a pair is below its two rules. */}
         {open
           .filter((one) => one !== reason && one !== "pair")

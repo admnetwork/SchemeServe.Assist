@@ -8,7 +8,8 @@ import { buildRulesFixedPart } from "../../../worker/prompts/build-rules";
 import { evaluateCondition } from "../../rule-test/conditions";
 import type { Facts } from "../../rule-test/facts";
 import { ruleTexts } from "../../rules/question-text";
-import { wordsText } from "../../rules/words";
+import { readDateLimit } from "../../rules/date-limit";
+import { conditionWords, wordsText } from "../../rules/words";
 import { specSections } from "../spec-sections";
 import { decideGroup, decisionGroups, leftOutRules, type GroupChoice } from "./decision-groups";
 import { specEndorsements } from "./endorsement-record";
@@ -45,13 +46,57 @@ describe("the condition that SchemeServe gets", () => {
   it("reads the date of each row, and compares it with the start of the policy less the years", () => {
     const [rule] = rulesOf([age("less-than", 18)]);
     expect(rule!.conditions).toHaveLength(1);
-    expect(rule!.conditions[0]).toMatchObject({ conditionTypeName: "Get Multipage Child (by name)", operator: { name: "Greater_Than" }, testValue: '[Policy.InceptionDate].AddYears(-18).ToString("yyyy-MM-dd")' });
+    expect(rule!.conditions[0]).toMatchObject({ conditionTypeName: "Get Multipage Child (by name)", operator: { name: "Greater_Than_Or_EqualTo" }, testValue: '[Policy.InceptionDate].AddYears(-18).AddDays(1).ToString("yyyy-MM-dd")' });
     expect(rule!.conditions[0]!.parameters.map(({ name, value }) => [name, value])).toEqual([["QuestionName", "Keepers"], ["ColumnName", "Born"]]);
   });
 
   it("reads a question that is not in a table, and can measure at today", () => {
     const [rule] = rulesOf([dated({ question: "LastVisit", measure: "days-since", test: "more-than", number: 90, measuredAt: "today" })]);
     expect(rule!.conditions[0]).toMatchObject({ conditionTypeName: "Get Answer", operator: { name: "Less_Than" }, testValue: '[Now].AddDays(-90).ToString("yyyy-MM-dd")' });
+  });
+});
+
+describe("a stored date with a time", () => {
+  // The answer is one day of 2008 or 2021 in the morning. A time never changes the result of its day.
+  const start = "2026-06-15";
+  it.each(["less-than", "at-least", "more-than", "at-most", "is", "is-not"] as const)("gives the result of its day: %s", (name) => {
+    for (const [condition, days] of [
+      [age(name, 18), ["2007-06-15", "2007-06-16", "2008-06-14", "2008-06-15", "2008-06-16"]],
+      [dated({ question: "LastVisit", measure: "years-since", test: name, number: 5 }), ["2021-06-14", "2021-06-15", "2021-06-16"]],
+      [dated({ question: "LastVisit", measure: "months-since", test: name, number: 6 }), ["2025-12-14", "2025-12-15", "2025-12-16"]],
+      [dated({ question: "LastVisit", measure: "days-since", test: name, number: 30 }), ["2026-05-15", "2026-05-16", "2026-05-17"]],
+    ] as const) for (const day of days) expect([day, applies(condition, `${day}T10:30:00`, start)]).toEqual([day, applies(condition, day, start)]);
+  });
+});
+
+// The table of the test on dev (docs/specs/doing/slice-18-rules-from-specification-plan.md, Task 8d).
+describe("the test on dev", () => {
+  const both = (answer: string, more: { today?: string; culture?: "en-US" } = {}) =>
+    [age("less-than", 18), age("less-than", 21)].map((condition) => rulesOf([condition]).some(({ conditions }) => conditions.every((one) => holds(one, answer, { start: "2026-06-15", today: "2026-06-15", ...more }))));
+  const [NOTHING, REFER, BOTH] = [[false, false], [false, true], [true, true]];
+  it.each([
+    ["2008-06-14", REFER],
+    ["2008-06-15", REFER],
+    ["2008-06-16", BOTH],
+    ["2005-06-15", NOTHING],
+    ["2005-06-16", REFER],
+    ["31/12/1980", NOTHING],
+    ["05/07/2008", BOTH],
+    ["07/05/2008", REFER],
+    ["", NOTHING],
+    ["2008-06-15T10:30:00", REFER],
+  ])("a decline under 18 and a referral under 21, with %s", (answer, expected) => {
+    expect(both(answer)).toEqual(expected);
+  });
+
+  it("shows a compare as text, and a swap of the day and the month", () => {
+    expect(both("31/12/1980", { culture: "en-US" })).toEqual(BOTH);
+    expect(both("05/07/2008", { culture: "en-US" })).toEqual(REFER);
+    expect(both("07/05/2008", { culture: "en-US" })).toEqual(BOTH);
+  });
+
+  it("uses the start of the current term on an adjustment", () => {
+    expect(both("2008-07-01", { today: "2026-07-15" })).toEqual(BOTH);
   });
 });
 
@@ -129,6 +174,18 @@ describe("the words", () => {
     expect(wordsOf([dated({ question: "LastVisit", measure, test: name, number })])[0]).toContain(`the answer to “Last visit of the vet” ${words}`);
   });
 
+  it("says the same for the earlier form of the formula, which has no added day", () => {
+    const wordsFor = (condition: RuleResultCondition, name: "Greater_Than" | "Less_Than_Or_Equal_To") => {
+      const first = rulesOf([condition])[0]!.conditions[0]!;
+      return wordsText(conditionWords({ ...first, operator: { ...first.operator, known: true, name }, testValue: first.testValue!.replace(".AddDays(1)", "") }, names)!);
+    };
+    expect(wordsFor(age("less-than", 18), "Greater_Than")).toContain("is under 18 at the start of the policy");
+    expect(wordsFor(age("at-least", 18), "Less_Than_Or_Equal_To")).toContain("is 18 or over at the start of the policy");
+    expect(readDateLimit('[Now].AddDays(-30).ToString("yyyy-MM-dd")')).toEqual({ unit: "Days", count: 30, at: "today", isNextDay: false });
+    expect(readDateLimit('[Now].AddDays(-30).AddDays(1).ToString("yyyy-MM-dd")')).toEqual({ unit: "Days", count: 30, at: "today", isNextDay: true });
+    expect(readDateLimit('[Now].AddDays(-30).AddDays(2).ToString("yyyy-MM-dd")')).toBeNull();
+  });
+
   it("does not show the test of code as an option that reads as a formula", () => {
     expect(formulaOptions(checked([age("less-than", 18)]))).toEqual([]);
   });
@@ -196,6 +253,9 @@ describe("the reply of the model", () => {
     expect(prompt).not.toContain("a date cannot be tested");
     expect(prompt).toMatch(/"age".*"years-since".*"months-since".*"days-since"/);
     expect(prompt).toContain('"measuredAt"');
+    // The example has other values than the usual text of a specification, so that a run proves something.
+    expect(prompt).not.toMatch(/under (18|21|25)\b/);
+    expect(prompt).toContain('"measure":"age","test":"at-least","number":16,"measuredAt":"start"');
   });
 });
 
@@ -227,6 +287,16 @@ describe("the review", () => {
   const under = (number: number, measuredAt: "start" | "today" | "not-said" = "not-said", more: Partial<GivenResult> = {}) =>
     given(`Decline a keeper under ${number}`, { kind: "decline", authorityLevel: null, reason: `A keeper is under ${number}`, anyOf: [[age("less-than", number, measuredAt)]], ...more });
   const send = (number: number) => under(number, "not-said", { quote: `Refer a keeper under ${number}`, kind: "refer", authorityLevel: 3 });
+
+  it("names each date question of a rule, and says if the set makes it mandatory", () => {
+    const { review } = open(under(18, "start"), given("Refer a last visit of more than 90 days ago", { reason: "The last visit is old", authorityLevel: 2, anyOf: [[dated({ question: "LastVisit", measure: "days-since", test: "more-than", number: 90 })]] }), given("Refer when there is no alarm", { authorityLevel: 2, reason: "No alarm" }));
+    expect(review().items.map(({ dateQuestions }) => dateQuestions)).toEqual([[{ text: "Date of birth", isMandatory: false, isInEach: true }], [{ text: "Last visit of the vet", isMandatory: true, isInEach: true }], []]);
+  });
+
+  it("says when a rule can also start without the date", () => {
+    const { review } = open(under(18, "start", { anyOf: [[age("less-than", 18)], [test("Keepers_Trained", "is", "No")]] }));
+    expect(review().items[0]!.dateQuestions).toEqual([{ text: "Date of birth", isMandatory: false, isInEach: false }]);
+  });
 
   it("asks nothing when the text says the date", () => {
     const { review, toMake } = open(under(18, "start"), under(16, "today", { kind: "refer", authorityLevel: 2 }));

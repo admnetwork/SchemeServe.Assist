@@ -3,7 +3,7 @@ import { cleanup, configure, fireEvent, screen, waitFor, within } from "@testing
 import { afterEach, expect, it } from "vitest";
 import { deferred, json } from "../../../test/fake-fetch";
 import { given, replyFor } from "../../../test/rule-match";
-import { age, datedSet } from "../../../test/rule-dates";
+import { age, dated, datedSet } from "../../../test/rule-dates";
 import { test } from "../../../test/rule-result";
 import { adds, decline, listSpec, refer, type Replies } from "../../../test/rules-review";
 import { choose, count, open, press, pressIn, row, rows, sourceLines, status, VET, without, type Answer } from "../../../test/rules-review-view";
@@ -443,6 +443,7 @@ it("asks one time on which date the ages count, shows each rule with its age, an
   const [send, stop] = [underAge(21, "refer"), underAge(18, "decline")];
   await open(listSpec(send.quote, stop.quote), { "- Refer": [send], "- Decline": [stop] }, { set: datedSet() });
   expect(status()).toContain("1 decision is open");
+  expect(group(AGE).getByText(/On an adjustment, the start of the policy is the start of the current term\./)).toBeTruthy();
   expect(lines(AGE)[1]!.textContent).toContain("Declines when the age from “Date of birth” in “Keepers” is under 18 at the start of the policy");
   pressOf(AGE, /^Use the start of the policy for all/);
   expect(status()).toContain("No decision is open");
@@ -456,8 +457,17 @@ it("asks one time on which date the ages count, shows each rule with its age, an
 it("asks for the date at the rule when only one rule needs it", async () => {
   const stop = underAge(18, "decline");
   await open(listSpec(stop.quote), { "- Decline": [stop] }, { set: datedSet() });
-  expect(screen.getByText(RULES_TEXT.why["measured-at"])).toBeTruthy();
+  expect(screen.getByText("On which date does the age or the period count? The text does not say it. On an adjustment, the start of the policy is the start of the current term.")).toBeTruthy();
   choose(/^Date of the age or the period/, "today");
   expect(status()).toContain("No decision is open");
   expect(row(/^Declines when the age from/).getByText(/is under 18 today/)).toBeTruthy();
+});
+
+it("says at each rule on a date what an empty date does, and says it more clearly for a decline", async () => {
+  const visit = { ...underAge(2, "refer"), quote: "Refer a visit of less than 2 years ago", anyOf: [[dated({ question: "LastVisit", measure: "years-since", test: "less-than", number: 2 })]] };
+  const stop = { ...underAge(18, "decline"), anyOf: [[age("less-than", 18, "start")]] };
+  await open(listSpec(visit.quote, stop.quote), { "- Refer": [visit], "- Decline": [stop] }, { set: datedSet() });
+  for (const name of screen.getAllByRole("button", { name: /^Open the list: (Declines|Refer)/ })) fireEvent.click(name);
+  expect(row(/^Declines when the age from/).getByText("This rule never declines when “Date of birth” is empty. The question is not mandatory, so a person can leave it empty.")).toBeTruthy();
+  expect(row(/^Refers/).getByText("When “Last visit of the vet” is empty, this rule does nothing. The question is mandatory in the question set.")).toBeTruthy();
 });

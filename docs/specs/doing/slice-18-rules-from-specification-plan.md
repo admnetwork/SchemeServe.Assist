@@ -515,11 +515,38 @@ The first live run of the motor trade specification lost a decline. A date quest
 - The rule engine can compare a date answer with a formula (`docs/rule-engine.md`). This also works for each row of a table. `src/domain/rules/date-limit.ts` writes and reads the formula.
 - The model gives a measure: `age`, `years-since`, `months-since`, or `days-since`. An age counts full years, so "over 70" is 71 or more. Each other period is exact.
 - On the birthday itself, the person has the new age. A person born on 29 February has the new age on 1 March in a year with no 29 February. With no date, the rule does not apply.
+- A stored date can have a time. So "under 18" is "on the day after the 18-year date, or later", and "at least 18" is "before that day". A time then never changes the result. The words of a rule also know the earlier form, which has no added day.
+- Each rule on a date says what happens when the date is empty, and if the question is mandatory. Assist does not make the question mandatory.
+- On an adjustment, the start of the policy is the start of the current term. The page says so where it asks for the date.
 - The model also gives the date up to which the age counts. When the text does not say it, the group `measured-at` asks one time for all these rules. The choices are the start of the policy and the day of the quote.
-- **Limit.** Nobody proved on a live case how SchemeServe stores a date answer. The engine reads it with the regional settings of the server. Test one such rule on the first quote.
+- **Limit.** Nobody proved on a live case how SchemeServe stores a date answer. The engine reads it with the regional settings of the server. The test on dev below proves it.
 - **Limit.** "The day of the quote" is the time at which SchemeServe evaluates the rules. A later evaluation uses the later day.
 - **Limit.** Assist does not build a rule on a future date, or on a fixed day of the calendar. It also builds no warning on an age.
 - The rule test on a case gives no outcome for such a condition.
+
+**Test on dev.** Nic does this test. It is not done yet.
+
+1. Build two rules on one date question in a multi-page question: decline under 18, and refer under 21. Both count at the start of the policy.
+2. Start the policy on 15 June 2026.
+3. Enter each date in the form that the site uses. For the row with a time, send the answer through the API.
+4. Read back the stored text of each answer, and write it down.
+
+| Case | Expected result | What another result proves |
+|---|---|---|
+| 14 June 2008 | Refer only | |
+| 15 June 2008 | Refer only | |
+| 16 June 2008 | Decline and refer | |
+| 15 June 2005 | Nothing | |
+| 16 June 2005 | Refer only | |
+| 31/12/1980 | Nothing | A decline proves a compare as text. |
+| 05/07/2008 | Decline and refer | Refer only proves a swap of the day and the month. |
+| 07/05/2008 | Refer only | A decline proves a swap of the day and the month. |
+| Empty | Nothing | |
+| 2008-06-15T10:30:00, through the API | Refer only | A decline proves that the time counts. |
+| Two rows: 31/12/1980 and 16 June 2008 | Decline and refer | Nothing proves that only one row counts. |
+| An adjustment on 15 July 2026 that adds 1 July 2008 | Decline and refer | Refer only proves that the date of the adjustment counts. |
+
+`dates.test.ts` has these cases with a simulation of the engine, except the two rows. The simulation is our reading of the code, and it is no proof.
 
 **An endorsement with no wording.** No model and no code writes a wording.
 

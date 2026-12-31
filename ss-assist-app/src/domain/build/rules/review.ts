@@ -1,12 +1,12 @@
 import type { QuestionSet } from "../../question-set/types";
-import type { Words } from "../../rules/words";
+import type { QuestionTexts, Words } from "../../rules/words";
 import { oncePer } from "../once-per-source";
 import { specOutline } from "../spec-rule-text";
 import type { SpecSection } from "../spec-sections";
 import { isUnnamed, type ComparedItem, type ItemPair } from "./compare";
 import type { BuiltEndorsement } from "./endorsement-record";
 import type { MatchedUnit, ProposedNumber } from "./match";
-import { isOnRow, type CheckedResult } from "./result";
+import { isDateMeasure, isOnRow, type CheckedResult, type RuleTest } from "./result";
 import { decidingKeys, type Choice, type ReviewChoices, type RiskAction } from "./review-choice";
 import type { DoubtfulNumber } from "./quote-numbers";
 import { draftsOf, sameIdentifier, type Draft, type ReviewInput, type ReviewSource } from "./review-items";
@@ -57,6 +57,8 @@ export type ShownSource = ReviewSource & { words: (Words | null)[]; chosen: Risk
 // - question: what the untested texts ask (untested-question.ts), also after the person answered. isDefault: built with the default of such a
 //   text, because the person made no choice.
 // - rowsOf: the tables whose rows the rule tests. SchemeServe works out the rule for each row, and not for the case as a whole.
+// - dateQuestions: the questions whose date gives an age or a period of the rule. With no date, such a condition is never true. isInEach is false
+//   when the rule also has an entry without this date, so the rule can still apply.
 // - textId: the same for the items of one text with the same action, such as one item for each answer. The view shows them together. Null for
 //   an item whose text gives no other one.
 // - hidden: the questions that SchemeServe can hide while the rule still applies. formulas: the options that read as a formula or a date.
@@ -81,6 +83,7 @@ export type ReviewItem = Omit<Draft, "isMissing" | "sources" | "near" | "wording
   unitIds: string[];
   words: (Words | null)[];
   rowsOf: { name: string; text: string }[];
+  dateQuestions: { text: string; isMandatory: boolean; isInEach: boolean }[];
   textId: string | null;
   hidden: { name: string; text: string }[];
   formulas: string[];
@@ -222,6 +225,16 @@ function pairsOf(pairs: readonly ItemPair[], byId: ReadonlyMap<string, Chosen>, 
   return { list, isOut, lostBefore, hasOpen: (id: string) => withQuestion.has(id), hasChoice: (id: string) => (byItem.get(id) ?? []).some(({ chosen }) => chosen !== null) };
 }
 
+function dateQuestionsOf({ rules }: CheckedResult, set: QuestionSet, names: QuestionTexts): ReviewItem["dateQuestions"] {
+  const nameOf = ({ question, column }: RuleTest) => (column === null ? question : `${question}_${column}`);
+  const dates = new Map(rules.flat().filter(({ measure }) => isDateMeasure(measure)).map((test) => [nameOf(test), test]));
+  return [...dates].map(([name, { question, column }]) => {
+    const own = set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === question);
+    const asked = column === null ? own : own?.columns.find(({ formName }) => formName === column);
+    return { text: names.get(name) ?? name, isMandatory: asked?.required === true, isInEach: rules.every((tests) => tests.some((test) => isDateMeasure(test.measure) && nameOf(test) === name)) };
+  });
+}
+
 type Question = NonNullable<ReviewItem["warning"]>;
 // The questions of each warning for a set. The review runs again after each action of the person, and only the set changes them.
 const questionsBySet = new WeakMap<QuestionSet, Map<string, Question>>();
@@ -361,6 +374,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
       words,
       sources: shown,
       rowsOf: isRule ? unique(rule!.result.rules.flat().filter(isOnRow).map(({ question: table }) => table)).map((name) => ({ name, text: names.get(name) ?? name })) : [],
+      dateQuestions: isRule ? dateQuestionsOf(rule!.result, set, names) : [],
       textId: (inText.get(textOf(one) ?? "") ?? 0) > 1 ? textOf(one) : null,
       hidden: needsRules ? hiddenIn(rule!.result) : [],
       formulas: needsRules ? formulaOptions(rule!.result) : [],
