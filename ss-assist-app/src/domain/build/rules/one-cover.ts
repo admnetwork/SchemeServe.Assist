@@ -29,7 +29,8 @@ import type { CheckedResult, RuleTest } from "./result";
 
 const LIMIT_WORDS = /\b(?:limits?|sums? (?:to be )?insured|indemnity|amount (?:insured|of cover|to insure)|cover amount)\b/;
 const NO_COVER = /^(?:no|none|nil|not? .*|n a|0|)$/;
-const WANTS = /\bwants?\b/;
+// "Do you require legal expenses?" and "Would you like cyber?" ask the same as "Do you want ...?". "Do you need to hold a licence?" is about a fact.
+const WANTS = /\bwants?\b|^(?:do|does|would)\b.*?\b(?:require|need|like)\b(?! to\b)/;
 const LIMIT_ONLY = new Set(["sum", "limit", "indemnity", "amount", "total"]);
 
 const isAmount = (answer: string) => /[1-9]/.test(answer);

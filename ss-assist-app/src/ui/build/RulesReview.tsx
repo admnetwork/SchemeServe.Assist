@@ -9,7 +9,7 @@ import type { QuestionSet } from "../../domain/question-set/types";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { plainText } from "../plain-text";
 import { DecisionGroupView, SelectForQuestion } from "./RulesReviewGroups";
-import { besideGroups, entriesIn, groupsSeenNow, needsFact, NO_GROUPS_SEEN, openIn, shownGroups } from "./rules-review-groups";
+import { besideGroups, entriesIn, groupsSeenNow, needsFact, NO_GROUPS_SEEN, openIn, shownGroups, weakerDeclines } from "./rules-review-groups";
 import { GROUP_TEXT, QUESTION_TEXT } from "./rules-groups-text";
 import { agreesWith, countsOf, decidedCount, entriesOf, filtered, groupsOf, isBroken, isJoined, isFiltered, isNotRead, KINDS, namesOf, NO_FILTERS, NOT_SEEN, PAGE_ROWS, seenNow, STATE_FILTERS, withMade, type Filters, type GroupId, type ListState, type Made, type Row, type RowKind, type StateFilter } from "./rules-review-list";
 import { RULES_TEXT } from "./rules-review-text";
@@ -319,6 +319,8 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
     for (const row of own.flatMap((entry) => entry.items)) taken.add(row.id);
     return { group, own, isOneByOne };
   });
+  // The group of these declines says it, while it is there.
+  const weaker = weakerDeclines(groups.some(({ kind }) => kind === "one-cover") ? [] : rows);
   // A rule that a change of the questions broke has its own list.
   const lacking = rows.filter((row) => needsFact(row) && !isBroken(row, now));
   // With no suggestion, the group of these rules says so.
@@ -454,6 +456,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
             askFacts={context.askFacts}
             onAsk={(own, question) => askFor(own, question, () => addQuestion(own.map((row) => row.id), question.id))}
           />
+          {weaker.count > 0 && <p className="rule-question">{GROUP_TEXT.weaker(weaker.count, weaker.joined)}</p>}
           {placed.length > 0 && shown.length > 0 && <p className="compare__note">{GROUP_TEXT.notInLists}</p>}
           {shown.map((group) => (
             <RulesReviewGroup key={group.id} group={group} list={lists[group.id] ?? { limit: PAGE_ROWS }} onList={(next) => setLists((old) => ({ ...old, [group.id]: next }))} startsOpen={group.id === "broken" || group.id === "decisions" || group.entries.some(({ items }) => items.some(isNotRead)) || isFiltered(filters)} openIn={openInEntry} seen={now} labels={labels} context={context} onMore={goTo} />

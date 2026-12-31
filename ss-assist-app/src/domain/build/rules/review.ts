@@ -49,8 +49,9 @@ export type ItemState = "built" | "decision" | "left-out" | "not-built";
 // - together: the question of a warning does not fit in the question set with that of another warning. warning.notWith names the other one.
 // - number: Assist took the number of a condition from the text, because the model gave none. The person must accept it.
 // - endorsement: the text of the trigger names no endorsement, so the person must choose one.
+// - reasons: the texts of the rule have reasons that name different levels, insurers, or amounts.
 // - missing: the model gave no result that code can read.
-export type OpenReason = "changed" | "pair" | "untested" | "number" | "endorsement" | "level" | "levels" | "measured-at" | "amount" | "record" | "place" | "together" | "missing" | "waiting" | "failed";
+export type OpenReason = "changed" | "pair" | "untested" | "number" | "endorsement" | "reasons" | "level" | "levels" | "measured-at" | "amount" | "record" | "place" | "together" | "missing" | "waiting" | "failed";
 
 // words of a source: one text for each of its rules. A covered rule has its own ones, and the other sources have those of the item.
 // chosen: the action that the person chose for this text, which gives none.
@@ -391,6 +392,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
           [lacksAmount, "amount"],
           [proposed.length + doubtful.length > 0 && !choice.isAccepted, "number"],
           [canEndorse && endorsement === null, "endorsement"],
+          [rule?.hasOtherNames === true && !choice.isAccepted, "reasons"],
           [rule?.result.kind === "endorsement-trigger" && endorsement !== null && record === undefined, "record"],
           [warning !== undefined && !isBuildable, "place"],
           [isMissing, "missing"],

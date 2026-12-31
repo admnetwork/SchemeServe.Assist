@@ -282,6 +282,7 @@ function acceptText(row: Row): string | null {
   if (open.includes("untested") && isOnlyRows(row) && !open.includes("number")) return RULES_TEXT.acceptRows;
   if (open.includes("untested")) return open.includes("number") ? RULES_TEXT.acceptNumberWithout : RULES_TEXT.acceptWithout;
   if (open.includes("number")) return RULES_TEXT.acceptNumber;
+  if (open.includes("reasons")) return RULES_TEXT.acceptReasons;
   // An accept does not choose for a pair, a level, an endorsement, or a record.
   return open.includes("changed") || (open.length === 0 && !choice.isAccepted) ? RULES_TEXT.accept : null;
 }

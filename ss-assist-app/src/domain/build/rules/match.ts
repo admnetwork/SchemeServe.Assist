@@ -113,7 +113,7 @@ const withLeftOut = (result: CheckedResult, text: string | null): CheckedResult 
 // The questions of a set that ask for a cover are found once, because each unit needs them.
 const wantedCoverIn = oncePer(wantedCoverFinder);
 
-function checkUnit({ identifierIn }: RuleMatch, { unit, above, before, given }: UnitMatch, set: QuestionSet): { results: MatchedResult[]; wrong: WrongResult[] } {
+function checkUnit({ identifierIn }: RuleMatch, { unit, above, before, given }: UnitMatch, set: QuestionSet, isLast = false): { results: MatchedResult[]; wrong: WrongResult[] } {
   const results: MatchedResult[] = [];
   const wrong: WrongResult[] = [];
   // Most units have no rule, and the two finders below take most of the time of a check.
@@ -126,7 +126,7 @@ function checkUnit({ identifierIn }: RuleMatch, { unit, above, before, given }: 
     // An endorsement has its identifier in its unit or in the text above it. A trigger can name an endorsement of another section.
     const isWording = one.kind === "endorsement";
     const known = one.endorsement === null ? null : (isWording ? identifierNear : identifierIn)(one.endorsement);
-    const checked = checkResult({ unitId: unit.id, ...fields }, { set, endorsements: known === null ? [] : [known] });
+    const checked = checkResult({ unitId: unit.id, ...fields }, { set, endorsements: known === null ? [] : [known], isLast });
     if (quote !== null && checked.ok) {
       // The quote of a row can lack the words in quotation marks.
       const said = unit.text.slice(quote.start, quote.end);
@@ -353,8 +353,8 @@ export function matchedUnits(match: RuleMatch, set: QuestionSet): MatchedUnit[] 
   const groupBy = new Map(match.groups.flatMap((group) => group.unitIds.map((id) => [id, group] as const)));
   return [...match.units].map(([unitId, one]): MatchedUnit => {
     const { id: groupId, pass, left, failure } = groupBy.get(unitId)!;
-    const checked = checkUnit(match, one, set);
     const isFinal = pass === "ended" || (pass === "last" && !left?.includes(unitId));
+    const checked = checkUnit(match, one, set, isFinal);
     const filled = checked.wrong.map((item) => (isFinal ? withNumber(match, one, item, set) : null));
     const results = [...checked.results, ...filled.filter((item) => item !== null)];
     const wrong = checked.wrong.filter((_, index) => filled[index] === null);
