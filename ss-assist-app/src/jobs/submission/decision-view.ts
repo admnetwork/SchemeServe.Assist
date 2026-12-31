@@ -99,7 +99,7 @@ export function decisionView(
   switch (decision.kind) {
     case "misfit":
       // A value that code derived shows its calculation in place of the misfit note (T9f).
-      if (derived === null || derived.by === "list") notes.push(decision.control.kind === "no-options" ? decision.message : decision.control.kind === "tick" ? `The value is ${decision.value}. ${decision.message}` : `The value ${decision.value} fits no option.`);
+      if (derived === null || derived.by === "list") notes.push(decision.asked === true || decision.control.kind === "no-options" ? decision.message : decision.control.kind === "tick" ? `The value is ${decision.value}. ${decision.message}` : `The value ${decision.value} fits no option.`);
       break;
     case "derive":
       if (derived === null) notes.push(decision.message);
