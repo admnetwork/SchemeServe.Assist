@@ -3,6 +3,7 @@ import type { HandOverBuild } from "../../domain/build/hand-over";
 import type { ConditionRecord } from "../../domain/build/spec-conditions";
 import { isBuilding, type SpecSource, type SpecBuildState } from "./useSpecBuild";
 import { NO_CHECKS, specChecks } from "./spec-checks";
+import { comparedCounts, restToCompare } from "./spec-compared";
 import { notCovered } from "./spec-not-covered";
 import { pageList, totalsOf } from "./spec-page-list";
 
@@ -13,19 +14,24 @@ type Options = { spec: SpecBuildState; source: SpecSource; set: HandOverBuild["s
 const NO_CONDITIONS: readonly ConditionRecord[] = [];
 
 export function useSpecLists({ spec, source, set, conditions = NO_CONDITIONS }: Options) {
-  const { build, plan, work, leftOut, corrections, leftOutConditions, leftOutAsks, buildsAgain, decideSections, sections, askedTwice } = spec;
+  const { build, plan, work, leftOut, corrections, leftOutConditions, leftOutAsks, buildsAgain, decideSections, sections, askedTwice, compared } = spec;
   return useMemo(() => {
     const missing = notCovered(spec, sections, conditions);
     // The correction still changes these lists while the build runs.
     const checks = isBuilding(work) ? NO_CHECKS : specChecks(spec);
+    const pages = set === undefined ? [] : pageList({ spec, set, missing: missing.sections, conditions, checks });
+    const rest = restToCompare(spec, pages, checks);
     return {
       missing,
       checks,
       // The pages of the PDF that Assist could not read are not in the build either.
       count: missing.sections.length + source.read.unread.length,
-      pages: set === undefined ? [] : pageList({ spec, set, missing: missing.sections, conditions, checks }),
+      pages,
+      // The points of the compare that no page has.
+      rest,
+      compared: comparedCounts([...pages.flatMap(({ toCompare }) => toCompare ?? []), rest]),
       totals: set === undefined ? undefined : totalsOf(set, conditions),
     };
     // spec is a new object at each render. These are the fields that the lists read.
-  }, [build, plan, work, leftOut, corrections, leftOutConditions, leftOutAsks, buildsAgain, decideSections, sections, askedTwice, conditions, set, source]);
+  }, [build, plan, work, leftOut, corrections, leftOutConditions, leftOutAsks, buildsAgain, decideSections, sections, askedTwice, compared, conditions, set, source]);
 }

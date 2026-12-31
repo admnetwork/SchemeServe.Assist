@@ -5,6 +5,7 @@ import { pageKey } from "../../domain/build/spec-plan";
 import { isOpenSection } from "../../domain/build/spec-result";
 import type { QuestionPage } from "../../domain/question-set/types";
 import type { SpecChecks } from "./spec-checks";
+import { pageToCompare, type ToCompare } from "./spec-compared";
 import { faultsOf, openPartsOf, type NotCoveredSection } from "./spec-not-covered";
 import { pageState } from "./spec-outcome";
 import type { SpecBuildState } from "./useSpecBuild";
@@ -13,7 +14,8 @@ import type { SpecBuildState } from "./useSpecBuild";
 // then each other page of the new question set. The pages of the plan keep their place while the results arrive.
 
 // The worst state of a page comes first in this list. "from-start" is for a page that no section of the plan is for.
-export type PageState = "failed" | "not-started" | "running" | "waiting" | "open" | "empty" | "left-out" | "built" | "from-start";
+// compared: the person compared the page with the specification, and no other point of it is open.
+export type PageState = "failed" | "not-started" | "running" | "waiting" | "open" | "empty" | "left-out" | "compared" | "built" | "from-start";
 
 export type PageView = {
   key: string;
@@ -35,6 +37,8 @@ export type PageView = {
   compare: number;
   // True when the person must look at the page: it starts open.
   needsPerson: boolean;
+  // The points that the person can close with "I have compared this page". Absent for a page that no section of the plan is for.
+  toCompare?: ToCompare;
 };
 
 const columnsOf = ({ questions }: QuestionPage) => questions.reduce((sum, { columns }) => sum + columns.length, 0);
@@ -47,7 +51,7 @@ export function pageList({ spec, set, missing, conditions, checks }: Options): P
   const { other, missing: missingOf } = faultsOf(spec);
   const points = new Map(missing.map((one) => [one.sectionId, openPartsOf(one)]));
   const left = [...set.questionPages];
-  const viewOf = (key: string, title: string, sections: readonly SectionState[], page: QuestionPage | undefined): Omit<PageView, "state" | "count" | "points" | "needsPerson" | "compare"> => {
+  const viewOf = (key: string, title: string, sections: readonly SectionState[], page: QuestionPage | undefined): Omit<PageView, "state" | "count" | "points" | "needsPerson" | "compare" | "toCompare"> => {
     const ids = new Set(sections.map(({ sectionId }) => sectionId));
     return {
       key,
@@ -66,7 +70,12 @@ export function pageList({ spec, set, missing, conditions, checks }: Options): P
     const sumOf = (counts: ReadonlyMap<string, number>) => sections.reduce((sum, { sectionId }) => sum + (counts.get(sectionId) ?? 0), 0);
     const toCheck = sumOf(checks.bySection);
     const compare = sumOf(other) + sumOf(spec.decideSections);
-    return { ...viewOf(`plan:${title}`, title, sections, page), ...pageState(spec, sections, { points: sumOf(points) + compare, toCheck, questions: page?.questions.length ?? 0 }), compare: compare + toCheck + sumOf(missingOf) };
+    const toCompare = pageToCompare(spec, { key: `plan:${title}`, sections, page }, checks);
+    const isCompared = toCompare.compared === "yes";
+    // The answer of the person covers toCheck and the points of compare that do not block. The other points stay.
+    const open = isCompared ? { points: sumOf(points) + compare + toCheck - toCompare.count, toCheck: 0 } : { points: sumOf(points) + compare, toCheck };
+    const shown = pageState(spec, sections, { ...open, questions: page?.questions.length ?? 0 });
+    return { ...viewOf(`plan:${title}`, title, sections, page), ...shown, ...(isCompared && shown.state === "built" ? { state: "compared" as const } : {}), compare: compare + toCheck + sumOf(missingOf), toCompare };
   });
   const others = left.map((page, index) => ({ ...viewOf(`set:${page.questionPageId ?? index}`, page.pageTitle ?? "", [], page), state: "from-start" as const, count: 0, points: 0, compare: 0, needsPerson: false }));
   return [...planned, ...others];

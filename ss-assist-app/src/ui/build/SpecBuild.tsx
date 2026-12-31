@@ -19,11 +19,13 @@ import { SpecPicturesProvider } from "./SpecPictures";
 import { SpecWordsProvider } from "./SpecWords";
 import type { HandOverActions } from "../../jobs/build/useHandOver";
 import { HandOverStep } from "./HandOverStep";
+import { COMPARED_TEXT, ComparedTick } from "./ComparedTick";
 import { CORRECTION_TEXT, SpecCorrection } from "./SpecCorrection";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
 import type { OpenCalls } from "../../jobs/build/open-calls";
 import { useLongCall } from "../../jobs/build/useLongCall";
 import { completeOf, countOnPage, countsOf, openSuggestions, sectionMarks, sectionsOf, stepProgress, type Counts } from "../../jobs/build/spec-progress";
+import { stillToCheck } from "../../jobs/build/spec-compared";
 import { buildState, faultsToCheck, openPointsOf, toneOf, type BuildState, type SpecOutcome, type Tone } from "../../jobs/build/spec-outcome";
 import { openDocumentItems, openPlanPoints, openRates, openRules, openSuggestPoints, ruleCheckOf } from "../../jobs/build/spec-open-facts";
 import { usePageFolds } from "../../jobs/build/usePageFolds";
@@ -229,8 +231,9 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
     rates: ratings.withoutRatings ? 0 : openRates(ratings, state?.notes ?? []),
     documents: documentsOpen.decisions.length + documentsOpen.texts.length + openDocumentItems(documents.review, documents.base.items),
   };
-  const openPoints = openPointsOf(spec, { reasons: reasonCount ?? 0, missing: lists.missing.sections, pages: lists.pages, checks: lists.checks.total, facts });
-  const outcome = useMemo((): SpecOutcome | undefined => (reasonCount === undefined ? undefined : { canGo, reasons: reasonCount, notCovered: lists.count, openPoints, ruleCheck }), [canGo, reasonCount, lists.count, openPoints, ruleCheck]);
+  const openPoints = openPointsOf(spec, { reasons: reasonCount ?? 0, missing: lists.missing.sections, pages: lists.pages, checks: lists.checks.total, facts, settled: lists.compared.settled });
+  const { settled, left } = lists.compared;
+  const outcome = useMemo((): SpecOutcome | undefined => (reasonCount === undefined ? undefined : { canGo, reasons: reasonCount, notCovered: lists.count, openPoints, ruleCheck, compared: { settled, left } }), [canGo, reasonCount, lists.count, openPoints, ruleCheck, settled, left]);
   // Before the paint, so the title and the status never disagree.
   useLayoutEffect(() => onOutcome?.(outcome), [outcome, onOutcome]);
   const readFold = useStepFold({
@@ -311,7 +314,9 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
             <SpecAskedTwice groups={spec.askedTwice.groups} sections={sections} off={off} isRead={{ rules: ruled.review.units.length > 0, rates: (ratings.reading.read?.groups.length ?? 0) > 0 }} onKeep={spec.keepOne} />
             {spec.corrections !== undefined && (
               <div data-compare="" tabIndex={-1}>
-                <SpecCorrection corrections={spec.corrections} twice={spec.askedTwice.groups} sections={sections} off={off} canCorrectAgain={spec.canCorrectAgain} onCorrectAgain={then(spec.correctAgain)} canReadAgain={spec.canReadAgain} onReadAgain={then(spec.readAgain)} onAddOptions={addOptions} />
+                <SpecCorrection corrections={spec.corrections} twice={spec.askedTwice.groups} sections={sections} off={off} canCorrectAgain={spec.canCorrectAgain} onCorrectAgain={then(spec.correctAgain)} canReadAgain={spec.canReadAgain} onReadAgain={then(spec.readAgain)} onAddOptions={addOptions}>
+                  <ComparedTick item={lists.rest} label={COMPARED_TEXT.rest} off={off} onCompared={spec.setCompared} />
+                </SpecCorrection>
               </div>
             )}
             {(spec.suggest !== undefined || spec.canSuggestAgain) && (
@@ -404,7 +409,7 @@ function Status({ progress, spec, sections, outcome, focus, off, onStop, onGoOn,
   const reasons = outcome?.reasons;
   const notCovered = outcome?.notCovered ?? 0;
   const canGoTo = build !== undefined && !off;
-  const hasToDecide = build !== undefined && spec.notCheckedCounts.decide > 0;
+  const toDecide = build === undefined ? 0 : stillToCheck(spec, outcome?.compared ?? NONE_COMPARED, 0).decide;
   const tone = toneOf(buildState(spec, outcome), outcome);
   const steps = stepProgress(spec);
   const percent = work === undefined || steps === null ? null : Math.floor((steps.done / steps.of) * 100);
@@ -462,9 +467,9 @@ function Status({ progress, spec, sections, outcome, focus, off, onStop, onGoOn,
               {SPEC_BUILD_TEXT.toNotCovered}
             </button>
           )}
-          {canGoTo && hasToDecide && (
+          {canGoTo && toDecide > 0 && (
             <button type="button" className="small-button" onClick={onDecide}>
-              {CORRECTION_TEXT.toDecide(spec.notCheckedCounts.decide)}
+              {CORRECTION_TEXT.toDecide(toDecide)}
             </button>
           )}
           {canGoTo && openDocuments > 0 && (
@@ -526,23 +531,25 @@ const readingText = (reading: Reading | undefined, atWork?: string) => (reading 
 // The sections whose text the last run for the missing questions did not read. While the calls run, none of them is lost.
 const notReadOf = ({ build, suggest, work }: SpecBuildState) => (work === undefined && build !== undefined && suggest !== undefined && isLastRun(suggest, build.set) ? sectionCount(failedParts(suggest)) : 0);
 
+const NONE_COMPARED = { settled: 0, left: 0 };
+
 // The result, then what blocks the import, then what the person can do. A list with no options blocks the import, so it is not
 // also one of the faults to check.
 function statusText(spec: SpecBuildState, counts: Counts, outcome: SpecOutcome | undefined): string {
   const { plan, planProblems, build } = spec;
-  const { reasons = 0, notCovered = 0, openPoints = 0, ruleCheck } = outcome ?? {};
+  const { reasons = 0, notCovered = 0, openPoints = 0, ruleCheck, compared = NONE_COMPARED } = outcome ?? {};
   if (build === undefined) return plan !== undefined ? SPEC_BUILD_TEXT.planReady : planProblems.length > 0 ? SPEC_BUILD_TEXT.noUsablePlan : SPEC_BUILD_TEXT.noPlan;
   const open = openSuggestions(spec);
-  const faults = faultsToCheck(spec);
+  const parts = stillToCheck(spec, compared, faultsToCheck(spec));
+  const { faults } = parts;
   const actions = [...(faults === 0 ? [] : [CORRECTION_TEXT.canCheck(faults)]), ...(open === 0 ? [] : [SUGGEST_TEXT.canAccept(open)])];
   const notRead = notReadOf(spec);
-  const parts = spec.notCheckedCounts;
   const toCheck = parts.decide + parts.compare === 0 ? "" : ` ${CORRECTION_TEXT.notCheckedStatus(parts.decide, parts.compare)}`;
   const added = spec.optionsAdded === undefined ? "" : `${CORRECTION_TEXT.optionsAdded(spec.optionsAdded.question, spec.optionsAdded.count)} `;
   const importWords = `${notCovered === 0 ? "" : ` ${SPEC_BUILD_TEXT.notCovered(notCovered)}`} ${reasons === 0 ? SPEC_BUILD_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}`;
   // What the person must decide comes before the fact that nothing blocks the import.
   const isFirst = reasons === 0 && parts.decide > 0;
-  return `${added}${leadText(spec, counts)}${isFirst ? `${toCheck}${importWords}` : importWords}${actions.length === 0 ? "" : ` ${SPEC_BUILD_TEXT.can(actions)}`}${isFirst ? "" : toCheck}${notRead === 0 ? "" : ` ${SUGGEST_TEXT.notRead(notRead)}`}${ruleCheck === undefined ? "" : ` ${SPEC_BUILD_TEXT.ruleCheck[ruleCheck]}`}${reasons === 0 && openPoints > 0 ? ` ${SPEC_BUILD_TEXT.openPoints(openPoints)}` : ""}`;
+  return `${added}${leadText(spec, counts)}${isFirst ? `${toCheck}${importWords}` : importWords}${actions.length === 0 ? "" : ` ${SPEC_BUILD_TEXT.can(actions)}`}${isFirst ? "" : toCheck}${compared.settled === 0 ? "" : ` ${COMPARED_TEXT.status(compared.settled)}`}${notRead === 0 ? "" : ` ${SUGGEST_TEXT.notRead(notRead)}`}${ruleCheck === undefined ? "" : ` ${SPEC_BUILD_TEXT.ruleCheck[ruleCheck]}`}${reasons === 0 && openPoints > 0 ? ` ${SPEC_BUILD_TEXT.openPoints(openPoints)}` : ""}`;
 }
 
 // How far the build is, for the compare view (Task 17).

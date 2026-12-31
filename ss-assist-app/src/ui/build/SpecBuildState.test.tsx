@@ -38,6 +38,7 @@ import type { PageView } from "../../jobs/build/spec-page-list";
 import type { SpecBuildState } from "../../jobs/build/useSpecBuild";
 import type { SpecContext } from "../../jobs/build/spec-context";
 import { BuildPanel } from "./BuildPanel";
+import { COMPARED_TEXT } from "./ComparedTick";
 import { SPEC_BUILD_TEXT, specStages, specTitle } from "./SpecBuild";
 import { NOT_COVERED_TEXT } from "./SpecNotCovered";
 import { PAGE_TEXT } from "./SpecPageList";
@@ -172,7 +173,7 @@ it("counts a second call that waits on the line of its page", async () => {
 
 const SECTION = { sectionId: "section-1", state: "built", items: [], notBuilt: null };
 const COMPLETE = {
-  work: undefined, build: { pages: [{ title: "Kennel", sections: [SECTION] }] }, plan: { pages: [], notUsed: [] }, planProblems: [], canGoOn: false, leftOut: {}, leftOutConditions: [], corrections: undefined, buildsAgain: [],
+  work: undefined, build: { pages: [{ title: "Kennel", sections: [SECTION] }] }, plan: { pages: [], notUsed: [] }, planProblems: [], canGoOn: false, leftOut: {}, leftOutConditions: [], corrections: undefined, buildsAgain: [], compared: {},
   notCheckedCounts: { decide: 0, compare: 0 }, conditionsNotChecked: false, partsNotChecked: false, suggest: undefined, result: undefined, askedTwice: { groups: [], names: new Map() }, canSuggestAgain: false, askedAgainst: [], noAsks: [],
 };
 const NO_FAULT = startCorrections(kennelBuild({ operations: [q("KennelName", "Kennel name")] }), checklistOf(rows("K1 | Kennel name | Text | Yes | ")));
@@ -241,6 +242,48 @@ it.each(FACTS)("is not green when %s", (_name, state, fact) => {
   const now = stateWith(fact);
   expect(now.state).toBe(state);
   expect(now.tone).not.toBe("done");
+});
+
+// "I have compared this" (Nic, 2026-12-31).
+const tick = (name: string | RegExp) => screen.getByRole<HTMLInputElement>("checkbox", { name });
+const pageTick = (page: string) => `${COMPARED_TEXT.page}: ${page}`;
+const openPage = (page: string) => { if (lineOf(page).getAttribute("aria-expanded") === "false") fireEvent.click(lineOf(page)); };
+
+it("is green after the person compared each page, and amber again without the tick", async () => {
+  await start(specAct({ plan: onTwoPages, section: ({ section }) => sectionReply({ operations: section.title.includes("Owner") ? [addQuestion("Page1", "Own")] : [addPage("PageFences", "Fences"), addQuestion("PageFences", "Fence")], notBuilt: null }), list: () => modelFailure() }), TWO);
+  importWithNoRules();
+  await ended();
+  leaveOutTexts();
+  expect(toneOf()).toBe("open");
+  expect(openPoints()).toBe(2);
+  openPage("Client Details");
+  fireEvent.click(tick(pageTick("Client Details")));
+  // One page is not the whole build.
+  expect(pillOf("Client Details").textContent).toBe("Compared by you");
+  expect(pillOf("Client Details").className).toContain("matched");
+  expect(toneOf()).toBe("open");
+  expect(openPoints()).toBe(1);
+  openPage("Fences");
+  fireEvent.click(tick(pageTick("Fences")));
+  expect(toneOf()).toBe("done");
+  expect(openPoints()).toBe(0);
+  expect(title().textContent).toMatch(/: ready to import$/);
+  expect(status().textContent).toContain(COMPARED_TEXT.status(2));
+  fireEvent.click(tick(pageTick("Fences")));
+  expect(toneOf()).toBe("open");
+  expect(openPoints()).toBe(1);
+});
+
+it("keeps a part that is not covered open after the tick", async () => {
+  await start(specAct({ plan: kennelPlan, section: kennel }), KENNEL);
+  importWithNoRules();
+  await ended();
+  leaveOutTexts();
+  openPage("Kennel");
+  for (const box of screen.queryAllByRole<HTMLInputElement>("checkbox", { name: new RegExp(`^(${COMPARED_TEXT.page}|${COMPARED_TEXT.rest})`) })) if (!box.checked) fireEvent.click(box);
+  expect(toneOf()).toBe("open");
+  expect(openPoints()).toBeGreaterThan(0);
+  expect(pillOf("Kennel").textContent).toMatch(/open point/);
 });
 
 const at = (fact: string) => ({ fact });
