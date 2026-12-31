@@ -467,6 +467,29 @@ describe("buildSchemeEditProposal", () => {
   });
 });
 
+// SE6 of slice 19: the title of each kind of change.
+describe("the title of a proposal", () => {
+  const insurers = [{ insurerId: 5, name: "Northgate Insurance" }, { insurerId: 7, name: "Harbour Mutual" }];
+  const loaded = (list: typeof insurers) => ({ status: "loaded" as const, readAt: "2026-11-26T10:00:00.000Z", list });
+  const editBase = base({ insurers: loaded(insurers), accountInsurers: loaded([...insurers, { insurerId: 12, name: "Fernhill Casualty" }]) });
+  const TITLES: Record<string, [OneChange, string]> = {
+    "add a question": [{ op: "add-question", page: "Page1", after: "ShopType", question: { formName: "Fee", controlType: "Money", text: "What is the fee?", required: false } }, "Add question What is the fee?"],
+    "change a question": [UPDATE_REQUIRED, "Change question Shop name"],
+    "remove a question": [{ op: "remove-question", formName: "ShopName" }, "Remove question Shop name"],
+    "add an option": [{ op: "add-option", formName: "ShopType", option: { key: "Kiosk", value: "Kiosk" } }, "Change question Shop type"],
+    "change an option": [{ op: "update-option", formName: "ShopType", key: "Retail", value: "Shop" }, "Change question Shop type"],
+    "change a column": [{ op: "update-column", formName: "StockItems", column: "Description", field: "text", value: "Kind" }, "Change question Stock items"],
+    "add a page": [{ op: "add-page", page: { questionPageId: "PageNew", pageTitle: "Claims history", stubTitle: "Claims" }, after: "Page1" }, "Add page Claims history"],
+    "change a system id": [{ op: "change-system-id", formName: "ShopName", newName: "TradingName" }, "Change system id ShopName"],
+    "change system ids": [{ op: "change-system-ids", items: [{ item: 1, change: { op: "change-system-id", formName: "ShopName", newName: "TradingName" } }, { item: 2, change: { op: "change-system-id", formName: "ShopType", newName: "TradeType" } }] }, "Change 2 system ids"],
+    "set an insurer": [{ op: "risk-group.set-insurer", riskGroup: "Main", insurerName: "Harbour Mutual" }, "Change risk group Main"],
+    "add an insurer": [{ op: "scheme.add-insurer", insurerName: "Fernhill Casualty" }, "Add insurer Fernhill Casualty"],
+  };
+  it.each(Object.entries(TITLES))("%s", (_name, [change, title]) => {
+    expect(build(change, { editBase }).proposal.title).toBe(title);
+  });
+});
+
 describe("diffValues", () => {
   function entry(kind: DiffEntry["kind"], display: string, before: unknown, after: unknown): DiffEntry {
     return { kind, path: { level: "question", page: "Page1", formName: "A", optionKey: null, field: null, display }, before, after };
