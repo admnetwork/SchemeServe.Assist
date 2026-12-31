@@ -358,6 +358,7 @@ describe("buildSchemeEditProposal", () => {
         pages: 1,
         questions: 1,
       },
+      pageIds: ["Page1"],
     });
   });
 
@@ -451,15 +452,18 @@ describe("buildSchemeEditProposal", () => {
       context: curatedContext(editBase.set, editBase.lookups ?? [], request),
       reply: reply(UPDATE_REQUIRED),
     });
-    expect(buildSchemeEditProposal({ ...input("Change the shop questions."), order: { n: 1, of: 2 } }).proposal.title).toBe("Change the shop questions.");
-    expect(buildSchemeEditProposal({ ...input("Change the shop questions."), order: { n: 2, of: 2 } }).proposal.title).toBe("Change the shop questions. (change 2 of 2)");
-    const long = buildSchemeEditProposal({ ...input("x".repeat(100)), order: { n: 2, of: 3 } }).proposal.title;
+    expect(buildSchemeEditProposal({ ...input("Change the shop questions."), order: { n: 1, of: 2 } }).proposal.title).toBe("Change question Shop name");
+    expect(buildSchemeEditProposal({ ...input("Change the shop questions."), order: { n: 2, of: 2 } }).proposal.title).toBe("Change question Shop name (change 2 of 2)");
+    const long = buildSchemeEditProposal({ ...input("x".repeat(100)), reply: reply({ op: "duplicate", formName: "ShopName", reason: "Synthetic." }), order: { n: 2, of: 3 } }).proposal.title;
     expect(long.length).toBe(80);
     expect(long.endsWith("… (change 2 of 3)")).toBe(true);
   });
 
-  it("names the proposal after the first line of the request", () => {
-    expect(build(UPDATE_REQUIRED, { request: "Make the shop name optional\nThanks" }).proposal.title).toBe("Make the shop name optional");
+  it("names the proposal after its change, without the system id, and after the first line of the request when there is no change", () => {
+    const fee: OneChange = { op: "add-question", page: "Page1", after: "ShopType", question: { formName: "Fee", controlType: "Money", text: "What is the fee (net)?", required: false } };
+    expect(build(fee, { request: "Ask for the fee\nThanks" }).proposal.title).toBe("Add question What is the fee (net)?");
+    expect(build(UPDATE_REQUIRED, { request: "Make the shop name optional\nThanks" }).proposal.title).toBe("Change question Shop name");
+    expect(build({ op: "duplicate", formName: "ShopName", reason: "Synthetic." }, { request: "Make the shop name optional\nThanks" }).proposal.title).toBe("Make the shop name optional");
   });
 });
 

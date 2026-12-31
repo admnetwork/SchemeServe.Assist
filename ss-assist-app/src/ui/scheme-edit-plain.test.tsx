@@ -103,7 +103,7 @@ async function proposalFor(options: ServerOptions = {}) {
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
   fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: REQUEST } });
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
-  await proposalPanel().findByRole("heading", { name: options.waitFor ?? `Proposal 2: ${REQUEST}` });
+  await proposalPanel().findByRole("heading", { name: options.waitFor ?? /^Proposal 2: / });
   return api;
 }
 
@@ -194,7 +194,11 @@ describe("the scheme-edit proposal with Debug off", () => {
     [
       "add-question",
       { op: "add-question", page: "Page1", after: "ShopType", question: { formName: "Fee", controlType: "Money", text: "Fee", required: false } },
-      card({ head: "Add question Fee (Fee)", lead: ["Add question Fee (Fee), type Money, to Shop details, after Shop type. Shown on all quote types. Not required."] }),
+      card({
+        head: "Add question Fee (Fee)",
+        before: ["Does not exist yet"],
+        after: ["System id: Fee", "Question text: Fee", "Type: Money", "Required: no", "Position: after Shop type", "Shown on: all quote types"],
+      }),
     ],
     [
       "update-question",
@@ -263,12 +267,29 @@ describe("the scheme-edit proposal with Debug off", () => {
 
   it("counts business changes as changes, and Save and Publish as steps", async () => {
     await proposalFor();
-    const tiles = within(part("Change").getByRole("list", { name: "Summary" }));
-    expect(tiles.getAllByRole("listitem").map((tile) => tile.textContent)).toEqual(["1 page", "1 question", "1 change in total"]);
+    // One change needs no counts (SE8 of slice 19).
+    expect(part("Change").queryByRole("list", { name: "Summary" })).toBeNull();
     expect(part("Change").getByText("2 steps, applied in this order.")).toBeTruthy();
     expect(part("Change").getByRole("button", { name: /^Confirm/ }).textContent).toBe("Confirm 2 steps on dev");
     expect(within(proposalPanel().getByRole("list", { name: "The loop" })).getByText("1 change drafted")).toBeTruthy();
     expect(screen.getByRole("button", { name: "History, 2 proposals" })).toBeTruthy();
+  });
+
+  it("names the change in the title, not the words of the request", async () => {
+    await proposalFor();
+    expect(proposalPanel().getByRole("heading", { level: 1 }).textContent).toBe("Proposal 2: Change question Shop name");
+  });
+
+  it("opens the page that changes in Context and marks it, and takes the mark away after the run", async () => {
+    await proposalFor();
+    const pages = () => contextPanel().getAllByRole("button").filter((button) => button.classList.contains("qs-tree__toggle"));
+    const state = () => pages().map((button) => [button.querySelector(".qs-tree__title")?.textContent, button.getAttribute("aria-expanded"), button.querySelector(".qs-tree__tag--lands")?.textContent]);
+    const landed = state().filter(([, open]) => open === "true");
+    expect(landed).toEqual([["Shop details", "true", "change lands here"]]);
+    expect(state().filter(([, , mark]) => mark !== undefined)).toHaveLength(1);
+    fireEvent.click(part("Change").getByRole("button", { name: /^Confirm/ }));
+    await part("Result").findByRole("list", { name: "Results" });
+    expect(state().find(([title]) => title === "Shop details")).toEqual(["Shop details", "true", undefined]);
   });
 
   it("says how the model drafted the change in plain words, with no task key", async () => {

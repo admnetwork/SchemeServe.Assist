@@ -164,7 +164,7 @@ function writes(api: { calls: FetchCall[] }, url: string): FetchCall[] {
 
 async function proposalReady(n = 2, text = REQUEST) {
   request(text);
-  await proposalPanel().findByRole("heading", { name: `Proposal ${n}: ${text}` });
+  await proposalPanel().findByRole("heading", { name: new RegExp(`^Proposal ${n}: `) });
 }
 
 async function confirmAndWait() {
@@ -405,7 +405,7 @@ describe("Publish as step 2", () => {
     await startOnLive("own", api);
     await openScheme();
     request();
-    await proposalPanel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
+    await proposalPanel().findByRole("heading", { name: /^Proposal 2: / });
     expect(part("Change").queryByRole("button", { name: /^Confirm/ })).toBeNull();
     expect(part("Change").queryByRole("checkbox", { name: "Include step 2" })).toBeNull();
     expect(api.calls.filter((call) => call.url.includes(":publish"))).toEqual([]);
@@ -421,7 +421,7 @@ async function makeAnswerSet() {
   await proposalPanel().findByRole("article", { name: /^Answer set 1/ }, { timeout: 15_000 });
   await waitFor(() => expect(proposalPanel().queryByRole("button", { name: "Stop" })).toBeNull());
   pickProposal(2);
-  await proposalPanel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
+  await proposalPanel().findByRole("heading", { name: /^Proposal 2: / });
 }
 const LISTS: Record<string, FetchHandler> = {
   [`${DEV}/rules/`]: () => json(200, []),
@@ -440,7 +440,7 @@ it("asks before Read the published set drops the answer sets", async () => {
   again();
   expect(screen.getByRole("alertdialog", { name: "You have 1 answer set. Leave it?" })).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Stay here" }));
-  expect(proposalPanel().getByRole("heading", { name: `Proposal 2: ${REQUEST}` })).toBeTruthy();
+  expect(proposalPanel().getByRole("heading", { name: /^Proposal 2: / })).toBeTruthy();
   again();
   leaveWork();
   expect(await proposalPanel().findByRole("heading", { name: `Proposal 3: Open ${SCHEME_NAME}` })).toBeTruthy();

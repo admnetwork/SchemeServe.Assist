@@ -171,7 +171,7 @@ function request(text = REQUEST) {
 }
 
 async function proposal(n: number, title = REQUEST) {
-  await proposalPanel().findByRole("heading", { name: `Proposal ${n}: ${title}` });
+  await proposalPanel().findByRole("heading", { name: new RegExp(`^Proposal ${n}: (?!Open )[^(]*${/ \(change \d of \d\)$/.exec(title)?.[0].replace(/[()]/g, "\\$&") ?? ""}$`) });
 }
 
 function proposalPanel() {
@@ -349,7 +349,7 @@ describe("changes in order", () => {
     await confirmAndWait();
     expect(stepResult(1).getByText("failed")).toBeTruthy();
     expect(await messages().findByText(TEXT.failed)).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: `Proposal 3: ${LATER}` })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /^Proposal 3: / })).toBeNull();
     expect(posts(api)).toHaveLength(1);
     expect(actCalls(api)).toHaveLength(1);
   });
@@ -369,7 +369,7 @@ describe("changes in order", () => {
     await confirmAndWait();
     expect(stepResult(1).getByText("failed")).toBeTruthy();
     expect(await messages().findByText(TEXT.failed)).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: `Proposal 3: ${LATER}` })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /^Proposal 3: / })).toBeNull();
     expect(posts(api)).toHaveLength(1);
   });
 
@@ -380,7 +380,7 @@ describe("changes in order", () => {
     await confirmAndWait();
     expect(stepResult(1).getByText("outcome unknown")).toBeTruthy();
     expect(await messages().findByText(TEXT.unknown)).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: `Proposal 3: ${LATER}` })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /^Proposal 3: / })).toBeNull();
     expect(posts(api)).toHaveLength(1);
   });
 
@@ -401,7 +401,7 @@ describe("changes in order", () => {
     await confirmAndWait();
     expect(stepResult(1).getByText("not run")).toBeTruthy();
     expect(await messages().findByText(TEXT.notRun)).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: `Proposal 3: ${LATER}` })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /^Proposal 3: / })).toBeNull();
     expect(posts(api)).toEqual([]);
   });
 
@@ -461,7 +461,7 @@ describe("changes in order", () => {
     expect(part("Change").queryByRole("button", { name: /^Confirm/ })?.hasAttribute("disabled") ?? true).toBe(true);
     expect(await messages().findByText(TEXT.doesNotApply)).toBeTruthy();
     await act(async () => {});
-    expect(screen.queryByRole("heading", { name: `Proposal 4: ${REQUEST} (change 3 of 3)` })).toBeNull();
+    expect(screen.queryByRole("heading", { name: /^Proposal 4: / })).toBeNull();
     expect(posts(api)).toHaveLength(1);
     expect(actCalls(api)).toHaveLength(1);
   });
@@ -706,6 +706,15 @@ describe("the list of planned changes", () => {
     if (!summary) throw new Error(`no summary for change ${n}`);
     fireEvent.click(summary);
   }
+
+  it("is one closed line that opens the list, with the place of this change", async () => {
+    await start(server({ [ACT_URL]: acts(THREE) }));
+    request();
+    await proposal(2);
+    const list = part("Change").getByRole("region", { name: "Planned changes" }).querySelector("details");
+    expect(list?.open).toBe(false);
+    expect(list?.querySelector("summary")?.textContent).toBe("Planned changesthis is change 1 of 3.");
+  });
 
   it("groups every change of the request by page, in the order of the pages in the set", async () => {
     await start(server({ [ACT_URL]: acts(THREE) }));

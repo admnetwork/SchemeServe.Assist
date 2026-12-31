@@ -587,7 +587,7 @@ export function ProposalView({
         <IssueList issues={shownIssues} blocked={blocked} questions={proposal.action.questions.length} />
       </Part>
 
-      <Part n={3} title="Change" subtitle={plain && result ? "what was signed off" : "the exact thing to sign off"}>
+      <Part n={3} title="Change" subtitle={result ? "what was signed off" : "the exact thing to sign off"}>
         {planned && <PlannedChangesSection list={planned} />}
         {readOnly ? (
           <>
@@ -601,7 +601,8 @@ export function ProposalView({
               <p className="proposal-part__text">No changes.</p>
             ) : plain ? (
               <>
-                <ChangeTiles pages={plain.change.pages} questions={plain.change.questions} changes={changeCount(plain.change)} />
+                {/* The counts of one change say nothing that its card does not say. */}
+                {changeCount(plain.change) > 1 && <ChangeTiles pages={plain.change.pages} questions={plain.change.questions} changes={changeCount(plain.change)} />}
                 <p className="proposal-part__text">{stepOrderText(steps.length)}</p>
                 <ol className="step-list" aria-label="Changes">
                   {steps.map((step, index) =>
@@ -686,12 +687,12 @@ export function ProposalView({
               </ul>
             )}
             {progress?.kind === "finished" && progress.run.loadAgain && onLoadAgain && (
-              <button type="button" className="small-button" onClick={onLoadAgain}>
+              <button type="button" className="small-button result-button" onClick={onLoadAgain}>
                 Load again
               </button>
             )}
             {publishToCheck && onReadPublished && (
-              <button type="button" className="small-button" onClick={onReadPublished}>
+              <button type="button" className="small-button result-button" onClick={onReadPublished}>
                 {READ_PUBLISHED}
               </button>
             )}
@@ -751,7 +752,7 @@ function GetQuoteButton({ open, off, offReason }: GetQuote) {
   const reasonId = useId();
   return (
     <>
-      <button type="button" className="small-button" disabled={off} aria-describedby={offReason === undefined ? undefined : reasonId} onClick={open}>
+      <button type="button" className="small-button result-button" disabled={off} aria-describedby={offReason === undefined ? undefined : reasonId} onClick={open}>
         {GET_QUOTE_TEXT.button}
       </button>
       {offReason !== undefined && (

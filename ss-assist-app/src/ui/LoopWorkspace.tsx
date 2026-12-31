@@ -955,14 +955,17 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   const questionSet = (shown && edit.savedSets.get(shown.proposal.id)) ?? shown?.questionSet;
   const schemeOfShown = shown?.scheme;
   const shownSchemeId = schemeOfShown?.schemeId ?? null;
+  const landingIds = shown?.plain?.pageIds;
+  const landingWaits = shown !== undefined && confirmer.runs.get(shown.proposal.id)?.kind !== "finished";
+  const landing = useMemo(() => (landingIds === undefined ? undefined : { pageIds: new Set(landingIds), isWaiting: landingWaits }), [landingIds, landingWaits]);
   const tree = useMemo(
     () =>
       questionSet ? (
         <NotesScope schemeId={shownSchemeId}>
-          <QuestionSetTree set={questionSet} />
+          <QuestionSetTree set={questionSet} landing={landing} />
         </NotesScope>
       ) : undefined,
-    [questionSet, shownSchemeId],
+    [questionSet, shownSchemeId, landing],
   );
   const openRules = rules.open;
   const schemeSource = schemeOfShown
