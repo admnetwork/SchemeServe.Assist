@@ -1,6 +1,7 @@
 import { isNumberControl } from "../../ingest/check-mapping";
 import { parseControlType } from "../../question-set/control-types";
 import type { QuestionSet } from "../../question-set/types";
+import { withAmounts } from "./which-amount";
 import type { MeasuredAt } from "../../rules/date-limit";
 import { controlsOf, findControl, listAnswers } from "../spec-conditions";
 import type { MatchedResult, MatchedUnit, ProposedNumber } from "./match";
@@ -86,8 +87,9 @@ export type Comparison = { near: ReadonlyMap<string, string[]>; narrower: Readon
 // actions has the action that the person chose for a text that gives none, by the id of a source.
 // endorsements has the endorsement that the person chose for a trigger that names none, by the id of a source.
 // measuredAt has the date that the person chose for the ages and the periods of a text that does not say it, by the id of a source.
+// amounts has the questions that the person chose for the amounts of a text, by the id of a source (which-amount.ts).
 // notWide and notCovered have the ids of sources. The first ones cover no other rule, and the second ones are always in an item.
-export type CompareOptions = { set: QuestionSet; insurers?: ReadonlyMap<string, number>; actions?: ReadonlyMap<string, "refer" | "decline">; endorsements?: ReadonlyMap<string, string>; measuredAt?: ReadonlyMap<string, MeasuredAt>; notWide?: ReadonlySet<string>; notCovered?: ReadonlySet<string> };
+export type CompareOptions = { set: QuestionSet; insurers?: ReadonlyMap<string, number>; actions?: ReadonlyMap<string, "refer" | "decline">; endorsements?: ReadonlyMap<string, string>; measuredAt?: ReadonlyMap<string, MeasuredAt>; amounts?: ReadonlyMap<string, Readonly<Record<string, string>>>; notWide?: ReadonlySet<string>; notCovered?: ReadonlySet<string> };
 
 // The numbers that make a condition true. not has the numbers between the limits that do not.
 type Range = { low: number; hasLow: boolean; high: number; hasHigh: boolean; not: number[]; isWhole: boolean };
@@ -436,7 +438,7 @@ function widerItems(groups: readonly Group[], inPair: ReadonlySet<string>, level
 }
 
 // The items are in the order of their first source.
-export function compareUnits(units: readonly ComparedUnit[], { set, insurers, actions, endorsements, measuredAt, ...apart }: CompareOptions): Comparison {
+export function compareUnits(units: readonly ComparedUnit[], { set, insurers, actions, endorsements, measuredAt, amounts, ...apart }: CompareOptions): Comparison {
   const reader = readerOf(set);
   const withAction = (source: ItemSource): ItemSource => {
     const kind = actions?.get(source.id);
@@ -451,7 +453,11 @@ export function compareUnits(units: readonly ComparedUnit[], { set, insurers, ac
     if (at === undefined) return source;
     return { ...source, result: { ...source.result, rules: source.result.rules.map((tests) => tests.map((test) => (test.measuredAt === "not-said" ? { ...test, measuredAt: at } : test))) } };
   };
-  const reads = sourcesOf(units).map(withAction).map(withEndorsement).map(withDate).map((source): Read => ({ source, insurerId: insurers?.get(source.id) ?? 0, rules: reader.rulesOf(source.result) }));
+  const withAmount = (source: ItemSource): ItemSource => {
+    const chosen = amounts?.get(source.id);
+    return chosen === undefined ? source : { ...source, result: { ...source.result, rules: withAmounts(source.result.rules, chosen) } };
+  };
+  const reads = sourcesOf(units).map(withAmount).map(withAction).map(withEndorsement).map(withDate).map((source): Read => ({ source, insurerId: insurers?.get(source.id) ?? 0, rules: reader.rulesOf(source.result) }));
   const byKey = new Map<string, Read[]>();
   for (const read of reads) {
     const { kind, endorsement, reason } = read.source.result;

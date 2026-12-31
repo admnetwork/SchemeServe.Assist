@@ -575,6 +575,13 @@ The first live run of the motor trade specification lost a decline. A date quest
 - An endorsement with no wording goes to the list to add by hand, with its rules in words. The import does not create it.
 - **Limit.** The wording is in browser memory only, as each other choice of the review.
 
+Changes after the first run of the commercial combined specification (2026-12-31):
+
+- **A wording in a paragraph.** Code read a wording only from a row of a table. It now also reads a paragraph or a list item that starts with an identifier and its title, such as "K1 Turf. Mend the turf." A table must give the same identifier and title, because only the table shows where the title ends. The text after the title is the wording, with no change. When the next paragraph has no identifier, the wording has a warning.
+- **A quote with no quoted words.** A model can leave out the words that a cell has in quotation marks. The result then became a fault, and its authority level was lost. Code now takes the whole row when each other word of the quote is the same (`row-quote.ts`).
+- **A limit that fits two questions.** The build can have a question for the wages of last year and one for the estimated wages. For a rule on "wages", the model chooses one and says nothing. Code now finds such a rule (`which-amount.ts`). The group `amount` asks one time for the same questions, and the choice changes each rule of the group. Code compares words only. It knows a few pairs with the same meaning, such as "sales" and "turnover". It does not ask about a warning.
+- In the saved results, it asks one question for 5 rules of the commercial combined specification. It asks none for the motor trade and the property specification.
+
 ### Task 11: The endorsement rules
 
 Each trigger of section 8.1 becomes a rule that adds the endorsement. One earlier rule removes them.

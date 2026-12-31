@@ -16,6 +16,7 @@ import { tooWideFinder } from "./too-wide";
 import { wordingKey } from "./typed-wording";
 import type { SpecUnit } from "./units";
 import { answerFor, withWarnings, type AcceptedWarning, type WarningAnswer, type WarningQuestion } from "./warning-questions";
+import { withAmounts } from "./which-amount";
 import { isSettled, orSum, untestedQuestion, type UntestedQuestion } from "./untested-question";
 import { formulaOptions, hiddenFinder, resultWords, ruleTexts } from "./review-signs";
 
@@ -42,17 +43,18 @@ export type ItemState = "built" | "decision" | "left-out" | "not-built";
 // - pair: a pair with the item has no choice, or the side that the person kept is not there now.
 // - untested: a text that no condition tests. level, levels: no authority level, or more than one.
 // - record: the endorsement of a trigger has no record in the hand over.
+// - amount: a limit fits two or more questions, and the text does not say which one it means (which-amount.ts).
 // - measured-at: a text with an age or a period does not say up to which date it counts, such as the start of the policy.
 // - place: the question of a warning has no place in the question set. warning.reason says why.
 // - together: the question of a warning does not fit in the question set with that of another warning. warning.notWith names the other one.
 // - number: Assist took the number of a condition from the text, because the model gave none. The person must accept it.
 // - endorsement: the text of the trigger names no endorsement, so the person must choose one.
 // - missing: the model gave no result that code can read.
-export type OpenReason = "changed" | "pair" | "untested" | "number" | "endorsement" | "level" | "levels" | "measured-at" | "record" | "place" | "together" | "missing" | "waiting" | "failed";
+export type OpenReason = "changed" | "pair" | "untested" | "number" | "endorsement" | "level" | "levels" | "measured-at" | "amount" | "record" | "place" | "together" | "missing" | "waiting" | "failed";
 
 // words of a source: one text for each of its rules. A covered rule has its own ones, and the other sources have those of the item.
-// chosen: the action that the person chose for this text, which gives none.
-export type ShownSource = ReviewSource & { words: (Words | null)[]; chosen: RiskAction | null };
+// chosen: the action that the person chose for this text, which gives none. chosenAmounts: its questions for the amounts.
+export type ShownSource = ReviewSource & { words: (Words | null)[]; chosen: RiskAction | null; chosenAmounts: Readonly<Record<string, string>> };
 
 // - rule: the compared item of a result, with the level and the identifier that the hand over gets. words has one text for each rule.
 // - endorsement, refused, wrong: the record, the refused row, or the result with a fault.
@@ -71,6 +73,7 @@ export type ShownSource = ReviewSource & { words: (Words | null)[]; chosen: Risk
 // - endorsementChoices: the endorsements of the hand over, for a trigger whose text names none. The ones with near conditions are first.
 // - can: the actions that change the item now. divide is also for an item with a covered rule. question is for "Add a question".
 //   wording is for an endorsement with no record of its own. wordingFor is its name in the text, or null when the text names none.
+//   amount is for a limit that fits two or more questions.
 //   action is for a text that gives no action. measuredAt is for an age or a period whose text does not say the date.
 // - parts: the keys of the sources of the whole item, for a part of a divided one.
 // - warning: only for a warning with a condition. added has its questions, or reason says why it has none. The names of added can get a
@@ -100,7 +103,7 @@ export type ReviewItem = Omit<Draft, "isMissing" | "sources" | "near" | "wording
   choice: Choice;
   isMixed: boolean;
   warning?: { answer: WarningAnswer; added: WarningQuestion[]; reason: string | null; notWith?: string[] };
-  can: { accept: boolean; leaveOut: boolean; setBack: boolean; action: boolean; level: boolean; measuredAt: boolean; wording: boolean; insurer: boolean; endorsement: boolean; answer: boolean; divide: boolean; join: boolean; question: boolean };
+  can: { accept: boolean; leaveOut: boolean; setBack: boolean; action: boolean; level: boolean; measuredAt: boolean; amount: boolean; wording: boolean; insurer: boolean; endorsement: boolean; answer: boolean; divide: boolean; join: boolean; question: boolean };
 };
 
 // chosen is the id of the item that the person kept, or "both".
@@ -186,6 +189,7 @@ function withChoice(draft: Draft, choices: ReviewChoices, lostFor: ReturnType<ty
     insurerId,
     isGroupLevel: all.every((one) => one.isGroupLevel) || undefined,
     action: all.find((one) => one.action !== undefined)?.action,
+    ...(unique(all.map(({ amounts }) => JSON.stringify(amounts))).length === 1 ? { amounts: all[0]!.amounts } : {}),
     ...(all.every((one) => one.measuredAt === all[0]!.measuredAt) ? { measuredAt: all[0]!.measuredAt } : {}),
     isAlone: all.some((one) => one.isAlone) || undefined,
     isInPair: all.some((one) => one.isInPair) || undefined,
@@ -330,11 +334,13 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
 
   // The model can give one result for each answer, with the same words. The text for the look at the sum then has the words of all of them.
   const unitOf = new Map(units.map((one) => [one.unit.id, one]));
+  // The questions that the person chose for the amounts of a text. The rules of the match have the ones of the model.
+  const amountsIn = (unitId: string): Readonly<Record<string, string>> => Object.assign({}, ...drafts.flatMap(({ sources }) => sources.flatMap((source) => (source.unitId === unitId ? [choices.items.get(source.key)?.choice.amounts ?? {}] : []))));
   const sumOf = ({ unitId, quote, result }: ItemSource): SumInParts | null => {
     const { unit, results } = unitOf.get(unitId)!;
     const near = results.filter((one) => one.quote.start < quote.end && quote.start < one.quote.end);
     const [start, end] = [Math.min(quote.start, ...near.map((one) => one.quote.start)), Math.max(quote.end, ...near.map((one) => one.quote.end))];
-    return sumInParts(result, { text: unit.text.slice(start, end), untested: result.untested, beside: near.flatMap((one) => one.result.rules) }, (name) => names.get(name) ?? name);
+    return sumInParts(result, { text: unit.text.slice(start, end), untested: result.untested, beside: withAmounts(near.flatMap((one) => one.result.rules), amountsIn(unitId)) }, (name) => names.get(name) ?? name);
   };
 
   const alone = chosen.map((one): ReviewItem => {
@@ -358,6 +364,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     const isChanged = hasChanged(one);
     // The compare already put in the date that the person chose.
     const lacksDate = isRule && [...rule!.sources, ...rule!.covers].some(({ result }) => result.rules.flat().some(({ measuredAt }) => measuredAt === "not-said"));
+    const lacksAmount = isRule && sources.some(({ key, amounts }) => amounts.some(({ question: name }) => choices.items.get(key)?.choice.amounts?.[name] === undefined));
     const untested = sources.some((source) => source.decides && source.untested !== null);
     const asked = isBuildable ? untestedQuestion(sources.filter((source) => !joined.has(source.id)), { kind: needsRules ? rule!.result.kind : null, hasRules: hasRules || !needsRules, isWide: isRule && untested && isWide(rule!.result), isAlways: isRule && isForEach(rule!.result) }) : null;
     // Also for the text of a narrower rule inside this one. The clear one comes first.
@@ -374,6 +381,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
           [!isSettled(question) && !(choice.isAccepted && (hasRules || !needsRules) && hasSeen(one)), "untested"],
           [canLevel && choice.level === undefined, rule?.levels.length === 0 ? "level" : "levels"],
           [lacksDate, "measured-at"],
+          [lacksAmount, "amount"],
           [proposed.length + doubtful.length > 0 && !choice.isAccepted, "number"],
           [canEndorse && endorsement === null, "endorsement"],
           [rule?.result.kind === "endorsement-trigger" && endorsement !== null && record === undefined, "record"],
@@ -385,13 +393,13 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     const result = rule === undefined ? undefined : { ...rule.result, authorityLevel: canLevel ? (choice.level ?? null) : rule.result.authorityLevel, endorsement: record?.identifier ?? endorsement };
     // A set back with "changed" keeps the choices that do not agree, so there it only opens the pairs and clears the insurer.
     const hasOwn = (...names: (keyof Choice)[]) => own.some(({ choice: one }) => names.some((name) => one[name] !== undefined));
-    const setBack = pairs.hasChoice(id) || hasOwn("insurerId", "endorsement", "action", "measuredAt") || (!open.includes("changed") && hasOwn("isAccepted", "isLeftOut", "level", "answer"));
+    const setBack = pairs.hasChoice(id) || hasOwn("insurerId", "endorsement", "action", "measuredAt", "amounts") || (!open.includes("changed") && hasOwn("isAccepted", "isLeftOut", "level", "answer"));
     const words = needsRules ? resultWords({ ...rule!, result: result! }, set, names) : [];
     const coverOf = (source: ReviewSource) => (source.isCovered ? rule!.covers.find((cover) => cover.id === source.id) : undefined);
     const shown = sources.map((source): ShownSource => {
       const cover = coverOf(source);
       const chosen = own.find((other) => other.source.id === source.id)?.choice.action ?? null;
-      return { ...source, chosen, words: cover === undefined ? words : resultWords({ ...cover, insurerId: rule!.insurerId }, set, names) };
+      return { ...source, chosen, chosenAmounts: choices.items.get(source.key)?.choice.amounts ?? {}, words: cover === undefined ? words : resultWords({ ...cover, insurerId: rule!.insurerId }, set, names) };
     });
     return {
       ...item,
@@ -423,6 +431,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
         action: question === "no-action" && hasRules && !(pairs.isOut(id) && !choice.isLeftOut),
         level: canLevel,
         measuredAt: isRule && sources.some(({ asksDate }) => asksDate),
+        amount: isRule && sources.some(({ amounts }) => amounts.length > 0),
         wording: canWrite,
         insurer: isRule,
         endorsement: canEndorse,

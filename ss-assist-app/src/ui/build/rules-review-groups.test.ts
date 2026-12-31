@@ -115,7 +115,7 @@ describe("each open decision has a place on the page", () => {
       if (act < 0.4 && decisions.groups.length > 0) {
         const one = pick(decisions.groups);
         const choice = pick(one.choices);
-        choices = decideGroup(choices, review, one, choice === "set-level" ? { level: 4 } : choice);
+        choices = decideGroup(choices, review, one, choice === "set-level" ? { level: 4 } : choice === "set-question" ? { question: "" } : choice);
       } else if (act < 0.5 && review.pairs.length > 0) {
         const one = pick(review.pairs);
         choices = decide(choices, review, { do: "pair", pairId: one.id, keep: pick([...one.itemIds, "both"]) });
