@@ -871,7 +871,7 @@ Known limits of these forms, from the review of 2026-12-31:
 
 - The model can give the rates of two slices in the wrong order. The two calculations use the same cells, so they do not find it.
 - "The first £20,000 is free" can stay out of the rating.
-- "One year in business: add 10%" refers each higher number of years.
+- "One year in business: add 10%" gives no loading for more years, because it is one condition. The person sees it in the group of the options with no rate.
 - "Rates are based on the postcode" is a sign of an absent price. It can refer each case in a scheme that has all its prices. The switch takes the rule out.
 - "Sets are £45 each" has no word for a charge. The section does not go to the model when it has no other price word.
 - "The policy covers legal costs up to £50,000" gives a blocking line, because "costs" is a word for a charge.

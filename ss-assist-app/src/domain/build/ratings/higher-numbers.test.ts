@@ -72,6 +72,17 @@ describe.each([["Horses", 'in "Horses on the site"'], ["Falls", 'rows of "Each f
 });
 
 describe("The numbers above the last band", () => {
+  // The model can give the last count no end, and the text then has a word for it.
+  it.each<[string, [string, string][]]>([
+    ["None gives 5% off. One, no change. Two adds 20%", [["3 or more", "refer"]]],
+    ["None at all gives 5% off. One, no change. Two adds 20%. This is for any barn", [["3 or more", "refer"]]],
+    ["None gives 5% off. One, no change. Two or more adds 20%", []],
+    ["None gives 5% off. One, no change. 2+ adds 20%", []],
+    ["None gives 5% off. One, no change. At least two adds 20%", []],
+  ])("closes the last count when the text gives it no open end: %s", (source, cells) => {
+    expect(cellsOf(read(source, [[band("0"), "5", true], [band("1"), null], [band("2", null), "20"]], "Falls"))).toEqual(cells);
+  });
+
   it("prices the established firm with no loading, and refers the one with more claims", () => {
     expect(netsOf(review(read("Less than three adds 10%", [[band(null, "2"), "10"]]), { Horses: "2" }, { Horses: "30" }))).toEqual(["440.00", "400.00"]);
     const found = review(read("One adds 10%. Two add 20%", [[band("1"), "10"], [band("2"), "20"]]), { Horses: "2" }, { Horses: "4" });
@@ -104,5 +115,34 @@ describe("The numbers above the last band", () => {
       given([band("1", "20"), "10"], id("- Extra"), 0, [band("1", "2")]), given([band("21", null), "20"], id("- Extra"), 1, [band("1", null)]), given([band("1", "20"), "15"], id("- Extra"), 2, [band("3", null)]),
     ], { factors: [{ question: "Horses", fact: "The number" }, { question: "Grass", fact: "The share" }] })], "- Ticket income: £3.00 for each £1,000 of the ticket sales\n- Extra. 1 to 2 with 1% to 20% adds 10%. 1 or more with 21% or more adds 20%. 3 or more with 1% to 20% adds 15%", undefined, set);
     expect(cellsOf(got)).toEqual([]);
+  });
+});
+
+// One stated condition changes nothing for the other values. Only a count that stops, and a scale of bands, say nothing about a higher number.
+describe("A loading with one condition on a year, a period, or an amount", () => {
+  const YEAR = "Year that the barn went up";
+  const setOf = (text: string, controlType: string): QuestionSet => ({ ...schoolSet, questionPages: schoolSet.questionPages.map((page, index) => (index === 0 ? { ...page, questions: [...page.questions, { ...question("Fact", controlType), text }] } : page)) });
+  const cells = (asked: string, source: string, bands: Band[], controlType = "Number") =>
+    cellsOf(school((items, id: UnitId) => [...items, givenItem("Extra", "loading", bands.map((one, index) => given(one, id("- Extra"), index)), { factors: [{ question: "Fact", fact: "The fact" }] })], `- Ticket income: £3.00 for each £1,000 of the ticket sales\n- Extra. ${source}`, undefined, setOf(asked, controlType)));
+
+  it("asks nothing for a year before a limit", () => {
+    expect(cells(YEAR, "A barn from before 1950 adds 10%", [[band(null, "1949"), "10"]])).toEqual([]);
+  });
+
+  it.each<[string, string, Band[], string, string?]>([
+    [YEAR, "A barn from 1950 to 1960 adds 10%", [[band("1950", "1960"), "10"]], "1961"],
+    ["Years in business", "One year adds 10%", [[band("1"), "10"]], "2"],
+    ["Ticket sales of last year", "Sales up to £5,000 add 10%", [[band(null, "5000"), "10"]], "5000.01", "Money"],
+  ])("gives no loading and says so for: %s, %s", (asked, source, bands, from, type) => {
+    expect(cells(asked, source, bands, type)).toEqual([[`${from} or more`, "not-built"]]);
+  });
+
+  it.each<[string, string, Band[], string]>([
+    [YEAR, "A barn from before 1950 adds 5%. 1950 to 1960 adds 10%", [[band(null, "1949"), "5"], [band("1950", "1960"), "10"]], "1961"],
+    ["Claims in the last three years", "1 to 2 claims add 10%", [[band("1", "2"), "10"]], "3"],
+    ["Shows in each year", "1 to 2 shows add 10%", [[band("1", "2"), "10"]], "3"],
+    ["Claims in the last three years", "None, no change. One adds 10%. Two add 20%", [[band("0"), null], [band("1"), "10"], [band("2"), "20"]], "3"],
+  ])("still refers for a scale or a count of losses: %s, %s", (asked, source, bands, from) => {
+    expect(cells(asked, source, bands)).toEqual([[`${from} or more`, "refer"]]);
   });
 });

@@ -110,8 +110,10 @@ describe("A count above the last band", () => {
     const text = `${TEXT}. Three or more accidents refer`;
     const got = withCells((cells, id) => [...cells, givenCell(id("- Accidents"), "Three or more", null, [answers("Yes"), count("3", null)], { result: "refer" })], text);
     expect([got.aside, got.wrong, higher(accidentsOf(got))]).toEqual([[], [], []]);
-    const open = withCells((cells) => cells.map((cell) => (cell.label === "Two" ? { ...cell, when: [answers("Yes"), count("2", null)] } : cell)));
-    expect(higher(accidentsOf(open))).toEqual([]);
+    const open = (words: string) => withCells((cells) => cells.map((cell) => (cell.label === "Two" ? { ...cell, when: [answers("Yes"), count("2", null)] } : cell)), words);
+    expect(higher(accidentsOf(open(TEXT.replace("Two accidents", "Two or more accidents"))))).toEqual([]);
+    // The text has no word for an open end, so three accidents have no loading in it.
+    expect(higher(accidentsOf(open(TEXT)))?.map(({ label, state }) => [label, state])).toEqual([["3 or more", "refer"]]);
   });
 
   it("is for each other answer by itself", () => {
