@@ -5,6 +5,7 @@ import type { DisplayTriggerAction, QuestionSet, Rule } from "../../question-set
 import type { RuleOperator } from "../../rules/types";
 import type { MeasuredAt } from "../../rules/date-limit";
 import { isDateType } from "../spec-answer-types";
+import { countWords, hasAllOf } from "../spec-texts";
 import { CONDITION_REASON, controlsOf, findControl, isListType, isTickWord, listAnswers, plainNumbers, type Control } from "../spec-conditions";
 
 // The result of the model for one unit of a specification (slice 18 Task 5), and the faults that code refuses. record.ts makes the
@@ -183,6 +184,7 @@ export const RULE_FAULT = {
   noCondition: "The rule has no condition, so it would apply to each case.",
   everyCase: 'The trigger has no condition. When the text gives the endorsement for every policy, write one entry with no condition: [[]]. Otherwise write the condition, or name in "untested" the fact that no question gives.',
   reason: "The rule has no reason.",
+  canTest: (name: string) => `The question ${name} can possibly test the exception. If it can, write a condition for the cases with no exception. If it cannot, give no entry, and name in "untested" the fact that no question gives, with the kind missing-fact.`,
   longReason: (length: number) => `The reason has ${length} characters. Write it with ${MAX_REASON_CHARS} or less.`,
   warning: "The warning has no text.",
   level: "The authority level must be a whole number from 1 to 10.",
@@ -202,7 +204,8 @@ export const isOnRow = ({ measure, column }: RuleTest): boolean => column !== nu
 
 // A result with no fault. All tests of a rule must be true. rules is empty for a unit that gives no rule. Only an endorsement that the text
 // gives for every policy has a rule with no test (isForEach).
-export type CheckedResult = Omit<RuleResult, "anyOf"> & { rules: RuleTest[][] };
+// isOneCover: a decline whose conditions say that the client wants a cover, so the text can stop only that cover (one-cover.ts).
+export type CheckedResult = Omit<RuleResult, "anyOf"> & { rules: RuleTest[][]; isOneCover?: true };
 
 export const isForEach = ({ rules }: Pick<CheckedResult, "rules">): boolean => rules.some((tests) => tests.length === 0);
 
@@ -399,6 +402,15 @@ function identifierOf(given: string, endorsements: readonly string[]): string | 
   return endorsements.find((item) => item === given) ?? (same.length === 1 ? same[0] : undefined);
 }
 
+// The question that can test an exception, such as "Is there an alarm?" for "The policy has an alarm". The words of its text or of its name are
+// all in the exception. Its answer can still be about another thing, so the model reads the text again, and code makes no condition.
+function questionAbout(exception: string, controls: readonly Control[]): Control | undefined {
+  const has = countWords(exception);
+  const isIn = (text: string) => hasAllOf(countWords(text), has) && [...countWords(text)].every((word) => has.has(word));
+  const nameWords = (name: string) => name.replace(/YN$/, "").replace(/([a-z\d])([A-Z])/g, "$1 $2");
+  return controls.find(({ page, field, own }) => !page.isPostQuote && !isMultiRow(field.controlType) && (isIn((field.text ?? "").replace(/<[^>]*>/g, " ")) || isIn(nameWords(own))));
+}
+
 export function checkResult(result: RuleResult, { set, endorsements }: CheckContext): { ok: true; result: CheckedResult } | { ok: false; faults: RuleFault[] } {
   const { unitId, kind, anyOf } = result;
   const [hasNoText, isAllRows] = [isBlank(result.untested), result.untestedKinds.includes("all-rows")];
@@ -427,7 +439,12 @@ export function checkResult(result: RuleResult, { set, endorsements }: CheckCont
   }
   // A list with no entry and no word about it can be a lost condition, so the model must say it again.
   const isOnlyRemark = hasNoText ? anyOf.length > 0 : result.untestedKinds.length > 0 && result.untestedKinds.every((one) => one === "remark");
-  if (kind === "endorsement-trigger" && isOnlyRemark && anyOf.every((entry) => entry.length === 0)) checked.rules = [[]];
+  // An entry with no condition and only an exception is "every policy, unless somebody agreed". The person decides about the exception.
+  const isWithException = anyOf.length > 0 && result.untestedKinds.includes("exception") && result.untestedKinds.every((one) => one === "exception" || one === "remark");
+  const isEach = anyOf.every((entry) => entry.length === 0);
+  const asked = kind === "endorsement-trigger" && !hasNoText && isWithException && isEach ? questionAbout(result.untested ?? "", controlsOf(set)) : undefined;
+  if (asked !== undefined) faults.push({ kind: "canTest", text: RULE_FAULT.canTest(asked.name) });
+  else if (kind === "endorsement-trigger" && (isOnlyRemark || (!hasNoText && isWithException)) && isEach) checked.rules = [[]];
   else if (kind !== "none" && kind !== "endorsement") {
     const controls = controlsOf(set).filter(({ page }) => !page.isPostQuote);
     const entries = anyOf.map((entry) => rulesOfEntry(controls, set, entry, kind !== "warning"));

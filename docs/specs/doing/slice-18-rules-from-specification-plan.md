@@ -612,6 +612,20 @@ Changes after the first run of the commercial combined specification (2026-12-31
 - **Limit of the sentences.** When a semicolon joins a period and another rule in one sentence, code takes the whole sentence as that rule. The period then does not keep other rules out of the group.
 - In the saved results, it asks one question for 5 rules of the commercial combined specification. One more rule asks alone, because a sentence above it gives a period. It asks none for the motor trade and the property specification.
 
+### Changes after the second run of the commercial combined specification (2026-12-31)
+
+- **A decline that can stop one cover.** The model gave a decline for texts about one cover. The rule then stopped the whole case. SchemeServe has no action that stops one cover (`rules/one-cover.ts`).
+  - Code does not read the words of the text. It reads the conditions. A decline can be about one cover when each of its entries tests that the client wants a cover. A client without that cover can still get a quote.
+  - The review then asks if the text stops the cover or the whole case. It asks in each wording, also when the text says "decline". The answers are: refer, leave out, or decline.
+  - The rule stays a decline until the person answers, also in the compare. So a referral for the same answers makes a pair, and no decline goes away with no question.
+  - Code finds the question of a cover in the question set (`spec-cover-words.ts`). It is the same check that decides the place of a cover. A yes or no question with a limit of its own also counts, and a chosen limit in a list. A question that shows only for the answer of a cover counts too.
+  - **Limits.** Code can miss a cover whose name does not say that it is one. It then has no limit and no cover beside it. A typed sum insured counts only when it shows for the answer of a cover. The covers of the rating are not used, because that call comes after the rules.
+  - A decline that does not test a cover stays a decline with no question, also when the text names a cover.
+  - In the saved runs, 2 declines or fewer ask in each run. In the property specification, these are the two rules on a sum insured of zero.
+- **An endorsement for every policy with an exception.** The model gives one entry with no condition and the kind `exception`. This is now a rule that always runs, and the question shows the exception. When a question of the build can test the exception, the result is a fault, and the model corrects it. Code compares the words of the question and of the exception. Each other kind of open text beside no condition is still a fault.
+- **The same rule from two texts.** A rule that is exactly a rule of another item goes under that item, also with another reason. The action, the insurer, and the level must be equal. The level can be a choice of the person. The view shows both quotes. The rule has the reasons of both texts, while the field has room (200 characters). The view shows a reason that has no room.
+- **Not done.** A question with its own check can stop one cover exactly. Core reads the text of a check from `WarningText`, and it does not check a hidden question (`SchemeServe.QuoteApi/DAL/ValidationData.cs`, `BLL/InternalValidationServiceDataProcessor.cs`). Assist does not build such a check yet.
+
 ### Task 11: The endorsement rules
 
 Each trigger of section 8.1 becomes a rule that adds the endorsement. One earlier rule removes them.
