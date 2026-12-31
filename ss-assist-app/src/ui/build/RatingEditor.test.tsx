@@ -62,7 +62,7 @@ describe("The covers with no price", () => {
   const read: RatingSpec = { ...start, noPrice: [{ name: "Liability", chosenBy: [{ question: "MP_Alarm", answer: "Monitored" }] }, { name: "Terrorism", chosenBy: [] }] };
   const ONE_LEVEL: SpecReferrals = { levels: [7] };
   const TWO_LEVELS: SpecReferrals = { levels: [4, 7] };
-  const covers = () => within(screen.getByRole("region", { name: RATING_TEXT.noPrice }));
+  const covers = () => within(screen.getByRole("region", { name: RATING_TEXT.referrals }));
   const level = () => covers().queryByRole<HTMLSelectElement>("combobox", { name: RATING_TEXT.noPriceLevel });
 
   it("say that a case refers with the level of the other referrals, and a switch gives a price without the cover", () => {
@@ -97,7 +97,44 @@ describe("The covers with no price", () => {
 
   it("are not there when each cover has a price", () => {
     open();
-    expect(screen.queryByRole("region", { name: "Covers with no price" })).toBeNull();
+    expect(screen.queryByText(RATING_TEXT.noPrice)).toBeNull();
+  });
+});
+
+describe("The cells that refer", () => {
+  const ONE_LEVEL: SpecReferrals = { levels: [7] };
+  const region = () => within(screen.getByRole("region", { name: RATING_TEXT.referrals }));
+  const group = (name: string) => within(region().getByRole("group", { name }));
+  const isOn = (name: string, cell: string) => group(name).getByRole<HTMLInputElement>("checkbox", { name: cell });
+
+  it("have a switch each, and the rule is on by default", () => {
+    render(<Page read={start} rules={ONE_LEVEL} ruleOf={() => undefined} />);
+    expect(isOn("Kennel buildings", "Other").checked).toBe(true);
+    expect(isOn("Number of dogs", "Over 100 dogs").checked).toBe(true);
+    expect(region().getByText(/authority level 7/)).toBeTruthy();
+    expect(cellOf("Kennel buildings", "Other", "referral").textContent).toContain(RATING_TEXT.madeRule);
+    fireEvent.click(isOn("Kennel buildings", "Other"));
+    expect(isOn("Kennel buildings", "Other").checked).toBe(false);
+    expect(isOn("Number of dogs", "Over 100 dogs").checked).toBe(true);
+    expect(cellOf("Kennel buildings", "Other", "referral").textContent).toContain(RATING_TEXT.noRule);
+    expect(screen.getByText("1 change")).toBeTruthy();
+    fireEvent.click(isOn("Kennel buildings", "Other"));
+    expect(screen.queryByText("1 change")).toBeNull();
+  });
+
+  it("ask for the level when the rules have none, as a problem of the rating", () => {
+    render(<Page read={start} />);
+    const level = region().getByRole<HTMLSelectElement>("combobox", { name: RATING_TEXT.noPriceLevel });
+    expect(level.closest("[data-rating-problem]")).toBeTruthy();
+    fireEvent.change(level, { target: { value: "4" } });
+    expect(region().getByText(/authority level 4/)).toBeTruthy();
+    expect(level.closest("[data-rating-problem]")).toBeNull();
+  });
+
+  it("have no switch when no rule can refer them, and say why", () => {
+    render(<Page read={start} rules={{ withoutRules: true }} />);
+    expect(region().queryByRole("checkbox")).toBeNull();
+    expect(region().getAllByText(/You import with no rules/).length).toBeGreaterThan(0);
   });
 });
 

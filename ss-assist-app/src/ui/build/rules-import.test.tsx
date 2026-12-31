@@ -406,8 +406,10 @@ it("refers a case with a cover that has no price, with the level of the other re
   // With no ratings, no cover has a price, so the rule is not in the bundle.
   expect(await textOfBundle()).not.toContain(REASON);
   fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
-  const covers = within(panel().getByRole("region", { name: RATING_TEXT.noPrice }));
-  expect(covers.getByText(/authority level 4/)).toBeTruthy();
+  const covers = within(panel().getByRole("region", { name: RATING_TEXT.referrals }));
+  expect(covers.getByText(/A case with this cover refers .*authority level 4/)).toBeTruthy();
+  // A rule of the specification refers the flat roof, so its cell needs no other rule.
+  expect(covers.getByText(/^Flat: a rule of the specification/)).toBeTruthy();
   const pick = (name: string) => fireEvent.click(covers.getByRole("radio", { name }));
   pick(RATING_TEXT.without);
   expect(await textOfBundle()).not.toContain(REASON);
@@ -535,3 +537,27 @@ it("stops at a value that can be a slip, goes to its question, and goes on after
   fireEvent.click(within(document.activeElement as HTMLElement).getByRole("button", { name: "Use the rate" }));
   await waitFor(() => expect(button(STEP_TEXT.import).disabled).toBe(false));
 }, 60_000);
+
+it("refers a cell of the rating that no rule of the specification refers, and the switch takes the rule away", async () => {
+  // The same specification with no rule for the flat roof.
+  const core = await openBuild(RATED_SPEC.replace("- Refer a property with a flat roof\n", ""));
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
+  await readRules();
+  pressIn(/^Shows a warning when .*material of the roof/, RULES_TEXT.leaveOut);
+  await decide();
+  await press(RATING_READ_TEXT.start);
+  await panel().findByRole("grid", { name: "Buildings rate" });
+  await waitFor(() => expect(panel().queryByRole("button", { name: RATING_READ_TEXT.stop })).toBeNull());
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
+  const flat = () => within(panel().getByRole("region", { name: RATING_TEXT.referrals })).getByRole<HTMLInputElement>("checkbox", { name: "Flat" });
+  const note = () => panel().getByRole("list", { name: STEP_TEXT.notes }).textContent;
+  expect(note()).toContain(RATINGS_HAND_OVER_TEXT.refersCells(["Buildings rate: Flat"], 4));
+  fireEvent.click(flat());
+  expect(note()).toContain(RATINGS_HAND_OVER_TEXT.withoutCells(["Buildings rate: Flat"]));
+  fireEvent.click(flat());
+  await proposeRates();
+  await confirmSteps();
+  const rules = core.posts.filter(({ path }) => path === "/rules/").map(({ body }) => JSON.stringify(body)).filter((text) => text.includes("Buildings rate, Flat: the rating refers this case"));
+  expect(rules).toHaveLength(1);
+  expect(rules[0]).toContain('"Flat"');
+}, 90_000);
