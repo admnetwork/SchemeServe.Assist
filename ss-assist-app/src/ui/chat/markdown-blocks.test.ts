@@ -98,7 +98,7 @@ describe("readBlocks", () => {
 });
 
 describe("growBlocks", () => {
-  const QUOTES = "Lead\n> A **quote** of it.\n> | a | b |\n> |---|---|\n> | 1 | 2 |\n\nAnd more:\n> | a |\n\nOne\ntwo\nthree\n\n> > Inner\n> - x\nEnd";
+  const QUOTES = "Lead\n> A **quote** of it.\n> | a | b |\n> |---|---|\n> | 1 | 2 |\n\nAnd more:\n> | a |\n\nOne\ntwo\nthree\n\n> > Inner\n> - x\nEnd\n> 3 claims\n>= 4 more\n\nLast\none\ntwo";
 
   it.each([["all kinds", DOCUMENT], ["quotes", QUOTES]])("gives the blocks of a full read after each part of the stream: %s", (_name, DOCUMENT) => {
     for (const size of [1, 3, 7]) {
@@ -176,6 +176,17 @@ describe("the blocks of a file", () => {
       { kind: "quote", blocks: [{ kind: "paragraph", text: "**a**" }, { kind: "paragraph", text: "b\\\nc" }] },
       { kind: "paragraph", text: "last" },
     ]);
+  });
+
+  it.each(["> 3 in 5 years.", ">5 employees: refer", "> £50,000 of stock", ">= 10 trades", "> -5 degrees", "> .5 of the sum"])("keeps the sign of a limit: %s", (limit) => {
+    expect(readBlocks(limit, false)).toEqual([{ kind: "paragraph", text: limit }]);
+    expect(readBlocks(`Refer when claims are\n${limit}`, false)).toEqual([{ kind: "paragraph", text: `Refer when claims are\n${limit}` }]);
+  });
+
+  it("still reads a numbered list in a quote, and a number after the first line of a quote", () => {
+    expect(readBlocks("> 1. One\n> 2. Two", false)).toMatchObject([{ kind: "quote", blocks: [{ kind: "list", ordered: true }] }]);
+    expect(readBlocks("> 12) Twelve", false)).toMatchObject([{ kind: "quote", blocks: [{ kind: "list", from: 12 }] }]);
+    expect(readBlocks("> The limit is\n> 3 claims.", false)).toEqual([{ kind: "quote", blocks: [{ kind: "paragraph", text: "The limit is\n3 claims." }] }]);
   });
 
   // More text can come in the last quote only.

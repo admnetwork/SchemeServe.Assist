@@ -30,6 +30,9 @@ const FENCE = /^\s*(`{3,}|~{3,})(.*)$/;
 const HEADING = /^ {0,3}(#{1,6})\s+(\S.*)$/;
 const ITEM = /^(\s*)([-*+]|\d{1,9}[.)])\s(.*)$/;
 const QUOTE = /^ {0,3}> ?/;
+// A line that means "more than", such as "> 3 in 5 years" or ">£50,000". It opens no quote, because the text would lose the sign
+// and change its meaning. A numbered item after the mark is still a quote.
+const MORE_THAN = /^ {0,3}>\s*(?:=|[-+]?\s*[£$€]|[-+]?[.,]?\d(?!\d{0,8}[.)]\s))/;
 const DASHES = /^:?-+:?$/;
 
 // A real value in place of a label (slice 13 Task 12). Each mark of it goes to a private character, so that this reader never
@@ -167,7 +170,7 @@ function listAt(lines: readonly string[], start: number, open: boolean): { block
 // The blocks of some lines, each with the line where it starts. quotes is the number of the quotes that a line can still open.
 function blocksOf(lines: readonly string[], open: boolean, quotes = MAX_QUOTES): { block: Block; line: number }[] {
   const found: { block: Block; line: number }[] = [];
-  const isQuote = (line: string): boolean => quotes > 0 && QUOTE.test(line);
+  const isQuote = (line: string): boolean => quotes > 0 && QUOTE.test(line) && !MORE_THAN.test(line);
   let at = 0;
   while (at < lines.length) {
     const start = at;

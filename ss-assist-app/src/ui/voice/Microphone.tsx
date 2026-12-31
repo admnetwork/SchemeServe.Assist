@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { dropRecordingQuestion } from "../../jobs/leave";
 import { useLeave } from "../../jobs/useLeave";
 import { MicrophoneIcon } from "../icons";
@@ -76,11 +76,17 @@ export function MicrophoneLine({ dictation, input, asSpoken = false, note }: Par
   const leaving = useLeave();
   const { ask, close } = leaving;
   const [about, setAbout] = useState<number | "recording">("recording");
+  // True when the question closed because the text came. The person did not read that text, and Enter in the message box sends it.
+  // So the focus goes to the status then, and not to the box.
+  const isClosedByText = useRef(false);
+  const words = useRef<HTMLParagraphElement>(null);
   const canDrop = phase !== "off" || writing;
   // The text of the recording can come while the question is open. Nothing is lost then.
   const isThere = about === "recording" ? canDrop : failed.some(({ number }) => number === about);
   useEffect(() => {
-    if (!isThere) close();
+    if (isThere) return;
+    isClosedByText.current = true;
+    close();
   }, [isThere, close]);
   if (!supported) return <p className="composer__note">{note}</p>;
 
@@ -91,11 +97,13 @@ export function MicrophoneLine({ dictation, input, asSpoken = false, note }: Par
   };
   // While the browser asks for the microphone, there is no speech yet.
   const askDrop = () => {
+    isClosedByText.current = false;
     setAbout("recording");
     ask(phase === "asking" ? undefined : dropRecordingQuestion(), then(drop));
   };
   // The model cannot read a part with no second try, so its audio has no use.
   const askDiscard = (number: number, canRetry: boolean) => () => {
+    isClosedByText.current = false;
     setAbout(number);
     ask(canRetry ? dropRecordingQuestion(number) : undefined, then(() => discard(number)));
   };
@@ -119,7 +127,7 @@ export function MicrophoneLine({ dictation, input, asSpoken = false, note }: Par
             </span>
           )}
           {/* The status element stays in the page, so a screen reader announces each change. */}
-          <p className={phase === "on" || status === "" ? "visually-hidden" : "composer__note"} role="status">
+          <p className={phase === "on" || status === "" ? "visually-hidden" : "composer__note"} role="status" ref={words} tabIndex={-1}>
             {status}
           </p>
           {canDrop && (
@@ -159,7 +167,7 @@ export function MicrophoneLine({ dictation, input, asSpoken = false, note }: Par
           {VOICE_TEXT.asSpoken}
         </p>
       )}
-      <LeaveBox leaving={leaving} onNoOpener={() => input.current?.focus()} />
+      <LeaveBox leaving={leaving} onNoOpener={() => (isClosedByText.current ? words : input).current?.focus()} />
     </>
   );
 }

@@ -310,7 +310,8 @@ describe("the scheme tools", () => {
     const results = messages(api, sent.length - 1).filter((message) => message.role === "tool" && /^c\d/.test(message.callId));
     expect(results).toHaveLength(CHAT_TOOLS.length);
     expect(results.some((message) => message.content.includes("[Client last name 1]"))).toBe(true);
-  });
+    // It runs each tool, which takes about half of the usual limit on a quiet machine.
+  }, 15_000);
 });
 
 describe("a change of the choice", () => {

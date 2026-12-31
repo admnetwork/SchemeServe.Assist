@@ -16,7 +16,7 @@ export const NOTE_TEXT = {
   useTheirs: "Use the text in SchemeServe",
   keepMine: "Keep my text",
   load: "Load the notes again",
-  loading: "Assist loads the notes.",
+  loading: OFF_TEXT.noteLoads,
   loadFirst: "Load the notes again before you save.",
   loadFailed: "Assist did not get the notes. Load the notes again.",
   loaded: "Assist loaded the notes again. Confirm again to save your text.",

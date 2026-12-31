@@ -670,7 +670,9 @@ describe("the question of Throw away", () => {
     await pass(100);
     expect(question()).toBeNull();
     expect(box().value).toBe("The roof is flat.");
-    expect(document.activeElement).toBe(box());
+    // Enter in the box would send a text that the person did not read.
+    expect(document.activeElement).not.toBe(box());
+    expect(document.activeElement?.getAttribute("role")).toBe("status");
   });
 
   it("comes for a part that can go again, and not for one that cannot", async () => {

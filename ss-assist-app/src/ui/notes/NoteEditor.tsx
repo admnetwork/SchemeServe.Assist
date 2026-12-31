@@ -153,6 +153,11 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
     if (active === null || active === document.body || top.current?.contains(active)) result.current?.focus();
   }, [work]);
   useUnloadAsk(canLose);
+  // A load can prove the save while the question is open. Nothing is lost then, so the question goes.
+  const { stay } = notes;
+  useEffect(() => {
+    if (asks && !canLose) stay();
+  }, [asks, canLose, stay]);
 
   const items: SchemeItems | undefined = notes.scheme?.items.schemeId === schemeId ? notes.scheme.items : undefined;
   const { load } = notes;
@@ -268,7 +273,7 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
   const question = asks ? closeNoteQuestion({ hasText, hasFile }) : undefined;
   const isNear = draft.length > NEAR_LIMIT;
   const messageRecords = voice?.messageRecords === true;
-  const off = noteMicrophoneOffReason({ messageRecords, noteWorks: work !== null });
+  const off = noteMicrophoneOffReason({ messageRecords, noteWorks: work === null ? undefined : isSaving ? "save" : "load" });
   return (
     <section ref={top} className="note-editor" aria-label={`Note on ${itemText(item)}`} data-clarity-mask="true">
       <div className="note-editor__head">

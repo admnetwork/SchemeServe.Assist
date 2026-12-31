@@ -276,7 +276,11 @@ describe("the save of a note", () => {
     expect(confirm().disabled).toBe(true);
     reads = true;
     fireEvent.click(within(editor()).getByRole("button", { name: "Load the notes again" }));
+    // Close during the load asks. The load then proves the save, so the question goes.
+    fireEvent.click(screen.getByRole("button", { name: "Close the note" }));
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
     expect(await within(editor()).findByText(inBanner(NOTE_TEXT.wasSaved, "all-done"))).toBeTruthy();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(writes(core)).toHaveLength(1);
     // The editor and the rule.
     expect(screen.getAllByText("My text.", { selector: ".note-text__body" })).toHaveLength(2);

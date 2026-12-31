@@ -343,9 +343,10 @@ describe("the microphone", () => {
   });
 
   it("of a note is off while the message box records, and while the note saves", () => {
-    expect(noteMicrophoneOffReason({ messageRecords: false, noteWorks: false })).toBeUndefined();
-    expect(noteMicrophoneOffReason({ messageRecords: true, noteWorks: true })).toBe("The microphone of the message box is on. Stop it first.");
-    expect(noteMicrophoneOffReason({ messageRecords: false, noteWorks: true })).toBe("Assist saves the note.");
+    expect(noteMicrophoneOffReason({ messageRecords: false, noteWorks: undefined })).toBeUndefined();
+    expect(noteMicrophoneOffReason({ messageRecords: true, noteWorks: "save" })).toBe("The microphone of the message box is on. Stop it first.");
+    expect(noteMicrophoneOffReason({ messageRecords: false, noteWorks: "save" })).toBe("Assist saves the note.");
+    expect(noteMicrophoneOffReason({ messageRecords: false, noteWorks: "load" })).toBe("Assist loads the notes.");
   });
 
   it("sends no audio before the data choice, and none with hidden data while the chat cannot hide the text", () => {

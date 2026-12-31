@@ -94,6 +94,7 @@ export const OFF_TEXT = {
   noteRecords: "The microphone of the note is on. Stop it first.",
   messageRecords: "The microphone of the message box is on. Stop it first.",
   noteWorks: "Assist saves the note.",
+  noteLoads: "Assist loads the notes.",
 } as const;
 
 // "Import a bundle" and "Build from a source" are off while any run is in progress. With no scheme, the open status stays
@@ -327,9 +328,10 @@ export function microphoneOffReason({ data, noteRecords }: DataFact & Readonly<{
 }
 
 // The microphone of a note. noteWorks: the editor saves or loads.
-export function noteMicrophoneOffReason({ messageRecords, noteWorks }: Readonly<{ messageRecords: boolean; noteWorks: boolean }>): string | undefined {
+export function noteMicrophoneOffReason({ messageRecords, noteWorks }: Readonly<{ messageRecords: boolean; noteWorks: "save" | "load" | undefined }>): string | undefined {
   if (messageRecords) return OFF_TEXT.messageRecords;
-  return noteWorks ? OFF_TEXT.noteWorks : undefined;
+  if (noteWorks === undefined) return undefined;
+  return noteWorks === "save" ? OFF_TEXT.noteWorks : OFF_TEXT.noteLoads;
 }
 
 // The audio of the message box. It has the rules of the chat: no audio goes out before the data choice, and none with "Hide
