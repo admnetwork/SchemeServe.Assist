@@ -36,7 +36,9 @@ export type CellState =
 // - used: "slices": each rate is for its own part of the sum, and the premium adds the parts. "full": the rate of the band is on the full sum.
 //   null: the text does not say it. The rating then uses the full sum, and the import waits for the answer of the person.
 // - ends, sizes: the ends of the slices, and the numbers of the text that give them ("the next £30,000").
-export type BandRates = { used: "full" | "slices" | null; ends?: number[]; sizes?: number[]; byPerson?: true };
+// sum: the sum is a question of each property. of: the limits are for each property. null: the person must say it (slice-sums.ts). section: the
+// id of the section of the rates.
+export type BandRates = { used: "full" | "slices" | null; ends?: number[]; sizes?: number[]; byPerson?: true; sum?: { of: "each" | null; section: string } };
 
 // when has one match for each factor of the item, in the same order.
 // source: the row or the sentence of the specification that gives the cell. The editor shows it beside the value.

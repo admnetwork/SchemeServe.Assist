@@ -49,6 +49,7 @@ describe("A rating with no price that each case pays", () => {
   it.each([
     ["an empty column", table("Pony | Base premium", "Small | ", "Large | ")],
     ["TBC", table("Pony | Premium", "Small | TBC", "Large | tbc")],
+    ...["POA", "As agreed", "See schedule", "Awaited", "To be decided", "£ TBC", "Rate TBC", "TBC by insurer"].map((cell): [string, string] => [cell, table("Pony | Premium", `Small | ${cell}`)]),
     ["to follow", table("Pony | Rate", "Small | to follow")],
     ["a line", table("Pony | Price", "Small | -", "Large | -")],
     ["a sign only", table("Pony | Charge", "Small | £", "Large | £")],
@@ -73,6 +74,10 @@ describe("A rating with no price that each case pays", () => {
     ["a table of a cover with a price", table("Tickets | Premium", "Small | TBC")],
     ["a section of a cover with a price", table("Zone | Premium", "North | TBC").replace("9. Ponies", "9. Tickets")],
     ["an empty result beside a filled rate", "\n## 9. Ponies\n\n| Pony | Rate | Premium |\n| --- | --- | --- |\n| Small | 0.5% | |\n| Large | 0.7% | |\n"],
+    ...["N/A", "Refer", "£0.00"].map((cell): [string, string] => [cell, table("Pony | Premium", `Small | ${cell}`)]),
+    ["a column that is about a rate", table("Pony | Affects the rate", "Small | -")],
+    ["a table of questions", table("Question | Rate", "How many ponies | -")],
+    ["a table of documents", table("Document | Charge", "Photo of the pony | -")],
     ["a table with no price column", table("Pony | Note", "Small | -")],
     ["a minimum", table("Pony | Minimum premium", "Small | TBC")],
     ["a loading", "\n## 9. Ponies\n\n- Loading rate: TBC\n"],

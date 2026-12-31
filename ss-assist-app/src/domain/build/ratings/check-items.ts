@@ -46,7 +46,8 @@ export type ItemFault = { item: string; kind: FaultKind; message: string };
 // blocks: the rating has no safe default, so the import waits for the answer.
 // texts: the list of a question about more than one price (left-texts.ts).
 // bands: the question about the rates of bands (slices.ts). It has two answers, and "does" is the first one.
-export type OpenDecision = { item: string; label: string; reason: string; does?: string; blocks?: true; bands?: true; texts?: ({ item: string; label: string } & LeftText)[] };
+// sums: the items of the question about the limits of slices (slice-sums.ts). It has two answers too.
+export type OpenDecision = { item: string; label: string; reason: string; does?: string; blocks?: true; bands?: true; sums?: string[]; texts?: ({ item: string; label: string } & LeftText)[] };
 export type ItemCheck = { faults: ItemFault[]; decisions: OpenDecision[] };
 
 type Questions = ReadonlyMap<string, RatedQuestion>;
