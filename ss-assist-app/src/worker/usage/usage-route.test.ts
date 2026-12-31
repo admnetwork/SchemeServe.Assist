@@ -149,6 +149,10 @@ const CASES: Record<RouteTask, () => Case> = {
     body: { units: [{ id: "unit-0000000a", sectionTitle: "Fees", above: [], before: "", header: [], text: "The fee is £50." }], pages: [], shownWhen: [] },
     step: glm({}),
   }),
+  "build-opposites": () => ({
+    body: { rules: [{ id: "rule-1", action: "decline", sections: ["Property"], quotes: ["Decline a wooden roof."] }], sections: [{ id: "section-1", title: "Property", text: "Decline a wooden roof." }] },
+    step: glm({}),
+  }),
   "build-sections": () => ({ body: { text: "The owner gives a name." }, step: glm({}), fields: { effort: "high" } }),
   "build-checklist": () => ({ body: { section: { title: "Owner", text: "The owner gives a name." }, known: [] }, step: glm({}), fields: { effort: "high" } }),
   "write-submission": () => ({

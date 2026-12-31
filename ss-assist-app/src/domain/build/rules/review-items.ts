@@ -8,6 +8,7 @@ import type { SpecSection } from "../spec-sections";
 import { compareUnits, isUnnamed, itemOf, sourcesOf, type ComparedItem, type ItemPair, type ItemSource } from "./compare";
 import type { BuiltEndorsement, RefusedEndorsement, SpecEndorsements } from "./endorsement-record";
 import type { MatchedUnit, ProposedNumber, WrongResult } from "./match";
+import type { Opposite } from "./opposite";
 import type { DoubtfulNumber } from "./quote-numbers";
 import { pagesOfSection, type PicturePage } from "./review-signs";
 import type { ReviewChoices } from "./review-choice";
@@ -95,6 +96,7 @@ export type Draft = {
   wrong?: WrongResult;
 };
 
+// opposites: the texts that disagree with a rule, when the check of opposite.ts ran.
 // asking has the units that wait for a call with a new question. set must be the set that checked the units.
 export type ReviewInput = {
   units: readonly MatchedUnit[];
@@ -104,6 +106,7 @@ export type ReviewInput = {
   pictures: readonly PicturePage[];
   toPlain: (html: string) => string;
   asking?: ReadonlySet<string>;
+  opposites?: readonly Opposite[];
 };
 
 // The kinds of result that Assist builds from the conditions.

@@ -3,7 +3,7 @@ import { asksAction } from "../../domain/build/rules/untested-question";
 import type { ReviewPair } from "../../domain/build/rules/review";
 import { decidingKeys } from "../../domain/build/rules/review-choice";
 import type { Answer } from "./rules-groups-text";
-import type { Entry, Row } from "./rules-review-list";
+import { isJoined, type Entry, type Row } from "./rules-review-list";
 
 // The groups of the decisions in the list of the review (slice 18 Task 8c): which groups show, where each rule has its actions, and what
 // the person answered. It is pure. rules/decision-groups.ts makes the groups.
@@ -122,5 +122,12 @@ export function openedAgain({ id, isOpen, members }: DecisionGroup, { answered }
 }
 
 // The rules that need a fact, and that one more question can help. A rule that only the underwriter or a step decides gets no question.
+// The declines about a cover that the person made a referral: all, and the ones that then joined a referral of another text.
+export function weakerDeclines(rows: Iterable<Row>): { count: number; joined: number } {
+  const own = [...rows].flatMap((row) => (row.state === "left-out" ? [] : row.sources.filter(({ isOneCover, chosen }) => isOneCover && chosen === "refer").map((source) => ({ id: row.id, isJoined: isJoined(row, source) }))));
+  const joined = own.filter((one) => one.isJoined).length;
+  return { count: new Set(own.filter((one) => !one.isJoined).map(({ id }) => id)).size + joined, joined };
+}
+
 export const needsFact = ({ can, question, sum, state, sources }: Row): boolean =>
   can.question && (state === "decision" || state === "not-built") && question !== "underwriter-decision" && question !== "process" && (!can.accept || sum !== null || sources.some(({ untestedKinds }) => untestedKinds.includes("missing-fact")));

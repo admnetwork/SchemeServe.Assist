@@ -19,6 +19,8 @@ import type { RulesReview } from "./useRulesReview";
 // the question that the person must answer, the quoted words of each text with their place, and the actions. So the person sees a wrong
 // limit with no click. The whole text, the reason on the case, and the other details open on a click.
 
+// scheme is the name of the scheme that the import made. It is absent before that, and for an import into a scheme that exists.
+export type ImportedRules = { sourceIds: readonly string[]; scheme: string | undefined };
 export type Insurer = { id: number; name: string };
 // rules has each rule of the specification that needs the answer: its section, its words, and the place of the words.
 export type SuggestedText = { id: string; text: string; rules: readonly { section: string; words: string; at: number }[] };
@@ -29,9 +31,13 @@ export type SuggestedText = { id: string; text: string; rules: readonly { sectio
 // - suggestions has all the suggested questions. notAdded has the accepted ones that do not fit the build.
 // - canAsk: a question can go in the build now. canRead: a call can start now.
 export type ItemContext = Pick<RulesReview, "accept" | "setAction" | "leaveOut" | "setBack" | "setLevel" | "setMeasuredAt" | "setAmount" | "setInsurer" | "setEndorsement" | "setWording" | "setDraft" | "removeWording" | "wordingFaults" | "choosePair" | "divide" | "join" | "setAnswer" | "questionDrafts" | "setQuestionDraft"> & {
+  // The rules that went to an import, by the ids of their sources.
+  imported?: readonly ImportedRules[];
   // Makes the failed call for the missing questions again. It is absent when no such call failed. row and groupId get the focus.
   askFacts?: (row: Row | undefined, groupId?: string) => void;
   run: (row: Row, words: string, action: () => void) => void;
+  // Opens the list of another rule, and gives that rule the focus.
+  goToRule: (id: string) => void;
   // Reads the group of calls of the item again.
   readAgain: (row: Row, groupId: string) => void;
   ask: (row: Row, question: SuggestedText) => void;
@@ -102,6 +108,29 @@ export const RulesReviewItem = memo(
               {one === "untested" && row.question === "always" ? RULES_TEXT.always : one === "untested" && row.question === "sum" ? sumText(row) : one === "untested" && isOnlyRows(row) && row.can.accept && !row.can.action ? RULES_TEXT.rowsOrAll : one === "levels" ? RULES_TEXT.levels(rule?.levels ?? []) : one === "record" && row.can.wording ? RULES_TEXT.noWording : one === "untested" && row.can.action ? (row.question === "one-cover" ? RULES_TEXT.oneCover : row.question === "too-wide" ? RULES_TEXT.tooWide[rule?.result.kind === "decline" ? "decline" : "refer"] : RULES_TEXT.noAction) : one === "untested" && !row.can.accept ? RULES_TEXT.untestedOnly : one === "untested" && row.question === "too-wide" ? RULES_TEXT.tooWide[rule?.result.kind === "decline" ? "decline" : "refer"] : RULES_TEXT.why[one]}
             </p>
           ))}
+        {row.opposite.map(({ id, kind: why, text, sectionTitle, rules }) => (
+          <Fragment key={id}>
+            <p className={open.includes("opposite") ? "rule-question" : "compare__note"}>
+              {RULES_TEXT.opposite[why](text, RULES_TEXT.source(RULES_TEXT.place(sectionTitle, null), null))}
+            </p>
+            {open.includes("opposite") &&
+              rules.map((other) => {
+                const rule = other.words.map((one) => (one === null ? RULES_TEXT.noWords : wordsText(one))).join(" / ");
+                return (
+                  <Fragment key={other.id}>
+                    <Note>{RULES_TEXT.oppositeRule(rule, other.isOpen, other.isWider)}</Note>
+                    <div className="export-row">
+                      <button type="button" className="small-button" aria-label={`${RULES_TEXT.goToOther}: ${rule}`} onClick={() => context.goToRule(other.id)}>
+                        {RULES_TEXT.goToOther}
+                      </button>
+                    </div>
+                  </Fragment>
+                );
+              })}
+          </Fragment>
+        ))}
+        {open.includes("opposite") && importTexts(row, context.imported).map((text) => <p key={text} className="rule-question">{text}</p>)}
+        {open.includes("opposite") && choice.isAccepted && choice.action === undefined && <Note>{RULES_TEXT.oppositeLater}</Note>}
         {row.question !== "sum" && open.includes("untested") && sumText(row) !== null && <p className="rule-question">{sumText(row)}</p>}
         {row.question === "too-wide" && row.can.action && open.includes("untested") && <p className="rule-question">{RULES_TEXT.oneCover}</p>}
         <WarningQuestionLine row={row} label={label} context={context} />
@@ -271,11 +300,21 @@ export function UnitText({ unit, quote = null, from = 0, to = unit.text.length, 
 
 const sumText = ({ sum, rule }: Row): string | null => (sum === null || rule === undefined ? null : RULES_TEXT.sum(sum, rule.result.kind));
 
+// The rule is open again, so an import that has it came before the answer of the person.
+function importTexts({ sources }: Row, imported: readonly ImportedRules[] = []): string[] {
+  const own = imported.filter(({ sourceIds }) => sources.some(({ id, decides }) => decides && sourceIds.includes(id)));
+  const schemes = own.flatMap(({ scheme }) => scheme ?? []);
+  if (schemes.length > 0) return [...new Set(schemes)].map(RULES_TEXT.inScheme);
+  return own.length > 0 ? [RULES_TEXT.sentToImport] : [];
+}
+
+const otherRules = ({ open, opposite }: Row) => (open.includes("opposite") ? [...new Set(opposite.flatMap(({ rules }) => rules.map(({ id }) => id)))] : []);
+
 // The words of the accept, or null when an accept changes nothing that the person sees.
 function acceptText(row: Row): string | null {
   const { can, kind, state, open, choice, reason, rule, question } = row;
-  // Such a text gets an action in place of an accept.
-  if (!can.accept || can.action) return null;
+  // Such a text gets an action in place of an accept. The action does not answer the question about another text.
+  if (!can.accept || (can.action && !(open.includes("opposite") && !open.includes("untested")))) return null;
   if (kind === "unit" && reason === null) return RULES_TEXT.acceptRead;
   if (kind !== "rule" && kind !== "warning" && kind !== "endorsement") return RULES_TEXT.acceptNotBuilt;
   if (state === "left-out") return RULES_TEXT.acceptAfterAll;
@@ -285,6 +324,8 @@ function acceptText(row: Row): string | null {
   if (open.includes("untested") && isOnlyRows(row) && !open.includes("number")) return RULES_TEXT.acceptRows;
   if (open.includes("untested")) return open.includes("number") ? RULES_TEXT.acceptNumberWithout : RULES_TEXT.acceptWithout;
   if (open.includes("number")) return RULES_TEXT.acceptNumber;
+  if (open.includes("opposite")) return otherRules(row).length > 0 ? RULES_TEXT.acceptOpposites : RULES_TEXT.acceptOpposite;
+  if (open.includes("reasons")) return RULES_TEXT.acceptReasons;
   // An accept does not choose for a pair, a level, an endorsement, or a record.
   return open.includes("changed") || (open.length === 0 && !choice.isAccepted) ? RULES_TEXT.accept : null;
 }
@@ -297,6 +338,7 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
   const addId = useId();
   const amountsId = useId();
   const accept = acceptText(row);
+  const others = otherRules(row);
   const group = kind === "fault" || (kind === "unit" && reason === null) ? groupOf.get(row.unitIds[0] ?? "") : undefined;
   const { done } = RULES_TEXT;
   const endorsementText = (identifier: string) => RULES_TEXT.endorsement(identifier, titles.get(identifier) ?? "");
@@ -434,7 +476,7 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
             .filter((one) => one !== choice.action || open.includes("changed"))
             .map((one) => <Fragment key={one}>{button((open.includes("number") ? RULES_TEXT.numberActions : RULES_TEXT.actions)[one], done.action[one](label), () => context.setAction([id], one))}</Fragment>)}
         {!isFirst && addQuestion}
-        {can.leaveOut && button(RULES_TEXT.leaveOut, done.leaveOut(label), () => context.leaveOut([id]))}
+        {can.leaveOut && button(others.length > 0 ? RULES_TEXT.leaveOutThis : RULES_TEXT.leaveOut, done.leaveOut(label), () => context.leaveOut([id]))}
         {can.setBack && button(RULES_TEXT.setBack, done.setBack(label), () => context.setBack(id))}
         {can.divide && row.sources.filter(({ isCovered }) => !isCovered).length > 1 && button(RULES_TEXT.divide, done.divide(label), () => context.divide(id))}
         {can.join && button(RULES_TEXT.join, done.join(label), () => context.join(id))}

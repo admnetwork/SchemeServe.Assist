@@ -210,7 +210,7 @@ export type CheckedResult = Omit<RuleResult, "anyOf"> & { rules: RuleTest[][]; i
 export const isForEach = ({ rules }: Pick<CheckedResult, "rules">): boolean => rules.some((tests) => tests.length === 0);
 
 // endorsements holds the identifiers of the specification.
-export type CheckContext = { set: QuestionSet; endorsements: readonly string[] };
+export type CheckContext = { set: QuestionSet; endorsements: readonly string[]; isLast?: boolean };
 
 const OPERATORS: Readonly<Record<ResultTest, RuleOperator>> = {
   is: "Equal_To",
@@ -411,7 +411,8 @@ function questionAbout(exception: string, controls: readonly Control[]): Control
   return controls.find(({ page, field, own }) => !page.isPostQuote && !isMultiRow(field.controlType) && (isIn((field.text ?? "").replace(/<[^>]*>/g, " ")) || isIn(nameWords(own))));
 }
 
-export function checkResult(result: RuleResult, { set, endorsements }: CheckContext): { ok: true; result: CheckedResult } | { ok: false; faults: RuleFault[] } {
+// isLast: no call comes after this check. An exception that a question can possibly test is then a question for the person, and not a fault.
+export function checkResult(result: RuleResult, { set, endorsements, isLast = false }: CheckContext): { ok: true; result: CheckedResult } | { ok: false; faults: RuleFault[] } {
   const { unitId, kind, anyOf } = result;
   const [hasNoText, isAllRows] = [isBlank(result.untested), result.untestedKinds.includes("all-rows")];
   // The kind all-rows has the same effect each time, so it can stay with no text of the model.
@@ -442,7 +443,7 @@ export function checkResult(result: RuleResult, { set, endorsements }: CheckCont
   // An entry with no condition and only an exception is "every policy, unless somebody agreed". The person decides about the exception.
   const isWithException = anyOf.length > 0 && result.untestedKinds.includes("exception") && result.untestedKinds.every((one) => one === "exception" || one === "remark");
   const isEach = anyOf.every((entry) => entry.length === 0);
-  const asked = kind === "endorsement-trigger" && !hasNoText && isWithException && isEach ? questionAbout(result.untested ?? "", controlsOf(set)) : undefined;
+  const asked = !isLast && kind === "endorsement-trigger" && !hasNoText && isWithException && isEach ? questionAbout(result.untested ?? "", controlsOf(set)) : undefined;
   if (asked !== undefined) faults.push({ kind: "canTest", text: RULE_FAULT.canTest(asked.name) });
   else if (kind === "endorsement-trigger" && (isOnlyRemark || (!hasNoText && isWithException)) && isEach) checked.rules = [[]];
   else if (kind !== "none" && kind !== "endorsement") {

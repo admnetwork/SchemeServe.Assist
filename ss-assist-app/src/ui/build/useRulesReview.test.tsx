@@ -3,7 +3,7 @@ import { act, cleanup, configure, renderHook, waitFor } from "@testing-library/r
 import { useMemo, useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { deferred, fakeFetch, json } from "../../../test/fake-fetch";
-import { EAST, KENNEL_SPEC, given, replyFor } from "../../../test/rule-match";
+import { EAST, KENNEL_SPEC, given, isOppositesCall, noOpposites, replyFor } from "../../../test/rule-match";
 import { test } from "../../../test/rule-result";
 import { reviewSet, type Replies } from "../../../test/rules-review";
 import type { RulesInput } from "../../domain/build/rules/match-reply";
@@ -32,6 +32,7 @@ function open({ spec = KENNEL_SPEC, replies = () => ({}), fits = true, canAccept
   const bodies: RulesInput[] = [];
   const api = fakeFetch(async (_url, init) => {
     const body = JSON.parse(String(init.body)) as RulesInput;
+    if (isOppositesCall(body)) return json(200, { reply: noOpposites(body) });
     bodies.push(body);
     const change = await replies((calls += 1), body);
     return change instanceof Response ? change : json(200, { reply: replyFor(body.units, change), model: "synth-model", durationMs: 1, issues: [] });

@@ -1,5 +1,6 @@
 import type { MatchFailure, WrongResult } from "../../domain/build/rules/match";
 import type { ResultKind } from "../../domain/build/rules/result";
+import type { OppositeKind } from "../../domain/build/rules/opposite-reply";
 import type { NotBuiltReason, OpenReason } from "../../domain/build/rules/review";
 import type { SumInParts } from "../../domain/build/rules/sum-in-parts";
 import { plural } from "../text";
@@ -144,9 +145,11 @@ export const RULES_TEXT = {
   why: {
     changed: "Do you still want this? The result or your choices are not the same as before.",
     pair: "Which rule do you keep? Another rule is about the same answers.",
+    opposite: "Is this rule right? Another text of the specification does not agree with it. If the other text is right, leave the rule out.",
     untested: "Do you build the rule without the part that no question tests?",
     number: "Is the number in this rule correct? Compare it with the text.",
     endorsement: "Which endorsement does this text mean?",
+    reasons: "Is this one rule? Its texts give reasons with different levels, names, or amounts. As one rule, a case shows these reasons together. You can also divide the rule, or take a text out.",
     level: "Which authority level? The specification gives none.",
     levels: "Which authority level?",
     "measured-at": `On which date does the age or the period count? The text does not say it. ${START_ON_ADJUSTMENT}`,
@@ -158,6 +161,23 @@ export const RULES_TEXT = {
     waiting: "Assist did not read this text again yet.",
     failed: "The call for this text failed.",
   } satisfies Record<OpenReason, string>,
+  // The check of the rules against the whole specification. place has its own full stop (source).
+  opposite: {
+    opposite: (words: string, place: string) => `Another text of the specification gives another outcome for the same case: “${words}”. ${place}`,
+    "other-amount": (words: string, place: string) => `Another text of the specification gives another amount for the same limit: “${words}”. ${place}`,
+  } satisfies Record<OppositeKind, unknown>,
+  oppositeRule: (rule: string, isOpen: boolean, isWider: boolean) => `${isWider ? "A wider rule covers the rule of the other text" : "The other text also gives a rule"}: “${rule}”. ${isOpen ? "That rule has a decision of its own" : "That rule stays"}, also when you leave out this one.`,
+  // The import ran before Assist found the other text. An answer on the page does not change the scheme.
+  inScheme: (scheme: string) => `The scheme “${scheme}” already has this rule, because you imported it before Assist found the other text. Your answer here does not change that scheme. Compare the rule with the other text by hand in SchemeServe.`,
+  sentToImport: "You sent this rule to the import before Assist found the other text. If the import ran, the scheme already has the rule, and your answer here does not change it. Then compare the rule with the other text by hand in SchemeServe.",
+  oppositeLater: "You accepted this rule before Assist found the other text.",
+  opposites: {
+    running: "Assist now compares each decline and each referral with the whole specification. You can work on this page. A rule opens again only if another text does not agree with it.",
+    failed: "Assist did not compare the rules with the whole specification, because the call failed. You can continue without this check.",
+    missing: (count: number) => `The model did not compare ${plural(count, "rule", "rules")} with the whole specification. You can continue without this check.`,
+    done: "Assist compared each decline and each referral with the whole specification.",
+    again: "Compare again",
+  },
   // In place of why.record, when the specification gives no text for the endorsement.
   noWording: "Do you give the wording of this endorsement? The specification names it, and gives no wording. You can also leave the rule out. The endorsement is then in the list to add by hand.",
   typeWording: "Type or paste the wording",
@@ -241,6 +261,12 @@ export const RULES_TEXT = {
   acceptNumberSum: "Accept the number, for each answer alone",
   acceptWide: { refer: "Refer each case with these answers", decline: "Decline each case with these answers" },
   acceptNumber: "Accept the number",
+  acceptReasons: "Build one rule",
+  acceptOpposite: "The rule is right",
+  // For another text that gave a rule too.
+  acceptOpposites: "The rules are right",
+  leaveOutThis: "Leave out this rule",
+  goToOther: "Go to the other rule",
   acceptNumberWithout: "Accept the number, and build it without that part",
   acceptAfterAll: "Build it after all",
   acceptNotBuilt: "Continue without this rule",

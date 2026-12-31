@@ -69,6 +69,19 @@ describe("the rules in the hand over", () => {
     expect(JSON.stringify(bodies(records, "page"))).toContain("B rule");
   });
 
+  it("says that the check against the whole specification still runs or failed, and does not wait for it", () => {
+    const review = counted(open(SPEC, REPLIES).review());
+    const notesWith = (oppositeCheck?: "running" | "failed" | "done", withoutRules = false) => {
+      const { notes = [], reasons } = withParts({ set: SET, lookups: [] }, rulesParts({ ...review, oppositeCheck }, { withoutRules })).added;
+      expect(reasons ?? []).toEqual([]);
+      return notes.filter((note) => Object.values<string>(RULES_HAND_OVER_TEXT.opposites).includes(note));
+    };
+    expect(notesWith("running")).toEqual([RULES_HAND_OVER_TEXT.opposites.running]);
+    expect(notesWith("running")[0]).toMatch(/can still find a text that does not agree with a rule.*After the import, you must correct such a rule by hand/);
+    expect(notesWith("failed")).toEqual([RULES_HAND_OVER_TEXT.opposites.failed]);
+    expect([notesWith("done"), notesWith(), notesWith("running", true)]).toEqual([[], [], []]);
+  });
+
   it("puts the mark in the text of an endorsement with no full wording, and not in a complete one", () => {
     const { parts } = open(SPEC, REPLIES).build().added;
     expect(parts.endorsements.map(({ body }) => (body as { body: string }).body)).toEqual([`${WORDING_NEEDED}. Turf is not covered.`, "Tin is not covered."]);
