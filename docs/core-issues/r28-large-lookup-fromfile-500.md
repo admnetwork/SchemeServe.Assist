@@ -29,6 +29,10 @@ Nic reported this on 2026-12-31:
 - In SchemeServe's own screen, the person adds the lookup with its name first. Then the person adds the rows.
 - The step that adds the rows times out in the page for such a file. After a refresh of the page, the rows are there.
 
+- On 2026-12-31 the page showed a Cloudflare 520 for one such upload, with Ray ID `a72608676a938eb4`. The page says that there is an unknown error, and tells the person to try again in a few minutes. Nic saw the same page before for such files, and the rows did go in. The row count of this upload is not checked yet.
+
+That page can mislead a client. The upload can still be in progress, and a second try sends the file again. We do not know what a second upload does to the rows.
+
 The route from a file does all of this in one request, and it reads the file first. We do not know that the two have the same cause.
 
 ## Evidence
@@ -60,6 +64,8 @@ One of these two:
 
 1. A route that adds rows to an existing lookup in parts. Assist then creates the lookup with its columns and sends the rows in bodies below the size limit.
 2. A `fromfile` that creates the lookup first, loads the rows in the background, and gives a status to read. It must not hold the whole file as one string.
+
+The screen has the same need. It must accept the file, load the rows in the background, and show the progress and the final row count. Then no person sees an error page for an upload that works.
 
 In both cases, the answer to a create must not read all rows again. A lookup of more than 250,000 rows must give a success.
 
