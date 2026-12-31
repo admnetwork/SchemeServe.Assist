@@ -385,10 +385,14 @@ The join in the app:
 
 - `useSpecRules` in `src/ui/build/SpecRules.tsx` holds the review above the view, so the hand over and the view use the same review.
 - `useHandedOver` in the same file makes the build that goes in the bundle. It calls `withParts` one time with all the parts. A second call gives an error, because it would lose the reasons of the first.
-- The ratings of slice 12 and the documents each add one part in that call: `ratings: ({ set }) => ...` and `documents: ...`. `prepareSet` must use the set that the part gets, and not the set of `result.build`.
+- The documents are the last part. Their review needs the set after all the other parts. So `useHandedOver` first makes that set with the same function, and `built-parts.test.ts` proves that both sets are equal.
+- The ratings of slice 12 add one part to `parts` in `useHandedOver`: `ratings: ({ set }) => ...`. A comment marks the place. `prepareSet` must use the set that the part gets, and not the set of `result.build`.
 - A later part must keep the names, the options, the key columns, the triggers, the loadings, and the order of the pages.
-- When the review changes after the hand over, the old bundle goes away, also in the import panel. After a run started, it stays.
-- A warning whose question has no place is an open decision. The person leaves it out. A warning can fit alone and not together with another one. The review does not mark it, but the hand over blocks and gives its text.
+- When the review changes after the hand over, the old bundle goes away, also in the import panel. After a run made something, it stays. A run that Assist refused before its first step does not keep it.
+- The review and the hand over show one count of the decisions, `toMake`. An open `number` and an open `endorsement` block the hand over too, and `rules-import.test.tsx` proves it.
+- A warning in a table can be not required, because SchemeServe would also ask it in a table with no row. The review says that the broker can go on with no answer.
+- "Import with no rules" also changes the notes of the review. The documents stay in the bundle.
+- A warning whose question has no place is an open decision. The person leaves it out. A warning can fit alone and not together with another one. Then both have the open reason `together`, and each one names the other. When the person leaves out one of them, both decisions are closed.
 
 **Dependencies:** Tasks 5, 8a, and 10. **Size:** M.
 

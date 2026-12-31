@@ -5,8 +5,8 @@ import { useDocumentsReview } from "../../src/ui/build/useDocumentsReview";
 import type { BoardState } from "./board";
 import { press } from "./steps";
 
-// The review of the documents of a build. No artboard shows it, and no page of the app has it yet. The specification and the build are
-// synthetic (eval/e4).
+// The review of the documents of a build. No artboard shows it. In the app it stands in the build, before the hand over (RulesOpen in
+// rules.ts). The specification and the build are synthetic (eval/e4).
 
 const set = perfectBuild();
 for (const { formName, columns } of set.questionPages.flatMap(({ questions }) => questions)) for (const column of columns) column.key = formName === "Prop" && column.formName === "FP1";
