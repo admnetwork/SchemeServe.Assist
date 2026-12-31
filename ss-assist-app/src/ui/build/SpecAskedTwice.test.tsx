@@ -134,7 +134,7 @@ it("asks again after Run again when the question that stays has a new condition"
 
 it("keeps both for each open pair with one button, and changes no choice of the person", () => {
   const side = (sectionId: string, page: string) => ({ sectionId, page, canKeep: true, waits: [] });
-  const group = (id: string, state: TwiceGroup["state"], kept: string | null = null): TwiceGroup => ({ id, state, kept, differs: false, sides: [side("a", "Barn"), side("b", "Yard")], questions: [{ text: `Text ${id}`, later: null, copies: [] }] });
+  const group = (id: string, state: TwiceGroup["state"], kept: string | null = null): TwiceGroup => ({ id, state, kept, differs: false, sides: [side("a", "Barn"), side("b", "Yard")], questions: [{ text: `Text ${id}`, later: null, copies: [{ sectionId: "a", name: id, text: `Text ${id}`, shows: null, words: null }] }] });
   const onKeep = vi.fn();
   const show = (...groups: TwiceGroup[]) => <SpecAskedTwice groups={groups} sections={[]} off={false} isRead={{ rules: true, rates: true }} onKeep={onKeep} />;
   const { rerender } = render(show(group("1", "open"), group("2", "kept", "a"), group("3", "open")));
@@ -148,4 +148,11 @@ it("keeps both for each open pair with one button, and changes no choice of the 
   fireEvent.click(screen.getAllByRole("button", { name: 'Keep the one on page "Yard"' })[0]!);
   fireEvent.click(button("Yes, change the question"));
   expect(onKeep).toHaveBeenLastCalledWith("1", { keep: "b" });
+});
+
+it("shows the two texts when the words are not the same", () => {
+  const side = (sectionId: string, page: string) => ({ sectionId, page, canKeep: true, waits: [] });
+  const copy = (sectionId: string, text: string) => ({ sectionId, name: text, text, shows: null, words: null });
+  render(<SpecAskedTwice groups={[{ id: "1", state: "open", kept: null, differs: false, sides: [side("a", "Barn"), side("b", "Yard")], questions: [{ text: "Any hay?", later: null, copies: [copy("a", "Any hay?"), copy("b", "Is there hay?")] }] }]} sections={[]} off={false} isRead={{ rules: false, rates: false }} onKeep={vi.fn()} />);
+  expect(list().getByText(/"Any hay\?", "Is there hay\?"\. These two questions have nearly the same words\. Do they ask for the same thing\?/)).toBeTruthy();
 });

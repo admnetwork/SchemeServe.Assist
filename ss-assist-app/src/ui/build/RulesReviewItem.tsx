@@ -5,7 +5,7 @@ import { amountsOf } from "../../domain/build/rules/which-amount";
 import { wordsText, type QuestionTexts } from "../../domain/rules/words";
 import { markedText } from "../ingest/SubmissionSource";
 import { AssistSays } from "../SchemeEditParts";
-import { cellsOf, coveredText, allRowsText, isJoined, isOnlyRows, narrowerTexts, noDateTexts, placeOf, quotedOf, sameRow, titleOf, untestedOf, type Row } from "./rules-review-list";
+import { namedFor, cellsOf, coveredText, allRowsText, isJoined, isOnlyRows, narrowerTexts, noDateTexts, placeOf, quotedOf, sameRow, titleOf, untestedOf, type Row } from "./rules-review-list";
 import { GROUP_TEXT, QUESTION_TEXT } from "./rules-groups-text";
 import { QuestionDraftNote, QuestionForm, type QuestionPlace, type WriteQuestion } from "./RulesQuestionForm";
 import { RULES_TEXT } from "./rules-review-text";
@@ -37,6 +37,8 @@ export type ItemContext = Pick<RulesReview, "accept" | "setAction" | "leaveOut" 
   ask: (row: Row, question: SuggestedText) => void;
   // Adds a question that the person wrote, and reads the texts of the rules again. places has where it can go.
   write: WriteQuestion;
+  // The text of the question of the build that the person named for a text, by the id of the text.
+  named: ReadonlyMap<string, string>;
   places: readonly QuestionPlace[];
   groupOf: ReadonlyMap<string, string>;
   names: QuestionTexts;
@@ -112,6 +114,7 @@ export const RulesReviewItem = memo(
             {isOtherSide && edge !== null ? RULES_TEXT.otherSide(context.names.get(question) ?? question, edge) : edge === null ? RULES_TEXT.doubtful(context.names.get(question) ?? question, number, inText) : RULES_TEXT.edge(context.names.get(question) ?? question, edge)}
           </p>
         ))}
+        {open.includes("untested") && namedFor([row], context.named).map((text) => <Note key={text}>{RULES_TEXT.stillUntested(text)}</Note>)}
         {[...untested].map(([text, about]) => (
           <div key={text}>
             {/* The question above says the same. */}

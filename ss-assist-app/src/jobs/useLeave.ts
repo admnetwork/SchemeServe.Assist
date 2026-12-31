@@ -16,6 +16,8 @@ export function useLeave() {
     return before;
   }, []);
   const stay = useCallback(() => change(undefined)?.onStay?.(), [change]);
+  // Closes the question with no answer.
+  const close = useCallback(() => void change(undefined), [change]);
   const leave = useCallback(() => change(undefined)?.go(), [change]);
   const ask = useCallback(
     (question: LeaveQuestion | undefined, go: () => void, onStay?: () => void) => {
@@ -24,7 +26,7 @@ export function useLeave() {
     },
     [change],
   );
-  return { question: asked?.question, ask, stay, leave };
+  return { question: asked?.question, ask, stay, leave, close };
 }
 
 export type Leaving = ReturnType<typeof useLeave>;

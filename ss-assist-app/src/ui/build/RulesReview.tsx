@@ -3,15 +3,18 @@ import type { FetchLike } from "../../client/auth";
 import { ruleTexts } from "../../domain/build/rules/review-signs";
 import { actsOn } from "../../domain/build/rules/decision-groups";
 import type { SpecSection } from "../../domain/build/spec-sections";
-import { pagesOf, placesOf, type Suggestion } from "../../domain/build/spec-suggest";
+import { nearFinder, pagesOf, placesOf, type NearQuestion, type Suggestion } from "../../domain/build/spec-suggest";
 import { isMultiRow } from "../../domain/question-set/control-types";
 import type { QuestionSet } from "../../domain/question-set/types";
+import { useLeave } from "../../jobs/useLeave";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
+import { LeaveBox } from "../parts/LeaveBox";
 import { plainText } from "../plain-text";
+import { repeatQuestion } from "./repeat-question";
 import { DecisionGroupView, SelectForQuestion } from "./RulesReviewGroups";
 import { besideGroups, entriesIn, groupsSeenNow, needsFact, NO_GROUPS_SEEN, openIn, shownGroups } from "./rules-review-groups";
 import { GROUP_TEXT, QUESTION_TEXT } from "./rules-groups-text";
-import { agreesWith, countsOf, decidedCount, entriesOf, filtered, groupsOf, isBroken, isJoined, isFiltered, isNotRead, KINDS, namesOf, NO_FILTERS, NOT_SEEN, PAGE_ROWS, seenNow, STATE_FILTERS, withMade, type Filters, type GroupId, type ListState, type Made, type Row, type RowKind, type StateFilter } from "./rules-review-list";
+import { untestedOf, agreesWith, countsOf, decidedCount, entriesOf, filtered, groupsOf, isBroken, isJoined, isFiltered, isNotRead, KINDS, namesOf, NO_FILTERS, NOT_SEEN, PAGE_ROWS, seenNow, STATE_FILTERS, withMade, type Filters, type GroupId, type ListState, type Made, type Row, type RowKind, type StateFilter } from "./rules-review-list";
 import { RULES_TEXT } from "./rules-review-text";
 import { RulesReviewCalls } from "./RulesReviewCalls";
 import type { QuestionPlace } from "./RulesQuestionForm";
@@ -109,6 +112,8 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
   };
   // The texts that the person added a question for, or read again. Their new results stay with the decisions.
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
+  // The question of the build that the person named for each text.
+  const [named, setNamed] = useState<ReadonlyMap<string, string>>(new Map());
   const shown = useMemo(() => groupsOf(filtered(single, filters, kept), now, asked), [single, filters, kept, now, asked]);
 
   const root = useRef<HTMLElement>(null);
@@ -185,11 +190,22 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
   const broken = rows.filter((row) => row.state !== "left-out" && isBroken(row, now)).length;
   const notAdded = useMemo(() => suggested.accepted.filter((one) => !suggested.added.some((item) => item.id === one)), [suggested.accepted, suggested.added]);
   const groupOf = useMemo(() => new Map(units.map(({ unit, groupId }) => [unit.id, groupId])), [units]);
-  const { accept, setAction, leaveOut, setBack, setLevel: setLevels, setMeasuredAt, setAmount, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, addQuestion, writeQuestion, setAnswer, titles } = review;
+  const { accept, setAction, leaveOut, setBack, setLevel: setLevels, setMeasuredAt, setAmount, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, addQuestion, askWithBuilt, writeQuestion, setAnswer, titles } = review;
   const { runAgain } = match;
   const suggestions = useMemo(() => suggestedTexts(suggested.suggestions, sections), [suggested.suggestions, sections]);
+  const leaving = useLeave();
+  const { ask } = leaving;
+  // The question of the build that a new question can repeat. An accepted suggestion is in the build, so the person chose before.
+  const near = useMemo(() => nearFinder(set), [set]);
+  const nearOf = useCallback(
+    (questionId: string) => {
+      const own = suggested.accepted.includes(questionId) ? undefined : suggested.suggestions.find((one) => one.id === questionId);
+      return own === undefined ? null : near(own);
+    },
+    [near, suggested.accepted, suggested.suggestions],
+  );
   // Reads the texts of the rules again with the question. The focus goes to the new result of the first text.
-  const askFor = useCallback(
+  const readWith = useCallback(
     (own: readonly Row[], question: SuggestedText, action: () => void, groupId?: string) => {
       const unitIds = [...new Set(own.flatMap((row) => row.unitIds))];
       run(
@@ -198,6 +214,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
         () => {
           askedLast.current = unitIds;
           setAsked((old) => new Set([...old, ...unitIds]));
+          setNamed((old) => new Map([...old].filter(([unitId]) => !unitIds.includes(unitId))));
           action();
         },
         groupId,
@@ -206,6 +223,30 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
     },
     [run],
   );
+  // The same with a question of the build. The next result can still say that it does not give the fact, and the rule then stays open.
+  const readWithBuilt = useCallback(
+    (own: readonly Row[], { name, text }: NearQuestion, groupId?: string) => {
+      const unitIds = [...new Set(own.flatMap((row) => row.unitIds))];
+      run(
+        own[0],
+        unitIds.length === 1 ? RULES_TEXT.done.question(text) : RULES_TEXT.done.questions(text, unitIds.length),
+        () => {
+          askedLast.current = unitIds;
+          setAsked((old) => new Set([...old, ...unitIds]));
+          setNamed((old) => new Map([...old, ...unitIds.map((unitId) => [unitId, text] as const)]));
+          askWithBuilt(own.map((row) => row.id), name);
+        },
+        groupId,
+      );
+    },
+    [run, askWithBuilt],
+  );
+  const askFirst = useCallback(
+    (own: readonly Row[], found: NearQuestion | null, text: string, add: () => void, groupId?: string) =>
+      ask(repeatQuestion(found?.text, text, [...new Set(own.flatMap((row) => [...untestedOf(row).keys()]))]), add, found === null ? undefined : () => readWithBuilt(own, found, groupId)),
+    [ask, readWithBuilt],
+  );
+  const askFor = useCallback<typeof readWith>((own, question, action, groupId) => askFirst(own, nearOf(question.id), question.text, () => readWith(own, question, action, groupId), groupId), [askFirst, nearOf, readWith]);
   const places = useMemo(
     (): QuestionPlace[] => pagesOf(set).flatMap(({ id: page, title, questions }) => [
       { value: `page:${page}`, text: QUESTION_TEXT.page(title || page), page, table: null },
@@ -272,12 +313,16 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
           runAgain(groupId);
         }),
       ask: (row, question) => askFor([row], question, () => addQuestion(row.id, question.id)),
-      write: (own, question) => {
-        const result = writeQuestion(own.map((row) => row.id), question);
-        if ("why" in result) return result;
-        askFor(own, { id: result.id, text: question.question.trim(), rules: [] }, () => undefined);
-        return null;
+      write: (own, question, onEnd) => {
+        const text = question.question.trim();
+        askFirst(own, near({ text, table: question.table, options: question.options }), text, () => {
+          const result = writeQuestion(own.map((row) => row.id), question);
+          if ("why" in result) return onEnd(result);
+          readWith(own, { id: result.id, text, rules: [] }, () => undefined);
+          onEnd(null);
+        });
       },
+      named,
       questionDrafts,
       setQuestionDraft,
       askFacts: factsFailed ? (row, groupId) => run(row, GROUP_TEXT.askedFactsAgain, askFactsAgain, groupId) : undefined,
@@ -292,7 +337,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
       canAsk: isReady,
       canRead: isReady && !running,
     }),
-    [make, accept, setAction, leaveOut, setBack, setLevels, setMeasuredAt, setAmount, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, run, runAgain, addQuestion, writeQuestion, askFor, questionDrafts, setQuestionDraft, factsFailed, askFactsAgain, places, setAnswer, groupOf, names, pages, insurers, titles, suggestions, notAdded, isReady, running],
+    [make, accept, setAction, leaveOut, setBack, setLevels, setMeasuredAt, setAmount, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, run, runAgain, addQuestion, writeQuestion, askFor, askFirst, near, readWith, named, questionDrafts, setQuestionDraft, factsFailed, askFactsAgain, places, setAnswer, groupOf, names, pages, insurers, titles, suggestions, notAdded, isReady, running],
   );
   const goToFirst = () => {
     const next: Filters = { ...NO_FILTERS, state: "decision" };
@@ -461,6 +506,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
         </>
       )}
       <NoRuleLists review={review} />
+      <LeaveBox leaving={leaving} isEscapeClose />
     </section>
   );
 }

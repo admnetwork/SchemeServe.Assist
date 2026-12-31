@@ -12,16 +12,18 @@ type Props = {
   opener?: RefObject<HTMLElement | null>;
   // Runs when that control is gone, so that the focus does not go to the page.
   onNoOpener?: () => void;
+  // The answer "stay" does something, so the Escape key only closes the question.
+  isEscapeClose?: boolean;
   // The open modal dialog that asks. The browser makes the rest of the page inert, so the question must be inside the dialog.
   within?: RefObject<HTMLElement | null>;
 };
 
-export function LeaveBox({ leaving, within, ...rest }: Props) {
-  const { question, stay, leave } = leaving;
-  return question === undefined ? null : createPortal(<Box question={question} onStay={stay} onLeave={leave} {...rest} />, within?.current ?? document.body);
+export function LeaveBox({ leaving, within, isEscapeClose = false, ...rest }: Props) {
+  const { question, stay, leave, close } = leaving;
+  return question === undefined ? null : createPortal(<Box question={question} onStay={stay} onEscape={isEscapeClose ? close : stay} onLeave={leave} {...rest} />, within?.current ?? document.body);
 }
 
-function Box({ question, onStay, onLeave, opener, onNoOpener }: Omit<Props, "leaving" | "within"> & { question: LeaveQuestion; onStay: () => void; onLeave: () => void }) {
+function Box({ question, onStay, onEscape, onLeave, opener, onNoOpener }: Omit<Props, "leaving" | "within" | "isEscapeClose"> & { question: LeaveQuestion; onStay: () => void; onEscape: () => void; onLeave: () => void }) {
   const layer = useRef<HTMLDivElement>(null);
   const first = useRef<HTMLButtonElement>(null);
   const last = useRef<HTMLButtonElement>(null);
@@ -33,8 +35,8 @@ function Box({ question, onStay, onLeave, opener, onNoOpener }: Omit<Props, "lea
     release.current();
     action();
   };
-  const now = useRef({ stay: answer(onStay), onNoOpener });
-  now.current = { stay: answer(onStay), onNoOpener };
+  const now = useRef({ escape: answer(onEscape), onNoOpener });
+  now.current = { escape: answer(onEscape), onNoOpener };
 
   useLayoutEffect(() => {
     const pressed = opener?.current ?? document.activeElement;
@@ -56,7 +58,7 @@ function Box({ question, onStay, onLeave, opener, onNoOpener }: Omit<Props, "lea
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
-        now.current.stay();
+        now.current.escape();
       } else if (event.key === "Tab") {
         event.preventDefault();
         (document.activeElement === first.current ? last : first).current?.focus();
