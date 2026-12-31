@@ -86,9 +86,9 @@ export const RulesReviewItem = memo(
         {row.can.action && open.includes("untested") && !testsAll(row) && <Note>{RULES_TEXT.declineTooMany}</Note>}
         {row.isDefault && <Note>{GROUP_TEXT.isDefault}</Note>}
         {allRowsText(row) !== null && <p className="rule-question">{allRowsText(row)}</p>}
-        {row.doubtful.map(({ question, number, inText, edge }) => (
+        {row.doubtful.map(({ question, number, inText, edge, isOtherSide }) => (
           <p key={`${question} ${number}`} className="rule-question">
-            {edge === null ? RULES_TEXT.doubtful(context.names.get(question) ?? question, number, inText) : RULES_TEXT.edge(context.names.get(question) ?? question, edge)}
+            {isOtherSide && edge !== null ? RULES_TEXT.otherSide(context.names.get(question) ?? question, edge) : edge === null ? RULES_TEXT.doubtful(context.names.get(question) ?? question, number, inText) : RULES_TEXT.edge(context.names.get(question) ?? question, edge)}
           </p>
         ))}
         {[...untested].map(([text, about]) => (

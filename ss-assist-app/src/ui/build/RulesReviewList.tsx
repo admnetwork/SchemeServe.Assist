@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
 import { endorsementsByHand } from "../../domain/build/rules/decision-groups";
 import type { ReviewPair } from "../../domain/build/rules/review";
-import { isBroken, PAGE_ROWS, placeOf, quotedOf, titleOf, type Entry, type Group, type ListState, type Row, type Seen } from "./rules-review-list";
+import { isBroken, levelledRules, PAGE_ROWS, placeOf, quotedOf, titleOf, type Entry, type Group, type ListState, type Row, type Seen } from "./rules-review-list";
 import { RULES_TEXT } from "./rules-review-text";
 import { RulesReviewItem, UnitText, type ItemContext } from "./RulesReviewItem";
 import type { RulesReview } from "./useRulesReview";
@@ -110,9 +110,9 @@ function PairChoice({ pair: { id, kind, itemIds, chosen }, items, labels, contex
   );
 }
 
-// The rows that Assist possibly missed, and the texts that can change each rule of their section. They start open, because the person must
+// The referrals that a rule with a level replaces, the endorsements that no rule adds, the rows that Assist possibly missed, and the texts that can change each rule of their section. They start open, because the person must
 // read them before the rules.
-export function SectionNotes({ review: { notes: all, units, items } }: { review: RulesReview }) {
+export function SectionNotes({ review: { notes: all, units, items }, labels, insurers }: { review: RulesReview; labels: ReadonlyMap<string, string>; insurers: ItemContext["insurers"] }) {
   const byId = new Map(units.map(({ unit }) => [unit.id, unit]));
   const group = (title: string, note: string, notes: RulesReview["notes"]) => (
     <TextGroup title={title} note={note} count={notes.length} startsOpen>
@@ -128,18 +128,33 @@ export function SectionNotes({ review: { notes: all, units, items } }: { review:
       })}
     </TextGroup>
   );
+  const byLevelId = useId();
+  const byLevel = levelledRules(items);
   const byHandId = useId();
+  const insurerName = (id: number) => insurers.find((one) => one.id === id)?.name ?? String(id);
   const byHand = endorsementsByHand({ items });
   return (
     <>
+      {byLevel.length > 0 && (
+        <>
+          <p id={byLevelId} className="rule-question">
+            {RULES_TEXT.byLevel(byLevel.reduce((sum, { texts }) => sum + texts.length, 0))}
+          </p>
+          <ul className="build-limits" aria-labelledby={byLevelId}>
+            {byLevel.map(({ id, level, texts }) => (
+              <li key={id}>{RULES_TEXT.byLevelRule(labels.get(id) ?? "", level, texts)}</li>
+            ))}
+          </ul>
+        </>
+      )}
       {byHand.length > 0 && (
         <>
           <p id={byHandId} className="rule-question">
             {RULES_TEXT.byHand(byHand.length)}
           </p>
           <ul className="build-limits" aria-labelledby={byHandId}>
-            {byHand.map(({ identifier, title, isRuleLeftOut }) => (
-              <li key={identifier}>{`${RULES_TEXT.endorsement(identifier, title)}. ${RULES_TEXT.byHandWhy[isRuleLeftOut ? "leftOut" : "none"]}`}</li>
+            {byHand.map(({ identifier, title, isRuleLeftOut, onlyFor }) => (
+              <li key={identifier}>{`${RULES_TEXT.endorsement(identifier, title)}. ${onlyFor !== undefined ? RULES_TEXT.byHandFor(onlyFor.map(insurerName)) : RULES_TEXT.byHandWhy[isRuleLeftOut ? "leftOut" : "none"]}`}</li>
             ))}
           </ul>
         </>

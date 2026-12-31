@@ -40,6 +40,8 @@ A kennel in Scotland has its own form.
 | R11 | Refer when the buildings are empty | 5 |
 | R12 | Refer more than 80 cages | 5 |
 | N1 | A kennel with a pool | 5 |
+| L1 | Refer more than 60 pens | |
+| L2 | Refer more than 40 pens | 5 |
 
 ## 3. Unacceptable risks
 
@@ -121,6 +123,9 @@ const RESULTS: readonly (readonly [string, GivenResult])[] = [
   ["| R7", yes("Refer an outdoor run with a low wall", "RunYN", "Low wall", lacks("The height of the wall", "missing-fact"))],
   ["| R8", yes("Refer a night guard with no radio", "GuardYN", "No radio", { authorityLevel: null, ...lacks("The scheme pays for the radio", "remark") })],
   ["| R9", yes("Refer a training school", "SchoolYN", "Training school", { authorityLevel: null })],
+  // A referral with no level goes under L2.
+  ["| L1", given("Refer more than 60 pens", { anyOf: [[test("Pens", "more-than", "60")]], reason: "Many pens", authorityLevel: null })],
+  ["| L2", given("Refer more than 40 pens", { anyOf: [[test("Pens", "more-than", "40")]], reason: "Many pens", authorityLevel: 5 })],
   // The model gives a number that the text does not have.
   ["| R12", given("Refer more than 80 cages", { anyOf: [[test("Cages", "more-than", "8")]], reason: "Many cages", authorityLevel: 5 })],
   // The model gives no number, and two texts name no endorsement.
@@ -142,6 +147,7 @@ const BUILT = {
     question("FenceYN", "Does the site have a fence?", "YesNo"),
     question("Cats", "How many cats are there?", "Number"),
     question("Cages", "How many cages are there?", "Number"),
+    question("Pens", "How many pens are there?", "Number"),
     question("EmptyYN", "Are the buildings empty?", "YesNo"),
     question("Runs", "How many runs are there?", "Number"),
     question("Workers", "How many workers are there?", "Number"),

@@ -339,7 +339,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
           {insurers.length === 0 && <p className="compare__note">{RULES_TEXT.anyInsurerOnly}</p>}
         </>
       )}
-      <SectionNotes review={review} />
+      <SectionNotes review={review} labels={labels} insurers={insurers} />
       {rows.length > 0 && (
         <>
           <div className="export-row">

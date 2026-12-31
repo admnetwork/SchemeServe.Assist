@@ -109,6 +109,7 @@ export const RULES_TEXT = {
   // The number of the model, and the numbers of the text.
   doubtful: (question: string, number: string, inText: readonly string[]) => `The rule has the number ${number} for “${question}”. The text does not have this number. It has ${inText.length < 2 ? inText.join("") : `${inText.slice(0, -1).join(", ")} and ${inText.at(-1)}`}.`,
   // Code adds the text about the effect, and this question goes with it.
+  otherSide: (question: string, words: string) => `The rule for “${question}” is on the wrong side of the limit. The text says “${words}”.`,
   edge: (question: string, words: string) => `The limit of the rule for “${question}” is wrong by one. The text says “${words}”.`,
   aboveList: (words: string) => `Above the list: “${words}”`,
   rowsOrAll: "Is this text about one row of the table, or about all the rows together? For all the rows together, this rule applies to too many cases.",
@@ -237,7 +238,11 @@ export const RULES_TEXT = {
 
   notes: "Notes for a full section",
   notesNote: "The model found no rule in these texts, but they can change each rule of their section. Read them before you decide. Assist does not add them to a rule.",
-  byHand: (count: number) => `No rule adds ${count === 1 ? "this endorsement. An underwriter must add it by hand" : "these endorsements. An underwriter must add each one by hand"}.`,
+  // The referrals with no level that make no rule of their own.
+  byLevel: (count: number) => (count === 1 ? "1 referral has no authority level. A rule with a level already refers its cases." : `${count} referrals have no authority level. A rule with a level already refers their cases.`),
+  byLevelRule: (rule: string, level: number, texts: readonly string[]) => `${rule}. Authority level ${level}. Its ${texts.length === 1 ? "text" : "texts"} with no level: ${texts.map((text) => `“${text}”`).join(", ")}.`,
+  byHand: (count: number) => `An underwriter must add ${count === 1 ? "this endorsement" : `these ${count} endorsements`} by hand.`,
+  byHandFor: (insurers: readonly string[]) => `Its rule adds it only for ${insurers.join(" and ")}. Add it by hand for each other insurer.`,
   byHandWhy: { leftOut: "You left out its rule.", none: "The specification gives no rule for it that Assist can build." },
   missedRows: "Rows with no rule in a table of referrals or declines",
   missedRowsNote: "The model found no rule in these rows, but each row of such a table is normally a rule. Read each row. If it has a rule, add the rule in SchemeServe after the import.",

@@ -174,6 +174,11 @@ it("asks when the limit of a rule is wrong by one, with the words of the text", 
   expect(row(/^Refers when .*The Dogs/).getByText("The limit of the rule for “The Dogs” is wrong by one. The text says “over twenty”.")).toBeTruthy();
 });
 
+it("asks when a rule is on the wrong side of the limit", async () => {
+  await open(listSpec("Decline over 20 dogs"), { "- Decline": [dogs("Decline over 20 dogs", { kind: "decline", authorityLevel: null }, test("Dogs", "at-most", "20"))] });
+  expect(row(/^Declines when .*The Dogs/).getByText("The rule for “The Dogs” is on the wrong side of the limit. The text says “over 20”.")).toBeTruthy();
+});
+
 it("asks if a decline is about one row or about all rows, and says it one time", async () => {
   await open(listSpec("Decline a site with neither heat nor a roof"), { "- Decline": [decline("Decline a site with neither heat nor a roof", "Kennels_HeatedYN")] });
   const rule = /^Declines when .*, in one or more rows/;

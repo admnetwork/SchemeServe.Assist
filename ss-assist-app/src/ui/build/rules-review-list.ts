@@ -137,10 +137,25 @@ export function untestedOf({ sources, question }: Row): Map<string, string> {
   }));
 }
 
-// What the person must read at a covered text: it names no endorsement, or it is a narrower rule. The conditions can be narrower too.
-export function coveredText({ rule }: Row, { id, isUnnamed }: ReviewSource): string {
+const isByLevel = ({ rule, state }: Row, { id }: ReviewSource): boolean => {
   const result = rule?.covers.find((cover) => cover.id === id)?.result;
-  if (!isUnnamed) return result?.kind === "refer" && result.authorityLevel === null && (rule?.levels.length ?? 0) > 0 ? RULES_TEXT.coveredByLevel : RULES_TEXT.covered;
+  return state !== "left-out" && result?.kind === "refer" && result.authorityLevel === null && (rule?.levels.length ?? 0) > 0;
+};
+
+// The rules with a level that already refer the cases of referrals with no level, with the words of these referrals.
+export function levelledRules(rows: readonly Row[]): { id: string; level: number; texts: string[] }[] {
+  return rows.flatMap((row) => {
+    const texts = row.sources.filter((source) => isByLevel(row, source)).map(({ quote, unit }) => short(plainWords(quote === null ? unit.text : unit.text.slice(quote.start, quote.end))));
+    const level = row.rule?.levels[0];
+    return texts.length === 0 || level === undefined ? [] : [{ id: row.id, level: row.rule?.result.authorityLevel ?? level, texts }];
+  });
+}
+
+// What the person must read at a covered text: it names no endorsement, or it is a narrower rule. The conditions can be narrower too.
+export function coveredText(row: Row, source: ReviewSource): string {
+  const [{ rule }, { id, isUnnamed }] = [row, source];
+  const result = rule?.covers.find((cover) => cover.id === id)?.result;
+  if (!isUnnamed) return isByLevel(row, source) ? RULES_TEXT.coveredByLevel : RULES_TEXT.covered;
   const own = result?.rules;
   return JSON.stringify(own) === JSON.stringify(rule?.result.rules) ? RULES_TEXT.unnamed : RULES_TEXT.unnamedInside;
 }
