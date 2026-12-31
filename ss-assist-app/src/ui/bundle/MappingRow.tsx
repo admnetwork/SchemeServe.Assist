@@ -31,6 +31,8 @@ type MappingRowProps = {
   importMapKeys: ReadonlySet<string> | undefined;
   // True when the line around the item gives the reason one time for all its items.
   hidesReason: boolean;
+  // True when a search in the line around the item does not find it.
+  isHidden?: boolean;
   onChoose: OnChoose;
 };
 
@@ -38,6 +40,8 @@ type MappingRowProps = {
 export function candidateText(idKind: ReviewedMapping["idKind"], item: TargetItem, environment: EnvironmentName): string {
   return idKind === "condition-type" || idKind === "action-type" ? `Confirm the same id (${environment} ${item.id})` : `Use ${itemName(idKind, item)} (${environment} ${item.id})`;
 }
+
+export const pickList = (items: readonly TargetItem[]): PickList => ({ items, options: items.map(({ id, name }) => ({ value: String(id), label: `${name} (${id})` })) });
 
 // Every unit that uses the item: the count by kind, and each unit behind it (Nic, 2026-11-29).
 function Uses({ mapping }: { mapping: ReviewedMapping }) {
@@ -162,6 +166,12 @@ function optionsOf(mapping: ReviewedMapping, candidates: readonly TargetItem[], 
   }
   if (isList && canPick) options.push({ value: "pick", label: `Pick another ${idKind}` });
   return options;
+}
+
+// The choices beside a block in the proposal, without the candidates. A create that the person chose already does not show
+// again, because a second press would drop the fields that the person changed.
+export function targetOptions(mapping: ReviewedMapping, environment: EnvironmentName, canPick: boolean): { value: string; label: string; choice?: MappingChoice }[] {
+  return optionsOf(mapping, [], environment, canPick).filter(({ value }) => value !== "keep" && !(value !== "pick" && mapping.choice?.kind === "create"));
 }
 
 function valueOf({ choice, byName, referenceOnly }: ReviewedMapping, options: readonly Option[]): string | undefined {
@@ -301,7 +311,7 @@ function textsOf(mapping: ReviewedMapping, environment: EnvironmentName, inMap: 
   return texts;
 }
 
-function Row({ mapping, environment, sourceEnvironment, insurers, lookups, templates, mappedTemplate, importMapKeys, hidesReason, onChoose }: MappingRowProps) {
+function Row({ mapping, environment, sourceEnvironment, insurers, lookups, templates, mappedTemplate, importMapKeys, hidesReason, isHidden = false, onChoose }: MappingRowProps) {
   const bodyId = useId();
   const needsPerson = isOpen(mapping);
   const [shown, setShown] = useState(needsPerson);
@@ -341,7 +351,7 @@ function Row({ mapping, environment, sourceEnvironment, insurers, lookups, templ
   const hasBody = hasChoices || texts.length > 0 || mapping.uses.length > 0;
   const word = hasChoices ? "Change" : "More";
   return (
-    <li ref={item} className={`map-row map-row--${state}`} aria-label={label} data-map-key={mapping.key} tabIndex={-1}>
+    <li ref={item} hidden={isHidden} className={`map-row map-row--${state}`} aria-label={label} data-map-key={mapping.key} tabIndex={-1}>
       <div className="map-row__head">
         <StateMark state={state} />
         <span className="map-row__name">{count !== undefined ? label : name || label}</span>

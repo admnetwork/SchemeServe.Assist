@@ -8,7 +8,7 @@ import { showBoard } from "../../test/designs/page";
 
 vi.mock("../client/retry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../client/retry")>();
-  return { ...actual, pacedReads: (api: Parameters<typeof actual.pacedReads>[0]) => actual.pacedReads(api, { pauseMs: 0 }) };
+  return { ...actual, READ_PAUSE_MS: 0, pacedReads: (api: Parameters<typeof actual.pacedReads>[0]) => actual.pacedReads(api, { pauseMs: 0 }) };
 });
 
 let close: (() => void) | undefined;
@@ -23,10 +23,11 @@ afterEach(() => {
 // the other one. Each step waits for its result, so the longer board then checks both.
 function opensOnTheWayTo(id: string, other: string): boolean {
   const [a, b] = [BOARDS[id], BOARDS[other]];
-  return a.environment === b.environment && a.answers === b.answers && a.steps.every((step, index) => step === b.steps[index]);
+  return a.environment === b.environment && a.answers === b.answers && a.target === b.target && a.steps.every((step, index) => step === b.steps[index]);
 }
 
-const ALL = Object.keys(BOARDS);
+// A run of the large bundle is too slow for jsdom. `pnpm designs` opens these boards, with the same checks.
+const ALL = Object.keys(BOARDS).filter((id) => !BOARDS[id].isLargeRun);
 const LONGEST = ALL.filter((id, index) => !ALL.some((other, at) => other !== id && opensOnTheWayTo(id, other) && (at < index || !opensOnTheWayTo(other, id))));
 
 describe("The states of the design pictures", () => {

@@ -1,8 +1,9 @@
 import type { ImportMap } from "../../domain/bundle/import-map";
 import type { ImportPlan } from "../../domain/bundle/import-plan";
 import type { ConfirmRun } from "../useConfirm";
-import { STEP_STATE_TEXT } from "../step-state";
 import { plural } from "../text";
+import { resultStep, type RunStep } from "./run-progress";
+import { runStateText } from "./words";
 
 // The result of an import run as a markdown file, slice 7 Task 10 (review R2). The person can keep it with the import
 // map. It holds the step titles, the states, the fixed messages of the steps, the read-back counts, and the ids and
@@ -13,11 +14,12 @@ function cell(text: string): string {
   return text.replace(/\|/g, "\\|").replace(/\r?\n/g, " ");
 }
 
-export function importResultMarkdown(plan: ImportPlan, run: ConfirmRun, map: ImportMap | undefined): string {
+export function importResultMarkdown(plan: ImportPlan, run: ConfirmRun, map: ImportMap | undefined, steps?: readonly RunStep[]): string {
   const lines: string[] = [`# Import result: ${plan.schemeName} to ${plan.environment}`, "", `Bundle ${plan.bundleId}.`, "", "## Steps", "", "| Step | Title | State | Message |", "|---|---|---|---|"];
   for (const step of run.result.steps) {
     const title = plan.steps.find((item) => item.n === step.n)?.title ?? `Step ${step.n}`;
-    lines.push(`| ${step.n} | ${cell(title)} | ${STEP_STATE_TEXT[step.state]} | ${cell(step.message ?? "")} |`);
+    const { state, count } = resultStep(step, steps);
+    lines.push(`| ${step.n} | ${cell(title)} | ${runStateText(state)}${count === undefined ? "" : ` (${count} posted)`} | ${cell(step.message ?? "")} |`);
   }
   const differ = run.result.readBack.filter(({ matches }) => !matches);
   lines.push("", "## Read-back", "", `${plural(run.result.readBack.length, "value", "values")} read back, ${differ.length} differ from the bundle.`);

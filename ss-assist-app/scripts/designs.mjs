@@ -24,8 +24,8 @@ const BASE = "/apps/assist/";
 const HANDOFF_ORIGIN = "http://handoff.invalid";
 // The only host that the browser can reach. A host below localhost is a secure context, which the hashes of a bundle need.
 const APP_HOST = "assist-designs.localhost";
-// The time for the page of one board.
-const LIMIT_MS = 60_000;
+// The time for the page of one board. The board of a later batch does a whole import first.
+const LIMIT_MS = 120_000;
 // Boards at the same time.
 const AT_ONCE = 4;
 // The largest height of a Chromium picture is 16,384 pixels.
@@ -128,11 +128,11 @@ async function startVite() {
     server: { host: "127.0.0.1", port: await freePort(), strictPort: true, hmr: false, watch: null },
     plugins: [
       {
-        // The page reads with no pause, as the tests of the whole page do.
+        // The page reads and writes with no pause, as the tests of the whole page do.
         name: "assist-designs-no-read-pause",
         transform(code, id) {
           if (!id.split("?")[0].endsWith("/src/client/retry.ts")) return undefined;
-          const text = code.replace(/pauseMs = READ_PAUSE_MS/, "pauseMs = 0");
+          const text = code.replace(/READ_PAUSE_MS = (?:1000|1e3)/, "READ_PAUSE_MS = 0");
           if (text === code) throw new Error("scripts/designs.mjs did not find the read pause in src/client/retry.ts.");
           return { code: text, map: null };
         },
@@ -146,7 +146,9 @@ async function startVite() {
 // The page scrolls each panel. So make the window as high as the longest panel, and the picture shows the full panel.
 async function growToContent(page, width, height) {
   let now = height;
-  for (let turn = 0; turn < 4 && now < MAX_HEIGHT; turn += 1) {
+  for (let turn = 0; turn < 8 && now < MAX_HEIGHT; turn += 1) {
+    // The page sets the height of a panel after the window changes. A measure before that finds nothing hidden.
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     const hidden = await page.evaluate(() => Math.max(...[document.scrollingElement, ...document.querySelectorAll(".panel__scroll, .panel__body")].map((box) => box.scrollHeight - box.clientHeight)));
     if (hidden <= 0) return now;
     now = Math.min(MAX_HEIGHT, now + hidden);

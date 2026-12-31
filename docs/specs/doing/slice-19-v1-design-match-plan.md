@@ -30,7 +30,7 @@ Add `pnpm designs`. It opens an artboard and the V1 panel with a synthetic state
 - [x] It runs offline, uses synthetic data only, and needs less than one minute for ten artboards.
 - [x] Git ignores the pictures, and the build does not contain the script or the states.
 
-Status: done on `feat/slice-19` on 2026-12-30. It is not on `main` yet.
+Status: done on 2026-12-30, and on `main`.
 
 **Dependencies:** none. **Size:** M.
 
@@ -66,7 +66,7 @@ Add `src/jobs/`, the test for its imports, and `src/jobs/off.ts`. Move the rules
 - [x] The test has the list of panels that are not split yet.
 - [x] Each reason for "off" is the same as before, with a test for each one.
 
-Status: done on `feat/slice-19` on 2026-12-30. It is not on `main` yet.
+Status: done on 2026-12-30, and on `main`.
 
 **Dependencies:** none. **Size:** M.
 
@@ -81,7 +81,7 @@ Move `useExport` and the choices of `ExportPanel.tsx` to `src/jobs/export/`: the
 - [x] The export is no longer on the list of panels that are not split.
 - [x] The endorsement export goes to `src/jobs/export/` too.
 
-Status: done on `feat/slice-19` on 2026-12-30. It is not on `main` yet.
+Status: done on 2026-12-30, and on `main`.
 
 **Dependencies:** Task 4. **Size:** M.
 
@@ -105,7 +105,7 @@ Move the load, the target, the mappings, the choices, the edits, and the run of 
 - [x] The choices and the edits stay as before when the person closes and opens the panel.
 - [x] The existing import tests pass with the same checks.
 
-Status: done on `feat/slice-19` on 2026-12-30. It is not on `main` yet.
+Status: done on 2026-12-30, and on `main`.
 
 **Dependencies:** Task 4. **Size:** L.
 
@@ -120,7 +120,7 @@ One small question opens when a click leaves work that the person did not finish
 - [x] A run in progress keeps its present rule: the buttons that leave are off.
 - [x] One part gives the question for every panel, and V2 can use the same answer.
 
-Status: done on `feat/slice-19` on 2026-12-30. It is not on `main` yet. `src/jobs/leave.ts` decides and gives the words. `src/ui/parts/LeaveBox.tsx` is the box of V1.
+Status: done on 2026-12-30, and on `main`. `src/jobs/leave.ts` decides and gives the words. `src/ui/parts/LeaveBox.tsx` is the box of V1.
 
 Nic made the rule narrower on 2026-12-30. Assist asks only when the work takes more than a few seconds to do again, or when the person typed it. So these five cases do not ask:
 
@@ -130,10 +130,10 @@ Nic made the rule narrower on 2026-12-30. Assist asks only when the work takes m
 - An export with changed choices.
 - A file that the person added and did not use. Typed text still asks.
 
-Two small points stay open for Task 9:
+Task 9 closed two small points:
 
-- A second map after a run hides the result. A load of another bundle then drops rating files that the person did not download, and no question opens.
-- After a refused run, the question says that the run summary goes, but there is no summary.
+- A second map after a run hides the result. A load of another bundle then names the rating files that the person did not download. It asks one time for each set of files.
+- After a refused run, the question does not name a run summary, because there is none.
 
 **Dependencies:** Task 3, Task 7. **Size:** M.
 
@@ -144,7 +144,7 @@ Match the drop, the summary, and the mapping review to `E07` to `E11`.
 - [ ] The pictures of `E07` to `E11` and `E18b` agree with the marked list.
 - [x] The count of open choices goes to each open choice, when Nic marks that row "fix".
 
-**State, 2026-12-30:** joined on `feat/slice-19`, and not on `main` yet. A separate review found faults in the folds and the short lines, and the branch has the fixes. A bundle with 330 mappings made a picture of 12,413 px before and makes one of 2,000 px now. A choice in it takes about 10 ms of script, and took about 236 ms before. The first box stays open until Nic looks at the pictures.
+**State, 2026-12-30:** on `main`. A separate review found faults in the folds and the short lines, and the branch has the fixes. A bundle with 330 mappings made a picture of 12,413 px before and makes one of 2,000 px now. A choice in it takes about 10 ms of script, and took about 236 ms before. The first box stays open until Nic looks at the pictures.
 
 **Dependencies:** Task 3, Task 7. **Size:** M.
 
@@ -153,8 +153,10 @@ Match the drop, the summary, and the mapping review to `E07` to `E11`.
 Match the proposal, the progress, and the result to `E12` to `E16`.
 
 - [ ] The pictures of `E12` to `E16` and `E19b` agree with the marked list.
-- [ ] The run shows each step and what is complete.
+- [x] The run shows each step and what is complete.
 - [ ] Nic imports one bundle on dev.
+
+**State, 2026-12-30:** built on `feat/s19-import-result`, with tests. The proposal has the parts Action, Change, and Result. One box names what blocks the import, with the choices of each item. The state, the count, and the percentage of a run come from the results of the steps (`src/jobs/import/run-progress.ts`). The result keeps the step names of its own run when a later batch gives another proposal. P20 stays open, because it changes a write path. The first box stays open until Nic looks at the pictures.
 
 **Dependencies:** Task 8. **Size:** M.
 
@@ -167,13 +169,13 @@ Nic asked for this on 2026-12-30. The experiment had it (`public/doc.js` and `Do
 Make one shared viewer. It opens a Markdown file that Assist made or read. It has two tabs, `Formatted` and `Source`. Use the safe renderer of the chat. Do not add a dependency.
 
 - [x] `View summary` on the finished export opens `summary.md`. The download does not change.
-- [x] Each Markdown file that Assist makes has `View` beside its download. Task 9 adds the import result.
+- [x] Each Markdown file that Assist makes has `View` beside its download. Task 9 added the import result.
 - [x] A Markdown file that the person loads also has `View`.
 - [x] Raw HTML, an image, and a link show as plain text. The viewer makes no request.
 - [x] `Source` shows the exact text of the download. A long text shows its first part, and the viewer says so.
 - [x] The viewer stores nothing. It has the Clarity mask. `Escape` closes it, and the focus goes back to its button.
 
-**State, 2026-12-30:** built on `feat/s19-markdown-view`, with tests for each box. The import result has no `View` until Task 9. In a table cell of a file, `<br>` shows as a line end, because the build specification of Assist uses it. All other HTML shows as plain text.
+**State, 2026-12-30:** built on `feat/s19-markdown-view`, with tests for each box. Task 9 added `View result` to the import. In a table cell of a file, `<br>` shows as a line end, because the build specification of Assist uses it. All other HTML shows as plain text.
 
 **Dependencies:** Task 6. **Size:** M.
 
@@ -217,9 +219,9 @@ Assist makes and loads no QSD or HTML file today. It lists the names of the docu
 
 #### Task 10: List the differences of the submission and the quote
 
-Nic records parts 2 and 14 of the checklist. Add the rows to `design/DIFFERENCES.md`.
+Nic makes no new recording (Nic, 2026-12-30). Use the two submission recordings of 2026-12-30, from 21:54 and 22:50 UTC. They stop before a quote, so use pictures with made-up data for the quote. Add the rows to `design/DIFFERENCES.md`.
 
-- [ ] Each of `S01` to `S15b`, `A06`, and `A07` has a check.
+- [x] Each of `S01` to `S15b`, `A06`, and `A07` has a check.
 - [ ] Nic marks each row.
 
 **Dependencies:** Task 1. **Size:** S.
@@ -254,7 +256,7 @@ Match these views to `S06` to `S11`, `A06`, and `A07`.
 
 #### Task 14: List the differences of the build
 
-Nic records parts 1, 11, and 13 of the checklist. Mark each row for V1 or for V2.
+Nic makes no new recording (Nic, 2026-12-30). Use pictures with made-up data beside the artboards. Mark each row for V1 or for V2.
 
 - [ ] The list says which parts of the build have no artboard.
 - [ ] Nic marks each row.
@@ -287,7 +289,7 @@ Make only the fixes that Nic marks for V1.
 
 #### Task 17: Add the checklist parts for rules, cases, and scheme edit
 
-The checklist on Sch-9288 has no part for these panels. Add parts 16 to 18, each with a few steps. Nic records them, and the rows go in `design/DIFFERENCES.md`.
+The checklist on Sch-9288 has no part for these panels. Add parts 16 to 18, each with a few steps. Nic makes no new recording (Nic, 2026-12-30). Use pictures of our panels with made-up data, and put the rows in `design/DIFFERENCES.md`.
 
 - [ ] Each part uses a dev test scheme or a dev test case for its writes.
 - [ ] Nic marks each row.

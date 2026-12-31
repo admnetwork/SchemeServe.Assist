@@ -1,10 +1,10 @@
 import type { ImportEdits } from "../../domain/bundle/import-plan";
 import type { TargetItem } from "../../domain/bundle/mapping";
 import { answerTextOf, RATING_CSV_TEXT } from "../../domain/bundle/rating-csv";
-import { fileReasonsOf, RATING_PLAN_TEXT, ratingRoute, ratingRouteCounts, stripApplies, type PlannedRating } from "../../domain/bundle/rating-plan";
+import { fileReasonsOf, RATING_PLAN_TEXT, stripApplies, type PlannedRating } from "../../domain/bundle/rating-plan";
 import type { EnvironmentName } from "../../domain/environments";
 import { withRatingKept, withTableStripped, withUnitsLeftOut } from "../../jobs/import/edits";
-import { ratingFactsText, RATINGS_RESULT_TEXT, ratingWarningText } from "../../jobs/import/ratings-words";
+import { canStripToPost, expectedRoute, expectedRouteCounts, isRefusalExpected, ratingFactsText, RATINGS_RESULT_TEXT, ratingWarningText, strippedTables } from "../../jobs/import/ratings-words";
 
 // The ratings step in the import proposal, slice 12 Task 7. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 7.
 // Spec: docs/specs/doing/slice-12-ratings.md, "Part A, Import plan", steps 6 to 8. The part shows each kept rating of the
@@ -75,9 +75,20 @@ function PostFacts({ rating }: { rating: PlannedRating }) {
   if (mapping.state === "blocked") return null;
   const fileReasons = fileReasonsOf(mapping);
   if (post.post) {
+    // SchemeServe refuses the post, so the row says before Confirm where the rating goes.
+    if (isRefusalExpected(rating)) {
+      if (fileReasons.length === 0) return <p className="compare__note">{RATINGS_REVIEW_TEXT.refusedToFiles}</p>;
+      return (
+        <>
+          <p className="error">{RATINGS_REVIEW_TEXT.refusedNotMoved}</p>
+          <p className="error">{RATINGS_REVIEW_TEXT.noFile(fileReasons)}</p>
+        </>
+      );
+    }
+    const tables = strippedTables(rating);
     return (
       <>
-        <p className="compare__note">{RATINGS_REVIEW_TEXT.post}</p>
+        <p className="compare__note">{tables.length > 0 ? RATINGS_REVIEW_TEXT.postWithout(tables) : RATINGS_REVIEW_TEXT.post}</p>
         {fileReasons.length > 0 && <p className="compare__note">{RATINGS_REVIEW_TEXT.postOnly(fileReasons)}</p>}
       </>
     );
@@ -91,10 +102,12 @@ function PostFacts({ rating }: { rating: PlannedRating }) {
       </>
     );
   }
+  const canStrip = canStripToPost(rating);
   const answerText = mapping.state === "mapped" ? answerTextOf(mapping.body) : mapping.answerText;
   return (
     <>
       <p className="compare__note">{RATINGS_REVIEW_TEXT.toFiles(post.reason)}</p>
+      {canStrip && <p className="compare__note">{RATINGS_REVIEW_TEXT.stripToPost}</p>}
       {answerText !== undefined && <p className="compare__note">{RATING_CSV_TEXT.answerText("This rating", answerText)}</p>}
     </>
   );
@@ -181,7 +194,7 @@ type RowProps = { rating: PlannedRating; environment: string; targetInsurers: re
 
 function RatingRow({ rating, environment, targetInsurers, posted, onLeaveOut, onKeep, onIndex }: RowProps) {
   const { mapping } = rating;
-  const notMoved = ratingRoute(rating).route === "not moved";
+  const notMoved = expectedRoute(rating) === "not moved";
   // Task 10d: when the strip applies, the warnings are of the post body (strip.warnings).
   const warnings = mapping.state === "blocked" ? [] : mapping.strip && stripApplies(rating) && !rating.kept ? mapping.strip.warnings : (mapping.warnings ?? []);
   const rowClass = notMoved ? "unresolved" : ROW_CLASS[mapping.state];
@@ -195,6 +208,9 @@ function RatingRow({ rating, environment, targetInsurers, posted, onLeaveOut, on
       <p className="compare__note">{ratingFactsText(rating, environment, targetInsurers)}</p>
       {/* The post rule posts one rating of a group today, so this note shows only if the rule changes after R21. */}
       {rating.post.post && posted > 1 && <p className="compare__note">{RATINGS_REVIEW_TEXT.group(posted)}</p>}
+      {/* Slice 19 Task 9, P16: first what happens to the rating, then what a strip changes. */}
+      <PostFacts rating={rating} />
+      <StripFacts rating={rating} onKeep={onKeep} onIndex={onIndex} />
       {mapping.state === "mapped" && !notMoved && <p className="compare__note">{RATINGS_REVIEW_TEXT.mapped}</p>}
       {mapping.state === "pending" && !notMoved && <p className="compare__note">{RATINGS_REVIEW_TEXT.waitsFor(mapping.waitsFor)}</p>}
       {warnings.length > 0 && (
@@ -221,8 +237,6 @@ function RatingRow({ rating, environment, targetInsurers, posted, onLeaveOut, on
           </ul>
         </>
       )}
-      <StripFacts rating={rating} onKeep={onKeep} onIndex={onIndex} />
-      <PostFacts rating={rating} />
       <TargetFacts rating={rating} environment={environment} posted={posted} />
       <div className="export-row">
         <button type="button" className="small-button" onClick={() => onLeaveOut([rating.key])}>
@@ -236,8 +250,8 @@ function RatingRow({ rating, environment, targetInsurers, posted, onLeaveOut, on
 export function RatingsReview({ ratings, environment, targetInsurers, edits, onEdit }: RatingsReviewProps) {
   if (ratings.length === 0) return null;
   // Each rating counts once: a rating that is not moved counts apart from its state.
-  const count = (state: PlannedRating["mapping"]["state"]) => ratings.filter((rating) => rating.mapping.state === state && ratingRoute(rating).route !== "not moved").length;
-  const routes = ratingRouteCounts(ratings);
+  const count = (state: PlannedRating["mapping"]["state"]) => ratings.filter((rating) => rating.mapping.state === state && expectedRoute(rating) !== "not moved").length;
+  const routes = expectedRouteCounts(ratings);
   // The count of the ratings that Assist posts, for each group.
   const posted = new Map<string, number>();
   for (const { group, post } of ratings) if (post.post) posted.set(group, (posted.get(group) ?? 0) + 1);
@@ -247,10 +261,13 @@ export function RatingsReview({ ratings, environment, targetInsurers, edits, onE
   const onIndex = (key: string, table: number, strip: boolean) => onEdit(withTableStripped(edits, key, table, strip));
   return (
     <>
-      <h3 className="export-card__label">{RATINGS_REVIEW_TEXT.heading}</h3>
-      <p className="compare__note">{RATINGS_REVIEW_TEXT.intro}</p>
+      <h4 className="export-card__label">{RATINGS_REVIEW_TEXT.heading}</h4>
       <p className="compare__note">{RATINGS_REVIEW_TEXT.routes(routes.post, routes.files, routes.notMoved + routes.blocked)}</p>
       <p className="compare__note">{RATINGS_REVIEW_TEXT.counts(ratings.length, count("mapped"), routes.notMoved, count("pending"), count("blocked"))}</p>
+      <details className="map-row__text">
+        <summary>How this step decides</summary>
+        <p className="compare__note">{RATINGS_REVIEW_TEXT.intro}</p>
+      </details>
       {expired.length > 0 && (
         <div className="export-row">
           <button type="button" className="small-button" onClick={() => leaveOut(expired)}>

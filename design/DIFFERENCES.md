@@ -1,10 +1,10 @@
 # Differences between V1 and the artboards
 
-Date: 2026-12-30. This is the one list of differences for slice 19. It covers the frame, the export, and the import. Later tasks add the other panels.
+Date: 2026-12-30. This is the one list of differences for slice 19. It covers the frame, the export, the import, the submission, and the quote. Later tasks add the other panels.
 
 ## How to mark
 
-1. Read the 8 questions below. They need your decision.
+1. Read the 6 questions at the top of "Submission". They need your decision. The 8 questions below have an answer.
 2. For all other rows, an empty decision means that you agree with the proposal.
 3. To change a row, write **fix**, **keep**, or **V2** in its last column, with the date.
 
@@ -19,8 +19,11 @@ No row removes a function.
 | Frame and shared parts | 15 | 2 | 1 | 18 |
 | Export | 10 | 1 | 0 | 11 |
 | Import | 16 | 2 | 1 | 19 |
+| Submission | 15 | 5 | 0 | 20 |
+| Quote, adjustment, and renewal | 10 | 3 | 1 | 14 |
 | Problems of the recordings | 17 | 0 | 4 | 21 |
-| Total | 58 | 5 | 6 | 69 |
+| Problems of the submission recordings | 7 | 0 | 2 | 9 |
+| Total | 90 | 13 | 9 | 112 |
 
 Nic answered the 8 questions on 2026-12-30, and agreed with each proposal.
 
@@ -41,6 +44,8 @@ Nic answered the 8 questions on 2026-12-30, and agreed with each proposal.
 
 - We compared the artboards with pictures of V1 for `Main`, `E01`, `E03`, `E06`, `E07`, `E09`, `E10`, `E12`, `E13`, `E18a`, `E18b`, `E19a`, and `E19b`.
 - `E02`, `E04`, `E05`, `E08`, `E11`, and `E14` to `E16` have no picture of V1 yet. For these, we compared the artboard with the code. Compare them again in Tasks 6, 8, and 9.
+- `S01` to `S11`, `S14a` to `S15b`, `A06`, and `A07` have pictures of V1. The data in them is made up.
+- `S12`, `S13a`, and `S13b` have no picture. We compared them with the code. `S12` needs a made-up PDF with image pages, and the other two need a live sign-in that can only read.
 - In each table, the rows with the most effect for a user are first.
 
 ## Frame and shared parts
@@ -106,6 +111,65 @@ Nic answered the 8 questions on 2026-12-30, and agreed with each proposal.
 | I18 | `E10` | `Build the proposal` is off until every item has an answer. | The button is on, and the proposal names the open items. | **keep**. The person can leave out the blocked units (2026-11-30). Show the open count in red beside it. | |
 | I19 | `E09`, `E10` | Only a new scheme, and four groups of items. | V1 adds an existing scheme, the rule match, question names, new pages, ratings, templates, and units left out. | **keep**. These are real functions. Use the shared parts for their look. | |
 
+## Submission
+
+### The rows of Task 10 that need your decision
+
+These rows cover the submission and the quote. An empty decision on each other row means that you agree.
+
+| Id | Question | Proposed |
+|---|---|---|
+| P22 | When SchemeServe refuses an answer, does its decision open again and count as open? | fix |
+| N1 | Does the result of the check move to the top of Action when a check exists? | fix |
+| Q1 | Does the `Confirm` box show from the start, off, with the reason and the count of what is left? The rules that turn it on do not change. | fix |
+| Q2 | Does Action fold to one line after the write, so that the result is first? | fix |
+| N2 | Does the wait show one row for each unit and a percentage, with no Stop button? | fix |
+| P26 | Can the view with one decision at a time wait for V2? | V2 |
+
+### The rows
+
+| Id | Artboard | The design | V1 now | Proposed | Decision |
+|---|---|---|---|---|---|
+| N1 | `S05`, `S06` | The result of the check is first in Action. It has a coloured border and an icon. | The result is last, below the decisions, the facts, the coverage, and the model calls. It has no coloured border. | **fix**. The person must see first what stops the quote. | |
+| N2 | `S02` | A progress bar with a percentage, and one row with a state for each unit. | One line, such as "3 of 4 units done", and the time. | **fix**. The wait was 4 to 5 minutes in the recordings. Stop stays out, as for `E02`. | |
+| N3 | `S01`, `S04`, `S11` | The chosen purpose and the chosen option are light purple with a purple border and dark text. | Both are solid purple with dark text. The words are almost impossible to read in the light theme. | **fix**. `ingest.css` uses `--selected`, a line colour, as the background. | |
+| N4 | `S02` to `S11` | The title names the proposal and its kind, with its state: "Proposal 1: new business from a submission". | The title is always "Quote from a submission: no proposal open", also when a proposal is ready or complete. | **fix** | |
+| N5 | `S05`, `S06`, `S09` | The strip shows the true state: "2 invalid questions" in red, or "Valid, 2 changes drafted". Apply shows a block in red. | Act shows "0 decisions open" in green, also when the check is Invalid. Apply is grey for held and failed. | **fix**. See P22 and P27. | |
+| N6 | `S03`, `S04` | The quote of the submission is in a cream box with a line at its left. Two quotes that conflict are side by side. | Quotes are plain text, one below the other. | **fix** | |
+| N7 | `S03`, `S04` | "Needs you" is amber with an icon. "Clef chose" is purple with an icon. Rows have space between them. | Both are bold black text. Each open row has a thick purple line, and rows touch the groups below them. | **fix** | |
+| N8 | `S04`, `S05` | A message of the platform shows the question text, then the form name. The link to the decision is at the end of the row. | The message shows the form name only. The link is in the middle of the line. | **fix** | |
+| N9 | `S01` | A drop zone with an icon, one line about the file kinds, and a clear button. | No icon, a long text about the file kinds, and a small button. | **fix**. Keep the full text behind a control. | |
+| N10 | `S01` | The reason why Adjustment or Renewal is off is inside its button. | The reasons are loose lines below. The first line does not say which button it is for. | **fix** | |
+| N11 | `S03` to `S06` | The submission is one open card in Context, with its text inside. | The source row and the text are apart. The text is a box below all the sources. | **fix**. The line locator stays. | |
+| N12 | `S02` | The text of the submission shows in Context during the mapping. | The text shows only after the mapping. | **fix**. The person can read during the wait. | |
+| N13 | `S14a`, `S14b` | Below 1000 px, Context folds to a thin rail. | Context keeps its width. F8 covers only the export and the import. | **fix**. Use the same rail. | |
+| N14 | `S03`, `S05` | `Accept the N choices` is a clear button. `Remove the submission` is a small control. | The accept button is small. `Remove the submission` fills the full width, and the button to view the file is apart from its source. | **fix**. Change the look only. | |
+| N15 | `S15a`, `S15b` | The dark pages use the same shapes. | The dark pages have the differences of N1 to N8. | **fix**. F14 has the shared parts. | |
+| N16 | `S01` | A drop zone and a text box only. | V1 adds "How Assist reads", a sample, a request body, emails, and several files. | **keep**. These are real functions. | |
+| N17 | `S03`, `S04` | Three groups of facts. An accepted decision stays in its place. | More groups, a Done group, a copy control, and a search in Context. | **keep**. These are decisions of slice 5. | |
+| N18 | `S12` | A page that is only an image is refused. | The vision model reads the page, and the fact says so. | **keep**. The artboard is out of date. | |
+| N19 | `S13a`, `S13b` | A submission on live is read only. | Live accepts a write in a session that can write. | **keep**. The reason is the same as for F17. | |
+| N20 | None | Not drawn: a way to add a value to the list of a decision. | `Add a value to this list` on a decision with a data lookup (branch `feat/add-lookup-row`). It has a `Confirm` box of its own. | **keep**. In the code, it uses the button, text box, notes, and `Confirm` box of the other parts. N7 and the look of `Confirm` apply to it too. No picture exists yet. | |
+
+## Quote, adjustment, and renewal
+
+| Id | Artboard | The design | V1 now | Proposed | Decision |
+|---|---|---|---|---|---|
+| Q1 | `S03`, `S05`, `S06` | The `Confirm` box always shows. When it is off, it says in red what is left: "Blocked: 6 decisions and the validation check". | Before a Valid check, one line says that the proposal shows later. After it, the box has a grey border. | **fix**. The new look follows I6. | |
+| Q2 | `S08` | After the write, Action is one line that opens again. A green banner is first, with the case, the record, the status, and the premium. | All parts stay open. The result is at the end of a long page. | **fix**. This follows I2. | |
+| Q3 | `S09` | Held and failed each have a banner with a colour, an icon, and the message of the platform in a box. | Plain text with bullets. The state pill fills the full width of the column. | **fix** | |
+| Q4 | `S08` | The result names the person who pressed `Confirm`, with the time. The new case is a source in Context, and a chip opens it. | None of these. | **fix** for the line and the link to the case. The source in Context goes to V2. | |
+| Q5 | `S06`, `S14b` | The client and the agent each take one row, with an icon, the facts as chips, and a button at the right. | Two tall cards with a table. The matches of the search have no heading, so the button is not clear. | **fix**. The new client fields stay (slice 5 Task 20). | |
+| Q6 | `S06`, `S10` | Each step shows what is there before and after, in two boxes. | Plain lines with bullets. | **fix** | |
+| Q7 | `S10`, `A07` | The table of changes has the question text, the quote, and the values before and after. | The table has form names only. | **fix**. The values before come from the record. | |
+| Q8 | `S10` | The proposal gives the policy period, says if the date is inside it, and counts the answers that stay. | A date control only. | **fix**. Code has these values. | |
+| Q9 | `S06`, `S07` | A step has one switch. | A step has a check box and also a pill that says "Included". | **fix**. Use the switch of I8. | |
+| Q10 | `S06` | The client and the changes show only when the check is Valid. | The client card shows in part 3 before the check is Valid. | **keep**. The person can pick the client during the review. | |
+| Q11 | `S08` | The table shows each answer that was sent and read back. | The table shows only the differences. | **fix**. Put the matches behind a control, as in I9. | |
+| Q12 | `S11` | The drop happens first. Then the page says that a renewal is not possible. | `Renewal` is off before the drop, with the reason. | **keep**. The person learns it before the wait. | |
+| Q13 | `A06`, `A07` | A premium before the quote exists, a step to set the status, a premium load, and claims. | None of these. | **keep**. The platform gives no premium before create. The other parts are not in this job. | |
+| Q14 | `S06`, `A06` | A comment on a change, and "Ask the broker". | Neither control. | **V2**. Each one is a new function. | |
+
 ## Problems of the recordings that no artboard solves
 
 These come from the export and import recordings of 2026-12-30. The build recording belongs to step 4 of the slice.
@@ -130,7 +194,7 @@ These come from the export and import recordings of 2026-12-30. The build record
 | P16 | The person did not know what `Strip table` does, or if a rating fails without it. The text does not say that the rating file keeps every table. | Not drawn. | **fix**. Say first what happens to the rating: a post, or a file with every table. Then say that a strip lets Assist post the rating without that table. | |
 | P17 | The step of the ratings said `Done`, but the scheme had no rating. The person did not see the small button for the rating files. | Not drawn. | **fix**. End the result with one box, such as "Not finished: upload 3 rating files in the admin site". Put the button and the steps in it. | |
 | P18 | The person dropped the zip of the rating files into the import. The message said that `manifest.json` is missing. | Not drawn. | **fix**. Name the zip as rating files, and say where to upload them. | |
-| P19 | SchemeServe refused a rating with empty values after the Confirm. The proposal gave only a warning about empty items. | Not drawn. | **fix**. Say before the Confirm that SchemeServe refuses an empty value, so the rating goes in a file. Core proved this on 2026-12-30. | |
+| P19 | SchemeServe refused a rating with empty values after `Confirm`. The proposal gave only a warning about empty items. | Not drawn. | **fix**. Say before `Confirm` that SchemeServe refuses an empty value, so the rating goes in a file. Core proved this on 2026-12-30. | |
 | P20 | Assist never posts a rating into a scheme that an earlier run created. It does not read the live ratings of that scheme. | Not drawn. | **fix**. Read the live ratings of the scheme, and then use the same post rule. This changes a write path, so it needs its own review. | |
 | P21 | The person saw an import map after a full reload, and thought that the page had old code. | Not drawn. | **fix**. Say which run made the map, which scheme it created, and that a reload does not clear it. | |
 
@@ -144,6 +208,27 @@ The artboards already solve these problems of `PROMPT-long-panels.md`, or part o
 - The indentation, colours, and icons do not agree: rows F1 to F7.
 
 One problem needs no row yet. A tick in the export reacted late. A fix of 2026-12-30 removed the slow redraw, but it does not explain the full delay of the recording. The next recording must show if the delay is still there.
+
+## Problems of the submission recordings
+
+These rows come from two recordings of 2026-12-30: one DOCX and one PDF. "Open" and "fixed" describe `main` on 2026-12-31.
+
+| Id | What the recording showed | The artboards | Proposed | Decision |
+|---|---|---|---|---|
+| P22 | Open. SchemeServe refused an answer, but its decision stayed in Done. The page said "0 decisions open" in green, and the check was Invalid. | `S05` puts the invalid questions first and open. | **fix**. The decision opens again, with the message, and counts as open. | |
+| P23 | Open. A refused answer also got a second decision with a new number. Done had the same question two times. | `S05` has one row for each question. | **fix**. Use the first decision, and add the message to it. | |
+| P24 | Open. A number box takes any text. SchemeServe refused the text only at the check, after the last decision. | Not drawn. | **fix**. Check a number or a date in the row, before the decision closes. | |
+| P25 | Open in part. `Go to D<n>` opens the row, but no control goes to the next refused answer or back to the check. The person searched a list of 36 closed decisions. | Not drawn. | **fix**. Add "Next" and "Back to the check" to a refused row. | |
+| P26 | Open. The DOCX gave 32 open decisions, and the PDF gave 22. All are open at full height, and the list moves each time that one closes. | `S03` draws 6 decisions. | **V2**. Show one decision at a time, with groups. Slice 5 Tasks 30 to 32 can make the list shorter now. | |
+| P27 | Open. Facts with an issue and facts with no question also block `Confirm`. The strip does not count them. | Not drawn. | **fix**. Count them in the strip, with a link to each group. | |
+| P28 | Open. The coverage list has one line for each page, all "covered". It pushes the check far down. | Not drawn. | **fix**. Show one line, such as "19 pages covered". List only the pages that are not covered. | |
+| P29 | Open. A required question with no fact says only that the submission has no fact. The person typed a dot to continue. | Not drawn. | **V2**. A clear way to say "not known" needs a rule for what Assist sends. | |
+| P30 | Open. Parts of an address show form names with no question text. Some notes about a value repeat, in technical words. | Not drawn. | **fix**. Use the question text, and show each note one time. | |
+
+One recorded problem is fixed. A question for a date or a number offered only a list of choices, so the person could not finish.
+Commit `59b8751d` ignores the old list for these types. Unit tests prove it, but it has no test in the UI on the real scheme.
+
+One reported problem was not as described. The check does run again after each change: the count of invalid answers went down after a correction. P22 is the true cause.
 
 ## Values for the match
 

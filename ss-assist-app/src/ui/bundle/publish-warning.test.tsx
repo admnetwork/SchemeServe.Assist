@@ -59,7 +59,7 @@ function show(built: ImportPlan, { map, states = {}, messages = {}, missing = []
   };
   render(<ImportProposal plan={built} issues={[]} environment={environment} targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={run} />);
   const alert = screen.queryByRole("alert");
-  if (alert) expect(alert.previousElementSibling?.textContent).toBe("Result");
+  if (alert) expect(alert.previousElementSibling?.querySelector("h3")?.textContent).toBe("Result");
   return alert?.textContent ?? undefined;
 }
 
