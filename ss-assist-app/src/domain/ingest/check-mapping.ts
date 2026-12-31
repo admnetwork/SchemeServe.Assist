@@ -482,13 +482,16 @@ function formCandidate(kind: ProofKind, text: string): string | null {
   return isIsoDate(iso) ? iso : null;
 }
 
-// False when the named part of a split cuts an amount of the fact value, as "5m" cuts "£1.5m" and "£410" cuts "£410.50". A part of
-// an "of which" pair can be in the quote only, and its own checks cover it.
+// False when the named part of a split cuts an amount of the fact value, as "5m" cuts "£1.5m" and "£410" cuts "£410.50". A comma
+// joins two numbers only as a thousands separator, so "03/02/2024,£410.50" holds two values. The part of an "of which" pair
+// can be in the quote only, and its own checks cover it (Task 9k).
 function isWholePart(fact: Fact, part: string): boolean {
   const text = foldWhiteSpace(fact.value);
-  if (!text.includes(part)) return true;
+  if (!text.includes(part) || quotePieces(fact).some((piece) => /of\s+which/iu.test(piece))) return true;
+  const cutLeft = (before: string) => /^\d/u.test(part) && (/\d\.?$/u.test(before) || (/(?:^|\D)\d{1,3}(?:,\d{3})*,$/u.test(before) && /^\d{3}(?!\d)/u.test(part)));
+  const cutRight = (after: string) => /\d$/u.test(part) && (/^\.?\d/u.test(after) || (/^,\d{3}(?!\d)/u.test(after) && /(?:^|\D)\d{1,3}(?:,\d{3})*$/u.test(part)));
   for (let at = text.indexOf(part); at !== -1; at = text.indexOf(part, at + 1)) {
-    if (!/\d[.,]?$/u.test(text.slice(0, at)) && !/^[.,]?\d/u.test(text.slice(at + part.length))) return true;
+    if (!cutLeft(text.slice(0, at)) && !cutRight(text.slice(at + part.length))) return true;
   }
   return false;
 }

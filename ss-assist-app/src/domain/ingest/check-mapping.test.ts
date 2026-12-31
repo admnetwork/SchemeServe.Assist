@@ -2268,6 +2268,25 @@ describe("checkMapping: a part of a split that code cannot prove goes to the per
   });
 });
 
+describe("checkMapping: a part that holds a whole amount passes", () => {
+  const set = setOf([page("P", [q("Sum", "Money"), q("Stock", "Money"), q("Day", "InceptionDate"), q("Note", "Text")])]);
+  const run = (value: string, quote: string, parts: [string, string, string][]) => {
+    const f = fact(value, quote);
+    const dispositions = parts.map(([name, part, given]) => mapped(f, question(name), given, `Part «${part}» of the fact.`));
+    const result = checkMapping({ facts: [f], dispositions }, quote, set, "FirstPremium", { now: NOW });
+    return result.answers.map(({ name, value: sent }) => [name, sent]);
+  };
+
+  it.each(["03/02/2024,£410.50,Leak", "03/02/2024,410.50,Leak"])("with commas between the values: %s", (line) => {
+    const amount = line.split(",")[1]!;
+    expect(run(line, line, [["Day", "03/02/2024", "2024-02-03"], ["Sum", amount, "410.50"], ["Note", "Leak", "Leak"]])).toEqual([["Day", "2024-02-03"], ["Sum", "410.50"], ["Note", "Leak"]]);
+  });
+
+  it.each(["£1,250,000", "1,250,000"])('in an "of which" pair with no currency sign on the part: %s', (whole) => {
+    expect(run(whole, `Contents ${whole} of which 250,000 is stock`, [["Sum", whole, whole.replace(/\D/gu, "")], ["Stock", "250,000", "250000"]])).toContainEqual(["Stock", "250000"]);
+  });
+});
+
 describe("checkMapping: a number of years and the option with the word years", () => {
   const split = (quote: string) => {
     const f = fact("3 & 9+", quote);
