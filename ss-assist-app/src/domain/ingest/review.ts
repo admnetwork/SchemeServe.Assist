@@ -224,24 +224,29 @@ function shownValue(value: MappedValue, name: string | null, labels: ReadonlyMap
   return (name === null ? undefined : labels.get(fold(name))?.get(value)) ?? value;
 }
 
-// The text of an empty answer that closes a decision. Only a tick box that is not ticked gives one (closedOf).
+// The text of an empty answer of a tick box.
 export const NOT_TICKED_TEXT = "Not ticked";
 export function tickText(value: string): string {
   return value === NOT_TICKED ? NOT_TICKED_TEXT : value;
 }
 
+// The text of an answer that closes a decision, with no option label.
+export function closedText({ value, emptied }: Closed["answers"][number]): string {
+  return emptied ? "no answer" : tickText(value);
+}
+
 // The value of a closed decision as a person reads it: an option shows its label. A decision of more than one part
 // shows each part with its name (Task 9z). labels holds the option labels of the question.
 export function closedValue(closed: Closed, labels: ReadonlyMap<string, string> | undefined): string {
-  const shown = (value: string) => labels?.get(value) ?? tickText(value);
-  if (closed.answers.length === 1) return shown(closed.answers[0]!.value);
-  return closed.answers.map((answer) => `${answer.name} = ${shown(answer.value)}`).join(", ");
+  const shown = (answer: Closed["answers"][number]) => labels?.get(answer.value) ?? closedText(answer);
+  if (closed.answers.length === 1) return shown(closed.answers[0]!);
+  return closed.answers.map((answer) => `${answer.name} = ${shown(answer)}`).join(", ");
 }
 
 // The value of a closed "answers" decision (Task 9aa): each accepted answer with its name, and an option with its label.
 // "" when the person accepted no answer.
 export function answersValue(closed: Closed, labels: ReadonlyMap<string, ReadonlyMap<string, string>>): string {
-  return closed.answers.map((answer) => `${answer.name} = ${labels.get(fold(answer.name.replace(/_Row#?\d+$/i, "")))?.get(answer.value) ?? tickText(answer.value)}`).join(", ");
+  return closed.answers.map((answer) => `${answer.name} = ${labels.get(fold(answer.name.replace(/_Row#?\d+$/i, "")))?.get(answer.value) ?? closedText(answer)}`).join(", ");
 }
 
 // The value that the body sends for a part of a fact: the answer of the check, else the mapped value. The check can

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { page, q, setOf } from "../../../test/property-owners-set";
 import { allQuestions } from "../../domain/ingest/all-questions";
 import { closedOf } from "../../domain/ingest/resolve";
+import { closedValue } from "../../domain/ingest/review";
 import type { AnswerSource } from "../../domain/quote/quote-answers";
 import { answerText, changedAnswer, questionsWith } from "./question-list";
 
@@ -30,7 +31,9 @@ describe("the list of all questions", () => {
   it("an empty answer of the person closes a decision on an optional question, and not on a required one", () => {
     const { parts } = row(pagesOf("default"), "Limit");
     const draft = new Map([["Limit", { value: "", source: "person" as const }]]);
-    expect(closedOf(draft, parts)).toEqual({ source: "person", answers: [{ name: "Limit", value: "" }] });
+    expect(closedOf(draft, parts)).toEqual({ source: "person", answers: [{ name: "Limit", value: "", emptied: true }] });
+    expect(closedValue(closedOf(draft, parts)!, undefined)).toBe("no answer");
+    expect(closedValue(closedOf(new Map([["Alarm", draft.get("Limit")!]]), row(pagesOf("default"), "Alarm").parts)!, undefined)).toBe("Not ticked");
     expect(closedOf(draft, parts.map((part) => ({ ...part, required: true })))).toBeNull();
   });
 });
