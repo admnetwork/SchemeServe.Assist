@@ -3,7 +3,7 @@ import { addPage, addQuestion, addTable, item, type SectionReplyJson } from "../
 import { newSchemeSet } from "./new-scheme-set";
 import { parseSectionReply, recordSection, startBuild, type SpecBuild } from "./spec-build";
 import { specChecklist, type Checklist } from "./spec-checklist";
-import { compareBuild, leftOutConditions, type SectionComparison } from "./spec-compare";
+import { compareBuild, leftOutConditions, settingsOf, type SectionComparison } from "./spec-compare";
 import { specSections } from "./spec-sections";
 
 // The compare of a build with the checklist of its specification (slice 11 Task 33). All values are synthetic.
@@ -304,5 +304,39 @@ describe("leftOutConditions", () => {
   it("does not name a question with a condition, one with a condition that Assist cannot build, or one that is missing", () => {
     expect(left({ operations, conditions: [when("Type", ["Outdoor"], "Licence"), when("Type", ["Unknown"], "Runs")] })).toEqual([]);
     expect(left({ operations: operations.slice(0, 1) })).toEqual([]);
+  });
+});
+
+describe("settingsOf", () => {
+  const settings = (body: string, reply: Reply, gone?: ReadonlyMap<string, string>) => {
+    const { optional, limited } = settingsOf(checklistOf(body), buildOf(1, reply), gone);
+    return { optional: [...optional], limited: [...limited] };
+  };
+  const body = rows("K1 | Kennel type | Dropdown | Yes | Indoor, outdoor", "K2 | Licence number | Text | Conditional | Required where kennel type is outdoor", "K3 | Is it heated? | Yes/No | No | ");
+  const operations = [q("Type", "Kennel type", "DropDown", list("Indoor", "Outdoor")), q("Licence", "Licence number"), q("HeatedYN", "Is it heated?", "YesNo")];
+
+  it("gives the questions that the specification makes optional, and the ones for some clients that always show", () => {
+    expect(settings(body, { operations })).toEqual({ optional: ["HeatedYN"], limited: [["Licence", "Required where kennel type is outdoor"]] });
+  });
+
+  it("does not give a question with its condition, and gives one with a condition that Assist cannot build", () => {
+    expect(settings(body, { operations, conditions: [when("Type", ["Outdoor"], "Licence")] }).limited).toEqual([]);
+    expect(settings(body, { operations, conditions: [when("Type", ["Unknown"], "Licence")] }).limited.map(([name]) => name)).toEqual(["Licence"]);
+  });
+
+  it("uses the name of the question that stays when the person took one out", () => {
+    expect(settings(body, { operations }, new Map([["HeatedYN", "WarmYN"], ["Licence", "Permit"]]))).toMatchObject({ optional: ["WarmYN"], limited: [["Permit", expect.any(String)]] });
+  });
+
+  // "If more than half ... are puppies" only says the question again. It does not say which clients it is for.
+  it("does not take words that repeat the question as a limit", () => {
+    const [item] = checklistOf(rows("K1 | Are more than half of the dogs puppies? | Yes/No |  | ")).sections[0]!.items;
+    const limited = (text: string) => {
+      const checklist = checklistOf(rows("K1 | Are more than half of the dogs puppies? | Yes/No |  | "));
+      checklist.sections[0]!.items = [{ ...item!, required: null, condition: null, doubt: { text, canHide: true } }];
+      return [...settingsOf(checklist, buildOf(1, { operations: [q("PuppiesYN", "Are more than half of the dogs puppies?", "YesNo")] })).limited.keys()];
+    };
+    expect(limited("If more than half of the dogs are puppies, add 10% to the price")).toEqual([]);
+    expect(limited("If the kennel breeds dogs")).toEqual(["PuppiesYN"]);
   });
 });

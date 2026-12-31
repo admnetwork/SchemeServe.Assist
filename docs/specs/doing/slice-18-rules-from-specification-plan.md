@@ -478,7 +478,13 @@ The join in the app:
   - The condition of the question does not change. Core does not check a hidden question.
   - A column of a `TableControl` stays optional, because Core then refuses a quote whose table has no row. The page names it.
   - A column of a MultiPage becomes required only when another column with no condition is required. If not, the table can have no item, and Core would refuse that quote. The page names it.
-  - A question of the specification keeps its setting. The hand over names each optional question that a decline or a referral uses. It says what an empty answer does. An empty answer does not start a rule, and it counts as 0 in a total.
+  - Each other question of the pages gets the same rule after the rating (agreed by Nic, 2026-12-31). A question that a decline, a referral, or a price reads becomes required. The person can make it optional.
+    - A question with a condition is required only for a client who sees it.
+    - Code does not force a question that the specification makes optional. It also does not force one that the specification asks only of some clients, when the build has no condition for it. `settingsOf` in `spec-compare.ts` finds both kinds. The person gets one question for all of them, and it does not block the import. With no answer, they stay optional.
+    - An answer can show that the client wants a cover, such as a limit with no answer for "no cover". Such a question stays optional, and its line says why. `page-questions.ts` has two signs. In the first, the rating takes the answer as the choice or the sum of the cover. In the second, each answer of the list shows another question. A yes/no question is not in this.
+    - Limit: a list of limits with neither sign becomes required. The person can make it optional.
+    - Without the input `limited`, a question of the pages keeps its setting. The view must give it.
+  - The hand over names each optional question that a decline or a referral uses. It says what an empty answer does. An empty answer does not start a rule, and it counts as 0 in a total.
   - A tick box and the count of the rows are not in this rule, because an empty one is an answer.
 - A question that the price of a cover needs is also required when it comes from the specification (built on 2026-12-31). An empty sum insured gives a premium of 0 for the cover. In a list of items, no rule refers that case, and the case can still have a price from the other items.
   - Only a client who takes the cover must answer. The condition of the question must need the cover (`cover-condition.ts`). Core does not check a hidden question.

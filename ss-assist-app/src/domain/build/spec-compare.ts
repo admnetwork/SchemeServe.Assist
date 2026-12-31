@@ -1061,20 +1061,22 @@ const IS_OFFERED = /\b(?:available|offered)\b.*\b(?:if|when|where)\b/i;
 // a long text or not at all, so the view gives each one its own line. A condition that a reply gave and that Assist cannot build has its own
 // record (conditionRecords), so it is not here.
 export function leftOutConditions(checklist: Checklist, build: SpecBuild): LeftOutCondition[] {
-  const context = contextOf(checklist, build);
+  return leftOutOf(contextOf(checklist, build)).map(({ item, words }) => ({ sectionId: item.sectionId, itemId: item.id, text: item.text, words }));
+}
+
+function leftOutOf(context: ReturnType<typeof contextOf>): { item: ChecklistItem; words: string; built: BuiltField[] }[] {
   const byName = new Map(context.sections.flatMap(({ built }) => built).map((one) => [one.name, one]));
   // True when a condition of the question, or of its table, names it.
   const hasRecord = ({ name, table }: BuiltField) => context.records.some(({ target }) => target === name || (table !== null && target === table.formName));
   return context.sections.flatMap((pairs) => {
-    const { sectionId } = pairs.section;
     const { matches, unsure } = compareSection(pairs, context);
-    return pairs.section.items.flatMap((item): LeftOutCondition[] => {
+    return pairs.section.items.flatMap((item) => {
       const words = item.condition ?? (item.doubt !== undefined && (item.doubt.canHide || IS_OFFERED.test(item.doubt.text)) ? item.doubt.text : item.required === "conditional" ? (item.notes ?? "") : null);
       const names = [...matches.filter(({ itemId }) => itemId === item.id).map(({ name }) => name), ...unsure.filter((one) => one.item?.id === item.id).flatMap(({ built }) => built.map(({ name }) => name))];
       const candidates = names.flatMap((name) => byName.get(name) ?? []);
       // More than one question can be the item, such as two tables of claims. The ones that share the most words with it decide.
       const built = nearestOf(item, candidates);
-      return words === null || built.length === 0 || built.some(hasRecord) ? [] : [{ sectionId, itemId: item.id, text: item.text, words }];
+      return words === null || built.length === 0 || built.some(hasRecord) ? [] : [{ item, words, built }];
     });
   });
 }
@@ -1084,4 +1086,29 @@ export function matchesOf(checklist: Checklist, build: SpecBuild): Match[] {
   const { items, sections } = contextOf(checklist, build);
   const matches = new Map(sections.flatMap(({ paired }) => paired.matches).map((match) => [match.item.id, match]));
   return items.flatMap(({ id }) => matches.get(id) ?? []);
+}
+
+// For the questions that a decline, a referral, or a price reads (decision-questions.ts), by name.
+// - optional: the specification says that the question is optional.
+// - limited: the specification asks it of some clients only, and the build always shows it. The value has the words of the specification.
+// gone: the new name of each question that the person took out.
+export function settingsOf(checklist: Checklist, build: SpecBuild, gone: ReadonlyMap<string, string> = new Map()): { optional: Set<string>; limited: Map<string, string> } {
+  const context = contextOf(checklist, build);
+  const nameOf = (name: string) => gone.get(name) ?? name;
+  // Words such as "If more than half of the dogs are puppies" only say the question again, so they name no clients. A clear condition always counts.
+  const repeats = ({ condition, text }: ChecklistItem, words: string) => {
+    const [own, given] = [contentWords(text), contentWords(words)];
+    return condition === null && own.size > 0 && [...own].every((word) => given.has(word));
+  };
+  const leftOut = leftOutOf(context).flatMap(({ item, words, built }) => (repeats(item, words) ? [] : built.map(({ name }) => [nameOf(name), words] as const)));
+  // A condition that a reply gave and that Assist cannot build. A condition of a table is for each of its columns.
+  const works = new Set(context.records.filter(({ state }) => state === "built").map(({ target }) => target));
+  const notBuilt = new Set(context.records.filter(({ state, target }) => state === "not-built" && !works.has(target)).map(({ target }) => target));
+  const matches = matchesOf(checklist, build);
+  const itemOf = new Map(matches.map(({ item, built }) => [built.name, item]));
+  const lost = context.sections.flatMap(({ built }) => built).filter(({ name, table }) => notBuilt.has(name) || (table !== null && notBuilt.has(table.formName ?? "")));
+  return {
+    optional: new Set(matches.flatMap(({ item, built }) => (item.required === "optional" ? [nameOf(built.name)] : []))),
+    limited: new Map([...lost.map(({ name }) => [nameOf(name), itemOf.get(name)?.condition ?? ""] as const), ...leftOut]),
+  };
 }
