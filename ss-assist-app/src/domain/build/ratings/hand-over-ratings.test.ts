@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { question } from "../../../../test/question-set-builder";
-import { kennelSet, kennelSpec } from "../../../../test/rating-kennel";
+import { kennelSet, kennelSpec, kennelSpecOthers } from "../../../../test/rating-kennel";
 import { checkBundle } from "../../bundle/check";
 import { bundleRecords } from "../../bundle/mapping";
 import { bundleSummary } from "../../bundle/summary";
@@ -41,14 +41,15 @@ describe("The rating as a part of the bundle", () => {
     expect(names(set)).toContain("Warned");
     expect(set.riskGroups.map(({ name }) => name)).toEqual(["Main", "Buildings", "Contents"]);
     expect(more.reasons).toEqual([]);
-    expect(more.parts.ratings).toHaveLength(1);
+    expect(more.parts.ratings).toHaveLength(3);
   });
 
-  it("gives one First Premium record with the id of the bundle, and each change of the person", async () => {
+  it("gives one record of each type with the id of the bundle, and each change of the person", async () => {
     const edits = changeResult(READ, RESCUE(), "kennel-buildings", 0, { state: "built", value: "1.30" });
     const { manifest, files } = await bundleOf(added({ edits }));
     expect((await checkBundle(files)).problems).toEqual([]);
-    expect(manifest.ratings).toMatchObject([{ recordType: "First Premium" }]);
+    expect(manifest.ratings).toMatchObject([{ recordType: "First Premium" }, { recordType: "Adjustment" }, { recordType: "Renewal" }]);
+    expect(new Set(manifest.ratings?.map(({ sourceId }) => sourceId)).size).toBe(3);
     const rating = bundleRecords(files, manifest).find(({ unit: { kind } }) => kind === "rating");
     const text = JSON.stringify(rating!.body);
     expect(rating!.sourceIds).toContainEqual({ path: "schemeId", idKind: "scheme", sourceId: "b-k" });
@@ -109,8 +110,17 @@ describe("What the notes say", () => {
     const { notes } = added({ edits: leaveOut(READ, RESCUE(), "alarm") }).added;
     expect(notes).toContain(TEXT.absent("Smallest premium of a site", "SchemeServe has no action for a minimum for each property."));
     expect(notes).toContain(TEXT.absent("Alarm", "You left it out."));
-    expect(notes).toContain(TEXT.firstPremiumOnly);
+    expect(notes).toContain(TEXT.others);
     expect(notes).toContain(TEXT.route);
+  });
+
+  it("say what an adjustment and a renewal use, and what a person must check", () => {
+    const plain = added().added.notes;
+    expect(plain).toEqual(expect.arrayContaining([TEXT.sameFee("adjustment"), TEXT.sameFee("renewal"), TEXT.noIptOthers]));
+    expect(plain).not.toContain(TEXT.uplift);
+    const { notes } = added({ read: withTax(kennelSpecOthers()), settings: { iptOnFee: false } }).added;
+    expect(notes).toEqual(expect.arrayContaining([TEXT.uplift, TEXT.afterRenewal]));
+    expect(notes).not.toContain(TEXT.sameFee("renewal"));
   });
 
   it("say that a specification has no rate, and give no rating", () => {

@@ -18,7 +18,7 @@ import { buildMappings, bundleRecords, mappingKey, reviewMappings, type MappingC
 import { questionSetRecords, questionSetReferences } from "../../domain/bundle/question-set";
 import { ratingRecord } from "../../domain/bundle/ratings";
 import type { BundleRecord, BundleScheme, ManifestRating } from "../../domain/bundle/types";
-import { kennelSet, kennelSpec } from "../../../test/rating-kennel";
+import { kennelSet, kennelSpecOthers } from "../../../test/rating-kennel";
 import { builtBundle as bundleOf, builtContent } from "../../domain/build/built-bundle";
 import { withParts } from "../../domain/build/built-parts";
 import { changeResult, leaveOut } from "../../domain/build/ratings/edits";
@@ -29,6 +29,7 @@ import { reviewRating, withTax } from "../../domain/build/ratings/review";
 import { RATING_SETTINGS } from "../../domain/build/ratings/settings";
 import { NO_RATINGS_TEXT } from "../../domain/bundle/origin";
 import { ratingCsv } from "../../domain/bundle/rating-csv";
+import { ratingRoute } from "../../domain/bundle/rating-plan";
 import type { RatingBody } from "../../domain/change/rating-names";
 import { runSteps } from "../useConfirm";
 import { importRuns } from "./import-steps";
@@ -228,7 +229,7 @@ describe("a built bundle with ratings, into a new scheme", () => {
 // and a rate for the open cell, and puts IPT on the fee. The price on the screen must be the price of the rating that Assist posts.
 describe("the rating that the person edited, into a new scheme", () => {
   const set = kennelSet();
-  const read = withTax(kennelSpec());
+  const read = withTax(kennelSpecOthers());
   const settings = { ...RATING_SETTINGS, iptOnFee: true };
   let edits = changeResult(read, [], "kennel-contents", 2, { state: "built", value: "4.00" });
   edits = changeResult(read, edits, "kennel-buildings", 0, { state: "built", value: "1.30" });
@@ -266,9 +267,25 @@ describe("the rating that the person edited, into a new scheme", () => {
     const byHand = await runBundle(bundle, ALL, { fileRatings: [unitKey] });
     expect(byHand.posted).toEqual([]);
     expect(byHand.result.steps.filter(({ state }) => state !== "done")).toEqual([]);
-    expect(byHand.ratingFiles?.files).toBe(1);
+    expect(byHand.ratingFiles?.files).toBe(3);
     const own = ratingCsv(posted[0] as unknown as RatingBody);
     expect(own.ok && own.csv).toBe(new TextDecoder().decode(byHand.ratingFiles!.parts[0]!.bytes));
+  });
+
+  // Task 26. Core request R21: a post of these two would delete the First Premium rating.
+  it("posts the First Premium rating only, and gives the other two as files that a person uploads", async () => {
+    const { bundle } = await edited();
+    const { posted, result, plan, ratingFiles } = await runBundle(bundle, ALL);
+    expect(posted.map(({ recordType }) => recordType)).toEqual(["First Premium"]);
+    expect(plan.ratings?.map((one) => [one.recordType, ratingRoute(one).route])).toEqual([["First Premium", "post"], ["Adjustment", "files"], ["Renewal", "files"]]);
+    expect(ratingFiles?.parts.map(({ entry }) => entry.recordType)).toEqual(["Adjustment", "Renewal"]);
+    const words = result.steps.map((step) => ("message" in step ? step.message : "")).join(" ");
+    expect(words).toContain("Assist built 2 rating files.");
+    expect(words).toContain("Upload each file in the admin site of dev");
+    // No made-up id is in a file. The fee is 25 in the first one and 50 in the second one.
+    const texts = ratingFiles!.parts.map(({ bytes }) => new TextDecoder().decode(bytes));
+    for (const text of texts) expect(text).not.toMatch(MADE_UP);
+    expect(texts.map((text) => /SetFee:PolicyFee[^\n]*\n"?([0-9]+)/.exec(text)?.[1])).toEqual(["25", "50"]);
   });
 
   it("blocks the proposal until the person chooses the insurer", async () => {

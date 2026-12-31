@@ -115,7 +115,8 @@ describe("ratingSpecOf", () => {
   it("gives items that build a rating with the right price", () => {
     const { spec, aside, wrong } = ratingSpecOf(record(start, GOOD), set);
     expect(wrong).toEqual([]);
-    expect(aside.map(({ given, reasons }) => [given.label, reasons])).toEqual([["Renewal fee", ["It is for a renewal."]]]);
+    expect(aside).toEqual([]);
+    expect(spec.items.map(({ label, appliesTo }) => [label, appliesTo]).slice(-2)).toEqual([["Policy fee", undefined], ["Renewal fee", "renewal"]]);
     expect(spec.covers).toEqual([{ name: "Buildings", sumInsured: "MP_BuildingsSI", selectedBy: { question: "MP_BuildingsCover", answer: "Yes" } }]);
     const prepared = prepareSet(set, spec);
     if (!prepared.ok) throw new Error(prepared.reason);
@@ -130,6 +131,14 @@ describe("ratingSpecOf", () => {
     const { spec, aside } = ratingSpecOf(record(start, { ...GOOD, items: [...GOOD.items, second] }), set);
     expect(spec.items.filter(({ basis }) => basis === "fee")).toHaveLength(1);
     expect(aside.at(-1)).toMatchObject({ given: { label: "Admin charge" }, reasons: ["Policy fee gives this already. Compare the two."] });
+  });
+
+  it("gives an uplift of a renewal each cover, and names an item of a renewal that it cannot build", () => {
+    const uplift = givenItem("Uplift", "loading", [givenCell(id("- Grade II"), "Uplift", "10")], { appliesTo: "renewal" });
+    const second = givenItem("Second fee", "fee", [givenCell(id("- A new"), "Second fee", "50")], { appliesTo: "renewal" });
+    const { spec } = ratingSpecOf(record(start, { ...GOOD, items: [...GOOD.items, uplift, second] }), set);
+    expect(spec.items.at(-1)).toMatchObject({ label: "Uplift", appliesTo: "renewal", covers: ["Buildings"] });
+    expect(spec.notBuilt).toContainEqual(expect.objectContaining({ label: "Second fee", reason: "It is for a renewal. Renewal fee gives this already. Compare the two." }));
   });
 
   it("puts a copy of a loading aside", () => {

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { kennelSet, kennelSpec } from "../../../test/rating-kennel";
+import { kennelSet, kennelSpec, kennelSpecOthers } from "../../../test/rating-kennel";
 import type { RatingSpec } from "../../domain/build/ratings/items";
 import { useRatingEdits } from "../../jobs/build/useRatingEdits";
 import type { ReportUnsent } from "../useUnsent";
@@ -31,6 +31,30 @@ function type(table: string, name: string, column: string, value: string) {
 const prices = () => screen.getByRole("region", { name: "Example prices" });
 const example = (name: string) => within(prices()).getByRole("row", { name: new RegExp(`^${name}`) });
 const ONE = "One property, Buildings only";
+
+describe("Adjustment and renewal", () => {
+  const OTHERS = "Adjustment and renewal";
+  const other = (name: string) => within(screen.getByRole("region", { name: OTHERS })).getByRole("row", { name: new RegExp(`^${name}`) });
+
+  it("have their own values in one table, with an example price of each type", () => {
+    render(<Page read={kennelSpecOthers()} />);
+    expect(within(grid(OTHERS)).getAllByRole("row").slice(1).map((row) => [row.querySelector('[data-column="name"]')?.textContent, row.querySelector('[data-column="type"]')?.textContent])).toEqual([["Adjustment fee", "Adjustment"], ["Renewal fee", "Renewal"], ["Renewal uplift", "Renewal"]]);
+    expect(within(grid("The policy")).queryByText("Renewal fee")).toBeNull();
+    expect(screen.queryByRole("grid", { name: "Renewal uplift" })).toBeNull();
+    expect(other("Adjustment: ").textContent).toContain("£95.00");
+    expect(other("Renewal: ").textContent).toContain("£761.48");
+    type(OTHERS, "Renewal uplift", "value", "10");
+    // 528.00 + 137.50 = 665.50. IPT 79.86, fee 50.
+    expect(other("Renewal: ").textContent).toContain("£795.36");
+    expect(example(ONE).textContent).toContain("No change");
+  });
+
+  it("say that a change of a rate changes the three ratings, and why there is no uplift on the expiring premium", () => {
+    render(<Page read={kennelSpecOthers()} />);
+    expect(screen.getByRole("region", { name: OTHERS }).textContent).toContain("A change of a rate above changes the three ratings.");
+    expect(within(screen.getByRole("region", { name: "Switches" })).getByText(/nobody proved that a rating can read that premium/)).toBeTruthy();
+  });
+});
 
 describe("The tables", () => {
   it("have one table for each part, and each rate is beside its source", () => {
