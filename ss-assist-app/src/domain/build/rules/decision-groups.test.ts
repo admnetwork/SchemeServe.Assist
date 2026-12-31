@@ -231,6 +231,12 @@ describe("a group", () => {
 describe("one missing question", () => {
   const missing: Make = (quote, question) => decline(quote, question, { ...none, ...without("The country", "missing-fact") });
 
+  it("comes before a doubt, because a rule with no condition cannot be built", () => {
+    const own = open([(quote, question) => decline(quote, question, { ...none, ...without("The country, and no action", "missing-fact", "doubt") }), (quote, question) => decline(quote, question, without("The country, and no action", "missing-fact", "doubt"))], { A: ["country"], B: ["country"] });
+    expect(own.names()).toEqual(["missing-question?: A"]);
+    expect(own.now().singles).toMatchObject([{ why: ["untested"] }]);
+  });
+
   it("joins the rules that have the same suggested question, and only these", () => {
     const own = open([missing, missing, missing, missing], { A: ["use", "country"], B: ["country"], C: ["use"] });
     // Each of the two questions has two rules, so the first one of the first rule goes first.
