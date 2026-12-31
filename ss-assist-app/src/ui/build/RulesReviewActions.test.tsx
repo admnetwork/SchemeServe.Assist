@@ -143,7 +143,7 @@ it("shows the sentence above the list in the group with no action, and in the gr
 });
 
 const VET_CLAUSE = "Add the Visiting vet clause when there is no alarm";
-const NO_WORDING = [listSpec(VET_CLAUSE), { [`- ${VET_CLAUSE}`]: [adds(VET_CLAUSE, "Visiting vet clause")] }] as const;
+const NO_WORDING: [string, Replies] = [listSpec(VET_CLAUSE), { [`- ${VET_CLAUSE}`]: [adds(VET_CLAUSE, "Visiting vet clause")] }];
 const CLAUSE = /^Adds endorsement (Visiting vet clause|VET-1) when/;
 const type = (label: RegExp, value: string) => fireEvent.change(row(CLAUSE).getByLabelText(label), { target: { value } });
 

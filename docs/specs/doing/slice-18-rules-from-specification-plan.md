@@ -131,7 +131,7 @@ How it works:
 - Code joins two entries for the same unit. It counts an entry for a unit that is not in the call, and does not use it.
 - In the second call, the good results of a unit stay. A new result answers a wrong one of the same kind when their quotes touch, and it answers one only. A good result that comes back is not an answer. With another `untested`, it stays as one more result. A wrong result with no answer stays in `wrong`, the unit is "not built", and "Run again" sends it again.
 - When the second call gives the same fault again, small last calls ask only these units. Each one has 5 units at most (`MAX_LAST_UNITS`).
-- **A limit has its own field in the reply.** A condition has `number` or `answers`. With only a list of texts, in 11 replies of the saved runs, no limit had a plain number. No reply mixed good and bad numbers. The schema permitted an empty list. Code changes `number` to one text in `answers`, so old runs still read. No run of the model has proved the new form yet.
+- **A limit has its own field in the reply.** A condition has `number` or `answers`. With only a list of texts, in 11 replies of the saved runs, no limit had a plain number. No reply mixed good and bad numbers. The schema permitted an empty list. Code changes `number` to one text in `answers`, so old runs still read. No run of the model proved the new form yet.
 - A fault for a number names the question, the test, and the numbers of the quote. The second call does not show the condition with no number, so that the model cannot copy it.
 - When the calls end and the quote has exactly one number, the result gets `proposed`. The person must accept it. Code never builds it alone. A number that touches a sign, a letter, "thousand", "million", or a second group of digits gives no proposal.
 - **A number that the text does not have.** `rules/quote-numbers.ts` compares each number of a condition with the numbers in the quote. It reads digits, numbers in words, and groups with a space, such as "10 000". When the quote has a number and none fits, the result gets `doubtful`, and the person must accept it. A whole number can differ by the one step that its test explains, such as "over 50" and "at least 51".
@@ -282,7 +282,7 @@ The reply has a new field, `untestedKinds`. Code cannot see from the structure i
 - **A referral with no level.** When rules with a level already refer each of its cases, Assist does not build it. The limits can differ, and the cases can be in two rules. The text goes under the rule with the nearest limit. An example is "three or more claims, or claims over 25,000" beside R18 and R19. The rule with the level shows the text, and "Take it out" makes a rule of it. When the person leaves out the rule with the level, the text is a rule again.
 - The page shows these referrals in one line above the rules, with the name and the level of each rule (`levelledRules`).
 - When such a referral has a conflict with a decline, it stays an item with that question. It makes no question about its limits.
-- An answer to a Number question can have decimals, because Core compares decimals (`SchemeServe.QuoteApi/BLL/RuleEvaluationService.cs`, line 383). So "more than 5" with no level does not go under "at least 6", and the person gets the question.
+- An answer to a Number question can have decimals, because the rule engine compares decimals (`RuleCondition.EvaluateDecimal`, `docs/rule-engine.md`). So "more than 5" with no level does not go under "at least 6", and the person gets the question.
 - In the first live run, that text made a pair with R18, and the run kept the text. So R18 went out with its level and its message.
 - **Limit.** A text with one case that no such rule has stays one item, and it needs a level for all its cases. An example is "two claims, or claims of 10,000 to 25,000" beside R18.
 - A narrower referral stays when both have no level and their reasons differ, because each one gives its own message.
@@ -502,6 +502,30 @@ Notes for Task 11:
 - Take the identifier from the record, because a rule must have it in the same case.
 
 **Dependencies:** Task 4. **Size:** M.
+
+### Task 8d: Ages, periods, and endorsements with no wording
+
+The first live run of the motor trade specification lost a decline. A date question was in the build, but Assist could not test an age. The same run left out each rule whose endorsement had no wording.
+
+**An age or a period from a date.** Nobody types an age.
+
+- The rule engine can compare a date answer with a formula (`docs/rule-engine.md`). This also works for each row of a table. `src/domain/rules/date-limit.ts` writes and reads the formula.
+- The model gives a measure: `age`, `years-since`, `months-since`, or `days-since`. An age counts full years, so "over 70" is 71 or more. Each other period is exact.
+- On the birthday itself, the person has the new age. A person born on 29 February has the new age on 1 March in a year with no 29 February. With no date, the rule does not apply.
+- The model also gives the date up to which the age counts. When the text does not say it, the group `measured-at` asks one time for all these rules. The choices are the start of the policy and the day of the quote.
+- **Limit.** Nobody proved on a live case how SchemeServe stores a date answer. The engine reads it with the regional settings of the server. Test one such rule on the first quote.
+- **Limit.** "The day of the quote" is the time at which SchemeServe evaluates the rules. A later evaluation uses the later day.
+- **Limit.** Assist does not build a rule on a future date, or on a fixed day of the calendar. It also builds no warning on an age.
+- The rule test on a case gives no outcome for such a condition.
+
+**An endorsement with no wording.** No model and no code writes a wording.
+
+- The rule was not ready because no row of a table gave a text for its endorsement.
+- The person types or pastes the wording at the rule, or at the text that names the endorsement (`typed-wording.ts`). One wording makes each rule of that endorsement ready.
+- A trigger with no name can get a wording too.
+- With more than one such rule, the group `no-wording` can leave all of them out with one choice.
+- An endorsement with no wording goes to the list to add by hand, with its rules in words. The import does not create it.
+- **Limit.** The wording is in browser memory only, as each other choice of the review. A form that was not saved loses its words when its group closes.
 
 ### Task 11: The endorsement rules
 
