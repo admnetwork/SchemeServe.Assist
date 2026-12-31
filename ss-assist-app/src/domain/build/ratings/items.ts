@@ -75,6 +75,8 @@ export type RatingItem = {
   each?: QuestionName;
   // For a rate only: each rate is for its own slice of the sum insured, and the premium adds the slices (slices.ts).
   slices?: true;
+  // The words of the specification for the number of rows of a table that a factor uses (row-count.ts).
+  counted?: string;
   // The words of the specification that the item does not use (price-text.ts). The import waits until the person agrees.
   openWords?: OpenWords[];
   // The other texts with words that the item does not use. They are in one question for the scheme.

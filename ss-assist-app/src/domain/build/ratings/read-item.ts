@@ -14,6 +14,7 @@ import { givenRates, hasOneNumber, normalRate } from "./normal-rate";
 import { referUnnamed, type SpecText } from "./no-rate";
 import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
 import { toCome } from "./to-come";
+import { withRowCount } from "./row-count";
 import { isProse, sentencesFor } from "./sentences";
 import { areSlices, saysSlices } from "./slices";
 import { coverPhrase, hasWords, wordsOf } from "./source-words";
@@ -282,14 +283,15 @@ export function readItem(source: GivenItem, all: ItemContext, id: string): ReadI
   const questions = ratedQuestions(context.set);
   const wrong = formFaults(source, context, questions);
   if (wrong.length > 0) return { state: "wrong", given: source, faults: wrong };
+  const rows = withRowCount(source, context.set);
   const counted = countedOf(source, thingsOf(source, context), context.set, questions);
   const each = counted?.each;
-  const own = readGiven(counted?.given ?? source, each, context, questions, id);
+  const own = readGiven(counted?.given ?? rows.given, { each, counted: rows.counted }, context, questions, id);
   // The state keeps what the model gave.
   return { ...own, given: source };
 }
 
-function readGiven(given: GivenItem, each: string | undefined, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>, id: string): ReadItem {
+function readGiven(given: GivenItem, { each, counted }: { each: string | undefined; counted: string | undefined }, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>, id: string): ReadItem {
   const normal = normalRate(given, unitsOf(given).map((unitId) => context.units.get(unitId)?.text ?? ""));
   const plain = normal !== undefined ? { given: normal.given, isUnasked: false } : given.basis === "flat-premium" ? plainFixed(given, coverOf(context, given.cover ?? "")) : { given, isUnasked: false };
   if (plain === undefined) return { state: "aside", given, reasons: ["It gives a price for an answer that does not choose the cover."] };
@@ -298,7 +300,7 @@ function readGiven(given: GivenItem, each: string | undefined, context: ItemCont
   if (share !== undefined && "reason" in share) return { state: "aside", given, reasons: [share.reason] };
   const basis = BASES[given.basis];
   if (reasons.length > 0 || (basis === undefined && share === undefined)) return { state: "aside", given, reasons };
-  const made: RatingItem = share !== undefined || basis === undefined ? share!.item : { ...itemOf(plain.given, basis, context, questions, id), ...(plain.isUnasked ? choiceOf(given, plain.given, context) : {}), ...(normal === undefined ? {} : { otherCases: normal.others }), ...(each === undefined ? {} : { each }), ...(isOnSum(plain.given, coverOf(context, given.cover ?? "")) && saidSlices(plain.given, context.units) === "yes" ? { slices: true as const } : {}) };
+  const made: RatingItem = share !== undefined || basis === undefined ? share!.item : { ...itemOf(plain.given, basis, context, questions, id), ...(plain.isUnasked ? choiceOf(given, plain.given, context) : {}), ...(normal === undefined ? {} : { otherCases: normal.others }), ...(each === undefined ? {} : { each }), ...(counted === undefined ? {} : { counted }), ...(isOnSum(plain.given, coverOf(context, given.cover ?? "")) && saidSlices(plain.given, context.units) === "yes" ? { slices: true as const } : {}) };
   // The other rows of its table too, because the model can give one of them as a rule.
   const own = unitsOf(given).flatMap((unitId) => context.units.get(unitId) ?? []);
   const isOfTable = (unit: PlacedUnit) => own.some((one) => one.source === "row" && unit.source === "row" && one.sectionId === unit.sectionId && one.header.join("|") === unit.header.join("|"));

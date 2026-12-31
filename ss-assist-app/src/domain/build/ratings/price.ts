@@ -118,8 +118,9 @@ class Calculator {
       if (condition.parameter !== "TotalPremiumNet") return refuse(`Assist cannot calculate the condition Result of ${String(condition.parameter)}.`);
       return this.net >= this.bound(condition.rangeMin) && this.net <= this.bound(condition.rangeMax);
     }
-    if (condition.name !== "Answer" || condition.parameter === null) return refuse(`Assist cannot calculate the condition ${condition.name}.`);
-    const given = this.answer(condition.parameter, row).trim();
+    if (!["Answer", "TableRowCount"].includes(condition.name) || condition.parameter === null) return refuse(`Assist cannot calculate the condition ${condition.name}.`);
+    // F36: SchemeServe keeps the number of rows of a table as an answer.
+    const given = this.answer(condition.name === "Answer" ? condition.parameter : `${condition.parameter}_RowCount`, row).trim();
     const wanted = (condition.value ?? "").trim();
     // F1, F2.
     if (wanted.toUpperCase() === "NOT_USED" || wanted.toLowerCase() === (given === "" ? "null" : given).toLowerCase()) return true;

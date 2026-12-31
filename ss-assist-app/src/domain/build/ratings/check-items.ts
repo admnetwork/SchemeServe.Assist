@@ -11,6 +11,7 @@ import { itemsFor, QUOTE_TYPE_LIST } from "./quote-types";
 import { ratedQuestions, stepOf, type RatedQuestion } from "./questions";
 import { coverQuestions, rowChecks } from "./row-checks";
 import { isFree } from "./price-words";
+import { countAsk } from "./row-count";
 import { areSlices, sliceFormula, sliceNumbers } from "./slices";
 import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
 import { headerNumbers, isBeside, unitCheck } from "./source-units";
@@ -228,6 +229,15 @@ function itemCheck(item: RatingItem, all: readonly Cover[], table: string | unde
 
 const sentenceOf = (text: string) => text.split("\n").map((line) => line.trim().replace(/^[-*•]\s+|^\|\s*|\s*\|$|\.$/g, "")).join("; ");
 
+function rowCounts({ items }: RatingSpec, set: QuestionSet): OpenDecision[] {
+  const questions = ratedQuestions(set);
+  return items.flatMap(({ id, label, factors, counted = "", source }) => factors.flatMap(({ question }) => {
+    const table = questions.get(question)?.rowsOf;
+    const ask = table === undefined ? undefined : countAsk(table, counted, source.text, set);
+    return ask === undefined ? [] : [{ item: id, label, ...ask }];
+  }));
+}
+
 // A question that shows only for some answers. When its item does not test the question that shows it, an empty or an old answer selects the
 // cell. SchemeServe clears a hidden answer to its default value only (docs/schemeserve-rules.md, reset-if-hidden). A rate runs only for a
 // cover that the client wants, so the question that chooses the cover needs no test.
@@ -236,7 +246,7 @@ function hiddenQuestions({ items, covers }: RatingSpec, set: QuestionSet): OpenD
   const questions = ratedQuestions(set);
   // The question, its table, and its page can each have a condition.
   const holdersOf = (question: string): string[] => {
-    const own = questions.get(question)?.table ?? question;
+    const own = questions.get(question)?.table ?? questions.get(question)?.rowsOf ?? question;
     return [question, own, ...set.questionPages.filter((page) => page.questions.some(({ formName }) => formName === own)).flatMap(({ questionPageId }) => questionPageId ?? [])];
   };
   return items.flatMap(({ id, label, target, factors }) => {
@@ -328,6 +338,7 @@ function checkType(spec: RatingSpec, set: QuestionSet): ItemCheck {
       ...cannotChange(spec, questions),
       ...checks.flatMap(({ decisions }) => decisions),
       ...hiddenQuestions(spec, set),
+      ...rowCounts(spec, set),
     ],
   };
 }

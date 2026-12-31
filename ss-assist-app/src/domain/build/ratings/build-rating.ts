@@ -4,6 +4,7 @@ import type { Cell, Cover, Match, RatingItem, RatingSpec } from "./items";
 import { MINIMUM_LOAD, type PreparedGroup, type PreparedSet } from "./prepare-set";
 import { itemsFor, RECORD_TYPE, type QuoteType } from "./quote-types";
 import { RATING_SETTINGS, type RatingSettings } from "./settings";
+import { ratedQuestions } from "./questions";
 import { sliceFormula } from "./slices";
 import { PLAIN_NUMBER } from "./source-numbers";
 
@@ -61,6 +62,8 @@ type Table = { label: string; rows: Row[] };
 const set = (name: string, parameter: string, value: string): Action => ({ name, parameter, value });
 
 const answer = (question: string, value: string): Row["when"][number] => ({ name: "Answer", parameter: question, value });
+// The number of rows of a table has a condition of its own (F36). tables: the tables by the name of their count.
+const onRows = (when: Row["when"], tables: ReadonlyMap<string, string>): Row["when"] => when.map((one) => { const table = one.name === "Answer" ? tables.get(one.parameter ?? "") : undefined; return table === undefined ? one : { ...one, name: "TableRowCount", parameter: table }; });
 
 function condition(question: string, match: Exclude<Match, { kind: "answers" }>): Row["when"][number] {
   if (match.kind === "any") return answer(question, "NOT_USED");
@@ -198,8 +201,9 @@ export function buildRating(all: RatingSpec, prepared: PreparedSet, { iptRate, s
   if (reasons.length > 0) return { ok: false, reasons };
   const spec = itemsFor(all, type);
   const tables = tablesOf(spec, prepared, iptRate, settings, type);
+  const counts = new Map([...ratedQuestions(prepared.set).values()].flatMap(({ name, rowsOf: table }) => (table === undefined ? [] : [[name, table] as const])));
   const bodyRow = ({ when, actions }: Row): RatingRowBody => ({
-    conditions: when.map((item, columnIndex) => ({ ...item, columnIndex })),
+    conditions: onRows(when, counts).map((item, columnIndex) => ({ ...item, columnIndex })),
     actions: actions.map((item, index) => ({ ...item, columnIndex: when.length + index })),
   });
   const body: RatingBody = {

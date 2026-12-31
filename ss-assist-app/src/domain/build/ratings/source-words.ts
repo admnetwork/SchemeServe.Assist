@@ -4,7 +4,8 @@ import { numbersIn } from "./source-numbers";
 // both as a yes or a no, and a wrong one gives a wrong price that both calculations agree on. So code reads the words too.
 
 const DOWN = /\b(?:discount\w*|reduc\w+|rebate\w*|cheaper|deduct\w*|minus|off)\b|(?<!\bor )\b(?:less|lower)\b(?! than)/i;
-const UP = /\b(?:load(?:ing|ings|ed)?|increas\w+|surcharge\w*|uplift\w*|extra|plus)\b|(?<!\bor )\b(?:more|higher)\b(?! than)/i;
+// "add" only directly before a number: "add 20%". In other places it can add a cover or a property.
+const UP = /\b(?:load(?:ing|ings|ed)?|increas\w+|surcharge\w*|uplift\w*|extra|plus)\b|\badd(?:s|ed|ing)?\s+(?:[£$€]\s*)?(?=\d)|(?<!\bor )\b(?:more|higher)\b(?! than)/i;
 const REFERS = /(?<!\b(?:no|not|without|non)[ -])\brefer(?:s|red|ral|rals)?\b/i;
 const LOOKS = /\b(?:refer|underwriter|approv|look|review|agree|discuss|contact|check)/i;
 const AMOUNT = /[£€$%]|\b(?:GBP|EUR|USD|per ?cent)\b/i;

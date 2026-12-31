@@ -795,15 +795,24 @@ A sum insured can also be one money question of the policy (`policy-sum.test.ts`
 
 - The premium is a question of the policy, with a value and a rate. The case pays it one time, also with two or more properties.
 - A loading of each property cannot change it, so the person gets a question. A rate that depends on a property goes back to the model.
-- A rate for each slice of the sum, such as "the first £20,000", is not in the rating. One rate on the full sum would give another price.
 - A good item keeps its sum insured when the second reply of a call gives none.
 
 A table with two or more amounts in one row goes to the model, also with no word of a price. The bands of a grid can be in its header. Each price can use only the band of its own column.
 
-Not done, and possible in SchemeServe:
+An amount for each thing (`each-thing.ts`, F34). `SetCover` takes the answer of a number question, and `SetRate` takes 100 times the amount. It works together with a limit. The number question must count the thing that the text names.
 
-- An amount for each item, such as each vehicle. `SetCover` takes the number of items, and `SetRate` takes 100 times the amount.
-- A loading by the number of rows of a table. The condition `TableRowCount` gives the rows that are not deleted (`SchemeServe.RatingsApi/BLL/RatingsService.cs:488`). It does not test the date of a row.
+A rate for each slice of a sum (`slices.ts`, F35). The row of each band sets the premium with one formula of whole numbers, so the result is exact:
+
+- The slices must follow each other from 0. If they do not, the item stays out of the rating.
+- The rows also test the question that chooses the cover. A formula reads the sum also when the client does not take the cover.
+- When the model names no sum insured, the money question of the slices is the sum.
+
+A loading by the number of rows of a table (`row-count.ts`, F36). The condition `TableRowCount` counts the rows. It does not test the date of a row:
+
+- Exactly one table question must have the thing that the specification counts.
+- When the text of the table has the same period as the specification, there is no question. If not, the person decides, and the import waits.
+- A cell that refers for a count has no rule yet, and one question stops the import. The rule needs the measure `row-count` in `rules/refer-cells.ts`.
+- The rows of a MultiPage are not counted.
 
 After Publish, the import reads the published set and the risk groups (`fixed-premium-check.ts`). It compares the risk group of each fixed premium. A difference stops the import before the post of the rating.
 
