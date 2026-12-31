@@ -314,6 +314,33 @@ describe("reachOutcome", () => {
   });
 });
 
+describe("the parts of a question with an email and a password", () => {
+  const set = setOf([page("Page1", [q("Contact", "Client.EmailAndPassword", { required: true })])]);
+  const parts = ["Email", "ConfirmEmail"].map((part) => [part] as const);
+
+  it.each(parts)("fires a rule on the part %s", async (part) => {
+    const rules = [schemeRule(1, [answerIs(`Contact_${part}`, "example", "Contains")], [DECLINE]), schemeRule(2, [answerIs(`Contact_${part}`, "", "Not_Equal_To")], [DECLINE])];
+    const result = await reach(rules, { kind: "clean" }, { set });
+    expect(firedIds(result)).toEqual([1, 2]);
+    expect(result.state).toBe("not reached");
+  });
+
+  it.each([["Password"], ["ConfirmPassword"]])("does not evaluate a rule on the part %s, and does not say its value", async (part) => {
+    const rules = [schemeRule(1, [answerIs(`Contact_${part}`, "", "Not_Equal_To")], [DECLINE]), schemeRule(2, [formulaIs(`[Contact_${part}_Value]=""`)], [REFER])];
+    const result = await reach(rules, { kind: "clean" }, { set });
+    expect(result.state).toBe("not sure");
+    expect(result.test.trace.map(({ outcome }) => outcome.kind)).toEqual(["not evaluated", "not evaluated"]);
+    const password = valueOf(result, `Contact_${part}`)!;
+    expect(password).toMatch(/^.{8,}$/);
+    expect(JSON.stringify([result.test, result.blockers])).not.toContain(password);
+  });
+
+  it("takes an email and a password that the person fixed", () => {
+    const fixed = { Contact_Email: "a@example.com", Contact_Password: "Typed-By-A-Person-1" };
+    expect(generateAnswers(set, makeScenario({ fixed }))).toMatchObject({ verdict: "valid", fixedIssues: [] });
+  });
+});
+
 describe("syntheticCase", () => {
   const sent = [
     { questionName: "ClaimsYN", value: "Yes" },
