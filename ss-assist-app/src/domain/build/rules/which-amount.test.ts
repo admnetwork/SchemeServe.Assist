@@ -98,7 +98,7 @@ describe("a limit that fits two questions", () => {
   });
 
   it("reads the section when the rule does not name the amount", () => {
-    const withLead = (lead: string, name: string) => open([over("Refer over £500", "500", name)], undefined, `## 1. Rules\n\n${lead}\n\nThese are the rules.\n\n- Refer over £500\n`).toMake();
+    const withLead = (lead: string, name: string) => open([over("Refer over £500", "500", name)], undefined, `## 1. Rules\n\n- Refer over £500\n\n${lead}\n`).toMake();
     expect(withLead("The price goes by the estimated wages.", "Amount2")).toBe(0);
     expect(withLead("The price goes by the estimated wages.", "Amount1")).toBe(1);
     expect(withLead("The price goes by the wages.", "Amount2")).toBe(1);
@@ -316,6 +316,50 @@ describe("a period outside the words of the rule", () => {
     const row = "| Turnover | over £500 | 2 |";
     const text = table("Item | Estimated for next year | Level", row).replace("3. Limits", "3. Last year's figures");
     expect(open([over(row, "500", "Amount2")], TURNOVER, text, "| Turnover").periods()).toEqual([["title: 3. Last year's figures", "header: Estimated for next year"]]);
+  });
+});
+
+describe("a period in an earlier text of the section", () => {
+  const TURNOVER = setWith("Turnover for the last completed year", "Estimated turnover for the coming year");
+  const LIST = "- turnover over £500\n- wages over £900\n";
+  const TABLE = "| Item | Limit |\n| --- | --- |\n| Turnover | over £500 |\n";
+  const ALL = "All figures are for the last financial year.";
+
+  it.each([
+    ["an earlier sentence above the list", `These limits use the figures of the last financial year. Refer if:\n\n${LIST}`, "- turnover", "sentence: These limits use the figures of the last financial year."],
+    ["a paragraph above the lead", `${ALL}\n\nRefer if:\n\n${LIST}`, "- turnover", `sentence: ${ALL}`],
+    ["an earlier sentence above the table", `${ALL} Refer over the limit.\n\n${TABLE}`, "| Turnover", `sentence: ${ALL}`],
+    ["two paragraphs above the table", `${ALL}\n\nRefer over the limit.\n\nSee each row.\n\n${TABLE}`, "| Turnover", `sentence: ${ALL}`],
+    ["a paragraph above a paragraph", `${ALL}\n\nRefer turnover over £500.\n`, "Refer turnover", `sentence: ${ALL}`],
+    ["an item that is no rule", `- ${ALL}\n${LIST}`, "- turnover", `sentence: ${ALL}`],
+    ["a bold title in the section", `**Figures of last year**\n\nRefer if:\n\n${LIST}`, "- turnover", "sentence: Figures of last year"],
+  ])("asks at the rule alone, and shows it: %s", (_name, body, key, words) => {
+    const quote = key === "| Turnover" ? "| Turnover | over £500 |" : key === "- turnover" ? "turnover over £500" : "Refer turnover over £500";
+    const now = open([over(quote)], TURNOVER, `## 3. Limits\n\n${body}`, key);
+    expect([now.groups(), now.alone(), now.periods()]).toEqual([[], [["Amount1", "Amount2"]], [[words]]]);
+  });
+
+  it("does not count the words of another rule, or a later text", () => {
+    const quotes = ["Refer claims in the last year over £700", "Refer turnover over £500"] as const;
+    const now = open([over(quotes[0], "700", "Fee"), over(quotes[1])], TURNOVER, `## 3. Limits\n\n- ${quotes[0]}\n- ${quotes[1]}\n\nThis guide is of last year.\n`);
+    expect([now.groups().length, now.toMake()]).toEqual([1, 1]);
+  });
+
+  it("does not count the words of a rule that no question can test", () => {
+    const quotes = ["The site had a flood in the last ten years", "Refer turnover over £500"] as const;
+    const now = open([over2(quotes[0]), over(quotes[1])], TURNOVER, `## 3. Refer\n\n- ${quotes[0]}\n- ${quotes[1]}\n`);
+    expect(now.groups()).toHaveLength(1);
+  });
+
+  it("counts a sentence that the quote of another rule has beside its limit", () => {
+    const quote = `${ALL} Refer wages over £700.`;
+    const now = open([over(quote, "700", "Fee"), over("Refer turnover over £500")], TURNOVER, `## 3. Limits\n\n- ${quote}\n- Refer turnover over £500\n`);
+    expect([now.groups(), now.periods()]).toEqual([[], [[`sentence: ${ALL}`]]]);
+  });
+
+  it.each([["Policy period", 1], ["Terms by month", 1], ["Figures of last year", 0]] as const)("reads the title of a section above: %s", (title, groups) => {
+    const now = open([over("Refer turnover over £500")], TURNOVER, `## 3. ${title}\n\n### 3.1 Limits\n\n- Refer turnover over £500\n`);
+    expect(now.groups()).toHaveLength(groups);
   });
 });
 
