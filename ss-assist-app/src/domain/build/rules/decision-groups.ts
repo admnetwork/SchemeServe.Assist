@@ -16,6 +16,7 @@ import type { UntestedQuestion } from "./untested-question";
 
 // - missing-question: the rules that need one suggested question. missing-fact: the ones that no suggestion is for.
 // - no-action: the texts that do not say to refer or to decline.
+// - one-cover: the texts that stop one cover only. SchemeServe can stop only the case.
 // - limits: a pair where a closed range is inside the wider rule. level: the referrals with no authority level.
 // - measured-at: the rules on an age or a period whose text does not say up to which date it counts.
 // - amount: the rules whose limit fits the same two or more questions. There is one group for each list of questions. A rule with a period in its text asks alone.
@@ -51,6 +52,7 @@ const CHOICES: Readonly<Record<GroupKind, GroupAnswer[]>> = {
   "missing-question": ["add-question", "leave-out-all"],
   "missing-fact": ["leave-out-all"],
   "no-action": ["leave-out-all", "refer-all", "decline-all"],
+  "one-cover": ["refer-all", "leave-out-all", "decline-all"],
   exception: ["build-all", "leave-out-all"],
   "partly-tested": ["build-all"],
   "underwriter-decision": ["leave-out-all"],

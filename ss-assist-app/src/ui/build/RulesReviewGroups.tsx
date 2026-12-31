@@ -1,5 +1,6 @@
 import { useId, useState } from "react";
 import { actsOn, type DecisionGroup, type GroupAnswer, type GroupChoice, type GroupMember } from "../../domain/build/rules/decision-groups";
+import { asksAction } from "../../domain/build/rules/untested-question";
 import { wordsText } from "../../domain/rules/words";
 import { AssistSays } from "../SchemeEditParts";
 import { coveredText, allRowsText, isJoined, narrowerTexts, noDateTexts, placeOf, quotedOf, titleOf, untestedOf, type Row } from "./rules-review-list";
@@ -62,8 +63,8 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
   const short = isOneByOne ? members.filter(({ itemIds }) => !itemIds.some((itemId) => inOwn.has(itemId))) : canChoose || showsRules(kind) ? members : members.filter((member) => isLostDecline(member, rows));
   const open = members.filter((member) => member.isOpen);
   const isBuildable = (member: GroupMember) => rows.get(member.id)?.can.action === true;
-  const noCondition = kind === "no-action" ? open.filter((member) => !isBuildable(member)).length : 0;
-  const notAll = kind === "no-action" ? open.filter((member) => isBuildable(member) && !member.testsAll).length : 0;
+  const noCondition = asksAction(kind) ? open.filter((member) => !isBuildable(member)).length : 0;
+  const notAll = asksAction(kind) ? open.filter((member) => isBuildable(member) && !member.testsAll).length : 0;
   const lostDeclines = members.filter((member) => isLostDecline(member, rows)).length;
   const declines = kind === "missing-fact" ? members.filter(({ id: itemId }) => rows.get(itemId)?.rule?.result.kind === "decline").length : 0;
   return (

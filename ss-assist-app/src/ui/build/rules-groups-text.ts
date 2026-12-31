@@ -33,6 +33,11 @@ const KINDS: Record<GroupKind, Words> = {
     note: "Until you choose, each one shows as a referral. Read each text first. It can also be a note, and not a rule. If you leave a text out, SchemeServe does nothing about it, and the underwriter must check it by hand.",
     name: "texts with no action",
   },
+  "one-cover": {
+    title: (count) => `${plural(count, "text", "texts")} ${count === 1 ? "stops" : "stop"} only one cover, and not the case. What do you do?`,
+    note: "SchemeServe has no rule that stops one cover. Until you choose, each one shows as a referral: an underwriter then takes the cover off, and the case can go on. A decline stops the whole case. If you leave a text out, SchemeServe can give a price with this cover.",
+    name: "texts that stop one cover",
+  },
   exception: {
     title: (count) => `${rules(count)} ${count === 1 ? "has" : "have"} an exception that no question tests. Do you build ${count === 1 ? "it without the exception" : "them without it"}?`,
     note: "A rule without its exception also applies to a case that has the exception. An underwriter can take an endorsement off such a case. SchemeServe can add it again when the rules of the case run again.",

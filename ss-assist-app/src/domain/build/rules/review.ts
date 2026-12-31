@@ -17,7 +17,7 @@ import { wordingKey } from "./typed-wording";
 import type { SpecUnit } from "./units";
 import { answerFor, withWarnings, type AcceptedWarning, type WarningAnswer, type WarningQuestion } from "./warning-questions";
 import { withAmounts, type ChosenAmounts, type TimedSentence } from "./which-amount";
-import { isSettled, orSum, untestedQuestion, type UntestedQuestion } from "./untested-question";
+import { asksAction, isSettled, orSum, untestedQuestion, type UntestedQuestion } from "./untested-question";
 import { formulaOptions, hiddenFinder, resultWords, ruleTexts } from "./review-signs";
 
 export type { ItemKind, NotBuiltReason, ReviewInput, ReviewSource } from "./review-items";
@@ -433,7 +433,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
         accept: (needsRules && isBuildable ? hasRules : kind === "endorsement" || isMissing || (isChanged && reason !== "waiting")) && !(pairs.isOut(id) && !choice.isLeftOut),
         leaveOut: reason !== "waiting" && !isDone,
         setBack,
-        action: question === "no-action" && hasRules && !(pairs.isOut(id) && !choice.isLeftOut),
+        action: asksAction(question) && hasRules && !(pairs.isOut(id) && !choice.isLeftOut),
         level: canLevel,
         measuredAt: isRule && sources.some(({ asksDate }) => asksDate),
         amount: isRule && sources.some(({ amounts }) => amounts.length > 0),

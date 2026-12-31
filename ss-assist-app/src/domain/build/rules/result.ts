@@ -202,7 +202,8 @@ export const isOnRow = ({ measure, column }: RuleTest): boolean => column !== nu
 
 // A result with no fault. All tests of a rule must be true. rules is empty for a unit that gives no rule. Only an endorsement that the text
 // gives for every policy has a rule with no test (isForEach).
-export type CheckedResult = Omit<RuleResult, "anyOf"> & { rules: RuleTest[][] };
+// isOneCover: the model gave a decline, and the text stops one cover only (one-cover.ts).
+export type CheckedResult = Omit<RuleResult, "anyOf"> & { rules: RuleTest[][]; isOneCover?: true };
 
 export const isForEach = ({ rules }: Pick<CheckedResult, "rules">): boolean => rules.some((tests) => tests.length === 0);
 

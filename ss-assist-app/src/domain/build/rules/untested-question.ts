@@ -12,24 +12,28 @@ import type { SumInParts } from "./sum-in-parts";
 // - missing-question: the rule has no condition, because no question gives the fact.
 // - no-action: the text does not say to refer or to decline, or it is possibly no rule. The model then gives a referral with a doubt. The
 //   person chooses the action.
+// - one-cover: the text stops one cover only, and a rule of SchemeServe can stop only the case (one-cover.ts). The person chooses the action.
 // - exception, partly-tested: the rule has conditions, and they do not test an exception, or another part of the text.
 // - too-wide: a fact is missing for each text of the rule, and one of its conditions has only yes or no answers, or tests that each case
 //   passes (too-wide.ts). So the rule refers or declines, for example, each case with a cover. No choice for a group can build it.
 // - sum: the text has one limit, and the rule tests it on each of two or more answers alone (sum-in-parts.ts).
 // - underwriter-decision, process: the rule depends only on a decision, or on a step of the policy.
 // - other: no kind, a doubt about a decline or a trigger, or kinds that do not go together. The item has a question of its own.
-export type UntestedQuestion = "default" | "always" | "remark-referral" | "remark" | "missing-question" | "no-action" | "exception" | "partly-tested" | "too-wide" | "sum" | "underwriter-decision" | "process" | "other";
+export type UntestedQuestion = "default" | "always" | "remark-referral" | "remark" | "missing-question" | "no-action" | "one-cover" | "exception" | "partly-tested" | "too-wide" | "sum" | "underwriter-decision" | "process" | "other";
 
 // Another question, such as a missing action, stays, and the view shows the one about the sum beside it. With a clear sum, a missing fact is
 // that sum.
 export const orSum = (question: UntestedQuestion | null, sum: SumInParts | null): UntestedQuestion | null =>
   sum !== null && (isSettled(question) || (sum.isClear && (question === "partly-tested" || question === "too-wide" || question === "remark"))) ? "sum" : question;
 
+// The person chooses the action of such a text.
+export const asksAction = (question: string | null) => question === "no-action" || question === "one-cover";
+
 // These make no question.
 export const isSettled = (question: UntestedQuestion | null) => question === null || question === "default" || question === "remark-referral";
 
 // lacksAction: the model gave a referral with a doubt.
-type Source = { decides: boolean; isCovered: boolean; isUnnamed?: boolean; lacksAction?: boolean; untested: string | null; untestedKinds: readonly UntestedKind[] };
+type Source = { decides: boolean; isCovered: boolean; isUnnamed?: boolean; lacksAction?: boolean; isOneCover?: boolean; untested: string | null; untestedKinds: readonly UntestedKind[] };
 
 // kind is null for a record of an endorsement, which is there with no conditions. A covered source can only have the kind other-option.
 // isWide: a condition of the rule possibly applies to too many cases (too-wide.ts).
@@ -46,7 +50,7 @@ export function untestedQuestion(sources: readonly Source[], { kind, hasRules, i
   // With no condition, the question comes first. The doubt asks after the new call.
   if (kinds.has("doubt")) {
     if (!hasRules && kinds.has("missing-fact") && !kinds.has("process")) return "missing-question";
-    return sources.some(({ decides, lacksAction }) => decides && lacksAction) && only("doubt", "missing-fact", "exception", "other-option", "all-rows") ? "no-action" : "other";
+    return sources.some(({ decides, lacksAction }) => decides && lacksAction) && only("doubt", "missing-fact", "exception", "other-option", "all-rows") ? (sources.every(({ decides, lacksAction, isOneCover }) => !decides || !lacksAction || isOneCover) ? "one-cover" : "no-action") : "other";
   }
   // A remark cannot give a rule with no condition its fact.
   if (kinds.size === 0) return !hasRules ? "other" : kind === null ? null : kind === "refer" ? "remark-referral" : "remark";

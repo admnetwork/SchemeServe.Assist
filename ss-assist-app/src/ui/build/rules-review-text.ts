@@ -104,6 +104,7 @@ export const RULES_TEXT = {
   warningText: (text: string) => `Text of the warning: ${text}`,
   notTested: "No question of the build tests this:",
   remark: "A remark about this text, and not a part of the rule:",
+  oneCoverText: "About this text:",
   // A text that gives no action, at a rule of another text that gives one.
   actionElsewhere: "Another text of this rule gives the action. About this text:",
   // A narrower rule inside the rule of the item.
@@ -168,6 +169,7 @@ export const RULES_TEXT = {
     note: "Use the approved wording. Assist does not write it and does not change its words.",
     fields: { identifier: "Identifier, at most 25 characters", title: "Title", text: "Wording" },
   },
+  oneCover: "The text stops only one cover, and SchemeServe can stop only the case. Do you refer or decline such a case?",
   noAction: "The text does not say what to do. Do you refer or decline such a case?",
   tooWide: {
     refer: "This rule refers each case with these answers. The text is about only some of them. Do you add a question for the missing fact?",
@@ -245,6 +247,7 @@ export const RULES_TEXT = {
   numberActions: { refer: "Accept the number, and refer it", decline: "Accept the number, and decline it" },
   // The action put the text at a rule of another text.
   joinedAt: { refer: "You chose to refer for this text. Assist put it at this rule, because the answers are the same.", decline: "You chose to decline for this text. Assist put it at this rule, because the answers are the same." },
+  choseOneCover: { refer: "You chose to refer. The text stops only one cover.", decline: "You chose to decline the case. The text stops only one cover." },
   chose: { refer: "You chose to refer. The text gives no action.", decline: "You chose to decline. The text gives no action." },
   wasRead: "You read this text. Assist makes nothing more from it.",
   lostPair: "You kept the other rule.",

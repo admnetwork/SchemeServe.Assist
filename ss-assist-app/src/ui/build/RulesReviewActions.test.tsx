@@ -254,3 +254,22 @@ it("asks before it removes a wording", async () => {
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(status()).toContain("1 decision is open");
 });
+
+it("asks what to do with the texts that stop only one cover, and never shows them as a decline first", async () => {
+  const stops = (text: string, name: string) => decline(text, name, { anyOf: [[test("VetYN", "is", "Yes"), test(name, "is", "No")]] });
+  const texts = ["Vet fees are not available with no fence", "Vet fees are not available with no alarm"];
+  await open(listSpec(...texts), { [`- ${texts[0]}`]: [stops(texts[0]!, "FenceYN")], [`- ${texts[1]}`]: [stops(texts[1]!, "AlarmYN")] });
+  const group = within(screen.getByRole("group", { name: /^2 texts stop only one cover, and not the case\. What do you do\?/ }));
+  expect(group.getAllByText(/^Refers when/)).toHaveLength(2);
+  fireEvent.click(group.getByRole("button", { name: /^Refer all/ }));
+  expect(within(screen.getByRole("group", { name: /^2 texts stop only one cover/ })).getByText("Your answer: refer 2.")).toBeTruthy();
+});
+
+it("says at a single rule that the text stops only one cover", async () => {
+  const text = "Vet fees are not available with no fence";
+  await open(listSpec(text), { [`- ${text}`]: [decline(text, "FenceYN", { anyOf: [[test("VetYN", "is", "Yes"), test("FenceYN", "is", "No")]] })] });
+  const rule = /^Refers when .*The FenceYN/;
+  expect(row(rule).getByText(RULES_TEXT.oneCover)).toBeTruthy();
+  pressIn(rule, "Refer it");
+  expect(row(rule).getByText(RULES_TEXT.choseOneCover.refer)).toBeTruthy();
+});

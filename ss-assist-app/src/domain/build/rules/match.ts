@@ -5,6 +5,7 @@ import type { SpecSection } from "../spec-sections";
 import { pagesOf } from "../spec-suggest";
 import { MAX_PART_CHARS } from "../spec-suggest-parts";
 import type { GivenResult, RulesInput, RulesReply } from "./match-reply";
+import { withOneCover } from "./one-cover";
 import { leftOutWords, ruleQuoteFinder } from "./row-quote";
 import { amountsIn, doubtfulNumbers, type DoubtfulNumber } from "./quote-numbers";
 import { ALL_ROWS_TEXT, checkResult, hasNoNumber, isOnRow, UNTESTED_KINDS, type CheckedResult, type ResultTest, type RuleFault } from "./result";
@@ -126,7 +127,7 @@ function checkUnit({ identifierIn }: RuleMatch, { unit, above, before, given }: 
       // The quote of a row can lack the words in quotation marks.
       const said = unit.text.slice(quote.start, quote.end);
       const doubtful = doubtfulNumbers({ ...one, quote: said }, set);
-      results.push({ given: one, result: withLeftOut(withAllRows(checked.result, said), leftOutWords(unit.text, words)), quote, ...(doubtful.length === 0 ? {} : { doubtful }) });
+      results.push({ given: one, result: withLeftOut(withOneCover(withAllRows(checked.result, said), { unit, above, before, quote }, set), leftOutWords(unit.text, words)), quote, ...(doubtful.length === 0 ? {} : { doubtful }) });
     }
     else wrong.push({ given: one, faults: [...(quote === null ? [{ kind: "quote" as const, text: MATCH_FAULT.quote }] : []), ...(checked.ok ? [] : checked.faults.map((fault) => {
       if (fault.kind === "number") return { ...fault, text: `${fault.text} ${MATCH_FAULT.numbers([...new Set(amountsIn(words, one.authorityLevel).map(({ text }) => text))])}` };
