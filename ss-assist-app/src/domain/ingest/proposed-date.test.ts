@@ -102,8 +102,8 @@ describe("a question of the model about a date question", () => {
     expect(proposalOf(decision!)).toMatchObject({ option: "2021-11-01", mark: "Offer" });
   });
 
-  it("opens the decision for the first answer of a later table row", () => {
-    const rows = setOf([page("Risk", [q("Units", "Table", { text: "Units", columns: [col("Tested", "DatePicker", { text: "Last tested" })] })])]);
+  it("opens the decision for the first answer of a later row", () => {
+    const rows = setOf([page("Risk", [q("Units", "MultiPage", { text: "Units", columns: [col("Tested", "DatePicker", { text: "Last tested" })] })])]);
     const quote = "Unit 2 tested November 2021";
     const checked = checkMapping(
       { facts: [{ id: "f1", topic: "risk", label: "Unit 2", value: "November 2021", source: "submission", quote }], dispositions: [{ factId: "f1", state: "needs clarification", question: "When?", destination: { kind: "cell", table: "Units", column: "Tested", row: 1 } }] },
