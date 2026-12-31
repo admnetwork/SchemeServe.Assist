@@ -45,8 +45,11 @@ export function markedText(text: string, marks: readonly Pick<QuoteSpan, "start"
 
 const JSON_TYPE = "application/json";
 
-const originalDocument = async (original: NonNullable<Submission["original"]>): Promise<FileDocument> =>
-  fileDocument({ name: original.name, type: original.type, content: new Uint8Array(await original.arrayBuffer()), place: "submission-original" });
+const originalDocument = async (original: NonNullable<Submission["original"]>, kind: Submission["kind"]): Promise<FileDocument> =>
+  // The original of an edited text is a text too.
+  kind !== "pdf" && kind !== "docx"
+    ? textDocument(original.name, await original.text(), "submission-original")
+    : fileDocument({ name: original.name, type: original.type, content: new Uint8Array(await original.arrayBuffer()), place: "submission-original" });
 
 export function SubmissionSource({ text, marks, file, edits }: SubmissionSourceProps) {
   const box = useRef<HTMLDivElement>(null);
@@ -59,7 +62,7 @@ export function SubmissionSource({ text, marks, file, edits }: SubmissionSourceP
       {marks !== undefined && <p className="submission-source__note">{SUBMISSION_SOURCE_TEXT.note}</p>}
       {file && (
         <div className="export-row">
-          {file.original && <ViewButton label={`${FILE_VIEWER_TEXT.view} ${file.original.name}`} file={() => originalDocument(file.original!)} />}
+          {file.original && <ViewButton label={`${FILE_VIEWER_TEXT.view} ${file.original.name}`} file={() => originalDocument(file.original!, file.kind)} />}
           <ViewButton
             label={file.original ? SUBMISSION_SOURCE_TEXT.viewText : `${FILE_VIEWER_TEXT.view} ${file.name}`}
             file={() => (file.kind === "quote-request" ? fileDocument({ name: file.name, type: JSON_TYPE, content: text, place: "submission" }) : textDocument(file.name, text, "submission"))}

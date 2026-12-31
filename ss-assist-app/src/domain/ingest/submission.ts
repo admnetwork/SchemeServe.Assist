@@ -36,7 +36,8 @@ const CONVERT_LABEL: Record<ConvertKind, string> = { pdf: "PDF", docx: "DOCX" };
 // The original bytes of a dropped file, with its name and type. A File is one.
 export type OriginalFile = Blob & { readonly name: string };
 
-// original is the dropped file of a converted kind only (PDF or DOCX). The attach uploads its bytes (Nic, 2026-11-27).
+// original is the dropped file of a converted kind (PDF or DOCX), or the first text of an edited submission. The attach uploads
+// its bytes (Nic, 2026-11-27).
 // It stays in React memory with the submission, and goes when the submission goes. It never goes into a Source, a log
 // line, browser storage, or a Worker call other than the conversion.
 // unreadPages lists the pages of a PDF that Assist could not read, with a reason each (Task 18b). The text has no
@@ -57,6 +58,8 @@ export type Submission = {
   formFieldValues?: number;
   files?: BundleFile[];
   request?: QuoteRequest;
+  // True when the person changed the text in the file viewer.
+  isEdited?: true;
 };
 
 export type SubmissionRefusal = "kind" | "empty" | "too-long";
@@ -154,11 +157,14 @@ export function pastedSubmission(text: string): SubmissionResult {
 export const canTakeEdits = ({ kind, unreadPages = [], visionPages = [], files = [] }: Submission): boolean =>
   kind !== "quote-request" && kind !== "bundle" && unreadPages.length === 0 && visionPages.length === 0 && files.length === 0;
 
-// The submission with the edited text, after the checks of a new text. It keeps its name, its kind, and its original file.
+// The submission with the edited text, after the checks of a new text. It keeps its name and its kind.
+// The case must get what the broker sent, so the first text stays as the original when the submission has no original file.
 export function editedSubmission(submission: Submission, text: string): SubmissionResult {
   if (looksLikeQuoteRequest(text)) return { ok: false, reason: "kind" };
   const result = checked(submission.name, submission.kind, text);
-  return result.ok ? { ok: true, submission: { ...submission, ...result.submission } } : result;
+  if (!result.ok) return result;
+  const original = submission.original ?? Object.assign(new Blob([submission.text], { type: "text/plain" }), { name: submission.name });
+  return { ok: true, submission: { ...submission, ...result.submission, original, isEdited: true } };
 }
 
 export const SUBMISSION_SOURCE_ID = "submission";

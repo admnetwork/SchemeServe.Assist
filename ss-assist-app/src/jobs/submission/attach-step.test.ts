@@ -3,7 +3,7 @@ import { fakeFetch, json, tokenResponse, type FetchHandler } from "../../../test
 import { createApiClient } from "../../client/api";
 import { signIn } from "../../client/auth";
 import { PASTED_FILE_NAME } from "../../client/documents";
-import type { Submission } from "../../domain/ingest/submission";
+import { editedSubmission, pastedSubmission, readSubmission, type Submission } from "../../domain/ingest/submission";
 import { ATTACH_STEP_TEXT, attachStep, BUNDLE_FILE_NAME, submissionFile } from "./attach-step";
 
 // Slice 5 Task 15, review R1 and R2. Synthetic data only.
@@ -98,6 +98,17 @@ describe("submissionFile", () => {
     expect(file.name).toBe("synthetic submission.pdf");
     expect(file.content.type).toBe("application/pdf");
     expect(new Uint8Array(await file.content.arrayBuffer())).toEqual(bytes);
+  });
+
+  // Slice 19 Task 26: the case gets what the broker sent, and not the edits of the person.
+  it.each([
+    [readSubmission("broker.md", "First words"), "broker.md"],
+    [pastedSubmission("First words"), PASTED_FILE_NAME],
+  ])("sends the first text of an edited submission (%#)", async (first, name) => {
+    const edited = first.ok && editedSubmission(first.submission, "Changed words");
+    if (!edited || !edited.ok) throw new Error("not read");
+    const file = submissionFile(edited.submission, edited.submission.original);
+    expect([file.name, await file.content.text()]).toEqual([name, "First words"]);
   });
 
   it("uploads the original bytes", async () => {

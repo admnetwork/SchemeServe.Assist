@@ -6,6 +6,9 @@ import { leaveWork } from "../../../test/leave-work";
 import { storedChoice, turnChatOn } from "../../../test/chat-page";
 import { deferred, fakeAccessToken, fakeFetch, json, type FakeFetch } from "../../../test/fake-fetch";
 import { question, setWithPages } from "../../../test/question-set-builder";
+import { viewFile } from "../../../test/file-viewer";
+import { ATTACH_EDITED_TEXT } from "../../jobs/submission/quote-words";
+import { SUBMISSION_SOURCE_TEXT } from "./SubmissionSource";
 import { MAP_BUTTON } from "../../domain/chat/tools/ingest";
 import { App } from "../App";
 import { pressGuard } from "../privacy/FindPersonal";
@@ -168,6 +171,19 @@ async function useEdits(value: string) {
 }
 
 describe("the edited text of the submission", () => {
+  it("does not go to the case. The proposal says that the original goes, and the original shows apart", async () => {
+    choose("real");
+    await open(server());
+    await drop();
+    await reviewed();
+    expect(panel().queryByText(ATTACH_EDITED_TEXT)).toBeNull();
+    await useEdits(TEXT.replace("thatch", "slate"));
+    await reviewed();
+    expect(await panel().findByText(ATTACH_EDITED_TEXT, undefined, { timeout: 8_000 })).toBeTruthy();
+    expect((await viewFile("View secret-file.md")).text).toBe(TEXT);
+    expect((await viewFile(SUBMISSION_SOURCE_TEXT.viewText)).text).toContain("slate");
+  });
+
   it("goes to the search for personal data and to the mapping, in place of the first text", async () => {
     const api = server();
     await open(api);

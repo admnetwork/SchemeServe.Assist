@@ -11,6 +11,9 @@ import type { QuoteWrite } from "./useQuoteWrite";
 
 export const amountText = (amount: number) => amount.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
+// The attach step of a submission with edits.
+export const ATTACH_EDITED_TEXT = "The original goes to the case, and not your edits.";
+
 export const QUOTE_PROPOSAL_VIEW_TEXT = {
   label: "Create the quote",
   waiting: "The proposal shows here when the check is Valid.",

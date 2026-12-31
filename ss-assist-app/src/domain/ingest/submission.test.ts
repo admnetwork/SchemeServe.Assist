@@ -219,7 +219,15 @@ describe("the edited text of a submission", () => {
   const docx = { name: "synth.docx", kind: "docx" as const, text: TEXT, characters: TEXT.length, original };
 
   it("keeps the name, the kind, and the original file, and counts the new text", () => {
-    expect(editedSubmission(docx, "New text")).toEqual({ ok: true, submission: { ...docx, text: "New text", characters: 8 } });
+    expect(editedSubmission(docx, "New text")).toEqual({ ok: true, submission: { ...docx, text: "New text", characters: 8, isEdited: true } });
+  });
+
+  it.each(["broker.md", "broker.txt"])("keeps the first text of %s as its original, also after more edits", async (name) => {
+    const first = readSubmission(name, "Words of the broker £");
+    const once = first.ok && editedSubmission(first.submission, "One edit");
+    const twice = once && once.ok && editedSubmission(once.submission, "Two edits");
+    if (!twice || !twice.ok) throw new Error("not read");
+    expect([twice.submission.text, twice.submission.original?.name, await twice.submission.original?.text()]).toEqual(["Two edits", name, "Words of the broker £"]);
   });
 
   it.each([
