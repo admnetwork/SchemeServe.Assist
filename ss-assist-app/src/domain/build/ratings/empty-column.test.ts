@@ -58,7 +58,7 @@ describe("An empty sum insured of one yard", () => {
   it.each<[string, SpecReferrals["required"]]>([
     ["the specification says that the sum is optional", { optional: ["Yard_HaySI"], choices: [], added: [] }],
     ["the person makes the sum optional", { optional: [], choices: [["question:Yard_HaySI", "optional"]], added: [] }],
-    ["the person makes a suggested sum optional", { optional: [], choices: [["s-hay", "optional"]], added: [{ id: "s-hay", name: "Yard_HaySI", text: "Value of the hay", table: "Yard" }] }],
+    ["the person makes a suggested sum optional", { optional: [], choices: [["s-hay", "optional"]], added: [{ id: "s-hay", sectionId: "s1", quote: "Value of the hay", page: null, name: "Yard_HaySI", text: "Value of the hay", table: "Yard" }] }],
   ])("keeps the rule on the sum when the table has no key column and %s", (_, required) => {
     const wide = [{ label: 'No answer to "Value of the hay"', isWider: true, rules: [[test("HaySI", "")]] }];
     expect(ruleOf({ hasKey: false }, { required })).toEqual(wide);
