@@ -457,6 +457,20 @@ describe("The ratings step in the import proposal", () => {
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ keptRatings: [key(6101)] }));
   });
 
+  // Slice 12 Part B Task 21: "download it and immediately upload it, or have Assist upload it".
+  it("gives a rating that Assist can post as a file in place of the post, and gives the post back", () => {
+    const onEdit = renderWith([makeRating(6101), makeRating(6102, { post: { post: false, reason: RATING_POST_RULE_TEXT.unread } })]);
+    expect(rowOf("Rating 6102").queryByRole("button", { name: RATINGS_REVIEW_TEXT.asFile("Rating 6102") })).toBeNull();
+    fireEvent.click(rowOf("Rating 6101").getByRole("button", { name: RATINGS_REVIEW_TEXT.asFile("Rating 6101") }));
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ fileRatings: [key(6101)] }));
+    cleanup();
+    const edits = { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS, fileRatings: [key(6101)] };
+    const back = renderWith([makeRating(6101, { asFile: true, post: { post: false, reason: RATING_POST_RULE_TEXT.asFile } })], vi.fn(), edits);
+    expect(rowOf("Rating 6101").getByText(RATINGS_REVIEW_TEXT.toFiles(RATING_POST_RULE_TEXT.asFile))).toBeTruthy();
+    fireEvent.click(rowOf("Rating 6101").getByRole("button", { name: RATINGS_REVIEW_TEXT.asPost("Rating 6101") }));
+    expect(back).toHaveBeenCalledWith(expect.objectContaining({ fileRatings: [] }));
+  });
+
   // Review item 1: no table left blocks the post only, so the rating goes in the rating files.
   it("shows the strip and Keep of a rating with no table left to post, which goes in the rating files", () => {
     const strip = { ...STRIP, covers: [], blocks: [RATING_STRIP_TEXT.noTable] };

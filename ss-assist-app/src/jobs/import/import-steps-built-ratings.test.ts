@@ -11,15 +11,28 @@ import type { QuestionSet } from "../../domain/question-set/types";
 import type { ApiResult } from "../../client/api";
 import { newSchemeSet } from "../../domain/build/new-scheme-set";
 import { planBatches, DEFAULT_BATCH_LIMITS } from "../../domain/bundle/batch";
-import { buildImportPlan, importProposal, NO_EDITS } from "../../domain/bundle/import-plan";
+import { buildImportPlan, importProposal, NO_EDITS, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
 import { emptyImportMap, entryOf, type ImportMap } from "../../domain/bundle/import-map";
 import { buildManifest } from "../../domain/bundle/manifest";
 import { buildMappings, bundleRecords, mappingKey, reviewMappings, type MappingChoice } from "../../domain/bundle/mapping";
 import { questionSetRecords, questionSetReferences } from "../../domain/bundle/question-set";
 import { ratingRecord } from "../../domain/bundle/ratings";
 import type { BundleRecord, BundleScheme, ManifestRating } from "../../domain/bundle/types";
+import { kennelSet, kennelSpec } from "../../../test/rating-kennel";
+import { builtBundle as bundleOf, builtContent } from "../../domain/build/built-bundle";
+import { withParts } from "../../domain/build/built-parts";
+import { changeResult, leaveOut } from "../../domain/build/ratings/edits";
+import { exampleCases } from "../../domain/build/ratings/example-cases";
+import { ratingsPart } from "../../domain/build/ratings/hand-over-ratings";
+import { priceRating } from "../../domain/build/ratings/price";
+import { reviewRating, withTax } from "../../domain/build/ratings/review";
+import { RATING_SETTINGS } from "../../domain/build/ratings/settings";
+import { NO_RATINGS_TEXT } from "../../domain/bundle/origin";
+import { ratingCsv } from "../../domain/bundle/rating-csv";
+import type { RatingBody } from "../../domain/change/rating-names";
 import { runSteps } from "../useConfirm";
 import { importRuns } from "./import-steps";
+import type { RatingFiles } from "./rating-files-step";
 
 // Slice 12 Task 16, the proof that comes before the code. A built set has no risk group id from SchemeServe. This test
 // gives each risk group an id that Assist makes up, as a source id. It then runs the real import into a new scheme:
@@ -131,14 +144,21 @@ function coreWithRatings() {
   return { core, reads, posted };
 }
 
-async function runImport(source: Source = handMade()) {
-  const { manifest, records } = await builtBundle(source);
-  const choices = new Map<string, MappingChoice>([[mappingKey("insurer", INSURER), { kind: "use", target: { id: TARGET_INSURER, name: "Other Re" } }]]);
-  const review = reviewMappings(buildMappings(manifest, records, TARGET), choices, TARGET);
-  const plan = buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, publish: true } });
+const runImport = async (source: Source = handMade()) => runBundle(await builtBundle(source));
+
+const CHOSEN: [string, MappingChoice][] = [[mappingKey("insurer", INSURER), { kind: "use", target: { id: TARGET_INSURER, name: "Other Re" } }]];
+
+function planOf({ manifest, records }: Awaited<ReturnType<typeof builtBundle>>, chosen = CHOSEN, edits: Partial<ImportEdits> = {}) {
+  const review = reviewMappings(buildMappings(manifest, records, TARGET), new Map(chosen), TARGET);
+  return { review, plan: buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, publish: true, ...edits } }) };
+}
+
+async function runBundle({ manifest, records }: Awaited<ReturnType<typeof builtBundle>>, chosen = CHOSEN, edits: Partial<ImportEdits> = {}) {
+  const { review, plan } = planOf({ manifest, records }, chosen, edits);
   const proposal = importProposal(plan, { manifest, accountId: 4471, sources: [], notRead: [] });
   const { core, reads, posted } = coreWithRatings();
   let map: ImportMap = emptyImportMap(manifest.bundleId, "dev");
+  let ratingFiles: RatingFiles | undefined;
   const runs = importRuns({
     readOnly: false,
     writes: core.api,
@@ -155,10 +175,13 @@ async function runImport(source: Source = handMade()) {
     },
     settingsReadable: true,
     accountId: 4471,
+    onRatingFiles: (files) => {
+      ratingFiles = files;
+    },
   });
   if (!runs.ok) throw new Error(runs.reason);
   const { result } = await runSteps(proposal.change.steps, runs.runs, (step) => step.included);
-  return { plan, result, core, posted, map: runs.map() };
+  return { plan, result, core, posted, map: runs.map(), ratingFiles };
 }
 
 describe("a built bundle with ratings, into a new scheme", () => {
@@ -198,5 +221,74 @@ describe("a built bundle with ratings, into a new scheme", () => {
     for (const { path, body } of core.posts) expect(JSON.stringify(body), path).not.toMatch(MADE_UP);
     // No name of the rating is missing from the saved set: the plan has no warning about a name.
     expect(plan.ratings?.[0].mapping).not.toHaveProperty("warnings");
+  });
+});
+
+// Slice 12 Task 21: from the editor to SchemeServe, through each part of the hand over. The person changes the rates, gives the IPT rate
+// and a rate for the open cell, and puts IPT on the fee. The price on the screen must be the price of the rating that Assist posts.
+describe("the rating that the person edited, into a new scheme", () => {
+  const set = kennelSet();
+  const read = withTax(kennelSpec());
+  const settings = { ...RATING_SETTINGS, iptOnFee: true };
+  let edits = changeResult(read, [], "kennel-contents", 2, { state: "built", value: "4.00" });
+  edits = changeResult(read, edits, "kennel-buildings", 0, { state: "built", value: "1.30" });
+  edits = changeResult(read, edits, "ipt", 0, { state: "built", value: "12" });
+  const cases = exampleCases(read, set);
+  const review = reviewRating({ read, set, edits, settings, cases });
+  const unitKey = planUnitKey({ kind: "rating", sourceId: RATING });
+
+  async function edited(options: { withoutRatings?: boolean } = {}) {
+    const build = withParts({ set, lookups: [] }, { ratings: ratingsPart({ review, settings, units: [] }, options) });
+    const { manifest, files } = await bundleOf(builtContent({ build, file: "k.txt", fileKind: "specification", schemeName: "Synth Kennels" }), { bundleId: "b-kennels", builtAt: "2026-12-31T10:00:00.000Z" });
+    return { build, bundle: { manifest, records: bundleRecords(files, manifest) } };
+  }
+  const CATEGORY: [string, MappingChoice][] = [[mappingKey("primary-category", 0), { kind: "use", target: { id: 4, name: "Synth Category" } }]];
+  const ALL = [...CHOSEN, ...CATEGORY];
+
+  it("posts a rating with the prices of the screen", async () => {
+    const { build, bundle } = await edited();
+    expect(build.added.reasons).toEqual([]);
+    const { result, core, posted } = await runBundle(bundle, ALL);
+    expect(result.steps.filter(({ state }) => state !== "done")).toEqual([]);
+    expect(posted).toHaveLength(1);
+    // The set with the ids of the records that Publish made.
+    const idOf = (name: string | null) => core.riskGroupRecords.find((record) => record.name === name)?.riskGroupId as number;
+    const saved = { ...build.set, riskGroups: build.set.riskGroups.map((group) => ({ ...group, id: idOf(group.name) })) };
+    const totals = cases.map(({ priced }) => priceRating(posted[0] as unknown as RatingBody, saved, priced)).map((price) => (price.ok ? price.price.total : price.reason));
+    // 400 x 1.30 = 520.00. IPT on 555.00 is 66.60.
+    expect(totals[0]).toBe("621.60");
+    expect(totals).toEqual(review.examples.map(({ now }) => ("amounts" in now ? now.amounts.total : now.text)));
+  });
+
+  it("gives the same rating as a file in place of the post, when the person chose the file", async () => {
+    const { bundle } = await edited();
+    const { posted } = await runBundle(bundle, ALL);
+    const byHand = await runBundle(bundle, ALL, { fileRatings: [unitKey] });
+    expect(byHand.posted).toEqual([]);
+    expect(byHand.result.steps.filter(({ state }) => state !== "done")).toEqual([]);
+    expect(byHand.ratingFiles?.files).toBe(1);
+    const own = ratingCsv(posted[0] as unknown as RatingBody);
+    expect(own.ok && own.csv).toBe(new TextDecoder().decode(byHand.ratingFiles!.parts[0]!.bytes));
+  });
+
+  it("blocks the proposal until the person chooses the insurer", async () => {
+    const { bundle } = await edited();
+    expect(planOf(bundle, CATEGORY).plan.ready).toBe(false);
+    expect(planOf(bundle, ALL).plan.ready).toBe(true);
+  });
+
+  it("says in the proposal that the person chose no ratings, and posts none", async () => {
+    const { bundle } = await edited({ withoutRatings: true });
+    const { plan, posted } = await runBundle(bundle, CATEGORY);
+    expect(plan.steps.find(({ kind }) => kind === "scheme")?.notes).toContain(NO_RATINGS_TEXT);
+    expect(plan.steps.some(({ kind }) => kind === "ratings")).toBe(false);
+    expect(posted).toEqual([]);
+  });
+
+  it("posts no item that the person left out", async () => {
+    const without = reviewRating({ read, set, edits: leaveOut(read, edits, "policy-fee"), settings, cases });
+    const build = withParts({ set, lookups: [] }, { ratings: ratingsPart({ review: without, settings, units: [] }) });
+    const [make] = build.added.parts.ratings;
+    expect(JSON.stringify(make!({ bundleId: "b", builtAt: "" }).record.body)).not.toContain("PolicyFee");
   });
 });
