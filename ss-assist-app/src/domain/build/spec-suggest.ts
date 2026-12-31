@@ -194,12 +194,13 @@ export type SuggestionNote = { name: string; text: string; note: string };
 export type CheckedSuggestions = { suggestions: Suggestion[]; dropped: DroppedSuggestion[]; notes: SuggestionNote[]; droppedNotes: number };
 
 // place is the form name of the table, or null for a question of the policy.
-type Asked = { name: string; text: string; place: string | null; isTable: boolean };
+type Asked = { name: string; text: string; place: string | null; isTable: boolean; answers: string[] };
 
 function askedIn(set: QuestionSet): Asked[] {
   return set.questionPages.flatMap((page) => page.questions).filter(isAnswered).flatMap((question) => {
     const name = question.formName ?? "";
-    return [{ name, text: question.text ?? "", place: null, isTable: isMultiRow(question.controlType) }, ...question.columns.filter(isAnswered).map((column) => ({ name: `${name}_${column.formName ?? ""}`, text: column.text ?? "", place: name, isTable: false }))];
+    const answers = ({ options }: Question | TableColumn) => answersOf((options ?? []).flatMap(({ value }) => value ?? []));
+    return [{ name, text: question.text ?? "", place: null, isTable: isMultiRow(question.controlType), answers: answers(question) }, ...question.columns.filter(isAnswered).map((column) => ({ name: `${name}_${column.formName ?? ""}`, text: column.text ?? "", place: name, isTable: false, answers: answers(column) }))];
   });
 }
 
@@ -217,10 +218,19 @@ const isSameText = (a: string, b: string) => sameKey(a) === sameKey(b);
 
 const askedAs = (set: QuestionSet, { text: words, table }: Pick<Suggestion, "text" | "table">) => askedIn(set).find((one) => one.place === table && isSameText(one.text, words))?.text;
 
+const MIN_SAME_ANSWERS = 3;
+
+// True when two lists have the same answers, but one of them can have one more, such as "Other". Two answers, such as Yes and No, show nothing.
+function hasSameAnswers(a: readonly string[], b: readonly string[]): boolean {
+  const [short, long] = [a, b].map((list) => new Set(list.map(optionKey))).sort((x, y) => x.size - y.size) as [Set<string>, Set<string>];
+  return short.size >= MIN_SAME_ANSWERS && long.size - short.size <= 1 && [...short].every((answer) => long.has(answer));
+}
+const hasSameWord = (a: ReadonlySet<string>, b: ReadonlySet<string>) => [...a].some((word) => b.has(word));
+
 // Finds the text of a question of the set that can be the same as a suggestion, for the person to compare, or null. The set
 // changes when a section runs again, so the caller makes a finder for each set. It reads the words of the set one time. own
 // is the name of the suggestion in the set.
-export function likeFinder(set: QuestionSet): (suggestion: Pick<Suggestion, "text" | "table">, own?: string) => string | null {
+export function likeFinder(set: QuestionSet): (suggestion: Pick<Suggestion, "text" | "table"> & Partial<Pick<Suggestion, "options">>, own?: string) => string | null {
   const asked = askedIn(set).map((one) => ({ ...one, content: contentWords(one.text), count: countWords(one.text) }));
   // The questions that have a word. A question with no equal word is never a near match.
   const byWord = new Map<string, number[]>();
@@ -231,12 +241,12 @@ export function likeFinder(set: QuestionSet): (suggestion: Pick<Suggestion, "tex
       else list.push(index);
     }
   }
-  return ({ text: words, table }, own) => {
+  return ({ text: words, table, options = [] }, own) => {
     const [content, count] = [contentWords(words), countWords(words)];
     const found = new Set([...content, ...count].flatMap((word) => byWord.get(word) ?? []));
     const others = [...found].sort((a, b) => a - b).map((index) => asked[index]!).filter(({ name }) => name !== own && name !== table);
     // "Heating" can be "What type of heating does the property have?". The name of a table only says what its items are.
-    return (others.find((other) => canBeSameWords(other.content, content)) ?? others.find((other) => !other.isTable && hasAllOf(other.count, count)))?.text ?? null;
+    return (others.find((other) => canBeSameWords(other.content, content)) ?? others.find((other) => !other.isTable && hasAllOf(other.count, count)) ?? others.find((other) => hasSameWord(other.content, content) && hasSameAnswers(other.answers, options)))?.text ?? null;
   };
 }
 
@@ -298,7 +308,7 @@ function inOrder(suggestions: readonly Suggestion[]): Suggestion[] {
   const all = [...suggestions].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)).map((one) => ({ one, ...factWords(one), rules: placesOf(one).map((place) => ({ span: spanOf(place), words: plainWords(place.quote.slice(place.mark.start, place.mark.end)) })) }));
   // Two questions about the same words of the specification can ask for the same fact in other words.
   const isSameRule = (a: (typeof all)[number], b: (typeof all)[number]) => a.rules.some((rule) => b.rules.some((other) => rule.words === other.words || isShared(rule.span, other.span)));
-  const isNear = (a: (typeof all)[number], b: (typeof all)[number]) => a !== b && (isSameRule(a, b) || canBeSameWords(a.content, b.content) || hasAllOf(a.count, b.count));
+  const isNear = (a: (typeof all)[number], b: (typeof all)[number]) => a !== b && (isSameRule(a, b) || canBeSameWords(a.content, b.content) || hasAllOf(a.count, b.count) || (hasSameWord(a.content, b.content) && hasSameAnswers(a.one.options, b.one.options)));
   const placed = new Set<(typeof all)[number]>();
   for (const item of all) {
     if (placed.has(item)) continue;

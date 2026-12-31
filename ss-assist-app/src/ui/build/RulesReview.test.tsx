@@ -570,3 +570,19 @@ it("lets a keyboard user scroll a long text, and adds no stop for a short one", 
   const texts = screen.getAllByRole("region", { name: new RegExp(`^${RULES_TEXT.wholeText}`) });
   expect(texts.map(({ tabIndex }) => tabIndex)).toEqual([0]);
 });
+
+it("asks which question gives the fact before it adds a suggested question that can repeat one of the build", async () => {
+  const missing = refer("Decline no vet", "VetYN", { kind: "decline", authorityLevel: null, anyOf: [], untested: "No question asks for the vet.", untestedKinds: ["missing-fact"] });
+  const set = without("VetYN");
+  const like = set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === "FenceYN")!.text!;
+  const { bodies } = await open(listSpec("Decline no vet"), { "- Decline": [missing] }, { set, suggestions: [{ ...VET, text: `${like.replace(/\?$/, "")} now?` }] });
+  const calls = bodies.length;
+  press(new RegExp(`^${RULES_TEXT.addQuestion}`));
+  press(new RegExp(`^${RULES_TEXT.askAgain}`));
+  expect(screen.getByRole("alertdialog").textContent).toContain(`The build asks "${like}"`);
+  press("Use the question of the build");
+  expect(bodies).toHaveLength(calls);
+  press(new RegExp(`^${RULES_TEXT.askAgain}`));
+  press("Add this question too");
+  await waitFor(() => expect(bodies.length).toBeGreaterThan(calls));
+});

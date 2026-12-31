@@ -29,17 +29,17 @@ const good: FetchHandler = (_url, init) => {
 let reasons: string[] = [];
 let notes: string[] = [];
 
-function Page({ sections, api, onCall, onSessionEnded, isReady = true, rules }: { rules?: SpecReferrals; sections: SpecSection[]; api: ReturnType<typeof fakeFetch>; onCall: (failed: boolean) => void; onSessionEnded: () => void; isReady?: boolean }) {
+function Page({ sections, api, onCall, onSessionEnded, isReady = true, rules, gone }: { rules?: SpecReferrals; gone?: ReadonlyMap<string, string>; sections: SpecSection[]; api: ReturnType<typeof fakeFetch>; onCall: (failed: boolean) => void; onSessionEnded: () => void; isReady?: boolean }) {
   const ratings = useSpecRatings({ sections, set, callSet: set, calls: { send: api.fetch, onCall, onSessionEnded }, rules });
   ({ reasons, notes } = withParts({ set, lookups: [] }, { ratings: ratings.part }).added);
   return (
     <>
       <input type="checkbox" aria-label="none" checked={ratings.withoutRatings} onChange={({ target }) => ratings.chooseWithoutRatings(target.checked)} />
-      <SpecRatings ratings={ratings} isReady={isReady} />
+      <SpecRatings ratings={ratings} isReady={isReady} gone={gone} />
     </>
   );
 }
-function open(handler: FetchHandler = good, text = SHED_SPEC, more: { isReady?: boolean; rules?: SpecReferrals } = {}) {
+function open(handler: FetchHandler = good, text = SHED_SPEC, more: { isReady?: boolean; rules?: SpecReferrals; gone?: ReadonlyMap<string, string> } = {}) {
   const api = fakeFetch(handler);
   const onCall = vi.fn();
   const onSessionEnded = vi.fn();
@@ -108,6 +108,31 @@ it("starts again for another build", async () => {
   restart();
   expect(screen.queryByRole("grid", { name: "Buildings rate" })).toBeNull();
   expect(screen.getByRole("button", { name: RATING_READ_TEXT.start })).toBeTruthy();
+});
+
+it("asks before it reads the rates of a question that went again, when a change or a typed text can go", async () => {
+  const { api } = open(good, SHED_SPEC, { gone: new Map([["MP_Listed", "MP_OtherListed"]]) });
+  press(RATING_READ_TEXT.start);
+  const grid = await screen.findByRole("grid", { name: "Buildings rate" });
+  const button = await screen.findByRole("button", { name: RATING_READ_TEXT.readGone });
+  const before = api.calls.length;
+  fireEvent.doubleClick(grid.querySelector<HTMLElement>('tr[data-row] [data-column="value"]')!);
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "abc" } });
+  fireEvent.blur(screen.getByRole("textbox"));
+  fireEvent.click(button);
+  expect(screen.getByRole("alertdialog").textContent).toMatch(/Read these rates again\?.*a text that you typed/);
+  press("Stay here");
+  expect(api.calls).toHaveLength(before);
+  expect(screen.getByRole<HTMLInputElement>("textbox").value).toBe("abc");
+  fireEvent.click(button);
+  press("Yes, read them again");
+  await waitFor(() => expect(api.calls.length).toBeGreaterThan(before));
+  // With no change, the next press asks nothing.
+  const next = await screen.findByRole("button", { name: RATING_READ_TEXT.readGone });
+  const second = api.calls.length;
+  fireEvent.click(next);
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  await waitFor(() => expect(api.calls.length).toBeGreaterThan(second));
 });
 
 it("needs no read for a specification with no rate, and none with the choice of no ratings", () => {

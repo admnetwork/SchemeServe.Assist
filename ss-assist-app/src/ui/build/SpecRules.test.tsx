@@ -7,10 +7,13 @@ import { listSpec, refer, reviewSet } from "../../../test/rules-review";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
 import type { RulesInput } from "../../domain/build/rules/match-reply";
 import type { SpecResult } from "../../domain/build/spec-result";
+import { newSchemeSet } from "../../domain/build/new-scheme-set";
+import { specChecklist } from "../../domain/build/spec-checklist";
 import { specSections } from "../../domain/build/spec-sections";
 import { DECISION_QUESTIONS_TEXT } from "./DecisionQuestions";
 import { RULES_TEXT } from "./rules-review-text";
 import { SpecRules, useHandedOver, useRulesActivity, useSpecRules } from "./SpecRules";
+import { TWICE_NONE } from "../../domain/build/spec-asked-twice";
 import type { SpecBuildState } from "./useSpecBuild";
 
 // What the review of the rules gets from the build (slice 18 Task 8b). Synthetic values only.
@@ -19,7 +22,7 @@ import type { SpecBuildState } from "./useSpecBuild";
 configure({ reactStrictMode: true });
 afterEach(cleanup);
 
-const spec = { sections: specSections(listSpec("Refer no vet")), build: { pages: [{ sections: [{ state: "built" }] }] }, corrections: {}, canGoOn: false, accept: vi.fn() } as unknown as SpecBuildState;
+const spec = { sections: specSections(listSpec("Refer no vet")), build: { pages: [{ sections: [{ state: "built" }] }] }, corrections: { checklist: specChecklist([]), build: { set: newSchemeSet(), pages: [] } }, canGoOn: false, askedTwice: TWICE_NONE, accept: vi.fn() } as unknown as SpecBuildState;
 const result = { build: { set: reviewSet() }, suggested: { added: [] } } as unknown as SpecResult;
 const INSURERS = [{ sourceId: 5, name: "Synth Mutual" }, { sourceId: "x", name: "No number" }, { sourceId: 0, name: "Zero" }, { sourceId: 6, name: "" }];
 const reference = { scheme: { insurers: INSURERS } } as unknown as LoadedReference;
@@ -113,4 +116,20 @@ it("counts a choice about a required question as a change after a download", () 
   expect(onActivity.mock.lastCall![0]).toEqual({ running: false });
   rerender({ required: new Map([["s-vet", "optional"]]) });
   expect(onActivity.mock.lastCall![0]).toMatchObject({ decisions: 1 });
+});
+
+// Slice 18: a sum insured of the specification, with no accepted suggestion.
+it("has a switch for a sum that the price of a cover needs, and keeps the choice of the person", () => {
+  const full = reviewSet();
+  const set = { ...full, questionPages: full.questionPages.map((page) => ({ ...page, questions: page.questions.map((one) => ({ ...one, required: false })) })) };
+  const own = { build: { set, lookups: [] }, suggested: { added: [], notAdded: [] } } as unknown as SpecResult;
+  const needs = new Map([["Fee", { covers: [{ question: "VetYN", answer: "Yes" }], isSum: true, isNumber: true, refers: false }]]);
+  const View = (props: Props) => <SpecRules rules={useSpecRules(props)} prices={{ priced: new Map([["Fee", "price"]]), needs, referrals: [] }} calls={props.calls} />;
+  render(<View spec={spec} result={own} reference={reference} off={false} calls={{ send: vi.fn(), onSessionEnded: vi.fn() }} />);
+  const box = () => screen.getByRole<HTMLInputElement>("checkbox", { name: /^Required: / });
+  expect(box().checked).toBe(true);
+  expect(screen.getByText(DECISION_QUESTIONS_TEXT.required({ uses: ["price"], empty: ["price"], isWithCover: true }))).toBeTruthy();
+  fireEvent.click(box());
+  expect(box().checked).toBe(false);
+  expect(screen.getByText(DECISION_QUESTIONS_TEXT.optional({ uses: ["price"], empty: ["price"] }))).toBeTruthy();
 });

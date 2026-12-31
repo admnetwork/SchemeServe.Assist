@@ -1,13 +1,16 @@
-import { useId, useMemo, useRef, useState } from "react";
+import { useCallback, useId, useMemo, useRef, useState } from "react";
 import type { FetchLike } from "../../client/auth";
 import { ratingReferrals, ratingsPart } from "../../domain/build/ratings/hand-over-ratings";
 import type { RatingSpec } from "../../domain/build/ratings/items";
-import { ratingSpecOf, readUnits } from "../../domain/build/ratings/read";
+import { groupsWith, ratingSpecOf, readUnits } from "../../domain/build/ratings/read";
 import type { SpecReferrals } from "../../domain/build/rules/no-price-rules";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { useRatingEdits } from "../../jobs/build/useRatingEdits";
+import { readRatesAgainQuestion } from "../../jobs/leave";
+import { useLeave } from "../../jobs/useLeave";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
+import { LeaveBox } from "../parts/LeaveBox";
 import { WorkingLine } from "../parts/WorkingLine";
 import type { ReportUnsent } from "../useUnsent";
 import { RATING_READ_TEXT, readFailureText } from "./rating-read-text";
@@ -57,11 +60,19 @@ export function useSpecRatings({ sections, set, callSet, calls: { send, onCall, 
   return { reading, units, job, part, referrals, hasRating, withoutRatings, chooseWithoutRatings };
 }
 
-type Props = { ratings: SpecRatingsState; isReady: boolean; progress?: ModelProgress; ruleOf?: RuleOfCell; onUnsent?: ReportUnsent };
+// gone: the questions that the person took out of the build, because two sections built them.
+type Props = { ratings: SpecRatingsState; isReady: boolean; progress?: ModelProgress; gone?: ReadonlyMap<string, string>; ruleOf?: RuleOfCell; onUnsent?: ReportUnsent };
 
-export function SpecRatings({ ratings: { reading, units, job, withoutRatings }, isReady, progress, ruleOf, onUnsent }: Props) {
+export function SpecRatings({ ratings: { reading, units, job, withoutRatings }, isReady, progress, gone, ruleOf, onUnsent }: Props) {
   const id = useId();
   const heading = useRef<HTMLHeadingElement>(null);
+  const leaving = useLeave();
+  // The changes and the typed texts of the editor. A new read can drop them.
+  const [unsent, setUnsent] = useState(0);
+  const report = useCallback<ReportUnsent>((has, count = 1) => {
+    setUnsent(has ? count : 0);
+    onUnsent?.(has, count);
+  }, [onUnsent]);
   const { read, work, stopped, tryingAgain, canGoOn } = reading;
   // The button of each of these actions goes away, so the focus goes to the title.
   const then = (action: () => void) => () => {
@@ -73,6 +84,7 @@ export function SpecRatings({ ratings: { reading, units, job, withoutRatings }, 
     const own = units.filter((one) => one.groupId === groupId && one.state === "failed");
     return failure === null || own.length === 0 ? [] : [{ groupId, failure, count: own.length }];
   });
+  const goneGroups = read === undefined || gone === undefined || work !== undefined ? [] : groupsWith(read, gone);
   const hasItems = job.review.read.items.length > 0;
   const isDone = read !== undefined && work === undefined && !canGoOn && failed.length === 0;
   return (
@@ -112,6 +124,14 @@ export function SpecRatings({ ratings: { reading, units, job, withoutRatings }, 
           </div>
         </>
       )}
+      {goneGroups.length > 0 && (
+        <div className="export-row">
+          <button type="button" className="small-button" disabled={!isReady} onClick={() => leaving.ask(readRatesAgainQuestion(Math.max(unsent, job.changes)), then(() => reading.readAgain(goneGroups)))}>
+            {RATING_READ_TEXT.readGone}
+          </button>
+          <span className="mapping-row__source">{RATING_READ_TEXT.gone}</span>
+        </div>
+      )}
       {canGoOn && (
         <div className="export-row">
           <button type="button" className="small-button" disabled={!isReady} onClick={then(reading.goOn)}>
@@ -136,13 +156,14 @@ export function SpecRatings({ ratings: { reading, units, job, withoutRatings }, 
       <p role="status" aria-label={RATING_READ_TEXT.title} className="compare__note">
         {!isDone ? "" : sent.length === 0 ? RATING_READ_TEXT.nothing : hasItems ? RATING_READ_TEXT.done(sent.length) : RATING_READ_TEXT.noItem}
       </p>
-      {hasItems && <RatingEditor job={job} ruleOf={ruleOf} onUnsent={onUnsent} />}
+      {hasItems && <RatingEditor job={job} ruleOf={ruleOf} onUnsent={report} />}
       {isDone && !hasItems && (
         <>
           <RatingDecisions job={job} goTo={() => {}} />
           <Absent job={job} />
         </>
       )}
+      <LeaveBox leaving={leaving} onNoOpener={() => heading.current?.focus()} />
     </section>
   );
 }
