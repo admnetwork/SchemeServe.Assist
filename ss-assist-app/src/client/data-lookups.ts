@@ -1,4 +1,5 @@
 import type { DataLookup } from "../domain/change/lookups";
+import { rowsWith } from "../domain/ingest/lookup-row";
 import { NOTES_COLUMNS, notesLookupName, type NotesTable } from "../domain/notes/table";
 import type { ApiClient, ApiResult, ErrorTextResult } from "./api";
 import { REQUEST_ID } from "../domain/quote/quote-answers";
@@ -241,11 +242,27 @@ export type NotesLookupBody = Pick<DataLookupCreateBody, "displayName" | "organi
 // This function sends only the name of the notes lookup of the given scheme, with the columns of the notes. It cannot tell
 // what the id names. saveNote in src/ui/notes/save-note.ts reads the lookup first, compares each cell
 // after it, and is the only caller. A write is never sent twice (api.ts).
+// addLookupValue below sends the same PUT for another lookup.
 export async function replaceNotesLookup(api: ApiClient, id: number, schemeId: number, body: NotesLookupBody): Promise<ErrorTextResult<unknown>> {
   const { displayName, organiseDirectory, columns, rows } = body;
   const isNotes = isId(schemeId) && displayName === notesLookupName(schemeId) && JSON.stringify(columns) === JSON.stringify(NOTES_COLUMNS) && rows.every(({ items }) => items.length === NOTES_COLUMNS.length);
   if (!isId(id) || !isNotes) return { ok: false, kind: "bad-path" };
-  return api.put(`/datalookups/${id}`, { displayName, organiseDirectory, columns, rows }, { errorText: true });
+  return putLookup(api, id, { displayName, organiseDirectory, columns, rows });
+}
+
+// The one place that sends the PUT. It is private, so each caller goes through a function that checks the body.
+const putLookup = (api: ApiClient, id: number, body: { displayName: string; organiseDirectory: string | null; columns: readonly unknown[]; rows: readonly unknown[] }): Promise<ErrorTextResult<unknown>> =>
+  api.put(`/datalookups/${id}`, body, { errorText: true });
+
+// The same PUT, to add one value to a lookup that a question takes its options from (docs/specs/idea/add-lookup-row.md).
+// before is the lookup from readDataLookup. The body is that lookup with one more row, and rowsWith makes it, so a caller
+// cannot send another change. saveLookupRow in src/jobs/submission/add-lookup-row.ts reads the lookup just before, compares each
+// value after, and is the only caller.
+export async function addLookupValue(api: ApiClient, before: DataLookupRecord, value: string): Promise<ErrorTextResult<unknown>> {
+  const { dataLookupId: id, displayName, organiseDirectory, columns } = before;
+  const rows = rowsWith(before, value);
+  if (!isId(id) || displayName.trim() === "" || rows === undefined) return { ok: false, kind: "bad-path" };
+  return putLookup(api, id, { displayName, organiseDirectory, columns, rows });
 }
 
 // Slice 10 Task 10: a lookup whose create body is over this size goes through the file route: the upload of the body
