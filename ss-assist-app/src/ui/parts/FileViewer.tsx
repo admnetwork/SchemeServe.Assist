@@ -209,7 +209,8 @@ export type ViewButtonProps = {
   // The name of the button for a screen reader, when many buttons have the same label.
   name?: string;
   // Gives the file at the press. It gives undefined when there is nothing to show, such as after a check that failed.
-  file: () => FileDocument | undefined | Promise<FileDocument | undefined>;
+  // The signal aborts when the page no longer needs the file: at a later press of any View, or when the button goes.
+  file: (signal: AbortSignal) => FileDocument | undefined | Promise<FileDocument | undefined>;
   disabled?: boolean;
   // The id of the text that says why the button is off.
   describedBy?: string;
@@ -217,13 +218,31 @@ export type ViewButtonProps = {
   edits?: UseEdits;
 };
 
+// The last press of a View on the page. The page shows one viewer at a time, so a new press ends the wait of the older one, and a
+// late file opens nothing.
+let lastPress: AbortController | undefined;
+
 // The button that opens a file in the viewer. Put it beside the download of the file.
 export function ViewButton({ label, name, file, disabled = false, describedBy, edits }: ViewButtonProps) {
   const button = useRef<HTMLButtonElement>(null);
   const [shown, setShown] = useState<FileDocument>();
+  const waiting = useRef<AbortController>(undefined);
+  useEffect(() => () => waiting.current?.abort(), []);
   const open = async () => {
-    const made = file();
-    setShown(made instanceof Promise ? await made : made);
+    // A second press of the same button does not start its read again.
+    if (waiting.current?.signal.aborted === false) return;
+    lastPress?.abort();
+    const press = new AbortController();
+    lastPress = press;
+    const made = file(press.signal);
+    if (!(made instanceof Promise)) return setShown(made);
+    waiting.current = press;
+    try {
+      const read = await made;
+      if (!press.signal.aborted) setShown(read);
+    } finally {
+      if (waiting.current === press) waiting.current = undefined;
+    }
   };
   return (
     <>

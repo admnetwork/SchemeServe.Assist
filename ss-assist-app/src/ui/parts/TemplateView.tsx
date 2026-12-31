@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from "react";
+import { memo, useState } from "react";
 import { readTemplate } from "../../client/library";
 import { StaleSessionError } from "../../client/session";
 import { isUnreadTemplate, UNREAD_TEMPLATE_TEXT, type TemplateRead } from "../../domain/bundle/templates";
@@ -42,10 +42,10 @@ export function templateDocument(id: number, name: string | null | undefined, { 
 }
 
 // The file, the reason that there is none, or undefined when the page no longer needs it.
-async function readFile(reader: SourceReader, id: number, name: string | null | undefined, isCurrent: () => boolean): Promise<FileDocument | string | undefined> {
+async function readFile(reader: SourceReader, id: number, name: string | null | undefined, signal: AbortSignal): Promise<FileDocument | string | undefined> {
   let result: Awaited<ReturnType<typeof readTemplate>>;
   try {
-    result = await readTemplate(reader.api, reader.send, id, reader.environment, isCurrent);
+    result = await readTemplate(reader.api, reader.send, id, reader.environment, () => !signal.aborted, signal);
   } catch (error) {
     // The text of another error can hold data, so it does not show.
     return error instanceof StaleSessionError ? TEMPLATE_VIEW_TEXT.stale : TEMPLATE_VIEW_TEXT.failed;
@@ -65,23 +65,13 @@ export type TemplateViewProps = { id: number; name: string | null | undefined };
 export const TemplateView = memo(function TemplateView({ id, name }: TemplateViewProps) {
   const reader = useSourceReader();
   const [state, setState] = useState<{ reading: true } | { problem: string }>();
-  const isLive = useRef(true);
-  const isReading = useRef(false);
-  useEffect(() => {
-    isLive.current = true;
-    return () => {
-      isLive.current = false;
-    };
-  }, []);
   if (reader === null) return null;
-  const open = async () => {
-    // The button stays on during the read, so that it keeps the focus. A second press does nothing.
-    if (isReading.current) return undefined;
-    isReading.current = true;
+  // ViewButton aborts the signal at a later press of any View, and when the button goes. The button stays on, so it keeps the focus.
+  const open = async (signal: AbortSignal) => {
+    signal.addEventListener("abort", () => setState(undefined), { once: true });
     setState({ reading: true });
-    const file = await readFile(reader, id, name, () => isLive.current);
-    isReading.current = false;
-    if (!isLive.current) return undefined;
+    const file = await readFile(reader, id, name, signal);
+    if (signal.aborted) return undefined;
     setState(typeof file === "string" ? { problem: file } : undefined);
     return typeof file === "string" ? undefined : file;
   };

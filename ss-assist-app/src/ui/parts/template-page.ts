@@ -1,7 +1,9 @@
 // The page view of a document template (slice 19 Task 27). A QSD or HTML file holds HTML that Assist did not write, so the page
 // has four guards:
 // 1. pageView makes new HTML from a list of known tags and attributes. No name on the list holds a URL, a style, or a script. Only
-//    this guard stops a press on a link to our own site, because the policy of the page allows a frame of our own site.
+//    this guard is proven against two things. One is a press on a link to our own site, because the policy of the page allows a
+//    frame of our own site. The other is an early connection, from a preconnect or dns-prefetch link. The Chromium test does not
+//    try such a link without the list.
 // 2. The frame has an empty sandbox: no script, no origin, no form, no popup, and no navigation of the top window.
 // 3. The document in the frame has its own policy, which allows no load at all.
 // 4. The frame is a srcdoc document, so it also gets the policy of the page (src/worker/headers.ts).

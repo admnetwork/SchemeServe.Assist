@@ -273,13 +273,14 @@ function templateFileUrl(link: unknown, environment: EnvironmentName): URL | und
   return url;
 }
 
-// GET the file of a signed template link, with no token, no cookie, no redirect, and no referrer.
-export async function readTemplateFile(send: FetchLike, link: unknown, environment: EnvironmentName): Promise<TemplateFileResult> {
+// GET the file of a signed template link, with no token, no cookie, no redirect, and no referrer. An abort of the signal gives
+// "network". The caller knows that it stopped the read.
+export async function readTemplateFile(send: FetchLike, link: unknown, environment: EnvironmentName, signal?: AbortSignal): Promise<TemplateFileResult> {
   const url = templateFileUrl(link, environment);
   if (url === undefined) return { ok: false, kind: "bad-link" };
   let response: Response;
   try {
-    response = await send(url.href, { method: "GET", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer" });
+    response = await send(url.href, { method: "GET", credentials: "omit", redirect: "error", referrerPolicy: "no-referrer", ...(signal ? { signal } : {}) });
   } catch {
     // The error text can hold the link, so it is not kept.
     return { ok: false, kind: "network" };
@@ -306,6 +307,8 @@ export async function readTemplate(
   id: number,
   environment: EnvironmentName,
   isCurrent: IsCurrent = () => true,
+  // Stops the read of the file. The record is small, so its read ends, and isCurrent then drops it.
+  signal?: AbortSignal,
 ): Promise<TemplateReadResult> {
   if (!isId(id)) return { ok: false, kind: "bad-path" };
   const result = await api.get(documentTemplatePath(id));
@@ -320,7 +323,7 @@ export async function readTemplate(
     return { ok: true, data: "unreadable" };
   }
   if (typeof record.fileUrl !== "string" || record.fileUrl.trim() === "") return { ok: true, data: "no-file" };
-  const file = await readTemplateFile(send, record.fileUrl, environment);
+  const file = await readTemplateFile(send, record.fileUrl, environment, signal);
   if (!isCurrent()) return { ok: false, kind: "stopped" };
   if (!file.ok) return { ok: true, data: file.kind === "bad-link" ? "bad-link" : "file-unreadable" };
   // The record keeps no signed link, so the link does not stay in memory with the reads.
