@@ -797,6 +797,19 @@
   font-size: 12px;
 }
 
+/* A note of a status change is quiet, artboard C04: it never blocks Confirm. */
+.status-notes .check-row {
+  border-color: var(--border);
+}
+
+.status-notes .check-row__head {
+  width: 100%;
+}
+
+.status-notes .check-row--note .check-row__state {
+  color: var(--accent-ink);
+}
+
 /* The consequences block of a status proposal, artboard C04. bg-subtle is --surface-page, border-soft is
    --border-soft, neutral-600 is --muted, and the "May run" colour is --warning-text. */
 .consequences {
@@ -818,6 +831,8 @@
 .consequence__icon {
   display: inline-flex;
   flex: none;
+  justify-content: center;
+  width: 16px;
   padding-top: 1px;
   color: var(--accent-ink);
 }
