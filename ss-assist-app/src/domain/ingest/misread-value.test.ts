@@ -83,6 +83,12 @@ describe("a number or a date that the quote does not state", () => {
     expect(runAll([["Staff", "Number"]], [{ name: "", quote: "Cover starts: 1 Dec 2026", value: "2026-12-01" }], true).checked.cover).toMatchObject({ inceptionDate: { value: "2026-12-01" } });
   });
 
+  it("does not send a start of the cover that is one year late", () => {
+    for (const quote of ["Renewal date: 1 December 2026", "Renewal 1 December 2026, 12 months"])
+      for (const value of ["2027-12-01", "2027-11-30"]) expect(runAll([["Staff", "Number"]], [{ name: "", quote, value }], true).checked.cover).toEqual({});
+    expect(run("Start", "DatePicker", "Renewal date: 1 December 2026", "2027-12-01").checked.answers).toEqual([]);
+  });
+
   it("shows no conflict when another fact gives the amount of the submission", () => {
     const { checked, decisions } = runAll([["Rebuild", "Money"]], [{ name: "Rebuild", quote: "Rebuild cost | 3400000", value: "340000" }, { name: "Rebuild", quote: "Buildings: £3,400,000", value: "3400000" }]);
     expect(decisions).toEqual([]);

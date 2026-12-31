@@ -735,7 +735,7 @@ function coverOutcome(fact: Fact, disposition: Extract<Disposition, { state: "ma
     return { answers: [], disposition, issue: { kind: "missing-conversion", factId: fact.id, blocking: true, name: field } };
   }
   if (!isIsoDate(value)) return { answers: [], disposition, issue: { kind: "bad-form", form: "date", factId: fact.id, blocking: true, name: field, value } };
-  const wrong = misreadValue("date", [...quotePieces(fact)], value);
+  const wrong = misreadValue("date", [...quotePieces(fact)], value, field === "inceptionDate");
   if (wrong === null && (!differs || disposition.conversion === undefined)) return { answers: [], disposition, issue: null, sent: value };
   const proof = wrong === null ? provenConversion("date", proofTexts(fact), value) : null;
   if (proof !== null) return { answers: [], disposition: { ...disposition, conversion: proof }, issue: null, sent: value };

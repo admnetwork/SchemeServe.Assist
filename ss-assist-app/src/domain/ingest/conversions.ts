@@ -567,7 +567,7 @@ const LOOSE_UNIT: Readonly<Record<string, number>> = { k: 1e3, thousand: 1e3, m:
 // from "a pair of flats", so it goes to the person only when it looks like a slip of a number of the quote.
 const LARGE = 1_000;
 const TIMES = /\d\s?[x×@]\s?[£$€]?\d|\b(?:each|per)\b/iu;
-const YEARLY = /\b(?:12\s+months?|twelve\s+months?|annual\w*|(?:one|1)\s+year|renew\w*)\b/iu;
+const YEARLY = /\b(?:12\s+months?|twelve\s+months?|annual\w*|(?:one|1)\s+year)\b/iu;
 const ENDS = /\b(?:expir\w*|end(?:s|ing)?|until)\b/iu;
 
 function looseNumbers(text: string): number[] {
@@ -607,7 +607,8 @@ function isDateSlip(a: string, b: string): boolean {
 // Null when the quote can hold the value, or when code cannot tell. Else the quote states other numbers or dates only, so
 // the model can have read the value wrong, for example 120000 for "1200000". stated is the one value of the quote that
 // the model can have copied wrong, for the person's accept. It is null when no value, or more than one, looks like that.
-export function misreadValue(kind: ProofKind, quotes: readonly string[], value: string): { stated: string | null } | null {
+// isStart is true for the start of the cover, which is never one year after the date of the quote.
+export function misreadValue(kind: ProofKind, quotes: readonly string[], value: string, isStart = false): { stated: string | null } | null {
   if (kind === "text") return null;
   if (kind === "date") {
     const dates = [...new Set(quotes.flatMap((quote) => datesOf(quote).map((date) => date.iso)))];
@@ -618,7 +619,7 @@ export function misreadValue(kind: ProofKind, quotes: readonly string[], value: 
     // A period of one year from a date of the quote: the same day, or the day before, in the next year.
     const lastYear = (day: Date) => `${day.getUTCFullYear() - 1}${day.toISOString().slice(4, 10)}`;
     const after = new Date(Date.parse(value) + 86_400_000);
-    if (quotes.some((quote) => YEARLY.test(quote)) && !Number.isNaN(after.getTime()) && [new Date(value), after].some((day) => dates.includes(lastYear(day)))) return null;
+    if (!isStart && quotes.some((quote) => YEARLY.test(quote)) && !Number.isNaN(after.getTime()) && [new Date(value), after].some((day) => dates.includes(lastYear(day)))) return null;
     const near = dates.filter((date) => isDateSlip(date, value));
     return { stated: near.length === 1 ? near[0]! : null };
   }
