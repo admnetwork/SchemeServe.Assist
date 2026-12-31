@@ -12,10 +12,15 @@ import { corpusDirOf, realCorpusDirOf } from "./corpus-dirs.mjs";
 export const KEY_FILE = "key.json";
 const USAGE = "Usage: pnpm e2e:score <entry-id> --runs <folder of the run-<n> folders> [--from <n>]";
 
-// The value in one form: no time of day, one form of a number, and no difference of case, commas, or spaces.
+// The value in one form: no time of day, no thousands commas, no zeros at the end of a decimal, and no difference of case,
+// commas, or spaces. It stays text, so a phone number keeps its first zero and a long number keeps each digit.
 export function normal(value) {
   const text = String(value ?? "").trim().replace(/[T ]00:00:00$/u, "");
-  if (/^-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?$/u.test(text)) return String(Number(text.replace(/,/gu, "")));
+  const number = /^(-?(?:\d{1,3}(?:,\d{3})+|\d+))(?:\.(\d+))?$/u.exec(text);
+  if (number !== null) {
+    const decimal = (number[2] ?? "").replace(/0+$/u, "");
+    return number[1].replace(/,/gu, "") + (decimal === "" ? "" : `.${decimal}`);
+  }
   return text.toLowerCase().replace(/[\s,]+/gu, " ").replace(/\.+$/u, "").trim();
 }
 
@@ -24,40 +29,67 @@ export function parseKey(json) {
   if (typeof answers !== "object" || answers === null || Array.isArray(answers)) throw new Error(`${KEY_FILE} has no answers.`);
   for (const [name, item] of Object.entries(answers)) {
     if (typeof item?.value !== "string" || !["agreed", "open"].includes(item.state)) throw new Error(`${KEY_FILE}: ${name} needs a text value, and the state agreed or open.`);
+    // An empty value would also be right for a name that no question has.
+    if (item.state === "agreed" && item.value.trim() === "") throw new Error(`${KEY_FILE}: ${name} is agreed, so it needs a value that is not empty.`);
   }
   return answers;
 }
 
-// The decision that asks for the answer. A signature names a decision by its question, or by a list of questions. A name of
-// a composite question or its part covers the parts.
-function decisionOf(signature, name) {
-  return signature.decisions.find((decision) => decision.name.split(", ").some((own) => own === name || name.startsWith(`${own}_`)));
+// The parts of a composite answer (PART_LABELS of src/domain/ingest/manual-rows.ts, and the copy of an email).
+const PARTS = "AddressLine1|AddressLine2|TownCity|County|Postcode|Registration|taxOfficeNumber|employersReferenceNumber|Title|Firstname|Surname|Email|ConfirmEmail|Password";
+const PART = new RegExp(`^(.+)_(?:${PARTS})(_Row#?\\d+)?$`, "u");
+
+// What the decisions of the signature say about an answer: { value } is a value that waits for the person's accept, { value:
+// null } is a question with no value yet, and undefined is no decision. A signature names a decision by its question, by a
+// list of questions, or by the label of its fact, and then its picks name the questions. The decision of a composite
+// question asks for each part, but its value is not the value of a part.
+function waitingFor(signature, name) {
+  const pickOf = (own) => signature.decisions.flatMap((decision) => decision.answers ?? []).find((answer) => answer.name === own && answer.state === "open");
+  const pick = pickOf(name);
+  if (pick !== undefined) return { value: pick.value };
+  const asks = (own) => signature.decisions.filter((decision) => (decision.answers ?? []).length === 0 && decision.name.split(", ").includes(own));
+  const exact = asks(name);
+  if (exact.length > 0) return { value: exact.find((decision) => decision.value !== null)?.value ?? null };
+  const part = PART.exec(name);
+  if (part === null) return undefined;
+  const whole = `${part[1]}${part[2] ?? ""}`;
+  return pickOf(whole) !== undefined || asks(whole).length > 0 ? { value: null } : undefined;
 }
 
-// right: the body or the proposal has the value. asked: the person must answer. proposed: another value waits for the
-// person's accept. wrong: another value, or no value, is in the body, and no
-// decision asks for it. The fact can still be in the list of facts with an issue.
+// right: the body has the value, or a proposal has it (waits: the person did not accept it yet). asked: the person must
+// answer. proposed: another value waits for the person's accept. wrong: the body has another value, or none, and no decision
+// asks for it. The fact can still be in the list of facts with an issue.
 export function resultOf(signature, name, wanted) {
-  const decision = decisionOf(signature, name);
   const sent = signature.body.find((answer) => answer.name === name);
-  const value = decision?.value ?? sent?.value ?? "";
-  if (normal(value) === normal(wanted)) return { result: "right", value };
-  if (decision === undefined) return { result: "wrong", value, source: sent?.source ?? null };
-  return { result: decision.value === null || decision.value === undefined ? "asked" : "proposed", value };
+  const waiting = waitingFor(signature, name);
+  if (waiting === undefined) {
+    const value = sent?.value ?? "";
+    return normal(value) === normal(wanted) ? { result: "right", value } : { result: "wrong", value, source: sent?.source ?? null };
+  }
+  if (waiting.value === null) return normal(sent?.value) === normal(wanted) ? { result: "right", value: sent.value } : { result: "asked", value: "" };
+  return normal(waiting.value) === normal(wanted) ? { result: "right", value: waiting.value, waits: true } : { result: "proposed", value: waiting.value };
 }
 
 export function scoreOf(key, signature) {
   const rows = Object.entries(key).map(([name, item]) => ({ name, wanted: item.value, state: item.state, ...resultOf(signature, name, item.value) }));
-  const agreed = rows.filter((row) => row.state === "agreed");
-  const count = (result) => agreed.filter((row) => row.result === result).length;
-  return { total: agreed.length, right: count("right"), asked: count("asked"), proposed: count("proposed"), wrong: agreed.filter((row) => row.result === "wrong"), open: rows.filter((row) => row.state === "open") };
+  const of = (result) => rows.filter((row) => row.state === "agreed" && row.result === result);
+  return {
+    total: rows.filter((row) => row.state === "agreed").length,
+    right: of("right").length,
+    waits: of("right").filter((row) => row.waits === true).length,
+    asked: of("asked").length,
+    proposed: of("proposed"),
+    wrong: of("wrong"),
+    open: rows.filter((row) => row.state === "open"),
+  };
 }
 
 export function reportOf(entryId, runs) {
   const lines = [`Score of ${entryId}: ${runs.length} ${runs.length === 1 ? "run" : "runs"}.`];
   for (const { name, score } of runs) {
-    lines.push(`${name}: ${score.right} of ${score.total} right, ${score.asked} asked, ${score.proposed} with another proposal, ${score.wrong.length} wrong in the body.`);
-    for (const row of score.wrong) lines.push(`  WRONG ${row.name}: "${row.value}" (${row.source ?? "no answer"}), the key says "${row.wanted}".`);
+    lines.push(`${name}: ${score.right} of ${score.total} right (${score.waits} wait for the person's accept), ${score.asked} asked, ${score.proposed.length} with another proposal, ${score.wrong.length} wrong or missing in the body.`);
+    for (const row of score.wrong) lines.push(`  WRONG ${row.name}: ${row.value === "" ? "no answer" : `"${row.value}" (${row.source ?? "no source"})`}, the key says "${row.wanted}".`);
+    for (const row of score.proposed) lines.push(`  PROPOSED ${row.name}: "${row.value}", the key says "${row.wanted}".`);
   }
   const open = runs[0]?.score.open ?? [];
   if (open.length > 0) lines.push(`Not counted, because a person must decide: ${open.map((row) => row.name).join(", ")}.`);
@@ -77,7 +109,25 @@ export function parseScoreArgs(args) {
   return { entryId, runs: given.get("--runs"), from };
 }
 
-const readJson = (path) => JSON.parse(readFileSync(path, "utf8"));
+const readJson = (path) => {
+  if (!existsSync(path)) throw new Error(`There is no ${path}.`);
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    throw new Error(`${path} is not valid JSON.`);
+  }
+};
+
+// The signature of a complete run of this entry, or null for a run that is not complete.
+function signatureIn(folder, entryId) {
+  const run = readJson(join(folder, "run.json"));
+  if (run?.version !== 1) throw new Error(`The run.json of ${folder} has an unknown version.`);
+  if (run.entry !== entryId) throw new Error(`${folder} holds a run of ${run.entry}, not of ${entryId}.`);
+  if (run.complete !== true) return null;
+  const signature = readJson(join(folder, "signature.json"));
+  if (!Array.isArray(signature?.decisions) || !Array.isArray(signature.body)) throw new Error(`The signature.json of ${folder} is not a signature.`);
+  return signature;
+}
 
 // Exit 0: no wrong answer. 1: a wrong answer, or a run that is not complete. 2: the score did not run.
 export function mainScore({ args, env, corpusDir, gitCommonDir, cwd, log, error }) {
@@ -87,12 +137,13 @@ export function mainScore({ args, env, corpusDir, gitCommonDir, cwd, log, error 
     const keyPath = join(dir, entryId, KEY_FILE);
     if (!existsSync(keyPath)) throw new Error(`${entryId} has no ${KEY_FILE}.`);
     const key = parseKey(readJson(keyPath));
+    if (!Object.values(key).some((item) => item.state === "agreed")) throw new Error(`${KEY_FILE} of ${entryId} has no agreed answer, so there is nothing to score.`);
     const root = resolve(cwd, folder);
     const names = readdirSync(root).filter((name) => /^run-\d+$/u.test(name) && Number(name.slice(4)) >= from).sort((a, b) => Number(a.slice(4)) - Number(b.slice(4)));
     if (names.length === 0) throw new Error(`No run folder from run-${from} in ${root}.`);
-    const complete = names.filter((name) => existsSync(join(root, name, "signature.json")) && readJson(join(root, name, "run.json")).complete === true);
-    const missing = names.filter((name) => !complete.includes(name));
-    const scored = complete.map((name) => ({ name, score: scoreOf(key, readJson(join(root, name, "signature.json"))) }));
+    const runs = names.map((name) => ({ name, signature: signatureIn(join(root, name), entryId) }));
+    const missing = runs.filter(({ signature }) => signature === null).map(({ name }) => name);
+    const scored = runs.flatMap(({ name, signature }) => (signature === null ? [] : [{ name, score: scoreOf(key, signature) }]));
     log(reportOf(entryId, scored));
     if (missing.length > 0) log(`Not scored, because the run is not complete: ${missing.join(", ")}.`);
     return missing.length > 0 || scored.some(({ score }) => score.wrong.length > 0) ? 1 : 0;
