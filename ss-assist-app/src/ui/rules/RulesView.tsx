@@ -1,19 +1,19 @@
-import { useId, useMemo, useState, type ReactNode } from "react";
-import { filterChoices, isFiltered, passesSelectors, passesShow, type GroupBy, type RulesViewState } from "../../domain/rules/filter";
+import { useId, useState, type ReactNode } from "react";
+import type { GroupBy, RulesViewState } from "../../domain/rules/filter";
 import type { RuleProblem } from "../../domain/rules/parse";
 import type { RuleInRunOrder, ScopeGroup } from "../../domain/rules/run-order";
-import { matchPlaces, searchFields, searchQuery } from "../../domain/rules/search";
-import { statusGroups, type ScopeGroupRules, type StatusGroup } from "../../domain/rules/status-groups";
-import { groupByInsurer, groupByRecordType, groupByStatus, rulesInViewOrder } from "../../domain/rules/view-groups";
-import type { Rule } from "../../domain/rules/types";
+import type { ScopeGroupRules, StatusGroup } from "../../domain/rules/status-groups";
+import { groupByInsurer, groupByRecordType, groupByStatus } from "../../domain/rules/view-groups";
 import type { QuestionTexts } from "../../domain/rules/words";
 import { Chevron } from "../icons";
 import { plural } from "../text";
 import { insurerLabel, type InsurerNames } from "./insurer-label";
+import { ruleMatchesSearch } from "../../jobs/rules/rules-list";
+import type { RulesData } from "../../jobs/rules/useRules";
+import { useRulesList } from "../../jobs/rules/useRulesList";
 import { useRuleMarks } from "./rule-marks";
 import { RuleRow } from "./RuleRow";
 import { RulesToolbar } from "./RulesToolbar";
-import type { RulesData } from "./useRules";
 
 // The Rules tab below the summary line: the controls, the notes, and the groups of artboards R01, R02, and R04.
 // The view state comes from the parent, so that the parent, or a request in words, can set it.
@@ -21,6 +21,9 @@ import type { RulesData } from "./useRules";
 // Switched-off rules: the Show control (On only, Off only, Both) holds the choice. "Show them" sets Both,
 // and "Hide them" sets On only. So the note and the control always agree.
 // A search or a filter shows every match, with no "N more". With no search and no filter, a group shows its first rows.
+
+// The source viewer takes the search of a rule from here.
+export { ruleMatchesSearch };
 
 // A group shows its first rows. "N more rules in this group" shows the rest.
 export const ROWS_PER_GROUP = 5;
@@ -49,26 +52,6 @@ type RowProps = {
 function useSelectedIndex(rules: readonly RuleInRunOrder[]): number {
   const { selectedRuleId } = useRuleMarks();
   return selectedRuleId === null ? -1 : rules.findIndex((item) => item.rule.ruleId === selectedRuleId);
-}
-
-// True when the search text is blank, or when the rule holds it.
-export function ruleMatchesSearch(rule: Rule, text: string, data: Pick<RulesData, "insurerNames" | "questionTexts">): boolean {
-  const query = searchQuery(text);
-  if (query === null) return true;
-  const fields = searchFields(rule, { questionTexts: data.questionTexts, insurerLabel: (id) => insurerLabel(id, data.insurerNames) });
-  return matchPlaces(fields, query).length > 0;
-}
-
-// The number of rules that the view shows for a state, as the match line counts them: the selectors, the Show
-// control, and the search. Grouped by status, a rule with no status is in no group (reading NULL_STATUS).
-export function shownRuleCount(data: Pick<RulesData, "rules" | "insurerNames" | "questionTexts">, state: RulesViewState): number {
-  return data.rules.filter(
-    (rule) =>
-      passesSelectors(rule, state) &&
-      !(state.groupBy === "status" && rule.caseRecordStatus === null) &&
-      passesShow(rule, state.show) &&
-      ruleMatchesSearch(rule, state.text, data),
-  ).length;
 }
 
 function Rows({ rules, rows }: { rules: readonly RuleInRunOrder[]; rows: RowProps }) {
@@ -305,42 +288,7 @@ export function RulesView({
   onStateChange: (state: RulesViewState) => void;
 }) {
   const { insurerNames, questionTexts } = data;
-  const groups = useMemo(() => statusGroups(data.rules), [data.rules]);
-  const ordered = useMemo(() => rulesInViewOrder(data.rules), [data.rules]);
-  const choices = useMemo(() => filterChoices(data.rules), [data.rules]);
-  const orderByStatus = useMemo(
-    () => new Map(groups.statuses.map((group) => [group.status, group.groups.flatMap((scope) => scope.rules)])),
-    [groups],
-  );
-  const index = useMemo(
-    () =>
-      new Map(
-        data.rules.map((rule) => [rule.ruleId, searchFields(rule, { questionTexts, insurerLabel: (id) => insurerLabel(id, insurerNames) })]),
-      ),
-    [data.rules, questionTexts, insurerNames],
-  );
-
-  const query = searchQuery(state.text);
-  const filtered = isFiltered(state);
-  const matches = useMemo(() => {
-    if (query === null) return null;
-    const found = new Map<number, string[]>();
-    for (const [ruleId, fields] of index) {
-      const places = matchPlaces(fields, query);
-      if (places.length > 0) found.set(ruleId, places);
-    }
-    return found;
-  }, [index, query]);
-
-  // The rules that the selectors allow, and that the grouping can show. Grouped by status, a rule with no status
-  // is in no group (reading NULL_STATUS), so a note counts it instead.
-  const inScope = ordered.filter(
-    (item) => passesSelectors(item.rule, state) && !(state.groupBy === "status" && item.rule.caseRecordStatus === null),
-  );
-  const pool = inScope.filter((item) => passesShow(item.rule, state.show));
-  const found = matches === null ? inScope : inScope.filter((item) => matches.has(item.rule.ruleId));
-  const shown = found.filter((item) => passesShow(item.rule, state.show));
-  const off = found.filter((item) => !item.rule.enabled).length;
+  const { groups, choices, orderByStatus, matches, filtered, pool, shown, off } = useRulesList(data, state);
   const note = offNote(state, off, filtered);
   const noStatus = groups.noStatus.length;
 

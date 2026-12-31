@@ -11,8 +11,8 @@ import { applyFilter, checkViewRequest, parseViewRequest, type TestRequest, type
 import type { JobOutcome } from "../../domain/usage/event";
 import type { JobContext } from "../../domain/usage/job-context";
 import { failureReason } from "../text";
-import { useJobs } from "../../jobs/usage/useJobs";
-import { ACT_ROUTE, type Loop } from "../useLoop";
+import { useJobs } from "../usage/useJobs";
+import { ACT_ROUTE } from "../../domain/act-stream";
 import {
   filterReply,
   insurerChangeComparison,
@@ -27,8 +27,8 @@ import {
   type RulesComparison,
 } from "./request-text";
 import { rulesRequestContext, viewRequestContext } from "./rules-request";
-import type { RulesAction } from "./RulesColumn";
-import { shownRuleCount } from "./RulesView";
+import type { RulesAction } from "./rules-action";
+import { shownRuleCount } from "./rules-list";
 import type { RulesData } from "./useRules";
 
 // A request in words on the rules view. Spec: docs/specs/done/slice-3-rules-view.md, "Requests in words".
@@ -116,7 +116,7 @@ type RulesRequestOptions = {
   session: Session;
   fetch: FetchLike;
   onSessionEnded: () => void;
-  loop: Pick<Loop, "say" | "setDraft">;
+  loop: { say: (speaker: "you" | "assist", text: string) => void; setDraft: (draft: string) => void };
   // The rules of the rules view that shows now, or undefined when the rules view does not show.
   data: RulesData | undefined;
   // Fills the test inputs, reads the case with the client of the usage job, then runs the test. LoopWorkspace owns the

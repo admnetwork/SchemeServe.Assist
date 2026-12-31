@@ -9,7 +9,7 @@ import type { Rule, RuleCondition, RuleOperator, RuleParameter } from "../../dom
 import { actionRaw, conditionRaw, conditionSubject, conditionWords, ruleSummary, wordsText, type QuestionTexts, type WordPart, type Words } from "../../domain/rules/words";
 import type { FilterRequest, RuleCheckId, TestRequest } from "../../domain/rules/view-request";
 import { plural } from "../text";
-import { insurerLabel, type InsurerNames } from "./insurer-label";
+import { insurerLabel, type InsurerNames } from "../../domain/rules/insurer-label";
 import { rulesNotReadText } from "./useRules";
 
 // Fixed texts of the request loop. A text holds no value from model text.

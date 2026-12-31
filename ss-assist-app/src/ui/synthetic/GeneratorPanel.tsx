@@ -14,7 +14,7 @@ import { LeaveBox } from "../parts/LeaveBox";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import { insurerLabel } from "../rules/insurer-label";
-import { statusOptions } from "../rules/RuleTest";
+import { statusOptions } from "../../jobs/rules/rule-test-choices";
 import { plural } from "../text";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import { BulkResult, type BulkControl } from "./BulkResult";

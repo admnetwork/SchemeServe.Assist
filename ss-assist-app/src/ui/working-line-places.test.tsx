@@ -28,7 +28,7 @@ import { VISION_NOTE_TEXT } from "../jobs/submission/vision-words";
 import type { QuoteWrite } from "../jobs/submission/useQuoteWrite";
 import { LoopProgress } from "./Proposal";
 import { RuleTest } from "./rules/RuleTest";
-import type { RulesData } from "./rules/useRules";
+import type { RulesData } from "../jobs/rules/useRules";
 
 // Nic, 2026-11-29: each place where Assist waits on work in progress shows the working line of the submission ingest.
 // Each test renders the in-progress state of one place and checks that its text is in a working line.

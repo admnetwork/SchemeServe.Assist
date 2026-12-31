@@ -13,7 +13,7 @@ import { writeCount } from "../../client/write-count";
 import { NOTES_LOOKUP, type ChatPorts, type ChatReads, type ChatState, type ChatViews, type LookupRows, type ReadResult, type SchemeNotes, type SchemeRules } from "../../domain/chat/tool";
 import { plainText } from "../plain-text";
 import { loadNotes } from "../notes/save-note";
-import { loadRules } from "../rules/useRules";
+import { loadRules } from "../../jobs/rules/useRules";
 import { pageWork } from "../synthetic/page-work";
 import { isOtherAccount, schemeInsurerIds } from "../useOpenScheme";
 
