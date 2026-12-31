@@ -204,25 +204,31 @@ function rowFault(tests: readonly RuleTest[], set: QuestionSet, isRule: boolean)
   return table?.columns.some(({ key }) => key === true) ? [] : [{ kind: "noKey", text: RULE_FAULT.noKey(first.question) }];
 }
 
-// The questions that can hide a tick box, from the triggers of the box, of its table, and of its page. A rule must test one entry of each
-// list, with all the questions of that entry.
-// - The Show triggers of one target give one list, because one true trigger is sufficient. The conditions of a trigger must all be true, so
-//   its questions are one entry.
-// - Each Hide trigger gives its own list, because each one can hide the box. It does not hide the box when one of its conditions is false,
-//   so each question is an entry.
-function controllersOf(controls: readonly Control[], set: QuestionSet, { name, table, page }: Control): string[][][] {
-  const triggers = set.questionPages.flatMap(({ questionTriggers }) => questionTriggers);
-  const levels = [
-    triggers.filter(({ targetQuestion }) => targetQuestion === name),
-    triggers.filter(({ targetQuestion }) => table !== null && targetQuestion === table.formName),
-    set.pageTriggers.filter(({ pageName }) => pageName !== null && pageName === page.questionPageId),
-  ];
-  const namesOf = (rules: readonly Rule[]) => [...new Set(rules.flatMap(({ testQuestionName: by }) => (by === null ? [] : [findControl(controls, by)?.name ?? by])))];
-  const listsOf = (level: readonly { action: DisplayTriggerAction; rules: readonly Rule[] }[]) => [
-    level.filter(({ action }) => action !== "Hide").map(({ rules }) => namesOf(rules)),
-    ...level.filter(({ action }) => action === "Hide").map(({ rules }) => namesOf(rules).map((by) => [by])),
-  ];
-  return levels.flatMap(listsOf).map((entries) => onceBy(entries.filter((names) => names.length > 0), (names) => JSON.stringify([...names].sort()))).filter((entries) => entries.length > 0);
+type Trigger = { action: DisplayTriggerAction; names: string[] };
+
+// The questions that a rule must also test, so that SchemeServe does not hide the box while the rule applies. Each list has alternatives,
+// and each alternative has the questions that go together. The result is empty when the rule tests enough.
+// - A Show trigger needs all its questions, because all its conditions must be true. A Hide trigger needs one, because one false condition is
+//   sufficient to show the box.
+// - The triggers of one question or table join in their order: a Show with "or", and a Hide with "and"
+//   (SchemeServe.QuoteApi/BLL/InternalValidationServiceDataProcessor.cs:214-223, :248-257). So a tested Show ends the effect of each Hide
+//   before it, and each other Hide needs a question. When a Hide is the first trigger, the box shows with no true Show.
+// - A page shows only when each of its triggers shows it (:291-316, :325-335).
+function missingControllers(controls: readonly Control[], set: QuestionSet, { name, table, page }: Control, tested: ReadonlySet<string | undefined>): string[][][] {
+  const read = ({ action, rules }: { action: DisplayTriggerAction; rules: readonly Rule[] }): Trigger => ({ action, names: [...new Set(rules.flatMap(({ testQuestionName: by }) => (by === null ? [] : [findControl(controls, by)?.name ?? by])))] });
+  const known = (triggers: Trigger[]) => triggers.filter(({ names }) => names.length > 0);
+  const isTested = ({ action, names }: Trigger) => (action === "Hide" ? names.some((by) => tested.has(by)) : names.every((by) => tested.has(by)));
+  const listOf = ({ action, names }: Trigger) => (action === "Hide" ? names.map((by) => [by]) : [names]);
+
+  const ofTarget = (target: string | null) => {
+    const triggers = known(set.questionPages.flatMap(({ questionTriggers }) => questionTriggers).filter(({ targetQuestion }) => target !== null && targetQuestion === target).map(read));
+    const shows = triggers.filter(({ action }) => action !== "Hide");
+    const last = triggers.findLastIndex((trigger) => trigger.action !== "Hide" && isTested(trigger));
+    const hides = triggers.slice(last + 1).filter((trigger) => trigger.action === "Hide" && !isTested(trigger));
+    return [...(last === -1 && triggers[0]?.action === "Show" ? [shows.flatMap(listOf)] : []), ...hides.map(listOf)];
+  };
+  const ofPage = known(set.pageTriggers.filter(({ pageName }) => pageName !== null && pageName === page.questionPageId).map(read)).filter((trigger) => !isTested(trigger));
+  return [...ofTarget(name), ...ofTarget(table?.formName ?? null), ...ofPage.map(listOf)].map((entries) => onceBy(entries, (names) => JSON.stringify([...names].sort())));
 }
 
 // A hidden box has an empty answer, so "is-not" is true for it.
@@ -231,8 +237,7 @@ function tickFaults(controls: readonly Control[], set: QuestionSet, entry: reado
   const tested = new Set(found.map((control) => control?.name));
   return found.flatMap((control, index) => {
     if (control === undefined || entry[index]!.test !== "is-not" || parseControlType(control.field.controlType) !== "CheckBox") return [];
-    return controllersOf(controls, set, control)
-      .filter((entries) => !entries.some((names) => names.every((name) => tested.has(name))))
+    return missingControllers(controls, set, control, tested)
       .map((entries): RuleFault => ({ kind: "hiddenTick", text: RULE_FAULT.hiddenTick(control.name, entries.map((names) => names.join(" and "))) }));
   });
 }

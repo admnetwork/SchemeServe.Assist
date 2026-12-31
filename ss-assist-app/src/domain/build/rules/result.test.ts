@@ -148,7 +148,9 @@ describe("a test that a box has no tick", () => {
     // A later Show trigger that is true shows the box again.
     const hideFirst = withTriggers(hide("FireCover", hiddenBy("TruthYN")), show("FireCover", shownBy("VetYN"), shownBy("FenceYN")));
     expect(faults(ruleResult([[untickedCover, vet!, fence!]]), hideFirst)).toEqual([]);
-    expect(faults(ruleResult([[untickedCover, vet!]]), hideFirst)).toEqual([fault("VetYN and FenceYN"), fault("TruthYN")]);
+    expect(faults(ruleResult([[untickedCover, vet!]]), hideFirst)).toEqual([fault("TruthYN")]);
+    // With the Hide trigger first, the box shows when that trigger is false.
+    expect(faults(ruleResult([[untickedCover, truth!]]), hideFirst)).toEqual([]);
     // A Hide trigger after it still hides the box.
     const between = withTriggers(hide("FireCover", hiddenBy("TruthYN")), show("FireCover", shownBy("VetYN")), hide("FireCover", hiddenBy("FenceYN")));
     expect(faults(ruleResult([[untickedCover, vet!]]), between)).toEqual([fault("FenceYN")]);
