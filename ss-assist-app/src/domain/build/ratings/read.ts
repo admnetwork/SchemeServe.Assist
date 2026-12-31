@@ -21,7 +21,7 @@ import { chargeTexts } from "./no-base-price";
 import { notSentTitles, unusedTables, refusalOf } from "./unused-tables";
 import { rateUnits } from "./units";
 import { amountOf } from "./unpriced";
-import { changedCovers } from "./absent-charges";
+import { changedCovers, shownBy } from "./absent-charges";
 import { withParts, type MadeParts } from "./cover-parts";
 import { coverInPlace, requiredInPlace, swapAsks } from "./same-question";
 
@@ -304,7 +304,8 @@ export function ratingSpecOf(state: RatingRead, set: QuestionSet): RatingsRead {
   const priced = new Set(found.spec.items.filter(({ appliesTo }) => appliesTo === undefined).flatMap(({ target, share }) => (target.kind === "cover" ? [target.cover] : share === undefined ? [] : [share.cover])));
   // A cover with parts has its price in them.
   read.made.partOf.forEach((cover, part) => void (priced.has(part) && priced.add(cover)));
-  const changesOf = (given: GivenItem): Pick<NotBuilt, "changes" | "values"> => { const changes = changedCovers(given, priced); return changes.length === 0 ? {} : { changes, values: given.cells.flatMap(({ value }) => value ?? []) }; };
+  const bases = new Set(allCovers(read).flatMap(({ name, sumInsured, chosenBy }) => (priced.has(name) ? [sumInsured, chosenBy?.question] : [])).flatMap((question) => question ?? []));
+  const changesOf = (given: GivenItem): Pick<NotBuilt, "changes" | "values" | "shownBy" | "isMinimum"> => { const changes = changedCovers(given, priced); const shown = changes.length === 0 ? undefined : shownBy(given, set, bases); return changes.length === 0 ? {} : { ...(shown === undefined ? {} : { shownBy: shown }), ...(given.basis === "minimum" ? { isMinimum: true as const } : {}), changes, values: given.cells.flatMap(({ value }) => value ?? []) }; };
   const named = (given: GivenItem, reasons: readonly string[]): NotBuilt[] => [
     { ...changesOf(given), label: given.label, source: quotesOf(given), ...(given.appliesTo === "new-business" ? { reason: reasons.join(" ") } : { reason: [OTHER_TYPE[given.appliesTo], ...reasons].join(" "), isOtherType: true as const }) },
   ];

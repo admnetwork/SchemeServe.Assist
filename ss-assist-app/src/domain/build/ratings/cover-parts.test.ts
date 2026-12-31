@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { amountLines } from "../../../../test/rating-amounts";
 import { question } from "../../../../test/question-set-builder";
 import { list, readOf } from "../../../../test/rating-fixed";
 import { answers, givenCell, givenItem, type UnitId } from "../../../../test/rating-read";
@@ -62,10 +63,7 @@ describe("A rate for each kind, with an amount for each kind", () => {
   it("asks when the questions are different in more than the kind", () => {
     const own = setWith(GROUP, money("PrivateIncome", "Income of last year: private lessons on the road"));
     const found = review([], lessons(own), undefined, own);
-    expect(found.open.filter(({ does }) => does === "Use this amount").map(({ reason, blocks }) => [reason, blocks])).toEqual([
-      ['The specification gives a rate for "Group lessons". The rating multiplies it by the answer of "Income of the coming year: group lessons". Say if it is the same amount.', true],
-      ['The specification gives a rate for "Private lessons, on the road". The rating multiplies it by the answer of "Income of last year: private lessons on the road". Say if it is the same amount.', true],
-    ]);
+    expect(amountLines(found).find((line) => line.startsWith("Lessons"))).toBe('Lessons: 0.50% of "Income of the coming year: group lessons" plus 1.20% of "Income of last year: private lessons on the road". These add up. The specification says "Group lessons".');
   });
 
   it.each<[string, QuestionSet]>([

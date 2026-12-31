@@ -36,7 +36,7 @@ export function storedAnswers(field: Question | TableColumn): string[] {
 }
 
 // "MP_NumberOfDogs" gives "Number of dogs", for a question with no text.
-function wordsOfName(name: string): string {
+export function wordsOfName(name: string): string {
   const words = name.slice(name.indexOf("_") + 1).replace(/([a-z0-9])([A-Z])/g, "$1 $2").split(/[\s_]+/);
   return words.map((word, index) => (index === 0 || /^[A-Z]{2,}$/.test(word) ? word : word.toLowerCase())).join(" ");
 }

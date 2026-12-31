@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isOtherBlock } from "../../../../test/rating-amounts";
 import { garage, garageSet } from "../../../../test/rating-fixed";
 import { defaultOf, inUse } from "./choice";
 import { agree } from "./edits";
@@ -18,7 +19,7 @@ const GROUP = "These words are not in the rating";
 
 describe("The words that the reading did not use", () => {
   it("asks nothing when the rating uses each number", () => {
-    expect(review(garage().spec).open.filter(({ blocks }) => blocks)).toEqual([]);
+    expect(review(garage().spec).open.filter(isOtherBlock)).toEqual([]);
   });
 
   it.each([
@@ -46,9 +47,9 @@ describe("The words that the reading did not use", () => {
     const { spec } = garage(set, null, { "- Breakdown": "- Breakdown costs £48 for the policy and £10 on top" });
     const read = withTax(spec);
     const base = { read, set, settings: RATING_SETTINGS, cases: [], rules: { levels: [7] } };
-    const open = reviewRating({ ...base, edits: [] }).open.find(({ blocks }) => blocks)!;
+    const open = reviewRating({ ...base, edits: [] }).open.find(isOtherBlock)!;
     const after = reviewRating({ ...base, edits: agree([], open.item, open.reason, open.label) });
-    expect(after.open.filter(({ blocks }) => blocks)).toEqual([]);
+    expect(after.open.filter(isOtherBlock)).toEqual([]);
     expect(after.agreed).toHaveLength(1);
   });
 

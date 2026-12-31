@@ -2,6 +2,7 @@ import { fireEvent, screen, within } from "@testing-library/dom";
 import { useState } from "react";
 import { useRatingEdits } from "../../src/jobs/build/useRatingEdits";
 import { RatingEditor } from "../../src/ui/build/RatingEditor";
+import { amountsSet, amountsSpec } from "../rating-amounts";
 import { boats, boatSet, garage, garageSet } from "../rating-fixed";
 import { kennelSet, kennelSpecOthers } from "../rating-kennel";
 import type { BoardState } from "./board";
@@ -59,6 +60,16 @@ function IdleEditor() {
   );
 }
 
+function AmountsEditor() {
+  const [read] = useState(amountsSpec);
+  const [set] = useState(amountsSet);
+  return (
+    <section className="export-card" aria-label="Rating">
+      <RatingEditor job={useRatingEdits({ read, set, rules: { levels: [7] } })} />
+    </section>
+  );
+}
+
 function cellOf(table: string, row: string, column: string): HTMLElement {
   const rows = within(screen.getByRole("grid", { name: table })).getAllByRole("row");
   const cell = rows.find((one) => one.querySelector('[data-column="name"]')?.textContent === row)?.querySelector<HTMLElement>(`[data-column="${column}"]`);
@@ -93,6 +104,13 @@ const LIGHT: Record<string, BoardState> = {
   // The texts that change no price, before and after the answer.
   RatingIdle: { ...base, view: () => <IdleEditor />, steps: [open] },
   RatingIdleAnswered: { ...base, view: () => <IdleEditor />, steps: [open, async () => void fireEvent.click(await screen.findByRole("button", { name: "They change no price" }))] },
+  // The amount of each price: with one amount that the person changed, and after the answer.
+  RatingAmounts: {
+    ...base,
+    view: () => <AmountsEditor />,
+    steps: [open, async () => void fireEvent.change(await screen.findByRole("combobox", { name: "Amount of Hay" }), { target: { value: "AllHay" } })],
+  },
+  RatingAmountsAnswered: { ...base, view: () => <AmountsEditor />, steps: [open, async () => void fireEvent.click(await screen.findByRole("button", { name: "These amounts are correct" }))] },
   // In a narrow window: one changed rate, and a cell with a text that is not a rate.
   RatingEdit: {
     ...base,

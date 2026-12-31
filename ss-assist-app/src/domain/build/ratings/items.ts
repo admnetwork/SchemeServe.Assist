@@ -11,7 +11,8 @@ export type QuestionName = string;
 // partOf: the cover of the specification, when code made a part of it for each amount (cover-parts.ts).
 // sumInsured: with none, the cover has a fixed price for the policy, and selectedBy is a question of the policy.
 // asks: what the person must answer about the cover (same-question.ts).
-export type Cover = { name: string; sumInsured?: QuestionName; selectedBy?: { question: QuestionName; answer: string }; partOf?: string; asks?: OpenWords[] };
+// limits: after a new amount, the amount before it. stay: the limits of the rate stay on that question (edits.ts).
+export type Cover = { name: string; sumInsured?: QuestionName; limits?: { was: QuestionName; stay: boolean }; selectedBy?: { question: QuestionName; answer: string }; partOf?: string; asks?: OpenWords[] };
 
 // - per-1000: a rate for each 1,000 of the sum insured. percent: a percentage of the sum insured.
 // - fixed: one amount for the policy, for a cover with no sum insured.
@@ -54,7 +55,8 @@ export type BandRates = { used: "full" | "slices" | null; ends?: number[]; sizes
 export type Cell = { label: string; when: Match[]; source?: string; edited?: true; noRate?: string; above?: string; toCome?: true; plus?: { cell: number; value: string; isLess?: true } } & CellState;
 
 // said: a text and its numbers and words that the rating does not use. Such a question can change no price (no-price-texts.ts).
-export type OpenWords = { reason: string; does: string; said?: { text: string; words: string[] } };
+// isAmount: a doubt about the amount of the price. The one question about the amounts has it (rate-base.ts).
+export type OpenWords = { reason: string; does: string; isAmount?: true; said?: { text: string; words: string[] } };
 // A text whose words are not all in the rating (left-texts.ts). notes: the notes of the rows of a table, in place of a sentence.
 // words: the words that the rating does not use. cells: the rows of the item with the price of the text. isLimit: a limit or a tax is one of the
 // words. note: what the rating does. isOther: the note also has the text about the other cases (normal-rate.ts).
@@ -129,8 +131,9 @@ export type RatingItem = {
 // item: the id of an item that the person left out.
 // changes: the covers with a price that it changes. Their price is then wrong, so the person must agree (absent-charges.ts).
 // values: its numbers.
+// shownBy: the answers that show that a case has it, or the amount that is then above 0 (absent-charges.ts). unseen: its rows that refer on another question. isMinimum: a smallest premium, so no answer shows its cases.
 // isOtherType: only an adjustment or a renewal uses it, so the price of a new policy does not miss it.
-export type NotBuilt = { label: string; reason: string; source?: string; item?: string; isOtherType?: true; changes?: string[]; values?: string[] };
+export type NotBuilt = { label: string; reason: string; source?: string; item?: string; isOtherType?: true; changes?: string[]; values?: string[]; shownBy?: Pick<UnpricedCover, "chosenBy" | "amount"> & { unseen?: string[] }; isMinimum?: true };
 // Each price names what notBuilt has, apart from the parts of another type.
 // noPrice: the covers of the specification that the rating has no price for.
 // noItemTexts: the sentences of the sections with prices, and the tables with amounts, that no item uses (sentences.ts, unused-tables.ts).

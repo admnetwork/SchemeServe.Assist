@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isOtherBlock } from "../../../../test/rating-amounts";
 import { boats, boatSet, garage, garageReply, garageSet, guestHouse, guestSet, staffQuestion } from "../../../../test/rating-fixed";
 import { checkResult } from "../rules/result";
 import type { SpecReferrals } from "../rules/no-price-rules";
@@ -12,7 +13,7 @@ import { RATING_SETTINGS } from "./settings";
 const set = garageSet();
 const GROUP = "These words are not in the rating";
 const review = (spec: RatingSpec, own = set, rules: SpecReferrals = {}, edits: Parameters<typeof reviewRating>[0]["edits"] = []) => reviewRating({ read: withTax(spec), set: own, edits, settings: RATING_SETTINGS, cases: [], rules: { levels: [7], ...rules } });
-const blocking = (lines: Record<string, string>) => review(garage(set, null, lines).spec).open.filter(({ blocks }) => blocks);
+const blocking = (lines: Record<string, string>) => review(garage(set, null, lines).spec).open.filter(isOtherBlock);
 
 describe("A text that the rating does not use in full", () => {
   // The hand price of the review is in the first column. No rating of Assist gives it, so a question must show.
@@ -59,16 +60,16 @@ describe("A text that the rating does not use in full", () => {
 
   it("asks one question for the sentences of the scheme, and one answer agrees with all", () => {
     const { spec } = garage(set, null, { "- Breakdown": "- Breakdown costs £48 for the policy in Wales", "- A policy": "- A policy has a fee of £30 unless we agree another one" });
-    const [open, ...others] = review(spec).open.filter(({ blocks }) => blocks);
+    const [open, ...others] = review(spec).open.filter(isOtherBlock);
     expect(others).toEqual([]);
     expect(open).toMatchObject({ label: GROUP, texts: [{ label: "Policy fee", text: "A policy has a fee of £30 unless we agree another one", isLimit: true }, { label: "Breakdown", section: "3. Premiums", text: "Breakdown costs £48 for the policy in Wales", words: ["Wales"] }] });
     const edits = agree([], open!.item, open!.reason, open!.label);
-    expect(review(spec, set, {}, edits).open.filter(({ blocks }) => blocks)).toEqual([]);
+    expect(review(spec, set, {}, edits).open.filter(isOtherBlock)).toEqual([]);
     // The entry with the limit is the first one. Fewer texts need no new answer. Another text does.
     const { spec: fewer } = garage(set, null, { "- Breakdown": "- Breakdown costs £48 for the policy in Wales" });
-    expect(review(fewer, set, {}, edits).open.filter(({ blocks }) => blocks)).toEqual([]);
+    expect(review(fewer, set, {}, edits).open.filter(isOtherBlock)).toEqual([]);
     const { spec: other } = garage(set, null, { "- Breakdown": "- Breakdown costs £48 for the policy in Kent" });
-    expect(review(other, set, {}, edits).open.filter(({ blocks }) => blocks)).toHaveLength(1);
+    expect(review(other, set, {}, edits).open.filter(isOtherBlock)).toHaveLength(1);
   });
 
   it("says that an uplift of the expiring premium is on the current rates", () => {
@@ -143,7 +144,7 @@ describe("The last cases of the review", () => {
   const blockingWith = (lines: Record<string, string>) => {
     const text = Object.values(lines).join("\n");
     const change = (reply: Reply): Reply => ({ ...reply, items: reply.items.map((item) => (text.includes(`£${VALUES[item.label]} `) || text.includes(`£${VALUES[item.label]},`) || text.endsWith(`£${VALUES[item.label]}`) ? { ...item, cells: item.cells.map((cell) => ({ ...cell, value: VALUES[item.label]! })) } : item)) });
-    return review(garage(set, null, lines, change).spec).open.filter(({ blocks }) => blocks);
+    return review(garage(set, null, lines, change).spec).open.filter(isOtherBlock);
   };
   const after = (line: string, next: string) => ({ [line]: `${line} premium of a policy is £100\n${next}` });
   it.each([
@@ -253,7 +254,7 @@ describe("The notes of a rate table", () => {
 describe("A row of the table that no item holds", () => {
   it("asks, also when its numbers are the numbers of another row", () => {
     const { spec } = boats(undefined, (text) => text.replace("| Motor", "| Floating home | £2.00 | £1.00 |\n| Motor"));
-    const open = review(spec, boatSet()).open.filter(({ blocks }) => blocks);
+    const open = review(spec, boatSet()).open.filter(isOtherBlock);
     expect(open).toHaveLength(1);
     expect(open[0]).toMatchObject({ label: "Boat rate", does: "Use the table without this row" });
     expect(open[0]!.reason).toContain("Floating home | £2.00 | £1.00");
