@@ -5,7 +5,7 @@ import type { UntestedKind } from "../../src/domain/build/rules/result";
 import { given } from "../rule-match";
 import { test } from "../rule-result";
 import { addPage, addQuestion, planReply, questionsReply, sectionReply, type ActBody } from "../spec-build";
-import { PATH_SPEC, pathCore, pathModel, RATED_SPEC } from "../rules-path";
+import { PATH_SPEC, pathCore, pathModel, UNPRICED_SPEC } from "../rules-path";
 import type { BoardState } from "./board";
 import { change as changeRate } from "./rating";
 import { ACCOUNT_ID } from "./scheme";
@@ -207,7 +207,7 @@ async function readingEnds(stop: string) {
 
 // The rates of the same scheme (slice 12). The person imports with no rules, changes one rate, and has a value that needs an answer.
 async function openRates() {
-  await buildPath(RATED_SPEC);
+  await buildPath(UNPRICED_SPEC);
   fireEvent.click(proposal().getByRole("checkbox", { name: "Import with no rules" }));
   await press("Read the rates", proposal());
   await proposal().findByRole("grid", { name: "Buildings rate" });

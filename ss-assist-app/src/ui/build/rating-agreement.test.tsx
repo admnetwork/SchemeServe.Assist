@@ -54,6 +54,13 @@ describe("The two calculations", () => {
     expect(renewals.every(({ label }) => label.startsWith("Renewal: "))).toBe(true);
   });
 
+  it("are compared at each end of a band", () => {
+    for (const days of ["31", "90"]) {
+      fault.is = ({ properties }) => properties[0]!.MP_EmptyDays === days;
+      expect(notEqual(READ, SET).map(({ label }) => label).filter((label) => label.includes("31 to 90 days")).length, days).toBeGreaterThan(0);
+    }
+  });
+
   it("block the hand over with the same words in each row", () => {
     fault.is = IS_WAREHOUSE;
     const hook = renderHook(() => useRatingEdits({ read: READ, set: SET }));

@@ -32,7 +32,9 @@ describe("runRead", () => {
     const { send, bodies } = fake([200, { reply: GOOD }]);
     const { read } = await run(send);
     expect(bodies.map((body) => [body.task, "effort" in body, body.earlier])).toEqual([["build-ratings", false, undefined]]);
-    expect(ratingSpecOf(read, set).spec.items).toHaveLength(4);
+    // The fee of a renewal is an item too.
+    expect(ratingSpecOf(read, set).spec.items.filter(({ appliesTo }) => appliesTo !== undefined).map(({ appliesTo, basis }) => [appliesTo, basis])).toEqual([["renewal", "fee"]]);
+    expect(ratingSpecOf(read, set).spec.items).toHaveLength(5);
   });
 
   it("sends the faults one time, and stops after the second reply", async () => {
