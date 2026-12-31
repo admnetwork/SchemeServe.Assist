@@ -14,6 +14,7 @@ import type { EditPlace } from "../../domain/build/ratings/edits";
 import type { RateUnitState } from "../../domain/build/ratings/read";
 import type { RatingReview } from "../../domain/build/ratings/review";
 import type { MatchedUnit } from "../../domain/build/rules/match";
+import type { GroupQuestion } from "../../domain/build/rules/decision-questions";
 import type { OppositeCheck } from "../../domain/build/rules/opposite";
 import type { NoPriceView } from "../../domain/build/rules/no-price-rules";
 import type { ReferCellView } from "../../domain/build/rules/refer-cells";
@@ -289,6 +290,8 @@ const KINDS = {
   rules: { items: RULES, pairs: BLOCKS, units: RULES, noRule: closed("The model found no rule, and no word shows one"), notes: RULES, timed: INPUT, counts: PARTLY, open: BLOCKS, accepted: DONE } satisfies Kinds<keyof Review>,
   ruleItem: { built: DONE, decision: BLOCKS, "left-out": DONE, "not-built": RULES } satisfies Kinds<Review["items"][number]["state"]>,
   ruleUnit: { done: DONE, "not-built": RULES, failed: BLOCKS, waiting: BLOCKS } satisfies Kinds<MatchedUnit["state"]>,
+  // A question that a rule reads and that not each client must answer. Its reason comes from settledPart.
+  questionChoice: { open: BLOCKS, "when-it-matters": DONE, required: DONE, optional: DONE } satisfies Kinds<NonNullable<GroupQuestion["choice"]> | "open">,
   // The review asks about each text that disagrees with a rule, and an open decision blocks.
   opposites: { found: BLOCKS, check: PARTLY, missing: CHECK_FAILED, runAgain: INPUT } satisfies Kinds<keyof Opposites>,
   ruleCheck: { running: CHECK_RUNS, failed: CHECK_FAILED, done: DONE } satisfies Kinds<OppositeCheck>,

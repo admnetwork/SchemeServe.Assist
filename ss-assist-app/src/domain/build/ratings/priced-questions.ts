@@ -83,3 +83,41 @@ export function coverNeeds({ spec, referCells }: Pick<Input, "spec" | "referCell
   }
   return new Map([...found].map(([question, need]) => [question, { ...need, isSum: need.isSum && !others.has(question) }]));
 }
+
+// The covers of each price, for the questions of the pages (decision-questions.ts).
+// - onlyWith: a question that only the prices of chosen covers read, also through a loading of these covers, with the answers that take them.
+//   A question that another price reads too is not in it, because each client then needs the answer.
+// - covers: the questions of each chosen cover: its choice and its sum insured.
+export type PriceCovers = { onlyWith: ReadonlyMap<QuestionName, CoverNeed["covers"]>; covers: readonly { choice: CoverNeed["covers"][number]; questions: readonly QuestionName[] }[] };
+
+export function priceCovers({ spec, settings }: Pick<Input, "spec" | "settings">): PriceCovers {
+  const found = new Map<QuestionName, CoverNeed["covers"]>();
+  const everyone = new Set<QuestionName>();
+  const readBy = new Map<QuestionName, Set<string>>();
+  for (const item of spec.items) {
+    const built = item.cells.filter(({ state }) => state === "built");
+    // A loading for which the specification names no cover is for each client. The settings then give only the covers that it changes.
+    const isLoading = item.basis === "loading";
+    const isNamed = item.covers !== undefined || item.theftExposedOnly;
+    const names = isLoading && isNamed ? loadingCovers(item, spec, settings) : [!isLoading && item.target.kind === "cover" ? item.target.cover : undefined];
+    if (built.length === 0) continue;
+    const factors = item.factors.flatMap(({ question }, index) => (built.some(({ when }) => when[index] !== undefined && when[index].kind !== "any") ? [question] : []));
+    for (const name of names) {
+      const cover = spec.covers.find((one) => one.name === name);
+      const chosen = cover?.selectedBy;
+      const sum = item.target.kind === "cover" ? cover?.sumInsured : undefined;
+      for (const question of new Set([...factors, ...[item.each, sum].flatMap((one) => one ?? [])])) {
+        const own = found.get(question) ?? [];
+        if (name !== undefined) readBy.set(question, (readBy.get(question) ?? new Set()).add(name));
+        if (chosen === undefined || chosen.question === question) everyone.add(question);
+        else if (!own.some((one) => one.question === chosen.question && one.answer === chosen.answer)) found.set(question, [...own, chosen]);
+      }
+    }
+  }
+  // With a price in each of the covers, each client needs the answer.
+  const isForAll = (question: QuestionName) => spec.covers.length > 1 && readBy.get(question)?.size === spec.covers.length;
+  return {
+    onlyWith: new Map([...found].filter(([question]) => !everyone.has(question) && !isForAll(question))),
+    covers: spec.covers.flatMap(({ selectedBy, sumInsured }) => (selectedBy === undefined ? [] : [{ choice: selectedBy, questions: [selectedBy.question, ...(sumInsured === undefined ? [] : [sumInsured])] }])),
+  };
+}
