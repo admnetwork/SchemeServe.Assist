@@ -31,7 +31,7 @@ const reviewOf = (got: ReturnType<typeof read>, change: (edits: RatingEdit[]) =>
   return reviewRating({ read: tax, set, edits: change(changeResult(tax, [], "ipt", 0, { state: "built", value: "12" })), settings: RATING_SETTINGS, cases: cases.map((priced, index) => ({ id: `${index}`, label: "", priced })), rules: { levels: [7] } });
 };
 const nets = (found: ReturnType<typeof reviewOf>) => found.examples.map(({ now }) => ("amounts" in now ? now.amounts.net : now.text));
-const asked = (found: ReturnType<typeof reviewOf>) => found.open.filter(({ reason }) => reason.includes("to the rate")).map(({ reason, does, blocks }) => [reason, does, blocks]);
+const asked = (found: ReturnType<typeof reviewOf>) => found.open.filter(({ reason }) => /(?:to|on) the rate/.test(reason)).map(({ reason, does, blocks }) => [reason, does, blocks]);
 
 describe("A percentage that goes on the rate", () => {
   it.each([
@@ -60,6 +60,22 @@ describe("A percentage that goes on the rate", () => {
   it("blocks when it cannot build it", () => {
     const found = reviewOf(read("For saddles used at shows we add 0.15% to the rate.", "0.15", { covers: null }));
     expect(asked(found)).toEqual([['The specification says: "For saddles used at shows we add 0.15% to the rate". Assist cannot add it to the rate here, so the rating uses 0.15% of the premium, and the price is then wrong. Leave this item out, or change the rates.', "Use a percentage of the premium", true]]);
+  });
+
+  // No word of the text decides this. The size does: a loading of 0.15% beside a rate of 0.80% changes the premium by almost nothing.
+  it.each([
+    ["For saddles used at shows, the saddle rate is 0.15% higher.", "0.15", null],
+    ["A 0.15% increase in the saddle rate applies to saddles used at shows.", "0.15", null],
+    ["Saddles used at shows cost an extra 0.15%.", "0.15", null],
+    ["Saddles used at shows cost an extra 0.80%.", "0.80", ["Saddles"]],
+    ["Saddles used at shows: load by 0.15%.", "0.15", ["Saddles"]],
+  ])("blocks a percentage that is not larger than the rate, in each form of words: %s", (words, value, covers) => {
+    const found = reviewOf(read(words, value, { covers }));
+    expect(asked(found)).toEqual([[`The specification says: "${words.slice(0, -1)}". The rating uses ${value}% of the premium. The largest rate of these covers is 0.80%, so the text can mean that ${value}% goes on the rate, and the price is then wrong. Say if this is correct, or change the rates.`, "Use a percentage of the premium", true]]);
+  });
+
+  it.each([["Saddles used at shows cost an extra 0.81%.", "0.81"], ["Saddles used at shows cost an extra 2%.", "2"]])("asks nothing for a percentage that is larger than each rate: %s", (words, value) => {
+    expect(asked(reviewOf(read(words, value)))).toEqual([]);
   });
 
   it.each([["For saddles used at shows we add 15% to the premium.", "15"], ["For saddles used at shows we add 15% to the rate.", "15"]])("keeps a percentage of the premium: %s", (words, value) => {

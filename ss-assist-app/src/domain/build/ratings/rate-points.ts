@@ -2,6 +2,7 @@ import type { QuestionSet } from "../../question-set/types";
 import type { Cell, OpenWords, RatingItem, RatingSpec } from "./items";
 import { sentencesOf } from "./left-over";
 import { ratedQuestions } from "./questions";
+import { numbersIn } from "./source-numbers";
 
 // A percentage that goes on the rate, such as "add 0.15% to the rate" (slice 12 Part B Task 24). The model gives it as a loading, and a loading
 // of 0.15% of the premium is almost nothing. SchemeServe has one rate for each premium. So each row of the rate gets a second row for the case,
@@ -9,6 +10,9 @@ import { ratedQuestions } from "./questions";
 //
 // "Add 15% to the rate" is a percentage of the premium, because it is much more than the rate itself. A percentage near the size of the rate
 // can be each of the two. So the person answers for each form here.
+//
+// A text has too many forms for a list of words. So each loading that is not larger than the largest rate of its covers blocks, whatever the
+// text says, unless code made it points.
 
 const RATE = String.raw`(?:\w+\s+){0,3}rates?\b`;
 const ON_RATE = new RegExp(String.raw`^\s*(?:%|per ?cent\b)\s*(?:(?:is|are)\s+)?(?:(?:added|more)\s+)?(?:on top of|onto|on|to)\s+(?:the|that|this|these|those|each|every|its|their|any|all)\s+${RATE}`, "i");
@@ -86,10 +90,18 @@ export function addPoints(all: readonly RatingItem[], covers: RatingSpec["covers
     const built = extra.cells.flatMap((cell) => (cell.state === "built" ? [cell] : []));
     const [first] = built;
     if (extra.basis !== "loading" || extra.share !== undefined || extra.isFactor || first === undefined) continue;
-    const said = saidOf(extra, first.value);
-    if (said === undefined) continue;
     const rates = items.filter(({ basis, target }) => (basis === "percent" || basis === "per-1000") && target.kind === "cover" && (extra.covers === undefined || extra.covers.includes(target.cover)));
-    const largest = Math.max(0, ...rates.filter(({ basis }) => basis === "percent").flatMap(({ cells }) => cells.flatMap((cell) => (cell.state === "built" ? [Number(cell.value)] : []))));
+    const largestText = rates.filter(({ basis }) => basis === "percent").flatMap(({ cells }) => cells.flatMap((cell) => (cell.state === "built" ? [cell.value] : []))).reduce((most, value) => (Number(value) > Number(most) ? value : most), "0");
+    const largest = Number(largestText);
+    const said = saidOf(extra, first.value);
+    if (said === undefined) {
+      const small = built.find(({ value }) => Number(value) <= largest);
+      if (small === undefined) continue;
+      const quote = sentencesOf(small.source ?? extra.source.text).find((sentence) => numbersIn(sentence).has(Number(small.value))) ?? extra.label;
+      const ask: OpenWords = { reason: `The specification says: "${quote.replace(/\.$/, "")}". The rating uses ${small.value}% of the premium. The largest rate of these covers is ${largestText}%, so the text can mean that ${small.value}% goes on the rate, and the price is then wrong. Say if this is correct, or change the rates.`, does: "Use a percentage of the premium" };
+      items = items.map((item) => (item === extra ? { ...item, asks: [...(item.asks ?? []), ask] } : item));
+      continue;
+    }
     // Ten times the rate and more is a percentage of the premium.
     if (!said.isPoints && largest > 0 && built.every(({ value }) => Number(value) >= largest * 10)) continue;
     const isOne = (rate: RatingItem) => rates.filter(({ target }) => target.kind === "cover" && rate.target.kind === "cover" && target.cover === rate.target.cover).length === 1;
