@@ -155,7 +155,9 @@ export function guestReply(id: UnitId, { staff = null, isLost = false }: { staff
     noRate: isLost ? [{ unitId: id("| Kitchen"), reason: "rule" }] : [],
   };
 }
-export const guestHouse = (options: { staff?: string | null; isLost?: boolean } = {}, set = guestSet()) => readOf(GUEST_TEXT, set, (id) => guestReply(id, options));
+// lines: other words for a line, by the start that guestReply uses.
+export const guestHouse = ({ lines = {}, ...options }: { staff?: string | null; isLost?: boolean; lines?: Record<string, string> } = {}, set = guestSet()) =>
+  readOf(withLines(GUEST_TEXT, lines), set, (id) => guestReply((start) => id(lines[start] ?? start), options));
 
 // The workshop: glass is a percentage of the premium of two other covers, for each property. order: words of the specification for the
 // place of the percentage among the loadings.
