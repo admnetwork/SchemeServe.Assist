@@ -128,6 +128,11 @@ describe("a group", () => {
     expect(own.now().toMake).toBe(4);
   });
 
+  it("has a text about a step of the policy in one group, also when it misses a fact too", () => {
+    const step = (...kinds: UntestedKind[]): Make => (quote, question) => refer(quote, question, { ...none, ...without("A renewal", ...kinds) });
+    expect(open([step("process"), step("process", "missing-fact")]).names()).toEqual(["process?: A B"]);
+  });
+
   it("is one choice, and each item keeps its own", () => {
     const own = open([exception, exception, exception]);
     expect(own.now().toMake).toBe(1);

@@ -853,6 +853,11 @@ describe("the counts", () => {
       decisions = decisions.filter(({ key }) => !keysOf(item).includes(key));
       decisions.push(...item.sources.filter(({ decides }) => decides).map(({ key, unitId }) => ({ key, unitId, there, isOut, pairId })));
     };
+    // A change of an item that is not a decision, such as a divide. The person saw the sources that are there now.
+    const saw = (keys: readonly string[]) => {
+      const there = new Set(sourcesIn(review.now().items).map(({ key }) => key));
+      decisions = decisions.map((one) => (keys.includes(one.key) ? { ...one, there } : one));
+    };
     // The last decision about the source, or about a result of its unit that came in its place and is not there now.
     const isLastOut = (key: string, unitId: string, present: ReadonlySet<string>) =>
       decisions.filter((one) => one.key === key || (one.unitId === unitId && !one.there.has(key) && !present.has(one.key))).at(-1)?.isOut ?? false;
@@ -912,17 +917,25 @@ describe("the counts", () => {
           settle(keysOf(item));
           decisions = decisions.filter(({ key }) => !keysOf(item).includes(key));
         },
-        level: () => review.act({ do: "level", ids: [id], level: 1 + Math.floor(next() * 10) }),
-        insurer: () => review.act({ do: "insurer", id, insurerId: Math.floor(next() * 3) }),
+        level: () => {
+          review.act({ do: "level", ids: [id], level: 1 + Math.floor(next() * 10) });
+          if (item?.can.level) saw(keysOf(item));
+        },
+        insurer: () => {
+          review.act({ do: "insurer", id, insurerId: Math.floor(next() * 3) });
+          if (item?.can.insurer) saw(keysOf(item));
+        },
         divide: () => {
           review.act({ do: "divide", id, ...(next() < 0.5 ? {} : { sourceId: item?.sources.find(({ isCovered }) => isCovered)?.id }) });
           // The parts can agree with their own choices.
           if (item?.can.divide) keysOf(item).forEach((key) => asked.delete(key));
+          if (keysOf(item).length > 1) saw(keysOf(item));
         },
         join: () => {
           review.act({ do: "join", id });
           // The whole item can have its earlier choice again. checkChoices adds the question when the parts do not agree.
           if (item?.can.join) item.parts.forEach((key) => asked.delete(key));
+          if (item?.can.join) saw([...item.parts, ...keysOf(item)]);
         },
         pair: () => {
           if (pair === undefined) return;
