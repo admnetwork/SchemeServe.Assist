@@ -100,7 +100,9 @@ describe("The example cases", () => {
     expect(cases.map(({ id }) => id)).toEqual(["one-cover", "each-cover", "loadings"]);
     const { examples } = review([], { cases });
     expect(examples.map(({ now }) => now.kind)).toEqual(["price", "price", "price"]);
-    expect(settingEffects({ read: specItems(), set, edits: [], settings: RATING_SETTINGS, cases }).loadings.change).not.toBe("0.00");
+    const { loadings } = settingEffects({ read: specItems(), set, edits: [], settings: RATING_SETTINGS, cases });
+    expect(loadings).not.toBeNull();
+    expect(loadings?.change).not.toBe("0.00");
   });
 
   // "Two claims or total claims GBP 10,000 to GBP 25,000" is one sentence with one number, and it gives two rows that meet.
