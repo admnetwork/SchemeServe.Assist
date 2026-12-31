@@ -121,6 +121,43 @@ describe("A case with a charge that is not in the rating", () => {
     expect(absent(found)[0]?.reason).toContain("Assist cannot see which cases have it, so none refers for it.");
   });
 
+  const loading = (id: UnitId, label: string, question: string | null, cells: GivenItem["cells"]) => givenItem(label, "loading", cells, { covers: ["Stables"], factors: [{ question, fact: "The extra" }] });
+  const BAD_VALUE = "half as much again";
+  const two = (first: (id: UnitId) => GivenItem, second: (id: UnitId) => GivenItem) =>
+    reviewRating({ read: withTax(read(COVERS, (id) => [first(id), second(id)]).spec), set, edits: [], settings: RATING_SETTINGS, cases: [], rules: { levels: [7] } });
+
+  it("gives each of two charges with one label its own words", () => {
+    const hidden = (id: UnitId) => loading(id, "Extra", "Horses", [givenCell(id("- Previous"), "Ten or more", BAD_VALUE, [{ answers: null, from: "10", to: null }])]);
+    const found = two(byAnswer, hidden);
+    expect(viewsOf(found)).toEqual([["Extra", [{ question: "ClaimsYN", answer: "Yes" }], "refers"]]);
+    expect(absent(found).map(({ reason }) => /none refers for it\.$/.test(reason))).toEqual([false, true]);
+    expect(new Set(absent(found).map(({ item, label }) => `${item} ${label}`)).size).toBe(2);
+  });
+
+  it("refers a charge that has the name of a cover with a price", () => {
+    const found = reviewOf((id) => ({ ...byAnswer(id), label: "Saddles" }), [{ ClaimsYN: "Yes" }]);
+    expect(viewsOf(found)).toEqual([["Saddles (2)", [{ question: "ClaimsYN", answer: "Yes" }], "refers"]]);
+    expect(found.examples[0]!.now.reasons).toEqual(["Saddles (2) has no price."]);
+    expect(absent(found).map(({ label, reason }) => [label, reason.endsWith("A case with it refers to an underwriter.")])).toEqual([["Saddles (2)", true]]);
+  });
+
+  const refer = (id: UnitId, label: string, when: GivenMatch[]) => givenCell(id("- Previous"), label, null, when, { result: "refer" });
+  it("also refers the rows of the charge that refer", () => {
+    const found = reviewOf((id) => loading(id, "Extra", "Discipline", [givenCell(id("- Previous"), "Dressage", BAD_VALUE, [answers("Dressage")]), refer(id, "Jumping", [answers("Jumping")])]), [{ Discipline: "Jumping" }]);
+    expect(viewsOf(found)).toEqual([["Extra", ["Dressage", "Jumping"].map((answer) => ({ question: "Discipline", answer })), "refers"]]);
+    expect(found.examples[0]!.now.reasons).toEqual(["Extra has no price."]);
+  });
+
+  it("names a row that refers on another question, because no rule refers it", () => {
+    const ANY = { answers: null, from: null, to: null };
+    const found = reviewOf((id) => ({
+      ...loading(id, "Extra", "Discipline", [givenCell(id("- Previous"), "Dressage", BAD_VALUE, [answers("Dressage"), ANY]), refer(id, "Claims before", [ANY, answers("Yes")])]),
+      factors: [{ question: "Discipline", fact: "The kind" }, { question: "ClaimsYN", fact: "Claims" }],
+    }));
+    expect(viewsOf(found)).toEqual([["Extra", [{ question: "Discipline", answer: "Dressage" }], "refers"]]);
+    expect(absent(found)[0]?.reason).toMatch(/A case with it refers to an underwriter\. The specification also refers "Claims before", and this rule does not\.$/);
+  });
+
   it("asks one question for an import with no rules", () => {
     const found = reviewRating({ read: withTax(read(COVERS, (id) => [byAnswer(id)]).spec), set, edits: [], settings: RATING_SETTINGS, cases: [], rules: { withoutRules: true } });
     expect(found.open.filter(({ label, blocks }) => blocks && label === "Extra").map(({ reason }) => reason)).toEqual([expect.stringContaining("No rule refers a case with it.")]);

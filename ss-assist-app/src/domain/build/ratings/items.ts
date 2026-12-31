@@ -130,9 +130,9 @@ export type RatingItem = {
 // item: the id of an item that the person left out.
 // changes: the covers with a price that it changes. Their price is then wrong, so the person must agree (absent-charges.ts).
 // values: its numbers.
-// shownBy: the answers that show that a case has it, or the amount that is then above 0 (absent-charges.ts). isMinimum: a smallest premium, so no answer shows its cases.
+// shownBy: the answers that show that a case has it, or the amount that is then above 0 (absent-charges.ts). unseen: its rows that refer on another question. isMinimum: a smallest premium, so no answer shows its cases.
 // isOtherType: only an adjustment or a renewal uses it, so the price of a new policy does not miss it.
-export type NotBuilt = { label: string; reason: string; source?: string; item?: string; isOtherType?: true; changes?: string[]; values?: string[]; shownBy?: Pick<UnpricedCover, "chosenBy" | "amount">; isMinimum?: true };
+export type NotBuilt = { label: string; reason: string; source?: string; item?: string; isOtherType?: true; changes?: string[]; values?: string[]; shownBy?: Pick<UnpricedCover, "chosenBy" | "amount"> & { unseen?: string[] }; isMinimum?: true };
 // Each price names what notBuilt has, apart from the parts of another type.
 // noPrice: the covers of the specification that the rating has no price for.
 // noItemTexts: the sentences of the sections with prices, and the tables with amounts, that no item uses (sentences.ts, unused-tables.ts).

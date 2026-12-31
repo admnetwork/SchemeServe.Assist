@@ -9,7 +9,7 @@ import { amountOf, eachCaseRefers, hasCover, unpricedViews, type UnpricedCover }
 import { referCells, type ReferCellView } from "../rules/refer-cells";
 import { emptyNumbers } from "./empty-number";
 import { buildRating, type BuildRatingResult } from "./build-rating";
-import { absentCharges, chargesThatRefer } from "./absent-charges";
+import { absentCharges, chargeNames, chargesThatRefer } from "./absent-charges";
 import { inUse } from "./choice";
 import { checkItems, type ItemFault, type OpenDecision } from "./check-items";
 import { priceDifferences } from "./compare-prices";
@@ -229,7 +229,7 @@ const sharesToAsk = ({ items }: RatingSpec, { shareOn }: RatingSettings): OpenDe
       : [{ item: id, label, reason: `The specification does not say if the percentage of ${share.cover} is on the premium with its loadings or without them. The rating puts the amount in the premiums of ${new Intl.ListFormat("en-GB").format(covers)}.${beside}`, does: `Use the premium ${shareOn === "base" ? "without" : "with"} its loadings` }];
   });
 
-function openQuestions(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, edits: readonly RatingEdit[], noPrice: readonly NoPriceView[], cells: readonly ReferCellView[], rules: SpecReferrals, places: readonly EditPlace[]): Pick<RatingReview, "open" | "agreed"> {
+function openQuestions(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, edits: readonly RatingEdit[], noPrice: readonly NoPriceView[], cells: readonly ReferCellView[], rules: SpecReferrals, places: readonly EditPlace[], charges: ReadonlyMap<NotBuilt, string>): Pick<RatingReview, "open" | "agreed"> {
   const undecided = spec.items.flatMap((item) =>
     item.cells.flatMap((cell, index): OpenQuestion[] => (cell.state === "decision" ? [{ kind: item.basis === "tax" ? "ipt" : "cell", item: item.id, label: cell.label, reason: cell.reason, cell: index }] : [])),
   );
@@ -240,7 +240,7 @@ function openQuestions(spec: RatingSpec, set: QuestionSet, settings: RatingSetti
     edits.find((edit) => edit.kind === "agree" && edit.item === item && (edit.reason === agreeTo || (texts !== undefined && texts.every((text) => edit.reason.includes(leftLine(text)))) || (amounts !== undefined && amounts.every(({ key }) => edit.reason.includes(key)))) && (edit.label ?? label) === label);
   const isCell = (one: OpenDecision) => undecided.some(({ item, label, reason }) => item === one.item && label === one.label && reason === one.reason);
   const { spec: shown, idle } = withoutIdleWords(withoutTested(spec, set, accepted), set, [...(accepted ?? []), ...warnings], settings.textsWithPrice);
-  const asked = [...checkItems(shown, set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...sumsToAsk(spec), ...sharesToAsk(spec, settings), ...addedToAsk(spec, settings), ...optionsWithNoRate(spec), ...ratesToCome(spec), ...eachCaseRefers(noPrice, inEachCase(spec)), ...noBasePrice(noPrice, openCharges(spec, set)), ...leftOutOfPrice(noPrice.filter(({ cover }) => !(spec.notBuilt ?? []).some(({ label, shownBy }) => label === cover && shownBy !== undefined))), ...cellsWithNoRule(cells), ...absentCharges(spec, noPrice), ...amountsToAsk(amountRows(spec, set, rules, undoOf)), ...idle];
+  const asked = [...checkItems(shown, set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...sumsToAsk(spec), ...sharesToAsk(spec, settings), ...addedToAsk(spec, settings), ...optionsWithNoRate(spec), ...ratesToCome(spec), ...eachCaseRefers(noPrice, inEachCase(spec)), ...noBasePrice(noPrice, openCharges(spec, set)), ...leftOutOfPrice(noPrice.filter(({ cover }) => ![...charges].some(([{ shownBy }, name]) => name === cover && shownBy !== undefined))), ...cellsWithNoRule(cells), ...absentCharges(spec, charges, noPrice), ...amountsToAsk(amountRows(spec, set, rules, undoOf)), ...idle];
   const checks = asked.filter((one) => agreementOf(one) === undefined).map((one): OpenQuestion => ({ ...one, kind: "check" }));
   const order = { ipt: 0, cell: 1, check: 2 } as const;
   return {
@@ -323,7 +323,8 @@ export function reviewRating({ read: source, set, edits, settings, cases: given,
   const { rating, prepared } = ratingOf(spec, set, settings, iptRate);
   const known = [...coversWithNoPrice(spec, set), ...inEachCase(spec)];
   const noBase = [...known, ...chargesWithNoPrice(spec, set, known)];
-  const charges = chargesThatRefer(spec, [...noBase, ...spec.covers].map(({ name }) => name));
+  const names = chargeNames(spec, [...noBase, ...spec.covers].map(({ name }) => name));
+  const charges = chargesThatRefer(names);
   const unpriced = [...noBase, ...charges];
   const noPrice = unpricedViews(unpriced, { set, rules, pricedWithout: settings.pricedWithout, level: settings.noPriceLevel });
   // A cover of the rating has its own text from its cells.
@@ -341,7 +342,7 @@ export function reviewRating({ read: source, set, edits, settings, cases: given,
     rating,
     prepared,
     faults: checkItems(spec, set).faults,
-    ...openQuestions(spec, set, settings, edits, noPrice, cells, rules ?? {}, places),
+    ...openQuestions(spec, set, settings, edits, noPrice, cells, rules ?? {}, places, names),
     noPrice,
     referCells: cells,
     noRow: noRowsOf(spec, set, settings, iptRate),

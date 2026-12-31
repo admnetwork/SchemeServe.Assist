@@ -1,5 +1,5 @@
 import type { Basis, Cell, CellState, Match, RatingItem, RatingSpec } from "./items";
-import { PRICE_AMOUNTS, type AmountPart } from "./rate-base";
+import { hasRangeOf, PRICE_AMOUNTS, type AmountPart } from "./rate-base";
 import { followRows } from "./rate-points";
 import { withoutCovers } from "./slice-sums";
 import { PLAIN_NUMBER } from "./source-numbers";
@@ -26,7 +26,8 @@ export type RatingEdit = { itemLabel?: string } & (
   // What the limits of the slices are for (slice-sums.ts).
   | { kind: "sum-of"; item: string; was: "each" | null; to: SumOf }
   // Another question for the amount of a price (rate-base.ts). item: the name of the cover, or the id of the item for a count.
-  | { kind: "amount" | "count"; item: string; was: string; to: string }
+  | { kind: "amount"; item: string; was: string; to: string }
+  | { kind: "count"; item: string; was: string; to: string }
   // The parts of a cover are alternatives, so the rating has only one of them (cover-parts.ts). item: the cover. to: the name of the part. null: each part.
   | { kind: "one-part"; item: string; was: null; to: string }
   // refers: each case with the cover of the item refers, so each other price of the cover goes too.
@@ -258,7 +259,7 @@ function followSources(spec: RatingSpec, left: ReadonlySet<string>): void {
   }
 }
 
-// The cover gets another amount. The bands of a rate on its own sum are on that amount too.
+// The cover gets another amount. The bands and the limits of a rate on its own sum are on that amount too.
 function changeBase(spec: RatingSpec, name: string, to: string): void {
   const cover = spec.covers.find((one) => one.name === name);
   if (cover === undefined) return;
@@ -266,7 +267,7 @@ function changeBase(spec: RatingSpec, name: string, to: string): void {
   cover.sumInsured = to;
   for (const item of spec.items) {
     if (item.target.kind !== "cover" || item.target.cover !== name) continue;
-    if (item.bands !== undefined) item.factors = item.factors.map((factor) => (factor.question === was ? { ...factor, question: to } : factor));
+    if (was !== undefined && hasRangeOf(item, was)) item.factors = item.factors.map((factor) => (factor.question === was ? { ...factor, question: to } : factor));
     if (item.copyOf !== undefined) item.asks = item.asks?.map((ask) => ({ ...ask, reason: `${ask.reason} You then changed the amount of this cover.` }));
   }
 }

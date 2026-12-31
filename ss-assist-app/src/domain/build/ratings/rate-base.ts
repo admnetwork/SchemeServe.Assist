@@ -76,6 +76,10 @@ function rateText(item: RatingItem): string {
   return item.each !== undefined ? `£${cell.value} for each` : item.basis === "percent" ? `${cell.value}% of` : `£${cell.value} for each £1,000 of`;
 }
 
+// True when a row of the item is for a part of the amount, such as "up to £50,000", also when the other rows refer and the item has no bands.
+export const hasRangeOf = ({ factors, cells, bands }: RatingItem, amount: string): boolean =>
+  factors.some(({ question }, index) => question === amount && (bands !== undefined || cells.some(({ when }) => when[index]?.kind === "range")));
+
 export function amountRows(spec: RatingSpec, set: QuestionSet, { accepted = [], warnings = [], required }: SpecReferrals, undoOf: (item: string) => string[] = () => []): AmountRow[] {
   const { textOf } = questionWords(set);
   const questions = ratedQuestions(set);
@@ -105,7 +109,7 @@ export function amountRows(spec: RatingSpec, set: QuestionSet, { accepted = [], 
     const other = said.find(({ thing }) => !fits(base, wordsOf(thing)));
     const wanted = said.length > 0 ? wordsOf((other ?? said[0]!).thing) : contentWords(name).flatMap(stemsOf);
     // A question of another place can make the rating impossible, such as a rate with a question of each property on an amount of the policy.
-    const isBanded = items.some(({ bands }) => bands !== undefined);
+    const isBanded = items.some((item) => item.bands !== undefined || hasRangeOf(item, base));
     const faultsWith = (question: QuestionName) => checkItems({ covers: [{ ...cover, sumInsured: question }], items: [...items] }, set).faults.length;
     const now = faultsWith(base);
     // The faults depend on the table of the question, so one question answers for each other one of its table.

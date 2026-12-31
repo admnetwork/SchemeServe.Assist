@@ -152,6 +152,32 @@ describe("The question about the amounts", () => {
   });
 });
 
+describe("A new amount for a rate with a limit above it", () => {
+  const set = setWith(money("OpenHay", "Hay in the open"), money("AllHay", "Hay at the yard"));
+  const { spec } = readOf("# Riding School Scheme\n\n## 1. Premiums\n\n- Hay up to £50,000: 0.50% of the hay\n- Hay over £50,000: Refer\n", set, (id) => ({
+    covers: [cover("Hay", "OpenHay", null)],
+    items: [rate("Hay", "percent-of-sum-insured", id("- Hay up"), "0.50", {
+      factors: [{ question: "OpenHay", fact: "The hay" }],
+      cells: [givenCell(id("- Hay up"), "Up to £50,000", "0.50", [{ answers: null, from: null, to: "50000" }]), givenCell(id("- Hay over"), "Over £50,000", null, [{ answers: null, from: "50000.01", to: null }], { result: "refer" })],
+    })],
+  }));
+  const read = withTax(spec);
+  const base = changeResult(read, [], "ipt", 0, { state: "built", value: "12" });
+
+  it("puts the limit and its referral on the new amount", () => {
+    const row = rowsOf(reviewRating({ read, set, edits: base, settings: RATING_SETTINGS, cases: [], rules: { levels: [7] } }))[0]!;
+    const cases = [["1000", "900000"], ["90000", "10000"]].map(([OpenHay, AllHay], index) => ({ id: String(index), label: "", priced: caseOf({ OpenHay: OpenHay!, AllHay: AllHay! }) }));
+    const found = reviewRating({ read, set, edits: changeAmount(read, base, row.parts[0]!, "AllHay"), settings: RATING_SETTINGS, cases, rules: { levels: [7] } });
+    expect([found.faults, found.notEqual]).toEqual([[], []]);
+    expect(found.spec.items.find(({ label }) => label === "Hay")?.factors.map(({ question }) => question)).toEqual(["AllHay"]);
+    // The first case is over the limit. 10,000 x 0.5% = 50.
+    expect(found.examples[0]!.now.reasons).not.toEqual([]);
+    expect(found.examples[1]!.now).toMatchObject({ reasons: [], amounts: { net: "50.00" } });
+    expect(JSON.stringify(found.referCells)).toContain("AllHay");
+    expect(JSON.stringify(found.referCells)).not.toContain("OpenHay");
+  });
+});
+
 describe("Two amounts that are alternatives", () => {
   const set = setWith(money("NewValue", "Replacement value of the tack"), money("OldValue", "Market value of the tack"));
   const { spec } = readOf("# Riding School Scheme\n\n## 1. Premiums\n\n| Tack | Rate |\n| --- | --- |\n| Market value | 0.50% |\n| Replacement value | 0.80% |\n\n- Previous claims: 10% loading on tack\n", set, (id) => ({
