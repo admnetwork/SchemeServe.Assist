@@ -5,9 +5,10 @@ import { isRange, readerOf, type Part } from "./compare";
 import type { CheckedResult } from "./result";
 
 // Finds a rule that possibly applies to too many cases (slice 18). The review uses it only when a fact is missing for each text of the rule
-// (untested-question.ts). One of the conditions of the rule then has:
-// - a yes or no answer, or a tick box, also together with another condition. Such an answer says only that there is a cover, for example.
-// - or only tests that each filled answer passes: a list with all its options, a number over 0, or at least one row.
+// (untested-question.ts). One of the conditions of the rule then has only these tests:
+// - a yes or no answer, or a tick box. Such an answer says only that there is a cover, for example.
+// - a test that each filled answer passes: a list with all its options, a number over 0, or at least one row.
+// Another answer of a list, or a limit, makes the rule narrower. The rule then stays in its group.
 export function tooWideFinder(set: QuestionSet): (result: CheckedResult) => boolean {
   const controls = controlsOf(set);
   const reader = readerOf(set);
@@ -20,8 +21,5 @@ export function tooWideFinder(set: QuestionSet): (result: CheckedResult) => bool
 
   const isYesOrTick = ({ name, answers }: Part) => !isRange(answers) && ["YesNo", "YesNoDropDown", "CheckBox"].includes(parseControlType(findControl(controls, name)?.field.controlType ?? null) ?? "");
   return (result) =>
-    reader.rulesOf(result).some((rule) => {
-      const parts = [...rule.values()];
-      return parts.some(isYesOrTick) || parts.every(passesAll);
-    });
+    reader.rulesOf(result).some((rule) => [...rule.values()].every((part) => isYesOrTick(part) || passesAll(part)));
 }

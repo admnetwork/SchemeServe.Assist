@@ -11,8 +11,8 @@ import type { ResultKind, UntestedKind } from "./result";
 // - no-action: the text does not say to refer or to decline, or it is possibly no rule. The model then gives a referral with a doubt. The
 //   person chooses the action.
 // - exception, partly-tested: the rule has conditions, and they do not test an exception, or another part of the text.
-// - too-wide: a fact is missing for each text of the rule, and one of its conditions has a yes or no answer, or a test that each case passes
-//   (too-wide.ts). So the rule refers or declines, for example, each case with a cover. No choice for a group can build it.
+// - too-wide: a fact is missing for each text of the rule, and one of its conditions has only yes or no answers, or tests that each case
+//   passes (too-wide.ts). So the rule refers or declines, for example, each case with a cover. No choice for a group can build it.
 // - underwriter-decision, process: the rule depends only on a decision, or on a step of the policy.
 // - other: no kind, a doubt about a decline or a trigger, or kinds that do not go together. The item has a question of its own.
 export type UntestedQuestion = "default" | "remark-referral" | "remark" | "missing-question" | "no-action" | "exception" | "partly-tested" | "too-wide" | "underwriter-decision" | "process" | "other";
