@@ -112,6 +112,7 @@ Core's quote API writes an answer for each column of each row (`QuoteApi/BLL/Cas
 | The rules run in the order that a stored procedure gives. There is one procedure for each value of the scheme setting that rates the main risk group first. | `Rules.GetForRunningOnCase`, `Rules.RunRules` |
 | The list of one insurer, record type, and status is in the order of the priority, then the rule id. This is not the list that runs on a case. | `Rules` |
 | `Table Column Total` with a key column marks only the first row. So the referral names the first row. | `EndorsementGetTableColumnTotalWrapper` |
+| A document action also sends an email when `SendEmail` is `True`, or when the rule has no `SendEmail` value. The four document actions do the same. Each other text, also `true` in lower case, sends no email. With no `EmailTemplateSystemName`, the email uses the template of policy documents. | `GenerateDocumentWrapper` |
 | A cleared referral with the same policy and the same full reason stops a new one, when the scheme setting is on. There is one setting each for new business, renewal, and adjustment. | `Endorsement.Refer` |
 | A decline does not stop the later rules. | `Rules.RunRules` |
 

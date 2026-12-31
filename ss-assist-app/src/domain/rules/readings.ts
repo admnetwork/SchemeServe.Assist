@@ -672,7 +672,7 @@ export const REFERRED_EMAIL: Reading = {
   id: "referred-email",
   topic: "Email actions on a referred case",
   reading:
-    'An action type whose name holds Email is an email action. An email action without "(Even if Referred)" may not send when the case is referred, when a rule of the test refers it, or when a rule that is not evaluated may refer it. The result says "may not send". A document action that sends to the agent or the client is not an email action in this reading.',
+    'An action type whose name holds Email is an email action. An email action without "(Even if Referred)" may not send when the case is referred, when a rule of the test refers it, or when a rule that is not evaluated may refer it. The result says "may not send". A document action is not an email action in this reading. The combined result also shows the email that a document sends, in the group of the emails, with no "may not send".',
   basis: "assumption",
   source:
     'The action names in query B: Send Email, Send Email (Even if Referred), Send Email Template, Send Email Template (Even if Referred), and Send Welcome Email (username and password). docs/specs/done/slice-3-rules-view.md, "Assist\'s reading of the rules", "Referred cases". The referral of the case: CA/Models/CaseRecord.cs:64-66, :79. Nic stated on 2026-11-27 that an email action with "(Even if Referred)" still sends on a referred case.',
