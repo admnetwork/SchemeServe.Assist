@@ -54,7 +54,7 @@ function cellIndex(item: RatingItem, { label, when }: CellRef): number {
   return named.length === 1 ? named[0] : (named.find((index) => same(item.cells[index].when, when)) ?? -1);
 }
 
-export function stateOf({ label: _label, when: _when, source: _source, edited: _edited, noRate: _noRate, toCome: _toCome, plus: _plus, ...state }: Cell): CellState {
+export function stateOf({ label: _label, when: _when, source: _source, edited: _edited, noRate: _noRate, above: _above, toCome: _toCome, plus: _plus, ...state }: Cell): CellState {
   return state;
 }
 
@@ -198,7 +198,9 @@ const numberOf = (edit: RatingEdit): string[] => (edit.kind === "result" && edit
 function change(item: RatingItem, at: number, edit: Extract<RatingEdit, { cell: CellRef }>): void {
   const cell = item.cells[at];
   if (edit.kind === "result") {
-    item.cells[at] = { label: cell.label, when: cell.when, ...(cell.source === undefined ? {} : { source: cell.source }), ...(cell.plus === undefined ? {} : { plus: cell.plus }), edited: true, ...edit.to };
+    // With no value of the person, the note still says what the case above the last band gets.
+    const gap = cell.above === undefined || cell.noRate === undefined || edit.to.state === "built" ? {} : { noRate: cell.noRate, above: cell.above };
+    item.cells[at] = { label: cell.label, when: cell.when, ...(cell.source === undefined ? {} : { source: cell.source }), ...(cell.plus === undefined ? {} : { plus: cell.plus }), edited: true, ...gap, ...edit.to };
     return;
   }
   cell.edited = true;

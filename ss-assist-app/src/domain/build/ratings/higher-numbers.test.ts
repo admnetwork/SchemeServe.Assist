@@ -3,6 +3,7 @@ import { question } from "../../../../test/question-set-builder";
 import { answers, givenCell, givenItem, type UnitId } from "../../../../test/rating-read";
 import { caseOf, netsOf, school, set as schoolSet } from "../../../../test/rating-school";
 import type { QuestionSet } from "../../question-set/types";
+import { changeResult } from "./edits";
 import type { GivenCell, GivenMatch } from "./reply";
 import { reviewRating, withTax } from "./review";
 import { RATING_SETTINGS } from "./settings";
@@ -52,7 +53,7 @@ describe.each([["Horses", 'in "Horses on the site"'], ["Falls", 'rows of "Each f
   it.each<[string, string, Band[], string]>([
     ["a loading that falls", "Up to 2 adds 20%. 3 to 5 adds 10%", [[band(null, "2"), "20"], [band("3", "5"), "10"]], "6"],
     ["discounts that grow", "3 to 5 gives 5% off. 6 to 9 gives 10% off", [[band("3", "5"), "5", true], [band("6", "9"), "10", true]], "10"],
-    ["bands that rise and fall", "One adds 10%. Two add 20%. Three add 5%", [[band("1"), "10"], [band("2"), "20"], [band("3"), "5"]], "4"],
+    ["bands that rise and fall", "One adds 10%. Two add 20%. 3 to 4 add 5%", [[band("1"), "10"], [band("2"), "20"], [band("3", "4"), "5"]], "5"],
   ])("gives no loading for %s, and says so in the group that does not block", (_, source, bands, from) => {
     const got = read(source, bands, asked);
     expect(cellsOf(got)).toEqual([[`${from} or more`, "not-built"]]);
@@ -85,6 +86,36 @@ describe("The numbers above the last band", () => {
     ["None gives 5% off. One, no change. At least two adds 20%", []],
   ])("closes the last count when the text gives it no open end: %s", (source, cells) => {
     expect(cellsOf(read(source, [[band("0"), "5", true], [band("1"), null], [band("2", null), "20"]], "Falls"))).toEqual(cells);
+  });
+
+  // Ten years give 10% off. A firm with eleven years can expect the discount too, so a price with no discount needs an underwriter.
+  it.each<[string, Band[], string]>([
+    ["Ten years give 10% off", [[band("10", null), "10", true]], "11"],
+    ["Ten years give 10% off", [[band("10"), "10", true]], "11"],
+    ["3 to 4 years give 5% off. 5 years give 10% off", [[band("3", "4"), "5", true], [band("5", null), "10", true]], "6"],
+    ["One year adds 20%. Two years add 10%", [[band("1"), "20"], [band("2", null), "10"]], "3"],
+  ])("refers above a last count that stands for itself, also for a discount: %s", (source, bands, from) => {
+    expect(countCells("Years in the trade", source, bands)).toEqual([[`${from} or more`, "refer"]]);
+  });
+
+  it("gives no loading above a last count that has no loading itself", () => {
+    expect(countCells("Years in the trade", "Less than three years adds 20%. Three years, no change", [[band(null, "2"), "20"], [band("3", null), null]])).toEqual([["4 or more", "not-built"]]);
+  });
+
+  it("asks nothing above a discount with an open end", () => {
+    expect(countCells("Years in the trade", "Ten years or more give 10% off", [[band("10", null), "10", true]])).toEqual([]);
+  });
+
+  it("lets the person choose no loading above the last band, and the note says it", () => {
+    const got = read("One adds 10%. Two add 20%", [[band("1"), "10"], [band("2"), "20"]]);
+    const extra = got.spec.items.find(({ label }) => label === "Extra")!;
+    const at = extra.cells.findIndex(({ above }) => above === "2");
+    const edits = changeResult(got.spec, [], extra.id, at, { state: "not-built", reason: extra.cells[at]!.noRate! });
+    const found = reviewRating({ read: withTax(got.spec), set, edits, settings: RATING_SETTINGS, cases: [{ id: "0", label: "", priced: caseOf({ SaddlesYN: "No", TicketsYN: "No", Horses: "4" }) }], rules: { levels: [7] } });
+    expect(netsOf(found)).toEqual(["400.00"]);
+    expect(found.notEqual).toEqual([]);
+    expect(found.referCells.filter(({ itemLabel }) => itemLabel === "Extra")).toEqual([]);
+    expect(found.open.filter(({ label }) => label === "Options with no rate")).toMatchObject([{ reason: 'Extra: The specification gives no loading for 3 or more in "Horses on the site". These cases get no loading.' }]);
   });
 
   // The type of the question and whole numbers say that it is a count. A word for a time in its text says nothing.

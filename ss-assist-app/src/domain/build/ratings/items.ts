@@ -48,9 +48,10 @@ export type BandRates = { used: "full" | "slices" | null; ends?: number[]; sizes
 // edited: a person changed the cell, so it does not need to agree with the source.
 // noRate: no row of the table gives the option (no-rate.ts) or the number (higher-numbers.ts) of the cell. The cell then refers, or it is
 // "not-built" for a number that needs no loading. It is the reason in plain words.
+// above: the end of the last band, for a cell of the numbers above it. The person can choose no loading or a referral for it.
 // toCome: the cell refers because the specification gives no number for the item yet (to-come.ts).
 // plus: the number is the number of another cell of the item with this percentage on it, because the text adds it to the rate (rate-points.ts).
-export type Cell = { label: string; when: Match[]; source?: string; edited?: true; noRate?: string; toCome?: true; plus?: { cell: number; value: string; isLess?: true } } & CellState;
+export type Cell = { label: string; when: Match[]; source?: string; edited?: true; noRate?: string; above?: string; toCome?: true; plus?: { cell: number; value: string; isLess?: true } } & CellState;
 
 // said: a text and its numbers and words that the rating does not use. Such a question can change no price (no-price-texts.ts).
 export type OpenWords = { reason: string; does: string; said?: { text: string; words: string[] } };

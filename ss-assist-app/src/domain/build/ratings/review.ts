@@ -207,7 +207,7 @@ function cellsWithNoRule(views: readonly ReferCellView[]): OpenDecision[] {
   }));
 }
 
-const NO_RATE = "Options with no rate";
+export const NO_RATE = "Options with no rate";
 // The options and the numbers that no row gives (no-rate.ts, higher-numbers.ts). Most of them refer by default. The others get no loading.
 function optionsWithNoRate({ items }: RatingSpec): OpenDecision[] {
   const reasonsFor = (wanted: CellState["state"]) => items.flatMap(({ label, cells }) => cells.flatMap(({ state, noRate }) => (state === wanted && noRate !== undefined ? [`${label}: ${noRate}`] : [])));

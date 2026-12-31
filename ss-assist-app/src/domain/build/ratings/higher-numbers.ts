@@ -8,6 +8,8 @@ import { numbersIn } from "./source-numbers";
 // direction of the bands says what a higher number is:
 // - The loading rises with the number: a higher number is a higher risk, so the case refers by default.
 // - The loading falls, or the discount grows: the case gets no loading, and the person sees it.
+//   This is not so when the last band is one number that stands for itself, such as "ten years: 10% off": eleven
+//   years can have the discount too. So the case refers.
 // - One band from the lowest number to a limit in the text, such as "less than three years" or "before 1950": a higher number has no loading, and nobody needs to see it.
 //   This is not so when the number counts claims, losses, accidents, or convictions, or is their amount: four claims are a higher risk than three.
 // - One other band, such as "one claim", "from 1950 to 1960", and "up to £5,000": the band stops, and the text says nothing about a higher
@@ -75,15 +77,16 @@ function closed(item: RatingItem, at: number): RatingItem {
 type Above = "refer" | "no-loading" | "nothing";
 function aboveOf(bands: readonly Band[], item: RatingItem, step: number, isLosses: boolean): Above {
   const sizes = bands.map(({ size }) => size);
+  const noLoading = (last: Band): Above => (last.size !== 0 && last.from === last.to ? "refer" : "no-loading");
   const [first, last] = [bands[0], bands.at(-1)];
   if (first === undefined || last === undefined || sizes.every((size) => size === 0)) return "nothing";
   if (sizes.every((size) => size === first.size)) {
     // Nothing at all, such as "no claims", is the whole of what a discount for none is for.
-    if (first.size < 0) return last.to === 0 || hasLimit(LIMIT, last, item, step) || hasLimit(UP_TO, last, item, step) ? "nothing" : "no-loading";
+    if (first.size < 0) return last.to === 0 || hasLimit(LIMIT, last, item, step) || hasLimit(UP_TO, last, item, step) ? "nothing" : noLoading(last);
     if (!isLosses && first.from === 0 && hasLimit(LIMIT, last, item, step)) return "nothing";
     return "refer";
   }
-  return sizes.every((size, index) => index === 0 || size >= sizes[index - 1]!) ? "refer" : "no-loading";
+  return sizes.every((size, index) => index === 0 || size >= sizes[index - 1]!) ? "refer" : noLoading(last);
 }
 
 function forFactor(given: RatingItem, at: number, set: QuestionSet): RatingItem {
@@ -103,15 +106,16 @@ function forFactor(given: RatingItem, at: number, set: QuestionSet): RatingItem 
     // A cell for each number, or a last band with no end, leaves no number open.
     if (ranges.length < cells.length || ranges.some(({ match }) => match.to === undefined)) return [];
     const bands = ranges.map(({ cell, match }: { cell: Cell; match: Range }): Band => ({ cell, from: Number(match.from ?? 0), to: Number(match.to), size: sizeOf(cell) })).sort((a, b) => a.from - b.from);
-    const from = round(Math.max(...bands.map(({ to }) => to)) + step);
+    const end = Math.max(...bands.map(({ to }) => to));
+    const from = round(end + step);
     const above = asked.controlType === "Percentage" && from > 100 ? "nothing" : aboveOf(bands, item, step, isLosses);
-    return above === "nothing" ? [] : [{ line, from: String(from), above }];
+    return above === "nothing" ? [] : [{ line, end: String(end), from: String(from), above }];
   });
   const { textOf } = questionWords(set);
-  const added = open.map(({ line, from, above }): Cell => {
+  const added = open.map(({ line, end, from, above }): Cell => {
     const own = lines.size > 1 ? nameOf(line) : "";
     const noRate = `The specification gives no loading for ${from} or more ${asked.rowsOf === undefined ? `in "${textOf(asked.name)}"` : `rows of "${textOf(asked.rowsOf)}"`}${own === "" ? "" : ` with ${own}`}.`;
-    const base = { label: `${own === "" ? "" : `${own}, `}${from} or more`, when: [...line.slice(0, at), { kind: "range" as const, from }, ...line.slice(at)], noRate };
+    const base = { label: `${own === "" ? "" : `${own}, `}${from} or more`, when: [...line.slice(0, at), { kind: "range" as const, from }, ...line.slice(at)], noRate, above: end };
     return above === "refer" ? { ...base, state: "refer" } : { ...base, state: "not-built", reason: noRate };
   });
   return added.length === 0 ? item : { ...item, cells: [...item.cells, ...added] };
