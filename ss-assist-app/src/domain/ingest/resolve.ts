@@ -760,10 +760,11 @@ function derivedOf(
     return { derived: { value, computed: null, note: formOfferNote(formFailed, conversion), preselected: true }, derivedRefused: null };
   }
   if (item.detail.kind === "conversion" && item.detail.notRestored) return { derived: null, derivedRefused: null };
-  // The quote does not state the model's number or date. A value of the submission that code offers is not the model's.
+  // The quote does not state the model's number or date. by keeps the value out of the accept of all values that code
+  // worked out, because the person must look at each one.
   if (item.detail.kind === "conversion" && item.detail.misread !== undefined) {
     const { value, misread } = item.detail;
-    return { derived: { value, computed: null, note: misreadText(value, misread), preselected: true, ...(misread.offered ? {} : { by: "model" as const }) }, derivedRefused: null };
+    return { derived: { value, computed: null, note: misreadText(value, misread), preselected: true, by: "model" }, derivedRefused: null };
   }
   if (item.detail.kind === "conversion") {
     const { value, conversion, modelParts: parts } = item.detail;

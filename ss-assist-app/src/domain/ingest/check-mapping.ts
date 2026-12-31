@@ -139,6 +139,11 @@ export function misreadText(value: string, misread: Misread): string {
     : `The model gave ${misread.value}, but code did not find it in the quote. Check the submission, then accept the value or enter another.`;
 }
 
+// The text for a pick of a fact with more than one answer. A pick has no accept for the value of the submission.
+function misreadPickText(value: string, misread: Misread): string {
+  return misread.offered ? `The submission says ${value}, but the model read ${misread.value}. Enter the value.` : `The model gave ${misread.value}, but code did not find it in the quote. Check the submission, then enter the value.`;
+}
+
 // The message of a value of the fact that code offers in place of a model's value that failed a form check (Task 9ai).
 export const FORM_OFFER_MESSAGE = "The model's value does not have the form that the question needs. Accept the value of the fact, or enter another.";
 
@@ -647,7 +652,10 @@ function checkMapped(
   // A value that already waits for the person's accept (unproven) keeps its own decision, unless it looks like a slip.
   const only = parts.length === 1 && parts[0]![0] === null ? parts[0]![1] : null;
   const wholeKind = only === null || codeFilled || remainder !== null || unsure !== null ? null : proofKind(target);
-  const wrong = wholeKind === null || only === null ? null : misreadValue(wholeKind, [...quotePieces(fact)], foldWhiteSpace(only));
+  // With an unproven conversion, only a slip in the fact value counts: "£000 1,200" as 1200000 is a conversion, not a slip.
+  const compared = wholeKind === null || only === null ? null : unproven === null ? foldWhiteSpace(only) : formCandidate(wholeKind, foldWhiteSpace(fact.value));
+  const sameAsFact = unproven === null || (wholeKind === "date" ? compared === only : Number(compared) === Number(only));
+  const wrong = wholeKind === null || compared === null || !sameAsFact ? null : misreadValue(wholeKind, [...quotePieces(fact)], compared);
 
   const answers: MappedAnswer[] = [];
   for (const [part, partValue] of parts) {
@@ -1348,7 +1356,7 @@ function pickOf(fact: Fact, disposition: Extract<Disposition, { state: "mapped" 
     return { pick: { ...own, state: "choose", issue: messageOf({ kind: "bad-form", factId: fact.id, blocking: true, name: issue.name, form: issue.formFailed.form, value: issue.formFailed.value }) }, target };
   }
   // The pick shows the model's value, so it cannot offer the value of the submission. The person enters the value.
-  if (issue.kind === "unproven-conversion" && issue.misread !== undefined) return { pick: { ...own, state: "choose", issue: messageOf(issue) }, target };
+  if (issue.kind === "unproven-conversion" && issue.misread !== undefined) return { pick: { ...own, state: "choose", issue: misreadPickText(issue.value, issue.misread) }, target };
   // A value that code cannot prove is the model's value for the person's accept (Task 9l).
   if (issue.kind === "unproven-conversion") return { pick: { ...own, answers: issue.parts ?? [{ name: issue.name, value: issue.value }], state: "offer", issue: UNPROVEN_NOTE }, target };
   // An unclear text for a tick box gets the control of the box, which has no option list.
@@ -1670,12 +1678,14 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
       answers.push(answer);
       continue;
     }
+    // A misread value keeps its decision, also in a row with no other answer. The waiting decision keeps the row in play.
+    if (issue.formFailed === undefined) continue;
     const { row, scoped } = entry.target;
     if (row === null || scoped.parent === null) continue;
     const prefix = fold(`${scoped.parent}_`);
     const inRow = (name: string) => fold(name).startsWith(prefix) && rowOf(fold(name)) === row;
     if (answers.some((answer) => inRow(answer.name)) || Object.keys(options.answers ?? {}).some(inRow)) continue;
-    issues.splice(at, 1, issue.formFailed === undefined ? { kind: "bad-value", factId: issue.factId, blocking: true, name: issue.name } : { kind: "bad-form", form: issue.formFailed.form, factId: issue.factId, blocking: true, name: issue.name, value: issue.formFailed.value });
+    issues.splice(at, 1, { kind: "bad-form", form: issue.formFailed.form, factId: issue.factId, blocking: true, name: issue.name, value: issue.formFailed.value });
     targets.splice(targets.indexOf(entry), 1);
   }
 

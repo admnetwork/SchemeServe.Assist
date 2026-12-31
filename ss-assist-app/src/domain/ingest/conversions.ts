@@ -566,6 +566,8 @@ const LOOSE_UNIT: Readonly<Record<string, number>> = { k: 1e3, thousand: 1e3, m:
 // From this value up, a number that the quote does not state goes to the person. A smaller one can come from words, as 2
 // from "a pair of flats", so it goes to the person only when it looks like a slip of a number of the quote.
 const LARGE = 1_000;
+const TIMES = /\d\s?[x×@]\s?[£$€]?\d|\b(?:each|per)\b/iu;
+const YEARLY = /\b(?:12\s+months?|twelve\s+months?|annual\w*|(?:one|1)\s+year|renew\w*)\b/iu;
 const ENDS = /\b(?:expir\w*|end(?:s|ing)?|until)\b/iu;
 
 function looseNumbers(text: string): number[] {
@@ -613,6 +615,10 @@ export function misreadValue(kind: ProofKind, quotes: readonly string[], value: 
     // Cover starts on the day after the old cover ends.
     const before = new Date(Date.parse(value) - 86_400_000);
     if (quotes.some((quote) => ENDS.test(quote)) && !Number.isNaN(before.getTime()) && dates.includes(before.toISOString().slice(0, 10))) return null;
+    // A period of one year from a date of the quote: the same day, or the day before, in the next year.
+    const lastYear = (day: Date) => `${day.getUTCFullYear() - 1}${day.toISOString().slice(4, 10)}`;
+    const after = new Date(Date.parse(value) + 86_400_000);
+    if (quotes.some((quote) => YEARLY.test(quote)) && !Number.isNaN(after.getTime()) && [new Date(value), after].some((day) => dates.includes(lastYear(day)))) return null;
     const near = dates.filter((date) => isDateSlip(date, value));
     return { stated: near.length === 1 ? near[0]! : null };
   }
@@ -620,6 +626,9 @@ export function misreadValue(kind: ProofKind, quotes: readonly string[], value: 
   const wanted = Math.round(Number(value) * 100);
   const numbers = [...new Set(quotes.flatMap(looseNumbers))];
   if (numbers.length === 0 || numbers.includes(wanted)) return null;
+  // A product of two numbers of the quote, as "3 x £5,000", and months as years are no slips.
+  if (quotes.some((quote) => TIMES.test(quote)) && numbers.some((a) => numbers.some((b) => a * b === wanted * 100))) return null;
+  if (quotes.some((quote) => /\bmonths?\b/iu.test(quote)) && numbers.includes(wanted * 12)) return null;
   const near = numbers.filter((number) => isNumberSlip(number, wanted));
   if (near.length === 0 && wanted < LARGE * 100) return null;
   return { stated: near.length === 1 ? String(near[0]! / 100) : null };

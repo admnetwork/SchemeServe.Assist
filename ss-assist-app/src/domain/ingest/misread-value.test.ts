@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { page, q, setOf } from "../../../test/property-owners-set";
+import { col, page, q, setOf } from "../../../test/property-owners-set";
 import { checkMapping } from "./check-mapping";
 import { misreadValue } from "./conversions";
 import type { Fact } from "./facts";
@@ -38,7 +38,8 @@ describe("a number or a date that the quote does not state", () => {
     const { checked, decision } = run("Rebuild", "Money", "Rebuild cost | 3400000", "340000");
     expect(checked.answers).toEqual([]);
     expect(decision?.derived).toMatchObject({ value: "3400000", preselected: true });
-    expect(decision?.derived?.by).toBeUndefined();
+    // The accept of all values that code worked out skips a value with by "model".
+    expect(decision?.derived?.by).toBe("model");
     expect(decision?.closed ?? null).toBeNull();
     expect(decision?.message).toBe("The submission says 3400000, but the model read 340000. Accept the value of the submission, or enter another.");
   });
@@ -46,6 +47,20 @@ describe("a number or a date that the quote does not state", () => {
   it("offers the amount of the submission also when the model gave a conversion", () => {
     const { decision } = run("Rebuild", "Money", "Rebuild cost | 3400000", "£340,000", { answer: "340000", conversion: "Without the comma." });
     expect(decision?.derived?.value).toBe("3400000");
+  });
+
+  it("keeps a conversion of the model that is no slip", () => {
+    const { decision } = run("Turnover", "Money", "Turnover (£000) 1,200", "1,200", { answer: "1200000", conversion: "The submission gives thousands." });
+    expect(decision?.derived).toMatchObject({ value: "1200000", note: "The model's conversion: The submission gives thousands." });
+  });
+
+  it("gives a decision for the only cell of a table row", () => {
+    const set = setOf([page("Page1", [q("MP", "MultiPage", { columns: [col("BuildingSI", "Money")] })])]);
+    const quote = "Rebuild cost | 3400000";
+    const fact: Fact = { id: "f", topic: "risk", label: "Fact", value: "340000", source: "submission", quote };
+    const checked = checkMapping({ facts: [fact], dispositions: [{ factId: "f", state: "mapped", destination: { kind: "cell", table: "MP", column: "BuildingSI", row: 0 }, value: "340000" }] }, quote, set, "FirstPremium", { now: new Date("2026-11-27T10:00:00Z") });
+    expect(checked.answers).toEqual([]);
+    expect(resolveDecisions(checked, set, "FirstPremium").find((item) => item.name.includes("BuildingSI"))?.derived).toMatchObject({ value: "3400000" });
   });
 
   it("keeps the model's value, and says so, when no number of the quote looks like it", () => {
@@ -110,6 +125,9 @@ describe("misreadValue", () => {
     ["Staff: fifteen, 2 sites", "15"],
     ["Trading since 2010", "16"],
     ["Paid £309.50", "309.5"],
+    ["3 x £5000", "15000"],
+    ["4 flats at £250,000 each", "1000000"],
+    ["Trading for 120 months", "10"],
   ])("accepts %s as %s", (quote, value) => expect(misreadValue("number", [quote], value)).toBeNull());
 
   it.each([
@@ -123,6 +141,8 @@ describe("misreadValue", () => {
 
   it("reads a start on the day after the old cover ends, and says nothing about a date that code cannot read", () => {
     expect(misreadValue("date", ["Current policy expires 30/11/2026"], "2026-12-01")).toBeNull();
+    expect(misreadValue("date", ["Renewal 1 December 2026, 12 months"], "2027-12-01")).toBeNull();
+    expect(misreadValue("date", ["Renewal 1 December 2026, 12 months"], "2027-11-30")).toBeNull();
     expect(misreadValue("date", ["Start date: 01/12/26"], "2026-12-01")).toBeNull();
     expect(misreadValue("date", ["Start date: 03/04/2026"], "2026-03-04")).toEqual({ stated: "2026-04-03" });
   });
