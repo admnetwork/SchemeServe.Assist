@@ -281,6 +281,34 @@ it("keeps the level that the person set for one referral when the group gets ano
   expect(group(LEVEL).getByText("Your answer: authority level 2 for 1, authority level 5 for 2.")).toBeTruthy();
 });
 
+// One text that gives two rules with the same action and different reasons.
+const twoRules = (...kinds: UntestedKind[]) => ["VetYN", "FenceYN"].map((name) => decline("Decline no vet or no fence", name, { reason: name, ...(kinds.length === 0 ? {} : lacks("An agreement", ...kinds)) }));
+
+it("shows the rules of one text as one block with one quoted text", async () => {
+  await open(listSpec("Decline no vet or no fence"), { "- Decline": twoRules() });
+  press(RULES_TEXT.openGroup(RULES_TEXT.groups.decline, false));
+  const block = within(screen.getByRole("listitem", { name: "2 rules from one text" }));
+  expect(block.getAllByText(/“Decline no vet or no fence”/)).toHaveLength(1);
+  expect(block.getAllByRole("group", { name: /^Declines when/ })).toHaveLength(2);
+});
+
+it("shows the rules of one text with one quoted text in a group, too", async () => {
+  await open(listSpec("Decline no vet or no fence"), { "- Decline": twoRules("exception") });
+  expect(lines(EXCEPTION)).toHaveLength(1);
+  expect(lines(EXCEPTION)[0]!.textContent).toMatch(/The VetYN.+The FenceYN.+“Decline no vet or no fence”/);
+  expect(group(EXCEPTION).getAllByText(/“Decline no vet or no fence”/)).toHaveLength(1);
+  expect(group(EXCEPTION).getAllByText("An agreement")).toHaveLength(1);
+});
+
+it("shows the untested text of a narrower rule at the wider item, which asks", async () => {
+  const over = (quote: string, more: string[], reason: string, untested = {}) => given(quote, { kind: "decline", authorityLevel: null, anyOf: [["VetYN", ...more].map((name) => test(name, "is", "Yes"))], reason, ...untested });
+  await open(listSpec("Decline no vet", "Decline no vet and no fence"), { "- Decline no vet and": [over("Decline no vet and no fence", ["FenceYN"], "Narrow", lacks("Another option", "other-option"))], "- Decline no vet": [over("Decline no vet", [], "Wide")] });
+  expect(status()).toContain("1 decision is open");
+  expect(row(ruleOf("VetYN")).getByText("Another option")).toBeTruthy();
+  pressIn(ruleOf("VetYN"), RULES_TEXT.acceptWithout);
+  expect(status()).toContain("No decision is open");
+});
+
 it("says that a rule works for each row of a table", async () => {
   await open(listSpec("Decline a thatch roof"), { "- Decline": [given("Decline a thatch roof", { kind: "decline", authorityLevel: null, anyOf: [[test("Kennels_Roof", "is", "Thatch")]], reason: "Thatch" })] });
   press(RULES_TEXT.openGroup(RULES_TEXT.groups.decline, false));

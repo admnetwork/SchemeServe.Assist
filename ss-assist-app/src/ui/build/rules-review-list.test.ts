@@ -50,9 +50,9 @@ describe("three linked rules", () => {
   });
 });
 
-it("puts the items of one text together", () => {
+it("makes one entry of the items of one text", () => {
   const rows = [{ ...A, textId: "t" }, D, { ...C, textId: "t" }];
-  expect(entriesOf(rows, []).map(({ key }) => key)).toEqual([A.id, C.id, D.id]);
+  expect(entriesOf(rows, []).map(({ items }) => items.map(({ id }) => id))).toEqual([[A.id, C.id], [D.id]]);
 });
 
 it("gives two items with the same words different names", () => {
