@@ -178,12 +178,13 @@ it("asks if a decline is about one row or about all rows, and says it one time",
 });
 
 it("tells a text about the rules of a section apart from a text that gave no rule", async () => {
-  await open("## 1. Rules\n\nThe owner can change each rule.\n\nA kennel with a pool is a high risk.\n\n- Refer A\n", { "- Refer A": [refer("Refer A", "VetYN")] });
+  await open("## 0. Purpose\n\nThis is a scheme.\n\n## 1. Rules\n\nThe owner can change each rule.\n\nA kennel with a pool is a high risk.\n\n- Refer A\n", { "- Refer A": [refer("Refer A", "VetYN")] });
   expect(within(screen.getByRole("list", { name: RULES_TEXT.notes })).getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual([expect.stringContaining("The owner can change each rule.")]);
-  // The other list is closed, and its heading has the count.
-  expect(screen.getByRole("heading", { name: `${RULES_TEXT.besideRules} (1)` })).toBeTruthy();
+  // The other text is the first one of the closed list, with a mark. Its section has a rule, so Assist can have missed one there.
   expect(screen.queryByText("A kennel with a pool is a high risk.")).toBeNull();
-  press(RULES_TEXT.openGroup(RULES_TEXT.besideRules, false));
-  expect(screen.getByText("A kennel with a pool is a high risk.")).toBeTruthy();
-  expect(screen.getByText(/^Assist made no rule from these texts\./)).toBeTruthy();
+  press(RULES_TEXT.openGroup(RULES_TEXT.noRule, false));
+  const [first, second] = within(screen.getByRole("list", { name: RULES_TEXT.noRule })).getAllByRole("listitem").map(({ textContent }) => textContent);
+  expect(first).toContain("A kennel with a pool is a high risk.");
+  expect(first).toContain("Assist made no rule from this text, and its section has rules.");
+  expect(second).not.toContain("Assist made no rule from this text");
 });

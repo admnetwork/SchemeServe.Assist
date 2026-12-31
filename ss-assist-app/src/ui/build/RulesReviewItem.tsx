@@ -4,7 +4,7 @@ import type { ReviewSource, ShownSource } from "../../domain/build/rules/review"
 import { wordsText, type QuestionTexts } from "../../domain/rules/words";
 import { markedText } from "../ingest/SubmissionSource";
 import { AssistSays } from "../SchemeEditParts";
-import { cellsOf, coveredText, isJoined, isOnAllRows, placeOf, quotedOf, sameRow, titleOf, untestedOf, type Row } from "./rules-review-list";
+import { cellsOf, coveredText, allRowsText, isJoined, placeOf, quotedOf, sameRow, titleOf, untestedOf, type Row } from "./rules-review-list";
 import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
 import { PICTURE_TEXT } from "./SpecPictures";
@@ -85,7 +85,12 @@ export const RulesReviewItem = memo(
           ))}
         {row.can.action && open.includes("untested") && !testsAll(row) && <Note>{RULES_TEXT.declineTooMany}</Note>}
         {row.isDefault && <Note>{GROUP_TEXT.isDefault}</Note>}
-        {isOnAllRows(row) && <p className="rule-question">{RULES_TEXT.allRows}</p>}
+        {allRowsText(row) !== null && <p className="rule-question">{allRowsText(row)}</p>}
+        {row.doubtful.map(({ question, number, inText }) => (
+          <p key={`${question} ${number}`} className="rule-question">
+            {RULES_TEXT.doubtful(context.names.get(question) ?? question, number, inText)}
+          </p>
+        ))}
         {[...untested].map(([text, about]) => (
           <div key={text}>
             {/* The question above says the same. */}

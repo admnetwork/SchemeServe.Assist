@@ -1,5 +1,6 @@
 import type { GivenResult } from "../../domain/build/rules/match-reply";
 import type { MatchedUnit } from "../../domain/build/rules/match";
+import { ALL_ROWS_TEXT } from "../../domain/build/rules/result";
 import { promoted, type ItemState, type Review, type ReviewPair, type ReviewSource } from "../../domain/build/rules/review";
 import { decidingKeys } from "../../domain/build/rules/review-choice";
 import type { SpecUnit } from "../../domain/build/rules/units";
@@ -143,7 +144,13 @@ export function coveredText({ rule }: Row, { id, isUnnamed }: ReviewSource): str
   return JSON.stringify(own) === JSON.stringify(rule?.result.rules) ? RULES_TEXT.unnamed : RULES_TEXT.unnamedInside;
 }
 
-export const isOnAllRows = ({ sources }: Row): boolean => sources.some(({ isCovered, untestedKinds }) => !isCovered && untestedKinds.includes("all-rows"));
+// The question about all rows, or null. When the text of the effect is on the page, the question does not say the effect again.
+export function allRowsText(row: Row): string | null {
+  if (!isOnAllRows(row)) return null;
+  return row.sources.some(({ isCovered, untested }) => !isCovered && untested?.includes(ALL_ROWS_TEXT)) ? RULES_TEXT.rowsOrAll : RULES_TEXT.allRows;
+}
+
+const isOnAllRows = ({ sources }: Row): boolean => sources.some(({ isCovered, untestedKinds }) => !isCovered && untestedKinds.includes("all-rows"));
 
 // True for a text with no action that the choice of the person put at a rule of another text.
 export const isJoined = ({ sources }: Row, { chosen }: Pick<Row["sources"][number], "chosen">): boolean => chosen !== null && sources.some((other) => other.decides && other.chosen === null);

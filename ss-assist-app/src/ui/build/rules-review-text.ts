@@ -105,6 +105,10 @@ export const RULES_TEXT = {
   unnamedInside: "This text names no endorsement. Assist matched it because its conditions are inside the conditions of this rule.",
   takeOut: "Take it out",
   tookNumber: (numbers: readonly string[]) => `Assist took this number from the text: ${numbers.join(", ")}.`,
+  // The number of the model, and the numbers of the text.
+  doubtful: (question: string, number: string, inText: readonly string[]) => `The rule has the number ${number} for “${question}”. The text does not have this number. It has ${inText.length < 2 ? inText.join("") : `${inText.slice(0, -1).join(", ")} and ${inText.at(-1)}`}.`,
+  // Code adds the text about the effect, and this question goes with it.
+  rowsOrAll: "Is this text about one row of the table, or about all the rows together? For all the rows together, this rule applies to too many cases.",
   // The text can be about the full policy, and the rule tests each property alone.
   allRows: "This rule also applies when only some of the properties match.",
   levels: (levels: readonly number[]) => `Which authority level? The texts give ${levels.join(" and ")}.`,
@@ -227,6 +231,8 @@ export const RULES_TEXT = {
   notesNote: "The model found no rule in these texts, but they can change each rule of their section. Read them before you decide. Assist does not add them to a rule.",
   noRule: "Texts with no rule",
   noRuleNote: "The model found no rule in these texts. If one of them has a rule, add the rule in SchemeServe after the import.",
+  besideRules: "Assist made no rule from this text, and its section has rules.",
+  noRuleFirst: "The texts in sections with rules come first.",
   noRuleNotes: "The notes for a full section have a list of their own, above the rules.",
   openLines: "Lines that no rule uses",
   openLinesNote: "Another line of the same text has a rule. If one of these lines also has a rule, add that rule in SchemeServe after the import.",
