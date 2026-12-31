@@ -55,16 +55,16 @@ function run({ change = (set) => set, choices = {}, optional = [], added = [], r
 
 describe("the price of a cover with no sum insured", () => {
   // 100,000 at 2.00 for each 1,000 is 200. The empty yard has no premium, and the case has a price.
-  it("is too low for an item of a list, and no rule refers the case", () => {
+  it("is too low for an item of a list, so a rule refers the case", () => {
     const found = rated(SET, [caseOf(none, [yard("Yes", ""), yard("Yes", "100000")])]);
     expect(netsOf(found)).toEqual(["200.00"]);
     const [stables] = [found.referCells.filter(({ item }) => found.spec.items.find(({ id }) => id === item)?.label === "Stables")];
-    expect(stables).toEqual([]);
+    expect(stables).toMatchObject([{ cell: -1, state: "refers" }]);
   });
 
-  it("refers the case for a sum of the policy", () => {
+  it("refers the case for a sum of the policy too", () => {
     expect(coverNeeds(rated(SET)).get("SaddleValue")).toEqual({ covers: [{ question: "SaddlesYN", answer: "Yes" }], isSum: true, isNumber: true, refers: true });
-    expect(coverNeeds(rated(SET)).get(STABLES)).toMatchObject({ isSum: true, refers: false });
+    expect(coverNeeds(rated(SET)).get(STABLES)).toMatchObject({ isSum: true, refers: true });
   });
 });
 
@@ -73,7 +73,7 @@ describe("a sum insured from the specification", () => {
     const made = run();
     expect(made.required).toEqual(["SaddleValue", "TicketSales", STABLES]);
     expect([made.shows(STABLES), made.shows("SaddleValue")]).toEqual([["Yard_StableYN Yes"], ["SaddlesYN Yes"]]);
-    expect(made.line(STABLES)).toMatchObject({ id: ofBuild(STABLES), state: "required", isWithCover: true, uses: ["price"], empty: ["price"] });
+    expect(made.line(STABLES)).toMatchObject({ id: ofBuild(STABLES), state: "required", isWithCover: true, uses: ["price"], empty: ["refer"] });
     expect(made.line("SaddleValue")).toMatchObject({ empty: ["refer"] });
     const names = ['"Stables" in "Yard"', '"SaddleValue"', '"TicketSales"'];
     expect(made.notes).toEqual([decisionQuestionsText.requiredForCover(names), decisionQuestionsText.shownWithCover(names), decisionQuestionsText.optionalForPrice(['"Alarm" in "Yard"', '"ClaimsYN"'])]);
@@ -98,11 +98,11 @@ describe("a sum insured from the specification", () => {
     const text = run({ optional: [STABLES] });
     expect(text.line(STABLES)).toMatchObject({ state: "optional", why: "specification" });
     const person = run({ choices: { [ofBuild(STABLES)]: "optional" } });
-    expect(person.line(STABLES)).toEqual({ id: ofBuild(STABLES), name: STABLES, text: "Stables", table: "Yard", uses: ["price"], empty: ["price"], state: "optional" });
+    expect(person.line(STABLES)).toEqual({ id: ofBuild(STABLES), name: STABLES, text: "Stables", table: "Yard", uses: ["price"], empty: ["refer"], state: "optional" });
     for (const made of [text, person]) {
       expect(made.required).not.toContain(STABLES);
       expect(made.shows(STABLES)).toEqual([]);
-      expect(made.notes).toContain(decisionQuestionsText.optionalForPrice(['"Stables" in "Yard"', '"Alarm" in "Yard"', '"ClaimsYN"']));
+      expect(made.notes).toContain(decisionQuestionsText.optionalForPrice(['"Alarm" in "Yard"', '"ClaimsYN"']));
     }
     expect(run({ optional: [STABLES], choices: { [ofBuild(STABLES)]: "required" } }).required).toContain(STABLES);
   });

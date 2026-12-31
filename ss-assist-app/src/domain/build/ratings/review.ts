@@ -4,7 +4,7 @@ import type { QuestionSet } from "../../question-set/types";
 import { chargesWithNoPrice, noBasePrice, openCharges } from "./no-base-price";
 import { sumsToAsk } from "./slice-sums";
 import { inEachCase, ratesToCome } from "./to-come";
-import type { NoPriceView, SpecReferrals } from "../rules/no-price-rules";
+import { noPriceReferrals, type NoPriceView, type SpecReferrals } from "../rules/no-price-rules";
 import { amountOf, eachCaseRefers, hasCover, unpricedViews, type UnpricedCover } from "./unpriced";
 import { referCells, type ReferCellView } from "../rules/refer-cells";
 import { emptyNumbers } from "./empty-number";
@@ -22,6 +22,7 @@ import type { CellState, Cover, NotBuilt, RatingItem, RatingSpec } from "./items
 import { afterRenewalView, otherViews, type OtherView } from "./other-prices";
 import { prepareSet, type PreparedSet } from "./prepare-set";
 import { priceState } from "./price-state";
+import { coverNeeds } from "./priced-questions";
 import { isUplift, itemsFor, QUOTE_TYPE_LIST, RECORD_TYPE, type QuoteType } from "./quote-types";
 import { priceRating } from "./price";
 import { HIGH_VALUE, LOW_VALUE, RATING_SETTINGS, type CoverChoice, type RatingSettings } from "./settings";
@@ -305,7 +306,9 @@ export function reviewRating({ read: source, set, edits, settings, cases, rules 
   const refersFor = unpriced.filter(({ name }) => !spec.covers.some((cover) => cover.name === name) && noPrice.some(({ cover, state }) => cover === name && state !== "without" && state !== "no-rule"));
   const now = pricesOf(spec, set, settings, cases, "new-business", refersFor);
   const switches = { rules, noPrice, without: settings.cellsWithoutRule, level: settings.noPriceLevel };
-  const cells = [...referCells({ read, spec, set, ...switches }), ...emptyNumbers({ spec, set, ...switches })];
+  const refers = referCells({ read, spec, set, ...switches });
+  const referrals = [...noPriceReferrals(noPrice), ...refers.flatMap((view) => (view.state === "refers" ? [view.source] : []))];
+  const cells = [...refers, ...emptyNumbers({ spec, set, needs: coverNeeds({ spec, referCells: [] }), referrals, ...switches })];
   return {
     read,
     spec,

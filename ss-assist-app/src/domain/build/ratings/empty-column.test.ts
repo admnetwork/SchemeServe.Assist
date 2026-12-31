@@ -3,6 +3,11 @@ import { column } from "../../../../test/question-set-builder";
 import { caseOf, cover, netsOf, rate, review, schoolSet } from "../../../../test/rating-school";
 import { readOf } from "../../../../test/rating-fixed";
 import type { QuestionSet, Rule } from "../../question-set/types";
+import { coverGate } from "../rules/cover-condition";
+import { decisionQuestions } from "../rules/decision-questions";
+import type { SpecReferrals } from "../rules/no-price-rules";
+import type { RuleSource } from "../rules/record";
+import { coverNeeds } from "./priced-questions";
 
 // A sum insured of each yard that the client leaves empty, with the cover chosen (slice 12 Part B Task 24). The premium of that yard is then 0.
 
@@ -15,12 +20,12 @@ function setWith({ required = false, hasKey = true, shownBy, hidesTable }: Optio
   const triggers = [...(shownBy === undefined ? [] : [{ targetQuestion: "Yard_HaySI", action: "Show" as const, rules: [rule(shownBy)] }]), ...(hidesTable ? [{ targetQuestion: "Yard", action: "Show" as const, rules: [rule("ClaimsYN")] }] : [])];
   return { ...set, questionPages: [{ ...first!, questionTriggers: triggers, questions: first!.questions.map((one) => (one.formName === "Yard" ? { ...one, columns: [...one.columns, ...own].map((other) => ({ ...other, key: hasKey && other.formName === "Name" })) } : one)) }, ...rest] };
 }
-const reviewOf = (options: Options, cases = [caseOf()]) => {
+const reviewOf = (options: Options, cases = [caseOf()], rules: SpecReferrals = {}) => {
   const set = setWith(options);
   const got = readOf("# Riding School Scheme\n\n## 1. Rates\n\n- Hay: £5.00 for each £1,000 of the value\n", set, (id) => ({ covers: [{ ...cover("Hay", "Yard_HaySI", null), chosenBy: { question: "Yard_HayYN", answer: "Yes" } }], items: [rate("Hay", "rate-per-1000", id("- Hay"), "5.00")] }));
-  return review(cases, got, undefined, set);
+  return review(cases, got, undefined, set, rules);
 };
-const ruleOf = (options: Options) => reviewOf(options).referCells.filter(({ cell }) => cell === -1).map((view) => ({ label: view.label, isWider: view.isWider, rules: view.state === "refers" ? view.source.result.rules : view.state }));
+const ruleOf = (options: Options, rules?: SpecReferrals) => reviewOf(options, undefined, rules).referCells.filter(({ cell }) => cell === -1).map((view) => ({ label: view.label, isWider: view.isWider, rules: view.state === "refers" ? view.source.result.rules : view.state }));
 const test = (name: string, testValue: string) => ({ measure: "answer", question: "Yard", column: name, operator: "Equal_To", testValue });
 
 describe("An empty sum insured of one yard", () => {
@@ -31,8 +36,29 @@ describe("An empty sum insured of one yard", () => {
     expect(ruleOf({})).toEqual([{ label: 'No answer to "Value of the hay"', isWider: undefined, rules: [[test("HayYN", "Yes"), test("HaySI", "")]] }]);
   });
 
-  it("tests only the sum when the table has no key column, because the two answers can be of two yards", () => {
-    expect(ruleOf({ hasKey: false })).toEqual([{ label: 'No answer to "Value of the hay"', isWider: true, rules: [[test("HaySI", "")]] }]);
+  // Without a key column, a rule cannot test the two answers in one row. A rule on the sum alone refers each yard with no hay.
+  it("gets no rule when the table has no key column and the sum can be required with the cover", () => {
+    expect(ruleOf({ hasKey: false })).toEqual([]);
+    expect(ruleOf({ hasKey: false, shownBy: "Yard_HayYN" })).toEqual([]);
+    const { spec, referCells } = reviewOf({ hasKey: false });
+    const { lines } = decisionQuestions({ set: setWith({ hasKey: false }), rules: [], added: [], choices: new Map(), needs: coverNeeds({ spec, referCells }) });
+    expect(lines).toMatchObject([{ name: "Yard_HaySI", state: "required", isWithCover: true }]);
+  });
+
+  it("keeps the rule on the sum when the table has no key column and the sum cannot be required", () => {
+    const wide = [{ label: 'No answer to "Value of the hay"', isWider: true, rules: [[test("HaySI", "")]] }];
+    expect(ruleOf({ hasKey: false, shownBy: "Yard_BarnYN" })).toEqual(wide);
+    // A rule or a warning that reads the sum of each yard would not work with the condition.
+    const reads = { result: { unitId: "R1", kind: "refer", reason: "Much hay", authorityLevel: 5, endorsement: null, untested: null, untestedKinds: [], rules: [[{ ...test("HaySI", "90000"), operator: "Greater_Than" }]] }, reference: null } as unknown as RuleSource;
+    expect(ruleOf({ hasKey: false }, { accepted: [reads] })).toEqual(wide);
+    expect(ruleOf({ hasKey: false }, { warnings: [reads] })).toEqual(wide);
+  });
+
+  it("does not count the rule of the rating for an empty sum as a reader of the sum", () => {
+    const set = setWith({ hasKey: false });
+    const wide = reviewOf({ hasKey: false, shownBy: "Yard_BarnYN" }).referCells.flatMap((view) => (view.state === "refers" ? [view.source.result] : []));
+    expect(wide).toHaveLength(1);
+    expect(coverGate(set, "Yard_HaySI", { covers: [{ question: "Yard_HayYN", answer: "Yes" }], isSum: true }, wide).kind).toBe("add");
   });
 
   it.each<[string, Options, boolean]>([
