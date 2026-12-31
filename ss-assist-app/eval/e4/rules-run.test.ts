@@ -160,6 +160,29 @@ describe("a run", () => {
   });
 });
 
+describe("the choices of the person", () => {
+  it("counts a group as one, and names the remarks, because they make no question", async () => {
+    const own = RESULTS.length;
+    const agreed = (start: string, question: string, untested: string, kind: "exception" | "remark"): [string, () => GivenResult[]] => [start, () => [given(start.slice(2, -2), { kind: "decline", anyOf: [[test(question, "is", "No")]], reason: start, authorityLevel: null, untested, untestedKinds: [kind] })]];
+    RESULTS.push(agreed("| DCL8 |", "TerrorismYN", "An agreement", "exception"), agreed("| DCL9 |", "PriorInsuranceYN", "A plan", "exception"), agreed("| DCL2 |", "TerrorismYN", "A note", "remark"));
+    RESULTS.at(-1)![1] = () => [given("DCL2", { kind: "decline", anyOf: [[test("FlatRoof", "more-than", "99")]], reason: "A note", authorityLevel: null, untested: "A note", untestedKinds: ["remark"] })];
+    try {
+      const { report, printed, start } = harness();
+      await start();
+      const { choices } = report();
+      expect(choices.groups).toContainEqual({ kind: "exception", isOpen: true, members: ["DCL8", "DCL9"] });
+      expect(choices.toMake).toBe(choices.groups.filter(({ isOpen }) => isOpen).length + choices.singles.length + choices.pairs);
+      expect(choices.remarks).toEqual([{ label: "DCL2", text: "A note" }]);
+      const text = printed.join("\n");
+      expect(text).toContain(`Choices to make: ${choices.toMake}`);
+      expect(text).toContain("  exception: DCL8, DCL9");
+      expect(text).toContain("Remarks, which make no question: 1\n  DCL2: A note");
+    } finally {
+      RESULTS.length = own;
+    }
+  });
+});
+
 describe("a rule inside a wider rule", () => {
   it("is not an item, and the text names it beside the wider rule", async () => {
     const own = RESULTS.length;
