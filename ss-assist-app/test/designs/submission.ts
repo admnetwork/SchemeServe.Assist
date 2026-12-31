@@ -254,6 +254,13 @@ export const SUBMISSION_BOARDS: Record<string, BoardState> = {
   S09: { ...dev, answers: held, at: "2026-11-25T10:24:00Z", steps: [...CHANGE, confirm(/^Done$/)] },
   S09Failed: { ...dev, like: "S09", answers: refused, at: "2026-11-25T10:24:00Z", steps: [...CHANGE, confirm(/^Not run$/)] },
   S10: { ...caseOpen, steps: [openCaseDrop, purpose("Adjustment"), valid] },
+  // The dark theme and the narrow window of the result and of the adjustment (slice 19 Task 13). No artboard has these states.
+  S08Dark: { ...dev, like: "S08", theme: "dark", at: "2026-11-25T10:24:00Z", steps: [...CHANGE, confirm(/^Done$/)] },
+  S09Dark: { ...dev, like: "S09", theme: "dark", answers: held, at: "2026-11-25T10:24:00Z", steps: [...CHANGE, confirm(/^Done$/)] },
+  S10Dark: { ...caseOpen, like: "S10", theme: "dark", steps: [openCaseDrop, purpose("Adjustment"), valid] },
+  S08Narrow: { ...dev, like: "S14b", at: "2026-11-25T10:24:00Z", steps: [...CHANGE, confirm(/^Done$/)] },
+  S09Narrow: { ...dev, like: "S14b", answers: refused, at: "2026-11-25T10:24:00Z", steps: [...CHANGE, confirm(/^Not run$/)] },
+  S10Narrow: { ...caseOpen, like: "S14b", steps: [openCaseDrop, purpose("Adjustment"), valid] },
   // Assist does not offer the renewal, so the drop is the last state.
   S11: { ...caseOpen, answers: caseAnswers(false), steps: [openCaseDrop] },
   S14a: { ...dev, steps: REVIEW },
