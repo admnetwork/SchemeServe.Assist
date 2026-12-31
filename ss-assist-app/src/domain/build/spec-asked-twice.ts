@@ -11,7 +11,7 @@ import { isListType } from "./spec-conditions";
 import { conditionWords } from "./spec-fault-words";
 import type { SpecSection } from "./spec-sections";
 import { withoutMarkup } from "./spec-quote";
-import { contentWords, plainWords } from "./spec-texts";
+import { canBeSame, contentWords, plainWords } from "./spec-texts";
 
 // A question that two sections built (slice 11). The page calls do not see each other. When a later sentence adds a new question, more than one
 // section can build it. The broker then answers it two times.
@@ -19,6 +19,9 @@ import { contentWords, plainWords } from "./spec-texts";
 // The same words do not prove that two questions are one: "Full name" can be the name of the owner and of the driver, and the owner can also be the
 // driver. So code never takes a question out by itself. It keeps both and asks the person. Only the tick boxes that are answers of one question
 // get no line.
+//
+// Two calls can also ask for one fact in other words. Code sees that only when the two calls gave the question the same system name (joined in
+// spec-assemble.ts), and the two texts have most of their words in common.
 //
 // This is a step between the build and all that reads it: the rules, the rates, the documents, and the bundle get the set without the question that
 // the person took out. The build itself keeps both, so the person can change the choice at any time and loses nothing.
@@ -29,7 +32,7 @@ export type TwiceChoices = ReadonlyMap<string, TwiceChoice>;
 
 // shows: the condition in words, or null for a question that always shows. words: the words of the specification for it, or null when code finds none.
 // later: the later sentence that asks for the question, when no section with the question has other words for it.
-export type TwiceQuestion = { text: string; later: string | null; copies: { sectionId: string; name: string; shows: string | null; words: string | null }[] };
+export type TwiceQuestion = { text: string; later: string | null; copies: { sectionId: string; name: string; text: string; shows: string | null; words: string | null }[] };
 // A question and its follow-up questions are one group. sides has each section with a part of the group, in the order of the
 // specification, but the section that holds the later sentence is first.
 // page: the title of its page, also when another side is on the same page. canKeep is false when the question of that side would then wait for its own
@@ -67,12 +70,13 @@ function tickBoxes(build: SpecBuild, checklist: Checklist): ReadonlySet<string> 
   return found;
 }
 
-// The questions with one text, type, and list of options, in two or more sections.
+// The questions with one type and list of options, in two or more sections, and with one text or one name of the model.
 function classesOf({ build, checklist, sections }: Input): Class[] {
   const boxes = tickBoxes(build, checklist);
   const order = new Map(sections.map(({ id }, index) => [id, index]));
   const pages = pagesOf(build.set);
   const found = new Map<string, Copy[]>();
+  const asked = new Map<string, { copy: Copy; key: string; keyFor: (words: string) => string }>();
   const states = build.pages.flatMap((page) => page.sections).sort((a, b) => (order.get(a.sectionId) ?? 0) - (order.get(b.sectionId) ?? 0));
   for (const state of states) {
     for (const built of builtFields(build.set, state)) {
@@ -83,12 +87,34 @@ function classesOf({ build, checklist, sections }: Input): Class[] {
       // The key column names the row, so it is not a second question. A list with no option has a fault, so nobody can compare it.
       if (boxes.has(built.name) || isTable || NO_QUESTION.includes(type) || type === "Total" || plainWords(text) === "" || (table !== null && "key" in field && field.key === true) || (type !== "YesNo" && type !== "YesNoDropDown" && isListType(field.controlType) && options.length === 0)) continue;
       const times = [field.showOnFirstPremiumQuote, field.showOnMtaQuote, field.showOnRenewalQuote];
-      const key = JSON.stringify([table?.formName ?? null, plainWords(text), type, options, times]);
-      found.set(key, [...(found.get(key) ?? []), { sectionId: state.sectionId, built, page: pages.get(table?.formName ?? built.name) ?? 0 }]);
+      const keyFor = (words: string) => JSON.stringify([table?.formName ?? null, plainWords(words), type, options, times]);
+      const key = keyFor(text);
+      const copy = { sectionId: state.sectionId, built, page: pages.get(table?.formName ?? built.name) ?? 0 };
+      asked.set(built.name, { copy, key, keyFor });
+      found.set(key, [...(found.get(key) ?? []), copy]);
     }
   }
   // One section can ask "Give details" two times, and it saw both.
-  return [...found].flatMap(([key, copies]) => (copies.length > 1 && new Set(copies.map(({ sectionId }) => sectionId)).size === copies.length ? [{ key, copies }] : []));
+  const same = [...found].flatMap(([key, copies]) => (copies.length > 1 && new Set(copies.map(({ sectionId }) => sectionId)).size === copies.length ? [{ key, copies }] : []));
+  // Each near pair is a class of its own, so that it takes no question out of a class with one text. A pair that other classes join already
+  // gets no class, because the choices could then go round in a circle.
+  const near: Class[] = [];
+  const joined = new Map<string, Set<string>>();
+  const join = (names: readonly string[]) => {
+    const all = new Set(names.flatMap((name) => [name, ...(joined.get(name) ?? [])]));
+    for (const name of all) joined.set(name, all);
+  };
+  for (const { copies } of same) join(copies.map(({ built }) => built.name));
+  for (const record of states.flatMap((state) => ("joined" in state ? (state.joined ?? []) : []))) {
+    if (record.kind !== "renamed" || record.why !== undefined) continue;
+    const [one, other] = [asked.get(record.from), asked.get(record.to)];
+    if (one === undefined || other === undefined || one.copy.sectionId === other.copy.sectionId || joined.get(record.from)?.has(record.to)) continue;
+    // The type, the options, and the place are the same.
+    if (one.keyFor(other.copy.built.text) !== other.key || !canBeSame(one.copy.built.text, other.copy.built.text)) continue;
+    near.push({ key: JSON.stringify(["near", one.key, other.key]), copies: [one.copy, other.copy].sort((a, b) => (order.get(a.sectionId) ?? 0) - (order.get(b.sectionId) ?? 0)) });
+    join([record.from, record.to]);
+  }
+  return [...near, ...same];
 }
 
 // All that decides when a question shows: its conditions and those of its page. Two copies of one question have one name here.
@@ -149,9 +175,8 @@ function wordsOf({ sectionId, built }: Copy, { sections, changes }: Texts): stri
 // The later sentence that asks for the question of the class, when no section with the question has other words for it. The first sentence of a
 // section can also have its heading.
 function laterOf({ copies }: Class, { sections, changes }: Texts): Change | undefined {
-  const { text } = copies[0]!.built;
-  const asking = copies.flatMap(({ sectionId }) => sentencesOf(sections.get(sectionId)?.text ?? "")).filter((one) => isChangeOf(one, text)).map(plainWords);
-  return changes.find((change) => hasAll(text, change.text) && !takesBack(change.text) && asking.every((one) => one.includes(plainWords(change.text))));
+  const asking = copies.flatMap(({ sectionId, built }) => sentencesOf(sections.get(sectionId)?.text ?? "").filter((one) => isChangeOf(one, built.text))).map(plainWords);
+  return changes.find((change) => copies.every(({ built }) => hasAll(built.text, change.text)) && !takesBack(change.text) && asking.every((one) => one.includes(plainWords(change.text))));
 }
 
 // The types that show no question to a person.
@@ -250,7 +275,7 @@ export function askedTwice(input: Input): AskedTwice {
     const showsOf = ({ built }: Copy) => conditionWords(records.filter(({ target }) => target === built.name), (name) => texts.get(name) ?? "");
     // All that the person saw. The key has the text, the type, and the options. When a section runs again and one of these changes, the choice
     // is not for this pair, so the person gets the question again.
-    const id = JSON.stringify(group.map(({ key, copies: all }) => [key, all.map((copy) => [copy.sectionId, copy.built.name, set.questionPages[copy.page]?.pageTitle ?? "", whenOf(set, copy, (name) => name), showsOf(copy)])]));
+    const id = JSON.stringify(group.map(({ key, copies: all }) => [key, all.map((copy) => [copy.sectionId, copy.built.name, copy.built.text, set.questionPages[copy.page]?.pageTitle ?? "", whenOf(set, copy, (name) => name), showsOf(copy)])]));
     const canKeep = (sectionId: string | undefined) => sides.some((side) => side.sectionId === sectionId && side.canKeep);
     const later = group.map((one) => laterOf(one, from));
     const holder = later.flatMap((one) => (one === undefined ? [] : sections.filter(({ start, end }) => start <= one.start && one.start < end))).find((one) => canKeep(one.id));
@@ -272,9 +297,13 @@ export function askedTwice(input: Input): AskedTwice {
       questions: group.map((one, index) => ({
         text: one.copies[0]!.built.text,
         later: later[index] === undefined ? null : shownWords(later[index]!.text),
-        copies: one.copies.map((copy) => ({ sectionId: copy.sectionId, name: copy.built.name, shows: showsOf(copy), words: wordsOf(copy, from) })),
+        copies: one.copies.map((copy) => ({ sectionId: copy.sectionId, name: copy.built.name, text: copy.built.text, shows: showsOf(copy), words: wordsOf(copy, from) })),
       })),
     };
   });
+  // A question can be in a near pair and in a class with one text. The one that stays in the first can then go in the second.
+  const lastOf = (name: string): string => (names.has(name) ? lastOf(names.get(name)!) : name);
+  for (const [gone, kept] of names) names.set(gone, lastOf(kept));
+  for (const name of [...required]) required.add(lastOf(name));
   return { set: names.size === 0 ? set : withoutQuestions(set, names, required), groups, names };
 }

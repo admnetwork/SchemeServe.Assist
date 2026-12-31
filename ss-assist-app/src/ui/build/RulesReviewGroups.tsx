@@ -1,8 +1,9 @@
 import { useId, useState } from "react";
 import { actsOn, type DecisionGroup, type GroupAnswer, type GroupChoice, type GroupMember } from "../../domain/build/rules/decision-groups";
+import { asksAction } from "../../domain/build/rules/untested-question";
 import { wordsText } from "../../domain/rules/words";
 import { AssistSays } from "../SchemeEditParts";
-import { coveredText, allRowsText, isJoined, narrowerTexts, noDateTexts, placeOf, quotedOf, titleOf, untestedOf, type Row } from "./rules-review-list";
+import { namedFor, coveredText, allRowsText, isJoined, narrowerTexts, noDateTexts, placeOf, quotedOf, titleOf, untestedOf, type Row } from "./rules-review-list";
 import { answerOf, changedBy, isLostDecline, openedAgain, showsRules, type GroupsSeen } from "./rules-review-groups";
 import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
@@ -62,8 +63,9 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
   const short = isOneByOne ? members.filter(({ itemIds }) => !itemIds.some((itemId) => inOwn.has(itemId))) : canChoose || showsRules(kind) ? members : members.filter((member) => isLostDecline(member, rows));
   const open = members.filter((member) => member.isOpen);
   const isBuildable = (member: GroupMember) => rows.get(member.id)?.can.action === true;
-  const noCondition = kind === "no-action" ? open.filter((member) => !isBuildable(member)).length : 0;
-  const notAll = kind === "no-action" ? open.filter((member) => isBuildable(member) && !member.testsAll).length : 0;
+  const noCondition = asksAction(kind) ? open.filter((member) => !isBuildable(member)).length : 0;
+  const notAll = asksAction(kind) ? open.filter((member) => isBuildable(member) && !member.testsAll).length : 0;
+  const weaker = kind === "one-cover" ? members.filter(({ id: itemId, isOpen: isAsked, isOut }) => !isAsked && !isOut && rows.get(itemId)?.rule?.result.kind === "refer").length : 0;
   const lostDeclines = members.filter((member) => isLostDecline(member, rows)).length;
   const declines = kind === "missing-fact" ? members.filter(({ id: itemId }) => rows.get(itemId)?.rule?.result.kind === "decline").length : 0;
   return (
@@ -90,6 +92,7 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
       {kind === "missing-fact" && canChoose && canAsk && (list.context.askFacts !== undefined ? <FactsFailed name={words.name} onAsk={() => list.context.askFacts?.(rows.get(members[0]?.id ?? ""), id)} /> : suggestions.length === 0 && <p className="compare__note">{GROUP_TEXT.noSuggestion}</p>)}
       {again !== null && <p className="rule-question">{GROUP_TEXT.openAgain(again.added.size, again.back)}</p>}
       {answer !== "" && <p className="rule-question">{answer}</p>}
+      {weaker > 0 && <p className="rule-question">{GROUP_TEXT.weaker(weaker)}</p>}
       {kind === "default" && members.some((member) => rows.get(member.id)?.isDefault) && <p className="compare__note">{GROUP_TEXT.isDefault}</p>}
       {isLost && canChoose && <p className="compare__note">{RULES_TEXT.notAdded}</p>}
       <div className="export-row">
@@ -174,6 +177,7 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
               key={own[0]?.id}
               members={own}
               rows={rows}
+              named={kind === "missing-fact" ? namedFor(own.flatMap(({ isOpen: isMemberOpen, itemIds }) => (isMemberOpen ? itemIds.flatMap((itemId) => rows.get(itemId) ?? []) : [])), list.context.named) : []}
               isNew={own.some((member) => again?.added.has(member.id))}
               elsewhere={isOneByOne ? GROUP_TEXT.elsewhere[own.some(({ itemIds }) => itemIds.some((itemId) => listed.has(itemId))) ? "list" : "group"] : null}
             />
@@ -200,7 +204,7 @@ function byText(members: readonly GroupMember[], rows: ReadonlyMap<string, Row>)
 }
 
 // One short line for each text: the words of its rules, the quoted words of each text with the place, and what no question tests.
-function Line({ members, rows, isNew, elsewhere }: { members: readonly GroupMember[]; rows: ReadonlyMap<string, Row>; isNew: boolean; elsewhere: string | null }) {
+function Line({ members, rows, named, isNew, elsewhere }: { members: readonly GroupMember[]; rows: ReadonlyMap<string, Row>; named: readonly string[]; isNew: boolean; elsewhere: string | null }) {
   const about = new Map(members.flatMap(({ itemIds }) => itemIds.flatMap((itemId) => [...untestedOf(rows.get(itemId)!)])));
   const texts = [...new Set(members.flatMap(({ untested }) => untested.map(({ text }) => text)))];
   return (
@@ -266,6 +270,11 @@ function Line({ members, rows, isNew, elsewhere }: { members: readonly GroupMemb
           </div>
         );
       })}
+      {named.map((text) => (
+        <p key={text} className="compare__note">
+          {RULES_TEXT.stillUntested(text)}
+        </p>
+      ))}
       {texts.map((text) => (
         <div key={text}>
           {about.has(text) && about.get(text) !== RULES_TEXT.notTested && <p className="compare__note">{about.get(text)}</p>}

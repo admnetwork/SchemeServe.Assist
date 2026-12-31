@@ -1,10 +1,12 @@
 import type { QuestionSet } from "../../question-set/types";
+import { oncePer } from "../once-per-source";
 import { specQuoteFinder } from "../spec-quote";
 import { specOutline } from "../spec-rule-text";
 import type { SpecSection } from "../spec-sections";
 import { pagesOf } from "../spec-suggest";
 import { MAX_PART_CHARS } from "../spec-suggest-parts";
 import type { GivenResult, RulesInput, RulesReply } from "./match-reply";
+import { wantedCoverFinder, withOneCover } from "./one-cover";
 import { leftOutWords, ruleQuoteFinder } from "./row-quote";
 import { amountsIn, doubtfulNumbers, type DoubtfulNumber } from "./quote-numbers";
 import { ALL_ROWS_TEXT, checkResult, hasNoNumber, isOnRow, UNTESTED_KINDS, type CheckedResult, type ResultTest, type RuleFault } from "./result";
@@ -108,6 +110,9 @@ function withAllRows(result: CheckedResult, words: string): CheckedResult {
 // a remark makes no question.
 const withLeftOut = (result: CheckedResult, text: string | null): CheckedResult => (text === null ? result : { ...result, untestedKinds: result.untestedKinds.filter((kind) => kind !== "remark"), untested: result.untested === null ? text : `${result.untested} ${text}` });
 
+// The questions of a set that ask for a cover are found once, because each unit needs them.
+const wantedCoverIn = oncePer(wantedCoverFinder);
+
 function checkUnit({ identifierIn }: RuleMatch, { unit, above, before, given }: UnitMatch, set: QuestionSet): { results: MatchedResult[]; wrong: WrongResult[] } {
   const results: MatchedResult[] = [];
   const wrong: WrongResult[] = [];
@@ -126,7 +131,7 @@ function checkUnit({ identifierIn }: RuleMatch, { unit, above, before, given }: 
       // The quote of a row can lack the words in quotation marks.
       const said = unit.text.slice(quote.start, quote.end);
       const doubtful = doubtfulNumbers({ ...one, quote: said }, set);
-      results.push({ given: one, result: withLeftOut(withAllRows(checked.result, said), leftOutWords(unit.text, words)), quote, ...(doubtful.length === 0 ? {} : { doubtful }) });
+      results.push({ given: one, result: withLeftOut(withOneCover(withAllRows(checked.result, said), wantedCoverIn(set)), leftOutWords(unit.text, words)), quote, ...(doubtful.length === 0 ? {} : { doubtful }) });
     }
     else wrong.push({ given: one, faults: [...(quote === null ? [{ kind: "quote" as const, text: MATCH_FAULT.quote }] : []), ...(checked.ok ? [] : checked.faults.map((fault) => {
       if (fault.kind === "number") return { ...fault, text: `${fault.text} ${MATCH_FAULT.numbers([...new Set(amountsIn(words, one.authorityLevel).map(({ text }) => text))])}` };

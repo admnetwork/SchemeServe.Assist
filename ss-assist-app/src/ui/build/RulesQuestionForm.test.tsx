@@ -78,7 +78,11 @@ it("keeps the typed words when the form closes, and says why a question cannot b
   openForm();
   expect(group().getByLabelText<HTMLInputElement>(/^Question/).value).toBe("The FenceYN");
   fireEvent.click(group().getByRole("button", { name: /^Add the question and read 1 text again/ }));
+  // The question is in the build, so the box offers it first. The message comes only when the person still adds the copy.
+  expect(group().queryByRole("alert")).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Add this question too" }));
   expect(group().getByRole("alert").textContent).toBe("The build already asks “The FenceYN” at this place.");
+  expect(group().getByLabelText<HTMLInputElement>(/^Question/).value).toBe("The FenceYN");
   expect(bodies).toHaveLength(1);
 });
 

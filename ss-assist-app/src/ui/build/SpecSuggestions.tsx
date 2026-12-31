@@ -6,6 +6,9 @@ import type { Marked } from "../../domain/build/spec-rule-text";
 import { MAX_OPTION_CHARS } from "../../domain/build/spec-texts";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import type { QuestionSet } from "../../domain/question-set/types";
+import { useLeave } from "../../jobs/useLeave";
+import { LeaveBox } from "../parts/LeaveBox";
+import { repeatQuestion } from "./repeat-question";
 import { AssistSays } from "../SchemeEditParts";
 import { plural } from "../text";
 import { Disclosure } from "./choice-parts";
@@ -113,6 +116,7 @@ type Props = {
 
 export function SpecSuggestions({ suggest = NO_CALL, names, built, isPart, suggested, set, sections, off, canLook, onAccept, onUndo, onLook }: Props) {
   const id = useId();
+  const leaving = useLeave();
   const { suggestions, accepted, missing, dropped, droppedNotes, seen } = suggest;
   const notes = notesOfKept(suggest.notes, names);
   const isNew = useMemo(() => isCurrent(suggest, built), [suggest, built]);
@@ -162,7 +166,7 @@ export function SpecSuggestions({ suggest = NO_CALL, names, built, isPart, sugge
                   asked={[...new Set([...(likes.get(one.id) ?? []), ...one.near.filter((text) => isAdded(text, one.id))])]}
                   near={one.near.filter((text) => !isAdded(text, one.id))}
                   off={off}
-                  onChange={() => (isAccepted ? onUndo : onAccept)(one.id)}
+                  onChange={() => (isAccepted ? onUndo(one.id) : leaving.ask(repeatQuestion(likes.get(one.id)?.[0], one.text), () => onAccept(one.id)))}
                 />
               );
             })}
@@ -184,6 +188,7 @@ export function SpecSuggestions({ suggest = NO_CALL, names, built, isPart, sugge
       )}
       <TextList title={SUGGEST_TEXT.dropped(dropped.length)} texts={dropped.map((one) => `"${one.text}": ${whyText(one)}`)} />
       {droppedNotes > 0 && <p className="compare__note">{SUGGEST_TEXT.droppedNotes(droppedNotes)}</p>}
+      <LeaveBox leaving={leaving} />
     </section>
   );
 }
