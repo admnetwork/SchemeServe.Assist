@@ -55,6 +55,7 @@ describe("three linked rules", () => {
     expect(decidedCount(withMade(withMade(group, { about: "build", ids: [B.id] }), group[0]!), out, [])).toBe(1);
     // Set back.
     expect(decidedCount(group, [A, B], [])).toBe(0);
+    expect(decidedCount([{ about: "endorsement", ids: [A.id] }], [done(A, { endorsement: "E1" }), B], [])).toBe(1);
   });
 });
 

@@ -1,0 +1,123 @@
+// @vitest-environment jsdom
+import { cleanup, configure, fireEvent, screen, within } from "@testing-library/react";
+import { afterEach, beforeEach, expect, it } from "vitest";
+import { given } from "../../../test/rule-match";
+import { test } from "../../../test/rule-result";
+import { adds, decline, listSpec, refer } from "../../../test/rules-review";
+import { open, press, pressIn, row, sourceLines, status } from "../../../test/rules-review-view";
+import { RULES_TEXT } from "./rules-review-text";
+
+// What Assist took from a text by itself, and must show (slice 18 Task 8d): a number, an endorsement that the text does not name, a rule on
+// each property, and the notes of a section. Synthetic values only.
+
+beforeEach(() => configure({ reactStrictMode: true }));
+afterEach(() => {
+  cleanup();
+  configure({ reactStrictMode: false });
+});
+
+const ROWS = "\n## 2. Endorsements\n\n| Ref | Title | Wording |\n| --- | --- | --- |\n| E1 | Alarm | An alarm is set each night. |\n| E2 | Fence | The fence is two metres. |\n";
+const none = { kind: "endorsement-trigger" as const, endorsement: null, reason: null, authorityLevel: null };
+const dogs = (quote: string, more: object, ...tests: ReturnType<typeof test>[]) => given(quote, { anyOf: [tests], reason: "Many dogs", ...more });
+const NO_NUMBER = { "- Refer over": [dogs("Refer over 20 dogs", { authorityLevel: 5 }, test("Dogs", "more-than"))] };
+const NO_NAME = { "- No fence": [given("No fence needs an endorsement", { ...none, anyOf: [[test("FenceYN", "is", "No")]] })] };
+const picker = (name: RegExp) => row(name).getByRole<HTMLSelectElement>("combobox", { name: /^Endorsement/ });
+
+it("asks if the number that Assist took from the text is correct, with the quote beside it", async () => {
+  await open(listSpec("Refer over 20 dogs"), NO_NUMBER);
+  const rule = /^Refers when the answer to “The Dogs” is over 20/;
+  expect(status()).toContain("1 decision is open");
+  expect(row(rule).getByText(RULES_TEXT.why.number)).toBeTruthy();
+  expect(sourceLines(rule)[0]).toMatch(/“Refer over 20 dogs”.+Assist took this number from the text: 20\./);
+  pressIn(rule, "Accept the number");
+  expect(status()).toContain("No decision is open");
+  expect(row(rule).getByText(RULES_TEXT.states.built)).toBeTruthy();
+  // The mark stays, because the number is still from Assist.
+  expect(sourceLines(rule)[0]).toContain("Assist took this number from the text");
+  pressIn(rule, RULES_TEXT.setBack);
+  expect(status()).toContain("1 decision is open");
+});
+
+it("says that one accept takes the number and builds the rule without its open part", async () => {
+  await open(listSpec("Refer over 20 dogs"), { "- Refer over": [dogs("Refer over 20 dogs", { authorityLevel: 5, untested: "Unless agreed", untestedKinds: ["exception"] }, test("Dogs", "more-than"))] });
+  pressIn(/^Refers when/, "Accept the number, and build it without that part");
+  expect(status()).toContain("No decision is open");
+});
+
+it("asks which endorsement a text means, and shows its conditions", async () => {
+  const { activity } = await open(`${listSpec("No fence needs an endorsement")}${ROWS}`, NO_NAME);
+  const rule = /^Adds an endorsement when the answer to “The FenceYN” is No/;
+  expect(row(rule).getByText("Which endorsement does this text mean?")).toBeTruthy();
+  expect([...picker(rule).options].map(({ text }) => text)).toEqual(["Choose an endorsement", "Endorsement E1: Alarm", "Endorsement E2: Fence"]);
+  // An accept cannot answer this question.
+  expect(row(rule).queryByRole("button", { name: /^(Accept|Build)/ })).toBeNull();
+  picker(rule).focus();
+  fireEvent.change(picker(rule), { target: { value: "E2" } });
+  const named = /^Adds endorsement E2 when the answer to “The FenceYN” is No/;
+  expect(status()).toMatch(/^Endorsement E2: Fence.+No decision is open/);
+  expect(document.activeElement).toBe(picker(named));
+  expect(picker(named).value).toBe("E2");
+  // The choice counts as a decision that a click can lose.
+  expect(activity).toHaveBeenLastCalledWith({ running: false, decisions: 1 });
+  pressIn(named, RULES_TEXT.setBack);
+  expect(row(rule).getByText("Which endorsement does this text mean?")).toBeTruthy();
+  pressIn(rule, RULES_TEXT.leaveOut);
+  expect(status()).toContain("No decision is open");
+});
+
+it("says what to do when the specification has no endorsement to choose", async () => {
+  await open(listSpec("No fence needs an endorsement"), NO_NAME);
+  expect(row(/^Adds an endorsement/).getByText(RULES_TEXT.noEndorsements)).toBeTruthy();
+  expect(row(/^Adds an endorsement/).queryByRole("combobox", { name: /^Endorsement/ })).toBeNull();
+});
+
+it("shows a text with no endorsement at the rule with the same conditions, and the person can take it out", async () => {
+  await open(`${listSpec("Add E1 with no fence", "A site with no fence")}${ROWS}`, {
+    "- Add E1": [adds("Add E1 with no fence", "E1", { anyOf: [[test("FenceYN", "is", "No")]] })],
+    "- A site": [given("A site with no fence", { ...none, anyOf: [[test("FenceYN", "is", "No")]] })],
+  });
+  press(/^Open the list: Rules that add/);
+  const rule = /^Adds endorsement E1/;
+  expect(sourceLines(rule)[1]).toMatch(/“A site with no fence”.+This text names no endorsement\. Assist matched it because the conditions are the same\./);
+  expect(row(rule).queryByText(RULES_TEXT.covered)).toBeNull();
+  pressIn(rule, RULES_TEXT.takeOut);
+  expect(row(/^Adds an endorsement when/).getByText("Which endorsement does this text mean?")).toBeTruthy();
+});
+
+it("does not say that the conditions are the same when they are narrower", async () => {
+  await open(`${listSpec("Add E1 over 30 dogs", "31 to 90 dogs")}${ROWS}`, {
+    "- Add E1": [adds("Add E1 over 30 dogs", "E1", { anyOf: [[test("Dogs", "more-than", "30")]] })],
+    "- 31 to": [dogs("31 to 90 dogs", none, test("Dogs", "at-least", "31"), test("Dogs", "at-most", "90"))],
+  });
+  press(/^Open the list: Rules that add/);
+  const [, line] = sourceLines(/^Adds endorsement E1/);
+  expect(line).toContain("This text names no endorsement. Assist matched it because its conditions are inside the conditions of this rule.");
+  expect(line).toMatch(/Adds an endorsement when.+31 or over/);
+});
+
+it("says that a rule on each property also applies when only some of them match, at the item and in a group", async () => {
+  const words = "This rule also applies when only some of the properties match.";
+  const all = { untested: "If all the buildings are empty", untestedKinds: ["all-rows" as const] };
+  await open(listSpec("Refer A"), { "- Refer A": [refer("Refer A", "VetYN", all)] });
+  expect(row(/The VetYN/).getByText(words)).toBeTruthy();
+  cleanup();
+  await open(listSpec("Refer A", "Decline B", "Refer C"), { "- Refer A": [refer("Refer A", "VetYN", all)], "- Decline B": [decline("Decline B", "FenceYN", all)], "- Refer C": [refer("Refer C", "AlarmYN")] });
+  const group = within(screen.getByRole("group", { name: /^Do you build 2 rules that test only a part/ }));
+  expect(group.getAllByText(words)).toHaveLength(2);
+  expect(screen.getAllByText(words)).toHaveLength(2);
+});
+
+it("shows each note for a full section one time, above the rules and with no click", async () => {
+  const note = "These apply unless the owner says that they refer.";
+  await open(`## 1. Rules\n\n${note}\n\n- Refer A\n- Nothing here\n`, { "- Refer A": [refer("Refer A", "VetYN", { authorityLevel: null })] });
+  const list = screen.getByRole("list", { name: "Notes for a full section" });
+  expect(within(list).getByText(note)).toBeTruthy();
+  expect(list.textContent).toContain('"1. Rules"');
+  expect(list.compareDocumentPosition(row(/The VetYN/).getByRole("combobox")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // The list of the texts with no rule does not have it again.
+  press(`Open the list: ${RULES_TEXT.noRule}`);
+  expect(within(screen.getByRole("list", { name: RULES_TEXT.noRule })).getAllByRole("listitem")).toHaveLength(1);
+  expect(screen.getAllByText(note)).toHaveLength(1);
+  press("Close the list: Notes for a full section");
+  expect(screen.queryByText(note)).toBeNull();
+});
