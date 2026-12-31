@@ -79,13 +79,6 @@ export function browserScreen(page: Page, address: string): Screen {
     toggle: (at) => page.locator("input").nth(at).click({ timeout: PRESS_MS }),
     fillAt: (at, value) => page.locator("input").nth(at).fill(value, { timeout: PRESS_MS }),
     writeAt: (at, value) => page.locator("textarea").nth(at).fill(value, { timeout: PRESS_MS }),
-    retype: async (at, value) => {
-      const cell = page.locator('[data-column="value"]').nth(at);
-      await cell.dblclick({ timeout: PRESS_MS });
-      const box = cell.locator("input");
-      await box.fill(value, { timeout: PRESS_MS });
-      await box.press("Enter", { timeout: PRESS_MS });
-    },
     fill: (label, value) => page.getByLabel(label, { exact: true }).first().fill(value, { timeout: PRESS_MS }),
     has: async (label) => (await page.getByLabel(label, { exact: true }).count()) > 0,
     attach: (label, path) => page.getByLabel(label, { exact: true }).setInputFiles(path, { timeout: PRESS_MS }),

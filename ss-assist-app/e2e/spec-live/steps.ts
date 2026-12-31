@@ -18,8 +18,6 @@ export type Screen = {
   fillAt(at: number, value: string): Promise<void>;
   // The same for a text of more than one line.
   writeAt(at: number, value: string): Promise<void>;
-  // The same for a value in a table of the rating, by its place among the values.
-  retype(at: number, value: string): Promise<void>;
   fill(label: string, value: string): Promise<void>;
   has(label: string): Promise<boolean>;
   attach(label: string, path: string): Promise<void>;
@@ -209,7 +207,7 @@ const readRules: Step = {
   },
 };
 
-async function makeMove(context: StepContext, { decision, choose, wording, write, retype, press: button, adds }: Move): Promise<void> {
+async function makeMove(context: StepContext, { decision, choose, wording, write, press: button, adds }: Move): Promise<void> {
   const { screen, pause, memory } = context;
   if (write !== undefined) {
     memory.written.push({ from: write.from, question: write.question });
@@ -232,7 +230,6 @@ async function makeMove(context: StepContext, { decision, choose, wording, write
     await screen.writeAt(wording.textAt, TEST_WORDING);
     if (!memory.wordings.includes(wording.identifier)) memory.wordings.push(wording.identifier);
   }
-  for (const at of retype?.at ?? []) await screen.retype(at, retype!.value);
   if (button !== undefined) await screen.press(button);
   if (adds !== true && write === undefined) return;
   if (adds === true) {
@@ -356,10 +353,13 @@ async function leaveOutRating(context: StepContext, isTry = false): Promise<stri
 // The first example has the best answer to each question, so it is the normal case. The rules of the specification are not in it.
 export function exampleLines(examples: PageState["examples"], noPrice: readonly string[]): string[] {
   const [normal] = examples;
-  if (normal === undefined) return [];
-  const always = noPrice.filter((line) => line.includes("Each case of this scheme refers"));
+  // The page gives such a cover no price, and its example does not say that the case refers.
+  const cover = /^One property, (.+) only$/.exec(normal?.name ?? "")?.[1];
+  const always = noPrice.filter((line) => line.includes("Each case of this scheme refers") || (line.startsWith(`${cover}: `) && /\brefers (to an underwriter|a case)/.test(line)));
+  // With no cover that has a price, the page makes no example.
+  if (normal === undefined) return [`${always.length > 0 ? "A normal case refers." : "It is not known if a normal case refers."} The page has no example case.`, ...noPrice];
   const refers = always.length > 0 || [normal.price, ...normal.notes].some((text) => text.startsWith("Refers"));
-  const isKnown = /\d/.test(normal.price) || normal.price.startsWith("No price.");
+  const isKnown = /^£/.test(normal.price);
   const answer = refers ? "A normal case refers." : isKnown ? "A normal case does not refer because of its price." : "It is not known if a normal case refers, because the page has no price for it.";
   return [`${answer} The normal case is "${normal.name}". A rule of the specification can also refer it.`, ...always, ...examples.map(({ name, price, notes }) => `${name}: ${[price, ...notes].map((text) => text.replace(/\.$/, "")).join(". ")}.`)];
 }

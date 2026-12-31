@@ -16,14 +16,13 @@ export type PageSuggestion = { text: string; isAsked: boolean; button: PageButto
 // - sides: the two rules of a pair, each with its button and its quotes.
 // - quotes: the quoted words of each text of an item.
 // - matchesNone: the page says that no endorsement of the list matches the text.
-// - bands: the page asks what the rate of a band is on. It has the place of each value in the table, and its text.
 // - wording: the open form for the wording of an endorsement. entries: each text of one question about more than one text.
 export type PageWording = { identifier: { at: number; value: string }; title: { at: number; value: string }; textAt: number };
 // does: what the text asks for. fact: what no question asks, in the words of Assist. check: the box of the rule in the open form.
 export type PageRule = { name: string; quote: string; does: "declines" | "refers" | "other"; fact: string; isDecided: boolean; check?: { at: number; isOn: boolean } };
 // problem: why the build cannot have the question, or "".
 export type PageForm = { textAt: number; typeAt: number; placeAt: number; places: string[]; send: PageButton; problem: string };
-export type PageDecision = { kind: "group" | "pair" | "item"; key: string; text: string; buttons: PageButton[]; question: string | null; losesPriceOf?: string; bands?: { at: number; text: string }[]; group?: string; hasDecline?: boolean; matchesNone?: boolean; quotes?: string; wording?: PageWording; entries?: string[]; rules?: PageRule[]; form?: PageForm; sides?: { button: string; quotes: string }[]; list: { at: number; name: string; values: string[]; texts?: string[] } | null };
+export type PageDecision = { kind: "group" | "pair" | "item"; key: string; text: string; buttons: PageButton[]; question: string | null; losesPriceOf?: string; group?: string; hasDecline?: boolean; matchesNone?: boolean; quotes?: string; wording?: PageWording; entries?: string[]; rules?: PageRule[]; form?: PageForm; sides?: { button: string; quotes: string }[]; list: { at: number; name: string; values: string[]; texts?: string[] } | null };
 // An item of the mapping review with no target. radios are its choices, and index is the place of each one in the document.
 export type PageMapping = { name: string; radios: { index: number; name: string; isOn: boolean }[]; list: PageDecision["list"] };
 // What the page shows as open, missing, or limited, by the title of its part.
@@ -141,12 +140,6 @@ export function readPage(): PageState {
   const items = shown("[data-rule]")
     .filter((box) => ["Needs a decision", "Not built"].includes(clean(box.querySelector(".mapping-pill")?.textContent)) && box.closest(".rule-pair")?.querySelector(".rule-pair__choice:not(:has([aria-pressed='true']))") == null)
     .map((box) => ({ kind: "item" as const, key: box.dataset.rule ?? "", text: clean(`${box.querySelector("[data-rule-name]")?.textContent ?? ""} ${[...box.querySelectorAll(".rule-question")].map((one) => one.textContent).join(" ")}`), buttons: buttonsIn(box), question: questionIn(box), group: box.closest<HTMLElement>("[data-group]")?.dataset.group, matchesNone: [...box.querySelectorAll(".compare__note")].some((one) => clean(one.textContent).startsWith("No endorsement in the list matches the words of this text")), quotes: quotesIn(box), wording: wordingIn(box), rules: [ruleIn(box)], form: formIn(box), list: listIn(box) }));
-  const allValues = [...document.querySelectorAll('[data-column="value"]')];
-  const bandValues = (label: string) => {
-    // Two tables can have one name, and the open one has no answer.
-    const box = shown(".rating-editor fieldset").find((one) => clean(one.querySelector("legend")?.textContent) === `What the rates of ${label} are on` && one.querySelector("input:checked") === null);
-    return [...(box?.closest("section")?.querySelectorAll('[data-column="value"]') ?? [])].map((one) => ({ at: allValues.indexOf(one), text: clean(one.querySelector("span")?.textContent) }));
-  };
   const leaveOuts = shown(".rating-editor button").filter((one) => /^Leave out /.test(nameOf(one))) as HTMLButtonElement[];
   const ratingDecisions = shown(".rating-decisions > ul > li").map((box) => {
     const own = buttonsIn(box);
@@ -164,9 +157,8 @@ export function readPage(): PageState {
       const notes = [...one.querySelectorAll(":scope > ul > li")].map((note) => `${line}: ${clean(note.textContent)}`);
       return notes.length > 0 ? notes : [line];
     });
-    const isBands = own.some(({ name }) => name === "Use the part in each band");
     const lost = out !== undefined && isPrice ? { losesPriceOf: nameOf(out).slice("Leave out ".length) } : {};
-    return { kind: "item" as const, key: text, text, buttons: out !== undefined && !isPrice ? [...own, buttonOf(out)] : own, question: null, list: null, ...lost, ...(isBands ? { bands: bandValues(place) } : {}), ...(entries.length > 0 ? { entries } : {}) };
+    return { kind: "item" as const, key: text, text, buttons: out !== undefined && !isPrice ? [...own, buttonOf(out)] : own, question: null, list: null, ...lost, ...(entries.length > 0 ? { entries } : {}) };
   });
   const referralBox = shown("section h3").find((one) => clean(one.textContent) === "Referrals of the rating")?.closest("section");
   const partsOfReferrals = [...(referralBox?.children ?? [])].filter((one) => one.querySelector(".export-card__label") !== null);
