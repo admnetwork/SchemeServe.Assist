@@ -169,21 +169,22 @@ export function decideGroup(choices: ReviewChoices, review: Seen, group: Decisio
   return choice === "keep-all" ? ids.reduce((all, pairId) => decide(all, review, { do: "pair", pairId, keep: "both" }), choices) : choices;
 }
 
-// A rule that the person left out, for the last look before the hand over.
-// - words: one text for each rule. Empty for a rule with no condition, and for one that Assist cannot build.
+// A rule, a warning, an endorsement, or a text that the person left out, for the last look before the hand over.
+// - kind: what the text gives, so that the view can name it. unread: the model gave no result that code can read, or its call failed.
+// - words: one text for each rule. Empty when there is no rule with a condition that Assist can build.
 // - texts: the quoted words of each text of the rule, with their place.
 // - isLostPair: the person kept the other rule of a pair.
-export type LeftOutRule = { itemId: string; kind: ResultKind; words: ReviewItem["words"]; isLostPair: boolean; texts: { quote: string; sectionTitle: string; reference: string | null }[] };
+export type LeftOutKind = ResultKind | "unread";
+export type LeftOutRule = { itemId: string; kind: LeftOutKind; words: ReviewItem["words"]; isLostPair: boolean; texts: { quote: string; sectionTitle: string; reference: string | null }[] };
 
 export function leftOutRules({ items }: Pick<Review, "items">): LeftOutRule[] {
-  return items.flatMap(({ id, state, rule, wrong, words, choice, sources }) => {
-    const kind = rule?.result.kind ?? wrong?.given.kind;
-    if (state !== "left-out" || kind === undefined) return [];
+  return items.flatMap(({ id, kind, state, rule, wrong, words, choice, sources }) => {
+    if (state !== "left-out") return [];
     return [{
       itemId: id,
-      kind,
+      kind: rule?.result.kind ?? wrong?.given.kind ?? (kind === "unit" ? "unread" : "endorsement"),
       words,
-      isLostPair: !choice.isLeftOut,
+      isLostPair: kind === "rule" && !choice.isLeftOut,
       texts: sources.filter(({ decides }) => decides).map(({ unit, quote, reference }) => ({ quote: (quote === null ? unit.text : unit.text.slice(quote.start, quote.end)).replace(/\s+/g, " ").trim(), sectionTitle: unit.sectionTitle, reference })),
     }];
   });
@@ -192,14 +193,17 @@ export function leftOutRules({ items }: Pick<Review, "items">): LeftOutRule[] {
 // SchemeServe can give a price for a case of such a rule.
 export const leftOutDeclines = (review: Pick<Review, "items">): Omit<LeftOutRule, "kind">[] => leftOutRules(review).flatMap(({ kind, ...one }) => (kind === "decline" ? [one] : []));
 
-// The endorsements that the import creates and that no rule adds, so an underwriter must add each one by hand.
-export type EndorsementByHand = { identifier: string; title: string; isRuleLeftOut: boolean };
+// The endorsements that the import creates and that no rule adds for any insurer, so an underwriter must add each one by hand.
+// onlyFor: the insurers whose cases get it from a rule. It is there only when a rule does this. The cases of each other insurer do not get it.
+export type EndorsementByHand = { identifier: string; title: string; isRuleLeftOut: boolean; onlyFor?: number[] };
 
 export function endorsementsByHand({ items }: Pick<Review, "items">): EndorsementByHand[] {
   return items.flatMap(({ kind, state, endorsement }) => {
     if (kind !== "endorsement" || state === "left-out" || endorsement === undefined) return [];
     const { identifier, title } = endorsement;
     const rules = items.filter(({ rule, wrong }) => [rule?.result, wrong?.given].some((one) => one?.kind === "endorsement-trigger" && one.endorsement !== null && sameIdentifier(one.endorsement, identifier)));
-    return rules.some((one) => one.state === "built" || one.state === "decision") ? [] : [{ identifier, title, isRuleLeftOut: rules.some((one) => one.state === "left-out") }];
+    const onlyFor = [...new Set(rules.flatMap(({ state: now, rule }) => (now === "built" || now === "decision" ? [rule?.insurerId ?? 0] : [])))];
+    if (onlyFor.includes(0)) return [];
+    return [{ identifier, title, isRuleLeftOut: rules.some((one) => one.state === "left-out"), ...(onlyFor.length === 0 ? {} : { onlyFor }) }];
   });
 }

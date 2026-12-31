@@ -498,7 +498,7 @@ describe("the last look before the hand over", () => {
     const own = open([(quote, question) => refer(quote, question, { kind: "warning", authorityLevel: null })]);
     own.outAll();
     expect(leftOutRules(own.review()).map(({ kind, isLostPair, texts }) => [kind, isLostPair, texts[0]!.quote.slice(0, 6)])).toEqual([["warning", false, "A rule"], ["endorsement", false, "| K-01"], ["endorsement", false, "| K-02"]]);
-    const unread = open([() => ({ ...refer("Words that are not there", "VetYN"), anyOf: null }) as unknown as GivenResult]);
+    const unread = open([() => null as unknown as GivenResult]);
     unread.outAll();
     expect(leftOutRules(unread.review())[0]).toMatchObject({ kind: "unread", isLostPair: false, texts: [{ quote: "- A rule" }] });
   });
