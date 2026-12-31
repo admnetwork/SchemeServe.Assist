@@ -1,3 +1,4 @@
+import type { OpenWords } from "./items";
 import type { GivenCell, GivenItem } from "./reply";
 import { columnHeader } from "./price-places";
 import { sentencesOf } from "./left-over";
@@ -32,10 +33,21 @@ function factorUnit(value: number, text: string, header: readonly string[]): "ti
   return !isAll ? undefined : own.every(({ after }) => PERCENT.test(after)) ? "percent" : own.some(({ after }) => PERCENT.test(after)) ? undefined : "times";
 }
 
+function askFor(cells: readonly GivenCell[]): OpenWords {
+  const [first] = cells;
+  const value = first?.value ?? "";
+  const names = new Intl.ListFormat("en-GB").format([...new Set(cells.map((cell) => `${cell.value}%`))]);
+  const now = Math.round((100 + (first?.isDiscount ? -1 : 1) * Number(value)) * 10_000) / 10_000;
+  return {
+    reason: `The specification gives ${names} as a factor. The rating ${first?.isDiscount ? "takes off" : "adds"} ${value}%, so the premium becomes ${now}% of what it was. As a part of the full premium, it becomes ${value}%. Say if the rating is correct, or change the numbers.`,
+    does: first?.isDiscount ? "Take the percentages off the premium" : "Add the percentages to the premium",
+  };
+}
+
 type Source = { text: string; header: readonly string[] };
 
-// The item with percentages, and the numbers that code calculated. Undefined: the text does not say that each number is a factor.
-export function asPercentages(given: GivenItem, sourceOf: (cell: GivenCell) => Source | undefined): { given: GivenItem; numbers: string[] } | undefined {
+// The item with percentages, and the numbers that code calculated. ask: the number can be a loading and a factor, so code changed nothing. Undefined: the text does not say that each number is a factor.
+export function asPercentages(given: GivenItem, sourceOf: (cell: GivenCell) => Source | undefined): { given: GivenItem; numbers: string[]; ask?: OpenWords } | undefined {
   if (given.basis !== "loading") return undefined;
   const isNumber = ({ result, value }: GivenCell) => result === "number" && value !== null;
   const priced = given.cells.filter(isNumber);
@@ -43,7 +55,7 @@ export function asPercentages(given: GivenItem, sourceOf: (cell: GivenCell) => S
   const [unit] = units;
   if (unit === undefined || units.size > 1) return undefined;
   // "Factor: 10%" can be a loading of 10%. With a number of 100% or more in the list, each one is a part of the full premium.
-  if (unit === "percent" && !priced.some(({ value }) => Number(value) >= 100)) return undefined;
+  if (unit === "percent" && !priced.some(({ value }) => Number(value) >= 100)) return { given, numbers: [], ask: askFor(priced) };
   const full = unit === "percent" ? 100 : 1;
   const cells = given.cells.map((cell): GivenCell => {
     if (!isNumber(cell)) return cell;

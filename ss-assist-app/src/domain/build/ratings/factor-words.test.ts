@@ -101,4 +101,17 @@ describe("A header of a column", () => {
   ])("gives a part of the premium only when it does not name a loading: %s", (header, wanted) => {
     expect(under(header)?.slice(1)).toEqual(wanted);
   });
+
+  const blocks = (header: string, two: string, three: string) => {
+    const found = review([], read(`\n| Rings | ${header} |\n| --- | --- |\n| Two rings | ${two} |\n| Three rings | ${three} |\n`, two.replace("%", ""), three.replace("%", ""), "RingLimit", "| Two"), undefined, set);
+    return found.open.filter(({ label, reason, blocks: isBlock }) => isBlock && (label === "Rings" || reason.includes("Factor"))).map(({ reason, does }) => [reason, does]);
+  };
+  it("asks one question with the two results when each percentage is below 100%", () => {
+    expect(blocks("Factor", "80%", "95%")).toEqual([['The specification gives 80% and 95% as a factor. The rating adds 80%, so the premium becomes 180% of what it was. As a part of the full premium, it becomes 80%. Say if the rating is correct, or change the numbers.', "Add the percentages to the premium"]]);
+  });
+
+  it("asks nothing about the header of a correct table", () => {
+    expect(blocks("Factor", "60%", "100%")).toEqual([]);
+    expect(blocks("Factor", "1.25", "1.60")).toEqual([]);
+  });
 });

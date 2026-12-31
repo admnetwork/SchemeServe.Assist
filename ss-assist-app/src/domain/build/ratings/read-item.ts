@@ -3,7 +3,7 @@ import type { QuestionSet } from "../../question-set/types";
 import type { SpecUnit } from "../rules/units";
 import { specQuoteFinder } from "../spec-quote";
 import { checkItems } from "./check-items";
-import type { BandRates, Basis, Cell, Cover, Match, RatingItem, ShareOn } from "./items";
+import type { BandRates, Basis, Cell, Cover, Match, OpenWords, RatingItem, ShareOn } from "./items";
 import { questionWords, ratedQuestions, stepOf, type RatedQuestion } from "./questions";
 import type { GivenCell, GivenCover, GivenItem, GivenMatch } from "./reply";
 import { defaultOf, factOf } from "./choice";
@@ -311,7 +311,7 @@ export function readItem(reply: GivenItem, all: ItemContext, id: string): ReadIt
   const counted = countedOf(source, pricesOf(source, context), context.set, questions);
   const each = counted?.each;
   const factors = asPercentages(rows.given, ({ unitId }) => context.units.get(unitId));
-  const own = readGiven(counted?.given ?? factors?.given ?? rows.given, { each, eachAsk: counted?.asks, counted: rows.counted, calculated: factors?.numbers }, context, questions, id);
+  const own = readGiven(counted?.given ?? factors?.given ?? rows.given, { each, eachAsk: counted?.asks, counted: rows.counted, calculated: factors?.ask === undefined ? factors?.numbers : undefined, factorAsk: factors?.ask }, context, questions, id);
   // The state keeps what the model gave.
   return { ...own, given: reply };
 }
@@ -327,7 +327,7 @@ function sumPlace(given: GivenItem, sum: string, { set, units }: ItemContext): P
   return found === undefined ? {} : { sum: found };
 }
 
-function readGiven(given: GivenItem, { each, eachAsk, counted, calculated }: { each: string | undefined; eachAsk: string | undefined; counted: string | undefined; calculated: string[] | undefined }, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>, id: string): ReadItem {
+function readGiven(given: GivenItem, { each, eachAsk, counted, calculated, factorAsk }: { each: string | undefined; eachAsk: string | undefined; counted: string | undefined; calculated: string[] | undefined; factorAsk: OpenWords | undefined }, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>, id: string): ReadItem {
   const normal = normalRate(given, unitsOf(given).map((unitId) => context.units.get(unitId)?.text ?? ""));
   const plain = normal !== undefined ? { given: normal.given, isUnasked: false } : given.basis === "flat-premium" ? plainFixed(given, coverOf(context, given.cover ?? "")) : { given, isUnasked: false };
   if (plain === undefined) return { state: "aside", given, reasons: ["It gives a price for an answer that does not choose the cover."] };
@@ -339,7 +339,7 @@ function readGiven(given: GivenItem, { each, eachAsk, counted, calculated }: { e
   if (share !== undefined && "reason" in share) return { state: "aside", given, reasons: [share.reason] };
   const basis = BASES[given.basis];
   if (reasons.length > 0 || (basis === undefined && share === undefined)) return { state: "aside", given, reasons };
-  const made: RatingItem = share !== undefined || basis === undefined ? share!.item : { ...itemOf(banded?.given ?? plain.given, basis, context, questions, id), ...(plain.isUnasked ? choiceOf(given, plain.given, context) : {}), ...(normal === undefined ? {} : { otherCases: normal.others }), ...(each === undefined ? {} : { each }), ...(eachAsk === undefined ? {} : { eachAsk }), ...(counted === undefined ? {} : { counted }), ...(calculated === undefined ? {} : { given: calculated, isFactor: true as const }), ...(banded === undefined ? {} : { bands: banded.bands }) };
+  const made: RatingItem = share !== undefined || basis === undefined ? share!.item : { ...itemOf(banded?.given ?? plain.given, basis, context, questions, id), ...(plain.isUnasked ? choiceOf(given, plain.given, context) : {}), ...(normal === undefined ? {} : { otherCases: normal.others }), ...(each === undefined ? {} : { each }), ...(eachAsk === undefined ? {} : { eachAsk }), ...(counted === undefined ? {} : { counted }), ...(calculated === undefined ? {} : { given: calculated, isFactor: true as const }), ...(factorAsk === undefined ? {} : { asks: [factorAsk] }), ...(banded === undefined ? {} : { bands: banded.bands }) };
   // The other rows of its table too, because the model can give one of them as a rule.
   const own = unitsOf(given).flatMap((unitId) => context.units.get(unitId) ?? []);
   const isOfTable = (unit: PlacedUnit) => own.some((one) => one.source === "row" && unit.source === "row" && one.sectionId === unit.sectionId && one.header.join("|") === unit.header.join("|"));

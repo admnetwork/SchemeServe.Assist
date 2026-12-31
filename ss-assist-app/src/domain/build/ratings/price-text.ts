@@ -99,6 +99,8 @@ function usesOf({ item, given }: HeldItem, set: QuestionSet, units: ReadonlyMap<
   // The names of the properties of a rate or a loading.
   const tables = item.basis === "fixed" ? [] : set.questionPages.flatMap(({ questions: all }) => all).filter(({ controlType }) => controlType === "MultiPage").flatMap(({ text, formName }) => [text ?? "", formName ?? "", "property"]);
   const phrase = item.theftExposedOnly || item.coverWords !== undefined ? unitIds.flatMap((id) => coverPhrase(units.get(id)?.text ?? "") ?? []) : [];
+  // The header of a factor, also of one that has its own question (factor-words.ts).
+  if (item.isFactor || (item.basis === "loading" && item.asks !== undefined)) kind.push("factor multiplier multiply");
   const words = [...answers, ...(item.source.header ?? []), coverOf(item) ?? "", ...(item.covers ?? []), ...refers, ...kind, ...tables, ...phrase];
   const known = [...answers, ...(item.source.header ?? []), coverOf(item) ?? "", ...(item.covers ?? []), ...keys, ...(item.choice === undefined ? [] : item.cells.map(({ label }) => label))].join("\n");
   // The same without the header, for the check of the header itself.
