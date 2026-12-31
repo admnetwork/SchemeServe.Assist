@@ -58,7 +58,7 @@ export function parseExtraction(json: unknown): ParseExtractionResult {
 // label let the person see what code dropped (Task 9j, Nic, 2026-11-28). The UI shows them as information only.
 export type ExtractDrop = { index: number; reason: "quote-not-found"; quote: string; quoteParts?: string[]; value: string; label?: string };
 
-// A fact whose broken encoding code repaired (2026-12-02). index is its place in the reply, from 0. before is the quote
+// A fact whose quote code repaired: broken encoding (2026-12-02), or one wrong punctuation mark (withRightMark). index is its place in the reply, from 0. before is the quote
 // of the model and after is the repaired quote, each with its pieces joined. label is the repaired label of the model.
 // The UI shows them as information only.
 export type ExtractRepair = { index: number; before: string; after: string; label?: string };
@@ -79,6 +79,40 @@ function inPageOrder(item: ExtractedFact, found: ReturnType<typeof quoteMatcher>
   if (found(piecesOf(item))) return item;
   const [quote, ...quoteMore] = statementPieces(piecesOf(item).join(" "), lines()) ?? [];
   if (quote === undefined || !found([quote, ...quoteMore])) return item;
+  const { quoteMore: _old, ...rest } = item;
+  return { ...rest, quote, ...(quoteMore.length > 0 ? { quoteMore } : {}) };
+}
+
+// The marks that the model can swap when it copies a quote. A tick box, a currency sign, and a percent sign are not here,
+// because they carry an answer.
+const MARK = "[,;:.()'\"\u2018\u2019\u201C\u201D\u2013\u2014-]";
+const MARKS = new RegExp(MARK, "gu");
+
+// The piece in the words of the submission, when the model swapped one punctuation mark for another, such as "apprentices,
+// paid" for "apprentices) paid". A live run lost a fact so, and the default of the scheme stood. The rule is narrow on
+// purpose: another live run left out one digit of a sum insured, and no rule may accept that. So the piece has three words
+// or more, the mark is not beside a digit, all other characters are equal, and the text fits one place only.
+// null when no such place exists.
+function withRightMark(piece: string, submission: string): string | null {
+  const text = piece.replace(/\s+/gu, " ").trim();
+  if ((text.match(/[\p{L}\p{N}]+/gu) ?? []).length < 3) return null;
+  const exact = (part: string): string => part.replace(/[\\^$.*+?()[\]{}|]/gu, "\\$&").replace(/ /gu, "\\s+");
+  const places = new Map<number, string>();
+  for (const { index } of text.matchAll(MARKS)) {
+    const before = text.slice(0, index);
+    const after = text.slice(index + 1);
+    if (/\d\s*$/u.test(before) || /^\s*\d/u.test(after)) continue;
+    const near = new RegExp(`(?<![\\p{L}\\p{N}])${exact(before)}${MARK}${exact(after)}(?![\\p{L}\\p{N}])`, "gu");
+    for (const match of submission.matchAll(near)) places.set(match.index, match[0].replace(/\s+/gu, " ").trim());
+  }
+  return places.size === 1 ? [...places.values()][0]! : null;
+}
+
+// The fact with each piece that fails in the words of the submission (withRightMark). Null when a piece has no such words.
+function rightMarksFact(item: ExtractedFact, found: ReturnType<typeof quoteMatcher>, submission: string): ExtractedFact | null {
+  const pieces = piecesOf(item).map((piece) => (found(piece) ? piece : withRightMark(piece, submission)));
+  const [quote, ...quoteMore] = pieces.filter((piece) => piece !== null);
+  if (quote === undefined || quoteMore.length + 1 < pieces.length) return null;
   const { quoteMore: _old, ...rest } = item;
   return { ...rest, quote, ...(quoteMore.length > 0 ? { quoteMore } : {}) };
 }
@@ -128,8 +162,8 @@ export function factsFromExtraction(
     const given = inPageOrder(reply, found, () => (lines ??= readLines(submission)));
     let item = given;
     if (!found(piecesOf(given))) {
-      const repair = repairedFact(given);
-      if (repair === null || !found(piecesOf(repair))) {
+      const repair = [repairedFact(given), rightMarksFact(given, found, submission)].find((fact) => fact !== null && found(piecesOf(fact)));
+      if (!repair) {
         dropped.push({ index, reason: "quote-not-found", ...quoteOfPieces(piecesOf(given)), value: given.value, ...(given.label === undefined ? {} : { label: given.label }) });
         return;
       }

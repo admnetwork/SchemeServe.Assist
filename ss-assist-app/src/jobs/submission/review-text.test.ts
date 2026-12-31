@@ -180,7 +180,7 @@ describe("reviewText", () => {
     ];
     const { text } = split(reviewText(review, rows, new Map(), { calls }));
     expect(text).toContain(
-      ["- Extract: 3 facts from the model. 3 kept. 0 dropped at the quote check. 0 copies merged.", "- Dropped quotes: none.", "- Assist repaired the encoding of 3 texts in the model replies."].join("\n"),
+      ["- Extract: 3 facts from the model. 3 kept. 0 dropped at the quote check. 0 copies merged.", "- Dropped quotes: none.", "- Assist corrected wrong characters in 3 texts in the model replies."].join("\n"),
     );
     expect(
       text.endsWith(

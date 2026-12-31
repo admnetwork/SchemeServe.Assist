@@ -285,7 +285,7 @@ export function repairedTexts(calls: readonly MappingCall[]): number {
 export function repairedText(calls: readonly MappingCall[]): string | null {
   const count = repairedTexts(calls);
   if (count === 0) return null;
-  return `Assist repaired the encoding of ${count} ${count === 1 ? "text" : "texts"} in the model replies.`;
+  return `Assist corrected wrong characters in ${count} ${count === 1 ? "text" : "texts"} in the model replies.`;
 }
 
 // The reply of extract-facts, read strictly. Code checks each quote again, also each quote piece, and drops a fact whose
