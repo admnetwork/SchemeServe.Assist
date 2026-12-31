@@ -202,7 +202,7 @@ export function decidedCount(made: readonly Made[], rows: readonly Row[], pairs:
       const choice = choices.get(id);
       if (about === "pair") return chosen.has(id);
       // 0 is any insurer, and that is no choice.
-      return about === "build" ? choice?.isAccepted || choice?.isLeftOut : about === "level" ? choice?.level !== undefined : about === "amount" ? choice?.amounts !== undefined : about === "endorsement" ? choice?.endorsement !== undefined : Boolean(choice?.insurerId);
+      return about === "build" ? choice?.isAccepted || choice?.isLeftOut : about === "level" ? choice?.level !== undefined : about === "amount" ? choice?.amounts !== undefined : about === "measured-at" ? choice?.measuredAt !== undefined : about === "endorsement" ? choice?.endorsement !== undefined : Boolean(choice?.insurerId);
     });
   return made.filter(applies).length;
 }
