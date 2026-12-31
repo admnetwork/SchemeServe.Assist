@@ -1257,6 +1257,7 @@ The page calls do not see each other. When a later sentence of the specification
     - Only a specification with no heading has later sentences.
     - Code joins no questions with other options, and no question of the policy with a column. It joins questions with other words only when the page calls gave them one system name.
     - A question can be in a line for one text and in a line for nearly the same words. Each line is a choice of its own. Assist follows the two choices to the question that stays.
+    - Two choices about one question can leave two questions for its fact. These two then get a line of their own.
     - One section that builds a question two times stays as it is.
     - Code does not change a form name in the wording of an endorsement, such as "[VetYN_Value]". Only the specification or a person can write it there. The hand-over has a line with the identifier of the endorsement and the name to change.
     - Code finds no other request in very different words, such as "Who owns it?" for the name of the owner.
