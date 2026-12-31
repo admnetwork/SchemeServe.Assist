@@ -5,6 +5,7 @@ import { WorkingLine } from "../parts/WorkingLine";
 import { addValueOf } from "./AddLookupValue";
 import { AllQuestions, type QuestionJump } from "./AllQuestions";
 import { DecisionRow, type RefusedNav } from "./DecisionRow";
+import { DefaultsKept } from "./DefaultsKept";
 import { FactRow } from "./FactRow";
 import { showFactRow } from "./show-fact";
 import { ShowInSubmission } from "./ShowInSubmission";
@@ -12,7 +13,7 @@ import { QuotePlaces } from "./QuotePlaces";
 import { VisionMarks } from "./VisionMarks";
 import { refusedLinks, refusedRows, type FactGroup } from "../../jobs/submission/submission-status";
 import type { Ingest } from "../../jobs/submission/useIngest";
-import { changedAnswer, questionOf, questionsByName } from "../../jobs/submission/question-list";
+import { askedNames, changedAnswer, DEFAULTS_KEPT_TEXT, defaultsKept, isChecked, questionOf, questionsByName } from "../../jobs/submission/question-list";
 import type { ReviewRow } from "../../jobs/submission/submission-state";
 import { answeredLine, doneLineOf, groupCounts, isMarked, lastAnswered, lookupOf, openSummary, pickActions, reviewCopy, seedOf, unmarkedIds } from "../../jobs/submission/facts-review";
 
@@ -141,6 +142,7 @@ export function FactsReview({ ingest, jump, jumpTo }: { ingest: Ingest; jump: Qu
     mapped: useId(),
     ...FACT_GROUP_ID,
     unused: useId(),
+    defaults: useId(),
   };
   // Task 9ac: each new mapping mounts the groups again, so that the open or collapsed rule applies to the new review.
   const mappingNow = ingest.state.kind === "ready" ? (ingest.state.review?.mapping ?? null) : null;
@@ -187,6 +189,16 @@ export function FactsReview({ ingest, jump, jumpTo }: { ingest: Ingest; jump: Qu
   });
   const allQuestions = useRef<HTMLDivElement>(null);
   const inPlay = useMemo(() => questionsByName(ingest.questions), [ingest.questions]);
+  // The answers of an adjustment or a renewal start from the case, so the group shows for new business only.
+  const hasCase = ingest.state.kind === "ready" && ingest.state.loaded.adjust !== null;
+  const kept = useMemo(
+    () => (hasCase ? [] : defaultsKept(ingest.questions, askedNames(reviewRows.filter((item) => item.view.open).map(({ decision }) => decision)), ingest.labels)),
+    [hasCase, ingest.questions, reviewRows, ingest.labels],
+  );
+  // The mark of the person on the group. It changes no answer, so the check and the write stay as they are.
+  const [checkedDefaults, setCheckedDefaults] = useState<Readonly<Record<string, string>>>({});
+  const keptChecked = isChecked(kept, checkedDefaults);
+  const keptCount = kept.reduce((sum, page) => sum + page.items.length, 0);
   if (review === null) return null;
   const changeOf = (name: string) => (questionOf(inPlay, name) === undefined ? undefined : () => jumpTo(name));
   const lastRow = doneRows.find((item) => item.decision.key === last);
@@ -306,6 +318,15 @@ export function FactsReview({ ingest, jump, jumpTo }: { ingest: Ingest; jump: Qu
             {" "}
             <button type="button" className="review-summary__link" onClick={() => focusId(ids.notMapped)}>
               {`${counts.notMapped} with no question`}
+            </button>
+            .
+          </>
+        )}
+        {keptCount > 0 && (
+          <>
+            {" "}
+            <button type="button" className="review-summary__link" onClick={() => focusId(ids.defaults)}>
+              {DEFAULTS_KEPT_TEXT.count(keptCount, keptChecked)}
             </button>
             .
           </>
@@ -443,6 +464,20 @@ export function FactsReview({ ingest, jump, jumpTo }: { ingest: Ingest; jump: Qu
               </li>
             ))}
           </ul>
+        </ReviewGroup>
+      )}
+
+      {keptCount > 0 && (
+        <ReviewGroup key={groupKey("defaults")} id={ids.defaults} title={DEFAULTS_KEPT_TEXT.title} counts={DEFAULTS_KEPT_TEXT.counts(keptCount, keptChecked)} startOpen={false}>
+          <DefaultsKept
+            pages={kept}
+            onChange={jumpTo}
+            checked={keptChecked}
+            onCheck={(answers) => {
+              setCheckedDefaults(answers);
+              setAnnouncement(Object.keys(answers).length === 0 ? DEFAULTS_KEPT_TEXT.undone : DEFAULTS_KEPT_TEXT.accepted(keptCount));
+            }}
+          />
         </ReviewGroup>
       )}
 
