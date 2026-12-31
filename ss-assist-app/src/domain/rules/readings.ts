@@ -474,10 +474,32 @@ export const CONDITION_EMPTY_ANSWER: Reading = {
   id: "condition-empty-answer",
   topic: "A condition on an answer with no value",
   reading:
-    "A Get Answer condition on an answer that the case does not hold, or on an answer with no value, compares the answer as an empty text. A cell of a multi-row question that the case holds with no value also compares as an empty text. A cell that the case does not hold is left out (reading MULTI_ROW_READINGS). An empty answer is no number and no date, so the rule engine compares it as text. It is then less than each number and each date, also a number below 0. So <, <=, and <> are true, and >, >=, and = are false. With an empty test value, reading EMPTY_TEST_VALUE applies. An answer of spaces only is not an empty answer. An ordered operator between it and a number is not evaluated, because no source says how the engine reads the spaces. The rule does not cover a reference in a formula. Reading FORMULA_EMPTY_ANSWER covers it.",
+    "A Get Answer condition on an answer that the case does not hold, or on an answer with no value, compares the answer as an empty text. A cell of a multi-row question that the case holds with no value also compares as an empty text. A cell that the case does not hold is left out (reading MULTI_ROW_READINGS). An empty answer is no number and no date, so the rule engine compares it as text. It is then less than each number and each date, also a number below 0. So <, <=, and <> are true, and >, >=, and = are false. With an empty test value, reading EMPTY_TEST_VALUE applies. An answer of spaces only is not an empty answer. An ordered operator between it and another value is not evaluated, because no test confirms how the engine orders the spaces. The rule does not cover a reference in a formula. Reading FORMULA_EMPTY_ANSWER covers it.",
   basis: "source",
   source:
     "Nic decided this rule on 2026-12-31: Assist does as the rule engine does. This replaces the part of his decision of 2026-11-26 that did not evaluate an ordered operator between an empty answer and a number. Core can return an answer with a null value (CA/Models/Answer.cs:8-44). The package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, read as a decompiled copy on 2026-12-26: RuleCondition.EvaluateRawValue compares two values as numbers, then as dates, then as text. RuleCondition.EvaluateString reads no value as an empty text. Endorsement.GetTableChildValues leaves out a cell with no stored answer. No test on dev confirms it. docs/rule-engine.md.",
+};
+
+// Source: the package of the rule engine. See rule-test/operators.ts isFormulaText.
+export const CONDITION_TEST_VALUE: Reading = {
+  id: "condition-test-value",
+  topic: "A test value that is a formula",
+  reading:
+    "For =, <>, <, <=, >, and >=, a test value is a formula when it has a reference in [ ] with two or more characters. The rule engine works it out before it compares. Assist does not work it out, so the condition is not evaluated. The one exception is an empty answer with the limit of an age or a period: the limit is always a date, and the empty answer is less than it. A test value with no such reference is a plain text, also 50*2. The other operators read the test value as it is.",
+  basis: "source",
+  source:
+    "The package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, read as a decompiled copy on 2026-12-31: RuleCondition.Evaluate and AdmScript.GetResultFromFormula, which gives the text back when it finds no reference. docs/rule-engine.md.",
+};
+
+// Source: the package of the rule engine. See rule-test/dates.ts.
+export const CONDITION_DATES: Reading = {
+  id: "condition-dates",
+  topic: "Two dates in a condition",
+  reading:
+    "When the answer and the test value are dates with the year first, <, <=, >, >=, =, and <> compare them by day and time. A date with no time is the start of the day. For another form, such as 05/01/2026 or 5 Jan 2026, the settings of the server decide, so the condition is not evaluated. Two bands of numbers, such as 1-5 and 6-10, can read as dates too: they are different, and they have no order. When a date has an offset, the condition is not evaluated if the zone of the server can change the result. A date and a text that is no date compare as text. Two texts that are the same are equal.",
+  basis: "source",
+  source:
+    "The package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, read as a decompiled copy on 2026-12-31: RuleCondition.EvaluateRawValue and RuleCondition.EvaluateDateTime. The forms that .NET reads as dates: a run of DateTime.TryParse with three cultures on 2026-12-31. No test on dev confirms it. docs/rule-engine.md.",
 };
 
 // Assumption. See rule-test/conditions.ts parametersOf.
@@ -711,6 +733,8 @@ export const READINGS: readonly Reading[] = [
   ALWAYS_RUN,
   GET_ANSWER,
   CONDITION_EMPTY_ANSWER,
+  CONDITION_TEST_VALUE,
+  CONDITION_DATES,
   CONDITION_PARAMETERS,
   ROW_COLUMN_BY_NAME,
   COLUMN_INDEX,

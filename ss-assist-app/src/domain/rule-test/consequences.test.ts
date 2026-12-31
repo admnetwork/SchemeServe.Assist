@@ -93,6 +93,15 @@ function line(lines: readonly ConsequenceLine[], ruleId: number): ConsequenceLin
 }
 
 describe("consequencesOf", () => {
+  it("compares a date by time and does not decide a test value that is a formula, as the rule test does", () => {
+    const dated = (test: string) => rule(1, { conditions: [condition("Get Answer", { QuestionName: "Built" }, test)], actions: [action("Refer", { Reason: "Synthetic", AuthLevel: "1" })] });
+    const outcomeOf = (test: string) => {
+      const held = { ...read(), answers: [{ questionName: "Built", value: "2026-01-05T00:00:00" }] };
+      return consequencesOf([dated(test)], held, INPUTS).runs[0]!.result.trace[0]!.outcome.kind;
+    };
+    expect([outcomeOf("2026-01-05"), outcomeOf("05/01/2026"), outcomeOf("[Now].AddDays(-30)")]).toEqual(["fired", "not evaluated", "not evaluated"]);
+  });
+
   it("gives the referrals, declines, endorsements, documents, and emails of the rules at the target status, each with its rule", () => {
     const result = consequencesOf(rules(), read(), INPUTS);
     expect(result.lines.map((item) => [item.ruleId, item.kind])).toEqual([

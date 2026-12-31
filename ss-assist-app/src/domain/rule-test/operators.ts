@@ -4,7 +4,9 @@
 // The function never throws. A reason never holds a case value.
 import { asText, compareValues, type EmptySide, type FormulaValue } from "../formula/evaluate";
 import type { CompareOperator } from "../formula/parse";
+import { readDateLimit } from "../rules/date-limit";
 import type { ConditionOperator, RuleOperator } from "../rules/types";
+import { dateOrder } from "./dates";
 
 export type Comparison = { kind: "true" } | { kind: "false" } | { kind: "not evaluated"; reason: string };
 
@@ -260,6 +262,28 @@ function fromEvaluation(evaluation: ReturnType<typeof compareValues>): Compariso
   return notEvaluated("Assist could not compare the values.");
 }
 
+// Reading CONDITION_TEST_VALUE: the engine works out a test value that has a reference in [ ] of two or more characters. A text
+// with no such reference stays as it is, also 50*2.
+const REFERENCE = /\[[^\n][^\][]+\]/;
+export const isFormulaText = (testValue: string): boolean => REFERENCE.test(testValue);
+
+const FORMULA_REASON = "The test value is a formula. The rule engine works it out before it compares, and Assist does not work it out here.";
+
+const isSpaces = (value: string) => value !== "" && value.trim() === "";
+
+// What the six operators need beside compareValues, for two texts: a date by time, and no order for spaces.
+// Null when compareValues decides. Readings CONDITION_DATES and CONDITION_EMPTY_ANSWER.
+function compareTexts(op: CompareOperator, left: string, right: string): Comparison | null {
+  const isEquality = op === "=" || op === "<>";
+  if (!isEquality && left !== "" && right !== "" && isSpaces(left) !== isSpaces(right)) {
+    return notEvaluated(`One of the two values has only spaces, so the operator ${op} has no order that Assist knows.`);
+  }
+  const order = dateOrder(left, right);
+  if (order === null) return null;
+  if (typeof order === "object") return isEquality && order.isDifferent ? result(op === "<>") : notEvaluated(order.reason);
+  return fromEvaluation(compareValues(op, { kind: "number", value: order }, { kind: "number", value: 0 }));
+}
+
 // The result of one operator. left is the value of the condition, right is the test value.
 // emptySide is "either" only for an empty answer of the case. Reading CONDITION_EMPTY_ANSWER.
 export function compare(operator: ConditionOperator, left: FormulaValue, right: FormulaValue, emptySide: EmptySide = "right"): Comparison {
@@ -268,7 +292,15 @@ export function compare(operator: ConditionOperator, left: FormulaValue, right: 
     if (reason !== null || !operator.known) return notEvaluated(reason ?? "Assist does not know the operator.");
     const ordered = ORDERED[operator.name];
     // Reading EMPTY_TEST_VALUE: an empty test value, on the right, compares as text.
-    if (ordered) return fromEvaluation(compareValues(ordered, left, right, emptySide));
+    if (ordered) {
+      if (right.kind === "text" && isFormulaText(right.value)) {
+        // A limit of an age is always a date, and an empty answer is less than each date.
+        const isEmptyWithDate = emptySide === "either" && left.kind === "text" && left.value === "" && readDateLimit(right.value) !== null;
+        if (!isEmptyWithDate) return notEvaluated(FORMULA_REASON);
+      }
+      const texts = left.kind === "text" && right.kind === "text" ? compareTexts(ordered, left.value, right.value) : null;
+      return texts ?? fromEvaluation(compareValues(ordered, left, right, emptySide));
+    }
     switch (operator.name) {
       case "Contains":
       case "Not_Contains":

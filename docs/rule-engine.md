@@ -19,7 +19,7 @@ timestamp: 2026-12-26T00:00:00Z
 
 ## The source
 
-SchemeServe.Core has no source for the rule engine. The engine is in the package `admSchemeServeDBLib`. An agent read a decompiled copy of version `4.0.0-ci-2026-08-07.1` on 2026-12-26. The full version text ends with `-new-quote-endoints-2`.
+SchemeServe.Core has no source for the rule engine. The engine is in the package `admSchemeServeDBLib`. An agent read a decompiled copy of version `4.0.0-ci-2026-08-07.1` on 2026-12-26, and again on 2026-12-31. The full version text ends with `-new-quote-endoints-2`.
 
 - Core uses the build of 2026-11-02, which nobody read. The rule classes are the same in the builds of 2026-06-24, 2026-07-13, and 2026-08-07.
 - The stored procedures are not in the package. Nobody read them.
@@ -84,7 +84,8 @@ Core's quote API writes an answer for each column of each row (`QuoteApi/BLL/Cas
 | An empty answer is less than any number, because the engine compares them as text. For a row, this needs a stored answer. | `RuleCondition.EvaluateString` |
 | With two numbers, `Contains`, `Not_Contains`, and `Regular_Expression` compare texts with two decimals. So "25" does not contain "2", because "25.00" does not contain "2.00". | `RuleCondition.EvaluateDecimal` |
 | A text comparison ignores case. `Contained_In_List` does not. | `RuleCondition.EvaluateString` |
-| The engine works out the test value as a formula first. | `RuleCondition.Evaluate` |
+| The engine works out the test value first. The test value is a formula only when it has a reference in `[ ]` with two or more characters. With no reference, the test value stays a plain text, also `50*2`. | `RuleCondition.Evaluate`, `AdmScript.GetResultFromFormula` |
+| Before that, the engine changes some characters of the test value. A single quote becomes a double quote, and a long dash becomes a hyphen. So "O'Brien" is not equal to the answer "O'Brien". | `AdmScript` |
 | It does not do so for an empty test value, or for the operators about contents, lists, files, patterns, and sanctions. | `RuleCondition.Evaluate` |
 | Two dates compare by day and time. So a condition on a date question, or on a date column for each row, can test an age or a period. The test value is a formula, such as `[Policy.InceptionDate].AddYears(-18).AddDays(1).ToString("yyyy-MM-dd")`. "Greater_Than_Or_EqualTo" is then true for a person under 18, also when the stored date has a time. | `RuleCondition.Evaluate`, `RuleCondition.EvaluateDateTime` |
 | When one of the two values does not parse as a date, the engine compares them as text. It gives no error, so the result can be wrong with no sign. | `RuleCondition.EvaluateRawValue` |
@@ -132,10 +133,19 @@ It shows "not evaluated" when:
 - The table has answers and no count answer, and Assist did not read its columns.
 - The rule has no condition.
 
-A condition on an empty answer compares as the engine does, since 2026-12-31. The answer is less than each number and each date. The reading is `CONDITION_EMPTY_ANSWER`. The package shows no rule for an answer of spaces only. The rule test does not order such an answer with a number.
+A condition on an empty answer compares as the engine does, since 2026-12-31. The answer is less than each number and each date. The reading is `CONDITION_EMPTY_ANSWER`. The rule test does not order an answer of spaces only with another value.
+
+For the six operators that compare, the rule test also does this, since 2026-12-31:
+
+- **A test value that is a formula.** The rule test does not work it out, so it shows "not evaluated". The reading is `CONDITION_TEST_VALUE`.
+- **Two dates.** It compares two dates with the year first by day and time. For another form, such as 05/01/2026, it shows "not evaluated", because the server decides which number is the day. The reading is `CONDITION_DATES`.
+- **A band.** The engine can read a band such as 6-10 as a date of the current year. The rule test tells two different bands apart, and does not order them.
+- **An offset.** The engine moves a date with an offset to the time zone of the server. The rule test shows "not evaluated" when that zone can change the result.
 
 ### Where the rule test differs from the engine
 
+- **Quotes in a test value.** The engine changes a single quote to a double quote. The rule test compares the test value as it is.
+- **Number forms.** The engine also reads 1,000 as a number. The rule test reads it as a text.
 - **Two decimals.** The rule test compares the texts of two numbers as they are. The engine uses two decimals for `Contains`, `Not_Contains`, and `Regular_Expression`.
 - **Adjustments.** The engine can add up values across the case records of the term. The rule test reads one case record.
 - **Key column.** The engine takes the key column from the question set version of the case (`Endorsement.ParsedTemplate`). Assist takes it from the Published set. The two can differ after a publish.

@@ -9,8 +9,8 @@ import type { ArithmeticOperator, CompareOperator, FormulaNode, Reference } from
 export type FormulaValue =
   | { kind: "number"; value: number }
   | { kind: "text"; value: string }
-  // Milliseconds since 1970-01-01 UTC. Reading FORMULA_DATES.
-  | { kind: "date"; value: number }
+  // Milliseconds since 1970-01-01 UTC. Reading FORMULA_DATES. written is the text of the case, which the trace shows.
+  | { kind: "date"; value: number; written?: string }
   | { kind: "boolean"; value: boolean };
 
 export type Evaluation =
@@ -61,7 +61,7 @@ function asNumber(value: FormulaValue): number | undefined {
 // Reading FORMULA_DATES: year-month-day, with an optional time and an optional zone. A text with no zone is UTC.
 const DATE_FORM = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,7}))?)?(Z|[+-]\d{2}:\d{2})?)?$/;
 
-function parseDate(text: string): number | undefined {
+export function parseDate(text: string): number | undefined {
   const match = DATE_FORM.exec(text.trim());
   if (!match) return undefined;
   const [year, month, day, hour, minute, second] = match.slice(1, 7).map((part) => (part === undefined ? 0 : Number(part)));
@@ -131,7 +131,7 @@ function answerValue(fact: Fact<string | null>, what: string, missing: string, d
 
 function dateFromText(text: string, what: string): Evaluation {
   const time = parseDate(text);
-  return time === undefined ? notEvaluated(`The value of ${what} is not a date in the form year-month-day.`) : { kind: "date", value: time };
+  return time === undefined ? notEvaluated(`The value of ${what} is not a date in the form year-month-day.`) : { kind: "date", value: time, written: text };
 }
 
 function matrixNumber(fact: Fact<number | null>, what: string, field: MatrixField): Evaluation {
@@ -462,7 +462,7 @@ export function readValues(tree: FormulaNode, facts: Facts, answers: AgentAnswer
   });
 }
 
-// A formula value as text: a date as YYYY-MM-DD, true or false in lower case.
+// A formula value as text: a date as the case has it, or as YYYY-MM-DD with its time in UTC. True or false is in lower case.
 export function valueText(value: FormulaValue): string {
   switch (value.kind) {
     case "number":
@@ -470,7 +470,7 @@ export function valueText(value: FormulaValue): string {
     case "text":
       return value.value;
     case "date":
-      return new Date(value.value).toISOString().slice(0, 10);
+      return value.written ?? new Date(value.value).toISOString().replace("T00:00:00.000Z", "").replace(/T(\d{2}:\d{2}).*/, " $1 UTC");
     case "boolean":
       return value.value ? "true" : "false";
   }

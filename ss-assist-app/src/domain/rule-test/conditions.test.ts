@@ -152,8 +152,41 @@ describe("evaluateCondition: Get Answer", () => {
     }
   });
 
-  it("does not order an answer of spaces with a number, because no source says how the engine reads it", () => {
-    expectNotEvaluated(run(condition("Get Answer", "Less_Than", "5", { QuestionName: "SynthSpaces" }), { answers: { SynthSpaces: "  " } }), /cannot order/);
+  it.each(["5", "2026-01-01", "Bakery"])("does not order an answer of spaces with %s", (test) => {
+    const outcome = (operator: RuleOperator) => run(condition("Get Answer", operator, test, { QuestionName: "SynthSpaces" }), { answers: { SynthSpaces: "  " } });
+    for (const operator of ["Less_Than", "Less_Than_Or_Equal_To", "Greater_Than", "Greater_Than_Or_EqualTo"] as const) expectNotEvaluated(outcome(operator), /only spaces|cannot order/);
+    expect(outcome("Equal_To")).toEqual(FALSE);
+    expect(outcome("Not_Equal_To")).toEqual(TRUE);
+  });
+
+  // The rule engine works out a test value with a reference in [ ] before it compares (docs/rule-engine.md, "Values and comparisons").
+  describe("a test value that is a formula", () => {
+    const COMPARED = ["Equal_To", "Not_Equal_To", "Greater_Than", "Greater_Than_Or_EqualTo", "Less_Than", "Less_Than_Or_Equal_To"] as const;
+    const facts: FakeCase = { answers: { SynthA: "100", SynthB: "2026-01-05", X: "50", SynthEmpty: "", "SynthStock_Kind_Row#0": "100" }, rows: { SynthStock: [0] } };
+    const CASES: [string, string, string, Record<string, string>][] = [
+      ["a number answer", "Get Answer", "[X_Value]*2", { QuestionName: "SynthA" }],
+      ["a date answer", "Get Answer", "[Now].AddDays(-30)", { QuestionName: "SynthB" }],
+      ["an empty answer", "Get Answer", "[X_Value]*2", { QuestionName: "SynthEmpty" }],
+      ["a row", "Get Table Column (by name)", "[X_Value]*2", { QuestionName: "SynthStock", ColumnName: "Kind" }],
+      ["a row count", "Table Row Count", "[X_Value]", { QuestionName: "SynthStock" }],
+      ["a formula result", "Formula", "[X_Value]*2", { FormulaOne: "[SynthA_Value]*1" }],
+      ["a formula of true or false", "Formula", "[X_Value]=50", { FormulaOne: "[SynthA_Value]=100" }],
+    ];
+    it.each(CASES)("is not evaluated for %s, with each of the six operators", (_, type, test, parameters) => {
+      for (const operator of COMPARED) expectNotEvaluated(run(condition(type, operator, test, parameters), facts), /The test value is a formula/);
+    });
+
+    it.each(["50*2", "2026-01-05", "020 7946 0958", "POL-2026/118", "10-20", "-5", "Semi-detached", "Shop/Flat", "[X]", "[]"])("does not include %s, which the engine reads as a plain text", (test) => {
+      const answers = { answers: { SynthA: test } };
+      expect(run(condition("Get Answer", "Equal_To", test, { QuestionName: "SynthA" }), answers)).toEqual(TRUE);
+      expect(run(condition("Get Answer", "Not_Equal_To", test, { QuestionName: "SynthA" }), answers)).toEqual(FALSE);
+      expect(run(condition("Get Answer", "Equal_To", test, { QuestionName: "SynthA" }), { answers: { SynthA: "Bakery" } })).toEqual(FALSE);
+    });
+
+    it("stays a plain text for an operator about contents", () => {
+      expect(run(condition("Get Answer", "Regular_Expression", "^[A-Z]{2}[0-9]+$", { QuestionName: "SynthA" }), { answers: { SynthA: "AB12" } })).toEqual(TRUE);
+      expect(run(condition("Get Answer", "Contains", "[X_Value]", { QuestionName: "SynthA" }), facts)).toEqual(FALSE);
+    });
   });
 
   it("does not evaluate an age for an answer that has a value", () => {

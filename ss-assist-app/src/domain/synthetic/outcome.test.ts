@@ -48,6 +48,12 @@ describe("reachOutcome", () => {
     }
   });
 
+  it("does not say that an answer set reaches a rule with a test value that is a formula", async () => {
+    const result = await reach([schemeRule(1, [answerIs("ListedYN", "[ClaimsYN_Value]")], [DECLINE])], { kind: "decline" });
+    expect(result.state).not.toBe("reached");
+    expect(result.test.trace[0]!.outcome).toMatchObject({ kind: "not evaluated", reason: expect.stringMatching(/The test value is a formula/) });
+  });
+
   it("opens a hidden question that the rule reads", async () => {
     const result = await reach([CLAIMS], { kind: "rule", ruleId: 1 });
     expect(valueOf(result, "ClaimsYN")).toBe("Yes");
