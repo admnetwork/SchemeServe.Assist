@@ -1,6 +1,10 @@
 {
   "status": "A draft. No underwriter approved it. The reviewer of the code calculated the prices by hand from the text.",
-  "names": "The names of the questions and the covers are those of one run, so another build can need other names. otherNames has the name in another run, with the name here. moreAnswers has the answers to questions that only another run has. A build uses them only when it has the question.",
+  "names": "The names of the questions and the covers are those of one run, so another build can need other names. otherNames has the name of a question in another run, with the name here, and otherCovers has it for a cover. moreAnswers has the answers to questions that only another run has. A build uses them only when it has the question.",
+  "otherCovers": {
+    "Goods in transit (own vehicles)": "Goods in transit in the firm's own vehicles",
+    "Goods in transit (carrier or post)": "Goods in transit by carrier or post"
+  },
   "otherNames": {
     "WagesWarehouseStaffDrivers": "WagesWarehouseDrivers",
     "WagesFittingInstallingAway": "WagesFittingAwayFromPremises",

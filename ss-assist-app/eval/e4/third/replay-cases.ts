@@ -16,8 +16,9 @@ import type { QuestionSet } from "../../../src/domain/question-set/types";
 // covers: the hand price of each cover. A cover of the rating counts for the first name that its own name starts with.
 type HandCase = PriceCase & { name: string; covers: Record<string, string> };
 type SavedReply = { request: { inputs: { messages: { role: string; content: string }[] } }; reply: { sse: string } };
+// otherCovers: the name of a cover in another run, with the name in the hand prices.
 // otherNames: the name of a question in another run, with the name in the cases. moreAnswers: the answers to questions that only another run has.
-type HandKey = { status: string; cases: HandCase[]; otherNames?: Record<string, string>; moreAnswers?: Record<string, string> };
+type HandKey = { status: string; cases: HandCase[]; otherCovers?: Record<string, string>; otherNames?: Record<string, string>; moreAnswers?: Record<string, string> };
 export type ReplayInput = { spec: string; posts: { path: string; body: unknown }[]; replies: SavedReply[]; key: HandKey };
 
 const pence = (amount: string) => Math.round(Number(amount) * 100);
@@ -94,7 +95,7 @@ export function replayText({ spec: text, posts, replies, key }: ReplayInput): st
     lines.push("", `CASE ${name}${found.ok ? "" : `: ${found.reason}`}`, `${"Cover".padEnd(46)}${"Hand".padStart(11)}${"Rating".padStart(11)}${"Difference".padStart(12)}`);
     const own = new Map<string, number>();
     for (const [cover, amount] of Object.entries(found.ok ? found.price.covers : {})) {
-      const place = Object.keys(covers).filter((one) => cover === one || cover.startsWith(one)).sort((a, b) => b.length - a.length)[0] ?? cover;
+      const place = key.otherCovers?.[cover] ?? Object.keys(covers).filter((one) => cover === one || cover.startsWith(one)).sort((a, b) => b.length - a.length)[0] ?? cover;
       own.set(place, (own.get(place) ?? 0) + pence(amount));
     }
     const row = (label: string, hand: number, rating: number | undefined) => `${label.padEnd(46)}${pounds(hand).padStart(11)}${(rating === undefined ? "none" : pounds(rating)).padStart(11)}${(hand === (rating ?? 0) ? "" : pounds((rating ?? 0) - hand)).padStart(12)}`;
