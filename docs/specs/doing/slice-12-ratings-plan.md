@@ -619,7 +619,10 @@ Status: the editor is built (2026-12-31), but no screen shows it yet. It takes t
 Status (2026-12-31): the domain part works in the tests. `ratingsPart` in `hand-over-ratings.ts` gives the rating to `withParts`. The join of slice 18 must call it, and must show the editor and the choice "Import with no ratings". Until then, no screen gives a rating to a built bundle.
 The proof is `import-steps-built-ratings.test.ts`, with a fake Core. The posted rating has the target ids. The calculator gives the prices of the screen for it. Nobody posted a built rating to SchemeServe.
 In the import proposal, the person can take the rating as a file. The files are then in the result of the import, after Publish.
-Not built: the choice between two insurers. A built bundle has First Premium only, so it gives no file for an adjustment or a renewal before Task 26.
+A value of 0, a very high or very low value, and a cover with no price block the hand over until the person answers. Two calculations that do not agree block it too.
+A run after a post with no clear answer reads the live ratings of the scheme first. It takes the live rating with the same content, and it does not post again. When Assist cannot read them, the file says that the person must check SchemeServe first.
+The proposal and the result say when the scheme is published with no rating.
+Not built: the choice between two insurers. The proposal names each insurer with no rating. A built bundle has First Premium only, so it gives no file for an adjustment or a renewal before Task 26.
 
 ### Checkpoint: The first price
 - [ ] Nic builds the test specification and imports it on dev with one insurer.

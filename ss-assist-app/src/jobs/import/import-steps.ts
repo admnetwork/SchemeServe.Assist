@@ -24,7 +24,7 @@ import type { CreateResult, SaveIssue } from "../../client/write-issues";
 import { joinLookupParts } from "../../domain/bundle/batch";
 import { IMPORT_OPERATION, PLAN_TEXT, planUnitKey, type ImportPlan, type ImportStep } from "../../domain/bundle/import-plan";
 import { isSchemeField, isSchemeSetting } from "../../domain/bundle/scheme-record";
-import { ratingRoute } from "../../domain/bundle/rating-plan";
+import { isFirstPremium, ratingRoute } from "../../domain/bundle/rating-plan";
 import { TARGET_TEXT, withExistingTarget } from "../../domain/bundle/target-scheme";
 import { runEndorsementUpdates } from "./endorsement-update-step";
 import { runAddPages, runAddPagesPublish, type AddPagesRun } from "./add-pages-step";
@@ -50,7 +50,7 @@ import { leftOutSettingNote } from "../../domain/bundle/settings-access";
 import type { ReadBackRow, StepState } from "../../domain/proposal";
 import type { StepFn, StepOutcome } from "../useConfirm";
 import { failureText, notSent } from "../step-failure";
-import { RATING_FILES_TEXT, ratingFilesOf, ratingsAtRun, type RatingFiles, type RatingFilesInput, type RatingResults } from "./rating-files-step";
+import { RATING_FILES_TEXT, ratingFilesOf, ratingsAtRun, settleRatingFiles, type RatingFiles, type RatingFilesInput, type RatingResults } from "./rating-files-step";
 import { RATING_POST_TEXT, runRatingPosts } from "./rating-post-step";
 
 // The import steps for insurers, the scheme, lookups, and endorsements, slice 7 Task 10, and for templates, Task 14.
@@ -1617,7 +1617,10 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     if (posts.stopped) return { state: posts.state, message: posts.lines.join("\n"), ...check };
     const built = ratingFilesOf({ ...filesInput, posted: posts.posted });
     progress(step, list.length, list.length);
-    if (built.files) input.onRatingFiles?.(built.files);
+    // Assist did not read the live ratings of the scheme of an earlier run, and a post of that run can have no clear answer.
+    const unread = plan.later && !plan.later.existing ? (plan.ratings ?? []).filter(({ recordType, target }) => isFirstPremium(recordType) && target.state === "unread") : [];
+    const files = settleRatingFiles(built.files, { accepted: new Set(), unsure: new Set(unread.map(({ key }) => key)) });
+    if (files) input.onRatingFiles?.(files);
     const state = posts.state === "done" ? built.outcome.state : posts.state;
     // Task 10d: a step with ratings that moves none, by a post or a file, fails.
     const moved = posts.posted.size > 0 || built.files !== undefined || list.length === 0;

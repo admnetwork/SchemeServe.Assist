@@ -10,7 +10,7 @@ import type { NotBuilt, RatingItem, RatingSpec } from "./items";
 import { prepareSet, type PreparedSet } from "./prepare-set";
 import { priceState } from "./price-state";
 import { priceRating } from "./price";
-import { HIGH_VALUE, RATING_SETTINGS, type CoverChoice, type RatingSettings } from "./settings";
+import { HIGH_VALUE, LOW_VALUE, RATING_SETTINGS, type CoverChoice, type RatingSettings } from "./settings";
 
 // What the editor shows of a rating, slice 12 Part B Task 20: the items with the changes in them, the checks, the open
 // decisions, and the example prices before and after. It is pure code, so each design of the UI can use it.
@@ -26,7 +26,7 @@ export type PriceView =
   // The calculator does not know the form, a check fails, or the two calculations do not agree.
   | { kind: "unknown"; text: string; reasons: string[] };
 export const NO_PRICE_TEXT = "Assist has no price for this.";
-const NOT_EQUAL = "The two calculations of Assist do not agree.";
+export const NOT_EQUAL = "The two calculations of Assist do not agree.";
 
 // change: the new total less the old one, in pounds. null: one of the two has no price.
 export type ExampleView = ExampleCase & { before: PriceView; now: PriceView; change: string | null };
@@ -122,8 +122,25 @@ export function totalChange(before: PriceView, now: PriceView): string | null {
 }
 
 const HIGH_TEXT: Record<RatingItem["basis"], string> = { "per-1000": "a rate for each £1,000", percent: "a percentage of the sum insured", fixed: "a premium in pounds", loading: "a loading or a discount", minimum: "a minimum in pounds", fee: "a fee in pounds", commission: "a commission", tax: "a tax" };
-const highValues = ({ items }: RatingSpec): OpenDecision[] =>
-  items.flatMap(({ id, basis, cells }) => cells.flatMap((cell) => (cell.state === "built" && Number(cell.value) > HIGH_VALUE[basis] ? [{ item: id, label: cell.label, reason: `${cell.value} is very high for ${HIGH_TEXT[basis]}. Say if it is correct.` }] : [])));
+const LOW_TEXT = (basis: RatingItem["basis"]) => (basis === "per-1000" || basis === "percent" ? "A sum insured of £1,000,000 gives no premium." : "It is less than one penny.");
+// The size of a value can be a slip, and no default is safe for it. A value of 0 has its own question (row-checks.ts).
+const strangeValues = ({ items }: RatingSpec): OpenDecision[] =>
+  items.flatMap(({ id, basis, cells }) =>
+    cells.flatMap((cell): OpenDecision[] => {
+      if (cell.state !== "built") return [];
+      const value = Number(cell.value);
+      const ask = (reason: string): OpenDecision[] => [{ item: id, label: cell.label, reason: `${cell.value} is ${reason} Say if it is correct.`, blocks: true }];
+      if (value > HIGH_VALUE[basis]) return ask(`very high for ${HIGH_TEXT[basis]}.`);
+      return value > 0 && value < LOW_VALUE[basis] ? ask(`very low for ${HIGH_TEXT[basis]}. ${LOW_TEXT(basis)}`) : [];
+    }),
+  );
+
+const NO_PRICE_COVERS = "Covers with no price";
+function coversWithNoPrice({ noPrice = [], items }: RatingSpec): OpenDecision[] {
+  if (noPrice.length === 0 || items.length === 0) return [];
+  const names = new Intl.ListFormat("en-GB").format(noPrice);
+  return [{ item: NO_PRICE_COVERS, label: NO_PRICE_COVERS, reason: `These covers have no price in the rating: ${names}. A case with one of them gets a price that leaves them out.`, does: "Import without their prices", blocks: true }];
+}
 
 function openQuestions(spec: RatingSpec, set: QuestionSet, edits: readonly RatingEdit[]): Pick<RatingReview, "open" | "agreed"> {
   const cells = spec.items.flatMap((item) =>
@@ -131,7 +148,7 @@ function openQuestions(spec: RatingSpec, set: QuestionSet, edits: readonly Ratin
   );
   const agreementOf = ({ item, label, reason }: OpenDecision) => edits.find((edit) => edit.kind === "agree" && edit.item === item && edit.reason === reason && (edit.label ?? label) === label);
   const isCell = (one: OpenDecision) => cells.some(({ item, label, reason }) => item === one.item && label === one.label && reason === one.reason);
-  const asked = [...checkItems(spec, set).decisions.filter((one) => !isCell(one)), ...highValues(spec)];
+  const asked = [...checkItems(spec, set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...coversWithNoPrice(spec)];
   const checks = asked.filter((one) => agreementOf(one) === undefined).map((one): OpenQuestion => ({ ...one, kind: "check" }));
   const order = { ipt: 0, cell: 1, check: 2 } as const;
   return {

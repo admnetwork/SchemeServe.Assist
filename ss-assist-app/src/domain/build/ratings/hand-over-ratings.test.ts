@@ -10,11 +10,12 @@ import { builtBundle, builtContent } from "../built-bundle";
 import { withParts, type AddPart } from "../built-parts";
 import { handOver } from "../hand-over";
 import type { SpecUnit } from "../rules/units";
-import { changeBand, changeResult, leaveOut, type RatingEdit } from "./edits";
+import { agree, changeBand, changeResult, leaveOut, type RatingEdit } from "./edits";
 import { RATINGS_HAND_OVER_TEXT as TEXT, ratingsPart } from "./hand-over-ratings";
 import { FIRST_GROUP_ID, SOURCE_INSURER_ID } from "./prepare-set";
 import type { RateUnitState } from "./read";
-import { reviewRating, withTax } from "./review";
+import { exampleCases } from "./example-cases";
+import { NOT_EQUAL, reviewRating, withTax } from "./review";
 import { RATING_SETTINGS, type RatingSettings } from "./settings";
 
 // The rating as a part of a built bundle (slice 12 Part B Task 21), with the made-up kennel specification.
@@ -93,7 +94,48 @@ describe("What blocks", () => {
   });
 });
 
+describe("What the person must answer before the import", () => {
+  const brick = (value: string) => changeResult(READ, RESCUE(), "kennel-buildings", 0, { state: "built", value });
+
+  it.each([
+    ["0", "The number for Brick is 0. Say if this is correct."],
+    ["120", "120 is very high for a rate for each £1,000. Say if it is correct."],
+    ["99999999999999999999", "99999999999999999999 is very high for a rate for each £1,000. Say if it is correct."],
+    ["0.0000000000001", "0.0000000000001 is very low for a rate for each £1,000. A sum insured of £1,000,000 gives no premium. Say if it is correct."],
+  ])("asks about a rate of %s, and takes the answer", (value, reason) => {
+    const { reasons, notes } = added({ edits: brick(value) }).added;
+    expect(reasons).toEqual([TEXT.answer("Kennel buildings, Brick", reason)]);
+    expect(notes.join(" ")).not.toContain(reason);
+    expect(added({ edits: agree(brick(value), "kennel-buildings", reason, "Brick") }).added.reasons).toEqual([]);
+  });
+
+  it("asks one time about the covers with no price", () => {
+    const read = { ...READ, noPrice: ["Liability", "Terrorism"] };
+    const reason = "These covers have no price in the rating: Liability and Terrorism. A case with one of them gets a price that leaves them out.";
+    expect(added({ read }).added.reasons).toEqual([TEXT.answer("Covers with no price", reason)]);
+    expect(added({ read, edits: agree(RESCUE(), "Covers with no price", reason, "Covers with no price") }).added.reasons).toEqual([]);
+  });
+
+  it("does not go on when the two calculations do not agree", () => {
+    const settings = RATING_SETTINGS;
+    const review = reviewRating({ read: READ, set: SET, edits: RESCUE(), settings, cases: exampleCases(READ, SET) });
+    const partWith = (examples: typeof review.examples) => withParts(BUILD, { ratings: ratingsPart({ review: { ...review, examples }, settings, units: [] }) }).added.reasons;
+    expect(partWith(review.examples)).toEqual([]);
+    const [first, ...rest] = review.examples;
+    expect(partWith([{ ...first!, now: { kind: "unknown", text: "", reasons: [NOT_EQUAL] } }, ...rest])).toEqual([TEXT.notEqual([first!.label])]);
+  });
+});
+
 describe("What the notes say", () => {
+  it("say that a specification names fees beside IPT, and which IPT the example prices use", () => {
+    const read = structuredClone(READ);
+    read.items.find(({ basis }) => basis === "tax")!.source.text = "| IPT | Apply to taxable premium and taxable fees |";
+    const { notes } = added({ read }).added;
+    expect(notes).toContain(TEXT.iptFees("IPT | Apply to taxable premium and taxable fees"));
+    expect(TEXT.noIpt).toMatch(/example prices use 12%.*sets no IPT/);
+    expect(added().added.notes.join(" ")).not.toContain("taxable fees");
+  });
+
   it("name each default in use, and each value that the person changed with the value of the specification", () => {
     const edits = changeResult(READ, RESCUE(), "kennel-buildings", 0, { state: "built", value: "1.30" });
     const { notes } = added({ edits }).added;

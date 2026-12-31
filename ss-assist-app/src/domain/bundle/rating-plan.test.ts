@@ -141,6 +141,7 @@ describe("ratingTargets", () => {
     expect(ratingTargets({ existing: { ...scheme, ratings: { ok: false, reason: "The read failed." } } }).targetRatings).toEqual({ unread: "The read failed." });
     expect(ratingTargets({ existing: undefined }).targetRatings).toEqual({ unread: RATING_PLAN_TEXT.ratingsNotRead });
     expect(ratingTargets({ later: [10005] }).targetRatings).toEqual({ unread: RATING_PLAN_TEXT.ratingsNotRead });
+    expect(ratingTargets({ later: [10005], ratings: { live: [] } }).targetRatings).toEqual({ live: [] });
   });
 
   it("gives no live rating for a new scheme", () => {

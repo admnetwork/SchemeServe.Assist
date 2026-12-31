@@ -27,7 +27,7 @@ function namedOptions(row: string | undefined, options: readonly string[]): { na
 
 const textOf = (cell: Cell, item: RatingItem) => cell.source ?? item.source.text;
 
-type Found = { faults: string[]; asked: { label: string; reason: string; does?: string }[] };
+type Found = { faults: string[]; asked: { label: string; reason: string; does?: string; blocks?: true }[] };
 
 const zeroText = ({ label }: Cell) => `The number for ${label} is 0. Say if this is correct.`;
 
@@ -37,7 +37,7 @@ function numberWords(item: RatingItem, cell: Extract<Cell, { state: "built" }>):
   const text = textOf(cell, item);
   const found: Found = { faults: [], asked: [] };
   const ask = (reason: string) => void found.asked.push({ label: cell.label, reason });
-  if (value === 0) ask(zeroText(cell));
+  if (value === 0) found.asked.push({ label: cell.label, reason: zeroText(cell), blocks: true });
   if (!numbersIn(text).has(value)) return found;
   if (item.basis === "loading") {
     if (isCommission(text)) return { faults: [`The text gives ${cell.value} as a commission, and the basis of the item is loading.`], asked: [] };
@@ -113,7 +113,7 @@ export function rowChecks(item: RatingItem, questions: readonly RatedQuestion[])
   for (const cell of item.cells) {
     if (cell.state !== "built" && cell.state !== "refer") continue;
     if (cell.edited) {
-      if (cell.state === "built" && Number(cell.value) === 0) found.asked.push({ label: cell.label, reason: zeroText(cell) });
+      if (cell.state === "built" && Number(cell.value) === 0) found.asked.push({ label: cell.label, reason: zeroText(cell), blocks: true });
       continue;
     }
     add(rowAnswers(item, cell, questions, factor));

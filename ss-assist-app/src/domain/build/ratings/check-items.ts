@@ -36,7 +36,8 @@ export type FaultKind =
 // item: the id of the rating item, or the name of the cover.
 export type ItemFault = { item: string; kind: FaultKind; message: string };
 // does: what the rating does when the person agrees, as the words of a button. Undefined: the rating uses the value.
-export type OpenDecision = { item: string; label: string; reason: string; does?: string };
+// blocks: the rating has no safe default, so the import waits for the answer.
+export type OpenDecision = { item: string; label: string; reason: string; does?: string; blocks?: true };
 export type ItemCheck = { faults: ItemFault[]; decisions: OpenDecision[] };
 
 type Questions = ReadonlyMap<string, RatedQuestion>;
@@ -194,11 +195,18 @@ function itemCheck(item: RatingItem, all: readonly Cover[], table: string | unde
 // cover that the client wants, so the question that chooses the cover needs no test.
 function hiddenQuestions({ items, covers }: RatingSpec, set: QuestionSet): OpenDecision[] {
   const conditions = shownWhen(set);
+  const questions = ratedQuestions(set);
+  // The question, its table, and its page can each have a condition.
+  const holdersOf = (question: string): string[] => {
+    const own = questions.get(question)?.table ?? question;
+    return [question, own, ...set.questionPages.filter((page) => page.questions.some(({ formName }) => formName === own)).flatMap(({ questionPageId }) => questionPageId ?? [])];
+  };
   return items.flatMap(({ id, label, target, factors }) => {
     const tested = new Set(factors.map(({ question }) => question));
     const chosen = target.kind === "cover" ? covers.find(({ name }) => name === target.cover)?.selectedBy?.question : undefined;
     return factors.flatMap(({ question }) => {
-      const gates = [...new Set(conditions.filter(({ name }) => name === question).flatMap(({ anyOf }) => anyOf.flat().map((one) => one.question)))];
+      const holders = holdersOf(question);
+      const gates = [...new Set(conditions.filter(({ name }) => holders.includes(name)).flatMap(({ anyOf }) => anyOf.flat().map((one) => one.question)))];
       if (gates.length === 0 || gates.some((gate) => tested.has(gate) || gate === chosen)) return [];
       const names = new Intl.ListFormat("en-GB", { type: "disjunction" }).format(gates);
       return [{ item: id, label, reason: `${question} shows only for some answers of ${names}, and ${label} does not test ${names}. A hidden question can be empty or keep an old answer.`, does: "Use the answer as it is" }];

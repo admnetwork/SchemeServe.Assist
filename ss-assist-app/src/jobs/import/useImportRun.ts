@@ -17,6 +17,8 @@ import { WRITE_PAUSE_MS } from "../write-pause";
 import { importResultMarkdown } from "./import-result";
 import { importRuns, readSchemeInsurers, type ImportProgress, type MissingItem } from "./import-steps";
 import { runSteps, type RatingSplit, type RunStep, type StepCount } from "./run-progress";
+import type { RatingPlanInput } from "../../domain/bundle/rating-plan";
+import { readLiveRatings } from "./target-read";
 import { mergeRatingFiles, settleRatingFiles, type RatingFiles, type RatingResults } from "./rating-files-step";
 import { browserLocks, withRunLock, type LockManagerLike } from "../run-lock";
 
@@ -72,7 +74,7 @@ export type MapFileNote = { ok: boolean; text: string };
 export const MAP_FILE_MAX_BYTES = 5 * 1024 * 1024;
 
 // The read of the insurers of the scheme of a later batch (review R3).
-export type LaterRead = { status: "reading"; schemeId: number } | { status: "ready"; schemeId: number; insurers: number[] } | { status: "failed"; schemeId: number; reason: string; gone?: boolean };
+export type LaterRead = { status: "reading"; schemeId: number } | { status: "ready"; schemeId: number; insurers: number[]; ratings?: RatingPlanInput["targetRatings"] } | { status: "failed"; schemeId: number; reason: string; gone?: boolean };
 
 export const MAP_FILE_TEXT = {
   tooLarge: "This file is larger than 5 MB, so it is not an import map of Assist. Assist did not read it.",
@@ -203,14 +205,18 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     [storage],
   );
 
-  // Read the insurers of the scheme of the map, for the proposal of a later batch (review R3). A read only.
+  // Read the insurers of the scheme of the map, for the proposal of a later batch (review R3), and its live ratings when the bundle
+  // has ratings: an earlier post can have no clear answer. A read only.
   const readLater = useCallback(
-    async (schemeId: number): Promise<void> => {
+    async (schemeId: number, withRatings = false): Promise<void> => {
       setLater({ status: "reading", schemeId });
-      const read = await readSchemeInsurers(queue.reads({ isCurrent: () => true }), schemeId);
-      setLater(read.ok ? { status: "ready", schemeId, insurers: read.ids } : { status: "failed", schemeId, reason: read.reason, gone: read.gone });
+      const reads = queue.reads({ isCurrent: () => true });
+      const read = await readSchemeInsurers(reads, schemeId);
+      const live = read.ok && withRatings ? await readLiveRatings(reads, schemeId, session.identity.accountId, new Map()) : undefined;
+      const ratings = live && (live.ok ? { live: live.list } : { unread: live.reason });
+      setLater(read.ok ? { status: "ready", schemeId, insurers: read.ids, ...(ratings ? { ratings } : {}) } : { status: "failed", schemeId, reason: read.reason, gone: read.gone });
     },
-    [queue],
+    [queue, session],
   );
 
   // Load the downloaded import map of an earlier session (Task 12). The map must be of this bundle and environment. Its

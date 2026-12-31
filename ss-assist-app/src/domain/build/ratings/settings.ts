@@ -27,6 +27,10 @@ export type RatingSettings = {
 // agree with it, because SchemeServe takes each number.
 export const HIGH_VALUE: Record<Basis, number> = { "per-1000": 100, percent: 10, fixed: 100_000, loading: 100, minimum: 10_000, fee: 1_000, commission: 50, tax: 30 };
 
+// Below this number, the editor asks too. A sum insured of £1,000,000 then gives no premium, or the amount is less than one penny. A
+// percentage of a price has no such limit.
+export const LOW_VALUE: Record<Basis, number> = { "per-1000": 0.000005, percent: 0.0000005, fixed: 0.01, loading: 0, minimum: 0.01, fee: 0.01, commission: 0, tax: 0 };
+
 export const RATING_SETTINGS: RatingSettings = {
   loadingCovers: "all",
   theftExposedCovers: ["Contents"],

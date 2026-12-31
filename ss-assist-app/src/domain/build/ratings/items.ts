@@ -55,6 +55,8 @@ export type RatingItem = {
 
 // What the specification asks and the rating does not have, such as a cover with no rate, or a loading with a fault. source is its text.
 // item: the id of an item that the person left out.
-export type NotBuilt = { label: string; reason: string; source?: string; item?: string };
-// Each price names what notBuilt has.
-export type RatingSpec = { covers: Cover[]; items: RatingItem[]; notBuilt?: NotBuilt[] };
+// isOtherType: only an adjustment or a renewal uses it, so the price of a new policy does not miss it.
+export type NotBuilt = { label: string; reason: string; source?: string; item?: string; isOtherType?: true };
+// Each price names what notBuilt has, apart from the parts of another type.
+// noPrice: the covers of the specification that the rating has no price for.
+export type RatingSpec = { covers: Cover[]; items: RatingItem[]; notBuilt?: NotBuilt[]; noPrice?: string[] };
