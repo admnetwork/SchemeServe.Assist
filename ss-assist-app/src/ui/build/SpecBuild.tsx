@@ -224,7 +224,7 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
     suggestions: openSuggestPoints(spec, notRead),
     rules: ruled.withoutRules ? 0 : openRules(ruled.review),
     rates: ratings.withoutRatings ? 0 : openRates(ratings, state?.notes ?? []),
-    documents: documentsOpen.decisions.length + documentsOpen.texts.length + openDocumentItems(documents.review.items, documents.base.items),
+    documents: documentsOpen.decisions.length + documentsOpen.texts.length + openDocumentItems(documents.review, documents.base.items),
   };
   const openPoints = openPointsOf(spec, { reasons: reasonCount ?? 0, missing: lists.missing.sections, pages: lists.pages, checks: lists.checks.total, facts });
   const outcome = useMemo((): SpecOutcome | undefined => (reasonCount === undefined ? undefined : { canGo, reasons: reasonCount, notCovered: lists.count, openPoints }), [canGo, reasonCount, lists.count, openPoints]);

@@ -6,8 +6,28 @@ import { buildJobs } from "../../../test/build-hand-over";
 import { deferred, type FakeFetch } from "../../../test/fake-fetch";
 import { importWithNoRules } from "../../../test/no-rules";
 import { SPEC, addPage, addQuestion, modelFailure, planReply, sectionReply, specAct, questionsReply, startsReply, REPLIES, type ActBody } from "../../../test/spec-build";
-import { q, rows } from "../../../test/spec-kennel";
+import { checklistOf, kennel as kennelBuild, q, rows } from "../../../test/spec-kennel";
 import { buildIds } from "../../domain/build/built-bundle";
+import type { RequestedItem, RequestReason } from "../../domain/build/documents/requested";
+import type { DocumentsReview } from "../../domain/build/documents/review";
+import type { EditPlace } from "../../domain/build/ratings/edits";
+import type { RateUnitState } from "../../domain/build/ratings/read";
+import type { RatingReview } from "../../domain/build/ratings/review";
+import type { MatchedUnit } from "../../domain/build/rules/match";
+import type { NoPriceView } from "../../domain/build/rules/no-price-rules";
+import type { ReferCellView } from "../../domain/build/rules/refer-cells";
+import type { Review } from "../../domain/build/rules/review";
+import type { TwiceGroup } from "../../domain/build/spec-asked-twice";
+import type { JoinRecord, SectionFailure, SectionState } from "../../domain/build/spec-build";
+import type { TextRead } from "../../domain/build/spec-checklist";
+import type { Fault, SectionComparison } from "../../domain/build/spec-compare";
+import type { ConditionRecord } from "../../domain/build/spec-conditions";
+import { startCorrections, type CorrectionState } from "../../domain/build/spec-correct-loop";
+import type { Division } from "../../domain/build/spec-divide";
+import type { PartsNotChecked } from "../../domain/build/spec-not-checked";
+import type { SpecResult, SpecReview } from "../../domain/build/spec-result";
+import type { SuggestFailure, SuggestState } from "../../domain/build/spec-suggest";
+import { specChecks } from "../../jobs/build/spec-checks";
 import type { MissingPart } from "../../jobs/build/spec-not-covered";
 import { buildState, openPointsOf, toneOf as toneOfState, type BuildState, type OpenFacts } from "../../jobs/build/spec-outcome";
 import type { PageView } from "../../jobs/build/spec-page-list";
@@ -91,6 +111,18 @@ async function stopInSecondCall() {
   leaveOutTexts();
 }
 
+// The second call of the section about the owner fails, so its first result stays.
+async function failSecondCall() {
+  let calls = 0;
+  const replies = ["K1 | Kennel name | Text | Yes | ", "K2 | Vet name | Text | Yes | "].map((row, index) => `${index + 1}. ${index === 0 ? "Kennel" : "Vet"}\n${rows(row)}`);
+  const kennelOne = () => { calls += 1; return calls === 1 ? sectionReply({ operations: [addQuestion("Page1", "KennelName", { text: "Kennel name", required: true })], notBuilt: null, needs: ["section-2"] }) : modelFailure(3046); };
+  await start(specAct({ plan: () => planReply({ pages: [{ title: "Client Details", sectionIds: ["section-1", "section-2"] }], notUsed: [], needs: { "section-1": [], "section-2": [] } }), section: (body) => (body.section.title.includes("Kennel") ? kennelOne() : sectionReply({ operations: [addQuestion("Page1", "VetName", { text: "Vet name", required: true })], notBuilt: null })) }), replies.join(""));
+  importWithNoRules();
+  await ended();
+  expect(calls).toBeGreaterThan(1);
+  leaveOutTexts();
+}
+
 type Case = { name: string; run: () => Promise<void>; tone: Tone; title: RegExp; act: RegExp; points: number };
 const CASES: Case[] = [
   { name: "running", run: async () => { await start(specAct({ plan: onOnePage, section: (body) => (body.section.title.includes("Fence") ? never() : own(body)) }), TWO); await waitFor(() => expect(pillOf("Client Details").textContent).toBe("In progress")); }, tone: "working", title: /: building 2 of 2$|: building, 1 of 2 complete$/, act: /building/, points: 4 },
@@ -105,6 +137,7 @@ const CASES: Case[] = [
   { name: "all complete", run: async () => { await start(specAct({ plan: kennelPlan, section: wholeKennel }), KENNEL); importWithNoRules(); await ended(); leaveOutTexts(); }, tone: "done", title: /: ready to import$/, act: /built$/, points: 0 },
   { name: "each reading of the text failed", run: async () => { await start(specAct(failedReading), TWO); importWithNoRules(); await ended(); leaveOutTexts(); }, tone: "open", title: /: ready to import, 2 open points$/, act: /built, 2 open points/, points: 2 },
   { name: "the model found no question in the text", run: async () => { await start(specAct({ plan: onOnePage, section: own, list: noQuestion }), TWO); importWithNoRules(); await ended(); leaveOutTexts(); }, tone: "open", title: /: ready to import, 2 open points$/, act: /built, 2 open points/, points: 2 },
+  { name: "the second call of a section failed", run: failSecondCall, tone: "open", title: /: ready to import, 1 open point$/, act: /built, 1 open point/, points: 1 },
   { name: "stopped while a second call waits", run: stopInSecondCall, tone: "open", title: /: not complete$/, act: /not complete/, points: 4 },
 ];
 
@@ -138,8 +171,10 @@ const COMPLETE = {
   work: undefined, build: { pages: [{ title: "Kennel", sections: [SECTION] }] }, plan: { pages: [], notUsed: [] }, planProblems: [], canGoOn: false, leftOut: {}, leftOutConditions: [], corrections: undefined, buildsAgain: [],
   notCheckedCounts: { decide: 0, compare: 0 }, conditionsNotChecked: false, partsNotChecked: false, suggest: undefined, result: undefined, askedTwice: { groups: [], names: new Map() }, canSuggestAgain: false, askedAgainst: [], noAsks: [],
 };
+const NO_FAULT = startCorrections(kennelBuild({ operations: [q("KennelName", "Kennel name")] }), checklistOf(rows("K1 | Kennel name | Text | Yes | ")));
+const ONE_FAULT = kennelBuild({ operations: [q("StartDate", "Start date")] });
 const NO_FACTS: OpenFacts = { unread: 0, notRead: 0, base: 0, plan: 0, suggestions: 0, rules: 0, rates: 0, documents: 0 };
-type Fact = { spec?: object; section?: object; reasons?: number; missing?: MissingPart; empty?: true; checks?: number; facts?: Partial<OpenFacts> };
+type Fact = { spec?: object; section?: object; reasons?: number; missing?: MissingPart; empty?: true; checks?: number | "from the build"; facts?: Partial<OpenFacts> };
 const FACTS: [string, BuildState, Fact][] = [
   ["the build runs", "working", { spec: { work: { step: "sections", running: [], waiting: [] } } }],
   ["Assist looks for missing questions", "looking", { spec: { work: { step: "suggest" } } }],
@@ -163,6 +198,9 @@ const FACTS: [string, BuildState, Fact][] = [
   ["the check of the conditions failed", "open", { spec: { conditionsNotChecked: true } }],
   ["the check of the parts failed", "open", { spec: { partsNotChecked: true } }],
   ["a section, a text, a match, a place, or an answer that Assist did not check", "open", { checks: 1 }],
+  ["a section did not see a section that it needs", "open", { spec: { build: { pages: [{ title: "Kennel", sections: [{ ...SECTION, joined: [{ kind: "need-not-seen", sectionIds: ["section-2"] }] }] }] } }, checks: "from the build" }],
+  ["two sections ask the same words", "open", { spec: { build: { pages: [{ title: "Kennel", sections: [{ ...SECTION, joined: [{ kind: "renamed", text: "Name", from: "Name", to: "Name2", alsoIn: "section-2" }] }] }] } }, checks: "from the build" }],
+  ["a fault stays after the correction", "open", { spec: { corrections: startCorrections(ONE_FAULT, checklistOf(rows("K1 | Start date | Date | Yes | "))) } }],
   ["a suggestion waits", "open", { spec: { suggest: { suggestions: [{ id: "a" }], accepted: [], notes: [], missing: [] } } }],
   ["a PDF page that Assist cannot read", "open", { facts: { unread: 1 } }],
   ["a part not read for missing questions", "open", { facts: { notRead: 1 } }],
@@ -178,7 +216,7 @@ function stateWith({ spec = {}, section = {}, reasons = 0, missing, empty, check
   const now = { ...COMPLETE, build: { pages: [{ title: "Kennel", sections: [{ ...SECTION, ...section }] }] }, ...spec } as unknown as SpecBuildState;
   const parts = missing === undefined ? [] : [{ sectionId: "section-1", title: "Kennel", isOnPage: true, blocks: false, parts: [missing] }];
   const pages = empty ? [{ state: "empty" } as PageView] : [];
-  const openPoints = openPointsOf(now, { reasons, missing: parts, pages, checks, facts: { ...NO_FACTS, ...facts } });
+  const openPoints = openPointsOf(now, { reasons, missing: parts, pages, checks: checks === "from the build" ? specChecks({ ...now, sections: [], corrections: NO_FAULT }).total : checks, facts: { ...NO_FACTS, ...facts } });
   const outcome = { canGo: reasons === 0, reasons, notCovered: parts.length, openPoints };
   return { state: buildState(now, outcome), tone: toneOfState(buildState(now, outcome), outcome) };
 }
@@ -189,6 +227,67 @@ it.each(FACTS)("is not green when %s", (_name, state, fact) => {
   const now = stateWith(fact);
   expect(now.state).toBe(state);
   expect(now.tone).not.toBe("done");
+});
+
+const at = (fact: string) => ({ fact });
+const closed = (reason: string) => ({ closed: reason });
+type Entry = ReturnType<typeof at> | ReturnType<typeof closed>;
+type Kinds<K extends string> = Record<K, Entry>;
+type Built = Extract<SectionState, { state: "built" }>;
+type Read = Extract<TextRead, { state: "read" }>;
+
+const UNCHECKED = at("a section, a text, a match, a place, or an answer that Assist did not check");
+const FAULT = at("a fault stays after the correction");
+const TO_DECIDE = at("a part to decide");
+const TO_COMPARE = at("a part to compare");
+const NOT_READ = at("a part not read for missing questions");
+const PLAN = at("a point of the plan");
+const SUGGESTIONS = at("a point of the suggestions");
+const RULES = at("a rule that Assist cannot build");
+const RATES = at("a rate that Assist did not build");
+const DOCUMENTS = at("a decision, a text, or a match of the documents");
+const BLOCKS = at("a reason blocks the import");
+const FAILED = at("a section failed");
+const INPUT = closed("It is the input or the result, and not a finding");
+const DONE = closed("Code or the person settled it");
+const PARTLY = closed("The kinds of its records are in this list");
+
+const KINDS = {
+  section: { "not-run": at("a section did not run"), built: PARTLY, "not-built": at("a section has a reason of the model"), failed: FAILED } satisfies Kinds<SectionState["state"]>,
+  failure: { "call-failed": FAILED, unreadable: FAILED, "empty-reply": FAILED, "not-applied": FAILED, "check-failed": FAILED } satisfies Kinds<SectionFailure["kind"]>,
+  built: { sectionId: INPUT, state: INPUT, items: INPUT, conditions: PARTLY, notBuilt: at("a section is built in part"), checks: BLOCKS, refused: closed("The person gave the options of the list"), joined: PARTLY, skipped: at("parts of a reply are not used") } satisfies Kinds<keyof Built>,
+  joined: { "need-not-seen": at("a section did not see a section that it needs"), renamed: at("two sections ask the same words"), "not-seen": at("a section did not see a table") } satisfies Kinds<JoinRecord["kind"]>,
+  condition: { built: DONE, "not-built": at("a condition is missing") } satisfies Kinds<ConditionRecord["state"]>,
+  comparison: { compared: DONE, "not-read": UNCHECKED, "no-result": FAILED, "not-in-plan": at("a section is on no page") } satisfies Kinds<SectionComparison["state"]>,
+  compared: { sectionId: INPUT, state: PARTLY, matches: DONE, faults: PARTLY, leftOut: at("a section is built in part"), unsure: UNCHECKED, notChecked: PARTLY, notSaid: closed("The specification says nothing about it") } satisfies Kinds<keyof SectionComparison>,
+  fault: { missing: at("a question is missing"), invented: FAULT, type: FAULT, options: FAULT, "no-options": BLOCKS, wording: FAULT, required: FAULT, condition: FAULT } satisfies Kinds<Fault["kind"]>,
+  parts: { decide: TO_DECIDE, compare: TO_COMPARE, optional: TO_DECIDE, kept: closed("A rule of SchemeServe decides"), notUsed: TO_DECIDE, notUsedClosed: DONE, notSaid: closed("The specification says nothing about it"), policyCovers: TO_COMPARE, besideTable: TO_COMPARE, unclear: TO_DECIDE, unclearGiven: TO_COMPARE, counts: PARTLY } satisfies Kinds<keyof PartsNotChecked>,
+  reading: { read: PARTLY, failed: UNCHECKED, "not-run": UNCHECKED } satisfies Kinds<TextRead["state"]>,
+  refused: { "no-quote": closed("The specification does not have the words"), "other-words": closed("The words are about another fact"), "long-quote": UNCHECKED, "not-asked": closed("The text says that it is not needed"), "two-times": DONE, "taken-back": closed("A later sentence takes it back"), "change-unclear": UNCHECKED, "changes-earlier": DONE, "no-ask": PLAN, "in-one-box": DONE } satisfies Kinds<Read["refused"][number]["why"]>,
+  correction: { build: INPUT, checklist: PARTLY, next: at("a stopped run can go on"), done: INPUT, progress: INPUT, answers: closed("The fault itself counts"), texts: DONE, required: DONE, kept: closed("A rule of SchemeServe decides"), moves: DONE, notMoved: UNCHECKED, stayed: UNCHECKED, given: DONE, changes: UNCHECKED, corrected: DONE, renamed: DONE, problems: closed("The fault itself counts"), calls: INPUT } satisfies Kinds<keyof CorrectionState>,
+  twice: { open: TO_DECIDE, kept: DONE, both: DONE } satisfies Kinds<TwiceGroup["state"]>,
+  division: { sections: INPUT, by: PLAN, notPlaced: closed("The words have no clear place, and no text is lost"), failedParts: PLAN, tooMany: closed("Code cut the text, and no text is lost"), general: INPUT, generalNotUsed: PLAN, changes: INPUT, changesNotUsed: PLAN } satisfies Kinds<keyof Division>,
+  suggest: { suggestions: at("a suggestion waits"), dropped: closed("The specification does not support it, or the build has it"), notes: SUGGESTIONS, droppedNotes: closed("They are about no question of the build"), seen: SUGGESTIONS, replies: INPUT, asked: INPUT, missing: NOT_READ, accepted: DONE } satisfies Kinds<keyof SuggestState>,
+  suggestFailure: { "call-failed": NOT_READ, "too-large": NOT_READ, unreadable: NOT_READ, stopped: NOT_READ, failures: NOT_READ } satisfies Kinds<SuggestFailure["kind"]>,
+  result: { build: INPUT, coverage: PARTLY, suggested: SUGGESTIONS, conditions: PARTLY, failedChecks: BLOCKS, importState: BLOCKS } satisfies Kinds<keyof SpecResult>,
+  review: { tables: closed("A list of what Assist built"), addedColumns: closed("A list of what Assist built"), addedOptions: closed("A list of what Assist built"), otherPages: closed("A list of what Assist built"), emptyPages: at("a page has no question"), conditions: PARTLY } satisfies Kinds<keyof SpecReview>,
+  rules: { items: RULES, pairs: BLOCKS, units: RULES, noRule: closed("The model found no rule, and no word shows one"), notes: RULES, timed: INPUT, counts: PARTLY, open: BLOCKS, accepted: DONE } satisfies Kinds<keyof Review>,
+  ruleItem: { built: DONE, decision: BLOCKS, "left-out": DONE, "not-built": RULES } satisfies Kinds<Review["items"][number]["state"]>,
+  ruleUnit: { done: DONE, "not-built": RULES, failed: BLOCKS, waiting: BLOCKS } satisfies Kinds<MatchedUnit["state"]>,
+  rates: { read: PARTLY, spec: INPUT, shown: INPUT, places: PARTLY, rating: BLOCKS, prepared: INPUT, faults: BLOCKS, open: PARTLY, agreed: DONE, noRow: RATES, notBuilt: RATES, noPrice: PARTLY, referCells: PARTLY, iptRate: RATES, examples: closed("Example prices only"), notEqual: BLOCKS, others: closed("Example prices only"), afterRenewal: closed("Example prices only") } satisfies Kinds<keyof RatingReview>,
+  rateQuestion: { ipt: RATES, cell: BLOCKS, check: RATES } satisfies Kinds<RatingReview["open"][number]["kind"]>,
+  ratePlace: { applied: DONE, "spec-changed": RATES, gone: BLOCKS } satisfies Kinds<EditPlace["state"]>,
+  rateUnit: { item: DONE, "no-rate": closed("The model gave a reason, and an open amount is in notBuilt"), "not-built": RATES, failed: BLOCKS, waiting: BLOCKS, "not-sent": RATES } satisfies Kinds<RateUnitState["state"]>,
+  noPrice: { refers: DONE, "refers-already": DONE, without: DONE, "needs-level": BLOCKS, "no-rule": BLOCKS } satisfies Kinds<NoPriceView["state"] | ReferCellView["state"]>,
+  documents: { documents: INPUT, items: PARTLY, counts: PARTLY, wordings: DOCUMENTS, questions: INPUT, leftOut: closed("The questions that the type of the document leaves out"), mentions: DOCUMENTS, intros: closed("The items of the list have the state") } satisfies Kinds<keyof DocumentsReview>,
+  documentItem: { built: DOCUMENTS, "needs-decision": DOCUMENTS, "not-built": DOCUMENTS } satisfies Kinds<RequestedItem["state"]>,
+  documentReason: { "no-match": DOCUMENTS, "part-only": DOCUMENTS, "not-used": DOCUMENTS, wording: DOCUMENTS, off: DOCUMENTS, "left-out": closed("The person left it out"), times: DOCUMENTS, rules: DOCUMENTS } satisfies Kinds<RequestReason>,
+};
+
+it("has a fact or a reason for each kind that the build can give", () => {
+  const names = new Set(FACTS.map(([name]) => name));
+  const entries = Object.entries(KINDS).flatMap(([group, kinds]) => Object.entries<Entry>(kinds).map(([kind, entry]) => [`${group}: ${kind}`, entry] as const));
+  expect(entries.filter(([, entry]) => ("fact" in entry ? !names.has(entry.fact) : entry.closed === "")).map(([name]) => name)).toEqual([]);
 });
 
 it("says that Assist keeps the words only when there are typed words", async () => {

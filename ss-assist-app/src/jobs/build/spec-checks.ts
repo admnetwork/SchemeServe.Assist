@@ -1,4 +1,5 @@
 import type { TwiceGroup } from "../../domain/build/spec-asked-twice";
+import type { JoinRecord } from "../../domain/build/spec-build";
 import type { Checklist } from "../../domain/build/spec-checklist";
 import { textNotChecked } from "../../domain/build/spec-checklist-text";
 import { compareBuild, matchesOf, unlistedAnswers, type SectionComparison, type Unsure } from "../../domain/build/spec-compare";
@@ -65,6 +66,9 @@ function factsOf({ moves, notMoved, stayed, build, checklist, changes }: Correct
     parts: parts(),
     // The text of a compared section that Assist did not compare.
     textLeft: checklist.sections.filter(({ sectionId }) => states.get(sectionId) === "compared").flatMap((section) => textNotChecked(section).map((text) => ({ sectionId: section.sectionId, text }))),
+    // The questions of the text that code did not take, although the specification can ask for them. The words of the other refused ones are not in
+    // the text, or the text says that they are not needed.
+    refused: checklist.sections.flatMap(({ sectionId, model }) => (states.get(sectionId) === "compared" && model?.state === "read" ? model.refused.filter(({ why }) => why === "change-unclear" || why === "long-quote").map(() => ({ sectionId })) : [])),
     // The questions whose place Assist did not change. The other ones are in the closed parts to compare.
     notMoved: notMoved.filter((one) => !one.isPolicyCover),
     stayed: stayed.filter((one) => !one.isPolicyCover && !one.isToCompare),
@@ -103,29 +107,55 @@ export function uncheckedSections({ checklist }: Pick<CorrectionState, "checklis
   };
 }
 
+// A record of the build that asks the person to look at a section. It is in the note of the section (SpecSectionNotes.tsx).
+function isOpenRecord(one: JoinRecord, twiceNames: ReadonlySet<string>): boolean {
+  switch (one.kind) {
+    case "need-not-seen":
+      return true;
+    case "renamed":
+      // Two sections ask the same words. When code gives the person a choice about them, that choice has the point.
+      return one.alsoIn !== undefined && !twiceNames.has(one.to);
+    case "not-seen":
+      // The list of the parts that are not covered has it.
+      return false;
+  }
+}
+
+function openRecords({ build, buildsAgain, askedTwice: { groups } }: Pick<SpecBuildState, "build" | "buildsAgain" | "askedTwice">): { sectionId: string }[] {
+  const twiceNames = new Set(groups.flatMap(({ questions }) => questions.flatMap(({ copies }) => copies.map(({ name }) => name))));
+  // A second call that can still start has its own point, and the page then does not show the records.
+  const again = new Set(buildsAgain.map(({ sectionId }) => sectionId));
+  return (build?.pages ?? []).flatMap(({ sections }) => sections).flatMap((section) => ("joined" in section && !again.has(section.sectionId) ? (section.joined ?? []).filter((one) => isOpenRecord(one, twiceNames)).map(() => ({ sectionId: section.sectionId })) : []));
+}
+
+const countBySection = (points: readonly { sectionId: string }[]) => points.reduce((counts, { sectionId }) => counts.set(sectionId, (counts.get(sectionId) ?? 0) + 1), new Map<string, number>());
+
 // The points of the lists above. total: each point one time, without the parts to decide and to compare (notCheckedCounts) and the faults.
 // bySection also has the parts to compare, for the line of the page.
 export type SpecChecks = { total: number; bySection: ReadonlyMap<string, number> };
 export const NO_CHECKS: SpecChecks = { total: 0, bySection: new Map() };
 
 // Before the compare starts, for example after a stop in the reading of the text, no section with a result is checked.
-export function specChecks({ build, corrections, askedTwice: { groups: twice }, sections }: Pick<SpecBuildState, "build" | "corrections" | "askedTwice" | "sections">): SpecChecks {
+export function specChecks(spec: Pick<SpecBuildState, "build" | "buildsAgain" | "corrections" | "askedTwice" | "sections">): SpecChecks {
+  const { build, corrections, askedTwice: { groups: twice }, sections } = spec;
+  const records = openRecords(spec);
   if (corrections === undefined) {
     const built = (build?.pages ?? []).flatMap((page) => page.sections).filter(({ state }) => state === "built");
-    return { total: built.length, bySection: new Map(built.map(({ sectionId }) => [sectionId, 1])) };
+    const points = [...built, ...records];
+    return { total: points.length, bySection: countBySection(points) };
   }
   const facts = specFacts(corrections, twice);
   const unchecked = uncheckedSections(corrections, facts, sections);
   const points = [
+    ...records,
     ...unchecked.sections.filter(({ why }) => why.kind !== "no-result"),
     ...facts.textLeft,
+    ...facts.refused,
     ...facts.unsure.flatMap(({ sectionId, list }) => list.map(() => ({ sectionId }))),
     ...facts.notMoved,
     ...facts.stayed,
     ...facts.unlisted,
   ];
   const { compare, besideTable, unclearGiven } = facts.parts;
-  const bySection = new Map<string, number>();
-  for (const { sectionId } of [...points, ...compare, ...besideTable, ...unclearGiven]) bySection.set(sectionId, (bySection.get(sectionId) ?? 0) + 1);
-  return { total: points.length + Number(unchecked.toCompare > 0), bySection };
+  return { total: points.length + Number(unchecked.toCompare > 0), bySection: countBySection([...points, ...compare, ...besideTable, ...unclearGiven]) };
 }
