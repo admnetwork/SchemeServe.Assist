@@ -58,8 +58,8 @@ describe("an endorsement for every policy", () => {
   });
 
   it("is a rule for every case with its exception as the question, when the text gives one", () => {
-    const text = "Each kennel gets E1, unless the vet signed the form";
-    const exception = "No question asks if the vet signed the form.";
+    const text = "Each kennel gets E1, unless the council signed the form";
+    const exception = "No question asks if the council signed the form.";
     const { item, now, act } = open([text], { [`- ${text}`]: [adds(text, "E1", { anyOf: [[]], untested: exception, untestedKinds: ["exception"] })] });
     expect(item(text).words.map((one) => one && wordsText(one))).toEqual(["Adds endorsement E1 to every case"]);
     expect(item(text)).toMatchObject({ kind: "rule", state: "decision", open: ["untested"], question: "exception", can: { accept: true, question: true } });
@@ -67,6 +67,16 @@ describe("an endorsement for every policy", () => {
     expect(decisionGroups(now(), () => []).groups).toMatchObject([{ kind: "exception", choices: ["build-all", "leave-out-all"], members: [{ untested: [{ text: exception }] }] }]);
     act({ do: "accept", ids: [item(text).id] });
     expect(bundleRules(now().accepted.rules, { set, authorityLevel: 1 }).map(({ rule }) => [rule.conditions[0]!.conditionTypeName, rule.actions[0]!.actionTypeName])).toEqual([["Always Run", "Remove Endorsement"], ["Always Run", "Include Endorsement"]]);
+  });
+
+  it("asks for a correction when a question of the build can test the exception, and never builds it for every case", () => {
+    const text = "Each kennel gets E1, unless it has an alarm";
+    const reply = adds(text, "E1", { anyOf: [[]], untested: "The kennel has an alarm.", untestedKinds: ["exception"] });
+    const { item, now, units } = open([text], { [`- ${text}`]: [reply] });
+    expect(units[0]!.wrong[0]!.faults.map((fault) => fault.text)).toEqual([RULE_FAULT.canTest("AlarmYN")]);
+    expect(item(text)).toMatchObject({ kind: "fault" });
+    expect(decisionGroups(now(), () => []).groups).toEqual([]);
+    expect(now().accepted.rules).toEqual([]);
   });
 
   it.each([

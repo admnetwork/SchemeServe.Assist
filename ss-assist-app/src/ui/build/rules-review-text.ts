@@ -217,6 +217,7 @@ export const RULES_TEXT = {
     never: "The rule can never be true.",
     noCondition: "The rule has no condition, so it would apply to each case.",
     everyCase: "The rule has no condition, so it would apply to each case.",
+    canTest: "The text has an exception, and a question of the build can possibly test it. The rule does not test it.",
     reason: "The rule has no reason.",
     longReason: "The reason of the rule is too long.",
     warning: "The warning has no text.",
