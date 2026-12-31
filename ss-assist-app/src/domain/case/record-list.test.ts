@@ -50,6 +50,7 @@ describe("parseCaseRecordPage", () => {
           caseId: 910002,
           clientId: 700001,
           schemeId: 800001,
+          agentId: 600001,
           referred: true,
           status: "Quotation",
           type: "First Premium",
@@ -77,6 +78,15 @@ describe("parseCaseRecordPage", () => {
     const { page, problems } = parseCaseRecordPage(json);
     expect(problems).toEqual([]);
     expect(page?.items[0]?.status).toBe("Imminent");
+  });
+
+  it("reads a record with no agent id, or with another shape of it", () => {
+    const json = fixture();
+    delete items(json)[0]!.agentId;
+    items(json)[1]!.agentId = null;
+    const { page, problems } = parseCaseRecordPage(json);
+    expect(problems).toEqual([]);
+    expect(page?.items.map((row) => row.agentId)).toEqual([undefined, undefined, 600001]);
   });
 
   it("reads null caseRecordRiskGroups and tags as empty lists", () => {
