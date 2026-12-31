@@ -897,9 +897,20 @@ These forms came from the second run of a commercial combined specification (202
 
 The hand prices of two cases are in `eval/e4/third/hand-prices.json`. They are a draft that no underwriter approved. `pnpm eval:e4:third <folder>` compares them with a saved run, with no model call.
 
+The amount that a rate multiplies (`rate-base.ts`, `cover-parts.ts`):
+
+- The model names one amount for each cover. It can name a limit of the cover, and the price then looks normal.
+- Two or more rates of one cover can each have their own amount question. Each rate is then a part of the cover, and the parts add up. A question blocks when the rates are not rows of one table.
+- The text can say what a rate is a percentage of. The words can be in the header of its column, after the number, or in a line above. Each word of that thing must be in the amount question. If not, a question blocks and names both.
+- A question that Assist suggested for a rule can be the amount of a rate. Such an amount always blocks.
+- A rule can refer or decline a high answer to the amount question. When the text does not name the amount, one question that blocks lists all these covers.
+- Two covers can have one sum insured. An example with only one of them keeps the sum.
+
 Known limits of these forms:
 
 - "Increase the rate by 15%" stays a percentage of the premium when it is 1% or more, and ten times the rate or more. There is no question. "Add 15% to the rate" always gives a question that blocks.
+- "The rate is on the takings" has no "percentage of". Code then does not compare it with the amount question.
+- The client can type 0 as a required sum insured. The cover then has no premium, and no rule refers the case.
 - "1.5% on the sum insured" has no "of", so it gives no question when it is larger than the rate.
 - The person can change the end of the last band, and the row above it then overlaps. The fault must say that the row above overlaps the changed band. This is later work.
 - The text can add a percentage to the rate in words that code does not know. When that percentage is 1% or more and larger than the rate, it stays a percentage of the premium.
@@ -909,7 +920,7 @@ Known limits of these forms:
 - The text about the loadings that add must be in the section of the loadings. A text in another section gives no question.
 - Two properties with one key, such as the same address, count as one row for a rule. The rule can then refer a case with no reason, but it misses none.
 - An optional question of the specification keeps its setting, also when a price uses it. The hand over names it.
-- A smallest premium for one cover, and a second rate of one cover, are not in the rating. Each one gives a question that blocks.
+- A smallest premium for one cover is not in the rating. It gives a question that blocks. The same is true for a second rate of one cover, when the rates do not each have their own amount question.
 - "1.1 times the premium" is not a factor. The item stays out of the rating, and the person sees it.
 
 The direction of a percentage comes from the words in its clause (`source-words.ts`). "Add 20%" is a loading. "Add 20% discount" is a discount, because the word comes directly after the number. "Add 20% to the discounted premium" is not clear, so the person decides.
