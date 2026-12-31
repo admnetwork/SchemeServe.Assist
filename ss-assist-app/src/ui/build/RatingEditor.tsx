@@ -3,6 +3,7 @@ import type { RatingEdit } from "../../domain/build/ratings/edits";
 import type { Cell, RatingItem } from "../../domain/build/ratings/items";
 import { RECORD_TYPE } from "../../domain/build/ratings/quote-types";
 import { coversOf } from "../../domain/build/ratings/review";
+import { notSentText } from "../../domain/build/ratings/unused-tables";
 import type { RatingEdits, RatingRow } from "../../jobs/build/useRatingEdits";
 import { dropQuestion, leaveOutQuestion } from "../../jobs/leave";
 import { useLeave, type Leaving } from "../../jobs/useLeave";
@@ -291,7 +292,8 @@ function Absent({ job }: { job: RatingEdits }) {
     ...notBuilt.map((one) => ({ ...one, undo: places.find(({ edit }) => edit.kind === "leave-out" && edit.item === one.item)?.key })),
     ...noRow.map(({ label, reason }) => ({ label, reason, source: undefined, undo: undefined })),
   ];
-  if (lines.length === 0) return null;
+  const { notSent = [] } = job.review.spec;
+  if (lines.length + notSent.length === 0) return null;
   return (
     <section className="export-card" aria-label={RATING_TEXT.absent}>
       <h3 className="export-card__title">{RATING_TEXT.absent}</h3>
@@ -313,6 +315,7 @@ function Absent({ job }: { job: RatingEdits }) {
           </li>
         ))}
       </ul>
+      {notSent.length > 0 && <p className="compare__note">{notSentText(notSent)}</p>}
     </section>
   );
 }

@@ -14,6 +14,8 @@ import { openWords } from "./price-text";
 import { fixedCoversOf, pricedCover, readItem, unitsOf, type ItemContext, type ReadItem } from "./read-item";
 import { isUplift } from "./quote-types";
 import type { GivenCover, GivenItem, NoRate, RatingsInput, RatingsReply } from "./reply";
+import { quoteOf } from "./sentences";
+import { notSentTitles, unusedTables } from "./unused-tables";
 import { rateUnits } from "./units";
 
 // The read of the rate tables of a specification (slice 12 Part B Task 19). Each call takes a group of units. Code checks each
@@ -237,9 +239,12 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
   // Each part that the ratings do not have: a cover with no price, an item that Assist cannot build yet, an item with a
   // fault, and a text with no item. A price without them can be wrong, so the editor and the hand over name each one.
   const textsOf = (given: GivenItem) => unitsOf(given).flatMap((id) => read.units.get(id)?.unit.text ?? []).join("\n");
+  // A line of an item that is not in the rating quotes its own sentences, so that a person sees a condition that no check finds.
+  const allGiven = all.map((one) => one.given);
+  const quotesOf = (one: GivenItem) => unitsOf(one).flatMap((id) => { const text = read.units.get(id)?.unit.text; return text === undefined ? [] : [quoteOf(text, one, allGiven.filter((other) => unitsOf(other).includes(id)))]; }).join("\n");
   const OTHER_TYPE = { adjustment: "It is for an adjustment.", renewal: "It is for a renewal." } as const;
   const named = (given: GivenItem, reasons: readonly string[]): NotBuilt[] => [
-    { label: given.label, source: textsOf(given), ...(given.appliesTo === "new-business" ? { reason: reasons.join(" ") } : { reason: [OTHER_TYPE[given.appliesTo], ...reasons].join(" "), isOtherType: true as const }) },
+    { label: given.label, source: quotesOf(given), ...(given.appliesTo === "new-business" ? { reason: reasons.join(" ") } : { reason: [OTHER_TYPE[given.appliesTo], ...reasons].join(" "), isOtherType: true as const }) },
   ];
   for (const one of empty) {
     const text = otherText(one.given, textsOf(one.given));
@@ -317,7 +322,10 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
     const own = words.get(item.id);
     return own === undefined ? item : { ...item, ...(own.openWords.length === 0 ? {} : { openWords: own.openWords }), ...(own.leftTexts.length === 0 ? {} : { leftTexts: own.leftTexts }), ...(own.around.length === 0 ? {} : { around: own.around }) };
   });
-  if (noItem.length > 0) found.spec.noItemTexts = noItem;
+  const noItemTexts = [...unusedTables(states, set), ...noItem];
+  if (noItemTexts.length > 0) found.spec.noItemTexts = noItemTexts;
+  const notSent = notSentTitles(read.notSent);
+  if (notSent.length > 0) found.spec.notSent = notSent;
   found.spec.covers = allCovers(read).flatMap((cover) => (priced.has(cover.name) ? (pricedCover(cover, { fixedCovers }) ?? []) : []));
   return found;
 }

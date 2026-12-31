@@ -59,6 +59,13 @@ export function sentencesFor(text: string, given: GivenItem): string | undefined
   return own.some((sentence) => numberWords(sentence).some(({ value }) => values.some((one) => near(one, value)))) ? own.join("\n") : undefined;
 }
 
+// The sentences of one item among all the items of its unit. The full text when no sentence is its own.
+export function quoteOf(text: string, given: GivenItem, all: readonly GivenItem[]): string {
+  if (!isProse(text)) return text;
+  const own = ownersOf(text, all.map((one) => ({ one, given: one }))).filter(({ owners }) => owners.includes(given)).map(({ sentence }) => sentence);
+  return own.length === 0 ? text : own.join(" ");
+}
+
 // The words of a sentence that change a price in a known way. They only put the sentence in the first part of the list and make it bold, so a
 // word that is not here loses nothing: the sentence is then in the second part.
 const PRICE_WORDS = /\b(?:premiums?|pric(?:e|es|ed|ing)|costs?|charg(?:e|es|ed)|rat(?:e|es|ed)|loadings?|discounts?|surcharges?|uplifts?|fees?|commissions?|tax(?:es)?|pay(?:s|able|ments?)?|paid)\b/gi;
@@ -69,7 +76,7 @@ export function priceSigns(sentence: string): string[] {
 }
 
 // True when a sentence says nothing: it has no number, and each word is a general one. "Default rules:" is a heading.
-export const saysNothing = (sentence: string): boolean => !hasAnyNumber(sentence) && timesWords(sentence).length === 0 && periodWords(sentence).length === 0 && oneParts(sentence, false).length === 0 && contentWords(sentence, new Set(sentence.endsWith(":") ? HEADING_STEMS : [])).length === 0;
+export const saysNothing = (sentence: string): boolean => !hasAnyNumber(sentence) && timesWords(sentence).length === 0 && periodWords(sentence).length === 0 && oneParts(sentence, false).length === 0 && eachParts(sentence).length === 0 && contentWords(sentence, new Set(sentence.endsWith(":") ? HEADING_STEMS : [])).length === 0;
 
 // "for every £100 of the feed" is the unit of a rate.
 const UNIT = /\b(?:each|every|per)\s+(?:£|€|\$|(?:GBP|EUR|USD)\s?)\s?[\d,]+/gi;
@@ -80,5 +87,5 @@ export function otherNumbers(sentence: string, owners: readonly GivenItem[]): st
   const own = [...owners.flatMap((given) => namesOf(given).values), ...texts.flatMap((text) => numberWords(text).map(({ value }) => value))];
   const plain = sentence.replace(UNIT, " ");
   const counts = new Set([...numberWords(plain).map(({ text }) => text), ...texts.flatMap(wordNumbers)].map((text) => text.toLowerCase()));
-  return [...numberWords(plain).filter(({ value }) => !own.some((one) => near(one, value))).map(({ text }) => text), ...wordNumbers(plain.replace(/\d[\d,.]*\s*(?:thousand|million|billion)/gi, " ")).filter((word) => !counts.has(word.toLowerCase())), ...timesWords(plain)];
+  return [...numberWords(plain).filter(({ value }) => !own.some((one) => near(one, value))).map(({ text }) => text), ...periodWords(plain).filter((word) => !texts.some((text) => text.toLowerCase().includes(word.toLowerCase()))), ...wordNumbers(plain.replace(/\d[\d,.]*\s*(?:thousand|million|billion)/gi, " ")).filter((word) => !counts.has(word.toLowerCase())), ...timesWords(plain)];
 }

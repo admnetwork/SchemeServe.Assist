@@ -12,6 +12,7 @@ import { loadingCovers, SOURCE_INSURER_ID } from "./prepare-set";
 import { OTHER_TYPES, QUOTE_TYPE_LIST, type QuoteType } from "./quote-types";
 import { questionWords } from "./questions";
 import type { RateUnitState } from "./read";
+import { notSentText } from "./unused-tables";
 import { cellPlaces, EXAMPLE_IPT_RATE, noRowsOf, ratingOf, type RatingReview } from "./review";
 import type { RatingSettings } from "./settings";
 
@@ -71,7 +72,7 @@ export const RATINGS_HAND_OVER_TEXT = {
   covers: (label: string, covers: readonly string[]) => `The specification names no cover for ${label}. It changes ${covers.length === 0 ? "no cover" : list.format(covers)}.`,
   asked: (place: string, reason: string) => `Assist used its default for ${place}. ${reason}`,
   changed: (place: string, now: string, was: string | null) => `You changed ${place}: ${now}. The specification has ${was ?? "no value"}.`,
-  absent: (label: string, reason: string) => `${label} is not in the rating. ${reason}`,
+  absent: (label: string, reason: string, source = "") => `${label} is not in the rating. ${reason}${source === "" ? "" : ` The specification says: "${source}"${source.endsWith(".") ? "" : "."}`}`,
 } as const;
 
 export type RatingsHandOver = {
@@ -82,6 +83,9 @@ export type RatingsHandOver = {
   // The units of the read (readUnits).
   units: readonly Pick<RateUnitState, "state" | "unit">[];
 };
+
+// The text of the specification on one line. A table has a row for each line.
+const quoted = (source = "") => source.split("\n").map((line) => line.replace(/^[\s|]+|[\s|]+$/g, "").replace(/^[-*+]\s+/, "")).filter((line) => line !== "").join("; ");
 
 // A fault of one rule of the calculation can be in each cell, so a long list names the first ones and the count of the others.
 const shortList = (names: readonly string[]) => (names.length <= 6 ? names : [...names.slice(0, 5), `${names.length - 5} more`]);
@@ -133,7 +137,8 @@ function partOf({ review, settings, units, refused = [] }: RatingsHandOver, set:
 
   const unread = [...some(titles("waiting"), TEXT.waiting), ...some(titles("failed"), TEXT.failed)];
   const missing = some(titles("not-built"), TEXT.noItem);
-  if (read.items.length === 0) return { reasons: unread, notes: [TEXT.noRate, ...missing, ...notBuilt.map(({ label, reason }) => TEXT.absent(label, reason))] };
+  const notSent = some(read.notSent ?? [], notSentText);
+  if (read.items.length === 0) return { reasons: unread, notes: [TEXT.noRate, ...missing, ...notBuilt.map((one) => TEXT.absent(one.label, one.reason, quoted(one.source))), ...notSent] };
 
   // The part of the rules comes first, so its records show that the caller gave it each referral.
   const ruleText = JSON.stringify(rules.map(({ record }) => record.body));
@@ -208,7 +213,8 @@ function partOf({ review, settings, units, refused = [] }: RatingsHandOver, set:
         const isOpen = edit.kind === "result" && edit.was.state === "decision";
         return [TEXT.changed(editPlaceText(edit, itemOf(edit.item)), editValue(edit, edit.to), isOpen ? null : editValue(edit, edit.was))];
       }),
-      ...[...notBuilt, ...noRowsOf(spec, set, settings, iptRate)].map(({ label, reason }) => TEXT.absent(label, reason)),
+      ...[...notBuilt, ...noRowsOf(spec, set, settings, iptRate).map((one) => ({ ...one, source: undefined }))].map((one) => TEXT.absent(one.label, one.reason, quoted(one.source))),
+      ...notSent,
     ],
   };
 }

@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { KENNEL_FIRST, KENNEL_SECOND, kennel, kennelSet, wedding, WEDDING_CASE, weddingSet } from "../../../../test/rating-prose";
 import { ruleItems } from "../rules/record";
+import { withParts } from "../built-parts";
+import { ratingsPart } from "./hand-over-ratings";
 import { exampleCases } from "./example-cases";
 import { expectedPrice } from "./expected-price";
 import { reviewRating, withTax } from "./review";
@@ -128,7 +130,7 @@ describe("The sentences of a paragraph with more than one price", () => {
     ["a price with no item", "Collars are £8.", [SECTION, "Collars are £8"]],
     ["a number in words", "A kennel by the sea costs a third more.", [SECTION, "A kennel by the sea costs a third more"]],
     ["a multiplier", "At night everything is doubled.", [SECTION, "At night everything is doubled"]],
-    ["a price in each thing of a cover", "Walkers get cover for the whole day.", undefined],
+    ["a period of a cover that is not built", "Walkers get cover for the whole day.", [SECTION, "Walkers get cover for the whole day"]],
     ["a limit of the prices", "These prices are for Wales only.", [SECTION, "These prices are for Wales only"]],
     ["a price for each thing", "The premium is for each dog.", [SECTION, "The premium is for each dog"]],
   ])("never lose %s", (_, text, entry) => {
@@ -183,6 +185,7 @@ describe("A sentence that no item uses", () => {
     ["Drivers pay separately.", false],
     ["A second driver pays the same again.", false],
     ["All of this is for one insured.", false],
+    ["Each insured pays this.", false],
     ["All of this is for a taxi.", true],
     ["Taxis go to the underwriter.", true],
     ["Refer a taxi.", true],
@@ -206,6 +209,8 @@ describe("A sentence that no item uses", () => {
     [{ guest: `${GUEST}, and all other prices are doubled for jets.` }, "doubled"],
     [{ guest: `${GUEST}. Guest injury and all other prices are doubled for jets.` }, "doubled"],
     [{ guest: `${GUEST}. But everything is doubled for jets.` }, "doubled"],
+    [{ guest: `${GUEST}, and all other prices are monthly.` }, "monthly"],
+    [{ guest: `${GUEST}. But everything is monthly.` }, "monthly"],
     [{ guest: `${GUEST}, and the total has a £90 charge in Wales.` }, "£90"],
   ])("has the other price of a sentence whose item is not built: %o", (lines, word) => {
     const read = wedding({ lines });
@@ -213,6 +218,15 @@ describe("A sentence that no item uses", () => {
     const texts = listOf(read).flatMap((one) => one.texts ?? []);
     expect(texts).toHaveLength(1);
     expect(texts[0]!.words).toContain(word);
+  });
+
+  it("quotes the full sentence of an item that is not built, and no other sentence", () => {
+    const text = `${GUEST}, unless it is for a jet of the family.`;
+    const read = wedding({ lines: { guest: text } });
+    expect(read.spec.notBuilt).toMatchObject([{ label: "Guest injury", source: text }]);
+    const all = reviewRating({ read: withTax(read.spec), set: own, edits: [], settings: RATING_SETTINGS, cases: [], rules: { levels: [7] } });
+    const { notes } = withParts({ set: own, lookups: [] }, { ratings: ratingsPart({ review: all, settings: RATING_SETTINGS, units: [] }) }).added;
+    expect(notes.find((note) => note.startsWith("Guest injury is not in the rating."))).toContain(`The specification says: "${text}"`);
   });
 
   it("has no line for the price of an item that is not built", () => expect(linesOf(wedding({ lines: { guest: `${GUEST}.` } }))).toEqual([]));

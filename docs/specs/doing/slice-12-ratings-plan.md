@@ -23,6 +23,8 @@ timestamp: 2026-12-18T00:00:00Z
 - **Open:** a full rate table that a person types in place. Now the person can type one price for the cover.
 - **Open:** loss of rent with its own minimum, and a rating for an add-on group (Task 24). A guessed price waits for an answer from Nic (Task 24b).
 - **Not proved:** nobody posted a rating with a fixed premium to dev. F31 and F32 in `engine-facts.ts` need that test.
+- **Dev check, one `Always Run` referral:** post one, and make a new business quote, an adjustment, and a renewal. Each one must refer.
+- **Dev check, a cancellation:** cancel a case of that scheme, and see if the `Always Run` rule also refers the cancellation.
 - **Next step:** the full gate on `feat/build-join-all`.
 
 Status: draft for Nic, 2026-12-18.
@@ -764,7 +766,10 @@ A specification can give all its prices in one paragraph (`sentences.ts`).
 - A sentence of an item that is "not built" gives no entry for its own price, because the item has its own line. Each other number or multiplier in that sentence gives an entry.
 - In a section with prices, each sentence that no item uses gives an entry with the name of the section. This is also true for a paragraph of its own. Only a sentence with general words alone gives none.
 - The list has two parts and one answer. The sentences with a number, a multiplier, a period, or a price word come first. The others come under "Other sentences of this section".
-- A row of a table that no item uses has its own check, so it is not in this list.
+- A table with an amount or a percentage gives one entry when no item uses a row (`unused-tables.ts`). The entry has the section, the header, the count of rows, and the reason of the model.
+- That table gives no entry when an accepted rule tests each number of its rows. The same is true when a question has each number as an answer. A row with a word of a price stays in both cases.
+- A section with an amount and no word of a price does not go to the model. The rating page and the hand over give the titles of these sections. They do not block.
+- The line of an item that is "not built" quotes its own sentences, on the rating page and in the hand over.
 
 A cover with no number in the specification refers by default (`to-come.ts`).
 - A question that does not block says that the rate table is still to come. The person can type one price in place.
