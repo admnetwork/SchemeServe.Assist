@@ -106,6 +106,15 @@ it("undoes Build only this rule in one step, and the question comes back with th
   expect(row(/^Refers when/).getByRole("button", { name: new RegExp(`^${RULES_TEXT.leaveOut}`) })).toBeTruthy();
 });
 
+it("names the other rule when the rule that stays loses a pair", async () => {
+  await (await two({ "- Third": [refer(LAMP, "VetYN", { authorityLevel: 2 })] }))();
+  pressIn(RULE, RULES_TEXT.onlyThis);
+  expect(status()).not.toMatch(/again: Refers when/);
+  const keeps = screen.getAllByRole("button", { name: /^Keep.*Refers when/ });
+  fireEvent.click(keeps[0]!);
+  expect(status()).toMatch(/Assist builds this rule again: Refers when .*FenceYN/);
+});
+
 it("names the narrower rule that comes back after Build only this rule", async () => {
   await (await two({ "- Fourth": [refer(SMALL, "FenceYN", { authorityLevel: 1, anyOf: [[test("FenceYN", "is", "Yes"), test("Dogs", "more-than", "5")]] })] }))();
   pressIn(RULE, RULES_TEXT.onlyThis);

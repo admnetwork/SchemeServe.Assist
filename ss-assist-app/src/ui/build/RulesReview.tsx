@@ -64,11 +64,6 @@ function suggestedTexts(suggestions: readonly Suggestion[], sections: readonly S
 }
 
 const NO_TEXTS: ReadonlySet<string> = new Set();
-// The texts of the rules that "Build only this rule" left out for these ones.
-const outWith = (rows: readonly Row[], ids: readonly string[]): ReadonlySet<string> => {
-  const own = new Set(rows.flatMap((row) => (ids.includes(row.id) ? row.outWith : [])));
-  return new Set(rows.filter((row) => own.has(row.id)).flatMap(sourceIdsOf));
-};
 const sourceIdsOf = (row: Row | undefined) => row?.sources.map((source) => source.id) ?? [];
 
 // The state of the check against the whole specification (jobs/build/useOpposites.ts). It blocks nothing.
@@ -155,7 +150,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
   const [said, setSaid] = useState("");
   // The texts that got an action from the last choice.
   const [acted, setActed] = useState<ReadonlySet<string>>(NO_TEXTS);
-  // The texts whose rule can come back with the last choice.
+  // The texts of the narrower rules that can come back with the last choice.
   const [returning, setReturning] = useState<ReadonlySet<string>>(NO_TEXTS);
   // The question that the person added last. When it does not fit the build, Assist makes no call, and the status says so.
   const [added, setAdded] = useState<SuggestedText>();
@@ -320,13 +315,9 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
       },
       leaveOut: (ids) => {
         make("build", ids);
-        setReturning(outWith(latestRows.current, ids));
         leaveOut(ids);
       },
-      setBack: (rowId) => {
-        setReturning(outWith(latestRows.current, [rowId]));
-        setBack(rowId);
-      },
+      setBack,
       setLevel: (ids, level) => {
         make("level", ids);
         setLevels(ids, level);
@@ -430,7 +421,8 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
   const lost = added !== undefined && notAdded.includes(added.id) ? RULES_TEXT.done.notAdded(added.text) : undefined;
   // Where the texts of the last choice of an action are, when this is a rule of another text.
   const joinedAt = rows.filter((row) => row.sources.some((source) => acted.has(source.id) && isJoined(row, source))).map(({ id: rowId }) => labels.get(rowId) ?? "");
-  const back = rows.filter((row) => row.sources.some(({ id: sourceId, decides }) => decides && returning.has(sourceId)));
+  // A rule also comes back when the rule that it was out for is gone, on any path.
+  const back = rows.filter((row) => row.back.length > 0 || row.sources.some(({ id: sourceId, decides }) => decides && returning.has(sourceId)));
   const namesIn = (state: Row["state"]) => back.filter((row) => row.state === state).map((row) => labels.get(row.id) ?? "");
   const statusWords = [lost ?? said, RULES_TEXT.done.back(namesIn("built")), RULES_TEXT.done.backOpen(namesIn("decision")), joinedAt.length === 0 ? "" : RULES_TEXT.done.joined(joinedAt), ...stateWords].filter((text) => text !== "").join(" ");
 

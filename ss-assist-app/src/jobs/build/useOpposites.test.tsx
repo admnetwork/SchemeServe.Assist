@@ -29,11 +29,11 @@ function open(first: Props = {}, answer: (input: OppositeInput, call: number) =>
     bodies.push(JSON.parse(String(init.body)));
     return answer(bodies.at(-1)!, bodies.length);
   });
-  const [onCall, onSessionEnded] = [vi.fn(), vi.fn()];
-  const hook = renderHook(({ units = FULL, isReading = false, isOn = true, sections = SECTIONS }: Props) => useOpposites({ send: api.fetch, onCall, onSessionEnded, sections, units, set: SET, isReading, ...(isOn === "product" ? {} : { isOn }) }), { initialProps: { ...first, isReading: true } as Props });
+  const onSessionEnded = vi.fn();
+  const hook = renderHook(({ units = FULL, isReading = false, isOn = true, sections = SECTIONS }: Props) => useOpposites({ send: api.fetch, onSessionEnded, sections, units, set: SET, isReading, ...(isOn === "product" ? {} : { isOn }) }), { initialProps: { ...first, isReading: true } as Props });
   if (!first.isReading) hook.rerender(first);
   const now = () => hook.result.current;
-  return { hook, now, bodies, onCall, onSessionEnded, ends: (check: string) => waitFor(() => expect(now().check).toBe(check)) };
+  return { hook, now, bodies, onSessionEnded, ends: (check: string) => waitFor(() => expect(now().check).toBe(check)) };
 }
 const rulesIn = ({ rules }: OppositeInput) => rules.flatMap(({ quotes }) => quotes);
 
@@ -50,7 +50,7 @@ it("makes no call when it is off", () => {
 });
 
 it("waits for the end of the reading, and makes one call with all the rules and the whole text", async () => {
-  const { hook, now, bodies, onCall, ends } = open({ isReading: true });
+  const { hook, now, bodies, ends } = open({ isReading: true });
   expect([now().check, bodies.length]).toEqual([undefined, 0]);
   hook.rerender({ units: matchedUnits(startMatch(SECTIONS), SET) });
   expect([now().check, bodies.length]).toEqual([undefined, 0]);
@@ -62,7 +62,6 @@ it("waits for the end of the reading, and makes one call with all the rules and 
   expect(rulesIn(bodies[0]!)).toEqual([VET, FENCE]);
   expect(bodies[0]!.sections.map(({ text }) => text).join("")).toContain(WELCOME);
   expect(now().found.map(({ text }) => text)).toEqual([WELCOME]);
-  expect(onCall.mock.calls).toEqual([[false]]);
 });
 
 it("calls only for a new rule after another reading, and keeps the other results", async () => {
@@ -93,11 +92,10 @@ it.each([
   ["a failed call", () => json(502, { error: "unavailable" })],
   ["a reply that Assist cannot read", () => json(200, { reply: null })],
 ])("says that it failed after %s, makes no call by itself, and tries again on request", async (_name, fail) => {
-  const { hook, now, bodies, onCall, onSessionEnded, ends } = open({}, (input, call) => (call === 1 ? fail() : json(200, { reply: replyTo(input) })));
+  const { hook, now, bodies, onSessionEnded, ends } = open({}, (input, call) => (call === 1 ? fail() : json(200, { reply: replyTo(input) })));
   await ends("failed");
   hook.rerender({ units: unitsOf() });
   expect(bodies).toHaveLength(1);
-  expect(onCall.mock.calls).toEqual([[true]]);
   expect(onSessionEnded).not.toHaveBeenCalled();
   act(() => now().runAgain());
   await ends("done");

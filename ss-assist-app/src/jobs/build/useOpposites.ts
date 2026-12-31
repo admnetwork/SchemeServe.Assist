@@ -19,13 +19,13 @@ import { runOpposites } from "./opposite-run";
 export type Opposites = { found: readonly Opposite[]; check: OppositeCheck | undefined; missing: number; runAgain: () => void };
 
 // isReading: a call for the rules runs, or a text waits for one.
-type Options = { send: FetchLike; onCall?: (failed: boolean) => void; onSessionEnded: () => void; sections: readonly SpecSection[]; units: readonly MatchedUnit[]; set: QuestionSet; isReading: boolean; isOn?: boolean };
+type Options = { send: FetchLike; onSessionEnded: () => void; sections: readonly SpecSection[]; units: readonly MatchedUnit[]; set: QuestionSet; isReading: boolean; isOn?: boolean };
 // done and missing have the keys of the rules.
 type State = { sections: readonly SpecSection[]; found: readonly Opposite[]; done: ReadonlySet<string>; missing: ReadonlySet<string>; hasFailed: boolean };
 
 const start = (sections: readonly SpecSection[]): State => ({ sections, found: [], done: new Set(), missing: new Set(), hasFailed: false });
 
-export function useOpposites({ send, onCall, onSessionEnded, sections, units, set, isReading, isOn = CHECKS_OPPOSITES }: Options): Opposites {
+export function useOpposites({ send, onSessionEnded, sections, units, set, isReading, isOn = CHECKS_OPPOSITES }: Options): Opposites {
   const [held, setState] = useState<State>(() => start(sections));
   let state = held;
   if (state.sections !== sections) {
@@ -37,8 +37,8 @@ export function useOpposites({ send, onCall, onSessionEnded, sections, units, se
   const rules = useMemo(() => (isReady ? comparedRules(units, set, sections) : []), [isReady, units, set, sections]);
   const open = useMemo(() => rules.filter(({ key }) => !done.has(key)), [rules, done]);
 
-  const latest = useRef({ send, onCall, onSessionEnded });
-  latest.current = { send, onCall, onSessionEnded };
+  const latest = useRef({ send, onSessionEnded });
+  latest.current = { send, onSessionEnded };
   const run = useRef<AbortController | null>(null);
   useEffect(
     () => () => {
@@ -52,8 +52,8 @@ export function useOpposites({ send, onCall, onSessionEnded, sections, units, se
     if (open.length === 0 || hasFailed || run.current !== null) return;
     const controller = new AbortController();
     run.current = controller;
-    const { send: post, onCall: tell } = latest.current;
-    void runOpposites(open, sections, { send: post, signal: controller.signal, onCall: tell, onSessionEnded: () => latest.current.onSessionEnded() }).then((ended) => {
+    const { send: post } = latest.current;
+    void runOpposites(open, sections, { send: post, signal: controller.signal, onSessionEnded: () => latest.current.onSessionEnded() }).then((ended) => {
       if (controller.signal.aborted) return;
       run.current = null;
       setState((old) => ({

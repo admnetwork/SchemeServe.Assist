@@ -17,10 +17,10 @@ export type OppositeRun = {
   missing: ComparedRule[];
   hasFailed: boolean;
 };
-// onCall tells if the last call failed, for the usage job of the build.
-export type OppositeRunOptions = { send: FetchLike; signal: AbortSignal; onCall?: (failed: boolean) => void; onSessionEnded?: () => void };
+// It has no onCall, because an extra call that fails is not a failure of the build in the usage job.
+export type OppositeRunOptions = { send: FetchLike; signal: AbortSignal; onSessionEnded?: () => void };
 
-export async function runOpposites(rules: readonly ComparedRule[], sections: readonly SpecSection[], { send, signal, onCall, onSessionEnded }: OppositeRunOptions): Promise<OppositeRun> {
+export async function runOpposites(rules: readonly ComparedRule[], sections: readonly SpecSection[], { send, signal, onSessionEnded }: OppositeRunOptions): Promise<OppositeRun> {
   const found = new Map<string, Opposite>();
   const dropped: Dropped[] = [];
   const missing = new Set<ComparedRule>();
@@ -32,7 +32,6 @@ export async function runOpposites(rules: readonly ComparedRule[], sections: rea
       if (signal.aborted) return ended(true);
       const body = answer?.status === 200 ? answer.body : null;
       const reply = readOppositeReply((body as { reply?: unknown } | null | undefined)?.reply);
-      onCall?.(reply === null);
       if (answer?.status === 401) onSessionEnded?.();
       if (reply === null) return ended(true);
       const checked = checkOpposites(open, sections, reply);
