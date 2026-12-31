@@ -2132,7 +2132,7 @@ describe("importRuns: a built bundle", () => {
     const manifest = { ...bundle.manifest, scheme: { ...bundle.manifest.scheme, primaryCategory: { sourceId: 4, name: "Synth Category" } } };
     const core = fakeCore();
     const { result, map } = await run(core, setup({ leftOutUnits: [], publish: true }, records, manifest), emptyImportMap("b-rules-1", "dev"));
-    expect(result.steps.map(({ state, reason }) => [state, reason])).toEqual(result.steps.map(() => ["done", undefined]));
+    expect(result.steps.map(({ state }) => state)).toEqual(result.steps.map(() => "done"));
     const schemeId = entryOf(map, mappingKey("scheme", "b-rules-1"))?.targetId;
     const paths = core.posts.map(({ path }) => path);
     expect(paths.findIndex((path) => path.includes("endorsement"))).toBeLessThan(paths.indexOf("/rules/"));

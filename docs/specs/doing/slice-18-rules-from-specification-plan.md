@@ -325,7 +325,7 @@ Each trigger of section 8.1 becomes a rule that adds the endorsement. One earlie
 
 Stopped on 2026-12-31. The evidence does not show that a rule can remove an endorsement and keep one that a person added.
 
-- The order is good. Rules for any insurer and record type `All` run first, then by priority. So one rule with priority 1 runs before the others ([Rule Engine](/docs/rule-engine.md#actions)).
+- The order is probably good. The grounding documents give it, but the stored procedure decides it, and we did not read it. Rules for any insurer and record type `All` run first, then by priority. So one rule with priority 1 runs before the others ([Rule Engine](/docs/rule-engine.md#actions)).
 - `Remove Endorsement` gives the stored procedure the case record, the identifier, and the key of a row. It does not say who added the endorsement. A rule and a person can add the same identifier, and the two then look the same to the rule.
 - An endorsement with another identifier is safe, because the rule names each identifier.
 

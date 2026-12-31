@@ -27,7 +27,7 @@ export function reviewSet(...questionTriggers: QuestionTrigger[]): QuestionSet {
 
 // The set as a new scheme has it. Its risk groups name no insurer, so the import has no insurer to map.
 export function withoutInsurer(set: QuestionSet): QuestionSet {
-  return { ...set, riskGroups: set.riskGroups.map((group) => ({ ...group, defaultInsurer: null })) };
+  return { ...set, riskGroups: set.riskGroups.map((group) => ({ ...group, defaultInsurer: 0 })) };
 }
 
 export type Replies = Record<string, GivenResult[] | null>;
