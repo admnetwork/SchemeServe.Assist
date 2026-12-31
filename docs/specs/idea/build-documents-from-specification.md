@@ -3,7 +3,7 @@ type: Guide
 title: "Spec: Build the documents of a scheme from a specification"
 description: Draft spec. Build the Statement of Fact and the Policy Schedule of a written specification as HTML templates, with the rules that produce them. Code writes the file from the question set, and the import writes it when the person approves.
 tags: [spec, build, specification, documents, templates, rules, write]
-timestamp: 2026-12-30T00:00:00Z
+timestamp: 2026-12-31T00:00:00Z
 ---
 
 # Spec: Build the documents of a scheme from a specification
@@ -83,12 +83,18 @@ Decision: use rules. A rule can use one template at two statuses, and the rules 
 ### The tokens
 
 In this table, `MP` is the system id of the property question, and `X` is another system id. The engine is `DocumentParser`, with `TemplateTools` and `AdmScriptCaller`.
+The table is our reading of the code of the engine. No form is proved on dev until Task 1 of the plan has its result.
 
 | Need | Syntax |
 |---|---|
 | A choice or a number | `##[X_Value]##` |
 | Free text | `[X]`. A formula loses each word in brackets of the answer, because the engine reads its result again. |
-| Money | `##[Policy_X_Cover].ToString("C2")##`. "C0" rounds the pence. `Policy_` gives the value of the whole policy, also after an adjustment. |
+| Money | `##[Policy_X_Cover].ToString("C2")##`. "C0" rounds the pence. By our reading, `Policy_` gives the value of the whole policy, also after an adjustment. Without it, an adjustment of a rated sum gives the change. |
+| A percentage | `##[X_Value]##%` |
+| A date | `##[X_DateValue].ToString("dd MMMM yyyy")##` |
+| A tick box | `##IF([X_Value]='checked','Yes',[X_Value])##`. The token test does not have it, because the test scheme has no tick box. |
+| A term choice, a client name, and a client phone number | `[X]`. The token test does not have a term choice. |
+| A contact name | One formula for each of `Title`, `Firstname`, and `Surname`, as for an address |
 | A part of an address | `##[X_Postcode_Value]##`, and the same for `AddressLine1`, `AddressLine2`, `TownCity`, and `County` |
 | A block for each property | `[GroupBy Field="MP"]` ... `[/GroupBy]`, with `##[MP_RowNumber]##` and `[MP_X]` inside |
 | A normal table, such as the claims | `[X]` writes the full table with its headings. `GroupBy` also works. |
@@ -108,7 +114,9 @@ Limits that the writer must obey:
 - Text from the specification can hold `[` or `##`. Code writes these characters as HTML entities, so that the engine does not read them.
 - In a block, the engine reads the result again in each case. So an answer such as "Keys at [front desk]" loses the words in brackets.
 - A name that starts with `Policy_`, `Case_`, `MtaDiff_`, `PreviousAnswer_`, or `RiskGroup_` has another meaning in a formula. Code refuses it.
+- A money question whose system id has `Policy_` in it has no safe token. Code refuses it. A system id that has the form of a claim excess, such as `Excess_1_`, is refused too.
 - `DisplayIf` exists in the engine, but no real template uses it. The engine runs it before the property blocks. Do not use it.
+- The engine also obeys `GroupBy` and `DisplayIf` in angle brackets. Assist writes none, and the check refuses a file that has one.
 - `[Net_<risk group id>_Result]` needs an id that Publish creates after the template step. Do not use it.
 
 The house rule is to put `GroupBy` around a complete table, because the editor of SchemeServe can move a marker that is between rows.
@@ -133,11 +141,13 @@ Code writes both documents. It uses one standard layout for each, with the house
 | Schedule: covers | Code, from the cover questions that the listed items name |
 | Schedule: limits and special excesses | A person writes them. The specification names them and gives no values. |
 | Standard excesses | Code. It copies the table of the specification as static text. |
-| A listed item that code cannot match, such as "Unoccupancy status" | One model call picks a system id from the list of the build. Code refuses an id that is not in the list. |
+| A listed item that code cannot match, such as "Unoccupancy status" | The person picks the question from a list in the review. Code puts the likely questions first. |
 | Notices and legal text | The specification or a person. The model never writes it. |
 
 Code leaves out the calculation pages, questions that never show, helper columns, and questions with `excludeOnDocuments`.
 Each item that sections 9 to 11 ask for gets a state: built, needs a decision, or not built with a reason. The counts add up, as in slice 18.
+The number of matches that are not certain is a count of its own, because "built" alone looks better than it is.
+Each text of these sections gives at least one item, so no text disappears.
 
 **Format.** The file is QSD, so it is plain UTF-8 text. The browser writes it, and it needs no new dependency. A DOCX file cannot show an answer, so it is not an option.
 
@@ -159,10 +169,13 @@ Each item that sections 9 to 11 ask for gets a state: built, needs a decision, o
 The review has a "Documents" part with two entries. Each entry shows:
 
 - The preview, with two made-up properties and made-up answers. The mark "Made-up answers" is always on it.
-- The source text of the file, and a download.
+- A download of the file.
+- Each match that is not certain, with a way to say that it is correct or to change it.
+- The questions that Assist chose as covers, and each section that the build cannot fill. The person can add or remove a question.
 - The list of the items with their states, and each notice with the mark "Wording needed".
 
 The person can change the name, a label, and a notice. The person can leave out a row or a document.
+The page shows no token and no system id, so the source text is only in the download.
 The security policy of the page refuses the styles in the file (`style-src 'self'` in `src/worker/headers.ts`). So React draws the preview from the same layout data as the file.
 A test fills the tokens of the file and compares its text with the preview. The preview does not prove the page breaks or the engine.
 
@@ -226,7 +239,7 @@ The size is S (less than one session), M (one session), or L (more than one sess
 | 2 | The layout data, the QSD writer, and the check of the file. | M |
 | 3 | The Statement of Fact from the question set. | M |
 | 4 | The Policy Schedule, with covers, excesses, premium, and endorsements. | M |
-| 5 | The items of the document sections: the match in code, the model call for the rest, and the states. | M |
+| 5 | The items of the document sections: the match in code, and the states. | M |
 | 6 | The review, the preview, and the changes of the person. | M |
 | 7 | Templates and document rules in the built bundle, and the import proposal. It needs slice 18 Task 9. | M |
 | 8 | Nic tests on dev. Then update the docs and [the brief](../../rewrite-brief.md). | S |
@@ -245,4 +258,5 @@ Each of these is decided by the manager (2026-12-30), and Nic can change it.
 Nic gave this rule on 2026-12-31: Assist uses a sensible default, and the person can change it. The manager applied it to these points. Nic did not answer them himself.
 
 4. The Statement of Fact has no referral notes by default, because the client gets this document and the notes are internal. A switch in the layout data puts them in. Assist lists the item as not built, with the reason "off", until a person switches it on.
-5. The Policy Schedule has no commission by default, for the same reason. The specification asks for it "if shown". The agent that built Task 4 chose this default, and the manager can change it.
+5. The Policy Schedule has no commission by default, for the same reason. The specification asks for it "if shown". The manager decided this on 2026-12-31. The review has a switch.
+6. Task 5 makes no model call (the manager, 2026-12-31). In the test specification, code finds no match for 3 of the 63 items, and that does not justify a call. The person picks the question from a list in the review, and code puts the likely ones first. Look at this again when a second specification has many items with no match.

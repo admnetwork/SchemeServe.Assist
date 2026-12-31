@@ -87,15 +87,23 @@ Notes for the later tasks:
 
 - [x] Each item of sections 9 to 11 for these two documents has a state, as the spec says. The counts add up.
 - [x] Code matches the items by their words. A match by some words only has the mark "not certain", and the review must show it.
-- [ ] Next step: one model call picks a system id for each item that has no match or a partial match. Code refuses an id that is not in the list.
-- [ ] The model never writes a notice or a token.
+- [x] A text that code cannot use has an item too. A test compares the words of several made-up specifications with their items.
+- [x] No model call (decision 6 of the spec). The person picks the question in the review. Look at this again when a second specification has many items with no match.
 
-The test is the saved build of the test specification. The two documents have 63 items: 49 are built, 10 need a decision, and 4 are not built.
-Of the 10, three have no match and are the input of the model call. The other seven need the wording of a person.
+The test is the saved build of the test specification. The two documents have 63 items:
+
+| State | Items |
+|---|---|
+| Built, and the match is certain | 34 |
+| Built, and the person must check the match | 15 |
+| Needs a decision | 10 |
+| Not built | 4 |
+
+Of the 10, three have no match. The other seven need the wording of a person.
 
 Limits of the match in code:
 
-- Code finds the sections by the name of the document in the title. A specification with other titles gives no items.
+- Code finds the sections by the name of the document in the title. A specification with other titles gives no items. The review lists each other text that names a document.
 - "Not built" with the reason "rules" stays for the two rows on when SchemeServe makes a document. Task 7 changes them.
 
 **Dependencies:** Tasks 3 and 4. **Size:** M.
@@ -104,9 +112,27 @@ Limits of the match in code:
 
 ### Task 6: The review
 
-- [ ] The person sees a preview of each document with two made-up properties and the mark "Made-up answers".
-- [ ] The person can change the name, a label, and a notice, and can leave out a row or a document.
-- [ ] A test compares the text of the preview with the text of the file.
+`review.ts` applies the choices of the person to the two layouts. `DocumentsReview.tsx` shows them. No page of the app has the view yet.
+
+- [x] The person sees a preview of each document with two made-up properties and the mark "Made-up answers".
+- [x] The person can change the name, a heading, a label, and a notice, and can leave out a row or a document.
+- [x] The person can add a question to each section of the schedule, also to an empty one.
+- [x] Each item that needs a decision has its action: pick a question, write the text, or leave it out. A match that is not certain shows, and the person can change it.
+- [x] A test compares the text of the preview with the text of the file.
+- [x] A click that drops the changes asks first.
+
+The join, after slice 18 changes the build panel:
+
+1. The view that holds the build calls `useDocumentsReview({ set, sections, report })`. The choices then stay when the person opens another step.
+2. The panel shows `<DocumentsReview review={state} />` before the hand-over step.
+3. The panel gives the count of `report` to `InProgress.documents` in `src/jobs/leave.ts`. The question before a leave then names the changes.
+4. Task 7 takes each document with `isOut` false from `state.review.documents`, and writes it with `writeDocument`.
+
+Limits:
+
+- The choices are only on the page. A reload drops them.
+- The person cannot change the heading of a property block or the amount of a standard excess.
+- "Leave out" on a matched item adds nothing, and the rows that Assist chose stay. The person switches a row off in the parts.
 
 **Dependencies:** Tasks 3 and 4. **Size:** M.
 
