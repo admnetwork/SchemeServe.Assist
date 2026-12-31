@@ -182,6 +182,10 @@ export type JoinReport =
 // The fixed reason of "not mapped" for a fact that no unit takes.
 export const NO_UNIT_TOOK = "No question of the set takes this fact.";
 
+// The fixed question of a fact that the model gave to a question that no page of the job has. The fact stays open, so the
+// person sees that the quote does not have its answer.
+export const UNKNOWN_QUESTION = "The model gave this fact to a question that the scheme does not have. Which question takes it?";
+
 const DATE_FIELDS: Record<CoverField, ControlType> = { inceptionDate: "InceptionDate", expiryDate: "ExpiryDate" };
 
 type PageQuestions = readonly { pageId: string; questions: readonly QuestionBehaviour[] }[];
@@ -210,6 +214,32 @@ function inUnit(destination: Destination, unitPages: PageQuestions, jobPages: Pa
       return asks(questionsOf(jobPages)) ? asks(own) : firstUnit;
     }
   }
+}
+
+type NamedDestination = Extract<Destination, { kind: "question" | "part" | "cell" }>;
+
+function isNamed(destination: Destination): destination is NamedDestination {
+  return destination.kind === "question" || destination.kind === "part" || destination.kind === "cell";
+}
+
+// The questions that the name of a destination fits when case and underscores do not count.
+function looseMatches(destination: NamedDestination, questions: readonly QuestionBehaviour[]): QuestionBehaviour[] {
+  const loose = (name: string) => upper(name).replaceAll("_", "");
+  if (destination.kind !== "cell") return questions.filter((question) => question.parent === null && loose(question.name) === loose(destination.name));
+  const { table, column } = destination;
+  return questions.filter((question) => question.parent !== null && loose(question.parent) === loose(table) && loose(question.name) === loose(`${table}_${column}`));
+}
+
+// The destination with the name as the set writes it, or null when not one question of the unit fits. In the live runs of
+// 2026-12-31 the model wrote "Indemnity_period" for "IndemnityPeriod". inUnit takes an exact name before this.
+function withSetName(destination: Destination, unitPages: PageQuestions): Destination | null {
+  if (!isNamed(destination)) return null;
+  const [found, second] = looseMatches(destination, questionsOf(unitPages));
+  if (found === undefined || second !== undefined) return null;
+  if (destination.kind !== "cell") return { ...destination, name: found.name };
+  const { parent, name } = found;
+  if (parent === null || !upper(name).startsWith(upper(`${parent}_`))) return null;
+  return { ...destination, table: parent, column: name.slice(parent.length + 1) };
 }
 
 // The order of the states when units give one fact more than one disposition (Nic, 2026-11-27). "mapped" and "needs
@@ -369,8 +399,10 @@ function chooseClaims(claims: readonly Claim[], reports: JoinReport[], sections:
 
 // The mapping, the coverage, and the reports of a job (Nic, 2026-11-27, extract once). facts are the facts with the ids
 // that code gave. Each unit that is done gives dispositions by those ids. Code drops a disposition with an unknown fact
-// id, a destination outside the pages of its unit, or an unknown replacement, and reports each drop. The join merges
-// the dispositions by fact id. A fact that no unit takes gets "not mapped" from code. The pages of a failed unit show
+// id, a destination outside the pages of its unit, or an unknown replacement, and reports each drop. A name that differs
+// from one question of the unit only in case or underscores goes to that question. The join merges
+// the dispositions by fact id. A fact that no unit takes gets "not mapped" from code, or stays open with a question when
+// the model gave it to a question that no page of the job has. The pages of a failed unit show
 // as not covered. neverShownPages are the pages that code left out of the context (curatedContext).
 export function joinUnits(
   facts: readonly Fact[],
@@ -383,20 +415,32 @@ export function joinUnits(
   const sections = gateSections(jobPages);
   const reports: JoinReport[] = [];
   const claims = new Map<string, Claim[]>(facts.map((fact) => [fact.id, []]));
+  // The open item of each fact whose destination no page of the job has. It counts only when no unit takes the fact.
+  const unknown = new Map<string, Disposition>();
   for (const result of results) {
     if (result.outcome !== "done") continue;
     const index = slice.units.findIndex((unit) => unit.id === result.unitId);
     const unit = slice.units[index];
     if (unit === undefined) continue;
-    result.dispositions.forEach((disposition, place) => {
+    result.dispositions.forEach((given, place) => {
+      let disposition = given;
       if (!ids.has(disposition.factId)) {
         reports.push({ kind: "unknown-fact", unitId: unit.id, index: place });
         return;
       }
-      const destination = disposition.state === "mapped" || disposition.state === "needs clarification" ? disposition.destination : undefined;
-      if (destination !== undefined && !inUnit(destination, unit.context.pages, jobPages, index === 0)) {
-        reports.push({ kind: "outside-pages", unitId: unit.id, index: place, factId: disposition.factId });
-        return;
+      if ((disposition.state === "mapped" || disposition.state === "needs clarification") && disposition.destination !== undefined) {
+        const { destination, factId } = disposition;
+        if (!inUnit(destination, unit.context.pages, jobPages, index === 0)) {
+          const repaired = isNamed(destination) && inUnit(destination, jobPages, jobPages, false) ? null : withSetName(destination, unit.context.pages);
+          if (repaired === null) {
+            reports.push({ kind: "outside-pages", unitId: unit.id, index: place, factId });
+            // A question of another unit gets its answer from that unit. Each other name leaves the fact open.
+            const inOther = !isNamed(destination) || (looseMatches(destination, questionsOf(jobPages)).length > 0 && looseMatches(destination, questionsOf(unit.context.pages)).length === 0);
+            if (!inOther && !unknown.has(factId)) unknown.set(factId, { factId, state: "needs clarification", question: disposition.state === "mapped" ? UNKNOWN_QUESTION : disposition.question });
+            return;
+          }
+          disposition = { ...disposition, destination: repaired };
+        }
       }
       if (disposition.state === "replaced" && !ids.has(disposition.replacedBy)) {
         reports.push({ kind: "unknown-replacement", unitId: unit.id, index: place, factId: disposition.factId });
@@ -410,7 +454,7 @@ export function joinUnits(
     // each branch of chooseClaims deterministic: the first claim that stands for "not relevant" or "not mapped", and
     // the order of the kept dispositions, do not depend on the order in which the results come.
     const own = [...(claims.get(fact.id) ?? [])].sort((a, b) => a.unit - b.unit);
-    return own.length === 0 ? [{ factId: fact.id, state: "not mapped", reason: NO_UNIT_TOOK }] : chooseClaims(own, reports, sections, jobPages);
+    return own.length === 0 ? [unknown.get(fact.id) ?? { factId: fact.id, state: "not mapped", reason: NO_UNIT_TOOK }] : chooseClaims(own, reports, sections, jobPages);
   });
   const outcomes = new Map(results.map((result) => [result.unitId, result.outcome] as const));
   return { mapping: { facts: [...facts], dispositions }, coverage: coverageOf(slice.coverage, outcomes, neverShownPages), reports };
