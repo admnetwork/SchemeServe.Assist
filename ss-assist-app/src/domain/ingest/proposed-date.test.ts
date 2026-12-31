@@ -121,23 +121,39 @@ describe("a question of the model about a date question", () => {
 });
 
 describe("an amount that does not answer a gate", () => {
-  const set = setOf([
-    page("Contents", [
-      q("AwayYN", "Radio", { text: "Is cover required for jewellery away from the home?", options: yesNo(), defaultValue: "No" }),
-      q("Total", "Money", { text: "Total jewellery sum insured" }),
-    ]),
-  ]);
-  const quote = "Total sum insured for all jewellery | 4,000";
-  const fact: Fact = { id: "f1", topic: "risk", label: "Jewellery", value: "4,000", source: "submission", quote };
-
-  it("sends the amount, and asks the person for the gate, also when the gate has a default", () => {
+  const setWith = (control: string, options = yesNo()) =>
+    setOf([
+      page("Contents", [
+        q("AwayYN", control, { text: "Is cover required for jewellery away from the home?", options, defaultValue: "No" }),
+        q("Total", "Money", { text: "Total jewellery sum insured" }),
+      ]),
+    ]);
+  const read = (from: ReturnType<typeof setWith>, stated: string, amount: string) => {
+    const quote = `Total sum insured for all jewellery | ${stated}`;
+    const fact: Fact = { id: "f1", topic: "risk", label: "Jewellery", value: stated, source: "submission", quote };
     const dispositions: Disposition[] = [
-      { factId: "f1", state: "mapped", destination: { kind: "question", name: "Total" }, value: "4000", conversion: "The amount with no comma." },
+      { factId: "f1", state: "mapped", destination: { kind: "question", name: "Total" }, value: amount, conversion: "The amount with no comma." },
       { factId: "f1", state: "needs clarification", question: "Is cover away from the home required?", destination: { kind: "question", name: "AwayYN" } },
     ];
-    const checked = checkMapping({ facts: [fact], dispositions }, quote, set, "FirstPremium", { now: new Date("2026-12-31T12:00:00Z"), defaults: { AwayYN: "No", Total: "0" } });
+    return checkMapping({ facts: [fact], dispositions }, quote, from, "FirstPremium", { now: new Date("2026-12-31T12:00:00Z"), defaults: { AwayYN: "No", Total: "0" } });
+  };
+
+  it.each([
+    ["Radio", yesNo()],
+    ["YesNo", yesNo()],
+    ["YesNoDropDown", yesNo()],
+    ["YesNo", []],
+  ])("sends the amount, and asks the person for a %s gate with a default", (control, options) => {
+    const from = setWith(control, options);
+    const checked = read(from, "4,000", "4000");
     expect(checked.answers).toMatchObject([{ name: "Total", value: "4000" }]);
     expect(checked.issues.map(({ kind }) => kind)).toEqual(["misfit"]);
-    expect(resolveDecisions(checked, set, "FirstPremium", { today: "2026-12-31" })).toMatchObject([{ kind: "misfit", name: "AwayYN", closed: null }]);
+    const [decision, ...more] = resolveDecisions(checked, from, "FirstPremium", { today: "2026-12-31" });
+    expect(more).toEqual([]);
+    expect(decision).toMatchObject({ kind: "misfit", name: "AwayYN", closed: null, control: { kind: "options", options: ["Yes", "No"] } });
+  });
+
+  it("keeps the issue of a fact with two amounts", () => {
+    expect(read(setWith("Radio"), "40,000 of which watches 12,000", "40000").issues.map(({ kind }) => kind)).toContain("many-dispositions");
   });
 });

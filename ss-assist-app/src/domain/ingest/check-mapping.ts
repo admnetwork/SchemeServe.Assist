@@ -725,6 +725,10 @@ function clarifyIssue(fact: Fact, target: Target | CoverField, context: Context,
   if (target.part === null && type === "DatePicker") {
     return { kind: "derive", factId: fact.id, blocking: true, name, value: fact.value, derivation: "date" };
   }
+  // A Yes or No control always takes these two answers, so the person gets a decision with them, as for a Radio.
+  if (target.part === null && (type === "YesNo" || type === "YesNoDropDown")) {
+    return { kind: "misfit", factId: fact.id, blocking: true, name, value: fact.value, options: ["Yes", "No"] };
+  }
   const choice = matchChoice(fact, target, name, fact.value, context);
   if (!("issue" in choice)) return unresolved;
   return choice.issue.kind === "misfit" && derivation !== undefined ? { ...choice.issue, derivation } : choice.issue;
@@ -1426,6 +1430,8 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   const isYesNoQuestion = (destination: Destination): boolean => {
     const resolved = resolver.resolve(destination);
     if (!resolved.ok || !("target" in resolved) || resolved.target.part !== null) return false;
+    const type = parseControlType(resolved.target.scoped.controlType);
+    if (type === "YesNo" || type === "YesNoDropDown") return true;
     const options = behaviour.get(fold(resolved.target.scoped.name))?.options;
     if (options?.kind !== "list" || options.values.length !== 2) return false;
     return [...options.values].map((value) => value.trim().toLowerCase()).sort().join(",") === "no,yes";
@@ -1484,7 +1490,9 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     // the body, and the gate gets its decision. A total of jewellery does not say if cover away from the home is required.
     const asked = others.filter((disposition) => disposition.state === "needs clarification" && disposition.destination !== undefined && isYesNoQuestion(disposition.destination));
     const amount = others.filter((disposition) => disposition.state === "mapped" && isNumberQuestion(disposition.destination));
-    if (gate === null && others.length === 2 && asked.length === 1 && amount.length === 1) continue;
+    // A fact with two amounts can hold a part or a second cover, so it keeps its issue.
+    const oneAmount = (fact.value.match(/\d[\d,]*(?:\.\d+)?/gu) ?? []).length === 1;
+    if (gate === null && others.length === 2 && asked.length === 1 && amount.length === 1 && oneAmount) continue;
     const subLimit = subLimitParts(fact, others, isNumberQuestion);
     if (subLimit !== null) {
       for (const [disposition, part] of subLimit.parts) parts.set(disposition, part);
