@@ -1,7 +1,7 @@
 import type { ControlType } from "../../question-set/control-types";
 import type { QuestionSet } from "../../question-set/types";
 import { brokerRows } from "./broker";
-import { answerKey, toWrite, type Block, type DocumentLayout, type Row } from "./layout";
+import { answerKey, pointingText, toWrite, type Block, type DocumentLayout, type Row } from "./layout";
 import { pageSection } from "./statement-of-fact";
 import { hasWords, wordsOf } from "./words";
 
@@ -13,7 +13,7 @@ export type ScheduleNeeds = { covers: readonly string[]; excesses: readonly { co
 
 export const STANDARD_EXCESSES = "Standard excesses";
 export const SPECIAL_EXCESSES = "Special excesses";
-export const PROPERTY_COVERS = "The covers of each property are in the property schedule.";
+export const PROPERTY_SECTION = "Property schedule";
 export const LIMITS = "Policy and section limits";
 
 // What the premium of this record is on an adjustment. The token test on dev shows which one is right. Change this constant only.
@@ -86,13 +86,13 @@ export function policySchedule(set: QuestionSet, { covers, excesses, hasSpecialE
   const ownEndorsements = tables.filter(({ table }) => (keys.get(table) ?? null) !== null).map((block): Block => ({ ...block, rows: block.rows.filter((row) => isKey(row, block.table)), withEndorsements: true }));
 
   const ofProperties = properties.flatMap((block) => (block.kind === "each" ? block.rows : [])).flatMap((row) => (row.value.kind === "answer" && isCover(row, covers) ? [answerKey(row.value.table, row.value.name)] : []));
-  const coverLine: Block[] = ofProperties.length === 0 ? [] : [{ kind: "text", text: PROPERTY_COVERS, needsWording: false, pointsTo: ofProperties }];
+  const coverLine: Block[] = ofProperties.length === 0 ? [] : [{ kind: "text", text: pointingText(PROPERTY_SECTION), needsWording: false, pointsTo: ofProperties }];
   const broker = brokerRows(pages.flatMap(rowsOf));
   const sections = [
     { heading: "Policy", blocks: rowBlocks([...POLICY_ROWS]) },
     { heading: "Insured", blocks: rowBlocks(pages.flatMap((blocks) => insuredRows(rowsOf(blocks)))) },
     { heading: "Broker", blocks: rowBlocks([...broker.answers, ...broker.account]) },
-    { heading: "Property schedule", blocks: properties },
+    { heading: PROPERTY_SECTION, blocks: properties },
     { heading: "Cover summary", blocks: [...rowBlocks(pages.flatMap(rowsOf).filter((row) => isCover(row, covers))), ...coverLine] },
     { heading: "Limits", blocks: [toWrite(LIMITS)] },
     {

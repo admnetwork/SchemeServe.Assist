@@ -122,9 +122,10 @@ describe("the covers", () => {
   it("are all in the selected covers, and no declaration is", () => {
     const spec = `${statement("Cover selections and sums insured")}\n${schedule(COVERS)}`;
     const declaration = text("The sums insured are adequate.", "YesNo", "D");
-    expect(outcomes(spec, ...OWN, declaration)[0]).toEqual(["built", true, ["Contents cover required?", "Contents sum insured", "Employers liability required?", "Loss of rent required?"]]);
+    const rent = text("Loss of rent sum insured", "Money", "RS");
+    expect(outcomes(spec, ...OWN, rent, declaration)[0]).toEqual(["built", true, ["Contents cover required?", "Contents sum insured", "Employers liability required?", "Loss of rent required?", "Loss of rent sum insured"]]);
     // The build has no question for one of the covers.
-    expect(outcomes(spec, ...OWN.slice(0, 3), declaration)[0]![1]).toBe(false);
+    expect(outcomes(spec, ...OWN.slice(0, 3), rent, declaration)[0]![1]).toBe(false);
   });
 });
 
@@ -172,7 +173,7 @@ describe("a section of the specification with the same name", () => {
   });
 
   const ROW = "# 5. Declarations\n\n| Ref | Declaration |\n| --- | --- |\n| D1 | The client told us all facts. |\n\n";
-  const isBuilt = (section: string) => outcomes(section + statement("Declarations"), one)[0]![0] === "built";
+  const isBuilt = (section: string, asked = statement("Declarations")) => outcomes(section + asked, one)[0]![0] === "built";
   it("is complete only when code reads each text of the section", () => {
     expect(isBuilt(`${ROW}Any No answer to these declarations should refer.\n\n`)).toBe(true);
     for (const more of ["- Each kennel is safe.\n\n", "Each kennel is safe.\n\n", "| Other |\n| --- |\n| Each kennel is safe. |\n\n", "## 5.1 More\n\n- Each kennel is safe.\n\n", "# 6. Declarations\n\n- Each kennel is safe.\n\n"]) expect(isBuilt(ROW + more), more).toBe(false);
@@ -180,7 +181,8 @@ describe("a section of the specification with the same name", () => {
 
   it("is not complete with a section below it that has no number", () => {
     const plain = ROW.replace("# 5. ", "# ");
-    expect(isBuilt(`# Start\n\nWe insure kennels.\n\n${plain}## More\n\n- Each kennel is safe.\n\n`)).toBe(false);
+    expect(isBuilt(`# Start\n\nWe insure kennels.\n\n${plain}## More\n\n- Each kennel is safe.\n\n`, "# Statement of Fact\n\n- Declarations\n")).toBe(false);
+    expect(isBuilt(plain, "# Statement of Fact\n\n- Declarations\n")).toBe(true);
   });
 
   it("leaves the item to the person when a question is not in the document", () => {

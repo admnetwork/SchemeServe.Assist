@@ -2,10 +2,10 @@ import type { QuestionSet } from "../../question-set/types";
 import type { SpecSection } from "../spec-sections";
 import type { TargetStatus } from "../../case/statuses";
 import type { SpecUnit } from "../rules/units";
-import { answerKey, blockKey, rowKey, sectionKeys, type Block, type DocumentLayout, type Row, type Section } from "./layout";
+import { answerKey, blockKey, pointingText, rowKey, sectionKeys, type Block, type DocumentLayout, type Row, type Section } from "./layout";
 import { proposedLimits, type Proposal } from "./limits";
 import { DEFAULT_STATUSES, readTimes, sortedStatuses, type DocumentTimes, type RuleCaseType } from "./production";
-import { LIMITS, policySchedule, SCHEDULE_SECTIONS } from "./policy-schedule";
+import { LIMITS, policySchedule, PROPERTY_SECTION, SCHEDULE_SECTIONS } from "./policy-schedule";
 import { readRequests, requestCounts, requestStates, scheduleNeeds, subjectOf, WEAK, type DocumentKind, type DocumentRequest, type RequestCounts, type RequestedItem } from "./requested";
 import { statementOfFact, type LeftOutQuestion } from "./statement-of-fact";
 import { hasWords, wordsOf } from "./words";
@@ -198,6 +198,10 @@ function rowsOf(key: string, { blocks }: Section): (Omit<DocumentRow, keyof Part
   });
 }
 
+// The line that points to the property schedule, with the name that the person gave to that section.
+const pointing = (labels: DocumentChoices["labels"]) => pointingText(given(labels[`${PROPERTY_SECTION}#1`]) ?? PROPERTY_SECTION);
+const POINTING = pointingText(PROPERTY_SECTION);
+
 function partsOf(sections: readonly Section[], defaults: DocumentLayout, labels: DocumentChoices["labels"], autoOff: ReadonlySet<string>, picked: ReadonlySet<string> = new Set()): DocumentPart[] {
   const keys = sectionKeys(sections);
   const defaultKeys = sectionKeys(defaults.sections);
@@ -208,7 +212,7 @@ function partsOf(sections: readonly Section[], defaults: DocumentLayout, labels:
   const stateOf = (key: string, own: string, isOff = false): PartState => ({ key, shown: given(labels[key]) ?? own, isOff, isOffByDefault: offByDefault.has(key), isAutoOff: autoOff.has(key) || (offByDefault.has(key) && !picked.has(key.slice(key.lastIndexOf("/") + 1))) });
   return sections.map((section, index) => {
     const key = keys[index] ?? "";
-    return { ...stateOf(key, section.heading, section.isOff), heading: section.heading, rows: rowsOf(key, section).map((row) => ({ ...row, ...stateOf(row.key, row.label, row.isOff) })) };
+    return { ...stateOf(key, section.heading, section.isOff), heading: section.heading, rows: rowsOf(key, section).map((row) => (row.kind === "sentence" && row.label === POINTING ? { ...row, label: pointing(labels) } : row)).map((row) => ({ ...row, ...stateOf(row.key, row.label, row.isOff) })) };
   });
 }
 
@@ -221,6 +225,7 @@ function renamed(title: string, sections: readonly Section[], labels: DocumentCh
       const named = (rows: readonly Row[]) => rows.map((row) => ({ ...row, label: given(labels[rowKey(key, row)]) ?? row.label }));
       return { ...section, heading: given(labels[key]) ?? section.heading, blocks: section.blocks.map((block): Block => {
         if (block.kind === "rows" || block.kind === "each") return { ...block, rows: named(block.rows) };
+        if (block.kind === "text" && block.pointsTo !== undefined) return { ...block, text: pointing(labels) };
         return block.kind === "table" ? { ...block, heading: given(labels[blockKey(key, block)]) ?? block.heading } : block;
       }) };
     }),

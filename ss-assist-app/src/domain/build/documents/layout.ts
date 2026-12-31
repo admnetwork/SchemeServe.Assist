@@ -17,7 +17,8 @@ export type Row = { label: string; value: RowValue; isOff?: boolean; onAdjustmen
 // - case: a part that SchemeServe writes, such as the endorsements.
 // - text: a notice. needsWording is true when text is only the subject, and a person must write the wording. subject stays when the
 //   person writes the wording, so that Assist can still find the notice. pointsTo has the keys of the questions that the text is about.
-//   When the document shows none of them, the text is out too.
+//   When the document shows none of them, the text is out too. The text names the
+//   section of these questions, so it changes with the name of the section.
 export type Block =
   | { kind: "rows"; rows: Row[] }
   | { kind: "each"; table: string; heading: string; rows: Row[]; withEndorsements?: boolean; isOff?: boolean }
@@ -41,6 +42,9 @@ export function shownLayout({ title, sections }: DocumentLayout): DocumentLayout
   const hasTarget = (block: Block) => block.kind !== "text" || block.pointsTo === undefined || block.pointsTo.some((key) => answers.has(key));
   return { title, sections: on.map((section) => ({ ...section, blocks: section.blocks.filter(hasTarget) })).filter(({ blocks }) => blocks.some((block) => block.kind !== "text" || !block.onAdjustment)) };
 }
+
+// The text of a block that points to a section, with the name that the section has now.
+export const pointingText = (heading: string): string => `The covers of each item are in: ${heading}.`;
 
 // A notice with no wording yet.
 export const toWrite = (subject: string): Block => ({ kind: "text", text: subject, needsWording: true, subject });

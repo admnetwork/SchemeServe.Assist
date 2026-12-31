@@ -122,18 +122,29 @@ function namedOutside(unit: SpecUnit): { documents: DocumentKind[]; draft: Draft
   return { documents: KINDS.filter((kind) => TITLES[kind].test(name)), draft: { kind: SAYS_WHAT.test(name) ? "part" : "production", text: when ? `${name}: ${when}` : name } };
 }
 
-// The texts of the questions that a specification lists in a section, by the name of the section. Only a column with a name such as
-// "Question" or "Declaration" has them.
+// The texts of the questions that a specification lists in a section, by the name of the section. A section is here only when code reads
+// each text of it: a row with a column such as "Question" or "Declaration", an introduction that ends with ":", or a sentence about the
+// answers. A section with another text, with a section below it, or with the name of another section can have more questions, so it is not
+// here.
 const ASKS = /\b(?:questions?|declarations?|assumptions?)\b/i;
-function questionsBySection(units: readonly SpecUnit[], titles: readonly string[]): Map<string, string[]> {
-  const found = new Map<string, string[]>();
-  for (const { source, cells, header, sectionTitle } of units) {
-    const text = source === "row" ? cells[header.findIndex((title) => ASKS.test(title))] : undefined;
-    if (!text || documentsOf(sectionTitle, titles).length > 0) continue;
-    const name = plain(sectionTitle.replace(/^[\d.]+\s*/, ""));
-    found.set(name, [...(found.get(name) ?? []), text]);
-  }
-  return found;
+const NO_QUESTION = /:\s*$|^any (?:no|yes) answer\b/i;
+const levelOf = ({ text }: SpecSection) => /^\s*(#+)\s/.exec(text)?.[1]?.length ?? null;
+function hasSectionBelow(sections: readonly SpecSection[], index: number): boolean {
+  const [own, next] = [sections[index], sections[index + 1]];
+  if (own === undefined || next === undefined) return false;
+  const [number, level, nextLevel] = [numberOf(own.title), levelOf(own), levelOf(next)];
+  return (number !== null && sections.some(({ title }) => numberOf(title)?.startsWith(`${number}.`))) || (level !== null && nextLevel !== null && nextLevel > level);
+}
+function questionsBySection(units: readonly SpecUnit[], sections: readonly SpecSection[], titles: readonly string[]): Map<string, string[]> {
+  const found = new Map<string, string[] | null>();
+  sections.forEach((section, index) => {
+    const name = plain(section.title.replace(/^[\d.]+\s*/, ""));
+    if (name === "" || documentsOf(section.title, titles).length > 0) return;
+    const texts = units.filter(({ sectionId }) => sectionId === section.id).flatMap(({ source, cells, header, text }) => (source === "row" ? [cells[header.findIndex((title) => ASKS.test(title))] || null] : source === "text" && NO_QUESTION.test(text.trim()) ? [] : [null]));
+    const read = texts.filter((text) => text !== null);
+    found.set(name, found.has(name) || read.length < texts.length || hasSectionBelow(sections, index) ? null : read);
+  });
+  return new Map([...found].flatMap(([name, texts]) => (texts === null ? [] : [[name, texts] as const])));
 }
 
 export function readRequests(sections: readonly SpecSection[]): DocumentRequests {
@@ -142,7 +153,7 @@ export function readRequests(sections: readonly SpecSection[]): DocumentRequests
   const intros: SpecUnit[] = [];
   const mentions: SpecUnit[] = [];
   const { units } = specUnits(sections);
-  const questions = questionsBySection(units, titles);
+  const questions = questionsBySection(units, sections, titles);
   for (const unit of units) {
     const outside = namedOutside(unit);
     const documents = documentsOf(unit.sectionTitle, titles);
@@ -224,6 +235,8 @@ function foundIn(found: readonly Pick<Printed, "key" | "label" | "isOff">[], isC
   return shown.length === 0 ? null : { by: [...new Set(shown.map(({ label }) => label))], parts: shown.map(({ key }) => key), isOff: on.length === 0, isCertain, missing: [] };
 }
 
+const BARE_DATES = new Set(["Start date", "Inception date"].map(plain));
+
 // The row for a fact. An answer wins over the account of the broker, and a row that is on wins over one that is off.
 function rowOfFact(fact: CaseItem, printed: readonly Printed[]): Printed | undefined {
   const own = printed.filter((row) => row.fact === fact).sort((a, b) => Number(a.item !== null) - Number(b.item !== null));
@@ -237,6 +250,8 @@ function findPart(part: string, { kind, group, text }: DocumentRequest, layout: 
   const inGroup = groupWords.join(" ");
   const answers = printed.filter(({ item, table }) => item === null && (kind !== "field" || table !== null));
   const same = answers.filter(({ label }) => plain(label) === plain(part));
+  // "Start date" alone can be the date of another thing, such as the business.
+  const isOtherDate = BARE_DATES.has(plain(part)) && answers.some(({ label, type }) => type !== "InceptionDate" && hasWords(label, wordsOf(part)));
   // "Start date" in the table of the sites is the start date of each site.
   const facts = kind === "field" && same.length > 0 ? undefined : CASE_BY_PHRASE.get(`${inGroup} ${plain(part)}`) ?? CASE_BY_PHRASE.get(plain(part));
   if (facts !== undefined) {
@@ -244,7 +259,7 @@ function findPart(part: string, { kind, group, text }: DocumentRequest, layout: 
     if (own.every((one) => one !== undefined)) {
       // Each fact is necessary: "policy period" is the start and the end.
       // The reference of the account is not always the reference that the broker uses.
-      const all = foundIn(own, isOwn && own.every(({ item }) => item !== "broker-reference"));
+      const all = foundIn(own, isOwn && own.every(({ item }) => item !== "broker-reference") && !isOtherDate);
       return all === null || all.isOff ? all : { ...all, missing: own.filter(({ isOff }) => isOff).map(({ label }) => label) };
     }
   }

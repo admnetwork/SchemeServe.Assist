@@ -186,9 +186,9 @@ export function DocumentCard({ kind, state, download }: { kind: DocumentKind; st
               <span>
                 <label className="document-part__check">
                   <input type="checkbox" checked={hasPrompts} onChange={() => changeDocument(kind, (before) => prompts.reduce((sofar, row) => withSwitch(sofar, row, hasPrompts), before))} />
-                  <span>{`Show the ${plural(prompts.length, "prompt", "prompts")} for the broker`}</span>
+                  <span>{`Show the ${plural(prompts.length, "question", "questions")} that ${prompts.length === 1 ? "asks" : "ask"} the broker to check something`}</span>
                 </label>
-                <p className="compare__note">These questions come from the warnings of the specification. They ask the broker to check something, so the client does not see them by default.</p>
+                <p className="compare__note">These questions come from the warnings of the specification. The client does not see them by default. In a table question, such a question is in no document of the scheme, and it has no switch here.</p>
               </span>
             )}
           </div>
