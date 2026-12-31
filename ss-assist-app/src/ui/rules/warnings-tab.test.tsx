@@ -97,9 +97,12 @@ afterEach(cleanup);
 describe("the warnings of the rules view", () => {
   it("says what each count counts in the summary, and names the warnings on the tab", () => {
     show();
-    expect(screen.getByText("9 rules on the scheme: 9 switched on, 0 switched off. They use 1 insurer scope, 3 record types, and 2 statuses.")).toBeTruthy();
-    const line = screen.getByText(/^The checks read the 9 switched-on rules and give/);
-    expect(line.textContent).toBe("The checks read the 9 switched-on rules and give 4 warnings.");
+    expect(screen.getByText("9 rules on the scheme: 9 switched on, 0 switched off.")).toBeTruthy();
+    // Row RU5 of slice 19: one line of counts with the link, and the rest behind a control.
+    const more = screen.getByText("More about the counts").closest("details")!;
+    expect(more.open).toBe(false);
+    expect(within(more).getByText("The rules use 1 insurer scope, 3 record types, and 2 statuses.")).toBeTruthy();
+    expect(within(more).getByText("The checks read the 9 switched-on rules.")).toBeTruthy();
     const tab = screen.getByRole("tab", { name: "Warnings, 4 warnings" });
     // The visible text of the tab is in its accessible name.
     expect(tab.textContent).toBe("Warnings, 4");
@@ -119,7 +122,7 @@ describe("the warnings of the rules view", () => {
 
   it("says on the Warnings tab which rules the checks read", () => {
     show([...warningRules(), rule(40, { enabled: false }), rule(41, { enabled: false })]);
-    expect(screen.getByText("11 rules on the scheme: 9 switched on, 2 switched off. They use 1 insurer scope, 3 record types, and 2 statuses.")).toBeTruthy();
+    expect(screen.getByText("11 rules on the scheme: 9 switched on, 2 switched off.")).toBeTruthy();
     const panel = openWarnings(4);
     expect(
       panel.getByText(
@@ -144,7 +147,7 @@ describe("the warnings of the rules view", () => {
     const include = check("An Include Endorsement with no earlier remove");
     expect(include.getByText("Note")).toBeTruthy();
     expect(include.getByText(/^Underwriter convention, bespoke schemes\./)).toBeTruthy();
-    expect(include.getByText(/^2 rules include an endorsement that no earlier rule removes/)).toBeTruthy();
+    expect(include.getByText(/^2 rules include an endorsement that no earlier rule of the same or a wider scope removes/)).toBeTruthy();
 
     expect(screen.queryByText("Blocks sign-off")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Confirm/ })).toBeNull();

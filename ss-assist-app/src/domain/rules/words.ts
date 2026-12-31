@@ -476,3 +476,10 @@ export function actionRaw(action: RuleAction): string {
   const type = action.actionTypeName ?? `Type ${action.actionTypeId}`;
   return [type, ...rawValues(action.parameters)].join(RAW_GAP);
 }
+
+// The raw values of an action for the open rule, one line for each, with the name of the parameter in SchemeServe:
+// "Reason: Two claims". An action with no value gives its type.
+export function actionValues(action: RuleAction): string {
+  const lines = action.parameters.flatMap(({ name, value: stored }) => (stored === null || stored.trim() === "" ? [] : [name === null ? stored : `${name}: ${stored}`]));
+  return lines.length === 0 ? actionRaw(action) : lines.join("\n");
+}

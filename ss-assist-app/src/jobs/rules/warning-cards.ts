@@ -33,7 +33,7 @@ const SENTENCES: Readonly<Record<string, SentenceOf>> = {
   "same-rule-two-types": (findings) =>
     `${some(subjects(findings), "has", "have")} the same insurer, status, conditions, and actions as a rule under another record type. The convention is one rule under All.`,
   "include-without-remove": (findings) =>
-    `${some(subjects(findings), "includes", "include")} an endorsement that no earlier rule removes, so the endorsement can stay on at a requote when it should not.`,
+    `${some(subjects(findings), "includes", "include")} an endorsement that no earlier rule of the same or a wider scope removes, so the endorsement can stay on at a requote when it should not.`,
   "missing-manual-twin": (findings) =>
     `${some(subjects(findings), "includes", "include")} an automatic endorsement that has no manual twin in the endorsement library.`,
   "missing-reference": (findings) =>

@@ -127,7 +127,7 @@ import { useNotes, type NotesScheme } from "./notes/useNotes";
 import { WhyChange } from "./notes/WhyChange";
 import { RulesColumn } from "./rules/RulesColumn";
 import { allBatchesDone, entryOf, incompleteImports } from "../domain/bundle/import-map";
-import { useRules, type RulesData } from "../jobs/rules/useRules";
+import { RULES_VIEW_NOT_READ, useRules, type RulesData } from "../jobs/rules/useRules";
 import { testChoices } from "../jobs/rules/rules-request";
 import { useRulesRequest } from "../jobs/rules/useRulesRequest";
 import { testReply } from "../jobs/rules/test-text";
@@ -1806,7 +1806,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     // The rules view takes the proposal column when no proposal is selected. Context lists its sources only.
     // A case that the rule test read comes first, as in artboard R06.
     const sources = loadedCase ? [loadedCase.source, ...rules.data.sources] : rules.data.sources;
-    const notRead = loadedCase ? [...loadedCase.notRead, ...rules.data.notRead] : rules.data.notRead;
+    const notRead = [...(loadedCase?.notRead ?? []), ...rules.data.notRead, ...RULES_VIEW_NOT_READ];
     showContext(sources, notRead);
     const data = rules.data;
     // Act: code runs the test in the browser. The conversation gets one line made by code, with counts only.

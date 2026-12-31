@@ -14,16 +14,17 @@ import { RuleMarksProvider, warningsLabel } from "./rule-marks";
 import { RulesView } from "./RulesView";
 import type { RulesData } from "../../jobs/rules/useRules";
 import { WarningsTab, type RuleCounts } from "./WarningsTab";
+import { CaseMarkIcon, JobIcon, WarningIcon } from "../icons";
 import { PanelHeader } from "../parts/PanelHeader";
 
 // The rules view, artboard R01. It takes the proposal column when no proposal is open.
 // It has no parts 2, 3, or 4, so nothing looks like a sign-off. Design note "rulesview" in canvas.json.
 
 const TABS = [
-  { id: "rules", label: "Rules" },
-  { id: "warnings", label: "Warnings" },
-  { id: "test", label: "Test on a case" },
-] as const satisfies readonly { id: RulesTabId; label: string }[];
+  { id: "rules", label: "Rules", icon: <JobIcon name="list" /> },
+  { id: "warnings", label: "Warnings", icon: <WarningIcon /> },
+  { id: "test", label: "Test on a case", icon: <CaseMarkIcon name="play" /> },
+] as const satisfies readonly { id: RulesTabId; label: string; icon: ReactNode }[];
 
 // Slice 2a Task 17: each count says what it counts. The first count is every rule on the scheme, as in the reply
 // "I read 14 rules". The summary then says how many Assist did not read, and how many of the rest are switched on.
@@ -35,12 +36,17 @@ export function summaryLine(data: RulesData): string {
     return notRead === 0 ? `${plural(data.total, "rule", "rules")} on the scheme.` : `${plural(data.total, "rule", "rules")} on the scheme, ${notRead} not read.`;
   }
   const onOff = `${summary.rules - summary.switchedOff} switched on, ${summary.switchedOff} switched off.`;
-  const counts =
-    notRead === 0
-      ? `${plural(data.total, "rule", "rules")} on the scheme: ${onOff}`
-      : `${plural(data.total, "rule", "rules")} on the scheme, ${notRead} not read. Of the ${plural(summary.rules, "rule", "rules")} read: ${onOff}`;
+  return notRead === 0
+    ? `${plural(data.total, "rule", "rules")} on the scheme: ${onOff}`
+    : `${plural(data.total, "rule", "rules")} on the scheme, ${notRead} not read. Of the ${plural(summary.rules, "rule", "rules")} read: ${onOff}`;
+}
+
+// The scopes that the rules use. Null when Assist read no rule.
+export function scopesLine(data: RulesData): string | null {
+  const summary = summarizeRules(data.rules);
+  if (summary.rules === 0) return null;
   return (
-    `${counts} They use ${plural(summary.insurerScopes, "insurer scope", "insurer scopes")}, ` +
+    `The rules use ${plural(summary.insurerScopes, "insurer scope", "insurer scopes")}, ` +
     `${plural(summary.recordTypes, "record type", "record types")}, and ${plural(summary.statuses, "status", "statuses")}.`
   );
 }
@@ -51,19 +57,33 @@ export function checkedRules(data: RulesData): RuleCounts {
   return { on: data.rules.length - off, off, notRead: data.problems.length };
 }
 
-// "The checks read the 11 switched-on rules and give 1 warning." The warning count opens the Warnings tab.
-// When Assist read no rule, the line says that no check ran, and has no link.
-function WarningsSummary({ read, on, warnings, onOpen }: { read: number; on: number; warnings: number; onOpen: () => void }) {
-  if (read === 0) return <p className="rules-tab__summary">No check ran, because no switched-on rule was read.</p>;
+// One line of counts, artboard R01 (row RU5 of slice 19): the rules, and the warnings, which open the Warnings tab. The other
+// counts are behind a control. When Assist read no rule, the line says that no check ran, and has no link.
+function Counts({ data, warnings, onOpenWarnings }: { data: RulesData; warnings: number; onOpenWarnings: () => void }) {
+  const formulas = useMemo(() => formulaCountLine(data), [data]);
+  const scopes = scopesLine(data);
   const label = warningsLabel(warnings);
   return (
-    <p className="rules-tab__summary">
-      The checks read the {plural(on, "switched-on rule", "switched-on rules")} and give{" "}
-      <button type="button" className="rules-tab__link" aria-label={`${label}: open the Warnings tab`} onClick={onOpen}>
-        {label}
-      </button>
-      .
-    </p>
+    <div className="rules-counts">
+      <p className="rules-tab__summary">
+        {summaryLine(data)}{" "}
+        {data.rules.length === 0 ? (
+          <span>No check ran, because no switched-on rule was read.</span>
+        ) : (
+          <button type="button" className="rules-tab__link" aria-label={`${label}: open the Warnings tab`} onClick={onOpenWarnings}>
+            {label}
+          </button>
+        )}
+      </p>
+      {scopes !== null && (
+        <details className="rules-counts__more">
+          <summary>More about the counts</summary>
+          <p>{scopes}</p>
+          <p>{`The checks read the ${plural(checkedRules(data).on, "switched-on rule", "switched-on rules")}.`}</p>
+          {formulas !== null && <p>{formulas}</p>}
+        </details>
+      )}
+    </div>
   );
 }
 
@@ -108,13 +128,10 @@ function RulesTab({
   comparison?: ReactNode;
   incompleteImports?: readonly IncompleteImport[];
 }) {
-  const formulas = useMemo(() => formulaCountLine(data), [data]);
   return (
     <div className="rules-tab">
       <ImportNote imports={incompleteImports} />
-      <p className="rules-tab__summary">{summaryLine(data)}</p>
-      <WarningsSummary read={data.rules.length} on={checkedRules(data).on} warnings={warnings} onOpen={onOpenWarnings} />
-      {formulas !== null && <p className="rules-tab__summary">{formulas}</p>}
+      <Counts data={data} warnings={warnings} onOpenWarnings={onOpenWarnings} />
       {comparison}
       <RulesView data={data} state={state} onStateChange={onStateChange} />
     </div>
@@ -211,6 +228,7 @@ export function RulesColumn({
             className="rules-tabs__tab"
             onClick={() => openTab(item.id)}
           >
+            {item.icon}
             {item.id === "warnings" ? `${item.label}, ${warnings}` : item.label}
           </button>
         ))}
