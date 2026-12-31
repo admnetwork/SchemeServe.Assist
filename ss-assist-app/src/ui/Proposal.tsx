@@ -1,5 +1,5 @@
 import { useId, type ReactNode, type Ref } from "react";
-import type { Issue, Operation, Proposal, ReadBackRow, Step, StepResult, StepState } from "../domain/proposal";
+import type { Issue, Operation, Proposal, ReadBackRow, Step, StepResult } from "../domain/proposal";
 import { validateProposal } from "../domain/validate-proposal";
 import { CheckList, checkSummary } from "./CheckList";
 import { useDebug } from "./debug";
@@ -447,9 +447,9 @@ export function LoopStrip({ stages }: { stages: Stage[] }) {
 }
 
 // How a finished run ended, for the strip. A result alone does not mean that each step is done.
-const STOPPED: readonly StepState[] = ["failed", "outcome unknown", "held"];
+// steps holds the results of the included steps only, because a step that the person left out does not run.
 function stoppedText(steps: readonly StepResult[]): string | undefined {
-  const step = steps.find(({ state }) => STOPPED.includes(state));
+  const step = steps.find(({ state }) => state !== "done");
   return step && `${step.state} at step ${step.n}`;
 }
 
@@ -516,7 +516,14 @@ export function ProposalView({
             ? { kind: "blocked", reason: waitReason }
             : { kind: "enabled", onConfirm };
 
-  const stopped = result ? stoppedText(result.steps) : undefined;
+  const stopped = result
+    ? stoppedText(
+        result.steps.filter(({ n }) => {
+          const step = steps.find((item) => item.n === n);
+          return step === undefined || isIncluded(step);
+        }),
+      )
+    : undefined;
   const applyStatus = readOnly
     ? "not available on live"
     : progress?.kind === "running"

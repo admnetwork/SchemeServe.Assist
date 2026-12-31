@@ -1979,6 +1979,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
       <ProposalView
         // The old note of a new question is a warning for the person. It is not a part of the proposal that Confirm runs.
         proposal={withIssues(shownProposal, noteWarnings)}
+        sourceCount={shownSources.length}
         number={shown.number}
         session={items}
         onSelect={select}

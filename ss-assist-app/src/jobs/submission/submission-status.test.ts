@@ -54,6 +54,19 @@ describe("the stages of a submission", () => {
     expect(["done", "held", "failed"].map((state) => words(ingest("ready"), quote(finished(state)))[1])).toEqual(["done (done)", "held (stopped)", "failed (stopped)"]);
   });
 
+  it("does not say done when the quote is done and the file or the read-back is not", () => {
+    const ended = (quoteStep: object, fileStep: object, attachIncluded = true) => {
+      const steps = [{ n: 1, state: "done", ...quoteStep }, { n: 2, ...fileStep }];
+      return words(ingest("ready"), quote({ proposal: drafted, confirmed: true, attachIncluded, progress: { kind: "finished", run: { result: { steps } } } }))[1];
+    };
+    expect(ended({}, { state: "done", check: "matches" })).toBe("done (done)");
+    expect(ended({}, { state: "failed" })).toBe("quote done, file failed (stopped)");
+    expect(ended({}, { state: "outcome unknown" })).toBe("quote done, file outcome unknown (stopped)");
+    expect(ended({}, { state: "not run" }, false)).toBe("done (done)");
+    expect(ended({}, { state: "done", check: "differs" })).toBe("done, with differences (stopped)");
+    expect(ended({ check: "differs" }, { state: "done", check: "matches" })).toBe("done, with differences (stopped)");
+  });
+
   // P27 of slice 19.
   it("counts the open facts of each group, without the facts that the person marked", () => {
     const fact = (id: string) => ({ id, issueKey: "k" });

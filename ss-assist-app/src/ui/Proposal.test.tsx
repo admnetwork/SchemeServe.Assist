@@ -321,7 +321,8 @@ describe("ProposalView Confirm and part 4", () => {
 
   it.each([
     [["done", "done"], "3 Applydone", "done"],
-    [["done", "not run"], "3 Applydone", "done"],
+    [["not run", "not run"], "3 Applynot run at step 1", "stopped"],
+    [["done", "not run"], "3 Applynot run at step 2", "stopped"],
     [["failed", "not run"], "3 Applyfailed at step 1", "stopped"],
     [["done", "failed"], "3 Applyfailed at step 2", "stopped"],
     [["outcome unknown", "not run"], "3 Applyoutcome unknown at step 1", "stopped"],
@@ -335,6 +336,15 @@ describe("ProposalView Confirm and part 4", () => {
     const stage = within(screen.getByRole("list", { name: "The loop" })).getAllByRole("listitem")[2];
     expect(stage.textContent).toBe(text);
     expect(stage.querySelector(".loop-strip__icon")?.getAttribute("data-state")).toBe(mark);
+  });
+
+  it("says done in the strip when the only step that did not run is one that the person left out", () => {
+    const progress: ConfirmProgress = {
+      kind: "finished",
+      run: { loadAgain: false, result: { steps: [{ n: 1, state: "done", message: "Synthetic." }, { n: 2, state: "not run", message: "Left out." }], readBack: [], sideEffects: [] } },
+    };
+    render(<ProposalView proposal={makeProposal({ change: { steps } })} number={1} session={session} readOnly={false} onConfirm={vi.fn()} progress={progress} leftOut={new Set([2])} />);
+    expect(within(screen.getByRole("list", { name: "The loop" })).getAllByRole("listitem")[2].textContent).toBe("3 Applydone");
   });
 
   it("counts the sources that Context shows, when Context is not that of the proposal", () => {
