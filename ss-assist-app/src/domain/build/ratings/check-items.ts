@@ -199,7 +199,7 @@ function hiddenQuestions({ items, covers }: RatingSpec, set: QuestionSet): OpenD
   // The question, its table, and its page can each have a condition.
   const holdersOf = (question: string): string[] => {
     const own = questions.get(question)?.table ?? question;
-    return [question, own, ...set.questionPages.filter((page) => page.questions.some(({ formName }) => formName === own)).map(({ questionPageId }) => questionPageId)];
+    return [question, own, ...set.questionPages.filter((page) => page.questions.some(({ formName }) => formName === own)).flatMap(({ questionPageId }) => questionPageId ?? [])];
   };
   return items.flatMap(({ id, label, target, factors }) => {
     const tested = new Set(factors.map(({ question }) => question));
