@@ -46,6 +46,7 @@ async function makeSets(api: ReturnType<typeof server>, count: number) {
   render(<App page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} fetch={api.fetch} />);
   fireEvent.click(await screen.findByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   press("Find");
   fireEvent.click(await screen.findByRole("button", { name: `Open ${NAME}, id ${SCHEME_ID}` }));
   await waitFor(() => expect(button("Make answer sets").disabled).toBe(false));

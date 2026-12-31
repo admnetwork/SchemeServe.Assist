@@ -158,9 +158,8 @@ const writesOf = (api: Api) =>
 
 async function openScheme(name: string, id: number, n: number) {
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-  const box = screen.queryByLabelText("Scheme name or id");
-  if (box === null) fireEvent.click(await panel().findByRole("button", { name: "Change scheme" }));
   fireEvent.change(await screen.findByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${name}, id ${id}` }));
   await panel().findByRole("heading", { name: `Proposal ${n}: Open ${name}` });

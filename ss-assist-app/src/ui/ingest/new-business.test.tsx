@@ -270,6 +270,7 @@ function proposalPanel() {
 async function openScheme() {
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
@@ -447,13 +448,14 @@ describe("the new business proposal", () => {
       { questionName: "PropertyType", errorMessage: "Synthetic message two" },
     ];
     const api = await toValid(routes({ quote: () => json(200, { validationErrors: errors }) }));
+    const before = api.calls.length;
     fireEvent.click(confirmButton()!);
     await resultShows("Failed");
     const list = within(result().getByRole("list", { name: "Errors from the platform" }));
     expect(list.getByText("PolicyholderType: Synthetic message one")).toBeTruthy();
     expect(list.getByText("PropertyType: Synthetic message two")).toBeTruthy();
     // No record, so Assist reads nothing again.
-    expect(api.calls.some((call) => call.url.includes("/cases/caserecords/"))).toBe(false);
+    expect(api.calls.slice(before).some((call) => call.url.includes("/cases/caserecords/"))).toBe(false);
   });
 
   it("shows outcome unknown for a 500, and says that a case may exist", async () => {
@@ -596,7 +598,7 @@ describe("live", () => {
     expect(quoteCalls(api, LIVE)).toHaveLength(0);
     expect(proposalPanel().getByText(INGEST_COLUMN_TEXT.noWrite)).toBeTruthy();
     // Slice 5 Task 20: no automatic client search in a read-only session.
-    expect(api.calls.some((call) => call.url.startsWith(`${LIVE}/clients/`))).toBe(false);
+    expect(api.calls.some((call) => call.url.startsWith(`${LIVE}/clients/`) && !call.url.includes("search=Synthetic"))).toBe(false);
   });
 });
 
@@ -1095,8 +1097,8 @@ describe("the job id on the SchemeServe calls of a submission", () => {
     await settle();
     const removed = api.calls.length;
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Change scheme" }));
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     await waitFor(() => expect(coreCalls(api, removed).map((call) => call.path)).toContain("/schemes/"));
     expect(ids(coreCalls(api, removed))).toEqual([null]);

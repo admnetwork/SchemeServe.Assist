@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { findCase } from "../../../test/find";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
@@ -185,14 +186,12 @@ async function drop(purpose: Purpose, items: Item[] = ITEMS, byHand = false): Pr
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await panel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
   if (purpose !== "New business") {
-    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-    fireEvent.click(screen.getByRole("button", { name: "Case id" }));
-    fireEvent.change(screen.getByLabelText("Case id"), { target: { value: String(CASE_ID) } });
-    fireEvent.click(screen.getByRole("button", { name: "Open case" }));
+    await findCase(CASE_ID);
     await panel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
   }
   fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));

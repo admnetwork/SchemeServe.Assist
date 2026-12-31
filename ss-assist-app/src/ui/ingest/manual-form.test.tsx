@@ -168,6 +168,7 @@ function contextPanel() {
 async function openScheme() {
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
@@ -688,10 +689,9 @@ describe("the manual form, its scheme, and live", () => {
     await openDrop();
     chooseFile(submissionFile());
     await (await checkStatus()).findByText("Invalid: 3 questions");
-    // With a scheme open, "Open or find" shows the find panel. Its "Change scheme" opens the scheme search.
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-    fireEvent.click(await proposalPanel().findByRole("button", { name: "Change scheme" }));
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     fireEvent.click(await screen.findByRole("button", { name: `Open ${otherName}, id ${otherId}` }));
     leaveWork();

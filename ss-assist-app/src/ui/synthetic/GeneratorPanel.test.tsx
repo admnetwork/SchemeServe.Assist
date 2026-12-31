@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { listCases } from "../../../test/find";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { leaveWork } from "../../../test/leave-work";
@@ -47,6 +48,7 @@ async function openScheme() {
 
 async function findScheme() {
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${NAME}, id ${SCHEME_ID}` }));
 }
@@ -220,12 +222,12 @@ describe("the generator panel", () => {
   it("asks before a leave for a typed answer, and not for a changed choice", async () => {
     await openPanel();
     choose("Count", "2");
-    press("Open or find");
+    listCases();
     expect(screen.queryByRole("alertdialog")).toBeNull();
     press("Make answer sets");
     await panel().findByLabelText("Outcome");
     choose("Answers to keep", "ContactPhone = 01632 960123");
-    press("Open or find");
+    listCases();
     expect(within(screen.getByRole("alertdialog")).getByRole("heading").textContent).toBe("You have typed answers that you did not use. Leave them?");
     press("Stay here");
   });
@@ -255,12 +257,11 @@ describe("the generator panel", () => {
       await panel().findByLabelText("Outcome");
     };
     // The find panel takes the column. The sets are there when the panel comes back with the same open scheme.
-    press("Open or find");
+    listCases();
     expect(panel().queryAllByRole("article", { name: /^Answer set/ })).toHaveLength(0);
     await reopen();
     expect(sets()).toHaveLength(1);
     press("Open or find");
-    press("Change scheme");
     await findScheme();
     leaveWork();
     await reopen();

@@ -88,6 +88,7 @@ async function writeDocument(options: Options = {}) {
   render(<App page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: options.environment === "live" ? "acme.schemeserve.com" : "acme.dev.schemeserve.com" }} fetch={api.fetch} />);
   fireEvent.click(await screen.findByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   press("Find");
   fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic homes, id 40001" }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Make answer sets" })).toHaveProperty("disabled", false));
