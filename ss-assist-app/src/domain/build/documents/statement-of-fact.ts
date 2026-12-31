@@ -4,6 +4,8 @@ import { isCorePage } from "../../question-set/core-page";
 import { HIDDEN_TRIGGER_VALUE } from "../../question-set/row-facts";
 import type { Question, QuestionPage, QuestionSet, TableColumn } from "../../question-set/types";
 import { neverShows } from "../fixed-pages";
+import { isWarningQuestion } from "../rules/warning-questions";
+import { brokerRows } from "./broker";
 import { toWrite, type Block, type DocumentLayout, type Row, type Section } from "./layout";
 import { answerToken, isPlainId, type AnswerField, type TokenRefusal } from "./tokens";
 import { singularOf } from "./words";
@@ -21,11 +23,10 @@ export type StatementOfFact = { layout: DocumentLayout; leftOut: LeftOutQuestion
 // reliance is the wording that a person gave.
 export type StatementTexts = { reliance?: string };
 
-const CASE_ROWS: readonly Row[] = [
+const CASE_ROWS = (broker: readonly Row[]): Row[] => [
   { label: "Scheme", value: { kind: "case", item: "scheme" } },
   { label: "Reference", value: { kind: "case", item: "reference" } },
-  { label: "Broker", value: { kind: "case", item: "broker" } },
-  { label: "Broker reference", value: { kind: "case", item: "broker-reference" } },
+  ...broker,
   { label: "Cover starts", value: { kind: "case", item: "start" } },
   { label: "Cover ends", value: { kind: "case", item: "end" } },
   { label: "Date of this document", value: { kind: "case", item: "today" } },
@@ -64,7 +65,11 @@ export function pageSection(set: QuestionSet, page: QuestionPage): { section: Se
     const controlType = parseControlType(item.controlType);
     const field: AnswerField | null = controlType === null ? null : { table, name, controlType };
     const token = field === null ? null : answerToken(field);
-    if (reason === null && field !== null && token?.ok) return { label: labelOf(item.text, name), value: { kind: "answer", ...field } };
+    if (reason === null && field !== null && token?.ok) {
+      // The client gets the document, and a prompt is for the broker.
+      const isPrompt = isWarningQuestion({ formName: name, text: item.text ?? "" });
+      return { label: labelOf(item.text, name), value: { kind: "answer", ...field }, ...(isPrompt ? { isOff: true, isPrompt } : {}) };
+    }
     leave(table, name, reason ?? (token === null || token.ok ? "type" : token.reason));
     return null;
   };
@@ -94,7 +99,9 @@ export function pageSection(set: QuestionSet, page: QuestionPage): { section: Se
         if (reason !== null) leave(name, column.formName ?? "", reason);
         return reason === null;
       });
-      if (isIn.includes(true)) blocks.push({ kind: "table", name, heading: labelOf(question.text, name) });
+      // A column of an older build or of a reference scheme can have no setting that keeps it out.
+      const prompts = question.columns.filter((column, index) => isIn[index] && isWarningQuestion({ formName: column.formName ?? "", text: column.text ?? "" })).map((column) => labelOf(column.text, column.formName ?? ""));
+      if (isIn.includes(true)) blocks.push({ kind: "table", name, heading: labelOf(question.text, name), ...(prompts.length > 0 ? { prompts } : {}) });
     }
   }
   return { section: { heading: title, blocks }, leftOut };
@@ -103,8 +110,9 @@ export function pageSection(set: QuestionSet, page: QuestionPage): { section: Se
 export function statementOfFact(set: QuestionSet, { reliance }: StatementTexts = {}): StatementOfFact {
   const pages = set.questionPages.map((page) => pageSection(set, page));
   const notice: Block = reliance === undefined ? toWrite(RELIANCE_SUBJECT) : { kind: "text", text: reliance, needsWording: false, subject: RELIANCE_SUBJECT };
+  const asked = pages.flatMap(({ section }) => section.blocks).flatMap((block) => (block.kind === "rows" ? block.rows : []));
   const sections: Section[] = [
-    { heading: "Policy and broker", blocks: [{ kind: "rows", rows: [...CASE_ROWS] }] },
+    { heading: "Policy and broker", blocks: [{ kind: "rows", rows: CASE_ROWS(brokerRows(asked).account) }] },
     ...pages.map(({ section }) => section).filter(({ blocks }) => blocks.length > 0),
     // The client gets this document, and the notes are internal. So the default is off.
     { heading: "Referral notes", isOff: true, blocks: [{ kind: "case", item: "referral-notes" }] },

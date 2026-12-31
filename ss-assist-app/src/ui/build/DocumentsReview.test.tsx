@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { loadE4 } from "../../../eval/e4/build";
 import { perfectBuild } from "../../../eval/e4/perfect-build";
+import { rewordedBuild, rewordedSections } from "../../../test/documents-build";
+import { warningName } from "../../domain/build/rules/warning-questions";
 import { specSections } from "../../domain/build/spec-sections";
 import type { ReportUnsent } from "../useUnsent";
 import { DocumentsReview } from "./DocumentsReview";
@@ -10,9 +11,8 @@ import { useDocumentsReview } from "./useDocumentsReview";
 
 // The review of the two documents of a build (docs/specs/idea/build-documents-from-specification.md). Synthetic values only.
 
-const set = perfectBuild();
-for (const column of set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === "Prop")!.columns) column.key = column.formName === "FP1";
-const { sections } = loadE4();
+const set = rewordedBuild();
+const sections = rewordedSections();
 const report = vi.fn<ReportUnsent>();
 const download = vi.fn();
 
@@ -42,9 +42,9 @@ const type = (box: HTMLElement, value: string) => {
 const openCount = () => screen.getByRole("status").textContent;
 
 it("shows the decisions and the matches to check first, and keeps the rest closed", () => {
-  expect(screen.getAllByRole("heading").map(({ textContent }) => textContent)).toEqual(["Documents", "3 decisions", "6 texts to write", "16 matches to check", "Statement of Fact", "Policy Schedule"]);
+  expect(screen.getAllByRole("heading").map(({ textContent }) => textContent)).toEqual(["Documents", "3 decisions", "6 texts to write", "4 matches to check", "Statement of Fact", "Policy Schedule"]);
   expect(screen.queryByText("Net premium")).toBeNull();
-  expect(screen.getByText(/63 items: 35 built, 16 built with a match to check, 3 with a decision, 7 with a text to write, 2 not built/)).toBeTruthy();
+  expect(screen.getByText(/63 items: 47 built, 4 built with a match to check, 3 with a decision, 7 with a text to write, 2 not built/)).toBeTruthy();
 });
 
 it("shows no token and no id", () => {
@@ -97,21 +97,21 @@ it("picks a question, with the likely ones first", () => {
 });
 
 it("shows what a match that is not certain matched, and the person says that it is correct", () => {
-  expect(row("contact details").getByText(/Contact name, Contact email and Contact telephone/)).toBeTruthy();
-  const button = click(/^Correct/, row("contact details"));
-  expect(row("contact details").getByText("Correct")).toBeTruthy();
+  expect(row("contact information").getByText(/Contact name, Contact email and Contact telephone/)).toBeTruthy();
+  const button = click(/^Correct/, row("contact information"));
+  expect(row("contact information").getByText("Correct")).toBeTruthy();
   expect(document.activeElement).toBe(button);
   expect(button.textContent).toBe("Undo");
-  expect(screen.getByRole("heading", { name: "15 matches to check" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "3 matches to check" })).toBeTruthy();
 });
 
 it("changes a match", () => {
-  click(/^Change/, row("contact details"));
-  const select = row("contact details").getByRole<HTMLSelectElement>("combobox");
+  click(/^Change/, row("contact information"));
+  const select = row("contact information").getByRole<HTMLSelectElement>("combobox");
   const option = [...select.options].find(({ textContent }) => textContent === "Proposer type")!;
   fireEvent.change(select, { target: { value: option.value } });
-  click(/^Use this question/, row("contact details"));
-  expect(row("contact details").getByText("Done")).toBeTruthy();
+  click(/^Use this question/, row("contact information"));
+  expect(row("contact information").getByText("Done")).toBeTruthy();
   click("Open the preview of Policy Schedule");
   expect(card("Policy Schedule").getAllByText("Proposer type").length).toBeGreaterThan(0);
 });
@@ -178,13 +178,13 @@ it("asks before it drops the changes of the person", () => {
 it("says what the document still shows after a match is left out, and keeps an earlier answer", () => {
   click(/^Correct/, row("terrorism"));
   click(/^Leave out/, row("terrorism"));
-  expect(row("terrorism").getByText(/The document still shows: Terrorism cover required\?/)).toBeTruthy();
+  expect(row("terrorism").getByText(/The document still shows: Terrorism cover to include\?/)).toBeTruthy();
   click(/^Put back/, row("terrorism"));
   expect(row("terrorism").getByText("Correct")).toBeTruthy();
 });
 
 it("shows each label of a match to check", () => {
-  expect(row("Cover selections and sums insured").getByText(/The sums insured are adequate/)).toBeTruthy();
+  expect(row("Cover selections and sums insured").getByText(/Buildings sum insured, Contents sum insured/)).toBeTruthy();
   expect(row("Cover selections and sums insured").queryByText(/ more/)).toBeNull();
 });
 
@@ -206,7 +206,7 @@ it("counts a typed text as work before the person leaves the field", () => {
 it("says that the note of the premium is not in the specification, and gives it a switch", () => {
   const box = card("Policy Schedule").getByRole<HTMLInputElement>("checkbox", { name: /^Show "These figures are the change in premium/ });
   expect(box.checked).toBe(true);
-  expect(card("Policy Schedule").getByText(/The specification does not ask for this sentence/)).toBeTruthy();
+  expect(card("Policy Schedule").getByText(/Only on an adjustment\. The specification does not ask for this sentence/)).toBeTruthy();
   fireEvent.click(box);
   expect(box.checked).toBe(false);
 });
@@ -275,4 +275,84 @@ it("asks the person to check a time that is not clear, and offers no question fo
   expect(Number(/\d+/.exec(openCount()!)![0])).toBe(before - 1);
   expect(own.queryByText(/did not understand/)).toBeNull();
   expect(card("Statement of Fact").getByText(/The specification does not say when/)).toBeTruthy();
+});
+
+it("proposes the limits with the words of the specification, and the person uses or changes them", () => {
+  const limits = () => row("Policy and section limits");
+  expect(limits().getByText(/Assist proposes: "Property owners liability: GBP 5,000,000"/)).toBeTruthy();
+  expect(limits().getByText(/Default limit should be GBP 5,000,000 unless the MGA confirms otherwise\./)).toBeTruthy();
+  expect(limits().getByText("Wording needed")).toBeTruthy();
+  const use = click("Use the proposed text: Policy and section limits");
+  expect(limits().getByText("Done")).toBeTruthy();
+  expect(document.activeElement).toBe(use);
+  expect(use.textContent).toBe("Undo");
+  expect(limits().queryByText(/Assist proposes/)).toBeNull();
+  // The words of the specification stay, so that the person can compare them.
+  expect(limits().getByText(/unless the MGA confirms otherwise/)).toBeTruthy();
+  fireEvent.click(use);
+  expect(limits().getByText(/Assist proposes/)).toBeTruthy();
+  expect(limits().getByText("Wording needed")).toBeTruthy();
+  fireEvent.click(use);
+  type(limits().getByRole("textbox"), "Property owners liability: GBP 2,000,000");
+  expect(limits().getByText("Done")).toBeTruthy();
+  expect(limits().queryByRole("button", { name: /^Undo/ })).toBeNull();
+});
+
+it("has one switch for the questions that ask the broker to check something, and it is off", () => {
+  cleanup();
+  const TEXTS = ["Please check the alarm.", "Please check the claims."];
+  const withPrompts = rewordedBuild();
+  withPrompts.questionPages[0]!.questions.push(...TEXTS.map((text) => ({ ...withPrompts.questionPages[0]!.questions[1]!, formName: warningName(text), text, controlType: "CheckBox" })));
+  const Prompts = () => <DocumentsReview review={useDocumentsReview({ set: withPrompts, sections, report })} />;
+  render(<Prompts />);
+  const box = card("Statement of Fact").getByRole<HTMLInputElement>("checkbox", { name: "Show the 2 questions that ask the broker to check something" });
+  expect(card("Statement of Fact").getByText(/When Assist adds such a question to a table question, it is in no document of the scheme, and it has no switch here/)).toBeTruthy();
+  expect(box.checked).toBe(false);
+  expect(card("Statement of Fact").queryByRole("checkbox", { name: /^Show Please/ })).toBeNull();
+  click("Open the preview of Statement of Fact");
+  const page = () => document.querySelector(".document-preview__page")!.textContent;
+  expect(page()).not.toContain("Please check");
+  fireEvent.click(box);
+  expect(box.checked).toBe(true);
+  for (const text of TEXTS) expect(page()).toContain(text);
+  fireEvent.click(box);
+  expect(page()).not.toContain("Please check");
+  expect(report).toHaveBeenLastCalledWith(false);
+});
+
+it("says which table prints a question that asks the broker to check something, because it prints as a whole", () => {
+  cleanup();
+  const PROMPT = "Please check the claims.";
+  const NOTICE = /The table "Claims table" has a question that asks the broker to check something: "Please check the claims\." SchemeServe prints the whole table/;
+  const withPrompt = (excludeOnDocuments?: boolean) => {
+    const own = rewordedBuild();
+    const table = own.questionPages.flatMap(({ questions }) => questions).find(({ text }) => text === "Claims table")!;
+    table.columns.push({ ...table.columns[0]!, formName: warningName(PROMPT), text: PROMPT, controlType: "TextArea", excludeOnDocuments });
+    return own;
+  };
+  const show = (own: ReturnType<typeof withPrompt>) => {
+    const Prompts = () => <DocumentsReview review={useDocumentsReview({ set: own, sections })} />;
+    render(<Prompts />);
+  };
+  show(withPrompt());
+  expect(card("Statement of Fact").getByText(NOTICE)).toBeTruthy();
+  expect(card("Policy Schedule").queryByText(NOTICE)).toBeNull();
+  click("Open the parts of Statement of Fact");
+  fireEvent.click(card("Statement of Fact").getByRole("checkbox", { name: "Claims table" }));
+  expect(card("Statement of Fact").queryByText(NOTICE)).toBeNull();
+  cleanup();
+  show(withPrompt(true));
+  expect(card("Statement of Fact").queryByText(NOTICE)).toBeNull();
+});
+
+it("names a question that makes a match unsure and that the document does not have", () => {
+  cleanup();
+  const own = rewordedBuild();
+  own.questionPages[0]!.questions.push({ ...own.questionPages[0]!.questions[2]!, formName: "Started", text: "Business start date" });
+  const other = specSections("# 11. Policy Schedule\n\n- Start date\n");
+  const Dates = () => <DocumentsReview review={useDocumentsReview({ set: own, sections: other })} />;
+  render(<Dates />);
+  expect(row("Start date").getByText(/The build also has: Business start date\./)).toBeTruthy();
+  click(/^Correct/, row("Start date"));
+  expect(row("Start date").queryByText(/The build also has/)).toBeNull();
 });

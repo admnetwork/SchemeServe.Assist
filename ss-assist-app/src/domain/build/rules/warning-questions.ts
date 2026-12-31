@@ -35,6 +35,20 @@ export type AcceptedWarning = { id: string; result: CheckedResult; answer: Warni
 export type WarningQuestion = { id: string; name: string; table: string | null; page: string | null; controlType: string; isRequired: boolean };
 export type WithWarnings = { set: QuestionSet; added: WarningQuestion[]; notAdded: { id: string; reason: string }[] };
 
+// The form name that the question of a warning starts with. A number can follow it, when the name is in use.
+export const warningName = (text: string): string => `Warning${nameFor({ text: text.replace(/\bplease\b/gi, ""), type: "TextArea" })}`;
+export const isWarningQuestion = ({ formName, text }: { formName: string; text: string }): boolean => {
+  const base = warningName(text);
+  return formName.startsWith(base) && /^\d*$/.test(formName.slice(base.length));
+};
+
+// SchemeServe prints a TableControl as a whole, and it leaves out only a column with this setting. The question of a warning is a prompt
+// for the broker, so the client must not see it in a document.
+const keptOut = (set: QuestionSet, table: string, name: string): QuestionSet => ({
+  ...set,
+  questionPages: set.questionPages.map((page) => ({ ...page, questions: page.questions.map((question) => (question.formName === table ? { ...question, columns: question.columns.map((column) => (`${table}_${column.formName}` === name ? { ...column, excludeOnDocuments: true } : column)) } : question)) })),
+});
+
 export const WARNING_REASON = {
   // One entry of the warning cannot be built, and the others can.
   part: (cause: string) => `One part of this warning cannot start a question, so Assist does not build the warning. ${cause}`,
@@ -142,11 +156,11 @@ function addWarning(set: QuestionSet, first: QuestionSet, { id, result: { rules,
     // tableChildControlTypes), and Core does not list it (PERMITTED_TABLE_CHILDREN in control-types.ts).
     const isInTable = parseControlType(controls.find(({ name }) => name === table)?.field.controlType ?? null) === "TableControl";
     const controlType = answer === "confirm" && !isInTable ? "CheckBox" : "TextArea";
-    const base = `Warning${nameFor({ text: text.replace(/\bplease\b/gi, ""), type: "TextArea" })}`;
+    const base = warningName(text);
     const field = { controlType, text, required: true, options: [], showOnFirstPremiumQuote: shows[0]!, showOnMtaQuote: shows[1]!, showOnRenewalQuote: shows[2]! };
     const next = addField(current, { base, field, table, page, sectionId: unitId });
     if (next === null) return { reason: WARNING_REASON.refused };
-    current = next.set;
+    current = isInTable && table !== null ? keptOut(next.set, table, next.name) : next.set;
     added.push({ id, name: next.name, table, page, controlType, isRequired: true });
     conditions.push(...own.map(([one, ...and]) => ({ target: next.name, hasTarget: true, required: true, ...one!, and })));
   }
