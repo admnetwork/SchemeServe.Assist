@@ -1,4 +1,4 @@
-import type { PageButton, PageDecision, PageDialog, PageMapping, PageRule, PageSuggestion } from "./page-state";
+import type { PageButton, PageDecision, PageDialog, PageMapping, PageRule, PageState, PageSuggestion } from "./page-state";
 
 // The choices of the start-to-end run. Each policy is fixed, so that two runs can be compared. It says nothing about the right answer for a
 // real scheme. It reads the buttons and the lists of the page.
@@ -18,7 +18,7 @@ import type { PageButton, PageDecision, PageDialog, PageMapping, PageRule, PageS
 // - A decline can apply only when the client wants a cover. The run refers it, because SchemeServe cannot stop only the cover. The rule is then
 //   weaker than the text, so overview.txt has each one under "Rules that lose a part".
 // - A rating can need the answer that the text of the specification supports, such as to add a percentage to the rate. When the page says that
-//   its only answer gives a wrong price, the item goes out.
+//   its only answer gives or can give a wrong price, the item goes out. overview.txt has it with its text under "What was left out".
 // - A group of a new kind, and a new button of the rating, get no answer. The run then stops, and names the buttons.
 // - An option that a rate table does not name keeps the default, which refers the case. overview.txt has each one.
 // - A cover with no price and a cell that refers keep the default of Assist, which refers the case.
@@ -101,8 +101,8 @@ const ONE_COVER_GROUP = "one-cover";
 
 // The groups that the run knows. An amount and a suggested question have more in their key.
 export const KNOWN_GROUPS: readonly string[] = ["missing-question", "missing-fact", "no-action", ONE_COVER_GROUP, "exception", "partly-tested", "remark", "remark-referral", "default", "underwriter-decision", "process", "limits", "level", "measured-at", "amount", "no-wording"];
-// The answers of the rating. A new one gets no answer, because it can change the price. "Use a percentage of the premium" is not here: the page
-// says that the price is then wrong, so the item goes out (page-state.ts).
+// The answers of the rating. A new one gets no answer, because it can change the price. "Use a percentage of the premium" and "Use
+// percentages of the premium" are not here: the page says that the price is or can be wrong, so the item goes out (page-state.ts).
 const RATING_ANSWER = new RegExp(`^(${[
   "Add it to the rate", "Add the (slices|percentages to the premium)", "Add them", "Take the percentages off the premium", "Charge it one time for each policy", "Count each row", "Each property", "Give no (rate|loading)", "Import with no price",
   "Import without (the price of this cover|these referrals)", "Keep .+", "Leave the (fixed price|premium) as it is", "Price it in each case", "Put the uplift on the current rates",
@@ -125,7 +125,8 @@ const pressOf = (decision: PageDecision, button: PageButton | undefined): Move |
 // that the run wrote, each with the text that gave it. problem: why the build did not take it.
 // repeats: the suggested questions that the run did not add before the reading, because the build asks for the same fact.
 // readAgain: the quotes that Assist read again with a question of the build.
-export type Memory = { accepted: string[]; asked: Set<string>; askedTexts: string[]; wordings: string[]; written: { from: string; question: string; problem?: string }[]; repeats: string[]; readAgain: string[] };
+// last: the last look at the page with no dialog on it.
+export type Memory = { accepted: string[]; asked: Set<string>; askedTexts: string[]; wordings: string[]; written: { from: string; question: string; problem?: string }[]; repeats: string[]; readAgain: string[]; last?: PageState };
 export const newMemory = (): Memory => ({ accepted: [], asked: new Set(), askedTexts: [], wordings: [], written: [], repeats: [], readAgain: [] });
 export const memoryKey = ({ kind, key }: Pick<PageDecision, "kind" | "key">) => `${kind} ${key}`;
 

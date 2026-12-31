@@ -84,6 +84,8 @@ By default, one full suite at a time can run on a machine. When each task ran th
 - The page can ask if a question of the build gives the same fact as a new question. The run uses the question of the build. In the review of the rules, Assist then reads the text again with it. The choices in `overview.txt` have the two texts, the section, and the result of the reading. A rule that stays open gets the answer of a rule with no question.
 - A decline can apply only when the client wants a cover. The run refers it with level 1. The rule is then weaker than the specification, so `overview.txt` has it under "Rules that lose a part".
 - The run changes no switch "Required". `overview.txt` lists the questions that stay optional, with the reason of the page.
+- When the page says that the only answer of a rating item can give a wrong price, the run leaves the item out. `overview.txt` has the item with its text.
+- A run that stops at the rating or later still writes all parts of `overview.txt`. Before the import, "What was built" comes from the page.
 - The run stops at a group of a new kind and at a new button of the rating. Add each one to `e2e/spec-live/policy.ts` after a look at its effect.
 - When two sections built questions that can be the same, the run keeps both. The choices in `overview.txt` have each pair with its words.
 - `overview.txt` names each optional question that a rule or a price reads. With no answer, the rule can stay quiet, and the price can be too low.

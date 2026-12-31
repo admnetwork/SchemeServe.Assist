@@ -68,7 +68,9 @@ export type PageState = {
   noRateOptions: string[];
   // The items of the rules that the bundle does not have, from the last look before the import.
   rulesLeftOut: OpenPoint[];
-  // The parts of the specification that the rating does not have.
+  // The questions, the rules, and the rates of the build. A closed list gives nothing.
+  builtParts: { title: string; lines: string[] }[];
+  // The parts of the specification that the rating does not have, each with its reason and its text in the specification.
   notInRating: string[];
   // The sections that the page plan puts on no page, each with its reason.
   onNoPage: string[];
@@ -163,8 +165,8 @@ export function readPage(): PageState {
     // A value that only a person knows has no answer here. The page can then only leave out the full item, in the table of the item.
     const place = clean(box.querySelector("strong")?.textContent);
     const outs = leaveOuts.filter((one) => place === nameOf(one).slice("Leave out ".length) || place.startsWith(`${nameOf(one).slice("Leave out ".length)}, `)).sort((a, b) => nameOf(b).length - nameOf(a).length);
-    // The page says that the price is then wrong with "Use a percentage of the premium", so the run needs the other way.
-    const isStuck = own.length > 0 && own.every(({ name }) => name.startsWith("Go to ") || name === "Use a percentage of the premium");
+    // The page says that the price is or can be wrong with such an answer, and no text supports it. So the run needs the other way.
+    const isStuck = own.length > 0 && own.every(({ name }) => name.startsWith("Go to ") || /^Use (a percentage|percentages) of the premium$/.test(name));
     const text = clean(box.querySelector("span")?.textContent);
     const [out] = isStuck ? outs : [];
     // The head of the values says if they are a price of a cover, or a percentage on the premium.
@@ -175,6 +177,12 @@ export function readPage(): PageState {
       const notes = [...one.querySelectorAll(":scope > ul > li")].map((note) => `${line}: ${clean(note.textContent)}`);
       return notes.length > 0 ? notes : [line];
     });
+    // An item that goes out loses its text on the page, so the choice keeps it. A table can have the rows of more than one item.
+    const item = out === undefined ? "" : nameOf(out).slice("Leave out ".length);
+    const table = out?.closest("section");
+    const at = [...(table?.querySelectorAll("thead th") ?? [])].findIndex((head) => clean(head.textContent) === "In the specification");
+    const words = at === -1 ? [] : [...new Set([...table!.querySelectorAll("tbody tr")].filter((row) => clean(table!.getAttribute("aria-label")) === item || clean(row.children[0]?.textContent).startsWith(item)).map((row) => clean(row.children[at]?.textContent)).filter((one) => one !== ""))];
+    if (words.length > 0) entries.splice(0, entries.length, `${text} <- “${words.join("; ")}”`);
     const lost = out !== undefined && isPrice ? { losesPriceOf: nameOf(out).slice("Leave out ".length) } : {};
     return { kind: "item" as const, key: text, text, buttons: out !== undefined ? [...own, buttonOf(out)] : own, question: null, list: null, isRating: true as const, ...lost, ...(entries.length > 0 ? { entries } : {}) };
   });
@@ -210,7 +218,14 @@ export function readPage(): PageState {
     return { text, words: [...one.querySelectorAll("p")].map((line) => clean(line.textContent)), isOpen: !/ You kept (both|the ones? .+)\.$/.test(text), keepBoth: buttonsIn(one).find(({ name }) => name === "Keep both") ?? null };
   });
   const labelOf = (one: HTMLInputElement) => clean(one.getAttribute("aria-label") ?? one.labels?.[0]?.textContent);
+  const builtRules = shown("[data-rule]").filter((box) => clean(box.querySelector(".mapping-pill")?.textContent) === "Ready to build").map((box) => ({ name: clean(box.querySelector("[data-rule-name]")?.textContent), quotes: quotesIn(box) }));
+  const rowsIn = (table: Element) => [...table.querySelectorAll("tbody tr")].map((row) => [...row.querySelectorAll("th, td")].map((cell) => clean(cell.querySelector("input")?.value ?? cell.textContent)).filter((text) => text !== "").join(", "));
+  const builtTables = shown('table[aria-label^="Questions of "], table[aria-label^="Columns of "], .rating-editor section[aria-label] table')
+    .filter((one) => one.getAttribute("aria-label") !== "Example prices" && one.closest('[aria-label="Example prices"]') === null)
+    .map((one) => ({ title: `${one.closest(".rating-editor") === null ? "" : "Rates: "}${nameOf(one)}`, lines: rowsIn(one) }));
+  const builtParts = [...builtTables, { title: "Rules and endorsements", lines: builtRules.map(({ name }) => name) }].filter(({ lines }) => lines.length > 0);
   return {
+    builtParts,
     ratings,
     // A cover is in a box of its own, and the cells of one item are in one fieldset.
     referCells: partsOfReferrals
@@ -232,7 +247,7 @@ export function readPage(): PageState {
       return { name: clean(row.querySelector("th")?.textContent), price: clean(now?.querySelector("strong")?.textContent), notes: [...(now?.querySelectorAll("span") ?? [])].map((one) => clean(one.textContent)) };
     }),
     noPrice: partsOfReferrals.filter((one) => one.tagName !== "FIELDSET").map((one) => `${clean(one.querySelector(".export-card__label")?.textContent)}: ${clean(one.querySelector(".compare__note")?.textContent)}`),
-    notInRating: shown('[aria-label="Not in the rating"] li').map((one) => clean(one.querySelector("span")?.textContent)),
+    notInRating: shown('[aria-label="Not in the rating"] li').map((one) => [...one.querySelectorAll(":scope > span")].map((part) => clean(part.textContent)).join(" ")),
     onNoPage: shown('[aria-label="Sections on no page"] > li').map((one) => `${clean(one.querySelector(".build-item__name")?.textContent)}: ${clean(one.querySelector(".build-open")?.textContent).replace(/^Assist says\s*/, "")}`),
     mappings: shown("li.map-row--unresolved[data-map-key], li.map-row--choice[data-map-key]")
       .filter((row) => row.querySelector("li[data-map-key]") === null)
@@ -255,7 +270,7 @@ export function readPage(): PageState {
       return button ? [{ title: nameOf(field).slice("Reason not to build ".length), fieldAt: allInputs.indexOf(field as HTMLInputElement), button: buttonOf(button) }] : [];
     }),
     decisions: [...groups, ...pairs, ...items],
-    builtRules: shown("[data-rule]").filter((box) => clean(box.querySelector(".mapping-pill")?.textContent) === "Ready to build").map((box) => ({ name: clean(box.querySelector("[data-rule-name]")?.textContent), quotes: quotesIn(box) })),
+    builtRules,
     stayOptional: shown("section h4")
       .filter((one) => clean(one.textContent) === "Questions that a decline, a referral, or a price uses")
       .flatMap((one) => [...(one.closest("section")?.querySelectorAll(":scope > ul > li") ?? [])])

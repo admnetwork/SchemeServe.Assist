@@ -1,5 +1,5 @@
 import type { SpecCore } from "./core";
-import type { PageState, PageSuggestion, PageSwitch } from "./page-state";
+import type { OpenPoint, PageState, PageSuggestion, PageSwitch } from "./page-state";
 import { memoryKey, nextMapping, nextMove, nextSuggestion, TEST_WORDING, type Memory, type Move, type PolicyName, unknownButtons, REFER_COVER, repeatOf, USE_BUILD } from "./policy";
 import { recordCounts, ruleLines } from "./records";
 
@@ -43,7 +43,8 @@ export type StepContext = {
   // How long the page and the model can give no sign before a wait fails.
   quietMs: number;
 };
-export type Step = { name: string; run: (context: StepContext) => Promise<void> };
+// showsResult: the page of the step shows the result of the build, so a run that stops there still gives it.
+export type Step = { name: string; showsResult?: true; run: (context: StepContext) => Promise<void> };
 
 export const POLL_MS = 1000;
 export const QUIET_MS = 6 * 60_000;
@@ -65,9 +66,10 @@ function stopAtDialog({ dialog }: PageState): void {
 }
 
 // Reads the page, and stops at a dialog.
-async function look({ screen }: StepContext): Promise<PageState> {
+async function look({ screen, memory }: StepContext): Promise<PageState> {
   const state = await screen.read();
   stopAtDialog(state);
+  memory.last = state;
   return state;
 }
 
@@ -398,6 +400,7 @@ const makeChoices: Step = {
 // The documents have a default for each part, and no decision blocks the import. So the run changes nothing, and takes the pictures.
 const readDocuments: Step = {
   name: "read the documents",
+  showsResult: true,
   run: async (context) => {
     let state = await look(context);
     const useDefaults = "Use the defaults of Assist";
@@ -454,8 +457,27 @@ export function exampleLines(examples: PageState["examples"], noPrice: readonly 
   return [`${answer} The normal case is "${normal.name}". A rule of the specification can also refer it.`, ...always, ...examples.map(({ name, price, notes }) => `${name}: ${[price, ...notes].map((text) => text.replace(/\.$/, "")).join(". ")}.`)];
 }
 
+const RATING_STEP = "make the rating";
+const ratingNotes = ({ ratings, noPrice, notInRating, referCells, noRateOptions, examples }: PageState, moves: readonly Choice[]): Record<string, unknown> => ({
+  [EXAMPLES]: exampleLines(examples, noPrice),
+  "cells that refer": referCells,
+  [NO_RATE_OPTIONS]: noRateOptions,
+  "covers with no price": noPrice,
+  "decisions of the rating that stay open": ratings.filter(({ buttons }) => !buttons.some(({ name }) => name.startsWith("Ask again"))).map(({ text }) => text),
+  [LEFT_OUT]: [...choicePoints("Rating", moves), ...pointsOf("Not in the rating", notInRating)],
+});
+const pageNotes = ({ openPoints, rulesLeftOut, stayOptional }: PageState): Record<string, unknown> => ({ [STILL_OPEN]: openPoints, [LEFT_OUT]: rulesLeftOut, [STAY_OPTIONAL]: stayOptional });
+
+// The notes of a step that failed after the reading of the rules, with the result that the page shows. The notes of the step itself come first.
+export function notesAtStop(step: string, notes: Readonly<Record<string, unknown>>, state: PageState): Record<string, unknown> {
+  const [page, rating] = [pageNotes(state), step === RATING_STEP ? ratingNotes(state, (notes.choices as Choice[] | undefined) ?? []) : {}];
+  const out = [...((notes[LEFT_OUT] ?? rating[LEFT_OUT] ?? []) as OpenPoint[]), ...(page[LEFT_OUT] as OpenPoint[])];
+  return { ...page, ...rating, ...notes, [LEFT_OUT]: out.filter((one, at) => out.findIndex(({ place, text }) => place === one.place && text === one.text) === at) };
+}
+
 const makeRatings: Step = {
-  name: "make the rating",
+  name: RATING_STEP,
+  showsResult: true,
   run: async (context) => {
     let state = await waitFor(context, "the part for the rating", ({ headings }) => headings.includes("Rating"), SHORT_MS);
     if (NO_RATES.test(state.text)) {
@@ -466,15 +488,10 @@ const makeRatings: Step = {
     await finish(context, { ...RATES_JOB, isDone: ({ text }) => RATES_READ.test(text), canBePart: true });
     const moves = await makeAll(context, ({ ratings }) => ratings, async () => false);
     state = await look(context);
-    const { ratings, noPrice, notInRating, referCells, noRateOptions, examples } = state;
-    context.note(EXAMPLES, exampleLines(examples, noPrice));
-    context.note("cells that refer", referCells);
-    context.note(NO_RATE_OPTIONS, noRateOptions);
-    context.note("covers with no price", noPrice);
-    context.note("decisions of the rating that stay open", ratings.filter(({ buttons }) => !buttons.some(({ name }) => name.startsWith("Ask again"))).map(({ text }) => text));
+    const { ratings, noPrice, notInRating, referCells } = state;
+    for (const [key, value] of Object.entries(ratingNotes(state, moves))) context.note(key, value);
     const problems = await leaveOutRating(context, true);
     context.note("rating", problems.length > 0 ? `The rating blocks the import: ${problems.join(" / ")}` : notInRating.length > 0 ? "The rating does not have each rate." : "The rating has each rate that Assist read.");
-    context.note(LEFT_OUT, [...choicePoints("Rating", moves), ...pointsOf("Not in the rating", notInRating)]);
     // A run with no rating looks complete, but it proves nothing about the price.
     const advice = "The run stops here, because a run with no rating proves nothing about the price. To test the other parts, use --no-ratings.";
     const refers = (one: string) => noPrice.some((line) => coverOf(line) === one && REFERS.test(line)) || (referCells.includes(one) && !one.includes("no rule refers it"));
@@ -488,13 +505,12 @@ const makeRatings: Step = {
 
 const handOver: Step = {
   name: "hand over",
+  showsResult: true,
   run: async (context) => {
     const state = await look(context);
     context.note("warnings with a question on a page", count(state.text, /The warnings of the specification gave (\d+) questions?/g));
     context.note("reasons that block the import", state.blocks);
-    context.note(STILL_OPEN, state.openPoints);
-    context.note(LEFT_OUT, state.rulesLeftOut);
-    context.note(STAY_OPTIONAL, state.stayOptional);
+    for (const [key, value] of Object.entries(pageNotes(state))) context.note(key, value);
     const again = state.pairs.filter(({ isOpen }) => isOpen).map(({ text }) => text);
     if (again.length > 0) throw new Error(`The page asks again about questions that can be the same: ${again.join(" / ")}`);
     if (state.blocks.length > 0) throw new Error(`The import is blocked: ${state.blocks.join(" / ")}`);
@@ -559,6 +575,7 @@ export const STEPS: readonly Step[] = [signIn, chooseFile, makePlan, buildPages,
 // With no ratings, the page must still get the choice, because rates that Assist did not read block the import.
 const skipRatings: Step = {
   name: "leave out the rating",
+  showsResult: true,
   run: async (context) => {
     context.note(LEFT_OUT, pointsOf("The rating", await leaveOutRating(context)));
   },

@@ -656,7 +656,40 @@ it("leaves out the table that gives the price of a cover when a decision has no 
   expect((making.choices as { choice: string }[]).filter(({ choice }) => choice.startsWith("Leave out Buildings"))).toEqual([expect.objectContaining({ choice: "Leave out Buildings rate", decision: expect.stringMatching(/^Buildings rate, Thatch: /), covers: ["Buildings"] })]);
   expect(making["covers with no price"]).toEqual([expect.stringMatching(/^Buildings: A case with this cover refers to an underwriter/)]);
   const overview = saved.get("overview.txt")!;
-  expect(overview.slice(overview.indexOf("WHAT WAS LEFT OUT"), overview.indexOf("WHAT IS OPEN"))).toMatch(/Rating: Buildings rate, Thatch: .+ \(Leave out Buildings rate\)/);
+  const out = overview.slice(overview.indexOf("WHAT WAS LEFT OUT"), overview.indexOf("WHAT IS OPEN"));
+  expect(out).toMatch(/Not in the rating: Buildings rate: You left it out\./);
+  // The item has its text in the specification.
+  expect(out).toMatch(/Rating: Buildings rate, Thatch: .+ <- “[^\n]*Thatch \| £2\.40.*” \(Leave out Buildings rate\)/);
+}, 90_000);
+
+it("gives the full result of a run that stops at a choice of the rating that it does not know", async () => {
+  const core = specCore();
+  const model: typeof pathModel = async (url, init) => {
+    const response = await pathModel(url, init);
+    if ((JSON.parse(String(init.body)) as ActBody).task !== "build-ratings") return response;
+    const given = (await response.json()) as { reply: { items: { cells: { label: string }[] }[] } };
+    for (const { cells } of given.reply.items) for (const cell of cells) if (cell.label === "Thatch") Object.assign(cell, { result: "not-decided", value: null, reason: "The table does not name this answer." });
+    return json(200, given);
+  };
+  const real = appScreen(core, model, RATED_SPEC);
+  const read = async () => {
+    const state = await real.read();
+    return { ...state, ratings: state.ratings.map((one) => ({ ...one, buttons: one.buttons.map((button) => ({ ...button, name: "Divide the rate" })) })) };
+  };
+  const { own, saved } = deps(core, { ...real, read });
+  const report = await runSteps(STEPS, own);
+  expect(report).toMatchObject({ ok: false, failedStep: "make the rating" });
+  expect(report.steps.at(-1)!.error).toContain('The script does not know these buttons: "Divide the rate"');
+  const overview = saved.get("overview.txt")!;
+  const part = (title: string) => overview.split(`${title}\n`)[1]!.split(/\n\n[A-Z]{4}/)[0]!;
+  expect(part("DECLINES OF THE SPECIFICATION THAT THE BUILD DOES NOT HAVE")).not.toContain("not known");
+  expect(part("WHAT WAS BUILT")).toMatch(/On the page: Questions of Kennel: 6\n  How many dogs are there\?, Dogs, Number/);
+  expect(part("WHAT WAS BUILT")).toMatch(/On the page: Rates: Buildings rate: \d+\n[^]*Tile/);
+  expect(part("WHAT WAS BUILT")).toMatch(/On the page: Rules and endorsements: \d+\n[^]*Refers when/);
+  expect(part("WHAT WAS LEFT OUT")).toContain("You left out");
+  expect(part("THE PRICES OF THE EXAMPLE CASES")).toContain("One property");
+  expect(part("OPTIONAL QUESTIONS THAT A RULE OR A PRICE READS")).toContain("not known, because the import wrote nothing");
+  expect(core.posts).toEqual([]);
 }, 90_000);
 
 it.each([
@@ -1039,11 +1072,13 @@ it("puts the uplift on the current rates, and names the buttons that it does not
 });
 
 it("takes out a percentage that is for the rate and that Assist cannot add to it", () => {
-  const row = '<li><span><strong>Alarm</strong>: Assist cannot add it to the rate here.</span><button>Use a percentage of the premium</button></li>';
-  const show = (more: string) => ((document.body.innerHTML = `<div class="rating-editor"><section class="rating-decisions"><ul>${row}</ul></section>${more}</div>`), readPage().ratings);
-  expect(nextMove(show("<button>Leave out Alarm</button>"))?.words).toBe("Leave out Alarm");
-  expect(nextMove(show(""))).toBeUndefined();
-  expect(unknownButtons(show(""), "careful", newMemory())).toContain('"Use a percentage of the premium"');
+  for (const answer of ["Use a percentage of the premium", "Use percentages of the premium"]) {
+    const row = `<li><span><strong>Alarm</strong>: The price can be wrong.</span><button>${answer}</button></li>`;
+    const show = (more: string) => ((document.body.innerHTML = `<div class="rating-editor"><section class="rating-decisions"><ul>${row}</ul></section>${more}</div>`), readPage().ratings);
+    expect(nextMove(show("<button>Leave out Alarm</button>"))?.words).toBe("Leave out Alarm");
+    expect(nextMove(show(""))).toBeUndefined();
+    expect(unknownButtons(show(""), "careful", newMemory())).toContain(`"${answer}"`);
+  }
   document.body.innerHTML = "";
 });
 
@@ -1072,7 +1107,7 @@ it("knows each answer of the decisions of the rating", () => {
   expect(answers.filter((name) => !canAnswer(name.replace("premium X its", "premium with its"), "item", name === "Use X" ? "Fire: No question asks this: the limit." : "Fire: no rate", true))).toEqual([]);
   // The answers of the price fixes that come next. The text of the specification, or its required question, supports each one.
   expect(["Use the required question", "Add it to the rate", "Add them", "Add the percentages to the premium", "Take the percentages off the premium", "Use the next band", "Use this amount", "Use this rate", "Use the price without it"].filter((name) => !canAnswer(name, "item", "Fire: no rate", true))).toEqual([]);
-  // The text does not say that the numbers are percentages, so a person must look at it.
+  // The item of the first one goes out, and no run agrees to it.
   for (const name of ["Use percentages of the premium", "Double the rate"]) expect(canAnswer(name, "item", "Fire: no rate", true)).toBe(false);
 });
 

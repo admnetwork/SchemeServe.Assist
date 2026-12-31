@@ -1,18 +1,19 @@
 import { DEFAULT_LIMIT_MINUTES } from "../scripts/spec-live-limit.mjs";
 import { closeLists, openLists } from "./closed-lists";
 import { callLines, totalsOf, type CallLine, type CallTotals, type ModelCall } from "./model-calls";
-import type { OpenPoint } from "./page-state";
+import type { OpenPoint, PageState } from "./page-state";
 import { newMemory, TEST_WORDING, type PolicyName } from "./policy";
 import { builtParts, optionalQuestionsRead, type Post, type SentDocument } from "./records";
-import { LEFT_OUT, NO_RATE_OPTIONS, EXAMPLES, STAY_OPTIONAL, STILL_OPEN, TEST_WORDINGS, type Choice, type Step, type StepContext } from "./steps";
+import { LEFT_OUT, NO_RATE_OPTIONS, EXAMPLES, notesAtStop, STAY_OPTIONAL, STILL_OPEN, TEST_WORDINGS, type Choice, type Step, type StepContext } from "./steps";
 
 // Runs the steps in order, and saves what each one left: the picture and the text of the page, the console errors, the failed requests,
 // the time, and the calls of the model. It saves run.json after each step, so a run that breaks keeps what it has.
 
 // isNotStarted: the limit of the run came before the step did anything, so the step did not fail.
 export type StepReport = { step: string; ok: boolean; isNotStarted?: true; error?: string; seconds: number; model: CallTotals; consoleErrors: string[]; failedRequests: string[]; notes: Record<string, unknown> };
+// builtInPage: what the page showed as built, from the last step that showed it.
 // failedStep: the step where the run stopped, also when that step was not started.
-export type RunReport = { file: string; startedAt: string; ok: boolean; failedStep: string | null; seconds: number; model: CallTotals; policy: PolicyName; calls: CallLine[]; refusedRequests: string[]; leftOut: (OpenPoint & { step: string })[]; stillOpen: (OpenPoint & { step: string })[]; steps: StepReport[] };
+export type RunReport = { file: string; startedAt: string; ok: boolean; failedStep: string | null; seconds: number; model: CallTotals; policy: PolicyName; calls: CallLine[]; refusedRequests: string[]; builtInPage: PageState["builtParts"]; leftOut: (OpenPoint & { step: string })[]; stillOpen: (OpenPoint & { step: string })[]; steps: StepReport[] };
 
 export type RunnerDeps = Omit<StepContext, "note" | "picture" | "memory"> & {
   calls: readonly ModelCall[];
@@ -47,11 +48,11 @@ export async function runSteps(steps: readonly Step[], deps: RunnerDeps): Promis
     throw new Error(`The run reached its limit of ${Math.round(limitMs / 60_000)} minutes.`);
   };
   const context = { ...given, check, memory: newMemory() };
-  const report: RunReport = { file: context.file.split(/[\\/]/).at(-1) ?? "", startedAt: new Date(start).toISOString(), ok: false, failedStep: null, seconds: 0, model: totalsOf([]), policy: given.policy, calls: [], refusedRequests: [], leftOut: [], stillOpen: [], steps: [] };
-  for (const [index, { name, run }] of steps.entries()) {
+  const report: RunReport = { file: context.file.split(/[\\/]/).at(-1) ?? "", startedAt: new Date(start).toISOString(), ok: false, failedStep: null, seconds: 0, model: totalsOf([]), policy: given.policy, calls: [], refusedRequests: [], builtInPage: [], leftOut: [], stillOpen: [], steps: [] };
+  for (const [index, { name, run, showsResult }] of steps.entries()) {
     const [from, errorsAt, requestsAt] = [now(), consoleErrors.length, failedRequests.length];
     const callsBefore = calls.length;
-    const notes: Record<string, unknown> = {};
+    let notes: Record<string, unknown> = {};
     const fileName = `${String(index + 1).padStart(2, "0")}-${name.replaceAll(" ", "-")}`;
     log(`${index + 1} of ${steps.length}: ${name}`);
     let error: string | undefined;
@@ -65,23 +66,29 @@ export async function runSteps(steps: readonly Step[], deps: RunnerDeps): Promis
     }
     if (isNotStarted) error = NOT_STARTED;
     const seconds = secondsOf(now() - from);
-    const { [STILL_OPEN]: open = [], [LEFT_OUT]: out = [], ...others } = notes;
-    report.leftOut.push(...(out as OpenPoint[]).map((one) => ({ step: name, ...one })));
-    report.stillOpen.push(...(open as OpenPoint[]).map((one) => ({ step: name, ...one })));
     // A page that is broken must not hide the reason of the failure.
     // The picture shows the page of the person. The text has the closed lists too, and the next step gets the page with these lists closed.
     let opened: string[] = [];
     const parts = [
       () => picture(`${fileName}.png`),
       async () => void (opened = await openLists(screen)),
-      async () => save(`${fileName}.txt`, (await screen.read()).text),
+      async () => {
+        const state = await screen.read();
+        save(`${fileName}.txt`, state.text);
+        if (state.dialog === null) [context.memory.last, report.builtInPage] = [state, state.builtParts.length > 0 ? state.builtParts : report.builtInPage];
+      },
       () => closeLists(screen, opened),
     ];
     for (const keep of parts) {
       await keep().catch((failure: unknown) => {
-        others["not saved"] = messageOf(failure);
+        notes["not saved"] = messageOf(failure);
       });
     }
+    // A run that stops here still gives its result.
+    if (error !== undefined && showsResult && context.memory.last !== undefined) notes = notesAtStop(name, notes, context.memory.last);
+    const { [STILL_OPEN]: open = [], [LEFT_OUT]: out = [], ...others } = notes;
+    report.leftOut.push(...(out as OpenPoint[]).map((one) => ({ step: name, ...one })));
+    report.stillOpen.push(...(open as OpenPoint[]).map((one) => ({ step: name, ...one })));
     report.steps.push({ step: name, ok: error === undefined, ...(isNotStarted ? { isNotStarted } : {}), ...(error === undefined ? {} : { error }), seconds, model: totalsOf(calls.slice(callsBefore)), consoleErrors: consoleErrors.slice(errorsAt), failedRequests: failedRequests.slice(requestsAt), notes: others });
     Object.assign(report, { ok: error === undefined && index === steps.length - 1, failedStep: error === undefined ? null : name, seconds: secondsOf(now() - start), model: totalsOf(calls), calls: callLines(calls, start), refusedRequests: [...core.refused] });
     save("run.json", json(report));
@@ -122,7 +129,7 @@ const lostDeclines = (leftOut: readonly OpenPoint[]) =>
 
 // What was built, what was left out, and what is open, for a person who compares it with the specification. The run has no answer key.
 export function overviewText(report: RunReport, posts: readonly Post[], documents: readonly SentDocument[]): string {
-  const { file, ok, failedStep, steps, leftOut, stillOpen } = report;
+  const { file, ok, failedStep, steps, builtInPage, leftOut, stillOpen } = report;
   const pointLines = (points: readonly OpenPoint[]) => [...new Set(points.map(({ place, text }) => `${place}: ${text}`))];
   const choices = steps.flatMap(({ notes }) => (Array.isArray(notes.choices) ? (notes.choices as Choice[]) : []));
   const part = (title: string, lines: readonly string[]) => ["", title, ...(lines.length === 0 ? ["  nothing"] : lines.map((line) => `  ${line}`))];
@@ -130,16 +137,18 @@ export function overviewText(report: RunReport, posts: readonly Post[], document
   return `${[
     `The result of the run on ${file}. Nothing compares it with an answer key.`,
     ok ? "The run is complete." : failedStep === null ? "The run is not complete." : stopText(report),
-    ...part("DECLINES OF THE SPECIFICATION THAT THE BUILD DOES NOT HAVE", steps.some(({ step, ok: isDone }) => step === "hand over" && isDone) ? lostDeclines(leftOut) : ["not known, because the run did not complete the hand over"]),
+    ...part("DECLINES OF THE SPECIFICATION THAT THE BUILD DOES NOT HAVE", steps.some(({ notes }) => STAY_OPTIONAL in notes) ? lostDeclines(leftOut) : ["not known, because the run did not complete the hand over"]),
     ...part("ENDORSEMENTS WITH A TEST WORDING", steps.flatMap(({ notes }) => (notes[TEST_WORDINGS] as string[] | undefined) ?? []).map((one) => `${one}: "${TEST_WORDING}"`)),
     "",
     "WHAT WAS BUILT",
-    ...(posts.length === 0 ? ["  The import wrote nothing. The text of the page of each step shows the build."] : built.flatMap(({ title, lines }) => part(title, lines))),
+    ...(posts.length === 0
+      ? ["  The import wrote nothing. The text of the page of each step shows the build.", ...builtInPage.flatMap(({ title, lines }) => part(`On the page: ${title}: ${lines.length}`, lines))]
+      : built.flatMap(({ title, lines }) => part(title, lines))),
     ...part("WHAT WAS LEFT OUT", pointLines(leftOut)),
     ...part("WHAT IS OPEN", pointLines(stillOpen)),
     ...part("THE PRICES OF THE EXAMPLE CASES", steps.flatMap(({ notes }) => (notes[EXAMPLES] as string[] | undefined) ?? [])),
     ...part("QUESTIONS THAT STAY OPTIONAL, WITH THE REASON OF THE PAGE", steps.flatMap(({ notes }) => (notes[STAY_OPTIONAL] as string[] | undefined) ?? [])),
-    ...part("OPTIONAL QUESTIONS THAT A RULE OR A PRICE READS", optionalQuestionsRead(posts)),
+    ...part("OPTIONAL QUESTIONS THAT A RULE OR A PRICE READS", posts.length === 0 ? ["not known, because the import wrote nothing"] : optionalQuestionsRead(posts)),
     ...part("OPTIONS THAT NO RATE TABLE NAMES", steps.flatMap(({ notes }) => (notes[NO_RATE_OPTIONS] as string[] | undefined) ?? [])),
     ...part("THE CHOICES OF THE RUN", choices.flatMap(({ decision, choice, entries = [] }) => [`${choice} <- ${decision}`, ...entries.map((one) => `  ${one}`)])),
   ].join("\n")}\n`;
