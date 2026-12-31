@@ -4,7 +4,7 @@ import type { LoadedReference } from "../../domain/build/reference-bundle";
 import { documentsPart } from "../../domain/build/documents/hand-over-documents";
 import { ruleFinder } from "../../domain/build/ratings/referring-rule";
 import { coverNeeds, pricedQuestions, type CoverNeeds, type PricedQuestions } from "../../domain/build/ratings/priced-questions";
-import { decisionQuestions, settledPart, type RequiredChoice, type RequiredChoices } from "../../domain/build/rules/decision-questions";
+import { decisionQuestions, followed, settledPart, type RequiredChoice, type RequiredChoices } from "../../domain/build/rules/decision-questions";
 import { rulesParts, type ReviewForHandOver } from "../../domain/build/rules/hand-over-rules";
 import { specReferrals } from "../../domain/build/rules/no-price-rules";
 import type { PicturePage } from "../../domain/build/rules/review-signs";
@@ -38,6 +38,8 @@ type OfRating = { priced: PricedQuestions; needs: CoverNeeds; referrals: readonl
 const NO_RATING: OfRating = { priced: new Map(), needs: new Map(), referrals: NOTHING };
 const NO_REVIEW: ReviewForHandOver = { toMake: 0, items: [], open: [], units: [], accepted: { rules: [], endorsements: [], warnings: [] } };
 
+const ofWarnings = ({ warnings }: ReviewForHandOver["accepted"]): RuleSource[] => warnings.map(({ result }) => ({ result, reference: null }));
+
 export type SpecRulesState = ReturnType<typeof useSpecRules>;
 
 export function useSpecRules({ spec, result, pictures = NO_PICTURES, reference, off, calls }: Options) {
@@ -52,7 +54,7 @@ export function useSpecRules({ spec, result, pictures = NO_PICTURES, reference, 
     setHeld(own);
   }
   // required: the choices about the suggested questions that a decline or a referral uses. A new read of the rules keeps them.
-  const { sections, withoutRules, required } = own;
+  const { sections, withoutRules, required: chosen } = own;
   const suggestions = spec.suggest?.suggestions ?? NOTHING;
   const accepted = spec.suggest?.accepted ?? NOTHING;
   const added = result?.suggested.added ?? NOTHING;
@@ -61,6 +63,9 @@ export function useSpecRules({ spec, result, pictures = NO_PICTURES, reference, 
   const review = useRulesReview({ send: calls.send, onCall: calls.onCall, onSessionEnded: calls.onSessionEnded, sections, set, pictures, suggested });
   // The questions that the specification says are optional.
   const { names: gone } = askedTwice;
+  // A correction can move a question to a table, and the person can take one of two questions out.
+  const moves = corrections?.moves;
+  const required = useMemo(() => followed(chosen, new Map([...(moves ?? []).map(({ from, name }) => [from, name] as const), ...gone])), [chosen, moves, gone]);
   const optional = useMemo(() => new Set(corrections === undefined ? [] : matchesOf(corrections.checklist, corrections.build).flatMap(({ item, built }) => (item.required === "optional" ? [gone.get(built.name) ?? built.name] : []))), [corrections, gone]);
   // A rule names an insurer by a number.
   const insurers = useMemo(() => (reference?.scheme.insurers ?? []).flatMap(({ sourceId, name }) => (typeof sourceId === "number" && sourceId > 0 ? [{ id: sourceId, name: name || String(sourceId) }] : [])), [reference]);
@@ -94,11 +99,11 @@ export function useHandedOver(result: SpecResult | undefined, base: QuestionSet,
   const needed = useSameContent(useMemo(() => (hasRating ? [...coverNeeds({ spec, referCells })] : NOTHING), [hasRating, spec, referCells]));
   const needs = useMemo<CoverNeeds>(() => new Map(needed), [needed]);
   // The rating gives a rule for each cover with no price. Such a rule changes no question, so the set of the rating stays the same.
-  const parts = useMemo(() => ({ ...rulesParts({ items, open, units, accepted, toMake }, { withoutRules, referrals, suggested: added, required, gone }), ratings: settledPart(ratings.part, { rules: [...accepted.rules, ...referrals], priced: prices, needs, optional, added, choices: required }) }), [items, open, units, accepted, toMake, withoutRules, referrals, added, required, gone, ratings.part, prices, needs, optional]);
+  const parts = useMemo(() => ({ ...rulesParts({ items, open, units, accepted, toMake }, { withoutRules, referrals, suggested: added, required, gone }), ratings: settledPart(ratings.part, { rules: [...accepted.rules, ...ofWarnings(accepted), ...referrals], priced: prices, needs, optional, added, choices: required }) }), [items, open, units, accepted, toMake, withoutRules, referrals, added, required, gone, ratings.part, prices, needs, optional]);
   const { set, reasons: allReasons } = useAfter(result, base, parts);
   // The list of the questions of the warnings in this set. A question of the specification can have a name that looks the same.
-  const { added: ofWarnings } = review.withWarnings;
-  const prompts = useSameContent(useMemo(() => (withoutRules ? [] : ofWarnings.map(({ name }) => name)), [withoutRules, ofWarnings]));
+  const { added: asked } = review.withWarnings;
+  const prompts = useSameContent(useMemo(() => (withoutRules ? [] : asked.map(({ name }) => name)), [withoutRules, asked]));
   const documents = useDocumentsReview({ set, sections, prompts });
   const { review: reviewed, set: reviewedSet } = documents;
   const build = useMemo(
@@ -179,11 +184,11 @@ export function useEditsActivity({ content, count, isWhole, unused = 0 }: Edits,
 export function SpecRules({ rules: { review, required, optional, sections, set, suggested, insurers, isReady, withoutRules, chooseRequired }, prices = NO_RATING, calls, progress }: { rules: SpecRulesState; prices?: OfRating; calls: RulesCalls; progress?: ModelProgress }) {
   const { accepted } = review;
   const { added } = suggested;
-  const { lines } = useMemo(() => decisionQuestions({ set, rules: [...(withoutRules ? NOTHING : accepted.rules), ...prices.referrals], added, choices: required, priced: prices.priced, needs: prices.needs, optional }), [set, withoutRules, accepted, added, required, prices, optional]);
+  const { lines, lost } = useMemo(() => decisionQuestions({ set, rules: [...(withoutRules ? NOTHING : [...accepted.rules, ...ofWarnings(accepted)]), ...prices.referrals], added, choices: required, priced: prices.priced, needs: prices.needs, optional }), [set, withoutRules, accepted, added, required, prices, optional]);
   return (
     <>
       <RulesReview review={review} sections={sections} set={set} suggested={suggested} insurers={insurers} isReady={isReady} withoutRules={withoutRules} calls={calls} progress={progress} />
-      <DecisionQuestions lines={lines} onChoose={chooseRequired} />
+      <DecisionQuestions lines={lines} lost={lost} onChoose={chooseRequired} />
     </>
   );
 }

@@ -483,11 +483,14 @@ The join in the app:
 - A question that the price of a cover needs is also required when it comes from the specification (built on 2026-12-31). An empty sum insured gives a premium of 0 for the cover. In a list of items, no rule refers that case, and the case can still have a price from the other items.
   - Only a client who takes the cover must answer. The condition of the question must need the cover (`cover-condition.ts`). Core does not check a hidden question.
   - Code gives a sum insured with no condition the condition of its cover. It does not do this when another price reads the sum, or when the question of the cover is on a later page.
+  - Something else can read the sum and not test the cover: a rule, an endorsement rule, a warning, a total, or another condition. Code then gives no condition. If not, the condition would stop that rule for a client without the cover. The page names what reads the sum.
+  - A condition of the build is sufficient only when each client who takes the cover sees the question. A second test, a Hide trigger, or a condition of the page or of the table is not. `cover-shown.ts` has this check. The referral for an empty sum can use the same check.
   - When the question has another condition, it stays optional. The page says why, and the person can still make it required.
   - When the specification says that the question is optional, it stays optional. The person has the same switch as for a suggested question.
+  - The choice of the person follows the question when a correction moves it, or when the person takes out one of two questions. When the build has no such question now, the page and the hand-over say so.
   - In a list that can have no item, the sum becomes required when the question of the cover is in the same row. If not, it stays optional.
   - Limit: an empty sum in a list of items refers no case, so an optional one still gives a premium of 0. The hand-over names it. The referral needs a change in `ratings/empty-number.ts`.
-  - Limit: a typed 0 is an answer. SchemeServe accepts it, the premium of the cover is 0, and no rule refers the case.
+  - Open: a typed 0 is an answer. SchemeServe accepts it, the premium of the cover is 0, and no rule refers the case. This did not change.
   - The same applies when a price uses the suggested question (`ratings/priced-questions.ts`). The question chooses a rate, a loading, or a cover, or it gives a number that the rating multiplies. With no answer, that part of the price is missing.
   - When an empty answer already refers the case, the question stays optional. When the person takes that referral out, the question becomes required.
   - A referral of the rating counts too, such as a cell that refers, or a cover with no price.

@@ -1,49 +1,57 @@
 import type { QuestionSet } from "../../question-set/types";
 import type { CoverNeed } from "../ratings/priced-questions";
 import { recordsOf, type ConditionsOfSection } from "../spec-conditions";
+import { conditionsOf, holdersOf, showsForCover, testsCover } from "./cover-shown";
+import type { RuleSource } from "./record";
 import { shownWhen } from "./shown-when";
 
 // How a question that the price of a cover needs can be required only for a client who takes the cover (slice 18). Core does not check a hidden
-// question, so the condition of the question must need the cover.
+// question, so the condition of the question must be the one of the cover.
 //
-// - shown: the build has such a condition.
+// - shown: each client with the cover sees the question, and no other client.
 // - add: the question has no condition, and it is the sum insured of the cover. Code can give it the condition of the cover.
-// - none: a client without the cover sees the question too.
-export type CoverGate = { kind: "shown" | "none" } | { kind: "add"; section: ConditionsOfSection };
+// - none: why says what prevents it.
+//   - everyone: a client without the cover sees the question too.
+//   - condition: the condition is not the one of the cover. It can also hide the question from a client with the cover.
+//   - rule: something else reads the sum for a client without the cover. With the condition, that rule would not work. readBy names it.
+export type CoverGate = { kind: "shown" } | { kind: "none"; why: "everyone" | "condition" | "rule"; readBy?: string[] } | { kind: "add"; section: ConditionsOfSection };
 
-const NONE: CoverGate = { kind: "none" };
+const nameOf = ({ question, column }: { question: string; column: string | null }) => (column === null ? question : `${question}_${column}`);
 
-export function coverGate(set: QuestionSet, name: string, { covers, isSum }: Pick<CoverNeed, "covers" | "isSum">): CoverGate {
-  const all = shownWhen(set);
-  // The question, its table, and its page. A condition of one of them hides the question.
-  const holdersOf = (question: string) =>
-    set.questionPages.flatMap((page) =>
-      page.questions.flatMap(({ formName, columns }) => {
-        if (formName === question) return [question, page.questionPageId ?? ""];
-        return columns.some((column) => `${formName ?? ""}_${column.formName ?? ""}` === question) ? [question, formName ?? "", page.questionPageId ?? ""] : [];
-      }),
-    );
-  const conditionsOf = (question: string) => {
-    const holders = holdersOf(question);
-    return all.filter((one) => holders.includes(one.name));
-  };
-  // A tick box holds "checked", and shownWhen says "ticked".
-  const takes = (question: string, answer: string) => covers.some((one) => one.question === question && (one.answer === "checked" ? "ticked" : one.answer).toLowerCase() === answer.toLowerCase());
-  const own = conditionsOf(name);
-  if (own.some(({ action, anyOf }) => action === "show" && anyOf.every((tests) => tests.some(({ question, test, answer }) => test === "is" && takes(question, answer))))) return { kind: "shown" };
-  if (!isSum || own.some((one) => one.name === name)) return NONE;
+// The rules of each kind that read the question in a case without the cover, and the questions and the pages that show for its answer.
+function readersOf(set: QuestionSet, name: string, covers: CoverNeed["covers"], rules: readonly RuleSource["result"][]): string[] {
+  const isForCover = ({ question, column, operator, testValue }: RuleSource["result"]["rules"][number][number]) =>
+    operator === "Equal_To" && covers.some((cover) => nameOf({ question, column }) === cover.question && testValue.toLowerCase() === cover.answer.toLowerCase());
+  const ofRules = rules
+    .filter((result) => result.rules.some((tests) => tests.some((one) => one.measure !== "row-count" && nameOf(one) === name) && !tests.some(isForCover)))
+    .map(({ reason, endorsement, kind }) => reason ?? endorsement ?? kind);
+  const texts = new Map(set.questionPages.flatMap(({ questionPageId, pageTitle, questions }) => [[questionPageId ?? "", pageTitle] as const, ...questions.flatMap(({ formName, text, columns }) => [[formName ?? "", text] as const, ...columns.map((column) => [`${formName ?? ""}_${column.formName ?? ""}`, column.text] as const)])]));
+  const ofConditions = shownWhen(set)
+    .filter(({ anyOf }) => anyOf.some((tests) => tests.some(({ question }) => question === name) && !tests.some((one) => covers.some((cover) => testsCover(one, cover)))))
+    .map((one) => texts.get(one.name) ?? one.name);
+  return [...new Set([...ofRules, ...ofConditions])];
+}
+
+export function coverGate(set: QuestionSet, name: string, { covers, isSum }: Pick<CoverNeed, "covers" | "isSum">, rules: readonly RuleSource["result"][] = []): CoverGate {
+  const own = conditionsOf(set, name);
+  const isForEach = covers.every((cover) => showsForCover(set, name, cover));
+  if (own.length > 0 && isForEach && own.some(({ anyOf }) => anyOf.every((tests) => tests.some((one) => covers.some((cover) => testsCover(one, cover)))))) return { kind: "shown" };
+  if (!isForEach || own.some((one) => one.name === name)) return { kind: "none", why: "condition" };
+  if (!isSum) return { kind: "none", why: "everyone" };
   // A question of a later page would send the broker back.
-  const pageOf = (question: string) => set.questionPages.findIndex(({ questionPageId }) => questionPageId !== null && holdersOf(question).includes(questionPageId));
-  if (covers.some(({ question }) => pageOf(question) === -1 || pageOf(question) > pageOf(name))) return NONE;
+  const pageOf = (question: string) => set.questionPages.findIndex(({ questionPageId }) => questionPageId !== null && holdersOf(set, question).includes(questionPageId));
+  if (covers.some(({ question }) => pageOf(question) === -1 || pageOf(question) > pageOf(name))) return { kind: "none", why: "everyone" };
   // The question of the cover must not wait for the sum.
   const seen = new Set<string>();
   const open = covers.map(({ question }) => question);
   for (let question = open.pop(); question !== undefined; question = open.pop()) {
-    if (question === name) return NONE;
+    if (question === name) return { kind: "none", why: "everyone" };
     if (seen.has(question)) continue;
     seen.add(question);
-    open.push(...conditionsOf(question).flatMap(({ anyOf }) => anyOf.flat().map((one) => one.question)));
+    open.push(...conditionsOf(set, question).flatMap(({ anyOf }) => anyOf.flat().map((one) => one.question)));
   }
+  const readBy = readersOf(set, name, covers, rules);
+  if (readBy.length > 0) return { kind: "none", why: "rule", readBy };
   const section: ConditionsOfSection = { sectionId: "cover", conditions: covers.map(({ question, answer }) => ({ target: name, hasTarget: true, required: true, question, test: "is", answers: [answer] })) };
-  return recordsOf(set, [section]).every(({ state }) => state === "built") ? { kind: "add", section } : NONE;
+  return recordsOf(set, [section]).every(({ state }) => state === "built") ? { kind: "add", section } : { kind: "none", why: "everyone" };
 }
