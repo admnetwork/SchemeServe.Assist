@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { fakeArden, makeCall, usageRow } from "../../../test/usage-rows";
 import { App } from "../App";
-import mainSource from "../main.tsx?raw";
+import stylesSource from "../styles.ts?raw";
 import usageCss from "./usage.css?raw";
 
 // The Usage entry of the subject bar (slice 14 Task 16). Synthetic values only.
@@ -64,7 +64,7 @@ describe("the Usage entry", () => {
 
 describe("usage.css", () => {
   it("is in the page, scrolls a wide table in its own area, and takes each colour from the tokens", () => {
-    expect(mainSource).toContain('import "./usage/usage.css";');
+    expect(stylesSource).toContain('import "./usage/usage.css";');
     expect(usageCss).toMatch(/\.usage-table \{[^}]*overflow-x: auto;/);
     expect(usageCss).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
   });

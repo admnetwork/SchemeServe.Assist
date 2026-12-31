@@ -211,40 +211,6 @@
   overflow-wrap: anywhere;
 }
 
-/* What was not read, in one dashed box. */
-.case-not-read {
-  flex-direction: row;
-  gap: 8px;
-}
-
-.case-not-read__icon {
-  display: inline-flex;
-  padding-top: 1px;
-  color: var(--warning-text);
-}
-
-.case-not-read__text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-
-.case-not-read__title {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text-strong);
-}
-
-.case-not-read__list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 3px 0 0;
-  padding-left: 16px;
-  font-size: 12px;
-  color: var(--text);
-}
-
 /* The "Case id" box sits below the scheme search in the find panel. */
 .find-scheme-layer > .find-scheme + .find-scheme {
   margin-top: 10px;

@@ -8,7 +8,7 @@ timestamp: 2026-12-23T00:00:00Z
 
 # R25: A lookup answer with a slash fails validation
 
-Status: stub. Not raised yet.
+Status: ready to raise. Not raised yet. Nic raises it.
 
 ## Problem
 
@@ -32,7 +32,25 @@ A "/" in a path starts a new segment, so the route does not match. ASP.NET Core 
 
 ## Evidence
 
-The review of slice 11 Task 12 showed the fault on 2026-12-23, with a small local app that has the same route. There is no test with the deployed route.
+The review of slice 11 Task 12 showed the fault on 2026-12-23, with a small local app that has the same route.
+
+Two runs of `validate-all` on 2026-12-30 show the refusal on deployed systems:
+
+| Environment | Question | Lookup | Reply |
+|---|---|---|---|
+| labs, scheme 2313 | `CurrentInsurer` | 1428, 47 rows | "Value not found in DataLookup 1428 for CurrentInsurer" |
+| A scheme copy, from a saved review | `CurrentInsurer` | 10795 | "Value not found in DataLookup 10795 for CurrentInsurer" |
+
+On labs, the scheme default of the question is "Other / Unknown". The run of 2026-12-30 sent that default, and lookup 1428 holds a row with exactly the same characters.
+
+Two reads of the deployed route on labs, on 2026-12-30, prove the cause. Each one used `AllowPartialMatch=false` and `IgnoreCase=true`:
+
+| Request | Reply |
+|---|---|
+| `GET /datalookups/1428/column/1/contains/Allianz` | 200, 1 row |
+| `GET /datalookups/1428/column/1/contains/Other%20%2F%20Unknown` | 200, no rows |
+
+The effect: a scheme default can block the quote. The person cannot choose the correct answer "Other / Unknown". Only an insurer name that is not true passes the check.
 
 The two Acturis workbooks have such answers in 4 of their 6 lookups:
 

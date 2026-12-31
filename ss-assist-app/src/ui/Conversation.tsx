@@ -2,8 +2,8 @@ import { useId, useRef, useState, type ReactNode } from "react";
 import type { EnvironmentName } from "../client/environments";
 import { ChatReplyView } from "./chat/ChatReplyView";
 import { useFollow } from "./chat/useFollow";
-import { Greeting } from "./EmptyPanels";
-import type { ModelProgress } from "./parts/model-progress";
+import { Greeting, Speaker } from "./EmptyPanels";
+import type { ModelProgress } from "../jobs/usage/model-progress";
 import { MethodBadge } from "./parts/MethodBadge";
 import { WorkingLine } from "./parts/WorkingLine";
 import type { Message } from "./useLoop";
@@ -47,7 +47,7 @@ function rowsOf(messages: readonly Message[]): Row[] {
 function Bubble({ message, folded }: { message: Message; folded?: ReactNode }) {
   return (
     <>
-      <div className="message-bubble__speaker">{message.speaker === "you" ? "You" : "Assist"}</div>
+      <Speaker name={message.speaker === "you" ? "You" : "Assist"} at={message.at} />
       {folded}
       <p className="message-bubble__text">{message.text}</p>
       {message.quote !== undefined && (
@@ -86,7 +86,7 @@ export function Conversation({ environment, messages, chat = false, working }: C
         if (typeof message.chat === "object") {
           return (
             <li key={`message:${message.id}`} className="message-bubble" aria-live="off">
-              <ChatReplyView reply={message.chat} />
+              <ChatReplyView reply={message.chat} at={message.at} />
             </li>
           );
         }

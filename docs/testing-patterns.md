@@ -41,6 +41,8 @@ By default, one full suite at a time can run on a machine. When each task ran th
 | A change to an e2e test or its helpers | `pnpm e2e` also | Yes |
 | Before Nic tests in the UI, and before `pnpm copy:workers` | `pnpm gate` on `main` | It joins by itself |
 
+- A hook refuses a heavy command outside the queue (`.agent/hooks/block-heavy.py`). Heavy means more than 30 test files, a type check, a build, or e2e. `heavyCommands` in `.agent/harness.config.json` holds the list and the stage of the hook.
+- The hook also refuses a broad run of a sub-agent in the queue. The manager does one broad run after the finished tasks are joined (Nic, 2026-12-30).
 - `pnpm test:changed` compares the branch with `main`, and includes files that are not committed. vitest selects the tests that import a changed file.
 - The script adds the tests that read a changed file as text, and the tests that list the source tree. vitest cannot see those links.
 - Exit code 3 means that no test ran, because the change reaches more than 250 test files or each test. Run the test files of your change by name. Do not run the full suite for the branch, because the gate on `main` runs the same tests.

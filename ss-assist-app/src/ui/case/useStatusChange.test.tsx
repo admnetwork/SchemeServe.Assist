@@ -5,7 +5,7 @@ import { cookieLiveSession, ownLiveSession } from "../../../test/live-sessions";
 import { fakeFetch, json } from "../../../test/fake-fetch";
 import type { Session } from "../../client/session";
 import type { Proposal } from "../../domain/proposal";
-import { useJobs } from "../usage/useJobs";
+import { useJobs } from "../../jobs/usage/useJobs";
 import type { OpenCase } from "./useOpenCase";
 import { useStatusChange } from "./useStatusChange";
 
@@ -34,7 +34,7 @@ function pickOn(session: Session) {
   } as unknown as Parameters<typeof useStatusChange>[0]["loop"];
   const { result } = renderHook(() => {
     const jobs = useJobs("case", session, fake.fetch);
-    return useStatusChange({ session, jobs, loop, openCase: OPEN_CASE, isOpen: () => true, readCaseAgain: async () => undefined, pickAgain: () => {} });
+    return useStatusChange({ session, jobs, loop, openCase: OPEN_CASE, isOpen: () => true, isReading: false, readCaseAgain: async () => undefined, pickAgain: () => {} });
   });
   let id: string | undefined;
   act(() => {

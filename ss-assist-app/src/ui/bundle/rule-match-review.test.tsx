@@ -10,7 +10,7 @@ import { existingTargetEntry, type TargetScheme } from "../../domain/bundle/targ
 import { unitKeyText } from "../../domain/bundle/types";
 import { ImportPanel } from "./ImportPanel";
 import { RULE_REVIEW_TEXT } from "./RuleMatchReview";
-import type { TargetRead, TargetRuleReads } from "./useTargetScheme";
+import type { TargetRead, TargetRuleReads } from "../../jobs/import/useTargetScheme";
 
 // Slice 10 Task 7: the rule match in the import panel, with a fake target chooser and a fake runner. The bundle is the
 // synthetic fixture of test/import-plan.ts. The target scheme has rule 90046, equal to rule 46 after the mapping, and

@@ -3,20 +3,42 @@ import { markCurrentSaved } from "./planned-changes";
 import type { ApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
 import { isAdmSuperUser } from "../client/claims";
+import type { QuestionSetVersion } from "../client/schemes";
 import type { Session } from "../client/session";
 import { sessionLog } from "../client/session-log";
 import type { Issue, Proposal, Source } from "../domain/proposal";
+import {
+  bulkCheckOffReason,
+  getQuoteOffReason,
+  isBuildHeld,
+  isCompareOff,
+  isEndorsementExportOff,
+  isEndorsementLoadOff,
+  isFindOff,
+  isImportOff,
+  isResumeOff,
+  isRulesOff,
+  isScoreTestOff,
+  isShowCaseOff,
+  isStartOff,
+  isSubmissionOff,
+  isUsageOff,
+  specificationOff,
+  statusOffReason,
+  versionOffReason,
+  type OffFacts,
+} from "../jobs/off";
 import type { SchemeChoice } from "./FindScheme";
 import { CaseColumn, CaseContext } from "./case/CaseContext";
 import { caseSchemeSet, useCaseQuestions } from "./case/useCaseQuestions";
 import { FindCase, FindContext, findContextCounts, type FindTab } from "./case/FindCase";
 import { clientSearchContext, useClientSearch } from "./case/useClientSearch";
 import { caseListContext, listFilters, useCaseList } from "./case/useCaseList";
-import { openCaseReply, useOpenCase } from "./case/useOpenCase";
-import { PICKER_TEXT, StatusPicker } from "./case/StatusPicker";
+import { openCaseReply, useOpenCase, type OpenCaseResult, type OpenOptions, type OtherScheme } from "./case/useOpenCase";
+import { StatusPicker } from "./case/StatusPicker";
 import { StatusResult } from "./case/StatusResult";
 import { confirmTail, STATUS_TEXT } from "./case/status-step";
-import { accessRecordOf, statusRefusal, useStatusChange } from "./case/useStatusChange";
+import { accessRecordOf, STATUS_CHANGE_TEXT, statusRefusal, useStatusChange } from "./case/useStatusChange";
 import { useCaseRequest } from "./case/useCaseRequest";
 import { CASE_REQUEST_TEXT, proposeReply } from "./case/case-request-text";
 import type { OpenCase } from "./case/useOpenCase";
@@ -29,15 +51,15 @@ import { withConsequenceChecks } from "../domain/case/status-proposal";
 import { EnvTag } from "./EnvTag";
 import { ExportPanel } from "./bundle/ExportPanel";
 import { EndorsementExport } from "./build/EndorsementExport";
-import { useExport } from "./bundle/useExport";
-import { useImportEnd } from "./bundle/useImportEnd";
-import { useMapping } from "./bundle/useMapping";
-import { ImportPanel, IMPORT_TEXT, importReply, importSource, mappingReply, proposalReply } from "./bundle/ImportPanel";
-import { mappingKey, reviewMappings } from "../domain/bundle/mapping";
-import { useImport } from "./bundle/useImport";
-import { useImportRun } from "./bundle/useImportRun";
-import { useTargetScheme } from "./bundle/useTargetScheme";
-import { EndorsementLoad, endorsementLoadEntry } from "./build/EndorsementLoad";
+import { useExport } from "../jobs/export/useExport";
+import { EXPORT_RESULT_TEXT } from "../jobs/export/words";
+import { leaveQuestion, type Exit, type ImportWork, type InProgress } from "../jobs/leave";
+import { useLeave } from "../jobs/useLeave";
+import { useImportJob } from "../jobs/import/useImportJob";
+import { IMPORT_RESULT_TEXT, importSource } from "../jobs/import/words";
+import { ImportPanel } from "./bundle/ImportPanel";
+import { mappingKey } from "../domain/bundle/mapping";
+import { EndorsementLoad, endorsementLoadEntry, runWork } from "./build/EndorsementLoad";
 import { useEndorsementLoad } from "./build/useEndorsementLoad";
 import { useEndorsementWrite } from "./build/useEndorsementWrite";
 import { CLEAN_TEXT } from "./ingest/clean-rule";
@@ -47,7 +69,7 @@ import { adjustmentOffer } from "./ingest/adjustment-offer";
 import { renewalOffer } from "./ingest/renewal-offer";
 import { SubmissionSource } from "./ingest/SubmissionSource";
 import { INGEST_TEXT, useIngest } from "./ingest/useIngest";
-import { useQuoteWrite } from "./ingest/useQuoteWrite";
+import { isQuoteWritten, useQuoteWrite } from "./ingest/useQuoteWrite";
 import { knownValues } from "../domain/privacy/known-values";
 import { dockLine } from "./chat/chat-reply";
 import { useChatSettings } from "./chat/chat-settings";
@@ -69,10 +91,12 @@ import { stateAfterRun } from "./chat/proposal-state";
 import { MICROPHONE_OFF, useDictation } from "./voice/useDictation";
 import { CompareVersions } from "./CompareVersions";
 import { ContextPart } from "./ContextPart";
+import { LeaveBox } from "./parts/LeaveBox";
+import { focusTitle } from "./parts/PanelHeader";
 import { RulesControlProvider, SourceReaderProvider, type RulesControl } from "./parts/source-reader";
 import { Conversation } from "./Conversation";
 import { chatGreetingText, greetingText, NothingRead } from "./EmptyPanels";
-import { GET_QUOTE_TEXT, LoopFailure, LoopProgress, ProposalView, type GetQuote, type SessionItem } from "./Proposal";
+import { LoopFailure, LoopProgress, ProposalView, type GetQuote, type SessionItem } from "./Proposal";
 import { readBackFieldLabel } from "./plain-read-back";
 import { QuestionSetTree } from "./QuestionSetTree";
 import type { QuestionSet } from "../domain/question-set/types";
@@ -95,14 +119,13 @@ import { testReply } from "./rules/test-text";
 import { useRuleTest, type TestChoices } from "./rules/useRuleTest";
 import { EmptyProposal } from "./StartingPoints";
 import { BUILD_TEXT, BuildPanel, NO_ACTIVITY, type BuildHandOver } from "./build/BuildPanel";
-import { LeaveBuild } from "./build/LeaveBuild";
 import { buildIds } from "../domain/build/built-bundle";
-import { SubjectBar } from "./SubjectBar";
+import { START_BUSY, SubjectBar } from "./SubjectBar";
 import { SAVE_TEXT } from "./save-step";
 import { isStepIncluded } from "./scheme-edit-proposal";
 import { useCompareVersions } from "./useCompareVersions";
 import { EDIT_TEXT, useComposerSender } from "./useComposerSender";
-import { useConfirm } from "./useConfirm";
+import { useConfirm } from "../jobs/useConfirm";
 import { useLoop, type OpenSchemeRef } from "./useLoop";
 import { useOpenScheme } from "./useOpenScheme";
 import { useSchemeEdit } from "./useSchemeEdit";
@@ -111,7 +134,7 @@ import { WriteResume } from "./WriteResume";
 import { WRITE_RESUME_TEXT } from "./write-resume";
 import { notesWait, writeFinished, type StoredWritePlan } from "../domain/change/write-plan-store";
 import { NOT_SCHEME_EDIT_TEXT, notSchemeEditRoute } from "./not-scheme-edit";
-import { useJobs } from "./usage/useJobs";
+import { useJobs } from "../jobs/usage/useJobs";
 import { UsagePage } from "./usage/UsagePage";
 import { FindPersonal } from "./privacy/FindPersonal";
 import { SpecificationPanel } from "./scheme-doc/SpecificationPanel";
@@ -132,17 +155,39 @@ export type SessionHistory = {
   select?: (id: string) => void;
 };
 
-// A control that closes the build view.
-type Leave = { to: "start" | "find" | "case" | "usage" | "personal" } | { to: "proposal"; id: string };
+// A panel that a button of the subject bar shows.
+type PanelName = "compare" | "ingest" | "export" | "synthetic" | "specification" | "tables" | "endorsement-load" | "import" | "build";
+
+// A control that leaves the view. It can drop work in progress, so the page asks first (slice 19 Task 24).
+type Leave =
+  | { to: "start" | "find" | "case" | "usage" | "personal" }
+  | { to: "proposal"; id: string }
+  | { to: "panel"; panel: PanelName }
+  | { to: "rules"; scheme: OpenSchemeRef }
+  | { to: "open"; choice: SchemeChoice; purpose: FindPurpose }
+  | { to: "scheme-rules"; schemeId: number; name: string | null }
+  | { to: "version"; version: QuestionSetVersion }
+  // The Saved or the Published set of the scheme of a proposal. loaded is that proposal, when its button then goes.
+  | { to: "read-again"; scheme: OpenSchemeRef; version: QuestionSetVersion; loaded?: string }
+  // A change in words, from a page with no chat.
+  | { to: "edit"; text: string }
+  | { to: "sign-out"; go: () => void };
+
+type FindPurpose = "open" | "rules" | "submission";
+
+type Unsent = { has: boolean; count?: number };
+const NOTHING_UNSENT: Unsent = { has: false };
 
 export type LoopWorkspaceProps = {
   session: Session;
   fetch: FetchLike;
   onSessionEnded: () => void;
-  // Gives the page a function that asks before go drops the text of an open note (slice 13 Task 28).
-  leaveNote?: MutableRefObject<((go: () => void) => void) | null>;
+  // Gives the page a function that asks before go drops work in progress, such as a sign-out (slice 19 Task 24).
+  askLeave?: MutableRefObject<((go: () => void) => void) | null>;
   // Gives the proposals of this session, the shown proposal, and the select action to the History control of the top bar.
   onHistory?: (history: SessionHistory) => void;
+  // Gives the product name of the top bar the action of "Start". It does nothing on the first page.
+  onHome?: (home: { go: () => void; off?: string }) => void;
   // Tests give a width and a storage double. The page measures the element and uses localStorage.
   width?: number;
   storage?: PanelStorage | null;
@@ -160,7 +205,6 @@ export type LoopWorkspaceProps = {
 const TEXT = {
   noSubmission: "No submission yet.",
   notExported: "No export yet.",
-  notImported: "No bundle loaded yet.",
   noEndorsementFile: "No endorsement file loaded yet.",
   synthetic: "The answer sets are made up. They are not a source.",
   specification: "Assist read nothing for a proposal. The product specification makes its own read of the scheme.",
@@ -210,7 +254,6 @@ const CHAT_VIEW_TEXT = {
   noStatus: "This session cannot write, so Assist does not change a status.",
 } as const;
 
-const BULK_OFF = "The check waits until the other work of the page ends.";
 // Why the chat starts no scheme edit now (slice 13 Task 16).
 const CHAT_EDIT_TEXT = {
   byHand: "You opened a scheme during this reply, so the chat makes no change of it. Send your message again.",
@@ -238,7 +281,7 @@ function ruleIdsOf({ rules, problems }: RulesData): number[] | null {
 const withIssues = (proposal: Proposal, issues: readonly Issue[]): Proposal =>
   issues.length === 0 ? proposal : { ...proposal, action: { ...proposal.action, issues: [...proposal.action.issues, ...issues] } };
 
-export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHistory, width, storage, chat: chatOn = false, userName }: LoopWorkspaceProps) {
+export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHistory, onHome, width, storage, chat: chatOn = false, userName }: LoopWorkspaceProps) {
   const loop = useLoop({ session });
   const scheme = useOpenScheme({ session, fetch, onSessionEnded, loop });
   // Browser storage of the import and of the write plan: the import map, the kept choices of the mapping review, and
@@ -265,7 +308,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
   );
   // The tables of the notes that a system id change could not prove (slice 13 Task 29).
   const notesFiles = useNotesFiles();
-  const { add: onNotesFile, leaveTo: leaveFilesTo } = notesFiles;
+  const { add: onNotesFile } = notesFiles;
   const resume = useWriteResume({ session, fetch, storage: mapStorage, schemeId: scheme.subject?.schemeId, onPublished: onResumePublished, onNotesFile });
   const edit = useSchemeEdit({
     onNotesFile,
@@ -334,7 +377,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     onSessionEnded,
     scheme: rules.data?.scheme,
     openCase: cases.openCase,
-    open: cases.open,
+    open: openCaseAsking,
     active: loop.view.kind === "rules",
   });
   // A request in words on the rules view. It acts only while the rules view shows.
@@ -365,6 +408,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     loop,
     openCase: cases.openCase,
     isOpen: cases.isOpen,
+    isReading: cases.state.kind === "reading",
     readCaseAgain: async (caseId, client) => {
       const result = await openCaseNow(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" }, client);
       return result.kind === "open" ? result.openCase : undefined;
@@ -407,16 +451,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
   const quoteWrite = useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer: { ...confirmer, running: confirmer.running || resume.continuing }, ingest });
   // The export of the open scheme. It only reads. The bundle stays in memory until the download starts.
   const exporter = useExport({ session, fetch, onSessionEnded });
-  // The import of a bundle (slice 7 Task 6). The files stay in its React state only. It is offered only in a
-  // session that can write, with no scheme open.
-  const importer = useImport();
-  // The mapping review of the loaded bundle (slice 7 Task 7). It reads the target with GET only. The mappings and the
-  // choices hold ids and names. Slice 2a Task 13: the choices and the edits stay in browser storage until the import
-  // closes or completes.
-  const mapper = useMapping({ session, fetch, onSessionEnded, storage: mapStorage });
-  // The run of the import proposal (slice 7 Task 10). Only its Confirm writes. It keeps the import map in browser
-  // storage, ids and names only.
-  const importRun = useImportRun({ session, fetch, confirmer, storage: mapStorage });
+  // The import of a bundle (slice 7 Task 6). It is offered only in a session that can write, with no scheme open. The
+  // loaded bundle and its mappings go when the person leaves the import view.
+  const importShown = loop.view.kind === "import";
+  const importJob = useImportJob({ session, fetch, confirmer, storage: mapStorage, onSessionEnded, shown: importShown, say: (text) => loop.say("assist", text) });
+  const importRun = importJob.runner;
   // Slice 2a Task 16: each import of the open scheme on this environment that did not finish, from the import maps in
   // browser storage. The scan runs again for each open of the scheme and after each change of the import map in this
   // tab. A change of a map in another tab shows after the scheme opens again.
@@ -427,14 +466,6 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     // rulesOpenId and importRun.map are not read here. Each change of them means that the stored maps may differ.
     [mapStorage, environment, rulesSchemeId, rulesOpenId, importRun.map],
   );
-  // The existing target scheme of an import (slice 10 Task 4). It reads the target with GET only, into React state.
-  const targetChooser = useTargetScheme({ session, fetch });
-  // The loaded bundle and its mappings go when the person leaves the import view.
-  const clearImport = importer.clear;
-  const clearMapping = mapper.clear;
-  const clearRun = importRun.clear;
-  const clearTarget = targetChooser.clear;
-  const importShown = loop.view.kind === "import";
   // Slice 11 Task 15: the build panel stays, hidden, while the import panel shows, so that the person can go back with
   // every choice. It goes when another view shows. The bundle ids stay for the session of the page, in memory only.
   const [buildOpen, setBuildOpen] = useState(false);
@@ -443,14 +474,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
   const [builtIds] = useState(() => buildIds());
   // Slice 11 Task 22: a build of several minutes must not go with no word to the person. While it makes a call, each control
   // that closes it is off. After that, such a control asks first, when the build has results that are only in this page.
+  // Since slice 19 Task 24, one question does this for all work in progress.
   const [activity, setActivity] = useState(NO_ACTIVITY);
-  const [leaving, setLeaving] = useState<Leave>();
-  const leaveFrom = useRef<Element | null>(null);
+  const leaving = useLeave();
+  const { stay } = leaving;
   useEffect(() => {
     if (importShown || buildShown) return;
     setBuildOpen(false);
     setActivity(NO_ACTIVITY);
-    setLeaving(undefined);
   }, [importShown, buildShown]);
   // The endorsement load of the open scheme (slice 11 Task 3). It reads with GET only. The file and the reads stay in
   // its React state, and go when the person leaves the view.
@@ -462,10 +493,24 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
   const endorsementWriter = useEndorsementWrite({ session, fetch, confirmer, queue: exporter.queue, storage: mapStorage });
   // An import run waits for the lock of the browser before its Confirm starts. importRun.running covers that wait.
   // An endorsement load waits for the lock of the browser too (endorsementWriter.running).
-  const importOff = edit.busy || confirmer.running || importRun.running || endorsementWriter.running || loop.view.kind === "running";
-  // The controls that close a build are off while it makes a call, and while an import writes a build that is only in this
-  // page.
-  const buildHeld = buildOpen && (activity.running || (importOff && activity.results !== undefined));
+  // The rules for "off" are in src/jobs/off.ts. The page gives the facts, in three steps, because the later hooks need the
+  // first answers. These reasons are not in that module yet: what blocks Confirm (waitReason, slice 19 Task 20), what blocks a
+  // status change (Task 19), and what blocks the chat and the microphone (Task 21).
+  const runFacts = {
+    editBusy: edit.busy,
+    confirming: confirmer.running,
+    importRunning: importRun.running,
+    endorsementsWriting: endorsementWriter.running,
+    viewRunning: loop.view.kind === "running",
+    buildOpen,
+    buildRunning: activity.running,
+    buildHasResults: activity.results !== undefined,
+  };
+  const importOff = isImportOff(runFacts);
+  const writes = stepRunner.running || importRun.running || endorsementWriter.running || resume.continuing;
+  // "Open or find" during a run opens the scheme search only. The panel in view stays.
+  const findKeepsPanel = confirmer.running || importRun.running || endorsementWriter.running || loop.view.kind === "running";
+  const buildHeld = isBuildHeld(runFacts);
   // The import made the whole scheme: the map has the scheme that the run created, the batch total, and that many done
   // batches. The map can be in memory only, so this reads the map and not browser storage. An import into an existing scheme
   // does not count, because it does not move the question set.
@@ -473,14 +518,91 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     const map = bundleId === undefined ? undefined : importRun.mapFor(bundleId, environment);
     return map !== undefined && entryOf(map, mappingKey("scheme", map.bundleId))?.how === "created" && allBatchesDone(map);
   };
-  function leaveBuild(leave: Leave) {
-    if (buildHeld) return;
-    if (!buildOpen || activity.results === undefined || isBuildKept(activity.results.bundleId)) return leaveTo(leave);
-    leaveFrom.current = document.activeElement;
-    setLeaving(leave);
+  // What the person did not finish, at this moment (slice 19 Task 24). src/jobs/leave.ts says which of it a click drops.
+  const importWork = useRef<ImportWork>();
+  const reportImport = useCallback((work: ImportWork | undefined) => void (importWork.current = work), []);
+  function workNow(): InProgress {
+    const { submission, endorsements, endorsementLoad, synthetic, specification, tables, personal } = unsent.current;
+    const isOpen = ({ has, count }: Unsent) => has && count !== 0;
+    const built = (part: { bundleId?: string } | undefined) => buildOpen && part !== undefined && !isBuildKept(part.bundleId);
+    const { results, changes } = activity;
+    // A proposal that Confirm can still run. A new open of the scheme ends that.
+    const waits = readOnly ? undefined : loop.proposals.filter(({ proposal: { id } }) => edit.isCurrent(id) && !confirmer.runs.has(id)).at(-1);
+    const { state: generated } = generator;
+    const noteEditor = notes.hold.current;
+    const noteState = noteEditor?.state();
+    const isCleaning = ingest.state.kind === "cleaning";
+    return {
+      import: importWork.current && { ...importWork.current, kept: importJob.areChoicesKept() },
+      build: { sections: built(results) ? (results?.sections ?? 0) : 0, changes: built(changes) ? (changes?.count ?? 0) : 0, running: buildOpen && activity.running, reading: buildOpen && activity.reading },
+      endorsementExport: isOpen(endorsements),
+      endorsementLoad: endorsementLoad.has ? (endorsementLoad.count ?? 1) : 0,
+      endorsementRun: endorsementRun(),
+      answerForm: isOpen(synthetic),
+      answerSets: generated.status === "ready" ? (generated.run?.sets.length ?? 0) : 0,
+      submissionInput: !isCleaning && isOpen(submission),
+      cleanCopy: isCleaning && isOpen(submission),
+      submission: ingest.state.kind === "empty" || isQuoteWritten(quoteWrite) ? undefined : { form: ingest.state.submission === null, answers: ingest.ownAnswers },
+      personal: isOpen(personal),
+      specification: isOpen(specification),
+      tables: isOpen(tables),
+      proposal: waits?.number,
+      note: noteState === "busy" ? "saving" : noteState === "ask" && noteEditor?.hasText() ? "text" : undefined,
+      notesFile: notesFiles.canLose || noteEditor?.hasFile() === true,
+      message: loop.draft.trim() !== "",
+      report: forms.hasOwnWords,
+      write: writes,
+    };
+  }
+  // The result of an endorsement load goes when its panel closes, because the file goes.
+  function endorsementRun(): InProgress["endorsementRun"] {
+    const schemeId = scheme.subject?.schemeId;
+    const load = schemeId === undefined ? undefined : endorsementLoader.stateFor(schemeId);
+    return schemeId !== undefined && load?.status === "ready" ? runWork(endorsementWriter.stateFor(schemeId, load.loadId)) : undefined;
+  }
+  // What the click closes. undefined: nothing closes, because the panel that it shows is in view now, or because the panel in
+  // view stays during a run.
+  function exitOf(leave: Leave): Exit | undefined {
+    const ofScheme = (schemeId: number): Exit => (schemeId === scheme.subject?.schemeId ? "version" : "scheme");
+    switch (leave.to) {
+      case "sign-out":
+        return "page";
+      case "start":
+        return "scheme";
+      case "open":
+        return ofScheme(leave.choice.schemeId);
+      case "scheme-rules":
+        return ofScheme(leave.schemeId);
+      case "version":
+      case "read-again":
+        return "version";
+      case "panel": {
+        if (view.kind === leave.panel) return undefined;
+        return leave.panel === "import" || leave.panel === "build" ? "panel" : "view";
+      }
+      case "find":
+        return view.kind === "find" || findKeepsPanel ? undefined : "view";
+      case "case":
+      case "usage":
+      case "personal":
+        return view.kind === leave.to ? undefined : "view";
+      default:
+        return "view";
+    }
+  }
+  // Each control that leaves a view uses this. It asks one time when the click drops work, and else it goes at once.
+  function askLeaveTo(leave: Leave) {
+    const exit = exitOf(leave);
+    if (buildHeld && exit !== "page" && exit !== "panel" && exit !== undefined) return;
+    leaving.ask(exit && leaveQuestion(exit, workNow()), () => leaveToNow.current(leave));
   }
   // The question holds the name of the control, not a function. So the answer uses the state of the page at the answer, not
   // at the question.
+  const statusHeld = useRef<object>();
+  const latestWork = useRef(workNow);
+  latestWork.current = workNow;
+  const leaveToNow = useRef(leaveTo);
+  leaveToNow.current = leaveTo;
   function leaveTo(leave: Leave) {
     switch (leave.to) {
       case "start":
@@ -491,7 +613,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
         return;
       case "find": {
         findPurpose.current = "open";
-        const found = !confirmer.running && loop.showFind();
+        const found = !findKeepsPanel && loop.showFind();
         if (found && scheme.subject) return;
         setFinding(true);
         return;
@@ -507,37 +629,50 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
         return;
       case "proposal":
         select(leave.id);
+        return;
+      case "panel":
+        showPanel[leave.panel]?.();
+        return;
+      case "rules":
+        if (!rulesOff) void rules.open(leave.scheme);
+        return;
+      case "open":
+        void openChoice(leave.choice, leave.purpose);
+        return;
+      case "scheme-rules":
+        void openSchemeRules(leave.schemeId, leave.name);
+        return;
+      case "version":
+        void scheme.changeVersion(leave.version);
+        return;
+      case "read-again": {
+        const { loaded } = leave;
+        if (loaded !== undefined) setLoadedAgain((current) => new Set(current).add(loaded));
+        void scheme.open({ ...leave.scheme, version: leave.version });
+        return;
+      }
+      case "edit":
+        void edit.send(leave.text);
+        return;
+      case "sign-out":
+        leave.go();
     }
   }
   // Slice 14 Task 16: the usage page opens for an AdmSuperUser only. It is off while a run is in progress.
-  const usageOff = importOff || buildHeld;
-  const onUsage = isAdmSuperUser(session.identity.accessGroup) ? () => leaveBuild({ to: "usage" }) : undefined;
-  // Any run that starts closes the question. The person uses the control again after the run.
-  const anyRun = importOff || buildHeld;
-  useEffect(() => {
-    if (anyRun) setLeaving(undefined);
-  }, [anyRun]);
-  // The question goes, so the focus goes back to the control. When the control is gone too, it goes to the heading in view.
-  const endLeave = () => {
-    setLeaving(undefined);
-    const from = leaveFrom.current;
-    if (from instanceof HTMLElement && from.isConnected && from !== document.body) return from.focus();
-    [...(panel.current?.querySelectorAll<HTMLElement>("h1[tabindex='-1']") ?? [])].find((item) => item.closest("[hidden]") === null)?.focus();
+  const usageOff = isUsageOff(runFacts);
+  const onUsage = isAdmSuperUser(session.identity.accessGroup) ? () => askLeaveTo({ to: "usage" }) : undefined;
+  // Any run that starts or ends closes the question, because the question was about the work of that moment. The person uses the
+  // control again.
+  useEffect(() => stay(), [usageOff, writes, stay]);
+  // The heading of the panel in view. It is in the band above the panel, in the same section.
+  const headingInView = () => {
+    const headings = panel.current?.closest("section")?.querySelectorAll<HTMLElement>("h1[tabindex='-1']") ?? [];
+    return [...headings].find((item) => item.closest("[hidden]") === null);
   };
   const endorsementLoadShown = loop.view.kind === "endorsement-load";
   useEffect(() => {
     if (!endorsementLoadShown) clearEndorsementLoad();
   }, [endorsementLoadShown, clearEndorsementLoad]);
-  useEffect(() => {
-    if (!importShown) {
-      clearImport();
-      clearMapping();
-      clearRun();
-      clearTarget();
-    }
-  }, [importShown, clearImport, clearMapping, clearRun, clearTarget]);
-  // Slice 2a Task 13: a run that completes the import removes the kept choices.
-  useImportEnd(importRun.state, importRun.map, mapper.forgetKept);
   // The Client name tab of the find panel. The client names and the search text stay in its React state.
   const clientSearch = useClientSearch({ session, fetch, onSessionEnded });
   // The tab of the find panel. It stays when the find panel shows again.
@@ -545,7 +680,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
   // The find panel of the subject bar. The "Update rules" starting point opens it with the purpose "rules":
   // the pick then opens the scheme as usual and shows its rules view. "Open or find" opens it with the purpose "open".
   const [finding, setFinding] = useState(false);
-  const findPurpose = useRef<"open" | "rules" | "submission">("open");
+  const findPurpose = useRef<FindPurpose>("open");
   // "Open or find", from artboard C01 and the canvas note "findpanel":
   // - With a scheme open, it shows the find panel in the proposal column, with no scheme search over it.
   // - With no scheme open, it opens the scheme search as before. The find panel shows too, for its Case id tab.
@@ -555,7 +690,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
       setFinding(false);
       return;
     }
-    leaveBuild({ to: "find" });
+    askLeaveTo({ to: "find" });
   }
   // "Change scheme" in the find panel opens the scheme search of the subject bar.
   function changeScheme() {
@@ -577,9 +712,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     findPurpose.current = "submission";
     setFinding(true);
   }
-  async function openChoice(choice: SchemeChoice) {
-    const purpose = findPurpose.current;
-    findPurpose.current = "open";
+  async function openChoice(choice: SchemeChoice, purpose: FindPurpose) {
     const opened = await scheme.open(choice);
     if (purpose === "rules" && opened) await rules.open(opened);
     if (purpose === "submission" && opened) {
@@ -592,17 +725,39 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     const opened = await scheme.open({ schemeId, name: name ?? "", version: scheme.subject?.version ?? "published" });
     if (opened) await rules.open(opened);
   }
+  // Opens a case that the person asked for. Only the read shows the scheme of the case, so the question comes after the read and
+  // before the case replaces the open one. A failed read keeps an open case that has a status proposal. statusHeld says so during the read.
+  async function openCaseAsking(caseId: number, options: OpenOptions, client?: ApiClient): Promise<OpenCaseResult> {
+    const held = statusOpen() === undefined && statusHeld.current === undefined ? undefined : {};
+    statusHeld.current = held;
+    const agrees = (otherScheme: OtherScheme | null) =>
+      new Promise<boolean>((resolve) => leaving.ask(otherScheme ? leaveQuestion("scheme", latestWork.current()) : undefined, () => resolve(true), () => resolve(false)));
+    try {
+      return await cases.open(caseId, { agrees, keepOnFailure: held !== undefined, ...options }, client);
+    } finally {
+      if (statusHeld.current === held) statusHeld.current = undefined;
+    }
+  }
   // The find panel: a picked row or the Case id tab. A case on another scheme, or with no scheme open, opens its scheme too,
   // with the Published question set. Then the case view takes the proposal column again.
   // A request in words passes the method of its model, for the badge of the reply. With quiet, the open says nothing
-  // when it ends, and the caller says what it did. client is the client of the usage job of the request. It gives the open
+  // when it ends, and the caller says what it did. byChat: the chat opens no case over work, so the page does not ask.
+  // client is the client of the usage job of the request. It gives the open
   // case, the reason of a failed open, or undefined.
   async function openCaseById(
     caseId: number,
-    options: { method?: Method; quiet?: boolean; client?: ApiClient } = {},
-  ): Promise<OpenCase | { failed: string } | undefined> {
+    options: { method?: Method; quiet?: boolean; client?: ApiClient; byChat?: boolean } = {},
+  ): Promise<OpenCase | { failed: string } | { stayed: true } | undefined> {
     loop.showCase();
-    const result = await cases.open(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" }, options.client);
+    const open = options.byChat ? cases.open : openCaseAsking;
+    const result = await open(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" }, options.client);
+    // The person stays. The case that was open shows again. With none, the find panel does.
+    if (result.kind === "declined") {
+      const isBack = cases.stateNow().kind === "open";
+      if (isBack) loop.showCase();
+      if (isBack || loop.showFind()) focusHeading.current = true;
+      return { stayed: true };
+    }
     if (result.kind === "failed") {
       if (!options.quiet) loop.say("assist", result.text, undefined, options.method);
       return { failed: result.text };
@@ -640,6 +795,19 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     const id = statusChange.pick(target, via, byChat);
     const job = via?.job ?? byChat?.job;
     if (id !== undefined && openCase) consequences.start(id, openCase, target, { rulesData: rules.data, schemeRef: caseSchemeRef }, job && caseJobs.clientOf(job));
+    return id;
+  }
+  // A pick by the person replaces the status proposal that waits, and the conversation says so. The same status changes nothing:
+  // same then gets that proposal. The result is the id of the new proposal.
+  function pickByPerson(target: TargetStatus, same: (number: number, id: string) => void, via?: Parameters<typeof statusChange.pick>[1]): string | undefined {
+    const number = statusOpen();
+    const waits = statusChange.openProposal();
+    if (number !== undefined && waits !== undefined && statusChange.targetOf(waits) === target) {
+      same(number, waits);
+      return waits;
+    }
+    const id = pickStatus(target, via);
+    if (id !== undefined && number !== undefined) loop.say("assist", STATUS_CHANGE_TEXT.replaces(number), id);
     return id;
   }
   // A request in words on cases, while the find panel, the case view, or a status proposal shows (Task 16).
@@ -691,6 +859,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
         const open = cases.openCase;
         const opened = open?.caseId === caseId ? undefined : await openCaseById(caseId, { method, quiet: true, client: caseJobs.clientOf(job) });
         if (opened && "failed" in opened) return stop(`${opened.failed} ${CASE_REQUEST_TEXT.noProposal}`, "failed");
+        if (opened && "stayed" in opened) return stop(CASE_REQUEST_TEXT.stayed(caseId));
         const openCase = opened ?? open;
         // Another open replaced this one, or the open stopped.
         if (!openCase || openCase.caseId !== caseId) {
@@ -698,7 +867,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
         }
         const refusal = statusRefusal(session, request.status, openCase);
         if (refusal !== undefined) return stop(`${CASE_REQUEST_TEXT.noProposal} ${refusal}`);
-        const id = pickStatus(request.status, {
+        const same = (number: number) => stop(CASE_REQUEST_TEXT.sameStatus(number, caseId, request.status));
+        const id = pickByPerson(request.status, same, {
           openCase,
           method,
           job,
@@ -716,13 +886,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     if (await rules.open(ref)) showTestTab();
   }
   // While a loop or a Confirm runs, the case chip does nothing.
-  const showCaseOff = confirmer.running || view.kind === "running" || buildHeld;
+  const showCaseOff = isShowCaseOff(runFacts);
   // "Compare versions" in the subject bar: the compare view of the open scheme takes the proposal column.
   const compareSchemeId = scheme.subject?.schemeId;
   const startCompare = versions.start;
   const showCompare = loop.showCompare;
   // It is off while any run is in progress: an open, a scheme edit, or a Confirm.
-  const compareOff = edit.busy || confirmer.running || scheme.status === "opening" || view.kind === "running";
+  const schemeFacts = { ...runFacts, schemeOpening: scheme.status === "opening", resuming: resume.continuing };
+  const compareOff = isCompareOff(schemeFacts);
   // The test of the ingestion with a made-up document (slice 13 Task 39). Its known answers stay in its React state only.
   const showScore = () => {
     if (!loop.showIngest()) return false;
@@ -730,7 +901,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     focusHeading.current = true;
     return true;
   };
-  const ingestScore = useIngestScore({ ingest, environment, generator: generator.state, isBusy: compareOff || resume.continuing, show: showScore });
+  const ingestScore = useIngestScore({ ingest, environment, generator: generator.state, isBusy: isScoreTestOff(schemeFacts), show: showScore });
   const onCompare =
     compareSchemeId !== undefined
       ? () => {
@@ -799,12 +970,16 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
   const resumeEntry = resume.entry;
   const notesHeld = resumeEntry !== undefined && notesWait(resumeEntry.plan);
   const notes = useNotes({ session, fetch, scheme: scheme.status === "opened" ? notesScheme : undefined });
-  const { leaveTo: leaveNoteTo } = notes;
   useEffect(() => {
-    if (leaveNote === undefined) return;
-    leaveNote.current = (go) => leaveFilesTo(() => leaveNoteTo(go));
-    return () => void (leaveNote.current = null);
-  }, [leaveNote, leaveNoteTo, leaveFilesTo]);
+    if (askLeave === undefined) return;
+    askLeave.current = (go) => askLeaveTo({ to: "sign-out", go });
+    return () => void (askLeave.current = null);
+  });
+  // A question about a note that Assist saves is about its result, and the result is here now.
+  const noteSaves = notes.isSaving;
+  useEffect(() => {
+    if (!noteSaves) stay();
+  }, [noteSaves, stay]);
   const loadedNotes = notes.load.kind === "ready" && notes.scheme?.items.schemeId === shownSchemeId ? notes.load.notes : undefined;
   const newQuestions = edit.newQuestions;
   const proposalOfShown = shown?.proposal;
@@ -816,7 +991,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
   // Slice 7 Task 19: with a scheme open, a rules card of Context opens the rules view of that scheme. The control is off
   // while a loop or a Confirm runs. While the rules view shows, the cards have no Rules control.
   const openRef = view.kind === "rules" ? undefined : scheme.editBase?.scheme;
-  const rulesOff = confirmer.running;
+  const rulesOff = isRulesOff(runFacts);
+  const askNow = useRef(askLeaveTo);
+  askNow.current = askLeaveTo;
   const rulesControl = useMemo<RulesControl | undefined>(
     () =>
       openRef
@@ -824,11 +1001,11 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
             schemeId: openRef.schemeId,
             disabled: rulesOff,
             open: () => {
-              if (!rulesOff) void openRules(openRef);
+              if (!rulesOff) askNow.current({ to: "rules", scheme: openRef });
             },
           }
         : undefined,
-    [openRef, openRules, rulesOff],
+    [openRef, rulesOff],
   );
 
   // A pick in History or in the "This session" strip moves focus to the heading of its proposal, after the panel
@@ -847,7 +1024,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
   const shownId = shown?.proposal.id;
   // The top bar gets a function that stays the same, so a render of the workspace does not render the top bar again.
   const pick = useRef((id: string) => select(id));
-  pick.current = (id) => leaveBuild({ to: "proposal", id });
+  pick.current = (id) => (id === shownId ? select(id) : askLeaveTo({ to: "proposal", id }));
   const pickFromHistory = useCallback((id: string) => pick.current(id), []);
   useEffect(() => {
     onHistory?.({ items, current: shownId, ...(buildHeld ? {} : { select: pickFromHistory }) });
@@ -855,7 +1032,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
   useEffect(() => {
     if (!focusHeading.current) return;
     focusHeading.current = false;
-    panel.current?.querySelector<HTMLElement>("h1[tabindex='-1']")?.focus();
+    focusTitle(headingInView());
   });
 
   const { subject } = scheme;
@@ -865,16 +1042,16 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
   const chatOpened = useRef(0);
   // The panels report the input that only they hold.
   const whySeen = useRef(new Set<string>());
-  const unsent = useRef({ submission: false, exports: false, endorsements: false, synthetic: false, specification: false, tables: false, personal: false });
+  const unsent = useRef({ submission: NOTHING_UNSENT, exports: NOTHING_UNSENT, endorsements: NOTHING_UNSENT, endorsementLoad: NOTHING_UNSENT, synthetic: NOTHING_UNSENT, specification: NOTHING_UNSENT, tables: NOTHING_UNSENT, personal: NOTHING_UNSENT });
   const reportUnsent = useMemo(() => {
-    const report = (name: keyof typeof unsent.current) => (has: boolean) => {
-      unsent.current[name] = has;
+    const report = (name: keyof typeof unsent.current) => (has: boolean, count?: number) => {
+      unsent.current[name] = { has, count };
     };
-    return { submission: report("submission"), exports: report("exports"), endorsements: report("endorsements"), synthetic: report("synthetic"), specification: report("specification"), tables: report("tables"), personal: report("personal") };
+    return { submission: report("submission"), exports: report("exports"), endorsements: report("endorsements"), endorsementLoad: report("endorsementLoad"), synthetic: report("synthetic"), specification: report("specification"), tables: report("tables"), personal: report("personal") };
   }, []);
   const unsentText = (): string | undefined => {
     const { submission, exports, endorsements, synthetic, specification, tables, personal } = unsent.current;
-    return submission ? CHAT_UNSENT_TEXT.submission : exports || endorsements ? CHAT_UNSENT_TEXT.exports : synthetic ? CHAT_UNSENT_TEXT.synthetic : specification ? CHAT_UNSENT_TEXT.specification : tables ? CHAT_UNSENT_TEXT.tables : personal ? CHAT_UNSENT_TEXT.personal : undefined;
+    return submission.has ? CHAT_UNSENT_TEXT.submission : exports.has || endorsements.has ? CHAT_UNSENT_TEXT.exports : synthetic.has ? CHAT_UNSENT_TEXT.synthetic : specification.has ? CHAT_UNSENT_TEXT.specification : tables.has ? CHAT_UNSENT_TEXT.tables : personal.has ? CHAT_UNSENT_TEXT.personal : undefined;
   };
   // A draft of the open base, also in a read-only session, where it has no Confirm. Or the proposal that shows, such as one
   // that Assist cannot apply. The proposal of an open and a proposal with a run are finished.
@@ -883,10 +1060,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     return loop.proposals.filter(({ proposal: { id } }) => edit.isCurrent(id)).at(-1) ?? (shown && isDraft(shown) ? shown : undefined);
   };
   // The status proposal that waits for the person, from the chat or from the status picker.
-  const statusOpen = (): number | undefined => {
+  function statusOpen(): number | undefined {
     const id = statusChange.openProposal();
     return id === undefined || confirmer.runs.has(id) ? undefined : loop.proposals.find(({ proposal }) => proposal.id === id)?.number;
-  };
+  }
   // The draft that a new request of the chat replaces. A proposal with a finished run is not open, also when its save failed. A
   // scheme edit does not replace a status proposal.
   const chatDraft = (): number | undefined => {
@@ -908,7 +1085,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     if (importOff || buildHeld || requests.busy || caseRequest.busy || resume.continuing || ingestRuns || exportReads) return CHAT_OPEN_TEXT.running;
     if (scheme.openCount() !== chatOpened.current) return CHAT_OPEN_TEXT.byHand;
     if (buildOpen) return CHAT_OPEN_TEXT.build;
-    if (importer.state.status !== "empty") return CHAT_OPEN_TEXT.bundle;
+    if (importJob.state.status !== "empty") return CHAT_OPEN_TEXT.bundle;
     const held = unsentText();
     if (held) return held;
     if (generator.state.status === "ready" && generator.state.run !== null) return CHAT_OPEN_TEXT.answerSets;
@@ -928,7 +1105,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     if (chatWriting) return chatWriting;
     if (scheme.openingChoice() || cases.stateNow().kind === "reading" || importOff || buildHeld || requests.busy || caseRequest.busy) return CHAT_VIEW_TEXT.running;
     if (buildOpen) return CHAT_VIEW_TEXT.build;
-    if (importer.state.status !== "empty") return CHAT_VIEW_TEXT.bundle;
+    if (importJob.state.status !== "empty") return CHAT_VIEW_TEXT.bundle;
     if (subjectSchemeId !== undefined && endorsementLoader.stateFor(subjectSchemeId).status !== "idle") return CHAT_VIEW_TEXT.endorsements;
     return unsentText();
   };
@@ -1031,9 +1208,10 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
         if (scheme.openingChoice()) scheme.cancelOpen();
       };
       signal.addEventListener("abort", cancel);
-      const result = await openCaseById(caseId, { quiet: true, client });
+      const result = await openCaseById(caseId, { quiet: true, client, byChat: true });
       signal.removeEventListener("abort", cancel);
-      if (result === undefined || "failed" in result) return result;
+      if (result === undefined || "stayed" in result) return undefined;
+      if ("failed" in result) return result;
       chatOpened.current = scheme.openCount();
       // The open of its scheme shows a proposal, so the case takes the view again.
       loop.showCase();
@@ -1063,7 +1241,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     statusProposal: shown !== undefined && statusChange.isStatusProposal(shown.proposal.id),
     buildOpen,
     chatNote: chatSettings.data === undefined ? DATA_CHOICE_NOTE : undefined,
-    senders: { schemeEdit: edit.send, rules: requests.send, cases: caseRequest.send, ...(chatOn ? { chat: chat.send } : {}) },
+    senders: { schemeEdit: async (text) => askLeaveTo({ to: "edit", text }), rules: requests.send, cases: caseRequest.send, ...(chatOn ? { chat: chat.send } : {}) },
     setDraft: loop.setDraft,
     say: loop.say,
   });
@@ -1199,22 +1377,27 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
       // The build view gives the bundle some time after the click. When the person left the view in that time, the bundle is
       // dropped, so that it does not replace a bundle that the person loaded since.
       if (importOff || !buildShown || !loop.showImport()) return;
-      // A new bundle drops the mappings and the target scheme of the last one, as onLoad does.
-      mapper.clear();
-      targetChooser.clear();
-      // A built bundle is always whole, so its load needs no import map.
-      void importer.loadBuilt(files).then((next) => {
-        if (next?.status === "checked") loop.say("assist", importReply(next, environment));
-      });
+      importJob.loadBuilt(files);
     },
+  };
+  // Each fact of this render, for the other rules of src/jobs/off.ts.
+  const offFacts: OffFacts = {
+    ...schemeFacts,
+    readOnly,
+    composerBusy,
+    submissionRuns: ingestRuns,
+    submissionOpen: ingest.state.kind !== "empty",
+    exportReads,
+    noteSaving: notes.isSaving,
+    bulkChecking: bulkCheck.running,
   };
   // "Start" in the subject bar (slice 7 Task 16). It clears the subject, the open case, and the proposal column, so the
   // start cards show again. The proposals of the session stay. It shows while any of the three is open. It is off as
   // "Import a bundle" is, and also while a request in words, a submission run, or an export read is in progress.
-  const startOff = importOff || composerBusy || ingestRuns || exportReads || buildHeld;
+  const startOff = isStartOff(offFacts);
   // "Load endorsements" (slice 11 Task 3): an open scheme, in a session that can write. It shows, but is off, while any run or
   // a bundle export read is in progress, because the load reads through the queue of the export.
-  const endorsementLoadOff = compareOff || importOff || exportReads;
+  const endorsementLoadOff = isEndorsementLoadOff(offFacts);
   const endorsementEntry = endorsementLoadEntry({ readOnly, schemeOpen: scheme.subject !== undefined, busy: endorsementLoadOff });
   const onLoadEndorsements =
     endorsementEntry === "hidden"
@@ -1264,6 +1447,20 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
           loop.showTables();
         }
       : undefined;
+  // The person uses these controls through the question. A tool of the chat uses the functions above, because the chat never
+  // closes a panel with work in it.
+  const showPanel: Record<PanelName, (() => void) | undefined> = {
+    compare: onCompare,
+    ingest: onSubmission,
+    export: onExport,
+    synthetic: onSynthetic,
+    specification: onSpecification,
+    tables: onTables,
+    "endorsement-load": onLoadEndorsements,
+    import: onImport,
+    build: onBuild,
+  };
+  const askPanel = (panel: PanelName) => showPanel[panel] && (() => askLeaveTo({ to: "panel", panel }));
   // What a tool of the chat can use at the moment of its call: the hooks and the controls of the last render.
   chatPage.current = {
     environment,
@@ -1323,16 +1520,29 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
   const startShown = scheme.subject !== undefined || cases.openCase !== undefined || view.kind !== "empty";
   const onStart = startShown
     ? () => {
-        if (!startOff) leaveBuild({ to: "start" });
+        if (!startOff) askLeaveTo({ to: "start" });
       }
     : undefined;
   // The submission card is off while a run is in progress. With no scheme open the status stays "opening", so compareOff is no guide.
-  const submissionOff = edit.busy || confirmer.running || view.kind === "running";
-  let context = <NothingRead />;
+  const submissionOff = isSubmissionOff(offFacts);
+  const goHome = useRef(onStart);
+  goHome.current = onStart;
+  const homeOff = startShown && startOff;
+  useEffect(() => {
+    onHome?.({ go: () => goHome.current?.(), ...(homeOff ? { off: START_BUSY } : {}) });
+  }, [homeOff, onHome]);
+  // The first page and the import with no bundle read nothing, so they have no Context (slice 19, F9).
+  let context: ReactNode;
   let proposal: ReactNode = <EmptyProposal onRules={findForRules} onSubmission={submissionOff ? undefined : findForSubmission} onImport={onImport} onBuild={onBuild} />;
-  // Only the rules view and the find panel give a rail. Below 1000 their Context then collapses to the rail first.
+  // Below 1000 the Context of these views collapses to its rail first. The proposals, the case, and the submission keep Context
+  // above the panel, as in artboards A12a and A12b.
   let contextRail: { sources: number; notRead: number } | undefined;
+  const showContext = (sources: readonly Source[], notRead: readonly string[]) => {
+    context = <ContextPart context={{ sources: [...sources], notRead: [...notRead] }} />;
+    contextRail = { sources: sources.length, notRead: notRead.length };
+  };
   if (view.kind === "running") {
+    context = <NothingRead />;
     // An open or a read of the rules can start while the call of a scheme edit is open. Only a run at Act is the edit.
     proposal = <LoopProgress stage={view.stage} title={view.title} startedAt={view.startedAt} progress={view.stage === "Act" ? edit.progress : undefined} />;
   } else if (view.kind === "failed") {
@@ -1341,7 +1551,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
   } else if (view.kind === "compare" && scheme.subject && versions.schemeId === scheme.subject.schemeId) {
     // The compare view has no proposal. Context lists the two reads of the last compare.
     const compared = versions.state.status === "compared" ? versions.state.sources : [];
-    context = <ContextPart context={{ sources: compared, notRead: [] }} />;
+    showContext(compared, []);
     proposal = (
       <CompareVersions
         key={versions.schemeId}
@@ -1365,8 +1575,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
           <StatusPicker
             record={cases.openCase ? accessRecordOf(cases.openCase) : { status: null, referred: false, laterQuote: false }}
             accessGroup={session.identity.accessGroup}
-            onPick={(target) => pickStatus(target)}
-            offReason={confirmer.running ? PICKER_TEXT.busy : undefined}
+            onPick={(target) => pickByPerson(target, (_number, id) => loop.select(id))}
+            offReason={statusOffReason(offFacts)}
           />
         }
         onTestRules={caseSchemeRef ? () => void testRulesOnCase(caseSchemeRef) : undefined}
@@ -1449,24 +1659,17 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     // The export panel has no proposal. Context lists the reads of the last export of this scheme.
     const exportSubject = scheme.subject;
     const exportState = exporter.stateFor(exportSubject.schemeId);
-    context =
-      exportState.status === "ready" ? (
-        <ContextPart context={{ sources: exportState.plan.sources, notRead: [] }} />
-      ) : (
-        <ContextPart context={{ sources: [], notRead: [TEXT.notExported] }} />
-      );
+    if (exportState.status === "ready") showContext(exportState.plan.sources, [EXPORT_RESULT_TEXT.notRead]);
+    else showContext([], [TEXT.notExported]);
     proposal = (
       <>
         <ExportPanel
           key={exportSubject.schemeId}
           name={exportSubject.name || `scheme ${exportSubject.schemeId}`}
           version={exportSubject.version}
-          state={exportState}
           off={compareOff}
           settingsLimited={!isAdmSuperUser(session.identity.accessGroup)}
-          onRead={(version, kinds, extras) => void exporter.read(exportSubject.schemeId, version, kinds, extras)}
-          onChoose={(cut) => void exporter.choose(exportSubject.schemeId, cut)}
-          onDownload={(shape, summary) => void exporter.download(exportSubject.schemeId, shape, summary)}
+          {...exporter.ofScheme(exportSubject.schemeId)}
           onUnsent={reportUnsent.exports}
         />
         {/* Slice 11 Task 2: the endorsement file of the open scheme. It only reads, so it shows on every environment. It reads
@@ -1478,7 +1681,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
           onSessionEnded={onSessionEnded}
           schemeId={exportSubject.schemeId}
           schemeName={exportSubject.name}
-          off={compareOff || exportReads}
+          off={isEndorsementExportOff(offFacts)}
           onUnsent={reportUnsent.endorsements}
         />
       </>
@@ -1487,7 +1690,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     // The endorsement load has no proposal yet. Context lists the file and the reads of the scheme.
     const loadSubject = scheme.subject;
     const loadState = endorsementLoader.stateFor(loadSubject.schemeId);
-    context = <ContextPart context={{ sources: loadState.status === "ready" ? loadState.sources : [], notRead: loadState.status === "ready" ? [] : [TEXT.noEndorsementFile] }} />;
+    if (loadState.status === "ready") showContext(loadState.sources, []);
+    else showContext([], [TEXT.noEndorsementFile]);
     proposal = (
       <EndorsementLoad
         key={loadSubject.schemeId}
@@ -1495,6 +1699,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
         environment={environment}
         state={loadState}
         onLoad={(file) => void endorsementLoader.load(file, loadSubject.schemeId, environment)}
+        onUnsent={reportUnsent.endorsementLoad}
         run={
           loadState.status === "ready"
             ? {
@@ -1517,109 +1722,60 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
       />
     );
   } else if (view.kind === "synthetic" && scheme.subject) {
-    context = <ContextPart context={{ sources: [], notRead: [TEXT.synthetic] }} />;
+    showContext([], [TEXT.synthetic]);
     const { schemeId, name, version } = scheme.subject;
-    proposal = <GeneratorPanel key={schemeId} name={name || `scheme ${schemeId}`} version={version} environment={environment} generator={generator} check={{ ...bulkCheck, start: startCheck, off: importOff || resume.continuing ? BULK_OFF : undefined }} onUnsent={reportUnsent.synthetic} presentation={(set) => <Presentation set={set} presentations={presentations} test={ingestScore.test} />} />;
+    proposal = <GeneratorPanel key={schemeId} name={name || `scheme ${schemeId}`} version={version} environment={environment} generator={generator} check={{ ...bulkCheck, start: startCheck, off: bulkCheckOffReason(offFacts) }} onUnsent={reportUnsent.synthetic} presentation={(set) => <Presentation set={set} presentations={presentations} test={ingestScore.test} />} />;
   } else if (view.kind === "specification" && scheme.subject) {
     // Slice 13 Task 32. The key has the number of the open, so a new open drops the document and a read of the old scheme.
-    context = <ContextPart context={{ sources: [], notRead: [TEXT.specification] }} />;
+    showContext([], [TEXT.specification]);
     const { schemeId, name, version } = scheme.subject;
-    proposal = <SpecificationPanel key={`${scheme.openCount()} ${schemeId} ${version}`} session={session} fetch={fetch} onSessionEnded={onSessionEnded} scheme={{ schemeId, name, version }} off={compareOff || importOff || resume.continuing ? "work" : notes.isSaving ? "note" : exportReads ? "export" : undefined} onUnsent={reportUnsent.specification} />;
+    proposal = <SpecificationPanel key={`${scheme.openCount()} ${schemeId} ${version}`} session={session} fetch={fetch} onSessionEnded={onSessionEnded} scheme={{ schemeId, name, version }} off={specificationOff(offFacts)} onUnsent={reportUnsent.specification} />;
   } else if (view.kind === "tables" && scheme.subject) {
     // Slice 13 Task 46. The key is that of the specification, for the same reason.
-    context = <ContextPart context={{ sources: [], notRead: [TEXT.tables] }} />;
+    showContext([], [TEXT.tables]);
     const { schemeId, name, version } = scheme.subject;
-    proposal = <TablesPanel key={`${scheme.openCount()} ${schemeId} ${version}`} session={session} fetch={fetch} onSessionEnded={onSessionEnded} scheme={{ schemeId, name, version }} off={compareOff || importOff || resume.continuing ? "work" : notes.isSaving ? "note" : exportReads ? "export" : undefined} onUnsent={reportUnsent.tables} />;
+    proposal = <TablesPanel key={`${scheme.openCount()} ${schemeId} ${version}`} session={session} fetch={fetch} onSessionEnded={onSessionEnded} scheme={{ schemeId, name, version }} off={specificationOff(offFacts)} onUnsent={reportUnsent.tables} />;
   } else if (view.kind === "personal") {
     // Slice 13 Task 42: the panel holds the document and the list. Both go when the person leaves the view.
-    context = <ContextPart context={{ sources: [], notRead: [TEXT.personal] }} />;
+    showContext([], [TEXT.personal]);
     proposal = <FindPersonal session={session} fetch={fetch} onSessionEnded={onSessionEnded} onUnsent={reportUnsent.personal} />;
   } else if (view.kind === "usage") {
     // The usage page has no proposal. Its rows stay in the page, and go when the person leaves the view.
-    context = <ContextPart context={{ sources: [], notRead: [TEXT.usage] }} />;
+    showContext([], [TEXT.usage]);
     proposal = <UsagePage session={session} fetch={fetch} onSessionEnded={onSessionEnded} />;
   } else if (view.kind === "import" && canImport) {
     // The import panel has no proposal yet. Context lists the loaded bundle by its id and counts, and the reads of the
     // target after "Map to".
-    const importState = importer.state;
-    const mapRead = mapper.read;
-    context =
-      importState.status === "checked" ? (
-        mapRead.status === "ready" ? (
-          <ContextPart context={{ sources: [importSource(importState, environment), ...mapRead.sources], notRead: mapRead.notRead }} />
-        ) : (
-          <ContextPart context={{ sources: [importSource(importState, environment)], notRead: [IMPORT_TEXT.notRead] }} />
-        )
-      ) : (
-        <ContextPart context={{ sources: [], notRead: [TEXT.notImported] }} />
-      );
+    const importState = importJob.state;
+    const mapRead = importJob.mapping;
+    if (importState.status === "checked") {
+      const bundle = importSource(importState, environment);
+      if (mapRead.status === "ready") showContext([bundle, ...mapRead.sources], mapRead.notRead);
+      else showContext([bundle], [IMPORT_RESULT_TEXT.notRead]);
+    }
     proposal = (
       <>
         {buildOpen && (
           <div className="build-back">
-            <button type="button" className="small-button" disabled={importOff} onClick={onBuild}>
+            <button type="button" className="small-button" disabled={importOff} onClick={askPanel("build")}>
               {BUILD_TEXT.back}
             </button>
             <span className="compare__note">{BUILD_TEXT.backNote}</span>
           </div>
         )}
         <ImportPanel
-          environment={environment}
-          readOnly={readOnly}
-          settingsReadable={isAdmSuperUser(session.identity.accessGroup)}
-          state={importState}
-          onLoad={(files) => {
-            // A new bundle drops the mappings and the target scheme of the last one.
-            mapper.clear();
-            targetChooser.clear();
-            // Task 12: the stored import map of the bundle on this environment names the batches that are done.
-            void importer.load(files, (bundleId) => importRun.mapFor(bundleId, environment)).then((next) => {
-              if (next?.status === "checked") loop.say("assist", importReply(next, environment));
-            });
-          }}
-          mapping={mapRead}
-          review={mapper.review}
-          choices={mapper.choices}
-          onMap={() => {
-            if (importState.status !== "checked" || !importState.check.manifest || importState.check.problems.length > 0) return;
-            void mapper.map(importState.check.manifest, importState.files, environment).then((done) => {
-              if (done?.status === "ready") {
-                const review = reviewMappings(done.mappings, new Map(), done.target);
-                loop.say("assist", mappingReply(review, environment));
-              }
-            });
-          }}
-          onChoose={mapper.choose}
-          {...(mapper.keptEdits ? { keptEdits: mapper.keptEdits } : {})}
-          onEdits={mapper.keepEdits}
-          earlierLeftOut={mapper.earlierLeftOut}
-          accountId={session.identity.accountId}
-          onBuilt={(built) => loop.say("assist", proposalReply(built, environment))}
-          runner={importRun}
-          target={targetChooser}
-          onLoadMap={(file) => {
-            const manifest = importState.status === "checked" ? importState.check.manifest : undefined;
-            if (!manifest) return;
-            void importRun.loadMapFile(file, manifest.bundleId, environment).then((map) => {
-              if (map) importer.applyMap(map);
-            });
-          }}
-          // Slice 2a Task 18: Close drops the bundle, the review, the run state, and the target, and forgets the kept
-          // choices of the bundle. The import map of the batches that are done stays in browser storage. Nothing is written.
+          {...importJob}
           onClose={() => {
-            if (importOff) return;
-            importer.clear();
-            mapper.forget();
-            importRun.clear();
-            targetChooser.clear();
+            if (!importOff) importJob.onClose();
           }}
           closeOff={importOff}
+          onWork={reportImport}
         />
       </>
     );
   } else if (view.kind === "build" && canImport) {
     // The build view reads no environment, so Context names no read of one.
-    context = <ContextPart context={{ sources: [], notRead: [BUILD_TEXT.notRead] }} />;
+    showContext([], [BUILD_TEXT.notRead]);
     // The build panel is outside this chain, so that it stays while the import panel shows.
     proposal = null;
   } else if (view.kind === "rules" && rules.data) {
@@ -1627,7 +1783,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     // A case that the rule test read comes first, as in artboard R06.
     const sources = loadedCase ? [loadedCase.source, ...rules.data.sources] : rules.data.sources;
     const notRead = loadedCase ? [...loadedCase.notRead, ...rules.data.notRead] : rules.data.notRead;
-    context = <ContextPart context={{ sources, notRead }} />;
+    showContext(sources, notRead);
     const data = rules.data;
     // Act: code runs the test in the browser. The conversation gets one line made by code, with counts only.
     // An answer to a question or Change answer gives a change of the choices, and the test runs again at once.
@@ -1642,7 +1798,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
         onRead={(text) => void ruleTest.readCase(text)}
         onChoose={ruleTest.choose}
         onRun={runTest}
-        onOpenScheme={(schemeId, name) => void openSchemeRules(schemeId, name)}
+        onOpenScheme={(schemeId, name) => askLeaveTo({ to: "scheme-rules", schemeId, name })}
       />
     );
     proposal = (
@@ -1650,7 +1806,6 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
         <RulesColumn data={rules.data} test={test} action={requests.action} onActionDone={requests.actionDone} incompleteImports={incomplete} />
       </NotesScope>
     );
-    contextRail = { sources: sources.length, notRead: notRead.length };
   } else if (shown && statusChange.isStatusProposal(shown.proposal.id)) {
     // A status proposal, artboards C04 and C05. Context is the open case. After a run it shows the case read again.
     // The counts of the consequences block replace the status warnings of part 2 only. ProposalView validates the
@@ -1775,23 +1930,19 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
     const shownScheme = shown.scheme;
     const onLoadAgain =
       shownScheme && !loadedAgain.has(proposalId)
-        ? () => {
-            setLoadedAgain((current) => new Set(current).add(proposalId));
-            void scheme.open({ ...shownScheme, version: "saved" });
-          }
+        ? () => askLeaveTo({ to: "read-again", scheme: shownScheme, version: "saved", loaded: proposalId })
         : undefined;
     // After a publish with an unknown outcome, the person can read the Published set. It is a read, and writes nothing.
-    const onReadPublished = shownScheme ? () => void scheme.open({ ...shownScheme, version: "published" }) : undefined;
+    const onReadPublished = shownScheme ? () => askLeaveTo({ to: "read-again", scheme: shownScheme, version: "published" }) : undefined;
     // "Get quote" after a good Publish (slice 13 Task 47). The form uses the open scheme, so the button shows only for it.
-    // The page holds one submission or form, so an open one turns the button off.
-    const formOpen = ingest.state.kind !== "empty";
+    const quoteOffReason = getQuoteOffReason(offFacts);
     const getQuote: GetQuote | undefined =
       shownScheme && shownScheme.schemeId === scheme.subject?.schemeId
         ? {
-            off: compareOff || formOpen,
-            offReason: formOpen ? GET_QUOTE_TEXT.formOpen : compareOff ? GET_QUOTE_TEXT.busy : undefined,
+            off: quoteOffReason !== undefined,
+            offReason: quoteOffReason,
             open: () => {
-              if (compareOff || formOpen) return;
+              if (quoteOffReason !== undefined) return;
               setFinding(false);
               if (!loop.showIngest()) return;
               // The button goes away, so the focus goes to the title of the form.
@@ -1850,7 +2001,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
         entry={resumeEntry}
         messages={resume.messages}
         continuing={resume.continuing}
-        off={readOnly || notes.isSaving}
+        off={isResumeOff(offFacts)}
         onContinue={() => continueWrite(false)}
         onLeaveNotes={() => continueWrite(true)}
         onDismiss={resume.dismiss}
@@ -1868,32 +2019,39 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
       <SubjectBar
         session={session}
         fetch={fetch}
+        current={view.kind}
         subject={scheme.subject}
         subjectFailed={scheme.status === "failed"}
         openCase={cases.openCase ? { caseId: cases.openCase.caseId, caseRecordId: cases.openCase.record.caseRecordId } : undefined}
         onShowCase={() => {
           // As for the find panel, a run in progress keeps the proposal column.
-          if (!showCaseOff) leaveBuild({ to: "case" });
+          if (!showCaseOff) askLeaveTo({ to: "case" });
         }}
         showCaseOff={showCaseOff}
-        onOpen={(choice) => void openChoice(choice)}
-        onVersion={scheme.changeVersion}
-        versionsOff={bulkCheck.running ? BULK_TEXT.version : undefined}
-        onCompare={onCompare}
+        onOpen={(choice) => {
+          const purpose = findPurpose.current;
+          findPurpose.current = "open";
+          askLeaveTo({ to: "open", choice, purpose });
+        }}
+        onVersion={(version) => {
+          if (version !== scheme.subject?.version || scheme.status === "failed") askLeaveTo({ to: "version", version });
+        }}
+        versionsOff={versionOffReason(offFacts)}
+        onCompare={askPanel("compare")}
         compareOff={compareOff}
-        onSubmission={onSubmission}
-        onExport={onExport}
-        onSynthetic={onSynthetic}
-        onSpecification={onSpecification}
-        onTables={onTables}
-        onLoadEndorsements={onLoadEndorsements}
+        onSubmission={askPanel("ingest")}
+        onExport={askPanel("export")}
+        onSynthetic={askPanel("synthetic")}
+        onSpecification={askPanel("specification")}
+        onTables={askPanel("tables")}
+        onLoadEndorsements={askPanel("endorsement-load")}
         loadEndorsementsOff={endorsementEntry === "off"}
-        onImport={onImport}
+        onImport={askPanel("import")}
         importOff={importOff}
         onStart={onStart}
         startOff={startOff}
-        findOff={buildHeld || bulkCheck.running}
-        onPersonal={() => leaveBuild({ to: "personal" })}
+        findOff={isFindOff(offFacts)}
+        onPersonal={() => askLeaveTo({ to: "personal" })}
         personalOff={usageOff}
         onUsage={onUsage}
         usageOff={usageOff}
@@ -1901,6 +2059,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
         finding={finding}
         onFinding={onFinding}
       />
+      <LeaveBox leaving={leaving} onNoOpener={() => focusTitle(headingInView())} />
       <NotesProvider value={notes.view}>
         <Workspace
           width={width}
@@ -1911,13 +2070,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
           composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, reset: chat.reset && newConversation, offerOff: chatSettings.data === undefined, settings: { ...chatSettings, asks: (next) => (next === "real" && ingest.cleanToLose() ? CLEAN_TEXT.asks : undefined), onAgreed: ingest.dropClean }, sources: { items: sourceItems, set: sources.set, shareAll: sources.shareAll }, feedback, report } : undefined} />}
           lastReply={lastReply}
           messageCount={1 + loop.messages.length}
-          context={
+          context={context === undefined ? undefined : (
             // Task 9af: a source card of Context reads its content with the session of this page, on demand.
             <SourceReaderProvider session={session} fetch={fetch} onSessionEnded={onSessionEnded}>
               <RulesControlProvider value={rulesControl}>{context}</RulesControlProvider>
             </SourceReaderProvider>
-          }
+          )}
           contextRail={contextRail}
+          viewKey={loop.view.kind === "proposal" ? `proposal:${loop.view.id}` : loop.view.kind}
           proposal={
             <div ref={panel}>
               {notes.editing && (
@@ -1925,18 +2085,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, leaveNote, onHis
               )}
               {resumePanel}
               <NotesFilePanel files={notesFiles} />
-              {leaving && buildOpen && (
-                <LeaveBuild
-                  onLeave={() => {
-                    endLeave();
-                    if (!anyRun) leaveTo(leaving);
-                  }}
-                  onCancel={endLeave}
-                />
-              )}
               {buildOpen && canImport && (
                 <div hidden={!buildShown}>
-                  <BuildPanel handOver={buildActions} jobs={buildJobs} onSessionEnded={onSessionEnded} shown={buildShown} onActivity={setActivity} />
+                  <BuildPanel isKept={isBuildKept} handOver={buildActions} jobs={buildJobs} onSessionEnded={onSessionEnded} shown={buildShown} onActivity={setActivity} />
                 </div>
               )}
               {proposal}

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { leaveWork } from "../../../test/leave-work";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { rawRule } from "../../../test/chat-reads";
 import { smallSet } from "../../../test/outcome-scheme";
@@ -135,6 +136,7 @@ describe("the generator panel", () => {
     expect(within(sets()[0]!).queryByText(/can belong to a real person/)).toBeNull();
     choose("Answers to keep", "ContactPhone = 01539 432101");
     press("Make");
+    leaveWork();
     await done();
     expect(within(sets()[0]!).getByText(/can belong to a real person/)).toBeTruthy();
     choose("Answers to keep", "ContactPhone 01539");
@@ -149,12 +151,53 @@ describe("the generator panel", () => {
     expect(within(sets()[0]!).getByText("The rules need a value")).toBeTruthy();
     choose("Value of Agent.Branch", "South");
     press("Make");
+    leaveWork();
     await done();
     expect(within(sets()[0]!).getByText("Outcome reached")).toBeTruthy();
     // The value comes back with the panel.
     press("Open or find");
     press("Make answer sets");
     expect(((await panel().findByLabelText("Value of Agent.Branch")) as HTMLInputElement).value).toBe("South");
+  });
+
+  // Slice 19 Task 24.
+  it("asks before a new Make and before Read again drop the sets", async () => {
+    await openPanel();
+    press("Make");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await done();
+    for (const name of ["Make", "Read again"]) {
+      press(name);
+      expect(within(screen.getByRole("alertdialog")).getByRole("heading").textContent).toBe("You have 1 answer set. Replace it?");
+      press("Stay here");
+      expect(sets()).toHaveLength(1);
+    }
+    choose("Count", "2");
+    choose("Answers to keep", "ContactPhone 01539");
+    press("Make");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    choose("Answers to keep", "");
+    press("Make");
+    leaveWork();
+    await done();
+    expect(sets()).toHaveLength(2);
+    press("Make");
+    expect(within(screen.getByRole("alertdialog")).getByRole("heading").textContent).toBe("You have 2 answer sets. Replace them?");
+    press("Yes, replace them");
+    await done();
+  });
+
+  it("asks before a leave for a typed answer, and not for a changed choice", async () => {
+    await openPanel();
+    choose("Count", "2");
+    press("Open or find");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    press("Make answer sets");
+    await panel().findByLabelText("Outcome");
+    choose("Answers to keep", "ContactPhone = 01632 960123");
+    press("Open or find");
+    expect(within(screen.getByRole("alertdialog")).getByRole("heading").textContent).toBe("You have typed answers that you did not use. Leave them?");
+    press("Stay here");
   });
 
   it("lets the person name a rule, and stop the work", async () => {
@@ -189,6 +232,7 @@ describe("the generator panel", () => {
     press("Open or find");
     press("Change scheme");
     await findScheme();
+    leaveWork();
     await reopen();
     expect(panel().queryAllByRole("article", { name: /^Answer set \d+/ })).toHaveLength(0);
   });

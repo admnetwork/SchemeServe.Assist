@@ -53,7 +53,16 @@ export function useCleanCopy(isChecked: boolean) {
 
   // The browser keeps the bytes of a download for some time. They go with the document.
   const downloads = useRef<(() => void)[]>([]);
-  const keepDownload = useCallback((release: () => void) => void downloads.current.push(release), []);
+  // The decisions in the last download. A later decision is in no file.
+  const [inFile, setInFile] = useState<{ choices: Choices; added: readonly ReviewValue[] } | null>(null);
+  const keepDownload = useCallback(
+    (release: () => void) => {
+      downloads.current.push(release);
+      setInFile({ choices, added });
+    },
+    [choices, added],
+  );
+  const isDownloaded = isChecked && inFile !== null && inFile.choices === choices && inFile.added === added;
   useEffect(
     () => () => {
       for (const release of downloads.current.splice(0)) release();
@@ -63,7 +72,7 @@ export function useCleanCopy(isChecked: boolean) {
   const sign = useCallback((text: string | null) => setSigned(text === null || !isChecked ? null : { text, allowed }), [allowed, isChecked]);
   const isSigned = useCallback((text: string) => isChecked && signed !== null && signed.text === text && signed.allowed === allowed, [isChecked, signed, allowed]);
 
-  return useMemo(() => ({ seed, choices, added, allowed, choose, add, replaceAt, removeAdded, allow, askAgain, keepDownload, sign, isSigned }), [seed, choices, added, allowed, choose, add, replaceAt, removeAdded, allow, askAgain, keepDownload, sign, isSigned]);
+  return useMemo(() => ({ seed, choices, added, allowed, choose, add, replaceAt, removeAdded, allow, askAgain, keepDownload, isDownloaded, sign, isSigned }), [seed, choices, added, allowed, choose, add, replaceAt, removeAdded, allow, askAgain, keepDownload, isDownloaded, sign, isSigned]);
 }
 
 export type CleanCopyState = ReturnType<typeof useCleanCopy>;

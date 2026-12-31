@@ -27,7 +27,7 @@ import { Disclosure, ReasonForm } from "./choice-parts";
 import { HandOverStep, type HandOverActions } from "./HandOverStep";
 import { callFailureText } from "./spec-calls";
 import { CORRECTION_TEXT, LineItem, SpecCorrection, TextList, typeWords, type Line } from "./SpecCorrection";
-import type { ModelProgress } from "../parts/model-progress";
+import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { LONG_CALL_MS, type OpenCalls } from "./open-calls";
 import { blocksAgain, completeOf, SectionNotes } from "./SpecSectionNotes";
 import { failedParts, sectionCount, SpecSuggestions, SUGGEST_TEXT } from "./SpecSuggestions";

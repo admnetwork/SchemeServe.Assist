@@ -8,6 +8,8 @@ import { useTheme, type Theme } from "./theme";
 type TopBarProps = {
   identity?: SessionIdentity;
   userName?: string;
+  // The name of the signed-in account. Until it arrives, or when its read fails, the bar shows the account id.
+  accountName?: string;
   // The number of proposals in this session.
   proposalCount?: number;
   // The proposals of this session, for the History list. With none, or with no onSelectProposal, History is disabled.
@@ -19,6 +21,8 @@ type TopBarProps = {
   onSignOut?: () => void;
   // Cookie mode only: the time left of the SchemeServe session, such as "Session: 12 min left".
   timeLeft?: string;
+  // The product name does the same as "Start" (slice 19, P8). off is the reason that it does nothing now.
+  home?: { go: () => void; off?: string };
 };
 
 function initials(name: string): string {
@@ -136,6 +140,8 @@ function History({ count, items, current, onSelect }: HistoryProps) {
                 aria-current={item.id === current ? "true" : undefined}
                 onClick={() => {
                   setOpen(false);
+                  // The list goes, so the focus goes to its button. A question of the page gives the focus back to it.
+                  button.current?.focus();
                   onSelect(item.id);
                 }}
               >
@@ -153,18 +159,27 @@ function History({ count, items, current, onSelect }: HistoryProps) {
 export function TopBar({
   identity,
   userName,
+  accountName,
   proposalCount = 0,
   proposals = [],
   currentProposal,
   onSelectProposal,
   onSignOut,
   timeLeft,
+  home,
 }: TopBarProps) {
   const { debug, available, setDebug } = useDebug();
   return (
     <header className="top-bar">
       <div className="top-bar__start">
-        <span className="top-bar__product">SchemeServe Assist</span>
+        <img className="top-bar__logo" src={`${import.meta.env.BASE_URL}logo-icon.png`} alt="" height={26} />
+        {home ? (
+          <button type="button" className="top-bar__product" aria-disabled={home.off !== undefined ? true : undefined} title={home.off} onClick={() => home.off === undefined && home.go()}>
+            SchemeServe Assist
+          </button>
+        ) : (
+          <span className="top-bar__product">SchemeServe Assist</span>
+        )}
         {identity && <EnvTag environment={identity.environment} />}
       </div>
       <div className="top-bar__end">
@@ -189,7 +204,12 @@ export function TopBar({
           <ThemeControl />
           {timeLeft !== undefined && <span className="top-bar__muted top-bar__session">{timeLeft}</span>}
           <span className="top-bar__account">
-            <code className="mono">acct {identity.accountId}</code>
+            {accountName !== undefined && (
+              <span className="top-bar__account-name" title={accountName} data-clarity-mask="true">
+                {accountName}
+              </span>
+            )}
+            {(accountName === undefined || debug) && <code className="mono">acct {identity.accountId}</code>}
           </span>
           {userName !== undefined && (
             <span className="top-bar__user" data-clarity-mask="true">

@@ -1,0 +1,311 @@
+import { isNumberControl } from "../../ingest/check-mapping";
+import { parseControlType } from "../../question-set/control-types";
+import type { QuestionSet } from "../../question-set/types";
+import { controlsOf, findControl, listAnswers } from "../spec-conditions";
+import type { MatchedResult, MatchedUnit } from "./match";
+import { referenceOf, type RuleSource } from "./record";
+import type { CheckedResult, RuleTest } from "./result";
+import { shownWhen, type ShownWhen } from "./shown-when";
+
+// The compare of the units of a specification (slice 18 Task 7). It finds results that are the same and results that disagree, so that the
+// review of Task 8 can show one item for two sources, and ask the person about the others. It compares the checked results, not the words
+// of the model. The one exception is the text of a warning, because that text is the question that the broker sees.
+//
+// The same: two results with the same action, endorsement, and insurer that are true for the same answers. They become one item.
+// - The order of the conditions, the answers, and the entries has no effect. "is No" is the same as "is-not Yes".
+// - A condition on a question that controls another question of the rule has an effect, so the two are not the same. Another row can match
+//   the rule with no such condition, and a count, a low limit, or a box with no tick can also match when the question is hidden.
+// - Different levels, or an exception in "untested", do not make two items. The person decides about them in the one item.
+// - A result with no condition is never the same as another one, because code has nothing to compare.
+//
+// Pairs that the person decides about. Code never leaves out one of the two:
+// - conflict: one refers and the other declines for the same answer. A decline with a stricter limit than the referral is not a conflict,
+//   such as "refer over 50, decline over 75". For a question of the type Number, "over 5" and "6 or more" are the same limit.
+// - limits: two units give the same action and insurer with another limit, and the same level or none. Also when the stricter limit has the
+//   lower level.
+// - maybe-same: code cannot prove that the two are the same. Examples: "over 30" and "31 or more", a condition on a controlling question that
+//   only one of them has, the same rule for any insurer and for one insurer, one trigger with two warning texts, and one endorsement with
+//   two wordings.
+//
+// Not detected:
+// - A conflict in a result with no condition, such as for a question that the build does not have. Its item has isCompared false, and its
+//   untested text already needs a decision. When the person adds the question and the match runs again, the compare can find the conflict.
+// - A conflict between two different questions, or between two rules that each test a question that the other one does not. A case can
+//   match both rules, but code cannot know that they are about the same risk.
+// - Two results of the same action when the answers of one contain the answers of the other, with no other limit.
+// - Two rules that each have a different condition on a controlling question, or that both keep one and differ in another one. An example is a
+//   tick box with "is-not" and a trigger with two conditions, when one rule has one of them and the other rule has both. They stay two items
+//   with no pair, so no rule is lost. Code also finds no conflict between two such rules. Task 12 adds triggers with two conditions, so look at
+//   this again there.
+// - A conflict that exists only because a hidden table has no rows, such as a count of at most 2 beside the answer that hides the table.
+// - An excluded number that is outside the limit, such as "over 5 and is-not 3" beside "over 5". They stay two items.
+// - Two limits when only one of the rules has the condition on the controlling question.
+// - A result with a fault. It has no checked form.
+
+// id is the same for the same unit, quote, and kind. So Task 8 can keep a choice of the person when the results of another unit change.
+export type ItemSource = { id: string; unitId: string; result: CheckedResult; reference: string | null };
+
+// One item of the review. ruleItems (record.ts) takes the items as they are.
+// - id: the id of the first source.
+// - result, reference: those of the first source that gives an authority level, or else of the first source.
+// - levels: the different authority levels of the sources. More than one needs a decision.
+// - untested: the different texts of the sources about what no condition tests. Each one needs a decision.
+// - needsDecision: true for more than one level, for an untested text, and for an item of a pair.
+export type ComparedItem = RuleSource & { id: string; insurerId: number; sources: ItemSource[]; levels: number[]; untested: string[]; isCompared: boolean; needsDecision: boolean };
+export type ItemPair = { kind: "conflict" | "limits" | "maybe-same"; itemIds: [string, string] };
+
+// units has each unit one time, also a unit with no result, so that the counts of the review add up.
+export type Comparison = { items: ComparedItem[]; pairs: ItemPair[]; units: { unitId: string; itemIds: string[] }[] };
+
+// set is the set that checked the results. insurers has the choice of the person by the id of a source. No choice means any insurer.
+export type CompareOptions = { set: QuestionSet; insurers?: ReadonlyMap<string, number> };
+
+// The numbers that make a condition true. not has the numbers between the limits that do not.
+type Range = { low: number; hasLow: boolean; high: number; hasHigh: boolean; not: number[]; isWhole: boolean };
+// The answers that make a condition true: a range, or a sorted list of options.
+type Answers = Range | string[];
+// name is the form name of the question. A case must match each part of a rule.
+type Part = { name: string; answers: Answers };
+type Parts = ReadonlyMap<string, Part>;
+
+const isRange = (answers: Answers): answers is Range => !Array.isArray(answers);
+const nameOf = ({ question, column }: RuleTest) => (column === null ? question : `${question}_${column}`);
+const subjectOf = (test: RuleTest) => `${test.measure} ${nameOf(test)}`;
+const unique = <T>(items: readonly T[]): T[] => [...new Set(items)];
+
+function rangeOf(tests: readonly RuleTest[], isWhole: boolean): Range {
+  const range: Range = { low: -Infinity, hasLow: false, high: Infinity, hasHigh: false, not: [], isWhole };
+  const atLeast = (limit: number, has: boolean) => void ((limit > range.low || (limit === range.low && !has)) && Object.assign(range, { low: limit, hasLow: has }));
+  const atMost = (limit: number, has: boolean) => void ((limit < range.high || (limit === range.high && !has)) && Object.assign(range, { high: limit, hasHigh: has }));
+  for (const { operator, testValue } of tests) {
+    // The test for an empty answer comes from code (result.ts), and it is there for each operator that needs it.
+    if (testValue === "") continue;
+    const limit = Number(testValue);
+    if (operator === "Equal_To" || operator === "Greater_Than_Or_EqualTo") atLeast(limit, true);
+    if (operator === "Equal_To" || operator === "Less_Than_Or_Equal_To") atMost(limit, true);
+    if (operator === "Greater_Than") atLeast(limit, false);
+    if (operator === "Less_Than") atMost(limit, false);
+    if (operator === "Not_Equal_To") range.not.push(limit);
+  }
+  return { ...range, not: unique(range.not).sort((a, b) => a - b) };
+}
+
+// The same range for whole numbers: "over 30" is "31 or more".
+function wholeRange(range: Range): Range {
+  const low = range.hasLow ? Math.ceil(range.low) : Math.floor(range.low) + 1;
+  const high = range.hasHigh ? Math.floor(range.high) : Math.ceil(range.high) - 1;
+  return { ...range, low, hasLow: Number.isFinite(low), high, hasHigh: Number.isFinite(high) };
+}
+
+const wholeAnswers = (answers: Answers): Answers => (isRange(answers) && answers.isWhole ? wholeRange(answers) : answers);
+
+const holds = ({ low, hasLow, high, hasHigh, not }: Range, value: number) => (value > low || (hasLow && value === low)) && (value < high || (hasHigh && value === high)) && !not.includes(value);
+
+function overlaps(a: Answers, b: Answers): boolean {
+  if (!isRange(a) || !isRange(b)) return !isRange(a) && !isRange(b) && a.some((answer) => b.includes(answer));
+  const [low, high] = [Math.max(a.low, b.low), Math.min(a.high, b.high)];
+  return low < high || (low === high && holds(a, low) && holds(b, low));
+}
+
+// True when each answer of a is also an answer of b.
+function isInside(a: Answers, b: Answers): boolean {
+  if (!isRange(a) || !isRange(b)) return !isRange(a) && !isRange(b) && a.every((answer) => b.includes(answer));
+  const fitsLow = a.low > b.low || (a.low === b.low && (b.hasLow || !a.hasLow));
+  const fitsHigh = a.high < b.high || (a.high === b.high && (b.hasHigh || !a.hasHigh));
+  return fitsLow && fitsHigh && b.not.every((value) => !holds(a, value));
+}
+
+const isSame = (a: Answers, b: Answers) => isInside(a, b) && isInside(b, a);
+
+const keyOfAnswers = (answers: Answers) => (isRange(answers) ? [String(answers.low), answers.hasLow, String(answers.high), answers.hasHigh, answers.not] : answers);
+const keyOf = (parts: Parts) => JSON.stringify([...parts].map(([subject, { answers }]) => [subject, keyOfAnswers(answers)]).sort(([a], [b]) => (String(a) < String(b) ? -1 : 1)));
+const keyOfAll = (rules: readonly Parts[]) => JSON.stringify(unique(rules.map(keyOf)).sort());
+
+// Joins the rules that differ only in the options of one question, so "is A or B" is one rule, as "is-not C" is.
+function joinOptions(rules: readonly Parts[]): Parts[] {
+  const subjects = unique(rules.flatMap((parts) => [...parts].flatMap(([subject, { answers }]) => (isRange(answers) ? [] : [subject])))).sort();
+  return subjects.reduce<Parts[]>((list, subject) => {
+    const joined = new Map<string, Parts>();
+    for (const parts of list) {
+      const part = parts.get(subject);
+      const key = `${part !== undefined} ${keyOf(new Map([...parts].filter(([other]) => other !== subject)))}`;
+      const same = joined.get(key)?.get(subject);
+      const options = [...((same?.answers ?? []) as string[]), ...((part?.answers ?? []) as string[])];
+      joined.set(key, part === undefined ? parts : new Map([...parts, [subject, { ...part, answers: unique(options).sort() }]]));
+    }
+    return [...joined.values()];
+  }, [...rules]);
+}
+
+// Reads the rules of the results as answers, with the triggers of the set.
+function readerOf(set: QuestionSet) {
+  const controls = controlsOf(set);
+  const shown = shownWhen(set);
+  const byName = new Map(controls.map((control) => [control.name, control]));
+
+  function answersOf(tests: readonly RuleTest[]): Answers {
+    const [{ measure }, name] = [tests[0]!, nameOf(tests[0]!)];
+    const control = byName.get(name);
+    if (control === undefined) throw new Error(`The question set has no question "${name}".`);
+    const { field } = control;
+    if (measure === "row-count") return wholeRange(rangeOf(tests, true));
+    const type = parseControlType(field.controlType);
+    if (measure === "total" || isNumberControl(field.controlType)) return rangeOf(tests, type === "Number");
+    // A box with no tick has an empty answer.
+    const options = type === "CheckBox" ? ["", "checked"] : listAnswers(field, []).options;
+    return unique(options).filter((option) => tests.every(({ operator, testValue }) => (option === testValue) === (operator === "Equal_To"))).sort();
+  }
+
+  function partsOf(tests: readonly RuleTest[]): Parts {
+    const subjects = unique(tests.map(subjectOf));
+    return new Map(subjects.map((subject) => {
+      const own = tests.filter((test) => subjectOf(test) === subject);
+      return [subject, { name: nameOf(own[0]!), answers: answersOf(own) }];
+    }));
+  }
+
+  // The triggers of a question: its own, those of its table, and those of its page.
+  function triggersOf(name: string): ShownWhen[] {
+    const control = byName.get(name);
+    const names = [name, control?.table?.formName, control?.page.questionPageId];
+    return shown.filter((trigger) => names.includes(trigger.name));
+  }
+
+  // True when a trigger of the question reads the other question, in any way.
+  function isControlled(name: string, by: string, seen: readonly string[] = []): boolean {
+    if (seen.includes(name)) return false;
+    const names = unique(triggersOf(name).flatMap(({ anyOf }) => anyOf.flat()).map(({ question }) => findControl(controls, question)?.name ?? question));
+    return names.includes(by) || names.some((next) => isControlled(next, by, [...seen, name]));
+  }
+
+  // True when the question of the subject controls another part.
+  const isController = (parts: Parts, subject: string) => [...parts].some(([other, { name }]) => other !== subject && isControlled(name, parts.get(subject)!.name));
+
+  // The parts with no question that controls another part. One part always stays.
+  function withoutControllers(parts: Parts): Parts {
+    const kept = new Map([...parts].sort(([a], [b]) => (a < b ? -1 : 1)));
+    for (const subject of [...kept.keys()]) if (isController(kept, subject)) kept.delete(subject);
+    return kept;
+  }
+
+  const once = (rules: readonly Parts[]) => [...new Map(rules.map((parts) => [keyOf(parts), parts])).values()];
+  return {
+    isController,
+    rulesOf: (result: CheckedResult) => joinOptions(once(result.rules.map(partsOf))),
+    withoutControllers: (rules: readonly Parts[]) => joinOptions(once(rules.map(withoutControllers))),
+  };
+}
+
+// True for a referral and a decline that a case can match together, about the same questions, with no stricter limit in the decline.
+// A limit that only the decline has is stricter, but not when it only controls another question of the decline.
+function isConflict(refer: Parts, decline: Parts, isController: (parts: Parts, subject: string) => boolean): boolean {
+  const shared = [...refer.keys()].filter((subject) => decline.has(subject));
+  if (shared.length === 0 || shared.length < Math.min(refer.size, decline.size)) return false;
+  if (!shared.every((subject) => overlaps(refer.get(subject)!.answers, decline.get(subject)!.answers))) return false;
+  const limits = [...decline].flatMap(([subject, { answers }]) => {
+    const own = refer.get(subject)?.answers;
+    return isRange(answers) && (own !== undefined || !isController(decline, subject)) ? [[own && wholeAnswers(own), wholeAnswers(answers)] as const] : [];
+  });
+  const isStricter = limits.every(([own, other]) => own === undefined || isInside(other, own)) && limits.some(([own, other]) => own === undefined || !isSame(own, other));
+  return !isStricter;
+}
+
+// True for two rules that differ only in their limits, when a case can match both.
+function hasOtherLimit(a: Parts, b: Parts): boolean {
+  if (a.size !== b.size || ![...a.keys()].every((subject) => b.has(subject))) return false;
+  const both = [...a].map(([subject, { answers }]) => [answers, b.get(subject)!.answers] as const);
+  const other = both.filter(([own, answers]) => !isSame(own, answers));
+  return other.length > 0 && other.every(([own, answers]) => isRange(own) && overlaps(own, answers));
+}
+
+// True when the rules of the stricter limit have the lower authority levels.
+function goesDown(wide: Group, strict: Group): boolean {
+  if (Math.max(...strict.item.levels) >= Math.min(...wide.item.levels)) return false;
+  return wide.rules.some((a) => strict.rules.some((b) => hasOtherLimit(a, b) && [...b].every(([subject, { answers }]) => isInside(answers, a.get(subject)!.answers))));
+}
+
+const plain = (text: string | null) => (text ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+
+type Read = { source: ItemSource; insurerId: number; rules: Parts[] };
+type Group = { item: ComparedItem; rules: Parts[] };
+
+function groupOf(reads: Read[]): Group {
+  const results = reads.map(({ source }) => source.result);
+  const levels = unique(results.flatMap(({ authorityLevel }) => authorityLevel ?? []));
+  const untested = unique(results.flatMap((result) => result.untested ?? []));
+  const { source: main, insurerId, rules } = reads.find(({ source }) => source.result.authorityLevel !== null) ?? reads[0]!;
+  const item: ComparedItem = {
+    id: reads[0]!.source.id,
+    result: { ...main.result, untested: main.result.untested ?? untested[0] ?? null },
+    reference: main.reference,
+    insurerId,
+    sources: reads.map(({ source }) => source),
+    levels,
+    untested,
+    isCompared: rules.length > 0,
+    needsDecision: levels.length > 1 || untested.length > 0,
+  };
+  return { item, rules };
+}
+
+function sourcesOf(units: readonly ComparedUnit[]): ItemSource[] {
+  const seen = new Map<string, number>();
+  return units.flatMap(({ unit, results }) =>
+    results.map(({ result, quote }) => {
+      const id = `${unit.id}:${result.kind}:${quote.start}-${quote.end}`;
+      const count = (seen.get(id) ?? 0) + 1;
+      seen.set(id, count);
+      return { id: count === 1 ? id : `${id}:${count}`, unitId: unit.id, result, reference: referenceOf(unit) };
+    }),
+  );
+}
+
+// A unit of matchedUnits (match.ts). Only its checked results take part in the compare.
+export type ComparedUnit = Pick<MatchedUnit, "unit"> & { results: readonly Pick<MatchedResult, "result" | "quote">[] };
+
+// The items are in the order of their first source.
+export function compareUnits(units: readonly ComparedUnit[], { set, insurers }: CompareOptions): Comparison {
+  const reader = readerOf(set);
+  const reads = sourcesOf(units).map((source): Read => ({ source, insurerId: insurers?.get(source.id) ?? 0, rules: reader.rulesOf(source.result) }));
+  const byKey = new Map<string, Read[]>();
+  for (const read of reads) {
+    const { kind, endorsement, reason } = read.source.result;
+    const key = read.rules.length === 0 ? read.source.id : JSON.stringify([kind, endorsement, read.insurerId, kind === "warning" ? plain(reason) : null, keyOfAll(read.rules)]);
+    byKey.set(key, [...(byKey.get(key) ?? []), read]);
+  }
+  const groups = [...byKey.values()].map(groupOf);
+
+  // The forms of the rules that are the same only when code makes a guess: whole numbers, and no controlling question.
+  const whole = (rules: readonly Parts[]): Parts[] => rules.map((parts) => new Map([...parts].map(([subject, part]) => [subject, { ...part, answers: wholeAnswers(part.answers) }])));
+  const guesses = new Map(groups.map(({ item, rules }) => [item.id, { own: keyOfAll(whole(rules)), short: keyOfAll(whole(reader.withoutControllers(rules))) }]));
+
+  function pairKind(a: Group, b: Group): ItemPair["kind"] | null {
+    const [one, two] = [a.item, b.item];
+    const kinds = [one.result.kind, two.result.kind];
+    const anyRule = (test: (first: Parts, second: Parts) => boolean) => a.rules.some((first) => b.rules.some((second) => test(first, second)));
+    // No insurer means any insurer.
+    if (one.insurerId !== two.insurerId && one.insurerId !== 0 && two.insurerId !== 0) return null;
+    if (kinds.includes("refer") && kinds.includes("decline")) return anyRule((first, second) => (kinds[0] === "refer" ? isConflict(first, second, reader.isController) : isConflict(second, first, reader.isController))) ? "conflict" : null;
+    if (kinds[0] !== kinds[1] || one.result.endorsement !== two.result.endorsement) return null;
+    if (kinds[0] === "endorsement") return "maybe-same";
+    if (!one.isCompared || !two.isCompared) return null;
+    const [first, second] = [guesses.get(one.id)!, guesses.get(two.id)!];
+    if (first.own === second.own || first.own === second.short || first.short === second.own) return "maybe-same";
+    // A person chose the insurer of an item, so another limit for it is no question.
+    if (one.insurerId !== two.insurerId) return null;
+    // Two levels that go up with the limits are a scale, and one unit that gives two limits does so on purpose.
+    const isScale = one.levels.length > 0 && two.levels.length > 0 && !one.levels.some((level) => two.levels.includes(level)) && !goesDown(a, b) && !goesDown(b, a);
+    const isOneUnit = one.sources.some(({ unitId }) => two.sources.some((other) => other.unitId === unitId));
+    return kinds[0] !== "warning" && !isScale && !isOneUnit && anyRule(hasOtherLimit) ? "limits" : null;
+  }
+
+  const pairs = groups.flatMap((a, index) =>
+    groups.slice(index + 1).flatMap((b): ItemPair[] => {
+      const kind = pairKind(a, b);
+      return kind === null ? [] : [{ kind, itemIds: [a.item.id, b.item.id] }];
+    }),
+  );
+  const inPair = new Set(pairs.flatMap(({ itemIds }) => itemIds));
+  const items = groups.map(({ item }) => ({ ...item, needsDecision: item.needsDecision || inPair.has(item.id) }));
+  return { items, pairs, units: units.map(({ unit }) => ({ unitId: unit.id, itemIds: items.filter(({ sources }) => sources.some(({ unitId }) => unitId === unit.id)).map(({ id }) => id) })) };
+}

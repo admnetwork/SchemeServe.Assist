@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { bindToken, tokenOf } from "./token-access";
 import { openSession, type Session } from "./session";
+import { tokenViolations } from "../../test/import-check";
 
-// Every UI file, read as text.
-const uiFiles = import.meta.glob<string>("../ui/**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true });
+// Every UI file and every job file, read as text.
+const files = import.meta.glob<string>("../{ui,jobs}/**/*.{ts,tsx}", { query: "?raw", import: "default", eager: true });
 
 describe("token access", () => {
   it("gives the bound token only through tokenOf", () => {
@@ -15,10 +16,13 @@ describe("token access", () => {
     expect(JSON.stringify(session)).not.toContain("t-1");
   });
 
-  it("is not imported by UI code", () => {
-    expect(Object.keys(uiFiles).length).toBeGreaterThan(0);
-    for (const [file, source] of Object.entries(uiFiles)) {
-      expect(source, file).not.toMatch(/token-access/);
-    }
+  it("finds a job file that uses it", () => {
+    const bad = 'import { tokenOf } from "../client/token-access";';
+    expect(tokenViolations({ "../jobs/export/useExport.ts": bad, "../jobs/off.ts": "export const off = true;" })).toEqual(["../jobs/export/useExport.ts"]);
+  });
+
+  it("is not imported by UI code or job code", () => {
+    expect(Object.keys(files)).toEqual(expect.arrayContaining(["../ui/App.tsx", "../jobs/off.ts"]));
+    expect(tokenViolations(files)).toEqual([]);
   });
 });

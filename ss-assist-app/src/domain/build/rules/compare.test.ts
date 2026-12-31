@@ -1,0 +1,314 @@
+import { describe, expect, it } from "vitest";
+import { deepFreeze } from "../../../../test/deep-freeze";
+import { rule, show } from "../../../../test/property-owners-set";
+import { column, question, setWithPages } from "../../../../test/question-set-builder";
+import { ruleResult, test } from "../../../../test/rule-result";
+import type { QuestionSet, QuestionTrigger } from "../../question-set/types";
+import { compareUnits, type CompareOptions } from "./compare";
+import type { GivenResult } from "./match-reply";
+import { ruleItems } from "./record";
+import { checkResult } from "./result";
+import { specUnits } from "./units";
+
+// The compare of the units of a specification (slice 18 Task 7). All values are synthetic.
+
+const options = (...values: string[]) => values.map((value) => ({ key: value, value }));
+
+function kennelSet(...questionTriggers: QuestionTrigger[]): QuestionSet {
+  const set = setWithPages([
+    { ...question("Region", "DropDown"), options: options("North", "South", "East") },
+    question("LicenceYN", "YesNo"),
+    question("Dogs", "Number"),
+    question("Kennels", "MultiPage", [
+      { ...column("Name"), key: true },
+      { ...column("Country", "DropDown"), options: options("England", "Wales", "Scotland", "Northern Ireland", "Other") },
+      { ...column("FlatRoof", "Percentage") },
+      { ...column("EmptyYN", "YesNo") },
+      { ...column("DaysEmpty", "Number") },
+      { ...column("Inspected", "CheckBox") },
+    ]),
+  ]);
+  return { ...set, questionPages: set.questionPages.map((page) => ({ ...page, questionTriggers })), pageTriggers: [] };
+}
+const SET = kennelSet();
+
+type Fields = Partial<Omit<GivenResult, "quote">>;
+type Row = [text: string, ...results: ReturnType<typeof ruleResult>[]];
+const refer = (anyOf: Parameters<typeof ruleResult>[0], fields: Fields = {}) => ruleResult(anyOf, fields);
+const decline = (anyOf: Parameters<typeof ruleResult>[0], fields: Fields = {}) => ruleResult(anyOf, { kind: "decline", authorityLevel: null, ...fields });
+const adds = (anyOf: Parameters<typeof ruleResult>[0], fields: Fields = {}) => ruleResult(anyOf, { kind: "endorsement-trigger", endorsement: "K-01", reason: null, authorityLevel: null, ...fields });
+const warns = (anyOf: Parameters<typeof ruleResult>[0], fields: Fields = {}) => ruleResult(anyOf, { kind: "warning", authorityLevel: null, ...fields });
+
+const resultsOf = ([, ...results]: Row) => results;
+
+// Each row is one unit, such as "R8 | Flat roof over 50%".
+function matched(rows: Row[], set = SET) {
+  const text = `Rules\n\n| Ref | Rule |\n| --- | --- |\n${rows.map(([row]) => `| ${row} |\n`).join("")}`;
+  const { units } = specUnits([{ id: "section-1", title: "Rules", start: 0, end: text.length, text }]);
+  expect(units).toHaveLength(rows.length);
+  return units.map((unit, index) => ({
+    unit,
+    results: resultsOf(rows[index]!).map((item, place) => {
+      const checked = checkResult({ ...item, unitId: unit.id }, { set, endorsements: ["K-01", "K-02"] });
+      if (!checked.ok) throw new Error(JSON.stringify(checked.faults));
+      return { result: checked.result, quote: { start: place, end: unit.text.length } };
+    }),
+  }));
+}
+
+// The result in the references of the rows, such as "R8+P8".
+function compare(rows: Row[], more: Partial<CompareOptions> = {}) {
+  const set = more.set ?? SET;
+  const units = matched(rows, set);
+  const found = compareUnits(units, { set, ...more });
+  const referenceBy = new Map(units.map(({ unit }) => [unit.id, unit.cells[0]!]));
+  const name = (id: string) => found.items.find((item) => item.id === id)!.sources.map(({ unitId }) => referenceBy.get(unitId)).join("+");
+  return {
+    ...found,
+    set,
+    names: found.items.map(({ id }) => name(id)),
+    open: found.items.filter(({ needsDecision }) => needsDecision).map(({ id }) => name(id)),
+    links: found.pairs.map(({ kind, itemIds }) => `${kind}: ${itemIds.map(name).join(" / ")}`),
+  };
+}
+const reasonsOf = ({ items, set }: ReturnType<typeof compare>) =>
+  ruleItems(items, { set, authorityLevel: 10 }).flatMap(({ rules }) => rules.flatMap(({ rule: { actions } }) => actions[0]!.parameters.filter(({ name }) => name === "Reason").map(({ value }) => value)));
+
+const FLAT_50 = [[test("Kennels_FlatRoof", "more-than", "50")]];
+const FLAT_75 = [[test("Kennels_FlatRoof", "more-than", "75")]];
+const EMPTY = test("Kennels_EmptyYN", "is", "Yes");
+const DAYS_30 = test("Kennels_DaysEmpty", "more-than", "30");
+
+describe("a referral and a decline for the same answer", () => {
+  const OUTSIDE = refer([[test("Kennels_Country", "is-not", "England", "Wales", "Scotland")]]);
+  const NORTHERN_IRELAND = decline([[test("Kennels_Country", "is", "Northern Ireland")]], { untested: "No earlier agreement" });
+
+  it("needs a decision for R3 and DCL4, in each order", () => {
+    const rows: Row[] = [["R3 | Outside England, Wales, or Scotland", OUTSIDE], ["DCL4 | In Northern Ireland with no agreement", NORTHERN_IRELAND]];
+    expect(compare(rows)).toMatchObject({ names: ["R3", "DCL4"], open: ["R3", "DCL4"], links: ["conflict: R3 / DCL4"] });
+    expect(compare([...rows].reverse())).toMatchObject({ open: ["DCL4", "R3"], links: ["conflict: DCL4 / R3"] });
+  });
+
+  it("needs a decision when the referral names the answers", () => {
+    const named = refer([[test("Kennels_Country", "is", "Other", "Northern Ireland")]]);
+    expect(compare([["R3 | Outside", named], ["DCL4 | Northern Ireland", decline([[test("Kennels_Country", "is", "Northern Ireland")]])]]).links).toEqual(["conflict: R3 / DCL4"]);
+  });
+
+  it("needs a decision for each one when the build has no question for the country", () => {
+    const found = compare([["R3 | Outside", refer([], { untested: "The country of the property" })], ["DCL4 | Northern Ireland", decline([], { untested: "The country, and the agreement" })]]);
+    expect(found).toMatchObject({ names: ["R3", "DCL4"], open: ["R3", "DCL4"], links: [] });
+    expect(found.items.map(({ isCompared, untested }) => [isCompared, untested])).toEqual([[false, ["The country of the property"]], [false, ["The country, and the agreement"]]]);
+  });
+
+  it("is no conflict when the answers are different, or when the questions are different", () => {
+    expect(compare([["R1 | East", refer([[test("Region", "is", "East")]])], ["D1 | North", decline([[test("Region", "is", "North")]])], ["D2 | No licence", decline([[test("LicenceYN", "is", "No")]])]])).toMatchObject({ open: [], links: [] });
+  });
+
+  it("is no conflict when each one also tests a question that the other one does not", () => {
+    const [empty, inWales] = [EMPTY, test("Kennels_Country", "is", "Wales")].map((other) => [[test("Region", "is", "East"), other]]);
+    expect(compare([["R1 | East, empty", refer(empty!)], ["D1 | East, in Wales", decline(inWales!)]]).links).toEqual([]);
+  });
+
+  it("is no conflict when the decline has a stricter limit", () => {
+    expect(compare([["R1 | Over 50", refer(FLAT_50)], ["D1 | Over 75", decline(FLAT_75)]])).toMatchObject({ names: ["R1", "D1"], open: [], links: [] });
+    const [before1900, before1850] = ["1900", "1850"].map((year) => [[test("Dogs", "less-than", year)]]);
+    expect(compare([["R1 | Before 1900", refer(before1900!)], ["D1 | Before 1850", decline(before1850!)]]).links).toEqual([]);
+    expect(compare([["R1 | East", refer([[test("Region", "is", "East")]])], ["D1 | East over 20", decline([[test("Region", "is", "East"), test("Dogs", "more-than", "20")]])]]).links).toEqual([]);
+  });
+
+  it("needs a decision when the limit is the same, or when the decline has the wider limit", () => {
+    expect(compare([["R1 | Over 50", refer(FLAT_50)], ["D1 | Over 50", decline(FLAT_50)]]).links).toEqual(["conflict: R1 / D1"]);
+    expect(compare([["R1 | Over 75", refer(FLAT_75)], ["D1 | Over 50", decline(FLAT_50)]]).links).toEqual(["conflict: R1 / D1"]);
+  });
+
+  it("needs a decision for over 5 and 6 or more, because whole numbers make them one limit", () => {
+    const [over5, from6] = [[[test("Dogs", "more-than", "5")]], [[test("Dogs", "at-least", "6")]]];
+    expect(compare([["R1 | Over 5", refer(over5)], ["D1 | 6 or more", decline(from6)]]).links).toEqual(["conflict: R1 / D1"]);
+    expect(compare([["R1 | 6 or more", refer(from6)], ["D1 | Over 6", decline([[test("Dogs", "more-than", "6")]])]]).links).toEqual([]);
+  });
+
+  it("needs a decision when only one of them tests one more answer", () => {
+    expect(compare([["R1 | East", refer([[test("Region", "is", "East")]])], ["D1 | East, no licence", decline([[test("Region", "is", "East"), test("LicenceYN", "is", "No")]])]]).links).toEqual(["conflict: R1 / D1"]);
+  });
+
+  it("looks at each rule of a unit, also in one unit", () => {
+    const any = refer([[test("LicenceYN", "is", "No")], [test("Region", "is", "East")]]);
+    expect(compare([["R1 | Any", any], ["D1 | East", decline([[test("Region", "is", "East")]])]]).links).toEqual(["conflict: R1 / D1"]);
+    expect(compare([["P1 | Both", any, decline([[test("Region", "is", "East")]])]]).links).toEqual(["conflict: P1 / P1"]);
+  });
+});
+
+describe("two units that are the same", () => {
+  it("makes one item with two sources of the note of P8 and rule R8, and the decline stays", () => {
+    const found = compare([
+      ["P8 | Referral over 50%. Decline over 75%", refer(FLAT_50, { authorityLevel: null, reason: "Flat roof over 50%" }), decline(FLAT_75, { reason: "Flat roof over 75%" })],
+      ["R8 | Flat roof over 50%", refer(FLAT_50, { reason: "Large flat roof" })],
+    ]);
+    expect(found).toMatchObject({ names: ["P8+R8", "P8"], open: [], links: [] });
+    // R8 gives the authority level, so the item has its result and its reference.
+    expect(found.items[0]).toMatchObject({ reference: "R8", result: { kind: "refer", authorityLevel: 9, reason: "Large flat roof" } });
+    expect(found.items[0]!.sources.map(({ result }) => result.reason)).toEqual(["Flat roof over 50%", "Large flat roof"]);
+    expect(reasonsOf(found)).toEqual(["Large flat roof (R8)", "Flat roof over 75%"]);
+  });
+
+  it("ignores the order of conditions, answers, and entries", () => {
+    const [east, licence] = [test("Region", "is", "East", "North"), test("LicenceYN", "is", "No")];
+    expect(compare([["A1 | a", refer([[east, licence]])], ["A2 | b", refer([[licence, test("Region", "is", "North", "East")]])]]).names).toEqual(["A1+A2"]);
+    expect(compare([["A1 | a", refer([[east], [licence]])], ["A2 | b", refer([[licence], [test("Region", "is", "North")], [test("Region", "is", "East")]])]]).names).toEqual(["A1+A2"]);
+  });
+
+  it("knows that No is the same as not Yes, and that a tick box has two states", () => {
+    expect(compare([["A1 | a", refer([[test("LicenceYN", "is", "No")]])], ["A2 | b", refer([[test("LicenceYN", "is-not", "Yes")]])]]).names).toEqual(["A1+A2"]);
+    expect(compare([["A1 | a", refer([[test("Kennels_Inspected", "is", "ticked")]])], ["A2 | b", refer([[test("Kennels_Inspected", "is-not", "ticked")]])]])).toMatchObject({ names: ["A1", "A2"], links: [] });
+  });
+
+  it("keeps the action, the endorsement, and the insurer apart", () => {
+    expect(compare([["A1 | a", adds(FLAT_50)], ["A2 | b", adds(FLAT_50)], ["A3 | c", adds(FLAT_50, { endorsement: "K-02" })], ["A4 | d", refer(FLAT_50)]])).toMatchObject({ names: ["A1+A2", "A3", "A4"], open: [] });
+    const rows: Row[] = [["A1 | a", refer(FLAT_50)], ["A2 | b", refer(FLAT_50)], ["D1 | c", decline(FLAT_50)]];
+    const ids = compare(rows).items.flatMap(({ sources }) => sources.map(({ id }) => id));
+    const found = compare(rows, { insurers: new Map([[ids[0]!, 7], [ids[2]!, 8]]) });
+    expect(found.items.map(({ insurerId }) => insurerId)).toEqual([7, 0, 8]);
+    // No insurer means any insurer, so it overlaps with each one.
+    expect(found).toMatchObject({ names: ["A1", "A2", "D1"], links: ["maybe-same: A1 / A2", "conflict: A2 / D1"] });
+  });
+
+  it("asks when the units give different authority levels", () => {
+    const found = compare([["R1 | a", refer(FLAT_50)], ["R2 | b", refer(FLAT_50, { authorityLevel: 10 })], ["R3 | c", refer(FLAT_50, { authorityLevel: null })]]);
+    expect(found).toMatchObject({ names: ["R1+R2+R3"], open: ["R1+R2+R3"] });
+    expect(found.items[0]!.levels).toEqual([9, 10]);
+  });
+
+  it("asks when one unit has an exception, and keeps the words of each one", () => {
+    const found = compare([["P8 | a", decline(FLAT_75, { untested: "Unless agreed" })], ["D1 | b", decline(FLAT_75)], ["D2 | c", decline(FLAT_75, { untested: "No earlier agreement" })]]);
+    expect(found).toMatchObject({ names: ["P8+D1+D2"], open: ["P8+D1+D2"] });
+    expect(found.items[0]!.untested).toEqual(["Unless agreed", "No earlier agreement"]);
+  });
+
+  it("does not join results with no condition, or warnings with different texts", () => {
+    expect(compare([["A1 | a", refer([], { untested: "An agreement" })], ["A2 | b", refer([], { untested: "An agreement" })]]).names).toEqual(["A1", "A2"]);
+    expect(compare([["W1 | a", warns(FLAT_50, { reason: "Check the roof." })], ["W2 | b", warns(FLAT_50, { reason: "check  the roof." })], ["W3 | c", warns(FLAT_50, { reason: "Call us." })]])).toMatchObject({ names: ["W1+W2", "W3"], links: ["maybe-same: W1+W2 / W3"] });
+  });
+});
+
+describe("a condition on a question that controls another one", () => {
+  const shown = kennelSet(show("Kennels_DaysEmpty", rule("Kennels_EmptyYN", "EQUAL", "String", "Yes")));
+  const rows: Row[] = [["P17 | Over 30 days", refer([[DAYS_30]])], ["R12 | Empty over 30 days", refer([[EMPTY, DAYS_30]])]];
+  const asks = { names: ["P17", "R12"], open: ["P17", "R12"], links: ["maybe-same: P17 / R12"] };
+
+  it("asks when only one unit has it, and keeps both rules", () => {
+    const found = compare(rows, { set: shown });
+    expect(found).toMatchObject(asks);
+    expect(found.items.map(({ result }) => result.rules[0]!.map(({ column: name }) => name))).toEqual([["DaysEmpty"], ["EmptyYN", "DaysEmpty"]]);
+  });
+
+  it("asks when a row controls a policy question, because another row can match", () => {
+    const set = kennelSet(show("Dogs", rule("Kennels_EmptyYN", "EQUAL", "String", "Yes")));
+    const own = [...FLAT_50[0]!, test("Dogs", "more-than", "20")];
+    expect(compare([["P17 | a", refer([own])], ["R12 | b", refer([[EMPTY, ...own]])]], { set })).toMatchObject(asks);
+  });
+
+  it("asks when a trigger controls a trigger", () => {
+    const set = kennelSet(show("Kennels_DaysEmpty", rule("Dogs", "GREATER_THAN", "Decimal", "5")), show("Dogs", rule("Kennels_EmptyYN", "EQUAL", "String", "Yes")));
+    expect(compare(rows, { set })).toMatchObject(asks);
+  });
+
+  it("asks for a count and a total with a low limit, because a hidden table also matches", () => {
+    const set = kennelSet(show("Kennels", rule("LicenceYN", "EQUAL", "String", "Yes")));
+    const few = { ...test("Kennels", "at-most", "2"), measure: "row-count" as const };
+    const low = { ...test("Kennels_DaysEmpty", "less-than", "100"), measure: "total" as const };
+    for (const own of [few, low]) expect(compare([["P17 | a", refer([[own]])], ["R12 | b", refer([[own, test("LicenceYN", "is", "Yes")]])]], { set })).toMatchObject(asks);
+  });
+
+  it("does not join the rules of a tick box when its trigger has two conditions", () => {
+    const set = kennelSet(show("Kennels_Inspected", rule("Kennels_EmptyYN", "EQUAL", "String", "Yes"), rule("Kennels_DaysEmpty", "GREATER_THAN", "Decimal", "30")));
+    const open = test("Kennels_Inspected", "is-not", "ticked");
+    expect(compare([["A1 | a", refer([[open, EMPTY]])], ["A2 | b", refer([[open, EMPTY, DAYS_30]])]], { set })).toMatchObject({ names: ["A1", "A2"], links: [] });
+  });
+
+  it("can be a trigger of the table or of the page, or one that code cannot read", () => {
+    const licence: Row = ["R12 | With a licence", refer([[test("LicenceYN", "is", "Yes"), DAYS_30]])];
+    const byTable = kennelSet(show("Kennels", rule("LicenceYN", "EQUAL", "String", "Yes")));
+    const byPage = { ...SET, pageTriggers: [{ action: "Show" as const, pageName: "Page1", rules: [rule("LicenceYN", "EQUAL", "String", "Yes")] }] };
+    for (const set of [byTable, byPage]) expect(compare([rows[0]!, licence], { set })).toMatchObject(asks);
+    expect(compare(rows, { set: kennelSet(show("Kennels_DaysEmpty", rule("Kennels_EmptyYN", "REGEX", "String", "^(Yes|Y)$"))) })).toMatchObject(asks);
+  });
+
+  it("is a different rule when no trigger has it", () => {
+    expect(compare(rows)).toMatchObject({ names: ["P17", "R12"], open: [], links: [] });
+  });
+
+  it("does not hide a conflict", () => {
+    expect(compare([rows[0]!, ["D1 | Empty over 30", decline([[EMPTY, DAYS_30]])]], { set: shown }).links).toEqual(["conflict: P17 / D1"]);
+    expect(compare([rows[1]!, ["D1 | Empty", decline([[EMPTY]])]], { set: shown }).links).toEqual(["conflict: R12 / D1"]);
+  });
+
+  it("is not a stricter limit of a decline, but another limit still is", () => {
+    const set = kennelSet(show("Kennels_Inspected", rule("Kennels_DaysEmpty", "GREATER_THAN", "Decimal", "30")));
+    const ticked = test("Kennels_Inspected", "is", "ticked");
+    const over = (days: string) => [[ticked, test("Kennels_DaysEmpty", "more-than", days)]];
+    expect(compare([["R1 | Inspected", refer([[ticked]])], ["D1 | Inspected, over 30", decline(over("30"))]], { set }).links).toEqual(["conflict: R1 / D1"]);
+    expect(compare([["R1 | Over 30", refer(over("30"))], ["D1 | Over 180", decline(over("180"))]], { set }).links).toEqual([]);
+  });
+});
+
+describe("two limits for the same action", () => {
+  it("asks about over 30 and 31 or more, because an answer can have decimals", () => {
+    const from31 = adds([[test("Kennels_DaysEmpty", "at-least", "31")]]);
+    expect(compare([["K-01 | Over 30", adds([[DAYS_30]])], ["T1 | 31 or more", from31]])).toMatchObject({ names: ["K-01", "T1"], links: ["maybe-same: K-01 / T1"] });
+    const rows = (name: "more-than" | "at-least", value: string) => refer([[{ ...test("Kennels", name, value), measure: "row-count" as const }]]);
+    expect(compare([["R4 | Over 10", rows("more-than", "10")], ["P1 | 11 or more", rows("at-least", "11")]]).names).toEqual(["R4+P1"]);
+    expect(compare([["R4 | Over 10", rows("more-than", "10")], ["P1 | Over 12", rows("more-than", "12")]])).toMatchObject({ names: ["R4", "P1"], links: ["limits: R4 / P1"] });
+  });
+
+  it("asks when two units give another limit with the same level or with none", () => {
+    expect(compare([["P1 | Over 50", refer(FLAT_50, { authorityLevel: null })], ["R1 | Over 75", refer(FLAT_75)]])).toMatchObject({ names: ["P1", "R1"], links: ["limits: P1 / R1"] });
+  });
+
+  it("asks when the level goes down while the limit gets stricter, in each order", () => {
+    const rows: Row[] = [["R12 | Over 50", refer(FLAT_50, { authorityLevel: 10 })], ["R13 | Over 75", refer(FLAT_75, { authorityLevel: 2 })]];
+    expect(compare(rows).links).toEqual(["limits: R12 / R13"]);
+    expect(compare([...rows].reverse()).links).toEqual(["limits: R13 / R12"]);
+  });
+
+  it("does not ask when the level goes up with the limit, or when one unit gives both", () => {
+    expect(compare([["R12 | Over 50", refer(FLAT_50)], ["R13 | Over 75", refer(FLAT_75, { authorityLevel: 10 })]])).toMatchObject({ open: [], links: [] });
+    expect(compare([["P1 | Both", refer(FLAT_50), refer(FLAT_75)]]).links).toEqual([]);
+  });
+});
+
+describe("two wordings of one endorsement", () => {
+  it("asks, and does not compare them with a trigger", () => {
+    const wording = (endorsement: string) => ruleResult([], { kind: "endorsement", endorsement, reason: null, authorityLevel: null });
+    expect(compare([["K-01 | Wording", wording("K-01")], ["K-01b | Wording", wording("K-01")], ["K-02 | Wording", wording("K-02")], ["T1 | Trigger", adds(FLAT_50)]]).links).toEqual(["maybe-same: K-01 / K-01b"]);
+  });
+});
+
+describe("the result of the compare", () => {
+  const rows: Row[] = [
+    ["P8 | Both", refer(FLAT_50, { authorityLevel: null }), decline(FLAT_75)],
+    ["N1 | No rule"],
+    ["R8 | Flat roof", refer(FLAT_50)],
+    ["R9 | East", refer([[test("Region", "is", "East")]])],
+    ["R9 | No licence", refer([[test("LicenceYN", "is", "No")]])],
+  ];
+
+  it("keeps each unit and each result one time", () => {
+    const units = matched(rows);
+    const { items, units: kept } = compareUnits(units, { set: SET });
+    expect(kept.map(({ unitId, itemIds }) => [unitId, itemIds.length])).toEqual(units.map(({ unit, results }) => [unit.id, results.length]));
+    expect(kept.flatMap(({ itemIds }) => itemIds).every((id) => items.some((item) => item.id === id))).toBe(true);
+    const sources = items.flatMap((item) => item.sources.map(({ id }) => id));
+    expect(new Set(sources).size).toBe(units.flatMap(({ results }) => results).length);
+    expect(sources).toHaveLength(new Set(sources).size);
+  });
+
+  it("gives no two referrals the same reason after two units become one item", () => {
+    const reasons = reasonsOf(compare(rows));
+    expect(reasons).toEqual(["The kennel needs a review (R8)", "The kennel needs a review", "The kennel needs a review (R9)", "The kennel needs a review (R9) (2)"]);
+  });
+
+  it("does not change its input", () => {
+    const units = deepFreeze(matched(rows));
+    expect(() => compareUnits(units, { set: deepFreeze(kennelSet()) })).not.toThrow();
+  });
+});

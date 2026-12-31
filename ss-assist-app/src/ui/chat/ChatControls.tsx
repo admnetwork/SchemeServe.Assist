@@ -1,4 +1,5 @@
-import type { RefObject } from "react";
+import type { ReactNode, RefObject } from "react";
+import { NewChatIcon } from "../icons";
 import { ChatButton } from "./ChatButton";
 import type { ChatSettingsState } from "./chat-settings";
 import type { FeedbackControl } from "./FeedbackPanel";
@@ -29,12 +30,13 @@ export type ChatControl = {
 };
 
 // composerBusy is true while any request of the composer runs. An offer then waits.
-export function ChatControls({ chat, composerBusy, input }: { chat: ChatControl; composerBusy: boolean; input: RefObject<HTMLTextAreaElement> }) {
+export function ChatControls({ chat, composerBusy, input, microphone }: { chat: ChatControl; composerBusy: boolean; input: RefObject<HTMLTextAreaElement>; microphone?: ReactNode }) {
   const { stop, offer, offerOff, reset, settings } = chat;
   return (
     <>
       {settings && <ModeSwitch settings={settings} />}
-      {reset && <ChatButton key="reset" label="New conversation" onClick={reset} input={input} />}
+      {reset && <ChatButton key="reset" label="New conversation" icon={<NewChatIcon />} onClick={reset} input={input} />}
+      {microphone}
       <span className="spacer" />
       {offer && <ChatButton key={offer.label} label={offer.label} onClick={offer.take} disabled={composerBusy || offerOff} input={input} />}
       {stop && <ChatButton key="stop" label="Stop" onClick={stop} input={input} />}

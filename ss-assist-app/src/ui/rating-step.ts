@@ -13,7 +13,7 @@ import {
 import type { RecordResult, RecordWrite, StoredWriteStep, WriteRecord, WriteStep } from "../domain/change/write-steps";
 import type { ReadBackRow } from "../domain/proposal";
 import { stopWrite } from "./step-records";
-import type { StepOutcome } from "./useConfirm";
+import type { StepOutcome } from "../jobs/useConfirm";
 
 // The ratings step of a scheme edit, slice 15 Task 8. Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 8.
 // Contract: docs/core-contract-questions.md, question 28. The step runner in useConfirm calls it after Confirm, after

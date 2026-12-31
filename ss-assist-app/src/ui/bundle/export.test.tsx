@@ -4,12 +4,13 @@ import { unzipSync } from "fflate";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { viewFile } from "../../../test/file-viewer";
 import { withoutSummaries } from "../../../test/usage-jobs";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { checkBundle } from "../../domain/bundle/check";
 import { SCHEME_LEFT_OUT_TEXT } from "../../domain/bundle/scheme-record";
 import { EXPORT_PANEL_TEXT } from "./ExportPanel";
-import { EXPORT_TEXT } from "./useExport";
+import { EXPORT_TEXT } from "../../jobs/export/useExport";
 import type { Manifest } from "../../domain/bundle/types";
 import { App } from "../App";
 
@@ -206,6 +207,10 @@ describe("Export a question set", () => {
     expect(manifest.batches.map((batch) => batch.file)).toEqual(["question-set-1.json"]);
     expect((await checkBundle(new Map(Object.entries(files)))).problems).toEqual([]);
     expect(new TextDecoder().decode(files["summary.md"])).toContain("staff names");
+    // Slice 19 Task 25: the viewer shows the text of the zip, with no new read and no new download.
+    const reads = api.calls.length;
+    expect(await viewFile("View summary")).toEqual({ name: "summary.md", text: new TextDecoder().decode(files["summary.md"]) });
+    expect([api.calls.length, downloads.length]).toEqual([reads, 1]);
 
     // Export only reads.
     expect(withoutSummaries(api.calls).filter((call) => (call.init.method ?? "GET") !== "GET")).toEqual([]);
@@ -241,6 +246,7 @@ describe("Export a question set", () => {
     fireEvent.click(proposalPanel().getByRole("checkbox", { name: "Add summary.md" }));
     fireEvent.click(proposalPanel().getByRole("button", { name: "Download" }));
     await proposalPanel().findByText("Assist gave 2 files: manifest.json, question-set-1.json.");
+    expect(screen.queryByRole("button", { name: "View summary" })).toBeNull();
 
     expect(downloads.map((item) => item.name)).toEqual(["manifest.json", "question-set-1.json"]);
     const loaded = new Map<string, Uint8Array>();
@@ -256,6 +262,7 @@ describe("Export a question set", () => {
     fireEvent.click(proposalPanel().getByRole("button", { name: "Download" }));
     await proposalPanel().findByText("Assist gave 3 files: manifest.json, question-set-1.json, summary.md.");
     expect(downloads.map((item) => item.name)).toEqual(["manifest.json", "question-set-1.json", "summary.md"]);
+    expect((await viewFile("View summary")).text).toBe(await downloads[2]!.blob.text());
   });
 
   it("shows the issue and gives no file when a read fails", async () => {
@@ -422,6 +429,9 @@ describe("Export rules, endorsements, and lookups", () => {
   it("opens the rules view from the Rules control of the rules card, and shows no Rules control in the rules view", async () => {
     await readRules();
     const context = within(screen.getByRole("region", { name: "Context" }));
+    // X9: the counts of the set, and the line on what no export reads.
+    expect(context.getByText(/^\d+ pages?, \d+ questions?, \d+ triggers?$/)).toBeTruthy();
+    expect(context.getByText(EXPORT_PANEL_TEXT.notRead)).toBeTruthy();
     const card = context.getByText("Rules, each read by id", { selector: ".source-row__name" }).closest("li")!;
     fireEvent.click(within(card).getByRole("button", { name: "Rules" }));
     await proposalPanel().findByRole("heading", { name: `Rules of ${SCHEME_NAME}: no proposal open` });

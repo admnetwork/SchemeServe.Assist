@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { leaveWork } from "../../test/leave-work";
 import { fakeAccessToken, fakeFetch, header, json, tokenResponse, type FetchHandler } from "../../test/fake-fetch";
+import { identityClaims } from "../client/claims";
 import { SESSION_ENDED_MESSAGE } from "../client/cookie-session";
 import type { Proposal } from "../domain/proposal";
 import { App } from "./App";
@@ -126,7 +128,7 @@ describe("cookie mode", () => {
     });
     render(<App fetch={api.fetch} page={cookiePage("acme.dev.schemeserve.com")} />);
     expect(await screen.findByText(/^You are signed in on dev\. Tell me what must happen/)).toBeTruthy();
-    expect(screen.getByText("Nothing read yet.")).toBeTruthy();
+    expect(screen.queryByRole("region", { name: "Context" })).toBeNull();
     expect(screen.getByRole("heading", { name: "What must happen?" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Send" }).hasAttribute("disabled")).toBe(true);
     expect(screen.getByText("Replies point to a proposal. Only its Confirm button writes.")).toBeTruthy();
@@ -160,6 +162,33 @@ describe("cookie mode", () => {
     expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
     const self = api.calls.find((call) => call.url === `${DEV}/users/self`)!;
     expect(header(self.init, "authorization")).toMatch(/^Bearer /);
+  });
+
+  it("shows the account name from /agents/{id} in place of the account id", async () => {
+    const page = cookiePage("acme.dev.schemeserve.com");
+    const accountId = identityClaims(page.cookie.slice("ss_access=".length))!.accountId;
+    const api = routes({
+      [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
+      [`${DEV}/users/self`]: () => json(200, USER),
+      [`${DEV}/agents/${accountId}`]: () => json(200, { agentId: accountId, name: "Synthetic Underwriting" }),
+    });
+    render(<App fetch={api.fetch} page={page} />);
+    expect(await screen.findByText("Synthetic Underwriting")).toBeTruthy();
+    expect(screen.queryByText(`acct ${accountId}`)).toBeNull();
+  });
+
+  it("keeps the account id and shows no error when the read of the account fails", async () => {
+    const page = cookiePage("acme.dev.schemeserve.com");
+    const accountId = identityClaims(page.cookie.slice("ss_access=".length))!.accountId;
+    const api = routes({
+      [SESSION_URL]: () => json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 }),
+      [`${DEV}/users/self`]: () => json(200, USER),
+    });
+    render(<App fetch={api.fetch} page={page} />);
+    expect(await screen.findByText("Ada Lovelace")).toBeTruthy();
+    await waitFor(() => expect(api.calls.some((call) => call.url === `${DEV}/agents/${accountId}`)).toBe(true));
+    expect(screen.getByText(`acct ${accountId}`)).toBeTruthy();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("shows the user name when the record has no first name or surname", async () => {
@@ -439,6 +468,7 @@ describe("own login", () => {
     fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "A synthetic draft" } });
 
     fireEvent.click(screen.getByRole("button", { name: "Sign out" }));
+    leaveWork();
     await fillSignIn();
     topBarCounts.length = 0;
     fireEvent.click(screen.getByRole("button", { name: "Sign in to dev" }));

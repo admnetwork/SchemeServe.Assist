@@ -131,15 +131,32 @@ Measure effort `high` against `max` for the match call, with the quality and the
 
 `compare.ts` finds units that disagree and units that are the same.
 
-- [ ] R3 and DCL4 need a decision.
-- [ ] The note of P8 and rule R8 show as one item with two sources. The decline over 75% stays as its own item.
-- [ ] Two referrals never have the same reason.
+- [x] R3 and DCL4 need a decision.
+- [x] The note of P8 and rule R8 show as one item with two sources. The decline over 75% stays as its own item.
+- [x] Two referrals never have the same reason.
 
 Notes from Task 6:
 
 - Compare the results, and not the units, because a unit can have more than one. `matchedUnits` gives them, each with its quote.
 - A result can use a hidden question and not have the condition that shows it. `shownWhen` has the data. Task 8 shows a sign for it, so keep the unit of each result.
 - The table of the endorsements and section 8.1 can both give the same trigger. These are also two sources of one item.
+
+Notes for Task 8:
+
+- Call `compareUnits` with the result of `matchedUnits` and the same set. The header of `compare.ts` says what is the same, what disagrees, and what code does not find.
+- Give its `items` to `ruleItems` as they are. Do not give it the single results, because the two sources of an item then give two rules.
+- `needsDecision` is true for an item with an `untested` text, with more than one level, or in a pair. The pairs are `conflict`, `limits`, and `maybe-same`.
+- Show a pair as one decision. Code never leaves out one side of it.
+- One item can be in more than one pair. So keep the choice for each pair and not for each item.
+- Keep each choice of the person by the id of a source. The id of an item changes when a new first source joins it.
+- When the person changes the insurer, set it for each source of the item in `insurers` and compare again.
+- When only R12 has the condition that shows the question, P17 and R12 are two items with the pair `maybe-same`. When both have it, they join. Code does not join two different ones, because another row can match the wider rule. A count or a total of a hidden table can also match a low limit. So a join could lose a rule.
+- For such a pair, show both rules in words. The one with the condition is usually the correct one, but the person decides.
+- The suffix of a source id, such as `:2`, depends on the order of the results of the unit. A new match call can change that order. So a choice of the person must not move to another result silently. Compare the result too, and ask again when it is different.
+- `compareUnits` ignores the list `wrong` of a unit. Take that state from `matchedUnits`.
+- One item can join sources with different exceptions, such as "unless agreed" and no exception. Show the text of each source, and let the person divide the item.
+- `units` has each unit with its items. A count of items is not a count of units, because one unit can have more items, and one item more units.
+- When the build has no question for the country, R3 and DCL4 have `untested` and no condition. Each one needs a decision, but no pair links them. After the person adds the question, call the match again for these units, and compare again.
 
 **Dependencies:** Task 5. **Size:** M.
 
@@ -176,13 +193,14 @@ Notes from Task 6:
 - [ ] The import proposal shows each rule in words before `Confirm`.
 - [ ] An open decision blocks the hand over and says which one.
 - [ ] A bundle with no rules stays the same as today.
+- [ ] The built bundle has each endorsement that the person accepted, and the review shows the mark "Wording needed".
 
 Notes from Task 6:
 
 - Give `ruleItems` one source for each accepted result. Two sources can then have the same `unitId`, so do not use it as the key of an item.
 - Block the hand over also while a unit is `waiting` or `failed`, because its rules are not known.
 
-**Dependencies:** Tasks 5 and 8. **Size:** M.
+**Dependencies:** Tasks 5, 8, and 10. **Size:** M.
 
 ### Checkpoint 2: Nic tests
 
@@ -199,8 +217,33 @@ Look at R4 (a count), R5 (a total), and a "less than" rule on a property questio
 
 Each row of section 8 becomes an endorsement record, with its identifier, title, and text.
 
-- [ ] All 10 are in the bundle. Each summary has the mark "Wording needed".
-- [ ] Code refuses an identifier with "," or "/", or with more than 25 characters.
+- [x] All 10 become records of the bundle. Each summary has the mark "Wording needed". Task 9 puts the records in the built bundle.
+- [x] Code refuses an identifier with "," or "/", or with more than 25 characters.
+
+How it works:
+
+- `specEndorsements` in `rules/endorsement-record.ts` gives `built`, `refused`, and `unread`. It reads tables with a header, and calls no model.
+- A text has the mark unless the heading of its column says that it is complete, such as "Full wording". An unfinished text, such as "TBC", keeps the mark.
+- Each record is for any insurer. Its type is `Memorandum` when the row gives no type, because the Endorsements tab of the admin screen shows only that type.
+- Code refuses two rows with the same identifier, because it cannot choose. It also refuses a row with more cells than its header.
+- A trigger table can repeat the identifier of an endorsement in another table. A row goes to `unread` only when it has no wording and no other title.
+- A row with text and no title can go on from the row above it. Code refuses it, and gives the row above a warning and the mark.
+
+Notes for Task 8:
+
+- Show `needsWording` and `warnings` of each record, and `reasons` of each refused row. The mark is beside the record and not in it.
+- `unread` has the other texts of the sections about endorsements, and the other rows of a table whose header names an endorsement.
+- A match result of the kind `endorsement` can come from any unit, also from one that is not in `unread`. Such an endorsement can have no record, so the review must say so.
+
+Notes for Task 9:
+
+- Call `withSchemeId` with the bundle id for each record, as for a rule. A test proves that the bundle check and the import plan accept the records.
+- The cut of the bundle must name the kind `endorsements`.
+
+Notes for Task 11:
+
+- A trigger can name only an identifier in `built`. The import cannot find the endorsement of a refused row.
+- Take the identifier from the record, because a rule must have it in the same case.
 
 **Dependencies:** Task 4. **Size:** M.
 

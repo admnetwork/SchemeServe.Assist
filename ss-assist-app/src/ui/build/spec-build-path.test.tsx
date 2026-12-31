@@ -99,7 +99,7 @@ it.skipIf(!inAssistRepo)("builds the E4 specification from the start card to the
   expect(panel().getByRole<HTMLButtonElement>("button", { name: "Map to dev" }).disabled).toBe(false);
   fireEvent.click(panel().getByRole("button", { name: BUILD_TEXT.back }));
   expect(panel().getByRole("listitem", { name: SECTIONS.find(({ id }) => id === BUILT[2])!.title })).toBeTruthy();
-  // Each request to SchemeServe is the read of the person. The build wrote nothing.
-  expect(api.calls.filter(({ url }) => !url.startsWith("/")).every(({ url, init }) => url.endsWith("/users/self") && (init.method ?? "GET") === "GET")).toBe(true);
+  // Each request to SchemeServe is the read of the person or of the account at sign-in. The build wrote nothing.
+  expect(api.calls.filter(({ url }) => !url.startsWith("/")).every(({ url, init }) => /\/(users\/self|agents\/\d+)$/.test(url) && (init.method ?? "GET") === "GET")).toBe(true);
   expect(localStorage).toHaveLength(0);
 }, 30000);

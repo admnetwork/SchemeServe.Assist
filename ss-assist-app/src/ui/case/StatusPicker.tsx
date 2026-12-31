@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { ACCESS_TEXT, statusAccess, type AccessRecord } from "../../domain/case/status-access";
 import { statusPickerLabel, type TargetStatus } from "../../domain/case/statuses";
+import { OFF_TEXT } from "../../jobs/off";
 
 // The status picker of the open case, artboard C03. It offers the statuses that the access group of the user can set
 // (status-access.ts), in the order of C03. An administrator gets all 10. A status that the record does not permit is off, with
@@ -28,7 +29,7 @@ export const PICKER_TEXT = {
   others: "An administrator can set the other statuses.",
   none: "Your access group cannot set a status. An administrator can.",
   hint: "Picking a status builds a proposal with one step. Nothing is written until you press Confirm in it.",
-  busy: "Assist is applying a change. Wait for it to finish.",
+  busy: OFF_TEXT.status,
 } as const;
 
 type StatusPickerProps = {

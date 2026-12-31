@@ -4,12 +4,14 @@ import { validateProposal } from "../domain/validate-proposal";
 import { CheckList, checkSummary } from "./CheckList";
 import { useDebug } from "./debug";
 import { EnvTag } from "./EnvTag";
+import { Chevron, StageIcon, type StageState } from "./icons";
 import { plainCell } from "./plain-read-back";
 import { Banner } from "./parts/Banner";
 import { ConfirmBox, type ConfirmState, type PublishInBox } from "./parts/ConfirmBox";
 import { IssueRow } from "./parts/IssueRow";
 import { MethodBadge } from "./parts/MethodBadge";
-import type { ModelProgress } from "./parts/model-progress";
+import { PanelHeader } from "./parts/PanelHeader";
+import type { ModelProgress } from "../jobs/usage/model-progress";
 import { StepDiff, Value } from "./StepDiff";
 import { isStepIncluded, type PlainCoverage, type PlainCoverageGroup, type PlainEdit } from "./scheme-edit-proposal";
 import { insurerLabel } from "./plain-values";
@@ -28,7 +30,7 @@ import {
   saveText,
   stepOrderText,
 } from "./SchemeEditParts";
-import type { ConfirmProgress } from "./useConfirm";
+import type { ConfirmProgress } from "../jobs/useConfirm";
 import { WorkingLine } from "./parts/WorkingLine";
 import type { FromChat } from "./useLoop";
 
@@ -401,7 +403,16 @@ function StatusStepValues({ step }: { step: Step }) {
   );
 }
 
-export type Stage = { name: string; status: string; done: boolean; current: boolean };
+export type Stage = {
+  name: string;
+  status: string;
+  done: boolean;
+  current: boolean;
+  // The mark of the stage, when it is not that of done or current: a run in progress, a block, a stop, or nothing to do.
+  state?: Exclude<StageState, "done" | "waiting">;
+};
+
+const stageState = ({ done, current, state }: Stage): StageState => (done ? "done" : (state ?? (current ? "waiting" : "none")));
 
 export function LoopStrip({ stages }: { stages: Stage[] }) {
   return (
@@ -409,13 +420,15 @@ export function LoopStrip({ stages }: { stages: Stage[] }) {
       {stages.map((stage, index) => (
         <li
           key={stage.name}
-          className={stage.done ? "loop-strip__stage loop-strip__stage--done" : "loop-strip__stage"}
+          className={["loop-strip__stage", stage.done && "loop-strip__stage--done", !stage.done && stage.state && `loop-strip__stage--${stage.state}`].filter(Boolean).join(" ")}
           aria-current={stage.current ? "step" : undefined}
         >
+          <StageIcon state={stageState(stage)} />
           <span className="loop-strip__name">
             {index + 1} {stage.name}
           </span>
           <span className="loop-strip__status">{stage.status}</span>
+          {index < stages.length - 1 && <Chevron open={false} />}
         </li>
       ))}
     </ol>
@@ -496,6 +509,8 @@ export function ProposalView({
             ? "blocked"
             : "waiting for Confirm";
 
+  const applyState: Stage["state"] = readOnly || included === 0 ? "none" : progress?.kind === "running" ? "busy" : issues.length > 0 ? "blocked" : undefined;
+
   // A scheme edit keeps the model reply, the change as JSON, for Debug.
   const evidence = plain && !debug ? proposal.action.evidence.filter((item) => item.kind !== "model-reply") : proposal.action.evidence;
   const stepByN = new Map(steps.map((step) => [step.n, step]));
@@ -540,19 +555,19 @@ export function ProposalView({
     { name: "Load", status: `${plural(proposal.context.sources.length, "source")} read`, done: true, current: false },
     // A scheme edit counts business changes. Save and Publish are its steps.
     { name: "Act", status: `${plural(plain ? changeCount(plain.change) : steps.length, "change")} drafted`, done: true, current: false },
-    { name: "Apply", status: applyStatus, done: result !== null, current: result === null },
+    { name: "Apply", status: applyStatus, done: result !== null, current: result === null, state: applyState },
   ];
 
   return (
     <article className="proposal">
-      <header className="proposal__header">
+      <PanelHeader>
         <h1 className="proposal__title" tabIndex={-1}>
           Proposal {number}: {proposal.title}
         </h1>
         <SessionStrip items={session} current={proposal.id} onSelect={onSelect} />
         <LoopStrip stages={stages} />
         {needed}
-      </header>
+      </PanelHeader>
 
       {readOnly && <Banner kind="read-only" />}
 
@@ -729,8 +744,6 @@ export const READ_PUBLISHED = "Read the published set";
 
 export const GET_QUOTE_TEXT = {
   button: "Get quote",
-  busy: "Assist is busy with other work. Wait for it to finish.",
-  formOpen: "A submission or a form is open. Remove it before you start a new quote.",
 } as const;
 
 function GetQuoteButton({ open, off, offReason }: GetQuote) {
@@ -889,9 +902,9 @@ function IssueList({ issues, questions, blocked = issues.some((issue) => issue.b
 function MalformedProposal({ number, issues, readOnly }: { number: number; issues: Issue[]; readOnly: boolean }) {
   return (
     <article className="proposal">
-      <header className="proposal__header">
+      <PanelHeader>
         <h1 className="proposal__title">Proposal {number}</h1>
-      </header>
+      </PanelHeader>
       {readOnly && <Banner kind="read-only" />}
       <Part n={2} title="Action" subtitle="how the change was produced">
         <IssueList issues={issues} questions={0} />
@@ -916,18 +929,18 @@ function MalformedProposal({ number, issues, readOnly }: { number: number; issue
 export function LoopProgress({ stage, title = "Working on your message", startedAt, progress }: { stage: "Load" | "Act"; title?: string; startedAt: number; progress?: ModelProgress }) {
   const loading = stage === "Load";
   const stages: Stage[] = [
-    { name: "Load", status: loading ? "reading" : "done", done: !loading, current: loading },
-    { name: "Act", status: loading ? "waiting" : "working", done: false, current: !loading },
+    { name: "Load", status: loading ? "reading" : "done", done: !loading, current: loading, state: "busy" },
+    { name: "Act", status: loading ? "waiting" : "working", done: false, current: !loading, state: loading ? undefined : "busy" },
     { name: "Apply", status: "waiting", done: false, current: false },
   ];
   return (
     <article className="proposal">
-      <header className="proposal__header">
+      <PanelHeader>
         <h1 className="proposal__title">
           <WorkingLine text={title} as="span" live={progress !== undefined} startedAt={startedAt} progress={progress} />
         </h1>
         <LoopStrip stages={stages} />
-      </header>
+      </PanelHeader>
     </article>
   );
 }
@@ -936,16 +949,16 @@ export function LoopProgress({ stage, title = "Working on your message", started
 // There is no proposal, so there is no Confirm button.
 export function LoopFailure({ stage, issue, readOnly }: { stage: "Load" | "Act"; issue: Issue; readOnly: boolean }) {
   const stages: Stage[] = [
-    { name: "Load", status: stage === "Load" ? "stopped" : "done", done: stage !== "Load", current: stage === "Load" },
-    { name: "Act", status: stage === "Act" ? "stopped" : "not run", done: false, current: stage === "Act" },
+    { name: "Load", status: stage === "Load" ? "stopped" : "done", done: stage !== "Load", current: stage === "Load", state: "stopped" },
+    { name: "Act", status: stage === "Act" ? "stopped" : "not run", done: false, current: stage === "Act", state: stage === "Act" ? "stopped" : undefined },
     { name: "Apply", status: "not run", done: false, current: false },
   ];
   return (
     <article className="proposal">
-      <header className="proposal__header">
+      <PanelHeader>
         <h1 className="proposal__title">The loop stopped</h1>
         <LoopStrip stages={stages} />
-      </header>
+      </PanelHeader>
       {readOnly && <Banner kind="read-only" />}
       <Part n={2} title="Action" subtitle="how the change was produced">
         <IssueList issues={[issue]} questions={0} />

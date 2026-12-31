@@ -6,7 +6,7 @@ import type { MadeSet } from "../../domain/synthetic/make-sets";
 import type { WritingStyle } from "../../domain/synthetic/presentation";
 import { submissionPlan } from "../../domain/synthetic/submission-items";
 import type { JobContext } from "../../domain/usage/job-context";
-import { useJobs } from "../usage/useJobs";
+import { useJobs } from "../../jobs/usage/useJobs";
 import { pageWork } from "./page-work";
 import { stoppedSections, waitingSection, writePresentation, type SectionProgress } from "./presentation-run";
 import type { GeneratorState } from "./useGenerator";

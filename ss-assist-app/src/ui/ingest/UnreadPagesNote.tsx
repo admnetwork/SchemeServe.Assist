@@ -1,6 +1,6 @@
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
 import type { PageRead, UncheckedReason, VisionFailure } from "./page-vision-run";
-import type { ModelProgress } from "../parts/model-progress";
+import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { WorkingLine } from "../parts/WorkingLine";
 
 // The note of the pages of a PDF that Assist could not read (slice 5 Task 18b), before the decisions. The text has no

@@ -15,6 +15,7 @@ import { RuleMarksProvider, warningsLabel } from "./rule-marks";
 import { ruleMatchesSearch, RulesView } from "./RulesView";
 import type { RulesData } from "./useRules";
 import { WarningsTab, type FocusCheck, type RuleCounts } from "./WarningsTab";
+import { PanelHeader } from "../parts/PanelHeader";
 
 // The rules view, artboard R01. It takes the proposal column when no proposal is open.
 // It has no parts 2, 3, or 4, so nothing looks like a sign-off. Design note "rulesview" in canvas.json.
@@ -280,12 +281,12 @@ export function RulesColumn({
 
   return (
     <article className="proposal rules-column">
-      <header className="proposal__header">
+      <PanelHeader>
         <h1 className="proposal__title" tabIndex={-1}>
           Rules of {data.scheme.name}: no proposal open
         </h1>
         <LoopStrip stages={stages} />
-      </header>
+      </PanelHeader>
       <div role="tablist" aria-label="Rules view" className="rules-tabs">
         {TABS.map((item) => (
           <button

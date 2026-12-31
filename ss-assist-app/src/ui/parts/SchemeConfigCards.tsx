@@ -7,7 +7,7 @@ import type { QuestionSet } from "../../domain/question-set/types";
 import { useDebug } from "../debug";
 import { EnvTag } from "../EnvTag";
 import { DEBUG_ONLY_KINDS, viewerOf, type ViewableSource } from "./source-reader";
-import { SourceShow } from "./SourceRow";
+import { SourceHead, useSourcePress } from "./SourceRow";
 
 // Slice 7 Task 20 (Nic, 2026-12-02): the open-scheme row has a card for the insurers, the rules, the endorsements, the
 // lookups that the set names, and the document templates. The Load stage did not read them, so they are not sources of
@@ -55,19 +55,26 @@ export function SchemeConfigCards({ schemeId, environment, set }: { schemeId: nu
   });
   return (
     <ul className="source-list" aria-label="Scheme configuration">
-      {shown.map(({ source, note, show }) => (
-        <li key={source.name} className="source-row" aria-label={source.name}>
-          <div className="source-row__head">
-            <span className="source-row__name">{source.name}</span>
-          </div>
-          <div className="source-row__meta">
-            <EnvTag environment={source.environment} />
-            {debug && <code className="source-row__path">{source.path}</code>}
-            <span className="source-row__note">{note}</span>
-          </div>
-          {show && <SourceShow source={source} />}
-        </li>
+      {shown.map((card) => (
+        <ConfigCard key={card.source.name} {...card} />
       ))}
     </ul>
+  );
+}
+
+function ConfigCard({ source, note, show }: ReturnType<typeof cardsOf>[number]) {
+  const { debug } = useDebug();
+  const { press, viewer } = useSourcePress(source);
+  return (
+    <li className="source-row" aria-label={source.name}>
+      <SourceHead source={source} press={show ? press : undefined}>
+        <div className="source-row__meta">
+          <EnvTag environment={source.environment} />
+          {debug && <code className="source-row__path">{source.path}</code>}
+          <span className="source-row__note">{note}</span>
+        </div>
+      </SourceHead>
+      {show && viewer}
+    </li>
   );
 }

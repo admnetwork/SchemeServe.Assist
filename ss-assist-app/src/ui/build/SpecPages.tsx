@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef } from "react";
 import { pageReadLine } from "../ingest/UnreadPagesNote";
-import type { ModelProgress } from "../parts/model-progress";
+import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { hasOtherText, type SpecPagesState } from "./spec-pages";

@@ -5,8 +5,8 @@ import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { rawRule } from "../../../test/chat-reads";
 import { storedChoice, turnChatOn } from "../../../test/chat-page";
 import { lockRoutes } from "../../../test/edit-lock-double";
-import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
-import { fakeLookups, type FakeLookup } from "../../../test/fake-lookups";
+import { deferred, fakeAccessToken, fakeFetch, json, tokenResponse } from "../../../test/fake-fetch";
+import { fakeLookups, type FakeLookup, type OnWrite } from "../../../test/fake-lookups";
 import { fakeMicrophone } from "../../../test/fake-recorder";
 import { pickProposal } from "../../../test/history";
 import { startOnLive, type LiveSession } from "../../../test/live-sessions";
@@ -46,11 +46,12 @@ type ServerOptions = {
   published?: SetJson;
   // A request that never gets an answer, or that waits for it.
   hold?: (path: string, method: string) => Promise<void> | undefined;
+  onWrite?: OnWrite;
 };
 
-function server(notes: readonly Note[], { rules = [THATCH], published, hold }: ServerOptions = {}) {
+function server(notes: readonly Note[], { rules = [THATCH], published, hold, onWrite }: ServerOptions = {}) {
   let saved = JSON.parse(validRaw) as SetJson;
-  const core = fakeLookups(notes.length === 0 ? [] : [lookupOf(notes)]);
+  const core = fakeLookups(notes.length === 0 ? [] : [lookupOf(notes)], { onWrite });
   const pageId = saved.questionPages[0].questionPageId;
   const api = fakeFetch(async (url, init) => {
     await hold?.(new URL(url, DEV).pathname, init.method ?? "GET");
@@ -315,16 +316,104 @@ describe("the notes and the other work of the page", () => {
       fireEvent.click(screen.getByRole("button", { name: "Add a note to the scheme" }));
     }
 
+    async function startOwnOnDev(api: ReturnType<typeof server>) {
+      const fetch: typeof api.fetch = async (url, init) => {
+        if (url === "/apps/assist/api/session") return json(200, { mode: "local" });
+        return url === `${DEV}/auth/token` ? tokenResponse() : api.fetch(url, init);
+      };
+      render(<App fetch={fetch} page={{ cookie: "", hostname: "localhost" }} />);
+      await screen.findByRole("heading", { name: "Sign in" });
+      for (const [label, value] of [["User name", "test"], ["Password", "synthetic"], ["Account id", "7"]] as const) fireEvent.change(screen.getByLabelText(label), { target: { value } });
+      fireEvent.click(screen.getByRole("button", { name: "Sign in to dev" }));
+      await screen.findByText("Test Person");
+      await openScheme();
+      fireEvent.click(screen.getByRole("button", { name: "Add a note to the scheme" }));
+    }
+
     it("asks first while the note has a text that is not saved", async () => {
       await startOwn();
       writeNote("Why.");
       signOut();
       expect(signedOut()).toBe(false);
-      const ask = () => within(screen.getByRole("group", { name: NOTE_TEXT.ask }));
-      fireEvent.click(ask().getByRole("button", { name: NOTE_TEXT.keep }));
+      const ask = () => within(screen.getByRole("alertdialog", { name: "You have a note that you did not save. Sign out?" }));
+      fireEvent.click(ask().getByRole("button", { name: "Stay here" }));
       expect((editor().getByRole("textbox") as HTMLTextAreaElement).value).toBe("Why.");
       signOut();
-      fireEvent.click(ask().getByRole("button", { name: NOTE_TEXT.leave }));
+      fireEvent.click(ask().getByRole("button", { name: "Yes, sign out" }));
+      expect(signedOut()).toBe(true);
+    });
+
+    it("asks one time for a note and a message", async () => {
+      await startOwn();
+      writeNote("Why.");
+      fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: "Synthetic words" } });
+      signOut();
+      expect(screen.getByRole("alertdialog").textContent).toMatch(/^You have a note that you did not save and a message that you did not send\. Sign out\?/);
+      fireEvent.click(screen.getByRole("button", { name: "Yes, sign out" }));
+      expect(signedOut()).toBe(true);
+    });
+
+    // The question is about the result of the save, so it goes when the result comes.
+    it("asks during a save, and the question goes when the result comes", async () => {
+      const save = deferred<void>();
+      await startOwnOnDev(server([], { hold: (path, method) => (path === "/datalookups/" && method === "POST" ? save.promise : undefined) }));
+      writeNote("Why.");
+      fireEvent.click(confirm());
+      signOut();
+      expect(screen.getByRole("alertdialog", { name: "You have a note that Assist saves now. Sign out?" })).toBeTruthy();
+      await act(async () => save.resolve());
+      await editor().findByText(SAVE_NOTE_TEXT.saved);
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      signOut();
+      expect(signedOut()).toBe(true);
+    });
+
+    it("signs out during the save of a note when the person says so", async () => {
+      const save = deferred<void>();
+      await startOwnOnDev(server([], { hold: (path, method) => (path === "/datalookups/" && method === "POST" ? save.promise : undefined) }));
+      writeNote("Why.");
+      fireEvent.click(confirm());
+      signOut();
+      expect(signedOut()).toBe(false);
+      fireEvent.click(screen.getByRole("button", { name: "Yes, sign out" }));
+      expect(signedOut()).toBe(true);
+      await act(async () => save.resolve());
+      expect(signedOut()).toBe(true);
+    });
+
+    it("asks about the file with the only copy of a lost note, until the person downloads it", async () => {
+      Object.assign(URL, { createObjectURL: () => "blob:made-up", revokeObjectURL: () => undefined });
+      vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
+      const loses: OnWrite = (apply, [lookup]) => {
+        const answer = apply();
+        lookup.rows = lookup.rows.filter(([key]) => !String(key).startsWith("question:"));
+        return answer;
+      };
+      await startOwnOnDev(server([makeNote({ kind: "question", id: "ShopType" }, "Their note.")], { onWrite: loses }));
+      writeNote("Why.");
+      fireEvent.click(confirm());
+      const download = await editor().findByRole("button", { name: "Download all notes" });
+      signOut();
+      expect(screen.getByRole("alertdialog").textContent).toMatch(/^You have .*a file of notes that you did not download\. Sign out\?/);
+      fireEvent.click(screen.getByRole("button", { name: "Stay here" }));
+      expect(signedOut()).toBe(false);
+      fireEvent.click(download);
+      signOut();
+      expect(screen.queryByRole("alertdialog")?.textContent ?? "").not.toMatch(/file of notes/);
+    });
+
+    it("asks during a write, and the question goes when the write ends", async () => {
+      const save = deferred<void>();
+      await startOwnOnDev(server([], { hold: (path, method) => (path === "/questionsets/scheme/55/" && method === "POST" ? save.promise : undefined) }));
+      await proposeRoofType();
+      confirmEdit();
+      signOut();
+      expect(screen.getByRole("alertdialog", { name: "You have a write that runs now. Sign out?" })).toBeTruthy();
+      await act(async () => save.resolve());
+      await screen.findByRole("list", { name: "Results" });
+      await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+      expect(signedOut()).toBe(false);
+      signOut();
       expect(signedOut()).toBe(true);
     });
 

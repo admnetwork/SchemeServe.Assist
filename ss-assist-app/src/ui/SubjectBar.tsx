@@ -3,15 +3,18 @@ import type { FetchLike } from "../client/auth";
 import type { QuestionSetVersion } from "../client/schemes";
 import type { Session } from "../client/session";
 import { FindScheme, type SchemeChoice } from "./FindScheme";
+import { JobIcon } from "./icons";
 import { SchemeChip } from "./SchemeChip";
 
 // The reason that Start is off.
-const START_BUSY = "Assist is busy. Start is off until the run ends.";
+export const START_BUSY = "Assist is busy. Start is off until the run ends.";
 const USAGE_BUSY = "Assist is busy. Usage is off until the run ends.";
 const PERSONAL_BUSY = "Assist is busy. Sanitise data is off until the run ends.";
 const FIND_BUSY = "Assist is busy. Open or find is off until the run ends.";
 
 export type SubjectBarProps = {
+  // The kind of the open view. The bar marks its button.
+  current?: string;
   session: Session;
   fetch: FetchLike;
   // The open scheme and its version, if any.
@@ -75,7 +78,7 @@ export type SubjectBarProps = {
 };
 
 export function SubjectBar(props: SubjectBarProps) {
-  const { session, fetch, subject, subjectFailed, openCase, onShowCase, showCaseOff = false, onOpen, onVersion, versionsOff, onCompare, compareOff = false, onSubmission, onExport, onSynthetic, onSpecification, onTables, onLoadEndorsements, loadEndorsementsOff = false, onImport, importOff = false, onStart, startOff = false, findOff = false, onUsage, usageOff = false, onPersonal, personalOff = false, onSessionEnded } =
+  const { session, fetch, current, subject, subjectFailed, openCase, onShowCase, showCaseOff = false, onOpen, onVersion, versionsOff, onCompare, compareOff = false, onSubmission, onExport, onSynthetic, onSpecification, onTables, onLoadEndorsements, loadEndorsementsOff = false, onImport, importOff = false, onStart, startOff = false, findOff = false, onUsage, usageOff = false, onPersonal, personalOff = false, onSessionEnded } =
     props;
   const [ownFinding, setOwnFinding] = useState(false);
   const controlled = props.finding !== undefined && props.onFinding !== undefined;
@@ -102,6 +105,7 @@ export function SubjectBar(props: SubjectBarProps) {
             title={startOff ? START_BUSY : undefined}
             onClick={onStart}
           >
+            <JobIcon name="start" />
             Start
           </button>
         )}
@@ -111,42 +115,50 @@ export function SubjectBar(props: SubjectBarProps) {
           <span className="subject-bar__empty">No subject yet</span>
         )}
         {subject && onCompare && (
-          <button type="button" className="small-button" disabled={compareOff} aria-disabled={compareOff} onClick={onCompare}>
+          <button type="button" className="small-button" aria-current={current === "compare" ? "true" : undefined} disabled={compareOff} aria-disabled={compareOff} onClick={onCompare}>
+            <JobIcon name="compare" />
             Compare versions
           </button>
         )}
         {subject && onSubmission && (
-          <button type="button" className="small-button" disabled={compareOff} aria-disabled={compareOff} onClick={onSubmission}>
+          <button type="button" className="small-button" aria-current={current === "ingest" ? "true" : undefined} disabled={compareOff} aria-disabled={compareOff} onClick={onSubmission}>
+            <JobIcon name="page" />
             Add a submission
           </button>
         )}
         {subject && onExport && (
-          <button type="button" className="small-button" disabled={compareOff} aria-disabled={compareOff} onClick={onExport}>
+          <button type="button" className="small-button" aria-current={current === "export" ? "true" : undefined} disabled={compareOff} aria-disabled={compareOff} onClick={onExport}>
+            <JobIcon name="up" />
             Export
           </button>
         )}
         {subject && onSynthetic && (
-          <button type="button" className="small-button" disabled={compareOff} aria-disabled={compareOff} onClick={onSynthetic}>
+          <button type="button" className="small-button" aria-current={current === "synthetic" ? "true" : undefined} disabled={compareOff} aria-disabled={compareOff} onClick={onSynthetic}>
+            <JobIcon name="answers" />
             Make answer sets
           </button>
         )}
         {subject && onSpecification && (
-          <button type="button" className="small-button" disabled={compareOff} aria-disabled={compareOff} onClick={onSpecification}>
+          <button type="button" className="small-button" aria-current={current === "specification" ? "true" : undefined} disabled={compareOff} aria-disabled={compareOff} onClick={onSpecification}>
+            <JobIcon name="words" />
             Product specification
           </button>
         )}
         {subject && onTables && (
-          <button type="button" className="small-button" disabled={compareOff} aria-disabled={compareOff} onClick={onTables}>
+          <button type="button" className="small-button" aria-current={current === "tables" ? "true" : undefined} disabled={compareOff} aria-disabled={compareOff} onClick={onTables}>
+            <JobIcon name="table" />
             Export tables
           </button>
         )}
         {subject && onLoadEndorsements && (
-          <button type="button" className="small-button" disabled={loadEndorsementsOff} aria-disabled={loadEndorsementsOff} onClick={onLoadEndorsements}>
+          <button type="button" className="small-button" aria-current={current === "endorsement-load" ? "true" : undefined} disabled={loadEndorsementsOff} aria-disabled={loadEndorsementsOff} onClick={onLoadEndorsements}>
+            <JobIcon name="shield" />
             Load endorsements
           </button>
         )}
         {!subject && onImport && (
-          <button type="button" className="small-button" disabled={importOff} aria-disabled={importOff} onClick={onImport}>
+          <button type="button" className="small-button" aria-current={current === "import" ? "true" : undefined} disabled={importOff} aria-disabled={importOff} onClick={onImport}>
+            <JobIcon name="down" />
             Import a bundle
           </button>
         )}
@@ -184,12 +196,14 @@ export function SubjectBar(props: SubjectBarProps) {
           Open or find
         </button>
         {onPersonal && (
-          <button type="button" className="small-button" disabled={personalOff} aria-disabled={personalOff} title={personalOff ? PERSONAL_BUSY : undefined} onClick={onPersonal}>
+          <button type="button" className="small-button" aria-current={current === "personal" ? "true" : undefined} disabled={personalOff} aria-disabled={personalOff} title={personalOff ? PERSONAL_BUSY : undefined} onClick={onPersonal}>
+            <JobIcon name="person" />
             Sanitise data
           </button>
         )}
         {onUsage && (
-          <button type="button" className="small-button" disabled={usageOff} aria-disabled={usageOff} title={usageOff ? USAGE_BUSY : undefined} onClick={onUsage}>
+          <button type="button" className="small-button" aria-current={current === "usage" ? "true" : undefined} disabled={usageOff} aria-disabled={usageOff} title={usageOff ? USAGE_BUSY : undefined} onClick={onUsage}>
+            <JobIcon name="chart" />
             Usage
           </button>
         )}

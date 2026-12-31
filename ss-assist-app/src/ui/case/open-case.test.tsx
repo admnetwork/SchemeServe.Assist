@@ -494,6 +494,49 @@ describe("open a case by its case id", () => {
     expect(api.calls.some((call) => call.url === `${DEV}/questionsets/scheme/${OTHER_SCHEME_ID}/published`)).toBe(true);
   });
 
+  it("puts the case that was open back when the person stays", async () => {
+    let schemeId = SCHEME_ID;
+    await start(routes({ [`${DEV}${CASE_PATH}`]: () => json(200, caseRecord({ schemeId })) }));
+    await openScheme();
+    fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));
+    fireEvent.click(screen.getByRole("button", { name: "Paste text" }));
+    fireEvent.change(proposalPanel().getByRole("textbox"), { target: { value: "Synthetic words" } });
+    fireEvent.click(screen.getByRole("button", { name: "Use this text" }));
+    await proposalPanel().findByRole("button", { name: "Remove the submission" });
+    openCase(String(CASE_ID));
+    await caseOpen();
+    schemeId = OTHER_SCHEME_ID;
+    openCase(String(CASE_ID));
+    fireEvent.click(await screen.findByRole("button", { name: "Stay here" }));
+    expect(await caseOpen()).toBeTruthy();
+    expect(within(screen.getByRole("group", { name: "Open case" })).getByText(String(CASE_ID))).toBeTruthy();
+    expect(within(screen.getByRole("group", { name: "Open scheme" })).getByText(SCHEME_NAME)).toBeTruthy();
+    expect(proposalPanel().getAllByRole("heading").includes(document.activeElement as HTMLElement)).toBe(true);
+  });
+
+  // Slice 19 Task 24. Only the read of the case shows its scheme, so the question comes after that read.
+  it("asks before a case on another scheme drops a submission", async () => {
+    await start(routes({ [`${DEV}${CASE_PATH}`]: () => json(200, caseRecord({ schemeId: OTHER_SCHEME_ID })) }));
+    await openScheme();
+    fireEvent.click(screen.getByRole("button", { name: "Add a submission" }));
+    fireEvent.click(screen.getByRole("button", { name: "Paste text" }));
+    fireEvent.change(proposalPanel().getByRole("textbox"), { target: { value: "Synthetic words" } });
+    fireEvent.click(screen.getByRole("button", { name: "Use this text" }));
+    await proposalPanel().findByRole("button", { name: "Remove the submission" });
+    openCase(String(CASE_ID));
+    const stay = await screen.findByRole("button", { name: "Stay here" });
+    expect(screen.getByRole("alertdialog", { name: "You have a submission. Leave it?" })).toBeTruthy();
+    fireEvent.click(stay);
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Open case" })).toBeNull());
+    expect(within(screen.getByRole("group", { name: "Open scheme" })).getByText(SCHEME_NAME)).toBeTruthy();
+    await waitFor(() => expect(proposalPanel().getByRole("button", { name: "Open case" })).toBeTruthy());
+    expect(proposalPanel().getAllByRole("heading").includes(document.activeElement as HTMLElement)).toBe(true);
+    openCase(String(CASE_ID));
+    fireEvent.click(await screen.findByRole("button", { name: "Yes, leave it" }));
+    await waitFor(() => expect(within(screen.getByRole("group", { name: "Open scheme" })).getByText(OTHER_SCHEME_NAME)).toBeTruthy());
+    expect(within(screen.getByRole("group", { name: "Open case" })).getByText(String(CASE_ID))).toBeTruthy();
+  });
+
   it("opens the scheme of the case when no scheme is open", async () => {
     await start();
     openCase(String(CASE_ID));
@@ -1127,7 +1170,7 @@ describe("the case on live", () => {
     const strip = within(proposalPanel().getByRole("list", { name: "The loop" }));
     expect(strip.getByText("not available on live")).toBeTruthy();
     expect(strip.queryByText("nothing to apply")).toBeNull();
-    expect(proposalPanel().getByText("Live is read only. The case can be read here. Its status cannot be changed from Assist.")).toBeTruthy();
+    expect(proposalPanel().getByText("Live is read only.").parentElement?.textContent).toBe("Live is read only. The case can be read here. Its status cannot be changed from Assist.");
     expect(proposalPanel().getByText("No status control on live. Open this case on an environment that can be written to.")).toBeTruthy();
     expect(proposalPanel().getByRole("button", { name: "Test the rules on this case" })).toBeTruthy();
     const log = within(screen.getByRole("log"));

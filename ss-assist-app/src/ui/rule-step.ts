@@ -8,7 +8,7 @@ import type { ReadBackRow } from "../domain/proposal";
 import { parseRules } from "../domain/rules/parse";
 import type { Rule } from "../domain/rules/types";
 import { stopWrite } from "./step-records";
-import type { StepOutcome } from "./useConfirm";
+import type { StepOutcome } from "../jobs/useConfirm";
 
 // The rules step of a scheme edit, slice 15 Task 6. Plan: docs/specs/doing/slice-15-system-id-change-plan.md, Task 6.
 // The step runner in useConfirm calls it after Confirm, after the set save.

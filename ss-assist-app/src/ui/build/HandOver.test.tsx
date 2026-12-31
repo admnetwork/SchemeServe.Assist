@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { unzipSync } from "fflate";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { viewFile } from "../../../test/file-viewer";
 import { referenceSet } from "../../../test/acturis-reference";
 import { makeUnits, type UnitFields } from "../../../test/acturis-units";
 import { NO_CALLS } from "../../../test/build-hand-over";
@@ -119,6 +121,12 @@ describe("the import and the download", () => {
     const read = await readBundleFiles([loadedFile("built.zip", saved[0].bytes)]);
     if (!read.ok) throw new Error(read.refusal);
     expect((await checkBundle(read.files)).manifest).toEqual(imported[0].manifest);
+    // Slice 19 Task 25: the viewer shows the summary.md of the zip, and gives no file.
+    expect(await viewFile("View summary")).toEqual({ name: "summary.md", text: new TextDecoder().decode(unzipSync(saved[0].bytes)["summary.md"]) });
+    expect(saved).toHaveLength(1);
+    // The line about the download stays.
+    await waitFor(() => expect(screen.queryByText(STEP_TEXT.working)).toBeNull());
+    expect(screen.getByText(STEP_TEXT.downloaded(saved[0].name))).toBeTruthy();
     expect(localStorage).toHaveLength(0);
     expect(sessionStorage).toHaveLength(0);
   });

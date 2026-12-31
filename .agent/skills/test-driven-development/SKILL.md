@@ -99,7 +99,8 @@ Bug report arrives
   Test PASSES (proving the fix works)
        │
        ▼
-  Run full test suite with run-heavy.sh (no regressions)
+  Main session: run full test suite with run-heavy.sh (no regressions)
+  Sub-agent: run the tests of the changed files, by name
 ```
 
 **Example:**
@@ -374,7 +375,8 @@ For detailed testing patterns, examples, and anti-patterns, see `docs/testing-pa
 After completing any implementation:
 
 - [ ] Every new behavior has a corresponding test
-- [ ] All tests pass: `.agent/tools/run-heavy.sh -- <test-command>` (see `CLAUDE.md` → Common Commands)
+- [ ] The tests of the changed files pass, by name
+- [ ] All tests pass: `.agent/tools/run-heavy.sh -- <test-command>` (see `CLAUDE.md` → Common Commands). Only the main session does this, once, after the finished tasks are joined. A sub-agent reports the full suite as not run
 - [ ] Bug fixes include a reproduction test that failed before the fix
 - [ ] Test names describe the behavior being verified
 - [ ] No tests were skipped or disabled

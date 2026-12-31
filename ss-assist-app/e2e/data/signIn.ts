@@ -10,6 +10,7 @@ export const signInData = {
   password: "synthetic-password",
   accountId: 7,
   displayName: "Synthetic Tester",
+  accountName: "Synthetic Underwriting",
 } as const;
 
 // The token answer of Core (src/client/auth.ts, requestToken). The claims match the account id of the sign-in.
@@ -31,9 +32,15 @@ function userMock(): MockFile {
   return { openapi: { api: "UsersApi", method: "GET", route: "/users/self", tag: "Users" }, data: { firstname, surname, username: signInData.username } };
 }
 
+// The account of the top bar. Core: SchemeServe.AgentsApi/Controllers/AgentsController.cs:57 (GET {id}).
+function accountMock(): MockFile {
+  return { openapi: { api: "AgentsApi", method: "GET", route: `/agents/${signInData.accountId}`, tag: "Agents" }, data: { agentId: signInData.accountId, name: signInData.accountName } };
+}
+
 export function signInMocks(): NamedMock[] {
   return [
     { name: "sign-in: POST /auth/token", file: tokenMock() },
     { name: "sign-in: GET /users/self", file: userMock() },
+    { name: "sign-in: GET /agents/{id}", file: accountMock() },
   ];
 }

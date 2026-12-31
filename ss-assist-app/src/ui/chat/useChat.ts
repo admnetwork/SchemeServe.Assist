@@ -24,7 +24,7 @@ import type { JobOutcome } from "../../domain/usage/event";
 import type { JobContext } from "../../domain/usage/job-context";
 import type { FromChat, Loop } from "../useLoop";
 import { localToday } from "../case/useCaseRequest";
-import { useJobs } from "../usage/useJobs";
+import { useJobs } from "../../jobs/usage/useJobs";
 import { chatPorts, newReadStore, type ReadStore } from "./chat-ports";
 import { createReply, type ChatReply } from "./chat-reply";
 import type { DataChoice } from "./chat-settings";

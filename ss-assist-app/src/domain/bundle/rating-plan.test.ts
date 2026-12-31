@@ -473,6 +473,17 @@ describe("planRatings: the route of each rating", () => {
     expect(ratingRouteCounts(plan)).toEqual({ post: 0, files: 0, notMoved: 1, blocked: 0, pending: 1 });
   });
 
+  // Slice 19 Task 9, review O1: the plan of a pending rating keeps no body, so a flag says that SchemeServe refuses its post.
+  it("flags a pending rating with an empty name or value, and not an empty value of a range", () => {
+    const refused = (conditions: Json[], actions: Json[]) => {
+      const [planned] = planRatings(input([withItems(1, 9501, "First Premium", conditions, actions)], { targetNames: undefined }));
+      return planned.mapping.state === "pending" && [planned.mapping.isRefused === true, planned.mapping.warnings?.length];
+    };
+    expect(refused([years], [emptyValue])).toEqual([true, 1]);
+    expect(refused([years], [{ ...emptyValue, name: " ", value: "1" }])).toEqual([true, 1]);
+    expect(refused([{ ...ranged, value: "" }], [])).toEqual([false, 1]);
+  });
+
   it("gives an answer text that SchemeServe stores as a range to a pending rating", () => {
     const metres = { ...years, value: "1 - 2 metres", rangeMin: 1, rangeMax: 0 };
     const [planned] = planRatings(input([withItems(1, 9501, "Renewal", [metres], [])], { targetNames: undefined }));

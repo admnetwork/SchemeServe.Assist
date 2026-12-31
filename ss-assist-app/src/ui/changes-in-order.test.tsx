@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { leaveWork } from "../../test/leave-work";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchCall, type FetchHandler } from "../../test/fake-fetch";
 import { lockUrls, lockRoutes } from "../../test/edit-lock-double";
@@ -408,6 +409,7 @@ describe("changes in order", () => {
     request();
     await proposal(2);
     fireEvent.click(within(screen.getByRole("group", { name: "Open scheme" })).getByRole("button", { name: "Published" }));
+    leaveWork();
     await proposalPanel().findByRole("heading", { name: `Proposal 3: Open ${SCHEME_NAME}` });
     expect(await messages().findByText(TEXT.otherOpen)).toBeTruthy();
     expect(posts(api)).toEqual([]);

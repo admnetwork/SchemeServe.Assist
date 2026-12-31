@@ -7,6 +7,7 @@
     "build": "npm run typecheck && vite build",
     "test": "vitest run",
     "test:changed": "node scripts/test-changed.mjs",
+    "designs": "node scripts/designs.mjs",
     "gate": "bash scripts/gate.sh",
     "typecheck": "tsc --noEmit && (test ! -d e2e || tsc --noEmit -p e2e)",
     "build:dev": "npm run build && wrangler deploy --env dev --dry-run --outdir .wrangler/ci-dev && wrangler deploy -c wrangler.api.toml --env dev --dry-run --outdir .wrangler/ci-dev-api",

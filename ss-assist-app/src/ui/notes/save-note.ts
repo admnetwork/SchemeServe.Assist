@@ -8,7 +8,7 @@ import { foldKey, itemKey, type Note } from "../../domain/notes/note";
 import { differenceTexts, notesCsv, notesFileName, sameRows, tableDifferences, type TableDifference } from "../../domain/notes/read-back";
 import { noteIssueText, notesLookupName, notesTable, readNotes, sameNotes, type NotesTable } from "../../domain/notes/table";
 import type { NotesRead } from "../../domain/scheme-doc/types";
-import { failureText, type StepFailureKind } from "../step-failure";
+import { failureText, type StepFailureKind } from "../../jobs/step-failure";
 
 // The read and the save of the notes of a scheme (slice 13 Task 27). Spec:
 // docs/specs/doing/slice-13-chat-and-generation.md, "How a note is saved". The note editor calls saveNote after its own
@@ -53,7 +53,7 @@ export const SAVE_NOTE_TEXT = {
     `SchemeServe has ${others.length + 1} data lookups with the name "${name}". Assist uses the one with the lowest id, ${used}. It does not use ${others.join(", ")}.`,
 } as const;
 
-// The whole table that the save wanted, as a file for the person. downloadFile in bundle/download.ts takes the three.
+// The whole table that the save wanted, as a file for the person. downloadFile in src/jobs/download.ts takes the three.
 export type NotesFile = { name: string; bytes: Uint8Array; type: string };
 
 // The most differences that a message names. The message gives the count of the others, and differences has them all.

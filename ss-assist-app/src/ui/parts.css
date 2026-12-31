@@ -7,17 +7,40 @@
   max-width: 920px;
 }
 
+/* A second section of one panel, such as the endorsement export below the bundle export. */
+.proposal + .proposal {
+  margin-top: 22px;
+}
+
 .proposal__header {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 10px;
+  gap: 8px;
 }
 
 .proposal__title {
   margin: 0;
   font: 700 16px/1.3 var(--font-sans);
   color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+/* In the band, the "This session" strip stands at the right of the title, as in artboard E12. */
+.panel-band .proposal__header {
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.panel-band .proposal__title {
+  flex: 1 1 auto;
+}
+
+.panel-band .loop-strip {
+  order: 1;
+  flex-basis: 100%;
+  box-sizing: border-box;
 }
 
 /* "This session" strip */
@@ -36,7 +59,7 @@
 .session-chip {
   padding: 2px 8px;
   border: 1px solid var(--border);
-  border-radius: 5px;
+  border-radius: 999px;
   background: var(--surface);
   font-size: 12px;
   color: var(--text);
@@ -81,18 +104,18 @@ button.session-chip:focus-visible {
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 14px;
+  gap: 4px 8px;
   margin: 0;
   padding: 5px 10px;
   list-style: none;
   border: 1px solid var(--border);
   border-radius: 5px;
-  background: var(--surface);
+  background: var(--subtle);
 }
 
 .loop-strip__stage {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 5px;
   white-space: nowrap;
   font-size: 12px;
@@ -107,8 +130,29 @@ button.session-chip:focus-visible {
   color: var(--muted);
 }
 
+.loop-strip .icon {
+  color: var(--muted);
+}
+
+.loop-strip__stage--busy > .loop-strip__icon {
+  color: var(--accent-ink);
+}
+
+.loop-strip__stage--blocked > .loop-strip__icon,
+.loop-strip__stage--blocked > .loop-strip__status,
+.loop-strip__stage--stopped > .loop-strip__icon,
+.loop-strip__stage--stopped > .loop-strip__status {
+  color: var(--state-danger);
+}
+
+/* The arrow to the next stage. */
+.loop-strip__stage > .chevron {
+  margin-left: 3px;
+}
+
+.loop-strip__stage--done > .loop-strip__icon,
 .loop-strip__stage--done .loop-strip__status {
-  color: var(--success);
+  color: var(--state-success);
 }
 
 .loop-strip__stage[aria-current="step"] .loop-strip__name {
@@ -585,9 +629,6 @@ button.session-chip:focus-visible {
 }
 
 .step-result__state {
-  padding: 0 6px;
-  border-radius: 5px;
-  font-size: 12px;
   background: var(--warning-surface);
   color: var(--warning-text);
 }
@@ -640,6 +681,8 @@ button.session-chip:focus-visible {
 .confirm-box__row .primary-button,
 .confirm-button--blocked {
   margin-left: auto;
+  padding: 9px 18px;
+  font-weight: 700;
 }
 
 /* A blocked button has neutral colours, so that it does not look active. */
@@ -732,31 +775,186 @@ button.session-chip:focus-visible {
   margin-left: 0;
 }
 
-/* Banner */
+/* A message: a border in the colour of its state, a quiet box, and the icon of the state (artboards E02 and E03). The icon is
+   a shape in CSS, so each message of the app has it. */
 .banner {
-  padding: 10px 14px;
+  position: relative;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 8px 12px 8px 35px;
+  border: 1px solid var(--border);
   border-radius: 5px;
+  background: var(--subtle);
+  font-size: 12px;
+  color: var(--text);
+}
+
+.banner__title {
   font-size: 13px;
+  font-weight: 700;
+  color: var(--text-strong);
 }
 
-.banner--read-only {
-  background: var(--info-surface);
-  color: var(--info-text);
+.banner::before,
+.error::before {
+  content: "";
+  position: absolute;
+  top: 10px;
+  left: 12px;
+  width: 15px;
+  height: 15px;
+  background: currentColor;
 }
 
+.banner--stop::before,
+.error::before {
+  background: var(--state-danger);
+  clip-path: polygon(20% 12%, 50% 42%, 80% 12%, 88% 20%, 58% 50%, 88% 80%, 80% 88%, 50% 58%, 20% 88%, 12% 80%, 42% 50%, 12% 20%);
+}
+
+.banner--unknown-outcome::before {
+  background: var(--state-warning);
+  clip-path: path(evenodd, "M7.5 1a6.5 6.5 0 110 13 6.5 6.5 0 010-13zM7.5 2.2a5.3 5.3 0 100 10.600 5.3 5.3 0 000-10.600zM6.900 4h1.200v3.200l2.200 1.500-.7 1-2.700-1.800z");
+}
+
+.banner--read-only::before {
+  background: var(--state-danger);
+  clip-path: path(evenodd, "M3 6.500h1V5a3.500 3.500 0 017 0v1.500h1V14H3zM5.200 6.500h4.600V5a2.300 2.300 0 00-4.600 0zM4.200 7.700v5.100h6.600V7.700z");
+}
+
+.banner--all-done::before {
+  background: var(--state-success);
+  clip-path: polygon(14% 50%, 38% 74%, 86% 25%, 93% 33%, 38% 89%, 7% 58%);
+}
+
+.banner--read-only,
 .banner--stop {
-  background: var(--danger-surface);
-  color: var(--danger-text);
+  border-color: var(--state-danger);
 }
 
 .banner--unknown-outcome {
-  background: var(--warning-surface);
-  color: var(--warning-text);
+  border-color: var(--state-warning);
 }
 
 .banner--all-done {
-  background: var(--success-surface);
-  color: var(--success-text);
+  border-color: var(--state-success);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+@media (forced-colors: active) {
+  .banner::before,
+  .error::before {
+    forced-color-adjust: none;
+  }
+}
+
+/* A group of fields shows no box of its own, and a link has the accent colour. */
+:where(fieldset) {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+:where(a) {
+  color: var(--accent-ink);
+}
+
+/* The controls of a form, artboards E03 and E10: a check box and a radio button of 16px, and boxes of 32px. The rules have no
+   weight, so a class can change them. The tick is a shape in CSS, because the CSP allows no image in a style. */
+:where(input[type="checkbox"], input[type="radio"]) {
+  appearance: none;
+  position: relative;
+  box-sizing: border-box;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1px solid var(--check-off);
+  border-radius: 3px;
+  background: var(--surface-input);
+  vertical-align: -3px;
+  cursor: pointer;
+}
+
+:where(input[type="radio"]) {
+  border-radius: 50%;
+}
+
+:where(input[type="checkbox"], input[type="radio"]):checked {
+  border-color: var(--check);
+}
+
+:where(input[type="checkbox"]):checked {
+  background: var(--check);
+}
+
+:where(input[type="checkbox"], input[type="radio"]):checked::before {
+  content: "";
+  position: absolute;
+}
+
+:where(input[type="checkbox"]):checked::before {
+  inset: 1px;
+  background: #ffffff;
+  clip-path: polygon(12% 50%, 40% 76%, 90% 26%, 78% 14%, 40% 52%, 24% 37%);
+}
+
+:where(input[type="radio"]):checked::before {
+  inset: 3px;
+  border-radius: 50%;
+  background: var(--check);
+}
+
+:where(input[type="checkbox"], input[type="radio"]):disabled {
+  border-color: var(--blocked-border);
+  background: var(--blocked-surface);
+  cursor: default;
+}
+
+:where(input[type="checkbox"]):checked:disabled {
+  background: var(--blocked-border);
+}
+
+:where(input[type="radio"]):checked:disabled::before {
+  background: var(--blocked-border);
+}
+
+:where(input:not([type]), input[type="text"], input[type="search"], input[type="number"], input[type="date"], input[type="email"], input[type="password"], select) {
+  box-sizing: border-box;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background-color: var(--surface-input);
+  color: var(--text-strong);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+/* The chevron of a select is two gradients. A class on a select sets background-color, not background, and keeps the 26px at
+   the right. */
+:where(select) {
+  appearance: none;
+  max-width: 100%;
+  padding-right: 26px;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(-45deg, transparent 50%, var(--muted) 50%);
+  background-position: right 14px center, right 10px center;
+  background-size: 4px 4px;
+  background-repeat: no-repeat;
+}
+
+@media (forced-colors: active) {
+  :where(input[type="checkbox"], input[type="radio"], select) {
+    appearance: auto;
+  }
+
+  /* The browser draws its own mark. The shape would cover it. */
+  :where(input[type="checkbox"], input[type="radio"]):checked::before {
+    display: none;
+  }
 }
 
 /* Source row, in part 1 */
@@ -764,11 +962,97 @@ button.session-chip:focus-visible {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 6px;
+  gap: 3px;
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: 5px;
   background: var(--surface);
+}
+
+/* The head of a source. The press area of its control covers it. A path in debug stays above, so a person can copy it. */
+.source-row__line {
+  position: relative;
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: -10px -12px;
+  padding: 10px 12px;
+}
+
+.source-row__line:not(:last-child) {
+  margin-bottom: 0;
+}
+
+.source-row__line > .source-row__meta {
+  padding-left: 24px;
+}
+
+.source-row__line--press > .source-row__meta {
+  padding-left: 46px;
+}
+
+.source-row__press {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.source-row__press::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 5px;
+}
+
+.source-row__press:focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.source-row__press:focus-visible::after {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+.source-row__line--press:hover {
+  background: var(--subtle);
+}
+
+.source-row__icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--accent-ink);
+}
+
+.source-row__line .source-row__id {
+  font-size: 12px;
+  color: var(--text-strong);
+}
+
+.source-row__count {
+  font-size: 12px;
+  color: var(--text);
+}
+
+/* Above the press area of the row, so a mouse can select the text. */
+.source-row__line--press > .source-row__meta > *,
+.source-row__path {
+  position: relative;
+  z-index: 1;
+}
+
+.source-row__line .source-row__name {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* Task 9ae: one collapsed row for the sources of one kind, such as the data lookups. Open, it lists the cards. */
@@ -792,17 +1076,22 @@ button.session-chip:focus-visible {
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+  font-size: 11px;
 }
 
 .source-row__name {
   font-weight: 700;
   color: var(--text-strong);
+  font-size: 13px;
 }
 
 .source-row__read-only {
   font-size: 11px;
   font-weight: 700;
-  color: var(--danger-text);
+  color: var(--state-danger);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
 }
 
 .source-row__meta {
@@ -952,7 +1241,7 @@ button.session-chip:focus-visible {
 
 .scheme-source__icon {
   margin-top: 1px;
-  color: var(--accent);
+  color: var(--accent-ink);
 }
 
 .scheme-source__summary {
@@ -1239,7 +1528,38 @@ button.session-chip:focus-visible {
 }
 
 .source-row--not-read {
+  flex-direction: row;
+  gap: 8px;
   border-style: dashed;
+  background: transparent;
+}
+
+.not-read__icon {
+  display: inline-flex;
+  padding-top: 1px;
+  color: var(--state-warning);
+}
+
+.not-read__text {
+  min-width: 0;
+}
+
+.not-read__title {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.not-read__list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 3px 0 0;
+  padding-left: 16px;
+  font-size: 12px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+  list-style: disc;
 }
 
 .source-row__not-read {
@@ -1358,10 +1678,6 @@ button.session-chip:focus-visible {
 
 /* A plain state label: included, left out, not included, or the result of the step. */
 .state-label {
-  padding: 1px 8px;
-  border-radius: 5px;
-  font-size: 12px;
-  font-weight: 500;
   color: var(--text-strong);
 }
 
@@ -1396,9 +1712,6 @@ button.session-chip:focus-visible {
 /* The check result of a step, as the "Validation passed" badge of A02. */
 .check-pill {
   align-self: flex-start;
-  padding: 1px 8px;
-  border-radius: 999px;
-  font-size: 12px;
 }
 
 .check-pill--passed {
@@ -1409,6 +1722,34 @@ button.session-chip:focus-visible {
 .check-pill--failed {
   background: var(--danger-surface);
   color: var(--danger-text);
+}
+
+/* Each pill has one shape: round, with a dot in the colour of its text (artboards B02 and E10). */
+.state-label,
+.check-pill,
+.step-result__state,
+.mapping-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.state-label::before,
+.check-pill::before,
+.step-result__state::before,
+.mapping-pill::before {
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
 }
 
 /* The changes of step 1, grouped by page. */
@@ -1640,6 +1981,21 @@ button.session-chip:focus-visible {
   color: var(--text);
 }
 
+.compare__lead {
+  font-size: 12px;
+}
+
+.compare__note {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* A column has its own gap, so its lines have no margin. */
+:where(.proposal, .export-card, .export-card__field, .export-card__body, .export-fold__body, .proposal__header, .export-row) > .compare__lead,
+:where(.proposal, .export-card, .export-card__field, .export-card__body, .export-fold__body, .proposal__header, .export-row) > .compare__note {
+  margin: 0;
+}
+
 .compare__status:empty {
   display: none;
 }
@@ -1668,10 +2024,11 @@ button.session-chip:focus-visible {
 }
 
 .compare__status--failed {
-  padding: 8px 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--state-danger);
   border-radius: 5px;
-  background: var(--danger-surface);
-  color: var(--danger-text);
+  background: var(--subtle);
+  color: var(--text-strong);
 }
 
 /* The working line of a running model job (WorkingLine.tsx). The glyph moves in the accent colour, and a band of

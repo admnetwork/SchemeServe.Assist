@@ -4,8 +4,10 @@ import { MODEL_KINDS, type ModelKind, type PersonalValue } from "../../domain/pr
 import { findKeptWords, findLeftovers, type Leftover, type Why } from "../../domain/privacy/leftovers";
 import { cleanCopy, decide, isReplaced, piecesOf, readSource, reviewValues, type Choice, type CleanCopy, type Decided, type ReviewValue, type SourceText } from "../../domain/privacy/replace";
 import { DOCX_MIME } from "../../domain/office/docx";
-import { downloadFile } from "../bundle/download";
+import { bytesOf, markdownDocument, type FileDocument } from "../../domain/office/file-document";
+import { downloadFile } from "../../jobs/download";
 import { CLEAN_TEXT } from "../ingest/clean-rule";
+import { ViewButton } from "../parts/FileViewer";
 import { plural } from "../text";
 import "./clean-copy.css";
 import type { AddRefusal, CleanCopyState } from "./useCleanCopy";
@@ -76,11 +78,12 @@ export function CleanCopyReview({ document, found, review, open, onUse }: Props)
   const isSigned = review.isSigned(copy.text);
   // The only copy that a button gives to anyone. isSigned is false while a part has no answer (useCleanCopy.ts).
   const usable = isReady && isSigned ? { copy, file } : null;
+  const markdown = (date: Date): FileDocument | undefined => (usable === null ? undefined : markdownDocument(cleanFileName(date, "md"), usable.copy.text, "clean-copy"));
   const save = (extension: "md" | "docx") => {
-    if (usable === null) return;
     const date = new Date();
-    const name = cleanFileName(date, extension);
-    review.keepDownload(extension === "md" ? downloadFile(name, new TextEncoder().encode(usable.copy.text), "text/markdown") : downloadFile(name, cleanDocx(usable.file, date), DOCX_MIME));
+    const made = markdown(date);
+    if (usable === null || made === undefined) return;
+    review.keepDownload(extension === "md" ? downloadFile(made.name, bytesOf(made), made.type) : downloadFile(cleanFileName(date, extension), cleanDocx(usable.file, date), DOCX_MIME));
   };
   return (
     <section aria-labelledby={`${id}-title`}>
@@ -119,6 +122,7 @@ export function CleanCopyReview({ document, found, review, open, onUse }: Props)
         <button type="button" className="small-button" disabled={usable === null} onClick={() => save("md")}>
           Download Markdown
         </button>
+        <ViewButton label="View Markdown" file={() => markdown(new Date())} disabled={usable === null} />
         <button type="button" className="small-button" disabled={usable === null} onClick={() => save("docx")}>
           Download DOCX
         </button>

@@ -3,6 +3,8 @@ import { endorsementLabel } from "../../domain/bundle/endorsement-label";
 import { ENDORSEMENT_UPDATE_TEXT, type EndorsementMatch } from "../../domain/bundle/endorsement-update";
 import type { ImportEdits, ImportPlan } from "../../domain/bundle/import-plan";
 import type { EnvironmentName } from "../../domain/environments";
+import { withEndorsementUpdate } from "../../jobs/import/edits";
+import { ENDORSEMENT_RESULT_TEXT } from "../../jobs/import/words";
 
 // The held endorsements that map to an endorsement of the existing target scheme, slice 10 Task 9. Spec Part A,
 // "Endorsement update": the proposal shows each changed field, before from the target record and after from the bundle,
@@ -10,18 +12,13 @@ import type { EnvironmentName } from "../../domain/environments";
 // title, body, and type on the target. The values are scheme configuration. They show in the browser only.
 
 export const ENDORSEMENT_MATCHES_TEXT = {
+  ...ENDORSEMENT_RESULT_TEXT,
   heading: "Endorsements on the target scheme",
   note: "Each endorsement below is on the target scheme already, with the same identifier and insurer. The import uses it as it is. Tick Update to replace its title, body, and type with the bundle. Update never changes its identifier or insurer.",
-  asIs: "Used as it is.",
-  update: "Updated on Confirm.",
 } as const;
 
 function shown(value: string | null): string {
   return value === null ? "empty" : JSON.stringify(value);
-}
-
-function toggle(list: readonly string[], key: string, on: boolean): string[] {
-  return on ? [...list.filter((item) => item !== key), key] : list.filter((item) => item !== key);
 }
 
 function MatchRow({ match, edits, onEdit, environment }: { match: EndorsementMatch; edits: ImportEdits; onEdit: (edits: ImportEdits) => void; environment: EnvironmentName }) {
@@ -44,7 +41,7 @@ function MatchRow({ match, edits, onEdit, environment }: { match: EndorsementMat
             id={boxId}
             type="checkbox"
             checked={match.update}
-            onChange={(event) => onEdit({ ...edits, endorsementUpdates: toggle(edits.endorsementUpdates ?? [], match.key, event.target.checked) })}
+            onChange={(event) => onEdit(withEndorsementUpdate(edits, match.key, event.target.checked))}
           />
           <label htmlFor={boxId}>{`Update ${match.identifier} on ${environment}`}</label>
           <p className="compare__note">{match.update ? ENDORSEMENT_MATCHES_TEXT.update : ENDORSEMENT_MATCHES_TEXT.asIs}</p>
@@ -59,7 +56,7 @@ export function EndorsementMatches({ plan, edits, onEdit, environment }: { plan:
   if (matches.length === 0) return null;
   return (
     <>
-      <h3 className="export-card__label">{ENDORSEMENT_MATCHES_TEXT.heading}</h3>
+      <h4 className="export-card__label">{ENDORSEMENT_MATCHES_TEXT.heading}</h4>
       <p className="compare__note">{ENDORSEMENT_MATCHES_TEXT.note}</p>
       <ul className="mapping-list" aria-label={ENDORSEMENT_MATCHES_TEXT.heading}>
         {matches.map((match) => (

@@ -8,9 +8,9 @@ import { addEntry, emptyImportMap, type ImportMap } from "../../domain/bundle/im
 import { NO_EDITS, planUnitKey, type ImportPlan } from "../../domain/bundle/import-plan";
 import { mappingKey } from "../../domain/bundle/mapping";
 import type { StepResult, StepState } from "../../domain/proposal";
-import { proposalReply } from "./ImportPanel";
+import { proposalReply } from "../../jobs/import/words";
 import { ImportProposal } from "./ImportProposal";
-import { STEP_TEXT } from "./import-steps";
+import { STEP_TEXT } from "../../jobs/import/import-steps";
 
 // Slice 13 Task 4, review: Publish runs before the rules. When a published scheme does not have each rule, rating, or
 // endorsement of the import, the result says so at its top, on every environment. Synthetic data only.
@@ -59,7 +59,7 @@ function show(built: ImportPlan, { map, states = {}, messages = {}, missing = []
   };
   render(<ImportProposal plan={built} issues={[]} environment={environment} targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} run={run} />);
   const alert = screen.queryByRole("alert");
-  if (alert) expect(alert.previousElementSibling?.textContent).toBe("Result");
+  if (alert) expect(alert.previousElementSibling?.querySelector("h3")?.textContent).toBe("Result");
   return alert?.textContent ?? undefined;
 }
 

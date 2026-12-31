@@ -161,3 +161,19 @@ describe("readInline", () => {
     expect(start()).toBeLessThan(5_000);
   });
 });
+
+describe("the blocks of a file", () => {
+  it("gives a heading its level, in a file and in a reply", () => {
+    for (const isFile of [true, false]) expect(readBlocks("# a\n\n###### b", false, isFile)).toEqual([{ kind: "heading", level: 1, text: "a" }, { kind: "heading", level: 6, text: "b" }]);
+  });
+
+  it("reads a quote in a file only", () => {
+    const text = "Lead\n> **a**\n>\n> b\\\n> c\nlast";
+    expect(readBlocks(text, false, true)).toEqual([
+      { kind: "paragraph", text: "Lead" },
+      { kind: "quote", blocks: [{ kind: "paragraph", text: "**a**" }, { kind: "paragraph", text: "b\\\nc" }] },
+      { kind: "paragraph", text: "last" },
+    ]);
+    expect(kinds(text)).toEqual(["paragraph"]);
+  });
+});

@@ -18,6 +18,6 @@ For bug fixes (Prove-It pattern):
 2. Confirm the test fails
 3. Implement the fix
 4. Confirm the test passes
-5. Run the full test suite for regressions, through `run-heavy.sh`
+5. Run the full test suite for regressions, through `run-heavy.sh`. A sub-agent does not do this step. It runs the tests of the files that it changed, by name
 
 For browser-related issues, follow the "Browser Testing with DevTools" section of the test-driven-development skill to verify at runtime.

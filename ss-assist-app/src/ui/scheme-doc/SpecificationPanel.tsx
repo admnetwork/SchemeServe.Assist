@@ -8,18 +8,21 @@ import { BUILD_TEXT, buildVersion } from "../../domain/scheme-doc/build-layout";
 import { countText, INTERNAL_TEXT, itemPlace, LAYER_TEXT, sectionTitle, VERSION_TEXT, type NotePlace, type Specification, type SpecEntry, type SpecSection } from "../../domain/scheme-doc/document";
 import type { SummaryItem } from "../../domain/scheme-doc/summary";
 import { EnvTag } from "../EnvTag";
+import { focusTitle, PanelHeader } from "../parts/PanelHeader";
+import { ViewButton } from "../parts/FileViewer";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import "../bundle/export.css";
 import { decisionOf } from "../../domain/scheme-doc/other-insurer-check";
 import { titlesOfItems } from "../../domain/scheme-doc/summary-section";
+import type { SpecificationOff } from "../../jobs/off";
 import { AskContext, useFocusBack, type Asker, type Guard } from "./ask-first";
 import { BuildList } from "./BuildList";
 import { goToOpen, INSURER_TEXT, InsurerChoices, InsurerReview, InsurerWaits, InsurerWords, OpenCount, WarningChoice } from "./InsurerPart";
 import "./specification.css";
 import { SUMMARY_TEXT, SummaryPart } from "./SummaryPart";
-import { useSpecification, type SpecificationOff } from "./useSpecification";
+import { useSpecification } from "./useSpecification";
 import { useSummary } from "./useSummary";
 import { useInsurerFile, useInsurerVersion } from "./useInsurerVersion";
 
@@ -46,6 +49,7 @@ export const SPEC_TEXT = {
   making: "Assist makes the file.",
   markdown: "Download Markdown",
   docx: "Download DOCX",
+  view: "View Markdown",
   done: (name: string) => `Assist made the file ${name}. Look in your downloads.`,
   toGaps: "See the gaps",
   // Before a new read, when the summary has edits or runs.
@@ -93,7 +97,7 @@ export type SpecificationPanelProps = {
 };
 
 export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off, onUnsent }: SpecificationPanelProps) {
-  const { state, file, read, cancel, save, clearFile, isUnsent } = useSpecification({ session, fetch, onSessionEnded, scheme, off });
+  const { state, file, read, cancel, save, view, clearFile, isUnsent } = useSpecification({ session, fetch, onSessionEnded, scheme, off });
   const root = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const focusBack = useFocusBack(root);
@@ -109,6 +113,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
   const insurerFile = useInsurerFile(version, summary.summary);
   const fileNow = useRef(insurerFile?.document);
   fileNow.current = insurerFile?.document;
+  const insurerInput = insurerFile && { ...insurerFile, isNow: () => fileNow.current === insurerFile.document };
   const shown = build?.document ?? (version.isInsurer ? insurerFile?.shown : internal);
   const waits = (insurerFile?.waits.length ?? 0) > 0;
   const isEmpty = build?.questions === 0;
@@ -158,7 +163,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
   };
   const readScheme = () => {
     // The button goes away with its question.
-    if (asks) heading.current?.focus();
+    if (asks) focusTitle(heading.current);
     setAsks(false);
     setPending(undefined);
     setDropped(false);
@@ -168,7 +173,7 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
   };
   const isReading = state.status === "reading";
   useUnsent((!isEmpty && isUnsent(summary.summary, insurerFile?.document ?? build?.document)) || isWriting, onUnsent);
-  useEffect(() => heading.current?.focus(), []);
+  useEffect(() => focusTitle(heading.current), []);
   // Cancel goes away at the end of the read. When it had the focus, the focus goes to the title.
   const wasReading = useRef(false);
   useEffect(() => {
@@ -203,12 +208,12 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
   );
   return (
     <article ref={root} className="proposal export-panel spec" data-clarity-mask="true">
-      <header className="proposal__header">
+      <PanelHeader>
         <h1 ref={heading} className="proposal__title" tabIndex={-1}>
           {SPEC_TEXT.title} of {scheme.name || `scheme ${scheme.schemeId}`}: no proposal open
         </h1>
         <EnvTag environment={session.identity.environment} />
-      </header>
+      </PanelHeader>
       {state.status !== "ready" && <p className="compare__lead">{SPEC_TEXT.lead}</p>}
       <p className="export-panel__flag">{SPEC_TEXT.readOnly}</p>
       <p className="compare__note">
@@ -291,11 +296,18 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
                   // A button that is off loses the focus. So this one stays on while Assist makes the file, and a press then does nothing.
                   aria-disabled={file.kind === "making" || undefined}
                   aria-describedby={isWriting ? "spec-no-file" : waits ? "spec-waits" : undefined}
-                  onClick={() => file.kind !== "making" && void save(extension, summary.summary, insurerFile && { ...insurerFile, isNow: () => fileNow.current === insurerFile.document }, build)}
+                  onClick={() => file.kind !== "making" && void save(extension, summary.summary, insurerInput, build)}
                 >
                   {extension === "md" ? SPEC_TEXT.markdown : SPEC_TEXT.docx}
                 </button>
               ))}
+              {/* It has the same checks as the downloads. */}
+              <ViewButton
+                label={SPEC_TEXT.view}
+                file={() => view(summary.summary, insurerInput, build)}
+                disabled={isWriting || waits || isEmpty}
+                describedBy={isWriting ? "spec-no-file" : waits ? "spec-waits" : undefined}
+              />
             </div>
             {dropped && <p role="status" className="spec__warning">{INSURER_TEXT.dropped}</p>}
             {isWriting && (

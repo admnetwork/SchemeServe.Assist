@@ -1,6 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Divider } from "./Divider";
 import { PanelIcon } from "./icons";
+import { PanelBandContext } from "./parts/PanelHeader";
 
 // The one key for the panel sizes. The value holds two numbers and nothing else.
 export const PANEL_SIZES_KEY = "ss-assist.panel-sizes";
@@ -10,8 +11,8 @@ export const MIN_SIZES = { conversation: 300, context: 320, proposal: 480 } as c
 
 // Collapse points, from the design README "The frame". They apply to the width of the workspace, not the window.
 const DOCK_BELOW = 1100;
-// With the rules view or the find panel open, Context collapses to its rail first. Design notes "rulesview" and
-// "findpanel" in canvas.json, artboards R09a and C10a.
+// Context collapses to its rail first in a view that gives contextRail. Design notes "rulesview", "findpanel", and
+// "exportimport" in canvas.json, artboards R09a, C10a, E18a, and E18b.
 const RAIL_BELOW = 1000;
 // The width of the Context rail in layout.css.
 const RAIL_WIDTH = 44;
@@ -36,11 +37,14 @@ export type WorkspaceProps = {
   // The dock shows the last reply and the message count.
   lastReply?: string;
   messageCount: number;
-  context: ReactNode;
-  // The rules view and the find panel give their source count and their not-read count.
+  // Absent for a view with nothing to read, such as the first page. The page then has no Context column.
+  context?: ReactNode;
+  // A view that needs the width gives its source count and its not-read count.
   // Below 1000 Context then shows as a rail, and one press opens it over the view.
   contextRail?: { sources: number; notRead: number };
   proposal: ReactNode;
+  // Names the open panel. The panel shows from its top when the name changes.
+  viewKey?: string;
   // Tests give a width. The page measures the workspace element.
   width?: number;
   // Tests give a double. The page uses localStorage.
@@ -175,6 +179,9 @@ export function Workspace(props: WorkspaceProps) {
   const [sizes, setSizes] = useState<Sizes>(() => readSizes(storage));
   const [dockOpen, setDockOpen] = useState(false);
   const [railOpen, setRailOpen] = useState(false);
+  // The element of the band. PanelHeader of the open panel puts the title and the strip in it.
+  const [band, setBand] = useState<HTMLElement | null>(null);
+  const scroll = useRef<HTMLDivElement>(null);
   const railButton = useRef<HTMLButtonElement>(null);
   const railArea = useRef<HTMLDivElement>(null);
   const conversationId = useId();
@@ -183,8 +190,15 @@ export function Workspace(props: WorkspaceProps) {
   const docked = width < DOCK_BELOW;
   const stacked = width < STACK_BELOW;
   const narrow = width < NARROW_BELOW;
-  // The rail replaces the Context panel at every width below 1000, also below 800, where Context stacks in the other views.
-  const railed = props.contextRail !== undefined && width < RAIL_BELOW;
+  // A view with contextRail shows the rail in place of Context at every width below 1000, also below 800. The other views
+  // keep the Context column down to 800, and stack Context above the panel below 800.
+  const hasContext = props.context !== undefined;
+  const railed = hasContext && props.contextRail !== undefined && width < RAIL_BELOW;
+
+  // A layout effect, so that a panel that moves the focus to a control below its top still shows that control.
+  useLayoutEffect(() => {
+    if (scroll.current) scroll.current.scrollTop = 0;
+  }, [props.viewKey]);
 
   // Each new rail starts closed.
   useEffect(() => {
@@ -212,8 +226,8 @@ export function Workspace(props: WorkspaceProps) {
   // Fit the kept sizes into the width now. The kept sizes change only when the person moves a divider.
   const conversationWidth = docked
     ? 0
-    : clamp(sizes.conversation, MIN_SIZES.conversation, width - MIN_SIZES.context - MIN_SIZES.proposal);
-  const contextWidth = clamp(sizes.context, MIN_SIZES.context, width - conversationWidth - MIN_SIZES.proposal);
+    : clamp(sizes.conversation, MIN_SIZES.conversation, width - (hasContext ? MIN_SIZES.context : 0) - MIN_SIZES.proposal);
+  const contextWidth = hasContext ? clamp(sizes.context, MIN_SIZES.context, width - conversationWidth - MIN_SIZES.proposal) : 0;
 
   // A drag move changes the size on the page only.
   function change(panel: keyof Sizes, value: number) {
@@ -233,7 +247,7 @@ export function Workspace(props: WorkspaceProps) {
 
   const contextClass = railed ? "panel panel--context-over" : stacked ? "panel panel--context-stacked" : "panel panel--context";
   const contextStyle = railed ? { width: clamp(sizes.context, MIN_SIZES.context, width - RAIL_WIDTH) } : stacked ? undefined : { width: contextWidth };
-  const contextPanel = (
+  const contextPanel = hasContext && (
     <section
       id={contextId}
       aria-label="Context"
@@ -246,6 +260,7 @@ export function Workspace(props: WorkspaceProps) {
       <div className="panel__header">
         <span className="part-number">1</span>
         <h2 className="panel__title">Context</h2>
+        <span className="panel__subtitle">what was read</span>
       </div>
       <div className="panel__body">{props.context}</div>
     </section>
@@ -280,21 +295,7 @@ export function Workspace(props: WorkspaceProps) {
             />
           </>
         )}
-        {railed && props.contextRail && (
-          <ContextRail
-            id={contextId}
-            sources={props.contextRail.sources}
-            notRead={props.contextRail.notRead}
-            open={railOpen}
-            area={railArea}
-            button={railButton}
-            onToggle={() => setRailOpen((open) => !open)}
-            onKeyDown={closeRailOnEscape}
-            onBlur={closeRailOnFocusOut}
-          />
-        )}
-        {railed && railOpen && contextPanel}
-        {!railed && !stacked && (
+        {hasContext && !railed && !stacked && (
           <>
             {contextPanel}
             <Divider
@@ -308,9 +309,31 @@ export function Workspace(props: WorkspaceProps) {
             />
           </>
         )}
-        <section aria-label="Proposal" className="panel panel--proposal" data-clarity-mask="true">
-          {!railed && stacked && contextPanel}
-          <div className="panel__body panel__body--proposal">{props.proposal}</div>
+        {/* The band covers the width of Context and the panel, and the panel scrolls below it. Both are in the one region of
+            the proposal, so the title of a panel stays in the region that it names. */}
+        <section aria-label="Proposal" className="panel--proposal" data-clarity-mask="true">
+          <div ref={setBand} className="panel-band" />
+          {/* The rail and its open Context come after the band, so Tab follows the order on the page. */}
+          {railed && props.contextRail && (
+            <ContextRail
+              id={contextId}
+              sources={props.contextRail.sources}
+              notRead={props.contextRail.notRead}
+              open={railOpen}
+              area={railArea}
+              button={railButton}
+              onToggle={() => setRailOpen((open) => !open)}
+              onKeyDown={closeRailOnEscape}
+              onBlur={closeRailOnFocusOut}
+            />
+          )}
+          {railed && railOpen && contextPanel}
+          <div ref={scroll} className="panel__scroll">
+            {!railed && stacked && contextPanel}
+            <div className="panel__body panel__body--proposal">
+              <PanelBandContext.Provider value={band}>{props.proposal}</PanelBandContext.Provider>
+            </div>
+          </div>
         </section>
       </div>
       {docked && (
@@ -322,6 +345,7 @@ export function Workspace(props: WorkspaceProps) {
               aria-expanded={dockOpen}
               onClick={() => setDockOpen((open) => !open)}
             >
+              <PanelIcon size={14} />
               Conversation, {plural(props.messageCount, "message")}
             </button>
             {props.lastReply && (

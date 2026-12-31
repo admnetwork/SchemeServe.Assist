@@ -1,8 +1,10 @@
 import { buildImportPlan, NO_EDITS, planUnitKey, type ImportEdits, type ImportPlan } from "../src/domain/bundle/import-plan";
 import { buildMappings, reviewMappings, type MappingChoice, type MappingTarget } from "../src/domain/bundle/mapping";
+import { slotFits, valueAt } from "../src/domain/bundle/slots";
 import { LOOKUP_UNMOVED_TEXT, REFERENCE_REASON } from "../src/domain/bundle/scheme";
 import { SCHEME_LEFT_OUT_TEXT } from "../src/domain/bundle/scheme-record";
-import type { BundleRecord, BundleScheme, ExportedManifest, Manifest, ManifestUnit, SourceId, UnitKey } from "../src/domain/bundle/types";
+import { buildManifest } from "../src/domain/bundle/manifest";
+import { unitKeyText, type BundleRecord, type BundleScheme, type ExportedManifest, type Manifest, type ManifestUnit, type SourceId, type UnitKey } from "../src/domain/bundle/types";
 
 // A synthetic bundle and target for the import proposal tests, slice 7 Task 8. No value comes from inputs/.
 // Every target id differs from its source id by a fixed offset, so that a leaked source id fails a test. The exceptions
@@ -295,3 +297,32 @@ export const SCHEME_10A: BundleScheme = {
     { item: "setting", name: "FinanceProvider", code: "scheme:unknown-meaning", reason: SCHEME_LEFT_OUT_TEXT["scheme:unknown-meaning"] },
   ],
 };
+
+// A record that passes the checks of a load. The body has each source id that a load needs at a slot (slots.ts), and each
+// lookup row has its number. RECORDS leaves out these values, because the plan does not read them.
+function exported(record: BundleRecord): BundleRecord {
+  const copy = structuredClone(record);
+  if (copy.unit.kind === "lookup") {
+    const body = copy.body as { rows: unknown[] };
+    body.rows = body.rows.map((items, index) => ({ rowNumber: (copy.unit.part ?? 0) + index + 1, items }));
+  }
+  for (const slot of copy.sourceIds) {
+    if (slotFits(copy.body, slot, copy.unit)) continue;
+    const parts = slot.path.split(".");
+    const last = parts.pop()!;
+    const holder = parts.length === 0 ? copy.body : valueAt(copy.body, parts.join("."));
+    (holder as Record<string, unknown>)[last] = slot.sourceId;
+  }
+  return copy;
+}
+
+// The files of the fixture, with a manifest that has the hash of each file. So a load accepts them.
+export async function planFiles(): Promise<Map<string, Uint8Array>> {
+  const batchOf = new Map(MANIFEST.units.map((unit) => [unitKeyText(unit), unit.batch]));
+  const { bundleId, source, scheme, cut, references, unmoved } = MANIFEST;
+  const records = RECORDS.map(exported);
+  const batches = MANIFEST.batches.map(({ file, dependsOn }) => ({ file, dependsOn, records: records.filter(({ unit }) => batchOf.get(unitKeyText(unit)) === file) }));
+  const result = await buildManifest({ bundleId, source, scheme, cut, batches, references, unmoved });
+  if (!result.ok) throw new Error(JSON.stringify(result.problems));
+  return new Map(result.files);
+}

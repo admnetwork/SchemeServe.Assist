@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { callOf, done, reply, say, storedChoice, turnChatOn } from "../../../test/chat-page";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { viewFile } from "../../../test/file-viewer";
+import { SESSION_ENDED_MESSAGE } from "../../client/cookie-session";
 import type { ChatEvent } from "../../domain/chat/stream";
 import { App } from "../App";
 import type { Message } from "../useLoop";
@@ -89,14 +91,14 @@ describe("the feedback panel in the app", () => {
   const files: Blob[] = [];
   let off = () => {};
 
-  async function start(events: ChatEvent[] = [say("Made-up reply."), done()]) {
+  async function start(events: ChatEvent[] = [say("Made-up reply."), done()], page = { cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }) {
     const api = fakeFetch((url) => {
       if (url === "/apps/assist/api/session") return json(200, { environment: "dev", accessGroup: "Administrators", userId: 42 });
       if (url === `${DEV}/users/self`) return json(200, { firstname: "Test", surname: "Person" });
       if (url === CHAT_URL) return reply(...events);
       return json(404, { error: "not_found" });
     });
-    render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" }} />);
+    render(<App fetch={api.fetch} page={page} />);
     await screen.findByText("Test Person");
     return api;
   }
@@ -116,6 +118,7 @@ describe("the feedback panel in the app", () => {
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
   });
   afterEach(() => {
+    vi.useRealTimers();
     cleanup();
     off();
     vi.unstubAllGlobals();
@@ -123,6 +126,8 @@ describe("the feedback panel in the app", () => {
     localStorage.clear();
     sessionStorage.clear();
   });
+
+  const timeOf = (report: string) => /^- Time: (.*)$/m.exec(report)?.[1];
 
   it("downloads the comment and the conversation, and sends nothing", async () => {
     const api = await start();
@@ -139,6 +144,41 @@ describe("the feedback panel in the app", () => {
     expect(screen.getByText(/Assist sent it to nobody/)).toBeTruthy();
     expect(api.calls).toHaveLength(calls);
     expect(JSON.stringify({ ...localStorage, ...sessionStorage })).not.toContain("Good, but slow.");
+  });
+
+  // Slice 19 Task 25.
+  it("shows the report in the viewer, and then downloads the same text until the report changes", async () => {
+    await start();
+    press("Give feedback");
+    fireEvent.change(comment(), { target: { value: "Good, but slow." } });
+    const { name, text } = await viewFile("View");
+    expect(name).toMatch(/^assist-feedback-.*\.md$/);
+    expect(text).toContain("Good, but slow.");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    press("Download");
+    expect(await files[0].text()).toBe(text);
+    fireEvent.change(comment(), { target: { value: "Better." } });
+    press("Download");
+    expect(await files[1].text()).toContain("Better.");
+    expect(timeOf(await files[1].text())).not.toBe(timeOf(text));
+    // The person goes back to the first words. This is a new report, so it has a new time.
+    fireEvent.change(comment(), { target: { value: "Good, but slow." } });
+    press("Download");
+    expect(timeOf(await files[2].text())).not.toBe(timeOf(text));
+  });
+
+  it("closes the viewer when the session ends, and shows the message of the session", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const exp = Math.floor(Date.now() / 1000) + 30 * 60;
+    const page = { cookie: `ss_access=${fakeAccessToken({ exp })}`, hostname: "acme.dev.schemeserve.com" };
+    await start(undefined, page);
+    press("Give feedback");
+    press("View");
+    expect(screen.getByRole("dialog")).toBeTruthy();
+    page.cookie = `ss_access=${fakeAccessToken({ exp, UserId: "43" })}`;
+    await act(async () => void vi.advanceTimersByTime(30_000));
+    expect(screen.getByText(SESSION_ENDED_MESSAGE)).toBeTruthy();
+    expect(document.querySelector("dialog")).toBeNull();
   });
 
   it("copies the same report, and says when the browser refuses", async () => {

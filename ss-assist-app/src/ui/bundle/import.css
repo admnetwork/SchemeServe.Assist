@@ -1,0 +1,771 @@
+/* The import page, slice 19 Task 8. Artboards E07 to E11 and E18b. Colours come from the tokens only. The rows of the
+   mapping review have classes of their own, because the build panels and the import proposal use .mapping-row. */
+
+/* The drop zone. The class .submission-drop__zone is shared with the submission, so the sizes of E07 are here. */
+.import-drop {
+  padding: 36px 24px;
+}
+
+.import-drop--folded {
+  align-items: flex-start;
+  padding: 8px 14px;
+  border-width: 1px;
+}
+
+.import-drop > .export-link {
+  align-self: flex-start;
+}
+
+.import-drop__body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.import-drop__icon {
+  color: var(--accent-ink);
+}
+
+.import-drop .submission-drop__title {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.import-drop .submission-drop__text {
+  color: var(--text);
+}
+
+.import-drop .submission-drop__small {
+  font-size: 11px;
+}
+
+.import-drop .submission-drop__buttons {
+  justify-content: center;
+}
+
+.import-drop__button {
+  padding: 8px 16px;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.import-drop__notes {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 680px;
+}
+
+.import-map-note {
+  flex: 1 1 200px;
+}
+
+/* The facts and the counts of the manifest. */
+.import-facts--box {
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-page);
+  font-family: var(--font-mono);
+  font-size: 12px;
+}
+
+.import-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.import-counts > li {
+  padding: 3px 9px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+/* A problem of the bundle. */
+.import-problem--box {
+  position: relative;
+  padding: 9px 12px 9px 36px;
+  border: 1px solid var(--state-danger);
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--danger-surface) 50%, var(--surface));
+}
+
+.import-problem--box .loop-strip__icon {
+  position: absolute;
+  top: 11px;
+  left: 12px;
+  color: var(--danger-text);
+}
+
+.import-problem--box .import-problem__tag {
+  padding: 0;
+  background: transparent;
+  font-size: 12px;
+}
+
+.import-problem--box .import-problem__title {
+  font-size: 13px;
+}
+
+.import-problem--box .import-problem__file,
+.import-problem--box .import-problem__detail {
+  font-size: 12px;
+}
+
+/* The mapping review. */
+.map-review {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.map-review > .compare__note,
+.map-review__head > .compare__note {
+  margin: 0;
+}
+
+.map-review__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+
+.map-review__count {
+  margin-left: 2px;
+  font-weight: 400;
+  color: var(--muted);
+}
+
+.map-review__build {
+  font-weight: 700;
+}
+
+.map-counts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.map-counts__link {
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.map-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.map-row {
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  scroll-margin: 12px;
+}
+
+.map-row--unresolved {
+  border-color: var(--state-danger);
+}
+
+.map-row--choice {
+  border-color: var(--state-warning);
+}
+
+.map-row__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.map-row__mark {
+  display: inline-flex;
+  flex: none;
+  color: var(--accent-ink);
+}
+
+.map-row__mark > .icon {
+  width: 15px;
+  height: 15px;
+  color: inherit;
+}
+
+.map-row__mark--matched {
+  color: var(--state-success);
+}
+
+.map-row__mark--choice,
+.map-row__mark--broken {
+  color: var(--state-warning);
+}
+
+.map-row__mark--unresolved {
+  color: var(--state-danger);
+}
+
+.map-row__name {
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-strong);
+  overflow-wrap: anywhere;
+}
+
+.map-row__id {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.map-row__source {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.map-row__arrow {
+  display: inline-flex;
+  color: var(--muted);
+}
+
+.map-row__target {
+  min-width: 0;
+  font-size: 12px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.map-row__new {
+  padding: 0 7px;
+  border: 1px dashed var(--check);
+  border-radius: 5px;
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.map-row__note {
+  min-width: 0;
+  font-size: 11px;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.map-row__note--warning {
+  color: var(--state-warning);
+}
+
+.map-row__note--danger {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--state-danger);
+}
+
+.map-row__end {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.map-row__end > .mapping-pill {
+  margin-left: 0;
+}
+
+.map-row__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  padding: 6px 0 2px 23px;
+}
+
+.map-row__text,
+.map-row__uses {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.map-row__text--warning {
+  color: var(--state-warning);
+}
+
+.map-row__uses {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+
+/* One item can have more than 300 units. */
+.map-row__units {
+  flex: 1 0 100%;
+  box-sizing: border-box;
+  max-height: 240px;
+  margin: 0;
+  padding-left: 18px;
+  overflow-y: auto;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.map-row__choices,
+.map-row__options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-width: 0;
+  font-size: 12px;
+}
+
+.map-row__option {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 3px 4px;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.map-row__option-text {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.map-row__category {
+  width: 120px;
+}
+
+.map-row__hint {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* The fields of a new insurer: two columns when the width allows. */
+.map-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.map-form__line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.map-form__fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 8px 14px;
+}
+
+.map-form__field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  align-content: flex-start;
+  gap: 3px 6px;
+  min-width: 0;
+}
+
+.map-form__field > label {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.map-form__field > .input {
+  box-sizing: border-box;
+  flex: 1 0 100%;
+  min-width: 0;
+}
+
+.map-form__field > .input[aria-invalid="true"] {
+  border-color: var(--state-danger);
+}
+
+.map-form__problem {
+  flex: 1 0 100%;
+  font-weight: 700;
+  color: var(--state-danger);
+}
+
+.search-picker {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  min-width: 0;
+}
+
+.search-picker__find {
+  width: 160px;
+}
+
+/* The import proposal, its run, and its result (slice 19 Task 9). Three numbered parts in one card. */
+.import-part {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.import-part + .import-part {
+  padding-top: 14px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.import-part .compare__note {
+  margin: 0;
+}
+
+.import-part__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+
+.import-part__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.import-part__subtitle {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+/* What blocks the import: one red box with each open item. */
+.import-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--state-danger);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.import-block__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.import-block__text {
+  flex: 1 1 240px;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--state-danger);
+}
+
+.import-block__item {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.scheme-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.scheme-name__input {
+  flex: 1 1 auto;
+  min-width: 0;
+  max-width: 420px;
+  height: 32px;
+}
+
+.insurer-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.insurer-chip {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  font-size: 11px;
+  color: var(--text-strong);
+}
+
+.insurer-chip--open {
+  border-color: var(--state-danger);
+}
+
+.insurer-chip--removed {
+  border-style: dashed;
+}
+
+.insurer-chip__note {
+  color: var(--muted);
+}
+
+.insurer-chip--open .insurer-chip__note {
+  font-weight: 700;
+  color: var(--state-danger);
+}
+
+.insurer-chip__button {
+  min-height: 24px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--accent-ink);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* One step on one line. */
+.step-line {
+  padding: 8px 12px;
+}
+
+.step-line .export-link {
+  align-self: center;
+}
+
+.step-line__number {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-size: 11px;
+  color: var(--text);
+}
+
+/* The line wraps here, so that the switch stays at the end. */
+.step-line__main {
+  display: flex;
+  flex: 1 1 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  min-width: 0;
+}
+
+.step-line__text {
+  padding: 4px 0 0 30px;
+}
+
+.step-line--out .map-row__name {
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.mapping-pill--quiet {
+  background: var(--border-soft);
+  color: var(--text);
+}
+
+/* A check box that looks like a switch. */
+.switch {
+  position: relative;
+  flex: none;
+  width: 34px;
+  height: 20px;
+  margin: 0;
+  border: 1px solid var(--check);
+  border-radius: 999px;
+  background: var(--surface);
+  appearance: none;
+  cursor: pointer;
+}
+
+.switch::before {
+  content: "";
+  position: absolute;
+  top: 1px;
+  left: 1px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--check);
+  clip-path: none;
+}
+
+.switch:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+.switch:checked::before {
+  inset: 1px auto auto 15px;
+  background: var(--accent-text);
+}
+
+.switch:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* The browser draws its own check box. */
+@media (forced-colors: active) {
+  .switch {
+    appearance: auto;
+  }
+
+  .switch::before {
+    content: none;
+  }
+}
+
+.fold-list,
+.fold-list__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fold-list__body[hidden] {
+  display: none;
+}
+
+.fold-list__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.fold-list__toggle {
+  margin-left: auto;
+}
+
+/* The box of Confirm. */
+.import-confirm {
+  gap: 10px;
+  padding: 12px 14px;
+  border-color: var(--accent);
+}
+
+.import-confirm .confirm-box__step {
+  flex: 1 1 260px;
+}
+
+.import-confirm .confirm-box__reason {
+  flex: none;
+  font-size: 12px;
+}
+
+.import-confirm .confirm-box__step-text {
+  font-size: 12px;
+}
+
+.import-confirm .confirm-box__note {
+  font-size: 11px;
+}
+
+/* The read-back table: a long value scrolls in its own cell. */
+.read-back td {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  vertical-align: top;
+}
+
+.read-back__value {
+  max-height: 120px;
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+.read-back td.read-back__same {
+  color: var(--state-success);
+}
+
+.read-back td.read-back__differs {
+  font-weight: 700;
+  color: var(--state-danger);
+}
+
+/* What the person must still do after a run. */
+.not-finished {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--state-warning);
+  border-radius: 6px;
+}
+
+.not-finished__title {
+  margin: 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.not-finished__steps {
+  margin: 0;
+  padding-left: 18px;
+  font-size: 12px;
+  color: var(--text);
+}

@@ -3,9 +3,10 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_BATCH_LIMITS } from "../../domain/bundle/batch";
 import { DEFAULT_HISTORIC_CUT, type HistoricItem } from "../../domain/bundle/historic";
-import { EXPORT_PANEL_TEXT, ExportPanel, FIRST_BATCHES, historicOrder, itemLabel, MANY_BATCHES, uniqueLabels } from "./ExportPanel";
-import { EXPORT_TEXT, type ExportState } from "./useExport";
-import type { ExportPlan } from "./useExport";
+import { EXPORT_PANEL_TEXT, ExportPanel, FIRST_BATCHES, historicOrder, itemLabel, uniqueLabels } from "./ExportPanel";
+import { MANY_BATCHES } from "../../jobs/export/words";
+import { EXPORT_TEXT, type ExportState } from "../../jobs/export/useExport";
+import type { ExportPlan } from "../../jobs/export/useExport";
 
 // Slice 7 Task 5: the panel warns when the plan gives many batch files. Synthetic data only.
 
@@ -32,6 +33,7 @@ function plan(batches: number): ExportPlan {
       unitCount: 1,
       bytes: 500,
       dependsOn: [],
+      parts: [],
       overLimit: false,
     })),
     limits: DEFAULT_BATCH_LIMITS,
@@ -176,9 +178,9 @@ describe("itemLabel", () => {
 // alone is no reason to export it as a reference only. The person can still clear it.
 describe("ExportPanel lookup note", () => {
   it("says that a held lookup of any size moves with its rows, and still offers the reference only", () => {
-    expect(EXPORT_PANEL_TEXT.itemsNote).toContain("A held lookup moves with its rows, whatever its size.");
-    expect(EXPORT_PANEL_TEXT.itemsNote).toContain("from an uploaded file");
-    expect(EXPORT_PANEL_TEXT.itemsNote).toContain("Clear a lookup to export it as a reference only");
+    expect(EXPORT_PANEL_TEXT.itemsMore).toContain("A held lookup moves with its rows, whatever its size.");
+    expect(EXPORT_PANEL_TEXT.itemsMore).toContain("from an uploaded file");
+    expect(EXPORT_PANEL_TEXT.itemsMore).toContain("Clear a lookup to export it as a reference only");
   });
 });
 
@@ -239,7 +241,8 @@ describe("ExportPanel cards", () => {
 
   it("shows a failed read in the read card", () => {
     showState({ status: "failed", reason: "Synthetic failure." });
-    expect(screen.getByRole("status").textContent).toBe("Synthetic failure.");
+    // Slice 19, X4: the title comes before the reason.
+    expect(screen.getByRole("status").textContent).toBe(`${EXPORT_PANEL_TEXT.failedTitle}Synthetic failure.`);
   });
 });
 
@@ -346,6 +349,8 @@ describe("ExportPanel rating lookups", () => {
     };
     render(<ExportPanel name="Synthetic shop" version="saved" state={{ status: "ready", plan: ready, building: false }} off={false} onRead={onRead} onChoose={() => {}} onDownload={() => {}} />);
     fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
+    // Slice 19, P7: the list is folded at the start.
+    fireEvent.click(screen.getByRole("button", { name: /^Pick lookups of the account/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Synth Picked" }));
     fireEvent.click(screen.getByRole("button", { name: EXPORT_PANEL_TEXT.readPicks }));
     expect(onRead).toHaveBeenCalledWith("saved", ["question-set", "lookups", "ratings"], { ratingFiles: [], picked: [3311] });
@@ -369,6 +374,8 @@ describe("ExportPanel pick list after a change of the cut", () => {
     );
     const { rerender } = render(panel(ready));
     fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
+    // Slice 19, P7: the list is folded at the start.
+    fireEvent.click(screen.getByRole("button", { name: /^Pick lookups of the account/ }));
     fireEvent.click(screen.getByRole("checkbox", { name: "Synth Picked" }));
     rerender(panel({ ...ready, chosen: ["Contents"] }));
     fireEvent.click(screen.getByRole("button", { name: EXPORT_PANEL_TEXT.readPicks }));
@@ -480,8 +487,10 @@ describe("ExportPanel ratings", () => {
     expect(EXPORT_PANEL_TEXT.insurersNote).not.toContain("rating");
   });
 
-  it("says which kinds the risk-group choice does not cut", () => {
-    expect(EXPORT_PANEL_TEXT.riskGroupsRules).toBe("The risk-group choice does not cut the rules, the endorsements, the lookups, or the templates.");
+  it("says what the risk-group choice cuts without the Ratings kind", () => {
+    showPlan({ kinds: ["question-set"], choices: [{ sourceId: 12, name: "Contents" }] });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Ratings" }));
+    expect(screen.getByText(/The choice cuts the question set only\.$/)).toBeTruthy();
   });
 
   it("gives the count of ratings from the panel text", () => {

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUNDLE_ID, BUNDLE_SCHEME, SYNTH_COLUMNS, syntheticBundle } from "../../../test/bundle";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { MANIFEST, MAPPINGS, RECORDS, RESOLVING, reviewOf, TARGET } from "../../../test/import-plan";
+import type { ImportRunState } from "../../jobs/import/useImportRun";
 import { importChoicesStorageKey, saveImportChoices } from "../../domain/bundle/import-choices";
 import { addEntry, emptyImportMap, importMapStorageKey, type ImportMap } from "../../domain/bundle/import-map";
 import { NO_EDITS, type ImportEdits } from "../../domain/bundle/import-plan";
@@ -13,7 +14,7 @@ import type { MappingChoice } from "../../domain/bundle/mapping";
 import { App } from "../App";
 import { existingTargetEntry } from "../../domain/bundle/target-scheme";
 import { TARGET_SCHEME_ID } from "../../../test/target-scheme";
-import type { TargetRead } from "./useTargetScheme";
+import type { TargetRead } from "../../jobs/import/useTargetScheme";
 import { ImportPanel } from "./ImportPanel";
 
 // Slice 2a Task 18: the import page. A section list with a link to each part, a fixed place for the import map, and
@@ -42,7 +43,7 @@ function files(): Map<string, Uint8Array> {
   return map;
 }
 
-type RunStatus = { status: "idle" } | { status: "running" } | { status: "refused"; reason: string };
+type RunStatus = ImportRunState;
 
 function runner(map: ImportMap | undefined, state: RunStatus = { status: "idle" }) {
   return {
@@ -133,7 +134,7 @@ describe("The section list of the import page (slice 2a Task 18)", () => {
     renderPanel({ choices: [...RESOLVING] });
     const links = sectionList().getAllByRole("link");
     const names = links.map((link) => link.textContent);
-    expect(names).toEqual(["Bundle", "Mapping review", "Import map", "Load a bundle"]);
+    expect(names).toEqual(["Bundle", "Mapping review", "Load a bundle"]);
     for (const link of links) {
       const href = link.getAttribute("href") ?? "";
       expect(href.startsWith("#")).toBe(true);
@@ -148,7 +149,7 @@ describe("The section list of the import page (slice 2a Task 18)", () => {
   });
 
   it("moves the focus to the heading of the section", () => {
-    renderPanel({ choices: [...RESOLVING] });
+    renderPanel({ choices: [...RESOLVING], map: mapOf(MANIFEST.bundleId) });
     fireEvent.click(sectionList().getByRole("link", { name: "Mapping review" }));
     expect(document.activeElement).toBe(screen.getByRole("heading", { name: `Mapping review: ${MANIFEST.source.schemeName} to dev` }));
     fireEvent.click(sectionList().getByRole("link", { name: "Import map" }));
@@ -163,11 +164,10 @@ describe("The section list of the import page (slice 2a Task 18)", () => {
 });
 
 describe("The place of the import map (slice 2a Task 18)", () => {
-  it("shows before a bundle loads, and says when the map shows", () => {
+  it("does not show before a map exists (slice 19 Task 8, I13)", () => {
     renderPanel({ empty: true });
-    const section = within(screen.getByRole("region", { name: "Import map" }));
-    expect(section.getByText(/The import map shows here after the first Confirm on dev\./)).toBeTruthy();
-    expect(section.queryByRole("button", { name: "Download the import map" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Import map" })).toBeNull();
+    expect(sectionList().queryByRole("link", { name: "Import map" })).toBeNull();
   });
 
   it("shows the import map of this bundle with its download, before the proposal is built", () => {
@@ -196,17 +196,17 @@ describe("Close this import (slice 2a Task 18)", () => {
     expect(confirm).not.toHaveBeenCalled();
   });
 
-  it("asks first when the person made choices, and Cancel keeps everything", () => {
+  it("asks first when the person made choices, and Stay here keeps everything", () => {
     const confirm = vi.spyOn(window, "confirm");
     const { onClose } = renderPanel({ choices: [...RESOLVING] });
     fireEvent.click(screen.getByRole("button", { name: "Close this import" }));
     expect(onClose).not.toHaveBeenCalled();
     expect(confirm).not.toHaveBeenCalled();
-    const ask = within(screen.getByRole("group", { name: "Close this import?" }));
+    const ask = within(screen.getByRole("alertdialog"));
     expect(ask.getByText(/Assist removes your mapping choices and edits from this browser\./)).toBeTruthy();
-    fireEvent.click(ask.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(ask.getByRole("button", { name: "Stay here" }));
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.queryByRole("group", { name: "Close this import?" })).toBeNull();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(screen.getByRole("heading", { name: `Mapping review: ${MANIFEST.source.schemeName} to dev` })).toBeTruthy();
     fireEvent.click(screen.getByRole("button", { name: "Close this import" }));
     fireEvent.click(screen.getByRole("button", { name: "Yes, close this import" }));
@@ -217,7 +217,7 @@ describe("Close this import (slice 2a Task 18)", () => {
     const { onClose } = renderPanel({ keptEdits: { ...NO_EDITS, schemeName: "Synth Kept" } });
     fireEvent.click(screen.getByRole("button", { name: "Close this import" }));
     expect(onClose).not.toHaveBeenCalled();
-    expect(screen.getByRole("group", { name: "Close this import?" })).toBeTruthy();
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
   });
 
   it("is off while a run is going", () => {
@@ -285,7 +285,7 @@ describe("Close this import in the workspace (slice 2a Task 18)", () => {
 
     // The kept edits came back, so Close asks first.
     fireEvent.click(proposalPanel().getByRole("button", { name: "Close this import" }));
-    fireEvent.click(proposalPanel().getByRole("button", { name: "Yes, close this import" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, close this import" }));
 
     expect(proposalPanel().queryByRole("heading", { name: `Bundle of ${BUNDLE_SCHEME}` })).toBeNull();
     expect(proposalPanel().queryByRole("heading", { name: `Mapping review: ${BUNDLE_SCHEME} to dev` })).toBeNull();
@@ -302,42 +302,57 @@ describe("Close this import in the workspace (slice 2a Task 18)", () => {
 describe("The import page, review fixes (slice 2a Task 18)", () => {
   it("R1: does not show the import map of another bundle under a refused bundle", () => {
     renderPanel({ refused: true, map: mapOf(MANIFEST.bundleId) });
-    const section = within(screen.getByRole("region", { name: "Import map" }));
-    expect(section.getByText(/The import map shows here after the first Confirm on dev\./)).toBeTruthy();
-    expect(section.queryByRole("button", { name: "Download the import map" })).toBeNull();
-    expect(section.queryByRole("button", { name: "Start a new import map" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Import map" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Download the import map" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Start a new import map" })).toBeNull();
   });
 
   it("R1: does not show the import map of another bundle under a whole bundle", () => {
     renderPanel({ map: mapOf("another-bundle") });
-    const section = within(screen.getByRole("region", { name: "Import map" }));
-    expect(section.queryByRole("button", { name: "Download the import map" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Import map" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Download the import map" })).toBeNull();
   });
 
-  it("R2: Cancel gives the focus back to the Close button", () => {
+  it("R2: Stay here gives the focus back to the Close button", () => {
     renderPanel({ choices: [...RESOLVING] });
     fireEvent.click(screen.getByRole("button", { name: "Close this import" }));
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stay here" }));
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Close this import" }));
   });
 
   it("O1: asks first after a run, and says that the run summary and the result download go", () => {
-    const { onClose } = renderPanel({ runState: { status: "refused", reason: "Synth refusal." } });
+    const { onClose } = renderPanel({ runState: { status: "finished", run: { result: { steps: [{ n: 1, state: "failed" }], readBack: [], sideEffects: [] }, loadAgain: false } } });
     fireEvent.click(screen.getByRole("button", { name: "Close this import" }));
     expect(onClose).not.toHaveBeenCalled();
-    const ask = within(screen.getByRole("group", { name: "Close this import?" }));
+    const ask = within(screen.getByRole("alertdialog"));
     expect(ask.getByText(/The run summary and the result download go\./)).toBeTruthy();
+  });
+
+  it("names no result after a run that Assist refused", () => {
+    renderPanel({ runState: { status: "refused", reason: "Synth refusal." } });
+    fireEvent.click(screen.getByRole("button", { name: "Close this import" }));
+    expect(screen.getByRole("alertdialog").textContent).not.toMatch(/result download/);
+  });
+
+  it("goes from the open problems of the proposal to the mapping review, also when the review is folded", () => {
+    renderPanel({});
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    const hide = screen.queryByRole("button", { name: /^Hide Mapping review/ });
+    if (hide) fireEvent.click(hide);
+    fireEvent.click(screen.getByRole("button", { name: "Open the mapping review" }));
+    expect(document.activeElement?.textContent).toMatch(/^Mapping review/);
+    expect(screen.getByRole("button", { name: /^Hide Mapping review/ })).toBeTruthy();
   });
 
   it("O2: closes the question when a run starts, and it stays closed after the run", () => {
     const view = renderPanel({ choices: [...RESOLVING] });
     fireEvent.click(screen.getByRole("button", { name: "Close this import" }));
-    expect(screen.getByRole("group", { name: "Close this import?" })).toBeTruthy();
+    expect(screen.getByRole("alertdialog")).toBeTruthy();
     view.rerender({ choices: [...RESOLVING], closeOff: true });
-    expect(screen.queryByRole("group", { name: "Close this import?" })).toBeNull();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(screen.getByRole("button", { name: "Close this import" }).hasAttribute("disabled")).toBe(true);
     view.rerender({ choices: [...RESOLVING], closeOff: false });
-    expect(screen.queryByRole("group", { name: "Close this import?" })).toBeNull();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(view.onClose).not.toHaveBeenCalled();
   });
 
@@ -353,7 +368,7 @@ describe("The import page, review fixes (slice 2a Task 18)", () => {
   it("N1: the question names its lead as its description", () => {
     renderPanel({ choices: [...RESOLVING] });
     fireEvent.click(screen.getByRole("button", { name: "Close this import" }));
-    const group = screen.getByRole("group", { name: "Close this import?" });
+    const group = screen.getByRole("alertdialog");
     const lead = document.getElementById(group.getAttribute("aria-describedby") ?? "");
     expect(lead?.textContent).toMatch(/^Assist removes your mapping choices and edits from this browser\./);
   });

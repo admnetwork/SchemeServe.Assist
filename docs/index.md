@@ -54,6 +54,7 @@ Catalog of all pages in this wiki. Read this first when answering a query, then 
 * [Spec stub: E1 with harder requests](specs/idea/e1-hard-requests.md) - A stub for an evaluation set of harder one-change requests, in the words that underwriters use. It lets Assist measure accuracy where E1 is saturated.
 * [Spec stub: Targeted unit test review](specs/idea/targeted-test-review.md) - A stub to continue the review of the unit tests. A finder script replaces a full read. It records where the first review stopped, the target lists, and the order of the next steps.
 * [Spec stub: Client style](specs/idea/client-style.md) - A stub for a style that an underwriter builds up for one client, between the house style and one scheme. Pick it up when people start to use Assist.
+* [Spec: Add a value to a data lookup](specs/idea/add-lookup-row.md) - One small task. A decision on a lookup question can add one row to the lookup.
 * [Plan: Tests that we can trust](specs/doing/test-trust-plan.md) - Ordered tasks to build each model fake from a real reply and to stop guessed forms. A script then breaks the source to find missing tests.
 * [Slice 17: Faster export and import](specs/idea/slice-17-faster-export-import.md) - The idea for a faster and safer scheme export and import. It has the measured causes, and why the streaming of model calls does not help. It also has the direction from Nic, and the questions before the spec.
 * [Slice 18: Rules, warnings, and endorsements from a specification](specs/doing/slice-18-rules-from-specification.md) - Approved spec. It builds the referral rules, decline rules, warnings, and endorsements of a specification, and records how the SchemeServe rule engine runs a rule.
@@ -63,7 +64,7 @@ Catalog of all pages in this wiki. Read this first when answering a query, then 
 
 ## Core requests
 
-* [Core Requests](core-issues/README.md) - The index of backend changes that Assist asks of SchemeServe.Core, R1 to R26, with a link to the detail of each.
+* [Core Requests](core-issues/README.md) - The index of backend changes that Assist asks of SchemeServe.Core, R1 to R27, with a link to the detail of each.
 * [R2: Rule PATCH does not save the rule row](core-issues/r2-rule-patch-skips-row.md) - A Core request. Since 220c49b84 on 2026-12-18, PATCH /rules/{id} saves the rule row on every environment. A patch still cannot change a parameter value. DELETE /rules/{id} always gives 404.
 * [R3: Rule POST refuses insurer 0](core-issues/r3-rule-post-insurer-zero.md) - A Core request. POST /rules refuses InsurerId 0, the value of a rule under any insurer. The fix is written on a branch and not merged.
 * [R9: Rules list returns deleted children](core-issues/r9-rules-list-deleted-children.md) - A Core request stub. GET /rules returns deleted conditions, actions, and parameters with no marker, so the list queries must leave them out.
@@ -78,6 +79,7 @@ Catalog of all pages in this wiki. Read this first when answering a query, then 
 * [R24: A lookup column in a table with no rows fails validation](core-issues/r24-empty-table-lookup-column-fails.md) - A Core request stub. A visible table has a lookup column, and the request has no rows for it. Then the check route and POST /quote fail with "Value not found in DataLookup <id>". Core checks the bare column name with an empty value. The lookup route gives a 404 for an empty value. The column default does not help, because Core skips _Row#0 when it finds the rows.
 * [R25: A lookup answer with a slash fails validation](core-issues/r25-lookup-answer-with-slash.md) - A Core request stub. An answer with the character "/" on a lookup question fails the check of a quote, also when the lookup holds the answer. Core puts the answer in the URL path of the lookup route.
 * [R26: The proceed route shows no check of the present status](core-issues/r26-proceed-no-status-check.md) - A Core request stub. POST /quote/{id}:proceed sets a case record to Pending for each group down to Clients, and the Core source shows no check of the status before.
+* [R27: The rating post refuses content that SchemeServe already holds](core-issues/r27-rating-post-refuses-empty-value.md) - A Core request stub. POST /ratings refuses an item with an empty value and a condition with the name Value. SchemeServe holds and returns live ratings with both, so a copy of such a rating by the API is not possible.
 
 ## Architecture & Structure
 
