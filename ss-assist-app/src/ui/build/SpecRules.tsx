@@ -71,8 +71,8 @@ export function useHandedOver(result: SpecResult | undefined, base: QuestionSet,
   const documents = useDocumentsReview({ set, sections });
   const { review: reviewed, set: reviewedSet } = documents;
   const build = useMemo(
-    () => (result === undefined ? undefined : withParts(result.build, { ...parts, documents: documentsPart({ review: reviewed, set: reviewedSet }, { withoutRules }) })),
-    [result, parts, reviewed, reviewedSet, withoutRules],
+    () => (result === undefined ? undefined : withParts(result.build, { ...parts, documents: documentsPart({ review: reviewed, set: reviewedSet }) })),
+    [result, parts, reviewed, reviewedSet],
   );
   return { build, documents };
 }

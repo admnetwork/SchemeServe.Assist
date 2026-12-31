@@ -13,6 +13,7 @@ export const REASON_TEXT: Readonly<Record<RequestReason, string>> = {
   wording: "The specification asks for this text, but does not give the words.",
   off: "This part is off.",
   "left-out": "You left this out.",
+  times: "Assist did not understand all of this text, so it uses its default. To change the times, use the card of the document.",
   rules: "SchemeServe does not make the document at each of these times. You can change the times of the document.",
 };
 

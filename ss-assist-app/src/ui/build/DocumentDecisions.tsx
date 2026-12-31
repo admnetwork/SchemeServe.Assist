@@ -98,16 +98,16 @@ export function ItemRow({ item, wasOpen, choice = {}, questions, onItem }: ItemP
   const byKey = new Map(questions.map((question) => [question.key, question.label]));
   const row: State = isOut ? "out" : state === "needs-decision" ? "open" : state === "not-built" ? "out" : !isCertain ? "check" : isAccepted ? "correct" : "done";
   // Each label is here, because a wrong match can be the last one.
-  const found = by.length === 0 || use === "write" ? [] : [`${isProduction ? "Assist did not understand all of this text. SchemeServe makes the document at" : isOut ? "The document still shows" : isCertain ? "In the document" : "Assist matched it with"}: ${sentence(wholeList(by))}`];
+  const found = by.length === 0 || use === "write" ? [] : [`${isProduction ? "SchemeServe makes the document at" : isOut ? "The document still shows" : isCertain ? "In the document" : "Assist matched it with"}: ${sentence(wholeList(by))}`];
   const lacks = item.missing.length === 0 ? [] : [`The document does not have: ${sentence(wholeList(item.missing))}`];
   return (
     <ReviewRow name={text} state={row} isShort={!wasOpen} notes={[[placeOf(item), ...(reason === null ? [] : [REASON_TEXT[reason]]), ...found, ...lacks].join(" ")]}>
       <div className="export-row">
         {!isOut && (!wasOpen || by.length > 0) && use !== "pick" && use !== "write" && (
-          <Action key="accept" label={isAccepted ? "Undo" : wasOpen ? "This is enough" : "Correct"} of={text} onClick={() => onItem(id, { use: isAccepted ? undefined : "accept" })} />
+          <Action key="accept" label={isAccepted ? "Undo" : isProduction ? "Keep these times" : wasOpen ? "This is enough" : "Correct"} of={text} onClick={() => onItem(id, { use: isAccepted ? undefined : "accept" })} />
         )}
         {!isOut && !isProduction && <Action key="pick" label={wasOpen ? "Choose a question" : "Change"} of={text} isOpen={shows === "pick"} onClick={() => open("pick")} />}
-        {!isOut && wasOpen && <Action key="write" label="Write the text" of={text} isOpen={shows === "write"} onClick={() => open("write")} />}
+        {!isOut && !isProduction && wasOpen && <Action key="write" label="Write the text" of={text} isOpen={shows === "write"} onClick={() => open("write")} />}
         {!isProduction && <Action key="out" label={isOut ? "Put back" : "Leave out"} of={text} onClick={() => onItem(id, { isOut: !isOut })} />}
       </div>
       {shows === "pick" && (

@@ -302,9 +302,20 @@ describe("the times of a document", () => {
     expect(silent.documents.statement.times.statuses).toEqual(["Quotation", "On Cover"]);
     expect(silent.documents.schedule.times.statuses).toEqual(["On Cover"]);
     const unclear = of("# 9. Outputs\n\n- Policy Schedule on request\n");
-    expect(made("schedule", review({}, unclear))).toMatchObject({ state: "built", isCertain: false });
+    expect(made("schedule", review({}, unclear))).toMatchObject({ state: "needs-decision", reason: "times" });
     expect(review({}, unclear).documents.schedule.times.statuses).toEqual(["On Cover"]);
     expect(made("schedule", review({ schedule: { statuses: ["Pending"] } }, unclear))).toMatchObject({ state: "built", isCertain: true });
+  });
+
+  it.each(["not on cancellation", "Never at quote", "On renewal only"])("uses the default for %s, and the person must decide", (when) => {
+    const of = documentDefaults(set, specSections(`# 9. Outputs\n\n- Policy Schedule ${when}\n`));
+    const own = review({}, of);
+    expect(own.documents.schedule.times).toEqual({ statuses: ["On Cover"], recordType: "All" });
+    const item = made("schedule", own);
+    expect(item).toMatchObject({ state: "needs-decision", reason: "times", by: ["On Cover"] });
+    expect(made("schedule", review({ items: { [item.id]: { use: "accept" } } }, of))).toMatchObject({ state: "built", isCertain: true });
+    expect(made("schedule", review({ schedule: { recordType: "Renewal" } }, of))).toMatchObject({ state: "built", isCertain: true });
+    expect(made("schedule", review({ schedule: { statuses: [] } }, of))).toMatchObject({ state: "not-built", reason: "rules" });
   });
 
   it("counts a change of the times", () => {

@@ -102,7 +102,7 @@ describe("the rules in the hand over", () => {
       });
       const keysOf = (identifier: string) => named.filter(({ value }) => value === identifier).map(({ key }) => key);
       const endorsementKey = (identifier: string) => planUnitKey(bundleRecords(files, manifest).find(({ unit, body }) => unit.kind === "endorsement" && (body as { identifier: string }).identifier === identifier)!.unit);
-      const plan = (...left: string[]) => builtPlan(files, manifest, undefined, left);
+      const plan = (...left: string[]) => builtPlan(files, manifest, undefined, { leftOutUnits: left });
       const notes = (made: ReturnType<typeof plan>) => made.steps.find(({ kind }) => kind === "rules")?.notes ?? [];
       return { keysOf, endorsementKey, plan, notes };
     };

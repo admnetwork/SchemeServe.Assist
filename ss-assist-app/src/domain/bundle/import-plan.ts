@@ -1330,14 +1330,46 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     state: notLoaded.length > 0 ? "failed" : "passed",
     findings: notLoaded.map((file) => ({ target: file, message: PLAN_TEXT.notLoadedOne(file) })),
   });
+  const documentsOfRule = new Map(records.filter(({ unit }) => unit.kind === "rule").map((record) => [planUnitKey(record.unit), namedByRule(record).templates.map((name) => TEMPLATE_TEXT.leftOutRule(name, isObject(record.body) ? textOf(record.body.caseRecordStatus) : undefined))]));
   checks.push({
     id: "import:left-out",
     level: "warn",
     title: "Units left out of the import",
     source: "Nic, 2026-11-30: the proposal lists each unit left out, with the reason",
     state: leftOut.length > 0 ? "failed" : "passed",
-    findings: leftOut.map((item) => ({ target: item.key, message: `${item.label}: ${item.reason}` })),
+    findings: leftOut.map((item) => ({ target: item.key, message: [`${item.label}: ${item.reason}`, ...(documentsOfRule.get(item.key) ?? [])].join(" ") })),
   });
+  // A rule finds its document by the name, and a file prints a question by its name. SchemeServe gives no error for a wrong one, so each has
+  // a warning here, which the person sees with the step closed.
+  if (existing?.read && targetScheme) {
+    const kept = records.filter(({ unit }) => unit.kind === "template" && !left.has(planUnitKey(unit)));
+    const nameOf = ({ unit, body }: BundleRecord) => (isObject(body) ? textOf(body.name) : undefined) ?? String(unit.sourceId);
+    const plain = (name: string | null) => (name ?? "").trim().toLowerCase();
+    const sameName = kept.filter((record) => {
+      const { insurerId } = isObject(record.body) ? record.body : {};
+      const insurer = typeof insurerId === "number" && insurerId > 0 ? insurerTarget(mappingKey("insurer", insurerId)) : 0;
+      // An earlier run of this import can have made the template.
+      const own = inMap(mappingKey("template", record.unit.sourceId))?.targetId;
+      return targetScheme.templates.some((target) => target.id !== own && plain(target.name) === plain(nameOf(record)) && (insurer === 0 || target.insurerId === 0 || target.insurerId === insurer));
+    });
+    checks.push({
+      id: "import:same-template",
+      level: "warn",
+      title: "Documents with the name of a document of the scheme",
+      source: "A rule names its document by DocumentName (docs/specs/idea/build-documents-from-specification.md)",
+      state: sameName.length > 0 ? "failed" : "passed",
+      findings: sameName.map((record) => ({ target: planUnitKey(record.unit), message: TEMPLATE_TEXT.sameName(nameOf(record), existing.schemeId) })),
+    });
+    const renamed = kept.map((record) => ({ record, names: renamedInTemplate(record, addPlan?.renames ?? {}) })).filter(({ names }) => names.length > 0);
+    checks.push({
+      id: "import:renamed-in-template",
+      level: "warn",
+      title: "Documents that print a question with another name",
+      source: "Import does not change the names in the file of a template (docs/specs/idea/build-documents-from-specification.md)",
+      state: renamed.length > 0 ? "failed" : "passed",
+      findings: renamed.map(({ record, names }) => ({ target: planUnitKey(record.unit), message: TEMPLATE_TEXT.renamed(nameOf(record), names) })),
+    });
+  }
 
   // Slice 10 Task 5: the question names of the kept rules in existing mode. Each warning names the question or the
   // parameter. It does not block.

@@ -38,3 +38,6 @@ export function readTimes(text: string): { statuses: TargetStatus[]; isClear: bo
 // The order of a policy: the quote, the cover, then the end.
 export const STATUS_CHOICES: readonly TargetStatus[] = ["Quotation", "Pending", "On Cover", ...TARGET_STATUSES.filter((status) => !["Quotation", "Pending", "On Cover"].includes(status))];
 export const sortedStatuses = (statuses: readonly TargetStatus[]): TargetStatus[] => STATUS_CHOICES.filter((status) => statuses.includes(status));
+
+// At these statuses, a referral does not stop the document (Endorsement.ShouldGenerateDocuments, and the path of a cancellation).
+export const WITH_REFERRAL: ReadonlySet<TargetStatus> = new Set<TargetStatus>(["Declined", "Cancelled"]);

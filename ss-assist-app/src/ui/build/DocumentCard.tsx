@@ -1,7 +1,8 @@
 import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { DOCUMENTS_HAND_OVER_TEXT } from "../../domain/build/documents/hand-over-documents";
 import type { DocumentKind } from "../../domain/build/documents/requested";
-import { RULE_CASE_TYPES, sortedStatuses, STATUS_CHOICES, type RuleCaseType } from "../../domain/build/documents/production";
+import { RULE_CASE_TYPES, sortedStatuses, STATUS_CHOICES, WITH_REFERRAL, type RuleCaseType } from "../../domain/build/documents/production";
 import type { DocumentChoices, DocumentPart, DocumentQuestion, DocumentRow } from "../../domain/build/documents/review";
 import { writeDocument } from "../../domain/build/documents/write";
 import type { QuestionSet } from "../../domain/question-set/types";
@@ -124,7 +125,8 @@ function TimesField({ kind, state: { review, base, changeDocument } }: { kind: D
       <p className="compare__note">
         {statuses.length === 0
           ? "SchemeServe does not make this document by itself. A person can add it to a case."
-          : "A rule makes the document. It sends no email. SchemeServe makes no document while a case has a referral or no insurer."}
+          : "A rule makes the document. It sends no email. Another rule that sends an email with documents at the same status can send this document too. SchemeServe makes no document while a case has a referral or no insurer."}
+        {statuses.some((status) => WITH_REFERRAL.has(status)) && ` ${DOCUMENTS_HAND_OVER_TEXT.also}`}
       </p>
     </fieldset>
   );
@@ -167,6 +169,7 @@ export function DocumentCard({ kind, state, download }: { kind: DocumentKind; st
             <TextLine id={`${id}-name`} value={layout.title} onText={(text) => changeDocument(kind, (before) => ({ ...before, title: text.trim() === "" || text === base.documents[kind].layout.title ? undefined : text }))} />
           </div>
           <TimesField kind={kind} state={state} />
+          <p className="compare__note">The document prints no logo and no standard header.</p>
           <div className="export-row">
             {switches.map(({ part, label, note }) => (
               <span key={part.key}>

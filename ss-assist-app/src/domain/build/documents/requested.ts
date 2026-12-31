@@ -34,8 +34,9 @@ export type DocumentRequests = { items: DocumentRequest[]; intros: SpecUnit[]; m
 // - wording: a person must write the text.
 // - off: the document has the item, and it is off.
 // - left-out: the person does not want the item, or the document (review.ts).
+// - times: code does not understand all of the text that says when, so the document has the default times.
 // - rules: no rule makes the document at each time that the item gives (review.ts reads the times).
-export type RequestReason = "no-match" | "part-only" | "not-used" | "wording" | "off" | "left-out" | "rules";
+export type RequestReason = "no-match" | "part-only" | "not-used" | "wording" | "off" | "left-out" | "times" | "rules";
 export type RequestState = "built" | "needs-decision" | "not-built";
 // by has the labels in the document that answer the item. isCertain is false when only some words of a label are the same, so the
 // person must look at by. missing names each part of the item that the document does not have, for the reason "part-only". parts has the

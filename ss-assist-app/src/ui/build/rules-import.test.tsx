@@ -144,7 +144,7 @@ it("takes the decisions of the review to the records that the import creates", a
 it("imports with no rules when the person chooses it, and keeps the decisions", async () => {
   const core = await openBuild();
   fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
-  expect(STEP_TEXT.withoutRulesNote).toMatch(/no document comes by itself.*by hand/);
+  expect(STEP_TEXT.withoutRulesNote).toMatch(/gets the documents, but SchemeServe does not make them by itself/);
   await openImport();
   await confirmImport();
   // The documents come with no rule that makes them.

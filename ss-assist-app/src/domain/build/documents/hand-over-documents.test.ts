@@ -5,6 +5,7 @@ import { builtPlan } from "../../../../test/built-plan";
 import { question } from "../../../../test/question-set-builder";
 import { withoutInsurer } from "../../../../test/rules-review";
 import { checkBundle } from "../../bundle/check";
+import { planUnitKey } from "../../bundle/import-plan";
 import { bundleRecords } from "../../bundle/mapping";
 import { base64ToBytes, templateFileOf } from "../../bundle/templates";
 import type { BundleRecord } from "../../bundle/types";
@@ -12,6 +13,7 @@ import { builtBundle, builtContent } from "../built-bundle";
 import { withParts, type AddPart } from "../built-parts";
 import { HAND_OVER_TEXT, handOver } from "../hand-over";
 import { bundleRules } from "../rules/record";
+import { specSections } from "../spec-sections";
 import { DOCUMENTS_HAND_OVER_TEXT, documentsPart } from "./hand-over-documents";
 import { documentDefaults, NO_CHOICES, reviewDocuments, type DocumentChoices } from "./review";
 import { writeDocument } from "./write";
@@ -25,8 +27,8 @@ const defaults = documentDefaults(SET, loadE4().sections);
 type Own = { statement?: Partial<DocumentChoices>; schedule?: Partial<DocumentChoices> };
 const reviewOf = ({ statement, schedule }: Own = {}) =>
   reviewDocuments(defaults, { ...NO_CHOICES, documents: { statement: { ...NO_CHOICES.documents.statement, ...statement }, schedule: { ...NO_CHOICES.documents.schedule, ...schedule } } });
-const part = (own?: Own, options?: { withoutRules?: boolean }) => documentsPart({ review: reviewOf(own), set: SET }, options);
-const added = (own?: Own, options?: { withoutRules?: boolean }) => withParts(BUILD, { documents: part(own, options) }).added;
+const part = (own?: Own) => documentsPart({ review: reviewOf(own), set: SET });
+const added = (own?: Own) => withParts(BUILD, { documents: part(own) }).added;
 
 // Two rules of the specification, which come before the rules of the documents.
 const RULES: AddPart = ({ set }) => ({
@@ -101,8 +103,9 @@ describe("the rules", () => {
     }
   });
 
+  // The choice is that of the rules part, so no caller can give it to one part only.
   it("gives no rule when the person imports with no rules, and says that no document comes by itself", () => {
-    const { parts, notes } = added({}, { withoutRules: true });
+    const { parts, notes } = withParts(BUILD, { rules: () => ({ withoutRules: true }), documents: part() }).added;
     expect(parts.templates).toHaveLength(2);
     expect(parts.rules).toEqual([]);
     expect(notes).toEqual(expect.arrayContaining([DOCUMENTS_HAND_OVER_TEXT.noRule("Statement of Fact"), DOCUMENTS_HAND_OVER_TEXT.noRule("Policy Schedule")]));
@@ -134,6 +137,25 @@ describe("the reasons and the notes", () => {
     expect(notes).toContain(DOCUMENTS_HAND_OVER_TEXT.uncertain(16));
   });
 
+  it("says that another rule can send the document, and that no logo prints", () => {
+    const { notes } = added();
+    expect(notes.filter((note) => note.includes("Another rule that sends an email with documents at the same status can send this document too."))).toHaveLength(2);
+    expect(notes).toContain(DOCUMENTS_HAND_OVER_TEXT.noLogo);
+    expect(notes.join(" ")).not.toContain("..");
+  });
+
+  it("says that a referral does not stop a document at Declined or Cancelled", () => {
+    expect(added().notes).not.toContain(DOCUMENTS_HAND_OVER_TEXT.also);
+    expect(added({ schedule: { statuses: ["Cancelled"] } }).notes).toContain(DOCUMENTS_HAND_OVER_TEXT.also);
+  });
+
+  it("names a time of the specification that is not clear", () => {
+    const own = documentDefaults(SET, specSections("# 9. Outputs\n\n- Policy Schedule never at quote\n"));
+    const { notes } = withParts(BUILD, { documents: documentsPart({ review: reviewDocuments(own, NO_CHOICES), set: SET }) }).added;
+    expect(notes).toContain(DOCUMENTS_HAND_OVER_TEXT.unclear("Policy Schedule", "Policy Schedule never at quote"));
+    expect(notes.join(" ")).not.toContain("needs a decision");
+  });
+
   it("blocks two documents with one name, because a rule finds a document by its name", () => {
     expect(added({ statement: { title: "policy schedule" } }).reasons).toEqual([DOCUMENTS_HAND_OVER_TEXT.sameName("Policy Schedule")]);
     expect(added({ statement: { title: "policy schedule", isOut: true } }).reasons).toEqual([]);
@@ -142,7 +164,7 @@ describe("the reasons and the notes", () => {
 
   it("blocks a document that names a question that the final set does not have", () => {
     const other = { ...SET, questionPages: [] };
-    const { reasons } = documentsPart({ review: reviewOf(), set: SET })({ set: other, parts: added().parts });
+    const { reasons } = documentsPart({ review: reviewOf(), set: SET })({ set: other, parts: added().parts, withoutRules: false });
     expect(reasons).toHaveLength(2);
     expect(reasons![0]).toMatch(/Statement of Fact/);
   });
@@ -175,6 +197,12 @@ describe("the bundle", () => {
     for (const { subject } of reviewOf().wordings.filter(({ text, isOff }) => text === null && !isOff)) expect(notes).toContain(subject);
     // No token of the files needs an id that the import gives.
     expect(notes).not.toMatch(/Assist (does not change|changes)/);
+  });
+
+  it("says what a left-out rule does to its document", async () => {
+    const { files, manifest } = await bundleOf({ documents: part() });
+    const messages = builtPlan(files, manifest, undefined, { leftOutUnits: [planUnitKey({ kind: "rule", sourceId: 3 })] }).checks.find(({ id }) => id === "import:left-out")!.findings.map(({ message }) => message);
+    expect(messages.join()).toMatch(/Rule 3.*"Policy Schedule".*On Cover/);
   });
 
   it("stays the same with no document", async () => {

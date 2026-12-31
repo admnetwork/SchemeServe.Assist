@@ -30,7 +30,7 @@ export const STEP_TEXT = {
   downloadRules: "The zip holds the same bundle and summary.md. You can load it in the import panel later. It holds the questions, the lookups, the rules, the endorsements, and the documents of the build.",
   downloadNoRules: "The zip holds the same bundle and summary.md. You can load it in the import panel later. It holds the questions, the lookups, and the documents of the build.",
   withoutRules: "Import with no rules",
-  withoutRulesNote: "The new scheme then gets no rule, no endorsement, and no question for a warning from the specification. Also, no document comes by itself, and a person must add it to a case by hand. Your decisions about the rules stay.",
+  withoutRulesNote: "The new scheme then gets no rule, no endorsement, and no question for a warning from the specification. It gets the documents, but SchemeServe does not make them by itself. Your decisions about the rules stay.",
   off: (count: number) => `Both actions are off, because ${plural(count, "problem blocks", "problems block")} them:`,
   running: "The import is off while a run is in progress.",
   notes: "What to know before the import:",

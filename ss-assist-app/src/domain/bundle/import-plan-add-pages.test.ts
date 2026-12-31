@@ -72,6 +72,22 @@ describe("buildImportPlan: a template that prints a renamed question", () => {
     expect(same).toMatchObject({ count: 1 });
     expect(same?.notes).toBeUndefined();
   });
+
+  it("has a warning in the checks, which the person sees with the step closed", () => {
+    expect(findings(addPlan({ ...given, edits: RENAMED }), "import:renamed-in-template").map(({ message }) => message)).toEqual([TEMPLATE_TEXT.renamed("Synth SOF", ["Limit"])]);
+    expect(findings(addPlan(given), "import:renamed-in-template")).toEqual([]);
+    expect(findings(addPlan({ ...given, edits: { ...RENAMED, leftOutUnits: [planUnitKey(template.unit)] } }), "import:renamed-in-template")).toEqual([]);
+  });
+
+  // A rule finds its document by the name, so it can make the old one.
+  it("warns of a template with the same name in the target scheme", () => {
+    const sameName = (templates: typeof TARGET_WITH_SETS.templates, record = template) => findings(addPlan({ ...given, records: [...ADD_RECORDS, record], scheme: { ...TARGET_WITH_SETS, templates } }), "import:same-template").map(({ message }) => message);
+    expect(sameName([{ id: 88, name: "synth sof ", insurerId: 0 }])).toEqual([TEMPLATE_TEXT.sameName("Synth SOF", TARGET_SCHEME_ID)]);
+    expect(sameName([{ id: 88, name: "Synth SOF", insurerId: 1007 }])).toHaveLength(1);
+    expect(sameName([{ id: 88, name: "Synth SOF", insurerId: 1009 }])).toEqual([]);
+    expect(sameName([{ id: 88, name: "Synth SOF", insurerId: 1009 }], templateRecord({ documentTemplateId: 31, record: { schemeId: 501, insurerId: 0, name: "Synth SOF", type: "QSD" }, file: { fileExtension: "qsd", bytes: new TextEncoder().encode(html) } }))).toHaveLength(1);
+    expect(sameName([{ id: 88, name: "Synth SOF 2", insurerId: 0 }])).toEqual([]);
+  });
 });
 
 describe("buildImportPlan: added pages that do not run (review R1, O1, O5)", () => {
