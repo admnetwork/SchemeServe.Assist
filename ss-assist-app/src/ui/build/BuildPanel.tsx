@@ -95,9 +95,10 @@ type Loaded = { status: "empty" } | { status: "spec"; n: number; source: SpecSou
 // - results: a specification build that the person did not download. bundleId is the last bundle of it that went to the
 //   import panel. sections counts the sections that Assist built.
 // - changes: the changes of the person to a workbook build that they did not download, with its last bundle too.
-// - rules: the review of the rules has results. The bundle does not have them, so a download or an import does not keep them.
+// - rules: the review of the rules has results, or Assist reads the rules now. running does not count this reading: it changes nothing in
+//   the build, so it holds no control outside the panel, and the question before a click protects it. The bundle does not have them, so a download or an import does not keep them.
 // reading: Assist reads the pages of a document now. running is then true too.
-export type BuildActivity = { running: boolean; reading?: boolean; results?: { bundleId?: string; sections: number }; changes?: { bundleId?: string; count: number }; rules?: { decisions: number } };
+export type BuildActivity = { running: boolean; reading?: boolean; results?: { bundleId?: string; sections: number }; changes?: { bundleId?: string; count: number }; rules?: { decisions: number; running?: boolean } };
 export const NO_ACTIVITY: BuildActivity = { running: false };
 
 export type BuildHandOver = HandOverActions;
@@ -232,7 +233,7 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
   const status = useRef<HTMLParagraphElement>(null);
   const changed = countChoices(choices);
   const workbook = useWorkbookActivity(choices, source === undefined ? 0 : changed, actions);
-  const now = useMemo<BuildActivity>(() => ({ ...activity.now, ...workbook.now, running: activity.now.running || readsPages || rules?.running === true, ...(readsPages ? { reading: true } : {}), ...(rules?.decisions === undefined ? {} : { rules: { decisions: rules.decisions } }) }), [activity.now, workbook.now, readsPages, rules]);
+  const now = useMemo<BuildActivity>(() => ({ ...activity.now, ...workbook.now, running: activity.now.running || readsPages, ...(readsPages ? { reading: true } : {}), ...(rules === undefined || (!rules.running && rules.decisions === undefined) ? {} : { rules: { decisions: rules.decisions ?? 0, ...(rules.running ? { running: true } : {}) } }) }), [activity.now, workbook.now, readsPages, rules]);
   useEffect(() => onActivity?.(now), [onActivity, now]);
   // A build that starts or ends closes the question, because the question was about the work of that moment.
   const { stay } = leaving;

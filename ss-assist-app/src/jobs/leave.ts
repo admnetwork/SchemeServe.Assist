@@ -33,8 +33,9 @@ export type InProgress = Readonly<{
   // sections: the sections of a specification build. changes: the changes to the defaults of a workbook build. running: a step
   // of the build, or the read of its source, runs now. reading: that step is the read of the pages of a document.
   build?: Readonly<{ sections: number; changes: number; running?: boolean; reading?: boolean }>;
-  // The review of the rules of a specification build has results. decisions counts the items that the person decided.
-  rules?: Readonly<{ decisions: number }>;
+  // The review of the rules of a specification build has results, or Assist reads the rules now (running). decisions counts the
+  // decisions of the person.
+  rules?: Readonly<{ decisions: number; running?: boolean }>;
   // A read, or a choice of the insurer, in the endorsement file part of the export.
   endorsementExport?: boolean;
   // The changed endorsements of a loaded file.
@@ -122,6 +123,12 @@ function buildItem({ sections, changes, running, reading }: NonNullable<InProgre
   };
 }
 
+function rulesItem({ decisions, running }: NonNullable<InProgress["rules"]>): Item {
+  const line = `${running ? "The reading stops. " : ""}The rules that Assist read and your decisions go. Assist keeps no copy, and the bundle of the build does not have them.`;
+  if (running && decisions === 0) return { name: "rules that Assist reads now", line, many: true };
+  return { name: `a review of the rules${decisions > 0 ? ` with ${plural(decisions, "decision", "decisions")}` : ""}`, line };
+}
+
 const submissionName = ({ form, answers }: SubmissionWork): string => `${form ? "a quote form" : "a submission"}${answers > 0 ? ` with ${plural(answers, "answer", "answers")}` : ""}`;
 
 const submissionItem = (work: SubmissionWork): Item => ({ name: submissionName(work), line: `${work.form ? "The form" : "The submission"} and your answers go. Assist keeps no copy.` });
@@ -136,10 +143,7 @@ function itemsOf(work: InProgress, exit: Exit): readonly { from: Exit; item: Ite
     { from: "view", item: work.build && buildItem(work.build) },
     {
       from: "view",
-      item: work.rules && {
-        name: `a review of the rules${work.rules.decisions > 0 ? ` with ${plural(work.rules.decisions, "decision", "decisions")}` : ""}`,
-        line: "The rules that Assist read and your decisions go. Assist keeps no copy, and the bundle of the build does not have them.",
-      },
+      item: work.rules && rulesItem(work.rules),
     },
     { from: "panel", item: work.endorsementExport && { name: "an endorsement file that you did not download", line: "The read of the endorsements and your choice of the insurer go." } },
     { from: "panel", item: work.endorsementLoad !== undefined && work.endorsementLoad > 0 && { name: `an endorsement load with ${plural(work.endorsementLoad, "changed endorsement", "changed endorsements")}`, line: "The file closes, and your changes go." } },
