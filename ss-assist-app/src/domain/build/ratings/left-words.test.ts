@@ -216,7 +216,7 @@ describe("The word \"required\"", () => {
 
   it("asks with another word in the same cell, and in the cell of the price", () => {
     expect(ofStaff({ "| Office": "| Required for office staff in Wales | £64 |" })).toEqual([["Wales"]]);
-    expect(ofStaff({ "| Office": "| Office staff | £64 if required |" })).toEqual([expect.arrayContaining(["required"])]);
+    expect(ofStaff({ "| Office": "| Office staff | £64 with an alarm required |" })).toEqual([expect.arrayContaining(["required"])]);
   });
 
   it("asks in the sentence of a price", () => {
