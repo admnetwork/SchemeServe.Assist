@@ -99,7 +99,7 @@ describe("the generator panel", () => {
     const answers = within(set!).getByRole("table", { name: "Answers of answer set 1, made up" });
     expect(within(answers).getByText("BuildingSum")).toBeTruthy();
     expect(within(within(set!).getByRole("list", { name: "Rules that fire" })).getByText(/Rule 3/)).toBeTruthy();
-    expect(within(within(set!).getByRole("list", { name: "Rules that Assist could not evaluate" })).getByText(/Rule 8/)).toBeTruthy();
+    expect(within(within(set!).getByRole("region", { name: "Rules that Assist could not evaluate" })).getByText(/rule 8/i)).toBeTruthy();
   });
 
   it("reaches a clean set, and says why a search stopped", async () => {
@@ -110,7 +110,26 @@ describe("the generator panel", () => {
     const [set] = sets();
     expect(within(set!).getByText("Outcome not reached")).toBeTruthy();
     expect(within(set!).getByText(/^Assist stopped/)).toBeTruthy();
-    expect(within(within(set!).getByRole("list", { name: "What stopped it" })).getByText(/Rule 4 fires/)).toBeTruthy();
+    const stopped = within(set!).getByRole("region", { name: "What stopped it" });
+    expect(within(stopped).getByText(/\(rule 4\)/)).toBeTruthy();
+  });
+
+  it("groups what stopped it by reason, folded, with a count and the reason of the scheme", async () => {
+    const site = (ruleId: number) => rawRule(ruleId, [{ type: "Site Url", testValue: "made-up" }], [{ type: "Decline", values: { Reason: `Made-up reason ${ruleId}` } }]);
+    await openPanel(server({ rules: [site(4), site(5)] }));
+    choose("Outcome", "clean");
+    press("Make");
+    await done();
+    const [set] = sets();
+    expect(within(set!).getByText("Outcome not sure")).toBeTruthy();
+    const stopped = within(set!).getByRole("region", { name: "What stopped it" });
+    expect(within(stopped).getByText("Read these 2 rules yourself. Assist cannot tell if they fire with these answers.")).toBeTruthy();
+    const groups = [...stopped.querySelectorAll("details")];
+    expect(groups.map(({ open }) => open)).toEqual([false]);
+    expect(groups[0]!.querySelector("summary")!.textContent).toBe("Assist cannot evaluate the condition type Site Url 2 rules");
+    expect(within(stopped).getByText("Reason of the scheme: Made-up reason 5")).toBeTruthy();
+    // The rules are not in a second list.
+    expect(within(set!).queryByRole("region", { name: /could not evaluate/ })).toBeNull();
   });
 
   it("shows unknown apart from valid, with each reason one time", async () => {
