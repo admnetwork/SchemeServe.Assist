@@ -118,7 +118,8 @@ export function amountRows(spec: RatingSpec, set: QuestionSet, { accepted = [], 
       return byTable.get(table) === true;
     };
     const choices = choicesOf(base, wanted, canUse);
-    const near = choices.find(({ isFit }) => isFit);
+    // The amount of another cover fits that cover, so it is no doubt here.
+    const near = choices.find(({ question, isFit }) => isFit && !spec.covers.some((one) => one.sumInsured === question));
     // An amount with each answer in one row chooses no row, so the rating does not use it.
     const unused = items.flatMap((item) => item.factors.filter(({ question }, index) => question !== base && questions.get(question)?.controlType === "Money" && item.cells.every(({ when }) => when[index]?.kind === "any")))[0];
     const reasons = [

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { PRICE_AMOUNTS } from "./rate-base";
 import { isOtherBlock } from "../../../../test/rating-amounts";
 import { boats, boatSet } from "../../../../test/rating-fixed";
 import { checkResult } from "../rules/result";
@@ -74,8 +75,8 @@ it("leaves the import open when the person gave the rate of the row", () => {
   const own = review({ edits: BARGE });
   const parts = { ratings: ratingsPart({ review: own, settings: RATING_SETTINGS, units: [] }) };
   const { reasons } = withParts({ set, lookups: [] }, parts).added;
-  // The caller of this test gives no rules. Each other reason would be of the rating.
-  expect(reasons).toEqual([TEXT.noReferral(["Boat rate: Other hull and Houseboat"])]);
+  // The caller of this test gives no rules. Each other reason would be of the rating. The question about the amounts is in rate-base.test.ts.
+  expect(reasons.filter((reason) => !reason.includes(PRICE_AMOUNTS))).toEqual([TEXT.noReferral(["Boat rate: Other hull and Houseboat"])]);
 });
 
 describe("The place that names an option", () => {

@@ -60,7 +60,8 @@ it("makes no call before the start, and then shows the editor and reports each c
   expect(onCall).toHaveBeenCalledWith(false);
   // Nobody read the rules, so the cells that refer have no level yet.
   // The title "3. Changes to the price" has a word that the rating does not use.
-  expect(reasons).toHaveLength(2);
+  expect(reasons).toHaveLength(3);
+  expect(reasons).toContainEqual(expect.stringContaining("Is each price worked out on the correct amount?"));
   expect(reasons).toEqual(expect.arrayContaining([expect.stringContaining('"3. Changes to the price"'), RATINGS_HAND_OVER_TEXT.levelCells(["Buildings rate: Other", "Listed building: Grade II"])]));
   expect(document.activeElement?.textContent).toBe(RATING_READ_TEXT.title);
 });

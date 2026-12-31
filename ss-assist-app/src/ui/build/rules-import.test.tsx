@@ -259,6 +259,7 @@ async function openRates() {
   // With no rules, nothing refers a property with a flat roof, so the person must say that it is correct.
   expect(reasons()).toMatch(/The rating refers these cases.*Buildings rate: Flat/);
   await press("Import without these referrals");
+  await press("These amounts are correct");
   await waitFor(() => expect(button(STEP_TEXT.import).disabled).toBe(false));
   return core;
 }
