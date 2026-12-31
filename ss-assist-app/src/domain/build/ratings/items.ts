@@ -54,6 +54,8 @@ export type OpenWords = { reason: string; does: string };
 // isPlain: a sentence that no price uses, and that has no number and no word of a price.
 export type LeftText = { section: string; text: string; words: string[]; cells: number[]; isLimit?: true; note?: string; isOther?: true; isPlain?: true; table?: { unitIds: string[]; hasPriceWord?: true }; notes?: { row: string; note: string; cells: number[] }[] };
 
+export type ChargeText = { section: string; text: string };
+
 // label: the case that has the number. texts: what the specification says about the other cases.
 export type OtherCases = { label?: string; texts: string[] };
 
@@ -109,5 +111,6 @@ export type NotBuilt = { label: string; reason: string; source?: string; item?: 
 // Each price names what notBuilt has, apart from the parts of another type.
 // noPrice: the covers of the specification that the rating has no price for.
 // noItemTexts: the sentences of the sections with prices, and the tables with amounts, that no item uses (sentences.ts, unused-tables.ts).
+// chargeTexts: the sentences that name a charge and give no number for it (no-base-price.ts).
 // notSent: the titles of the sections with an amount that the model did not get.
-export type RatingSpec = { covers: Cover[]; items: RatingItem[]; notBuilt?: NotBuilt[]; noPrice?: UnpricedCover[]; noItemTexts?: LeftText[]; notSent?: string[] };
+export type RatingSpec = { covers: Cover[]; items: RatingItem[]; notBuilt?: NotBuilt[]; noPrice?: UnpricedCover[]; noItemTexts?: LeftText[]; chargeTexts?: ChargeText[]; notSent?: string[] };

@@ -1,3 +1,4 @@
+import { hasChargeAmount } from "./units";
 import type { QuestionSet } from "../../question-set/types";
 import type { Cell, LeftText, OpenWords, RatingItem } from "./items";
 import { eachParts, limitOf, limitWords, numberWords, oneParts, periodWords, sentencesOf, timesWords } from "./left-over";
@@ -341,21 +342,23 @@ export function openWords({ units, built, aside, absent, named, told, covers, de
   // With no item that gives a price, no section has one. Then each sentence with a price that the model refused has its line, also a rule.
   const hasPrice = built.some(({ item }) => item.basis !== "tax" && item.basis !== "commission");
   const isRefused = (unit: TextUnit) => !hasPrice && unit.refusal !== undefined && !told.has(unit.id) && !named.has(unit.id);
+  // An amount beside a word for a charge has a line in each section, also when the model says that the sentence is about another subject.
+  const isLost = (unit: TextUnit) => unit.refusal !== undefined && !told.has(unit.id) && !named.has(unit.id) && sentencesOf(unit.text).some(hasChargeAmount);
   const noItem = units.flatMap((unit): LeftText[] => {
     if (rowCells(unit.text).length > 0) return [];
     const byOwner = owners.get(unit.id);
     const isHeld = holders(unit.id).length > 0;
     const all = absentOf(unit.id);
-    if (byOwner === undefined && (isHeld || (all.length === 0 && !isLeft(unit) && !isRefused(unit)))) return [];
+    if (byOwner === undefined && (isHeld || (all.length === 0 && !isLeft(unit) && !isRefused(unit) && !isLost(unit)))) return [];
     return sentencesOf(unit.text).flatMap((sentence): LeftText[] => {
       const own = byOwner === undefined ? all : (byOwner.get(sentence) ?? []);
       if (own.some(isPriced) || defaults.includes(sentence) || read.has(`${unit.id}\n${sentence}`)) return [];
       // A section with an item that is not in the rating shows each of its sentences, and another section only the ones with a price.
-      if (own.length === 0 && !isLeft(unit) && !givesPrice(sentence)) return [];
+      if (own.length === 0 && !isLeft(unit) && !(isRefused(unit) ? givesPrice(sentence) : hasChargeAmount(sentence))) return [];
       const words = own.length === 0 ? priceSigns(sentence) : otherNumbers(sentence, own.map(({ given }) => given));
       if (own.length === 0 ? saysNothing(sentence) : words.length === 0) return [];
       const marked = [...new Set(words)];
-      return [{ section: unit.sectionTitle, text: cleanOf(sentence), words: marked, cells: [], ...(own.length === 0 && isRefused(unit) ? { note: unit.refusal } : {}), ...(marked.length === 0 ? { isPlain: true as const } : limitOf([...marked, ...limitWords(sentence)])) }];
+      return [{ section: unit.sectionTitle, text: cleanOf(sentence), words: marked, cells: [], ...(own.length === 0 && (isRefused(unit) || (isLost(unit) && !isLeft(unit))) ? { note: unit.refusal } : {}), ...(marked.length === 0 ? { isPlain: true as const } : limitOf([...marked, ...limitWords(sentence)])) }];
     });
   });
   return { found, noItem };

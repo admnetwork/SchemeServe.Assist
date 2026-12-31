@@ -7,11 +7,14 @@ import { numbersIn } from "./source-numbers";
 // A fixed price for each thing, such as "£15 for each horse" (slice 12 Part B Task 24). SchemeServe can multiply the amount by the answer of
 // a number question of the policy (F34).
 //
-// Each price of the item must say it, directly after its amount. When nothing comes after the amount, a header or a line above can say it
-// for all the prices. In each other case the item stays out of the rating, because one price for the policy times a number is wrong.
+// Each price of the item must say it, directly after its amount. When nothing comes after the amount, the header of its column or a line above
+// can say it, but only when no text near the price speaks of the policy, the whole, or one premium. In each other case the item stays out of
+// the rating, because one price for the policy times a number is wrong.
 
-// The text of a price. row: its row or sentence. around: its header and the lines above that are about the prices of the list.
-export type PriceText = { value: string; row: string; around: readonly string[] };
+// The text of a price. row: its row or sentence. around: the header of its column, and the lines above that are about the prices of the list.
+// later: the sentences of the section with no amount that are about a price of the policy.
+export type PriceText = { value: string; row: string; around: readonly string[]; later: readonly string[] };
+export const OF_WHOLE = /\b(?:policy|policies|whole|entire|all|total|single|one (?:premium|price|charge|cost|amount))\b/i;
 
 const THING = String.raw`(?:for\s+)?(?:each|every)\s+|per\s+`;
 const END = String.raw`(?=\s*(?:[.,;:|()]|$)|\s+(?:with|and|or|on|in|of|when|if|at|to|for|that|which|who)\b)`;
@@ -22,14 +25,18 @@ const AMOUNT = /(?:£|\bGBP\s?)([0-9][0-9,]*(?:\.[0-9]+)?)/gi;
 type Said = { thing: string; words: string };
 const said = (pattern: RegExp, text: string): Said | undefined => { const found = pattern.exec(text); return found?.[1] === undefined ? undefined : { thing: found[1], words: found[0].trim() }; };
 
-function thingOf({ value, row, around }: PriceText): Said | undefined {
+function thingOf({ value, row, around }: PriceText): (Said & { isAround?: true }) | undefined {
   const amounts = [...row.matchAll(AMOUNT)];
   const own = amounts.filter(([, number]) => numbersIn(number ?? "").has(Number(value)));
   const [one] = own;
   if (one === undefined || own.length > 1) return undefined;
   const start = one.index + one[0].length;
   const after = row.slice(start, amounts.find(({ index }) => index > one.index)?.index).split("|")[0]!;
-  if (contentWords(after).length === 0 && !/[a-z]/i.test(after)) return around.flatMap((text) => said(AROUND, text) ?? [])[0];
+  if (contentWords(after).length === 0 && !/[a-z]/i.test(after)) {
+    if ([row, ...around].some((text) => OF_WHOLE.test(text))) return undefined;
+    const found = around.flatMap((text) => said(AROUND, text) ?? [])[0];
+    return found === undefined ? undefined : { ...found, isAround: true };
+  }
   return said(AFTER, after);
 }
 
@@ -54,10 +61,12 @@ export function countedOf(given: GivenItem, prices: readonly PriceText[], set: Q
   const words = new Set(wordsIn(one.each, set));
   if (!things.every((thing) => thing !== undefined && contentWords(thing.thing).length > 0 && stemsOf(thing.thing).every((word) => words.has(word)))) return undefined;
   const known = new Set([given.cover ?? "", ...prices.flatMap(({ row, around }) => [row, ...around])].flatMap(stemsOf).map(plainForm));
+  const later = things.some((thing) => thing?.isAround) ? prices.flatMap((price) => price.later)[0] : undefined;
+  const isSame = contentWords(questionWords(set).textOf(one.each), COUNT_WORDS).flatMap(stemsOf).every((word) => known.has(plainForm(word)));
   const without = <T>(list: readonly T[]) => list.filter((_, index) => index !== one.index);
   return {
     given: { ...given, factors: without(given.factors), cells: given.cells.map((cell) => ({ ...cell, when: without(cell.when) })) },
     each: one.each,
-    ...(contentWords(questionWords(set).textOf(one.each), COUNT_WORDS).flatMap(stemsOf).every((word) => known.has(plainForm(word))) ? {} : { asks: things[0]!.words }),
+    ...(later !== undefined ? { asks: later } : isSame ? {} : { asks: things[0]!.words }),
   };
 }

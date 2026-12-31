@@ -5,8 +5,12 @@ import { numbersIn } from "./source-numbers";
 
 const DOWN = /\b(?:discount\w*|reduc\w+|rebate\w*|cheaper|deduct\w*|minus|off)\b|(?<!\bor )\b(?:less|lower)\b(?! than)/i;
 const UP = /\b(?:load(?:ing|ings|ed)?|increas\w+|surcharge\w*|uplift\w*|extra|plus)\b|(?<!\bor )\b(?:more|higher)\b(?! than)/i;
-// "add 20%" is a loading. "add 10% off" and "add 5% discount" are not, so this word counts only when no other word gives a direction.
+// "add 20%" is a loading. "add 10% off" and "add 5% discount" are discounts, because the word comes directly after the number. "Add 20% to
+// the discounted premium" has the two directions, so code cannot decide it.
 const ADD = /\badd(?:s|ed|ing)?\s+(?:[£$€]\s*)?(?=\d)/i;
+const ADD_DOWN = /\badd(?:s|ed|ing)?\s+[£$€]?\s*\d[\d,.]*\s*(?:%|per ?cent)?\s+(?:discount|off)\b/i;
+// Here the word for a discount is not about the number.
+const OTHER_DOWN = /\bdiscounted\s+(?:premium|price|rate)|\b(?:no|without|after|before)\s+(?:an?\s+|any\s+|the\s+|all\s+)?discounts?\b/i;
 const REFERS = /(?<!\b(?:no|not|without|non)[ -])\brefer(?:s|red|ral|rals)?\b/i;
 const LOOKS = /\b(?:refer|underwriter|approv|look|review|agree|discuss|contact|check)/i;
 const AMOUNT = /[£€$%]|\b(?:GBP|EUR|USD|per ?cent)\b/i;
@@ -18,7 +22,10 @@ const partsWith = (text: string, value: number, end: RegExp) => text.split(end).
 
 export type Direction = "discount" | "loading";
 type Found = Direction | "unclear" | undefined;
-const directionIn = (text: string): Found => (DOWN.test(text) ? (UP.test(text) ? "unclear" : "discount") : UP.test(text) || ADD.test(text) ? "loading" : undefined);
+function directionIn(text: string): Found {
+  if (!DOWN.test(text)) return UP.test(text) || ADD.test(text) ? "loading" : undefined;
+  return UP.test(text) || OTHER_DOWN.test(text) || (ADD.test(text) && !ADD_DOWN.test(text)) ? "unclear" : "discount";
+}
 // Each part gives its own direction. The number can be in "one adds 10%" and in "six gives 10% off", and then it has two.
 function directionsIn(parts: string): Found {
   const found = [...new Set(parts.split("\n").flatMap((part) => directionIn(part) ?? []))];

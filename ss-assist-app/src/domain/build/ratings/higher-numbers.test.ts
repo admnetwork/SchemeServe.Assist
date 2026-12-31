@@ -31,6 +31,8 @@ describe.each([["Horses", 'in "Horses on the site"'], ["Falls", 'rows of "Each f
   const text = (from: string) => `The specification gives no loading for ${from} or more ${words}.`;
 
   it.each<[string, string, Band[], string]>([
+    ["one band of a loading with two ends", "3 to 5 adds 10%", [[band("3", "5"), "10"]], "6"],
+    ["one band up to a number", "Up to 4 adds 10%", [[band(null, "4"), "10"]], "5"],
     ["two loadings that rise", "One adds 10%. Two add 20%", [[band("1"), "10"], [band("2"), "20"]], "3"],
     ["no change at the low end", "One, no change. Two add 20%", [[band("1"), null], [band("2"), "20"]], "3"],
     ["a discount at the low end", "None gives 5% off. One to four, no change. Five to six add 10%", [[band("0"), "5", true], [band("1", "4"), null], [band("5", "6"), "10"]], "7"],
@@ -46,7 +48,6 @@ describe.each([["Horses", 'in "Horses on the site"'], ["Falls", 'rows of "Each f
   it.each<[string, string, Band[], string]>([
     ["a loading that falls", "Up to 2 adds 20%. 3 to 5 adds 10%", [[band(null, "2"), "20"], [band("3", "5"), "10"]], "6"],
     ["discounts that grow", "3 to 5 gives 5% off. 6 to 9 gives 10% off", [[band("3", "5"), "5", true], [band("6", "9"), "10", true]], "10"],
-    ["one band with two ends and no limit in the text", "3 to 5 adds 10%", [[band("3", "5"), "10"]], "6"],
     ["bands that rise and fall", "One adds 10%. Two add 20%. Three add 5%", [[band("1"), "10"], [band("2"), "20"], [band("3"), "5"]], "4"],
   ])("gives no loading for %s, and says so in the group that does not block", (_, source, bands, from) => {
     const got = read(source, bands, asked);
@@ -59,7 +60,6 @@ describe.each([["Horses", 'in "Horses on the site"'], ["Falls", 'rows of "Each f
   it.each<[string, string, Band[]]>([
     ["less than", "Less than three adds 10%", [[band(null, "2"), "10"]]],
     ["under", "Under 3 adds 10%", [[band("0", "2"), "10"]]],
-    ["up to", "Up to 4 adds 10%", [[band(null, "4"), "10"]]],
     ["a last band with no end", "3 to 5 gives 5% off. 6 or more gives 10% off", [[band("3", "5"), "5", true], [band("6", null), "10", true]]],
     ["bands that rise with no end", "One adds 10%. Two or more add 20%", [[band("1"), "10"], [band("2", null), "20"]]],
     ["a discount for none", "None gives 5% off", [[band("0"), "5", true]]],

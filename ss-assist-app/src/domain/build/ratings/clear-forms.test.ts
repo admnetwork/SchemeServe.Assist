@@ -67,7 +67,7 @@ describe("The direction of a loading", () => {
   const FITTED = [{ Yard_StableSI: "200000", Yard_Alarm: "Fitted" }];
   const net = (got: Got) => netsOf(reviewRating({ read: withTax(got.spec), set: schoolSet, edits: [], settings: RATING_SETTINGS, cases: [{ id: "a", label: "", priced: caseOf({ SaddlesYN: "No", TicketsYN: "No" }, FITTED) }], rules: { levels: [7] } }));
 
-  it.each([["add 5% discount", "5", "380.00"], ["add 10% off", "10", "360.00"], ["add 10% no claims discount", "10", "360.00"]])("is a discount for %s", (text, value, price) => {
+  it.each([["add 5% discount", "5", "380.00"], ["add 10% off", "10", "360.00"]])("is a discount for %s", (text, value, price) => {
     expect(read(text, value, false).wrong).toHaveLength(1);
     const got = read(text, value, true);
     expect([got.aside, got.wrong]).toEqual([[], []]);
@@ -82,6 +82,11 @@ describe("The direction of a loading", () => {
 
   it("is still a loading for a plain add", () => {
     expect(net(read("add 5%", "5", false))).toEqual(["420.00"]);
+  });
+
+  // The word for a discount is not directly after the number, so code does not decide it.
+  it("asks for add 10% no claims discount", () => {
+    expect(blocksOf(review(read("add 10% no claims discount", "10", true), schoolSet), "Fitted")).toEqual(["The text does not say if 10 for Fitted makes the premium higher or lower."]);
   });
 
   it("asks when the text says both, and does not use the title", () => {
@@ -99,9 +104,9 @@ describe("The bands of a rate on its own sum", () => {
   const answer = (got: Got, to: "full" | "slices") => changeBands(withTax(got.spec), [], idOf(got), to);
 
   it.each([
-    "£3.00 for each £1,000 up to £20,000 plus £1.00 for each additional £1,000 over £20,000",
+    "£3.00 for each £1,000 up to £20,000 plus £1.00 for each £1,000 over £20,000",
     "£3.00 for each £1,000 up to £20,000, then £1.00 for each £1,000 over £20,000",
-    "£3.00 for each £1,000 up to £20,000 and £1.00 for each £1,000 of the amount above £20,000",
+    "£3.00 for each £1,000 up to £20,000 and £1.00 for each £1,000 of the excess over £20,000",
     "£3.00 for each £1,000 of the ticket sales up to £20,000, and £1.00 for each £1,000 of the ticket sales above £20,000",
     "£3.00 for each £1,000 up to £20,000. Additional value over £20,000: £1.00 for each £1,000",
     "£3.00 for each £1,000 of ticket sales up to £20,000. Ticket sales above that have a rate of £1.00 for each £1,000",
@@ -120,7 +125,7 @@ describe("The bands of a rate on its own sum", () => {
   });
 
   it("asks for the sum of each property too", () => {
-    const text = "£3.00 for each £1,000 up to £20,000 plus £1.00 for each additional £1,000 over £20,000";
+    const text = "£3.00 for each £1,000 up to £20,000 plus £1.00 for each £1,000 over £20,000";
     const got = school((items, id) => [{ ...two()(id), label: "Stables", cover: "Stables", factors: [{ question: "Yard_StableSI", fact: "The value" }] }, ...items.filter(({ basis }) => basis === "minimum" || basis === "fee" || basis === "commission")], `- Ticket income: ${text}`, COVERS.slice(0, 1));
     expect(blocksOf(review(got, schoolSet), "Stables")[0]).toContain("only for the part in the band?");
     const id = got.spec.items.find(({ label }) => label === "Stables")!.id;

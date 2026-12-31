@@ -141,8 +141,7 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
   // The premium with a rate for each slice: each slice that starts below the sum takes its rate on its own part of the sum.
   const slicesOf = (cover: Cover, property: number, insured: Fraction): Fraction | undefined => {
     const item = spec.items.find(({ bands, target }) => bands !== undefined && target.kind === "cover" && target.cover === cover.name);
-    const ends = item === undefined ? undefined : partEnds(item);
-    if (item === undefined || ends === undefined) return undefined;
+    if (item === undefined) return undefined;
     const { sumInsured = "" } = cover;
     const place = item.factors.findIndex(({ question }) => question === sumInsured);
     const parts = item.cells.flatMap((cell) => {
@@ -150,6 +149,8 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
       return band?.kind === "range" && fits(item, { ...cell, when: cell.when.map((match, index) => (index === place ? { kind: "any" } : match)) }, priced, property) ? [{ cell, end: band.to === undefined ? undefined : (toFraction(band.to) ?? ZERO) }] : [];
     });
     parts.sort((a, b) => (a.end === undefined ? 1 : b.end === undefined ? -1 : less(a.end, b.end) ? -1 : 1));
+    const ends = partEnds(item, parts.map(({ cell }) => cell), place);
+    if (ends === undefined) return undefined;
     let premium = ZERO;
     let start = ZERO;
     for (const [index, { cell, end: given }] of parts.entries()) {
