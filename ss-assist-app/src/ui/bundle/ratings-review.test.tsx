@@ -193,7 +193,7 @@ describe("The ratings step in the import proposal", () => {
     renderWith([
       makeRating(6101, { mapping: { state: "mapped", body: body("North", ""), warnings } }),
       makeRating(6102, { mapping: { state: "mapped", body: body("", "North"), warnings } }),
-      makeRating(6103, { mapping: { state: "pending", waitsFor: ["Risk group Buildings"], warnings } }),
+      makeRating(6103, { mapping: { state: "pending", waitsFor: ["Risk group Buildings"], warnings, isRefused: true } }),
       makeRating(6104),
     ]);
     expect(rowOf("Rating 6101").getByText(RATINGS_REVIEW_TEXT.refusedToFiles)).toBeTruthy();
@@ -203,6 +203,33 @@ describe("The ratings step in the import proposal", () => {
     expect(rowOf("Rating 6103").getByText(RATINGS_REVIEW_TEXT.refusedToFiles)).toBeTruthy();
     expect(screen.getByText(RATINGS_REVIEW_TEXT.routes(1, 2, 1))).toBeTruthy();
     expect(screen.getByText(/^Ready/).textContent).toMatch(/Ratings: 1 to post, 2 in the rating files, 1 not moved/);
+  });
+
+  it("does not say that Assist posts a rating with an empty name, and does not say that SchemeServe refuses an empty value of a range", () => {
+    const body = (...conditions: RatingBody["tables"][number]["rows"][number]["conditions"]): RatingBody => ({ schemeId: 1501, insurerId: 7 + OFFSET, riskGroupId: 0, recordType: "First Premium", tables: [{ rows: [{ conditions, actions: [] }] }] });
+    const first = { name: "Answer", parameter: "Town", value: "North", columnIndex: 0 };
+    const warnings = [RATING_IMPORT_TEXT.emptyItem(1, 1, 2, 0)];
+    renderWith([
+      makeRating(6101, { mapping: { state: "mapped", body: body(first, { name: "", parameter: "Size", value: "2", columnIndex: 1 }), warnings } }),
+      makeRating(6102, { mapping: { state: "mapped", body: body(first, { name: "Answer", parameter: "Size", value: "", columnIndex: 1, rangeMin: 1, rangeMax: 9 }), warnings } }),
+      makeRating(6103, { mapping: { state: "pending", waitsFor: ["Risk group Buildings"], warnings } }),
+    ]);
+    expect(rowOf("Rating 6101").queryByText(RATINGS_REVIEW_TEXT.post)).toBeNull();
+    expect(rowOf("Rating 6101").getByText(/It has an empty name or value/)).toBeTruthy();
+    for (const label of ["Rating 6102", "Rating 6103"]) {
+      expect(rowOf(label).getByText(RATINGS_REVIEW_TEXT.post)).toBeTruthy();
+      expect(rowOf(label).queryByText(/SchemeServe refuses such a rating/)).toBeNull();
+    }
+  });
+
+  it("offers a strip only when a table stays for the post", () => {
+    const body: RatingBody = { schemeId: 1501, insurerId: 7 + OFFSET, riskGroupId: 0, recordType: "First Premium", tables: [] };
+    const unknown = (table: number) => ({ table, names: ["MadeUpName"], stripped: false });
+    const rating = (id: number, tables: number, unknownTables: PlannedStrip["unknownTables"]) =>
+      makeRating(id, { tables, post: { post: false, reason: "Reason one." }, mapping: { state: "mapped", body, strip: { body, tables: [{ table: 1, names: ["SynthOldQuestion"] }], indexTables: [], unknownTables, covers: [], blocks: ["Reason one."], warnings: [] } } });
+    renderWith([rating(6101, 2, [unknown(2)]), rating(6102, 3, [unknown(2)])]);
+    expect(rowOf("Rating 6101").queryByText(RATINGS_REVIEW_TEXT.stripToPost)).toBeNull();
+    expect(rowOf("Rating 6102").getByText(RATINGS_REVIEW_TEXT.stripToPost)).toBeTruthy();
   });
 
   it("says what happens to the rating before it says what a strip changes", () => {
@@ -300,7 +327,9 @@ describe("The ratings step in the import proposal", () => {
     expect(row.queryByText(/goes in the rating files/)).toBeNull();
     expect(rowOf("Rating 6102").getByText("pending")).toBeTruthy();
     expect(screen.getByText(RATINGS_REVIEW_TEXT.counts(2, 0, 1, 1, 0))).toBeTruthy();
-    expect(screen.getByText(RATINGS_REVIEW_TEXT.routes(0, 0, 1))).toBeTruthy();
+    // The pending Renewal rating goes in the files, as its row says.
+    expect(rowOf("Rating 6102").getByText(RATINGS_REVIEW_TEXT.toFiles(renewal))).toBeTruthy();
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.routes(0, 1, 1))).toBeTruthy();
   });
 
   it("shows one note for a rating of the files, or a pending one, with answer texts that SchemeServe stores as a range", () => {
