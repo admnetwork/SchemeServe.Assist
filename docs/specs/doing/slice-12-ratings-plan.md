@@ -18,7 +18,9 @@ timestamp: 2026-12-18T00:00:00Z
 - **Done:** the targeted tests of these parts pass. The full suite did not run on this branch.
 - **Done:** the changes after the review of `45e9fede`. Each word of a price that the reading did not use now goes to the person (`price-words.ts`, `price-text.ts`, `left-texts.ts`).
 - **Done:** the last round after the review of `a48ff675`. The header, the line above, and the title of each price now go to the person too.
+- **Done:** a specification with its prices in prose, and with its rate table in another file (`sentences.ts`, `to-come.ts`, Task 24). These commits are after `c124b7a2`, and they are not in `feat/build-join-all` yet.
 - **Open:** the words that still pass with no question ("Words that wait", Task 24).
+- **Open:** a full rate table that a person types in place. Now the person can type one price for the cover.
 - **Open:** loss of rent with its own minimum, and a rating for an add-on group (Task 24). A guessed price waits for an answer from Nic (Task 24b).
 - **Not proved:** nobody posted a rating with a fixed premium to dev. F31 and F32 in `engine-facts.ts` need that test.
 - **Next step:** the full gate on `feat/build-join-all`.
@@ -756,6 +758,17 @@ Words that wait. A word list never becomes complete, so the text beside each pri
 - "Or more" gives an entry only directly after a price of the item. "Or above" and "or higher" have no check of their own.
 - In a row that an answer chooses, "one claim" is the answer. Only "for one claim" gives a question there.
 - A title or a header of a table can give an entry that changes no price, such as "Rating basis". The two saved runs have three of these.
+
+A specification can give all its prices in one paragraph (`sentences.ts`).
+- A sentence belongs to the item with its number and a word of its name. Without a number, the words of the name decide.
+- A sentence of an item that is "not built" gives no entry, because the item has its own line. Another number in that sentence gives an entry.
+- A sentence with no item gives one entry with the name of its section, when it can change a price. It has a number, a multiplier, a cover, or a limit of the prices.
+- A sentence with none of these gives no entry, so an unusual condition in words only can pass.
+
+A cover with no number in the specification refers by default (`to-come.ts`).
+- A question that does not block says that the rate table is still to come. The person can type one price in place.
+- With no question that chooses the cover, the referral rule tests each answer of a required question, because each case has the cover.
+- With an amount in its text, the cover still stops the import, because the person must say what the amount is for.
 
 An item can have a number for the normal case, and another case with no number (`normal-rate.ts`). An example is a commission of 25%, unless an agreement with the broker applies.
 - The commission, a fee, and a minimum keep the normal number for each case. A renewal uplift and a fixed price do the same when no question asks for the fact.
