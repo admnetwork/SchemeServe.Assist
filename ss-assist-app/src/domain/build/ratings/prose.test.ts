@@ -58,3 +58,21 @@ describe("Loadings and discounts that can change the same case", () => {
     expect(pairs[0]!.blocks).toBeUndefined();
   });
 });
+
+describe("A price that depends on an age", () => {
+  const reasons = (read: ReturnType<typeof kennel>) => read.aside.find(({ given }) => given.label === "Charge for each walker")!.reasons.join(" ");
+
+  it("says that Assist cannot use an age from a date yet", () => {
+    expect(reasons(kennel())).toContain("Assist cannot use an age from a date in a rating yet.");
+    expect(reasons(kennel())).not.toContain("No question asks this");
+  });
+
+  it("says that no question asks the fact when it is not an age", () => {
+    const other = kennel({ change: ({ covers, items }) => ({ covers, items: items.map((item) => (item.label === "Charge for each walker" ? { ...item, factors: [{ question: null, fact: "The number of storage sites" }, item.factors[1]!] } : item)) }) });
+    expect(reasons(other)).toContain("No question asks this: The number of storage sites");
+  });
+
+  it("names the table of an answer that the policy does not have", () => {
+    expect(reasons(kennel())).toContain('It depends on an answer of each row of "Walkers"');
+  });
+});

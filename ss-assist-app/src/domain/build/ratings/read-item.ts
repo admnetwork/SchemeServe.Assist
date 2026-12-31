@@ -1,9 +1,10 @@
+import { DATE_QUESTION_TYPES, parseControlType } from "../../question-set/control-types";
 import type { QuestionSet } from "../../question-set/types";
 import type { SpecUnit } from "../rules/units";
 import { specQuoteFinder } from "../spec-quote";
 import { checkItems } from "./check-items";
 import type { Basis, Cell, Cover, Match, RatingItem, ShareOn } from "./items";
-import { ratedQuestions, stepOf, type RatedQuestion } from "./questions";
+import { questionWords, ratedQuestions, stepOf, type RatedQuestion } from "./questions";
 import type { GivenCell, GivenCover, GivenItem, GivenMatch } from "./reply";
 import { defaultOf, factOf } from "./choice";
 import { eachThing } from "./left-over";
@@ -105,7 +106,8 @@ function fixedReasons(given: GivenItem, cover: GivenCover | undefined, context: 
   const each = texts.flatMap((text) => eachThing(text) ?? [])[0];
   if (each !== undefined) return [`The specification gives this premium for each ${each}, and Assist can build a fixed premium for the policy only.`];
   const asked = [...given.factors.map(({ question }) => question), own.selectedBy?.question ?? null];
-  return asked.some((question) => question !== null && questions.get(question)?.table !== undefined) ? ["It depends on an answer of each property, and Assist can build a fixed premium for the policy only."] : [];
+  const table = asked.flatMap((question) => (question === null ? [] : (questions.get(question)?.table ?? [])))[0];
+  return table === undefined ? [] : [`It depends on an answer of each row of "${questionWords(context.set).textOf(table)}", and Assist can build a fixed premium for the policy only.`];
 }
 
 // A fixed price without the question that chooses its cover, and without a fact that no question asks. The first one is a condition of the
@@ -125,6 +127,11 @@ function plainFixed(given: GivenItem, cover: GivenCover | undefined): { given: G
   return { given: without(next, () => true), isUnasked: next.factors.length > 0 || next.cells.length > 1 };
 }
 
+// A date question gives an age, so no question is absent. The rating of SchemeServe cannot use it as Assist builds the rating now.
+const AGE = /\b(?:ages?|aged|date of birth|birthday|years? old)\b/i;
+const hasDate = ({ questionPages }: QuestionSet) => questionPages.flatMap(({ questions }) => questions).flatMap((question) => [question, ...question.columns]).some(({ controlType }) => DATE_QUESTION_TYPES.some((type) => type !== "InceptionDate" && type === parseControlType(controlType ?? "")));
+const unaskedText = (fact: string, set: QuestionSet) => (AGE.test(fact) && hasDate(set) ? "It depends on an age. Assist cannot use an age from a date in a rating yet." : `No question asks this: ${fact}`);
+
 function asideReasons(given: GivenItem, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>): string[] {
   const cover = given.cover === null ? undefined : coverOf(context, given.cover);
   const changes = given.covers?.flatMap((name) => coverOf(context, name) ?? []);
@@ -137,7 +144,7 @@ function asideReasons(given: GivenItem, context: ItemContext, questions: Readonl
     ...(NEEDS_SUM.includes(given.basis) && cover?.sumInsured === null ? [`No question gives the sum insured of ${cover.name}.`] : []),
     ...(given.basis === "loading" && changes !== undefined && changes.length > 0 && changes.every((one) => pricedCover(one, context) === undefined) ? ["It changes only covers that Assist cannot price yet."] : []),
     ...fixedReasons(given, cover, context, questions),
-    ...given.factors.flatMap(({ question, fact }) => (question === null ? [`No question asks this: ${fact}`] : [])),
+    ...given.factors.flatMap(({ question, fact }) => (question === null ? [unaskedText(fact, context.set)] : [])),
   ];
 }
 
