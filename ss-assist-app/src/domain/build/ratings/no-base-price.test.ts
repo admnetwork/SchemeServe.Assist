@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isOtherBlock } from "../../../../test/rating-amounts";
 import { question } from "../../../../test/question-set-builder";
 import { list, readOf, yesNo } from "../../../../test/rating-fixed";
 import { caseOf, COVERS, itemsOf, netsOf, review as reviewOf, school, set as schoolSet, TEXT } from "../../../../test/rating-school";
@@ -161,7 +162,7 @@ describe("The hand-over after the person agreed", () => {
     const edits = first.open.filter(({ label }) => label === LEFT_TEXTS).map(({ item, label, reason }) => ({ kind: "agree" as const, item, label, reason }));
     expect(edits).toHaveLength(1);
     const found = reviewRating({ read: withTax(got.spec), set: schoolSet, edits, settings: RATING_SETTINGS, cases: [], rules: { levels: [7] } });
-    expect(found.open.filter(({ blocks }) => blocks)).toEqual([]);
+    expect(found.open.filter(isOtherBlock)).toEqual([]);
     const part = ratingsPart({ review: found, settings: RATING_SETTINGS, units: [] })({ set: schoolSet, parts: { rules: [] } } as never);
     const [note] = (part.notes ?? []).filter((text) => text.startsWith("The rating does not use these texts about a charge"));
     expect(note).toContain('"The stables: each pony adds a charge of its own" (1. Rates)');

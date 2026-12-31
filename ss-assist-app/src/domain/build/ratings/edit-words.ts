@@ -13,6 +13,7 @@ export const valueText = (state: CellState): string => (state.state === "built" 
 
 export function editValue(edit: RatingEdit, value: CellState | string | string[] | null): string {
   if (value === null && edit.kind === "choice") return REFER_EACH;
+  if (value === null && edit.kind === "one-part") return "Each amount";
   if (edit.kind === "bands") return value === null ? "Not decided" : BANDS_TEXT[value === "slices" ? "slices" : "full"];
   if (edit.kind === "sum-of") return value === null ? "Not decided" : SUM_TEXT[value === "total" ? "total" : "each"];
   if (value === null) return edit.kind === "covers" ? "the default covers" : "no end";

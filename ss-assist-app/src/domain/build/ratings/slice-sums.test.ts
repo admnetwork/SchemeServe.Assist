@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isOtherBlock } from "../../../../test/rating-amounts";
 import { givenCell, givenItem, type UnitId } from "../../../../test/rating-read";
 import { readOf } from "../../../../test/rating-fixed";
 import { caseOf, COVERS, netsOf, rate, school, set } from "../../../../test/rating-school";
@@ -48,7 +49,7 @@ describe("The limits of slices of a sum of each property", () => {
     const { spec } = read(`${LEAD}\n\n${LINES}`);
     const edits = changeSumOf(spec, [], [spec.items[0]!.id], "each");
     const found = review({ spec } as ReturnType<typeof read>, edits);
-    expect([asked(found), found.open.filter(({ blocks }) => blocks), found.faults, found.notEqual, netsOf(found)]).toEqual([[], [], [], [], ["120.00"]]);
+    expect([asked(found), found.open.filter(isOtherBlock), found.faults, found.notEqual, netsOf(found)]).toEqual([[], [], [], [], ["120.00"]]);
   });
 
   it("put the item aside for the total, and the cover refers", () => {
@@ -120,7 +121,7 @@ describe("A person who does not know the answer", () => {
   it.each([["the limits", `${LEAD}\n\n${LINES}`, undefined], ["the bands", bandsText, UP]] as const)("can refer each case with the cover for %s", (_, text, starts) => {
     const { spec } = read(text, starts as [string, string] | undefined);
     const found = review({ spec } as ReturnType<typeof read>, leaveOut(spec, [], spec.items[0]!.id));
-    expect([found.open.filter(({ blocks }) => blocks), found.faults, found.notEqual]).toEqual([[], [], []]);
+    expect([found.open.filter(isOtherBlock), found.faults, found.notEqual]).toEqual([[], [], []]);
     expect(found.noPrice).toMatchObject([{ cover: "Stables", state: "refers" }]);
     expect(ratingReferrals(found)).toHaveLength(1);
     expect(found.notBuilt).toContainEqual({ label: "Stables", reason: "You left it out.", item: spec.items[0]!.id });

@@ -103,8 +103,7 @@ export function withParts(read: RatingRead, set: QuestionSet): RatingRead & { ma
     if (!RATES.includes(item.basis) || item.appliesTo !== "new-business" || item.cover === null || names.has(key(item.cover))) continue;
     const { cover } = item;
     const chosenBy = covers.find((one) => key(one.name) === key(cover) && one.chosenBy !== null)?.chosenBy ?? null;
-    const text = (question: string) => `"${questionWords(set).textOf(question)}"`;
-    const askAmount = (name: string, sum: string): OpenWords => ({ reason: `The specification gives a rate for "${name}". The rating multiplies it by the answer of ${text(sum)}. Say if it is the same amount.`, does: "Use this amount" });
+    const askAmount = (name: string): OpenWords => ({ reason: `The specification says "${name}".`, does: "Use this amount", isAmount: true });
     const prices = items.filter((other) => PRICES.includes(other.basis) && other.appliesTo === "new-business" && isOf(other, cover));
     if (prices.length > 1) {
       // With two rates and one amount, nobody knows which one is for the parts.
@@ -115,8 +114,8 @@ export function withParts(read: RatingRead, set: QuestionSet): RatingRead & { ma
         const own = `${cover}: ${name}`;
         const made: GivenItem = { ...rate, label: name, cover: own, factors: rate.factors.filter((_, place) => place !== at), cells: rate.cells.map((cell) => ({ ...cell, when: cell.when.filter((_, place) => place !== at) })) };
         // Rates in different places can have different loadings.
-        if (!amounts.isOneTable && index === 0) asks.set(made, { reason: `The rating adds these rates of ${cover}: ${labels.map((label, place) => `"${label}" on the answer of ${text(amounts.parts[place]!.sum)}`).join(", and ")}. Each loading of ${cover} changes each of them. Say if this is correct.`, does: "Add them" });
-        else if (amounts.isOneTable && !amounts.isClear) asks.set(made, askAmount(name, sum));
+        if (!amounts.isOneTable && index === 0) asks.set(made, { reason: "The rates are in different texts, and each loading changes each of them.", does: "Add them", isAmount: true });
+        else if (amounts.isOneTable && !amounts.isClear) asks.set(made, askAmount(name));
         partOf.set(own, cover);
         splits.set(rate, { items: [made], covers: [{ name: own, sumInsured: sum, chosenBy }] });
       });
@@ -128,7 +127,7 @@ export function withParts(read: RatingRead, set: QuestionSet): RatingRead & { ma
     const own = found.parts.map(({ cell, name, sum }) => ({ name: `${cover}: ${name}`, sum, cell }));
     const made = own.map(({ name, cell }): GivenItem => ({ ...item, label: name, cover: name, factors: [], cells: [{ ...cell, when: [] }] }));
     own.forEach(({ name }) => partOf.set(name, cover));
-    if (!found.isClear) made.forEach((one, index) => asks.set(one, askAmount(found.parts[index]!.name, own[index]!.sum)));
+    if (!found.isClear) made.forEach((one, index) => asks.set(one, askAmount(found.parts[index]!.name)));
     names.set(key(cover), own.map(({ name }) => name));
     splits.set(item, { items: made, covers: own.map(({ name, sum }) => ({ name, sumInsured: sum, chosenBy })) });
   }

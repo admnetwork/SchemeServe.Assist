@@ -54,7 +54,8 @@ export type BandRates = { used: "full" | "slices" | null; ends?: number[]; sizes
 export type Cell = { label: string; when: Match[]; source?: string; edited?: true; noRate?: string; above?: string; toCome?: true; plus?: { cell: number; value: string; isLess?: true } } & CellState;
 
 // said: a text and its numbers and words that the rating does not use. Such a question can change no price (no-price-texts.ts).
-export type OpenWords = { reason: string; does: string; said?: { text: string; words: string[] } };
+// isAmount: a doubt about the amount of the price. The one question about the amounts has it (rate-base.ts).
+export type OpenWords = { reason: string; does: string; isAmount?: true; said?: { text: string; words: string[] } };
 // A text whose words are not all in the rating (left-texts.ts). notes: the notes of the rows of a table, in place of a sentence.
 // words: the words that the rating does not use. cells: the rows of the item with the price of the text. isLimit: a limit or a tax is one of the
 // words. note: what the rating does. isOther: the note also has the text about the other cases (normal-rate.ts).

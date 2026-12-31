@@ -6,8 +6,12 @@ import { caseOf, cover, netsOf, rate, review, schoolSet } from "../../../../test
 import type { QuestionSet } from "../../question-set/types";
 import type { AcceptedQuestion } from "../spec-suggest";
 import type { RuleSource } from "../rules/record";
+import { exampleCases } from "./example-cases";
 import type { GivenItem } from "./reply";
-import { LIMITED_AMOUNTS } from "./rate-base";
+import { changeAmount, onlyPart, agree, changeResult, type RatingEdit } from "./edits";
+import { amountLine, PRICE_AMOUNTS } from "./rate-base";
+import { reviewRating, withTax } from "./review";
+import { RATING_SETTINGS } from "./settings";
 
 // The amount that a rate multiplies (slice 12 Part B Task 24). Each text is made up. The hand calculations are in the comments.
 
@@ -20,7 +24,9 @@ const ANY = { answers: null, from: null, to: null };
 const LIMIT = money("LessonLimit", "What limit of lessons cover does the school want?");
 const GROUP = money("GroupIncome", "Income of the coming year: group lessons");
 const PRIVATE = money("PrivateIncome", "Income of the coming year: private lessons on the road");
-const reasonsOf = (found: ReturnType<typeof review>, does: string) => found.open.filter((one) => one.does === does && one.blocks).map(({ reason }) => reason);
+const rowsOf = (found: ReturnType<typeof review>) => found.open.flatMap(({ item, blocks, amounts = [] }) => (item === PRICE_AMOUNTS && blocks ? amounts : []));
+const linesOf = (found: ReturnType<typeof review>) => rowsOf(found).map(amountLine);
+const PARTS = '0.50% of "Income of the coming year: group lessons" plus 1.20% of "Income of the coming year: private lessons on the road"';
 
 describe("Rates of one cover, each with a question for its amount", () => {
   const set = setWith(LIMIT, GROUP, PRIVATE);
@@ -44,24 +50,19 @@ describe("Rates of one cover, each with a question for its amount", () => {
     expect([found.faults, found.notEqual]).toEqual([[], []]);
     // 10,000 x 0.5% + 5,000 x 1.2% = 110. With the loading: 121.
     expect(netsOf(found)).toEqual(["110.00", "121.00"]);
-    expect(reasonsOf(found, "Use this amount")).toEqual([]);
-    expect(reasonsOf(found, "Add them")).toEqual([]);
+    expect(found.open.filter(({ item }) => item === PRICE_AMOUNTS)).toHaveLength(1);
+    expect(linesOf(found)).toEqual([`Lessons: ${PARTS}. These add up.`]);
   });
 
   it("asks if two rates in different texts add", () => {
     const found = review(cases, lessons(LINES, ["- Group", "- On top"]), undefined, set);
     expect(netsOf(found)).toEqual(["110.00", "121.00"]);
-    expect(reasonsOf(found, "Add them")).toEqual([
-      'The rating adds these rates of Lessons: "Rate for group lessons" on the answer of "Income of the coming year: group lessons", and "Rate for private lessons" on the answer of "Income of the coming year: private lessons on the road". Each loading of Lessons changes each of them. Say if this is correct.',
-    ]);
+    expect(linesOf(found)).toEqual([`Lessons: ${PARTS}. These add up. The rates are in different texts, and each loading changes each of them.`]);
   });
 
   it("asks about the limit when the two rates have one amount", () => {
     const found = review(cases, lessons(TABLE, ["| Group", "| Private"], "GroupIncome"), undefined, set);
-    expect(reasonsOf(found, "Use this amount")).toEqual([
-      'The specification says: "Percentage of income". The rate is for "income". The rating multiplies it by the answer of "What limit of lessons cover does the school want?". Say if it is the same amount.',
-      'The rate is beside the question "Income of the coming year: group lessons". The rating multiplies it by the answer of "What limit of lessons cover does the school want?", and it does not use the other answer. Say if this is the correct amount.',
-    ]);
+    expect(linesOf(found)).toEqual(['Lessons: 0.50% of "What limit of lessons cover does the school want?". The specification says "income".']);
   });
 });
 
@@ -70,43 +71,107 @@ describe("The thing that the text gives the rate for", () => {
   const set = setWith(TAKINGS, money("CafeLimit", "The most that the insurer pays for the cafe"));
   const cafe = (text: string, start: string, sum: string, basis: GivenItem["basis"] = "percent-of-sum-insured", value = "0.40") =>
     readOf(`# Riding School Scheme\n\n## 1. Premiums\n\n${text}\n`, set, (id: UnitId) => ({ covers: [cover("Cafe", sum, "TicketsYN")], items: [rate("Cafe", basis, id(start), value)] }));
-  const asked = (...given: Parameters<typeof cafe>) => reasonsOf(review([], cafe(...given), undefined, set), "Use this amount");
+  const reasonOf = (...given: Parameters<typeof cafe>) => rowsOf(review([], cafe(...given), undefined, set)).map(({ reason }) => reason);
 
-  it.each<[string, string, string, string, GivenItem["basis"]?, string?]>([
-    ["after the number", "- The cafe: 0.40% of the takings of the year", "- The cafe", "takings of the year"],
-    ["for each £1,000", "- The cafe: £4.00 for each £1,000 of takings", "- The cafe", "takings", "rate-per-1000", "4.00"],
-    ["in the header", "| Place | Percentage of takings |\n| --- | --- |\n| The cafe | 0.40% |", "| The cafe", "takings"],
-    ["in the line above", "The premium is a percentage of the takings for the year:\n\n- The cafe: 0.40%", "- The cafe", "takings for the year"],
-  ])("is not the question of the cover: %s", (_, text, start, thing, basis, value) => {
-    const [first, ...more] = asked(text, start, "CafeLimit", basis, value);
-    expect(more).toEqual([]);
-    expect(first).toContain(`The rate is for "${thing === "takings of the year" || thing === "takings for the year" ? `the ${thing}` : thing}". The rating multiplies it by the answer of "The most that the insurer pays for the cafe".`);
-    expect(asked(text, start, "Takings", basis, value)).toEqual([]);
+  it.each<[string, string, string, GivenItem["basis"]?, string?]>([
+    ["- The cafe: 0.40% of the takings of the year", "- The cafe", "the takings of the year"],
+    ["- The cafe: £4.00 for each £1,000 of takings", "- The cafe", "takings", "rate-per-1000", "4.00"],
+    ["| Place | Percentage of takings |\n| --- | --- |\n| The cafe | 0.40% |", "| The cafe", "takings"],
+    ["The premium is a percentage of the takings for the year:\n\n- The cafe: 0.40%", "- The cafe", "the takings for the year"],
+  ])("is the reason when the question does not have it: %s", (text, start, thing, basis, value) => {
+    expect(reasonOf(text, start, "CafeLimit", basis, value)).toEqual([`The specification says "${thing}".`]);
+    expect(reasonOf(text, start, "Takings", basis, value)).toEqual([undefined]);
   });
 
-  it.each(["- The cafe: 0.40% of the sum insured", "- The cafe: 0.40%", "- The cafe: 0.40%. A claim of 5% of the profit is paid"])("asks nothing when the text names no thing: %s", (text) => {
-    expect(asked(text, "- The cafe", "CafeLimit")).toEqual([]);
+  it("is in the list also when nothing is doubtful", () => {
+    expect(linesOf(review([], cafe("- The cafe: 0.40%", "- The cafe", "CafeLimit"), undefined, setWith(money("CafeLimit", "The most that the insurer pays for the cafe"))))).toEqual(['Cafe: 0.40% of "The most that the insurer pays for the cafe".']);
   });
 
   const rule = (operator: "Greater_Than" | "Less_Than"): RuleSource => ({
     reference: null,
-    result: { unitId: "limit", kind: "refer", reason: "Look at it", authorityLevel: 1, endorsement: null, untested: null, untestedKinds: [], rules: [[{ measure: "answer", question: "CafeLimit", column: null, operator, testValue: "5000" }]] },
+    result: { unitId: "limit", kind: "refer", reason: "Look at it", authorityLevel: 1, endorsement: null, untested: null, untestedKinds: [], rules: [[{ measure: "answer", question: "Takings", column: null, operator, testValue: "5000" }]] },
   });
-  const limited = (found: ReturnType<typeof review>) => found.open.filter(({ item }) => item === LIMITED_AMOUNTS).map(({ reason, blocks }) => [reason, blocks]);
+  it("has a reason for a limit in a rule, and for a question that Assist suggested", () => {
+    const got = cafe("- The cafe: 0.40% of the takings", "- The cafe", "Takings");
+    const reason = (more: Parameters<typeof review>[4]) => rowsOf(review([], got, undefined, set, more)).map((one) => one.reason);
+    expect(reason({ accepted: [rule("Greater_Than")] })).toEqual(["A rule has a limit on this amount."]);
+    expect(reason({ accepted: [rule("Less_Than")] })).toEqual([undefined]);
+    const added: AcceptedQuestion = { id: "s1", sectionId: "4", quote: "The most is £5,000", text: "Takings", name: "Takings", table: null, page: null };
+    expect(reason({ accepted: [rule("Greater_Than")], required: { optional: [], choices: [], added: [added] } })).toEqual(["Assist added this question for a rule, so it can be a limit."]);
+  });
+});
 
-  it("asks one time about the amounts that have a limit in a rule", () => {
-    const got = cafe("- The cafe: 0.40%", "- The cafe", "CafeLimit");
-    expect(limited(review([], got, undefined, set, { accepted: [rule("Greater_Than")] }))).toEqual([
-      ['The rating multiplies the rate of each of these covers by an answer that also has a limit in a rule. The specification does not say in the text of the rate that it is for this amount. Is each amount correct? Cafe: "The most that the insurer pays for the cafe".', true],
-    ]);
-    expect(limited(review([], got, undefined, set, { accepted: [rule("Less_Than")] }))).toEqual([]);
-    expect(limited(review([], cafe("- The cafe: 0.40% of the most that the insurer pays", "- The cafe", "CafeLimit"), undefined, set, { accepted: [rule("Greater_Than")] }))).toEqual([]);
+describe("The question about the amounts", () => {
+  const OPEN = money("OpenHay", "Hay in the open");
+  const ALL = money("AllHay", "Hay at the yard");
+  const set = setWith(OPEN, ALL);
+  const { spec } = readOf("# Riding School Scheme\n\n## 1. Premiums\n\n- Saddles: 0.50% of the saddles\n- Hay: 0.50% of the hay\n- Vets: £15 for each horse\n", set, (id) => ({
+    covers: [cover("Saddles", "SaddleValue", "SaddlesYN"), cover("Hay", "OpenHay", null), cover("Vets", null, "TicketsYN")],
+    items: [rate("Saddles", "percent-of-sum-insured", id("- Saddles"), "0.50"), rate("Hay", "percent-of-sum-insured", id("- Hay"), "0.50"), rate("Vets", "flat-premium", id("- Vets"), "15", { factors: [{ question: "Horses", fact: "The horses" }], cells: [givenCell(id("- Vets"), "Vets", "15", [ANY])] })],
+  }));
+  const read = withTax(spec);
+  const base = changeResult(read, [], "ipt", 0, { state: "built", value: "12" });
+  const reviewWith = (edits: readonly RatingEdit[]) => reviewRating({ read, set, edits, settings: RATING_SETTINGS, cases: [{ id: "a", label: "", priced: caseOf({ SaddleValue: "8000", OpenHay: "1000", AllHay: "50000" }) }], rules: { levels: [7] } });
+  const question = (edits: readonly RatingEdit[]) => { const found = reviewWith(edits); return found.open.find(({ item }) => item === PRICE_AMOUNTS); };
+  const yes = (edits: readonly RatingEdit[]) => { const one = question(edits)!; return agree(edits, one.item, one.agreeTo!, one.label); };
+  const hay = rowsOf(reviewWith(base))[0]!.parts[0]!;
+
+  it("has the doubtful row first, and the count of the horses", () => {
+    expect(linesOf(reviewWith(base))).toEqual(['Hay: 0.50% of "Hay in the open". "Hay at the yard" can also be the amount.', expect.stringMatching(/^Saddles: 0\.50% of /), 'Vets: £15 for each "Number of horses".']);
+    expect(hay.choices[0]).toEqual({ question: "AllHay", text: "Hay at the yard" });
+    // 8,000 x 0.5% = 40, 1,000 x 0.5% = 5, and 4 x 15 = 60.
+    expect(netsOf(reviewWith(base))).toEqual(["105.00"]);
   });
 
-  it("asks about a question that Assist suggested for a rule", () => {
-    const added: AcceptedQuestion = { id: "s1", sectionId: "4", quote: "The most is £5,000", text: "The most that the insurer pays for the cafe", name: "CafeLimit", table: null, page: null };
-    const found = review([], cafe("- The cafe: 0.40%", "- The cafe", "CafeLimit"), undefined, set, { accepted: [rule("Greater_Than")], required: { optional: [], choices: [], added: [added] } });
-    expect(reasonsOf(found, "Use this amount")).toEqual(['The rating multiplies the rate by the answer of "The most that the insurer pays for the cafe". Assist suggested this question for a rule of the specification, so the answer can be a limit. Say if the rate is for this amount.']);
-    expect(limited(found)).toEqual([]);
+  it("opens again after a new amount, and not after a new price", () => {
+    const agreed = yes(base);
+    expect(question(agreed)).toBeUndefined();
+    const priced = changeResult(read, agreed, read.items.find(({ label }) => label === "Hay")!.id, 0, { state: "built", value: "0.90" });
+    expect(question(priced)).toBeUndefined();
+    const changed = changeAmount(read, agreed, hay, "AllHay");
+    const found = reviewWith(changed);
+    // The hay is 50,000 x 0.5% = 250.
+    expect([netsOf(found), found.faults, found.notEqual]).toEqual([["350.00"], [], []]);
+    const row = rowsOf(found).find((one) => one.cover === "Hay")!;
+    expect([row.parts[0]!.question, row.undo]).toEqual(["AllHay", [found.places.find(({ edit }) => edit.kind === "amount")!.key]]);
+    expect(question(yes(changed))).toBeUndefined();
+    expect(changeAmount(read, changed, hay, "OpenHay")).toEqual(agreed);
+  });
+
+  it("changes the count", () => {
+    const vets = rowsOf(reviewWith(base)).find((one) => one.cover === "Vets")!.parts[0]!;
+    expect(vets.kind).toBe("count");
+    expect(vets.choices.map((one) => one.question)).not.toContain("Horses");
+  });
+
+  it("gives an example the same number for its new amount", () => {
+    const edits = changeAmount(read, base, hay, "AllHay");
+    const cases = exampleCases(read, set);
+    const found = reviewRating({ read, set, edits, settings: RATING_SETTINGS, cases, rules: { levels: [7] } });
+    expect(found.examples.map(({ now }) => now.reasons)).toEqual(cases.map(() => []));
+  });
+});
+
+describe("Two amounts that are alternatives", () => {
+  const set = setWith(money("NewValue", "Replacement value of the tack"), money("OldValue", "Market value of the tack"));
+  const { spec } = readOf("# Riding School Scheme\n\n## 1. Premiums\n\n| Tack | Rate |\n| --- | --- |\n| Market value | 0.50% |\n| Replacement value | 0.80% |\n\n- Previous claims: 10% loading on tack\n", set, (id) => ({
+    covers: [cover("Tack", null, null)],
+    items: [
+      ...([["| Market", "0.50", "OldValue"], ["| Replacement", "0.80", "NewValue"]] as const).map(([start, value, amount]) => givenItem(`Tack ${amount}`, "percent-of-sum-insured", [givenCell(id(start), amount, value, [ANY])], { target: "cover", cover: "Tack", factors: [{ question: amount, fact: "The value" }] })),
+      givenItem("Previous claims", "loading", [givenCell(id("- Previous"), "Claims", "10", [answers("Yes")]), givenCell(id("- Previous"), "None", null, [answers("No")], { result: "no-change" })], { covers: ["Tack"], factors: [{ question: "ClaimsYN", fact: "Claims" }] }),
+    ],
+  }));
+  const read = withTax(spec);
+  const base = changeResult(read, [], "ipt", 0, { state: "built", value: "12" });
+  const reviewWith = (edits: readonly RatingEdit[]) => reviewRating({ read, set, edits, settings: RATING_SETTINGS, cases: [{ id: "a", label: "", priced: caseOf({ OldValue: "80000", NewValue: "100000", ClaimsYN: "Yes" }) }], rules: { levels: [7] } });
+
+  it("add up until the person uses only one of them", () => {
+    // 80,000 x 0.5% + 100,000 x 0.8% = 1,200, x 1.1.
+    expect(netsOf(reviewWith(base))).toEqual(["1320.00"]);
+    const [row] = rowsOf(reviewWith(base));
+    expect(row?.reason).toMatch(/^These add up\./);
+    const found = reviewWith(onlyPart(read, base, row!.cover, row!.parts[1]!.item));
+    expect([netsOf(found), found.faults, found.notEqual]).toEqual([["880.00"], [], []]);
+    expect(rowsOf(found).map(({ parts, undo }) => [parts.map(({ question }) => question), undo.length])).toEqual([[["NewValue"], 1]]);
   });
 });

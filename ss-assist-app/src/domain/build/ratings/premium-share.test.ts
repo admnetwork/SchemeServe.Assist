@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isOtherBlock } from "../../../../test/rating-amounts";
 import { workshop, workshopSet } from "../../../../test/rating-fixed";
 import { changeResult, leaveOut, type RatingEdit } from "./edits";
 import type { RatingSpec } from "./items";
@@ -118,14 +119,14 @@ describe("The words that the percentage did not use", () => {
 
   it("puts words with no number in the one question of the scheme", () => {
     const { spec } = workshop(", but not the tools premium");
-    expect(review({ spec }).open.filter(({ blocks }) => blocks)).toMatchObject([{ texts: [minimum, { label: "Glass", text: expect.stringContaining("but not the tools premium") }] }]);
+    expect(review({ spec }).open.filter(isOtherBlock)).toMatchObject([{ texts: [minimum, { label: "Glass", text: expect.stringContaining("but not the tools premium") }] }]);
   });
 
   it("does not ask about a text that the rating uses", () => {
-    const asked = review().open.filter(({ blocks }) => blocks);
+    const asked = review().open.filter(isOtherBlock);
     expect(asked).toMatchObject([{ texts: [minimum] }]);
     // Without the minimum, the rating uses each text.
     const { spec } = workshop(undefined, { text: "- Goods in transit costs 10% of the building and tools premium", value: "10" });
-    expect(review({ spec }).open.filter(({ blocks }) => blocks)).toEqual([]);
+    expect(review({ spec }).open.filter(isOtherBlock)).toEqual([]);
   });
 });

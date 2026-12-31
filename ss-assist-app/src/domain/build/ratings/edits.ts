@@ -1,4 +1,5 @@
 import type { Basis, Cell, CellState, Match, RatingItem, RatingSpec } from "./items";
+import { PRICE_AMOUNTS, type AmountPart } from "./rate-base";
 import { followRows } from "./rate-points";
 import { withoutCovers } from "./slice-sums";
 import { PLAIN_NUMBER } from "./source-numbers";
@@ -24,6 +25,10 @@ export type RatingEdit = { itemLabel?: string } & (
   | { kind: "bands"; item: string; was: "full" | "slices" | null; to: "full" | "slices" }
   // What the limits of the slices are for (slice-sums.ts).
   | { kind: "sum-of"; item: string; was: "each" | null; to: SumOf }
+  // Another question for the amount of a price (rate-base.ts). item: the name of the cover, or the id of the item for a count.
+  | { kind: "amount" | "count"; item: string; was: string; to: string }
+  // The parts of a cover are alternatives, so the rating has only one of them (cover-parts.ts). item: the cover. to: the name of the part. null: each part.
+  | { kind: "one-part"; item: string; was: null; to: string }
   // refers: each case with the cover of the item refers, so each other price of the cover goes too.
   | { kind: "leave-out"; item: string; refers?: true }
   // The person accepts what Assist does about an open question of the checks.
@@ -68,11 +73,14 @@ function movedWhen(edit: Extract<RatingEdit, { cell: CellRef }>, now: Match[]): 
 
 // The value that the items give now at the place of a change. Undefined: the items have no such place.
 function valueAt(spec: RatingSpec, edit: RatingEdit): CellState | string | string[] | null | undefined {
+  if (edit.kind === "amount") return spec.covers.find(({ name }) => name === edit.item)?.sumInsured;
+  if (edit.kind === "one-part") return spec.covers.some(({ name, partOf }) => partOf === edit.item && name === edit.to) ? null : undefined;
   // A question about a cover has the name of the cover, and not the id of an item.
   if (edit.kind === "agree" && spec.covers.some(({ name }) => name === edit.item)) return null;
   const item = spec.items.find(({ id }) => id === edit.item);
   if (item === undefined) return undefined;
   if (edit.kind === "covers") return item.basis === "loading" ? (item.covers ?? null) : undefined;
+  if (edit.kind === "count") return item.each;
   if (edit.kind === "choice") return item.choice === undefined || (edit.to !== null && !item.cells.some(({ label }) => label === edit.to)) ? undefined : item.choice.used;
   if (edit.kind === "bands") return item.bands?.used;
   if (edit.kind === "sum-of") return item.bands?.sum?.of;
@@ -174,10 +182,21 @@ export function changeSumOf(read: RatingSpec, edits: readonly RatingEdit[], item
   }, [...edits]);
 }
 
+export function changeAmount(read: RatingSpec, edits: readonly RatingEdit[], { kind, item }: Pick<AmountPart, "kind" | "item">, to: string): RatingEdit[] {
+  const was = kind === "amount" ? read.covers.find(({ name }) => name === item)?.sumInsured : read.items.find(({ id }) => id === item)?.each;
+  return was === undefined ? [...edits] : place(read, edits, { kind, ...(kind === "count" ? nameOf(read, item) : { item }), was, to }, was === to);
+}
+
+// part: the name of the cover that code made for the part.
+export const onlyPart = (read: RatingSpec, edits: readonly RatingEdit[], cover: string, part: string): RatingEdit[] =>
+  read.covers.some(({ name, partOf }) => partOf === cover && name === part) ? place(read, edits, { kind: "one-part", item: cover, was: null, to: part }, false) : [...edits];
+
 export const leaveOut = (read: RatingSpec, edits: readonly RatingEdit[], itemId: string): RatingEdit[] => (read.items.some(({ id }) => id === itemId) ? place(read, edits, { kind: "leave-out", ...nameOf(read, itemId) }, false) : [...edits]);
 export function agree(edits: readonly RatingEdit[], itemId: string, reason: string, label?: string): RatingEdit[] {
   const edit: RatingEdit = { kind: "agree", item: itemId, reason, ...(label === undefined ? {} : { label }) };
-  return [...undoEdit(edits, placeOf(edit)), edit];
+  // The last answer about the amounts is the only one, because each one is for all the amounts.
+  const others = itemId === PRICE_AMOUNTS ? edits.filter((one) => one.kind !== "agree" || one.item !== itemId) : edits;
+  return [...undoEdit(others, placeOf(edit)), edit];
 }
 export const undoEdit = (edits: readonly RatingEdit[], key: string): RatingEdit[] => edits.filter((edit) => placeOf(edit) !== key);
 
@@ -214,7 +233,7 @@ function change(item: RatingItem, at: number, edit: Extract<RatingEdit, { cell: 
 function isNow(edit: RatingEdit, now: ReturnType<typeof valueAt>): boolean {
   if (edit.kind === "result") return now !== null && typeof now === "object" && !Array.isArray(now) && same(ordered(now), ordered(edit.to));
   if (edit.kind === "band") return (now === null || typeof now === "string") && sameEnd(now, edit.to);
-  if (edit.kind === "choice" || edit.kind === "bands" || edit.kind === "sum-of") return now === edit.to;
+  if (edit.kind === "choice" || edit.kind === "bands" || edit.kind === "sum-of" || edit.kind === "amount" || edit.kind === "count") return now === edit.to;
   return edit.kind === "covers" && Array.isArray(now) && sameCovers(now, edit.to);
 }
 
@@ -239,24 +258,56 @@ function followSources(spec: RatingSpec, left: ReadonlySet<string>): void {
   }
 }
 
+// The cover gets another amount. The bands of a rate on its own sum are on that amount too.
+function changeBase(spec: RatingSpec, name: string, to: string): void {
+  const cover = spec.covers.find((one) => one.name === name);
+  if (cover === undefined) return;
+  const was = cover.sumInsured;
+  cover.sumInsured = to;
+  for (const item of spec.items) {
+    if (item.target.kind !== "cover" || item.target.cover !== name) continue;
+    if (item.bands !== undefined) item.factors = item.factors.map((factor) => (factor.question === was ? { ...factor, question: to } : factor));
+    if (item.copyOf !== undefined) item.asks = item.asks?.map((ask) => ({ ...ask, reason: `${ask.reason} You then changed the amount of this cover.` }));
+  }
+}
+
+function keepOneParts(spec: RatingSpec, parts: ReadonlyMap<string, string>): void {
+  const gone = new Set(spec.covers.flatMap(({ name, partOf }) => (partOf !== undefined && parts.has(partOf) && parts.get(partOf) !== name ? [name] : [])));
+  if (gone.size === 0) return;
+  spec.covers = spec.covers.filter(({ name }) => !gone.has(name));
+  spec.items = spec.items.flatMap((item) => {
+    if (item.target.kind === "cover" && gone.has(item.target.cover)) return [];
+    const covers = item.covers?.filter((name) => !gone.has(name));
+    return covers === undefined ? [item] : covers.length === 0 && item.covers!.length > 0 ? [] : [{ ...item, covers }];
+  });
+}
+
 // The items with the changes in them. read stays the same.
 export function applyEdits(read: RatingSpec, edits: readonly RatingEdit[]): AppliedEdits {
   const spec = structuredClone(read);
   const left = new Set<string>();
   const totals = new Set<string>();
   const referred = new Set<string>();
+  const parts = new Map<string, string>();
   const places = edits.flatMap((edit): EditPlace[] => {
     const key = placeOf(edit);
     const now = valueAt(read, edit);
     const at = spec.items.findIndex(({ id }) => id === edit.item);
     const item = spec.items[at];
     if (edit.kind === "agree") return now === undefined ? [] : [{ key, edit, state: "applied" }];
+    if (now !== undefined && (edit.kind === "amount" || edit.kind === "one-part")) {
+      if (isNow(edit, now)) return [];
+      if (edit.kind === "one-part") parts.set(edit.item, edit.to);
+      else changeBase(spec, edit.item, edit.to);
+      return [same(now, edit.was) ? { key, edit, state: "applied" } : { key, edit, state: "spec-changed", now }];
+    }
     if (now === undefined || item === undefined) return [{ key, edit, state: "gone" }];
     if (isNow(edit, now)) return [];
     let row: { row?: number } = {};
     let whenNow: Match[] | undefined;
     if (edit.kind === "leave-out") left.add(edit.item);
     if (edit.kind === "leave-out" && edit.refers) referred.add(edit.item);
+    if (edit.kind === "count") item.each = edit.to;
     if (edit.kind === "covers") item.covers = [...edit.to];
     if (edit.kind === "choice" && item.choice !== undefined) item.choice = { fact: item.choice.fact, used: edit.to, byPerson: true };
     if (edit.kind === "bands" && item.bands !== undefined) item.bands = { ...item.bands, used: edit.to, byPerson: true };
@@ -275,6 +326,7 @@ export function applyEdits(read: RatingSpec, edits: readonly RatingEdit[]): Appl
   });
   spec.items.forEach(followRows);
   followSources(spec, left);
+  keepOneParts(spec, parts);
   // A cover refers when the person chose it, when its limits are for the total, or when the person left out its only price.
   const isPrice = ({ appliesTo }: RatingItem) => appliesTo === undefined;
   const coverOf = ({ target }: RatingItem) => (target.kind === "cover" ? target.cover : undefined);

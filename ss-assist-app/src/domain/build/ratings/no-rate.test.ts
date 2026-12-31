@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isOtherBlock } from "../../../../test/rating-amounts";
 import { boats, boatSet } from "../../../../test/rating-fixed";
 import { checkResult } from "../rules/result";
 import type { RuleSource } from "../rules/record";
@@ -40,8 +41,8 @@ describe("An option that no row of the table names", () => {
   it("does not block, and a row of the table with no rate still does", () => {
     const own = review();
     expect(own.faults).toEqual([]);
-    expect(own.open.filter(({ kind, blocks }) => kind === "cell" || blocks).map(({ label }) => label)).toEqual(["Barge, wood"]);
-    expect(review({ edits: BARGE }).open.filter(({ kind, blocks }) => kind === "cell" || blocks)).toEqual([]);
+    expect(own.open.filter((one) => one.kind === "cell" || isOtherBlock(one)).map(({ label }) => label)).toEqual(["Barge, wood"]);
+    expect(review({ edits: BARGE }).open.filter((one) => one.kind === "cell" || isOtherBlock(one))).toEqual([]);
   });
 
   it("has a rule with the reason, and the person can take it out", () => {
