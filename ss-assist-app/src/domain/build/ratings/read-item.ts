@@ -11,7 +11,7 @@ import { countedOf } from "./each-thing";
 import { eachThing } from "./left-over";
 import { isFree } from "./price-words";
 import { givenRates, hasOneNumber, normalRate } from "./normal-rate";
-import { referHigherCounts } from "./higher-counts";
+import { referHigherNumbers } from "./higher-numbers";
 import { referUnnamed, type SpecText } from "./no-rate";
 import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
 import { toCome } from "./to-come";
@@ -307,7 +307,7 @@ function readGiven(given: GivenItem, { each, counted }: { each: string | undefin
   const isOfTable = (unit: PlacedUnit) => own.some((one) => one.source === "row" && unit.source === "row" && one.sectionId === unit.sectionId && one.header.join("|") === unit.header.join("|"));
   const table = [...new Set([...own, ...[...context.units.values()].filter(isOfTable)])];
   const isOfOther = ({ covers }: SpecText) => covers.length > 0 && covers.every((name) => name !== null && given.cover !== null && !sameName(name, given.cover));
-  const item = toCome(referHigherCounts(referUnnamed(made, table, context.set, (context.texts ?? []).filter((text) => !table.some(({ id: unit }) => unit === text.id) && !isOfOther(text))), context.set), own.map(({ text }) => text));
+  const item = toCome(referHigherNumbers(referUnnamed(made, table, context.set, (context.texts ?? []).filter((text) => !table.some(({ id: unit }) => unit === text.id) && !isOfOther(text))), context.set), own.map(({ text }) => text));
   const covers = context.covers.flatMap((cover) => pricedCover(cover, context) ?? []);
   const found = checkItems({ covers, items: [item] }, context.set).faults.filter((fault) => fault.item === id && fault.kind !== "no-rate");
   return found.length > 0 ? { state: "wrong", given, faults: found.map(({ message }) => message) } : { state: "built", given, item };

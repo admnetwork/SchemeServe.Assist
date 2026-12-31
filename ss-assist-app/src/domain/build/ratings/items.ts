@@ -36,7 +36,8 @@ export type CellState =
 // when has one match for each factor of the item, in the same order.
 // source: the row or the sentence of the specification that gives the cell. The editor shows it beside the value.
 // edited: a person changed the cell, so it does not need to agree with the source.
-// noRate: the cell refers because no row of the table names its option (no-rate.ts). It is the reason in plain words.
+// noRate: no row of the table gives the option (no-rate.ts) or the number (higher-numbers.ts) of the cell. The cell then refers, or it is
+// "not-built" for a number that needs no loading. It is the reason in plain words.
 // toCome: the cell refers because the specification gives no number for the item yet (to-come.ts).
 export type Cell = { label: string; when: Match[]; source?: string; edited?: true; noRate?: string; toCome?: true } & CellState;
 

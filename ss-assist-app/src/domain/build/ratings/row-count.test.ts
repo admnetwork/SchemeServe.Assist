@@ -115,10 +115,10 @@ describe("A count above the last band", () => {
   });
 
   it("is for each other answer by itself", () => {
-    const text = "- Ticket income: £3.00 for each £1,000 of the ticket sales\n- Accidents in the last three years. For dressage, one accident adds 10%. For jumping, up to two accidents add 20%";
+    const text = "- Ticket income: £3.00 for each £1,000 of the ticket sales\n- Accidents in the last three years. For dressage, one accident adds 10%. For jumping, one accident adds 15% and two accidents add 20%";
     const got = read(SAME, (id) => accidents(id, {
       factors: [{ question: "Discipline", fact: "The kind" }, { question: null, fact: "The number of accidents in the last three years" }],
-      cells: [givenCell(id("- Accidents"), "Dressage", "10", [answers("Dressage"), count("1")]), givenCell(id("- Accidents"), "Jumping", "20", [answers("Jumping"), count("1", "2")])],
+      cells: [givenCell(id("- Accidents"), "Dressage", "10", [answers("Dressage"), count("1")]), givenCell(id("- Accidents"), "Jumping, one", "15", [answers("Jumping"), count("1")]), givenCell(id("- Accidents"), "Jumping, two", "20", [answers("Jumping"), count("2")])],
     }), text);
     expect(higher(accidentsOf(got))?.map(({ label, when }) => [label, when[0]])).toEqual([["Dressage, 2 or more", { kind: "answers", answers: ["Dressage"] }], ["Jumping, 3 or more", { kind: "answers", answers: ["Jumping"] }]]);
   });

@@ -812,8 +812,15 @@ A loading by the number of rows of a table (`row-count.ts`, F36). The condition 
 - Exactly one table question must have the thing that the specification counts.
 - When the text of the table has the same period as the specification, there is no question. If not, the person decides, and the import waits.
 - A cell that refers for a count gets a rule with the measure `row-count` (`rules/refer-cells.ts`). When a rule of the specification already refers each of those cases, there is no second rule.
-- A count above the last band refers by default (`higher-counts.ts`). The person can type a loading, or take the rule out. The number bands of other loadings do not do this: the price then has no loading, and only a note under the price says so.
+- The client can say that there are claims and list no rows. When the table is not required, that case gets no loading, and Assist does not ask.
 - The rows of a MultiPage are not counted.
+
+The numbers above the last band of a loading (`higher-numbers.ts`). The rule is the same for a number question and for the rows of a table:
+
+- The loading rises with the number: a higher number refers by default. "No change" or a discount at the low end is a part of the rise.
+- The loading falls, or the discount grows: a higher number gets no loading. The person sees it in the group that does not block.
+- One band with a limit in the text, such as "less than three years": a higher number gets no loading, and there is no question.
+- One exact number, such as "one claim": a higher number refers.
 
 After Publish, the import reads the published set and the risk groups (`fixed-premium-check.ts`). It compares the risk group of each fixed premium. A difference stops the import before the post of the rating.
 

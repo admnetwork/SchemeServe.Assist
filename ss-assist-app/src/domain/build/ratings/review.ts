@@ -12,7 +12,7 @@ import { caseForCell, exampleCases, type ExampleCase } from "./example-cases";
 import { expectedPrice } from "./expected-price";
 import { TAX_ID } from "./item-id";
 import { leftLine, withoutTested } from "./left-texts";
-import type { Cover, NotBuilt, RatingItem, RatingSpec } from "./items";
+import type { CellState, Cover, NotBuilt, RatingItem, RatingSpec } from "./items";
 import { afterRenewalView, otherViews, type OtherView } from "./other-prices";
 import { prepareSet, type PreparedSet } from "./prepare-set";
 import { priceState } from "./price-state";
@@ -197,10 +197,13 @@ function cellsWithNoRule(views: readonly ReferCellView[]): OpenDecision[] {
 }
 
 const NO_RATE = "Options with no rate";
-// The options that refer by default, because the specification gives no rate for them (no-rate.ts).
+// The options and the numbers that no row gives (no-rate.ts, higher-numbers.ts). Most of them refer by default. The others get no loading.
 function optionsWithNoRate({ items }: RatingSpec): OpenDecision[] {
-  const reasons = items.flatMap(({ label, cells }) => cells.flatMap(({ state, noRate }) => (state === "refer" && noRate !== undefined ? [`${label}: ${noRate}`] : [])));
-  return reasons.length === 0 ? [] : [{ item: NO_RATE, label: NO_RATE, reason: `${reasons.join(" ")} These cases refer to an underwriter.`, does: "Refer these cases" }];
+  const reasonsFor = (wanted: CellState["state"]) => items.flatMap(({ label, cells }) => cells.flatMap(({ state, noRate }) => (state === wanted && noRate !== undefined ? [`${label}: ${noRate}`] : [])));
+  const [refer, none] = [reasonsFor("refer"), reasonsFor("not-built")];
+  if (refer.length + none.length === 0) return [];
+  const reason = [...refer, ...(refer.length === 0 ? [] : ["These cases refer to an underwriter."]), ...none, ...(none.length === 0 ? [] : ["These cases get no loading."])].join(" ");
+  return [{ item: NO_RATE, label: NO_RATE, reason, does: none.length === 0 ? "Refer these cases" : refer.length === 0 ? "Give no loading" : "Refer the first cases, and give no loading for the others" }];
 }
 
 // The order of a percentage among the loadings changes the price, and a specification often leaves it out.
