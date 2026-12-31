@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { kennelSet, kennelSpec, kennelSpecOthers } from "../../../../test/rating-kennel";
+import { ratingCsv } from "../../bundle/rating-csv";
+import { ratingCsvItems } from "../../bundle/rating-lookups";
 import type { RatingBody } from "../../change/rating-names";
 import { changeResult } from "./edits";
 import { exampleCases } from "./example-cases";
@@ -58,6 +60,15 @@ describe("The rating of each type", () => {
     // New: 480.00 + 57.60 + 35 = 572.60, and 605.00 + 72.60 + 35 = 712.60.
     // Renewal: 504.00 + 60.48 + 50 = 614.48, and 635.25 + 76.23 + 50 = 761.48.
     expect(totals).toEqual([["572.60", "712.60"], ["614.48", "761.48"]]);
+  });
+
+  it("reads back from its file as the same rating", () => {
+    for (const type of ["adjustment", "renewal"] as const) {
+      const { body } = rated(type);
+      const file = ratingCsv(body);
+      const cells = body.tables.flatMap(({ rows }) => rows).flatMap(({ conditions, actions }) => [...conditions, ...actions].map(({ name, parameter, value }) => ({ name, parameter, value })));
+      expect(file.ok && ratingCsvItems(file.csv).map(({ name, parameter, value }) => ({ name, parameter, value }))).toEqual(cells);
+    }
   });
 
   it("changes in each of the three when the person changes a rate of a new policy", () => {
