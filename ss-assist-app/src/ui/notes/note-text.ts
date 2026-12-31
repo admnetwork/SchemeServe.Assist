@@ -3,6 +3,7 @@ import { notesOnNewQuestions } from "../../domain/notes/items";
 import type { Note } from "../../domain/notes/note";
 import type { QuestionSet } from "../../domain/question-set/types";
 import { numberText } from "../../jobs/case/find-format";
+import { OFF_TEXT } from "../../jobs/off";
 
 // The fixed texts of the note editor and of the marks (slice 13 Task 28).
 
@@ -25,7 +26,7 @@ export const NOTE_TEXT = {
   lost: "SchemeServe does not have all the other notes as Assist sent them, so the note of another person can be lost. Press Download all notes, then compare the file with the notes in SchemeServe.",
   notSaved: "Assist loaded the notes again. SchemeServe does not have your text. Confirm again to save it.",
   changed: "Assist loaded the notes again. The note is not the note that you opened. Compare the two texts, then confirm again.",
-  saving: "Assist saves the note.",
+  saving: OFF_TEXT.noteWorks,
   noRows: "The data lookup of the notes has no rows, so Assist does not save a note. Read the warning at the scheme.",
   readOnly: "Local dev does not write to live, so Assist cannot save a note here.",
   itemGone: "The open scheme does not have this item, so Assist cannot save the note.",

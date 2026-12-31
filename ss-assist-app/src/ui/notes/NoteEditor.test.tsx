@@ -841,7 +841,7 @@ describe("the microphone of a note", () => {
   });
 
   it("is off while the message box records", async () => {
-    setup(fakeLookups([lookupOf([makeNote()])]), { voice: { asSpoken: false, off: "The other one is on.", browser: fakeMicrophone().browser, onRecording: () => {} } });
+    setup(fakeLookups([lookupOf([makeNote()])]), { voice: { asSpoken: false, messageRecords: true, browser: fakeMicrophone().browser, onRecording: () => {} } });
     await openRule();
     expect((microphone() as HTMLButtonElement).disabled).toBe(true);
   });

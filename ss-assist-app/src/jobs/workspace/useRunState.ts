@@ -7,8 +7,8 @@ import type { BuildWork } from "./useBuildWork";
 import type { LeaveDoor } from "./useLeaveDoor";
 
 // What runs now, and what it turns off. The rules for "off" are in src/jobs/off.ts. The page gives the facts, in two steps,
-// because the chat needs the first answers. page-off.ts has the other facts. These reasons are
-// not in off.ts yet: what blocks the chat and the microphone (slice 19 Task 21).
+// because the chat needs the first answers. page-off.ts has the other facts. The chat and
+// the microphone get their reasons from off.ts in src/ui/chat and src/ui/voice.
 
 type Running = Readonly<{ running: boolean }>;
 

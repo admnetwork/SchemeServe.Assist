@@ -7,7 +7,8 @@ import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { fakeMicrophone, type FakeMicrophone } from "../../../test/fake-recorder";
 import { question, setWithPages } from "../../../test/question-set-builder";
 import { App } from "../App";
-import { MICROPHONE_OFF, VOICE_TEXT } from "./useDictation";
+import { OFF_TEXT } from "../../jobs/off";
+import { VOICE_TEXT } from "./useDictation";
 
 // The microphone in the composer of the whole app (slice 13 Task 25). Everything is made up.
 
@@ -103,7 +104,7 @@ describe("the microphone of the composer", () => {
     const mic = giveMicrophone();
     const { routes } = await start();
     expect(microphone()?.disabled).toBe(true);
-    expect(document.getElementById(microphone()?.getAttribute("aria-describedby") ?? "")?.textContent).toBe(MICROPHONE_OFF);
+    expect(document.getElementById(microphone()?.getAttribute("aria-describedby") ?? "")?.textContent).toBe(OFF_TEXT.microphoneData);
     fireEvent.click(microphone() as HTMLButtonElement);
     await wait(100);
     expect(mic.tracks).toHaveLength(0);

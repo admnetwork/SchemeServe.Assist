@@ -6,6 +6,7 @@ import { foldKey, itemKey, itemText, NOTE_LIMIT, savedAtText, type Note, type No
 import { noteFit, sameNotes } from "../../domain/notes/table";
 import { fileDocument } from "../../domain/office/file-document";
 import { downloadFile } from "../../jobs/download";
+import { noteMicrophoneOffReason } from "../../jobs/off";
 import { numberText } from "../../jobs/case/find-format";
 import { ConfirmBox } from "../parts/ConfirmBox";
 import { ViewButton } from "../parts/FileViewer";
@@ -28,8 +29,8 @@ const NEAR_LIMIT = NOTE_LIMIT - 1000;
 
 export type NoteVoice = {
   asSpoken: boolean;
-  // Why the microphone cannot start, such as a recording of the message box.
-  off?: string;
+  // The message box records, so the microphone cannot start.
+  messageRecords?: boolean;
   names?: () => readonly string[];
   onRecording: (isOn: boolean) => void;
   // Tests give a double.
@@ -262,7 +263,8 @@ export function NoteEditor({ notes, editing, session, fetch, author, voice, writ
   const isSaving = work === "save";
   const leaveText = hasFile ? (hasText ? NOTE_TEXT.leaveBoth : NOTE_TEXT.leaveFile) : NOTE_TEXT.leave;
   const isNear = draft.length > NEAR_LIMIT;
-  const off = voice?.off ?? (work === null ? undefined : NOTE_TEXT.saving);
+  const messageRecords = voice?.messageRecords === true;
+  const off = noteMicrophoneOffReason({ messageRecords, noteWorks: work !== null });
   return (
     <section ref={top} className="note-editor" aria-label={`Note on ${itemText(item)}`} data-clarity-mask="true">
       <div className="note-editor__head">

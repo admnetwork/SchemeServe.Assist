@@ -32,6 +32,7 @@ import { leaveActions } from "../jobs/workspace/leave-actions";
 import type { Leave, PanelName } from "../jobs/workspace/leave-to";
 import { caseOpener } from "../jobs/workspace/open-case-by-id";
 import { isSuperUser } from "../jobs/workspace/page";
+import { chatOffReason } from "../jobs/off";
 import { pageOff } from "../jobs/workspace/page-off";
 import { panelOpeners } from "../jobs/workspace/panel-openers";
 import { submissionEdits } from "../jobs/workspace/submission-edits";
@@ -75,7 +76,6 @@ import { FindCase, FindContext } from "./case/FindCase";
 import { StatusNotes } from "./case/StatusNotes";
 import { StatusPicker } from "./case/StatusPicker";
 import { StatusResult } from "./case/StatusResult";
-import { DATA_CHOICE_NOTE } from "./chat/ChatSettings";
 import { dockLine } from "./chat/chat-reply";
 import { useChatSettings } from "./chat/chat-settings";
 import { usePageChat } from "./chat/usePageChat";
@@ -342,7 +342,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     rulesRead: rules.data !== undefined,
     statusProposal: shown !== undefined && statusChange.isStatusProposal(shown.proposal.id),
     buildOpen,
-    chatNote: chatSettings.data === undefined ? DATA_CHOICE_NOTE : undefined,
+    chatNote: chatOffReason(chatSettings),
     senders: { schemeEdit: async (text) => askLeaveTo({ to: "edit", text }), rules: requests.send, cases: caseRequest.send, ...(chatOn ? { chat: chat.send } : {}) },
     setDraft: loop.setDraft,
     say: loop.say,

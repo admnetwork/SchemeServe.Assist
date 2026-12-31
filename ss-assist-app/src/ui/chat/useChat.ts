@@ -24,6 +24,7 @@ import type { JobOutcome } from "../../domain/usage/event";
 import type { JobContext } from "../../domain/usage/job-context";
 import type { FromChat, Loop } from "../useLoop";
 import { localToday } from "../../jobs/case/useCaseRequest";
+import { chatHideOffReason, OFF_TEXT, type ChatFormState } from "../../jobs/off";
 import { useJobs } from "../../jobs/usage/useJobs";
 import { chatPorts, newReadStore, type ReadStore } from "./chat-ports";
 import { createReply, type ChatReply } from "./chat-reply";
@@ -75,29 +76,9 @@ export const CHAT_TEXT = {
     failed: `The model call failed. ${AGAIN}`,
     lost: `The connection ended before the end of the reply. ${AGAIN}`,
     unreachable: `Assist could not reach the Assist server. ${AGAIN}`,
-    "not-hidden": "Assist could not hide the personal data, so it sent nothing to the model. Start a new conversation.",
+    "not-hidden": OFF_TEXT.chatNotHidden,
     refused: "The Assist server refused the message. Reload the page if it happens again.",
   } satisfies Record<SendErrorKind, string>,
-  // With "Hide personal data", nothing goes out while Assist does not know the personal data of a case that the page opened.
-  caseReading: (caseId: number) => `Assist sent nothing to the model, because it still reads case ${caseId}. Wait until the case is open. Then send the message again.`,
-  // isOpen is true while that case is open. A new conversation then does not help.
-  caseNotRead: (caseId: number, isOpen: boolean) =>
-    `Assist sent nothing to the model. It could not read all of case ${caseId}, so it cannot hide the personal data of that case. Open the case again, or choose "Use real data" and send a new message.${isOpen ? "" : " You can also start a new conversation."}`,
-  // The same for the submission of the ingest form (slice 13 Task 20).
-  // earlier: the submission is not open now. held: a request of this conversation held this submission, so its removal does not help.
-  // cleaning and earlier come only for a submission that a request held.
-  formBlocks: (state: Exclude<KnownForm["state"], "read"> | "earlier", held: boolean) => {
-    const cause = { reading: "Assist still works on the submission", cleaning: "Assist has no answers of the submission yet", "not-read": "Assist has no answers of the submission", earlier: "Assist has no answers of an earlier submission" }[state];
-    const way = {
-      cleaning: 'Finish the clean copy and wait until the answers show, or choose "Use real data".',
-      reading: `Wait until the answers show${held ? "" : ", or remove the submission"}.`,
-      "not-read": held
-        ? 'Answer by hand or map a clean copy, if the panel offers it. You can also remove the submission and start a new conversation, or choose "Use real data".'
-        : 'Remove the submission, or choose "Use real data".',
-      earlier: 'Start a new conversation, or choose "Use real data".',
-    }[state];
-    return `Assist sent nothing to the model. ${cause}, so it does not know which personal data to hide. ${way} Then send the message again.`;
-  },
   // With "Hide personal data", the words of the person for a scheme edit hold a value that code hides (slice 13 Task 16). The text
   // names the kinds, and never the value.
   // The reply says that a proposal is open, and none is.
@@ -180,7 +161,7 @@ export type KnownCase = { caseId: number; state: "read" | "reading" | "not-read"
 // The open ingest form, for "Hide personal data" (slice 13 Task 20). id is the id of its submission. A form with no submission has
 // none, and nothing of it is unread. form changes when another form takes its place, and answers when an answer changes. Both are absent
 // before the form has answers. values reads the form as it was at the render of this object.
-export type KnownForm = { id: string | undefined; state: "read" | "reading" | "cleaning" | "not-read"; form?: object; answers?: object; values: () => readonly KnownValue[] };
+export type KnownForm = { id: string | undefined; state: ChatFormState; form?: object; answers?: object; values: () => readonly KnownValue[] };
 
 type ChatOptions = {
   session: Session;
@@ -325,19 +306,19 @@ export function useChat({ session, fetch, onSessionEnded, loop, mode, dataNow, k
   const whyNot = useCallback((): string | undefined => {
     learnNow.current();
     learnForm(true);
-    if (!isKnown.current) return CHAT_TEXT.errors["not-hidden"];
-    const now = knownRef.current();
-    if (now?.state === "reading") return CHAT_TEXT.caseReading(now.caseId);
-    const form = formRef.current();
-    if (form?.state === "reading") return CHAT_TEXT.formBlocks("reading", form.id !== undefined && heldForms.current.has(form.id));
+    // A read that failed one time can throw again.
+    const [now, form] = isKnown.current ? [knownRef.current(), formRef.current()] : [];
     const [first] = unread.current;
-    if (first !== undefined) return CHAT_TEXT.caseNotRead(first, now?.caseId === first);
     const unknown = [...heldForms.current].filter((id) => !readForms.current.has(id));
-    const isOpen = form?.id !== undefined && unknown.includes(form.id);
-    // The way out for an earlier submission is a new conversation, whatever is open now.
-    if (unknown.length > (isOpen ? 1 : 0)) return CHAT_TEXT.formBlocks("earlier", true);
-    // An answer that is read is known, so only the other states come here.
-    return form && form.state !== "read" && (isOpen || form.state === "not-read") ? CHAT_TEXT.formBlocks(form.state, isOpen) : undefined;
+    // An answer that is read is known, so a request that held it does not count.
+    const isHeld = form?.id !== undefined && unknown.includes(form.id);
+    return chatHideOffReason({
+      knowsValues: isKnown.current,
+      readingCase: now?.state === "reading" ? now.caseId : undefined,
+      unreadCase: first === undefined ? undefined : { caseId: first, isOpen: now?.caseId === first },
+      isEarlierFormHeld: unknown.length > (isHeld ? 1 : 0),
+      form: form && { state: form.state, isHeld },
+    });
   }, [learnForm]);
 
   const wait = useCallback((next: Waiting | undefined) => {

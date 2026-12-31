@@ -2,7 +2,8 @@ import { VERSION_TEXT } from "../domain/scheme-version";
 import { OpenSavedButton } from "./OpenSavedButton";
 import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 import { CHAT_NOTE, ChatControls, type ChatControl } from "./chat/ChatControls";
-import { ChatSettings, DATA_CHOICE_NOTE } from "./chat/ChatSettings";
+import { isSendOff, OFF_TEXT } from "../jobs/off";
+import { ChatSettings } from "./chat/ChatSettings";
 import { useFeedbackPanel } from "./chat/FeedbackPanel";
 import { useReportPanel } from "./chat/ReportPanel";
 import { useSourcesPanel } from "./chat/SourcesPanel";
@@ -40,7 +41,7 @@ export function Composer({ draft, busy, onDraft, onSend, note, chat, voice }: Co
   const footNote = chat ? CHAT_NOTE : COMPOSER_NOTE;
   // The note below the box. The microphone uses its place while it has something to say.
   const line = (text = footNote) => (voice ? <MicrophoneLine dictation={voice.dictation} asSpoken={voice.asSpoken} input={input} note={text} /> : <p className="composer__note">{text}</p>);
-  const canSend = !busy && note === undefined && !voice?.dictation.busy && draft.trim() !== "";
+  const canSend = !isSendOff({ composerBusy: busy, reason: note, voiceBusy: voice?.dictation.busy === true, text: draft });
 
   // A click on Send starts the turn and turns Send off. The focus goes back to the message box, and not to nowhere.
   const chatBusy = chat?.busy === true;
@@ -97,7 +98,7 @@ export function Composer({ draft, busy, onDraft, onSend, note, chat, voice }: Co
       </div>
       {/* The status element stays in the page, so a screen reader announces each new note. The data choice is in view below,
           so its note is for a screen reader only. */}
-      <p id={noteId} className={note === undefined || note === DATA_CHOICE_NOTE ? "visually-hidden" : "composer__note composer__note--strong"} role="status">
+      <p id={noteId} className={note === undefined || note === OFF_TEXT.chatData ? "visually-hidden" : "composer__note composer__note--strong"} role="status">
         {note ?? ""}
       </p>
       {note === VERSION_TEXT.openSaved && <OpenSavedButton />}

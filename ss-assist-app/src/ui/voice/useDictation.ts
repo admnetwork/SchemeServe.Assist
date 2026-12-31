@@ -64,9 +64,6 @@ export const VOICE_TEXT = {
   } satisfies Record<SendProblem, string>,
 } as const;
 
-// The reason of the composer before the data choice of the chat.
-export const MICROPHONE_OFF = "The microphone is off. First choose how the chat uses personal data.";
-
 // The join removes the words of about 2 seconds of speech (OVERLAP_MS). Above this limit, some words can stay two times.
 const LONG_OVERLAP_MS = 4000;
 
