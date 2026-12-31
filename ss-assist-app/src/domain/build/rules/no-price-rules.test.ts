@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { kennelRuleSet, ruleResult, test } from "../../../../test/rule-result";
 import { listSpec, refer, reviewSet, runMatch, withoutInsurer } from "../../../../test/rules-review";
 import { specSections } from "../spec-sections";
+import { specEndorsements } from "./endorsement-record";
 import { matchedUnits } from "./match";
 import { noPriceReferrals, noPriceRules, noPriceText, specReferrals, type NoPriceCover, type NoPriceInput } from "./no-price-rules";
 import { bundleRules, type RuleSource } from "./record";
@@ -9,7 +10,7 @@ import { checkResult, type RuleResult } from "./result";
 import { buildReview } from "./review";
 import { decide, NO_CHOICES } from "./review-choice";
 
-// The referral of each cover that has no price in the rating (slice 12 Part B Task 27). All values are synthetic.
+// The referral of each cover that has no price in the rating (slice 12 Part B Task 26b). All values are synthetic.
 
 const set = kennelRuleSet();
 const FENCE: NoPriceCover = { name: "Employers liability", chosenBy: [{ question: "FenceYN", answer: "Yes" }] };
@@ -95,7 +96,7 @@ it("takes the level that the person chose in the review, and not a level of the 
   const sections = specSections(listSpec("A rule", "B rule"));
   const reviewed = withoutInsurer(reviewSet());
   const units = matchedUnits(runMatch(sections, { "- A": [refer("A rule", "VetYN", { authorityLevel: null })], "- B": [refer("B rule", "FenceYN", { authorityLevel: 3 })] }, reviewed), reviewed);
-  const reviewOf = (choices = NO_CHOICES) => buildReview({ units, set: reviewed, endorsements: [], sections, pictures: [], toPlain: (html) => html }, choices);
+  const reviewOf = (choices = NO_CHOICES) => buildReview({ units, set: reviewed, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (html) => html }, choices);
   expect(specReferrals(reviewOf()).levels).toEqual([]);
   const id = reviewOf().items.find(({ open }) => open.includes("level"))!.id;
   const now = specReferrals(reviewOf(decide(NO_CHOICES, reviewOf(), { do: "level", ids: [id], level: 6 })));

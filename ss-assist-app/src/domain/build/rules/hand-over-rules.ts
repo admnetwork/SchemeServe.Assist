@@ -3,7 +3,7 @@ import { REMOVED_TEXT, removedIdentifiers } from "../../bundle/removed-endorseme
 import { withWordingMark } from "../../bundle/wording-needed";
 import { NO_RULES_TEXT } from "../../bundle/origin";
 import type { AddPart } from "../built-parts";
-import { bundleRules } from "./record";
+import { bundleRules, type RuleSource } from "./record";
 import type { Review } from "./review";
 import { withWarnings } from "./warning-questions";
 
@@ -31,10 +31,10 @@ export const RULES_HAND_OVER_TEXT = {
 type RulesReview = Pick<Review, "items" | "open" | "units" | "accepted">;
 
 // The two parts of the rules for withParts. withoutRules is the choice of the person to import with no rules. It drops the warnings too, and
-// it needs no decision.
-export function rulesParts(review: RulesReview, { withoutRules = false }: { withoutRules?: boolean } = {}): { warnings: AddPart; rules: AddPart } {
+// it needs no decision. referrals: the rules for the covers with no price (noPriceReferrals in no-price-rules.ts).
+export function rulesParts(review: RulesReview, { withoutRules = false, referrals = [] }: { withoutRules?: boolean; referrals?: readonly RuleSource[] } = {}): { warnings: AddPart; rules: AddPart } {
   if (withoutRules) return { warnings: () => ({}), rules: () => ({ withoutRules: true, notes: [NO_RULES_TEXT] }) };
-  return { warnings: ({ set }) => warningsOf(review, set), rules: ({ set }) => rulesOf(review, set) };
+  return { warnings: ({ set }) => warningsOf(review, set), rules: ({ set }) => rulesOf(review, set, referrals) };
 }
 
 function warningsOf({ accepted }: RulesReview, source: Parameters<AddPart>[0]["set"]): ReturnType<AddPart> {
@@ -44,13 +44,14 @@ function warningsOf({ accepted }: RulesReview, source: Parameters<AddPart>[0]["s
 }
 
 // set has the questions of the warnings.
-function rulesOf({ items, open, units, accepted }: RulesReview, set: Parameters<AddPart>[0]["set"]): ReturnType<AddPart> {
-  if (accepted.rules.some(({ result }) => result.kind === "refer" && result.authorityLevel === null)) throw new Error("An accepted referral has no authority level.");
+function rulesOf({ items, open, units, accepted }: RulesReview, set: Parameters<AddPart>[0]["set"], referrals: readonly RuleSource[]): ReturnType<AddPart> {
+  const sources = [...accepted.rules, ...referrals];
+  if (sources.some(({ result }) => result.kind === "refer" && result.authorityLevel === null)) throw new Error("An accepted referral has no authority level.");
 
   const endorsements = accepted.endorsements.map(({ record, needsWording }) => (needsWording ? withWordingMark(record) : record));
   const idOf = new Map(accepted.endorsements.map(({ identifier, record }) => [identifier, record.unit.sourceId]));
   // Each referral has a level, so bundleRules does not use this one.
-  const rules = bundleRules(accepted.rules, { set, authorityLevel: 0 }).map(({ rule, record }) => ({ record, endorsements: endorsementIdentifiers(rule).flatMap((name) => idOf.get(name) ?? []) }));
+  const rules = bundleRules(sources, { set, authorityLevel: 0 }).map(({ rule, record }) => ({ record, endorsements: endorsementIdentifiers(rule).flatMap((name) => idOf.get(name) ?? []) }));
 
   const titleOf = new Map(units.map(({ unit }) => [unit.id, unit.sectionTitle]));
   const textOf = (text: (count: number, places: readonly Place[]) => string, found: readonly { unitIds: readonly string[] }[]): string[] => {

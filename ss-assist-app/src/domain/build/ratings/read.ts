@@ -249,7 +249,12 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
     ...rows,
   ];
   if (notBuilt.length > 0) found.spec.notBuilt = notBuilt;
-  const noPrice = [...new Set(allCovers(read).map(({ name }) => name))].filter((name) => !priced.has(name));
+  // One call can name the question of a cover, and another call not.
+  const chosenBy = (name: string) => {
+    const all = read.groups.flatMap(({ covers }) => covers).flatMap((cover) => (nameKey(cover.name) === nameKey(name) ? (cover.chosenBy ?? []) : []));
+    return [...new Map(all.map((one) => [JSON.stringify([one.question, one.answer]), one])).values()];
+  };
+  const noPrice = [...new Set(allCovers(read).map(({ name }) => name))].filter((name) => !priced.has(name)).map((name) => ({ name, chosenBy: chosenBy(name) }));
   if (noPrice.length > 0) found.spec.noPrice = noPrice;
   // A loading of a cover with no price has no charge to change. buildRating says so when it then changes no cover.
   found.spec.items = found.spec.items.map((item) => (item.covers === undefined ? item : { ...item, covers: item.covers.filter((name) => priced.has(name)) }));
