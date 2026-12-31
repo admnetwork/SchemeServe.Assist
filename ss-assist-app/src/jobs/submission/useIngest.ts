@@ -30,6 +30,7 @@ import { openPageImages } from "./page-render";
 import { readUnreadPages, wantsVision, type PageRead } from "./page-vision-run";
 import { CLEAN_TEXT, needsCleanCopy } from "./clean-rule";
 import type { DataChoice } from "../data-choice";
+import { isSubmissionRemoveOff } from "../off";
 import type { CleanCopy } from "../../domain/privacy/replace";
 import { restorer } from "../../domain/privacy/restore";
 import { MAPPING_TEXT, retryUnit, runMapping, withUnit } from "./mapping-run";
@@ -194,6 +195,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     cleanWork.current = has;
   }, []);
   const isWritten = useRef(false);
+  // The quote run that reads the submission now.
+  const writing = useRef<object | null>(null);
   // The answers that the person says are right, though they hold a made-up value: the name and the value. Memory only.
   const [rightAnswers, setRightAnswers] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -219,6 +222,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     setLists(new Map());
     isModelRun.current = false;
     isWritten.current = false;
+    writing.current = null;
     setRightAnswers(new Set());
     checkNumber.current += 1;
     requested.current = new Map();
@@ -246,7 +250,6 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     setRetrying(new Set());
     retryingRef.current = new Set();
   }, [jobs]);
-  const clear = useCallback(() => reset(false), [reset]);
   // The id of the submission in the page now, also before the next render. The manual form of the same submission keeps it.
   // A form with no submission gives none.
   const withSubmission = useRef(false);
@@ -257,8 +260,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
   useEffect(() => {
     if (lastScheme.current === schemeId) return;
     lastScheme.current = schemeId;
-    clear();
-  }, [schemeId, clear]);
+    reset(false);
+  }, [schemeId, reset]);
 
   const isCurrent = useCallback((own: number) => mounted.current && own === token.current && session.current() === session.identity, [session]);
 
@@ -783,13 +786,27 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     [schemeId, clientOf, environment, isCurrent],
   );
 
+  // "Remove the submission". A quote run and the write of a list value read the submission, so it does nothing while one runs.
+  const clear = useCallback(() => {
+    if (!isSubmissionRemoveOff({ quoteRuns: writing.current !== null, addingValue })) reset(false);
+  }, [reset, addingValue]);
+
   // The write of the current submission starts. The caller gives the result to the function that this returns: true when
-  // SchemeServe made the record. Run again is a way to go on after a failure, so the job then stays open.
-  const beginWrite = useCallback((): ((made: boolean) => void) => {
+  // SchemeServe made the record, and undefined when the run did not start. Run again is a way to go on after a failure, so the job then stays open.
+  const beginWrite = useCallback((): ((made: boolean | undefined) => void) => {
     const own = job.current;
+    const run = {};
+    const wasWritten = isWritten.current;
     isWritten.current = true;
+    writing.current = run;
     const canGoOn = state.kind === "ready" && state.submission?.kind === "quote-request" && state.loaded.adjust === null;
     return (made) => {
+      const isLast = writing.current === run;
+      if (isLast) writing.current = null;
+      if (made === undefined) {
+        if (isLast) isWritten.current = wasWritten;
+        return;
+      }
       if (made) jobs.end(own, "confirmed");
       else if (!canGoOn) jobs.end(own, "failed");
       else if (job.current === own) writeFailed.current = true;

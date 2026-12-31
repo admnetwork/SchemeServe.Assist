@@ -48,6 +48,7 @@ export const OFF_TEXT = {
   status: "Assist is applying a change. Wait for it to finish.",
   noApply: "Assist has no way to apply this proposal",
   confirmRuns: "Assist is applying another change. Wait for it to finish.",
+  quoteConfirmed: "You confirmed this already.",
   quoteOutdated: "The scheme changed after the check",
   endorsementTyped: "A form has text that you did not use. Use it, or press Cancel in the form.",
 } as const;
@@ -170,8 +171,9 @@ export function statusOffReason(facts: Facts<"confirming">): string | undefined 
   return facts.confirming ? OFF_TEXT.status : undefined;
 }
 
-// The Confirm of a quote, an adjustment, or a renewal. issues are those of validateProposal. The first reason counts.
-export function quoteConfirmOffReason(facts: Readonly<{ issues: readonly Readonly<{ blocking: boolean; title: string }>[]; steps: number; outdated: boolean }> & Facts<"confirming">): string | undefined {
+// The Confirm of a quote, an adjustment, or a renewal. finished: the run of the confirmed proposal ended. issues are those of validateProposal. The first reason counts.
+export function quoteConfirmOffReason(facts: Readonly<{ issues: readonly Readonly<{ blocking: boolean; title: string }>[]; steps: number; outdated: boolean; finished: boolean }> & Facts<"confirming">): string | undefined {
+  if (facts.finished) return OFF_TEXT.quoteConfirmed;
   const blocking = facts.issues.find((issue) => issue.blocking);
   if (blocking) return blocking.title;
   if (facts.issues.length > 0 || facts.steps === 0) return OFF_TEXT.noApply;

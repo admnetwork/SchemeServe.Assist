@@ -207,6 +207,9 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
   // The proposed name of the last automatic client search. Assist searches once for each name.
   const autoSearched = useRef<string | null>(null);
   const mounted = useRef(false);
+  // The run of Confirm that this hook started. A second call in the same tick sees it before the next render. A new Confirm is
+  // possible after a refusal of the step runner, after Run again, and for a new submission.
+  const confirming = useRef<object | null>(null);
   const endedRef = useRef(onSessionEnded);
   endedRef.current = onSessionEnded;
 
@@ -237,6 +240,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     setClientPrefill(NO_PREFILL);
     setAgentPrefill(NO_PREFILL);
     setAgentSearch({ kind: "none" });
+    confirming.current = null;
     setConfirmed(null);
     // The attach of a quote request is off by default. The person can turn it on (quote request plan, question 1).
     setAttachIncluded(submission?.kind !== "quote-request");
@@ -453,13 +457,16 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
 
   const beginWrite = ingest.beginWrite;
   const outdated = ingest.outdated === true;
-  // The problems of the proposal, and why Confirm is off. Undefined when the person can press it.
-  // A view must not call confirm while confirmOff has a reason. The step runner (useConfirm.ts) checks the issues again.
+  const progress = proposal ? confirmer.runs.get(proposal.id) : undefined;
+  // The problems of the proposal, and why Confirm is off. Undefined when the person can press it. confirm does nothing while it
+  // has a reason. The step runner (useConfirm.ts) checks the issues again.
   const issues = useMemo(() => (proposal ? validateProposal(proposal, { readOnly: !writable }) : []), [proposal, writable]);
-  const confirmOff = proposal ? quoteConfirmOffReason({ issues, steps: proposal.change.steps.length, outdated: outdated && confirmed === null, confirming: confirmer.running }) : QUOTE_PROPOSAL_VIEW_TEXT.waiting;
+  const confirmOff = proposal ? quoteConfirmOffReason({ issues, steps: proposal.change.steps.length, outdated: outdated && confirmed === null, confirming: confirmer.running, finished: confirmed !== null && progress?.kind === "finished" }) : QUOTE_PROPOSAL_VIEW_TEXT.waiting;
   // Only the Confirm button calls it. The step function is made here, when the person presses it.
   const confirm = useCallback(() => {
-    if (confirmed !== null || built === null || input === null || confirmer.running || outdated) return;
+    if (confirming.current !== null || confirmed !== null || built === null || input === null || confirmOff !== undefined) return;
+    const own = {};
+    confirming.current = own;
     const id = built.id;
     // The record id from the result of step 1. Step 2 runs only when step 1 is "done", so it has one then.
     let caseRecordId: number | undefined;
@@ -511,6 +518,8 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     setConfirmed({ proposal: built, input, attachIncluded: included });
     void confirmer.confirm(built, runs, (step) => step.operation !== "case.attach-file" || included).then((run) => {
       if (run === undefined) {
+        if (confirming.current === own) confirming.current = null;
+        writeEnded?.(undefined);
         if (mounted.current) setConfirmed((current) => (current?.proposal.id === id && !confirmer.runs.has(id) ? null : current));
         return;
       }
@@ -524,9 +533,8 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
       const line = attached === undefined ? undefined : ATTACH_LINE[attached.state];
       loop.say("assist", line === undefined ? reply : `${reply} ${line}`);
     });
-  }, [confirmed, built, input, confirmer, api, loop, file, attachIncluded, beginWrite, outdated]);
+  }, [confirmed, built, input, confirmer, api, loop, file, attachIncluded, beginWrite, confirmOff]);
 
-  const progress = proposal ? confirmer.runs.get(proposal.id) : undefined;
   const purpose: WritePurpose = confirmed !== null ? purposeOf(confirmed.input.kind) : (adjustment?.purpose ?? "new-business");
   const detail = proposal ? details.get(proposal.id) : undefined;
 
@@ -540,6 +548,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     // The result stays when the read of useIngest does not start.
     if (!runAgainIngest()) return;
     setPreviousRun(previousRunText(finishedStep.state, detail));
+    confirming.current = null;
     setConfirmed(null);
   }, [canRunAgain, finishedStep, detail, runAgainIngest]);
 

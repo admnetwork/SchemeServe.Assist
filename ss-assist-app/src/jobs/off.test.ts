@@ -150,7 +150,7 @@ it("turns the Confirm of an endorsement load off while a form has text that is n
 });
 
 describe("the Confirm of a quote", () => {
-  const READY = { issues: [], steps: 1, outdated: false, confirming: false };
+  const READY = { issues: [], steps: 1, outdated: false, confirming: false, finished: false };
   const stops = { title: "A decision is open", blocking: true };
   const note = { title: "A note", blocking: false };
 
@@ -163,8 +163,12 @@ describe("the Confirm of a quote", () => {
     expect(quoteConfirmOffReason({ ...READY, confirming: true })).toBe("Assist is applying another change. Wait for it to finish.");
   });
 
+  it("is off after the run of the proposal", () => {
+    expect(quoteConfirmOffReason({ ...READY, issues: [stops], finished: true })).toBe("You confirmed this already.");
+  });
+
   it("gives the issue first, then the old check, then the other run", () => {
-    expect(quoteConfirmOffReason({ issues: [stops], steps: 0, outdated: true, confirming: true })).toBe("A decision is open");
+    expect(quoteConfirmOffReason({ issues: [stops], steps: 0, outdated: true, confirming: true, finished: false })).toBe("A decision is open");
     expect(quoteConfirmOffReason({ ...READY, outdated: true, confirming: true })).toBe("The scheme changed after the check");
   });
 });

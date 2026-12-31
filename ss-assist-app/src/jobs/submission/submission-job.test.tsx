@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { page, q, setOf, yesNo } from "../../../test/property-owners-set";
 import { openCookieSession } from "../../client/cookie-session";
 import { useConfirm } from "../useConfirm";
@@ -63,9 +63,10 @@ function modelReply(body: Record<string, unknown>) {
   return json(200, { ...run, option: "Commercial", score: 0.95, probabilities: [] });
 }
 
-function open() {
+// hold keeps the reply of the quote until the test gives it.
+function open(hold?: Promise<void>) {
   let sent: Answer[] = [];
-  const core = fakeFetch((url, init) => {
+  const core = fakeFetch(async (url, init) => {
     const path = url.replace(DEV, "").split("?")[0]!;
     const body = typeof init.body === "string" ? (JSON.parse(init.body) as Body) : { answers: [] };
     if (path === "/apps/assist/api/act") return modelReply(body);
@@ -81,6 +82,7 @@ function open() {
     if (path === "/clients/") return json(200, { skip: 0, size: 100, totalItemCount: 0, items: [] });
     if (path === "/clients/700001") return json(200, { clientId: 700001, name: INSURED });
     if (path === "/quote/") {
+      await hold;
       sent = body.answers;
       const record = { schemeId: SCHEME_ID, clientId: 700001, caseId: CASE_ID, caseRecordId: RECORD_ID, recordType: "First Premium", recordStatus: "Quotation", inceptionDate: "2026-12-08T00:00:00", expiryDate: "2027-12-07T23:59:59", totalPremium: 512.5, policyFee: 25, commissionToAgent: 0, tax: 59, siteId: 1, agentId: 7, currency: "GBP", referred: false };
       return json(200, { caseRecord: record });
@@ -109,6 +111,17 @@ function open() {
   });
   const posts = (path: string) => core.calls.filter(({ url }) => url === `${DEV}${path}`);
   return { said, posts, now: () => view.result.current };
+}
+
+// The steps of the person up to a proposal with Confirm on.
+async function readyToConfirm({ now }: ReturnType<typeof open>) {
+  act(() => void now().drop.takeText(TEXT));
+  await waitFor(() => expect(openSummary(now().ingest.reviewRows).byKind).toEqual(["1 misfit", "1 required"]));
+  act(() => now().ingest.acceptAllClef());
+  act(() => now().ingest.answer("RolloverYN", "No"));
+  act(() => now().ingest.markNotNeeded(["fact-3"]));
+  act(() => now().quote.setAttachIncluded(false));
+  await waitFor(() => expect(now().quote.confirmOff).toBeUndefined());
 }
 
 describe("a submission with the hooks of the job only", () => {
@@ -155,5 +168,53 @@ describe("a submission with the hooks of the job only", () => {
     expect([isQuoteWritten(now().quote), quoteResultOf(now().quote.detail).premium]).toEqual([true, "Total premium 512.50 GBP"]);
     expect(posts("/documents/")).toEqual([]);
     expect(said).toHaveLength(1);
+  });
+
+  it("writes one quote for two calls of confirm in one tick, also after a new answer and a new check", async () => {
+    const page = open();
+    const { posts, now } = page;
+    await readyToConfirm(page);
+    act(() => {
+      now().quote.confirm();
+      now().quote.confirm();
+    });
+    await waitFor(() => expect(now().quote.progress?.kind).toBe("finished"));
+    expect(now().quote.confirmed).toBe(true);
+    const calls = posts(`/quote/${REQUEST_ID}:validate-all`).length;
+    act(() => now().ingest.answer("RolloverYN", "Yes"));
+    await waitFor(() => expect(posts(`/quote/${REQUEST_ID}:validate-all`).length).toBeGreaterThan(calls));
+    await waitFor(() => expect(now().ingest.check.kind).toBe("valid"));
+    expect(now().quote.confirmOff).toBe("You confirmed this already.");
+    act(() => now().quote.confirm());
+    await act(async () => {});
+    expect(posts("/quote/")).toHaveLength(1);
+  });
+
+  it("keeps the submission while its quote runs, and removes it after the run", async () => {
+    const hold = deferred<void>();
+    const page = open(hold.promise);
+    const { now } = page;
+    await readyToConfirm(page);
+    act(() => now().quote.confirm());
+    await waitFor(() => expect(now().quote.progress?.kind).toBe("running"));
+    act(() => now().ingest.clear());
+    expect(now().ingest.state.kind).toBe("ready");
+    act(() => hold.resolve());
+    await waitFor(() => expect(now().quote.progress?.kind).toBe("finished"));
+    act(() => now().ingest.clear());
+    expect(now().ingest.state.kind).toBe("empty");
+  });
+
+  it("removes the submission after a write that did not start", async () => {
+    const page = open();
+    const { now } = page;
+    await readyToConfirm(page);
+    let ended: ((made: boolean | undefined) => void) | undefined;
+    act(() => void (ended = now().ingest.beginWrite()));
+    act(() => now().ingest.clear());
+    expect(now().ingest.state.kind).toBe("ready");
+    act(() => ended!(undefined));
+    act(() => now().ingest.clear());
+    expect(now().ingest.state.kind).toBe("empty");
   });
 });
