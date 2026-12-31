@@ -1,17 +1,18 @@
 import type { QuestionSet } from "../../question-set/types";
 import { noPriceRules, type NoPriceCover, type NoPriceView, type SpecReferrals } from "../rules/no-price-rules";
+import { referCells, type ReferCellView } from "../rules/refer-cells";
 import { buildRating, type BuildRatingResult } from "./build-rating";
 import { checkItems, type ItemFault, type OpenDecision } from "./check-items";
 import { priceDifferences } from "./compare-prices";
 import { applyEdits, placeOf, type EditPlace, type RatingEdit } from "./edits";
 import type { ExampleCase } from "./example-cases";
 import { expectedPrice } from "./expected-price";
-import { itemId } from "./read-item";
+import { TAX_ID } from "./item-id";
 import type { NotBuilt, RatingItem, RatingSpec } from "./items";
-import { otherViews, type OtherView } from "./other-prices";
+import { afterRenewalView, otherViews, type OtherView } from "./other-prices";
 import { prepareSet, type PreparedSet } from "./prepare-set";
 import { priceState } from "./price-state";
-import { itemsFor, QUOTE_TYPE_LIST, type QuoteType } from "./quote-types";
+import { isUplift, QUOTE_TYPE_LIST, type QuoteType } from "./quote-types";
 import { priceRating } from "./price";
 import { HIGH_VALUE, LOW_VALUE, RATING_SETTINGS, type CoverChoice, type RatingSettings } from "./settings";
 
@@ -54,12 +55,15 @@ export type RatingReview = {
   agreed: (OpenDecision & { key: string })[];
   noRow: OpenDecision[];
   notBuilt: NotBuilt[];
-  // Each cover with no price, and what a case with it does. noPriceReferrals gives the rules.
+  // Each cover with no price, and each cell that refers, with what such a case does. ratingReferrals gives the rules.
   noPrice: NoPriceView[];
+  referCells: ReferCellView[];
   iptRate: string | undefined;
   examples: ExampleView[];
   // An example price of an adjustment and of a renewal.
   others: OtherView[];
+  // The example of an adjustment after a renewal. Undefined: the specification has no uplift, or the two examples have no price.
+  afterRenewal: { label: string; total: string } | undefined;
 };
 // rules: what the review of the rules gives (specReferrals). Undefined before the read of the rules.
 export type ReviewInput = { read: RatingSpec; set: QuestionSet; edits: readonly RatingEdit[]; settings: RatingSettings; cases: readonly ExampleCase[]; rules?: SpecReferrals };
@@ -68,7 +72,7 @@ export type ReviewInput = { read: RatingSpec; set: QuestionSet; edits: readonly 
 export function withTax(read: RatingSpec): RatingSpec {
   if (read.items.length === 0 || read.items.some(({ basis }) => basis === "tax")) return read;
   const tax: RatingItem = {
-    id: itemId("IPT", new Set(read.items.map(({ id }) => id))),
+    id: TAX_ID,
     label: "IPT",
     basis: "tax",
     target: { kind: "policy" },
@@ -143,13 +147,16 @@ const strangeValues = ({ items }: RatingSpec): OpenDecision[] =>
     }),
   );
 
-// The covers of the rating with no price. A cover that the person can choose and that only refers is one of them, because the rating has no
-// row for it. A number in one of its cells takes it out of the list. An open cell blocks by itself.
+// The covers of the rating with no price: no cell gives a number, and no cell is an open decision, because that one blocks by itself. A
+// number in one of the cells takes the cover out of the list. With no question for the cover, a table that only refers has the rules of its
+// cells (refer-cells.ts).
 export function coversWithNoPrice({ covers, items, noPrice = [] }: RatingSpec): NoPriceCover[] {
   if (items.length === 0) return [];
   const own = covers.flatMap(({ name, selectedBy }): NoPriceCover[] => {
     const cells = items.filter(({ target, appliesTo }) => appliesTo === undefined && target.kind === "cover" && target.cover === name).flatMap((item) => item.cells);
-    return selectedBy !== undefined && cells.length > 0 && cells.every(({ state }) => state === "refer") ? [{ name, chosenBy: [selectedBy] }] : [];
+    if (cells.length === 0 || cells.some(({ state }) => state === "built" || state === "decision")) return [];
+    if (selectedBy !== undefined) return [{ name, chosenBy: [selectedBy] }];
+    return cells.every(({ state }) => state === "refer") ? [] : [{ name, chosenBy: [] }];
   });
   return [...noPrice, ...own];
 }
@@ -160,17 +167,35 @@ const leftOutOfPrice = (views: readonly NoPriceView[]): OpenDecision[] =>
     view.state === "no-rule" ? [{ item: view.cover, label: view.cover, reason: `It has no price in the rating. ${view.reason} A case with it gets a price that leaves it out.`, does: "Import without the price of this cover", blocks: true }] : [],
   );
 
-function openQuestions(spec: RatingSpec, set: QuestionSet, edits: readonly RatingEdit[], noPrice: readonly NoPriceView[]): Pick<RatingReview, "open" | "agreed"> {
-  const cells = spec.items.flatMap((item) =>
+// The cells that refer in the rating and in no rule. One question for each reason, because an import with no rules has many cells.
+const REFERRALS = "Referrals of the rating";
+export function cellPlaces(views: readonly ReferCellView[]): string[] {
+  const items = new Map<string, string[]>();
+  for (const { itemLabel, label } of views) items.set(itemLabel, [...(items.get(itemLabel) ?? []), label]);
+  return [...items].map(([item, labels]) => `${item}: ${new Intl.ListFormat("en-GB").format(labels)}`);
+}
+function cellsWithNoRule(views: readonly ReferCellView[]): OpenDecision[] {
+  const open = views.flatMap((view) => (view.state === "no-rule" ? [view] : []));
+  return [...new Set(open.map(({ reason }) => reason))].map((reason) => ({
+    item: REFERRALS,
+    label: REFERRALS,
+    reason: `${reason} The rating refers these cases, and SchemeServe gives them a premium of zero or a price that is too low: ${cellPlaces(open.filter((view) => view.reason === reason)).join("; ")}.`,
+    does: "Import without these referrals",
+    blocks: true,
+  }));
+}
+
+function openQuestions(spec: RatingSpec, set: QuestionSet, edits: readonly RatingEdit[], noPrice: readonly NoPriceView[], cells: readonly ReferCellView[]): Pick<RatingReview, "open" | "agreed"> {
+  const undecided = spec.items.flatMap((item) =>
     item.cells.flatMap((cell, index): OpenQuestion[] => (cell.state === "decision" ? [{ kind: item.basis === "tax" ? "ipt" : "cell", item: item.id, label: cell.label, reason: cell.reason, cell: index }] : [])),
   );
   const agreementOf = ({ item, label, reason }: OpenDecision) => edits.find((edit) => edit.kind === "agree" && edit.item === item && edit.reason === reason && (edit.label ?? label) === label);
-  const isCell = (one: OpenDecision) => cells.some(({ item, label, reason }) => item === one.item && label === one.label && reason === one.reason);
-  const asked = [...checkItems(spec, set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...leftOutOfPrice(noPrice)];
+  const isCell = (one: OpenDecision) => undecided.some(({ item, label, reason }) => item === one.item && label === one.label && reason === one.reason);
+  const asked = [...checkItems(spec, set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...leftOutOfPrice(noPrice), ...cellsWithNoRule(cells)];
   const checks = asked.filter((one) => agreementOf(one) === undefined).map((one): OpenQuestion => ({ ...one, kind: "check" }));
   const order = { ipt: 0, cell: 1, check: 2 } as const;
   return {
-    open: [...cells, ...checks].sort((a, b) => order[a.kind] - order[b.kind]),
+    open: [...undecided, ...checks].sort((a, b) => order[a.kind] - order[b.kind]),
     agreed: asked.flatMap((one) => {
       const edit = agreementOf(one);
       return edit === undefined ? [] : [{ ...one, key: placeOf(edit) }];
@@ -187,6 +212,14 @@ function othersOf(read: RatingSpec, now: RatingSpec, set: QuestionSet, settings:
     renewal: pricesOf(spec, set, own, pair, "renewal"),
   });
   return otherViews(read, prices(read, RATING_SETTINGS), prices(now, settings));
+}
+
+// A case keeps its uplift at an adjustment. So the example has the premiums of the renewal, and the fee of the adjustment.
+function afterRenewalOf(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, cases: readonly ExampleCase[]): RatingReview["afterRenewal"] {
+  if (!spec.items.some(isUplift)) return undefined;
+  const pair = cases.slice(0, 2);
+  const prices = { iptRate: iptRateOf(spec) ?? EXAMPLE_IPT_RATE, adjustment: pricesOf(spec, set, settings, pair, "adjustment"), renewal: pricesOf(spec, set, settings, pair, "renewal") };
+  return afterRenewalView(spec, prices);
 }
 
 // The numbers with no row in one of the three ratings.
@@ -206,6 +239,7 @@ export function reviewRating({ read: source, set, edits, settings, cases, rules 
   const { rating, prepared } = ratingOf(spec, set, settings, iptRate);
   const now = pricesOf(spec, set, settings, cases);
   const noPrice = noPriceRules({ covers: coversWithNoPrice(spec), set, rules, pricedWithout: settings.pricedWithout, level: settings.noPriceLevel });
+  const cells = referCells({ read, spec, set, rules, noPrice, without: settings.cellsWithoutRule, level: settings.noPriceLevel });
   return {
     read,
     spec,
@@ -214,8 +248,9 @@ export function reviewRating({ read: source, set, edits, settings, cases, rules 
     rating,
     prepared,
     faults: checkItems(spec, set).faults,
-    ...openQuestions(spec, set, edits, noPrice),
+    ...openQuestions(spec, set, edits, noPrice, cells),
     noPrice,
+    referCells: cells,
     noRow: noRowsOf(spec, set, settings, iptRate),
     notBuilt: [
       ...(spec.notBuilt ?? []),
@@ -224,6 +259,7 @@ export function reviewRating({ read: source, set, edits, settings, cases, rules 
     iptRate,
     examples: cases.map((one, index) => ({ ...one, before: before[index], now: now[index], change: totalChange(before[index], now[index]) })),
     others: othersOf(read, spec, set, settings, cases),
+    afterRenewal: afterRenewalOf(spec, set, settings, cases),
   };
 }
 

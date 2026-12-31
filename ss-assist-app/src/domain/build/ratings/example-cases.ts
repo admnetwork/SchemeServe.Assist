@@ -10,6 +10,10 @@ import { ratedQuestions, type RatedQuestion } from "./questions";
 
 export type ExampleCase = { id: string; label: string; priced: PriceCase };
 
+// The case of the row that the person is in. It changes with each move, so nothing that blocks can depend on it.
+export const ROW_CASE = "row";
+export const fixedExamples = <T extends { id: string }>(examples: readonly T[]): T[] => examples.filter(({ id }) => id !== ROW_CASE);
+
 // The sums insured are round numbers. The first cover has the large one. SMALL_SUM gives a premium below a policy minimum.
 export const FIRST_SUM = "400000";
 export const OTHER_SUM = "50000";

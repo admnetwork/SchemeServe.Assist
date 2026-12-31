@@ -144,6 +144,8 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
   // 1.25 for a loading of 25%, and 0.90 for a discount of 10%.
   const loadingFactor = (cover: Cover, property: number): Fraction => {
     let factor: Fraction = [1n, 1n];
+    // The uplift of a renewal is on the premium with each loading, also when the loadings add.
+    let uplift: Fraction = [1n, 1n];
     for (const item of loadings) {
       const found = cellsOf(item, property);
       if (found.length === 0) noteAbove(item, property);
@@ -151,9 +153,10 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
       if (cell?.state !== "built" || !changes(item, cover, settings)) continue;
       const [top, bottom] = over(builtNumber(cell), 100n);
       const change: Fraction = [cell.discount ? -top : top, bottom];
-      factor = settings.loadings === "multiply" ? times(factor, add([1n, 1n], change)) : add(factor, change);
+      if (item.appliesTo === "renewal" && item.factors.length === 0) uplift = times(uplift, add([1n, 1n], change));
+      else factor = settings.loadings === "multiply" ? times(factor, add([1n, 1n], change)) : add(factor, change);
     }
-    return factor;
+    return times(factor, uplift);
   };
 
   let exact = ZERO;

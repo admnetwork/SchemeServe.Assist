@@ -22,6 +22,8 @@ export type RatingSettings = {
   renewalLoadingOn: "current-rates" | "expiring-premium";
   // The covers with no price that the person gives a price without. Each other one refers to an underwriter (Nic, 2026-12-31).
   pricedWithout: readonly string[];
+  // The cells that refer and that need no referral rule, by the key of the cell (rules/refer-cells.ts).
+  cellsWithoutRule: readonly string[];
   // The authority level of these referrals. Undefined: the level that the person chose for the referrals of the specification.
   noPriceLevel: number | undefined;
   // Question 11: the person who approved the prices of the key. Undefined: nobody, so the key is a draft.
@@ -43,6 +45,7 @@ export const RATING_SETTINGS: RatingSettings = {
   iptOnFee: false,
   renewalLoadingOn: "current-rates",
   pricedWithout: [],
+  cellsWithoutRule: [],
   noPriceLevel: undefined,
   keyApprovedBy: undefined,
 };

@@ -379,6 +379,8 @@ Each price names what the rating does not have (`notBuilt`), such as the minimum
 
 A cover can have no rate in the specification. SchemeServe adds nothing for it, so a case with this cover gets a price that is too low, with no message. By default, Assist makes a rule that refers a case with this cover (Nic, 2026-12-31). The person can take the rule out in Assist, and an underwriter can take it out later in SchemeServe. Task 26b of the plan has the details.
 
+A cell that refers has the same problem, and it gets a rule in the same way. Task 26c of the plan has the details.
+
 The scheme setting `AllowZeroPremium` does not replace these rules. It is about the total of the case, and not about one cover:
 
 - It is true or false, and only an `AdmSuperUsers` user can set it (`SchemeServe.SchemesApi/BLL/SchemeSettingsValidator.cs:68`, `:182`).

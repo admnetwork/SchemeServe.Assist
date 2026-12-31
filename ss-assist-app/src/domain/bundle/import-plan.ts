@@ -19,7 +19,7 @@ import { needsWordingMark, WORDING_NEEDED } from "./wording-needed";
 import { planRuleMatch, RULE_MATCH_TEXT, type RuleChoice, type RuleMatchRow } from "./rule-match";
 import { keptSchemeSettings, leaveOutSettings, leftOutSettingNote, type LeftOutSetting } from "./settings-access";
 import { questionReview, questionTargetsOf, QUESTION_MAP_TEXT, type QuestionNameRow } from "./question-map";
-import { hasNoLiveRating, NO_RATING_TEXT, planRatings, postOverKey, RATING_PLAN_TEXT, ratingTargets, type PlannedRating, type RatingPlanInput } from "./rating-plan";
+import { hasNoLiveRating, NO_RATING_TEXT, planRatings, RATING_PLAN_TEXT, ratingTargets, type PlannedRating, type RatingPlanInput } from "./rating-plan";
 import { bundleRatingNames, indexStripKey } from "./rating-strip";
 import { RATING_IMPORT_TEXT } from "./rating-import";
 import { chosenQuestionNames, clearedQuestionNames, savedQuestionNames } from "./question-name-choices";
@@ -1407,7 +1407,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
             return mapping ? RATING_PLAN_TEXT.newInsurer(mapping.name || String(mapping.sourceId)) : undefined;
           },
           ...targets,
-          postsOver: (ratingKey, ratingId) => edits.postRatings?.includes(postOverKey(ratingKey, ratingId)) ?? false,
+          postsOver: (choice) => edits.postRatings?.includes(choice) ?? false,
           // Slice 12 Task 10b: a name warning names the set of the existing target scheme.
           ...(existing ? { namesSet: RATING_IMPORT_TEXT.savedSet(existing.schemeId) } : {}),
           questionNames: questionTargets,

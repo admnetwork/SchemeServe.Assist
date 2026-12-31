@@ -1,15 +1,18 @@
 import { NO_RATINGS_TEXT } from "../../bundle/origin";
 import type { BundleInsurer } from "../../bundle/types";
 import { NO_ID, type AddPart } from "../built-parts";
-import { noPriceText } from "../rules/no-price-rules";
+import { noPriceReferrals, noPriceText } from "../rules/no-price-rules";
+import type { RuleSource } from "../rules/record";
+import { cellReferrals, type ReferCellView } from "../rules/refer-cells";
 import { builtRatingRecord } from "./bundle-rating";
 import { editPlaceText, editValue } from "./edit-words";
+import { FIRST_SUM, fixedExamples, OTHER_SUM } from "./example-cases";
 import type { RatingSpec } from "./items";
 import { loadingCovers, SOURCE_INSURER_ID } from "./prepare-set";
 import { OTHER_TYPES, QUOTE_TYPE_LIST, type QuoteType } from "./quote-types";
 import { questionWords } from "./questions";
 import type { RateUnitState } from "./read";
-import { EXAMPLE_IPT_RATE, NOT_EQUAL, noRowsOf, ratingOf, type RatingReview } from "./review";
+import { cellPlaces, EXAMPLE_IPT_RATE, NOT_EQUAL, noRowsOf, ratingOf, type RatingReview } from "./review";
 import type { RatingSettings } from "./settings";
 
 // What the rating gives to the hand over (slice 12 Part B Task 21): the question set with its groups and charges, one record for
@@ -28,7 +31,11 @@ export const RATINGS_HAND_OVER_TEXT = {
   decision: (place: string, reason: string) => `The rating needs a decision for ${place}. ${reason}`,
   answer: (place: string, reason: string) => `The rating needs your answer for ${place}. ${reason}`,
   level: (covers: readonly string[]) => `Give the authority level for the referral of ${list.format(covers)}. ${covers.length === 1 ? "This cover has" : "These covers have"} no price in the rating, so a case with ${covers.length === 1 ? "it" : "one of them"} refers to an underwriter.`,
-  noReferral: (covers: readonly string[]) => `The bundle has no referral for ${list.format(covers)}, and the rating has no price for ${covers.length === 1 ? "it" : "them"}. Report this fault of Assist.`,
+  levelCells: (places: readonly string[]) => `Give the authority level for the referrals of the rating: ${places.join("; ")}.`,
+  refersCells: (places: readonly string[], level: number) => `No rule of the specification refers these cases, so Assist made the rules with the authority level ${level}: ${places.join("; ")}. You can take a rule out here or in SchemeServe.`,
+  widerCells: (places: readonly string[]) => `The table of the properties has no key column, so these rules do not test the cover. They also refer a property without the cover: ${places.join("; ")}.`,
+  withoutCells: (places: readonly string[]) => `You chose no referral for these cases of the rating: ${places.join("; ")}.`,
+  noReferral: (covers: readonly string[]) => `The bundle has no referral for ${list.format(covers)}, and the rating has no full price for ${covers.length === 1 ? "it" : "them"}. Report this fault of Assist.`,
   refers: (cover: string, level: number) => `${cover} has no price in the rating. A case with it refers to an underwriter with the authority level ${level}. You can take the rule out here or in SchemeServe.`,
   refersAlready: (cover: string, references: readonly string[]) => `${cover} has no price in the rating. A rule of the specification${references.length === 0 ? "" : ` (${list.format(references)})`} already refers a case with it.`,
   without: (cover: string) => `${cover} has no price in the rating. You chose to give a price without it.`,
@@ -40,10 +47,15 @@ export const RATINGS_HAND_OVER_TEXT = {
   built: (tables: number, rows: number) => `The bundle has one First Premium rating with ${many(tables, "table", "tables")} and ${many(rows, "row", "rows")}. Choose its insurer in the mapping review.`,
   route: "Assist posts the First Premium rating after Publish, because SchemeServe gives the ids only then. In the import proposal, you can take the rating as a file in place of the post, and upload it yourself.",
   others:
-    "The bundle also has an Adjustment and a Renewal rating with the same rates. Assist does not post them, because a post would delete the First Premium rating. After Publish, the result of the import gives them as files. The scheme is not complete until a person uploads the two files in the admin site of SchemeServe. Without them, an adjustment does not change the premium, and a renewal does not use the rates.",
+    "The bundle also has an Adjustment and a Renewal rating with the same rates. Assist does not post them, because a post would delete the First Premium rating. After Publish, the result of the import gives them as files. The scheme is not complete until a person uploads the two files in the admin site of SchemeServe.",
+  withoutOthers: (isIptOnFee: boolean) =>
+    isIptOnFee
+      ? "Upload the Adjustment file before the first adjustment. Without it, SchemeServe charges the full IPT again for each adjustment, because this rating sets IPT as an amount. Without the Renewal file, a renewal does not use the rates."
+      : "Without the two files, an adjustment does not change the premium, and a renewal does not use the rates.",
   sameFee: (type: (typeof OTHER_TYPES)[number]) => `The specification gives no fee for ${type === "adjustment" ? "an adjustment" : "a renewal"}. Its rating uses the fee of a new policy.`,
   uplift: "The renewal uses the current rates and then the uplift, and not the expiring premium.",
-  afterRenewal: "The Adjustment rating does not set the renewal uplift. Check the price of an adjustment after a renewal in SchemeServe.",
+  afterRenewal: (example: RatingReview["afterRenewal"]) =>
+    `The Adjustment rating does not set the renewal uplift, because the case keeps it. Check the price of an adjustment after a renewal in SchemeServe.${example === undefined ? "" : ` Example after a renewal: ${example.label}. The sums insured are £${Number(FIRST_SUM).toLocaleString("en-GB")} and £${Number(OTHER_SUM).toLocaleString("en-GB")}. Assist expects a total of £${example.total}.`}`,
   noIptOthers: "SchemeServe gives the IPT rate of the scheme to a new case only. Give the IPT rate, or check IPT on an adjustment and a renewal in SchemeServe.",
   iptAdjustment: "On an adjustment, IPT is on the premium only, because SchemeServe calculates it from the difference of the premium.",
   noRate: "Assist found no rate in the specification, so the bundle has no rating.",
@@ -59,11 +71,14 @@ export const RATINGS_HAND_OVER_TEXT = {
 } as const;
 
 export type RatingsHandOver = {
-  review: Pick<RatingReview, "read" | "spec" | "places" | "open" | "notBuilt" | "noPrice" | "iptRate" | "examples">;
+  review: Pick<RatingReview, "read" | "spec" | "places" | "open" | "notBuilt" | "noPrice" | "referCells" | "iptRate" | "examples" | "afterRenewal">;
   settings: RatingSettings;
   // The units of the read (readUnits).
   units: readonly Pick<RateUnitState, "state" | "unit">[];
 };
+
+// The rules for the option referrals of rulesParts. Give none with "Import with no ratings".
+export const ratingReferrals = ({ noPrice, referCells }: Pick<RatingReview, "noPrice" | "referCells">): RuleSource[] => [...noPriceReferrals(noPrice), ...cellReferrals(referCells)];
 
 // The lines of the tax item that name fees, such as "taxable premium and taxable fees".
 const feeWords = ({ items }: RatingSpec): string[] =>
@@ -84,7 +99,7 @@ export function ratingsPart(given: RatingsHandOver | undefined, { withoutRatings
 
 function partOf({ review, settings, units }: RatingsHandOver, set: Parameters<AddPart>[0]["set"], rules: Parameters<AddPart>[0]["parts"]["rules"]): ReturnType<AddPart> {
   const TEXT = RATINGS_HAND_OVER_TEXT;
-  const { read, spec, places, open, notBuilt, noPrice, iptRate, examples } = review;
+  const { read, spec, places, open, notBuilt, noPrice, referCells, iptRate, examples, afterRenewal } = review;
   const titles = (state: RateUnitState["state"]) => [...new Set(units.filter((one) => one.state === state).map(({ unit }) => (unit.sectionTitle.trim() === "" ? "a part with no title" : `"${unit.sectionTitle}"`)))];
   const some = (found: readonly string[], text: (places: readonly string[]) => string) => (found.length === 0 ? [] : [text(found)]);
   const itemOf = (id: string) => read.items.find((item) => item.id === id);
@@ -100,13 +115,17 @@ function partOf({ review, settings, units }: RatingsHandOver, set: Parameters<Ad
   // The part of the rules comes first, so its records show that the caller gave it each referral.
   const ruleText = JSON.stringify(rules.map(({ record }) => record.body));
   const noReferral = noPrice.filter((view) => (view.state === "refers" && !ruleText.includes(JSON.stringify(noPriceText(view.cover)))) || (view.state === "refers-already" && rules.length === 0));
+  const cellsIn = (state: ReferCellView["state"]) => referCells.filter((view) => view.state === state);
+  const cellsNoReferral = referCells.filter((view) => (view.state === "refers" && !ruleText.includes(JSON.stringify(view.source.result.reason))) || (view.state === "refers-already" && rules.length === 0));
   const blocking = [
     ...unread,
+    ...some(cellPlaces(cellsIn("needs-level")), TEXT.levelCells),
+    ...some(cellPlaces(cellsNoReferral), TEXT.noReferral),
     ...some(noPrice.filter(({ state }) => state === "needs-level").map(({ cover }) => cover), TEXT.level),
     ...some(noReferral.map(({ cover }) => cover), TEXT.noReferral),
     ...open.filter(({ kind }) => kind === "cell").map((one) => TEXT.decision(placeOf(one), one.reason)),
     ...open.filter(({ blocks }) => blocks).map((one) => TEXT.answer(placeOf(one), one.reason)),
-    ...some(examples.filter(({ now }) => now.kind === "unknown" && now.reasons.includes(NOT_EQUAL)).map(({ label }) => label), TEXT.notEqual),
+    ...some(fixedExamples(examples).filter(({ now }) => now.kind === "unknown" && now.reasons.includes(NOT_EQUAL)).map(({ label }) => label), TEXT.notEqual),
     ...places.filter(({ state }) => state === "gone").map(({ edit }) => TEXT.gone(editPlaceText(edit, itemOf(edit.item)))),
   ];
   const { rating, prepared } = ratingOf(spec, set, settings, iptRate);
@@ -142,9 +161,13 @@ function partOf({ review, settings, units }: RatingsHandOver, set: Parameters<Ad
       TEXT.built(body.tables.length, rows.length),
       TEXT.route,
       TEXT.others,
+      TEXT.withoutOthers(settings.iptOnFee),
       ...OTHER_TYPES.filter((type) => hasFee(undefined) && !hasFee(type)).map(TEXT.sameFee),
-      ...(hasUplift ? [TEXT.uplift, TEXT.afterRenewal] : []),
+      ...(hasUplift ? [TEXT.uplift, TEXT.afterRenewal(afterRenewal)] : []),
       ...missing,
+      ...referCells.flatMap((view) => (view.state === "refers" ? [view.level] : [])).slice(0, 1).map((level) => TEXT.refersCells(cellPlaces(cellsIn("refers")), level)),
+      ...some(cellPlaces(referCells.filter(({ isWider }) => isWider)), TEXT.widerCells),
+      ...some(cellPlaces(cellsIn("without")), TEXT.withoutCells),
       ...noPrice.flatMap((view) => (view.state === "refers" ? [TEXT.refers(view.cover, view.level)] : view.state === "refers-already" ? [TEXT.refersAlready(view.cover, view.references)] : view.state === "without" ? [TEXT.without(view.cover)] : [])),
       ...(iptRate === undefined ? [TEXT.noIpt, TEXT.noIptOthers] : []),
       TEXT.ipt(settings.iptOnFee),

@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useState } from "react";
 import { agree, bandFromText, changeBand, changeCovers, changeResult, keepEdit, leaveOut, resultFromText, stateOf, undoEdit, undoPart, type BandEnd, type RatingEdit } from "../../domain/build/ratings/edits";
-import { caseForCell, exampleCases } from "../../domain/build/ratings/example-cases";
+import { caseForCell, exampleCases, ROW_CASE } from "../../domain/build/ratings/example-cases";
 import type { Basis, CellState, RatingSpec } from "../../domain/build/ratings/items";
 import { questionWords } from "../../domain/build/ratings/questions";
 import { coversOf, reviewRating, settingEffects, specPrices, withoutLeaveOut, withTax } from "../../domain/build/ratings/review";
@@ -12,10 +12,10 @@ import type { QuestionSet } from "../../domain/question-set/types";
 // so each design of the UI can use it. It stays in React state only, and no browser storage gets it.
 
 export type RatingRow = { item: string; cell: number };
-export type SwitchKey = "loadings" | "iptOnFee" | "loadingCovers" | "theftExposedCovers" | "pricedWithout" | "noPriceLevel";
-const SWITCHES: readonly SwitchKey[] = ["loadings", "iptOnFee", "loadingCovers", "theftExposedCovers", "pricedWithout", "noPriceLevel"];
+export type SwitchKey = "loadings" | "iptOnFee" | "loadingCovers" | "theftExposedCovers" | "pricedWithout" | "cellsWithoutRule" | "noPriceLevel";
+const SWITCHES: readonly SwitchKey[] = ["loadings", "iptOnFee", "loadingCovers", "theftExposedCovers", "pricedWithout", "cellsWithoutRule", "noPriceLevel"];
 
-export const ROW_CASE = "row";
+export { ROW_CASE };
 
 type Options = {
   // The items that Assist read (ratingSpecOf). A new read gives a new value, and the changes stay. Keep the same value between renders.

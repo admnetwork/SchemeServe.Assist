@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { specSet } from "../../../../test/rating-items";
+import { specSet, STANDARD } from "../../../../test/rating-items";
 import { answers, givenCell, givenItem, unitsIn } from "../../../../test/rating-read";
 import { specSections } from "../spec-sections";
 import { applyEdits, changeResult, leaveOut, resultFromText, type RatingEdit } from "./edits";
@@ -17,8 +17,9 @@ const idOf = (text: string) => unitsIn(start).find((unit) => unit.text.includes(
 const groupOf = (id: string) => start.groups.find(({ unitIds }) => unitIds.includes(id))!.id;
 const [TIMBER, LISTED, GRADE] = [idOf("Timber costs"), idOf("Listed costs"), idOf("Grade I")];
 const loading = (question: string, cells: GivenItem["cells"]) => givenItem("Loading", "loading", cells, { factors: [{ question, fact: "f" }] });
-const first = loading("MP_Construction", [givenCell(TIMBER, "Yes", "10", [answers("Timber frame")])]);
-const second = loading("MP_Listed", [givenCell(LISTED, "Yes", "10", [answers("Grade II", "Grade II*")]), givenCell(GRADE, "No", null, [answers("Grade I")])]);
+const noChange = (unit: string, ...rest: string[]) => givenCell(unit, "Each other answer", null, [answers(...rest)], { result: "no-change" });
+const first = loading("MP_Construction", [givenCell(TIMBER, "Yes", "10", [answers("Timber frame")]), noChange(TIMBER, STANDARD, "Flat roof", "Non-standard", "Other")]);
+const second = loading("MP_Listed", [givenCell(LISTED, "Yes", "10", [answers("Grade II", "Grade II*")]), givenCell(GRADE, "No", null, [answers("Grade I")]), noChange(LISTED, "Not listed")]);
 const record = (read: typeof start, unit: string, ...items: GivenItem[]) => recordRead(read, groupOf(unit), { reply: { covers: [], items, noRate: [] } }, set);
 
 describe("the change of a person when Assist reads another group later", () => {

@@ -156,10 +156,3 @@ export function readItem(given: GivenItem, context: ItemContext, id: string): Re
   const own = checkItems({ covers, items: [item] }, context.set).faults.filter((fault) => fault.item === id && fault.kind !== "no-rate");
   return own.length > 0 ? { state: "wrong", given, faults: own.map(({ message }) => message) } : { state: "built", given, item };
 }
-
-// A short id of lower case words, as items.ts asks. A name of SchemeServe comes from it, so it starts with a letter.
-export function itemId(label: string, taken: ReadonlySet<string>): string {
-  const words = label.toLowerCase().match(/[a-z0-9]+/g) ?? [];
-  const base = (/^[a-z]/.test(words[0] ?? "") ? words : ["item", ...words]).join("-");
-  for (let n = 1; ; n += 1) if (!taken.has(n === 1 ? base : `${base}-${n}`)) return n === 1 ? base : `${base}-${n}`;
-}

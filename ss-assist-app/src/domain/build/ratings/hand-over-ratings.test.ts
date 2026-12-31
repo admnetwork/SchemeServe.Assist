@@ -42,13 +42,16 @@ function partOf({ edits = RESCUE(), settings, units = [unit("item")], read = REA
   const all = { ...RATING_SETTINGS, ...settings };
   return ratingsPart({ review: reviewRating({ read, set: SET, edits, settings: all, cases: [], rules }), settings: all, units }, { withoutRatings });
 }
-const added = (own?: Own) => withParts(BUILD, { ratings: partOf(own) });
+const NO_REVIEW = { items: [], open: [], units: [{ unit: { id: "u", sectionTitle: "" } }] as never, accepted: { rules: ACCEPTED as never, endorsements: [], warnings: [] } };
+// The rules of the specification, with no rule that the rating needs.
+const { rules: SPEC_RULES } = rulesParts(NO_REVIEW);
+const added = (own?: Own) => withParts(BUILD, { rules: SPEC_RULES, ratings: partOf(own) });
 const bundleOf = (build: ReturnType<typeof added>) => builtBundle(builtContent({ build, file: "k.txt", fileKind: "specification", schemeName: "Kennels" }), { bundleId: "b-k", builtAt: "2026-12-31T10:00:00.000Z" });
 
 describe("The rating as a part of the bundle", () => {
   it("starts from the set of the parts before it, and adds the groups and the charges", () => {
     const warning: AddPart = ({ set }) => ({ set: { ...set, questionPages: set.questionPages.map((page, index) => (index === 1 ? { ...page, questions: [...page.questions, question("Warned", "YesNo")] } : page)) } });
-    const { set, added: more } = withParts(BUILD, { warnings: warning, ratings: partOf() });
+    const { set, added: more } = withParts(BUILD, { warnings: warning, rules: SPEC_RULES, ratings: partOf() });
     const names = (one: QuestionSet) => one.questionPages.flatMap(({ questions }) => questions.map(({ formName }) => formName));
     expect(names(set)).toContain("Warned");
     expect(set.riskGroups.map(({ name }) => name)).toEqual(["Main", "Buildings", "Contents"]);
@@ -130,7 +133,7 @@ describe("What the person must answer before the import", () => {
   it("does not go on when the two calculations do not agree", () => {
     const settings = RATING_SETTINGS;
     const review = reviewRating({ read: READ, set: SET, edits: RESCUE(), settings, cases: exampleCases(READ, SET), rules: NO_CELLS });
-    const partWith = (examples: typeof review.examples) => withParts(BUILD, { ratings: ratingsPart({ review: { ...review, examples }, settings, units: [] }) }).added.reasons;
+    const partWith = (examples: typeof review.examples) => withParts(BUILD, { rules: SPEC_RULES, ratings: ratingsPart({ review: { ...review, examples }, settings, units: [] }) }).added.reasons;
     expect(partWith(review.examples)).toEqual([]);
     const [first, ...rest] = review.examples;
     expect(partWith([{ ...first!, now: { kind: "unknown", text: "", reasons: [NOT_EQUAL] } }, ...rest])).toEqual([TEXT.notEqual([first!.label])]);
@@ -141,7 +144,6 @@ describe("The covers with no price", () => {
   // The alarm of the kennel chooses the made-up cover.
   const LIABILITY = { name: "Liability", chosenBy: [{ question: "MP_Alarm", answer: "Monitored" }] };
   const read = { ...READ, noPrice: [LIABILITY] };
-  const NO_REVIEW = { items: [], open: [], units: [{ unit: { id: "u", sectionTitle: "" } }] as never, accepted: { rules: ACCEPTED as never, endorsements: [], warnings: [] } };
   const joined = ({ rules = NO_CELLS, settings, edits = RESCUE(), read: from = read }: Own = {}) => {
     const all = { ...RATING_SETTINGS, ...settings };
     const review = reviewRating({ read: from, set: SET, edits, settings: all, cases: [], rules });
@@ -276,7 +278,7 @@ describe("What the notes say", () => {
     expect(plain).toEqual(expect.arrayContaining([TEXT.sameFee("adjustment"), TEXT.sameFee("renewal"), TEXT.noIptOthers]));
     expect(plain).not.toContain(TEXT.uplift);
     const { notes } = added({ read: withTax(kennelSpecOthers()), settings: { iptOnFee: false } }).added;
-    expect(notes).toEqual(expect.arrayContaining([TEXT.uplift, TEXT.afterRenewal]));
+    expect(notes).toEqual(expect.arrayContaining([TEXT.uplift, TEXT.afterRenewal(undefined)]));
     expect(notes).not.toContain(TEXT.sameFee("renewal"));
   });
 

@@ -7,7 +7,8 @@ import { pagesOf, type SetField, type SetPage } from "../spec-suggest";
 import { clashOf } from "./item-clash";
 import type { Cell, NotBuilt, RatingItem, RatingSpec } from "./items";
 import { ratedQuestions } from "./questions";
-import { itemId, pricedCover, readItem, unitsOf, type ItemContext, type ReadItem } from "./read-item";
+import { itemIds } from "./item-id";
+import { pricedCover, readItem, unitsOf, type ItemContext, type ReadItem } from "./read-item";
 import type { GivenCover, GivenItem, NoRate, RatingsInput, RatingsReply } from "./reply";
 import { rateUnits } from "./units";
 
@@ -57,20 +58,16 @@ function allCovers({ groups }: RatingRead): GivenCover[] {
 
 type GroupCheck = { group: RateGroup; items: ReadItem[]; missing: string[] };
 
-// Each item of each group, with one id for each item. missing has the units with no item and no reason.
+// Each item of each group, with the id that item-id.ts gives. missing has the units with no item and no reason.
 function checkGroups(read: RatingRead, set: QuestionSet): GroupCheck[] {
   const covers = allCovers(read);
-  const taken = new Set<string>();
   return read.groups.map((group) => {
     const context: ItemContext = { set, covers, units: new Map(group.unitIds.map((id) => {
       const { unit, above, before } = read.units.get(id)!;
       return [id, { ...unit, above, before }];
     })) };
-    const items = group.items.map((given) => {
-      const id = itemId(given.label, taken);
-      taken.add(id);
-      return readItem(given, context, id);
-    });
+    const ids = itemIds(group.items, group.id);
+    const items = group.items.map((given, index) => readItem(given, context, ids[index]!));
     const held = new Set([...group.items.flatMap(unitsOf), ...group.noRate.map(({ unitId }) => unitId)]);
     return { group, items, missing: group.unitIds.filter((id) => !held.has(id)) };
   });

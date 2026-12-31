@@ -8,9 +8,9 @@ import { checkResult, type RuleResult, type RuleResultCondition } from "./result
 
 // The referral of each cell of the rating that refers (slice 12 Part B Task 26c). All values are synthetic.
 
-const withKey = (set: QuestionSet): QuestionSet => ({ ...set, questionPages: set.questionPages.map((page) => ({ ...page, questions: page.questions.map((one) => ({ ...one, columns: one.columns.map((column, index) => ({ ...column, key: index === 0 })) })) })) });
-const NO_KEY = specSet();
-const set = withKey(NO_KEY);
+const withKey = (set: QuestionSet, at: number): QuestionSet => ({ ...set, questionPages: set.questionPages.map((page) => ({ ...page, questions: page.questions.map((one) => ({ ...one, columns: one.columns.map((column, index) => ({ ...column, key: index === at })) })) })) });
+const NO_KEY = withKey(specSet(), -1);
+const set = withKey(specSet(), 0);
 const ITEMS = specItems();
 const only = (id: string, cells?: RatingItem["cells"]): RatingSpec => ({ ...ITEMS, items: [cells === undefined ? itemOf(ITEMS, id) : { ...itemOf(ITEMS, id), cells }] });
 const viewsOf = (spec: RatingSpec, more: Partial<ReferCellsInput> = {}) => referCells({ read: spec, spec, set, rules: { levels: [7] }, noPrice: [], without: [], level: undefined, ...more });
