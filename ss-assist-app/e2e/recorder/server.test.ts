@@ -416,3 +416,107 @@ describe("the error text of a failed call", () => {
     expect((await post(recorder, "/failed", { key: await callKey(call), generation: 2, error: { stack: "x" } })).status).toBe(400);
   });
 });
+
+// The replay tier (slice 5 Task 30, review O3 of Task 28). Each test of replay.spec.ts selects the recordings folder of
+// its entry with POST /reset { recordings }. So two entries with the same key do not share replies. The status counts
+// each replay: attempts are the lookups, recorded the served replies, and failed the misses. The replay spec waits on them.
+describe("the recordings folder of each test in replay mode", () => {
+  async function recordedFolder(calls: [ModelCall, unknown][]): Promise<string> {
+    const out = folder();
+    const recorder = await startRecorder({ mode: "record", outDir: out, port: 0 });
+    for (const [call, reply] of calls) await post(recorder, "/record", await payload(call, reply));
+    await recorder.stop();
+    return out;
+  }
+
+  async function lookup(recorder: Recorder, call: ModelCall): Promise<Response> {
+    return post(recorder, "/replay", { key: await callKey(call), parts: await partHashes(call) });
+  }
+
+  it("serves only the replies of the folder that the reset selects, so two folders with the same key stay apart", async () => {
+    const call = await modelCallOf(extractFactsBody());
+    const first = await recordedFolder([[call, REPLY]]);
+    const second = await recordedFolder([[call, OTHER_REPLY]]);
+    const recorder = await started({ mode: "replay", recordingsDirs: [first, second], port: 0 });
+    expect((await post(recorder, "/reset", { recordings: second })).status).toBe(204);
+    expect(await (await lookup(recorder, call)).json()).toEqual({ reply: OTHER_REPLY });
+    const again = await lookup(recorder, call);
+    expect(again.status).toBe(409);
+    expect(((await again.json()) as { stale: string }).stale).toMatch(/1 replies/);
+    expect((await post(recorder, "/reset", { recordings: first })).status).toBe(204);
+    expect(await (await lookup(recorder, call)).json()).toEqual({ reply: REPLY });
+    expect(recorder.misses()).toEqual([]);
+  });
+
+  it("names only a recording of the selected folder in a stale report", async () => {
+    const call = await modelCallOf(extractFactsBody());
+    const first = await recordedFolder([[call, REPLY]]);
+    const second = await recordedFolder([[await modelCallOf(extractFactsBody("A far synthetic submission.")), REPLY]]);
+    const recorder = await started({ mode: "replay", recordingsDirs: [first, second], port: 0 });
+    await post(recorder, "/reset", { recordings: second });
+    const { stale } = (await (await lookup(recorder, call)).json()) as { stale: string };
+    expect(stale).toContain(second);
+    expect(stale).not.toContain(first);
+  });
+
+  it("names each recording of the selected folder that no call used", async () => {
+    const call = await modelCallOf(extractFactsBody());
+    const other = await modelCallOf(mapSubmissionBody());
+    const dir = await recordedFolder([[call, REPLY], [call, OTHER_REPLY], [other, REPLY]]);
+    const recorder = await started({ mode: "replay", recordingsDirs: [dir], port: 0 });
+    const unused = async (): Promise<unknown> => (await fetch(`${recorder.url}/unused`)).json();
+    const [first, second, map] = files(dir);
+    expect(await unused()).toEqual({ unused: [first, second, map] });
+    await lookup(recorder, call);
+    expect(await unused()).toEqual({ unused: [second, map] });
+    await lookup(recorder, call);
+    await lookup(recorder, other);
+    expect(await unused()).toEqual({ unused: [] });
+    await post(recorder, "/reset", { recordings: null });
+    expect(await unused()).toEqual({ unused: [] });
+    await post(recorder, "/reset", { recordings: dir });
+    expect(await unused()).toEqual({ unused: [first, second, map] });
+  });
+
+  it("selects no recording with null, so each call misses", async () => {
+    const call = await modelCallOf(extractFactsBody());
+    const recorder = await started({ mode: "replay", recordingsDirs: [await recordedFolder([[call, REPLY]])], port: 0 });
+    expect((await post(recorder, "/reset", { recordings: null })).status).toBe(204);
+    const response = await lookup(recorder, call);
+    expect(response.status).toBe(409);
+    expect(((await response.json()) as { stale: string }).stale).toMatch(/no recording of the call kind extract-facts\. The recordings hold: no call/);
+  });
+
+  it("refuses a folder that the recorder did not load, and a reset with a run, and keeps the selection", async () => {
+    const call = await modelCallOf(extractFactsBody());
+    const loaded = await recordedFolder([[call, REPLY]]);
+    const recorder = await started({ mode: "replay", recordingsDirs: [loaded], port: 0 });
+    await post(recorder, "/reset", { recordings: loaded });
+    expect((await post(recorder, "/reset", { recordings: folder() })).status).toBe(400);
+    expect((await post(recorder, "/reset", { recordings: 3 })).status).toBe(400);
+    expect((await post(recorder, "/reset", { run: 1 })).status).toBe(404);
+    expect(await (await lookup(recorder, call)).json()).toEqual({ reply: REPLY });
+  });
+
+  it("checks the whole reset body before it changes anything (review N1)", async () => {
+    const call = await modelCallOf(extractFactsBody());
+    const first = await recordedFolder([[call, REPLY]]);
+    const second = await recordedFolder([[call, OTHER_REPLY]]);
+    const recorder = await started({ mode: "replay", recordingsDirs: [first, second], port: 0 });
+    await post(recorder, "/reset", { recordings: first });
+    expect((await post(recorder, "/reset", { recordings: second, run: 1 })).status).toBe(404);
+    // The selection of the first folder stays.
+    expect(await (await lookup(recorder, call)).json()).toEqual({ reply: REPLY });
+  });
+
+  it("counts each lookup, each served reply, and each miss, and sets the counts back at a reset", async () => {
+    const call = await modelCallOf(extractFactsBody());
+    const recorder = await started({ mode: "replay", recordingsDirs: [await recordedFolder([[call, REPLY]])], port: 0 });
+    await lookup(recorder, call);
+    await lookup(recorder, call);
+    expect(recorder.status()).toEqual({ attempts: 2, recorded: 1, failed: 1, stray: 0, failures: [] });
+    expect(await (await fetch(`${recorder.url}/status`)).json()).toEqual({ attempts: 2, recorded: 1, failed: 1, stray: 0, failures: [] });
+    await post(recorder, "/reset", {});
+    expect(recorder.status()).toEqual({ attempts: 0, recorded: 0, failed: 0, stray: 0, failures: [] });
+  });
+});

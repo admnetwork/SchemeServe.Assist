@@ -8,7 +8,7 @@ import { CORPUS_BUILDERS } from "./builders";
 // committed file is equal to the output of its builder, and that an entry has no generated file that its builder does
 // not give. transcript.txt is not generated here: the browser gives it (pnpm e2e:transcript). baseline.json comes from a
 // live run that Nic approves (pnpm e2e:baseline), and recordings/ from that run (Task 30).
-// `pnpm e2e:corpus` sets ASSIST_E2E_WRITE_CORPUS=1. Then this test writes the files and checks nothing.
+// `pnpm e2e:corpus` sets ASSIST_E2E_WRITE_CORPUS=1. Then this test writes the files first.
 
 const corpusDir = dirname(fileURLToPath(import.meta.url));
 const write = process.env.ASSIST_E2E_WRITE_CORPUS === "1";
@@ -34,7 +34,6 @@ describe("the synthetic corpus", () => {
         if (write) {
           mkdirSync(dirname(file), { recursive: true });
           writeFileSync(file, content);
-          continue;
         }
         expect(existsSync(file), `${entryId}/${path} is missing. Run pnpm e2e:corpus.`).toBe(true);
         const expected = typeof content === "string" ? Buffer.from(content, "utf8") : Buffer.from(content);

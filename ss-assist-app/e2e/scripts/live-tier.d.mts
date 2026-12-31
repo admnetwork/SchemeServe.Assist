@@ -13,14 +13,16 @@ export type LiveDeps = {
   now: () => Date;
   packageDir: string;
   corpusDir: string;
+  // The folder of the shell, for a relative --from-runs folder. The default is process.cwd().
+  cwd?: string;
   run: (command: string, args: string[], env: ProcessEnv) => Promise<number>;
   log: (text: string) => void;
   error: (text: string) => void;
 };
 
-export type BaselineDeps = { args: string[]; corpusDir: string; cwd?: string; log: (text: string) => void; error: (text: string) => void };
+export type BaselineDeps = { args: string[]; corpusDir: string; env?: ProcessEnv; gitCommonDir?: () => string; cwd?: string; log: (text: string) => void; error: (text: string) => void };
 
-export function parseLiveArgs(args: string[]): { entryId: string; runs: number | undefined };
+export function parseLiveArgs(args: string[]): { entryId: string; runs: number | undefined; update?: { fromRuns: string | undefined } };
 export function parseBaselineArgs(args: string[]): { entryId: string; from: string };
 export function runsRootOf(input: { env: ProcessEnv; gitCommonDir: string }): string;
 export function localDate(date: Date): string;

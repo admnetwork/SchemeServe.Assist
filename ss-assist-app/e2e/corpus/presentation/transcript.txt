@@ -49,11 +49,11 @@ Date                 Cause                       Description                    
 Declaration
 The proposer confirms the facts above.
 
-Page 4
-(Not read. The page has no text layer.)
+Page 4 (read by the vision model from an image of the page. Assist could not check each tick box against a text layer.)
 
-Page 5
-(Not read. The page has a box glyph that Assist does not know: U+F071 in Wingdings-Regular.)
+Page 5 (read by the vision model from an image of the page. Assist could not check each tick box against a text layer.)
+Extra questions
+Any other cover required? Yes [ ] q
 
 Page 6
 Further questions
