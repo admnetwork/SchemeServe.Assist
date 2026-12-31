@@ -1,7 +1,7 @@
 import { compositeSuffixes, DATE_QUESTION_TYPES, DATE_TYPES, NUMBER_QUESTION_TYPES, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
-import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, misreadValue, provenConversion, provenSplit, areTokensInOrder, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, type ProofKind, type SubLimit } from "./conversions";
-import { NO_FULL_DATE, type CodeDerivation, type Derivation } from "./derived";
+import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, provenConversion, provenSplit, areTokensInOrder, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, type ProofKind, type SubLimit } from "./conversions";
+import type { Derivation } from "./derived";
 import { isPlainTick, tickAnswer, unsureYesNo, type UnsureYesNo } from "./tick-box";
 import { isTickMarks, needsTickProof, proveTickReading } from "./tick-column";
 import { COVER_FIELDS, foldWhiteSpace, quoteLocator, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue, type PieceSpan } from "./facts";
@@ -92,7 +92,7 @@ export type IssueDetail =
     // model's value, and proof is the conversion text of code, or null when value is the fact value itself.
     // notRestored: code could not put the real value back in an answer from a clean copy (slice 13 Task 44). value is "".
     // yesNo is the reason of unsureYesNo, for a yes or no that the fact does not clearly say (tick-box.ts).
-    | { kind: "unproven-conversion"; name: string; value: string; conversion: string; yesNo?: UnsureYesNo; notRestored?: true; cover?: CoverField; parts?: { name: string; value: string }[]; formFailed?: FormFailed; misread?: Misread }
+    | { kind: "unproven-conversion"; name: string; value: string; conversion: string; yesNo?: UnsureYesNo; notRestored?: true; cover?: CoverField; parts?: { name: string; value: string }[]; formFailed?: FormFailed }
     // The value of a part of a split is not the part that its conversion names (review of T9e).
     | { kind: "split-value"; name: string }
     // A number value of a fact with "of which" that is no amount of the fact, and that code cannot prove as an amount
@@ -110,7 +110,7 @@ export type IssueDetail =
     // the decision preselects for the person's accept, and options is empty.
     | { kind: "misfit"; name: string; value: string; options: string[]; derivation?: Derivation; reading?: true }
     // A number question that takes a value only after a calculation that code makes from the fact value (T9f).
-    | { kind: "derive"; name: string; value: string; derivation: CodeDerivation }
+    | { kind: "derive"; name: string; value: string; derivation: Derivation }
     | { kind: "lookup-not-read"; name: string; lookupId: string }
     // value is the value that failed the check (Task 9ai). The review shows it beside the fixed message.
     | { kind: "bad-form"; name: string; form: "date" | "number" | "postcode"; value: string }
@@ -127,22 +127,6 @@ export type IssueDetail =
 
 // The model's value that failed the number or date form check of a whole question (Task 9ai).
 export type FormFailed = { value: string; form: "number" | "date"; proof: string | null };
-
-// A number or a date of the model that the quote of its fact does not state. value is what the model read. The issue then
-// offers the value that the quote states, when it states exactly one.
-export type Misread = { value: string; offered: boolean };
-
-// The text of a misread value. value is the value that the issue offers.
-export function misreadText(value: string, misread: Misread): string {
-  return misread.offered
-    ? `The submission says ${value}, but the model read ${misread.value}. Accept the value of the submission, or enter another.`
-    : `The model gave ${misread.value}, but code did not find it in the quote. Check the submission, then accept the value or enter another.`;
-}
-
-// The text for a pick of a fact with more than one answer. A pick has no accept for the value of the submission.
-function misreadPickText(value: string, misread: Misread): string {
-  return misread.offered ? `The submission says ${value}, but the model read ${misread.value}. Enter the value.` : `The model gave ${misread.value}, but code did not find it in the quote. Check the submission, then enter the value.`;
-}
 
 // The message of a value of the fact that code offers in place of a model's value that failed a form check (Task 9ai).
 export const FORM_OFFER_MESSAGE = "The model's value does not have the form that the question needs. Accept the value of the fact, or enter another.";
@@ -181,7 +165,7 @@ export const TICK_READING_NOTE = "Code cannot prove which column the marked box 
 export const UNCLEAR_TICK_NOTE = "The value does not say clearly whether the box is ticked. Choose Ticked or Not ticked.";
 
 // The state of a value that code cannot prove (Task 9l). The decision row and an answer of an "answers" decision show it.
-export const UNPROVEN_NOTE = "Value from the model. Not accepted yet.";
+export const UNPROVEN_NOTE = "Not proven by code. Not accepted yet.";
 
 // The draft name of a cover date that waits for the person's accept (Task 9l). The space keeps it apart from any form
 // name. The answer never goes to the body: checkMapping reads it into the cover field of the request.
@@ -498,20 +482,15 @@ function formCandidate(kind: ProofKind, text: string): string | null {
   return isIsoDate(iso) ? iso : null;
 }
 
-// False when the named part of a split cuts an amount of the fact value, as "5m" cuts "£1.5m" and "£410" cuts "£410.50". A comma
-// joins two numbers only as a thousands separator, so "03/02/2024,£410.50" holds two values. A quote piece can hold the part
-// whole too: "£1,250,000 of which 250,000" holds 250,000, although the fact value has only the whole amount.
+// False when the named part of a split cuts an amount of the fact value, as "5m" cuts "£1.5m" and "£410" cuts "£410.50". A part of
+// an "of which" pair can be in the quote only, and its own checks cover it.
 function isWholePart(fact: Fact, part: string): boolean {
-  const texts = [fact.value, ...quotePieces(fact)].map(foldWhiteSpace).filter((text) => text.includes(part));
-  const cutLeft = (before: string) => /^\d/u.test(part) && (/\d\.?$/u.test(before) || (/(?:^|\D)\d{1,3}(?:,\d{3})*,$/u.test(before) && /^\d{3}(?!\d)/u.test(part)));
-  const cutRight = (after: string) => /\d$/u.test(part) && (/^\.?\d/u.test(after) || (/^,\d{3}(?!\d)/u.test(after) && /(?:^|\D)\d{1,3}(?:,\d{3})*$/u.test(part)));
-  const holds = (text: string) => {
-    for (let at = text.indexOf(part); at !== -1; at = text.indexOf(part, at + 1)) {
-      if (!cutLeft(text.slice(0, at)) && !cutRight(text.slice(at + part.length))) return true;
-    }
-    return false;
-  };
-  return texts.length === 0 || texts.some(holds);
+  const text = foldWhiteSpace(fact.value);
+  if (!text.includes(part)) return true;
+  for (let at = text.indexOf(part); at !== -1; at = text.indexOf(part, at + 1)) {
+    if (!/\d[.,]?$/u.test(text.slice(0, at)) && !/^[.,]?\d/u.test(text.slice(at + part.length))) return true;
+  }
+  return false;
 }
 
 // The value of a part of a split in the form that a date or a number question takes: "18/02/2022" gives 2022-02-18. The whole part
@@ -648,15 +627,6 @@ function checkMapped(
     }
   }
 
-  // The fact value is model text too. So a number or a date must be in the quote, also when it is equal to the fact value.
-  // A value that already waits for the person's accept (unproven) keeps its own decision, unless it looks like a slip.
-  const only = parts.length === 1 && parts[0]![0] === null ? parts[0]![1] : null;
-  const wholeKind = only === null || codeFilled || remainder !== null || unsure !== null ? null : proofKind(target);
-  // With an unproven conversion, only a slip in the fact value counts: "£000 1,200" as 1200000 is a conversion, not a slip.
-  const compared = wholeKind === null || only === null ? null : unproven === null ? foldWhiteSpace(only) : formCandidate(wholeKind, foldWhiteSpace(fact.value));
-  const sameAsFact = unproven === null || (wholeKind === "date" ? compared === only : Number(compared) === Number(only));
-  const wrong = wholeKind === null || compared === null || !sameAsFact ? null : misreadValue(wholeKind, [...quotePieces(fact)], compared);
-
   const answers: MappedAnswer[] = [];
   for (const [part, partValue] of parts) {
     const name = partName(target, part);
@@ -680,12 +650,6 @@ function checkMapped(
     }
     if (issue !== null) return { answers: [], disposition: filled, issue };
     answers.push({ factId: fact.id, name, value: choice.value });
-  }
-  if (wrong !== null && answers.length === 1 && (unproven === null || wrong.stated !== null)) {
-    const { name, value: read } = answers[0]!;
-    const offered = wrong.stated !== null && formIssue(fact.id, target, null, name, wrong.stated, context.options) === null;
-    const issue: Draft = { kind: "unproven-conversion", factId: fact.id, blocking: true, name, value: offered ? wrong.stated! : read, conversion: disposition.conversion ?? "", misread: { value: read, offered } };
-    return { answers: [], disposition: filled, issue };
   }
   // Task 9l: a value that code cannot prove waits for the person's accept. It passed its form check. A composite value
   // is one decision for its question, with each part.
@@ -720,11 +684,6 @@ function clarifyIssue(fact: Fact, target: Target | CoverField, context: Context,
   if (derivation !== undefined && target.part === null && type !== null && NUMBER_QUESTION_TYPES.includes(type)) {
     return { kind: "derive", factId: fact.id, blocking: true, name, value: fact.value, derivation };
   }
-  // A date question has a decision too, so that a default such as today does not stand while the model asks for the date
-  // (Nic, 2026-12-31). Code offers a date when the quote proves a part of it.
-  if (target.part === null && type === "DatePicker") {
-    return { kind: "derive", factId: fact.id, blocking: true, name, value: fact.value, derivation: "date" };
-  }
   const choice = matchChoice(fact, target, name, fact.value, context);
   if (!("issue" in choice)) return unresolved;
   return choice.issue.kind === "misfit" && derivation !== undefined ? { ...choice.issue, derivation } : choice.issue;
@@ -740,14 +699,13 @@ function coverOutcome(fact: Fact, disposition: Extract<Disposition, { state: "ma
     return { answers: [], disposition, issue: { kind: "missing-conversion", factId: fact.id, blocking: true, name: field } };
   }
   if (!isIsoDate(value)) return { answers: [], disposition, issue: { kind: "bad-form", form: "date", factId: fact.id, blocking: true, name: field, value } };
-  const wrong = misreadValue("date", [...quotePieces(fact)], value, field === "inceptionDate");
-  if (wrong === null && (!differs || disposition.conversion === undefined)) return { answers: [], disposition, issue: null, sent: value };
-  const proof = wrong === null ? provenConversion("date", proofTexts(fact), value) : null;
+  if (!differs || disposition.conversion === undefined) return { answers: [], disposition, issue: null, sent: value };
+  const proof = provenConversion("date", proofTexts(fact), value);
   if (proof !== null) return { answers: [], disposition: { ...disposition, conversion: proof }, issue: null, sent: value };
   // The person's answer to the decision, when it is a date that the request can take.
   const name = coverAnswerName(field);
   const given = Object.entries(options.answers ?? {}).find(([key]) => fold(key) === fold(name))?.[1];
-  const issue: Draft = { kind: "unproven-conversion", factId: fact.id, blocking: true, name, value: wrong?.stated ?? value, conversion: disposition.conversion ?? "", cover: field, ...(wrong === null ? {} : { misread: { value, offered: wrong.stated !== null } }) };
+  const issue: Draft = { kind: "unproven-conversion", factId: fact.id, blocking: true, name, value, conversion: disposition.conversion, cover: field };
   return given !== undefined && isIsoDate(given) ? { answers: [], disposition, issue, sent: given } : { answers: [], disposition, issue };
 }
 
@@ -873,7 +831,7 @@ function messageOf(issue: Draft): string {
     case "unknown-destination":
       return "The published set has no such question or part.";
     case "not-for-quote-type":
-      return "SchemeServe does not ask this question for this quote type.";
+      return "Core's check does not ask this question for this quote type.";
     case "bad-value":
       return "The value does not have the shape that the question takes.";
     case "missing-conversion":
@@ -881,8 +839,7 @@ function messageOf(issue: Draft): string {
     case "unproven-conversion":
       if (issue.notRestored) return NOT_RESTORED_MESSAGE;
       if (issue.formFailed !== undefined) return FORM_OFFER_MESSAGE;
-      if (issue.misread !== undefined) return misreadText(issue.value, issue.misread);
-      return "The submission does not give the value in this form. Accept the value of the model, or enter another.";
+      return "Code cannot prove the conversion of the model. Accept the value, or enter another.";
     case "split-value":
       return "The value differs from the part of the fact that its conversion names.";
     case "join-value":
@@ -893,7 +850,7 @@ function messageOf(issue: Draft): string {
     case "misfit":
       return issue.reading === true ? TICK_READING_NOTE : "The value fits no option of the question.";
     case "derive":
-      return issue.derivation === "date" ? NO_FULL_DATE : "The question takes a number that code works out from the value.";
+      return "The question takes a number that code works out from the value.";
     case "lookup-not-read":
       return "The options of the question come from a data lookup that was not read.";
     case "bad-form":
@@ -904,7 +861,7 @@ function messageOf(issue: Draft): string {
     case "conflict":
       return issue.with === null ? "The fact differs from the person's answer. The person's answer wins." : "Two facts give the question different values.";
     case "not-in-play":
-      return "The question is not in play for these answers, so SchemeServe does not ask it.";
+      return "The question is not in play for these answers, so Core's check does not ask it.";
     case "in-play-unknown":
       return "Code cannot tell whether the question is in play. Code treats it as in play.";
     case "gate":
@@ -1360,8 +1317,6 @@ function pickOf(fact: Fact, disposition: Extract<Disposition, { state: "mapped" 
   if (issue.kind === "unproven-conversion" && issue.formFailed !== undefined) {
     return { pick: { ...own, state: "choose", issue: messageOf({ kind: "bad-form", factId: fact.id, blocking: true, name: issue.name, form: issue.formFailed.form, value: issue.formFailed.value }) }, target };
   }
-  // The pick shows the model's value, so it cannot offer the value of the submission. The person enters the value.
-  if (issue.kind === "unproven-conversion" && issue.misread !== undefined) return { pick: { ...own, state: "choose", issue: misreadPickText(issue.value, issue.misread) }, target };
   // A value that code cannot prove is the model's value for the person's accept (Task 9l).
   if (issue.kind === "unproven-conversion") return { pick: { ...own, answers: issue.parts ?? [{ name: issue.name, value: issue.value }], state: "offer", issue: UNPROVEN_NOTE }, target };
   // An unclear text for a tick box gets the control of the box, which has no option list.
@@ -1654,7 +1609,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
           if ((outcome.issue.kind === "misfit" || outcome.issue.kind === "unproven-conversion") && "target" in resolved) {
             const entry = { factId: fact.id, target: resolved.target, answers: [] as MappedAnswer[] };
             targets.push(entry);
-            if (outcome.issue.kind === "unproven-conversion" && (outcome.issue.formFailed !== undefined || outcome.issue.misread !== undefined)) offers.push({ issue: outcome.issue, entry });
+            if (outcome.issue.kind === "unproven-conversion" && outcome.issue.formFailed !== undefined) offers.push({ issue: outcome.issue, entry });
           }
           break;
         }
@@ -1673,7 +1628,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   // does not let the offered value put the row in play, because a value that the person did not accept must not drive
   // a trigger.
   for (const { issue, entry } of offers) {
-    if (issue.kind !== "unproven-conversion" || (issue.formFailed === undefined && issue.misread === undefined)) continue;
+    if (issue.kind !== "unproven-conversion" || issue.formFailed === undefined) continue;
     const at = issues.indexOf(issue);
     const same = answers.some((answer) => answer.factId !== issue.factId && fold(answer.name) === fold(issue.name) && answer.value === issue.value);
     if (same && issue.factId !== null) {
@@ -1683,8 +1638,6 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
       answers.push(answer);
       continue;
     }
-    // A misread value keeps its decision, also in a row with no other answer. The waiting decision keeps the row in play.
-    if (issue.formFailed === undefined) continue;
     const { row, scoped } = entry.target;
     if (row === null || scoped.parent === null) continue;
     const prefix = fold(`${scoped.parent}_`);
@@ -1728,13 +1681,6 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   // limit in one of the facts keeps its decision.
   const agreed = issues.filter((issue) => issue.kind === "unproven-conversion" && (issue.yesNo === "no-answer" || withoutAnswer.has(issue)) && answers.some((answer) => fold(answer.name) === fold(issue.name) && answer.value === (withoutAnswer.get(issue) ?? issue.value)));
   for (const issue of agreed) issues.splice(issues.indexOf(issue), 1);
-  // Another fact gives the date, so the date goes to the body, and the fact with a part of the date stays open as a fact that
-  // the model asked about. An offer beside it could replace the proven date unseen.
-  issues.forEach((issue, index) => {
-    if (issue.kind === "derive" && issue.derivation === "date" && answers.some((answer) => fold(answer.name) === fold(issue.name))) {
-      issues[index] = { kind: "unresolved", state: "needs clarification", factId: issue.factId, blocking: true };
-    }
-  });
   const misfitOf = new Map<string, string>();
   for (const issue of issues) if ((issue.kind === "misfit" || issue.kind === "unproven-conversion") && issue.blocking && issue.factId !== null && !misfitOf.has(fold(issue.name))) misfitOf.set(fold(issue.name), issue.factId);
   const misfitPairs = new Set<string>();
@@ -1756,7 +1702,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   type Pass = { inPlay: ReturnType<typeof questionsInPlay>; shown: Set<string>; maybe: Set<string>; given: Map<string, string> };
   // Core shows the cells of a later row only when an answer names the row. A cell that waits for the person has no answer yet, so
   // it counts here as an empty one. The body does not get it.
-  const waiting = issues.flatMap((issue): [string, string][] => ((issue.kind === "misfit" || issue.kind === "derive" || issue.kind === "unproven-conversion") && issue.blocking && ROW_SUFFIX.test(issue.name) ? [[issue.name, ""]] : []));
+  const waiting = issues.flatMap((issue): [string, string][] => ((issue.kind === "misfit" || issue.kind === "unproven-conversion") && issue.blocking && ROW_SUFFIX.test(issue.name) ? [[issue.name, ""]] : []));
   const evaluate = (hidden: ReadonlySet<MappedAnswer>): Pass => {
     // Of two facts that give one name different values, the body sends the first until the person picks one (useIngest,
     // sendDraft). So the triggers read the first value too (review R1 of Task 9s).

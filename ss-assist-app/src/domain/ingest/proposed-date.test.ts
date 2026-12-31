@@ -103,7 +103,7 @@ describe("a question of the model about a date question", () => {
   });
 
   it("opens the decision for the first answer of a later table row", () => {
-    const rows = setOf([page("Risk", [q("Units", "Table", { text: "Units", columns: [col("Units_Tested", "DatePicker", { text: "Last tested" })] })])]);
+    const rows = setOf([page("Risk", [q("Units", "Table", { text: "Units", columns: [col("Tested", "DatePicker", { text: "Last tested" })] })])]);
     const quote = "Unit 2 tested November 2021";
     const checked = checkMapping(
       { facts: [{ id: "f1", topic: "risk", label: "Unit 2", value: "November 2021", source: "submission", quote }], dispositions: [{ factId: "f1", state: "needs clarification", question: "When?", destination: { kind: "cell", table: "Units", column: "Tested", row: 1 } }] },
