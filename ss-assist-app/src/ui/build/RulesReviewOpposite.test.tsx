@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, configure, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { decline, listSpec, reviewSet, runMatch } from "../../../test/rules-review";
+import { decline, listSpec, refer, reviewSet, runMatch } from "../../../test/rules-review";
 import { matchedUnits } from "../../domain/build/rules/match";
 import { checkOpposites, comparedRules, type Opposite } from "../../domain/build/rules/opposite";
 import type { OppositeKind } from "../../domain/build/rules/opposite-reply";
@@ -21,10 +21,12 @@ const SET = reviewSet();
 const [VET, OTHER] = ["Decline a boat with a vet for 3 days", "A boat with a vet for 5 days needs no contact with us"];
 const SECTIONS = specSections(listSpec(VET, OTHER));
 const UNITS = matchedUnits(runMatch(SECTIONS, { "- Decline a": [decline(VET, "VetYN")] }, SET), SET);
-const itemAfter = (kind: OppositeKind, before: ReviewAction["do"][] = [], after: ReviewAction["do"][] = []): ReviewItem => {
-  const { found } = checkOpposites(comparedRules(UNITS, SET, SECTIONS), SECTIONS, { rules: [{ id: "rule-1", against: [{ kind, quote: OTHER }] }] });
+// The other text gives a rule too, with another question.
+const TWO = matchedUnits(runMatch(SECTIONS, { "- Decline a": [decline(VET, "VetYN")], "- A boat": [refer(OTHER, "FenceYN", { authorityLevel: 1 })] }, SET), SET);
+const itemAfter = (kind: OppositeKind, before: ReviewAction["do"][] = [], after: ReviewAction["do"][] = [], units = UNITS): ReviewItem => {
+  const { found } = checkOpposites(comparedRules(units, SET, SECTIONS), SECTIONS, { rules: [{ id: "rule-1", against: [{ kind, quote: OTHER }] }] });
   let choices = NO_CHOICES;
-  const reviewWith = (opposites: readonly Opposite[]) => buildReview({ units: UNITS, set: SET, endorsements: { built: [], refused: [], unread: [] }, sections: SECTIONS, pictures: [], toPlain: (html) => html, opposites }, choices);
+  const reviewWith = (opposites: readonly Opposite[]) => buildReview({ units, set: SET, endorsements: { built: [], refused: [], unread: [] }, sections: SECTIONS, pictures: [], toPlain: (html) => html, opposites }, choices);
   const run = (actions: ReviewAction["do"][], opposites: readonly Opposite[]) => {
     for (const action of actions) choices = decide(choices, reviewWith(opposites), { do: action, ids: [reviewWith(opposites).items[0]!.id] } as ReviewAction);
   };
@@ -32,11 +34,11 @@ const itemAfter = (kind: OppositeKind, before: ReviewAction["do"][] = [], after:
   run(after, found);
   return reviewWith(found).items[0]!;
 };
-function show(item: ReviewItem) {
-  const accept = vi.fn();
-  const context = { accept, run: (_row: unknown, _words: string, action: () => void) => action(), names: new Map(), pages: new Map(), insurers: [], titles: new Map(), suggestions: [], notAdded: [], groupOf: new Map(), questionDrafts: new Map(), places: [], canAsk: true, canRead: true } as unknown as ItemContext;
+function show(item: ReviewItem, more: Partial<ItemContext> = {}) {
+  const [accept, leaveOut] = [vi.fn(), vi.fn()];
+  const context = { accept, leaveOut, run: (_row: unknown, _words: string, action: () => void) => action(), names: new Map(), pages: new Map(), insurers: [], titles: new Map(), suggestions: [], notAdded: [], groupOf: new Map(), questionDrafts: new Map(), places: [], canAsk: true, canRead: true, ...more } as unknown as ItemContext;
   render(<RulesReviewItem row={{ ...item, suggestionIds: [] }} label="The rule" isBroken={false} context={context} />);
-  return { accept, own: within(screen.getByRole("group", { name: "The rule" })) };
+  return { accept, leaveOut, own: within(screen.getByRole("group", { name: "The rule" })) };
 }
 
 it.each<[OppositeKind, string]>([
@@ -50,6 +52,19 @@ it.each<[OppositeKind, string]>([
   fireEvent.click(own.getByRole("button", { name: `${RULES_TEXT.acceptOpposite}: The rule` }));
   expect(accept).toHaveBeenCalledTimes(1);
   expect(own.getByRole("button", { name: /^Leave/ })).toBeTruthy();
+});
+
+it("names the rule of the other text, says that it stays, and takes one answer for both rules", () => {
+  const item = itemAfter("opposite", [], [], TWO);
+  const [other] = item.opposite[0]!.rules;
+  const { own, accept, leaveOut } = show(item);
+  expect(own.getByText(/^The other text also gives a rule: “Refers when .*”\. That rule stays, also when you leave out this one\.$/)).toBeTruthy();
+  expect(own.getByRole("button", { name: `${RULES_TEXT.acceptOpposites}: The rule` })).toBeTruthy();
+  expect(own.queryByRole("button", { name: `${RULES_TEXT.leaveOut}: The rule` })).toBeNull();
+  fireEvent.click(own.getByRole("button", { name: `${RULES_TEXT.onlyThis}: The rule` }));
+  expect([accept.mock.calls, leaveOut.mock.calls]).toEqual([[[[item.id]]], [[[other!.id]]]]);
+  fireEvent.click(own.getByRole("button", { name: `${RULES_TEXT.onlyOther}: The rule` }));
+  expect(leaveOut.mock.lastCall).toEqual([[item.id]]);
 });
 
 it("says why a rule that the person accepted is open again", () => {

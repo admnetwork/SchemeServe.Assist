@@ -121,11 +121,12 @@ export function checkOpposites(rules: readonly ComparedRule[], sections: readonl
 export const isOtherSide = (a: Opposite, b: Opposite) => a.own.some((place) => overlaps(place, b.place)) && b.own.some((place) => overlaps(place, a.place));
 
 type Item = Pick<Draft, "id" | "kind" | "rule" | "sources">;
-// The texts to ask about, by the id of the item. A text asks at one item only. It does not ask in these cases:
+// The texts to ask about, by the id of the item. ruleIds has the items of the rules that the other text gave, without those that the person left
+// out. A text asks at one item only. It does not ask in these cases:
 // - The person left out the rule, or each rule of the other text.
 // - The other text is in the same rule, or a pair already asks about the two rules.
-export function oppositesByItem<T extends Item>(items: readonly T[], found: readonly Opposite[], pairs: readonly { itemIds: readonly string[] }[], isOut: (item: T) => boolean): Map<string, Opposite[]> {
-  const byItem = new Map<string, Opposite[]>();
+export function oppositesByItem<T extends Item>(items: readonly T[], found: readonly Opposite[], pairs: readonly { itemIds: readonly string[] }[], isOut: (item: T) => boolean): Map<string, (Opposite & { ruleIds: string[] })[]> {
+  const byItem = new Map<string, (Opposite & { ruleIds: string[] })[]>();
   if (found.length === 0) return byItem;
   const sides = items.flatMap((item) => ownSources(item).map((source) => ({ item, action: actionOf(item, source), place: placeOf(source) })));
   const asked: Opposite[] = [];
@@ -135,7 +136,7 @@ export function oppositesByItem<T extends Item>(items: readonly T[], found: read
     if (own === undefined || others.includes(own) || (others.length > 0 && others.every(isOut)) || asked.some((other) => isOtherSide(one, other))) continue;
     if (pairs.some(({ itemIds }) => itemIds.includes(own.id) && others.some((other) => itemIds.includes(other.id)))) continue;
     asked.push(one);
-    byItem.set(own.id, [...(byItem.get(own.id) ?? []), one]);
+    byItem.set(own.id, [...(byItem.get(own.id) ?? []), { ...one, ruleIds: others.filter((item) => !isOut(item)).map(({ id }) => id) }]);
   }
   return byItem;
 }

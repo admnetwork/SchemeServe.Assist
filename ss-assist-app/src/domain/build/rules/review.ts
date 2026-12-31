@@ -72,7 +72,8 @@ export type ShownSource = ReviewSource & { words: (Words | null)[]; chosen: Risk
 // - proposed: the numbers that Assist took from the text. Empty when another text of the item gives the same rule with its number.
 // - doubtful: the numbers of the rule that its text does not have, each with the numbers of the text. One text with such a number is sufficient
 //   for the question, because the rule of that text is then lost.
-// - opposite: the texts that disagree with the rule (opposite.ts). They stay after the answer of the person.
+// - opposite: the texts that disagree with the rule (opposite.ts). They stay after the answer of the person. rules has the rules that such a text
+//   gave. A choice about this item does not change them. isOpen is true for one with a decision of its own.
 // - remarks: the remarks of a text that names no endorsement. They make no question, so the view shows them beside the item.
 // - endorsementChoices: the endorsements of the hand over, for a trigger whose text names none. The ones with near conditions are first.
 // - can: the actions that change the item now. divide is also for an item with a covered rule. question is for "Add a question".
@@ -100,7 +101,7 @@ export type ReviewItem = Omit<Draft, "isMissing" | "sources" | "near" | "wording
   formulas: string[];
   proposed: ProposedNumber[];
   doubtful: DoubtfulNumber[];
-  opposite: Opposite[];
+  opposite: (Opposite & { rules: { id: string; words: (Words | null)[]; isOpen: boolean }[] })[];
   remarks: string[];
   endorsementChoices: string[];
   // No one of them has near conditions, or a word of its own in the text of the rule.
@@ -439,7 +440,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
       formulas: needsRules ? formulaOptions(rule!.result) : [],
       proposed,
       doubtful,
-      opposite,
+      opposite: opposite.map(({ ruleIds: _ruleIds, ...other }) => ({ ...other, rules: [] })),
       remarks: unique(sources.flatMap(({ isUnnamed: isNone, untested: text, untestedKinds: kinds }) => (isNone && text !== null && kinds.length > 0 && kinds.every((one) => one === "remark") ? [text] : []))),
       endorsementChoices,
       matchesNoEndorsement: endorsementChoices.length > 0 && !isNamedIn(one, near),
@@ -463,7 +464,13 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
   });
 
   const conflicts = warningConflicts(set, warningsOf(alone));
-  const items = alone.map((item): ReviewItem => {
+  const aloneById = new Map(alone.map((item) => [item.id, item]));
+  const rulesOf = (id: string, index: number) => oppositesOf.get(id)![index]!.ruleIds.flatMap((ruleId) => {
+    const { state, words } = aloneById.get(ruleId)!;
+    return state === "built" || state === "decision" ? [{ id: ruleId, words, isOpen: state === "decision" }] : [];
+  });
+  const items = alone.map((one): ReviewItem => {
+    const item = one.opposite.length === 0 ? one : { ...one, opposite: one.opposite.map((other, index) => ({ ...other, rules: rulesOf(one.id, index) })) };
     const notWith = conflicts.get(item.id);
     return notWith === undefined ? item : { ...item, state: "decision", open: ["together"], warning: { ...item.warning!, notWith: unique(notWith) }, can: { ...item.can, accept: false } };
   });

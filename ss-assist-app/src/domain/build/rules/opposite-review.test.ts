@@ -115,6 +115,18 @@ describe("the other text is a rule too", () => {
     expect(review.now().items.map(({ open: why }) => why)).toEqual([["opposite"], []]);
   });
 
+  it("names the rule of the other text while that rule stays", () => {
+    const review = open(listSpec(TEN, FIFTEEN), apart, [[TEN, "other-amount", FIFTEEN]]);
+    review.find();
+    const other = review.item(FIFTEEN);
+    expect(other.state).toBe("built");
+    expect(review.item(TEN).opposite).toMatchObject([{ rules: [{ id: other.id, words: other.words, isOpen: false }] }]);
+    expect(open().item(VET)).toBeTruthy();
+    const alone = open();
+    alone.find();
+    expect(alone.item(VET).opposite).toMatchObject([{ rules: [] }]);
+  });
+
   it("asks nothing after the person left out one of the two", () => {
     const review = open(listSpec(TEN, FIFTEEN), apart, BOTH);
     review.find();

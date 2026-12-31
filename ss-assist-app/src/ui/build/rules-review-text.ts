@@ -164,6 +164,7 @@ export const RULES_TEXT = {
     opposite: (words: string, place: string) => `Another text of the specification gives another outcome for the same case: “${words}”. ${place}`,
     "other-amount": (words: string, place: string) => `Another text of the specification gives another amount for the same limit: “${words}”. ${place}`,
   } satisfies Record<OppositeKind, unknown>,
+  oppositeRule: (rule: string, isOpen: boolean) => `The other text also gives a rule: “${rule}”. ${isOpen ? "That rule has a decision of its own" : "That rule stays"}, also when you leave out this one.`,
   oppositeLater: "You accepted this rule before Assist found the other text.",
   opposites: {
     running: "Assist now compares each decline and each referral with the whole specification. You can work on this page. A rule opens again only if another text does not agree with it.",
@@ -257,6 +258,10 @@ export const RULES_TEXT = {
   acceptNumber: "Accept the number",
   acceptReasons: "Build one rule",
   acceptOpposite: "The rule is right",
+  // For another text that gave a rule too.
+  acceptOpposites: "The rules are right",
+  onlyThis: "Build only this rule",
+  onlyOther: "Leave out this rule only",
   acceptNumberWithout: "Accept the number, and build it without that part",
   acceptAfterAll: "Build it after all",
   acceptNotBuilt: "Continue without this rule",
@@ -348,6 +353,7 @@ export const RULES_TEXT = {
     joined: (names: readonly string[]) => `${names.length === 1 ? "It is now one rule with another text" : `${names.length} texts are now at rules of other texts`}: ${names.join("; ")}.`,
     action: { refer: (name: string) => `You chose to refer: ${name}.`, decline: (name: string) => `You chose to decline: ${name}.` },
     leaveOut: (name: string) => `Left out: ${name}.`,
+    onlyThis: (name: string) => `Only this rule stays: ${name}.`,
     setBack: (name: string) => `You took back your answer: ${name}.`,
     level: (level: number, name: string) => `Authority level ${level}: ${name}.`,
     amount: (question: string, name: string) => `The amount comes from “${question}”: ${name}.`,
