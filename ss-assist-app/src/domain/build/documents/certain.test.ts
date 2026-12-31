@@ -60,6 +60,11 @@ describe("a state or a disclosure", () => {
     ["Flood disclosures", "Any flood defences?"],
     ["Building works status", "Is the property insured for building works?"],
     ["Claims declared", "Any claims handler?"],
+    ["Subsidence disclosures", "Any history of subsidence at neighbouring properties?"],
+    ["Flood disclosures", "Any history of flood within 5 miles?"],
+    ["Flood disclosures", "Any history of flood or storm defences?"],
+    ["Claims declared", "Any claims or losses in the street?"],
+    ["Incidents declared", "Any incidents to add to the diary?"],
   ])("%s is not with certainty the question %s", (item, label) => {
     expect(outcomes(field(item), each([label, "YesNo"]))).toEqual([["built", false, [label]]]);
   });
@@ -69,7 +74,40 @@ describe("a state or a disclosure", () => {
   });
 });
 
+describe("a disclosure with another question about the same thing", () => {
+  const SURE: [string, string] = ["Any history of flood?", "YesNo"];
+  it.each([["Has the property flooded?", "YesNo"], ["Flood risk", "DropDown"], ["Date of the last flood", "DatePicker"]])("is a match to check beside %s", (label, type) => {
+    expect(outcomes(field("Flood disclosures"), each(SURE, [label, type]))[0]![1]).toBe(false);
+  });
+
+  it.each(["Flood details", "Details of flood", "Description of flood"])("is certain beside %s, which asks for the details", (label) => {
+    expect(outcomes(field("Flood disclosures"), each(SURE, [label, "TextArea"]))).toEqual(BUILT(SURE[0]));
+  });
+});
+
 describe("the covers", () => {
+  it.each(["Tenants liability required?", "Waiver of liability required?", "Exclusion of asbestos liability required?", "Proof of employers liability required?"])("are to check for liability and %s", (label) => {
+    expect(outcomes(schedule("Cover summary | Liability"), text(label, "YesNo"))[0]![1]).toBe(false);
+    // It does not hide behind a cover that code knows.
+    expect(outcomes(schedule("Cover summary | Liability"), text(label, "YesNo"), text("Public liability required?", "YesNo", "B"))).toEqual([["built", false, [label, "Public liability required?"]]]);
+  });
+
+  it("are to check for an amount of the policy before", () => {
+    expect(outcomes(schedule("Cover summary | Liability"), text("Expiring public liability sum insured", "Money"))[0]![1]).toBe(false);
+  });
+
+  it("know the usual classes of liability", () => {
+    for (const name of ["Employers' liability", "Public liability", "Products liability", "Property owners liability"]) expect(outcomes(schedule("Cover summary | Liability"), text(`${name} required?`, "YesNo"))).toEqual(BUILT(`${name} required?`));
+  });
+
+  it("need the amount of each cover that has one", () => {
+    const spec = `${statement("Sums insured")}\n${schedule("Cover summary | Stock, buildings, terrorism")}`;
+    const [stock, buildings] = [text("Stock sum insured", "Money", "S"), text("Buildings sum insured", "Money", "B")];
+    expect(outcomes(spec, stock)[0]![1]).toBe(false);
+    expect(outcomes(spec, stock, buildings)[0]).toEqual(["built", true, ["Stock sum insured", "Buildings sum insured"]]);
+    expect(outcomes(spec, stock, buildings, text("Expiring stock sum insured", "Money", "E"))[0]![1]).toBe(false);
+  });
+
   const COVERS = "Cover summary | Contents, liability, loss of rent";
   const OWN = [text("Contents cover required?", "YesNo", "C"), text("Contents sum insured", "Money", "S"), text("Employers liability required?", "YesNo", "L"), text("Loss of rent required?", "YesNo", "R")];
 
@@ -103,6 +141,18 @@ describe("the client and the policy", () => {
     expect(outcomes(schedule("Broker details | contact details"), ...CLIENT)[0]![1]).toBe(false);
   });
 
+  it.each(["Contact for the survey", "Previous insurer contact", "Accountant contact", "Loss assessor name", "Broker contact"])("does not take %s for a contact of the client", (label) => {
+    const other = text(label, "Standard.ContactName", "O");
+    for (const spec of [schedule("Insured details | contact details"), statement("Proposer details")]) expect(outcomes(spec, ...CLIENT, other)[0]![2]).not.toContain(label);
+    expect(outcomes(schedule("Insured details | contact details"), ...CLIENT, other)[0]![1]).toBe(true);
+  });
+
+  it("is to check when \"start date\" can be the date of another thing", () => {
+    expect(outcomes(statement("Start date"), text("Business start date", "DatePicker"))[0]![1]).toBe(false);
+    expect(outcomes(statement("Policy start date"), text("Business start date", "DatePicker"))).toEqual(BUILT("Cover starts"));
+    expect(outcomes(statement("Start date"), text("Required policy start date", "InceptionDate"))).toEqual(BUILT("Cover starts"));
+  });
+
   it("reads the first word of a list for its later parts", () => {
     const term = text("Policy term", "DropDown", "T");
     expect(outcomes(statement("Policy start date and term"), term, text("Were special terms imposed?", "YesNo"))).toEqual(BUILT("Cover starts", "Policy term"));
@@ -119,6 +169,18 @@ describe("a section of the specification with the same name", () => {
 
   it("gives the questions of the item, when the document has each of them", () => {
     expect(outcomes(SECTION + statement("Assumptions and declarations"), one, two)).toEqual(BUILT("The client told us all facts.", "Each kennel is safe."));
+  });
+
+  const ROW = "# 5. Declarations\n\n| Ref | Declaration |\n| --- | --- |\n| D1 | The client told us all facts. |\n\n";
+  const isBuilt = (section: string) => outcomes(section + statement("Declarations"), one)[0]![0] === "built";
+  it("is complete only when code reads each text of the section", () => {
+    expect(isBuilt(`${ROW}Any No answer to these declarations should refer.\n\n`)).toBe(true);
+    for (const more of ["- Each kennel is safe.\n\n", "Each kennel is safe.\n\n", "| Other |\n| --- |\n| Each kennel is safe. |\n\n", "## 5.1 More\n\n- Each kennel is safe.\n\n", "# 6. Declarations\n\n- Each kennel is safe.\n\n"]) expect(isBuilt(ROW + more), more).toBe(false);
+  });
+
+  it("is not complete with a section below it that has no number", () => {
+    const plain = ROW.replace("# 5. ", "# ");
+    expect(isBuilt(`# Start\n\nWe insure kennels.\n\n${plain}## More\n\n- Each kennel is safe.\n\n`)).toBe(false);
   });
 
   it("leaves the item to the person when a question is not in the document", () => {

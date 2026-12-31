@@ -58,7 +58,7 @@ describe("a prompt for the broker", () => {
 describe("the covers of each property", () => {
   const { sections } = loadE4();
   const defaults = documentDefaults(withKey(perfectBuild()), sections);
-  const LINE = "The covers of each property are in the property schedule.";
+  const LINE = "The covers of each item are in: Property schedule.";
   const file = (own: Own = {}) => writeDocument(reviewDocuments(defaults, choices(own)).documents.schedule.layout);
 
   it("have one line in the cover summary, after the covers of the policy", () => {
@@ -67,6 +67,15 @@ describe("the covers of each property", () => {
     expect(file().split(LINE)).toHaveLength(2);
     const row = parts.find(({ heading }) => heading === "Cover summary")!.rows.find(({ kind }) => kind === "sentence")!;
     expect(file({ schedule: { off: { [row.key]: true } } })).not.toContain(LINE);
+  });
+
+  it("have the new name of the section in the line", () => {
+    const own = { schedule: { labels: { "Property schedule#1": "Your kennels" } } };
+    expect(file(own)).toContain("The covers of each item are in: Your kennels.");
+    expect(file(own)).not.toContain(LINE);
+    const row = reviewDocuments(defaults, choices(own)).documents.schedule.parts.flatMap(({ rows }) => rows).find(({ label }) => label.startsWith("The covers of each item"))!;
+    expect(row.label).toContain("Your kennels");
+    expect(file({ schedule: { ...own.schedule, off: { [row.key]: true } } })).not.toContain("The covers of each item");
   });
 
   it("have no line when the property schedule does not show them", () => {
@@ -120,6 +129,26 @@ describe("the limits", () => {
     expect(ofText(table("Property count exceeds standard limit"))).toBeNull();
     expect(ofText(table("The standard limit is not GBP 50"))).toBeNull();
     expect(ofText(table("Standard limit GBP 50", "Referral amount"))).toBeNull();
+  });
+
+  it.each([
+    "Standard limit £5m, or £2m for glass",
+    "Standard limit £5m for glass",
+    "Standard limit £5mn",
+    "Standard limit £5m, no other limit",
+    "Standard limit is never £5m",
+    "Standard limit increases to £5m",
+    "There is no standard limit £5m",
+    "Standard limit £5m. It increases to £10m for a tower",
+  ])("have no proposal for %s", (note) => {
+    expect(ofText(table(note))).toBeNull();
+    // Another text about the same cover makes it unclear, although one text is clear.
+    if (/standard limit/i.test(note)) expect(ofText(`${table("Standard limit £5m")}\n# 6. Property owner's liability\n\n${note}.\n`)).toBeNull();
+  });
+
+  it("are for one cover, also when two texts write its name in different ways", () => {
+    expect(ofText(`${table("Standard limit £5m")}\n# 6. Property Owner's Liability\n\nDefault limit should be £2m.\n`)).toBeNull();
+    expect(ofText(`${table("Standard limit £5m")}\n# 6. Property Owner's Liability\n\nDefault limit should be £5m.\n`)).toBe("Property owners liability: £5m");
   });
 
   it("have no proposal when two texts give different amounts", () => {

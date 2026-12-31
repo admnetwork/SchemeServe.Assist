@@ -294,14 +294,15 @@ it("proposes the limits with the words of the specification, and the person uses
   expect(limits().queryByRole("button", { name: /^Undo/ })).toBeNull();
 });
 
-it("has one switch for the prompts for the broker, and it is off", () => {
+it("has one switch for the questions that ask the broker to check something, and it is off", () => {
   cleanup();
   const TEXTS = ["Please check the alarm.", "Please check the claims."];
   const withPrompts = rewordedBuild();
   withPrompts.questionPages[0]!.questions.push(...TEXTS.map((text) => ({ ...withPrompts.questionPages[0]!.questions[1]!, formName: warningName(text), text, controlType: "CheckBox" })));
   const Prompts = () => <DocumentsReview review={useDocumentsReview({ set: withPrompts, sections, report })} />;
   render(<Prompts />);
-  const box = card("Statement of Fact").getByRole<HTMLInputElement>("checkbox", { name: "Show the 2 prompts for the broker" });
+  const box = card("Statement of Fact").getByRole<HTMLInputElement>("checkbox", { name: "Show the 2 questions that ask the broker to check something" });
+  expect(card("Statement of Fact").getByText(/In a table question, such a question is in no document of the scheme, and it has no switch here/)).toBeTruthy();
   expect(box.checked).toBe(false);
   expect(card("Statement of Fact").queryByRole("checkbox", { name: /^Show Please/ })).toBeNull();
   click("Open the preview of Statement of Fact");
