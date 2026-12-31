@@ -223,6 +223,8 @@ The reply has a new field, `untestedKinds`. Code cannot see from the structure i
 | Group | Its items | One choice for all |
 |---|---|---|
 | `missing-question` | Rules with no condition that need the same suggested question | Add the question, or leave out |
+| `missing-fact` | Rules with no condition whose fact no suggested question gives | Leave out |
+| `no-action` | Texts that name a risk and do not say to refer or to decline | Refer, decline, or leave out |
 | `exception` | Rules whose conditions do not test an exception | Build with no exception, or leave out |
 | `partly-tested` | Rules whose conditions test a part of the text | Build as they are |
 | `underwriter-decision` | Triggers and rules that depend on a decision of the underwriter | Leave out |
@@ -234,10 +236,13 @@ The reply has a new field, `untestedKinds`. Code cannot see from the structure i
 | `default` | Triggers that need only the acceptance of a declared answer | No question. The person can change it |
 
 - The default uses the row "Endorsements that say accepted" of the slice specification. That row names HMO, listed building, and building works. Code uses the default for each trigger with only the kind `acceptance`.
-- A rule with a missing question joins a group only through `suggestionIds`. With no link, it is a single question. A suggestion has the place of each rule that needs it (`placesOf` in `spec-suggest.ts`), and a rule in any of these places has the link.
+- A rule with a missing question joins a group only through `suggestionIds`. With no link, it is in the group `missing-fact`. A suggestion has the place of each rule that needs it (`placesOf` in `spec-suggest.ts`), and a rule in any of these places has the link.
 - Two parts of the specification can give the same question. Code joins their places when the text, the table, the type, and the answers agree. When they do not agree, code keeps both suggestions, and the person compares them.
 - **The country.** A rule cannot test a postcode. So when a rule needs the country and the set has only a postcode, the build can suggest a question for the country. The person accepts it or not. The report of E4 still does not count the country as a missing question (Nic, 2026-12-24). No run of the model proves yet that it makes this suggestion.
-- A `doubt`, a text with no kind, and an item with `changed`, `missing`, `number`, or `endorsement` are single questions.
+- **No action.** The model gives a referral with the kind `doubt` when a text does not say what to do. These items are in the group `no-action`, and there is no default. The action `action` of `review-choice.ts` sets `refer` or `decline` for such an item only. The compare then uses this action, so two rules can become the same rule or a pair. The key of the choice keeps the result of the model.
+- One choice "Decline" builds only the rules whose conditions test all of the text. The person can decline another one at the rule itself. A rule with no condition stays open until the person leaves it out. The group gives the number of each of these before the choice.
+- When another text of the same rule gives the action, the doubt makes no question. The view shows the text, and says that another text gives the action.
+- A `doubt` about a decline or a trigger, a text with no kind, and an item with `changed`, `missing`, `number`, or `endorsement` are single questions.
 - The kind `all-rows` is for a text about all rows of a table. The conditions match one row, so the rule also applies when only some rows match. Core has no condition that counts the rows with an answer. The group is `partly-tested`.
 - A trigger can name no endorsement. When each of its cases is inside the trigger of exactly one endorsement, it goes under that item. Otherwise the person chooses the endorsement.
 - A sentence for a full section, such as a permission to change each rule, is not in `untested`. `notes` of the review has these texts.
@@ -247,7 +252,7 @@ The reply has a new field, `untestedKinds`. Code cannot see from the structure i
 The interface for Task 8b, from `useRulesReview`:
 
 - `decisions.groups` has the open and the answered groups. Each has `id`, `kind`, `members`, `choices`, `isOpen`, and `suggestionId`.
-- A member has `id`, `itemIds`, `isOpen`, `isOut`, `hasOwnLevel`, and `untested`. Each text of `untested` has `unitId`, `text`, and `kinds`. One text can have more than one kind, so mark it as a remark only when `remark` is its only kind. Always show the `untested` texts of `partly-tested`, because these rules can miss cases.
+- A member has `id`, `itemIds`, `isOpen`, `isOut`, `hasOwnLevel`, `action`, `canRefer`, `canDecline`, and `untested`. Each text of `untested` has `unitId`, `text`, and `kinds`. One text can have more than one kind, so mark it as a remark only when `remark` is its only kind. Always show the `untested` texts of `partly-tested`, because these rules can miss cases.
 - `decisions.singles` and `decisions.pairs` have the questions that no group has. `decisions.toMake` is the number of choices.
 - `chooseGroup(group, choice)` takes the group object that the view showed. The choice is one of `group.choices`. For `set-level`, give `{ level }`.
 - `chooseGroup` acts on the open members. When no member is open, a choice to build or to keep does not change a member that is out, unless all are out. A level then changes only the levels that came from the group. `actsOn(group, choice)` gives these members.
@@ -270,7 +275,7 @@ Result of the view of Task 8c:
 - The rules of one text (`textId`) are one block, with the quoted text one time. A rule with `rowsOf` says that it works for each row of the table, and not for the full policy.
 - A group with one member shows as an item in the lists. An item with such a question stays in the lists, also when it is in a group that shows. A random test checks that each open decision has a place.
 - A group shows each condition of a rule, the full quote, and the covered rules. The groups `remark`, `remark-referral`, and `default` always show as groups.
-- A group shows each rule, and it is never cut. After the choice, the lines close, except for a remark and a default.
+- A group shows each rule, and it is never cut. After the choice, the lines close, except for a remark, a default, a missing fact, and a text with no action. A decline that the person left out stays on the page in each group.
 - The number of the rules that a choice changes comes from `actsOn(group, choice)`.
 - An open group that had an answer says how many rules are new, or for how many the person took back the answer. A rule with the reason `changed` is a single question.
 - The open groups and the counts of the lists add up to `toMake`.
@@ -282,7 +287,7 @@ Result of the view of Task 8c:
 - The item shows the number that Assist took from the text, beside the quote. "Accept the number" closes the question.
 - The question "Which endorsement does this text mean?" has a list with the identifier and the title of each endorsement. An accept does not close it.
 - A covered text with no endorsement says why Assist put it there. When its conditions are narrower, it says that, and not that they are the same.
-- `resultWords` gives no words for a trigger with no endorsement. `rules-unnamed-words.ts` makes them for the view, so that the person sees the conditions.
+- `resultWords` gives the words "Adds an endorsement when" for a trigger with no endorsement, so that the person sees the conditions. After the choice, the words have the endorsement.
 - A rule with the kind `all-rows` says that it also applies when only some of the properties match.
 - Where the person chooses a suggested question, the review shows "One question for N rules", with the section and the words of each one. A group shows only the texts that are not in its own lines. Two suggestions with the same words have their answers in the name.
 - The notes for a full section are in one open list above the rules. The list of the texts with no rule does not have them again.

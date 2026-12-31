@@ -54,6 +54,9 @@ A kennel in Scotland has its own form.
 - Decline a kennel when the underwriter does not like the site
 - Decline at renewal when the premium is not paid
 - Decline at renewal when the survey is late
+- Kennels beside a busy road
+- Kennels in an old mill
+- Kennels on a farm with bulls
 
 ## 4. Warnings
 
@@ -100,6 +103,10 @@ const RESULTS: readonly (readonly [string, GivenResult])[] = [
   ["- Decline a kennel that is", never("Decline a kennel that is for sale", "If the kennel is for sale", "missing-fact")],
   ["- Decline a kennel when the underwriter does not like the manager", never("Decline a kennel when the underwriter does not like the manager", "The opinion of the underwriter about the manager", "underwriter-decision")],
   ["- Decline a kennel when the underwriter does not like the site", never("Decline a kennel when the underwriter does not like the site", "The opinion of the underwriter about the site", "underwriter-decision")],
+  // These texts name a risk and give no action.
+  ["- Kennels beside", yes("Kennels beside a busy road", "RoadYN", "Busy road", { authorityLevel: null, ...lacks("The text gives no action.", "doubt") })],
+  ["- Kennels in an old", yes("Kennels in an old mill", "MillYN", "Old mill", { authorityLevel: null, ...lacks("The text gives no action.", "doubt") })],
+  ["- Kennels on a farm", yes("Kennels on a farm with bulls", "FarmYN", "Farm", { authorityLevel: null, ...lacks("No question asks for the bulls, and the text gives no action.", "doubt", "missing-fact") })],
   ["- Decline at renewal when the premium", never("Decline at renewal when the premium is not paid", "The payment at the renewal", "process")],
   ["- Decline at renewal when the survey", never("Decline at renewal when the survey is late", "The survey at the renewal", "process")],
   ["| R5 ", limits("Refer more than 10 runs", test("Runs", "more-than", "10"))],
@@ -140,6 +147,9 @@ const BUILT = {
     question("RunYN", "Is there an outdoor run?", "YesNo"),
     question("GuardYN", "Is there a night guard?", "YesNo"),
     question("SchoolYN", "Is there a training school?", "YesNo"),
+    question("RoadYN", "Is the kennel beside a busy road?", "YesNo"),
+    question("MillYN", "Is the kennel in an old mill?", "YesNo"),
+    question("FarmYN", "Is the kennel on a farm?", "YesNo"),
     question("Roof", "What is the material of the roof?", "DropDown", "Tile", "Thatch", "Flat"),
   ],
   notBuilt: null,
