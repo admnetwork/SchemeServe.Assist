@@ -84,10 +84,10 @@ type Range = { low: number; hasLow: boolean; high: number; hasHigh: boolean; not
 // The answers that make a condition true: a range, or a sorted list of options.
 type Answers = Range | string[];
 // name is the form name of the question. rowsOf is the table when the test is about the answer in one row, or else null. A case must match each part of a rule.
-type Part = { name: string; rowsOf: string | null; answers: Answers };
+export type Part = { name: string; rowsOf: string | null; answers: Answers };
 type Parts = ReadonlyMap<string, Part>;
 
-const isRange = (answers: Answers): answers is Range => !Array.isArray(answers);
+export const isRange = (answers: Answers): answers is Range => !Array.isArray(answers);
 const nameOf = ({ question, column }: RuleTest) => (column === null ? question : `${question}_${column}`);
 const subjectOf = (test: RuleTest) => `${test.measure} ${nameOf(test)}`;
 const unique = <T>(items: readonly T[]): T[] => [...new Set(items)];
@@ -157,7 +157,7 @@ function joinOptions(rules: readonly Parts[]): Parts[] {
 }
 
 // Reads the rules of the results as answers, with the triggers of the set.
-function readerOf(set: QuestionSet) {
+export function readerOf(set: QuestionSet) {
   const controls = controlsOf(set);
   const shown = shownWhen(set);
   const byName = new Map(controls.map((control) => [control.name, control]));
@@ -349,14 +349,23 @@ function isCovered({ item: narrow, rules }: Group, { item: wide, rules: wideRule
   return hasSameLevel && rules.length > 0 && rules.every((one) => wideRules.some((other) => isInsideRule(one, other)));
 }
 
+// True when each case of the narrow rule is also a case of the wide one. An answer can have decimals, so "over 5" is not inside "6 or more".
+const isFullyInside = (narrow: Parts, wide: Parts) =>
+  rowsIn(narrow).every((table) => rowsIn(wide).includes(table)) && [...wide].every(([subject, { answers }]) => narrow.has(subject) && isInside(narrow.get(subject)!.answers, answers));
+
 // The rule for a referral with no level, when a rule with a level already refers each of its cases. The limits can differ, because a referral
-// with a lower limit loses no case. The cases can be in two rules, and the first one then shows the text. An example is a table of rates that
+// with a lower limit loses no case. The text goes under the rule with the nearest limit. The cases can be in two rules, and the first one
+// then shows the text. An example is a table of rates that
 // says "Referral" for three or more claims, beside a referral rule for two or more. The level of the specification then stays.
 function levelledHome({ item, rules }: Group, groups: readonly Group[], canHave: (other: Group) => boolean): Group | undefined {
   const isCertain = item.sources.every(({ proposed, doubtful }) => proposed === undefined && doubtful === undefined);
   if (item.result.kind !== "refer" || item.levels.length > 0 || rules.length === 0 || !isCertain || !isWhole({ item, rules })) return undefined;
   const wide = groups.filter((other) => other.item.result.kind === "refer" && other.item.levels.length === 1 && other.item.insurerId === item.insurerId && isWhole(other) && canHave(other));
-  const homes = rules.map((one) => wide.find((other) => other.rules.some((rule) => isFit(one, rule))));
+  const homes = rules.map((one) => {
+    const found = wide.flatMap((group) => group.rules.filter((rule) => isFullyInside(one, rule)).map((rule) => ({ group, rule })));
+    // The nearest one has no other one inside it.
+    return found.find(({ rule }) => !found.some((other) => isFullyInside(other.rule, rule) && !isFullyInside(rule, other.rule)))?.group;
+  });
   return homes.every((home) => home !== undefined) ? homes[0] : undefined;
 }
 
@@ -444,18 +453,20 @@ export function compareUnits(units: readonly ComparedUnit[], { set, insurers, ac
     return kinds[0] !== "warning" && !isScale && !isOneUnit && anyRule(hasOtherLimit) ? "limits" : null;
   }
 
-  const levelled = new Map(groups.flatMap((group) => {
-    const home = hasOne(group, apart.notCovered) ? undefined : levelledHome(group, groups, (other) => !hasOne(other, apart.notWide));
-    return home === undefined ? [] : [[group.item.id, home.item.id] as const];
-  }));
-  // Such a referral makes no question about its limits.
-  const compared = groups.filter(({ item }) => !levelled.has(item.id));
-  const pairs = compared.flatMap((a, index) =>
-    compared.slice(index + 1).flatMap((b): ItemPair[] => {
+  const asked = groups.flatMap((a, index) =>
+    groups.slice(index + 1).flatMap((b): ItemPair[] => {
       const kind = pairKind(a, b);
       return kind === null ? [] : [{ kind, itemIds: [a.item.id, b.item.id], isClosedInside: kind === "limits" && (isClosedInside(a, b) || isClosedInside(b, a)) }];
     }),
   );
+  const withHome = new Map(groups.flatMap((group) => {
+    const home = hasOne(group, apart.notCovered) ? undefined : levelledHome(group, groups, (other) => !hasOne(other, apart.notWide));
+    return home === undefined ? [] : [[group.item.id, home.item.id] as const];
+  }));
+  // Such a referral makes no question about its limits. With a decline for the same answers it stays an item, because the person must choose.
+  const pairs = asked.filter(({ kind, itemIds }) => kind === "conflict" || !itemIds.some((id) => withHome.has(id)));
+  const inConflict = new Set(pairs.flatMap(({ kind, itemIds }) => (kind === "conflict" ? itemIds : [])));
+  const levelled = new Map([...withHome].filter(([id]) => !inConflict.has(id)));
   const inPair = new Set(pairs.flatMap(({ itemIds }) => itemIds));
   const wider = widerItems(groups, inPair, levelled, apart);
   const coversOf = (id: string) => groups.flatMap(({ item }) => (wider.get(item.id) === id ? item.sources : []));
