@@ -159,6 +159,12 @@ describe("reachOutcome", () => {
     }
   });
 
+  it.each(["a", "b", "c", "d", "e", "f"])("keeps the set with the referral when each referral also declines, with the seed %s", async (seed) => {
+    const result = await reach([schemeRule(1, [answerIs("ListedYN", "Yes")], [REFER]), schemeRule(2, [answerIs("ListedYN", "Yes")], [DECLINE])], { kind: "refer" }, {}, {}, seed);
+    expect(result.state).toBe("not reached");
+    expect(firedIds(result)).toEqual([1, 2]);
+  });
+
   it("names both rules when the wanted rule and a decline need the same answer", async () => {
     const rules = [schemeRule(1, [answerIs("ListedYN", "Yes")], [REFER]), schemeRule(2, [answerIs("ListedYN", "Yes")], [DECLINE])];
     const result = await reach(rules, { kind: "refer" });
