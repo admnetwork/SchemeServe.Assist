@@ -80,7 +80,8 @@ export type OutcomeResult = {
   steered: string[];
 };
 
-type Judged = { state: OutcomeState; blockers: Blocker[]; goals: Goal[][] };
+// open counts the rules that must not fire: those that fire, and those that are not evaluated.
+type Judged = { state: OutcomeState; blockers: Blocker[]; goals: Goal[][]; open?: { fired: number; notEvaluated: number } };
 type Try = { scenario: Scenario; steering: Steering; answers: GeneratedAnswers; test: RuleTestResult; judged: Judged };
 
 const MAX_BLOCKED_RULES = 3;
@@ -138,7 +139,7 @@ function judge(setup: OutcomeSetup, test: RuleTestResult): Judged {
   const isWanted = outcome.kind === "clean" || fired.some(({ rule }) => has(rule, [outcome.kind]));
   if (isWanted && avoid.length === 0 && (!isAsked || outcome.kind === "decline")) return { state: "reached", blockers: [], goals: [] };
   if (isAsked) return { state: "question", blockers: [], goals: [] };
-  if (isWanted) return { state: firedBad.length === 0 ? "not sure" : "not reached", blockers: badBlockers, goals: [avoid.map(mustNot)] };
+  if (isWanted) return { state: firedBad.length === 0 ? "not sure" : "not reached", blockers: badBlockers, goals: [avoid.map(mustNot)], open: { fired: firedBad.length, notEvaluated: openBad.length } };
 
   const able = test.trace.filter(({ rule }) => has(rule, [outcome.kind]) && !has(rule, bad)).sort((a, b) => openCount(a) - openCount(b));
   if (able.length === 0) return { state: "not reached", blockers: [{ kind: "no rule" }], goals: [] };
@@ -169,10 +170,18 @@ function withoutOpposed(blockers: readonly Blocker[]): Blocker[] {
   return blockers.filter((item) => item.kind !== "fired" || !named.has(item.ruleId));
 }
 
+const rowless = (name: string): string => name.replace(/_Row#\d+$/, "");
+
 const VERDICT_RANK = { valid: 2, unknown: 1, invalid: 0 } as const;
 const STATE_RANK = { reached: 3, "not sure": 2, "not reached": 1, question: 0, refused: 0 } as const;
 
-const rank = ({ judged, answers }: Try): number => STATE_RANK[judged.state] * 10 + VERDICT_RANK[answers.verdict];
+// The state comes first, then the verdict, and then the set with the fewest rules that stand in the way.
+const isAbove = (a: Try, b: Try): boolean => {
+  const marks = ({ judged, answers }: Try) => [STATE_RANK[judged.state], VERDICT_RANK[answers.verdict], -(judged.open?.fired ?? 0), -(judged.open?.notEvaluated ?? 0)];
+  const other = marks(b);
+  const difference = marks(a).map((mark, index) => mark - other[index]!).find((item) => item !== 0);
+  return difference !== undefined && difference > 0;
+};
 
 export async function reachOutcome(setup: OutcomeSetup, control: OutcomeControl, limits: Partial<OutcomeLimits> = {}): Promise<OutcomeResult> {
   const { set, rules, scenario, lookups, status, insurerId, insurerName, agentAnswers } = setup;
@@ -233,7 +242,7 @@ export async function reachOutcome(setup: OutcomeSetup, control: OutcomeControl,
   // So the best set is never worse than the first one, and a set that is worse never counts as reached.
   const isAcceptable = (item: Try): boolean => VERDICT_RANK[item.answers.verdict] >= VERDICT_RANK[first.answers.verdict];
   const isDone = (item: Try): boolean => item.judged.state === "reached" && isAcceptable(item);
-  const isBetter = (item: Try): boolean => isAcceptable(item) && rank(item) > rank(best);
+  const isBetter = (item: Try): boolean => isAcceptable(item) && isAbove(item, best);
   const ends = (item: Try): OutcomeStop | null =>
     item.judged.state === "refused" ? "refused" : item.judged.state === "question" ? "question" : isDone(item) ? "reached" : item.judged.goals.length === 0 && item.judged.state !== "reached" ? "no rule" : null;
   let worked = control.now();
@@ -246,6 +255,8 @@ export async function reachOutcome(setup: OutcomeSetup, control: OutcomeControl,
   const end = ends(first);
   if (end !== null) return finish(end);
 
+  // How often a question of the search stayed out of play, and the try that counted last. Two rows of one try count once.
+  const outOfPlay = new Map<string, { count: number; tries: number }>();
   let base = first;
   for (let round = 0, fruitless = 0; ; round += 1) {
     if (round > 0) {
@@ -279,16 +290,26 @@ export async function reachOutcome(setup: OutcomeSetup, control: OutcomeControl,
               }),
         );
         if (ended !== null) return finish(ended);
-        if (!plan.ok) {
-          const key = JSON.stringify(plan.stuck);
-          stuck.set(key, { at: plan.stuck, count: (stuck.get(key)?.count ?? 0) + 1 });
-          break;
+        for (const at of plan.ok ? plan.stuck : [plan.stuck]) {
+          const key = JSON.stringify(at);
+          stuck.set(key, { at, count: (stuck.get(key)?.count ?? 0) + 1 });
         }
+        if (!plan.ok) break;
         steering = joinSteering(steering, plan.steering);
         // The generator says which of the new values the question set refuses, and which questions are not in play.
         for (const { name } of current.answers.fixedIssues.filter(({ problem }) => problem === "not-in-play")) {
-          const opened = steer.open(name, current.answers.answers, seed);
+          const own = rowless(name);
+          // A set with a value for a question out of play is not valid. A rule that must fire needs that question. A rule that
+          // must stop can use another one, so after two tries the search leaves the question alone.
+          const isSpare = target === undefined && steering.fixed.has(name);
+          const count = (outOfPlay.get(own)?.count ?? 0) + (isSpare && outOfPlay.get(own)?.tries !== tries ? 1 : 0);
+          if (isSpare) outOfPlay.set(own, { count, tries });
+          const opened = count > 1 ? null : steer.open(name, current.answers.answers, seed);
           if (opened !== null) steering = joinSteering(steering, opened);
+          else if (isSpare) {
+            steer.close(own);
+            steering = { ...steering, fixed: new Map([...steering.fixed].filter(([item]) => rowless(item) !== own)) };
+          }
         }
         const key = JSON.stringify([[...steering.fixed], [...steering.rows]]);
         if (seen.has(key)) break;
@@ -296,7 +317,8 @@ export async function reachOutcome(setup: OutcomeSetup, control: OutcomeControl,
         current = attempt(base.scenario.seed, steering);
         if (current.judged.state === "question" || current.judged.state === "refused") break;
         const refused = learn(steer, steering, current.answers);
-        isPlanned ||= refused.size === 0;
+        // A plan that leaves a rule out is of use only when it gives a better set.
+        isPlanned ||= isBetter(current) || (refused.size === 0 && plan.stuck.length === 0);
         if (isBetter(current)) best = current;
         noteOpposed(now, current);
         if (isDone(current)) return finish("reached");
@@ -315,13 +337,13 @@ function learn(steer: Steer, steering: Steering, answers: GeneratedAnswers): Set
   for (const { name, problem } of answers.fixedIssues) {
     const own = names.get(upper(name));
     if (own === undefined || problem === "not-in-play") continue;
-    steer.ban(own.replace(/_Row#\d+$/, ""), steering.fixed.get(own)!);
+    steer.ban(rowless(own), steering.fixed.get(own)!);
     refused.add(upper(own));
   }
   for (const { name, reason, required } of answers.unfilled) {
     const own = names.get(upper(name));
     if (required && own !== undefined && steering.fixed.get(own) === "") {
-      steer.ban(own.replace(/_Row#\d+$/, ""), "");
+      steer.ban(rowless(own), "");
       refused.add(upper(own));
     }
     const count = steering.rows.get(name);

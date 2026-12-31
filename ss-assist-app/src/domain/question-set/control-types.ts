@@ -112,6 +112,10 @@ export const COMPOSITE_SUFFIXES: Readonly<Partial<Record<ControlType, readonly s
   "Standard.ContactName": ["Title", "Firstname", "Surname"],
 };
 
+// The composite types whose own name holds the text that the request gives. Core stores that text beside the parts
+// (SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:495-541), and a rule can read it. Without it the answer is empty.
+export const TEXT_COMPOSITES: readonly ControlType[] = ["Client.ContactName", "Standard.ContactName", "Address", "AddressNoPostCode", "Client.Address", "Client.AddressNoPostCode"];
+
 // The column types that Core permits in each multi-row type, in Core's order: PermittedTableChildren (QCT:465-483) and
 // PermittedMultiPageChildren (QCT:486-515). Core's save and its checks do not read these lists. Assist refuses a
 // column type change to a type outside the list of the parent type (slice 2a Task 3, review R1). Each type in the

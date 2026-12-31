@@ -4,7 +4,7 @@ import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "../ingest/i
 import { controlOf, rowParts } from "../ingest/manual-rows";
 import { upper } from "../ingest/rule-match";
 import { isPlaceholder, quoteScope, setBehaviour, type QuestionBehaviour, type QuoteScope, type ScopedQuestion } from "../ingest/set-behaviour";
-import { compositeSuffixes, DATE_QUESTION_TYPES, isMultiRow, parseControlType } from "../question-set/control-types";
+import { compositeSuffixes, DATE_QUESTION_TYPES, isMultiRow, parseControlType, TEXT_COMPOSITES } from "../question-set/control-types";
 import type { Question, QuestionSet } from "../question-set/types";
 import { choiceOptionsOf, quoteAnswers, ratingFigureNames, rowName, type QuoteAnswer } from "../quote/quote-answers";
 import { coreFaults, type CoreFault } from "./core-check";
@@ -236,6 +236,8 @@ class Generator {
     let options = control.kind === "options" ? control.options : null;
     if ((type === "DropDown" || type === "Radio") && options === null) options = [];
     if (part.part !== null) options = part.part === "Title" && options !== null && options.length > 0 ? options.filter((option) => !isPlaceholder(option)) : null;
+    // The options of a contact name are its titles.
+    else if (type !== null && TEXT_COMPOSITES.includes(type)) options = null;
     const isClient = question.controlType?.startsWith("Client.") ?? false;
     const main = isClient || (question.row === null && type !== "Standard.ContactName" && type !== "Address" && type !== "AddressNoPostCode");
     return {
@@ -272,6 +274,8 @@ class Generator {
       const name = `${question.formName}_${suffix}${question.row ?? ""}`;
       if (!listed.has(name)) names.push({ name, part: suffix, required: false, extra: true });
     }
+    // A rule can read the own name of a composite question. It goes out only when the caller gives its text.
+    if (!isColumn && type !== null && TEXT_COMPOSITES.includes(type) && this.fixed.has(upper(question.name))) names.push({ name: question.name, part: null, required: false, extra: true });
     const parts = names.flatMap((item): Part[] => {
       const request = this.request(question, item);
       const fixed = this.fixed.get(upper(item.name));
@@ -413,8 +417,10 @@ function refusedAnswers(set: QuestionSet, scenario: Scenario, generator: Generat
     const own = questions.filter((question) => question.pageId === (page.questionPageId ?? ""));
     return Array.from({ length: Math.ceil(own.length / CHECK_SIZE) }, (_, index) => ({ page, own: own.slice(index * CHECK_SIZE, (index + 1) * CHECK_SIZE) }));
   });
+  // checkMapping needs a part for a composite question. The own text of one has no form to check.
+  const isOwnText = ({ questionName, question }: QuoteAnswer & { question: InPlayQuestion }) => questionName === question.name && compositeSuffixes(question.controlType).length > 0;
   return groups.flatMap(({ page, own }) => {
-    const sent = own.flatMap((question) => partValues(generator.partsOf(question)).map((answer) => ({ ...answer, question }))).filter((answer) => answer.value.trim() !== "");
+    const sent = own.flatMap((question) => partValues(generator.partsOf(question)).map((answer) => ({ ...answer, question }))).filter((answer) => answer.value.trim() !== "" && !isOwnText(answer));
     if (sent.length === 0) return [];
     const facts = sent.map(({ questionName, value }, index): Fact => ({ id: `f${index}`, topic: "Synthetic", label: questionName, value, source: "submission", quote: value }));
     const dispositions = sent.map(({ question, questionName, value }, index): Disposition => ({ factId: `f${index}`, state: "mapped", destination: generator.destination(question, questionName), value }));
