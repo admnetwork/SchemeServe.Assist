@@ -343,7 +343,11 @@ describe("the status picker", () => {
     const api = server({ state: { referred: true } });
     await caseOnScheme(api);
     await pick("On Cover");
-    expect(part("Action").getByText("This case is referred. Core lets an Administrator set it On Cover anyway.")).toBeTruthy();
+    const notes = within(part("Change").getByRole("region", { name: "Notes on this change" }));
+    expect(notes.getByText("This case is referred. Core lets an Administrator set it On Cover anyway.")).toBeTruthy();
+    expect(notes.getAllByText("Fact from the platform").length).toBeGreaterThan(0);
+    expect(part("Action").queryByText("This case is referred. Core lets an Administrator set it On Cover anyway.")).toBeNull();
+    expect(part("Action").getByText(/notes? (is|are) beside Confirm\.$/)).toBeTruthy();
     expect(confirmButton().disabled).toBe(false);
   });
 
@@ -869,7 +873,13 @@ function blockLine(block: ReturnType<typeof within>, name: string) {
 }
 
 function ruleTestOpenShows() {
-  return part("Action").queryByText("Some consequences may run. Assist cannot say.") !== null;
+  return ruleNote() !== undefined;
+}
+
+// The text of the note that names the rules that Assist did not decide.
+function ruleNote(): string | undefined {
+  const row = proposalPanel().queryByRole("region", { name: "Notes on this change" })?.querySelector('[data-check-id="rule-test-open"].check-row--note');
+  return row?.querySelector(".check-row__findings")?.textContent ?? undefined;
 }
 
 describe("the consequences block", () => {
@@ -882,7 +892,7 @@ describe("the consequences block", () => {
     expect(block.getByRole("heading").textContent).toBe("Consequences: what the rules would give when the status change to User Saved is written");
     // The run stops at rule 401. The question has no answer, so the warning shows.
     const card = within(block.getByRole("group", { name: "Assist asks, question 1" }));
-    expect(ruleTestOpenShows()).toBe(true);
+    expect(ruleNote()).toBe("Rule 401 waits for your answer. Assist cannot say the consequences before it.");
     fireEvent.change(card.getByLabelText("Value of Agent.Group"), { target: { value: "A" } });
     fireEvent.click(card.getByRole("button", { name: "Use this answer" }));
 
@@ -893,7 +903,10 @@ describe("the consequences block", () => {
     expect(blockLine(block, "Document, from rule 402, at User Saved").getByText("Synthetic schedule")).toBeTruthy();
     // Rule 404 may refer the case, so the document and the email may not send.
     expect(blockLine(block, "Document, from rule 402, at User Saved").getByText("May not send")).toBeTruthy();
-    expect(blockLine(block, "Document, from rule 402, at User Saved").getByText(/Rule 404 may refer the case, and Assist did not decide it\./)).toBeTruthy();
+    // The document and the email have the same reason, so it shows one time and names both rules.
+    expect(block.getAllByText(/Rule 404 may refer the case, and Assist did not decide it\./).map((item) => item.textContent)).toEqual([expect.stringMatching(/^Rules 402 and 403: /)]);
+    // The raw action type is for Debug only.
+    expect(block.queryByText("Generate Document")).toBeNull();
     expect(blockLine(block, "Email, from rule 403, at User Saved").getByText("Synthetic quote email")).toBeTruthy();
     const mayRun = blockLine(block, "Referral, from rule 404, at User Saved");
     expect(mayRun.getByText("May run")).toBeTruthy();
@@ -902,7 +915,7 @@ describe("the consequences block", () => {
     expect(block.queryByRole("listitem", { name: /from rule 405/ })).toBeNull();
     expect(block.queryByRole("listitem", { name: /from rule 406/ })).toBeNull();
     // Rule 404 may run, so the warning still shows. A warning never blocks Confirm.
-    expect(ruleTestOpenShows()).toBe(true);
+    expect(ruleNote()).toBe("Assist cannot say if rule 404 fires. The consequences may run.");
     expect(confirmButton().disabled).toBe(false);
   });
 
@@ -928,10 +941,10 @@ describe("the consequences block", () => {
     for (const name of ["Document, from rule 402, at User Saved", "Email, from rule 403, at User Saved"]) {
       const row = blockLine(block, name);
       expect(row.getByText("May not send")).toBeTruthy();
-      expect(row.getByText(/^The record is referred\. .*may not send/)).toBeTruthy();
       expect(row.queryByText("Would run")).toBeNull();
       expect(row.queryByText(/SchemeServe sends no/)).toBeNull();
     }
+    expect(block.getAllByText(/The record is referred\. .*may not send/).map((item) => item.textContent)).toEqual([expect.stringMatching(/^Rules 402 and 403: The record is referred\./)]);
     expect(blockLine(block, "Email, from rule 407, at User Saved").getByText("Would run")).toBeTruthy();
   });
 
@@ -944,7 +957,7 @@ describe("the consequences block", () => {
     await pick("Declined");
     const block = await consequences();
     expect(blockLine(block, "Document, from rule 402, at Declined").getByText("May not send")).toBeTruthy();
-    expect(blockLine(block, "Document, from rule 402, at Declined").getByText(/^The target status is Declined, so the record is declined\./)).toBeTruthy();
+    expect(block.getByText(/^Rules 402 and 403: The target status is Declined, so the record is declined\./)).toBeTruthy();
   });
 
   it("moves focus to the answered question after an answer, and to the reopened input after Change answer", async () => {
@@ -1073,7 +1086,7 @@ describe("the consequences block", () => {
     expect(blockLine(block, "Referral, from rule 410, on save questions").getByText("on save questions")).toBeTruthy();
     expect(blockLine(block, "Email, from rule 411, on save questions").getByText("on save questions")).toBeTruthy();
     expect(blockLine(block, "Document, from rule 402, at User Saved").getByText("May not send")).toBeTruthy();
-    expect(blockLine(block, "Document, from rule 402, at User Saved").getByText(/Rule 410 of this test refers the case\./)).toBeTruthy();
+    expect(block.getByText(/Rule 410 of this test refers the case\./)).toBeTruthy();
     expect(block.queryByRole("listitem", { name: /from rule 405/ })).toBeNull();
     expect(block.getByText("Assist's reading of the rules, not a platform run.")).toBeTruthy();
     expect(stepRow().textContent).toBe(stepText);

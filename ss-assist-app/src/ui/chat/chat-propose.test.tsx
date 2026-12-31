@@ -786,8 +786,7 @@ describe("a status change from the chat", () => {
     expect(words.textContent).toBe("Lapse this case.");
     expect(inOrder(words, confirm())).toBe(true);
     expect(await panel().findByRole("region", { name: "Consequences" })).toBeTruthy();
-    const checks = panel().getByRole("region", { name: "Action" }).textContent;
-    expect(checks).toContain("This status ends the case. Assist cannot undo it.");
+    expect(panel().getByRole("region", { name: "Notes on this change" }).textContent).toContain("This status ends the case. Assist cannot undo it.");
     expect(resultOf(api, "c1")).not.toContain("Quotation");
     expect(confirm().disabled).toBe(false);
     expect(writes(api)).toEqual([]);

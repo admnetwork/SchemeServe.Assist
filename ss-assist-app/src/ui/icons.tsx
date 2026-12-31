@@ -149,6 +149,15 @@ export function FactIcon({ name }: { name: FactIconName }) {
   );
 }
 
+// An envelope: an email of the platform. Artboard C04.
+export function MailIcon() {
+  return (
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" className="icon">
+      <path d="M4 6h16v12H4zM4 7l8 6 8-6" />
+    </svg>
+  );
+}
+
 // Two sheets: copy. After a copy, a tick.
 export function CopyIcon({ done, size = 13 }: { done: boolean; size?: number }) {
   return (

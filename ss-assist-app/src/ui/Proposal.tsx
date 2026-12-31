@@ -34,6 +34,7 @@ import {
 } from "./SchemeEditParts";
 import type { ConfirmProgress } from "../jobs/useConfirm";
 import type { SignOff } from "../jobs/run-result";
+import { STATUS_NOTES_TEXT } from "../jobs/case/status-notes";
 import type { CaseLoad } from "../jobs/case/case-view";
 import { WorkingLine } from "./parts/WorkingLine";
 import type { FromChat } from "./useLoop";
@@ -93,6 +94,8 @@ type ProposalViewProps = {
   needed?: ReactNode;
   // The consequences block of a status change, after the step in part 3. Plan Task 11 supplies it.
   consequences?: ReactNode;
+  // The checks to read of a status change, beside Confirm (artboard C04). Action then has the checks that passed only.
+  changeNotes?: { count: number; view: ReactNode };
   // Present when the chat made the proposal (slice 13 Task 16). Its words show directly above Confirm.
   fromChat?: FromChat;
   // A view of the result after the step results, such as the status before and after of a status change.
@@ -474,6 +477,7 @@ export function ProposalView({
   confirmText,
   needed,
   consequences,
+  changeNotes,
   fromChat,
   resultDetail,
   onSelect,
@@ -565,7 +569,8 @@ export function ProposalView({
 
       <Part n={2} title="Action" subtitle="how the change was produced">
         <MethodBadge method={proposal.action.method} detail={checks ? checkSummary(checks) : undefined} />
-        {checks && <CheckList results={checks} notes={proposal.action.checkNotes} />}
+        {checks && <CheckList results={changeNotes ? checks.filter(({ state }) => state === "passed") : checks} notes={proposal.action.checkNotes} />}
+        {changeNotes !== undefined && changeNotes.count > 0 && <p className="proposal-part__text">{STATUS_NOTES_TEXT.inChange(changeNotes.count)}</p>}
         {coverage && <CoverageSection coverage={coverage} />}
         {plain?.modelReason !== undefined && <AssistSays text={plain.modelReason} />}
         {evidence.length > 0 && (
@@ -587,6 +592,7 @@ export function ProposalView({
         {readOnly ? (
           <>
             <LiveChange />
+            {changeNotes?.view}
             {fromChat && <ChatOrigin fromChat={fromChat} />}
           </>
         ) : (
@@ -629,6 +635,7 @@ export function ProposalView({
               </ol>
             )}
             {consequences}
+            {changeNotes?.view}
             {fromChat && <ChatOrigin fromChat={fromChat} />}
             <ConfirmBox
               count={included}

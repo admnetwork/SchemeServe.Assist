@@ -1,7 +1,10 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { ConsequenceKind, ConsequenceLine } from "../../domain/rule-test/consequences";
 import { QuestionCard } from "../parts/QuestionCard";
+import { useDebug } from "../debug";
+import { CaseSourceIcon, JobIcon, MailIcon, StageIcon, WarningIcon } from "../icons";
 import { ReadingLabel } from "../rules/ReadingLabel";
+import { consequenceWords, rulesText, shareReasons } from "../../jobs/case/consequence-words";
 import { numberedQuestions } from "../../jobs/case/consequence-questions";
 import type { ConsequencesView } from "../../jobs/case/useConsequences";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -30,6 +33,15 @@ const KIND_LABEL: Readonly<Record<ConsequenceKind, string>> = {
   email: "Email",
 };
 
+const KIND_ICON: Readonly<Record<ConsequenceKind, ReactNode>> = {
+  referral: <WarningIcon />,
+  decline: <StageIcon state="stopped" />,
+  "endorsement-add": <JobIcon name="shield" />,
+  "endorsement-remove": <JobIcon name="shield" />,
+  document: <CaseSourceIcon name="record" />,
+  email: <MailIcon />,
+};
+
 const STATE_LABEL = { "would run": "Would run", "may run": "May run", "may not send": "May not send" } as const;
 
 // The groups of the summary line, with the words of C04: a group with no line says "none read".
@@ -46,27 +58,36 @@ function summaryLine(lines: readonly ConsequenceLine[]): string | null {
   return empty.length === 0 ? null : empty.map((group) => `${group.label}: ${group.none}.`).join(" ");
 }
 
-function Line({ line }: { line: ConsequenceLine }) {
+// One consequence in plain words. reasons holds the reasons that no other line has. Debug adds the raw type and parameters.
+function Line({ line, templates, reasons }: { line: ConsequenceLine; templates: ReadonlyMap<number, string>; reasons: readonly string[] }) {
+  const { debug } = useDebug();
   const label = KIND_LABEL[line.kind];
+  const { name, detail } = consequenceWords(line, templates);
   return (
     <li className="consequence" aria-label={`${label}, from rule ${line.ruleId}, ${line.mark}`}>
+      <span className="consequence__icon">{KIND_ICON[line.kind]}</span>
       <div className="consequence__body">
         <div className="consequence__head">
           <span className="consequence__kind">{label}</span>
-          <code className="rule-type">{line.actionType}</code>
-          {line.parameters.map(({ name, value }, index) => (
-            <span key={index} className="consequence__parameter">
-              <span className="consequence__muted">{name}</span> <code>{value}</code>
-            </span>
-          ))}
+          <span>{name}</span>
+          {detail !== undefined && <span className="consequence__muted">{detail}</span>}
           <span className="consequence__muted">from rule</span>
           <code>{line.ruleId}</code>
           <span className="consequence__group">{line.mark}</span>
         </div>
-        {line.reason !== undefined && <p className="consequence__reason">{line.reason}</p>}
-        {line.notes.map((note, index) => (
+        {debug && (
+          <div className="consequence__head">
+            <code className="rule-type">{line.actionType}</code>
+            {line.parameters.map(({ name, value }, index) => (
+              <span key={index} className="consequence__parameter">
+                <span className="consequence__muted">{name}</span> <code>{value}</code>
+              </span>
+            ))}
+          </div>
+        )}
+        {reasons.map((text, index) => (
           <p key={index} className="consequence__reason">
-            {note}
+            {text}
           </p>
         ))}
       </div>
@@ -182,6 +203,7 @@ function ReadyBlock({
   const { lines, questions, refused } = view.consequences;
   const { number, answered } = numberedQuestions(view);
   const summary = summaryLine(lines);
+  const { shared, own } = shareReasons(lines);
   // Where focus goes after the next render: the answered question, or the input of a reopened question.
   const [focus, setFocus] = useState<{ kind: "answered" | "question"; field: string } | null>(null);
   const answeredRefs = useRef(new Map<string, HTMLDivElement>());
@@ -250,12 +272,17 @@ function ReadyBlock({
           {lines.length > 0 ? (
             <ul className="consequences__lines" aria-label="Consequences of the status change">
               {lines.map((line) => (
-                <Line key={`${line.ruleId}-${line.actionId}`} line={line} />
+                <Line key={`${line.ruleId}-${line.actionId}`} line={line} templates={view.templates} reasons={own(line)} />
               ))}
             </ul>
           ) : (
             <p className="consequences__note">{CONSEQUENCES_UI_TEXT.noLines}</p>
           )}
+          {shared.map(({ text, ruleIds }) => (
+            <p key={text} className="consequences__note">
+              {rulesText(ruleIds)}: {text}
+            </p>
+          ))}
           {summary !== null && lines.length > 0 && <p className="consequences__summary">{summary}</p>}
         </>
       )}

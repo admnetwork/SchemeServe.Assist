@@ -39,6 +39,8 @@ import { useFind } from "../jobs/find/useFind";
 import { FIND_WORDS } from "../jobs/find/words";
 import { CaseColumn, CaseContext } from "./case/CaseContext";
 import { caseLoad } from "../jobs/case/case-view";
+import { statusNotes } from "../jobs/case/status-notes";
+import { StatusNotes } from "./case/StatusNotes";
 import { caseSchemeSet, useCaseQuestions } from "../jobs/case/useCaseQuestions";
 import { FindCase, FindContext } from "./case/FindCase";
 import { findContextCounts, type FindTab } from "../jobs/case/find-view";
@@ -1843,6 +1845,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     // A later pick, or a new read of the case, blocks Confirm with its reason.
     const blockReason = statusChange.blockReason(proposalId);
     const statusDetail = statusChange.details.get(proposalId);
+    const changeNotes = statusNotes(shownProposal.action.checks ?? [], consequencesView);
     // Only the Confirm button runs the step. The step function is made when the person presses it.
     const onConfirm = () => {
       if (statusChange.blockReason(proposalId)) return;
@@ -1865,6 +1868,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         sourceCount={caseLoad(cases.state, caseQuestions)}
         signOff={confirmer.signOffs.get(proposalId)}
         landed={statusDetail?.result.kind === "held" ? statusDetail.result.landed : undefined}
+        changeNotes={{ count: changeNotes.length, view: <StatusNotes notes={changeNotes} /> }}
         resultDetail={statusDetail ? <StatusResult detail={statusDetail} /> : undefined}
         consequences={
           consequencesView ? (
