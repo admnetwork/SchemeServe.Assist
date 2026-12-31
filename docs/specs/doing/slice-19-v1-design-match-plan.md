@@ -154,7 +154,7 @@ Match the proposal, the progress, and the result to `E12` to `E16`.
 
 - [ ] The pictures of `E12` to `E16` and `E19b` agree with the marked list.
 - [x] The run shows each step and what is complete.
-- [ ] Nic imports one bundle on dev.
+- [x] Nic imports one bundle on dev.
 
 **State, 2026-12-30:** on `main` since 2026-12-31, with tests. The proposal has the parts Action, Change, and Result. One box names what blocks the import, with the choices of each item. The state, the count, and the percentage of a run come from the results of the steps (`src/jobs/import/run-progress.ts`). The result keeps the step names of its own run when a later batch gives another proposal. P20 stays open, because it changes a write path. The first box stays open until Nic looks at the pictures.
 
