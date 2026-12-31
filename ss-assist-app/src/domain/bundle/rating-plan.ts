@@ -4,7 +4,7 @@ import { answerTextOf, ratingCsv } from "./rating-csv";
 import { emptyItemWarning, isPostRefused, mappedRating, unmappedRiskGroupWarnings } from "./rating-import";
 import { RATING_STRIP_TEXT, stripChanges, stripForPost, type RatingStrip, type RatingStripView } from "./rating-strip";
 import type { Resolve } from "./remap";
-import type { TargetRating, TargetScheme } from "./target-scheme";
+import type { TargetRating, TargetRatingsRead, TargetScheme } from "./target-scheme";
 import type { BundleRecord, IdKind, ManifestRating, SourceId } from "./types";
 
 // The ratings of the import plan, slice 12 Task 5. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 5. Spec:
@@ -105,6 +105,9 @@ export type PlannedRating = {
   target: TargetGroupRatings;
   // Slice 12 Task 10: the First Premium post rule.
   post: RatingPost;
+  // The live rating that an earlier run posted for this rating, from the import map. The run does not post it again, so no
+  // route applies to it.
+  posted?: number;
   // Slice 12 Task 10d: true when the person keeps the historic tables, so their strip is off.
   kept?: true;
 };
@@ -129,6 +132,12 @@ export type RatingPlanInput = {
   namesSet?: string;
   // Slice 12 Task 6: the live ratings of the target scheme, or the reason that the plan does not know them.
   targetRatings: { live: readonly TargetRating[] } | { unread: string };
+  // The id of the new rating that an earlier run posted for a source rating, from the import map.
+  postedId?: (sourceId: SourceId) => number | undefined;
+  // The source rating that this import posted as a live rating, from the import map.
+  postedFor?: (ratingId: number) => SourceId | undefined;
+  // True when the import continues in the scheme that an earlier run created (ratingTargets).
+  isContinued?: boolean;
   questionNames: QuestionTargets;
   // Slice 12 Task 10: true for a rating of the bundle that the person left out. The post rule counts the First Premium
   // ratings of a group in each batch of the bundle, from the manifest, apart from these.
@@ -173,6 +182,7 @@ export const RATING_POST_RULE_TEXT = {
   unread: "Assist did not read the live ratings of this group, so it does not post the rating.",
   newestOther: (id: number, recordType: string) =>
     `The newest live rating of this group is rating ${id} (${recordType}). A post would delete it, so Assist does not post this rating.`,
+  notOfImport: (id: number) => `Rating ${id} is on the scheme already, and the import map does not name it. Assist does not replace it.`,
 } as const;
 
 // Slice 12 Task 10b: the one route of a rating.
@@ -229,6 +239,8 @@ export function isFirstPremium(recordType: string): boolean {
 //   ratings of the batches that the person did not load too.
 // - its target group is new, or Assist read the group and it has no live rating, or its newest live rating is a First
 //   Premium rating. An unread group never gets a post.
+// - in a continued import, the import map names each live rating of the group. The person most likely uploaded any other
+//   rating from the rating files of the earlier run, and that file can hold tables that a post strips.
 // The step reads the live ratings of the group again before each post (rating-post-step.ts).
 function firstPremiumPost(rating: Omit<PlannedRating, "post">, planned: readonly Omit<PlannedRating, "post">[], input: RatingPlanInput): RatingPost {
   if (!isFirstPremium(rating.recordType)) return { post: false, reason: RATING_POST_RULE_TEXT.recordType(rating.recordType) };
@@ -260,6 +272,8 @@ function firstPremiumPost(rating: Omit<PlannedRating, "post">, planned: readonly
   if (count !== 1) return { post: false, reason: RATING_POST_RULE_TEXT.twoInGroup(count) };
   const { target } = rating;
   if (target.state === "unread") return { post: false, reason: RATING_POST_RULE_TEXT.unread };
+  const other = target.state === "read" && input.isContinued ? target.live.find(({ id }) => input.postedFor?.(id) === undefined) : undefined;
+  if (other) return { post: false, reason: RATING_POST_RULE_TEXT.notOfImport(other.id) };
   if (target.state === "read" && target.replaces && !isFirstPremium(target.replaces.recordType)) {
     return { post: false, reason: RATING_POST_RULE_TEXT.newestOther(target.replaces.id, target.replaces.recordType) };
   }
@@ -292,23 +306,28 @@ export function rateNames(riskGroupIds: readonly number[]): string[] {
 //   last saved set (spec, Core fact 7), so the names are the names that the post accepts in the saved set, the charge
 //   and modifier names included (ratingNamesOf in target-scheme.ts). With no saved set, the plan knows no name. The
 //   live ratings come from the read of the scheme.
-// - later: the insurers of the scheme that an earlier run created, when the plan read them. The plan does not know the
-//   names of that set. Assist does not read the live ratings of that scheme, and the person can upload a rating file
-//   after a run. So they are unread.
+// - later: the insurers and the live ratings of the scheme that an earlier run created, when Assist read them. The person
+//   can upload a rating file after a run, so without a good read the live ratings are unread. The plan does not know the
+//   names of that set.
 // - insurers: a new scheme, with the target ids of its insurers. The scheme does not exist before the run, so it has no
-//   live rating.
+//   live rating. `inScheme` is set when the import map holds the scheme already but no batch of it is done. The live
+//   ratings then come from a read too.
 export function ratingTargets(
-  mode: { existing: TargetScheme | undefined } | { later: readonly number[] | undefined } | { insurers: ReadonlySet<number> },
-): Pick<RatingPlanInput, "targetInsurers" | "targetNames" | "targetRatings"> {
+  mode:
+    | { existing: TargetScheme | undefined }
+    | { later: readonly number[] | undefined; ratings?: TargetRatingsRead | undefined }
+    | { insurers: ReadonlySet<number>; inScheme?: { ratings: TargetRatingsRead | undefined } | undefined },
+): Pick<RatingPlanInput, "targetInsurers" | "targetNames" | "targetRatings" | "isContinued"> {
   const notRead = { unread: RATING_PLAN_TEXT.ratingsNotRead };
-  if ("insurers" in mode) return { targetInsurers: mode.insurers, targetRatings: { live: [] } };
-  if ("later" in mode) return mode.later ? { targetInsurers: new Set(mode.later), targetRatings: notRead } : { targetRatings: notRead };
+  const ratingsOf = (read: TargetRatingsRead | undefined) => (!read ? notRead : read.ok ? { live: read.list } : { unread: read.reason });
+  if ("insurers" in mode) return { targetInsurers: mode.insurers, ...(mode.inScheme ? { targetRatings: ratingsOf(mode.inScheme.ratings), isContinued: true } : { targetRatings: { live: [] } }) };
+  if ("later" in mode) return { ...(mode.later ? { targetInsurers: new Set(mode.later) } : {}), targetRatings: ratingsOf(mode.ratings), isContinued: true };
   const scheme = mode.existing;
   if (!scheme) return { targetRatings: notRead };
   return {
     targetInsurers: new Set(scheme.insurers),
     targetNames: scheme.ratingNames ?? [],
-    targetRatings: scheme.ratings.ok ? { live: scheme.ratings.list } : { unread: scheme.ratings.reason },
+    targetRatings: ratingsOf(scheme.ratings),
   };
 }
 
@@ -460,6 +479,9 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
     const entry = input.entries.find((item) => item.sourceId === record.unit.sourceId);
     const size = sizeOf(record, entry);
     const { mapping, kept } = mappingOf(record, insurer.target, isFirstPremium(size.recordType), key);
+    const target = targetOf(scheme.target, insurer.target, riskGroup.target);
+    const mapId = input.postedId?.(record.unit.sourceId);
+    const isPosted = mapId !== undefined && target.state === "read" && target.live.some(({ id }) => id === mapId);
     return {
       key,
       label,
@@ -470,7 +492,8 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
       group: JSON.stringify([scheme.part, insurer.part, riskGroup.part]),
       groupSize: 0,
       mapping,
-      target: targetOf(scheme.target, insurer.target, riskGroup.target),
+      target,
+      ...(isPosted ? { posted: mapId } : {}),
       ...(kept ? { kept } : {}),
     };
   });

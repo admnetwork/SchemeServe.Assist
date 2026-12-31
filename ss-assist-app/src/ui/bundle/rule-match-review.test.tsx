@@ -61,7 +61,7 @@ const runner = (map: ImportMap) => ({
 const MAP = addEntry(emptyImportMap(PLAN_MANIFEST.bundleId, "dev"), existingTargetEntry(PLAN_MANIFEST, { schemeId: TARGET_SCHEME_ID, name: "Synth Home Dev" }));
 const READ: TargetRead = { status: "ready", schemeId: TARGET_SCHEME_ID, target: SCHEME };
 
-const panel = (ruleReads: TargetRuleReads | undefined, readRules: (schemeId: number, ids: readonly number[], again?: boolean) => Promise<void>) => (
+const panel = (ruleReads: TargetRuleReads | undefined, readRules: (schemeId: number, ids: readonly number[], again?: boolean) => Promise<void>, onBuilt = () => {}) => (
   <ImportPanel
     environment="dev"
     readOnly={false}
@@ -73,6 +73,7 @@ const panel = (ruleReads: TargetRuleReads | undefined, readRules: (schemeId: num
     onMap={() => {}}
     onChoose={() => {}}
     accountId={4471}
+    onBuilt={onBuilt}
     runner={runner(MAP) as never}
     target={{ search: { status: "idle" }, read: READ, find: vi.fn(async () => {}), readScheme: vi.fn(async () => {}), ruleReads, readRules }}
   />
@@ -93,6 +94,17 @@ describe("ImportPanel: the rule match (slice 10 Task 7)", () => {
     expect(row.getByText(RULE_REVIEW_TEXT.equal(90046))).toBeTruthy();
     expect((row.getByRole("combobox", { name: RULE_REVIEW_TEXT.choice("Rule 46") }) as HTMLSelectElement).value).toBe("skip");
     expect(screen.getAllByText(new RegExp(RULE_MATCH_TEXT.equal(90046).replace(/[.()]/g, "\\$&"))).length).toBeGreaterThan(0);
+  });
+
+  it("says the proposal in the conversation only after the reads by id end", () => {
+    const [readRules, onBuilt] = [vi.fn(async () => {}), vi.fn()];
+    const reads = (part: Partial<TargetRuleReads>) => ({ schemeId: TARGET_SCHEME_ID, read: new Map(), reading: [], failed: [], ...part });
+    const { rerender } = render(panel(undefined, readRules, onBuilt));
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    rerender(panel(reads({ reading: [90046] }), readRules, onBuilt));
+    expect(onBuilt).not.toHaveBeenCalled();
+    rerender(panel(reads({ read: new Map([[90046, RULE_46_ON_TARGET]]) }), readRules, onBuilt));
+    expect(onBuilt).toHaveBeenCalledOnce();
   });
 
   it("adds an equal rule again, and sets the priority of an added rule, with the target rules near it", () => {

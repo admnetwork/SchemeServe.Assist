@@ -11,7 +11,7 @@ import { publishWarning } from "../../jobs/import/publish-warning";
 import { resultStep, runPercent, type RunStep, type RunStepState } from "../../jobs/import/run-progress";
 import type { ImportRunView } from "../../jobs/import/useImportChoices";
 import type { LookupFilesState } from "../../jobs/import/useLookupFiles";
-import { createdList, importMapOriginText, importMapText, missingText, NOT_FINISHED_TEXT, NOT_MOVED_TEXT, progressText, PROPOSAL_RESULT_TEXT, readBackText, runStateText } from "../../jobs/import/words";
+import { createdList, importMapOriginText, importMapText, missingText, newMapQuestion, NOT_FINISHED_TEXT, NOT_MOVED_TEXT, progressText, PROPOSAL_RESULT_TEXT, readBackText, runStateText } from "../../jobs/import/words";
 import { liveNote } from "../parts/ConfirmBox";
 import { ViewButton } from "../parts/FileViewer";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -60,7 +60,7 @@ function MissingRow({ item, environment, disabled, onRecreate }: { item: Missing
 // The import map with its download and "Start a new import map". The caller gives the heading. Slice 2a Task 18: the
 // import panel shows it in a section of its own, and the proposal then does not show it again (mapApart).
 // waitingFiles: the rating files that a new import map drops and that the person did not download.
-export function ImportMapPart({ map, saved, running, waitingFiles, onDownload, onForget }: { map: ImportMap; saved: boolean; running: boolean; waitingFiles?: number; onDownload: () => void; onForget?: () => void }) {
+export function ImportMapPart({ map, saved, running, waitingFiles, isProposalOpen, onDownload, onForget }: { map: ImportMap; saved: boolean; running: boolean; waitingFiles?: number; isProposalOpen: boolean; onDownload: () => void; onForget?: () => void }) {
   const [forgetting, setForgetting] = useState(false);
   return (
     <>
@@ -96,7 +96,7 @@ export function ImportMapPart({ map, saved, running, waitingFiles, onDownload, o
             </button>
           ))}
       </div>
-      {forgetting && <p className="compare__note">{PROPOSAL_RESULT_TEXT.forget}{waitingFiles ? PROPOSAL_RESULT_TEXT.forgetFiles(waitingFiles) : ""}</p>}
+      {forgetting && <p className="compare__note">{newMapQuestion(waitingFiles, isProposalOpen)}</p>}
     </>
   );
 }
@@ -397,7 +397,7 @@ export function ImportRunResult({ plan, isSamePlan, run, environment, mapApart }
       {!mapApart && map && map.entries.length > 0 && (
         <>
           <h4 className="export-card__label">Import map</h4>
-          <ImportMapPart map={map} saved={run.saved} running={state.status === "running"} waitingFiles={run.ratingFiles?.isDownloaded ? 0 : run.ratingFiles?.files} onDownload={run.onDownload} {...(run.onForget ? { onForget: run.onForget } : {})} />
+          <ImportMapPart map={map} saved={run.saved} running={state.status === "running"} waitingFiles={run.ratingFiles?.isDownloaded ? 0 : run.ratingFiles?.files} isProposalOpen onDownload={run.onDownload} {...(run.onForget ? { onForget: run.onForget } : {})} />
         </>
       )}
       {notMoved.length > 0 && <NotMoved labels={notMoved} environment={environment} />}

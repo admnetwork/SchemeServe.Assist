@@ -118,6 +118,8 @@ export type RatingPostInput = {
   postedId: (sourceId: SourceId) => number | undefined;
   // Review O1: the source rating of a rating that the import posted, from the import map, or undefined.
   postedFor: (ratingId: number) => SourceId | undefined;
+  // True when the import created the scheme. The step then never posts over a rating that the import map does not name.
+  isOwnScheme: boolean;
   // Records the new rating in the import map. False when the browser did not save the map. Task 10g: `stale` is the id
   // that the map holds for the source rating and that is not live. The new id replaces it.
   record: (sourceId: SourceId, id: number, stale?: number) => boolean;
@@ -269,6 +271,11 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
         continue;
       }
       skip(RATING_POST_TEXT.groupChanged(label, group));
+      continue;
+    }
+    const other = input.isOwnScheme ? group.find(({ id }) => input.postedFor(id) === undefined) : undefined;
+    if (other) {
+      skip(RATING_POST_TEXT.notPosted(label, RATING_POST_RULE_TEXT.notOfImport(other.id)));
       continue;
     }
     if (newest && !isFirstPremium(newest.recordType)) {

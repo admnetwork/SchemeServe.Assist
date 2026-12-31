@@ -23,6 +23,8 @@ export const RATINGS_RESULT_TEXT = {
     "Confirm does not move this rating. It has an empty name or value, and SchemeServe refuses such a rating. A rating file cannot hold this rating.",
   // P16 of slice 19: what a strip changes, for a rating that goes in the files now.
   stripToPost: "To let Assist post the rating, strip each table below that says that the post keeps it. The post then does not have that table.",
+  alreadyPosted: (id: number) => `This rating is on the target from an earlier run, as rating ${id}. Assist does not post it again.`,
+  earlierRun: (count: number) => `${plural(count, "more rating is", "more ratings are")} on the target from an earlier run. Assist does not post ${count === 1 ? "it" : "them"} again.`,
   toFiles: (reason: string) => `This rating goes in the rating files. ${reason}`,
   noFile: (reasons: readonly string[]) => `A rating file cannot hold this rating, so Assist gives no file for it. ${reasons.join(" ")}`,
   // For a rating that the import posts and that a rating file cannot hold.
@@ -30,6 +32,7 @@ export const RATINGS_RESULT_TEXT = {
   counts: (total: number, mapped: number, notMoved: number, pending: number, blocked: number) =>
     `${plural(total, "rating", "ratings")}: ${mapped} mapped, ${notMoved} not moved, ${pending} pending, ${blocked} blocked.`,
   notMovedState: "not moved",
+  postedState: "on the target",
   notMoved: "Not moved. Assist does not post this rating, and a rating file cannot hold it. Confirm does not move it.",
   expired: "Expired",
   // Task 10b: size counts the ratings of the group that Assist posts.
@@ -116,17 +119,20 @@ export function strippedTables({ mapping, post, kept }: Pick<PlannedRating, "map
   return [...new Set([...tables, ...[...indexTables, ...unknownTables].filter(({ stripped }) => stripped)].map(({ table }) => table))].sort((a, b) => a - b);
 }
 
-// Where the rating goes, with the refusal that Assist expects. The run still sends the post.
-export type ExpectedRoute = "post" | "files" | "not moved" | "blocked" | "pending";
+// Where the rating goes, with the refusal that Assist expects. The run still sends the post. "posted": an earlier run posted
+// the rating, and it is live.
+export type ExpectedRoute = "post" | "files" | "not moved" | "blocked" | "pending" | "posted";
 
 // A pending rating that Assist does not post goes in the files, as its row says. The run then maps it.
 export function expectedRoute(rating: PlannedRating): ExpectedRoute {
+  if (rating.posted !== undefined) return "posted";
   const { route } = ratingRoute(rating);
   if (route === "pending") return "files";
   if (route !== "post" || !isRefusalExpected(rating) || rating.mapping.state === "blocked") return route;
   return fileReasonsOf(rating.mapping).length > 0 ? "not moved" : "files";
 }
 
+// A rating that an earlier run posted is in no count.
 export function expectedRouteCounts(ratings: readonly PlannedRating[]): RatingRouteCounts {
   const routes = ratings.map(expectedRoute);
   const count = (route: ExpectedRoute) => routes.filter((item) => item === route).length;

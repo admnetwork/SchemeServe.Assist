@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cloneElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { OFFSET, plan, RESOLVING, TARGET } from "../../../test/import-plan";
 import { question, setWithPages } from "../../../test/question-set-builder";
 import { TARGET_SCHEME, TARGET_SCHEME_ID } from "../../../test/target-scheme";
 import { openCookieSession } from "../../client/cookie-session";
-import { addEntry, emptyImportMap } from "../../domain/bundle/import-map";
+import { addDoneBatch, addEntry, emptyImportMap } from "../../domain/bundle/import-map";
 import type { ImportPlan, ImportStep } from "../../domain/bundle/import-plan";
 import { encodeBatchFile } from "../../domain/bundle/manifest";
 import { buildMappings, mappingKey, reviewMappings, type MappingChoice } from "../../domain/bundle/mapping";
@@ -16,6 +17,8 @@ import { IMPORT_PROPOSAL_TEXT } from "./ImportProposal";
 import { ImportPanel } from "./ImportPanel";
 import { RULE_REVIEW_TEXT } from "./RuleMatchReview";
 import { TARGET_CHOICE_TEXT } from "./TargetChoice";
+import { RATINGS_RESULT_TEXT } from "../../jobs/import/ratings-words";
+import { proposalReply } from "../../jobs/import/words";
 import { useConfirm } from "../../jobs/useConfirm";
 import { useImportRun } from "../../jobs/import/useImportRun";
 import type { TargetRead } from "../../jobs/import/useTargetScheme";
@@ -96,7 +99,7 @@ const MAPPING = { status: "ready" as const, mappings: MAPPINGS, target: TARGET, 
 
 const READ: TargetRead = { status: "ready", schemeId: TARGET_SCHEME_ID, target: TARGET_SCHEME };
 
-const panel = (run: object) => (
+const panel = (run: object, onBuilt?: (built: ImportPlan) => void) => (
   <ImportPanel
     environment="dev"
     readOnly={false}
@@ -108,6 +111,7 @@ const panel = (run: object) => (
     onChoose={() => {}}
     choices={CHOICES}
     accountId={4471}
+    {...(onBuilt ? { onBuilt } : {})}
     runner={{ ...runner, ...run } as never}
     target={{ search: { status: "idle" }, read: READ, find: vi.fn(async () => {}), readScheme: vi.fn(async () => {}) }}
   />
@@ -166,8 +170,182 @@ describe("An import of only ratings into an existing scheme", () => {
     const map = addEntry(emptyImportMap(MANIFEST.bundleId, "dev"), { key: mappingKey("risk-group", 11), idKind: "risk-group", sourceId: 11, name: "Buildings", targetId: 11 + OFFSET, how: "matched" });
     view.rerender(panel({ start, map, state: { status: "finished", run, plan: ran } }));
     expect(confirm()).toBeNull();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Import a bundle: run finished");
     expect(screen.getByText("Confirmed on dev. 1 of 1 step was included.")).toBeTruthy();
     expect(screen.queryByText(/changed after it/)).toBeNull();
+  });
+});
+
+describe("An import whose run stopped", () => {
+  it("says run finished only when each included step is done", () => {
+    const start = vi.fn();
+    const view = renderExisting({ start });
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    fireEvent.click(screen.getByRole("button", { name: /^Confirm \d+ steps? on dev$/ }));
+    const { plan: ran } = start.mock.calls[0]![0] as { plan: ImportPlan };
+    const end = (state: string) => {
+      const run = { result: { steps: ran.steps.map(({ n, included }) => ({ n, state: included ? state : "not run" })), readBack: [], sideEffects: [] }, loadAgain: false };
+      view.rerender(panel({ start, state: { status: "finished", run, plan: ran } }));
+      return screen.getByRole("heading", { level: 1 }).textContent;
+    };
+    for (const state of ["failed", "outcome unknown", "not run"]) {
+      expect(end(state)).toBe("Import a bundle: run stopped");
+      expect(screen.getAllByText("run stopped").length).toBeGreaterThan(0);
+      expect(screen.queryByText("run finished")).toBeNull();
+    }
+    expect(end("done")).toBe("Import a bundle: run finished");
+    expect(screen.getAllByText("run finished").length).toBeGreaterThan(0);
+  });
+
+  it("names the open proposal in the question of a new import map", () => {
+    const map = addEntry(emptyImportMap(MANIFEST.bundleId, "dev"), { key: mappingKey("insurer", 7), idKind: "insurer", sourceId: 7, name: "Synth Insurer", targetId: 7 + OFFSET, how: "matched" });
+    renderExisting({ map });
+    const ask = () => fireEvent.click(screen.getByRole("button", { name: "Start a new import map" }));
+    ask();
+    expect(screen.queryByText(/closes the open proposal/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    ask();
+    expect(screen.getByText(/closes the open proposal/).textContent).toContain(IMPORT_PROPOSAL_TEXT.forget);
+  });
+});
+
+// The import map names the scheme that an earlier run created, and no batch is done yet.
+describe("The title of the import panel", () => {
+  it("tells if a proposal is open and if a run is going", () => {
+    const title = () => screen.getByRole("heading", { level: 1 }).textContent;
+    const view = render(panel({}));
+    expect(title()).toBe("Import a bundle: no proposal open");
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    expect(title()).toBe("Import a bundle: proposal open");
+    view.rerender(panel({ state: { status: "running" } }));
+    expect(title()).toBe("Import a bundle: run in progress");
+    // The run of another plan ended. The proposal on the page has no run yet.
+    view.rerender(panel({ state: { status: "finished", run: { result: { steps: [], readBack: [], sideEffects: [] }, loadAgain: false }, plan: { ...plan(RESOLVING) } } }));
+    expect(title()).toBe("Import a bundle: proposal open");
+  });
+});
+
+describe("An import of ratings that goes on in the scheme of an earlier run", () => {
+  const map = addEntry(
+    addEntry(emptyImportMap(MANIFEST.bundleId, "dev"), { key: mappingKey("scheme", 501), idKind: "scheme", sourceId: 501, name: "Synth Home", targetId: 70002, how: "created" }),
+    { key: mappingKey("risk-group", 11), idKind: "risk-group", sourceId: 11, name: "Buildings", targetId: 11 + OFFSET, how: "matched" },
+  );
+  const later = (ratings: object) => ({ status: "ready", schemeId: 70002, insurers: [7 + OFFSET], ratings });
+
+  it("reads the live ratings of that scheme on each build, and the read decides the post", () => {
+    const readLater = vi.fn(async () => {});
+    const view = render(panel({ map, readLater }));
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    expect(readLater.mock.calls).toEqual([[70002, true]]);
+    const route = (post: number, files: number) => screen.queryByText(RATINGS_RESULT_TEXT.routes(post, files, 0));
+    expect(route(0, 2)).toBeTruthy();
+    view.rerender(panel({ map, readLater, later: later({ ok: true, list: [] }) }));
+    expect(route(1, 1)).toBeTruthy();
+    view.rerender(panel({ map, readLater, later: later({ ok: false, reason: "The read failed." }) }));
+    expect(route(0, 2)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    expect(readLater).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps Confirm off during the read of the scheme, gives the reason, and says the proposal after it", () => {
+    const [start, onBuilt] = [vi.fn(), vi.fn()];
+    const page = (read: object) => panel({ map, start, later: read }, onBuilt);
+    const view = render(page({ status: "reading", schemeId: 70002 }));
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    const confirm = () => screen.getByRole<HTMLButtonElement>("button", { name: /^Confirm \d+ steps? on dev$/ });
+    expect(confirm().disabled).toBe(true);
+    fireEvent.click(confirm());
+    expect(start).not.toHaveBeenCalled();
+    expect(screen.getByText(IMPORT_PROPOSAL_TEXT.readingScheme(70002))).toBeTruthy();
+    expect(document.getElementById(confirm().getAttribute("aria-describedby")!.split(" ").at(-1)!)?.textContent).toBe(IMPORT_PROPOSAL_TEXT.confirmWaits(70002));
+    expect(screen.queryByText(/^Ready\./)).toBeNull();
+    view.rerender(page(later({ ok: true, list: [] })));
+    expect(onBuilt).toHaveBeenCalledOnce();
+    expect(screen.queryByText(IMPORT_PROPOSAL_TEXT.readingScheme(70002))).toBeNull();
+    fireEvent.click(confirm());
+    expect(start).toHaveBeenCalledOnce();
+  });
+
+  it("shows a failed read of the scheme when no batch is done, and reads again on request", () => {
+    const readLater = vi.fn(async () => {});
+    render(panel({ map, readLater, later: { status: "failed", schemeId: 70002, reason: "The read failed." } }));
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    const alert = screen.getByRole("alert");
+    expect(alert.textContent).toBe("The read failed.");
+    fireEvent.click(within(alert.parentElement!).getByRole("button", { name: "Read again" }));
+    expect(readLater.mock.calls).toEqual([[70002, true], [70002, true]]);
+  });
+
+  it("says the proposal in the conversation one time, after the read of the scheme ends", () => {
+    // A batch of the scheme is done, so the plan needs the insurers of the scheme.
+    const manifest: Manifest = {
+      ...MANIFEST,
+      units: [{ kind: "rule", sourceId: 45, batch: "rules-1.json" }, ...MANIFEST.units],
+      batches: [{ file: "rules-1.json", kinds: [], unitCount: 1, bytes: 1, sha256: "b".repeat(64), dependsOn: [] }, ...MANIFEST.batches],
+    };
+    const state = { ...STATE, check: { problems: [], manifest } };
+    const withDone = addDoneBatch(map, { file: "rules-1.json", sha256: "b".repeat(64) });
+    const onBuilt = vi.fn();
+    const page = (later: object | undefined) => cloneElement(panel({ map: withDone, later }, onBuilt), { state: state as never });
+    const view = render(page({ status: "reading", schemeId: 70002 }));
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    expect(screen.getByRole("list", { name: "Steps" })).toBeTruthy();
+    expect(onBuilt).not.toHaveBeenCalled();
+    view.rerender(page(later({ ok: true, list: [] })));
+    expect(onBuilt).toHaveBeenCalledOnce();
+    expect(proposalReply(onBuilt.mock.calls[0]![0] as ImportPlan, "dev")).toMatch(/Your Confirm adds the loaded batches to scheme 70002/);
+    view.rerender(page(later({ ok: true, list: [] })));
+    expect(onBuilt).toHaveBeenCalledOnce();
+    // A failed read ends the wait too. The block is then true.
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    view.rerender(page({ status: "failed", schemeId: 70002, reason: "The read failed." }));
+    expect(onBuilt).toHaveBeenCalledTimes(2);
+  });
+
+  const CONTINUES = "Continues with Synth Home (70002).";
+
+  it("names the scheme and gives no choice of the target, also after the person chose an existing scheme", () => {
+    const view = renderExisting();
+    expect(screen.getAllByRole("radio")).toHaveLength(2);
+    view.rerender(panel({ map }));
+    expect(screen.queryAllByRole("radio")).toEqual([]);
+    expect(screen.getByText(CONTINUES)).toBeTruthy();
+    expect(screen.getByText(TARGET_CHOICE_TEXT.continuesNote)).toBeTruthy();
+    // The target scheme of the earlier choice does not change the import.
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    expect(screen.queryByText(/adds to the existing scheme/)).toBeNull();
+    // A new import map starts with a new scheme.
+    view.rerender(panel({ map: emptyImportMap(MANIFEST.bundleId, "dev") }));
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: TARGET_CHOICE_TEXT.newScheme, hidden: true }).checked).toBe(true);
+  });
+
+  it("keeps the choice for an import map of another bundle or another environment", () => {
+    const view = render(panel({ map: { ...map, bundleId: "b-other" } }));
+    expect(screen.getAllByRole("radio")).toHaveLength(2);
+    view.rerender(panel({ map: { ...map, environment: "labs" } }));
+    expect(screen.getAllByRole("radio")).toHaveLength(2);
+  });
+
+  it("does not call the scheme of the run that is going an earlier one", () => {
+    const view = render(panel({}));
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    view.rerender(panel({ map, state: { status: "running" } }));
+    expect(screen.queryAllByText(CONTINUES)).toEqual([]);
+    view.rerender(panel({ map }));
+    // The folded step says it, and its body.
+    expect(screen.getAllByText(CONTINUES)).toHaveLength(2);
+  });
+
+  it("drops the proposal when the person starts a new import map", () => {
+    const forget = vi.fn();
+    render(panel({ map, forget }));
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    const part = within(screen.getByRole("region", { name: "Import map" }));
+    fireEvent.click(part.getByRole("button", { name: "Start a new import map" }));
+    fireEvent.click(part.getByRole("button", { name: "Confirm: forget this import map in this browser" }));
+    expect(forget).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("list", { name: "Steps" })).toBeNull();
   });
 });
 
