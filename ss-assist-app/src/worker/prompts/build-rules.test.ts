@@ -64,6 +64,15 @@ describe("the fixed part", () => {
     expect(fixed).toMatch(words);
   });
 
+  it("tells the model that a date gives an age, and never that a date cannot be tested", () => {
+    expect(fixed).not.toContain("a date cannot be tested");
+    expect(fixed).toMatch(/"age".*"years-since".*"months-since".*"days-since"/);
+    expect(fixed).toContain('"measuredAt"');
+    // The example has other values than the usual text of a specification, so that a run proves something.
+    expect(fixed).not.toMatch(/under (18|21|25)\b/);
+    expect(fixed).toContain('"measure":"age","test":"at-least","number":16,"measuredAt":"start"');
+  });
+
   it("gives an example that the parser reads with no lost result", () => {
     const line = fixed.split("\n").find((one) => one.startsWith("Example reply: "))!;
     const example = JSON.parse(line.slice("Example reply: ".length)) as { units: unknown[] };
