@@ -12,6 +12,7 @@ import { checkBundle } from "../../domain/bundle/check";
 import { readBundleFiles } from "../../domain/bundle/read";
 import { RULES_HAND_OVER_TEXT } from "../../domain/build/rules/hand-over-rules";
 import { WARNING_REASON } from "../../domain/build/rules/warning-questions";
+import { NOT_FINISHED_TEXT } from "../../jobs/import/words";
 import { downloadFile } from "../../jobs/download";
 import { App } from "../App";
 import { BUILD_TEXT } from "./BuildPanel";
@@ -263,13 +264,19 @@ async function confirmSteps() {
   await panel().findByRole("list", { name: "Result" }, { timeout: 20_000 });
 }
 
-it("takes an edited rate to the rating that the import posts", async () => {
+// The rating files of the import result, without the list of the files.
+async function savedRatings() {
+  await press(/^Download the rating file/);
+  return Object.entries(unzipSync(vi.mocked(downloadFile).mock.calls.at(-1)![1] as Uint8Array)).map(([name, bytes]) => [name, strFromU8(bytes)] as const).filter(([, text]) => text.includes("Thatch"));
+}
+
+it("takes an edited rate to the three ratings, posts First Premium only, and gives the other two as files", async () => {
   const core = await openRates();
   await editRate("Thatch", "3.10");
   await proposeRates();
   await confirmSteps();
-  const [posted, ...others] = core.posts.filter(({ path }) => path === "/ratings/").map(({ body }) => body);
-  expect(others).toEqual([]);
+  const [posted, ...more] = core.posts.filter(({ path }) => path === "/ratings/").map(({ body }) => body);
+  expect(more).toEqual([]);
   const [schemeId] = [...core.schemes.keys()];
   expect(posted).toMatchObject({ schemeId, insurerId: 1050, recordType: "First Premium" });
   // The rate of the person as a percentage, and not the 0.24 of the specification. SchemeServe holds 0.31% for £3.10 for each £1,000.
@@ -277,6 +284,14 @@ it("takes an edited rate to the rating that the import posts", async () => {
   const thatch = rows.filter(({ conditions }) => conditions.some(({ value }) => value === "Thatch"));
   expect(thatch.map(({ actions }) => actions.map(({ name, value }) => [name, value]))).toEqual([[["SetRate", "0.31"]]]);
   expect(JSON.stringify(posted)).not.toMatch(/900000\d{3}/);
+  expect(panel().getByText(NOT_FINISHED_TEXT.title(2))).toBeTruthy();
+  const others = await savedRatings();
+  expect(others.map(([name]) => /adjustment|renewal/.exec(name)?.[0])).toEqual(["adjustment", "renewal"]);
+  for (const [, text] of others) {
+    expect(text).toContain("Thatch");
+    expect(text).toMatch(/\b0\.31\b/);
+    expect(text).not.toMatch(/\b0\.24\b|900000\d{3}/);
+  }
 }, 90_000);
 
 it("gives the edited rating as a file in place of the post, and a zip that loads again", async () => {
@@ -289,16 +304,17 @@ it("gives the edited rating as a file in place of the post, and a zip that loads
   if (!read.ok) throw new Error(read.refusal);
   const check = await checkBundle(read.files);
   expect(check.problems).toEqual([]);
-  expect(check.manifest?.ratings).toHaveLength(1);
+  expect(check.manifest?.ratings).toHaveLength(3);
   await proposeRates();
   await press(/^Take .+ as a file, do not post it/);
   await confirmSteps();
   expect(core.posts.filter(({ path }) => path === "/ratings/")).toEqual([]);
-  await press(/^Download the rating file/);
-  const parts = Object.values(unzipSync(vi.mocked(downloadFile).mock.calls.at(-1)![1] as Uint8Array)).map((bytes) => strFromU8(bytes)).join("\n");
-  expect(parts).toContain("Thatch");
-  expect(parts).toMatch(/\b0\.31\b/);
-  expect(parts).not.toMatch(/\b0\.24\b/);
+  const parts = await savedRatings();
+  expect(parts).toHaveLength(3);
+  for (const [, text] of parts) {
+    expect(text).toMatch(/\b0\.31\b/);
+    expect(text).not.toMatch(/\b0\.24\b/);
+  }
 }, 90_000);
 
 it("imports with no ratings when the person chooses it, asks before the changes go, and drops the old bundle after a change", async () => {
@@ -326,8 +342,12 @@ it("imports with no ratings when the person chooses it, asks before the changes 
 it("shows the questions, the rules, the rates, the documents, and the hand over in this order, and names the rule of a cell that refers", async () => {
   await openRates();
   const titles = panel().getAllByRole("heading").map(({ textContent }) => textContent);
-  const at = ["Built question set", RULES_TEXT.title, RATING_READ_TEXT.title, RATING_TEXT.title, "Documents", STEP_TEXT.title].map((title) => titles.indexOf(title));
+  const at = ["Built question set", RULES_TEXT.title, RATING_READ_TEXT.title, "Documents", STEP_TEXT.title].map((title) => titles.indexOf(title));
   expect(at.every((place, index) => place > (at[index - 1] ?? -1))).toBe(true);
+  // The read and the editor are one card with one title.
+  expect(titles.filter((title) => title === "Rating" || title === "Rates")).toEqual(["Rating"]);
+  const card = within(panel().getByRole("region", { name: "Rating" }));
+  expect(card.getByRole("status", { name: "Rating" }).compareDocumentPosition(card.getByRole("grid", { name: "Buildings rate" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   // With no rules, no rule refers the case.
   expect(rateCell("Flat", "referral").textContent).toContain(RATING_TEXT.noRule);
   fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));

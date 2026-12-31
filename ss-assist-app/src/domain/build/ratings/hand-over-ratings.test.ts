@@ -11,11 +11,11 @@ import { withParts, type AddPart } from "../built-parts";
 import { handOver } from "../hand-over";
 import type { SpecUnit } from "../rules/units";
 import { agree, changeBand, changeResult, leaveOut, type RatingEdit } from "./edits";
-import { handedReview, RATINGS_HAND_OVER_TEXT as TEXT, ratingsPart } from "./hand-over-ratings";
+import { RATINGS_HAND_OVER_TEXT as TEXT, ratingsPart } from "./hand-over-ratings";
 import { FIRST_GROUP_ID, SOURCE_INSURER_ID } from "./prepare-set";
 import type { RateUnitState } from "./read";
 import { exampleCases } from "./example-cases";
-import { NOT_EQUAL, reviewRating, withTax } from "./review";
+import { reviewRating, withTax } from "./review";
 import { RATING_SETTINGS, type RatingSettings } from "./settings";
 
 // The rating as a part of a built bundle (slice 12 Part B Task 21), with the made-up kennel specification.
@@ -119,14 +119,11 @@ describe("What the person must answer before the import", () => {
   it("does not go on when the two calculations do not agree", () => {
     const settings = RATING_SETTINGS;
     const review = reviewRating({ read: READ, set: SET, edits: RESCUE(), settings, cases: exampleCases(READ, SET) });
-    const partWith = (examples: typeof review.examples) => withParts(BUILD, { ratings: ratingsPart({ review: { ...review, examples }, settings, units: [] }) }).added.reasons;
-    expect(partWith(review.examples)).toEqual([]);
-    const [first, ...rest] = review.examples;
-    expect(partWith([{ ...first!, now: { kind: "unknown", text: "", reasons: [NOT_EQUAL] } }, ...rest])).toEqual([TEXT.notEqual([first!.label])]);
-    // The hand over keeps such an example, and drops the prices, because they change with the row that the person is in.
-    const bad = { ...review, examples: [{ ...first!, now: { kind: "unknown" as const, text: "", reasons: [NOT_EQUAL] } }, ...rest] };
-    expect(handedReview(bad).examples.map(({ id }) => id)).toEqual([first!.id]);
-    expect(handedReview(review)).toEqual(handedReview({ ...review, examples: rest }));
+    const partWith = (notEqual: typeof review.notEqual) => withParts(BUILD, { ratings: ratingsPart({ review: { ...review, notEqual }, settings, units: [] }) }).added.reasons;
+    expect(partWith(review.notEqual)).toEqual([]);
+    const cell = (label: string) => ({ item: "kennel-buildings", cell: 0, label });
+    expect(partWith([cell("Kennel buildings, Brick"), cell("Renewal: Kennel buildings, Brick")])).toEqual([TEXT.notEqual(["Kennel buildings, Brick", "Renewal: Kennel buildings, Brick"])]);
+    expect(partWith(["A", "B", "C", "D", "E", "F", "G"].map(cell))).toEqual([TEXT.notEqual(["A", "B", "C", "D", "E", "2 more"])]);
   });
 });
 
