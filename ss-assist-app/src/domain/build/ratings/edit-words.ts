@@ -13,6 +13,7 @@ export const valueText = (state: CellState): string => (state.state === "built" 
 
 // textOf: the text of a question. An amount has the name of its question.
 export function editValue(edit: RatingEdit, value: CellState | string | string[] | null, textOf: (question: string) => string = (name) => name): string {
+  if (edit.kind === "amount" && edit.limitsStay && value === edit.to) return `"${textOf(edit.to)}", with the limits of the rate on "${textOf(edit.was)}"`;
   if (typeof value === "string" && (edit.kind === "amount" || edit.kind === "count")) return `"${textOf(value)}"`;
   if (value === null && edit.kind === "choice") return REFER_EACH;
   if (value === null && edit.kind === "one-part") return "Each amount";

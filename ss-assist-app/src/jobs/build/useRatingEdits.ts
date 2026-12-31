@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { agree, bandFromText, changeAmount, changeBand, changeBands, changeChoice, changeCovers, changeResult, changeSumOf, keepEdit, leaveOut, referCover, resultFromText, stateOf, undoEdit, undoPart, onlyPart, type BandEnd, type RatingEdit, type SumOf } from "../../domain/build/ratings/edits";
+import { agree, bandFromText, changeAmount, changeLimits, changeBand, changeBands, changeChoice, changeCovers, changeResult, changeSumOf, keepEdit, leaveOut, referCover, resultFromText, stateOf, undoEdit, undoPart, onlyPart, type BandEnd, type RatingEdit, type SumOf } from "../../domain/build/ratings/edits";
 import { caseForCell, exampleCases, ROW_CASE } from "../../domain/build/ratings/example-cases";
 import type { Basis, CellState, RatingSpec } from "../../domain/build/ratings/items";
 import { questionWords, ratedQuestions } from "../../domain/build/ratings/questions";
@@ -154,6 +154,7 @@ export function useRatingEdits({ read, set, owner, rules }: Options) {
     setSumOf: (items: readonly string[], to: SumOf) => setEdits((old) => changeSumOf(source, old, items, to)),
     // Another question for the amount of a price, and one part of a cover in place of all its parts.
     setAmount: (part: Pick<AmountPart, "kind" | "item">, to: string) => setEdits((old) => changeAmount(source, old, part, to)),
+    setLimits: (cover: string, stay: boolean) => setEdits((old) => changeLimits(old, cover, stay)),
     setOnePart: (cover: string, part: string) => setEdits((old) => onlyPart(source, old, cover, part)),
     referCover: (items: readonly string[]) => setEdits((old) => items.reduce<readonly RatingEdit[]>((all, item) => referCover(source, all, item), old)),
     leaveOut: (item: string) => setEdits((old) => leaveOut(source, old, item)),

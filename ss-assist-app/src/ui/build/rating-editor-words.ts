@@ -75,6 +75,8 @@ export const RATING_TEXT = {
   showAmounts: "Show the amounts",
   amount: "Amount",
   amountOf: (name: string) => `Amount of ${name}`,
+  limits: "Limits of the rate",
+  limitsOf: (name: string) => `Limits of the rate of ${name}`,
   useOnly: (text: string) => `Use only "${text}"`,
   addAgain: "Add the amounts again",
   backTo: (text: string) => `Go back to "${text}"`,

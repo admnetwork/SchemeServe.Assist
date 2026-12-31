@@ -30,6 +30,21 @@ export function RatingAmounts({ job, rows, label }: { job: RatingEdits; rows: re
               )
             );
           })}
+          {row.parts.map(
+            ({ item, limits }) =>
+              limits && (
+                <label key={item} className="rating-switch__option">
+                  {RATING_TEXT.limits}
+                  <select className="input" aria-label={RATING_TEXT.limitsOf(item)} value={limits.question} onChange={({ target }) => job.setLimits(item, target.value === limits.was)}>
+                    {limits.choices.map(({ question, text }) => (
+                      <option key={question} value={question}>
+                        {text}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ),
+          )}
           {row.parts.length > 1 &&
             row.parts.map((part) => (
               <button key={part.item} type="button" className="small-button" onClick={() => job.setOnePart(row.cover, part.item)}>

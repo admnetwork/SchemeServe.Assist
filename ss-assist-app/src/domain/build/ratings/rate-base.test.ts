@@ -8,7 +8,7 @@ import type { AcceptedQuestion } from "../spec-suggest";
 import type { RuleSource } from "../rules/record";
 import { exampleCases } from "./example-cases";
 import type { GivenItem } from "./reply";
-import { changeAmount, onlyPart, agree, changeResult, type RatingEdit } from "./edits";
+import { changeAmount, changeLimits, onlyPart, agree, changeResult, type RatingEdit } from "./edits";
 import { amountLine, PRICE_AMOUNTS } from "./rate-base";
 import { reviewRating, withTax } from "./review";
 import { RATING_SETTINGS } from "./settings";
@@ -153,28 +153,46 @@ describe("The question about the amounts", () => {
 });
 
 describe("A new amount for a rate with a limit above it", () => {
-  const set = setWith(money("OpenHay", "Hay in the open"), money("AllHay", "Hay at the yard"));
-  const { spec } = readOf("# Riding School Scheme\n\n## 1. Premiums\n\n- Hay up to £50,000: 0.50% of the hay\n- Hay over £50,000: Refer\n", set, (id) => ({
-    covers: [cover("Hay", "OpenHay", null)],
-    items: [rate("Hay", "percent-of-sum-insured", id("- Hay up"), "0.50", {
-      factors: [{ question: "OpenHay", fact: "The hay" }],
-      cells: [givenCell(id("- Hay up"), "Up to £50,000", "0.50", [{ answers: null, from: null, to: "50000" }]), givenCell(id("- Hay over"), "Over £50,000", null, [{ answers: null, from: "50000.01", to: null }], { result: "refer" })],
-    })],
-  }));
-  const read = withTax(spec);
-  const base = changeResult(read, [], "ipt", 0, { state: "built", value: "12" });
+  const set = setWith(money("CafeLimit", "Limit of cafe liability"), money("Takings", "Takings of the cafe in one year"));
+  const cafe = (text: string, starts: [string, string]) => {
+    const { spec } = readOf(`# Riding School Scheme\n\n## 1. Premiums\n\n${text}\n`, set, (id) => ({
+      covers: [cover("Cafe", "CafeLimit", null)],
+      items: [rate("Cafe", "percent-of-sum-insured", id(starts[0]), "0.50", {
+        factors: [{ question: "CafeLimit", fact: "The limit" }],
+        cells: [givenCell(id(starts[0]), "Up to £50,000", "0.50", [{ answers: null, from: null, to: "50000" }]), givenCell(id(starts[1]), "Over £50,000", null, [{ answers: null, from: "50000.01", to: null }], { result: "refer" })],
+      })],
+    }));
+    const read = withTax(spec);
+    const base = changeResult(read, [], "ipt", 0, { state: "built", value: "12" });
+    const cases = [["10000", "200000"], ["900000", "20000"]].map(([CafeLimit, Takings], index) => ({ id: String(index), label: "", priced: caseOf({ CafeLimit: CafeLimit!, Takings: Takings! }) }));
+    return { edits: changeAmount(read, base, { kind: "amount", item: "Cafe" }, "Takings"), look: (edits: RatingEdit[]) => reviewRating({ read, set, edits, settings: RATING_SETTINGS, cases, rules: { levels: [7] } }) };
+  };
+  const pricesOf = (found: ReturnType<typeof review>) => found.examples.map(({ now }) => (now.reasons.length > 0 ? "refers" : "amounts" in now ? now.amounts.net : "none"));
+  const testsOf = (found: ReturnType<typeof review>) => ["Takings", "CafeLimit"].map((name) => JSON.stringify(found.referCells).includes(name));
 
-  it("puts the limit and its referral on the new amount", () => {
-    const row = rowsOf(reviewRating({ read, set, edits: base, settings: RATING_SETTINGS, cases: [], rules: { levels: [7] } }))[0]!;
-    const cases = [["1000", "900000"], ["90000", "10000"]].map(([OpenHay, AllHay], index) => ({ id: String(index), label: "", priced: caseOf({ OpenHay: OpenHay!, AllHay: AllHay! }) }));
-    const found = reviewRating({ read, set, edits: changeAmount(read, base, row.parts[0]!, "AllHay"), settings: RATING_SETTINGS, cases, rules: { levels: [7] } });
+  it("moves the limits with the amount, and says so", () => {
+    const { edits, look } = cafe("- Up to £50,000 of takings: 0.50% of the takings\n- Over £50,000 of takings: Refer", ["- Up to", "- Over"]);
+    const found = look(edits);
     expect([found.faults, found.notEqual]).toEqual([[], []]);
-    expect(found.spec.items.find(({ label }) => label === "Hay")?.factors.map(({ question }) => question)).toEqual(["AllHay"]);
-    // The first case is over the limit. 10,000 x 0.5% = 50.
-    expect(found.examples[0]!.now.reasons).not.toEqual([]);
-    expect(found.examples[1]!.now).toMatchObject({ reasons: [], amounts: { net: "50.00" } });
-    expect(JSON.stringify(found.referCells)).toContain("AllHay");
-    expect(JSON.stringify(found.referCells)).not.toContain("OpenHay");
+    // 20,000 x 0.5% = 100.
+    expect(pricesOf(found)).toEqual(["refers", "100.00"]);
+    expect(testsOf(found)).toEqual([true, false]);
+    expect(linesOf(found)[0]).toContain('The limits of the rate are on "Takings of the cafe in one year".');
+  });
+
+  it("keeps the limits on the question before the change when the person says so", () => {
+    const { edits, look } = cafe("| Limit of cafe liability | Percentage of takings |\n| --- | --- |\n| Up to £50,000 | 0.50% |\n| Over £50,000 | Refer |", ["| Up to", "| Over"]);
+    const moved = rowsOf(look(edits))[0]!;
+    const found = look(changeLimits(edits, "Cafe", true));
+    expect([found.faults, found.notEqual]).toEqual([[], []]);
+    // 200,000 x 0.5% = 1,000.
+    expect(pricesOf(found)).toEqual(["1000.00", "refers"]);
+    expect(testsOf(found)).toEqual([false, true]);
+    const [row] = rowsOf(found);
+    expect(amountLine(row!)).toContain('The limits of the rate are on "Limit of cafe liability".');
+    // Each choice needs its own answer.
+    expect(row!.key).not.toBe(moved.key);
+    expect(rowsOf(look(changeLimits(changeLimits(edits, "Cafe", true), "Cafe", false)))[0]!.key).toBe(moved.key);
   });
 });
 

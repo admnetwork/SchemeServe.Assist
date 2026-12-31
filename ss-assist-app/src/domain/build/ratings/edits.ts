@@ -26,7 +26,8 @@ export type RatingEdit = { itemLabel?: string } & (
   // What the limits of the slices are for (slice-sums.ts).
   | { kind: "sum-of"; item: string; was: "each" | null; to: SumOf }
   // Another question for the amount of a price (rate-base.ts). item: the name of the cover, or the id of the item for a count.
-  | { kind: "amount"; item: string; was: string; to: string }
+  // limitsStay: the limits of the rate, such as "up to £50,000", stay on the question before the change. By default they move with the amount.
+  | { kind: "amount"; item: string; was: string; to: string; limitsStay?: true }
   | { kind: "count"; item: string; was: string; to: string }
   // The parts of a cover are alternatives, so the rating has only one of them (cover-parts.ts). item: the cover. to: the name of the part. null: each part.
   | { kind: "one-part"; item: string; was: null; to: string }
@@ -185,8 +186,19 @@ export function changeSumOf(read: RatingSpec, edits: readonly RatingEdit[], item
 
 export function changeAmount(read: RatingSpec, edits: readonly RatingEdit[], { kind, item }: Pick<AmountPart, "kind" | "item">, to: string): RatingEdit[] {
   const was = kind === "amount" ? read.covers.find(({ name }) => name === item)?.sumInsured : read.items.find(({ id }) => id === item)?.each;
-  return was === undefined ? [...edits] : place(read, edits, { kind, ...(kind === "count" ? nameOf(read, item) : { item }), was, to }, was === to);
+  if (was === undefined) return [...edits];
+  if (kind === "count") return place(read, edits, { kind, ...nameOf(read, item), was, to }, was === to);
+  const stays = edits.some((one) => one.kind === "amount" && one.item === item && one.limitsStay);
+  return place(read, edits, { kind, item, was, to, ...(stays ? { limitsStay: true } : {}) }, was === to);
 }
+
+// Only the person can know if a limit is on the amount of the rate or on another question.
+export const changeLimits = (edits: readonly RatingEdit[], cover: string, stay: boolean): RatingEdit[] =>
+  edits.map((edit) => {
+    if (edit.kind !== "amount" || edit.item !== cover) return edit;
+    const { limitsStay: _, ...other } = edit;
+    return stay ? { ...other, limitsStay: true } : other;
+  });
 
 // part: the name of the cover that code made for the part.
 export const onlyPart = (read: RatingSpec, edits: readonly RatingEdit[], cover: string, part: string): RatingEdit[] =>
@@ -259,15 +271,21 @@ function followSources(spec: RatingSpec, left: ReadonlySet<string>): void {
   }
 }
 
-// The cover gets another amount. The bands and the limits of a rate on its own sum are on that amount too.
-function changeBase(spec: RatingSpec, name: string, to: string): void {
+// The cover gets another amount. The bands and the limits of a rate on its own sum are on that amount too, unless the person says that the limits
+// are on the question before the change. A slice is a part of the amount, so it always moves.
+function changeBase(spec: RatingSpec, name: string, to: string, stay = false): void {
   const cover = spec.covers.find((one) => one.name === name);
   if (cover === undefined) return;
   const was = cover.sumInsured;
   cover.sumInsured = to;
   for (const item of spec.items) {
     if (item.target.kind !== "cover" || item.target.cover !== name) continue;
-    if (was !== undefined && hasRangeOf(item, was)) item.factors = item.factors.map((factor) => (factor.question === was ? { ...factor, question: to } : factor));
+    const isLimited = was !== undefined && hasRangeOf(item, was);
+    const canStay = isLimited && item.bands?.used !== "slices";
+    if (canStay) cover.limits = { was, stay };
+    // A limit on another question has one rate for the full amount.
+    if (canStay && stay) delete item.bands;
+    else if (isLimited) item.factors = item.factors.map((factor) => (factor.question === was ? { ...factor, question: to } : factor));
     if (item.copyOf !== undefined) item.asks = item.asks?.map((ask) => ({ ...ask, reason: `${ask.reason} You then changed the amount of this cover.` }));
   }
 }
@@ -299,7 +317,7 @@ export function applyEdits(read: RatingSpec, edits: readonly RatingEdit[]): Appl
     if (now !== undefined && (edit.kind === "amount" || edit.kind === "one-part")) {
       if (isNow(edit, now)) return [];
       if (edit.kind === "one-part") parts.set(edit.item, edit.to);
-      else changeBase(spec, edit.item, edit.to);
+      else changeBase(spec, edit.item, edit.to, edit.limitsStay);
       return [same(now, edit.was) ? { key, edit, state: "applied" } : { key, edit, state: "spec-changed", now }];
     }
     if (now === undefined || item === undefined) return [{ key, edit, state: "gone" }];

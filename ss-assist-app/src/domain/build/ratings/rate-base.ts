@@ -60,7 +60,9 @@ export const AMOUNTS_QUESTION = "Is each price worked out on the correct amount?
 
 // One amount of a row. kind and item: the change that gives it another question (edits.ts). item is the name of the cover, or the id of the item for a count.
 // rate: the price in words, up to the amount. choices: the other questions that can give the amount, the ones that fit first.
-export type AmountPart = { kind: "amount" | "count"; item: string; rate: string; question: QuestionName; text: string; choices: { question: QuestionName; text: string }[] };
+// limits: after a new amount, the question that the limits of the rate use, and the two questions that they can use. was: the one before the change.
+type QuestionChoice = { question: QuestionName; text: string };
+export type AmountPart = { kind: "amount" | "count"; item: string; rate: string; question: QuestionName; text: string; choices: QuestionChoice[]; limits?: { question: QuestionName; was: QuestionName; choices: QuestionChoice[] } };
 // One row for each cover. With more than one part, the parts add up, and the person can use only one of them. reason: why it can be wrong.
 // key: the amounts of the row. undo: the changes that the person made here.
 export type AmountRow = { key: string; cover: string; reason?: string; parts: AmountPart[]; undo: string[] };
@@ -94,6 +96,8 @@ export function amountRows(spec: RatingSpec, set: QuestionSet, { accepted = [], 
       .sort((a, b) => Number(b.isFit) - Number(a.isFit));
 
   type Found = { part: AmountPart; reasons: (string | undefined)[]; source: RatingItem["source"][] };
+  const limitsOf = ({ sumInsured, limits }: RatingSpec["covers"][number]): Pick<AmountPart, "limits"> =>
+    limits === undefined || sumInsured === undefined ? {} : { limits: { question: limits.stay ? limits.was : sumInsured, was: limits.was, choices: [sumInsured, limits.was].map((question) => ({ question, text: textOf(question) })) } };
   const found = (part: Omit<AmountPart, "text" | "choices">, items: readonly RatingItem[], choices: ReturnType<typeof choicesOf>, reasons: (string | undefined)[]): Found => ({
     part: { ...part, text: textOf(part.question), choices: choices.map(({ question, text }) => ({ question, text })) },
     reasons,
@@ -134,7 +138,7 @@ export function amountRows(spec: RatingSpec, set: QuestionSet, { accepted = [], 
       near === undefined || partOf !== undefined ? undefined : `"${near.text}" can also be the amount.`,
       rules.some((rule) => isHighTest(rule, base)) ? "A rule has a limit on this amount." : undefined,
     ];
-    return [{ cover: partOf ?? name, ...found({ kind: "amount", item: name, rate: rateText(first), question: base }, items, choices, reasons) }];
+    return [{ cover: partOf ?? name, ...found({ kind: "amount", item: name, rate: rateText(first), question: base, ...limitsOf(cover) }, items, choices, reasons) }];
   });
   const counted = spec.items.flatMap((item): (Found & { cover: string })[] => {
     const { each, eachAsk } = item;
@@ -150,7 +154,7 @@ export function amountRows(spec: RatingSpec, set: QuestionSet, { accepted = [], 
     // A new price in the text is no new amount.
     const texts = own.flatMap(({ source }) => source.flatMap(({ text, context = "" }) => [text, context])).map((text) => text.replace(/\d[\d,.]*/g, "#"));
     return {
-      key: contentHash(JSON.stringify([cover, own.map(({ part }) => [part.question, part.text]), texts])),
+      key: contentHash(JSON.stringify([cover, own.map(({ part }) => [part.question, part.text, ...(part.limits === undefined ? [] : [part.limits.question])]), texts])),
       cover,
       ...(reason === undefined ? {} : { reason }),
       parts: own.map(({ part }) => part),
@@ -160,7 +164,9 @@ export function amountRows(spec: RatingSpec, set: QuestionSet, { accepted = [], 
   return [...rows.filter(({ reason }) => reason !== undefined), ...rows.filter(({ reason }) => reason === undefined)];
 }
 
-export const amountLine = ({ cover, parts, reason }: AmountRow): string => `${cover}: ${parts.map(({ rate, text }) => `${rate} "${text}"`).join(" plus ")}.${reason === undefined ? "" : ` ${reason}`}`;
+const limitsLine = ({ limits }: AmountPart) => (limits === undefined ? "" : ` The limits of the rate are on "${limits.choices.find(({ question }) => question === limits.question)!.text}".`);
+export const amountLine = ({ cover, parts, reason }: AmountRow): string =>
+  `${cover}: ${parts.map(({ rate, text }) => `${rate} "${text}"`).join(" plus ")}.${parts.map(limitsLine).join("")}${reason === undefined ? "" : ` ${reason}`}`;
 
 export function amountsToAsk(rows: AmountRow[]): OpenDecision[] {
   return rows.length === 0 ? [] : [{ item: PRICE_AMOUNTS, label: PRICE_AMOUNTS, reason: `${AMOUNTS_QUESTION} ${rows.map(amountLine).join(" ")}`, agreeTo: `${AMOUNTS_QUESTION} ${rows.map(({ key }) => key).join(" ")}`, does: "These amounts are correct", blocks: true, amounts: rows }];

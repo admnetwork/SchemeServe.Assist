@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { kennelSet, kennelSpec, kennelSpecOthers } from "../../../test/rating-kennel";
 import { boats, boatSet, garage, garageSet, workshop, workshopSet } from "../../../test/rating-fixed";
 import { kennel, kennelSet as proseSet } from "../../../test/rating-prose";
-import { amountsSet, amountsSpec } from "../../../test/rating-amounts";
+import { amountsSet, amountsSpec, limitedSpec } from "../../../test/rating-amounts";
 import { givenCell, givenItem } from "../../../test/rating-read";
 import { school, set as ridingSet } from "../../../test/rating-school";
 import type { RatingSpec } from "../../domain/build/ratings/items";
@@ -432,6 +432,21 @@ describe("The amounts of the prices", () => {
     press('Go back to "Hay in the open": Hay');
     expect(price()).toContain("£2,945.00");
     expect(row("Hay").querySelector("button")).toBeNull();
+  });
+
+  it("have a choice of the question for the limits of the rate after a change", () => {
+    const limited = limitedSpec();
+    const Limited = () => <RatingEditor job={useRatingEdits({ read: limited, set: own, rules: { levels: [7] } })} />;
+    render(<Limited />);
+    const limits = () => screen.queryByRole<HTMLSelectElement>("combobox", { name: "Limits of the rate of Saddles" });
+    expect(limits()).toBeNull();
+    pick("Amount of Saddles", "Value of the saddles");
+    expect(row("Saddles").textContent).toContain('The limits of the rate are on "Value of the saddles".');
+    pick("Limits of the rate of Saddles", "Hay at the yard");
+    expect(row("Saddles").textContent).toContain('0.50% of "Value of the saddles". The limits of the rate are on "Hay at the yard".');
+    expect(limits()!.selectedOptions[0]!.text).toBe("Hay at the yard");
+    press('Go back to "Hay at the yard": Saddles');
+    expect(limits()).toBeNull();
   });
 
   it("are closed after the answer, and open again on request", () => {
