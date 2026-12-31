@@ -167,12 +167,28 @@ describe("An import of only ratings into an existing scheme", () => {
     const map = addEntry(emptyImportMap(MANIFEST.bundleId, "dev"), { key: mappingKey("risk-group", 11), idKind: "risk-group", sourceId: 11, name: "Buildings", targetId: 11 + OFFSET, how: "matched" });
     view.rerender(panel({ start, map, state: { status: "finished", run, plan: ran } }));
     expect(confirm()).toBeNull();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe("Import a bundle: run finished");
     expect(screen.getByText("Confirmed on dev. 1 of 1 step was included.")).toBeTruthy();
     expect(screen.queryByText(/changed after it/)).toBeNull();
   });
 });
 
 // The import map names the scheme that an earlier run created, and no batch is done yet.
+describe("The title of the import panel", () => {
+  it("tells if a proposal is open and if a run is going", () => {
+    const title = () => screen.getByRole("heading", { level: 1 }).textContent;
+    const view = render(panel({}));
+    expect(title()).toBe("Import a bundle: no proposal open");
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    expect(title()).toBe("Import a bundle: proposal open");
+    view.rerender(panel({ state: { status: "running" } }));
+    expect(title()).toBe("Import a bundle: run in progress");
+    // The run of another plan ended. The proposal on the page has no run yet.
+    view.rerender(panel({ state: { status: "finished", run: { result: { steps: [], readBack: [], sideEffects: [] }, loadAgain: false }, plan: { ...plan(RESOLVING) } } }));
+    expect(title()).toBe("Import a bundle: proposal open");
+  });
+});
+
 describe("An import of ratings that goes on in the scheme of an earlier run", () => {
   const map = addEntry(
     addEntry(emptyImportMap(MANIFEST.bundleId, "dev"), { key: mappingKey("scheme", 501), idKind: "scheme", sourceId: 501, name: "Synth Home", targetId: 70002, how: "created" }),

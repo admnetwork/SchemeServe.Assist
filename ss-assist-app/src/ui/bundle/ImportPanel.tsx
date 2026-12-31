@@ -49,6 +49,9 @@ import { useStepFold } from "./useStepFold";
 export const IMPORT_TEXT = {
   ...IMPORT_RESULT_TEXT,
   title: "Import a bundle: no proposal open",
+  titleOpen: "Import a bundle: proposal open",
+  titleRunning: "Import a bundle: run in progress",
+  titleFinished: "Import a bundle: run finished",
   dropTitle: "Drop a bundle here: a zip, or its JSON files",
   dropLead: "Assist checks the whole bundle against its manifest, then maps each reference to this environment by name. Nothing is written until you press Confirm.",
   choose: "Choose a file",
@@ -359,6 +362,15 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
     });
   }
 
+  // A run of an earlier plan does not name the proposal that is open now.
+  const title =
+    runner?.state.status === "running"
+      ? IMPORT_TEXT.titleRunning
+      : !plan
+        ? IMPORT_TEXT.title
+        : runner?.state.status === "finished" && job.run?.isPlanOfRun
+          ? IMPORT_TEXT.titleFinished
+          : IMPORT_TEXT.titleOpen;
   const refused = state.status === "refused";
   // The loop strip of E08 and E09. Load ends with the check. Act and Apply wait for the mapping review (Task 7).
   const loadStatus =
@@ -491,7 +503,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
     <article className="proposal compare export-panel">
       <PanelHeader>
         <h1 ref={heading} className="proposal__title" tabIndex={-1}>
-          {IMPORT_TEXT.title}
+          {title}
         </h1>
         <LoopStrip stages={stages} />
         {job.canClose && (
