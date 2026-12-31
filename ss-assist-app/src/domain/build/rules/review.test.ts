@@ -132,6 +132,10 @@ describe("a result with an exception that no question tests", () => {
     const at = TEXT.indexOf("the country");
     const one = (id: string, place: number) => ({ id, at: place }) as Suggestion;
     expect(suggestionsFor(review.item("the country"), [one("a", at), one("b", 0)])).toEqual(["a"]);
+    // Any rule of the suggestion counts, and one suggestion is there one time.
+    const both = { ...one("c", TEXT.indexOf("Decline a dog")), more: [{ at }, { at: at + 1 }] } as Suggestion;
+    expect(suggestionsFor(review.item("the country"), [both])).toEqual(["c"]);
+    expect(suggestionsFor(review.item("a dog"), [both])).toEqual(["c"]);
   });
 });
 

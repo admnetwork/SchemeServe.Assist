@@ -94,6 +94,37 @@ it("shows each suggestion with its rule, its section, and its reason, and puts n
   expect(document.querySelector("b, i")).toBeNull();
 });
 
+it("shows each rule that needs the answer, and the words of the model that it did not use", async () => {
+  const { quote, ...age } = AGE;
+  const text = `${TEXT}5. Declines\nDecline a property with no known age.\n`;
+  const shared = { ...age, quotes: ["Decline a property with no known age", quote, "Refer each zebra"] };
+  await build(() => sectionReply({ suggestions: [shared], notes: [] }), undefined, vi.fn(), vi.fn(), text);
+  await finished();
+  const one = row(AGE.question);
+  expect(one.getAllByRole("blockquote").map((item) => item.querySelector("mark")!.textContent)).toEqual([quote, "Decline a property with no known age"]);
+  expect(one.getByText(SUGGEST_TEXT.count(2))).toBeTruthy();
+  for (const title of ["2. Premises", "5. Declines"]) {
+    expect(one.getByText(SUGGEST_TEXT.from(title))).toBeTruthy();
+    fireEvent.click(one.getByRole("button", { name: `Read ${SUGGEST_TEXT.whole} of ${AGE.question}, section "${title}"` }));
+  }
+  expect([...document.querySelectorAll(".spec-text mark")].map((item) => item.textContent)).toEqual([quote, "Decline a property with no known age"]);
+  expect(one.getByText(SUGGEST_TEXT.unused("Refer each zebra"))).toBeTruthy();
+  // The line of the accepted question names each rule too.
+  fireEvent.click(accept(AGE.question));
+  const line = screen.getByRole("list", { name: SPEC_BUILD_TEXT.accepted }).textContent!;
+  for (const words of [quote, "Decline a property with no known age", "5. Declines"]) expect(line).toContain(words);
+});
+
+it("does not say that the build asks an accepted question a second time, when another suggestion has the same words", async () => {
+  await build(() => sectionReply({ suggestions: [CRIME, { ...CRIME, controlType: "Text" }], notes: [] }));
+  await finished();
+  const buttons = () => screen.getAllByRole("button", { name: `${SUGGEST_TEXT.accept}: ${CRIME.question}` });
+  expect(buttons()).toHaveLength(2);
+  fireEvent.click(buttons()[0]!);
+  expect(screen.queryByText(SUGGEST_TEXT.likeAccepted(CRIME.question))).toBeNull();
+  expect(screen.getAllByText(SUGGEST_TEXT.like(CRIME.question))).toHaveLength(1);
+});
+
 it("says how many suggestions Assist did not use, and why, and shows the notes about the questions of the build", async () => {
   await build(() => sectionReply(SUGGESTED));
   await finished();

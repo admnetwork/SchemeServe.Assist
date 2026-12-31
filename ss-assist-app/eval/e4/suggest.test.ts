@@ -63,11 +63,13 @@ describe("suggestionsText", () => {
     expect(text).toContain("| DCL5 | Property is awaiting demolition | Outside scheme appetite |");
   });
 
-  it("gives the words of the model for a quote that is not in the specification, and the question that is the same", () => {
+  it("gives the words of the model for a quote that is not in the specification, and each rule of a suggestion", () => {
     const [first, second] = [SUGGESTED[1]!, SUGGESTED[2]!];
-    const text = suggestionsText({ state: "ok", durationMs: 0, promptTokens: 0, completionTokens: 0, callsMs: 0, parts: [], calls: [], score: score([{ ...first, quote: "Refer each zebra" }, second, second]) }).join("\n");
+    const text = suggestionsText({ state: "ok", durationMs: 0, promptTokens: 0, completionTokens: 0, callsMs: 0, parts: [], calls: [], score: score([{ ...first, quotes: ["Refer each zebra"] }, { ...second, quotes: [...second.quotes, ...first.quotes, "Decline each zebra"] }]) }).join("\n");
     expect(text).toContain('quote. Not in the specification: "Refer each zebra"');
-    expect(text).toContain(`repeated: "${second.question}"`);
+    // Each rule of a suggestion, and the words that code did not use.
+    expect(text).toMatch(/Only available where the insured has employees[\s\S]*Property is in Northern Ireland without/);
+    expect(text).toContain('Not used: "Decline each zebra"');
   });
 });
 

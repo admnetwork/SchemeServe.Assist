@@ -115,9 +115,9 @@ it("calls the unit again with a question that is already in the build, and accep
 
 it("answers a group with one question, and calls each text of the group in one time", async () => {
   // One table row and one list item with the same suggested question.
-  const at = (words: string) => ({ ...SUGGESTION, at: KENNEL_SPEC.indexOf(words) });
+  const at = (words: string) => KENNEL_SPEC.indexOf(words);
   const replies = (call: number): Replies => (call === 1 ? { "- A kennel": [missing("A kennel in the East")], "- An owner": [missing("An owner with no licence")] } : { "- A kennel": [EAST] });
-  const { now, start, idle, bodies, accepts } = open({ replies, suggestions: [at("A kennel in the East"), at("An owner with no licence")] });
+  const { now, start, idle, bodies, accepts } = open({ replies, suggestions: [{ ...SUGGESTION, at: at("A kennel in the East"), more: [{ at: at("An owner with no licence") }] } as Suggestion] });
   await start();
   const group = now().decisions.groups.find(({ kind }) => kind === "missing-question")!;
   expect(group).toMatchObject({ suggestionId: SUGGESTION.id, isOpen: true, members: [{}, {}] });
