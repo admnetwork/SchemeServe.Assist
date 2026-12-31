@@ -54,10 +54,11 @@ export type DocumentDefaults = {
   times: Readonly<Record<DocumentKind, DocumentTimes>>;
 };
 
-// The times that the specification gives, or the default of Assist.
+// The times that the specification gives, or the default of Assist. "Never at quote" has the word of a status and means the opposite, so a
+// text that is not clear gives the default, and the person decides.
 function timesOf(kind: DocumentKind, requests: readonly DocumentRequest[]): DocumentTimes {
-  const read = requests.filter((item) => item.document === kind && item.kind === "production").flatMap(({ text }) => readTimes(text).statuses);
-  return { statuses: read.length === 0 ? DEFAULT_STATUSES[kind] : sortedStatuses(read), recordType: "All" };
+  const read = requests.filter((item) => item.document === kind && item.kind === "production").map(({ text }) => readTimes(text));
+  return { statuses: read.length === 0 || read.some(({ isClear }) => !isClear) ? DEFAULT_STATUSES[kind] : sortedStatuses(read.flatMap(({ statuses }) => statuses)), recordType: "All" };
 }
 
 function questionsOf({ sections }: DocumentLayout): DocumentQuestion[] {
@@ -228,13 +229,16 @@ function leftParts(items: readonly RequestedItem[], choices: ReviewChoices["item
 const chosenTimes = (kind: DocumentKind, { times }: DocumentDefaults, { documents }: ReviewChoices): DocumentTimes => ({ statuses: documents[kind].statuses ?? times[kind].statuses, recordType: documents[kind].recordType ?? times[kind].recordType });
 
 // The item that says when SchemeServe makes the document. A rule for one type of case only is less than the specification asks for. The
-// person checks a text that is not clear, or chooses the times.
+// person decides about a text that is not clear: the button in its row, or a change of the times.
 function producedState(item: RequestedItem, defaults: DocumentDefaults, choices: ReviewChoices): RequestedItem {
   const { statuses, recordType } = chosenTimes(item.document, defaults, choices);
   const read = readTimes(item.text);
-  const isMade = statuses.length > 0 && recordType === "All" && read.statuses.every((status) => statuses.includes(status));
-  const isChosen = choices.documents[item.document].statuses !== undefined || choices.items[item.id]?.use === "accept";
-  return { ...item, by: [...statuses], ...(isMade ? { state: "built", reason: null } : { state: "not-built", reason: "rules" }), isCertain: !isMade || read.isClear || isChosen };
+  const own = choices.documents[item.document];
+  const isChosen = own.statuses !== undefined || own.recordType !== undefined || choices.items[item.id]?.use === "accept";
+  const by = [...statuses];
+  if (!read.isClear && !isChosen) return { ...item, by, state: "needs-decision", reason: "times", isCertain: true };
+  const isMade = statuses.length > 0 && (!read.isClear || (recordType === "All" && read.statuses.every((status) => statuses.includes(status))));
+  return { ...item, by, ...(isMade ? { state: "built", reason: null } : { state: "not-built", reason: "rules" }), isCertain: true };
 }
 
 function itemsOf(defaults: DocumentDefaults, choices: ReviewChoices, shapes: Readonly<Record<DocumentKind, Section[]>>): RequestedItem[] {
