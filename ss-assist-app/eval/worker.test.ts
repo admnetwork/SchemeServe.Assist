@@ -13,7 +13,7 @@ import insurersJson from "./e1/insurers.json";
 import lookupsJson from "./e1/lookups.json";
 import setJson from "./e1/question-set.json";
 import type { E1Case } from "./e1/score";
-import { E1_OUTPUT_NAME, e1Messages } from "./prompt";
+import { E1_OUTPUT_NAME, e1Messages, e4RatingsPromptHash } from "./prompt";
 import worker, { type EvalEnv } from "./worker";
 import { ACT_ACCEPT, ACT_STREAM_TYPE, ACT_WORKING_LINE, wholeActReply } from "../src/domain/act-stream";
 import e5CasesJson from "./e5/cases.json";
@@ -367,6 +367,19 @@ describe("eval worker, the tasks of the act route", () => {
     expect((await call(env, postAct(body, "/rules?effort=most"))).status).toBe(400);
     expect((await call(env, postAct({ ...body, effort: "high" }, "/rules"))).status).toBe(400);
     expect(ai.calls).toHaveLength(2);
+  });
+
+  // The comparison of the efforts of the call that reads the rate tables (slice 12 Task 19).
+  it("runs build-ratings on /ratings with the effort of the address, and gives the hash of its prompt with no model call", async () => {
+    const units = [{ id: "unit-0000000a", sectionTitle: "Tea", above: [], before: "", header: [], text: "The fee is £5." }];
+    const reply = { covers: [], items: [], noRate: [{ unitId: "unit-0000000a", reason: "summary" }] };
+    const body = { task: "build-ratings", units, pages: [], shownWhen: [] };
+    const { env, ai } = makeEnv([{ reply: choicesReply(JSON.stringify(reply)) }]);
+    expect(await call(env, postAct(body, "/ratings?effort=high"))).toMatchObject({ status: 200, body: { reply } });
+    expect(ai.calls.map(({ inputs }) => inputs.reasoning_effort)).toEqual(["high"]);
+    expect((await call(env, postAct({ ...body, task: "build-rules" }, "/ratings"))).status).toBe(400);
+    expect(await call(env, new Request("http://localhost:8790/ratings"))).toMatchObject({ status: 200, body: { promptHash: await e4RatingsPromptHash() } });
+    expect(ai.calls).toHaveLength(1);
   });
 
   it("runs scheme-summary on /summary, and refuses another task there", async () => {
