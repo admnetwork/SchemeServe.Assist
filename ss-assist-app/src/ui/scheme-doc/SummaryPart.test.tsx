@@ -388,6 +388,38 @@ describe("the edits and the files", () => {
     expect(partText()).not.toContain("The product covers synthetic shops.");
   });
 
+  it("asks nothing after a download of the document, and asks again after a new edit", async () => {
+    const api = server();
+    await openWritten(api);
+    await markdown();
+    change("My own words.");
+    press(SPEC_TEXT.again);
+    expect(question().textContent).toContain("your 1 edit");
+    press("Stay here");
+    await markdown();
+    press(SPEC_TEXT.again);
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    await ready();
+    expect(partText()).not.toContain("My own words.");
+  });
+
+  it("starts no read when other work started before the answer Yes", async () => {
+    const api = server();
+    const props = { session: boundSession(), fetch: api.fetch, onSessionEnded: vi.fn(), scheme: { schemeId: 40001, name: "Synthetic shops", version: "saved" as const } };
+    const view = render(<SpecificationPanel {...props} />);
+    press(SPEC_TEXT.read);
+    await ready();
+    press(SUMMARY_TEXT.start);
+    await written();
+    press(SPEC_TEXT.again);
+    const before = api.calls.length;
+    view.rerender(<SpecificationPanel {...props} off="export" />);
+    leaveWork();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(api.calls).toHaveLength(before);
+    expect(partText()).toContain("The product covers synthetic shops.");
+  });
+
   it("counts as work that the person did not download, also after an edit", async () => {
     const { onUnsent } = await open(server());
     await markdown();

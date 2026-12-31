@@ -328,6 +328,20 @@ describe("the read", () => {
     expect((screen.getByLabelText(INSURER_TEXT.insurer) as HTMLSelectElement).value).toBe("");
   });
 
+  it("does not start when other work started before the answer Yes", async () => {
+    const api = server();
+    const { again } = await open(api);
+    choose(TABLES_TEXT.readers.insurer);
+    fireEvent.change(screen.getByLabelText(INSURER_TEXT.insurer), { target: { value: String(MUTUAL.insurerId) } });
+    choose(INSURER_TEXT.values.no);
+    press(SPEC_TEXT.again);
+    const before = api.calls.length;
+    again({ off: "export" });
+    leaveWork();
+    expect(api.calls).toHaveLength(before);
+    expect((screen.getByRole("radio", { name: INSURER_TEXT.values.no }) as HTMLInputElement).checked).toBe(true);
+  });
+
   it("asks nothing when the person made no decision", async () => {
     await openFor();
     press(SPEC_TEXT.again);

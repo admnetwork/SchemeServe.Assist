@@ -8,6 +8,8 @@ import { fakeLookups, type FakeLookups } from "../../../test/fake-lookups";
 import { endorsement, noteFor, notesLookup, ratingEntry, rawRating, refer, template } from "../../../test/scheme-facts";
 import { NOTES_COLUMNS } from "../../domain/notes/table";
 import * as docx from "../../domain/office/docx";
+import { INTERNAL_TEXT } from "../../domain/scheme-doc/document";
+import { INSURER_TEXT } from "./InsurerPart";
 import { ENTRIES_AT_ONCE, LINES_AT_ONCE, nextPart, SPEC_TEXT, SpecificationPanel, type SpecificationPanelProps } from "./SpecificationPanel";
 import { NOTE_SAVED_GAP, SPEC_ERROR } from "./useSpecification";
 
@@ -95,6 +97,16 @@ describe("the panel of the specification", () => {
     expect(api.calls.length).toBeGreaterThan(8);
     expect(api.calls.filter(({ init }) => (init.method ?? "GET") !== "GET")).toEqual([]);
     expect(window.localStorage.length + window.sessionStorage.length).toBe(0);
+  });
+
+  it("warns above the downloads that the internal document is not for an insurer or a broker", async () => {
+    show(core());
+    press(SPEC_TEXT.read);
+    await ready();
+    const warning = screen.getAllByText(INTERNAL_TEXT).find((one) => one.classList.contains("export-panel__flag--warning"))!;
+    expect(warning.compareDocumentPosition(screen.getByRole("button", { name: SPEC_TEXT.markdown })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(screen.getByRole("radio", { name: INSURER_TEXT.readers.insurer }));
+    expect(document.querySelector(".export-panel__flag--warning")).toBeNull();
   });
 
   it("shows a note in a frame beside its rule, with the author and the date", async () => {
