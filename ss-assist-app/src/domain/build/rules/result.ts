@@ -18,9 +18,10 @@ export const MEASURES = ["answer", "row-count", "total"] as const;
 // Why the conditions do not test a part of the text. The review makes one question for the items of a kind (untested-question.ts).
 // - exception: an agreement or an arrangement that no question gives. missing-fact: another fact that the rule needs.
 // - acceptance: the underwriter accepts a declared answer, with no other term. underwriter-decision: another decision of the underwriter.
+// - other-option: another option of the same question could mean the same as the one that the rule tests.
 // - process: a step of the policy, such as a renewal. doubt: the text is possibly not a rule, or its action is not clear.
 // - remark: a note that changes nothing about the rule. It makes no question.
-export const UNTESTED_KINDS = ["exception", "missing-fact", "acceptance", "underwriter-decision", "process", "doubt", "remark"] as const;
+export const UNTESTED_KINDS = ["exception", "missing-fact", "acceptance", "underwriter-decision", "process", "doubt", "other-option", "remark"] as const;
 export type UntestedKind = (typeof UNTESTED_KINDS)[number];
 export const RESULT_TESTS = ["is", "is-not", "more-than", "at-least", "less-than", "at-most"] as const;
 export type ResultTest = (typeof RESULT_TESTS)[number];
@@ -76,8 +77,10 @@ const isOneOf = (list: readonly string[], value: unknown) => typeof value === "s
 
 // Read one result strictly. Only its form can fail here. A wrong name or answer is a fault of checkResult.
 export function readRuleResult(given: unknown, path: string): { ok: true; result: RuleResult } | { ok: false; issues: ParseIssue[] } {
-  // A saved reply from before untestedKinds does not have the list.
-  const value = isObject(given) && !Object.hasOwn(given, "untestedKinds") ? { ...given, untestedKinds: [] } : given;
+  // A saved reply can be from before untestedKinds, or from before a change of the kinds. Its text then has no kind, and the person gets a
+  // question of its own.
+  const isKnown = (kinds: unknown) => kinds !== undefined && !(Array.isArray(kinds) && kinds.some((kind) => !isOneOf(UNTESTED_KINDS, kind)));
+  const value = isObject(given) && !isKnown(given.untestedKinds) ? { ...given, untestedKinds: [] } : given;
   if (!hasOnly(value, RESULT_KEYS)) return { ok: false, issues: [{ path, message: `expected an object with only ${RESULT_KEYS.join(", ")}` }] };
   const issues: ParseIssue[] = [];
   const need = (isRight: boolean, at: string, message: string) => void (isRight || issues.push({ path: `${path}.${at}`, message }));
@@ -85,7 +88,7 @@ export function readRuleResult(given: unknown, path: string): { ok: true; result
   need(isOneOf(RESULT_KINDS, value.kind), "kind", `expected one of: ${RESULT_KINDS.join(", ")}`);
   for (const key of ["reason", "endorsement", "untested"]) need(value[key] === null || typeof value[key] === "string", key, "expected a text or null");
   need(value.authorityLevel === null || Number.isInteger(value.authorityLevel), "authorityLevel", "expected a whole number or null");
-  need(Array.isArray(value.untestedKinds) && value.untestedKinds.every((kind) => isOneOf(UNTESTED_KINDS, kind)), "untestedKinds", `expected a list of: ${UNTESTED_KINDS.join(", ")}`);
+  need(Array.isArray(value.untestedKinds), "untestedKinds", `expected a list of: ${UNTESTED_KINDS.join(", ")}`);
   need(Array.isArray(value.anyOf), "anyOf", "expected a list");
   for (const [index, entry] of (Array.isArray(value.anyOf) ? value.anyOf : []).entries()) {
     need(Array.isArray(entry), `anyOf[${index}]`, "expected a list of conditions");
@@ -305,7 +308,7 @@ function identifierOf(given: string, endorsements: readonly string[]): string | 
 export function checkResult(result: RuleResult, { set, endorsements }: CheckContext): { ok: true; result: CheckedResult } | { ok: false; faults: RuleFault[] } {
   const { unitId, kind, anyOf } = result;
   const untested = isBlank(result.untested) ? null : result.untested;
-  const checked: CheckedResult = { unitId, kind, rules: [], reason: null, authorityLevel: null, endorsement: null, untested, untestedKinds: untested === null ? [] : [...new Set(result.untestedKinds)] };
+  const checked: CheckedResult = { unitId, kind, rules: [], reason: null, authorityLevel: null, endorsement: null, untested, untestedKinds: untested === null ? [] : UNTESTED_KINDS.filter((one) => result.untestedKinds.includes(one)) };
   const faults: RuleFault[] = [];
 
   if (kind === "refer" || kind === "decline" || kind === "warning") {

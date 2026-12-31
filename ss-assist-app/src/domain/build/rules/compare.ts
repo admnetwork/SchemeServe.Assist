@@ -20,7 +20,8 @@ import { shownWhen, type ShownWhen } from "./shown-when";
 //
 // Inside a wider rule: each case that matches the narrower result also matches one wider result with the same action, endorsement, and
 // insurer. The narrower rule then adds nothing, so it is no item. The wider item shows it in covers. It stays an item when:
-// - one of the two has an "untested" text, because the conditions are then not the whole rule
+// - one of the two has an "untested" text, because the conditions are then not the whole rule. A text of the kind other-option only is not
+//   such a text: the narrower rule can go under the wider one, and the wider item then has the text and the question
 // - it has an authority level that is not the one level of the wider item
 // - it tests a column, and the wider rule tests no column of the same table. SchemeServe works out a rule on a column for each row
 //   (docs/rule-engine.md), so the wider rule then acts on the case, and not on the property
@@ -57,7 +58,7 @@ export type ItemSource = { id: string; unitId: string; result: CheckedResult; re
 // - id: the id of the first source.
 // - result, reference: those of the first source that gives an authority level, or else of the first source.
 // - levels: the different authority levels of the sources. More than one needs a decision.
-// - untested: the different texts of the sources about what no condition tests. Each one needs a decision.
+// - untested: the different texts of the sources and of covers about what no condition tests. Each one needs a decision.
 // - covers: the sources of the narrower rules that are inside this one. They have no rule of their own.
 // - needsDecision: true for more than one level, for an untested text, and for an item of a pair.
 export type ComparedItem = RuleSource & { id: string; insurerId: number; sources: ItemSource[]; covers: ItemSource[]; levels: number[]; untested: string[]; isCompared: boolean; needsDecision: boolean };
@@ -272,10 +273,23 @@ export function itemOf(sources: ItemSource[], insurerId: number): ComparedItem {
 
 const groupOf = (reads: Read[]): Group => ({ item: itemOf(reads.map(({ source }) => source), reads[0]!.insurerId), rules: reads[0]!.rules });
 
+// The results of one text that differ only in their conditions are one result, such as "any No answer refers" with one result for each
+// question. Each reason stays, so results with different reasons stay apart.
+function joinResults(results: ComparedUnit["results"]): ComparedUnit["results"] {
+  const joined = new Map<string, ComparedUnit["results"][number]>();
+  for (const [index, one] of results.entries()) {
+    const { rules, reason, ...rest } = one.result;
+    const key = rules.length === 0 ? String(index) : JSON.stringify([rest.kind, rest.authorityLevel, rest.endorsement, rest.untested, rest.untestedKinds, plain(reason), one.quote.start, one.quote.end]);
+    const same = joined.get(key);
+    joined.set(key, same === undefined ? one : { ...same, result: { ...same.result, rules: [...same.result.rules, ...rules] } });
+  }
+  return [...joined.values()];
+}
+
 export function sourcesOf(units: readonly ComparedUnit[]): ItemSource[] {
   const seen = new Map<string, number>();
   return units.flatMap(({ unit, results }) =>
-    results.map(({ result, quote }) => {
+    joinResults(results).map(({ result, quote }) => {
       const id = `${unit.id}:${result.kind}:${quote.start}-${quote.end}`;
       const count = (seen.get(id) ?? 0) + 1;
       seen.set(id, count);
@@ -298,9 +312,11 @@ const isInsideRule = (narrow: Parts, wide: Parts) =>
     return own !== undefined && (isRange(answers) ? isSame(own, answers) : isInside(own, answers));
   });
 
+const isOnlyOption = ({ untestedKinds }: CheckedResult) => untestedKinds.length > 0 && untestedKinds.every((kind) => kind === "other-option");
+
 function isCovered({ item: narrow, rules }: Group, { item: wide, rules: wideRules }: Group): boolean {
   if (narrow.result.kind !== wide.result.kind || narrow.result.kind === "warning" || narrow.result.endorsement !== wide.result.endorsement || narrow.insurerId !== wide.insurerId) return false;
-  if (narrow.untested.length > 0 || wide.untested.length > 0) return false;
+  if (![...narrow.sources, ...wide.sources].every(({ result }) => result.untested === null || isOnlyOption(result))) return false;
   const reasonsOf = ({ sources }: ComparedItem) => sources.map(({ result }) => plain(result.reason));
   if (narrow.result.kind === "refer" && wide.levels.length === 0 && !reasonsOf(narrow).every((reason) => reasonsOf(wide).includes(reason))) return false;
   const hasSameLevel = narrow.levels.length === 0 || (narrow.levels.length === 1 && wide.levels.length === 1 && narrow.levels[0] === wide.levels[0]);
@@ -386,6 +402,11 @@ export function compareUnits(units: readonly ComparedUnit[], { set, insurers, ..
   const inPair = new Set(pairs.flatMap(({ itemIds }) => itemIds));
   const wider = widerItems(groups, inPair, apart);
   const coversOf = (id: string) => groups.flatMap(({ item }) => (wider.get(item.id) === id ? item.sources : []));
-  const items = groups.flatMap(({ item }) => (wider.has(item.id) ? [] : [{ ...item, covers: coversOf(item.id), needsDecision: item.needsDecision || inPair.has(item.id) }]));
+  const items = groups.flatMap(({ item }) => {
+    if (wider.has(item.id)) return [];
+    const covers = coversOf(item.id);
+    const untested = unique([...item.untested, ...covers.flatMap(({ result }) => result.untested ?? [])]);
+    return [{ ...item, covers, untested, needsDecision: item.needsDecision || untested.length > 0 || inPair.has(item.id) }];
+  });
   return { items, pairs, units: units.map(({ unit }) => ({ unitId: unit.id, itemIds: items.filter(({ sources, covers }) => [...sources, ...covers].some(({ unitId }) => unitId === unit.id)).map(({ id }) => id) })) };
 }

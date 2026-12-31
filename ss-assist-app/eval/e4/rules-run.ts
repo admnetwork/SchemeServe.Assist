@@ -218,7 +218,7 @@ function itemReports(items: readonly ComparedItem[], units: readonly MatchedUnit
   // The person chooses a missing level in the review. The words have no level, so this one shows nowhere.
   const built = ruleItems(items, { set, authorityLevel: 10 });
   return items.map(({ id, result, levels, untested, needsDecision, isCompared, sources, covers }, index) => {
-    const found = sources.map((source) => ({ source, own: unitOf.get(source.unitId)! })).map(({ source, own }) => ({ unit: own.unit, given: own.results.find((one) => one.result === source.result)!.given }));
+    const found = sources.map((source) => ({ source, own: unitOf.get(source.unitId)! })).map(({ source, own }) => ({ unit: own.unit, given: own.results.find(({ result, quote }) => result === source.result || (quote.start === source.quote.start && quote.end === source.quote.end && result.kind === source.result.kind && result.reason === source.result.reason))!.given }));
     const rules = built[index]!.rules.map(({ rule }) => {
       const words = ruleSummary(rule, texts);
       return words === null ? "Assist has no words for this rule." : wordsText(words);
