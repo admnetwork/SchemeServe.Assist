@@ -57,6 +57,28 @@ describe("an endorsement for every policy", () => {
     expect(item(EVERY)).toMatchObject({ question: "missing-question", can: { accept: false, question: true } });
   });
 
+  it("is a rule for every case with its exception as the question, when the text gives one", () => {
+    const text = "Each kennel gets E1, unless the vet signed the form";
+    const exception = "No question asks if the vet signed the form.";
+    const { item, now, act } = open([text], { [`- ${text}`]: [adds(text, "E1", { anyOf: [[]], untested: exception, untestedKinds: ["exception"] })] });
+    expect(item(text).words.map((one) => one && wordsText(one))).toEqual(["Adds endorsement E1 to every case"]);
+    expect(item(text)).toMatchObject({ kind: "rule", state: "decision", open: ["untested"], question: "exception", can: { accept: true, question: true } });
+    expect(item(text).sources[0]!.untested).toBe(exception);
+    expect(decisionGroups(now(), () => []).groups).toMatchObject([{ kind: "exception", choices: ["build-all", "leave-out-all"], members: [{ untested: [{ text: exception }] }] }]);
+    act({ do: "accept", ids: [item(text).id] });
+    expect(bundleRules(now().accepted.rules, { set, authorityLevel: 1 }).map(({ rule }) => [rule.conditions[0]!.conditionTypeName, rule.actions[0]!.actionTypeName])).toEqual([["Always Run", "Remove Endorsement"], ["Always Run", "Include Endorsement"]]);
+  });
+
+  it.each([
+    ["only a decision adds it", ["underwriter-decision"]],
+    ["another fact is missing too", ["exception", "missing-fact"]],
+    ["the model has a doubt", ["exception", "doubt"]],
+  ] as const)("is no rule for every case when %s", (_name, untestedKinds) => {
+    const { units, item } = open([EVERY], every({ untested: "The vet decides.", untestedKinds: [...untestedKinds] }));
+    expect(units[0]!.results).toEqual([]);
+    expect(item(EVERY)).toMatchObject({ kind: "fault" });
+  });
+
   it("takes in no trigger that names no endorsement, and no choice for one", () => {
     const own = "A kennel with no fence has a clause of its own";
     const { item } = open([EVERY, own], { ...every(), [`- ${own}`]: [adds(own, "", { endorsement: null, anyOf: [[test("FenceYN", "is", "No")]] })] });

@@ -35,7 +35,7 @@ const KINDS: Record<GroupKind, Words> = {
   },
   exception: {
     title: (count) => `${rules(count)} ${count === 1 ? "has" : "have"} an exception that no question tests. Do you build ${count === 1 ? "it without the exception" : "them without it"}?`,
-    note: "A rule without its exception also applies to a case that has the exception.",
+    note: "A rule without its exception also applies to a case that has the exception. An underwriter can take an endorsement off such a case. SchemeServe can add it again when the rules of the case run again.",
     name: "rules with an exception",
   },
   "partly-tested": {

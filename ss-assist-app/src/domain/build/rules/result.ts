@@ -427,7 +427,9 @@ export function checkResult(result: RuleResult, { set, endorsements }: CheckCont
   }
   // A list with no entry and no word about it can be a lost condition, so the model must say it again.
   const isOnlyRemark = hasNoText ? anyOf.length > 0 : result.untestedKinds.length > 0 && result.untestedKinds.every((one) => one === "remark");
-  if (kind === "endorsement-trigger" && isOnlyRemark && anyOf.every((entry) => entry.length === 0)) checked.rules = [[]];
+  // An entry with no condition and only an exception is "every policy, unless somebody agreed". The person decides about the exception.
+  const isWithException = anyOf.length > 0 && result.untestedKinds.includes("exception") && result.untestedKinds.every((one) => one === "exception" || one === "remark");
+  if (kind === "endorsement-trigger" && (isOnlyRemark || (!hasNoText && isWithException)) && anyOf.every((entry) => entry.length === 0)) checked.rules = [[]];
   else if (kind !== "none" && kind !== "endorsement") {
     const controls = controlsOf(set).filter(({ page }) => !page.isPostQuote);
     const entries = anyOf.map((entry) => rulesOfEntry(controls, set, entry, kind !== "warning"));
