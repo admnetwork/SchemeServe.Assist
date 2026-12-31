@@ -3,6 +3,7 @@ import { answerFormProblem } from "../../domain/ingest/manual-rows";
 import { NOT_TICKED_TEXT } from "../../domain/ingest/review";
 import { upper } from "../../domain/ingest/rule-match";
 import type { InPlayResult } from "../../domain/ingest/in-play";
+import { isPlaceholder } from "../../domain/ingest/set-behaviour";
 import { TICKED } from "../../domain/ingest/tick-box";
 import type { AnswerSource } from "../../domain/quote/quote-answers";
 import { plainText } from "../plain-text";
@@ -63,6 +64,37 @@ export function answerText(row: QuestionRow, labels: Labels): string {
   const shown = shownValue(row, labels);
   if (shown !== "") return `${shown} (${ANSWER_SOURCE_TEXT[row.source ?? "default"]})`;
   return row.byPerson ? ALL_QUESTIONS_TEXT.emptied : ALL_QUESTIONS_TEXT.noAnswer;
+}
+
+export const DEFAULTS_KEPT_TEXT = {
+  title: "Kept at the scheme default",
+  count: (count: number) => `${count} kept at the scheme default`,
+  note: "Assist found no fact for these questions, so each one kept the default of the scheme. Check them. They do not block Confirm.",
+  accept: "Accept all of these answers",
+  accepted: (count: number) => `Accepted ${count} ${count === 1 ? "answer" : "answers"}.`,
+  change: "Change",
+  changeOf: (title: string) => `Change the default answer of ${title}`,
+} as const;
+
+export type KeptPage = { pageId: string; title: string; items: { row: QuestionRow; title: string; value: string }[] };
+
+// The questions in play whose answer is only the scheme default, by page. openNames are the answer names of the open
+// decisions, which ask the person already. A placeholder, such as "- Select -", is no answer.
+export function defaultsKept(pages: readonly QuestionPageRows[], openNames: readonly string[], labels: Labels): KeptPage[] {
+  const open = new Set(openNames.map((name) => name.toLowerCase()));
+  return pages.flatMap((page) => {
+    const items = page.rows.flatMap((row) => {
+      if (row.source !== "default" || row.byPerson || answerNames(row).some((name) => open.has(name.toLowerCase())) || open.has(row.name.toLowerCase())) return [];
+      const value = shownValue(row, labels);
+      return value === "" || row.parts.every((part) => isPlaceholder(row.values[part.name] ?? "")) ? [] : [{ row, title: titleOf(row), value }];
+    });
+    return items.length === 0 ? [] : [{ pageId: page.pageId, title: page.title, items }];
+  });
+}
+
+// The values of the group by answer name, for one accept.
+export function keptAnswers(pages: readonly KeptPage[]): Record<string, string> {
+  return Object.fromEntries(pages.flatMap((page) => page.items.flatMap(({ row }) => Object.entries(row.values).filter(([, value]) => value !== ""))));
 }
 
 // Every question in play by its answer name.

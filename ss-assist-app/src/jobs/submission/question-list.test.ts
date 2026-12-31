@@ -5,7 +5,7 @@ import { questionsInPlay } from "../../domain/ingest/in-play";
 import { closedOf } from "../../domain/ingest/resolve";
 import { closedValue } from "../../domain/ingest/review";
 import type { AnswerSource } from "../../domain/quote/quote-answers";
-import { answerText, changedAnswer, questionsWith, tableCausesOf } from "./question-list";
+import { answerText, changedAnswer, defaultsKept, keptAnswers, questionsWith, tableCausesOf } from "./question-list";
 
 // The words and the search of the list "All questions". Synthetic sets only.
 
@@ -36,6 +36,35 @@ describe("the list of all questions", () => {
     expect(closedValue(closedOf(draft, parts)!, undefined)).toBe("no answer");
     expect(closedValue(closedOf(new Map([["Alarm", draft.get("Limit")!]]), row(pagesOf("default"), "Alarm").parts)!, undefined)).toBe("Not ticked");
     expect(closedOf(draft, parts.map((part) => ({ ...part, required: true })))).toBeNull();
+  });
+});
+
+describe("the questions that kept the scheme default", () => {
+  const some = setOf([
+    page("Risk", [
+      q("Fire", "Radio", { text: "Is there a fire?" }),
+      q("Kite", "Radio", { text: "Is there a kite?" }),
+      q("Limit", "DropDown", { text: "Limit", options: [{ key: "Ten million", value: "10000000" }] }),
+      q("Trade", "DropDown", { text: "Trade", options: [{ key: "Baker", value: "Baker" }] }),
+      q("Notes", "Text", { text: "Notes" }),
+    ]),
+  ]);
+  const read = (values: Record<string, [string, AnswerSource]>, open: string[] = []) => {
+    const answers = Object.entries(values).map(([questionName, [value, source]]) => ({ questionName, value, source }));
+    return defaultsKept(allQuestions(some, answers, new Map(), "FirstPremium"), open, labels);
+  };
+  const names = (pages: ReturnType<typeof read>) => pages.flatMap((item) => item.items.map(({ row: own }) => own.name));
+  const all: Record<string, [string, AnswerSource]> = { Fire: ["No", "default"], Kite: ["No", "fact"], Limit: ["10000000", "default"], Trade: ["-select-", "default"], Notes: ["", "default"] };
+
+  it("lists only an answer that comes from the default, with the label of its option", () => {
+    const pages = read(all);
+    expect(pages.flatMap((item) => item.items.map(({ title, value }) => [title, value]))).toEqual([["Is there a fire?", "No"], ["Limit", "Ten million"]]);
+    expect(keptAnswers(pages)).toEqual({ Fire: "No", Limit: "10000000" });
+  });
+
+  it("leaves out a question with an open decision, with no regard to case", () => {
+    expect(names(read(all, ["FIRE"]))).toEqual(["Limit"]);
+    expect(read({ Fire: ["Yes", "person"] })).toEqual([]);
   });
 });
 

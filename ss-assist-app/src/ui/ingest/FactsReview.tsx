@@ -5,6 +5,7 @@ import { WorkingLine } from "../parts/WorkingLine";
 import { addValueOf } from "./AddLookupValue";
 import { AllQuestions, type QuestionJump } from "./AllQuestions";
 import { DecisionRow, type RefusedNav } from "./DecisionRow";
+import { DefaultsKept } from "./DefaultsKept";
 import { FactRow } from "./FactRow";
 import { showFactRow } from "./show-fact";
 import { ShowInSubmission } from "./ShowInSubmission";
@@ -12,7 +13,7 @@ import { QuotePlaces } from "./QuotePlaces";
 import { VisionMarks } from "./VisionMarks";
 import { refusedLinks, refusedRows, type FactGroup } from "../../jobs/submission/submission-status";
 import type { Ingest } from "../../jobs/submission/useIngest";
-import { changedAnswer, questionOf, questionsByName } from "../../jobs/submission/question-list";
+import { changedAnswer, DEFAULTS_KEPT_TEXT, defaultsKept, questionOf, questionsByName } from "../../jobs/submission/question-list";
 import type { ReviewRow } from "../../jobs/submission/submission-state";
 import { answeredLine, doneLineOf, groupCounts, isMarked, lastAnswered, lookupOf, openSummary, pickActions, reviewCopy, seedOf, unmarkedIds } from "../../jobs/submission/facts-review";
 
@@ -141,6 +142,7 @@ export function FactsReview({ ingest, jump, jumpTo }: { ingest: Ingest; jump: Qu
     mapped: useId(),
     ...FACT_GROUP_ID,
     unused: useId(),
+    defaults: useId(),
   };
   // Task 9ac: each new mapping mounts the groups again, so that the open or collapsed rule applies to the new review.
   const mappingNow = ingest.state.kind === "ready" ? (ingest.state.review?.mapping ?? null) : null;
@@ -187,6 +189,11 @@ export function FactsReview({ ingest, jump, jumpTo }: { ingest: Ingest; jump: Qu
   });
   const allQuestions = useRef<HTMLDivElement>(null);
   const inPlay = useMemo(() => questionsByName(ingest.questions), [ingest.questions]);
+  const kept = useMemo(
+    () => defaultsKept(ingest.questions, reviewRows.filter((item) => item.view.open).flatMap(({ decision }) => [decision.name, ...decision.parts.map((part) => part.name)]), ingest.labels),
+    [ingest.questions, reviewRows, ingest.labels],
+  );
+  const keptCount = kept.reduce((sum, page) => sum + page.items.length, 0);
   if (review === null) return null;
   const changeOf = (name: string) => (questionOf(inPlay, name) === undefined ? undefined : () => jumpTo(name));
   const lastRow = doneRows.find((item) => item.decision.key === last);
@@ -306,6 +313,15 @@ export function FactsReview({ ingest, jump, jumpTo }: { ingest: Ingest; jump: Qu
             {" "}
             <button type="button" className="review-summary__link" onClick={() => focusId(ids.notMapped)}>
               {`${counts.notMapped} with no question`}
+            </button>
+            .
+          </>
+        )}
+        {keptCount > 0 && (
+          <>
+            {" "}
+            <button type="button" className="review-summary__link" onClick={() => focusId(ids.defaults)}>
+              {DEFAULTS_KEPT_TEXT.count(keptCount)}
             </button>
             .
           </>
@@ -443,6 +459,21 @@ export function FactsReview({ ingest, jump, jumpTo }: { ingest: Ingest; jump: Qu
               </li>
             ))}
           </ul>
+        </ReviewGroup>
+      )}
+
+      {keptCount > 0 && (
+        <ReviewGroup key={groupKey("defaults")} id={ids.defaults} title={DEFAULTS_KEPT_TEXT.title} counts={groupCounts(keptCount)} startOpen={false}>
+          <DefaultsKept
+            pages={kept}
+            onChange={jumpTo}
+            onAccept={(answers) => {
+              ingest.changeAnswers(answers);
+              setAnnouncement(DEFAULTS_KEPT_TEXT.accepted(keptCount));
+              // The group goes, so the focus moves to the decisions.
+              focusId(ids.decisions);
+            }}
+          />
         </ReviewGroup>
       )}
 

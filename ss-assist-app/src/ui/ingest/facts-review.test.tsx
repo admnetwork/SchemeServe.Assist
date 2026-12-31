@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
-import { q, rule, show } from "../../../test/property-owners-set";
+import { q, rule, show, yesNo } from "../../../test/property-owners-set";
 import { sampleReviewDefaults, sampleReviewSet } from "../../../test/sample-review-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
@@ -86,9 +86,14 @@ function routes({
   longLists = false,
   premiumNotes = false,
   numberNotes = false,
-}: { invalidName?: boolean; roofType?: boolean; live?: boolean; longLists?: boolean; premiumNotes?: boolean; numberNotes?: boolean } = {}) {
+  keptDefault = false,
+}: { invalidName?: boolean; roofType?: boolean; live?: boolean; longLists?: boolean; premiumNotes?: boolean; numberNotes?: boolean; keptDefault?: boolean } = {}) {
   const DEV = live ? LIVE : "https://api.dev.schemeserve.com";
-  const questionSet = () => questionSetOf(roofType, longLists, premiumNotes, numberNotes);
+  const questionSet = () => {
+    const set = questionSetOf(roofType, longLists, premiumNotes, numberNotes);
+    if (keptDefault) set.questionPages[0].questions.push(q("OpenFire", "Radio", { required: true, text: "Is there an open fire?", options: yesNo() }));
+    return set;
+  };
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment: live ? "live" : "dev", accessGroup: "Administrators", userId: 42 }),
     [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
@@ -98,7 +103,7 @@ function routes({
     [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, JSON.parse(JSON.stringify(questionSet()))),
     [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, JSON.parse(JSON.stringify(questionSet()))),
     [`${DEV}${INITIALISE_PATH}`]: () =>
-      json(200, { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, answers: sampleReviewDefaults(), quoteType: "First Premium", quoteStage: "Quote" }),
+      json(200, { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, answers: [...sampleReviewDefaults(), ...(keptDefault ? [{ questionName: "OpenFire", value: "No" }] : [])], quoteType: "First Premium", quoteStage: "Quote" }),
     [`${DEV}${CHECK_PATH}`]: (_url, init) => json(200, checkReply(JSON.parse(String(init.body)) as Body, invalidName)),
   };
   return fakeFetch((url, init) => {
@@ -201,6 +206,24 @@ describe("the facts review", () => {
     for (let index = 1; index < order.length; index += 1) {
       expect(order[index - 1].compareDocumentPosition(order[index]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
+  });
+
+  it("flags a question that kept the scheme default, opens it for a change, and lets one accept take the group away", async () => {
+    const api = await openSample(routes({ keptDefault: true }));
+    expect(summary().getByRole("button", { name: /kept at the scheme default$/ })).toBeTruthy();
+    // It is no decision, so it adds nothing to the open decisions, which block Confirm.
+    expect(summary().getByRole("button", { name: "5 need you" })).toBeTruthy();
+    const group = () => within(proposalPanel().getByRole("region", { name: "Kept at the scheme default" }));
+    expect(group().getByText("Is there an open fire?: No")).toBeTruthy();
+    fireEvent.click(group().getByRole("button", { name: "Change the default answer of Is there an open fire?" }));
+    const list = within(await proposalPanel().findByRole("region", { name: /^All questions/ }));
+    // A Yes or No question saves on the click of an option, so the open question has no Save button.
+    expect(await list.findByRole("button", { name: "Yes" })).toBeTruthy();
+    fireEvent.click(list.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(group().getByRole("button", { name: "Accept all of these answers" }));
+    await waitFor(() => expect(proposalPanel().queryByRole("region", { name: "Kept at the scheme default" })).toBeNull());
+    expect(document.activeElement).toBe(proposalPanel().getByRole("heading", { name: "Decisions" }));
+    expect(checkBodies(api).at(-1)!.answers.find((answer) => answer.questionName === "OpenFire")?.value).toBe("No");
   });
 
   it("misfit above the threshold: Clef's option has a dashed outline, the word Clef and its score, and is not the person's", async () => {
