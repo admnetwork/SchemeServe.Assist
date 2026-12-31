@@ -151,6 +151,15 @@
   margin: 0;
 }
 
+/* A template, with View beside its box. */
+.export-grid__viewed {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
 .export-list {
   display: flex;
   flex-direction: column;

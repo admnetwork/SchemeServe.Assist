@@ -147,6 +147,25 @@
   background: var(--surface-page);
 }
 
+/* The frame has its own scroll. The page is a white sheet in both themes. */
+.file-viewer__body--frame {
+  display: flex;
+  padding: 12px 20px 20px;
+  overflow: hidden;
+}
+
+.file-viewer__sheet {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+
+.file-viewer__frame {
+  height: 100%;
+}
+
 .file-viewer__page {
   display: block;
   max-width: 100%;
@@ -432,4 +451,25 @@
   .file-viewer__body {
     padding: 16px 16px 24px;
   }
+}
+
+/* View beside a document template (TemplateView.tsx), and what its read says. */
+.template-view {
+  display: inline-flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  max-width: 100%;
+}
+
+.template-view__text {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.template-view__text[role="alert"] {
+  max-width: 260px;
+  color: var(--state-danger);
+  overflow-wrap: anywhere;
 }

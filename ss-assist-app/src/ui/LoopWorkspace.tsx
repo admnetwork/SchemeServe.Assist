@@ -1681,15 +1681,18 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     else showContext([], [TEXT.notExported]);
     proposal = (
       <>
-        <ExportPanel
-          key={exportSubject.schemeId}
-          name={exportSubject.name || `scheme ${exportSubject.schemeId}`}
-          version={exportSubject.version}
-          off={compareOff}
-          settingsLimited={!isAdmSuperUser(session.identity.accessGroup)}
-          {...exporter.ofScheme(exportSubject.schemeId)}
-          onUnsent={reportUnsent.exports}
-        />
+        {/* The View of a template reads its file with the session of this page. */}
+        <SourceReaderProvider session={session} fetch={fetch} onSessionEnded={onSessionEnded}>
+          <ExportPanel
+            key={exportSubject.schemeId}
+            name={exportSubject.name || `scheme ${exportSubject.schemeId}`}
+            version={exportSubject.version}
+            off={compareOff}
+            settingsLimited={!isAdmSuperUser(session.identity.accessGroup)}
+            {...exporter.ofScheme(exportSubject.schemeId)}
+            onUnsent={reportUnsent.exports}
+          />
+        </SourceReaderProvider>
         {/* Slice 11 Task 2: the endorsement file of the open scheme. It only reads, so it shows on every environment. It reads
             through the queue of the bundle export, and Read is off while a bundle read runs. */}
         <EndorsementExport
@@ -1782,14 +1785,16 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
             {importJob.isStale && <p role="alert">{BUILD_TEXT.staleBundle}</p>}
           </div>
         )}
-        <ImportPanel
-          {...importJob}
-          onClose={() => {
-            if (!importOff) importJob.onClose();
-          }}
-          closeOff={importOff}
-          onWork={reportImport}
-        />
+        <SourceReaderProvider session={session} fetch={fetch} onSessionEnded={onSessionEnded}>
+          <ImportPanel
+            {...importJob}
+            onClose={() => {
+              if (!importOff) importJob.onClose();
+            }}
+            closeOff={importOff}
+            onWork={reportImport}
+          />
+        </SourceReaderProvider>
       </>
     );
   } else if (view.kind === "build" && canImport) {

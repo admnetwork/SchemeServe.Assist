@@ -4,8 +4,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_BATCH_LIMITS } from "../../domain/bundle/batch";
 import { DEFAULT_HISTORIC_CUT, type HistoricItem } from "../../domain/bundle/historic";
 import "../../../test/dialog";
+import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { openCookieSession } from "../../client/cookie-session";
 import { FileAccessProvider } from "../parts/file-access";
 import { FILE_VIEWER_TEXT } from "../parts/FileViewer";
+import { SourceReaderProvider } from "../parts/source-reader";
 import { EXPORT_PANEL_TEXT, ExportPanel, FIRST_BATCHES, historicOrder, itemLabel, uniqueLabels } from "./ExportPanel";
 import { MANY_BATCHES } from "../../jobs/export/words";
 import { EXPORT_TEXT, type ExportState } from "../../jobs/export/useExport";
@@ -306,6 +309,26 @@ describe("ExportPanel templates", () => {
     screen.getByText("1 template, 0 cleared");
     fireEvent.click(screen.getByLabelText("Template Synth schedule, Synth Insurer, file 2.0 KB"));
     expect(onChoose).toHaveBeenCalledWith(expect.objectContaining({ excluded: [{ kind: "template", sourceId: 8401 }] }));
+  });
+
+  it("has View beside each template, and not in the label of its box. It reads nothing before the press", () => {
+    const fake = fakeFetch(() => json(404, {}));
+    const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
+    if (!opened.ok) throw new Error("no session");
+    const historic: HistoricItem[] = [
+      { kind: "template", sourceId: 8403, signal: "other-insurer-template", name: "Old schedule", insurer: "insurer 6", leftOut: true },
+      { kind: "rule", sourceId: 9, signal: "disabled", name: "", leftOut: true },
+    ];
+    render(
+      <SourceReaderProvider session={opened.session} fetch={fake.fetch} onSessionEnded={() => {}}>
+        <ExportPanel name="Synthetic shop" version="saved" state={{ status: "ready", plan: { ...plan(1), exclusions: [TEMPLATE], historic, historicCut: { ...DEFAULT_HISTORIC_CUT, leftOut: ["other-insurer-template", "disabled"] } }, building: false }} off={false} onRead={() => {}} onChoose={() => {}} onDownload={() => {}} />
+      </SourceReaderProvider>,
+    );
+    expect(screen.getAllByRole("button", { name: /^View /, hidden: true }).map((one) => [one.getAttribute("aria-label"), one.closest("label")])).toEqual([
+      ["View Old schedule", null],
+      ["View Synth schedule", null],
+    ]);
+    expect(fake.calls).toEqual([]);
   });
 
   it("counts the templates in the Read complete line", () => {
