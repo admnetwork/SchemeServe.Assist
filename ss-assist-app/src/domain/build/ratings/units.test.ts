@@ -22,6 +22,15 @@ describe("rateUnits", () => {
     expect(rateUnits(table("Kinds", "Height")).groups).toHaveLength(0);
   });
 
+  it("sends a table with two or more amounts in a row, also with no word of a price", () => {
+    const table = (row: string) => specSections(`# A\n\n## Drones\n\nThe limit goes down the side and the flights go across.\n\n| Limit | Up to 50 | 51 to 200 |\n| --- | --- | --- |\n${row}\n`);
+    expect(rateUnits(table("| £250,000 | £35 | £60 |")).groups).toHaveLength(1);
+    expect(rateUnits(table("| £250,000 | £35 | Refer |")).groups).toHaveLength(1);
+    // One amount in a row is a limit, and a count is not an amount.
+    expect(rateUnits(table("| Standard | £250,000 | 3 days |")).groups).toHaveLength(0);
+    expect(rateUnits(table("| Standard | 35 | 60 |")).groups).toHaveLength(0);
+  });
+
   it("does not split a table, and splits a long section at another place", () => {
     const rows = (name: string) => Array.from({ length: 60 }, (_, n) => `| ${name} ${n} | £${n}.50 | ${"x".repeat(40)} |`).join("\n");
     const head = (name: string) => `| ${name} | Rate | Note |\n| --- | --- | --- |\n`;
