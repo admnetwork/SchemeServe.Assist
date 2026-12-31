@@ -189,7 +189,7 @@ const NAMES_WORDING = /\b(wordings?|texts?)\b/i;
 const NOT_COMPLETE = /\b(draft|sample|short|summary|summaries|suggested|proposed)\b/i;
 
 // A cell that only says where the wording is, such as "See section 5.2." A cell with any other words is a wording.
-const POINTS = /^\s*(?:please\s+)?(?:see|refer to|shown in|as(?: per| in| shown in)?)\s+(?:the\s+)?(?:(?:sections?|parts?|pages?|schedules?|appendix|annex|wordings?)(?:\s+(?:\d[\d.]*|[a-z]))?|\d+(?:\.\d+)*)(?:\s+(?:below|above|attached))?\s*\.?\s*$/i;
+const POINTS = /^\s*(?:please\s+)?(?:see|refer to|shown in|as(?: per| in| shown in)?)\s+(?:the\s+)?(?:(?:(?:sections?|parts?|pages?|clauses?|schedules?|appendix|annex|wordings?)(?:\s+(?:\d[\d.]*|[a-z]))?|\d+(?:\.\d+)*)(?:\s+(?:below|above|attached))?|below|above|attached)(?:\s+for\s+the\s+(?:full\s+|complete\s+)?(?:wording|text))?\s*\.?\s*$/i;
 // "K12" and "K-1" have another form than "K1". A short number alone can be the number of an item in a list.
 const shapeOf = (identifier: string) => identifier.toLowerCase().replace(/\p{L}/gu, "a").replace(/\d/g, "9");
 const LINE_IDENTIFIER = /^\s*(?:[-*+•]\s+)?[*_]*([\p{L}\d][\p{L}\d.-]*?)[*_]*(?:[.:)]?\s|$)/u;

@@ -13,14 +13,19 @@ import type { CheckedResult, RuleTest } from "./result";
 // - A period in the clause of the amount, such as "last year", decides the question. In "wages over £500 with a claim in the last 5 years",
 //   it is in another clause and can be about another fact, so code asks.
 // - A rule with no word for the amount, such as "Above £500, refer", takes the words of its section.
+// - A period outside the words of the rule, such as in the title or in the sentence above the list, does not decide. Code asks at the rule and
+//   shows it. Only the header of the column with the limit decides, when no other text near the rule gives a period.
+// - "Actual or estimated turnover" names two periods. A rule that tests only one of the questions asks.
 // - Code looks at each limit alone. A rule can have a clear limit and one in doubt.
 // - A rule with a word about the time never joins the question for a group. So a choice for the group cannot change what such a rule says.
 
 export type AmountQuestion = { name: string; text: string };
 // One limit of a rule. id is the limit, because one rule can have two limits for one question, and only one of them in doubt. question is
 // the one of the model. among has the questions to choose from, and question is one of them. They are in the order of the set. isAlone is
-// true for a limit that asks only at its own rule, and question is then the first of among. value is the number of the limit.
-export type OpenAmount = { id: string; question: string; among: AmountQuestion[]; isAlone: boolean; value: string };
+// true for a limit that asks only at its own rule, and question is then the first of among. value is the number of the limit. periods has the
+// texts outside the words of the rule that give a period. isBoth is true when the words name two periods and the rule tests one.
+export type PeriodText = { from: "title" | "header" | "sentence" | "text"; text: string };
+export type OpenAmount = { id: string; question: string; among: AmountQuestion[]; isAlone: boolean; value: string; periods: PeriodText[]; isBoth: boolean };
 // The question that the person chose for a limit, by the id of the limit.
 export type ChosenAmounts = Readonly<Record<string, string>>;
 
@@ -49,7 +54,8 @@ const isKnown = (word: string) => EMPTY.has(word) || LINK.has(word) || PAST.has(
 const NEEDS_PERIOD = setOf("last previous past prior latest recent coming next future");
 const PERIOD = setOf("year month week day period");
 // Words that also show a time, for which code knows no question. They keep a rule out of the group.
-const OTHER_TIME = setOf("current preceding forthcoming");
+const OTHER_TIME = setOf("current preceding forthcoming historic historical");
+const OLD = setOf("historic historical");
 const hasTime = (text: string) => wordsIn(text).some(({ word }) => PAST.has(word) || FUTURE.has(word) || PERIOD.has(word) || OTHER_TIME.has(word));
 
 type Word = { word: string; start: number; end: number };
@@ -73,7 +79,8 @@ const isIn = ({ start, end }: Clause, at: number) => at >= start && at < end;
 // The time of a clause for its amount. It is null when the clause has a word about the time that can be about another fact.
 // - Before the amount, one more word can be between, such as the adjective in "last year's declared wages".
 // - After the amount or its number, each word between must be a known one. In "wages over £500 for drivers hired last year", it is not.
-function timeIn(text: string, clause: Clause, subject: ReadonlySet<string>): Time | null {
+// - isHeader is true for the header of a column. It is about the amount of each row, so its start is a place of the amount.
+function timeIn(text: string, clause: Clause, subject: ReadonlySet<string>, isHeader = false): Time | null {
   const words = wordsIn(text).filter(({ start }) => isIn(clause, start));
   const places = words.flatMap(({ word, start }) => (subject.has(word) ? [start] : []));
   const anchors = [...places, ...numbersIn(text).map(({ start }) => start).filter((start) => isIn(clause, start))];
@@ -88,7 +95,7 @@ function timeIn(text: string, clause: Clause, subject: ReadonlySet<string>): Tim
     const period = passed.find((one) => PERIOD.has(one.word));
     // "last year's accounts" is about the accounts.
     const isOfOther = period !== undefined && /['’]/.test(text.slice(period.start, period.end)) && others.length > 0;
-    const isAfter = from >= 0 && words.every((one) => one.start <= from || one.start >= start || isKnown(one.word)) && (!NEEDS_PERIOD.has(word) || period !== undefined) && !isOfOther;
+    const isAfter = (isHeader || from >= 0) && words.every((one) => one.start <= from || one.start >= start || isKnown(one.word)) && (!NEEDS_PERIOD.has(word) || period !== undefined) && !isOfOther;
     return [isBefore || isAfter ? timeOf([word]) : null];
   });
   return times.includes(null) ? null : join(times.flatMap((time) => time ?? []));
@@ -122,12 +129,32 @@ function timesAt(quote: string, subject: ReadonlySet<string>, limit: string): (T
   return [isApart ? null : timeOfPlace(nearest), ...before.filter((at) => at > from && at !== nearest).map(timeOfPlace)];
 }
 
+// True for "actual or estimated turnover": a past and a future word with "or" or "and" between them, and no other fact and no limit.
+function namesBoth(quote: string, subject: ReadonlySet<string>, limits: readonly number[]): boolean {
+  const words = wordsIn(quote);
+  const timed = words.flatMap(({ word }, at) => (PAST.has(word) || OLD.has(word) ? [{ at, isPast: true }] : FUTURE.has(word) ? [{ at, isPast: false }] : []));
+  return timed.slice(1).some(({ at, isPast }, index) => {
+    const last = timed[index]!;
+    const between = quote.slice(words[last.at]!.end, words[at]!.start);
+    return (
+      last.isPast !== isPast &&
+      /\b(or|and)\b|[/&]/i.test(between) &&
+      words.slice(last.at + 1, at).every(({ word }) => isKnown(word) || subject.has(word)) &&
+      !numbersIn(between).some(({ values }) => values.some((value) => limits.includes(value)))
+    );
+  });
+}
+
+// The parts of a text that have a word about the time.
+const timedParts = (text: string) => text.split(/(?<=[.!?;:])\s+|\n|\|/).map((part) => part.replace(/^\s*(?:[-*+•]|\d+[.)])\s+/, "").trim()).filter(hasTime);
+
 const isSame = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((word) => b.includes(word));
 
-// - quote: the words of the rule. sectionText: the text of the section of the unit.
+// - quote: the words of the rule. rest: the other words of the unit. sectionText: the text of the section of the unit.
+// - titles: the titles of the section and of the sections above it. sentence: the one above the list or the table.
 // - beside: the rules of other results for the same words.
 // - saved: the choices of the person for this result, also the ones that no longer fit the set.
-export type AmountInput = { unit: Pick<SpecUnit, "sectionTitle" | "header">; quote: string; sectionText: string; rules: CheckedResult["rules"]; beside: CheckedResult["rules"]; saved?: ChosenAmounts };
+export type AmountInput = { unit: Pick<SpecUnit, "sectionTitle" | "header" | "cells">; quote: string; rest: string; titles: readonly string[]; sentence: string; sectionText: string; rules: CheckedResult["rules"]; beside: CheckedResult["rules"]; saved?: ChosenAmounts };
 
 // The limits of a rule whose question the words do not decide. texts has the plain words of each question.
 export function amountReader(set: QuestionSet, texts: QuestionTexts) {
@@ -148,10 +175,20 @@ export function amountReader(set: QuestionSet, texts: QuestionTexts) {
     return likes.filter((one) => one.subject.size === own.subject.size && isSame(hits(one), ownHits));
   };
 
-  return ({ unit, quote, sectionText, rules, beside, saved = {} }: AmountInput): OpenAmount[] => {
+  return ({ unit, quote, rest, titles, sentence, sectionText, rules, beside, saved = {} }: AmountInput): OpenAmount[] => {
     const headings = [unit.sectionTitle, ...unit.header];
     const words = new Set(wordsIn([quote, ...headings].join(" | ")).map(({ word }) => word));
     const limits = new Map(rules.flat().filter(isLimit).map((test) => [idOf(test), test]));
+    const used = [...rules, ...beside].flat().filter(isLimit);
+    const inText = hasTime(quote);
+    const near = (from: PeriodText["from"], texts: readonly string[]): PeriodText[] => [...new Set(texts.filter(hasTime))].map((text) => ({ from, text }));
+    const outside = [...near("title", titles), ...near("sentence", timedParts(sentence)), ...near("text", timedParts(rest))];
+    const inHeader = near("header", unit.header);
+    // The column of a limit, when only one cell of the row has its number.
+    const columnOf = (limit: string) => {
+      const found = unit.cells.flatMap((cell, index) => (numbersIn(cell).some(({ values }) => values.includes(Number(limit))) ? [index] : []));
+      return found.length === 1 && unit.cells.length === unit.header.length ? unit.header[found[0]!]! : null;
+    };
     return [...limits].flatMap(([id, test]): OpenAmount[] => {
       const own = amounts.find((one) => one.control === controlOf(amountName(test)));
       if (own === undefined) return [];
@@ -162,19 +199,29 @@ export function amountReader(set: QuestionSet, texts: QuestionTexts) {
         const left = time === null ? [] : fits.filter((fit) => (time.isPast && fit.time.isPast) || (time.isFuture && fit.time.isFuture));
         return left.length === 1 && left[0] === one;
       };
-      const inText = hasTime(quote);
-      const texts = [...headings, ...(placesOf(quote, own.subject).length > 0 ? [] : [sectionText])];
-      // A period of the quote decides first. Without one, the headings and the section can give it.
-      const said = join(inText ? [] : texts.flatMap((text) => {
-        const clauses = clausesOf(text);
-        return placesOf(text, own.subject).map((at) => timeIn(text, clauses.find((clause) => isIn(clause, at))!, own.subject) ?? NO_TIME);
-      }));
-      const [first = null, ...others] = inText ? timesAt(quote, own.subject, test.testValue) : [said];
+      const column = inHeader.length > 0 ? columnOf(test.testValue) : null;
+      const inSection = (): Time => {
+        if (placesOf(quote, own.subject).length > 0) return NO_TIME;
+        const clauses = clausesOf(sectionText);
+        return join(placesOf(sectionText, own.subject).map((at) => timeIn(sectionText, clauses.find((clause) => isIn(clause, at))!, own.subject) ?? NO_TIME));
+      };
+      // A period of the quote decides first, then the header of the column. A period of another text near the rule never decides.
+      const timesOf = (): (Time | null)[] => {
+        if (inText) return timesAt(quote, own.subject, test.testValue);
+        if (outside.length > 0) return [null];
+        if (inHeader.length > 0) return [column === null ? null : timeIn(column, { start: 0, end: column.length }, own.subject, true)];
+        return [inSection()];
+      };
+      const [first = null, ...others] = timesOf();
       // The nearest amount can be the one of another limit with the same number.
-      const near = fits.find((one) => isDecided(first, one));
-      const isUsed = [...rules, ...beside].flat().some((other) => isLimit(other) && other.testValue === test.testValue && controlOf(amountName(other)) === near?.control);
-      const isOpen = fits.length > 1 && near !== own && !(near !== undefined && isUsed && others.some((time) => isDecided(time, own)));
-      const isAlone = inText || said.isPast || said.isFuture;
+      const nearest = fits.find((one) => isDecided(first, one));
+      const isUsed = used.some((other) => other.testValue === test.testValue && controlOf(amountName(other)) === nearest?.control);
+      const isClear = nearest === own || (nearest !== undefined && isUsed && others.some((time) => isDecided(time, own)));
+      const tested = fits.filter(({ control }) => used.some((other) => controlOf(amountName(other)) === control));
+      const isBoth = tested.length < 2 && namesBoth(quote, own.subject, used.map(({ testValue }) => Number(testValue)));
+      const isOpen = fits.length > 1 && (isBoth || !isClear);
+      const isAlone = inText || outside.length > 0 || inHeader.length > 0 || first === null || first.isPast || first.isFuture;
+      const periods = inText ? [] : [...outside, ...(column !== null && hasTime(column) ? near("header", [column]) : inHeader)];
 
       // A choice for a question that is not in the build now asks again, also when only one question is left.
       const name = Object.hasOwn(saved, id) ? saved[id] : undefined;
@@ -182,7 +229,7 @@ export function amountReader(set: QuestionSet, texts: QuestionTexts) {
       const kept = likes.find((one) => one.name === name);
       const among = likes.filter((one) => one === own || one === kept || (isOpen && fits.includes(one)));
       const inOrder = isAlone ? [own, ...among.filter((one) => one !== own)] : among;
-      return [{ id, question: own.name, among: inOrder.map((one) => ({ name: one.name, text: one.text })), isAlone, value: test.testValue }];
+      return [{ id, question: own.name, among: inOrder.map((one) => ({ name: one.name, text: one.text })), isAlone, value: test.testValue, periods, isBoth }];
     });
   };
 }
@@ -210,13 +257,13 @@ export const withAmounts = (rules: CheckedResult["rules"], chosen: ChosenAmounts
 // The limits with the same questions to choose from are one group. A limit that asks alone has a key of its own.
 export const amountKey = ({ id, among, isAlone }: Pick<OpenAmount, "id" | "among" | "isAlone">): string => `${isAlone ? `${id}: ` : ""}${among.map(({ name }) => name).join("|")}`;
 
-export type RuleAmount = { key: string; among: AmountQuestion[]; chosen: string | undefined; isOpen: boolean; isAlone: boolean; value: string };
+export type RuleAmount = { key: string; among: AmountQuestion[]; chosen: string | undefined; isOpen: boolean; isAlone: boolean; value: string; periods: PeriodText[]; isBoth: boolean };
 // The amounts of a rule, one for each key. chosen is there when each text of the rule has the same choice.
 export function amountsOf({ sources }: { sources: readonly { amounts: readonly OpenAmount[]; chosenAmounts: ChosenAmounts }[] }): RuleAmount[] {
   const all = sources.flatMap(({ amounts, chosenAmounts }) => amounts.map((amount) => ({ ...amount, key: amountKey(amount), chosen: chosenAmounts[amount.id] })));
   return [...new Set(all.map(({ key }) => key))].map((key) => {
     const own = all.filter((one) => one.key === key);
-    const [{ among, chosen, isAlone, value }] = own as [(typeof own)[number]];
-    return { key, among, chosen: own.every((one) => one.chosen === chosen) ? chosen : undefined, isOpen: own.some((one) => one.chosen === undefined), isAlone, value };
+    const [{ among, chosen, isAlone, value, periods, isBoth }] = own as [(typeof own)[number]];
+    return { key, among, chosen: own.every((one) => one.chosen === chosen) ? chosen : undefined, isOpen: own.some((one) => one.chosen === undefined), isAlone, value, periods, isBoth };
   });
 }

@@ -381,4 +381,10 @@ describe("a quote with no quoted words", () => {
     const { results } = unitOf(record(match, replyFor(input(match)!.units, { "| Region": [given("| Region is | 4 |", { anyOf: [[test("Region", "is", "North")]], reason: "Far", authorityLevel: 4, untested: "Only a note.", untestedKinds: [kind] })] })), "| Region");
     expect(results.map(({ result }) => [result.untested, result.untestedKinds])).toEqual([[`Only a note. ${leftOutText(["and not listed"])}`, kinds]]);
   });
+
+  it.each(['"Far away" or "Near"', '"Far away", "Near" and "Mid"', '"Far away", or "Near".'])("does not ask about only a joining word: %s", (cell) => {
+    const match = start(`## 3. Limits\n\n| What | Level |\n| --- | --- |\n| Region is ${cell} | 4 |\n`);
+    const { results } = unitOf(record(match, replyFor(input(match)!.units, { "| Region": [given("| Region is | 4 |", { anyOf: [[test("Region", "is", "North")]], reason: "Far", authorityLevel: 4 })] })), "| Region");
+    expect(results.map(({ result }) => result.untested)).toEqual([null]);
+  });
 });

@@ -261,6 +261,13 @@ export const RULES_TEXT = {
   noneMatches: "No endorsement in the list matches the words of this text. Type the wording of a new one, or choose one from the list.",
   amountLabel: "Question for the amount",
   chooseAmount: "Choose a question",
+  amountPeriod: {
+    title: (words: string) => `The title of the section gives a period: “${words}”.`,
+    header: (words: string) => `The header of the column gives a period: “${words}”.`,
+    sentence: (words: string) => `The sentence above gives a period: “${words}”.`,
+    text: (words: string) => `Other words of this text give a period: “${words}”.`,
+  },
+  amountBoth: "The text names both periods, and the rule tests only one of them.",
   measuredAtLabel: "Date of the age or the period",
   measuredAt: { start: "The start of the policy", today: "The day of the quote" },
   chooseDate: "Choose a date",

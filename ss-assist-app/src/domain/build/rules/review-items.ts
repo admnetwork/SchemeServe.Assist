@@ -109,6 +109,19 @@ export const sameIdentifier = (a: string, b: string) => a.trim().toLowerCase() =
 const keyOf = (id: string, content: unknown) => `${id}\n${JSON.stringify(content)}`;
 
 const outlineOf = oncePer(specOutline);
+// The titles of a section and of the sections above it, and the sentence above the list or the table of a unit. They can give the period of an
+// amount. The sentence is found once for each unit, because it takes time.
+const nearTextsIn = oncePer((sections: readonly SpecSection[]) => {
+  const outline = outlineOf(sections);
+  const titles = new Map(sections.map(({ id }, index) => [id, outline.parents(index).map((parent) => sections[parent]!.title)]));
+  const sentences = new Map<string, string>();
+  const find = ({ source, start }: SpecUnit) => (source === "item" ? outline.lead(start) : outline.before(start).split("\n").filter((line) => line.trim() !== "" && !line.includes("|")).at(-1)) ?? "";
+  return (unit: SpecUnit) => {
+    const sentence = sentences.get(unit.id) ?? find(unit);
+    sentences.set(unit.id, sentence);
+    return { titles: [unit.sectionTitle, ...(titles.get(unit.sectionId) ?? [])], sentence };
+  };
+});
 const leadsIn = (sections: readonly SpecSection[], units: ReviewInput["units"]) => new Map(units.flatMap(({ unit }) => (unit.source === "item" ? [[unit.id, outlineOf(sections).lead(unit.start)] as const] : [])));
 
 export function draftsOf({ units, set, endorsements, sections, pictures, toPlain, asking }: ReviewInput, choices: ReviewChoices): { drafts: Draft[]; pairs: ItemPair[] } {
@@ -163,6 +176,7 @@ export function draftsOf({ units, set, endorsements, sections, pictures, toPlain
     return at === undefined ? [] : [[source.id, at] as const];
   }));
   const openAmounts = amountReader(set, ruleTexts(set, toPlain));
+  const nearTexts = nearTextsIn(sections);
   const textOf = new Map(sections.map(({ id, text }) => [id, text]));
   const inUnit = new Map<string, ItemSource[]>();
   for (const source of found) inUnit.set(source.unitId, [...(inUnit.get(source.unitId) ?? []), source]);
@@ -172,7 +186,8 @@ export function draftsOf({ units, set, endorsements, sections, pictures, toPlain
     if (!RULE_KINDS.includes(result.kind) || result.kind === "warning") return [source.id, { amounts: [], chosenAmounts: {} }];
     const beside = inUnit.get(unitId)!.filter((other) => other !== source && other.quote.start < quote.end && quote.start < other.quote.end).flatMap((other) => other.result.rules);
     const saved = choiceOf(source)?.amounts;
-    const open = openAmounts({ unit, quote: unit.text.slice(quote.start, quote.end), sectionText: textOf.get(unit.sectionId) ?? "", rules: result.rules, beside, ...(saved === undefined ? {} : { saved }) });
+    const rest = `${unit.text.slice(0, quote.start)}\n${unit.text.slice(quote.end)}`;
+    const open = openAmounts({ unit, quote: unit.text.slice(quote.start, quote.end), rest, ...nearTexts(unit), sectionText: textOf.get(unit.sectionId) ?? "", rules: result.rules, beside, ...(saved === undefined ? {} : { saved }) });
     return [source.id, { amounts: open, chosenAmounts: validAmounts(open, saved) }];
   }));
   const amounts = new Map([...amountsBy].map(([id, { chosenAmounts }]) => [id, chosenAmounts]));

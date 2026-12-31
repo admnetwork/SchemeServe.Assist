@@ -26,7 +26,8 @@ export function leftOutWords(text: string, quote: string): string | null {
   const words = text.split("|").flatMap((cell) => {
     const at = cell.search(MARK);
     const left = at === -1 ? "" : cell.slice(at).replace(/["“][^"“”]*["”]/gu, " ").replace(/^[\s"“”,;]+|\s+$/gu, "").replace(/\s+/g, " ");
-    return /[\p{L}\p{N}]/u.test(left) ? [left] : [];
+    // A word that only joins two quoted values changes nothing.
+    return /[\p{L}\p{N}]/u.test(left.replace(/\b(or|and)\b/gi, "")) ? [left] : [];
   });
   return words.length === 0 ? null : leftOutText(words);
 }

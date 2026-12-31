@@ -25,10 +25,10 @@ function setWith(...texts: string[]): QuestionSet {
 }
 const over = (quote: string, limit = "500", name = "Amount1", more: Partial<GivenResult> = {}) => given(quote, { reason: quote, authorityLevel: 2, anyOf: [[test(name, "more-than", limit)]], ...more });
 
-function open(results: readonly GivenResult[], first = setWith(LAST, NEXT), text = listSpec(...new Set(results.map(({ quote }) => quote)))) {
+function open(results: readonly GivenResult[], first = setWith(LAST, NEXT), text = listSpec(...new Set(results.map(({ quote }) => quote))), key?: string) {
   const sections = specSections(text);
   let set = first;
-  const match = runMatch(sections, Object.fromEntries(results.map(({ quote }) => [`- ${quote}`, results.filter((one) => one.quote === quote)])), set);
+  const match = runMatch(sections, key !== undefined ? { [key]: [...results] } : Object.fromEntries(results.map(({ quote }) => [`- ${quote}`, results.filter((one) => one.quote === quote)])), set);
   let choices = NO_CHOICES;
   const review = () => buildReview({ units: matchedUnits(match, set), set, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (html) => html }, choices);
   const decisions = () => decisionGroups(review(), () => []);
@@ -38,6 +38,8 @@ function open(results: readonly GivenResult[], first = setWith(LAST, NEXT), text
     groups,
     // The open limits that no group has. Each one asks at its own rule.
     alone: () => (groups().some(({ isOpen }) => isOpen) ? null : review().items.flatMap((item) => amountsOf(item).filter(({ isOpen }) => isOpen).map(({ among }) => among.map(({ name }) => name)))),
+    // The texts with a period that the question shows.
+    periods: () => review().items.flatMap((item) => amountsOf(item).filter(({ isOpen }) => isOpen).map(({ periods, isBoth }) => [...periods.map(({ from, text: words }) => `${from}: ${words}`), ...(isBoth ? ["both"] : [])])),
     pick: (item: number, question: string, index = 0) => void (choices = decide(choices, review(), { do: "amount", ids: [review().items[item]!.id], among: amountsOf(review().items[item]!)[index]!.key, question })),
     swap: (next: QuestionSet) => void (set = next),
     limits: () => review().items.map(({ rule }) => rule!.result.rules.map((tests) => tests.filter(({ testValue }) => testValue !== "").map(({ question, testValue }) => `${question} ${testValue}`))),
@@ -96,7 +98,7 @@ describe("a limit that fits two questions", () => {
   });
 
   it("reads the section when the rule does not name the amount", () => {
-    const withLead = (lead: string, name: string) => open([over("Refer over £500", "500", name)], undefined, `## 1. Rules\n\n${lead}\n\n- Refer over £500\n`).toMake();
+    const withLead = (lead: string, name: string) => open([over("Refer over £500", "500", name)], undefined, `## 1. Rules\n\n${lead}\n\nThese are the rules.\n\n- Refer over £500\n`).toMake();
     expect(withLead("The price goes by the estimated wages.", "Amount2")).toBe(0);
     expect(withLead("The price goes by the estimated wages.", "Amount1")).toBe(1);
     expect(withLead("The price goes by the wages.", "Amount2")).toBe(1);
@@ -268,5 +270,70 @@ describe("a period in the clause of the amount", () => {
     expect(now.toMake()).toBe(0);
     now.swap(setWith(TURNOVER[0]!));
     expect([now.toMake(), now.alone()]).toEqual([1, [["Amount1"]]]);
+  });
+});
+
+describe("a period outside the words of the rule", () => {
+  const TURNOVER = setWith("Turnover for the last completed year", "Estimated turnover for the coming year");
+  const table = (header: string, row: string, intro = "") => `## 3. Limits\n\n${intro}| ${header} |\n|${header.split("|").map(() => " --- |").join("")}\n${row}\n`;
+  const inTable = (header: string, row: string, anyOf: GivenResult["anyOf"], intro?: string) => open([over2(row, ...anyOf)], TURNOVER, table(header, row, intro), "| Turnover");
+
+  it("is clear when the header of the own column gives the period of each limit", () => {
+    const row = "| Turnover | £500 | £900 | 2 |";
+    const right = inTable("Item | Last year over | Estimate over | Level", row, [[test("Amount1", "more-than", "500")], [test("Amount2", "more-than", "900")]]);
+    expect([right.groups(), right.toMake()]).toEqual([[], 0]);
+    const wrong = inTable("Item | Last year over | Estimate over | Level", row, [[test("Amount1", "more-than", "500")], [test("Amount1", "more-than", "900")]]);
+    expect([wrong.groups(), wrong.periods()]).toEqual([[], [["header: Estimate over"]]]);
+    wrong.pick(0, "Amount2");
+    expect([wrong.limits(), wrong.toMake()]).toEqual([[[["Amount1 500"], ["Amount2 900"]]], 0]);
+  });
+
+  it("gives each limit an answer of its own when code cannot match its cell", () => {
+    const now = inTable("Item | Last year over | Estimate over | Level", "| Turnover | £500 | £500 | 2 |", [[test("Amount1", "more-than", "500")], [test("Amount1", "less-than", "500")]]);
+    expect([now.groups(), now.periods()]).toEqual([[], [["header: Last year over", "header: Estimate over"], ["header: Last year over", "header: Estimate over"]]]);
+    now.pick(0, "Amount2", 1);
+    expect([now.limits(), now.toMake()]).toEqual([[[["Amount1 500"], ["Amount2 500"]]], 1]);
+  });
+
+  it("is clear with one column that gives the period", () => {
+    const row = "| Turnover | over £500 | 2 |";
+    expect(inTable("Item | Estimated for next year | Level", row, [[test("Amount2", "more-than", "500")]]).toMake()).toBe(0);
+    expect(inTable("Item | Estimated for next year | Level", row, [[test("Amount1", "more-than", "500")]]).alone()).toEqual([["Amount1", "Amount2"]]);
+    expect(inTable("Item | At the last survey | Level", row, [[test("Amount1", "more-than", "500")]]).alone()).toEqual([["Amount1", "Amount2"]]);
+  });
+
+  it.each([
+    ["the title", "## 3. Last year's figures\n\n- Refer turnover over £500\n", "- Refer", "Refer turnover over £500", "title: 3. Last year's figures"],
+    ["the sentence above the list", "## 3. Limits\n\nRefer if, in the last financial year:\n\n- turnover was over £500\n- wages were over £900\n", "- turnover", "turnover was over £500", "sentence: Refer if, in the last financial year:"],
+    ["the sentence above the table", table("Item | Limit", "| Turnover | over £500 |", "These are the limits for last year.\n\n"), "| Turnover", "| Turnover | over £500 |", "sentence: These are the limits for last year."],
+    ["the other words of the text", listSpec("For last year: refer turnover over £500"), "- For", "refer turnover over £500", "text: For last year:"],
+  ])("asks at the rule alone, and shows the words, for %s", (_name, text, key, quote, words) => {
+    const now = open([over(quote)], TURNOVER, text, key);
+    expect([now.groups(), now.alone(), now.periods(), now.toMake()]).toEqual([[], [["Amount1", "Amount2"]], [[words]], 1]);
+  });
+
+  it("asks about a header when the title also gives a period", () => {
+    const row = "| Turnover | over £500 | 2 |";
+    const text = table("Item | Estimated for next year | Level", row).replace("3. Limits", "3. Last year's figures");
+    expect(open([over(row, "500", "Amount2")], TURNOVER, text, "| Turnover").periods()).toEqual([["title: 3. Last year's figures", "header: Estimated for next year"]]);
+  });
+});
+
+describe("a text that names two periods for one amount", () => {
+  const TURNOVER = setWith("Turnover for the last completed year", "Estimated turnover for the coming year");
+  const TEXTS = ["Refer if actual or estimated turnover is over £500", "Refer last year's or estimated turnover over £500", "Refer previous and projected turnover over £500", "Refer historic or estimated turnover over £500", "Refer turnover over £500 last year or next year", "Refer last year's turnover or estimated turnover over £500", "Refer actual/estimated turnover over £500"];
+
+  it.each(TEXTS.flatMap((quote) => ["Amount1", "Amount2"].map((name) => [quote, name] as const)))("asks at the rule: %s, with %s", (quote, name) => {
+    const now = open([over(quote, "500", name)], TURNOVER);
+    expect([now.groups(), now.alone(), now.periods()]).toEqual([[], [[name, name === "Amount1" ? "Amount2" : "Amount1"]], [["both"]]]);
+  });
+
+  it("asks for a historic amount alone", () => {
+    expect(open([over("Refer historic turnover over £500")], TURNOVER).alone()).toEqual([["Amount1", "Amount2"]]);
+  });
+
+  it("does not see two periods where each amount has its own limit", () => {
+    const now = open([over2("Refer if turnover is under £500 last year and estimated turnover is over £900", [test("Amount1", "less-than", "500"), test("Amount2", "more-than", "900")])], TURNOVER);
+    expect(now.toMake()).toBe(0);
   });
 });

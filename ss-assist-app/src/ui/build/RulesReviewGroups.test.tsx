@@ -506,6 +506,20 @@ it("names the number of each amount when a rule asks for two of them alone", asy
   expect(status()).toContain("No decision is open");
 });
 
+it("shows the words with a period beside the question for an amount", async () => {
+  await open("## 3. Last year's figures\n\n- Refer wages over £500\n", { "- Refer": [wages("500")] }, { set: wageSet() });
+  const words = "The title of the section gives a period: “3. Last year's figures”.";
+  expect(screen.getByText(words)).toBeTruthy();
+  const picker = screen.getByRole("combobox", { name: /^Question for the amount/ });
+  expect(document.getElementById(picker.getAttribute("aria-describedby")!)?.textContent).toContain(words);
+});
+
+it("says that a text names both periods", async () => {
+  const quote = "Refer if actual or estimated wages are over £500";
+  await open(listSpec(quote), { "- Refer": [given(quote, { reason: "High wages", authorityLevel: 2, anyOf: [[test("WagesNext", "more-than", "500")]] })] }, { set: wageSet() });
+  expect(screen.getByText("The text names both periods, and the rule tests only one of them.")).toBeTruthy();
+});
+
 it("lets the person choose the question of an amount at one rule", async () => {
   await open(listSpec("Refer wages over £500"), { "- Refer": [wages("500")] }, { set: wageSet() });
   expect(screen.getByText(RULES_TEXT.why.amount)).toBeTruthy();

@@ -345,7 +345,7 @@ describe("where the wording of a paragraph starts and ends", () => {
 
   it("takes the paragraph when the wording column only points to it, or is empty", () => {
     const read = (words: string) => found("K1 Turf. Mend the turf.", tableWith("Wording", words), "Endorsement list");
-    for (const words of ["See section 5.2.", "See 5.2", "Refer to the wordings below.", "As per section 5.2", "Refer to the schedule", "See page 12 below", "See part B"]) expect(read(words)).toMatchObject({ texts: [["K1", "Mend the turf."]], marks: [false], warnings: [[replaced("Wording", "5.1 Endorsement list", "5.2 Endorsement wordings")]], refused: [] });
+    for (const words of ["See section 5.2.", "See 5.2", "Refer to the wordings below.", "As per section 5.2", "Refer to the schedule", "See page 12 below", "See part B", "See below.", "As below", "See attached.", "See clause 5.2", "See section 5.2 for the wording."]) expect(read(words)).toMatchObject({ texts: [["K1", "Mend the turf."]], marks: [false], warnings: [[replaced("Wording", "5.1 Endorsement list", "5.2 Endorsement wordings")]], refused: [] });
     expect(read("-")).toMatchObject({ texts: [["K1", "Mend the turf."]], marks: [false], warnings: [[]], refused: [] });
   });
 
@@ -365,7 +365,7 @@ describe("where the wording of a paragraph starts and ends", () => {
   });
 
   it("keeps a cell with a wording that only starts as a pointer", () => {
-    for (const words of ["See that each gate is locked as the schedule says.", "Attached buildings are covered up to the sum in the schedule.", "As the schedule shows, two sites have cover.", "See section 5.2 and lock each gate."]) {
+    for (const words of ["See that each gate is locked as the schedule says.", "Attached buildings are covered up to the sum in the schedule.", "As the schedule shows, two sites have cover.", "See section 5.2 and lock each gate.", "See below for the days on which cover stops."]) {
       expect(found("K1 Turf. Mend the turf.", tableWith("Full wording", words), "Endorsement list")).toMatchObject({ texts: [["K1", words]], marks: [true], warnings: [[twoWordings("5.2 Endorsement wordings")]], refused: [] });
     }
   });

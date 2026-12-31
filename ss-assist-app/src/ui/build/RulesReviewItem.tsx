@@ -290,6 +290,7 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
   const { id, can, choice, rule, kind, reason, open } = row;
   const [isAdding, setAdding] = useState(false);
   const addId = useId();
+  const amountsId = useId();
   const accept = acceptText(row);
   const group = kind === "fault" || (kind === "unit" && reason === null) ? groupOf.get(row.unitIds[0] ?? "") : undefined;
   const { done } = RULES_TEXT;
@@ -369,26 +370,38 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
           </label>
         )}
         {can.amount &&
-          amountsOf(row).map(({ key, among, chosen, isAlone, value }, index, all) => {
+          amountsOf(row).map(({ key, among, chosen, isAlone, value, periods, isBoth }, index, all) => {
             const name = `${RULES_TEXT.amountLabel}${all.length < 2 ? "" : isAlone ? ` ${value}` : ` ${index + 1}`}`;
+            const why = [...periods.map(({ from, text: words }) => RULES_TEXT.amountPeriod[from](words)), ...(isBoth ? [RULES_TEXT.amountBoth] : [])];
+            const whyId = `${amountsId}-${index}`;
             return (
-              <label key={key}>
-                {`${name} `}
-                <select
-                  aria-label={`${name}: ${label}`}
-                  value={chosen ?? ""}
-                  onChange={({ target }) => run(row, done.amount(among.find((one) => one.name === target.value)?.text ?? "", label), () => context.setAmount([id], key, target.value))}
-                >
-                  <option value="" disabled>
-                    {RULES_TEXT.chooseAmount}
-                  </option>
-                  {among.map((one) => (
-                    <option key={one.name} value={one.name}>
-                      {one.text}
+              <Fragment key={key}>
+                <label>
+                  {`${name} `}
+                  <select
+                    aria-label={`${name}: ${label}`}
+                    aria-describedby={why.length > 0 ? whyId : undefined}
+                    value={chosen ?? ""}
+                    onChange={({ target }) => run(row, done.amount(among.find((one) => one.name === target.value)?.text ?? "", label), () => context.setAmount([id], key, target.value))}
+                  >
+                    <option value="" disabled>
+                      {RULES_TEXT.chooseAmount}
                     </option>
-                  ))}
-                </select>
-              </label>
+                    {among.map((one) => (
+                      <option key={one.name} value={one.name}>
+                        {one.text}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {why.length > 0 && (
+                  <div id={whyId}>
+                    {why.map((words) => (
+                      <Note key={words}>{words}</Note>
+                    ))}
+                  </div>
+                )}
+              </Fragment>
             );
           })}
         {can.insurer && insurers.length > 0 && (
