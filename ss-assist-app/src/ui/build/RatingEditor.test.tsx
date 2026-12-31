@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { kennelSet, kennelSpec, kennelSpecOthers } from "../../../test/rating-kennel";
-import { garage, garageSet, workshop, workshopSet } from "../../../test/rating-fixed";
+import { boats, boatSet, garage, garageSet, workshop, workshopSet } from "../../../test/rating-fixed";
 import type { RatingSpec } from "../../domain/build/ratings/items";
 import type { SpecReferrals } from "../../domain/build/rules/no-price-rules";
 import { checkResult } from "../../domain/build/rules/result";
@@ -272,6 +272,26 @@ describe("A cover with a fixed price", () => {
     expect(covers.getAllByRole<HTMLInputElement>("checkbox").map(({ checked }) => checked)).toEqual([true, false, false, false, false]);
     fireEvent.click(covers.getByRole("checkbox", { name: "Breakdown" }));
     expect(covers.getByRole<HTMLInputElement>("checkbox", { name: "Breakdown" }).checked).toBe(true);
+  });
+});
+
+describe("An option that the table does not name", () => {
+  const boatRead = boats().spec;
+  const Boats = () => <RatingEditor job={useRatingEdits({ read: boatRead, set: boatSet() })} />;
+  const choice = () => screen.getByRole<HTMLSelectElement>("combobox", { name: "Rate for Other hull" });
+  const shown = () => choice().selectedOptions[0]!.textContent;
+
+  it("refers, and the person can use the rate of another row in place", () => {
+    render(<Boats />);
+    expect(screen.getByText("The specification gives no rate for hull material Other.")).toBeTruthy();
+    expect(shown()).toBe("Refer (default)");
+    expect([...choice().options].map(({ textContent }) => textContent)).toEqual(["Refer (default)", "Sail, wood: 2.00", "Sail, steel: 1.00", "Motor, wood: 3.00", "Motor, steel: 1.50", "Barge, steel: 1.20"]);
+    fireEvent.change(choice(), { target: { value: "2" } });
+    expect(shown()).toBe("Motor, wood: 3.00");
+    expect(screen.getByText("1 change")).toBeTruthy();
+    fireEvent.change(choice(), { target: { value: "refer" } });
+    expect(shown()).toBe("Refer (default)");
+    expect(screen.queryByText("1 change")).toBeNull();
   });
 });
 

@@ -206,3 +206,56 @@ export const workshop = (order?: string, transit = TRANSIT) =>
       ],
     };
   });
+
+// The boat yard: a rate for each type of boat and each hull. The questions have two options that the table does not name, and one cell of
+// the table has no rate yet.
+export const BOAT_TEXT = [
+  "# Boat Yard Scheme",
+  "",
+  "## 1. Boats",
+  "",
+  "The rate for each £1,000 of the value of the boat:",
+  "",
+  "| Boat | Wood hull | Steel hull |",
+  "| --- | --- | --- |",
+  "| Sail | £2.00 | £1.00 |",
+  "| Motor | £3.00 | £1.50 |",
+  "| Barge | to be agreed | £1.20 |",
+  "",
+].join("\n");
+
+export function boatSet(): QuestionSet {
+  const set = setOf("BoatSI");
+  const [first, ...rest] = set.questionPages;
+  const [places] = first!.questions;
+  const choice = (name: string, text: string, ...values: string[]) => ({ ...column(name, "DropDown"), text, options: values.map((value) => ({ key: value, value })) });
+  const more = [choice("Kind", "Boat type", "Sail", "Motor", "Barge", "Houseboat"), choice("Hull", "Hull material", "Wood", "Steel", "Other")];
+  return { ...set, questionPages: [{ ...first!, questions: [{ ...places!, columns: [...places!.columns.map((one, index) => ({ ...one, key: index === 0 })), ...more] }] }, ...rest] };
+}
+
+// reason: the words of the model for a cell with no rate.
+export const boats = (reason = "The table does not name it.") =>
+  readOf(BOAT_TEXT, boatSet(), (id) => {
+    const cell = (start: string, label: string, value: string | null, kinds: string[] | null, hulls: string[] | null) =>
+      givenCell(id(start), label, value, [kinds === null ? anyAnswer : answers(...kinds), hulls === null ? anyAnswer : answers(...hulls)], value === null ? { result: "not-decided", reason } : {});
+    return {
+      covers: [given("Boat", "MP_BoatSI", null)],
+      items: [
+        givenItem(
+          "Boat rate",
+          "rate-per-1000",
+          [
+            cell("| Sail", "Sail, wood", "2.00", ["Sail"], ["Wood"]),
+            cell("| Sail", "Sail, steel", "1.00", ["Sail"], ["Steel"]),
+            cell("| Motor", "Motor, wood", "3.00", ["Motor"], ["Wood"]),
+            cell("| Motor", "Motor, steel", "1.50", ["Motor"], ["Steel"]),
+            cell("| Barge", "Barge, wood", null, ["Barge"], ["Wood"]),
+            cell("| Barge", "Barge, steel", "1.20", ["Barge"], ["Steel"]),
+            cell("| Sail", "Other hull", null, null, ["Other"]),
+            cell("| Sail", "Houseboat", null, ["Houseboat"], ["Wood", "Steel"]),
+          ],
+          { target: "cover", cover: "Boat", factors: [{ question: "MP_Kind", fact: "Type" }, { question: "MP_Hull", fact: "Hull" }] },
+        ),
+      ],
+    };
+  });
