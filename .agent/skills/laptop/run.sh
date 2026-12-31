@@ -81,6 +81,10 @@ R
       ../.agent/tools/run-heavy.sh -- fish -c 'nvm use 22 >/dev/null; and pnpm build' > /dev/null || { echo "laptop: the build here failed." >&2; exit 1; }
       echo "laptop: built here."
     fi
+    # The passes that the gate recorded there, so that no tool here runs the suite again for the same content.
+    record="$(git rev-parse --path-format=absolute --git-common-dir)/assist-gate-passed"
+    ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 "$LAPTOP_SSH" "cat $LAPTOP_REPO/.git/assist-gate-passed" 2>/dev/null \
+      | grep -E '^[0-9a-f]{40} [0-9a-f]{40} ' | while IFS= read -r line; do grep -qxF "$line" "$record" 2>/dev/null || echo "$line" >> "$record"; done
     echo "laptop: the primary checkout is at $(git rev-parse --short HEAD)."
     for port in 5174 8788; do echo "port $port: $(curl -s -o /dev/null -w '%{http_code}' --max-time 10 "http://localhost:$port/apps/assist/")"; done
     ;;

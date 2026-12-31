@@ -49,6 +49,7 @@ Claims are parked. Payments are slice 16 (`docs/specs/idea/slice-16-payments.md`
 Layout (no application code exists yet):
 
 - `ss-assist-app/` - the Worker package. Its layout matches `workers/ss-assist-app` in the Workers repo, so deployment is a plain copy.
+- `tools/` - repo tools, outside the package. It holds the gate, `test:changed`, and the copy to the Workers repo.
 - `docs/` - project docs. `docs/specs/` holds specs and plans. They are the record. The `favro-local` tracker adapter mirrors them to Favro cards under Sch-9288 on the NB - Assist board.
 - `design/` - Claude Design briefs and handoffs.
 - `inputs/` - local source material. Git ignores it. Read `inputs/README.md` before you use it.
@@ -157,7 +158,10 @@ Working rules:
 Git rules:
 
 - Use Conventional Commits. Do not use emojis. Do not add a `Co-Authored-By` trailer.
-- The local trunk is `main`. No remote exists. `/ship` runs in local-only mode: branch, then merge locally.
+- The trunk is `main`, on `origin` (GitHub). There are no PRs.
+- Each session decides when its own work goes to `main` (Nic, 2026-12-31). Do not ask Nic for a yes to a merge, a push, a full run, or a rebuild of the primary checkout. The work must have a review with no open Required finding, and the full gate must pass. Share one full run with the other sessions. Follow "Land a branch on main" in `.agent/skills/laptop/SKILL.md`.
+- This works here because Nic tests on `main` in the primary checkout, and because a deployment is a separate step that Nic requests. It is not permission to deploy, to run `pnpm copy:workers`, or to push to another repo.
+- Ask Nic the questions that only Nic can answer: what Assist must do, and what only Nic can see or test.
 
 
 ## Harness Configuration

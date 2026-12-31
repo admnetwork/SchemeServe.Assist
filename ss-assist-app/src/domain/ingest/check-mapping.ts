@@ -404,6 +404,27 @@ function matchChoice(fact: Fact, target: Target, name: string, value: string, co
   return { issue: { kind: "misfit", factId: fact.id, blocking: true, name, value: part ?? fact.value, options: [...values] } };
 }
 
+// The numbers of a label that asks for years, such as "Number of years claim free: 9 & 9+".
+const YEARS_LABEL = /^(?:(?:the )?(?:number|no\.?) of )?years\b\D*$/iu;
+const YEARS_LIMIT = /\b(?:less|under|over|more|least|up to|months?|per)\b/iu;
+const YEARS_VALUE = /^\d+\+?(?:\s*(?:&|,|\/|\band\b)\s*\d+\+?)*$/iu;
+
+// The one option that is the named part of a split with the word "year" or "years" after it, such as "9+ years" for "9+".
+// Code gives it only when a quote piece is a label that asks for years and then the whole fact value, and the model
+// names the same number. Undefined in each other case, so the person picks the option.
+function yearsOption(fact: Fact, value: string, part: string, options: readonly string[]): string | undefined {
+  const given = foldWhiteSpace(fact.value);
+  if (!YEARS_VALUE.test(given) || foldOption(value).replace(/ years?$/iu, "") !== foldOption(part)) return undefined;
+  const labelled = quotePieces(fact).some((piece) => {
+    const text = foldWhiteSpace(piece).replace(/[\s|]+$/u, "");
+    const label = text.endsWith(given) ? text.slice(0, -given.length) : "";
+    return YEARS_LABEL.test(label) && !YEARS_LIMIT.test(label);
+  });
+  if (!labelled) return undefined;
+  const found = options.filter((option) => /^years?$/iu.test(foldOption(option).slice(foldOption(part).length + 1)) && foldOption(option).startsWith(`${foldOption(part)} `));
+  return found.length === 1 ? found[0] : undefined;
+}
+
 // The option fold with one trailing % removed.
 function withoutPercent(value: string): string {
   return foldOption(value).replace(/\s*%$/u, "");
@@ -459,6 +480,34 @@ function formCandidate(kind: ProofKind, text: string): string | null {
   const [year, month, day] = parts;
   const iso = `${String(year).padStart(4, "0")}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
   return isIsoDate(iso) ? iso : null;
+}
+
+// False when the named part of a split cuts an amount of the fact value, as "5m" cuts "£1.5m" and "£410" cuts "£410.50". A comma
+// joins two numbers only as a thousands separator, so "03/02/2024,£410.50" holds two values. A quote piece can hold the part
+// whole too: "£1,250,000 of which 250,000" holds 250,000, although the fact value has only the whole amount.
+function isWholePart(fact: Fact, part: string): boolean {
+  const texts = [fact.value, ...quotePieces(fact)].map(foldWhiteSpace).filter((text) => text.includes(part));
+  const cutLeft = (before: string) => /^\d/u.test(part) && (/\d\.?$/u.test(before) || (/(?:^|\D)\d{1,3}(?:,\d{3})*,$/u.test(before) && /^\d{3}(?!\d)/u.test(part)));
+  const cutRight = (after: string) => /\d$/u.test(part) && (/^\.?\d/u.test(after) || (/^,\d{3}(?!\d)/u.test(after) && /(?:^|\D)\d{1,3}(?:,\d{3})*$/u.test(part)));
+  const holds = (text: string) => {
+    for (let at = text.indexOf(part); at !== -1; at = text.indexOf(part, at + 1)) {
+      if (!cutLeft(text.slice(0, at)) && !cutRight(text.slice(at + part.length))) return true;
+    }
+    return false;
+  };
+  return texts.length === 0 || texts.some(holds);
+}
+
+// The value of a part of a split in the form that a date or a number question takes: "18/02/2022" gives 2022-02-18. The whole part
+// must be one date or one amount, because code cannot tell which of two the question needs. The value of the model must be the
+// part itself, or that date or amount. Null for any other question or value.
+function splitForm(kind: ProofKind, value: string, part: string): string | null {
+  if (kind === "text") return null;
+  const own = formCandidate(kind, foldWhiteSpace(part));
+  if (own === null || provenConversion(kind, [part], own) === null) return null;
+  if (isSplitValue(value, part)) return kind === "date" ? own : PLAIN_NUMBER.test(value) ? value : own;
+  if (kind === "date") return value === own ? own : null;
+  return PLAIN_NUMBER.test(value) && Number(value) === Number(own) ? value : null;
 }
 
 // The value of the fact that code offers when the model's value failed the number or date form check of a whole
@@ -531,7 +580,14 @@ function checkMapped(
       // question takes the option that the part itself fits, or gives a misfit with the part. Any other question blocks.
       const type = parseControlType(target.scoped.controlType);
       const choice = target.part === null && type !== null && CHOICE_TYPES.includes(type);
-      if (isSplitValue(value, split)) parts = [[target.part, value]];
+      const kind = proofKind(target);
+      const inForm = kind === null ? null : splitForm(kind, value, split);
+      const listed = choice ? context.behaviour.get(fold(target.scoped.name))?.options : undefined;
+      const years = listed?.kind === "list" ? yearsOption(fact, value, split, listed.values) : undefined;
+      if (kind !== null && kind !== "text" && !isWholePart(fact, split)) return none({ kind: "split-value", factId: fact.id, blocking: true, name: label });
+      if (years !== undefined) parts = [[target.part, years]];
+      else if (inForm !== null) parts = [[target.part, inForm]];
+      else if (isSplitValue(value, split)) parts = [[target.part, value]];
       else if (choice) parts = [[target.part, split]];
       else return none({ kind: "split-value", factId: fact.id, blocking: true, name: label });
     } else {
@@ -1573,7 +1629,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   // offer then gives that answer too, so no false conflict shows. The body does not change, because it already holds
   // the value. A different value keeps the conflict of Task 9l.
   // Review R1 of Task 9ai: an offer on a table cell whose row has no other answer keeps the blocking bad-form issue.
-  // With no answer, the row is not in play, so the offer would become a "not in play" issue that does not block. Code
+  // With no answer, a later row is not in play, so the offer would become a "not in play" issue that does not block. Code
   // does not let the offered value put the row in play, because a value that the person did not accept must not drive
   // a trigger.
   for (const { issue, entry } of offers) {
@@ -1649,7 +1705,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   // Code repeats until the hidden answers do not change. A repeated set of hidden answers stops the loop, so it ends.
   const { columnParents } = quoteScope(set, quoteType);
   type Pass = { inPlay: ReturnType<typeof questionsInPlay>; shown: Set<string>; maybe: Set<string>; given: Map<string, string> };
-  // Core shows the cells of a row only when an answer names the row. A cell that waits for the person has no answer yet, so
+  // Core shows the cells of a later row only when an answer names the row. A cell that waits for the person has no answer yet, so
   // it counts here as an empty one. The body does not get it.
   const waiting = issues.flatMap((issue): [string, string][] => ((issue.kind === "misfit" || issue.kind === "unproven-conversion") && issue.blocking && ROW_SUFFIX.test(issue.name) ? [[issue.name, ""]] : []));
   const evaluate = (hidden: ReadonlySet<MappedAnswer>): Pass => {

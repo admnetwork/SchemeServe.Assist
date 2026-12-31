@@ -65,7 +65,7 @@ Catalog of all pages in this wiki. Read this first when answering a query, then 
 
 ## Core requests
 
-* [Core Requests](core-issues/README.md) - The index of backend changes that Assist asks of SchemeServe.Core, R1 to R27, with a link to the detail of each.
+* [Core Requests](core-issues/README.md) - The index of backend changes that Assist asks of SchemeServe.Core, R1 to R28, with a link to the detail of each.
 * [R2: Rule PATCH does not save the rule row](core-issues/r2-rule-patch-skips-row.md) - A Core request. Since 220c49b84 on 2026-12-18, PATCH /rules/{id} saves the rule row on every environment. A patch still cannot change a parameter value. DELETE /rules/{id} always gives 404.
 * [R3: Rule POST refuses insurer 0](core-issues/r3-rule-post-insurer-zero.md) - A Core request. POST /rules refuses InsurerId 0, the value of a rule under any insurer. The fix is written on a branch and not merged.
 * [R9: Rules list returns deleted children](core-issues/r9-rules-list-deleted-children.md) - A Core request stub. GET /rules returns deleted conditions, actions, and parameters with no marker, so the list queries must leave them out.

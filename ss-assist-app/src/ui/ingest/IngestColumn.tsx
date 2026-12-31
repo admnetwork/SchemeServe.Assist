@@ -58,6 +58,10 @@ export const INGEST_COLUMN_TEXT = {
   invalid: "Invalid",
   noneNamed:
     "SchemeServe named no question that Assist can show. A saved default of a table or multi-page row may have failed the check.",
+  // R24: the platform does not read the first row of a table.
+  rowNotChecked:
+    "The platform does not read the first row of a table. It checks the columns below with no row, and refuses this quote. An answer in the first row does not correct this. It is a known fault of the platform (R24).",
+  notCheckedList: "Table columns that the platform cannot check",
   messageLabel: "Message from the platform",
   checkNow: "Check now",
   checkNowAnyway: "Check now anyway",
@@ -145,7 +149,7 @@ function CheckStatus({ check, rows, pages, onCheck }: { check: CheckState; rows:
     );
   } else if (check.kind === "invalid") {
     className += " check-status--invalid";
-    const { questions } = check;
+    const { questions, notChecked = [] } = check;
     body = (
       <>
         <p className="check-status__title">
@@ -153,9 +157,8 @@ function CheckStatus({ check, rows, pages, onCheck }: { check: CheckState; rows:
         </p>
         <p className="check-status__text">{checkedText(check.at, check.answerCount)}</p>
         <p className="check-status__text">{INGEST_COLUMN_TEXT.runsAgain}</p>
-        {questions.length === 0 ? (
-          <p className="check-status__text">{INGEST_COLUMN_TEXT.noneNamed}</p>
-        ) : (
+        {questions.length === 0 && notChecked.length === 0 && <p className="check-status__text">{INGEST_COLUMN_TEXT.noneNamed}</p>}
+        {questions.length > 0 && (
           <ul className="check-status__list" aria-label="Invalid questions">
             {questions.map((question) => {
               const n = decisionOf(rows, question.name);
@@ -178,6 +181,20 @@ function CheckStatus({ check, rows, pages, onCheck }: { check: CheckState; rows:
               );
             })}
           </ul>
+        )}
+        {notChecked.length > 0 && (
+          <>
+            <p className="check-status__text">{INGEST_COLUMN_TEXT.rowNotChecked}</p>
+            <ul className="check-status__list" aria-label={INGEST_COLUMN_TEXT.notCheckedList}>
+              {notChecked.map((question) => (
+                <li key={question.name}>
+                  <code className="mono">{question.name}</code>
+                  <span className="check-status__label"> {INGEST_COLUMN_TEXT.messageLabel}</span>
+                  <p className="check-status__message">{question.message}</p>
+                </li>
+              ))}
+            </ul>
+          </>
         )}
       </>
     );

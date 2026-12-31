@@ -8,7 +8,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 // The file selection step of copy-to-workers.sh, in a temporary git repository. It needs git and rsync.
 // It never touches the Workers repo.
 
-// The CircleCI image of the Workers repo has no rsync. The copy tool is never used there, so skip.
+// A machine without rsync cannot make a copy, so skip.
 function hasRsync() {
   try {
     execFileSync("rsync", ["--version"], { stdio: "ignore" });
@@ -27,7 +27,7 @@ const WORKER_FILES = ["wrangler.toml", "wrangler.api.toml", "src/worker/ui.ts", 
 const TRACKED = [
   "package.json",
   ...WORKER_FILES,
-  "scripts/copy-to-workers.sh",
+  "scripts/dev.mjs",
   "eval/worker.ts",
   "eval/wrangler.toml",
   "eval/e1/cases.json",
@@ -39,6 +39,8 @@ const TRACKED = [
   "dist/index.html",
   "notes.local.md",
 ];
+
+const PACKAGE = readFileSync(join(scriptDir, "../ss-assist-app/package.json"), "utf8");
 
 let root;
 let pkg;
@@ -63,6 +65,7 @@ beforeEach(() => {
   for (const path of TRACKED) {
     write(pkg, path);
   }
+  write(pkg, "package.json", PACKAGE);
   write(pkg, "untracked.ts");
   // Force-add files that .gitignore would leave out, to prove the excludes are a second guard.
   git("add", "-f", "--", ...TRACKED.map((path) => join("ss-assist-app", path)));
@@ -91,11 +94,21 @@ describe.skipIf(!hasRsync())("copy-files.sh", () => {
     run();
     expect(existsSync(join(dest, "package.json"))).toBe(true);
     expect(existsSync(join(dest, "src/worker/index.ts"))).toBe(true);
-    expect(existsSync(join(dest, "scripts/copy-to-workers.sh"))).toBe(true);
+    expect(existsSync(join(dest, "scripts/dev.mjs"))).toBe(true);
     expect(existsSync(join(dest, "eval"))).toBe(false);
     expect(existsSync(join(dest, "e2e"))).toBe(false);
     // Only the top-level eval/ is left out.
     expect(existsSync(join(dest, "src/eval/kept.ts"))).toBe(true);
+  });
+
+  it("removes only the scripts that start a tool of this repo from package.json", () => {
+    run();
+    const { scripts, ...rest } = JSON.parse(PACKAGE);
+    const copy = JSON.parse(readFileSync(join(dest, "package.json"), "utf8"));
+    expect(Object.keys(scripts).filter((name) => !(name in copy.scripts)).sort()).toEqual(["copy:workers", "gate", "test:changed"]);
+    expect(copy).toEqual({ ...rest, scripts: Object.fromEntries(Object.entries(scripts).filter(([name]) => name in copy.scripts)) });
+    // The original does not change.
+    expect(readFileSync(join(pkg, "package.json"), "utf8")).toBe(PACKAGE);
   });
 
   it("leaves out untracked files and the other excludes", () => {
@@ -154,7 +167,7 @@ describe("copy-to-workers.sh", () => {
 describe("gate.sh --passed", () => {
   let repo;
   const git = (...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.invalid", ...args], { cwd: repo, encoding: "utf8" }).trim();
-  const passed = () => spawnSync("bash", [join(repo, "app/scripts/gate.sh"), "--passed"], { encoding: "utf8" });
+  const passed = () => spawnSync("bash", [join(repo, "tools/gate.sh"), "--passed"], { encoding: "utf8" });
   const commit = (path, text) => {
     mkdirSync(dirname(join(repo, path)), { recursive: true });
     writeFileSync(join(repo, path), text);
@@ -163,7 +176,7 @@ describe("gate.sh --passed", () => {
   };
   // The key of the pass is in the record that the gate writes. The test takes it from the same commands.
   const record = () => {
-    const key = execFileSync("bash", ["-c", "{ git rev-parse HEAD:./; git ls-tree -r HEAD :/docs/rewrite-brief.md :/docs/acturis-conventions.md :/docs/schemeserve-rules.md :/docs/schemeserve-rules :/design/handoff; } | git hash-object --stdin"], { cwd: join(repo, "app"), encoding: "utf8" }).trim();
+    const key = execFileSync("bash", ["-c", "{ git rev-parse HEAD:./; git ls-tree -r HEAD :/tools/copy-files.sh :/tools/copy-files.test.mjs :/tools/copy-to-workers.sh :/tools/gate.sh :/tools/gate.test.mjs :/tools/test-changed.mjs :/tools/test-changed.test.mjs :/docs/rewrite-brief.md :/docs/acturis-conventions.md :/docs/schemeserve-rules.md :/docs/schemeserve-rules :/design/handoff; } | git hash-object --stdin"], { cwd: join(repo, "ss-assist-app"), encoding: "utf8" }).trim();
     writeFileSync(join(repo, ".git/assist-gate-passed"), `${key} ${git("rev-parse", "HEAD")} 2026-12-24 19:00\n`);
   };
 
@@ -171,7 +184,8 @@ describe("gate.sh --passed", () => {
     repo = mkdtempSync(join(tmpdir(), "gate-"));
     execFileSync("git", ["init", "-q"], { cwd: repo });
     commit("docs/acturis-conventions.md", "one");
-    commit("app/scripts/gate.sh", readFileSync(join(scriptDir, "gate.sh"), "utf8"));
+    commit("ss-assist-app/package.json", "{}");
+    commit("tools/gate.sh", readFileSync(join(scriptDir, "gate.sh"), "utf8"));
   });
   afterEach(() => rmSync(repo, { recursive: true, force: true }));
 
@@ -185,13 +199,13 @@ describe("gate.sh --passed", () => {
   });
 
   // No test reads these files.
-  it.each(["docs/specs/idea/x.md", "docs/guide.md", ".agent/skills/x/SKILL.md", "CLAUDE.md", "design/DIFFERENCES.md"])("exits 0 after a commit that changes only %s", (path) => {
+  it.each(["docs/specs/idea/x.md", "docs/guide.md", ".agent/skills/x/SKILL.md", "CLAUDE.md", "tools/favro_sync.py", "tools/test-review/a.mjs", "design/DIFFERENCES.md"])("exits 0 after a commit that changes only %s", (path) => {
     record();
     commit(path, "two");
     expect(passed().status).toBe(0);
   });
 
-  it.each(["app/src/a.ts", "docs/acturis-conventions.md", "docs/schemeserve-rules/a.md", "design/handoff/a.html"])("exits 1 after a change of %s", (path) => {
+  it.each(["ss-assist-app/src/a.ts", "tools/copy-files.sh", "tools/test-changed.mjs", "docs/acturis-conventions.md", "docs/schemeserve-rules/a.md", "design/handoff/a.html"])("exits 1 after a change of %s", (path) => {
     record();
     commit(path, "two");
     expect(passed().status).toBe(1);
@@ -199,13 +213,19 @@ describe("gate.sh --passed", () => {
 
   it("does not exit 0 with an uncommitted file", () => {
     record();
-    writeFileSync(join(repo, "app/new.ts"), "x");
+    writeFileSync(join(repo, "ss-assist-app/new.ts"), "x");
     expect(passed().status).not.toBe(0);
+  });
+
+  it("does not exit 0 with an uncommitted change of a tool", () => {
+    record();
+    writeFileSync(join(repo, "tools/test-changed.mjs"), "x");
+    expect(passed().status).toBe(2);
   });
 });
 
 describe("package.json build:dev", () => {
-  const pkgJson = JSON.parse(readFileSync(join(scriptDir, "..", "package.json"), "utf8"));
+  const pkgJson = JSON.parse(readFileSync(join(scriptDir, "../ss-assist-app/package.json"), "utf8"));
   const buildDev = pkgJson.scripts["build:dev"];
 
   it("dry-runs the UI Worker config", () => {

@@ -58,6 +58,7 @@ import {
   type StartMode,
   type CasePurpose,
 } from "./submission-state";
+import { withTableRows } from "../../domain/quote/dry-run";
 import { withoutPersonAnswers, withPersonAnswers } from "../../domain/ingest/all-questions";
 import { useDecisionActions } from "./useDecisionActions";
 import { useLateCalls } from "./useLateCalls";
@@ -294,9 +295,10 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
           return;
         }
         setFailure(null);
-        setChecked({ result: result.data, at: new Date().toISOString(), answerCount: answers.length, key: answersKey, answers });
-        if (result.data.status === "Invalid" && result.data.questions.length > 0) {
-          const names = result.data.questions.map((question) => question.name);
+        const reply = withTableRows(result.data, target.set, target.quoteType, answers);
+        setChecked({ result: reply, at: new Date().toISOString(), answerCount: answers.length, key: answersKey, answers });
+        if (reply.status === "Invalid" && reply.questions.length > 0) {
+          const names = reply.questions.map((question) => question.name);
           setNamed((current) => new Set([...current, ...names]));
         }
       } catch (error) {
@@ -860,7 +862,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     if (checking) return { kind: "checking", answerCount: sent?.count ?? 0 };
     if (checked !== null && checked.key === key) {
       const { result, at, answerCount } = checked;
-      return result.status === "Valid" ? { kind: "valid", at, answerCount } : { kind: "invalid", at, answerCount, questions: result.questions };
+      return result.status === "Valid" ? { kind: "valid", at, answerCount } : { kind: "invalid", at, answerCount, questions: result.questions, ...(result.notChecked === undefined ? {} : { notChecked: result.notChecked }) };
     }
     const text = failure !== null && failure.key === key ? failure.text : null;
     // A check was sent for the current answers, and the platform did not answer it.

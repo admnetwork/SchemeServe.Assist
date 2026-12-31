@@ -48,6 +48,12 @@ describe("selectFiles", () => {
     expect(selectFiles(["src/gone.ts"], sources).files).toEqual(["src/guard.test.ts"]);
   });
 
+  it("selects the tests of a changed tool outside the package", () => {
+    const tools = new Map([...sources, ["../tools/tool.test.mjs", 'join(dir, "tool.sh");'], ["../tools/other.mjs", "export {};"]]);
+    expect(selectFiles(["../tools/tool.sh"], tools).files).toEqual(["../tools/tool.test.mjs", "src/guard.test.ts"]);
+    expect(selectFiles(["../tools/other.mjs"], tools).files).toEqual(["../tools/other.mjs", "src/guard.test.ts"]);
+  });
+
   it("names a changed file that can change each test", () => {
     expect(selectFiles(["vitest.config.ts", "src/a.ts"], sources).all).toEqual(["vitest.config.ts"]);
   });
