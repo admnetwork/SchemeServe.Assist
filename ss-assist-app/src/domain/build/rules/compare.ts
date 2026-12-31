@@ -459,13 +459,14 @@ export function compareUnits(units: readonly ComparedUnit[], { set, insurers, ac
       return kind === null ? [] : [{ kind, itemIds: [a.item.id, b.item.id], isClosedInside: kind === "limits" && (isClosedInside(a, b) || isClosedInside(b, a)) }];
     }),
   );
+  const inConflict = new Set(asked.flatMap(({ kind, itemIds }) => (kind === "conflict" ? itemIds : [])));
+  // The answer to a conflict puts the referral in notCovered. It must not open a question about the limits.
   const withHome = new Map(groups.flatMap((group) => {
-    const home = hasOne(group, apart.notCovered) ? undefined : levelledHome(group, groups, (other) => !hasOne(other, apart.notWide));
+    const home = hasOne(group, apart.notCovered) && !inConflict.has(group.item.id) ? undefined : levelledHome(group, groups, (other) => !hasOne(other, apart.notWide));
     return home === undefined ? [] : [[group.item.id, home.item.id] as const];
   }));
   // Such a referral makes no question about its limits. With a decline for the same answers it stays an item, because the person must choose.
   const pairs = asked.filter(({ kind, itemIds }) => kind === "conflict" || !itemIds.some((id) => withHome.has(id)));
-  const inConflict = new Set(pairs.flatMap(({ kind, itemIds }) => (kind === "conflict" ? itemIds : [])));
   const levelled = new Map([...withHome].filter(([id]) => !inConflict.has(id)));
   const inPair = new Set(pairs.flatMap(({ itemIds }) => itemIds));
   const wider = widerItems(groups, inPair, levelled, apart);

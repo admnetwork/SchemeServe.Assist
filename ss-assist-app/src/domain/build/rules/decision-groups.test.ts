@@ -49,6 +49,8 @@ function open(results: Make[], links: Record<string, string[]> = {}) {
     back: (starts: string) => void (choices = decide(choices, review(), { do: "set-back", id: rules().find((item) => letterOf(item).startsWith(starts))!.id })),
     keep: (starts: string) => void (choices = decide(choices, review(), { do: "pair", pairId: review().pairs[0]!.id, keep: rules().find((item) => letterOf(item).startsWith(starts))!.id })),
     insurer: (starts: string, insurerId: number) => void (choices = decide(choices, review(), { do: "insurer", id: rules().find((item) => letterOf(item).startsWith(starts))!.id, insurerId })),
+    keepBoth: () => void (choices = decide(choices, review(), { do: "pair", pairId: review().pairs[0]!.id, keep: "both" })),
+    acceptAll: () => void (choices = decide(choices, review(), { do: "accept", ids: review().items.map(({ id }) => id) })),
     outAll: () => void (choices = decide(choices, review(), { do: "leave-out", ids: review().items.map(({ id }) => id) })),
     fault: (starts: string) => void (choices = decide(choices, review(), { do: "leave-out", ids: [review().items.find((item) => item.kind === "fault" && letterOf(item).startsWith(starts))!.id] })),
     // A new call gives this result for the text.
@@ -475,6 +477,19 @@ describe("a rule that applies to each case with an answer, when its text is only
   });
 });
 
+describe("a referral with no level that has a conflict with a decline", () => {
+  const over = (kind: typeof refer, limit: string, authorityLevel: number | null): Make => (quote) => kind(quote, "Dogs", { anyOf: [[test("Dogs", "more-than", limit)]], authorityLevel });
+
+  it.each(["both", "A", "C"])("opens no question about the limits after the answer: keep %s", (keep) => {
+    const own = open([over(refer, "30", null), over(refer, "20", 9), over(decline, "30", null)]);
+    expect(own.review().pairs.map(({ kind }) => kind)).toEqual(["conflict"]);
+    if (keep === "both") own.keepBoth();
+    else own.keep(keep);
+    expect(own.review().pairs).toMatchObject([{ kind: "conflict", isOpen: false }]);
+    expect(own.states()).toMatchObject({ B: "built" });
+  });
+});
+
 describe("the last look before the hand over", () => {
   it("has each rule that the person left out, also a referral", () => {
     const own = open([(quote) => refer(quote, "VetYN"), (quote) => decline(quote, "FenceYN")]);
@@ -504,5 +519,10 @@ describe("the last look before the hand over", () => {
     const unread = open([() => null as unknown as GivenResult]);
     unread.outAll();
     expect(leftOutRules(unread.review())[0]).toMatchObject({ kind: "unread", isLostPair: false, texts: [{ quote: "- A rule" }] });
+    // The person read the text, and did not leave it out.
+    const read = open([() => null as unknown as GivenResult]);
+    read.acceptAll();
+    expect(read.review().items[0]).toMatchObject({ kind: "unit", state: "left-out" });
+    expect(leftOutRules(read.review())).toEqual([]);
   });
 });

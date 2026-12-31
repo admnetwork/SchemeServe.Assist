@@ -179,7 +179,8 @@ export type LeftOutRule = { itemId: string; kind: LeftOutKind; words: ReviewItem
 
 export function leftOutRules({ items }: Pick<Review, "items">): LeftOutRule[] {
   return items.flatMap(({ id, kind, state, rule, wrong, words, choice, sources }) => {
-    if (state !== "left-out") return [];
+    // A text that the person read and accepted is not left out.
+    if (state !== "left-out" || (kind === "unit" && !choice.isLeftOut)) return [];
     return [{
       itemId: id,
       kind: rule?.result.kind ?? wrong?.given.kind ?? (kind === "unit" ? "unread" : "endorsement"),
