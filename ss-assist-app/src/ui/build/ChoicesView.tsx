@@ -5,7 +5,7 @@ import { reasonsOf } from "../../domain/build/conventions";
 import { repeatedTexts } from "../../domain/build/repeated-texts";
 import type { QuestionUnit } from "../../domain/build/units";
 import { plural } from "../text";
-import { groupRows, pageTargets, setGroup, setPage, setQuestion, type GroupRow } from "./choice-edits";
+import { groupRows, pageTargets, setGroup, setPage, setQuestion, type GroupRow } from "../../jobs/build/choice-edits";
 import { Disclosure, Problems, ReasonForm } from "./choice-parts";
 
 // The choices for the questions and the pages of an Acturis build (slice 11 Task 25). Plan:

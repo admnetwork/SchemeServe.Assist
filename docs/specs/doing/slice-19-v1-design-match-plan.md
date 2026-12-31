@@ -376,10 +376,12 @@ Nic makes no new recording (Nic, 2026-12-30). Use pictures with made-up data bes
 
 Move the read, the page plan, the build calls, the choices, and the corrections of the build to `src/jobs/build/`.
 
-- [ ] A test takes a specification from the drop to a built bundle with the hooks and a fake model only.
-- [ ] The existing build tests pass with the same checks.
-- [ ] A note in the spec lists what the hooks give, as the input for the V2 spec.
-- [ ] The endorsement load goes to `src/jobs/build/` too.
+- [x] A test takes a specification from the drop to a built bundle with the hooks and a fake model only.
+- [x] The existing build tests pass with the same checks.
+- [x] A note in the spec lists what the hooks give, as the input for the V2 spec.
+- [x] The endorsement load goes to `src/jobs/build/` too.
+
+Status: built on 2026-12-31. The merge to `main` is open. The review of the rules and the suggested questions stay in `src/ui/build/` for now, because another session changes them. The spec lists these parts under "The hooks of the build".
 
 **Dependencies:** Task 4. **Size:** L.
 

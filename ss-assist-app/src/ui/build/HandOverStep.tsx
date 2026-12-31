@@ -1,14 +1,10 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
-import { builtBundle, builtContent, contentKey, type BuildIds, type BuiltBundle } from "../../domain/build/built-bundle";
+import { useId, useMemo, type ReactNode, type Ref } from "react";
 import { HAND_OVER_TEXT, type HandOver, type HandOverBuild } from "../../domain/build/hand-over";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
 import { referenceSettings, type OpenEffect, type SettingItem } from "../../domain/build/reference-settings";
 import { SCHEME_NAME_MAX } from "../../domain/bundle/scheme-name";
-import { bundleDownloads, SUMMARY_FILE } from "../../domain/bundle/shape";
-import { bundleSummary } from "../../domain/bundle/summary";
 import type { BuiltFileKind } from "../../domain/bundle/types";
-import { markdownDocument, type FileDocument } from "../../domain/office/file-document";
-import { downloadFile, type Download } from "../../jobs/download";
+import { useHandOver, type HandOverActions } from "../../jobs/build/useHandOver";
 import { ViewButton } from "../parts/FileViewer";
 import { plural } from "../text";
 import { Disclosure } from "./choice-parts";
@@ -37,6 +33,7 @@ export const STEP_TEXT = {
   goTo: (title: string) => `Go to "${title}"`,
   running: "The import is off while a run is in progress.",
   notes: "What to know before the import:",
+  notesLine: (count: number) => `What to know before the import: ${plural(count, "note", "notes")}`,
   working: "Assist is making the bundle.",
   changed: "The build changed while Assist made the bundle, so Assist dropped that bundle. Press the button again.",
   fault: "Assist has a fault: it could not make the bundle.",
@@ -63,19 +60,8 @@ export const FROM_TEXT = {
   noValue: "no value",
 } as const;
 
-export type HandOverActions = {
-  environment: string;
-  // The ids of the bundles of this session. The workspace keeps them, so a new build panel uses them again.
-  ids: BuildIds;
-  // True while a run is in progress.
-  off: boolean;
-  // The scheme that an import of the bundle made on the environment.
-  schemeOf: (bundleId: string) => { id: number; name: string } | undefined;
-  onImport: (bundle: BuiltBundle) => void;
-  // The build no longer gives the bundle that the import panel has. It is only there while that panel shows.
-  onStale?: (bundleId: string) => void;
-  download?: Download;
-};
+// SpecRules.tsx takes the type from here until its own split.
+export type { HandOverActions };
 
 type Choice = { chosen: boolean; onChange: (chosen: boolean) => void };
 
@@ -104,95 +90,8 @@ export type PartOf = (reason: string) => { title: string; go: () => void } | und
 
 export function HandOverStep({ build, reference, file, fileKind = "acturis", name, suggested, onName, state, actions, importButton, withoutRules, withoutRatings, partOf, lastLook }: Props) {
   const id = useId();
-  const [work, setWork] = useState<{ status: "idle" | "working" | "changed" | "fault" } | { status: "saved"; name: string }>({ status: "idle" });
-  // While Assist makes a bundle, a second click does nothing. The buttons stay on, because a button that goes off loses the
-  // focus.
-  const working = useRef(false);
-  const mounted = useRef(true);
-  // The props of the last render. A bundle takes some time to make, and the build, the name, or the view can change then.
-  const latest = useRef({ build, reference, file, name, state, actions });
-  latest.current = { build, reference, file, name, state, actions };
-  useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-
-  // The bundle that went to the import panel last. The build stays behind that panel, and a call can still change it there.
-  const sent = useRef<string>();
-  const { canGo: canMake } = state;
-  const isImportShown = actions.onStale !== undefined;
-  useEffect(() => {
-    const bundleId = sent.current;
-    if (bundleId === undefined || !isImportShown) return;
-    let isOld = false;
-    void (async () => {
-      const now = canMake ? latest.current.actions.ids.idFor(await contentKey(builtContent({ build, reference, file, fileKind, schemeName: name }))).bundleId : undefined;
-      if (isOld || now === bundleId) return;
-      sent.current = undefined;
-      latest.current.actions.onStale?.(bundleId);
-    })();
-    return () => {
-      isOld = true;
-    };
-  }, [build, reference, file, fileKind, name, canMake, isImportShown]);
-
-  // Makes the bundle of the build that the person sees now, and gives it to one action.
-  // isCurrent is false when the build or the name changed since the click. The result is then dropped, and the view says so.
-  async function make(use: (bundle: BuiltBundle, isCurrent: () => boolean) => Promise<string | undefined>) {
-    if (!state.canGo || working.current) return;
-    working.current = true;
-    const isCurrent = () => {
-      const now = latest.current;
-      return now.build === build && now.reference === reference && now.file === file && now.name === name && now.state.canGo;
-    };
-    setWork({ status: "working" });
-    try {
-      const content = builtContent({ build, reference, file, fileKind, schemeName: name });
-      const bundle = await builtBundle(content, actions.ids.idFor(await contentKey(content)));
-      if (!mounted.current) return;
-      const saved = isCurrent() ? await use(bundle, isCurrent) : undefined;
-      if (!mounted.current) return;
-      if (!isCurrent()) setWork({ status: "changed" });
-      else setWork(saved === undefined ? { status: "idle" } : { status: "saved", name: saved });
-    } catch {
-      if (mounted.current) setWork({ status: "fault" });
-    } finally {
-      working.current = false;
-    }
-  }
-
-  const onDownload = () =>
-    make(async ({ files, manifest }, isCurrent) => {
-      const zipName = zipNameOf(name);
-      for await (const item of bundleDownloads(files, manifest, { shape: "zip", zipName, summary: bundleSummary(manifest) })) {
-        if (isCurrent()) (actions.download ?? downloadFile)(item.name, item.content, item.type);
-      }
-      return zipName;
-    });
-  // The same bundle as the download, so the same summary.md.
-  const viewSummary = async () => {
-    // The line about an earlier download stays.
-    const saved = work.status === "saved" ? work.name : undefined;
-    let file: FileDocument | undefined;
-    await make(async ({ manifest }) => {
-      file = markdownDocument(SUMMARY_FILE, bundleSummary(manifest), "build-summary");
-      return saved;
-    });
-    return file;
-  };
-  const onImport = () =>
-    make(async (bundle) => {
-      // The actions of the last render, because the click can be older than the view that shows now.
-      sent.current = bundle.manifest.bundleId;
-      latest.current.actions.onImport(bundle);
-      return undefined;
-    });
-
+  const { work, isWorking, made, onDownload, viewSummary, onImport } = useHandOver({ build, reference, file, fileKind, name, state, actions });
   const { canGo, reasons, notes, nameProblem, lookupWarning } = state;
-  const made = actions.ids.all().flatMap(({ bundleId }) => actions.schemeOf(bundleId) ?? []);
-  const isWorking = work.status === "working";
   return (
     <section className="export-card" aria-labelledby={`${id}-title`}>
       <h2 id={`${id}-title`} className="export-card__title">
@@ -234,14 +133,14 @@ export function HandOverStep({ build, reference, file, fileKind = "acturis", nam
         </div>
       )}
       {notes.length > 0 && (
-        <>
-          <p className="compare__note">{STEP_TEXT.notes}</p>
+        <details className="build-more">
+          <summary>{STEP_TEXT.notesLine(notes.length)}</summary>
           <ul className="build-limits" aria-label={STEP_TEXT.notes}>
             {notes.map((text) => (
               <li key={text}>{text}</li>
             ))}
           </ul>
-        </>
+        </details>
       )}
       {reference && <FromReference reference={reference} />}
       {lastLook}
@@ -353,10 +252,4 @@ export function HandOverReasons({ reasons, partOf }: { reasons: readonly string[
       </ul>
     </div>
   );
-}
-
-// The name of the zip, from the scheme name. Only letters and digits stay, so the name needs no escape.
-function zipNameOf(schemeName: string): string {
-  const words = schemeName.toLowerCase().match(/[a-z0-9]+/g) ?? [];
-  return `${["assist-build", ...words].join("-")}.zip`;
 }

@@ -1,7 +1,7 @@
 import { propertyOwners } from "../property-owners-spec";
 import { perfectBuild } from "../property-owners-build";
 import { DocumentsReview } from "../../src/ui/build/DocumentsReview";
-import { useDocumentsReview } from "../../src/ui/build/useDocumentsReview";
+import { useDocumentsReview } from "../../src/jobs/build/useDocumentsReview";
 import type { BoardState } from "./board";
 import { press } from "./steps";
 

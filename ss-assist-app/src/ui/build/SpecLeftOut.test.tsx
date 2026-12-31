@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { openPages } from "../../../test/build-pages";
 import { afterEach, expect, it, vi } from "vitest";
 import { importWithNoRules } from "../../../test/no-rules";
 import { buildJobs } from "../../../test/build-hand-over";
@@ -10,7 +11,7 @@ import type * as CompareModule from "../../domain/build/spec-compare";
 import type * as PartsModule from "../../domain/build/spec-not-checked";
 import { BuildPanel } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
-import { LONG_CALL_MS } from "./open-calls";
+import { LONG_CALL_MS } from "../../jobs/build/open-calls";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
 import { CORRECTION_TEXT } from "./SpecCorrection";
 import { SPEC_PLAN_TEXT, NotUsed } from "./SpecPlan";
@@ -46,7 +47,10 @@ afterEach(() => {
 
 const OWNER = "1. Proposer";
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
-const section = (title: string) => within(screen.getByRole("listitem", { name: title }));
+const section = (title: string) => {
+  openPages();
+  return within(screen.getByRole("listitem", { name: title }));
+};
 const status = () => screen.getByRole("status", { name: SPEC_BUILD_TEXT.statusLabel }).textContent ?? "";
 const finished = () => waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.done));
 const own = REPLIES[OWNER]!.operations;
@@ -74,7 +78,7 @@ it("counts the parts that are not in the build in the status, the review, and th
   await finished();
   expect(status()).toContain(SPEC_BUILD_TEXT.lostParts(1, 1));
   expect(section(OWNER).getByText(SPEC_BUILD_TEXT.states["built-in-part"])).toBeTruthy();
-  expect(section("2. Premises").getByText(SPEC_BUILD_TEXT.states.built)).toBeTruthy();
+  expect(section("2. Premises").getByText(SPEC_BUILD_TEXT.states["built-in-part"])).toBeTruthy();
   fireEvent.click(button(SPEC_BUILD_TEXT.toSection(OWNER)));
   expect(document.activeElement?.textContent).toBe(OWNER);
   expect(items(STEP_TEXT.notes).join()).toMatch(/1 part of the reply/);
@@ -117,7 +121,7 @@ it("keeps the first result when the person stops the new call", async () => {
   await finished();
   fireEvent.click(button(again));
   await waitFor(() => expect(section(OWNER).getByText(SPEC_BUILD_TEXT.states.running)).toBeTruthy());
-  fireEvent.click(button(SPEC_BUILD_TEXT.stop));
+  fireEvent.click(button(SPEC_BUILD_TEXT.stopBuild));
   expect(section(OWNER).getByText(SPEC_BUILD_TEXT.states["built-in-part"])).toBeTruthy();
   expect(button(STEP_TEXT.import).disabled).toBe(false);
   expect(button(again).disabled).toBe(false);

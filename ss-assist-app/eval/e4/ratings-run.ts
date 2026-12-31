@@ -1,5 +1,5 @@
 // The ratings run of E4 (slice 12 Part B Task 19). It reads the rate tables of the specification with the questions of a finished build, on
-// the real model, and saves each reply. It makes the calls of the product (src/ui/build/rating-run.ts). README.md, "The ratings", has the
+// the real model, and saves each reply. It makes the calls of the product (src/jobs/build/rating-run.ts). README.md, "The ratings", has the
 // steps. It has the form of the rules run of slice 18.
 //
 // The report says what the run gave. It is not a score, because nobody approved the key of the ratings (Task 23).
@@ -19,8 +19,8 @@ import type { ReadItem } from "../../src/domain/build/ratings/read-item";
 import type { GivenCell, GivenItem, RatingsInput } from "../../src/domain/build/ratings/reply";
 import type { SpecSection } from "../../src/domain/build/spec-sections";
 import type { QuestionSet } from "../../src/domain/question-set/types";
-import { ratingsCall } from "../../src/ui/build/rating-calls";
-import { recordReadOutcome, runRead } from "../../src/ui/build/rating-run";
+import { ratingsCall } from "../../src/jobs/build/rating-calls";
+import { recordReadOutcome, runRead } from "../../src/jobs/build/rating-run";
 import type { ReasoningEffort } from "../../src/worker/model";
 import { refuseOtherRuns } from "../active-runs";
 import { costsOf, costText, measuredCall, seconds, type CallUsage, type Costs } from "../measures";

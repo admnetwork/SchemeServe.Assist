@@ -7,7 +7,7 @@ import { warningName } from "../../domain/build/rules/warning-questions";
 import { specSections } from "../../domain/build/spec-sections";
 import type { ReportUnsent } from "../useUnsent";
 import { DocumentsReview } from "./DocumentsReview";
-import { useDocumentsReview } from "./useDocumentsReview";
+import { useDocumentsReview } from "../../jobs/build/useDocumentsReview";
 
 // The review of the two documents of a build (docs/specs/idea/build-documents-from-specification.md). Synthetic values only.
 

@@ -850,14 +850,12 @@
   font-weight: 700;
 }
 
-.mapping-run__unit--running,
-.mapping-run__unit--retrying {
+.mapping-run__unit--running {
   border-color: var(--accent);
   background: var(--accent-soft);
 }
 
-.mapping-run__unit--running .mapping-run__unit-state,
-.mapping-run__unit--retrying .mapping-run__unit-state {
+.mapping-run__unit--running .mapping-run__unit-state {
   color: var(--accent-ink);
 }
 
@@ -868,6 +866,15 @@
 
 .mapping-run__unit--done .mapping-run__unit-state {
   color: var(--state-success);
+}
+
+.mapping-run__unit--part {
+  border-color: var(--state-warning);
+  background: var(--warning-surface);
+}
+
+.mapping-run__unit--part .mapping-run__unit-state {
+  color: var(--state-warning);
 }
 
 .mapping-run__unit--failed {

@@ -837,6 +837,12 @@ button.session-chip:focus-visible {
   background: currentColor;
 }
 
+/* A banner with no kind: an information mark. Each kind below has its own icon. */
+.banner::before {
+  background: var(--muted);
+  clip-path: path(evenodd, "M7.5 1a6.5 6.5 0 110 13 6.5 6.5 0 010-13zM7.5 2.2a5.3 5.3 0 100 10.600 5.3 5.3 0 000-10.600zM6.900 4h1.200v1.200H6.900zM6.900 6.500h1.200V11H6.900z");
+}
+
 .banner--stop::before,
 .error::before {
   background: var(--state-danger);
