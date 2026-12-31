@@ -1,15 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { page, q, setOf } from "../../../test/property-owners-set";
+import { col, page, q, setOf } from "../../../test/property-owners-set";
+import { proposalOf, statusText } from "../../jobs/submission/decision-words";
 import { checkMapping } from "./check-mapping";
-import { proposedDate } from "./derived";
+import { NO_FULL_DATE, proposedDate } from "./derived";
 import type { Disposition, Fact } from "./facts";
-import { resolveDecisions } from "./resolve";
+import { acceptDerived, resolveDecisions } from "./resolve";
 
 // The date that code offers when the submission gives a part of the date only (Nic, 2026-12-31). Synthetic data only.
 const reference = { date: "2026-12-31", source: "today" } as const;
 const offer = (quote: string, value = "Yes") => {
   const result = proposedDate({ value, quote, reference });
-  return result.ok ? result.value : result.reason;
+  return result?.value ?? null;
 };
 
 describe("proposedDate", () => {
@@ -35,9 +36,20 @@ describe("proposedDate", () => {
     ["two periods", "Tested within the last 5 years, or in the last 10 years: Yes", "Yes"],
     ["no date", "A report is available: Yes", "Yes"],
     ["a word that is not a month", "Built 2021", "2021"],
-  ])("offers nothing for %s", (_why, quote, value) => expect(offer(quote, value)).toBe("value-unparsed"));
+  ])("offers nothing for %s", (_why, quote, value) => expect(offer(quote, value)).toBeNull());
 
-  it("offers no month after the reference date", () => expect(offer("Due May 2027", "May 2027")).toBe("after-reference"));
+  it.each([
+    ["a No in the last cell", "Inspected since November 2021? | No", "November 2021"],
+    ["a denial of the month", "Not inspected since November 2021", "November 2021"],
+    ["a limit", "Inspected before May 2022", "before May 2022"],
+    ["a range", "Inspected between March and May 2022", "between March and May 2022"],
+    ["an amount after a month", "Rent from May 1200 per month", "May 1200"],
+    ["a year of long ago", "Built May 1200", "May 1200"],
+    ["a month after the reference date", "Due May 2027", "May 2027"],
+    ["a full date beside the period", "Tested within the last 5 years: Yes, on 14/11/2021", "Yes"],
+    ["a year beside the period", "Tested within the last 5 years: Yes, 2023", "Yes"],
+    ["an early denial of the period", "Not been inspected or tested within the last 5 years | Yes", "Yes"],
+  ])("offers nothing for %s", (_why, quote, value) => expect(offer(quote, value)).toBeNull());
 });
 
 describe("a question of the model about a date question", () => {
@@ -55,7 +67,48 @@ describe("a question of the model about a date question", () => {
     expect(decision).toMatchObject({ kind: "derive", name: "Tested", closed: null, control: { kind: "date" }, derived: { value: "2024-06-30", by: "model" } });
   });
 
+  it("gives an accepted offer the source of the person, because code did not prove the day", () => {
+    const [decision] = decide("Wiring tested in November 2021", "November 2021");
+    expect(acceptDerived(new Map(), decision!)).toEqual({ ok: true, draft: new Map([["Tested", { value: "2021-11-01", source: "person" }]]) });
+  });
+
+  it("keeps the date of another fact, and leaves the part of a date as a fact with a question", () => {
+    const part: Fact = { id: "f1", topic: "risk", label: "Report", value: "Yes", source: "submission", quote: "Wiring tested within the last 5 years: Yes" };
+    const full: Fact = { id: "f2", topic: "risk", label: "Test date", value: "14/03/2021", source: "submission", quote: "Wiring test date: 14/03/2021" };
+    const destination = { kind: "question", name: "Tested" } as const;
+    const checked = checkMapping(
+      { facts: [part, full], dispositions: [{ factId: "f1", state: "needs clarification", question: "When?", destination }, { factId: "f2", state: "mapped", destination, value: "2021-03-14", conversion: "The date in another form." }] },
+      `${part.quote}\n${full.quote}`, set, "FirstPremium", { now: new Date("2026-12-31T12:00:00Z") },
+    );
+    expect(checked.answers).toMatchObject([{ name: "Tested", value: "2021-03-14" }]);
+    expect(checked.issues).toMatchObject([{ kind: "unresolved", factId: "f1", blocking: true }]);
+    expect(resolveDecisions(checked, set, "FirstPremium", { today: "2026-12-31" })).toEqual([]);
+  });
+
+  it("offers nothing when two facts ask for one date", () => {
+    const facts: Fact[] = ["May 2020", "November 2021"].map((value, index) => ({ id: `f${index}`, topic: "risk", label: "Test", value, source: "submission", quote: `Tested ${value}` }));
+    const dispositions: Disposition[] = facts.map(({ id }) => ({ factId: id, state: "needs clarification", question: "When?", destination: { kind: "question", name: "Tested" } }));
+    const checked = checkMapping({ facts, dispositions }, "Tested May 2020\nTested November 2021", set, "FirstPremium", { now: new Date("2026-12-31T12:00:00Z") });
+    expect(resolveDecisions(checked, set, "FirstPremium", { today: "2026-12-31" })).toMatchObject([{ kind: "derive", factIds: ["f0", "f1"], derived: null }]);
+  });
+
   it("opens the decision with no offer when the submission proves no date, so the default does not stand unseen", () => {
-    expect(decide("A wiring report is available: Yes", "Yes")).toMatchObject([{ kind: "derive", name: "Tested", closed: null, derived: null }]);
+    expect(decide("A wiring report is available: Yes", "Yes")).toMatchObject([{ kind: "derive", name: "Tested", closed: null, derived: null, message: NO_FULL_DATE }]);
+  });
+
+  it("says that Assist offers the date, and not that the model read a tick box", () => {
+    const [decision] = decide("Wiring tested in November 2021", "November 2021");
+    expect(statusText({ status: "derived-chose", kind: "derive", derived: decision!.derived })).toBe("The submission gives no full date. Assist offers one. Not accepted yet.");
+    expect(proposalOf(decision!)).toMatchObject({ option: "2021-11-01", mark: "Offer" });
+  });
+
+  it("opens the decision for the first answer of a later table row", () => {
+    const rows = setOf([page("Risk", [q("Units", "Table", { text: "Units", columns: [col("Units_Tested", "DatePicker", { text: "Last tested" })] })])]);
+    const quote = "Unit 2 tested November 2021";
+    const checked = checkMapping(
+      { facts: [{ id: "f1", topic: "risk", label: "Unit 2", value: "November 2021", source: "submission", quote }], dispositions: [{ factId: "f1", state: "needs clarification", question: "When?", destination: { kind: "cell", table: "Units", column: "Tested", row: 1 } }] },
+      quote, rows, "FirstPremium", { now: new Date("2026-12-31T12:00:00Z") },
+    );
+    expect(resolveDecisions(checked, rows, "FirstPremium", { today: "2026-12-31" })).toMatchObject([{ kind: "derive", derived: { value: "2021-11-01" } }]);
   });
 });

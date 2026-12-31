@@ -1,7 +1,7 @@
 import { compositeSuffixes, DATE_QUESTION_TYPES, DATE_TYPES, NUMBER_QUESTION_TYPES, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, misreadValue, provenConversion, provenSplit, areTokensInOrder, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, type ProofKind, type SubLimit } from "./conversions";
-import type { CodeDerivation, Derivation } from "./derived";
+import { NO_FULL_DATE, type CodeDerivation, type Derivation } from "./derived";
 import { isPlainTick, tickAnswer, unsureYesNo, type UnsureYesNo } from "./tick-box";
 import { isTickMarks, needsTickProof, proveTickReading } from "./tick-column";
 import { COVER_FIELDS, foldWhiteSpace, quoteLocator, quoteMatcher, quotePieces, type CoverField, type Destination, type Disposition, type Fact, type Mapping, type MappedValue, type PieceSpan } from "./facts";
@@ -893,7 +893,7 @@ function messageOf(issue: Draft): string {
     case "misfit":
       return issue.reading === true ? TICK_READING_NOTE : "The value fits no option of the question.";
     case "derive":
-      return "The question takes a number that code works out from the value.";
+      return issue.derivation === "date" ? NO_FULL_DATE : "The question takes a number that code works out from the value.";
     case "lookup-not-read":
       return "The options of the question come from a data lookup that was not read.";
     case "bad-form":
@@ -1728,6 +1728,13 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   // limit in one of the facts keeps its decision.
   const agreed = issues.filter((issue) => issue.kind === "unproven-conversion" && (issue.yesNo === "no-answer" || withoutAnswer.has(issue)) && answers.some((answer) => fold(answer.name) === fold(issue.name) && answer.value === (withoutAnswer.get(issue) ?? issue.value)));
   for (const issue of agreed) issues.splice(issues.indexOf(issue), 1);
+  // Another fact gives the date, so the date goes to the body, and the fact with a part of the date stays open as a fact that
+  // the model asked about. An offer beside it could replace the proven date unseen.
+  issues.forEach((issue, index) => {
+    if (issue.kind === "derive" && issue.derivation === "date" && answers.some((answer) => fold(answer.name) === fold(issue.name))) {
+      issues[index] = { kind: "unresolved", state: "needs clarification", factId: issue.factId, blocking: true };
+    }
+  });
   const misfitOf = new Map<string, string>();
   for (const issue of issues) if ((issue.kind === "misfit" || issue.kind === "unproven-conversion") && issue.blocking && issue.factId !== null && !misfitOf.has(fold(issue.name))) misfitOf.set(fold(issue.name), issue.factId);
   const misfitPairs = new Set<string>();
@@ -1749,7 +1756,7 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   type Pass = { inPlay: ReturnType<typeof questionsInPlay>; shown: Set<string>; maybe: Set<string>; given: Map<string, string> };
   // Core shows the cells of a later row only when an answer names the row. A cell that waits for the person has no answer yet, so
   // it counts here as an empty one. The body does not get it.
-  const waiting = issues.flatMap((issue): [string, string][] => ((issue.kind === "misfit" || issue.kind === "unproven-conversion") && issue.blocking && ROW_SUFFIX.test(issue.name) ? [[issue.name, ""]] : []));
+  const waiting = issues.flatMap((issue): [string, string][] => ((issue.kind === "misfit" || issue.kind === "derive" || issue.kind === "unproven-conversion") && issue.blocking && ROW_SUFFIX.test(issue.name) ? [[issue.name, ""]] : []));
   const evaluate = (hidden: ReadonlySet<MappedAnswer>): Pass => {
     // Of two facts that give one name different values, the body sends the first until the person picks one (useIngest,
     // sendDraft). So the triggers read the first value too (review R1 of Task 9s).

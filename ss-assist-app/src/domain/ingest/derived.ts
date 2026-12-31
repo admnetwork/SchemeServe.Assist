@@ -19,6 +19,7 @@ export function isDerivation(value: unknown): value is Derivation {
 // "date" is a calculation of code only: a date question for which the submission gives a part of the date. The model does not
 // name it. It asks the person, and code opens the decision on the date question (proposedDate).
 export type CodeDerivation = Derivation | "date";
+export const NO_FULL_DATE = "The question takes a date, and the submission gives no full date. Enter the date.";
 
 export type CalendarDate = { year: number; month: number; day: number };
 
@@ -386,8 +387,25 @@ const MONTHS = ["january", "february", "march", "april", "may", "june", "july", 
 const MONTH_YEAR = /(?<![\p{L}\d/.-])(?:(\p{L}{3,9})\.?\s+|(\d{1,2})\/)(\d{4})(?![\d/-])/gu;
 // A day beside the month: then the text has a full date, and the month alone does not say it.
 const DAY_BEFORE = /\d(?:st|nd|rd|th)?(?:\s+of)?\s+\p{L}{3,9}\.?\s+\d{4}/iu;
+// A word right before the month that makes it a limit or an end of a range, and not the date itself.
+const LIMIT_BEFORE = /(?:\b(?:before|since|after|between|until|till|from|by|to|and|or|prior)|[-–])\s*$/iu;
 const WITHIN_YEARS = /\b(?:within|in|during)\s+(?:the\s+)?(?:last|past|previous)\s+(\d{1,2})\s+(?:years?|yrs?)\b/giu;
-const DENIED = /\b(?:no|not|never|none|unknown)\b|n't\b/iu;
+// Any year or date in digits. Beside a period, the submission says more than the period.
+const YEAR_OR_DATE = /(?<!\d)\d{4}(?!\d)|\d{1,2}[/.-]\d{1,2}[/.-]\d{2}/u;
+const NOT = /\b(?:not|never|unknown)\b|n['’]t\b/iu;
+const NO = /\b(?:no|none)\b/iu;
+const EARLIEST_YEAR = 1900;
+
+// The words around a place of the quote, up to the end of the cell, the sentence, or the bracket.
+function clauseAt(quote: string, index: number): string {
+  const ends = /[|?:;()]|\.(?=\s|$)/gu;
+  let start = 0;
+  for (const match of quote.matchAll(ends)) {
+    if (match.index >= index) return quote.slice(start, match.index);
+    start = match.index + 1;
+  }
+  return quote.slice(start);
+}
 
 function monthOf(word: string | undefined, digits: string | undefined): number | null {
   if (digits !== undefined) return Number(digits) >= 1 && Number(digits) <= 12 ? Number(digits) : null;
@@ -396,36 +414,37 @@ function monthOf(word: string | undefined, digits: string | undefined): number |
   return at === -1 ? null : at + 1;
 }
 
-// The date that code offers for a date question when the submission gives a part of the date only (Nic, 2026-12-31).
+// The date that code offers for a date question when the submission gives a part of the date only (Nic, 2026-12-31), or null.
 // - One month and year with no day gives the first day of the month.
 // - A Yes to a statement "within the last 5 years" gives the middle of that time, counted back from the reference date.
 // The offer is never the answer by itself: the person accepts it, and the note says what the submission gives. The quote must
-// prove the text. A full date, two months, two periods, or a No gives no offer.
-export function proposedDate(input: { value: string; quote: string; reference: ReferenceDate }): { ok: true; value: string; note: string } | { ok: false; reason: DeriveRefusal } {
-  const refuse = { ok: false, reason: "value-unparsed" } as const;
+// prove the text. A No, a denial, a limit such as "before May 2022", a range, a full date, a date after the reference date,
+// two months, or two periods gives no offer.
+export function proposedDate(input: { value: string; quote: string; reference: ReferenceDate }): { value: string; note: string } | null {
   const reference = readIso(input.reference.date);
   const quote = foldWhiteSpace(input.quote);
+  if (/^no\b/iu.test(input.value.trim()) || /\|[\s*]*no[\s*|.]*$/iu.test(quote) || NOT.test(quote)) return null;
   const months = [...quote.matchAll(MONTH_YEAR)].flatMap((match) => {
     const month = monthOf(match[1], match[2]);
-    return month === null ? [] : [{ month, year: Number(match[3]), text: match[0].trim() }];
+    return month === null ? [] : [{ month, year: Number(match[3]), text: match[0].trim(), index: match.index }];
   });
-  if (months.length === 1 && parseDate(quote) === null && !DAY_BEFORE.test(quote)) {
-    const { month, year, text } = months[0]!;
+  if (months.length > 0) {
+    const { month, year, text, index } = months[0]!;
+    if (months.length > 1 || parseDate(quote) !== null || DAY_BEFORE.test(quote)) return null;
+    if (LIMIT_BEFORE.test(quote.slice(0, index)) || NO.test(clauseAt(quote, index)) || year < EARLIEST_YEAR) return null;
     const date = { year, month, day: 1 };
-    if (!validDate(year, month, 1)) return refuse;
-    if (before(reference, date)) return { ok: false, reason: "after-reference" };
-    return { ok: true, value: isoOf(date), note: `The submission gives ${text} with no day. Assist offers the first day of the month.` };
+    if (before(reference, date)) return null;
+    return { value: isoOf(date), note: `The submission gives ${text} with no day. Assist offers the first day of the month.` };
   }
   const periods = [...quote.matchAll(WITHIN_YEARS)];
-  if (months.length > 0 || periods.length !== 1 || !/^yes\b/iu.test(input.value.trim())) return refuse;
-  const years = Number(periods[0]![1]);
-  if (years < 1) return refuse;
-  // The words of the form can hold "no outstanding requirements", so only the text of the period itself must have no denial.
-  if (DENIED.test(quote.slice(Math.max(0, periods[0]!.index - 12), periods[0]!.index))) return refuse;
+  if (periods.length !== 1 || !/^yes\b/iu.test(input.value.trim()) || YEAR_OR_DATE.test(quote)) return null;
+  const [text, digits] = periods[0]!;
+  const years = Number(digits);
+  if (years < 1 || NO.test(clauseAt(quote, periods[0]!.index))) return null;
   const back = new Date(Date.UTC(reference.year, reference.month - 1 - years * 6, 1));
   const last = new Date(Date.UTC(back.getUTCFullYear(), back.getUTCMonth() + 1, 0)).getUTCDate();
   const date = { year: back.getUTCFullYear(), month: back.getUTCMonth() + 1, day: Math.min(reference.day, last) };
-  return { ok: true, value: isoOf(date), note: `The submission says "${periods[0]![0]}" and gives no date. Assist offers the middle of that time, counted back from ${input.reference.date}.` };
+  return { value: isoOf(date), note: `The submission says "${text}" and gives no date. Assist offers the middle of that time, counted back from ${input.reference.date}.` };
 }
 
 // The local date of today as yyyy-MM-dd.

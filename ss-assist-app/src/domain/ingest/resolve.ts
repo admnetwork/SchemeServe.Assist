@@ -5,7 +5,7 @@ import type { QuoteDraft } from "../quote/quote-answers";
 import { FORM_OFFER_MESSAGE, isNumberControl, isTickMarks, NOT_RESTORED_MESSAGE, TICK_READING_NOTE, UNCLEAR_TICK_NOTE, type AnswerPick, type CheckedMapping, type FormFailed, misreadText, type Misread, type OfWhichBlock } from "./check-mapping";
 import { COVER_FIELD_LABELS, type CoverField } from "./facts";
 import { conventionFor, type Convention, type ConventionView } from "./conventions";
-import { asksYearCount, derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, previousAddressYears, proposedDate, todayIso, type CodeDerivation, type DeriveRefusal, type Derivation, type ReferenceDate, type YearFact } from "./derived";
+import { asksYearCount, derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, NO_FULL_DATE, previousAddressYears, proposedDate, todayIso, type CodeDerivation, type DeriveRefusal, type Derivation, type ReferenceDate, type YearFact } from "./derived";
 import { isLongList } from "./long-lists";
 import { optionOf } from "./match-options";
 import { controlOf, hasFormProblem, rowParts, type RowControl, type RowPart } from "./manual-rows";
@@ -200,7 +200,7 @@ function messageOf(detail: DecisionDetail, control: DecisionControl): string {
       if (control.kind === "tick") return UNCLEAR_TICK_NOTE;
       return control.kind === "no-options" ? "The question has no options, so no value can fit it." : "The value fits no option of the question. Pick the option that fits.";
     case "derive":
-      return "The question takes a number that code works out from the fact. Check the number.";
+      return detail.derivation === "date" ? NO_FULL_DATE : "The question takes a number that code works out from the fact. Check the number.";
     case "gate":
       return "The submission gives an answer that is in play only after this question. Answer this question.";
     case "conflict":
@@ -779,9 +779,10 @@ function derivedOf(
   const fact = facts.get(item.factIds[0] ?? "");
   if (fact === undefined) return none;
   if (detail.derivation === "date") {
-    const offer = proposedDate({ value: detail.value, quote: fact.quote, reference });
+    // Two facts that ask for one date can say different things, so the person enters the date.
+    const offer = item.factIds.length === 1 ? proposedDate({ value: detail.value, quote: fact.quote, reference }) : null;
     // by: the date is an offer, so the person looks at each one, and "accept all" skips it.
-    return offer.ok ? { derived: { value: offer.value, computed: null, note: offer.note, preselected: true, by: "model" }, derivedRefused: null } : { derived: null, derivedRefused: offer.reason };
+    return offer === null ? none : { derived: { value: offer.value, computed: null, note: offer.note, preselected: true, by: "model" }, derivedRefused: null };
   }
   let options: { value: string; label: string }[] | null = null;
   if (detail.kind === "misfit") {
