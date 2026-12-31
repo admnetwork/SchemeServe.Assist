@@ -1,7 +1,9 @@
+import { useEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import type { RatingEdits, RatingRow } from "../../jobs/build/useRatingEdits";
 import { NO_RATING } from "../../domain/build/ratings/left-texts";
 import { EXAMPLE_IPT_RATE, NO_RATE } from "../../domain/build/ratings/review";
 import { AboveChoices } from "./NoRateRows";
+import { More } from "./RatingMore";
 import { agreeText, editPlaceText, editValue, markedParts, RATING_TEXT, usesText, whenText } from "./rating-editor-words";
 
 // "Go to the problem" of a build finds each thing here that blocks the import.
@@ -9,11 +11,61 @@ export const BLOCKS = { "data-rating-problem": "", tabIndex: -1 };
 
 const Marked = ({ text, words }: { text: string; words: readonly string[] }) => markedParts(text, words).map((part, index) => (part.isMarked ? <mark key={index}>{part.text}</mark> : part.text));
 
+type RowState = "blocks" | "open" | "answered";
+const TONES: Record<RowState, string> = { blocks: "unresolved", open: "choice", answered: "matched" };
+
+// One decision: its text with its state, what it is about, and then its buttons in one row. goesTo: "Go to the problem" stops at it.
+// id: the same before and after an answer, so the focus finds the row again.
+function Row({ id, state, goesTo = false, text, actions, children }: { id?: string; state: RowState; goesTo?: boolean; text: ReactNode; actions?: ReactNode; children?: ReactNode }) {
+  return (
+    <li className={`mapping-row mapping-row--${TONES[state]}`} data-decision={id ?? ""} tabIndex={-1} {...(goesTo ? BLOCKS : {})}>
+      <div className="rating-decisions__head">
+        <span>{text}</span>
+        <span className={`mapping-pill mapping-pill--${TONES[state]}`}>{RATING_TEXT.rowStates[state]}</span>
+      </div>
+      {children}
+      {actions !== undefined && <div className="rating-switch__buttons">{actions}</div>}
+    </li>
+  );
+}
+
+const rowsOf = (list: HTMLElement | null) => [...(list?.querySelectorAll<HTMLElement>("[data-decision]") ?? [])];
+
+// An answer removes the button that the person pressed. The focus then goes to the new button of the same row. When the row has no button,
+// or the row is gone, it goes to the row in that place.
+function useFocusAfterAnswer() {
+  const list = useRef<HTMLUListElement>(null);
+  const pressed = useRef<{ button: Element; id: string; index: number } | null>(null);
+  useEffect(() => {
+    const last = pressed.current;
+    if (last === null) return;
+    if (last.button.isConnected) {
+      if (document.activeElement !== last.button) pressed.current = null;
+      return;
+    }
+    pressed.current = null;
+    // The person or "Go to" already moved the focus.
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    const rows = rowsOf(list.current);
+    const same = last.id === "" ? undefined : rows.find((row) => row.dataset.decision === last.id);
+    (same?.querySelector<HTMLElement>(":scope > .rating-switch__buttons button") ?? same ?? rows[Math.min(last.index, rows.length - 1)])?.focus();
+  });
+  const onClickCapture = ({ target }: MouseEvent) => {
+    const button = (target as Element).closest("button");
+    const row = button?.closest<HTMLElement>("[data-decision]");
+    if (button && row) pressed.current = { button, id: row.dataset.decision ?? "", index: rowsOf(list.current).indexOf(row) };
+  };
+  return { ref: list, onClickCapture };
+}
+
+const decisionId = ({ item, label, reason }: { item: string; label: string; reason: string }) => `${item} ${label} ${reason}`;
+
 // What only the person can decide. It comes before the prices and the tables: a change that a new read crosses, a missing IPT rate, a cell
 // with no value, and a question of the checks.
 
 export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: RatingRow) => void }) {
   const { review } = job;
+  const focus = useFocusAfterAnswer();
   const itemOf = (id: string) => review.shown.items.find((item) => item.id === id);
   const crossed = review.places.filter(({ state }) => state !== "applied");
   const reasons = review.rating.ok || review.faults.length > 0 ? [] : review.rating.reasons;
@@ -32,33 +84,45 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
           {RATING_TEXT.notBuilt} {reasons.map(job.say).join(" ")}
         </p>
       )}
-      <ul className="rating-decisions__list">
+      <ul className="rating-decisions__list" {...focus}>
         {covers.map(({ item, message }) => (
-          <li key={`${item} ${message}`} {...BLOCKS}>
-            <span>{job.say(message)}</span>
-          </li>
+          <Row key={`${item} ${message}`} state="blocks" goesTo text={job.say(message)} />
         ))}
         {job.refused.map(({ item, cell, label }) => (
-          <li key={`refused ${item} ${cell}`} {...BLOCKS}>
-            <span>
-              <strong>{label}</strong>: {RATING_TEXT.refused}
-            </span>
-            <button type="button" className="small-button" onClick={() => goTo({ item, cell })}>
-              Go to {label}
-            </button>
-          </li>
-        ))}
-        {review.notEqual.map(({ label, item, cell }) => (
-          <li key={`not equal ${item} ${cell} ${label}`} {...BLOCKS}>
-            <span>
-              <strong>{label}</strong>: {RATING_TEXT.notEqual}
-            </span>
-            {item !== undefined && cell !== undefined && (
+          <Row
+            key={`refused ${item} ${cell}`}
+            state="blocks"
+            goesTo
+            text={
+              <>
+                <strong>{label}</strong>: {RATING_TEXT.refused}
+              </>
+            }
+            actions={
               <button type="button" className="small-button" onClick={() => goTo({ item, cell })}>
                 Go to {label}
               </button>
-            )}
-          </li>
+            }
+          />
+        ))}
+        {review.notEqual.map(({ label, item, cell }) => (
+          <Row
+            key={`not equal ${item} ${cell} ${label}`}
+            state="blocks"
+            goesTo
+            text={
+              <>
+                <strong>{label}</strong>: {RATING_TEXT.notEqual}
+              </>
+            }
+            actions={
+              item !== undefined && cell !== undefined ? (
+                <button type="button" className="small-button" onClick={() => goTo({ item, cell })}>
+                  Go to {label}
+                </button>
+              ) : undefined
+            }
+          />
         ))}
         {crossed.map((place) => {
           const { key, edit } = place;
@@ -66,37 +130,101 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
           const name = editPlaceText(edit, itemOf(edit.item));
           if (place.state !== "spec-changed") {
             return (
-              <li key={key} {...(place.state === "gone" ? BLOCKS : {})}>
-                <span>{`Your change of ${name} goes${own === "" ? "" : `: ${own}`}. ${RATING_TEXT.noRow}`}</span>
-                <button type="button" className="small-button" onClick={() => job.undo(key)}>
-                  {RATING_TEXT.removeChange}
-                </button>
-              </li>
+              <Row
+                key={key}
+                state={place.state === "gone" ? "blocks" : "open"}
+                goesTo={place.state === "gone"}
+                text={`Your change of ${name} goes${own === "" ? "" : `: ${own}`}. ${RATING_TEXT.noRow}`}
+                actions={
+                  <button type="button" className="small-button" onClick={() => job.undo(key)}>
+                    {RATING_TEXT.removeChange}
+                  </button>
+                }
+              />
             );
           }
           const now = editValue(edit, place.now);
           return (
-            <li key={key}>
-              <span>
-                {"cell" in edit && place.whenNow !== undefined
+            <Row
+              key={key}
+              // A change of the answers of the row stops the import (hand-over-ratings.ts).
+              state={place.whenNow === undefined ? "open" : "blocks"}
+              goesTo={place.whenNow !== undefined}
+              text={
+                "cell" in edit && place.whenNow !== undefined
                   ? `${name}: this row was for ${whenText(edit.cell.when)}, and the specification now has it for ${whenText(place.whenNow)}. You have ${own}, and the specification has ${now}.`
-                  : `${name}: you have ${own}, and the specification now has ${now}.`}
-              </span>
-              <button type="button" className="small-button" onClick={() => job.keep(key)}>
-                Keep {own}
-              </button>
-              <button type="button" className="small-button" onClick={() => job.undo(key)}>
-                Use {now}
-              </button>
-            </li>
+                  : `${name}: you have ${own}, and the specification now has ${now}.`
+              }
+              actions={
+                <>
+                  <button type="button" className="small-button" onClick={() => job.keep(key)}>
+                    Keep {own}
+                  </button>
+                  <button type="button" className="small-button" onClick={() => job.undo(key)}>
+                    Use {now}
+                  </button>
+                </>
+              }
+            />
           );
         })}
         {review.open.map(({ kind, item, label, reason, cell, does, blocks, bands, sums, texts, idle, agreeTo = reason }) => {
           return (
-            <li key={`${kind} ${item} ${label} ${reason}`} {...(kind === "cell" || blocks ? BLOCKS : {})}>
-              <span>
-                <strong>{nameOf(item, label)}</strong>: {item === NO_RATING ? RATING_TEXT.noRating : idle !== undefined ? RATING_TEXT.idleLead(idle.length) : texts === undefined ? job.say(reason) : RATING_TEXT.leftTexts} {kind === "ipt" && RATING_TEXT.examplesIpt}
-              </span>
+            <Row
+              key={decisionId({ item, label, reason })}
+              id={decisionId({ item, label, reason })}
+              state={kind === "cell" || blocks ? "blocks" : "open"}
+              goesTo={kind === "cell" || blocks === true}
+              text={
+                <>
+                  <strong>{nameOf(item, label)}</strong>: {item === NO_RATING ? RATING_TEXT.noRating : idle !== undefined ? RATING_TEXT.idleLead(idle.length) : texts === undefined ? job.say(reason) : RATING_TEXT.leftTexts} {kind === "ipt" && RATING_TEXT.examplesIpt}
+                </>
+              }
+              actions={
+                <>
+                  {kind === "ipt" && cell !== undefined && (
+                    <button type="button" className="primary-button primary-button--small" onClick={() => void job.typeResult(item, cell, EXAMPLE_IPT_RATE)}>
+                      {RATING_TEXT.useIpt}
+                    </button>
+                  )}
+                  {cell !== undefined && (
+                    <button type="button" className="small-button" onClick={() => goTo({ item, cell })}>
+                      Go to {label}
+                    </button>
+                  )}
+                  {bands && (
+                    <>
+                      <button type="button" className="small-button" onClick={() => job.setBands(item, "full")}>
+                        {does}
+                      </button>
+                      <button type="button" className="small-button" onClick={() => job.setBands(item, "slices")}>
+                        {RATING_TEXT.usePart}
+                      </button>
+                    </>
+                  )}
+                  {sums && (
+                    <>
+                      <button type="button" className="small-button" onClick={() => job.setSumOf(sums, "each")}>
+                        {does}
+                      </button>
+                      <button type="button" className="small-button" onClick={() => job.setSumOf(sums, "total")}>
+                        {RATING_TEXT.sumOfTotal}
+                      </button>
+                    </>
+                  )}
+                  {(bands || sums) && (
+                    <button type="button" className="small-button" onClick={() => job.referCover(sums ?? [item])}>
+                      {RATING_TEXT.referCover(itemOf(sums?.[0] ?? item)?.appliesTo)}
+                    </button>
+                  )}
+                  {kind === "check" && !bands && !sums && (
+                    <button type="button" className="small-button" onClick={() => job.agree(item, agreeTo, label)}>
+                      {agreeText({ does }, itemOf(item)?.basis)}
+                    </button>
+                  )}
+                </>
+              }
+            >
               {item === NO_RATE && <AboveChoices job={job} />}
               {idle && (
                 <ul className="rating-decisions__texts" aria-label={label}>
@@ -151,58 +279,39 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
                   </ul>
                 </div>
               )}
-              {kind === "ipt" && cell !== undefined && (
-                <button type="button" className="primary-button primary-button--small" onClick={() => void job.typeResult(item, cell, EXAMPLE_IPT_RATE)}>
-                  {RATING_TEXT.useIpt}
-                </button>
-              )}
-              {cell !== undefined && (
-                <button type="button" className="small-button" onClick={() => goTo({ item, cell })}>
-                  Go to {label}
-                </button>
-              )}
-              {bands && (
-                <>
-                  <button type="button" className="small-button" onClick={() => job.setBands(item, "full")}>
-                    {does}
-                  </button>
-                  <button type="button" className="small-button" onClick={() => job.setBands(item, "slices")}>
-                    {RATING_TEXT.usePart}
-                  </button>
-                </>
-              )}
-              {sums && (
-                <>
-                  <button type="button" className="small-button" onClick={() => job.setSumOf(sums, "each")}>
-                    {does}
-                  </button>
-                  <button type="button" className="small-button" onClick={() => job.setSumOf(sums, "total")}>
-                    {RATING_TEXT.sumOfTotal}
-                  </button>
-                </>
-              )}
-              {(bands || sums) && (
-                <button type="button" className="small-button" onClick={() => job.referCover(sums ?? [item])}>
-                  {RATING_TEXT.referCover(itemOf(sums?.[0] ?? item)?.appliesTo)}
-                </button>
-              )}
-              {kind === "check" && !bands && !sums && (
-                <button type="button" className="small-button" onClick={() => job.agree(item, agreeTo, label)}>
-                  {agreeText({ does }, itemOf(item)?.basis)}
-                </button>
-              )}
-            </li>
+            </Row>
           );
         })}
-        {review.agreed.map(({ key, item, label, reason, does }) => (
-          <li key={key}>
-            <span>
-              <strong>{nameOf(item, label)}</strong>: {job.say(reason)} You chose: {agreeText({ does }, itemOf(item)?.basis)}.
-            </span>
-            <button type="button" className="small-button" aria-label={`Ask again: ${nameOf(item, label)}`} onClick={() => job.undo(key)}>
-              Ask again
-            </button>
-          </li>
+        {review.agreed.map(({ key, item, label, reason, does, idle }) => (
+          <Row
+            key={key}
+            id={decisionId({ item, label, reason })}
+            state="answered"
+            text={
+              <>
+                <strong>{nameOf(item, label)}</strong>
+                {idle === undefined ? `: ${job.say(reason)}` : ` (${idle.length}):`} You chose: {agreeText({ does }, itemOf(item)?.basis)}.
+              </>
+            }
+            actions={
+              <button type="button" className="small-button" aria-label={`Ask again: ${nameOf(item, label)}`} onClick={() => job.undo(key)}>
+                Ask again
+              </button>
+            }
+          >
+            {/* The person read these texts and answered, so the list is closed. */}
+            {idle !== undefined && (
+              <More label={RATING_TEXT.showTexts}>
+                <ul className="rating-decisions__notes">
+                  {idle.map((one) => (
+                    <li key={one.key}>
+                      <strong>{one.label}</strong>: "{one.text}". {job.say(one.reason)}
+                    </li>
+                  ))}
+                </ul>
+              </More>
+            )}
+          </Row>
         ))}
       </ul>
     </section>
