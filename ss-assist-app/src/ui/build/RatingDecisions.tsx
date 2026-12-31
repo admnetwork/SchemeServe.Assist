@@ -13,6 +13,7 @@ const Marked = ({ text, words }: { text: string; words: readonly string[] }) => 
 
 export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: RatingRow) => void }) {
   const { review } = job;
+  const idle = review.open.flatMap((one) => one.idle ?? []);
   const itemOf = (id: string) => review.shown.items.find((item) => item.id === id);
   const crossed = review.places.filter(({ state }) => state !== "applied");
   const reasons = review.rating.ok || review.faults.length > 0 ? [] : review.rating.reasons;
@@ -90,7 +91,7 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
             </li>
           );
         })}
-        {review.open.map(({ kind, item, label, reason, cell, does, blocks, bands, sums, texts }) => {
+        {review.open.filter((one) => one.idle === undefined).map(({ kind, item, label, reason, cell, does, blocks, bands, sums, texts }) => {
           return (
             <li key={`${kind} ${item} ${label} ${reason}`} {...(kind === "cell" || blocks ? BLOCKS : {})}>
               <span>
@@ -189,6 +190,17 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
           </li>
         ))}
       </ul>
+      {idle.length > 0 && (
+        <details className="rating-decisions__idle">
+          <summary>{RATING_TEXT.idleTexts(idle.length)}</summary>
+          <p>{RATING_TEXT.idleLead}</p>
+          <ul>
+            {idle.map((text) => (
+              <li key={text}>{text}</li>
+            ))}
+          </ul>
+        </details>
+      )}
     </section>
   );
 }

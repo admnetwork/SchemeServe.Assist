@@ -399,6 +399,18 @@ describe("The words that are not in the rating", () => {
     expect(decisions.queryByRole("list", { name: "These words are not in the rating" })).toBeNull();
   });
 
+  it("are in a closed list with nothing to answer when they change no price", () => {
+    const { spec } = garage(garageSet(), null, { "- Breakdown": "- Breakdown costs £48 for the policy. The limit is £8,000 for any one tow" });
+    const Idle = () => <RatingEditor job={useRatingEdits({ read: spec, set: garageSet() })} />;
+    render(<Idle />);
+    const title = screen.getByText("Texts that change no price (1)");
+    const list = title.closest("details")!;
+    expect(list.open).toBe(false);
+    expect(within(list).getByRole("listitem", { hidden: true }).textContent).toBe('Breakdown: "The limit is £8,000 for any one tow". It is a limit of the cover.');
+    expect(within(list).queryByRole("button", { hidden: true })).toBeNull();
+    expect(list.closest("section")!.textContent).not.toContain("Use the price without these words");
+  });
+
   it("have no button for a sentence that is about no price of the rating", () => {
     const { spec } = kennel();
     const Prose = () => <RatingEditor job={useRatingEdits({ read: spec, set: proseSet() })} />;

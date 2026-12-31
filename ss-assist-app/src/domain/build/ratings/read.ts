@@ -304,7 +304,7 @@ export function ratingSpecOf(state: RatingRead, set: QuestionSet): RatingsRead {
   const priced = new Set(found.spec.items.filter(({ appliesTo }) => appliesTo === undefined).flatMap(({ target, share }) => (target.kind === "cover" ? [target.cover] : share === undefined ? [] : [share.cover])));
   // A cover with parts has its price in them.
   read.made.partOf.forEach((cover, part) => void (priced.has(part) && priced.add(cover)));
-  const changesOf = (given: GivenItem): Pick<NotBuilt, "changes"> => { const changes = changedCovers(given, priced); return changes.length === 0 ? {} : { changes }; };
+  const changesOf = (given: GivenItem): Pick<NotBuilt, "changes" | "values"> => { const changes = changedCovers(given, priced); return changes.length === 0 ? {} : { changes, values: given.cells.flatMap(({ value }) => value ?? []) }; };
   const named = (given: GivenItem, reasons: readonly string[]): NotBuilt[] => [
     { ...changesOf(given), label: given.label, source: quotesOf(given), ...(given.appliesTo === "new-business" ? { reason: reasons.join(" ") } : { reason: [OTHER_TYPE[given.appliesTo], ...reasons].join(" "), isOtherType: true as const }) },
   ];

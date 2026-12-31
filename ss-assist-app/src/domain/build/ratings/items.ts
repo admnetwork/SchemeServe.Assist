@@ -52,7 +52,8 @@ export type BandRates = { used: "full" | "slices" | null; ends?: number[]; sizes
 // plus: the number is the number of another cell of the item with this percentage on it, because the text adds it to the rate (rate-points.ts).
 export type Cell = { label: string; when: Match[]; source?: string; edited?: true; noRate?: string; toCome?: true; plus?: { cell: number; value: string; isLess?: true } } & CellState;
 
-export type OpenWords = { reason: string; does: string };
+// said: a text and its numbers and words that the rating does not use. Such a question can change no price (no-price-texts.ts).
+export type OpenWords = { reason: string; does: string; said?: { text: string; words: string[] } };
 // A text whose words are not all in the rating (left-texts.ts). notes: the notes of the rows of a table, in place of a sentence.
 // words: the words that the rating does not use. cells: the rows of the item with the price of the text. isLimit: a limit or a tax is one of the
 // words. note: what the rating does. isOther: the note also has the text about the other cases (normal-rate.ts).
@@ -126,8 +127,9 @@ export type RatingItem = {
 // What the specification asks and the rating does not have, such as a cover with no rate, or a loading with a fault. source is its text.
 // item: the id of an item that the person left out.
 // changes: the covers with a price that it changes. Their price is then wrong, so the person must agree (absent-charges.ts).
+// values: its numbers.
 // isOtherType: only an adjustment or a renewal uses it, so the price of a new policy does not miss it.
-export type NotBuilt = { label: string; reason: string; source?: string; item?: string; isOtherType?: true; changes?: string[] };
+export type NotBuilt = { label: string; reason: string; source?: string; item?: string; isOtherType?: true; changes?: string[]; values?: string[] };
 // Each price names what notBuilt has, apart from the parts of another type.
 // noPrice: the covers of the specification that the rating has no price for.
 // noItemTexts: the sentences of the sections with prices, and the tables with amounts, that no item uses (sentences.ts, unused-tables.ts).

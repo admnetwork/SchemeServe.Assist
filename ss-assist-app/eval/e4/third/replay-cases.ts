@@ -5,6 +5,9 @@ import { parseRatingsReply } from "../../../src/domain/build/ratings/reply";
 import { reviewRating, withTax } from "../../../src/domain/build/ratings/review";
 import { RATING_SETTINGS } from "../../../src/domain/build/ratings/settings";
 import { specSections } from "../../../src/domain/build/spec-sections";
+import { DEV_TYPE_TABLE } from "../../../src/domain/bundle/type-table";
+import type { RuleSource } from "../../../src/domain/build/rules/record";
+import type { RuleTest } from "../../../src/domain/build/rules/result";
 import type { QuestionSet } from "../../../src/domain/question-set/types";
 
 // The hand prices of the third specification beside the rating of a saved run. See eval/replay-e4-third.mjs.
@@ -45,12 +48,33 @@ function readOf(spec: string, replies: readonly SavedReply[], set: QuestionSet) 
   return { ...ratingSpecOf(read, set), problems };
 }
 
+// The rules of the specification that the run posted. The review of the ratings gets them too, because the person accepts the rules first. A rule
+// that the rating made has the reason of the rating, and it is not one of them.
+const OF_RATING = /has no price in the rating|has no premium, because|gives no (?:rate|loading|premium)|the rating refers this case/;
+type PostedRule = { conditions: { conditionTypeId: number; operator: RuleTest["operator"]; testValue: string; parameters: { name: string; value: string }[] }[]; actions: { actionTypeId: number; parameters: { name: string; value: string }[] }[] };
+export function acceptedOf(posts: ReplayInput["posts"]): RuleSource[] {
+  const nameOf = (kind: string, id: number) => DEV_TYPE_TABLE.find((type) => type.kind === kind && type.id === id)?.name ?? "";
+  return posts.filter(({ path }) => path === "/rules/").flatMap(({ body }, index): RuleSource[] => {
+    const { conditions, actions } = body as PostedRule;
+    const [action] = actions;
+    const reason = action?.parameters.find(({ name }) => name === "Reason")?.value ?? null;
+    const kind = ({ Refer: "refer", Decline: "decline", "Include Endorsement": "endorsement-trigger" } as const)[nameOf("action-type", action?.actionTypeId ?? 0)];
+    if (kind === undefined || OF_RATING.test(reason ?? "")) return [];
+    const tests = conditions.flatMap(({ conditionTypeId, operator, testValue, parameters }): RuleTest[] => {
+      const valueOf = (key: string) => parameters.find(({ name }) => name === key)?.value;
+      const question = valueOf("QuestionName");
+      return question === undefined ? [] : [{ measure: nameOf("condition-type", conditionTypeId) === "Table Row Count" ? "row-count" : "answer", question, column: valueOf("ColumnName") ?? null, operator, testValue: /AddYears\(-(\d+)\)/.exec(testValue)?.[1] ?? testValue }];
+    });
+    return [{ reference: null, result: { unitId: `posted-${index}`, kind, reason, authorityLevel: kind === "refer" ? 1 : null, endorsement: null, untested: null, untestedKinds: [], rules: [tests] } }];
+  });
+}
+
 export function replayText({ spec: text, posts, replies, key }: ReplayInput): string {
   const set = posts.find(({ path }) => path.startsWith("/questionsets/"))?.body as QuestionSet | undefined;
   if (set === undefined) throw new Error("The run posted no question set.");
   const { spec: read, aside, wrong, problems } = readOf(text, replies, set);
   const spec = withTax(read);
-  const review = reviewRating({ read: spec, set, edits: [], settings: RATING_SETTINGS, cases: key.cases.map(({ name, answers, properties }) => ({ id: name, label: name, priced: { answers, properties } })), rules: { levels: [1] } });
+  const review = reviewRating({ read: spec, set, edits: [], settings: RATING_SETTINGS, cases: key.cases.map(({ name, answers, properties }) => ({ id: name, label: name, priced: { answers, properties } })), rules: { levels: [1], accepted: acceptedOf(posts) } });
   const lines = [`HAND PRICES: ${key.status}`, ...problems];
   for (const [index, { name, covers, answers, properties }] of key.cases.entries()) {
     const found = expectedPrice(spec, { answers, properties });

@@ -18,6 +18,7 @@ import { caseForCell, exampleCases, type ExampleCase } from "./example-cases";
 import { expectedPrice } from "./expected-price";
 import { TAX_ID } from "./item-id";
 import { leftLine, withoutTested } from "./left-texts";
+import { withoutIdleWords } from "./no-price-texts";
 import type { CellState, Cover, NotBuilt, RatingItem, RatingSpec } from "./items";
 import { afterRenewalView, otherViews, type OtherView } from "./other-prices";
 import { prepareSet, type PreparedSet } from "./prepare-set";
@@ -226,7 +227,7 @@ const sharesToAsk = ({ items }: RatingSpec, { shareOn }: RatingSettings): OpenDe
       : [{ item: id, label, reason: `The specification does not say if the percentage of ${share.cover} is on the premium with its loadings or without them. The rating puts the amount in the premiums of ${new Intl.ListFormat("en-GB").format(covers)}.${beside}`, does: `Use the premium ${shareOn === "base" ? "without" : "with"} its loadings` }];
   });
 
-function openQuestions(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, edits: readonly RatingEdit[], noPrice: readonly NoPriceView[], cells: readonly ReferCellView[], accepted: SpecReferrals["accepted"]): Pick<RatingReview, "open" | "agreed"> {
+function openQuestions(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, edits: readonly RatingEdit[], noPrice: readonly NoPriceView[], cells: readonly ReferCellView[], { accepted, warnings = [] }: SpecReferrals): Pick<RatingReview, "open" | "agreed"> {
   const undecided = spec.items.flatMap((item) =>
     item.cells.flatMap((cell, index): OpenQuestion[] => (cell.state === "decision" ? [{ kind: item.basis === "tax" ? "ipt" : "cell", item: item.id, label: cell.label, reason: cell.reason, cell: index }] : [])),
   );
@@ -234,7 +235,8 @@ function openQuestions(spec: RatingSpec, set: QuestionSet, settings: RatingSetti
   const agreementOf = ({ item, label, reason, texts }: OpenDecision) =>
     edits.find((edit) => edit.kind === "agree" && edit.item === item && (edit.reason === reason || (texts !== undefined && texts.every((text) => edit.reason.includes(leftLine(text))))) && (edit.label ?? label) === label);
   const isCell = (one: OpenDecision) => undecided.some(({ item, label, reason }) => item === one.item && label === one.label && reason === one.reason);
-  const asked = [...checkItems(withoutTested(spec, set, accepted), set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...sumsToAsk(spec), ...sharesToAsk(spec, settings), ...addedToAsk(spec, settings), ...optionsWithNoRate(spec), ...ratesToCome(spec), ...eachCaseRefers(noPrice, inEachCase(spec)), ...noBasePrice(noPrice, openCharges(spec, set)), ...leftOutOfPrice(noPrice), ...cellsWithNoRule(cells), ...absentCharges(spec)];
+  const { spec: shown, idle } = withoutIdleWords(withoutTested(spec, set, accepted), set, [...(accepted ?? []), ...warnings]);
+  const asked = [...checkItems(shown, set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...sumsToAsk(spec), ...sharesToAsk(spec, settings), ...addedToAsk(spec, settings), ...optionsWithNoRate(spec), ...ratesToCome(spec), ...eachCaseRefers(noPrice, inEachCase(spec)), ...noBasePrice(noPrice, openCharges(spec, set)), ...leftOutOfPrice(noPrice), ...cellsWithNoRule(cells), ...absentCharges(spec), ...idle];
   const checks = asked.filter((one) => agreementOf(one) === undefined).map((one): OpenQuestion => ({ ...one, kind: "check" }));
   const order = { ipt: 0, cell: 1, check: 2 } as const;
   return {
@@ -317,7 +319,7 @@ export function reviewRating({ read: source, set, edits, settings, cases, rules 
     rating,
     prepared,
     faults: checkItems(spec, set).faults,
-    ...openQuestions(spec, set, settings, edits, noPrice, cells, rules?.accepted),
+    ...openQuestions(spec, set, settings, edits, noPrice, cells, rules ?? {}),
     noPrice,
     referCells: cells,
     noRow: noRowsOf(spec, set, settings, iptRate),

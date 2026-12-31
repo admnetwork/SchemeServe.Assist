@@ -122,16 +122,19 @@ function strongIn(sentence: string, { basis, share, factors, each: number }: Rat
   const isRow = factors.length > 0 || basis === "loading";
   // A rate and a loading work on each property.
   const each = [...eachParts(sentence), ...oneParts(sentence, isRow)].filter(({ thing }) => share === undefined && !((number !== undefined && isKnown(thing)) || basis === "per-1000" || basis === "percent" || (isRow && uses.tables.has(stemsOf(thing)[0] ?? ""))));
-  const numbers = numberWords(sentence).filter(({ value }) => !usesNumber(uses, value) && !others.some((one) => usesNumber(one, value)));
+  // "P1" is the name of a class, and "x1.15" is a number.
+  const isName = (start: number) => /\d/.test(sentence[start] ?? "") && /[a-z]$/i.test(sentence.slice(0, start)) && !/(?:\b[x×]|\b(?:GBP|EUR|USD))$/i.test(sentence.slice(0, start));
+  const numbers = numberWords(sentence).filter(({ value, start }) => !isName(start) && !usesNumber(uses, value) && !others.some((one) => usesNumber(one, value)));
   return [...new Set([...numbers.map(({ text }) => text), ...each.map(({ words }) => words), ...[...timesWords(sentence), ...periodWords(sentence)].filter((word) => !isKnown(word) && !each.some(({ words }) => words.includes(word)))])];
 }
 
 const DOES = "Use the price without these words";
 const ALL_COVERS = "The minimum of the rating is on the premium of all covers together.";
 const cleanOf = (text: string) => text.replace(/[.;]$/, "");
-const question = (text: string, left: readonly string[], { basis }: RatingItem): OpenWords => ({
+export const wordsQuestion = (text: string, left: readonly string[], { basis }: Pick<RatingItem, "basis">): OpenWords => ({
   reason: `The specification says: "${cleanOf(text)}". The rating does not use ${quoted.format([...new Set(left)].map((word) => `"${word}"`))}.${basis === "minimum" ? ` ${ALL_COVERS}` : ""}`,
   does: DOES,
+  said: { text: cleanOf(text), words: [...new Set(left)] },
 });
 const upliftQuestion = (text: string, left: readonly string[]): OpenWords => ({
   reason: `The specification says: "${cleanOf(text)}". The rating uses the current rates${left.length === 0 ? "" : `, and not ${quoted.format(left.map((word) => `"${word}"`))}`}. It then adds the uplift.`,
@@ -140,7 +143,7 @@ const upliftQuestion = (text: string, left: readonly string[]): OpenWords => ({
 
 // Words that each specification and each table uses, so they do not show that a cover belongs to a table.
 const GENERAL = new Set(["cover", "premium", "price", "cost", "charge", "insured", "insurance", "value", "detail", "question", "policy", "each", "with", "their", "that", "this"]);
-const nounsOf = (text: string) => stemsOf(text).filter((word) => word.length > 3 && !/\d/.test(word) && !GENERAL.has(word));
+export const nounsOf = (text: string) => stemsOf(text).filter((word) => word.length > 3 && !/\d/.test(word) && !GENERAL.has(word));
 
 // A cover can belong to the things of a table, such as the vehicles. The text must then say that a fixed price is for the policy.
 function thingOf(item: RatingItem, own: readonly TextUnit[], set: QuestionSet): OpenWords[] {
@@ -223,7 +226,7 @@ function framesOf(units: readonly TextUnit[], built: readonly HeldItem[], uses: 
     const fresh = parts.filter(({ text }) => !seen.has(`${unit.sectionId} ${text}`));
     fresh.forEach(({ text }) => seen.add(`${unit.sectionId} ${text}`));
     const target = found.get(first)!;
-    target.openWords.push(...fresh.filter(({ strong }) => strong.length > 0).map(({ text, strong }) => question(text, strong, first.item)));
+    target.openWords.push(...fresh.filter(({ strong }) => strong.length > 0).map(({ text, strong }) => wordsQuestion(text, strong, first.item)));
     const rest = fresh.filter(({ strong }) => strong.length === 0);
     const words = [...new Set(rest.flatMap(({ left }) => left))];
     if (rest.length > 0) target.leftTexts.push({ section: unit.sectionTitle, text: rest.map(({ text }) => text).join(" / "), words, cells: builtCells(first.item), ...limitOf(words) });
@@ -321,7 +324,7 @@ export function openWords({ units, built, aside, absent, named, told, covers, de
         if (strong.length + left.length === 0) continue;
         seen.add(key);
         if (isUplift(item) && own.includes(unit)) words.openWords.push(upliftQuestion(text, [...strong, ...(EXPIRING.exec(text) ?? [])]));
-        else if (strong.length > 0) words.openWords.push(question(text, strong, item));
+        else if (strong.length > 0) words.openWords.push(wordsQuestion(text, strong, item));
         else words.leftTexts.push({ section: unit.sectionTitle, text: cleanOf(text), words: [...new Set(left)], cells: cellsOf(item, unit.text), ...limitOf(left), ...noteOf(item, text) });
       }
     }
