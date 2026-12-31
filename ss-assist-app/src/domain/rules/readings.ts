@@ -535,6 +535,28 @@ export const ROW_COUNT_MISSING: Reading = {
     "The package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, read as a decompiled copy on 2026-12-26: TableRowCount and TableIterator. No test on dev confirms it. docs/rule-engine.md. Core stores the count when it writes the case (QuoteApi/BLL/CaseRecordCreationService.cs:1236-1239). It writes the count only when the request holds answers of the table (:1247, :1498-1520). With no count answer, the quote API also walks rows 0 to 99 when it writes the case (QuoteApi/BLL/MultiRowIterator.cs:89-90). Core has no source for the rule engine (question 36 in docs/core-contract-questions.md).",
 };
 
+// See formula/parse.ts readReference and formula/evaluate.ts.
+export const ROW_COUNT_REFERENCE: Reading = {
+  id: "row-count-reference",
+  topic: "The count of rows in a formula",
+  reading:
+    "A formula reference with the suffix _RowCount, such as [SynthTable_RowCount], gives the answer <Name>_RowCount. It is the count of the rows that are not deleted. When the case has no such answer, the formula is not evaluated.",
+  basis: "source",
+  source:
+    "Core counts the rows that are not deleted and stores the count as the answer <Name>_RowCount (QuoteApi/BLL/CaseRecordCreationService.cs:1259-1275, :1521-1550, read on 2026-12-31). The grounding corpus uses the suffix in a formula to check if a table has rows (docs/schemeserve-rules/02-SchemeServe-Build-Configuration-Standards-v23.md:458, :468).",
+};
+
+// Assumption. See synthetic/case.ts.
+export const COLUMN_TOTAL_REFERENCE: Reading = {
+  id: "column-total-reference",
+  topic: "The total of a column in a formula",
+  reading:
+    "A formula reference such as [SynthTable_SynthSum_Total] gives the total of a numeric column over the rows that are not deleted. A cell with no number counts as 0. A made-up case gets this total. A real case gives it only when its answers hold it.",
+  basis: "assumption",
+  source:
+    "Core adds the cells of each numeric column and stores the total as the cover of <Table>_<Column>_Total (QuoteApi/BLL/CaseRecordCreationService.cs:1475-1521, :2128-2135, read on 2026-12-31). The assumption is that a reference with no suffix reads that amount (reading BARE_QUESTION_REFERENCE).",
+};
+
 // Assumption. See rule-test/conditions.ts, Formula.
 export const FORMULA_BOOLEAN_TEST_VALUE: Reading = {
   id: "formula-boolean-test-value",

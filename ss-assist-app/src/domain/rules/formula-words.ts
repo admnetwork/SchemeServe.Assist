@@ -30,6 +30,8 @@ function referenceWords(reference: Reference, names: QuestionTexts): Words {
       return [text(reference.date ? "the date answer to " : "the answer to "), question(reference.name, names)];
     case "bare":
       return [text("the answer to "), question(reference.name, names)];
+    case "row-count":
+      return [text("the number of rows of "), question(reference.name, names)];
     case "matrix":
       return [text(MATRIX[reference.value]), question(reference.name, names)];
     // No source says what the row cell holds, so the words name the cell only.

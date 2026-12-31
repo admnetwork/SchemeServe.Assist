@@ -1,3 +1,4 @@
+import { isNumberControl } from "../ingest/check-mapping";
 import type { QuoteType } from "../ingest/set-behaviour";
 import { upper } from "../ingest/rule-match";
 import { compositeSuffixes, isMultiRow, parseControlType } from "../question-set/control-types";
@@ -15,7 +16,8 @@ export const RECORD_TYPE: Readonly<Record<QuoteType, string>> = { FirstPremium: 
 // Core stores the answer of the request, or else the default of the question set, also for a question that is not in play
 // (CRS:498-545, CRS:1345-1371). It also stores the counts of the rows of each table (CRS:1523-1550).
 // An adjustment and a renewal take the other answers from the earlier record. Here they have the defaults.
-// The totals of a numeric column are not here. A rule that reads one is then not evaluated.
+// It stores the total of each numeric column, and a cell with no number counts as 0 (CRS:1475-1521). Reading
+// COLUMN_TOTAL_REFERENCE.
 export function syntheticCase(set: QuestionSet, answers: readonly QuoteAnswer[], scenario: Pick<Scenario, "schemeId" | "questionSetId" | "quoteType" | "today">, status: string): CaseRead {
   const sent = new Map(answers.map(({ questionName, value }) => [upper(questionName), value]));
   const names = [...sent.keys()];
@@ -45,6 +47,13 @@ export function syntheticCase(set: QuestionSet, answers: readonly QuoteAnswer[],
         storeCell(`${name}_${column.formName}_Row#${row}`, column.defaultValue);
         for (const suffix of compositeSuffixes(column.controlType)) store(`${name}_${column.formName}_${suffix}_Row#${row}`, null);
       }
+    }
+    for (const column of question.columns) {
+      if (column.formName === null || !isNumberControl(column.controlType)) continue;
+      const cells = Array.from({ length: rows }, (_, row) => Number(sent.get(upper(`${name}_${column.formName}_Row#${row}`)) ?? column.defaultValue ?? 0));
+      // The sum goes in pence, so that it has no error of a binary fraction.
+      const total = cells.reduce((sum, cell) => sum + (Number.isFinite(cell) ? Math.round(cell * 100) : 0), 0) / 100;
+      stored.push({ questionName: `${name}_${column.formName}_Total`, value: String(total) });
     }
     stored.push({ questionName: `${name}_RowCount`, value: String(rows) }, { questionName: `${name}_DeletedRowCount`, value: "0" });
   }
