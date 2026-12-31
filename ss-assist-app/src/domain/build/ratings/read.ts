@@ -1,3 +1,4 @@
+import { markAdded } from "./added-loadings";
 import type { QuestionSet } from "../../question-set/types";
 import { shownWhen } from "../rules/shown-when";
 import type { SpecUnit } from "../rules/units";
@@ -374,6 +375,12 @@ export function ratingSpecOf(state: RatingRead, set: QuestionSet): RatingsRead {
     const own = words.get(item.id);
     return own === undefined ? item : { ...item, ...(own.openWords.length === 0 ? {} : { openWords: own.openWords }), ...(own.leftTexts.length === 0 ? {} : { leftTexts: own.leftTexts }), ...(own.around.length === 0 ? {} : { around: own.around }) };
   });
+  const sectionOf = (id: string) => read.units.get(id)?.unit.sectionId ?? [];
+  found.spec.items = markAdded(
+    found.spec.items,
+    ({ id }) => [...givenOf].flatMap(([own, given]) => (own.id === id ? unitsOf(given).flatMap(sectionOf) : [])),
+    (section) => states.flatMap(({ unit }) => (unit.sectionId === section ? [unit.text] : [])),
+  );
   const noItemTexts = [...unusedTables(states), ...noItem];
   if (noItemTexts.length > 0) found.spec.noItemTexts = noItemTexts;
   const charges = chargeTexts([...states.filter(({ state, reason }) => state !== "no-rate" || reason !== "test-case").map(({ unit }) => unit), ...read.notSent]);

@@ -206,6 +206,8 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
     let factor: Fraction = [1n, 1n];
     // The uplift of a renewal is on the premium with each loading, also when the loadings add.
     let uplift: Fraction = [1n, 1n];
+    // The loadings of one section that says that they add, by the section. Each total multiplies the premium one time.
+    const totals = new Map<string, Fraction>();
     // A factor of the text, such as "multiply by 1.25", never adds.
     let multiplied: Fraction = [1n, 1n];
     // The price of another cover, as a percentage of this premium with its loadings, or of the premium of the rate.
@@ -226,8 +228,10 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
         if ((item.share.on ?? settings.shareOn) === "base") onBase = add(onBase, change);
         else onLoaded = add(onLoaded, change);
       } else if (item.isFactor) multiplied = times(multiplied, add([1n, 1n], change));
+      else if (item.adds && settings.addAsText && settings.loadings === "multiply") totals.set(item.adds.section, add(totals.get(item.adds.section) ?? [1n, 1n], change));
       else factor = settings.loadings === "multiply" ? times(factor, add([1n, 1n], change)) : add(factor, change);
     }
+    for (const total of totals.values()) multiplied = times(multiplied, total);
     return times(add(times(times(factor, multiplied), onLoaded), onBase), uplift);
   };
 

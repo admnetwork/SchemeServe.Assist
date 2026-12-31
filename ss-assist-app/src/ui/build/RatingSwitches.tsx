@@ -68,6 +68,16 @@ export function RatingSwitches({ job }: { job: RatingEdits }) {
             { label: "Add", isOn: settings.loadings === "add", onPick: () => setSettings({ loadings: "add" }) },
           ]}
         />
+        {settings.loadings === "multiply" && review.spec.items.some(({ adds }) => adds !== undefined) && (
+          <Choice
+            legend="The loadings of a section that the specification adds"
+            effect={effects.addAsText}
+            options={[
+              { label: "Add them, and multiply the other ones (default)", isOn: settings.addAsText, onPick: () => setSettings({ addAsText: true }) },
+              { label: "Multiply all", isOn: !settings.addAsText, onPick: () => setSettings({ addAsText: false }) },
+            ]}
+          />
+        )}
         {review.spec.items.some(({ share }) => share !== undefined && share.on === undefined) && (
           <Choice
             legend="A percentage of the premium of other covers"

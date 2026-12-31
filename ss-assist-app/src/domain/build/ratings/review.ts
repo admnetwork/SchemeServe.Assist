@@ -1,3 +1,4 @@
+import { addedToAsk } from "./added-loadings";
 import { leftOutNote, minimumNote } from "./example-notes";
 import type { QuestionSet } from "../../question-set/types";
 import { chargesWithNoPrice, noBasePrice, openCharges } from "./no-base-price";
@@ -232,7 +233,7 @@ function openQuestions(spec: RatingSpec, set: QuestionSet, settings: RatingSetti
   const agreementOf = ({ item, label, reason, texts }: OpenDecision) =>
     edits.find((edit) => edit.kind === "agree" && edit.item === item && (edit.reason === reason || (texts !== undefined && texts.every((text) => edit.reason.includes(leftLine(text))))) && (edit.label ?? label) === label);
   const isCell = (one: OpenDecision) => undecided.some(({ item, label, reason }) => item === one.item && label === one.label && reason === one.reason);
-  const asked = [...checkItems(withoutTested(spec, set, accepted), set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...sumsToAsk(spec), ...sharesToAsk(spec, settings), ...optionsWithNoRate(spec), ...ratesToCome(spec), ...eachCaseRefers(noPrice, inEachCase(spec)), ...noBasePrice(noPrice, openCharges(spec, set)), ...leftOutOfPrice(noPrice), ...cellsWithNoRule(cells), ...absentCharges(spec)];
+  const asked = [...checkItems(withoutTested(spec, set, accepted), set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...sumsToAsk(spec), ...sharesToAsk(spec, settings), ...addedToAsk(spec, settings), ...optionsWithNoRate(spec), ...ratesToCome(spec), ...eachCaseRefers(noPrice, inEachCase(spec)), ...noBasePrice(noPrice, openCharges(spec, set)), ...leftOutOfPrice(noPrice), ...cellsWithNoRule(cells), ...absentCharges(spec)];
   const checks = asked.filter((one) => agreementOf(one) === undefined).map((one): OpenQuestion => ({ ...one, kind: "check" }));
   const order = { ipt: 0, cell: 1, check: 2 } as const;
   return {
@@ -334,7 +335,7 @@ export const specPrices = (read: RatingSpec, set: QuestionSet, cases: readonly E
 // What the other choice of a switch does to the total, on the example that it changes most.
 export type SettingEffect = { change: string; example: string } | null;
 export type CoverSetting = "loadingCovers" | "theftExposedCovers";
-export type SettingEffects = { loadings: SettingEffect; iptOnFee: SettingEffect; shareOn: SettingEffect } & Record<CoverSetting, Record<string, SettingEffect>>;
+export type SettingEffects = { loadings: SettingEffect; addAsText: SettingEffect; iptOnFee: SettingEffect; shareOn: SettingEffect } & Record<CoverSetting, Record<string, SettingEffect>>;
 
 // all has the covers of the rating. "all" leaves out the ones with a fixed price.
 export const coversOf = (choice: CoverChoice, all: readonly Cover[]): readonly string[] => (choice === "all" ? all.flatMap(({ name, sumInsured }) => (sumInsured === undefined ? [] : [name])) : choice);
@@ -358,6 +359,7 @@ export function settingEffects({ read: source, set, edits, settings, cases }: Re
   const covers = (key: CoverSetting) => Object.fromEntries(spec.covers.map(({ name }) => [name, effect({ [key]: otherCovers(settings[key], name, spec.covers) })]));
   return {
     loadings: effect({ loadings: settings.loadings === "multiply" ? "add" : "multiply" }),
+    addAsText: effect({ addAsText: !settings.addAsText }),
     shareOn: effect({ shareOn: settings.shareOn === "base" ? "loaded" : "base" }),
     iptOnFee: effect({ iptOnFee: !settings.iptOnFee }),
     loadingCovers: covers("loadingCovers"),
