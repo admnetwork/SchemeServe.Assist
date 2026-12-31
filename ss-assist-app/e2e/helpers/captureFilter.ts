@@ -7,7 +7,9 @@ import type { MockFile, NamedMock } from "./mocks";
 // The filter of pnpm e2e:capture (slice 5 Task 31). It is pure: it sends nothing and writes nothing. It decides which
 // requests of the browser may go out, and which replies become mocks. It is closed by default.
 // - Requests: the UI, and the API base of the chosen environment. There, canSend of src/client/allowlist.ts decides, with
-//   a read-only session. So a GET, sign-in, a check, and a POST that only reads may go out, and each write is aborted.
+//   a read-only session. So a GET, sign-in, and a POST that only reads may go out, and each write is aborted. The check of
+//   a quote is aborted too, because SchemeServe keeps a copy of its request, with client data (Nic, 2026-12-31). Its mock
+//   is a made-up Valid reply, the same as in the synthetic corpus.
 // - Replies: only a GET reply is saved. Sign-in and GET /users/self are never saved, because e2e/data/signIn.ts mocks
 //   them. A reply that holds something like a credential is not saved.
 // - A mock holds the route, the query, the status, and the data. It never holds a header.
@@ -16,21 +18,29 @@ import type { MockFile, NamedMock } from "./mocks";
 // How findMock (mocks.ts) serves the right reply:
 // - The route of a mock is the real path, not a template. So two records of one route each keep their own reply.
 // - The query of a mock is the whole query. The mock with the most query values wins, so an exact match always wins.
+// - The mock of a client search leaves the search text out. The text is the client name that the model read, so a mock
+//   with it would stop a run that reads the name in another way (Nic, 2026-12-31).
 // - A repeated GET gives one mock. A good reply replaces an error reply. Else the first reply stays, with a note.
 // - An error that lasts, such as 404, is saved with its status, because the UI can depend on it. An error that passes, a
 //   sign-in error, a redirect, and a good reply that is not JSON are not saved. A note names each one.
 
 export type CaptureScope = { environment: EnvironmentName; uiOrigin: string };
 
-export type CaptureDecision = { action: "allow"; save: boolean } | { action: "abort"; reason: "refused" | "other-environment" | "outside" };
+export type CaptureDecision = { action: "allow"; save: boolean } | { action: "abort"; reason: "refused" | "check" | "other-environment" | "outside" };
 
 // body is null when the body could not be read.
 export type CaptureReply = { url: string; status: number; body: string | null };
 
 export type CaptureResult = { mocks: NamedMock[]; notes: string[] };
 
-const abort = (reason: "refused" | "other-environment" | "outside"): CaptureDecision => ({ action: "abort", reason });
+const abort = (reason: "refused" | "check" | "other-environment" | "outside"): CaptureDecision => ({ action: "abort", reason });
 const allow = (save: boolean): CaptureDecision => ({ action: "allow", save });
+
+const CHECK_ROUTE = "POST /quote/{requestId}:validate-all";
+const CHECK_MOCK: NamedMock = {
+  name: "quote-validate-all.json",
+  file: { openapi: { api: "QuoteApi", method: "POST", route: "/quote/{requestId}:validate-all", tag: "Validation" }, data: { status: "Valid", questions: {}, pages: {} } },
+};
 
 function isSelf(path: string): boolean {
   return /^\/users\/self\/?$/i.test(path);
@@ -45,6 +55,7 @@ export function decideRequest(scope: CaptureScope, method: string, address: stri
   if (method === "OPTIONS") return allow(false);
   const path = `${url.pathname}${url.search}`;
   if (!isSafePath(path) || !canSend({ base, environment: scope.environment, readOnly: true }, method, path)) return abort("refused");
+  if (method === "POST" && routeName(method, address) === CHECK_ROUTE) return abort("check");
   if (method !== "GET") return allow(false);
   // The API client refuses each GET under /auth before canSend, so no such GET is part of a run.
   if (isAuthRoute(path)) return abort("refused");
@@ -104,6 +115,7 @@ function outcomeOf(reply: CaptureReply): Outcome {
   const query: Record<string, string> = {};
   // findMock reads the first value of a name.
   for (const name of url.searchParams.keys()) query[name] = url.searchParams.get(name) ?? "";
+  if (/^\/clients\/?$/i.test(url.pathname)) delete query.search;
   if (holdsCredential([url.pathname, query, data])) return { reason: "it holds something that looks like a credential" };
   return {
     file: {
@@ -125,8 +137,7 @@ function fileStem(url: string): string {
   return name.replace(/^GET /, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "");
 }
 
-// The file that the person adds for a POST. "POST /quote/{requestId}:validate-all" gives "quote-validate-all.json", the name
-// that the synthetic corpus uses.
+// The file that the person adds for a POST. "POST /logs/search/adm" gives "logs-search-adm.json".
 function handFile(route: string): string {
   const stem = route.replace(/^POST /, "").replace(/\{\w+\}/g, "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "");
   return `mocks/${stem}.json`;
@@ -144,6 +155,7 @@ export class CaptureLog {
   readonly #notSaved = new Set<string>();
   readonly #byHand = new Set<string>();
   readonly #blocked = new Map<string, number>();
+  #checks = 0;
   readonly #sockets = new Map<string, number>();
 
   constructor(readonly scope: CaptureScope) {}
@@ -151,7 +163,9 @@ export class CaptureLog {
   // decideRequest, with a record of each aborted request and of each POST that needs a mock by hand.
   decide(method: string, address: string): CaptureDecision {
     const decision = decideRequest(this.scope, method, address);
-    if (decision.action === "abort") {
+    if (decision.action === "abort" && decision.reason === "check") {
+      this.#checks += 1;
+    } else if (decision.action === "abort") {
       const what =
         decision.reason === "outside"
           ? `${URL.canParse(address) ? new URL(address).host : "an unknown host"} (%, not the SchemeServe API)`
@@ -204,8 +218,9 @@ export class CaptureLog {
     });
     const differs = new Set([...this.#saved.values()].filter((item) => item.differs).map((item) => item.route));
     return {
-      mocks,
+      mocks: this.#checks > 0 ? [...mocks, CHECK_MOCK] : mocks,
       notes: [
+        ...(this.#checks > 0 ? [`Blocked: ${CHECK_ROUTE} (${times(this.#checks)}, the check of a quote). The mock is a made-up Valid reply.`] : []),
         ...[...this.#byHand].map((route) => `Needs a mock by hand: ${route}. Add ${handFile(route)}. Its data must be the real reply of this capture.`),
         ...[...this.#notSaved].map((text) => `Not saved: ${text}.`),
         ...[...differs].map((route) => `${route} gave different replies to the same request. The mock holds the first good reply.`),

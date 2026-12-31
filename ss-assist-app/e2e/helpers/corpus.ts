@@ -22,10 +22,15 @@ function readJson(path: string): unknown {
   }
 }
 
+// The submission of an entry is one PDF or one Word file.
+const SUBMISSIONS = ["submission.pdf", "submission.docx"];
+
 export function readEntry(dir: string, corpus: CorpusEntry["corpus"] = "synthetic"): CorpusEntry {
-  for (const file of ["entry.json", "submission.pdf", "mocks"]) {
-    if (!existsSync(join(dir, file))) throw new Error(`The corpus entry ${basename(dir)} has no ${file} in ${dir}.`);
-  }
+  const missing = (file: string): Error => new Error(`The corpus entry ${basename(dir)} has no ${file} in ${dir}.`);
+  for (const file of ["entry.json", "mocks"]) if (!existsSync(join(dir, file))) throw missing(file);
+  const [submission, second] = SUBMISSIONS.filter((file) => existsSync(join(dir, file)));
+  if (submission === undefined) throw missing(SUBMISSIONS.join(" or "));
+  if (second !== undefined) throw new Error(`The corpus entry ${basename(dir)} has ${submission} and ${second} in ${dir}. Keep one.`);
   const entry = readJson(join(dir, "entry.json")) as { id: string; name: string; schemeId: number; schemeName: string; clock?: unknown };
   const wrong = (field: string, need: string): Error => new Error(`The ${field} in the entry.json of ${dir} must be ${need}.`);
   if (entry.id !== basename(dir)) throw wrong("id", "the name of the folder");
@@ -44,7 +49,7 @@ export function readEntry(dir: string, corpus: CorpusEntry["corpus"] = "syntheti
     .filter((name) => name.endsWith(".json"))
     .sort()
     .map((name) => ({ name: `mocks/${name}`, file: readJson(join(mocksDir, name)) as MockFile }));
-  return { corpus, id: entry.id, dir, name: entry.name, schemeId: entry.schemeId, schemeName: entry.schemeName, submissionPath: join(dir, "submission.pdf"), mocks, clock, recordings: recordingsOf(dir), baseline: readBaseline(dir) };
+  return { corpus, id: entry.id, dir, name: entry.name, schemeId: entry.schemeId, schemeName: entry.schemeName, submissionPath: join(dir, submission), mocks, clock, recordings: recordingsOf(dir), baseline: readBaseline(dir) };
 }
 
 // The recordings folder of an entry when it holds a recording file (slice 5 Task 30). The replay tier runs the entry with
