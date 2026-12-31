@@ -64,7 +64,7 @@ describe("a CSV file in the viewer", () => {
 
   it("gives the edited grid, and no edit after the person sets the first value again", () => {
     const state = withGrid(openView(csv("a,b\n1,2\n"), true), (grid) => gridSetCell(grid, 0, 1, "9"));
-    expect(viewedFile(state).content).toBe("a,b\r\n1,9\r\n");
+    expect(viewedFile(state).content).toBe("a,b\n1,9\n");
     expect(isEdited(withGrid(state, (grid) => gridSetCell(grid, 0, 1, "2")))).toBe(false);
   });
 
@@ -75,7 +75,7 @@ describe("a CSV file in the viewer", () => {
 
   it("quotes a new header that needs it", () => {
     const state = withGrid(openView(csv("a\n1\n"), true), (grid) => gridAddColumn(grid, "b, c"));
-    expect(viewedFile(state).content).toBe('a,"b, c"\r\n1,\r\n');
+    expect(viewedFile(state).content).toBe('a,"b, c"\n1,\n');
   });
 
   it("is read only above 5,000 rows, and its download is whole", () => {

@@ -14,19 +14,38 @@ export const CSV_TEXT = {
   quote: "A quote in this file has no end, so the file is read only and shows as text. Correct the file, and open it again.",
 } as const;
 
+// How a row stood in the file: the written form of each cell beside its value, and the line end. An edit then changes the bytes of
+// its cell only. The key is the array of the row, so a row that an edit does not touch keeps its form. A cell that the person
+// changed, or a new cell, has no written form that fits its value.
+type Written = Readonly<{ cells: readonly Readonly<{ value: string; raw: string }>[]; end: string }>;
+const written = new WeakMap<readonly string[], Written>();
+const NEW_CELL = { value: "", raw: "" };
+
 // RFC 4180. A mark for the byte order at the start goes. CRLF, LF, and CR each end a row. A last line end adds no row.
 export function parseCsv(text: string): CsvParse {
   const src = text.replace(/^\ufeff/, "");
   const records: string[][] = [];
+  let cells: { value: string; raw: string }[] = [];
+  // Where the written form of the cell starts.
+  let from = 0;
   let row: string[] = [];
   let cell = "";
   let quoted = false;
   // True until the field takes its first character. Only there does a quote open a quoted field.
   let fieldStart = true;
-  const endCell = () => {
+  const endCell = (at: number) => {
     row.push(cell);
+    // A file above the cap is read only, so it needs no written form.
+    if (records.length <= CSV_ROW_CAP) cells.push({ value: cell, raw: src.slice(from, at) });
+    from = at + 1;
     cell = "";
     fieldStart = true;
+  };
+  const endRow = (end: string) => {
+    written.set(row, { cells, end });
+    records.push(row);
+    row = [];
+    cells = [];
   };
   for (let at = 0; at < src.length; at += 1) {
     const char = src[at]!;
@@ -39,20 +58,21 @@ export function parseCsv(text: string): CsvParse {
     } else if (char === '"' && fieldStart) {
       quoted = true;
       fieldStart = false;
-    } else if (char === ",") endCell();
+    } else if (char === ",") endCell(at);
     else if (char === "\r" || char === "\n") {
-      endCell();
-      records.push(row);
-      row = [];
-      if (char === "\r" && src[at + 1] === "\n") at += 1;
+      endCell(at);
+      const isPair = char === "\r" && src[at + 1] === "\n";
+      endRow(isPair ? "\r\n" : char);
+      if (isPair) at += 1;
+      from = at + 1;
     } else {
       cell += char;
       fieldStart = false;
     }
   }
   if (!fieldStart || row.length > 0) {
-    endCell();
-    records.push(row);
+    endCell(src.length);
+    endRow("");
   }
   const [header = [], ...rows] = records;
   if (quoted) return { header, rows, readOnly: CSV_TEXT.quote, isBroken: true };
@@ -61,11 +81,28 @@ export function parseCsv(text: string): CsvParse {
 
 const csvCell = (text: string): string => (/[",\r\n]/.test(text) || text !== text.trim() ? `"${text.replace(/"/g, '""')}"` : text);
 
-// Quotes only where the text needs them. CRLF ends each row. An empty grid is an empty file.
+// A cell with its first value keeps its written form. A row of one new empty cell needs its quotes, or it reads back as no cell.
+function rowText(row: readonly string[]): string {
+  const { cells = [] } = written.get(row) ?? {};
+  if (row.length === 1 && row[0] === "" && (cells[0] === undefined || cells[0].value !== "")) return '""';
+  return row.map((value, col) => (cells[col]?.value === value ? cells[col]!.raw : csvCell(value))).join(",");
+}
+
+// Quotes only where a new text needs them. Each row keeps its line end. A new row takes the first line end of the file, or CRLF.
+// An empty grid is an empty file.
 export function formatCsv({ header, rows }: Grid): string {
   const all = header.length > 0 || rows.length > 0 ? [header, ...rows] : [];
-  // A row of one empty cell needs its quotes, or it reads back as no cell.
-  return all.map((row) => `${row.length === 1 && row[0] === "" ? '""' : row.map(csvCell).join(",")}\r\n`).join("");
+  const ends = all.map((row) => written.get(row)?.end);
+  const usual = ends.find((end) => end) ?? "\r\n";
+  // Only the last row can have no line end.
+  return all.map((row, index) => `${rowText(row)}${ends[index] === "" && index === all.length - 1 ? "" : ends[index] || usual}`).join("");
+}
+
+// A changed row, with the written form of its first row. change makes the same change to the written forms.
+function rowFrom(old: readonly string[], next: readonly string[], change: (cells: Written["cells"]) => Written["cells"] = (cells) => cells): readonly string[] {
+  const form = written.get(old);
+  if (form) written.set(next, { ...form, cells: change(form.cells) });
+  return next;
 }
 
 // The edits. Each one gives a new grid and does not change its input. Rows that do not change keep their array, so the view
@@ -78,12 +115,12 @@ export function gridSetCell(grid: Grid, row: number, col: number, value: string)
     const next = [...cells];
     while (next.length < col) next.push("");
     next[col] = value;
-    return next;
+    return rowFrom(cells, next);
   });
   return { header: grid.header, rows };
 }
 
-export const gridRenameHeader = (grid: Grid, col: number, name: string): Grid => ({ header: grid.header.map((old, index) => (index === col ? name : old)), rows: grid.rows });
+export const gridRenameHeader = (grid: Grid, col: number, name: string): Grid => ({ header: rowFrom(grid.header, grid.header.map((old, index) => (index === col ? name : old))), rows: grid.rows });
 
 export const gridAddRow = (grid: Grid): Grid => ({ header: grid.header, rows: [...grid.rows, grid.header.map(() => "")] });
 
@@ -92,11 +129,16 @@ export const gridRemoveRow = (grid: Grid, row: number): Grid => ({ header: grid.
 // A new last column of the header. A short row stays short.
 export function gridAddColumn(grid: Grid, name: string): Grid {
   const at = grid.header.length;
-  return { header: [...grid.header, name], rows: grid.rows.map((row) => (row.length >= at ? [...row.slice(0, at), "", ...row.slice(at)] : row)) };
+  const add = <T,>(cells: readonly T[], cell: T): T[] => [...cells.slice(0, at), cell, ...cells.slice(at)];
+  return {
+    header: rowFrom(grid.header, [...grid.header, name]),
+    rows: grid.rows.map((row) => (row.length >= at ? rowFrom(row, add(row, ""), (cells) => add(cells, NEW_CELL)) : row)),
+  };
 }
 
 export function gridRemoveColumn(grid: Grid, col: number): Grid {
-  const drop = (row: readonly string[]) => (row.length > col ? row.filter((_, index) => index !== col) : row);
+  const without = <T,>(cells: readonly T[]): T[] => cells.filter((_, index) => index !== col);
+  const drop = (row: readonly string[]) => (row.length > col ? rowFrom(row, without(row), without) : row);
   return { header: drop(grid.header), rows: grid.rows.map(drop) };
 }
 

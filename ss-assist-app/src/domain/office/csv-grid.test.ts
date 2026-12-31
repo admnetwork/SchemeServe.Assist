@@ -100,3 +100,35 @@ describe("the edits of a grid", () => {
     expect(gridUneven(gridRemoveRow(uneven, 0))).toEqual([1]);
   });
 });
+
+// An edit changes the bytes of its cell only.
+describe("the text of an edited file", () => {
+  const FILE = 'id,"f",n\n007,="001","x\r\ny"\n\n1, 2 ,3\r\n4,5"6,7';
+
+  it("is the same as before with no edit", () => {
+    expect(formatCsv(parseCsv(FILE))).toBe(FILE);
+  });
+
+  it("differs only in the edited cell", () => {
+    const grid = parseCsv(FILE);
+    expect(formatCsv(gridSetCell(grid, 2, 1, "a,b"))).toBe(FILE.replace(" 2 ", '"a,b"'));
+    expect(formatCsv(gridSetCell(grid, 0, 0, "8"))).toBe(FILE.replace("007", "8"));
+    expect(formatCsv(gridRenameHeader(grid, 1, "g"))).toBe(FILE.replace('"f"', "g"));
+  });
+
+  it("is the first text again when the person types the first value again", () => {
+    expect(formatCsv(gridSetCell(gridSetCell(parseCsv(FILE), 0, 2, "z"), 0, 2, "x\r\ny"))).toBe(FILE);
+  });
+
+  it("gives a new row the line end of the file, and keeps the other rows", () => {
+    expect(formatCsv(gridAddRow(parseCsv(FILE)))).toBe(`${FILE}\n,,\n`);
+    expect(formatCsv(gridAddRow(parseCsv("a\r\n1\r\n")))).toBe('a\r\n1\r\n""\r\n');
+    expect(formatCsv(gridRemoveRow(parseCsv(FILE), 1))).toBe(FILE.replace("\n\n", "\n"));
+  });
+
+  it("keeps the other cells when a column goes or comes", () => {
+    const grid = parseCsv(FILE);
+    expect(formatCsv(gridRemoveColumn(grid, 0))).toBe('"f",n\n="001","x\r\ny"\n\n 2 ,3\r\n5"6,7');
+    expect(formatCsv(gridAddColumn(grid, "new"))).toBe('id,"f",n,new\n007,="001","x\r\ny",\n\n1, 2 ,3,\r\n4,5"6,7,');
+  });
+});

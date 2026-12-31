@@ -199,7 +199,7 @@ describe("a CSV file", () => {
     press("Remove row 2");
     press("Remove column 2");
     press("Download");
-    expect(lastText()).toBe("rate,Column 3\r\n1,\r\n5,\r\n");
+    expect(lastText()).toBe("rate,Column 3\n1,\n5,\n");
   });
 
   it("downloads the exact file with no edit", () => {
