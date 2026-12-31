@@ -427,7 +427,7 @@
   background: var(--surface);
   font-family: var(--font-mono);
   font-size: 11px;
-  color: var(--accent-hover);
+  color: var(--accent-ink);
   text-decoration: underline;
   cursor: pointer;
 }
