@@ -273,7 +273,7 @@ function ImportConfirm({ plan, environment, ready, run }: { plan: ImportPlan; en
           </button>
         )}
       </div>
-      <p className="confirm-box__note">{TYPED_REPLY_NOTE}</p>
+      {!run?.isComplete && <p className="confirm-box__note">{TYPED_REPLY_NOTE}</p>}
     </div>
   );
 }

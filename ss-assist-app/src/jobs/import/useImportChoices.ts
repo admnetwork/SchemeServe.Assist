@@ -239,7 +239,7 @@ export function useImportChoices({
   const isSamePlan = useMemo(() => {
     if (!plan || !isRunEnded) return false;
     const last = confirmed.current;
-    return (last?.plan === ran && last.inputs.every((input, index) => input === inputs[index])) || isPlanOfRun(plan, ran);
+    return (last !== undefined && last.plan === ran && last.inputs.every((input, index) => input === inputs[index])) || isPlanOfRun(plan, ran);
   }, [plan, isRunEnded, ran, ...inputs]);
   const isComplete = isSamePlan && runner !== undefined && isRunComplete(runner);
   const confirmOff = !ready || !runner || running || isComplete;
