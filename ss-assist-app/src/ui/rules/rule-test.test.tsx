@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { listCases } from "../../../test/find";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { leaveWork } from "../../../test/leave-work";
@@ -174,6 +175,7 @@ function contextPanel() {
 async function openScheme() {
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
@@ -533,7 +535,7 @@ describe("open a case on the Test tab", () => {
 // Slice 4 Task 2. The rule test reads the one open case of the workspace.
 describe("the rule test on the open case", () => {
   function openCaseFromFind(text: string) {
-    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    listCases();
     // The find panel takes the proposal column. Look only in its Case id tab.
     fireEvent.click(proposalPanel().getByRole("button", { name: "Case id" }));
     const find = within(proposalPanel().getByRole("region", { name: "Find by case id" }));

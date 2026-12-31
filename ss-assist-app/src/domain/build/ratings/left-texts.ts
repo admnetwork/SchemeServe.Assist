@@ -1,0 +1,48 @@
+import type { QuestionSet } from "../../question-set/types";
+import type { RuleSource } from "../rules/record";
+import type { OpenDecision } from "./check-items";
+import type { LeftText, RatingItem, RatingSpec } from "./items";
+import { limitOf, numberWords } from "./left-over";
+import { contentWords, stemsOf } from "./price-words";
+import { questionWords } from "./questions";
+
+// The one question about the texts whose words are not all in the rating (slice 12 Part B Task 24). The person sees each price, its text, and
+// its section in one list, and one answer agrees with all of them. The texts with a limit or a tax come first, because they change a price most often.
+
+export const LEFT_TEXTS = "These words are not in the rating";
+type Line = NonNullable<OpenDecision["texts"]>[number];
+
+export const leftLine = ({ label, section, text, note }: Line): string => `${label}: "${text}"${section === "" ? "" : ` (${section})`}${note === undefined ? "" : `. ${note.replace(/\.$/, "")}`}`;
+
+export function leftTexts({ items }: RatingSpec): OpenDecision[] {
+  const texts = items.flatMap(({ id, label, cells, leftTexts: own = [] }) => (cells.some(({ state }) => state === "built") ? own.map((one): Line => ({ item: id, label, ...one })) : [])).sort((a, b) => Number(b.isLimit === true) - Number(a.isLimit === true));
+  if (texts.length === 0) return [];
+  return [{ item: LEFT_TEXTS, label: LEFT_TEXTS, reason: `The rating does not use a part of these texts. ${texts.map(leftLine).join("; ")}.`, does: "Use the prices without these words", blocks: true, texts }];
+}
+
+// "Up to 5 storeys" needs no question when an accepted rule tests 5 storeys. Another rule can test 5 of another thing, so the question or the
+// reason of the rule must name the thing too.
+function isTested(note: string, rules: readonly RuleSource[], textOf: (name: string) => string): boolean {
+  const numbers = numberWords(note).map(({ value }) => value);
+  const things = stemsOf(contentWords(note).filter((word) => word.length > 3).join(" ")).filter((word) => !/^(?:refer|referral|without)$/.test(word));
+  return numbers.length > 0 && numbers.every((number) =>
+    rules.some(({ result }) => {
+      const tests = result.rules.flat().filter(({ testValue }) => testValue.trim() !== "" && Number(testValue) === number);
+      const about = stemsOf(tests.flatMap(({ question, column }) => [textOf(column === null ? question : `${question}_${column}`), result.reason ?? ""]).join("\n"));
+      return tests.length > 0 && things.some((thing) => about.includes(thing));
+    }),
+  );
+}
+
+export function withoutTested(spec: RatingSpec, set: QuestionSet, accepted: readonly RuleSource[] = []): RatingSpec {
+  if (accepted.length === 0 || spec.items.every((item) => item.leftTexts === undefined)) return spec;
+  const { textOf } = questionWords(set);
+  const open = (one: LeftText): LeftText[] => {
+    if (one.notes === undefined) return [one];
+    const notes = one.notes.filter(({ note }) => !isTested(note, accepted, textOf));
+    const words = one.words.filter((word) => notes.some(({ note }) => contentWords(note).includes(word)));
+    const { isLimit: _, ...rest } = one;
+    return notes.length === 0 ? [] : [{ ...rest, ...limitOf(words), words, notes, text: notes.map(({ row, note }) => `${row}: ${note}`).join("; ") }];
+  };
+  return { ...spec, items: spec.items.map((item): RatingItem => (item.leftTexts === undefined ? item : { ...item, leftTexts: item.leftTexts.flatMap(open) })) };
+}

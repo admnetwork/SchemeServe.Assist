@@ -156,7 +156,7 @@ export function caseFacts(read: CaseRead, inputs: TestInputs, observer: FactObse
   }
   const setBy = new Map<string, number[]>();
   // The value is undefined after a later rule sets the answer.
-  const unknownAnswers = new Map<string, string | undefined>();
+  const unknownAnswers = new Map<string, string | undefined>(read.unread);
   const endorsementChanges: EndorsementChange[] = [];
   const unknownMatrix = new Map<string, MatrixUnknown>();
   const unknownWhere: MatrixUnknownWhere[] = [];

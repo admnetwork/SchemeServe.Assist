@@ -123,7 +123,8 @@ export function AllQuestions({ ingest, jump = null }: { ingest: Ingest; jump?: Q
   const leaving = useLeave();
   const { ask } = leaving;
   const closing = useCallback((go: () => void) => ask(typedNow.current ? dropAnswerQuestion() : undefined, go), [ask]);
-  const jumped = useRef<QuestionJump | null>(null);
+  // A jump from before this list was on the page is an old one.
+  const jumped = useRef<QuestionJump | null>(jump);
   useEffect(() => {
     if (jump === null || jumped.current === jump) return;
     jumped.current = jump;

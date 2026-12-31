@@ -234,6 +234,32 @@ A lookup is too large when its create body is over 25 MB (`LOOKUP_POST_MAX_BYTES
 
 **Dependencies:** Task 9. **Size:** M.
 
+#### Task 29: Make a clean answer set for a real scheme
+
+Nic tried this on an imported scheme on 2026-12-31. The answer maker gave "Not valid" and "Outcome not reached".
+
+- [x] A question with an email and a password gets a made-up email and a made-up password. The page, the document, and the model never get the password.
+- [x] A rule that one plain answer stops, such as `Yes` to building works, does not stop a clean set.
+- [x] A condition with a `TestValueHidden` value that is the same as its test value is evaluated. A different value is still not evaluated. Evidence: 62 of 62 uses in one real bundle have the same value.
+- [x] The set avoids an answer that makes a rule impossible to evaluate, when another valid answer exists.
+- [x] "What stopped it" groups the rules by reason, names each rule in words, and starts with what the person can do.
+- [ ] Nic makes one clean set for the imported scheme on dev.
+
+**Dependencies:** none. **Size:** L.
+
+#### Task 30: Find a scheme or a case in one place
+
+Nic asked for this on 2026-12-31. No new design is necessary.
+
+- [ ] "Open or find" fills the area below the subject bar, with the search at the front and centre. The other columns come back with their state after a close.
+- [ ] One search finds a scheme by name or id. It finds a case by case id, case record id, client name, or agent name. A search that SchemeServe has no route for is not offered, and the report says so.
+- [ ] A result opens the right place. The chat finds the same things.
+- [ ] A person who can open only a part sees only that part. For now that is each administrator.
+- [ ] A scheme opens at Published by default (Nic, 2026-12-31). A scheme with no published set opens at Saved, and the page says so. An edit still starts from the saved set.
+- [ ] Nic finds one scheme and one case.
+
+**Dependencies:** none. **Size:** M.
+
 ## Phase 3: Submission and quote
 
 #### Task 10: List the differences of the submission and the quote
@@ -272,6 +298,12 @@ Match these views to `S06` to `S11`, `A06`, and `A07`.
 
 - [ ] The pictures of these artboards, `S14b`, and `S15b` agree with the marked list.
 - [ ] Nic gets one quote on dev.
+
+Status: built on 2026-12-31. The merge to `main` is open. The views match the rows Q2 to Q9 and Q11 of the marked list. Nic also asked for three changes, and the branch has them:
+
+- A line with `Change` shows for the last answered decision.
+- The quotes are more neutral in the dark theme.
+- The result shows the case id first.
 
 **Dependencies:** Task 12. **Size:** M.
 

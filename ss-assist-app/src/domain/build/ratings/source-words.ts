@@ -29,8 +29,6 @@ export function directionOf(value: number, text: string, around: readonly string
 
 export const isCommission = (text: string) => /\bcommission\b/i.test(text) && !DOWN.test(text) && !UP.test(text);
 export const refersBeside = (value: number, text: string) => REFERS.test(partsWith(text, value, PART));
-// The words for a price of zero. "Not included" and "Included if the property has an alarm" do not say it for each case.
-export const isFree = (text: string) => /\b(?:included|inclusive|free|nil|no (?:extra |additional )?(?:charge|cost|premium))\b/i.test(text) && !/\b(?:not|never|except|only|if|when|unless|where|until|provided)\b|n['’]t\b/i.test(text);
 export const canRefer = (text: string) => LOOKS.test(text);
 
 // The cells of a row of a table. A sentence has none.

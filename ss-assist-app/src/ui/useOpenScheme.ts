@@ -1,22 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createApiClient, type ApiClient, type ApiFailureKind } from "../client/api";
+import { createApiClient, type ApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
-import { listDataLookups } from "../client/data-lookups";
-import { listAccountInsurers, listSchemeInsurers, type SchemeInsurersResult } from "../client/insurers";
+import { listAccountInsurers, listSchemeInsurers } from "../client/insurers";
 import { getQuestionSet, getScheme, isId, type QuestionSetVersion } from "../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../client/session";
 import { openSetChecks } from "../domain/checks/open-set-checks";
 import { checkIssues } from "../domain/checks/run-checks";
 import type { Check, CheckResult } from "../domain/checks/types";
 import { sameJson } from "../domain/change/diff";
-import { offeredLookups } from "../domain/change/lookups";
 import type { Issue, Proposal, Source } from "../domain/proposal";
 import { findUnknownFields, parseQuestionSet } from "../domain/question-set/parse";
 import { summarizeQuestionSet } from "../domain/question-set/summary";
 import type { QuestionSet } from "../domain/question-set/types";
-import type { SchemeChoice } from "./FindScheme";
-import type { InsurersRead, LookupsRead, OpenBase } from "./scheme-edit-proposal";
+import { VERSION_TEXT } from "../domain/scheme-version";
+import type { SchemeChoice } from "../jobs/find/scheme-choice";
+import type { InsurersRead, OpenBase } from "./scheme-edit-proposal";
+import { ended, readInsurers, readLookups } from "./scheme-lists";
 import { failureReason } from "./text";
+import { compareSets } from "./useCompareVersions";
 import { fieldNames, loopIssue, type Loop, type OpenSchemeRef, type OtherProposal } from "./useLoop";
 
 // The loop for "open a scheme". Load reads the scheme and the chosen version of the question set.
@@ -211,24 +212,23 @@ export function buildSchemeProposal(input: {
 }
 
 type Outcome =
-  | { kind: "opened"; opened: OpenedScheme; raw: unknown }
+  // choice has the version that Assist read. It is Saved for a scheme with no published set.
+  | { kind: "opened"; opened: OpenedScheme; raw: unknown; choice: SchemeChoice }
   // setFailure is set when the read of the question set failed. See OpenedSet.
-  | { kind: "failed"; issue: Issue; sources: Source[]; setFailure?: string }
+  | { kind: "failed"; issue: Issue; sources: Source[]; setFailure?: string; choice?: SchemeChoice }
   | { kind: "session-ended" }
   | { kind: "dropped" };
-
-function ended(kind: ApiFailureKind): boolean {
-  return kind === "session-ended" || kind === "signed-out";
-}
 
 // Load, then Act. Each SchemeServe call is a GET. An open that is no longer current sends no further read.
 async function runOpen(
   api: ApiClient,
   identity: SessionIdentity,
-  choice: SchemeChoice,
+  asked: SchemeChoice,
   id: string,
   isCurrent: () => boolean,
+  exact: boolean,
 ): Promise<Outcome> {
+  let choice = asked;
   const scheme = await getScheme(api, choice.schemeId);
   // A session that ended has no current identity, so check the end before the identity.
   if (!scheme.ok && ended(scheme.kind)) return { kind: "session-ended" };
@@ -236,7 +236,12 @@ async function runOpen(
   if (!scheme.ok) {
     return { kind: "failed", issue: loopIssue("Load", failureReason(TEXT.schemeUnreadable, scheme.kind, scheme.status)), sources: [] };
   }
-  const set = await getQuestionSet(api, choice.schemeId, choice.version);
+  let set = await getQuestionSet(api, choice.schemeId, choice.version);
+  // The scheme exists, so 404 says that it has no published set. Each other failure stays a failure.
+  if (!exact && choice.version === "published" && !set.ok && set.kind === "http" && set.status === 404 && isCurrent()) {
+    choice = { ...choice, version: "saved" };
+    set = await getQuestionSet(api, choice.schemeId, choice.version);
+  }
   if (!set.ok) {
     if (ended(set.kind)) return { kind: "session-ended" };
     return {
@@ -244,39 +249,11 @@ async function runOpen(
       issue: loopIssue("Load", failureReason(TEXT.setUnreadable, set.kind, set.status)),
       sources: [],
       setFailure: failureReason("", set.kind, set.status).trim(),
+      choice,
     };
   }
   const opened = buildSchemeProposal({ id, identity, choice, scheme: scheme.data, questionSet: set.data, readAt: new Date() });
-  return { kind: "opened", opened, raw: set.data };
-}
-
-// Read every page of the data lookups. A session that ended gives "session-ended". Any other failure, also an
-// error, gives a result that is not ok, so a scheme edit never waits for ever.
-// When isCurrent is false, the read sends no further page. The open is then not current, so nothing uses the result.
-async function readLookups(api: ApiClient, isCurrent: () => boolean): Promise<LookupsRead | "session-ended"> {
-  try {
-    const read = await listDataLookups(api, isCurrent);
-    if (read.ok) return { ok: true, list: offeredLookups(read.data), readAt: new Date().toISOString() };
-    if (read.kind !== "incomplete" && read.kind !== "stopped" && ended(read.kind)) return "session-ended";
-    return { ok: false };
-  } catch {
-    return { ok: false };
-  }
-}
-
-// Read every insurer of the scheme, or of the account: read is the list read. A session that ended gives
-// "session-ended". A list that is not whole gives "incomplete". Any other failure, also an error, gives "failed", so a
-// later wait never lasts for ever. When the read is no longer current, it sends no further page and gives "failed".
-async function readInsurers(read: () => Promise<SchemeInsurersResult>): Promise<InsurersRead | "session-ended"> {
-  try {
-    const result = await read();
-    if (result.ok) return { status: "loaded", list: result.data, readAt: new Date().toISOString() };
-    if (result.kind === "incomplete") return { status: "incomplete" };
-    if (result.kind !== "stopped" && ended(result.kind)) return "session-ended";
-    return { status: "failed" };
-  } catch {
-    return { status: "failed" };
-  }
+  return { kind: "opened", opened, raw: set.data, choice };
 }
 
 type OpenSchemeOptions = {
@@ -284,7 +261,7 @@ type OpenSchemeOptions = {
   fetch: FetchLike;
   onSessionEnded: () => void;
   // The session list of useLoop. The open-scheme proposals join it. This hook keeps no second list.
-  loop: Pick<Loop, "begin" | "stop" | "add">;
+  loop: Pick<Loop, "begin" | "stop" | "add" | "say">;
 };
 
 export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSchemeOptions) {
@@ -293,6 +270,12 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   const [subject, setSubject] = useState<SchemeChoice | undefined>(undefined);
   const [status, setStatus] = useState<OpenStatus>("opening");
   const [openedSet, setOpenedSet] = useState<OpenedSet | undefined>(undefined);
+  // The same set, for the next open.
+  const setNow = useRef<OpenedSet | undefined>(undefined);
+  const keepSet = useCallback((set: OpenedSet | undefined) => {
+    setNow.current = set;
+    setOpenedSet(set);
+  }, []);
   // The base of a scheme edit: the parsed Saved set of the last open, with its sources and lookups. In memory only.
   // The ref holds the same base, so a late reply can check that the base it used is still the open base.
   const [editBase, setEditBase] = useState<OpenBase | undefined>(undefined);
@@ -325,7 +308,7 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   const mounted = useRef(false);
   const endedRef = useRef(onSessionEnded);
   endedRef.current = onSessionEnded;
-  const { begin, stop, add } = loop;
+  const { begin, stop, add, say } = loop;
 
   useEffect(() => {
     mounted.current = true;
@@ -339,21 +322,23 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
   const open = useCallback(
     // It gives the open scheme when the open added its proposal, else undefined.
     // client is the client of the usage job that opens the scheme (slice 14 Task 13). An open by hand has no job.
-    async (choice: SchemeChoice, client: ApiClient = api): Promise<OpenSchemeRef | undefined> => {
+    // exact: the person asked for this version by name, so the Saved set never takes the place of a Published set that is not there.
+    async (asked: SchemeChoice, client: ApiClient = api, { exact = false }: { exact?: boolean } = {}): Promise<OpenSchemeRef | undefined> => {
       const request = ++latest.current;
       openNow.current = undefined;
-      openingNow.current = choice;
-      setSubject(choice);
+      openingNow.current = asked;
+      const before = setNow.current;
+      setSubject(asked);
       setStatus("opening");
-      setOpenedSet(undefined);
+      keepSet(undefined);
       changeBase(undefined);
-      begin(`Opening ${schemeTitle(choice)}`);
+      begin(`Opening ${schemeTitle(asked)}`);
       const id = `open-scheme-${session.identity.revision}-${nextId.current++}`;
       const current = () => mounted.current && request === latest.current && session.current() === session.identity;
 
       let outcome: Outcome;
       try {
-        outcome = await runOpen(client, session.identity, choice, id, current);
+        outcome = await runOpen(client, session.identity, asked, id, current, exact);
       } catch (error) {
         // A stale answer belongs to a session that is already gone. Drop it.
         outcome = error instanceof StaleSessionError ? { kind: "dropped" } : { kind: "failed", issue: loopIssue("Load", TEXT.unexpected), sources: [] };
@@ -367,9 +352,11 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
         return undefined;
       }
       if (outcome.kind === "dropped" || !current()) return undefined;
+      const choice = outcome.choice ?? asked;
+      if (choice.version !== asked.version) setSubject(choice);
       if (outcome.kind === "failed") {
         if (outcome.setFailure !== undefined) {
-          setOpenedSet({ schemeId: choice.schemeId, version: choice.version, set: null, failure: outcome.setFailure });
+          keepSet({ schemeId: choice.schemeId, version: choice.version, set: null, failure: outcome.setFailure });
         }
         setStatus("failed");
         stop("Load", outcome.issue, outcome.sources);
@@ -410,7 +397,12 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
           fresh.current.set(base, null);
           changeBase(base);
         }
-        setOpenedSet({ schemeId: choice.schemeId, version: choice.version, set: opened.questionSet ?? null });
+        keepSet({ schemeId: choice.schemeId, version: choice.version, set: opened.questionSet ?? null });
+        if (choice.version !== asked.version) say("assist", VERSION_TEXT.noPublished);
+        // From Published to Saved of one scheme, Assist read both sets. So it says if they differ, before a change starts.
+        else if (choice.version === "saved" && before?.version === "published" && before.schemeId === choice.schemeId && before.set && opened.questionSet) {
+          say("assist", compareSets(before.set, opened.questionSet, {}).entries.length > 0 ? VERSION_TEXT.differs : VERSION_TEXT.same);
+        }
         setStatus("opened");
         openNow.current = choice;
         return opened.scheme;
@@ -420,7 +412,7 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
       stop("Act", loopIssue("Act", TEXT.repeatedId), outcome.opened.sources);
       return undefined;
     },
-    [api, session, begin, stop, add, changeBase],
+    [api, session, begin, stop, add, say, keepSet, changeBase],
   );
 
   // A change of version reads that version again and adds a new proposal.
@@ -429,7 +421,7 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
     (version: QuestionSetVersion) => {
       if (!subject) return;
       if (subject.version === version && status !== "failed") return;
-      void open({ ...subject, version });
+      void open({ ...subject, version }, undefined, { exact: true });
     },
     [subject, status, open],
   );
@@ -552,7 +544,7 @@ export function useOpenScheme({ session, fetch, onSessionEnded, loop }: OpenSche
     openingNow.current = undefined;
     setSubject(undefined);
     setStatus("opening");
-    setOpenedSet(undefined);
+    keepSet(undefined);
     changeBase(undefined);
   }, [changeBase]);
 

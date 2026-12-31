@@ -158,9 +158,8 @@ const writesOf = (api: Api) =>
 
 async function openScheme(name: string, id: number, n: number) {
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-  const box = screen.queryByLabelText("Scheme name or id");
-  if (box === null) fireEvent.click(await panel().findByRole("button", { name: "Change scheme" }));
   fireEvent.change(await screen.findByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${name}, id ${id}` }));
   await panel().findByRole("heading", { name: `Proposal ${n}: Open ${name}` });
@@ -258,7 +257,8 @@ describe("Get quote after a Publish", { timeout: TIME_LIMIT }, () => {
 
     fireEvent.click(panel().getByRole("button", { name: "Confirm 1 change on dev" }));
     const result = within(await panel().findByRole("group", { name: "Quote result" }));
-    await result.findByText(`Case ${CASE_ID}, record ${RECORD_ID}, at Quotation.`);
+    await result.findByText(`The new case is ${CASE_ID}.`);
+    expect(result.getByText(new RegExp(`the record id ${RECORD_ID}\\.`))).toBeTruthy();
     expect(callsTo(api, "/quote/")).toHaveLength(1);
     expect(panel().queryByRole("group", { name: "Attach result" })).toBeNull();
     expect(screen.queryByText(/The attach/)).toBeNull();

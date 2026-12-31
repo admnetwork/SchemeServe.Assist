@@ -48,7 +48,7 @@ function viewsWith(got: [string, unknown[]][]): ChatViews {
     testRules: good({ caseId: ID, status: EVIL, insurer: EVIL, coverage: "1 rule", refused: null, fired: [{ ruleId: ID, actions: [EVIL] }], notEvaluated: [{ ruleId: ID, reason: EVIL }], notApplied: [{ ruleId: ID, reason: EVIL }], questions: [EVIL], notRead: [] }),
     compareVersions: good({ changes: [{ page: EVIL, action: EVIL, subject: EVIL, text: EVIL, values: [{ label: EVIL, before: EVIL, after: EVIL }] }], earlier: [{ id: ID, publishedAt: "2026-01-01T00:00:00" }] }),
     listCases: good({ shown: 1, total: 1, notReadable: 0 }),
-    searchClients: good({ shown: 1, total: 1, notReadable: 0 }),
+    findCases: good({ client: { found: 1, more: false } }),
     openCase: good({ schemeId: ID }),
     openPanel: good({ panel: "export" }),
     proposeScheme: good({ proposal: 2, n: 1, changes: [EVIL], blocked: true, canConfirm: true, notNamed: [EVIL] }),

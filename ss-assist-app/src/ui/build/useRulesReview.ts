@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { specEndorsements } from "../../domain/build/rules/endorsement-record";
 import { buildReview, inOrder, promoted, type Review, type ReviewItem } from "../../domain/build/rules/review";
-import { decide, NO_CHOICES, type ReviewAction, type ReviewChoices, type RiskAction } from "../../domain/build/rules/review-choice";
+import { decide, draftKey, NO_CHOICES, otherIdentifiers, type ReviewAction, type ReviewChoices, type RiskAction } from "../../domain/build/rules/review-choice";
 import { withWarnings, type WarningAnswer, type WithWarnings } from "../../domain/build/rules/warning-questions";
 import { decideGroup, decisionGroups, stillSame, type Decisions, type DecisionGroup, type GroupChoice } from "../../domain/build/rules/decision-groups";
 import { suggestionsFor, type PicturePage } from "../../domain/build/rules/review-signs";
 import type { AcceptedQuestion, Suggestion } from "../../domain/build/spec-suggest";
+import type { MeasuredAt } from "../../domain/rules/date-limit";
+import { typedWordingFaults, type TypedWording } from "../../domain/build/rules/typed-wording";
 import { plainText } from "../plain-text";
 import { useRuleMatch, type RuleMatchState } from "./useRuleMatch";
 
@@ -30,12 +32,16 @@ type Options = Parameters<typeof useRuleMatch>[0] & { pictures: readonly Picture
 
 // The units that wait for their call with an accepted question.
 type Ask = { suggestionId: string; unitIds: readonly string[] };
-type State = { sections: Options["sections"]; choices: ReviewChoices; asks: readonly Ask[]; first: ReadonlySet<string>; rankedFor: unknown };
+// drafts has the wordings that the person typed and did not use, by draftKey. They stay when the form goes from the page.
+type State = { drafts: ReadonlyMap<string, TypedWording>; sections: Options["sections"]; choices: ReviewChoices; asks: readonly Ask[]; first: ReadonlySet<string>; rankedFor: unknown };
 
 export type RulesReview = Omit<Review, "items"> & {
   match: RuleMatchState;
   // In the order of the list. suggestionIds has the suggested questions with a rule in a unit of the item.
-  items: (ReviewItem & { suggestionIds: string[] })[];
+  // draft is the wording that the person typed for its endorsement and did not use.
+  items: (ReviewItem & { suggestionIds: string[]; draft?: TypedWording })[];
+  // The count of these wordings, also of the ones whose rule is not there now.
+  drafts: number;
   // The set of the build with the questions of the accepted warnings, for the hand over. The set of the options never has them.
   withWarnings: WithWarnings;
   // The ids of the referrals with no authority level, for one choice for all of them.
@@ -45,6 +51,7 @@ export type RulesReview = Omit<Review, "items"> & {
   leaveOut: (ids: readonly string[]) => void;
   setBack: (id: string) => void;
   setLevel: (ids: readonly string[], level: number) => void;
+  setMeasuredAt: (ids: readonly string[], at: MeasuredAt) => void;
   // 0 is any insurer.
   setInsurer: (id: string, insurerId: number) => void;
   // The kind of answer of the question of a warning.
@@ -53,6 +60,12 @@ export type RulesReview = Omit<Review, "items"> & {
   titles: ReadonlyMap<string, string>;
   // identifier is one of endorsementChoices of the item.
   setEndorsement: (id: string, identifier: string) => void;
+  // The wording of an endorsement that the specification does not give. wordingFaults says why Assist cannot save one.
+  setWording: (id: string, wording: TypedWording) => void;
+  // Undefined takes the draft away.
+  setDraft: (id: string, wording: TypedWording | undefined) => void;
+  removeWording: (id: string) => void;
+  wordingFaults: (id: string, wording: TypedWording) => ReturnType<typeof typedWordingFaults>;
   // keep is the id of the item that stays, or "both".
   choosePair: (pairId: string, keep: string) => void;
   // sourceId takes out one covered rule only.
@@ -66,7 +79,7 @@ export type RulesReview = Omit<Review, "items"> & {
   chooseGroup: (group: DecisionGroup, choice: GroupChoice) => void;
 };
 
-const start = (sections: Options["sections"]): State => ({ sections, choices: NO_CHOICES, asks: [], first: new Set(), rankedFor: undefined });
+const start = (sections: Options["sections"]): State => ({ sections, drafts: new Map(), choices: NO_CHOICES, asks: [], first: new Set(), rankedFor: undefined });
 
 // The object of an earlier render, while the content is the same.
 export function useSameContent<T>(value: T): T {
@@ -89,7 +102,6 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
   const { units, work, askAgain } = match;
 
   const endorsements = useMemo(() => specEndorsements(sections), [sections]);
-  const titles = useMemo(() => new Map(endorsements.built.map(({ identifier, title }) => [identifier, title])), [endorsements]);
   const asking = useMemo(() => new Set(asks.flatMap(({ unitIds }) => unitIds)), [asks]);
   const reviewWith = useCallback((made: ReviewChoices) => buildReview({ units, set, endorsements, sections, pictures, toPlain: plainText, asking }, made), [units, set, endorsements, sections, pictures, asking]);
   const review = useMemo(() => reviewWith(choices), [reviewWith, choices]);
@@ -100,6 +112,10 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
   }
   const { first } = state;
 
+  // The titles change only with a wording of the person, so most actions keep the same object.
+  const titleList = useSameContent([...endorsements.built, ...review.items.flatMap(({ typed, endorsement }) => (typed === undefined ? [] : [endorsement!]))].map(({ identifier, title }) => [identifier, title] as const));
+  const titles = useMemo(() => new Map(titleList), [titleList]);
+
   // reviewOf calculates the review again only when an earlier action of the same step changed the choices.
   const reviewOf = useCallback((made: ReviewChoices) => (made === choices ? review : reviewWith(made)), [choices, review, reviewWith]);
   const latest = useRef({ review, reviewOf, suggested });
@@ -109,6 +125,13 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
   const act = useCallback((action: ReviewAction) => {
     const { reviewOf } = latest.current;
     setState((old) => ({ ...old, choices: decide(old.choices, reviewOf(old.choices), action) }));
+  }, []);
+
+  const setDraft = useCallback((id: string, wording: TypedWording | undefined) => {
+    const item = latest.current.review.items.find((one) => one.id === id);
+    if (item === undefined) return;
+    const key = draftKey(item);
+    setState((old) => ({ ...old, drafts: new Map([...[...old.drafts].filter(([other]) => other !== key), ...(wording === undefined ? [] : [[key, wording] as const])]) }));
   }, []);
 
   const addQuestion = useCallback((itemIds: string | readonly string[], suggestionId: string) => {
@@ -138,7 +161,18 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
   }, [asks, work, added, askAgain]);
 
   const { suggestions } = suggested;
-  const items = useMemo(() => inOrder(review.items, first).map((item) => ({ ...item, suggestionIds: item.can.question ? suggestionsFor(item, suggestions) : [] })), [review, first, suggestions]);
+  const ordered = useMemo(() => inOrder(review.items, first).map((item) => ({ ...item, suggestionIds: item.can.question ? suggestionsFor(item, suggestions) : [] })), [review, first, suggestions]);
+  const { drafts } = state;
+  const items = useMemo(
+    () =>
+      drafts.size === 0
+        ? ordered
+        : ordered.map((item) => {
+            const draft = item.can.wording ? drafts.get(draftKey(item)) : undefined;
+            return draft === undefined ? item : { ...item, draft };
+          }),
+    [ordered, drafts],
+  );
   const decisions = useMemo(() => decisionGroups(review, (item) => suggestionsFor(item, suggestions)), [review, suggestions]);
   const noLevel = useMemo(() => review.items.filter(({ open }) => open.includes("level")).map(({ id }) => id), [review]);
   const warnings = useSameContent(review.accepted.warnings);
@@ -151,14 +185,22 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
       leaveOut: (ids: readonly string[]) => act({ do: "leave-out", ids }),
       setBack: (id: string) => act({ do: "set-back", id }),
       setLevel: (ids: readonly string[], level: number) => act({ do: "level", ids, level }),
+      setMeasuredAt: (ids: readonly string[], at: MeasuredAt) => act({ do: "measured-at", ids, at }),
       setInsurer: (id: string, insurerId: number) => act({ do: "insurer", id, insurerId }),
       setAnswer: (id: string, answer: WarningAnswer) => act({ do: "answer", id, answer }),
       setEndorsement: (id: string, identifier: string) => act({ do: "endorsement", id, identifier }),
+      setWording: (id: string, wording: TypedWording) => {
+        setDraft(id, undefined);
+        act({ do: "wording", id, wording });
+      },
+      setDraft,
+      removeWording: (id: string) => act({ do: "no-wording", id }),
+      wordingFaults: (id: string, wording: TypedWording) => typedWordingFaults(wording, otherIdentifiers(latest.current.review, { id })),
       choosePair: (pairId: string, keep: string) => act({ do: "pair", pairId, keep }),
       divide: (id: string, sourceId?: string) => act({ do: "divide", id, ...(sourceId === undefined ? {} : { sourceId }) }),
       join: (id: string) => act({ do: "join", id }),
     }),
-    [act],
+    [act, setDraft],
   );
-  return { ...review, match, items, noLevel, withWarnings: built, ...actions, addQuestion, decisions, chooseGroup, titles };
+  return { ...review, match, items, drafts: drafts.size, noLevel, withWarnings: built, ...actions, addQuestion, decisions, chooseGroup, titles };
 }

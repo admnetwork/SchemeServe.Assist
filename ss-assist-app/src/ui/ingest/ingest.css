@@ -562,7 +562,8 @@
 }
 
 /* A button of the panel is as wide as its words. */
-.manual-form .proposal-part__body > .small-button {
+.manual-form .proposal-part__body > .small-button,
+.submission-work > .small-button {
   align-self: flex-start;
 }
 
@@ -599,6 +600,19 @@
 
 .review-done[open] > .manual-form__rows {
   padding: 0 8px 8px;
+}
+
+/* The line in the place of the last answered decision. */
+.review-answered {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 5px 12px;
+  border-left: 3px solid var(--state-success);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  color: var(--text-strong);
 }
 
 .review-done__line {
@@ -872,43 +886,108 @@
   margin-bottom: 16px;
 }
 
+/* One row for each pick: the name, the facts, and the buttons at the right. A search shows below, at the full width. */
 .quote-pick__row {
   display: grid;
-  gap: 4px;
-  padding: 12px;
+  grid-template-columns: 72px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px 12px;
+  padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: 5px;
   background: var(--surface);
 }
 
-/* The new client card of slice 5 Task 20. */
-.quote-pick__card {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  padding: 8px 10px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-}
-
 .quote-pick__name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin: 0;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--text-strong);
 }
 
-.quote-pick__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
+.quote-pick__name svg {
+  color: var(--accent-ink);
 }
 
+.quote-pick__facts,
+.quote-pick__card,
+.quote-pick__matches {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.quote-pick__matches,
+.quote-pick__card {
+  align-self: stretch;
+}
+
+.quote-pick__matches-title {
+  margin: 4px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.quote-pick__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  margin: 0;
+}
+
+/* A fact in a small box, such as a field of the new client or the id of the new case. */
+.fact-chip {
+  display: inline-flex;
+  gap: 6px;
+  max-width: 100%;
+  box-sizing: border-box;
+  padding: 1px 7px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--surface);
+  font-size: 12px;
+  color: var(--text-strong);
+}
+
+.fact-chip--none {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+.fact-chip dt {
+  flex: none;
+  color: var(--muted);
+}
+
+.fact-chip dd {
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.quote-pick__actions,
 .quote-pick__search {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
   align-items: center;
+}
+
+.quote-pick__actions .small-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.quote-pick__find {
+  display: grid;
+  gap: 8px;
+  grid-column: 1 / -1;
 }
 
 .quote-pick__label {
@@ -918,15 +997,38 @@
 .quote-pick__list {
   display: grid;
   gap: 4px;
+  width: 100%;
   margin: 0;
   padding: 0;
   list-style: none;
-  width: 100%;
+}
+
+.quote-pick__list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 4px 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+
+.quote-pick__match {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-strong);
+}
+
+.quote-pick__list .small-button {
+  margin-left: auto;
 }
 
 .quote-pick__flag {
-  margin-left: 8px;
   color: var(--muted);
+}
+
+.workspace.narrow .quote-pick__row {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .quote-step__counts {
@@ -938,14 +1040,164 @@
   cursor: pointer;
 }
 
-.quote-result {
+/* What is there before and after a step (artboards S06 and S10). */
+.step-boxes {
   display: grid;
-  gap: 6px;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+  gap: 8px;
 }
 
-.quote-result__errors {
+.step-boxes__side {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+}
+
+.step-boxes__title {
   margin: 0;
-  padding-left: 18px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.step-boxes__lines {
+  flex: 1;
+  margin: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--subtle);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  color: var(--text-strong);
+  list-style: none;
+}
+
+.step-row__include--start {
+  align-self: flex-start;
+  margin-left: 0;
+}
+
+/* The question of a changed answer, above its form name and its quote. */
+.answer-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  white-space: normal;
+}
+
+.answer-cell__title {
+  font-weight: 600;
+  color: var(--text-strong);
+}
+
+.answer-cell .step-diff__path {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.step-diff--wide {
+  width: 100%;
+}
+
+.step-diff__value {
+  overflow-wrap: anywhere;
+}
+
+.adjustment-date__outside {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  color: var(--warning-text);
+}
+
+/* The result of the write, artboards S08 and S09. */
+.quote-result {
+  display: grid;
+  gap: 8px;
+}
+
+.quote-result__card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.quote-result__card > .status-result__reasons {
+  flex: none;
+}
+
+.quote-result__head,
+.work-fold {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.quote-result__case {
+  gap: 4px;
+}
+
+.quote-result__case-id {
+  font-size: 16px;
+  color: var(--text-strong);
+}
+
+.quote-result__case .small-button {
+  margin-left: auto;
+}
+
+.quote-result__answers,
+.quote-result__errors {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.quote-result__message {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--state-danger);
+  border-radius: 4px;
+  background: var(--subtle);
+  overflow-wrap: anywhere;
+  color: var(--text-strong);
+}
+
+.quote-result__message-title {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+/* After the write, Action is one line (Q2 of slice 19). */
+.work-fold {
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+}
+
+.work-fold .export-link {
+  align-self: center;
+  margin-left: auto;
+}
+
+/* The work of the submission has the layout of the part around it. */
+.submission-work {
+  display: contents;
 }
 
 /* Task 9ac: each group below the decisions, and the note of dropped facts, folds. The summary holds the heading and

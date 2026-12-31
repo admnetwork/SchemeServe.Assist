@@ -86,6 +86,12 @@ Core's quote API writes an answer for each column of each row (`QuoteApi/BLL/Cas
 | A text comparison ignores case. `Contained_In_List` does not. | `RuleCondition.EvaluateString` |
 | The engine works out the test value as a formula first. | `RuleCondition.Evaluate` |
 | It does not do so for an empty test value, or for the operators about contents, lists, files, patterns, and sanctions. | `RuleCondition.Evaluate` |
+| Two dates compare by day and time. So a condition on a date question, or on a date column for each row, can test an age or a period. The test value is a formula, such as `[Policy.InceptionDate].AddYears(-18).AddDays(1).ToString("yyyy-MM-dd")`. "Greater_Than_Or_EqualTo" is then true for a person under 18, also when the stored date has a time. | `RuleCondition.Evaluate`, `RuleCondition.EvaluateDateTime` |
+| When one of the two values does not parse as a date, the engine compares them as text. It gives no error, so the result can be wrong with no sign. | `RuleCondition.EvaluateRawValue` |
+| The regional settings of the server decide which number of a date such as 05/07/2008 is the day. A date with the year first has only one meaning. | `RuleCondition.EvaluateRawValue` |
+| `[Policy.InceptionDate]` is the start of the first case record of the current term. `[Now]` is the time of the evaluation. | `Policy.InceptionDate` |
+| An empty answer is no date, so it compares as text, and it is less than each date. A test for an older date thus also needs the test "not empty". | `RuleCondition.EvaluateRawValue` |
+| The condition types "Years Since", "Months Between", and "Days Between" also give a period. They read a question of the policy only, and not a column. Assist does not use them. | `RuleCondition` |
 | On an adjustment, a condition by column name can add up the numbers of the case records of the term. The rule test does not do this. | `PolicyAnswer.Aggregate` |
 
 ## Actions

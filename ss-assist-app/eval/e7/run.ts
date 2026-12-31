@@ -58,7 +58,7 @@ export async function runTurn({ messages, state, ports, mode, base, today = TODA
     ...ports.views,
     openScheme: async (next) => {
       const opened = await ports.views.openScheme(next);
-      if (opened) scheme = next;
+      if (opened) scheme = opened === "saved" ? { ...next, version: "saved" } : next;
       return opened;
     },
     openCase: async (caseId) => {

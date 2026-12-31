@@ -5,8 +5,10 @@ import { buildJobs, noHandOver } from "../../../test/build-hand-over";
 import { deferred, json } from "../../../test/fake-fetch";
 import { importWithNoRules } from "../../../test/no-rules";
 import { referenceBundle, zipOf } from "../../../test/reference-bundle";
+import { given, replyFor } from "../../../test/rule-match";
 import { SPEC, specAct } from "../../../test/spec-build";
 import { buildIds, type BuiltBundle } from "../../domain/build/built-bundle";
+import type { RulesInput } from "../../domain/build/rules/match-reply";
 import { BuildPanel, type BuildActivity } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
 import { REFERENCE_TEXT } from "./ReferenceStep";
@@ -74,6 +76,21 @@ it("asks before a new file drops the review, until a download or a whole import 
   await waitFor(() => expect(onActivity.mock.lastCall![0]).toEqual({ running: false }));
   drop();
   expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+it("names a wording that the person typed and did not use, before a new file drops it", async () => {
+  const quote = "Refer a property over 100 years old";
+  const named = given(quote, { anyOf: [], kind: "endorsement", endorsement: "Property over 100 years", reason: null, authorityLevel: null });
+  const { onActivity, drop } = await build({ answers: { rules: (body) => json(200, { reply: replyFor((body as unknown as RulesInput).units, { "Ask each property": [named] }), model: "synth-model", durationMs: 1, issues: [] }) } });
+  fireEvent.click(screen.getByRole("button", { name: RULES_TEXT.start }));
+  fireEvent.click(await screen.findByRole("button", { name: "Open the list: Endorsements" }));
+  fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${RULES_TEXT.typeWording}`) }));
+  fireEvent.change(screen.getByLabelText(RULES_TEXT.typed.fields.text), { target: { value: "The roof must be sound." } });
+  await waitFor(() => expect(onActivity.mock.lastCall![0].rules).toMatchObject({ drafts: 1 }));
+  drop();
+  expect(screen.getByRole("alertdialog").textContent).toContain("1 wording that you did not use. Replace");
+  answer(/^Stay here/);
+  expect(screen.getByLabelText<HTMLTextAreaElement>(RULES_TEXT.typed.fields.text).value).toBe("The roof must be sound.");
 });
 
 it("still asks about the review after a download with no rules", async () => {

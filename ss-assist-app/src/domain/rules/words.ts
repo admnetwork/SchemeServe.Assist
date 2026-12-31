@@ -6,7 +6,9 @@
 // A type stores empty rows for the parameters that it does not use, so the words skip an empty parameter.
 // A non-empty parameter that a template does not know gives null, because the words would leave out its meaning.
 import { parseFormula } from "../formula/parse";
+import { readDateLimit } from "./date-limit";
 import { formulaWords, isSingle, isTest } from "./formula-words";
+import { meaningParameters } from "./hidden-test-value";
 import type { Rule, RuleAction, RuleCondition, RuleOperator, RuleParameter } from "./types";
 
 // One part of the words.
@@ -138,13 +140,38 @@ export function comparisonWords(condition: RuleCondition, negated = false): Word
 
 const comparison = (condition: RuleCondition) => comparisonWords(condition);
 
+// The words of a test on an age or a period, or null for another test. An older date gives a longer period, so the words turn the operator
+// around. The words of an age have full years, so an operator that Assist does not write for an age gives null.
+function periodWords(subject: Words, condition: RuleCondition): Words | null {
+  const limit = readDateLimit(condition.testValue);
+  if (limit === null || !condition.operator.known) return null;
+  const { unit, count, at, isNextDay } = limit;
+  const { name } = condition.operator;
+  // "On the next day or later" is "after the day", and "before the next day" is "on the day or earlier".
+  const operator = isNextDay ? ({ Greater_Than_Or_EqualTo: "Greater_Than", Less_Than: "Less_Than_Or_Equal_To" } as const)[name as string] : name;
+  if (unit === "Years") {
+    if (operator !== "Greater_Than" && operator !== "Less_Than_Or_Equal_To") return null;
+    const [first, ...rest] = subject;
+    const age = first?.kind === "text" && first.text === ANSWER_TO ? [text("the age from "), ...rest] : [text("the age from "), ...subject];
+    return [...age, ...(operator === "Greater_Than" ? [text(" is under "), value(String(count))] : [text(" is "), value(String(count)), text(" or over")]), text(at === "today" ? " today" : " at the start of the policy")];
+  }
+  const [number, period] = unit === "Months" && count > 0 && count % 12 === 0 ? [count / 12, "year"] : [count, unit === "Months" ? "month" : "day"];
+  const [lead, tail] = { Less_Than: ["more than ", ""], Less_Than_Or_Equal_To: ["", " or more"], Greater_Than: ["less than ", ""], Greater_Than_Or_EqualTo: ["", " or less"] }[operator as string] ?? [];
+  if (lead === undefined) return null;
+  return [...subject, text(` is ${lead}`), value(`${number} ${period}${number === 1 ? "" : "s"}`), text(`${tail} before ${at === "today" ? "today" : "the start of the policy"}`)];
+}
+
 function withComparison(subject: Words | null, condition: RuleCondition): Words | null {
+  const period = subject === null ? null : periodWords(subject, condition);
+  if (period !== null) return period;
   const rest = comparison(condition);
   return subject === null || rest === null ? null : [...subject, ...rest];
 }
 
 // The subject of a condition: what the condition compares. Null when the parameters give no subject.
 type Subject = (p: ReadonlyMap<string, string>, names: QuestionTexts) => Words | null;
+
+const ANSWER_TO = "the answer to ";
 
 // "the answer to <column> in <question>". The column text is the text of "<question>_<column>".
 const columnNameSubject: Subject = (p, names) => {
@@ -153,7 +180,7 @@ const columnNameSubject: Subject = (p, names) => {
   if (!parent || !child) return null;
   const column = names.get(`${parent}_${child}`);
   const columnPart: WordPart = column ? { kind: "question", text: column } : { kind: "name", text: child };
-  return [text("the answer to "), columnPart, text(" in "), question(parent, names)];
+  return [text(ANSWER_TO), columnPart, text(" in "), question(parent, names)];
 };
 
 // "the answer in column index <n> of <question>". The index base is not known, so the words give the index only.
@@ -166,7 +193,7 @@ const columnIndexSubject: Subject = (p, names) => {
 
 const answerSubject: Subject = (p, names) => {
   const name = p.get("QuestionName");
-  return name ? [text("the answer to "), question(name, names)] : null;
+  return name ? [text(ANSWER_TO), question(name, names)] : null;
 };
 
 const rowCountSubject: Subject = (p, names) => {
@@ -220,7 +247,8 @@ const formula: Template<RuleCondition> = {
 // The supported condition types of the slice 3 spec.
 // The words start in lower case, so that the summary can join them. conditionWords adds the capital.
 const CONDITIONS: Readonly<Record<string, Template<RuleCondition>>> = {
-  // TestValueHidden is not in known: its purpose is not known, so a value gives no words (spec, Get Answer reading).
+  // TestValueHidden is not in known. With the text of the test value it is left out, and with another text it gives no words
+  // (reading GET_ANSWER).
   "Get Answer": compared(["QuestionName"], answerSubject),
   "Get Multipage Child (by name)": byColumnName,
   "Get Table Column (by name)": byColumnName,
@@ -248,7 +276,7 @@ export function conditionSubject(condition: RuleCondition, names: QuestionTexts)
   const type = condition.conditionTypeName;
   const entry = type !== null && Object.hasOwn(SUBJECTS, type) ? SUBJECTS[type] : undefined;
   if (!entry) return null;
-  const words = apply({ known: entry.known, words: (p) => entry.subject(p, names) }, condition.parameters, condition, names);
+  const words = apply({ known: entry.known, words: (p) => entry.subject(p, names) }, meaningParameters(condition), condition, names);
   return words === null ? null : capitalize(words);
 }
 
@@ -256,7 +284,7 @@ const ALWAYS_RUN = "Always Run";
 
 function lowerConditionWords(condition: RuleCondition, names: QuestionTexts): Words | null {
   if (condition.conditionTypeName === null) return null;
-  return apply(CONDITIONS[condition.conditionTypeName], condition.parameters, condition, names);
+  return apply(CONDITIONS[condition.conditionTypeName], meaningParameters(condition), condition, names);
 }
 
 export function conditionWords(condition: RuleCondition, names: QuestionTexts): Words | null {

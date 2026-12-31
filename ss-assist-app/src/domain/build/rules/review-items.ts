@@ -10,6 +10,7 @@ import type { DoubtfulNumber } from "./quote-numbers";
 import { pagesOfSection, type PicturePage } from "./review-signs";
 import type { ReviewChoices } from "./review-choice";
 import type { UntestedKind } from "./result";
+import { typedEndorsement, wordingKey, type TypedWording } from "./typed-wording";
 import type { SpecUnit } from "./units";
 
 // The items of the review before their states (slice 18 Task 8a): the compared results, the endorsement records, the faults, and the units
@@ -34,6 +35,7 @@ export type NotBuiltReason = "refused" | "no-record" | "fault" | "waiting" | "fa
 // - isUnnamed: true for a trigger whose text names no endorsement. When it is covered, Assist took the endorsement of the item because of the
 //   conditions, so the view must say so.
 // - lacksAction: the text does not say to refer or to decline. Then the kind of the rule can be the choice of the person.
+// - asksDate: a condition has an age or a period, and the text does not say up to which date it counts.
 // - lead: the sentence above the list of an item, because it can say what to do with the item.
 // - proposed: the number that Assist took from the text (match.ts). doubtful: the numbers of the model that the text does not have.
 // - reason, authorityLevel: those of the result of this source. authorityLevel is null when the specification gives none.
@@ -49,6 +51,7 @@ export type ReviewSource = {
   isUnnamed: boolean;
   lead: string | null;
   lacksAction: boolean;
+  asksDate: boolean;
   proposed: ProposedNumber | null;
   doubtful: DoubtfulNumber[];
   quote: { start: number; end: number } | null;
@@ -63,6 +66,7 @@ export type ReviewSource = {
 
 // - missing: the model gave no result that code can read, so the person must read the unit.
 // - parts: the keys of the sources of the whole item, for a part of a divided one.
+// - typed, wordingFor: the wording that the person gave for this endorsement, and the name that the specification has for it.
 // - near: the endorsements that a trigger with no endorsement can mean, the best first (compare.ts).
 export type Draft = {
   id: string;
@@ -74,6 +78,8 @@ export type Draft = {
   near: string[];
   rule?: ComparedItem;
   endorsement?: BuiltEndorsement;
+  typed?: TypedWording;
+  wordingFor?: string;
   refused?: RefusedEndorsement;
   wrong?: WrongResult;
 };
@@ -111,6 +117,7 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
     isUnnamed: false,
     lead: leads.get(unit.id) ?? null,
     lacksAction: false,
+    asksDate: false,
     proposed: null,
     doubtful: [],
     quote: null,
@@ -125,10 +132,10 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
   });
   const found = sourcesOf(units);
   // The compare gives a source the action that the person chose. The key keeps the result of the model.
-  const given = new Map(found.map(({ id, result }) => [id, { key: keyOf(id, result), lacksAction: result.kind === "refer" && result.untestedKinds.includes("doubt") }]));
+  const given = new Map(found.map(({ id, result }) => [id, { key: keyOf(id, result), lacksAction: result.kind === "refer" && result.untestedKinds.includes("doubt"), asksDate: result.rules.flat().some(({ measuredAt }) => measuredAt === "not-said") }]));
   const keyOfResult = ({ id }: ItemSource) => given.get(id)!.key;
   const resultSource = (source: ItemSource, more: Partial<ReviewSource> = {}) =>
-    sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { key: keyOfResult(source), quote: source.quote, reference: source.reference, untested: source.result.untested, untestedKinds: source.result.untestedKinds, reason: source.result.reason, authorityLevel: source.result.authorityLevel, isUnnamed: isUnnamed(source.result), lacksAction: given.get(source.id)!.lacksAction, proposed: source.proposed ?? null, doubtful: source.doubtful ?? [], ...more });
+    sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { key: keyOfResult(source), quote: source.quote, reference: source.reference, untested: source.result.untested, untestedKinds: source.result.untestedKinds, reason: source.result.reason, authorityLevel: source.result.authorityLevel, isUnnamed: isUnnamed(source.result), lacksAction: given.get(source.id)!.lacksAction, asksDate: given.get(source.id)!.asksDate, proposed: source.proposed ?? null, doubtful: source.doubtful ?? [], ...more });
   const draft = (id: string, kind: ItemKind, reason: NotBuiltReason | null, sources: ReviewSource[], more: Partial<Draft> = {}): Draft => ({ id, kind, reason, isMissing: false, sources, parts: [], near: [], ...more });
 
   // The results, with the choices of the person that change what is the same.
@@ -141,6 +148,10 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
     const action = choiceOf(source)?.action;
     return action === undefined || !given.get(source.id)!.lacksAction ? [] : [[source.id, action] as const];
   }));
+  const measuredAt = new Map(found.flatMap((source) => {
+    const at = choiceOf(source)?.measuredAt;
+    return at === undefined ? [] : [[source.id, at] as const];
+  }));
   // A rule that the person left out, or that lost a pair, covers no other rule.
   const lost = new Set([...choices.pairs.values()].flatMap((entry) => entry.lost));
   const idsWith = (test: (source: ItemSource) => boolean | undefined) => new Set(found.filter(test).map(({ id }) => id));
@@ -150,8 +161,8 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
   // A rule with a choice of its own stays an item, and also a new result in the place of one with a choice.
   const present = new Set(found.map(keyOfResult));
   const isNew = (source: ItemSource) => [...choices.items].some(([key, { unitId, beside }]) => unitId === source.unitId && !present.has(key) && !beside.includes(keyOfResult(source)));
-  const notCovered = idsWith((source) => isProposed(source) || Object.keys(choiceOf(source) ?? {}).some((name) => name !== "insurerId") || lost.has(keyOfResult(source)) || isNew(source));
-  const compared = compareUnits(units, { set, insurers, actions, notWide, notCovered });
+  const notCovered = idsWith((source) => isProposed(source) || Object.keys(choiceOf(source) ?? {}).some((name) => name !== "insurerId" && name !== "measuredAt") || lost.has(keyOfResult(source)) || isNew(source));
+  const compared = compareUnits(units, { set, insurers, actions, measuredAt, notWide, notCovered });
   // The parts of a divided item: each source that is alone, and the other ones together.
   const divided = new Map(compared.items.map((item): [string, ComparedItem[]] => {
     const alone = item.sources.length < 2 ? [] : item.sources.filter((source) => choiceOf(source)?.isAlone);
@@ -184,13 +195,38 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
     const source = sourceOf(row.unit, id, [row.identifier, row.title, row.text]);
     return { row, draft: draft(id, one.refused === undefined ? "endorsement" : "refused", one.refused === undefined ? null : "refused", [source], one) };
   });
+  // The wordings of the person, each at the first text that has the name of its endorsement. A record of the specification has its own text.
+  const isRecord = (name: string) => records.some(({ row, draft: { kind } }) => kind === "endorsement" && sameIdentifier(row.identifier, name));
+  const typed = new Map([...choices.wordings].filter(([name]) => !isRecord(name)));
+  const isPlaced = new Set<string>();
+  const nextId = 1 + Math.max(0, ...endorsements.built.map(({ record }) => Number(record.unit.sourceId)));
+  const typedDraft = (name: string, id: string, source: ReviewSource): Draft => {
+    const key = wordingKey(name);
+    const own = typed.get(key)!;
+    isPlaced.add(key);
+    return draft(id, "endorsement", null, [source], { endorsement: typedEndorsement(source.unit, own, nextId + [...typed.keys()].indexOf(key)), typed: own, wordingFor: name });
+  };
   for (const { item } of results.filter((one) => one.item.result.kind === "endorsement")) {
     const [source] = item.sources;
     const same = records.filter(({ row }) => sameIdentifier(row.identifier, item.result.endorsement ?? ""));
     // A refused row can have no identifier.
     const record = same.find(({ row }) => row.unit.id === source!.unitId) ?? same[0] ?? records.find(({ row }) => row.unit.id === source!.unitId && row.identifier === "");
-    if (record === undefined) drafts.push(draft(item.id, "no-record", "no-record", [resultSource(source!)], { rule: item }));
+    const name = item.result.endorsement ?? "";
+    // What the model could not test, such as "the text is missing", has its answer in the wording.
+    if (typed.has(wordingKey(name)) && !isPlaced.has(wordingKey(name))) drafts.push(typedDraft(name, item.id, resultSource(source!, { untested: null, untestedKinds: [] })));
+    else if (record === undefined) drafts.push(draft(item.id, "no-record", "no-record", [resultSource(source!)], { rule: item, wordingFor: name }));
     else record.draft.sources.push(resultSource(source!, { decides: source!.result.untested !== null }));
+  }
+  // No text gives this endorsement, so it goes to the first rule that adds it. When the person took back the choice of a rule that names none,
+  // the wording stays at such a rule, so that the words of the person are not lost.
+  const triggers = drafts.filter(({ rule }) => rule?.result.kind === "endorsement-trigger");
+  for (const key of typed.keys()) {
+    const nameIn = ({ rule }: Draft) => rule!.result.endorsement ?? choiceOf(rule!.sources[0]!)?.endorsement;
+    const home = isPlaced.has(key) ? undefined : (triggers.find((one) => wordingKey(nameIn(one) ?? "") === key) ?? triggers.find((one) => one.rule!.result.endorsement === null));
+    if (home === undefined) continue;
+    const [{ unit, unitId, quote }] = home.sources as [ReviewSource];
+    const id = `${unitId}:wording:${key}`;
+    drafts.push(typedDraft(nameIn(home) !== undefined && wordingKey(nameIn(home)!) === key ? nameIn(home)! : typed.get(key)!.identifier, id, sourceOf(unit, id, "wording", { quote })));
   }
   drafts.push(...records.map((record) => record.draft));
 

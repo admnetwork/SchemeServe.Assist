@@ -13,6 +13,7 @@ import "./rules/rules-view.css";
 import "./rules/rule-test.css";
 import "./notes/notes.css";
 import "./case/case.css";
+import "./find/find.css";
 import "./ingest/ingest.css";
 import "./bundle/export.css";
 import "./bundle/import.css";

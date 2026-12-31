@@ -268,7 +268,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
 
   const isCurrent = useCallback((own: number) => mounted.current && own === token.current && session.current() === session.identity, [session]);
 
-  const { loaded, reviewSource, outdated, issuesOfRequest, draft, defaults, conventions, body, questions, answerLists, key, rows, decisions, labels, facts, reviewRows, review, marks, messageAt, openCount, waitingCount, back, madeUp, quote } = useSubmissionReview({ state, publishes, draftState, checked, named, lists, conventionRead, registry, setRegistry, notNeeded, declined, leftOut, selected, rightAnswers });
+  const { loaded, reviewSource, outdated, issuesOfRequest, draft, defaults, conventions, body, questions, answerLists, key, rows, decisions, labels, facts, reviewRows, review, marks, messageAt, openCount, waitingCount, back, madeUp, quote, tableCauses } = useSubmissionReview({ state, publishes, draftState, checked, named, lists, conventionRead, registry, setRegistry, notNeeded, declined, leftOut, selected, rightAnswers });
   // True when the last answer came from a text or number box that the person types in. Then the check waits longer.
   // A date uses the short wait.
   const typed = useRef(false);
@@ -966,6 +966,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     removedAnswers,
     answer,
     questions,
+    tableCauses,
     labels,
     readQuestionLookup,
     changeAnswers,

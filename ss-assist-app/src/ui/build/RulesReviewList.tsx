@@ -160,8 +160,8 @@ export function SectionNotes({ review: { notes: all, units, items }, labels, ins
             {RULES_TEXT.byHand(byHand.length)}
           </p>
           <ul className="build-limits" aria-labelledby={byHandId}>
-            {byHand.map((one) => (
-              <li key={one.identifier}>{byHandLine(one, insurerName)}</li>
+            {byHand.map((one, index) => (
+              <li key={`${one.identifier} ${index}`}>{byHandLine(one, insurerName)}</li>
             ))}
           </ul>
         </>

@@ -1,3 +1,4 @@
+import { readDateLimit } from "../../rules/date-limit";
 import type { RuleOperator } from "../../rules/types";
 import { ruleSummary, type QuestionTexts, type Words } from "../../rules/words";
 import type { QuestionSet } from "../../question-set/types";
@@ -91,7 +92,7 @@ const FORMULA = new RegExp(`[*^+=<>]|\\d\\s*[-/]\\s*\\d|\\d[ -]${MONTH}\\b|\\b${
 // The options of a result that SchemeServe can read as a formula or a date, because it works out a test value before it compares it
 // (docs/rule-engine.md). No source has the grammar, so the person looks at such a rule in the first build.
 export function formulaOptions({ rules }: CheckedResult): string[] {
-  return [...new Set(rules.flat().map(({ testValue }) => testValue))].filter((value) => !NUMBER.test(value) && FORMULA.test(value));
+  return [...new Set(rules.flat().map(({ testValue }) => testValue))].filter((value) => !NUMBER.test(value) && readDateLimit(value) === null && FORMULA.test(value));
 }
 
 export type PicturePage = { page: number; start: number; end: number };

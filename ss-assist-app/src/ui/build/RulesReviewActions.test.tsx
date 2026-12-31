@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, configure, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { decline, listSpec, refer, type Replies } from "../../../test/rules-review";
+import { test } from "../../../test/rule-result";
+import { adds, decline, listSpec, refer, type Replies } from "../../../test/rules-review";
 import { open, press, pressIn, row, status, suggestionFor, without } from "../../../test/rules-review-view";
 import type { UntestedKind } from "../../domain/build/rules/result";
 import { RULES_TEXT } from "./rules-review-text";
@@ -140,4 +141,116 @@ it("shows the sentence above the list in the group with no action, and in the gr
   // The two rules with no action are also in the group about the authority level.
   expect(all).toHaveLength(6);
   for (const line of all) expect(line).toContain("Above the list: “The scheme is not intended for:”");
+});
+
+const VET_CLAUSE = "Add the Visiting vet clause when there is no alarm";
+const NO_WORDING: [string, Replies] = [listSpec(VET_CLAUSE), { [`- ${VET_CLAUSE}`]: [adds(VET_CLAUSE, "Visiting vet clause")] }];
+const CLAUSE = /^Adds endorsement (Visiting vet clause|VET-1) when/;
+const type = (label: RegExp, value: string) => fireEvent.change(row(CLAUSE).getByLabelText(label), { target: { value } });
+
+it("lets the person paste the wording of an endorsement at its rule, and the rule is then ready", async () => {
+  await open(...NO_WORDING);
+  expect(row(CLAUSE).getByText(RULES_TEXT.noWording)).toBeTruthy();
+  pressIn(CLAUSE, RULES_TEXT.typeWording);
+  // Assist writes no wording. The name of the text is a start for the identifier and the title.
+  expect(row(CLAUSE).getByLabelText<HTMLTextAreaElement>(/^Wording/).value).toBe("");
+  expect(row(CLAUSE).getByLabelText<HTMLInputElement>(/^Title/).value).toBe("Visiting vet clause");
+  pressIn(CLAUSE, RULES_TEXT.saveWording);
+  expect(row(CLAUSE).getByRole("alert").textContent).toMatch(/no wording/i);
+  expect(document.activeElement).toBe(row(CLAUSE).getByLabelText(/^Wording/));
+  type(/^Identifier/, "VET-1");
+  type(/^Wording/, "The vet must visit each month.");
+  pressIn(CLAUSE, RULES_TEXT.saveWording);
+  expect(status()).toContain("No decision is open");
+  expect(row(CLAUSE).queryByText(RULES_TEXT.noWording)).toBeNull();
+});
+
+it("puts an endorsement with no wording in the list to add by hand, with the answers that need it", async () => {
+  await open(...NO_WORDING);
+  pressIn(CLAUSE, RULES_TEXT.leaveOut);
+  const line = screen.getAllByRole("listitem").map(({ textContent }) => textContent).find((text) => text?.startsWith("Endorsement Visiting vet clause"));
+  expect(line).toContain("The import does not create it, because it has no wording.");
+  expect(line).toContain("when the answer to “The AlarmYN” is No");
+});
+
+const NOISE = "Add the Night noise clause when there is no fence";
+const VET_TOO = "Add the visiting vet clause when there is no licence";
+const adding = (...quotes: string[]): [string, Replies] => {
+  const all: Replies = { [`- ${VET_CLAUSE}`]: [adds(VET_CLAUSE, "Visiting vet clause")], [`- ${NOISE}`]: [adds(NOISE, "Night noise clause", { anyOf: [[test("FenceYN", "is", "No")]] })], [`- ${VET_TOO}`]: [adds(VET_TOO, "visiting vet clause", { anyOf: [[test("LicenceYN", "is", "No")]] })] };
+  return [listSpec(...quotes), Object.fromEntries(quotes.map((quote) => [`- ${quote}`, all[`- ${quote}`]!]))];
+};
+const NO_WORDINGS = /^2 rules add endorsements that have no wording/;
+const VET_RULE = /^Adds endorsement (Visiting vet clause|VET-1) when.*Alarm/;
+const VET_TOO_RULE = /^Adds endorsement (visiting vet clause|VET-1) when.*Licence/i;
+const NOISE_RULE = /^Adds endorsement Night noise clause when/;
+const typeIn = (name: RegExp, value: string) => {
+  pressIn(name, RULES_TEXT.typeWording);
+  fireEvent.change(row(name).getByLabelText(/^Wording/), { target: { value } });
+};
+const textIn = (name: RegExp) => row(name).getByLabelText<HTMLTextAreaElement>(/^Wording/).value;
+
+it("keeps a wording that the person did not use, when the person closes the group, searches, or filters", async () => {
+  const { activity } = await open(...adding(VET_CLAUSE, NOISE));
+  expect(activity.mock.lastCall![0]).not.toHaveProperty("drafts");
+  pressOf(NO_WORDINGS, /^Decide each rule/);
+  typeIn(VET_RULE, "The vet must visit.");
+  expect(activity.mock.lastCall![0]).toMatchObject({ drafts: 1 });
+  pressOf(NO_WORDINGS, /^Close the single rules/);
+  expect(screen.queryByRole("group", { name: VET_RULE })).toBeNull();
+  expect(activity.mock.lastCall![0]).toMatchObject({ drafts: 1 });
+  pressOf(NO_WORDINGS, /^Decide each rule/);
+  expect(row(VET_RULE).getByText(RULES_TEXT.typed.notUsed)).toBeTruthy();
+  expect(textIn(VET_RULE)).toBe("The vet must visit.");
+  const search = screen.getByRole("searchbox", { name: RULES_TEXT.searchLabel });
+  fireEvent.change(search, { target: { value: "no such words" } });
+  fireEvent.change(search, { target: { value: "" } });
+  expect(textIn(VET_RULE)).toBe("The vet must visit.");
+});
+
+it("keeps the wording of one endorsement when the person uses that of another one", async () => {
+  const { activity } = await open(...adding(VET_CLAUSE, NOISE));
+  pressOf(NO_WORDINGS, /^Decide each rule/);
+  typeIn(VET_RULE, "The vet must visit.");
+  typeIn(NOISE_RULE, "No noise at night.");
+  expect(activity.mock.lastCall![0]).toMatchObject({ drafts: 2 });
+  pressIn(NOISE_RULE, RULES_TEXT.saveWording);
+  expect(activity.mock.lastCall![0]).toMatchObject({ drafts: 1 });
+  expect(textIn(VET_RULE)).toBe("The vet must visit.");
+});
+
+it("shows one wording at each rule of the same endorsement, so that no rule has other words", async () => {
+  const { activity } = await open(...adding(VET_CLAUSE, VET_TOO));
+  pressOf(NO_WORDINGS, /^Decide each rule/);
+  typeIn(VET_RULE, "The vet must visit.");
+  expect(textIn(VET_TOO_RULE)).toBe("The vet must visit.");
+  expect(activity.mock.lastCall![0]).toMatchObject({ drafts: 1 });
+  pressIn(VET_TOO_RULE, RULES_TEXT.typeWording);
+  pressIn(VET_TOO_RULE, RULES_TEXT.saveWording);
+  expect(status()).toContain("No decision is open");
+  expect(activity.mock.lastCall![0]).not.toHaveProperty("drafts");
+});
+
+it("does not count a form that has only the first words of Assist", async () => {
+  const { activity } = await open(...NO_WORDING);
+  pressIn(CLAUSE, RULES_TEXT.typeWording);
+  type(/^Wording/, "The vet");
+  type(/^Wording/, "");
+  expect(activity.mock.lastCall![0]).not.toHaveProperty("drafts");
+});
+
+it("asks before it removes a wording", async () => {
+  await open(...NO_WORDING);
+  pressIn(CLAUSE, RULES_TEXT.typeWording);
+  type(/^Wording/, "The vet must visit each month.");
+  pressIn(CLAUSE, RULES_TEXT.saveWording);
+  for (const list of screen.queryAllByRole("button", { name: /^Open the list/ })) fireEvent.click(list);
+  const remove = () => fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${RULES_TEXT.removeWording}`) }));
+  remove();
+  expect(screen.getByRole("alertdialog").textContent).toContain("You have a wording that you gave. Remove it?");
+  fireEvent.click(screen.getByRole("button", { name: "Stay here" }));
+  expect(status()).toContain("No decision is open");
+  remove();
+  fireEvent.click(screen.getByRole("button", { name: "Yes, remove it" }));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+  expect(status()).toContain("1 decision is open");
 });

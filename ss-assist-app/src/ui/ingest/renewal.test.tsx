@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { listCases } from "../../../test/find";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
@@ -318,15 +319,16 @@ function proposalPanel() {
 async function openScheme() {
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
 }
 
 async function openCase() {
-  fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  listCases();
   fireEvent.click(screen.getByRole("button", { name: "Case id" }));
-  fireEvent.change(screen.getByLabelText("Case id"), { target: { value: String(CASE_ID) } });
+  fireEvent.change(proposalPanel().getByLabelText("Case id"), { target: { value: String(CASE_ID) } });
   fireEvent.click(screen.getByRole("button", { name: "Open case" }));
   await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
 }
@@ -513,7 +515,7 @@ describe("Confirm", () => {
     fireEvent.click(confirmButton()!);
     await resultShows("Done");
     const result = within(proposalPanel().getByRole("group", { name: "Renewal result" }));
-    expect(result.getByText(`Case ${CASE_ID}, record ${NEW_RECORD_ID}, at Quotation.`)).toBeTruthy();
+    expect(result.getByText(`The new record of case ${CASE_ID} is ${NEW_RECORD_ID}.`)).toBeTruthy();
     expect(result.getByText("Read-back: the record holds the 2 answers of the change with the same values.")).toBeTruthy();
     const reads = api.calls.filter((call) => call.url === `${DEV}/cases/caserecords/${NEW_RECORD_ID}/answers`);
     expect(reads).toHaveLength(1);
@@ -536,7 +538,7 @@ describe("Confirm", () => {
     fireEvent.click(confirmButton()!);
     await resultShows("Failed");
     expect(proposalPanel().getByText("SchemeServe refused the renewal. The reply status was 400. It did not change the case.")).toBeTruthy();
-    expect(proposalPanel().getByText("SchemeServe said: Case record must be on cover.")).toBeTruthy();
+    expect(within(proposalPanel().getByRole("list", { name: "Errors from the platform" })).getByText("Case record must be on cover.")).toBeTruthy();
     expect(renewalCalls(api)).toHaveLength(1);
     expect(api.calls.some((call) => call.url === `${DEV}/documents/`)).toBe(false);
   });

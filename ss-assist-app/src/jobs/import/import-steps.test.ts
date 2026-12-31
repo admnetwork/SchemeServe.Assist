@@ -6,7 +6,9 @@ import { withParts } from "../../domain/build/built-parts";
 import { rulesParts } from "../../domain/build/rules/hand-over-rules";
 import { matchedUnits } from "../../domain/build/rules/match";
 import { buildReview } from "../../domain/build/rules/review";
-import { NO_CHOICES } from "../../domain/build/rules/review-choice";
+import { decide, NO_CHOICES } from "../../domain/build/rules/review-choice";
+import { decideGroup, decisionGroups } from "../../domain/build/rules/decision-groups";
+import { age, datedSet } from "../../../test/rule-dates";
 import { specSections } from "../../domain/build/spec-sections";
 import { describe, expect, it } from "vitest";
 import { fakeCore, guid, type Row } from "../../../test/fake-core";
@@ -2145,6 +2147,35 @@ describe("importRuns: a built bundle", () => {
     expect(rules).toMatchObject([{ ...common, ...remove }, { ...common, ...remove }, common, common, { ...common, ...add }]);
     expect(rules.map((rule) => (rule as { priority: number }).priority)).toEqual([1, 2, 3, 4, 5]);
     expect(JSON.stringify(core.posts)).not.toContain("b-rules-1");
+  });
+
+  // Slice 18: a rule on an age, and an endorsement whose wording the person typed.
+  it("sends the date test of an age, and the typed wording with its rule, after one answer about the date", async () => {
+    const quotes = ["Decline a keeper under 18", "Refer a keeper under 21"] as const;
+    const spec = listSpec(...quotes, "Add the Vet clause for a thatch roof");
+    const [sections, set] = [specSections(spec), withoutInsurer(datedSet())];
+    const replies = { "- D": [decline(quotes[0], "VetYN", { anyOf: [[age("less-than", 18, "not-said")]] })], "- R": [refer(quotes[1], "VetYN", { anyOf: [[age("less-than", 21, "not-said")]] })], "- A": [adds("Add the Vet clause for a thatch roof", "Vet clause", { anyOf: [[given("Kennels_Roof", "is", "Thatch")]] })] };
+    const units = matchedUnits(runMatch(sections, replies, set), set);
+    const reviewOf = (choices = NO_CHOICES) => buildReview({ units, set, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (html) => html }, choices);
+    const toMake = (choices = NO_CHOICES) => decisionGroups(reviewOf(choices), () => []).toMake;
+    const buildOf = (choices = NO_CHOICES) => withParts({ set, lookups: [] }, rulesParts({ ...reviewOf(choices), toMake: toMake(choices) }));
+    expect(toMake()).toBe(2);
+    expect(buildOf().added.reasons).toHaveLength(1);
+    const rule = reviewOf().items.find(({ can }) => can.wording)!;
+    const typed = decide(NO_CHOICES, reviewOf(), { do: "wording", id: rule.id, wording: { identifier: "VET-1", title: "Vet clause", text: "The vet must visit each month." } });
+    expect(toMake(typed)).toBe(1);
+    const dates = decisionGroups(reviewOf(typed), () => []).groups.find(({ kind }) => kind === "measured-at")!;
+    const all = decideGroup(typed, reviewOf(typed), dates, "at-start-all");
+    expect(buildOf(all).added.reasons).toEqual([]);
+    const bundle = await builtBundleOf(builtContent({ build: buildOf(all), file: "kennel.txt", fileKind: "specification", schemeName: "Kennels" }), { bundleId: "b-rules-2", builtAt: "2026-12-31T10:00:00.000Z" });
+    const manifest = { ...bundle.manifest, scheme: { ...bundle.manifest.scheme, primaryCategory: { sourceId: 4, name: "Synth Category" } } };
+    const core = fakeCore();
+    const { result } = await run(core, setup({ leftOutUnits: [], publish: true }, bundleRecords(bundle.files, bundle.manifest), manifest), emptyImportMap("b-rules-2", "dev"));
+    expect(result.steps.map(({ state }) => state)).toEqual(result.steps.map(() => "done"));
+    const rules = core.posts.filter(({ path }) => path === "/rules/").map(({ body }) => JSON.stringify(body));
+    for (const years of [18, 21]) expect(rules.filter((one) => one.includes(JSON.stringify(`[Policy.InceptionDate].AddYears(-${years}).AddDays(1).ToString("yyyy-MM-dd")`)))).toHaveLength(1);
+    expect(rules.at(-1)).toContain('"VET-1"');
+    expect(JSON.stringify(core.posts.filter(({ path }) => path.includes("endorsement")))).toContain("The vet must visit each month.");
   });
 
   // Slice 11 Task 15: the hand-over step shows the settings of the reference scheme before the import.

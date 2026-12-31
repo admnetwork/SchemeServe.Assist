@@ -1,13 +1,13 @@
-import { hasWords, wordsOf } from "./source-words";
+import { COUNTS } from "./price-words";
+
 
 // The words of a price that no rating item uses (slice 12 Part B Task 24). Both price calculations use the same reading, so they agree on a
 // price that leaves out "or £30, whichever is greater". So code compares the text with what the item uses.
 //
-// A number that is left over is always enough for a question. The words below only add the limits that have no number. They are the short
-// words of the language for "not", "more than", "if", "also", and "each". This file has no word of a specification.
+// This file finds the parts of a text that change a price in a known way: a number, a multiplier, a period, and "for each". Each other word
+// that is left is also for the person (price-words.ts). This file has no word of a specification.
 
 const SIZES: Record<string, number> = { thousand: 1e3, k: 1e3, million: 1e6, m: 1e6, mn: 1e6, billion: 1e9, bn: 1e9 };
-const COUNTS = ["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 
 type NumberWord = { text: string; value: number; start: number };
 
@@ -32,24 +32,33 @@ const LIMITS = {
   condition: /\b(?:if|when|unless|where|until|provided)\b/gi,
   extra: /\b(?:plus|on top|also|extra|additional|further)\b/gi,
 } as const;
-export type LimitKind = keyof typeof LIMITS;
 
-// The limiting words of a text. isKnown: the item uses the word, such as "over" for a band that starts at a number.
-export function limitWords(text: string, isKnown: (kind: LimitKind, word: string, after: string) => boolean = () => false): string[] {
-  return (Object.keys(LIMITS) as LimitKind[])
-    .flatMap((kind) => [...text.matchAll(LIMITS[kind])].flatMap((match) => (isKnown(kind, match[0].toLowerCase(), text.slice(match.index + match[0].length)) ? [] : [{ word: match[0], at: match.index }])))
-    .sort((a, b) => a.at - b.at)
-    .map(({ word }) => word);
-}
+// The limiting words of a text with no price of its own, such as the sentence after a price.
+export const limitWords = (text: string): string[] => Object.values(LIMITS).flatMap((pattern) => text.match(pattern) ?? []);
+
+// A limit or a tax changes a price most often, so its text comes first in the list.
+const TAXES = /\b(?:ipt|vat|tax(?:es|ed|able|ation)?)\b/i;
+export const limitOf = (words: readonly string[]): { isLimit?: true } => (words.some((word) => limitWords(word).length > 0 || TAXES.test(word) || /^up$/i.test(word)) ? { isLimit: true } : {});
+
+// "doubled for jets" and "paid monthly" change the price, and they have no number.
+const TIMES = /\b(?:doubl(?:e|es|ed|ing)|twice|thrice|tripl(?:e|es|ed|ing)|trebl(?:e|es|ed|ing)|half|halved?|times|multipl(?:y|ied|ies))\b/gi;
+const PERIOD = /\b(?:month|week|quarter|hour|fortnight|day)(?:s|ly)?\b|\bdaily\b/gi;
+export const timesWords = (text: string): string[] => text.match(TIMES) ?? [];
+export const periodWords = (text: string): string[] => text.match(PERIOD) ?? [];
 
 // "£48 for each vehicle", "£48 a vehicle", and "£48 times the number of vehicles" are not one amount for the policy. A limit for each claim
 // says nothing about the price.
-const WHOLE = String.raw`(?!(?:policy|policies|year|years|annum|case|quote|client|insured|other|claim|occurrence|event|incident|loss|total|maximum|minimum)\b)`;
+const WHOLE = String.raw`(?!(?:policy|policies|year|years|annum|case|quote|client|other|claim|occurrence|event|incident|loss|total|maximum|minimum)\b)`;
 const THING = String.raw`${WHOLE}(£[\d,]+|[a-z][a-z-]*)`;
-const EACH = [String.raw`\b(?:per|for (?:each|every)|each|every)\s+${THING}`, String.raw`[\d%]\s+an?\s+${THING}`, String.raw`(?:\b(?:times|multiplied by|number of)|[×x*])\s+(?:the\s+)?(?:number\s+of\s+)?${THING}`].map((one) => new RegExp(one, "i"));
+// A premium "for each claim" is not a limit, so here a claim counts.
+const PART = String.raw`(?!(?:policy|policies|year|years|annum|case|quote|client|cover|premium)\b)(£[\d,]+|[a-z][a-z-]*)`;
+const EACH_TEXT = String.raw`\b(?:per|for (?:each|every)|each|every)\s+${THING}`;
+const EACH = [EACH_TEXT, String.raw`[\d%]\s+an?\s+${THING}`, String.raw`(?:\b(?:times|multiplied by|number of)|[×x*])\s+(?:the\s+)?(?:number\s+of\s+)?${THING}`].map((one) => new RegExp(one, "i"));
+// "for each claim" with its thing, in the full text. "each £1,000" is the unit of a rate.
+export const eachParts = (text: string): { words: string; thing: string }[] =>
+  [new RegExp(String.raw`\b(?:per|for (?:each|every)|each|every)\s+${PART}`, "gi"), new RegExp(String.raw`(?<=[\d%]\s+)an?\s+${PART}`, "gi")].flatMap((one) => [...text.matchAll(one)].flatMap(([words, thing]) => (/^£|^(?:gbp|cent|mille|thousand|hundred|new)$/i.test(thing!) ? [] : [{ words, thing: thing! }])));
+// "£70 for one insured" says nothing about the price for two of them.
+const ONE = /\b(?:one|additional)\s+(?!(?:policy|policies|year|years|annum|case|quote|client|cover|covers|premium|premiums|charge|cost|price|fee|amount|time|payment|or|of|for|and|to|is|in|on|at|with)\b)([a-z][a-z-]*)/gi;
+// In a row, "One claim" can be the answer that chooses the row, so there only "for one claim" counts.
+export const oneParts = (text: string, isRow: boolean): { words: string; thing: string }[] => [...text.matchAll(ONE)].filter(({ index }) => !isRow || /\bfor\s+(?:an?\s+)?$/i.test(text.slice(0, index))).map(([words, thing]) => ({ words, thing: thing! }));
 export const eachThing = (text: string): string | undefined => EACH.flatMap((one) => one.exec(text)?.[1] ?? [])[0];
-
-// The first form of a word, so that "vehicles" is the word "vehicle".
-const stem = (word: string) => word.replace(/ies$/, "y").replace(/(?<=[^s])s$/, "");
-export const stemsOf = (text: string): string[] => wordsOf(text).map(stem);
-export const namesIt = (text: string, name: string): boolean => hasWords(stemsOf(text), stemsOf(name));

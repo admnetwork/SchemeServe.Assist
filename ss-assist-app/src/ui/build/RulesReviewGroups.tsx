@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import type { DecisionGroup, GroupAnswer, GroupChoice, GroupMember } from "../../domain/build/rules/decision-groups";
 import { wordsText } from "../../domain/rules/words";
 import { AssistSays } from "../SchemeEditParts";
-import { coveredText, allRowsText, isJoined, placeOf, quotedOf, titleOf, untestedOf, type Row } from "./rules-review-list";
+import { coveredText, allRowsText, isJoined, noDateTexts, placeOf, quotedOf, titleOf, untestedOf, type Row } from "./rules-review-list";
 import { answerOf, changedBy, isLostDecline, openedAgain, showsRules, type GroupsSeen } from "./rules-review-groups";
 import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
@@ -190,6 +190,11 @@ function Line({ members, rows, isNew, elsewhere }: { members: readonly GroupMemb
             {row.rule?.result.rules.length === 0 && ` ${textAction(row)}`}
             {!isOpen && ` ${RULES_TEXT.states[row.state]}.`}
             {row.rowsOf.length > 0 && <p className="compare__note">{RULES_TEXT.eachRow(row.rowsOf.map(({ text }) => text))}</p>}
+            {noDateTexts(row).map((text) => (
+              <p key={text} className="compare__note">
+                {text}
+              </p>
+            ))}
             {allRowsText(row) !== null && <p className="rule-question">{allRowsText(row)}</p>}
             {row.sources
               .filter(({ isCovered }, at) => !isCovered && !(hasNext && at === 0))

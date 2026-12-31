@@ -131,6 +131,8 @@ export type AdjustmentQuote = {
   // The InceptionDate and the ExpiryDate of the latest record, or null. Absent when not read.
   recordInception?: string | null;
   recordExpiry?: string | null;
+  // The count of the answers of the latest record that the adjustment does not change (Q8 of slice 19).
+  stay?: number;
   // The local today as yyyy-MM-dd, and whether the expiry-order issue of the quote request is open.
   today?: string;
   expiryOrderOpen?: boolean;

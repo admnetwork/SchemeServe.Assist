@@ -1,9 +1,11 @@
 import type { RatingEdits, RatingRow } from "../../jobs/build/useRatingEdits";
 import { EXAMPLE_IPT_RATE } from "../../domain/build/ratings/review";
-import { agreeText, editPlaceText, editValue, RATING_TEXT, whenText } from "./rating-editor-words";
+import { agreeText, editPlaceText, editValue, markedParts, RATING_TEXT, usesText, whenText } from "./rating-editor-words";
 
 // "Go to the problem" of a build finds each thing here that blocks the import.
 export const BLOCKS = { "data-rating-problem": "", tabIndex: -1 };
+
+const Marked = ({ text, words }: { text: string; words: readonly string[] }) => markedParts(text, words).map((part, index) => (part.isMarked ? <mark key={index}>{part.text}</mark> : part.text));
 
 // What only the person can decide. It comes before the prices and the tables: a change that a new read crosses, a missing IPT rate, a cell
 // with no value, and a question of the checks.
@@ -97,12 +99,37 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
             </li>
           );
         })}
-        {review.open.map(({ kind, item, label, reason, cell, does, blocks }) => {
+        {review.open.map(({ kind, item, label, reason, cell, does, blocks, texts }) => {
           return (
             <li key={`${kind} ${item} ${label} ${reason}`} {...(kind === "cell" || blocks ? BLOCKS : {})}>
               <span>
-                <strong>{nameOf(item, label)}</strong>: {job.say(reason)} {kind === "ipt" && RATING_TEXT.examplesIpt}
+                <strong>{nameOf(item, label)}</strong>: {texts === undefined ? job.say(reason) : RATING_TEXT.leftTexts} {kind === "ipt" && RATING_TEXT.examplesIpt}
               </span>
+              {texts !== undefined && (
+                <ul className="rating-decisions__texts" aria-label={label}>
+                  {texts.map((one) => (
+                    <li key={`${one.item} ${one.text}`}>
+                      <span>
+                        <strong>{one.label}</strong>: {one.notes === undefined ? <>"<Marked text={one.text} words={one.words} />"</> : "the notes of the table"}{one.section === "" ? "" : ` (${one.section})`}{one.notes === undefined && `. ${usesText(itemOf(one.item), one.cells)}`}{one.note !== undefined && ` ${one.note}`}
+                      </span>{" "}
+                      <button type="button" className="small-button" onClick={() => goTo({ item: one.item, cell: 0 })}>
+                        Go to {one.label}
+                      </button>
+                      {one.notes !== undefined && (
+                        <ul className="rating-decisions__notes" aria-label={`Notes of ${one.label}`}>
+                          {one.notes.map(({ row, note, cells }) => (
+                            <li key={`${row} ${note}`}>
+                              <span>
+                                {row}: <Marked text={note} words={one.words} />. {usesText(itemOf(one.item), cells)}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
               {kind === "ipt" && cell !== undefined && (
                 <button type="button" className="primary-button primary-button--small" onClick={() => void job.typeResult(item, cell, EXAMPLE_IPT_RATE)}>
                   {RATING_TEXT.useIpt}

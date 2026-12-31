@@ -1,8 +1,6 @@
-import { useRef, useState } from "react";
-import type { FetchLike } from "../client/auth";
+import type { RefObject } from "react";
 import type { QuestionSetVersion } from "../client/schemes";
-import type { Session } from "../client/session";
-import { FindScheme, type SchemeChoice } from "./FindScheme";
+import type { SchemeChoice } from "../jobs/find/scheme-choice";
 import { JobIcon } from "./icons";
 import { SchemeChip } from "./SchemeChip";
 
@@ -12,11 +10,12 @@ const USAGE_BUSY = "Assist is busy. Usage is off until the run ends.";
 const PERSONAL_BUSY = "Assist is busy. Sanitise data is off until the run ends.";
 const FIND_BUSY = "Assist is busy. Open or find is off until the run ends.";
 
+// The id of the search that "Open or find" opens.
+export const FIND_ID = "find-scheme";
+
 export type SubjectBarProps = {
   // The kind of the open view. The bar marks its button.
   current?: string;
-  session: Session;
-  fetch: FetchLike;
   // The open scheme and its version, if any.
   subject?: SchemeChoice;
   // True when the last open of the subject failed.
@@ -28,7 +27,6 @@ export type SubjectBarProps = {
   onShowCase?: () => void;
   // True while a loop or a Confirm runs. A click on the case chip then does nothing.
   showCaseOff?: boolean;
-  onOpen?: (choice: SchemeChoice) => void;
   onVersion?: (version: QuestionSetVersion) => void;
   // The reason that a change of version is off, or undefined.
   versionsOff?: string;
@@ -70,158 +68,131 @@ export type SubjectBarProps = {
   personalOff?: boolean;
   // True while a run is in progress. Usage is then off, and its title gives the reason.
   usageOff?: boolean;
-  onSessionEnded?: () => void;
-  // Give both to control the find panel from outside, such as from a starting point.
-  // Without them, the bar keeps the open state itself.
-  finding?: boolean;
-  onFinding?: (open: boolean) => void;
+  // True while the search is open over the page (find/FindDialog.tsx).
+  finding: boolean;
+  onFinding: (open: boolean) => void;
+  // The focus goes to this button after a close of the search.
+  findButton: RefObject<HTMLButtonElement>;
 };
 
 export function SubjectBar(props: SubjectBarProps) {
-  const { session, fetch, current, subject, subjectFailed, openCase, onShowCase, showCaseOff = false, onOpen, onVersion, versionsOff, onCompare, compareOff = false, onSubmission, onExport, onSynthetic, onSpecification, onTables, onLoadEndorsements, loadEndorsementsOff = false, onImport, importOff = false, onStart, startOff = false, findOff = false, onUsage, usageOff = false, onPersonal, personalOff = false, onSessionEnded } =
+  const { current, subject, subjectFailed, openCase, onShowCase, showCaseOff = false, onVersion, versionsOff, onCompare, compareOff = false, onSubmission, onExport, onSynthetic, onSpecification, onTables, onLoadEndorsements, loadEndorsementsOff = false, onImport, importOff = false, onStart, startOff = false, findOff = false, onUsage, usageOff = false, onPersonal, personalOff = false, finding, onFinding, findButton } =
     props;
-  const [ownFinding, setOwnFinding] = useState(false);
-  const controlled = props.finding !== undefined && props.onFinding !== undefined;
-  const finding = controlled ? props.finding === true : ownFinding;
-  const setFinding = (open: boolean) => (controlled ? props.onFinding?.(open) : setOwnFinding(open));
-  const button = useRef<HTMLButtonElement>(null);
-
-  // The focus goes back to "Open or find", so a keyboard user does not lose the place.
-  function close() {
-    setFinding(false);
-    button.current?.focus();
-  }
-
   return (
-    <>
-      <div className="subject-bar">
-        <span className="subject-bar__label">Subject</span>
-        {onStart && (
-          <button
-            type="button"
-            className="small-button"
-            disabled={startOff}
-            aria-disabled={startOff}
-            title={startOff ? START_BUSY : undefined}
-            onClick={onStart}
-          >
-            <JobIcon name="start" />
-            Start
-          </button>
-        )}
-        {subject ? (
-          <SchemeChip subject={subject} failed={subjectFailed} versionsOff={versionsOff} onVersion={(version) => onVersion?.(version)} />
-        ) : (
-          <span className="subject-bar__empty">No subject yet</span>
-        )}
-        {subject && onCompare && (
-          <button type="button" className="small-button" aria-current={current === "compare" ? "true" : undefined} disabled={compareOff} aria-disabled={compareOff} onClick={onCompare}>
-            <JobIcon name="compare" />
-            Compare versions
-          </button>
-        )}
-        {subject && onSubmission && (
-          <button type="button" className="small-button" aria-current={current === "ingest" ? "true" : undefined} disabled={compareOff} aria-disabled={compareOff} onClick={onSubmission}>
-            <JobIcon name="page" />
-            Add a submission
-          </button>
-        )}
-        {subject && onExport && (
-          <button type="button" className="small-button" aria-current={current === "export" ? "true" : undefined} disabled={compareOff} aria-disabled={compareOff} onClick={onExport}>
-            <JobIcon name="up" />
-            Export
-          </button>
-        )}
-        {subject && onSynthetic && (
-          <button type="button" className="small-button" aria-current={current === "synthetic" ? "true" : undefined} disabled={compareOff} aria-disabled={compareOff} onClick={onSynthetic}>
-            <JobIcon name="answers" />
-            Make answer sets
-          </button>
-        )}
-        {subject && onSpecification && (
-          <button type="button" className="small-button" aria-current={current === "specification" ? "true" : undefined} disabled={compareOff} aria-disabled={compareOff} onClick={onSpecification}>
-            <JobIcon name="words" />
-            Product specification
-          </button>
-        )}
-        {subject && onTables && (
-          <button type="button" className="small-button" aria-current={current === "tables" ? "true" : undefined} disabled={compareOff} aria-disabled={compareOff} onClick={onTables}>
-            <JobIcon name="table" />
-            Export tables
-          </button>
-        )}
-        {subject && onLoadEndorsements && (
-          <button type="button" className="small-button" aria-current={current === "endorsement-load" ? "true" : undefined} disabled={loadEndorsementsOff} aria-disabled={loadEndorsementsOff} onClick={onLoadEndorsements}>
-            <JobIcon name="shield" />
-            Load endorsements
-          </button>
-        )}
-        {!subject && onImport && (
-          <button type="button" className="small-button" aria-current={current === "import" ? "true" : undefined} disabled={importOff} aria-disabled={importOff} onClick={onImport}>
-            <JobIcon name="down" />
-            Import a bundle
-          </button>
-        )}
-        {openCase !== undefined && (
-          <div role="group" aria-label="Open case" className="subject-chip" data-clarity-mask="true">
-            <button
-              type="button"
-              className="subject-chip__show"
-              aria-label={`Show case ${openCase.caseId}, record ${openCase.caseRecordId}`}
-              aria-disabled={showCaseOff || !onShowCase ? true : undefined}
-              onClick={() => {
-                if (!showCaseOff) onShowCase?.();
-              }}
-            >
-              <span className="subject-chip__kind">Case</span>
-              <span className="mono subject-chip__id">{openCase.caseId}</span>
-              <span className="mono subject-chip__id">record {openCase.caseRecordId}</span>
-            </button>
-          </div>
-        )}
+    <div className="subject-bar">
+      <span className="subject-bar__label">Subject</span>
+      {onStart && (
         <button
-          ref={button}
           type="button"
           className="small-button"
-          disabled={findOff}
-          title={findOff ? FIND_BUSY : undefined}
-          aria-expanded={finding}
-          aria-controls={finding ? "find-scheme" : undefined}
-          onClick={() => setFinding(!finding)}
+          disabled={startOff}
+          aria-disabled={startOff}
+          title={startOff ? START_BUSY : undefined}
+          onClick={onStart}
         >
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" className="icon">
-            <circle cx="11" cy="11" r="6" />
-            <path d="M20 20l-4.5-4.5" />
-          </svg>
-          Open or find
+          <JobIcon name="start" />
+          Start
         </button>
-        {onPersonal && (
-          <button type="button" className="small-button" aria-current={current === "personal" ? "true" : undefined} disabled={personalOff} aria-disabled={personalOff} title={personalOff ? PERSONAL_BUSY : undefined} onClick={onPersonal}>
-            <JobIcon name="person" />
-            Sanitise data
-          </button>
-        )}
-        {onUsage && (
-          <button type="button" className="small-button" aria-current={current === "usage" ? "true" : undefined} disabled={usageOff} aria-disabled={usageOff} title={usageOff ? USAGE_BUSY : undefined} onClick={onUsage}>
-            <JobIcon name="chart" />
-            Usage
-          </button>
-        )}
-      </div>
-      {finding && (
-        <div className="find-scheme-layer" id="find-scheme">
-          <FindScheme
-            session={session}
-            fetch={fetch}
-            onClose={close}
-            onSessionEnded={onSessionEnded}
-            onOpen={(choice) => {
-              close();
-              onOpen?.(choice);
+      )}
+      {subject ? (
+        <SchemeChip subject={subject} failed={subjectFailed} versionsOff={versionsOff} onVersion={(version) => onVersion?.(version)} />
+      ) : (
+        <span className="subject-bar__empty">No subject yet</span>
+      )}
+      {subject && onCompare && (
+        <button type="button" className="small-button" aria-current={current === "compare" ? "true" : undefined} disabled={compareOff} aria-disabled={compareOff} onClick={onCompare}>
+          <JobIcon name="compare" />
+          Compare versions
+        </button>
+      )}
+      {subject && onSubmission && (
+        <button type="button" className="small-button" aria-current={current === "ingest" ? "true" : undefined} disabled={compareOff} aria-disabled={compareOff} onClick={onSubmission}>
+          <JobIcon name="page" />
+          Add a submission
+        </button>
+      )}
+      {subject && onExport && (
+        <button type="button" className="small-button" aria-current={current === "export" ? "true" : undefined} disabled={compareOff} aria-disabled={compareOff} onClick={onExport}>
+          <JobIcon name="up" />
+          Export
+        </button>
+      )}
+      {subject && onSynthetic && (
+        <button type="button" className="small-button" aria-current={current === "synthetic" ? "true" : undefined} disabled={compareOff} aria-disabled={compareOff} onClick={onSynthetic}>
+          <JobIcon name="answers" />
+          Make answer sets
+        </button>
+      )}
+      {subject && onSpecification && (
+        <button type="button" className="small-button" aria-current={current === "specification" ? "true" : undefined} disabled={compareOff} aria-disabled={compareOff} onClick={onSpecification}>
+          <JobIcon name="words" />
+          Product specification
+        </button>
+      )}
+      {subject && onTables && (
+        <button type="button" className="small-button" aria-current={current === "tables" ? "true" : undefined} disabled={compareOff} aria-disabled={compareOff} onClick={onTables}>
+          <JobIcon name="table" />
+          Export tables
+        </button>
+      )}
+      {subject && onLoadEndorsements && (
+        <button type="button" className="small-button" aria-current={current === "endorsement-load" ? "true" : undefined} disabled={loadEndorsementsOff} aria-disabled={loadEndorsementsOff} onClick={onLoadEndorsements}>
+          <JobIcon name="shield" />
+          Load endorsements
+        </button>
+      )}
+      {!subject && onImport && (
+        <button type="button" className="small-button" aria-current={current === "import" ? "true" : undefined} disabled={importOff} aria-disabled={importOff} onClick={onImport}>
+          <JobIcon name="down" />
+          Import a bundle
+        </button>
+      )}
+      {openCase !== undefined && (
+        <div role="group" aria-label="Open case" className="subject-chip" data-clarity-mask="true">
+          <button
+            type="button"
+            className="subject-chip__show"
+            aria-label={`Show case ${openCase.caseId}, record ${openCase.caseRecordId}`}
+            aria-disabled={showCaseOff || !onShowCase ? true : undefined}
+            onClick={() => {
+              if (!showCaseOff) onShowCase?.();
             }}
-          />
+          >
+            <span className="subject-chip__kind">Case</span>
+            <span className="mono subject-chip__id">{openCase.caseId}</span>
+            <span className="mono subject-chip__id">record {openCase.caseRecordId}</span>
+          </button>
         </div>
       )}
-    </>
+      <button
+        ref={findButton}
+        type="button"
+        className="small-button"
+        disabled={findOff}
+        title={findOff ? FIND_BUSY : undefined}
+        aria-expanded={finding}
+        aria-haspopup="dialog"
+        aria-controls={finding ? FIND_ID : undefined}
+        onClick={() => onFinding(!finding)}
+      >
+        <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" className="icon">
+          <circle cx="11" cy="11" r="6" />
+          <path d="M20 20l-4.5-4.5" />
+        </svg>
+        Open or find
+      </button>
+      {onPersonal && (
+        <button type="button" className="small-button" aria-current={current === "personal" ? "true" : undefined} disabled={personalOff} aria-disabled={personalOff} title={personalOff ? PERSONAL_BUSY : undefined} onClick={onPersonal}>
+          <JobIcon name="person" />
+          Sanitise data
+        </button>
+      )}
+      {onUsage && (
+        <button type="button" className="small-button" aria-current={current === "usage" ? "true" : undefined} disabled={usageOff} aria-disabled={usageOff} title={usageOff ? USAGE_BUSY : undefined} onClick={onUsage}>
+          <JobIcon name="chart" />
+          Usage
+        </button>
+      )}
+    </div>
   );
 }

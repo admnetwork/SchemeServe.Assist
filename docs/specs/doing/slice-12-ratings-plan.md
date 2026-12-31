@@ -16,10 +16,13 @@ timestamp: 2026-12-18T00:00:00Z
 - **Done:** fixed premiums, percentages of other premiums, and the questions about words that the rating does not use (Task 24). The check of the risk groups after Publish is also done. In a later run with the file of the ratings only, it checks that each fixed premium has a risk group. It cannot tell if that risk group is the one of the cover.
 - **Done:** an option that the rate table does not name refers by default (`no-rate.ts`, Task 24). It does not stop the import.
 - **Done:** the targeted tests of these parts pass. The full suite did not run on this branch.
-- **Open:** a review of `ecd66836` and `90a33ba8`, and the join with the build screen on `feat/build-join-all`.
+- **Done:** the changes after the review of `45e9fede`. Each word of a price that the reading did not use now goes to the person (`price-words.ts`, `price-text.ts`, `left-texts.ts`).
+- **Done:** the last round after the review of `a48ff675`. The header, the line above, and the title of each price now go to the person too.
+- **Open:** `feat/build-join-all` took `a48ff675`, so that branch must take the commits after it.
+- **Open:** the words that still pass with no question ("Words that wait", Task 24).
 - **Open:** loss of rent with its own minimum, and a rating for an add-on group (Task 24). A guessed price waits for an answer from Nic (Task 24b).
 - **Not proved:** nobody posted a rating with a fixed premium to dev. F31 and F32 in `engine-facts.ts` need that test.
-- **Next step:** review the branch. Then make the join.
+- **Next step:** bring the last commits to `feat/build-join-all`.
 
 Status: draft for Nic, 2026-12-18.
 Spec: [Slice 12, ratings in the bundle and the rating generator](slice-12-ratings.md). The plan of record is this file. `/build` reads it directly.
@@ -720,7 +723,18 @@ Accidental damage also works, as a percentage of the premium of the covers that 
 Two such percentages of one premium add, because one is not on the other: 20% and 10% of 200.00 give 260.00.
 
 Both calculations use the same reading, so they agree on a wrong price. So code compares the text of each price with what the rating uses (`price-text.ts`). It also reads the next bullet or sentence, and each text of the section that names the cover.
-- A number that is left over gives a question with the words. A word for a limit does the same, such as "not", "unless", or "each". The import waits until the person agrees.
+- Code takes away the words that the reading used, and the general words of a price (`price-words.ts`). Each other word goes to the person. When you are not sure about a word, do not put it in the list of the general words.
+- A number, a multiplier such as "doubled", a period such as "monthly", and "for each claim" have a question of their own.
+- Each other text goes in one question for the scheme, "These words are not in the rating". It is a list with the price, the text, and the section. One answer agrees with all.
+- The notes of a rate table are one entry of that list. A note goes when an accepted rule tests the same number of the same thing.
+- A row of the table that no item holds always gives a question.
+- A price of the cover in another section gives a question too.
+- An uplift on the expiring premium has its own question, because the rating uses the current rates.
+- The title of the section, the line above, and the header of a table have the same check. Each table or section has one entry. These words also stay beside each price in the tables of the editor.
+- The entries with a limit or a tax come first. Each entry has the unused words in bold and the price that the rating uses. The notes of a table have one line for each row.
+- For a minimum, words such as "plus", "optional", and "base" also go to the person, because they say which premiums the minimum is for.
+- A fee "plus IPT" goes to the person, with the name of the switch that decides it.
+- The import waits until the person agrees.
 - The question also comes when a cover can belong to the rows of a table. It comes only when the text does not say "policy".
 - A minimum that leaves a cover out also gives a question, because the minimum of the rating is on all covers together.
 - A minimum charge for an adjustment is "not built", because the rating of an adjustment has the premium of the full term. The minimum of the policy stays.
@@ -731,7 +745,17 @@ A question can have an option that no row of the rate table names, such as "Othe
 - The other rows of the table stay, and the import does not wait.
 - The person can type a rate in the table, or choose the rate of another row.
 - Code looks for the option in the rows and the header of the table. It does not use the reason of the model.
+- Code then looks in the other texts of the specification, outside the rules. If one gives a price for the option, the cell stays a decision, and it shows the text.
+- One line that does not stop the import names the options with no rate.
 - If the table names the option but gives no rate, the cell stays a decision that stops the import. Two rates for the same answers also stay a decision. An open IPT rate stays a question, and it does not stop the import, as before.
+
+Words that wait. A word list never becomes complete, so the text beside each price is the last protection.
+- A price of a cover in another section can be a limit, so some words there stop the question. These are "limit", "excess", "indemnity", "sum insured", and "maximum".
+- The words "up to", "more than", "less than", and "exceed" stop it too.
+- A fee "before IPT" gives an entry, although the default agrees with it.
+- "Or more" gives an entry only directly after a price of the item. "Or above" and "or higher" have no check of their own.
+- In a row that an answer chooses, "one claim" is the answer. Only "for one claim" gives a question there.
+- A title or a header of a table can give an entry that changes no price, such as "Rating basis". The two saved runs have three of these.
 
 After Publish, the import reads the published set and the risk groups (`fixed-premium-check.ts`). It compares the risk group of each fixed premium. A difference stops the import before the post of the rating.
 

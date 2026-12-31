@@ -253,34 +253,43 @@ describe("list_cases", () => {
   });
 });
 
-describe("search_clients", () => {
+describe("find_case", () => {
   const args = { text: "Priya Exampleton" };
 
   it("gives the counts only, and tells the person what was searched", async () => {
-    const searchClients = ok({ shown: 3, total: 3, notReadable: 0 });
-    const outcome = await run("search_clients", args, { searchClients }, { environment: "dev" });
-    expect(searchClients).toHaveBeenCalledWith("Priya Exampleton");
-    expect(outcome).toMatchObject({ state: "done", line: "Searched the clients for “Priya Exampleton”: the page shows 3 of 3" });
-    expect(dataOf(outcome.text)).toEqual({ shown: 3, total: 3 });
+    const findCases = ok({ scheme: { found: 0, more: false }, client: { found: 3, more: true }, agent: "failed" as const });
+    const outcome = await run("find_case", args, { findCases }, { environment: "dev" });
+    expect(findCases).toHaveBeenCalledWith("Priya Exampleton");
+    expect(outcome).toMatchObject({ state: "done", line: "Searched for “Priya Exampleton”: schemes: 0, cases by client name: 3 or more, cases by agent name: the search failed" });
+    expect(dataOf(outcome.text)).toEqual({ scheme: { found: 0, more: false }, client: { found: 3, more: true }, agent: "failed" });
     expect(noteOf(outcome.text)).toContain("must open the case");
+    expect(noteOf(outcome.text)).toContain("A failed search is not a search with no result");
     expect(outcome.text).not.toContain("Priya");
   });
 
-  it("is always refused with hidden personal data, also for a text that code does not know", async () => {
-    const searchClients = ok({ shown: 3, total: 3, notReadable: 0 });
-    const outcome = await run("search_clients", { text: "Unknown Person" }, { searchClients }, { environment: "dev", hide: true });
+  it("takes an id as a number or as text", async () => {
+    const findCases = ok({ case: { found: 1, more: false } });
+    await run("find_case", { text: 620001 }, { findCases }, { environment: "dev" });
+    await run("find_case", { text: "620001" }, { findCases }, { environment: "dev" });
+    expect(findCases.mock.calls).toEqual([["620001"], ["620001"]]);
+  });
+
+  it("searches for a number only with hidden personal data, also for a name that code does not know", async () => {
+    const findCases = ok({ case: { found: 1, more: false } });
+    const outcome = await run("find_case", { text: "Unknown Person" }, { findCases }, { environment: "dev", hide: true });
     expect(outcome.state).toBe("refused");
     expect(outcome.text).toContain('"Hide personal data" is on');
     expect(outcome.text).not.toContain("Unknown Person");
-    expect(searchClients).not.toHaveBeenCalled();
+    expect(findCases).not.toHaveBeenCalled();
+    expect(await run("find_case", { text: "620001" }, { findCases }, { environment: "dev", hide: true })).toMatchObject({ state: "done" });
   });
 
   it("offers the search of the page first when the scheme is off, because the search needs no scheme", async () => {
-    const outcome = await run("search_clients", args, {}, { ...OPEN, shares: { scheme: 0, case: 0, submission: 0 } });
+    const outcome = await run("find_case", args, {}, { ...OPEN, shares: { scheme: 0, case: 0, submission: 0 } });
     expect(outcome.state).toBe("refused");
-    const [tab, control] = [outcome.text.indexOf('the tab "Client name" of "Open or find"'), outcome.text.indexOf('"Open scheme"')];
-    expect(tab).toBeGreaterThan(-1);
-    expect(control).toBeGreaterThan(tab);
+    const [search, control] = [outcome.text.indexOf('"Open or find" at the top'), outcome.text.indexOf('"Open scheme"')];
+    expect(search).toBeGreaterThan(-1);
+    expect(control).toBeGreaterThan(search);
   });
 });
 
@@ -337,7 +346,7 @@ describe("a view that does not open", () => {
     ["show_rule", { ruleId: 1 }, "showRules"],
     ["compare_insurers", { left: 41, right: 42 }, "showRules"],
     ["list_cases", {}, "listCases"],
-    ["search_clients", { text: "made-up" }, "searchClients"],
+    ["find_case", { text: "made-up" }, "findCases"],
     ["open_panel", { panel: "export" }, "openPanel"],
   ];
 

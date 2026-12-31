@@ -40,6 +40,10 @@ export type CellState =
 export type Cell = { label: string; when: Match[]; source?: string; edited?: true; noRate?: string } & CellState;
 
 export type OpenWords = { reason: string; does: string };
+// A text whose words are not all in the rating (left-texts.ts). notes: the notes of the rows of a table, in place of a sentence.
+// words: the words that the rating does not use. cells: the rows of the item with the price of the text. isLimit: a limit or a tax is one of the
+// words. note: what the rating does.
+export type LeftText = { section: string; text: string; words: string[]; cells: number[]; isLimit?: true; note?: string; notes?: { row: string; note: string; cells: number[] }[] };
 
 export type RatingItem = {
   // A short id of lower case words with "-" between them. Code makes the names of the loadings from it.
@@ -59,10 +63,14 @@ export type RatingItem = {
   // For a loading only: other words of the specification for its covers. Nobody said yet which covers they are.
   coverWords?: string;
   // For a fixed price only: the cells depend on a fact that no question asks, so the rating uses the cell with the label of used (choice.ts).
-  // null: each case with the cover refers. source: the sentence of the specification that gives the default.
-  choice?: { fact: string; used: string | null; source?: string; byPerson?: true };
+  // null: each case with the cover refers. source: the sentence of the specification that gives the default. asks: it has words that the rating does not use.
+  choice?: { fact: string; used: string | null; source?: string; asks?: true; byPerson?: true };
   // The words of the specification that the item does not use (price-text.ts). The import waits until the person agrees.
   openWords?: OpenWords[];
+  // The other texts with words that the item does not use. They are in one question for the scheme.
+  leftTexts?: LeftText[];
+  // The title, the line above, and the header of the price, when they have words that the rating does not use. The editor shows them beside it.
+  around?: string[];
   factors: Factor[];
   cells: Cell[];
   // context: the title, the line above, and the header of the text. A unit such as "per GBP 1,000" can be there. header: the header of

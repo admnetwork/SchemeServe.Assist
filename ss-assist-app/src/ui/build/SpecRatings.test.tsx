@@ -5,6 +5,8 @@ import { fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { specSet } from "../../../test/rating-items";
 import { goodReply, SHED_SPEC, unitIdIn } from "../../../test/rating-read";
 import { RATINGS_HAND_OVER_TEXT } from "../../domain/build/ratings/hand-over-ratings";
+import { checkResult } from "../../domain/build/rules/result";
+import { specReferrals, type SpecReferrals } from "../../domain/build/rules/no-price-rules";
 import { withParts } from "../../domain/build/built-parts";
 import { specSections, type SpecSection } from "../../domain/build/spec-sections";
 import { RATING_READ_TEXT } from "./rating-read-text";
@@ -26,8 +28,8 @@ const good: FetchHandler = (_url, init) => {
 let reasons: string[] = [];
 let notes: string[] = [];
 
-function Page({ sections, api, onCall, onSessionEnded, isReady = true }: { sections: SpecSection[]; api: ReturnType<typeof fakeFetch>; onCall: (failed: boolean) => void; onSessionEnded: () => void; isReady?: boolean }) {
-  const ratings = useSpecRatings({ sections, set, callSet: set, calls: { send: api.fetch, onCall, onSessionEnded } });
+function Page({ sections, api, onCall, onSessionEnded, isReady = true, rules }: { rules?: SpecReferrals; sections: SpecSection[]; api: ReturnType<typeof fakeFetch>; onCall: (failed: boolean) => void; onSessionEnded: () => void; isReady?: boolean }) {
+  const ratings = useSpecRatings({ sections, set, callSet: set, calls: { send: api.fetch, onCall, onSessionEnded }, rules });
   ({ reasons, notes } = withParts({ set, lookups: [] }, { ratings: ratings.part }).added);
   return (
     <>
@@ -36,7 +38,7 @@ function Page({ sections, api, onCall, onSessionEnded, isReady = true }: { secti
     </>
   );
 }
-function open(handler: FetchHandler = good, text = SHED_SPEC, more: { isReady?: boolean } = {}) {
+function open(handler: FetchHandler = good, text = SHED_SPEC, more: { isReady?: boolean; rules?: SpecReferrals } = {}) {
   const api = fakeFetch(handler);
   const onCall = vi.fn();
   const onSessionEnded = vi.fn();
@@ -56,7 +58,9 @@ it("makes no call before the start, and then shows the editor and reports each c
   await waitFor(() => expect(screen.getByRole("status", { name: RATING_READ_TEXT.title }).textContent).toBe(RATING_READ_TEXT.done(10)));
   expect(onCall).toHaveBeenCalledWith(false);
   // Nobody read the rules, so the cells that refer have no level yet.
-  expect(reasons).toEqual([RATINGS_HAND_OVER_TEXT.levelCells(["Buildings rate: Other", "Listed building: Grade II"])]);
+  // The title "3. Changes to the price" has a word that the rating does not use.
+  expect(reasons).toHaveLength(2);
+  expect(reasons).toEqual(expect.arrayContaining([expect.stringContaining('"3. Changes to the price"'), RATINGS_HAND_OVER_TEXT.levelCells(["Buildings rate: Other", "Listed building: Grade II"])]));
   expect(document.activeElement?.textContent).toBe(RATING_READ_TEXT.title);
 });
 
@@ -115,4 +119,21 @@ it("needs no read for a specification with no rate, and none with the choice of 
   fireEvent.click(screen.getByRole("checkbox", { name: "none" }));
   expect(reasons).toEqual([]);
   expect(screen.getByText(RATING_READ_TEXT.withoutRatings)).toBeTruthy();
+});
+
+it("blocks for a note of the table until an accepted rule of the review tests its number", async () => {
+  const text = SHED_SPEC.replace("| Kind | Rate |", "| Kind | Rate | Notes |").replace("| --- | --- |", "| --- | --- | --- |").replace("£0.85 |", "£0.85 | Up to 5 days empty |").replace("£0.75 |", "£0.75 | - |").replace("£1.25 |", "£1.25 | - |").replace("Ask us |", "Ask us | - |");
+  const rule = checkResult({ unitId: "u", kind: "refer", anyOf: [[{ question: "MP_EmptyDays", measure: "answer", test: "more-than", answers: ["5"] }]], reason: "More than 5 days empty", authorityLevel: 5, endorsement: null, untested: null, untestedKinds: [] }, { set, endorsements: [] });
+  if (!rule.ok) throw new Error(JSON.stringify(rule.faults));
+  const accepted = { rules: [{ result: rule.result, reference: "R1", id: "r1", insurerId: 0, sources: [], covers: [], levels: [5], untested: [], isCompared: true, needsDecision: false }], endorsements: [], warnings: [] };
+  const read = async (rules: SpecReferrals) => {
+    open(good, text, { rules });
+    press(RATING_READ_TEXT.start);
+    await screen.findByRole("grid", { name: "Buildings rate" });
+    const found = reasons.join(" ");
+    cleanup();
+    return found;
+  };
+  expect(await read({})).toContain("Up to 5 days empty");
+  expect(await read(specReferrals({ items: [], accepted }))).not.toContain("Up to 5 days empty");
 });

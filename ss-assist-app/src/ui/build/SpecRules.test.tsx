@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, configure, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, configure, fireEvent, render, renderHook, act, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { fakeFetch, json } from "../../../test/fake-fetch";
 import { replyFor } from "../../../test/rule-match";
@@ -9,7 +9,7 @@ import type { RulesInput } from "../../domain/build/rules/match-reply";
 import type { SpecResult } from "../../domain/build/spec-result";
 import { specSections } from "../../domain/build/spec-sections";
 import { RULES_TEXT } from "./rules-review-text";
-import { SpecRules, useSpecRules } from "./SpecRules";
+import { SpecRules, useRulesActivity, useSpecRules } from "./SpecRules";
 import type { SpecBuildState } from "./useSpecBuild";
 
 // What the review of the rules gets from the build (slice 18 Task 8b). Synthetic values only.
@@ -45,4 +45,18 @@ it.each<[string, Partial<Props>]>([
   ["no section is built", { spec: { ...spec, build: { pages: [{ sections: [{ state: "failed" }] }] } } as unknown as SpecBuildState }],
 ])("cannot start when %s", (_name, props) => {
   expect(show(props).disabled).toBe(true);
+});
+
+it("keeps the review as work in progress after a download or an import, while a wording is not used", () => {
+  const onActivity = vi.fn();
+  const review = { accepted: { rules: [], endorsements: [], warnings: [] } };
+  const given = { download: vi.fn(), onImport: vi.fn() } as unknown as Parameters<typeof useRulesActivity>[2];
+  const calls = { send: vi.fn(), onSessionEnded: vi.fn(), onActivity };
+  const { result: hook } = renderHook(() => useRulesActivity(review, false, given, calls));
+  act(() => hook.current.calls.onActivity!({ running: false, decisions: 1, drafts: 1 }));
+  act(() => hook.current.actions.onImport({ manifest: { bundleId: "b-1" } } as never));
+  act(() => hook.current.actions.download!("a.zip" as never, "" as never));
+  expect(onActivity.mock.lastCall![0]).toEqual({ running: false, decisions: 1, drafts: 1 });
+  act(() => hook.current.calls.onActivity!({ running: false, decisions: 1 }));
+  expect(onActivity.mock.lastCall![0]).toEqual({ running: false });
 });

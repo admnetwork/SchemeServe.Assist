@@ -27,19 +27,19 @@ Merged in this branch:
 - `feat/slice-12-refer-cells` at `db219449`: the rules for the covers with no price, and for the cells that refer.
 - `feat/slice-18-no-action` at `80a606c7`: the action of a text that gives none, and the left-out rules beside the import.
 - `feat/build-documents-2` at `ba2b01ca`: the documents without the questions for the broker.
-- `feat/slice-12-fixed-premiums` at `45e9fede`: the covers with one price for each policy, the percentages of other premiums, and the options that no rate table names. Its review continues. Later changes come in another commit.
-- `main` at `4d2a11f3`, in the merge `962da35a`. The live runs start from `47998f54`, which does not have this `main`.
+- `feat/slice-12-fixed-premiums` at `45e9fede`: the covers with one price for each policy, the percentages of other premiums, and the options that no rate table names. A second merge has `a48ff675`: the person sees each word of a price that the rating does not use.
+- `feat/slice-18-age-and-wording` at `fbdaf38f`: the rules on an age or a period, and the wording of an endorsement that the person types.
+- `main` at `fa4c0d0d`, which has slice 19. An earlier merge, `962da35a`, has `4d2a11f3`. The live runs start from `47998f54`, which does not have this `main`.
 
 Open:
 
-- `feat/slice-18-age-and-wording` is not merged.
 - Nobody ran the full suite, the build, or e2e on this branch. The typecheck and the tests of the changed files passed after the merge of `main`.
 - In a pair where one rule refers and the other one declines, the decline is first. Each button has the words and the section of its rule (`465fd11e`).
 - A continued import never posts over a live rating that the import map does not name. The rating goes in a file, and the page gives the reason. When the newest live rating has the same content, Assist adds it to the import map.
 - A person can accept two suggested questions that ask for the same fact in other words. The page only warns.
 - Nobody tried these rules and ratings in SchemeServe.
 
-Next step: merge the later commit of `feat/slice-12-fixed-premiums`, then `feat/slice-18-age-and-wording`. Then run the full gate one time.
+Next step: the final review. Then run the full gate one time.
 
 ## Phase 1: Facts and an honest page
 
@@ -134,7 +134,7 @@ How it works:
 - Code joins two entries for the same unit. It counts an entry for a unit that is not in the call, and does not use it.
 - In the second call, the good results of a unit stay. A new result answers a wrong one of the same kind when their quotes touch, and it answers one only. A good result that comes back is not an answer. With another `untested`, it stays as one more result. A wrong result with no answer stays in `wrong`, the unit is "not built", and "Run again" sends it again.
 - When the second call gives the same fault again, small last calls ask only these units. Each one has 5 units at most (`MAX_LAST_UNITS`).
-- **A limit has its own field in the reply.** A condition has `number` or `answers`. With only a list of texts, in 11 replies of the saved runs, no limit had a plain number. No reply mixed good and bad numbers. The schema permitted an empty list. Code changes `number` to one text in `answers`, so old runs still read. No run of the model has proved the new form yet.
+- **A limit has its own field in the reply.** A condition has `number` or `answers`. With only a list of texts, in 11 replies of the saved runs, no limit had a plain number. No reply mixed good and bad numbers. The schema permitted an empty list. Code changes `number` to one text in `answers`, so old runs still read. No run of the model proved the new form yet.
 - A fault for a number names the question, the test, and the numbers of the quote. The second call does not show the condition with no number, so that the model cannot copy it.
 - When the calls end and the quote has exactly one number, the result gets `proposed`. The person must accept it. Code never builds it alone. A number that touches a sign, a letter, "thousand", "million", or a second group of digits gives no proposal.
 - **A number that the text does not have.** `rules/quote-numbers.ts` compares each number of a condition with the numbers in the quote. It reads digits, numbers in words, and groups with a space, such as "10 000". When the quote has a number and none fits, the result gets `doubtful`, and the person must accept it. A whole number can differ by the one step that its test explains, such as "over 50" and "at least 51".
@@ -286,7 +286,7 @@ The reply has a new field, `untestedKinds`. Code cannot see from the structure i
 - **A referral with no level.** When rules with a level already refer each of its cases, Assist does not build it. The limits can differ, and the cases can be in two rules. The text goes under the rule with the nearest limit. An example is "three or more claims, or claims over 25,000" beside R18 and R19. The rule with the level shows the text, and "Take it out" makes a rule of it. When the person leaves out the rule with the level, the text is a rule again.
 - The page shows these referrals in one line above the rules, with the name and the level of each rule (`levelledRules`).
 - When such a referral has a conflict with a decline, it stays an item with that question. It makes no question about its limits.
-- An answer to a Number question can have decimals, because Core compares decimals (`SchemeServe.QuoteApi/BLL/RuleEvaluationService.cs`, line 383). So "more than 5" with no level does not go under "at least 6", and the person gets the question.
+- An answer to a Number question can have decimals, because the rule engine compares decimals (`RuleCondition.EvaluateDecimal`, `docs/rule-engine.md`). So "more than 5" with no level does not go under "at least 6", and the person gets the question.
 - In the first live run, that text made a pair with R18, and the run kept the text. So R18 went out with its level and its message.
 - **Limit.** A text with one case that no such rule has stays one item, and it needs a level for all its cases. An example is "two claims, or claims of 10,000 to 25,000" beside R18.
 - A narrower referral stays when both have no level and their reasons differ, because each one gives its own message.
@@ -506,6 +506,60 @@ Notes for Task 11:
 - Take the identifier from the record, because a rule must have it in the same case.
 
 **Dependencies:** Task 4. **Size:** M.
+
+### Task 8d: Ages, periods, and endorsements with no wording
+
+The first live run of the motor trade specification lost a decline. A date question was in the build, but Assist could not test an age. The same run left out each rule whose endorsement had no wording.
+
+**An age or a period from a date.** Nobody types an age.
+
+- The rule engine can compare a date answer with a formula (`docs/rule-engine.md`). This also works for each row of a table. `src/domain/rules/date-limit.ts` writes and reads the formula.
+- The model gives a measure: `age`, `years-since`, `months-since`, or `days-since`. An age counts full years, so "over 70" is 71 or more. Each other period is exact.
+- On the birthday itself, the person has the new age. A person born on 29 February has the new age on 1 March in a year with no 29 February. With no date, the rule does not apply.
+- A stored date can have a time. So "under 18" is "on the day after the 18-year date, or later", and "at least 18" is "before that day". A time then never changes the result. The words of a rule also know the earlier form, which has no added day.
+- Each rule on a date says what happens when the date is empty, and if the question is mandatory. Assist does not make the question mandatory.
+- On an adjustment, the start of the policy is the start of the current term. The page says so where it asks for the date.
+- The model also gives the date up to which the age counts. When the text does not say it, the group `measured-at` asks one time for all these rules. The choices are the start of the policy and the day of the quote.
+- **Limit.** Nobody proved on a live case how SchemeServe stores a date answer. The engine reads it with the regional settings of the server. The test on dev below must prove it.
+- **Limit.** "The day of the quote" is the time at which SchemeServe evaluates the rules. A later evaluation uses the later day.
+- **Limit.** Assist does not build a rule on a future date, or on a set day of the calendar. It also builds no warning on an age.
+- The rule test on a case gives no outcome for such a condition.
+
+**Test on dev.** Nic does this test. It is not done yet.
+
+1. Build two rules on one date question in a multi-page question: decline under 18, and refer under 21. Both count at the start of the policy.
+2. Start the policy on 15 June 2026.
+3. Enter each date in the form that the site uses. For the row with a time, send the answer through the API.
+4. Read back the stored text of each answer, and write it down.
+
+| Case | Expected result | What another result proves |
+|---|---|---|
+| 14 June 2008 | Refer only | |
+| 15 June 2008 | Refer only | |
+| 16 June 2008 | Decline and refer | |
+| 15 June 2005 | Nothing | |
+| 16 June 2005 | Refer only | |
+| 31/12/1980 | Nothing | A decline proves a compare as text. |
+| 05/07/2008 | Decline and refer | Refer only proves a swap of the day and the month. |
+| 07/05/2008 | Refer only | A decline proves a swap of the day and the month. |
+| Empty | Nothing | |
+| 2008-06-15T10:30:00, through the API | Refer only | |
+| Two rows: 31/12/1980 and 16 June 2008 | Decline and refer | |
+| An adjustment on 15 July 2026 that adds 1 July 2008 | Decline and refer | Refer only proves that the date of the adjustment counts. |
+
+`dates.test.ts` has these cases with a simulation of the engine, except the two rows. The simulation is our reading of the code, and it is no proof.
+
+**An endorsement with no wording.** No model and no code writes a wording.
+
+- The rule was not ready because no row of a table gave a text for its endorsement.
+- The person types or pastes the wording at the rule, or at the text that names the endorsement (`typed-wording.ts`). One wording makes each rule of that endorsement ready.
+- A trigger with no name can get a wording too.
+- A wording that the person typed and did not use stays, also when its group closes. Each rule of the same endorsement shows the same words.
+- When a click drops the review, the question names the wordings that the person did not use. "Remove the wording" asks first.
+- Assist refuses a wording that prints no letter and no number, such as `&nbsp;`, an empty paragraph, or a comment.
+- With more than one such rule, the group `no-wording` can leave all of them out with one choice.
+- An endorsement with no wording goes to the list to add by hand, with its rules in words. The import does not create it.
+- **Limit.** The wording is in browser memory only, as each other choice of the review.
 
 ### Task 11: The endorsement rules
 

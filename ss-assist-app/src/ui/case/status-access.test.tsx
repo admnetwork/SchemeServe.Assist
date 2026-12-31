@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
+import { findCase } from "../../../test/find";
 import answersRaw from "../../../test/fixtures/case/answers.json?raw";
 import { fakeAccessToken, fakeFetch, json, tokenResponse, type FetchHandler } from "../../../test/fake-fetch";
 import { READ_BACK_TEXT } from "../../domain/case/status-read-back";
@@ -59,10 +60,7 @@ async function start(accessGroup: string | undefined, given: Partial<State> = {}
   for (const [label, value] of [["User name", "test"], ["Password", "synthetic"], ["Account id", "7"]] as const) fireEvent.change(screen.getByLabelText(label), { target: { value } });
   fireEvent.click(screen.getByRole("button", { name: "Sign in to dev" }));
   await screen.findByText("Test Person");
-  fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-  fireEvent.click(screen.getByRole("button", { name: "Case id" }));
-  fireEvent.change(screen.getByLabelText("Case id"), { target: { value: String(CASE_ID) } });
-  fireEvent.click(screen.getByRole("button", { name: "Open case" }));
+  await findCase(CASE_ID);
   await panel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
   return { ...api, state };
 }

@@ -1,4 +1,5 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { flushSync } from "react-dom";
 import type { EnvironmentName } from "../../domain/environments";
 import { Banner } from "../parts/Banner";
 import { removeSubmissionQuestion } from "../../jobs/leave";
@@ -8,14 +9,15 @@ import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { formatTime } from "../parts/SourceRow";
 import { LoopStrip, Part } from "../Proposal";
 import { plural } from "../text";
-import { titleOfName } from "../../jobs/submission/question-list";
+import { ALL_QUESTIONS_TEXT, firstRowOf, titleOf, titleOfName } from "../../jobs/submission/question-list";
 import { MAP_BUTTON } from "../../domain/chat/tools/ingest";
 import { addValueOf } from "./AddLookupValue";
-import { AllQuestions } from "./AllQuestions";
+import { AllQuestions, type QuestionJump } from "./AllQuestions";
 import { DecisionRow } from "./DecisionRow";
 import { CHECK_ID, FactsReview, focusFactGroup, focusId, refusedNav, reviewDecisionId } from "./FactsReview";
 import { SubmissionDrop } from "./SubmissionDrop";
 import type { Ingest } from "../../jobs/submission/useIngest";
+import type { QuestionRow } from "../../domain/ingest/all-questions";
 import type { CheckState } from "../../jobs/submission/submission-state";
 import { CLEAN_TEXT, unreadPagesText } from "../../jobs/submission/clean-rule";
 import { MappingProgressView, MappingRunDetails, MappingRunNotes } from "./MappingRunView";
@@ -23,6 +25,8 @@ import { RUN_TEXT } from "../../jobs/submission/run-words";
 import { UnreadPagesNote } from "./UnreadPagesNote";
 import { WorkingLine } from "../parts/WorkingLine";
 import { QuoteChange, QuoteResultPart } from "./QuoteProposal";
+import { foldedAction } from "../../jobs/submission/result-view";
+import { Chevron } from "../icons";
 import { isQuoteWritten, type QuoteWrite } from "../../jobs/submission/useQuoteWrite";
 import { caseTarget, offerView, type AdjustmentOffer } from "../../jobs/submission/adjustment-offer";
 import { requestNote } from "../../domain/quote/quote-request";
@@ -62,6 +66,7 @@ export const INGEST_COLUMN_TEXT = {
   rowNotChecked:
     "The platform does not read the first row of a table. It checks the columns below with no row, and refuses this quote. An answer in the first row does not correct this. It is a known fault of the platform (R24).",
   notCheckedList: "Table columns that the platform cannot check",
+  tableCause: (table: string, count: number) => `The table ${table} is in the quote because of ${count === 1 ? "this answer" : "these answers"}:`,
   messageLabel: "Message from the platform",
   checkNow: "Check now",
   checkNowAnyway: "Check now anyway",
@@ -70,6 +75,8 @@ export const INGEST_COLUMN_TEXT = {
   runsAgain: "The check runs again after each change.",
   noWrite: "Nothing is written here. A read-only session has no Confirm.",
   remove: "Remove the submission",
+  showWork: "Show the facts, the decisions, and the check",
+  hideWork: "Hide the facts, the decisions, and the check",
   // After a failed read of the scheme defaults by Run again (slice 5 Task 24).
   tryAgain: "Try again",
   // After a Publish of the scheme in this page (slice 13 Task 47).
@@ -127,7 +134,23 @@ function checkedText(at: string, answerCount: number): string {
   return `Checked at ${formatTime(at)} with ${plural(answerCount, "answer", "answers")}.`;
 }
 
-function CheckStatus({ check, rows, pages, onCheck }: { check: CheckState; rows: readonly DecisionTarget[]; pages: Ingest["questions"]; onCheck: () => void }) {
+type CheckStatusProps = {
+  check: CheckState;
+  rows: readonly DecisionTarget[];
+  pages: Ingest["questions"];
+  // The questions that show the tables of notChecked.
+  causes: Ingest["tableCauses"];
+  // Opens a question in "All questions".
+  onChange: (name: string) => void;
+  onCheck: () => void;
+};
+
+function CheckStatus({ check, rows, pages, causes, onChange, onCheck }: CheckStatusProps) {
+  const changeLink = (row: QuestionRow) => (
+    <button type="button" className="check-status__link" onClick={() => onChange(row.name)}>
+      {ALL_QUESTIONS_TEXT.changeOf(titleOf(row))}
+    </button>
+  );
   let className = "check-status";
   let body: ReactNode;
   let action: string | null = null;
@@ -186,14 +209,30 @@ function CheckStatus({ check, rows, pages, onCheck }: { check: CheckState; rows:
           <>
             <p className="check-status__text">{INGEST_COLUMN_TEXT.rowNotChecked}</p>
             <ul className="check-status__list" aria-label={INGEST_COLUMN_TEXT.notCheckedList}>
-              {notChecked.map((question) => (
-                <li key={question.name}>
-                  <code className="mono">{question.name}</code>
-                  <span className="check-status__label"> {INGEST_COLUMN_TEXT.messageLabel}</span>
-                  <p className="check-status__message">{question.message}</p>
-                </li>
-              ))}
+              {notChecked.map((question) => {
+                const cell = firstRowOf(pages, question.name);
+                return (
+                  <li key={question.name}>
+                    <div className="check-status__question">
+                      <code className="mono">{question.name}</code>
+                      {cell !== undefined && changeLink(cell)}
+                    </div>
+                    <span className="check-status__label"> {INGEST_COLUMN_TEXT.messageLabel}</span>
+                    <p className="check-status__message">{question.message}</p>
+                  </li>
+                );
+              })}
             </ul>
+            {causes.map((item) => (
+              <Fragment key={item.table}>
+                <p className="check-status__text">{INGEST_COLUMN_TEXT.tableCause(item.table, item.causes.length)}</p>
+                <ul className="check-status__list" aria-label={INGEST_COLUMN_TEXT.tableCause(item.table, item.causes.length)}>
+                  {item.causes.map((row) => (
+                    <li key={row.name}>{changeLink(row)}</li>
+                  ))}
+                </ul>
+              </Fragment>
+            ))}
           </>
         )}
       </>
@@ -290,6 +329,8 @@ export type IngestColumnProps = {
   renewal?: AdjustmentOffer;
   // The open case. A quote request body with another CaseId is refused (quote request plan Task 25).
   caseId?: number;
+  // Opens the case of the new record, from the result.
+  onOpenCase?: (caseId: number) => void;
   onUnsent?: ReportUnsent;
   // The test of the ingestion, when the submission is a made-up document (slice 13 Task 39).
   score?: ReactNode;
@@ -297,7 +338,10 @@ export type IngestColumnProps = {
   clean?: ReactNode;
 };
 
-export function IngestColumn({ ingest, schemeName, environment, quote, adjustment, renewal, caseId, onUnsent, score, clean }: IngestColumnProps) {
+export function IngestColumn({ ingest, schemeName, environment, quote, adjustment, renewal, caseId, onOpenCase, onUnsent, score, clean }: IngestColumnProps) {
+  // The person goes to a question from a mapped fact, from a "Shown because" line, or from the check.
+  const [jump, setJump] = useState<QuestionJump | null>(null);
+  const jumpTo = (name: string) => setJump((current) => ({ name, n: (current?.n ?? 0) + 1 }));
   const { state, rows, values, lookups, check, review } = ingest;
   const targets = decisionTargets(ingest);
   const refused = refusedRows(ingest);
@@ -317,6 +361,30 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
     action();
   };
   const leaving = useLeave();
+  // Q2 of slice 19: after the write, the result is first and Action folds to one line. A new proposal is open again.
+  const isFinished = quote?.progress?.kind === "finished";
+  const resultTitle = useRef<HTMLHeadingElement>(null);
+  const wasFinished = useRef(isFinished);
+  useEffect(() => {
+    const isNew = isFinished && !wasFinished.current;
+    wasFinished.current = isFinished;
+    const heading = resultTitle.current;
+    if (!isNew || heading === null) return;
+    const scroll = heading.closest(".panel__scroll");
+    if (scroll) scroll.scrollTop = 0;
+    // The person can type in the chat while the write runs, so the focus moves only when no control has it.
+    if (document.activeElement === null || document.activeElement === document.body) heading.focus({ preventScroll: true });
+  }, [isFinished]);
+  const workId = useId();
+  const [openWork, setOpenWork] = useState<string>();
+  const proposalId = quote?.proposal?.id;
+  const workLine = foldedAction(quote, formatTime);
+  const isFolded = workLine !== null && openWork !== proposalId;
+  // A link of the strip goes to a group of the review, so the review opens first.
+  const toFacts = (group: Parameters<typeof focusFactGroup>[0]) => {
+    if (isFolded) flushSync(() => setOpenWork(proposalId));
+    focusFactGroup(group);
+  };
   const outdated = isOutdatedShown(ingest, quote);
   const mapOffer = mapOfferShown(ingest, quote);
   const checkArea = (
@@ -343,7 +411,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
           </button>
         </>
       ) : (
-        <CheckStatus check={check} rows={targets} pages={ingest.questions} onCheck={ingest.checkNow} />
+        <CheckStatus check={check} rows={targets} pages={ingest.questions} causes={ingest.tableCauses} onChange={jumpTo} onCheck={ingest.checkNow} />
       )}
     </>
   );
@@ -356,9 +424,10 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
         <h1 ref={title} className="proposal__title" tabIndex={-1}>
           {noSubmission ? INGEST_COLUMN_TEXT.formTitle : state.kind === "empty" ? INGEST_COLUMN_TEXT.title : submissionTitle(ingest, quote)}
         </h1>
-        <LoopStrip stages={submissionStages(ingest, quote).map(({ facts, ...stage }) => ({ ...stage, links: facts?.map(({ group, text }) => ({ text, onPress: () => focusFactGroup(group) })) }))} />
+        <LoopStrip stages={submissionStages(ingest, quote).map(({ facts, ...stage }) => ({ ...stage, links: facts?.map(({ group, text }) => ({ text, onPress: () => toFacts(group) })) }))} />
       </PanelHeader>
       {readOnly && <Banner kind="read-only" message={INGEST_COLUMN_TEXT.liveCheck} />}
+      {isFinished && quote?.confirmed === true && <QuoteResultPart write={quote} titleRef={resultTitle} onOpenCase={onOpenCase} />}
       {score}
       {state.kind === "empty" ? (
         <SubmissionDrop
@@ -377,66 +446,76 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
       ) : (
         <>
           <Part n={2} title="Action" subtitle={review !== null ? "facts, decisions and the validation check" : "required questions and the validation check"}>
-            {state.kind === "cleaning" && clean}
-            {state.kind !== "cleaning" && "submission" in state && <UnreadPagesNote pages={state.submission?.unreadPages} reads={ingest.pageReads} progress={ingest.jobs.progress} onSkip={ingest.skipPages} />}
-            {(state.kind === "loading" || state.kind === "mapping") && (
-              // One line for both states, so the time counts from the drop to the end of the mapping. The note of the pages has its
-              // own line while the vision model reads, so this one is then hidden, and its time goes on.
-              <div hidden={state.kind === "loading" && ingest.pageReads.some(({ status }) => status === "waiting" || status === "reading")}>
-                <MappingProgressView state={state.kind === "mapping" ? state.progress : null} progress={ingest.jobs.progress} />
+            {workLine !== null && (
+              <div className="work-fold">
+                <span>{workLine}</span>
+                <button type="button" className="export-link" aria-expanded={!isFolded} aria-controls={workId} onClick={() => setOpenWork(isFolded ? proposalId : undefined)}>
+                  <Chevron open={!isFolded} /> {isFolded ? INGEST_COLUMN_TEXT.showWork : INGEST_COLUMN_TEXT.hideWork}
+                </button>
               </div>
             )}
-            {state.kind === "failed" && (
-              <>
-                <p className="error" role="alert">
-                  {state.text}
-                </p>
-                {state.byHand === true && (
-                  <button type="button" className="small-button" onClick={ingest.startByHand}>
-                    {INGEST_COLUMN_TEXT.byHand}
-                  </button>
-                )}
-              </>
-            )}
-            {state.kind === "ready" && review !== null && (
-              <>
-                {state.review?.run !== undefined && <MappingRunNotes run={state.review.run} />}
-                <CleanReviewNotes ingest={ingest} />
-                <FactsReview ingest={ingest} />
-                {state.review?.run !== undefined && <MappingRunDetails run={state.review.run} onRetry={canRetry(ingest) ? (unitId) => void ingest.retryUnit(unitId) : undefined} retrying={ingest.retrying} progress={ingest.jobs.progress} />}
-                {checkArea}
-              </>
-            )}
-            {state.kind === "ready" && review === null && (
-              <>
-                {state.submission?.request !== undefined && <p className="proposal-part__text">{requestNote(state.submission.request)}</p>}
-                <RequestIssues ingest={ingest} />
-                <h3 className="manual-form__heading">{INGEST_COLUMN_TEXT.decisions}</h3>
-                {rows.length === 0 ? (
-                  <p className="proposal-part__text">{INGEST_COLUMN_TEXT.noRows}</p>
-                ) : (
-                  <ul className="manual-form__rows">
-                    {rows.map((row, index) => (
-                      <li key={row.name}>
-                        <DecisionRow
-                          id={decisionId(index + 1)}
-                          number={index + 1}
-                          messageAt={ingest.messageAt}
-                          row={row}
-                          values={values}
-                          lookup={lookupOf(lookups, row)}
-                          onAnswer={ingest.answer}
-                          refused={refusedNav(refused, index + 1)}
-                          addValue={addValueOf(ingest.lookupWrite, row)}
-                        />
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                <AllQuestions ingest={ingest} />
-                {checkArea}
-              </>
-            )}
+            <div id={workId} className="submission-work" hidden={isFolded}>
+              {state.kind === "cleaning" && clean}
+              {state.kind !== "cleaning" && "submission" in state && <UnreadPagesNote pages={state.submission?.unreadPages} reads={ingest.pageReads} progress={ingest.jobs.progress} onSkip={ingest.skipPages} />}
+              {(state.kind === "loading" || state.kind === "mapping") && (
+                // One line for both states, so the time counts from the drop to the end of the mapping. The note of the pages has its
+                // own line while the vision model reads, so this one is then hidden, and its time goes on.
+                <div hidden={state.kind === "loading" && ingest.pageReads.some(({ status }) => status === "waiting" || status === "reading")}>
+                  <MappingProgressView state={state.kind === "mapping" ? state.progress : null} progress={ingest.jobs.progress} />
+                </div>
+              )}
+              {state.kind === "failed" && (
+                <>
+                  <p className="error" role="alert">
+                    {state.text}
+                  </p>
+                  {state.byHand === true && (
+                    <button type="button" className="small-button" onClick={ingest.startByHand}>
+                      {INGEST_COLUMN_TEXT.byHand}
+                    </button>
+                  )}
+                </>
+              )}
+              {state.kind === "ready" && review !== null && (
+                <>
+                  {state.review?.run !== undefined && <MappingRunNotes run={state.review.run} />}
+                  <CleanReviewNotes ingest={ingest} />
+                  <FactsReview ingest={ingest} jump={jump} jumpTo={jumpTo} />
+                  {state.review?.run !== undefined && <MappingRunDetails run={state.review.run} onRetry={canRetry(ingest) ? (unitId) => void ingest.retryUnit(unitId) : undefined} retrying={ingest.retrying} progress={ingest.jobs.progress} />}
+                  {checkArea}
+                </>
+              )}
+              {state.kind === "ready" && review === null && (
+                <>
+                  {state.submission?.request !== undefined && <p className="proposal-part__text">{requestNote(state.submission.request)}</p>}
+                  <RequestIssues ingest={ingest} />
+                  <h3 className="manual-form__heading">{INGEST_COLUMN_TEXT.decisions}</h3>
+                  {rows.length === 0 ? (
+                    <p className="proposal-part__text">{INGEST_COLUMN_TEXT.noRows}</p>
+                  ) : (
+                    <ul className="manual-form__rows">
+                      {rows.map((row, index) => (
+                        <li key={row.name}>
+                          <DecisionRow
+                            id={decisionId(index + 1)}
+                            number={index + 1}
+                            messageAt={ingest.messageAt}
+                            row={row}
+                            values={values}
+                            lookup={lookupOf(lookups, row)}
+                            onAnswer={ingest.answer}
+                            refused={refusedNav(refused, index + 1)}
+                            addValue={addValueOf(ingest.lookupWrite, row)}
+                          />
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <AllQuestions ingest={ingest} jump={jump} />
+                  {checkArea}
+                </>
+              )}
+            </div>
             {mapOffer !== undefined && (
               <>
                 <button type="button" className="small-button" disabled={isMapOff({ offer: mapOffer, confirming: quote?.running === true })} aria-describedby={mapOffer.off && mapOffId} onClick={thenTitle(() => ingest.mapOpen())}>
@@ -463,7 +542,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
               <p className="proposal-part__text">{INGEST_COLUMN_TEXT.waiting}</p>
             )}
           </Part>
-          {quote?.confirmed === true && <QuoteResultPart write={quote} />}
+          {quote?.confirmed === true && !isFinished && <QuoteResultPart write={quote} />}
           <LeaveBox leaving={leaving} />
         </>
       )}

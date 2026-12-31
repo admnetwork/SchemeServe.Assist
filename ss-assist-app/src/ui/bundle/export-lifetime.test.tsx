@@ -52,6 +52,7 @@ it("resets the choices of the panel when it closes, and keeps the read and the c
   await screen.findByText("Test Person");
   fireEvent.click(button("Open or find"));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(button("Find"));
   fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic shop, id 55" }));
   await screen.findByRole("heading", { name: "Proposal 1: Open Synthetic shop" });

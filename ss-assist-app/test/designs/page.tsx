@@ -5,6 +5,7 @@ import { CHAT_META_NAME, CHAT_META_ON } from "../../src/domain/chat/flag";
 import type { EnvironmentName } from "../../src/domain/environments";
 import { App } from "../../src/ui/App";
 import { fakeAccessToken, fakeFetch, json } from "../fake-fetch";
+import { NOTHING_FOUND } from "../find-answers";
 import { BOARDS } from "./index";
 import { ACCOUNT_ID } from "./scheme";
 import "../../src/ui/styles";
@@ -43,6 +44,8 @@ export async function showBoard(root: HTMLElement, id: string): Promise<Shown> {
     "POST /apps/assist/api/usage": () => new Response(null, { status: 204 }),
     "GET /users/self": () => json(200, { firstname: "Priya", surname: "Nair" }),
     [`GET /agents/${ACCOUNT_ID}`]: () => json(200, { agentId: ACCOUNT_ID, name: "Harbourline Underwriting", accountRef: null }),
+    // "Open or find" searches the clients and the agents too. A board that shows such a result has its own answer.
+    ...NOTHING_FOUND,
     ...board.answers,
   };
   const target = board.target?.();

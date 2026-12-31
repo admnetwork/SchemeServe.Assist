@@ -7,7 +7,7 @@
 #   run.sh sync                                        brings the primary checkout here to origin/main, with the build of the land run
 #   run.sh hold <reason> | release                     stops sync while a person tests in the primary checkout
 #   run.sh status                                      the load, the queue, and the runs on the second machine
-# Exit 2: a wrong call or no settings. 5: main moved, or the primary checkout is held or not clean. 3: the worktree there is not clean, or a run still uses it. 4: the install failed.
+# Exit 2: a wrong call or no settings. 5: main moved, or the primary checkout is held or not clean. 3: the worktree there is not clean, or a run still uses it. 4: the install failed. 6: the worktree there moved to another commit during the run, so the result is not valid.
 set -uo pipefail
 
 settings="${XDG_CONFIG_HOME:-$HOME/.config}/assist/laptop.env"
@@ -38,6 +38,8 @@ set -euo pipefail
 repo="$HOME/$1"; ref="$2"; name="$3"; cmd="$4"; want="$5"
 wt="$repo/.claude/worktrees/remote-run"; runs="$HOME/.cache/assist-runs"; out="$runs/$name"; tools="$HOME/.cache/assist-tools"
 mkdir -p "$out"
+# The lock covers the time from the check to the pid file. Without it, a second start during the install moved the worktree.
+exec 9> "$runs/start.lock"; flock -n 9 || { echo "laptop: another start is in work. Nothing started." >&2; exit 3; }
 for pid in "$runs"/*/pid; do
   [ -f "$pid" ] && kill -0 "$(cat "$pid")" 2>/dev/null && { echo "laptop: run $(basename "$(dirname "$pid")") still uses the worktree. Nothing started." >&2; exit 3; }
 done
@@ -49,13 +51,16 @@ if [ -d "$wt" ]; then
 else
   git worktree add -q --detach "$wt" "$sha"
 fi
-cd "$wt/ss-assist-app"; rm -f "$out/exit" "$out/log" "$runs/built"
+cd "$wt/ss-assist-app"; rm -f "$out/exit" "$out/log" "$out/pid" "$runs/built"
 export TOOLS="$tools/node_modules/.bin"
 [ "$("$TOOLS/pnpm" --version 2>/dev/null)" = "$want" ] || fish -c "nvm use 22 >/dev/null; and npm install --silent --prefix $tools pnpm@$want" >&2
 CI=true fish -c 'nvm use 22 >/dev/null; set -gx PATH $TOOLS $PATH; pnpm install --frozen-lockfile' > "$out/install.log" 2>&1 || { tail -5 "$out/install.log" >&2; exit 4; }
 # Ports of its own, so that an e2e run of another session there on the default ports can continue.
 export ASSIST_E2E_PORT=8891 ASSIST_E2E_RECORDER_PORT=8892
-CMD="$cmd" OUT="$out" setsid nohup bash -c 'echo $$ > "$OUT/pid"; fish -c "nvm use 22 >/dev/null; and set -gx PATH \$TOOLS \$PATH; and $CMD" > "$OUT/log" 2>&1; echo $? > "$OUT/exit"; rm -f "$OUT/pid"' > /dev/null 2>&1 < /dev/null &
+[ "$(git rev-parse HEAD)" = "$sha" ] || { echo "laptop: the worktree moved from $sha during the install. Nothing started." >&2; exit 6; }
+export ASSIST_SHA="$sha"
+CMD="$cmd" OUT="$out" setsid nohup bash -c 'echo $$ > "$OUT/pid"; echo "laptop: tests $ASSIST_SHA" > "$OUT/log"; fish -c "nvm use 22 >/dev/null; and set -gx PATH \$TOOLS \$PATH; and $CMD" >> "$OUT/log" 2>&1; code=$?; now="$(git rev-parse HEAD)"; if [ "$now" != "$ASSIST_SHA" ]; then echo "laptop: the worktree moved to $now. This result is not valid." >> "$OUT/log"; code=6; fi; echo $code > "$OUT/exit"; rm -f "$OUT/pid"' > /dev/null 2>&1 < /dev/null 9>&- &
+until [ -f "$out/pid" ] || [ -f "$out/exit" ]; do sleep 0.1; done
 echo "laptop: started $name at $sha"
 R
     ;;
@@ -63,7 +68,7 @@ R
     [ $# -eq 2 ] || { echo "usage: run.sh land <branch>" >&2; exit 2; }
     # A push with no force: GitHub refuses it if main moved during the gate. The second build is for the case that the gate knows
     # this content already and builds nothing.
-    exec "$0" start "$2" land 'if not git merge-base --is-ancestor origin/main HEAD; echo "laptop: merge main into the branch first. Nothing ran."; exit 5; end; pnpm gate; and pnpm build; and git rev-parse HEAD > ~/.cache/assist-runs/built; and git push origin HEAD:refs/heads/main; and echo "laptop: origin/main is now "(git rev-parse --short HEAD)'
+    exec "$0" start "$2" land 'if not git merge-base --is-ancestor origin/main HEAD; echo "laptop: merge main into the branch first. Nothing ran."; exit 5; end; pnpm gate; and pnpm build; and test (git rev-parse HEAD) = $ASSIST_SHA; and test -z "$(git status --porcelain)"; and echo $ASSIST_SHA > ~/.cache/assist-runs/built; and git push origin $ASSIST_SHA:refs/heads/main; and echo "laptop: origin/main is now $ASSIST_SHA"'
     ;;
   hold) [ $# -eq 2 ] || { echo "usage: run.sh hold <reason>" >&2; exit 2; }; echo "$(date '+%Y-%m-%d %H:%M') $2" > "$hold"; echo "laptop: held. $2" ;;
   release) rm -f "$hold"; echo "laptop: the primary checkout is free." ;;

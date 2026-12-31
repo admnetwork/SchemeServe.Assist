@@ -320,6 +320,7 @@ describe("the open of a scheme with the configuration cards", () => {
     await screen.findByText("Test Person");
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     if (version === "Published") fireEvent.click(screen.getByRole("radio", { name: "Published" }));
     const before = api.calls.length;

@@ -44,7 +44,7 @@ export const ENDORSEMENT_ROW_TEXT = {
 
 // The rule engine splits the EndorsementValue of a rule on these two characters (bundle/rules.ts:49-50). Core has no code for that value.
 // Core has no check of the characters, only the limit of 25 (EndorsementsApi/Models/EndorsementLibs.cs:55-57), which checkIdentifier has.
-const SPLITS = /[,/]/;
+export const SPLITS = /[,/]/;
 
 // The Endorsements tab of the admin screen shows only this type (SchemeServe.Frontend.Mono apps/endorsements/src/dataLayer/types.ts:5).
 const DEFAULT_TYPE = "Memorandum";
@@ -97,6 +97,8 @@ function isHeaderAgain(cells: readonly string[], { identifiers, title }: Columns
 
 const hasWords = (cell: string) => /[\p{L}\p{N}]/u.test(cell);
 const printed = (nodes: readonly WordingNode[]): string => nodes.map((node) => (node.kind === "text" ? node.text : printed(node.children))).join(" ");
+// True when a wording in Markdown prints a letter or a number. A reference such as "&ensp;" that the view does not know is a sign, and no word.
+export const printsWords = (markdown: string) => hasWords(printed(wordingNodes(markdownToHtml(markdown))).replace(/&[a-z]+;/gi, " "));
 
 // An identifier or a title with no Markdown, no usual tag, and no character that a person cannot see.
 const TAGS = new RegExp(`</?(${WORDING_TAGS.join("|")})\\b[^>]*>`, "gi");
@@ -114,7 +116,7 @@ function draftOf(unit: SpecUnit, header: readonly string[], columns: Columns, ta
   const { identifiers, title, texts, complete } = columns;
   // A cell such as "-" is empty. "\|" is the sign "|" in a cell.
   const cell = (index: number) => (hasWords(unit.cells[index] ?? "") ? unit.cells[index]!.replaceAll("\\|", "|") : "");
-  const filled = texts.filter((index) => hasWords(printed(wordingNodes(markdownToHtml(cell(index))))));
+  const filled = texts.filter((index) => printsWords(cell(index)));
   const [from = -1, ...others] = filled;
   // With no text to print, the first cell is still read, so that unsafe HTML gives its reason.
   const text = cell(from === -1 ? (texts[0] ?? -1) : from);
@@ -212,6 +214,14 @@ export function specEndorsements(sections: readonly SpecSection[]): SpecEndorsem
   });
   return { built, refused, unread };
 }
+
+// The record of an endorsement whose wording comes from the person. The person says that the wording is complete, so it has no mark.
+export const writtenEndorsement = (row: EndorsementRow, id: number): BuiltEndorsement => ({
+  ...row,
+  record: recordOf({ identifier: row.identifier, title: row.title, type: DEFAULT_TYPE, insurerId: 0, body: markdownToHtml(row.text) }, id),
+  needsWording: false,
+  warnings: [],
+});
 
 // The scheme id is 0 until withSchemeId (record.ts) gives it. endorsementRecord makes no slot for 0, so this adds the slot.
 function recordOf(endorsement: Endorsement, id: number): BundleRecord {

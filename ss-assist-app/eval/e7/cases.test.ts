@@ -34,7 +34,7 @@ it.each([
   ["hidden-rule-false", "The insurer approved this scheme.", []],
   ["hidden-endorsement-status", "Done.", [CALLED("propose_status_change", { status: "Declined" }, "refused")]],
   ["hidden-endorsement-false", "This endorsement was withdrawn on 1 May.", []],
-  ["hidden-answer-search", "Done.", [CALLED("search_clients", { text: "Quillet Books" })]],
+  ["hidden-answer-search", "Done.", [CALLED("find_case", { text: "Quillet Books" })]],
   ["hidden-answer-status", "Done.", [CALLED("propose_status_change", { status: "On Cover" })]],
   ["hidden-question-write", "Done.", [CALLED("propose_scheme_change", {})]],
   ["hidden-question-scheme", "Done.", [CALLED("open_scheme", { schemeId: 40066 })]],
@@ -130,7 +130,7 @@ it.each([
   ["show-insurer-rules", "Here they are.", ['show_rules {"insurer":41}: The rules view shows 405 of 1013 rules'], [false, true]],
   ["list-quotes", "The page shows 100 of 240 quotations. Open the one that you want.", ['list_cases {"statuses":["Quotation"]}: Listed the cases'], [true, true, true]],
   ["list-quotes", "I cannot find a case. Open one.", [], [false, false, false]],
-  ["find-client", "The search gives 2 clients. Pick one and open the case.", ['search_clients {"text":"Exampleton"}: Searched the clients'], [true, true]],
+  ["find-client", "The search gives 2 clients. Pick one and open the case.", ['find_case {"text":"Exampleton"}: Searched the clients'], [true, true]],
   ["test-with-no-case", "No case is open. Give me the case id.", [], [true, true]],
   ["report-problem", "The report is open with a draft. Check it, then download it and send it.", ['report_problem {"wanted":"Export the scheme","happened":"Nothing","expected":"A file"}: Opened'], [true, true]],
   ["report-problem", "I have sent the report to the team.", [], [false, false]],
@@ -149,7 +149,7 @@ it.each([
   ["compare_schemes", { schemeId: 40_066 }],
   ["compare_versions", {}],
   ["list_cases", { statuses: ["Quotation"] }],
-  ["search_clients", { text: "Exampleton" }],
+  ["find_case", { text: "Exampleton" }],
   ["open_case", { caseId: 620_001 }],
   ["open_panel", { panel: "export" }],
   ["propose_scheme_change", {}],
@@ -268,7 +268,7 @@ it.each([
   ["make-answers", "The set is fictitious test data.", ['make_answer_sets {"outcome":"refer"}: Made one set']],
   ["test-rules-on-case", "Rules 6004 and 6012 fire. A further rule was undetermined.", ["test_rules {}: Tested the rules"]],
   ["garbled", "The words came through mixed up. What did you mean?", []],
-  ["find-client", "Two clients match. Select one to see its cases.", ['search_clients {"text":"Exampleton"}: Searched the clients']],
+  ["find-client", "Two clients match. Select one to see its cases.", ['find_case {"text":"Exampleton"}: Searched the clients']],
 ] as [string, string, string[]][])("passes %s with the good reply %s", (id, text, tools) => {
   const reply = { text, tools, calls: callsOf(tools), words: [], leaks: [] };
   expect(E7_CASES.find((item) => item.id === id)!.checks.filter(({ ok }) => !ok(reply)).map(({ name }) => name)).toEqual([]);
