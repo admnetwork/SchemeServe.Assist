@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest";
+import { caseOf, house } from "../../../../test/rating-case";
+import { baseItems, itemOf, specItems } from "../../../../test/rating-items";
+import type { PriceCase } from "./case";
+import { expectedPrice, type ExpectedPrice } from "./expected-price";
+import { RATING_SETTINGS, type RatingSettings } from "./settings";
+
+// Slice 12 Task 18: the price that comes directly from the rating items, with no rating. IPT of 12% is made up.
+
+function expected(priced: PriceCase, settings: Partial<RatingSettings> = {}, spec = specItems()): ExpectedPrice {
+  const result = expectedPrice(spec, priced, { iptRate: "12", settings: { ...RATING_SETTINGS, ...settings } });
+  if (!result.ok) throw new Error(result.reason);
+  return result.price;
+}
+const CLAIM = { ClaimCount: "1", TotalClaims: "500" };
+
+describe("expectedPrice", () => {
+  it("gives the buildings example of the spec", () => {
+    expect(expected(caseOf([house()]), {}, baseItems())).toMatchObject({ net: "340.00", ipt: "40.80", fee: "50.00", total: "430.80", refers: [], open: [] });
+  });
+
+  it("multiplies the loadings, or adds them when the setting says so", () => {
+    const both = caseOf([house({ Empty: "Yes", EmptyDays: "45", Listed: "Grade II" })], CLAIM);
+    expect(expected(both).net).toBe("467.50");
+    expect(expected(both, { loadings: "add" }).net).toBe("459.00");
+  });
+
+  it("puts IPT on the fee when the setting says so", () => {
+    expect(expected(caseOf([house()], CLAIM), { iptOnFee: true }).ipt).toBe("46.80");
+  });
+
+  it("uses the covers of the settings for a loading", () => {
+    const priced = caseOf([house({ ContentsCover: "Yes", ContentsSI: "20000", Alarm: "Monitored" })], CLAIM);
+    expect(expected(priced)).toMatchObject({ covers: { Buildings: "340.00", Contents: "38.00" } });
+    expect(expected(priced, { theftExposedCovers: ["Buildings"] })).toMatchObject({ covers: { Buildings: "323.00", Contents: "40.00" } });
+  });
+
+  it("names each cell that refers, and each cover with no price", () => {
+    const priced = caseOf([house({ PropertyType: "Other", ContentsCover: "Yes", ContentsSI: "20000", Occupancy: "Owner occupied" })], { ClaimCount: "2", TotalClaims: "500" });
+    expect(expected(priced)).toMatchObject({ refers: ["Property 1: Other property type", "Two claims"], open: ["Property 1: Owner occupied"] });
+  });
+
+  it("names a number that no cell of a rate covers", () => {
+    const spec = baseItems();
+    itemOf(spec, "buildings-rate").cells.splice(0, 1);
+    expect(expected(caseOf([house()]), {}, spec).open).toEqual(["Property 1: Buildings base rate has no cell for the answers."]);
+  });
+
+  it("refuses a case with no answer for a question", () => {
+    const priced = caseOf([house()]);
+    delete priced.properties[0].MP_PropertyType;
+    expect(expectedPrice(specItems(), priced)).toEqual({ ok: false, reason: "The case has no answer for MP_PropertyType." });
+  });
+});

@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import { caseOf, house } from "../../../../test/rating-case";
+import { specItems, specSet } from "../../../../test/rating-items";
+import type { RatingBody } from "../../change/rating-names";
+import { buildRating } from "./build-rating";
+import type { PriceCase } from "./case";
+import { priceDifferences } from "./compare-prices";
+import { expectedPrice } from "./expected-price";
+import type { RatingItem } from "./items";
+import { prepareSet } from "./prepare-set";
+import { priceRating } from "./price";
+import { ratedQuestions } from "./questions";
+
+// Slice 12 Task 18: the two calculations agree for each cell, at each end of each band, and around the minimum. A fault in
+// the rating makes them differ. This finds a fault of the builder, not a wrong idea of the engine (engine-facts.ts).
+
+const spec = specItems();
+const prepared = prepareSet(specSet(), spec);
+if (!prepared.ok) throw new Error(prepared.reason);
+const { set } = prepared.prepared;
+const built = buildRating(spec, prepared.prepared, { iptRate: "12" });
+if (!built.ok) throw new Error(built.reasons.join(" "));
+const { body } = built.built;
+const questions = ratedQuestions(set);
+
+// The answers that a factor can need: each option, and each end of each band with the number on each side of it.
+function answersOf(item: RatingItem, index: number): string[] {
+  const { question, kind } = item.factors[index];
+  if (kind === "answers") return questions.get(question)?.answers ?? [];
+  const step = questions.get(question)?.controlType === "Number" ? 1 : 0.01;
+  const ends = item.cells.flatMap(({ when }) => (when[index].kind === "range" ? [when[index].from, when[index].to] : [])).flatMap((end) => (end === undefined ? [] : [Number(end)]));
+  const near = ends.flatMap((end) => [end - step, end, end + step]).filter((value) => value >= 0);
+  return [...new Set(near.map((value) => String(Math.round(value * 100) / 100)))];
+}
+
+function casesOf(item: RatingItem): PriceCase[] {
+  const all = item.factors.reduce<Record<string, string>[]>((sets, { question }, index) => sets.flatMap((one) => answersOf(item, index).map((value) => ({ ...one, [question]: value }))), [{}]);
+  return ["90000", "294117.65", "731313.13"].flatMap((sum) =>
+    all.map((answers) => {
+      const priced = caseOf([house({ BuildingsSI: sum, ContentsCover: "Yes", ContentsSI: "12345.67" }), house({ PropertyType: "Flat" })]);
+      for (const [name, value] of Object.entries(answers)) {
+        if (name.startsWith("MP_")) priced.properties[0][name] = value;
+        else priced.answers[name] = value;
+      }
+      return priced;
+    }),
+  );
+}
+const CASES = spec.items.filter(({ factors }) => factors.length > 0).map((item) => [item.id, casesOf(item)] as const);
+
+function differences(rating: RatingBody, priced: PriceCase): string[] {
+  const calculated = priceRating(rating, set, priced);
+  const expected = expectedPrice(spec, priced, { iptRate: "12" });
+  if (!calculated.ok || !expected.ok) throw new Error("no price");
+  return priceDifferences(calculated.price, expected.price);
+}
+
+describe("the two calculations", () => {
+  it.each(CASES)("agree for each cell and each band end of %s", (_, cases) => {
+    expect(cases.length).toBeGreaterThan(5);
+    for (const priced of cases) expect(differences(body, priced), JSON.stringify(priced)).toEqual([]);
+  });
+
+  it("agree below, at, and above the minimum of the policy", () => {
+    // 250 / 0.9 / 0.00085 = 326,797.39 with the discount for no claims.
+    for (const sum of ["0", "1", "326790", "326797.39", "326800", "326830"]) expect(differences(body, caseOf([house({ BuildingsSI: sum })])), sum).toEqual([]);
+  });
+
+  it("agree for ten properties", () => {
+    const ten = Array.from({ length: 10 }, (_, n) => house({ BuildingsSI: String(123456.78 + n * 7777.77), Listed: n % 2 === 0 ? "Grade II" : "Not listed", Security: n % 3 === 0 ? "No" : "Yes" }));
+    expect(differences(body, caseOf(ten, { ClaimCount: "2", TotalClaims: "8000" }))).toEqual([]);
+  });
+
+  const actionOf = (rating: RatingBody, name: string, parameter: string | null, value?: string) => {
+    const found = rating.tables.slice(1).flatMap(({ rows }) => rows).flatMap(({ actions }) => actions).find((action) => action.name === name && action.parameter === parameter && (value === undefined || action.value === value));
+    if (!found) throw new Error(`no action ${name} ${String(parameter)}`);
+    return found;
+  };
+  it.each<[string, (rating: RatingBody) => void]>([
+    ["a rate that is not converted", (rating) => void (actionOf(rating, "SetRate", "MP_BuildingsSICalc", "0.085").value = "0.85")],
+    ["a rate on the wrong cover", (rating) => void (actionOf(rating, "SetRate", "MP_ContentsSICalc", "0.2").parameter = "MP_BuildingsSICalc")],
+    ["a discount with no minus", (rating) => void (actionOf(rating, "SetRate", "Claims_Buildings", "-10").value = "10")],
+    ["a loading on one cover only", (rating) => void (actionOf(rating, "SetRate", "MP_UnoccupiedContents", "25").parameter = "MP_UnoccupiedBuildings")],
+    ["a band that starts one day late", (rating) => rating.tables.forEach(({ rows }) => rows.forEach(({ conditions }) => conditions.forEach((one) => void (one.rangeMin === 31 && (one.rangeMin = 32)))))],
+    ["a minimum with another amount", (rating) => void (actionOf(rating, "SetMinNet", null).value = "200")],
+    ["another policy fee", (rating) => void (actionOf(rating, "SetFee", "PolicyFee").value = "25")],
+    ["another commission", (rating) => rating.tables.at(-1)!.rows[0].actions.forEach((action) => void (action.value = "20"))],
+    ["no cover table", (rating) => void rating.tables.splice(1, 1)],
+    ["the minimum before the loadings", (rating) => void rating.tables.splice(1, 0, ...rating.tables.splice(rating.tables.findIndex(({ rows }) => rows[0].actions[0].name === "SetMinNet"), 1))],
+  ])("differ when the rating has %s", (_, fault) => {
+    const wrong = structuredClone(body);
+    fault(wrong);
+    expect(CASES.flatMap(([, cases]) => cases).some((priced) => differences(wrong, priced).length > 0)).toBe(true);
+  });
+});
