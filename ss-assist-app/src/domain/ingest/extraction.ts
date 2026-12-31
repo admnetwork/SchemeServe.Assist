@@ -138,9 +138,10 @@ function rightMarksFact(item: ExtractedFact, found: ReturnType<typeof quoteMatch
   const pieces = piecesOf(item).map((piece) => (found(piece) ? piece : withRightMark(piece, submission())));
   const [quote, ...quoteMore] = pieces.filter((piece) => piece !== null);
   if (quote === undefined || quoteMore.length + 1 < pieces.length) return null;
-  const given = foldWhiteSpace(piecesOf(item).join(" "));
-  const right = foldWhiteSpace([quote, ...quoteMore].join(" "));
-  const lost = (text: string | undefined): boolean => text !== undefined && given.includes(foldWhiteSpace(text)) && !right.includes(foldWhiteSpace(text));
+  const plain = (text: string): string => foldWhiteSpace(text).toLowerCase();
+  const given = plain(piecesOf(item).join(" "));
+  const right = plain([quote, ...quoteMore].join(" "));
+  const lost = (text: string | undefined): boolean => text !== undefined && given.includes(plain(text)) && !right.includes(plain(text));
   if (lost(item.value) || lost(item.label)) return null;
   const { quoteMore: _old, ...rest } = item;
   return { ...rest, quote, ...(quoteMore.length > 0 ? { quoteMore } : {}) };
