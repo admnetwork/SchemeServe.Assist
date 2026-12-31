@@ -19,7 +19,7 @@ timestamp: 2026-12-18T00:00:00Z
 - **Open:** a review of `ecd66836`, and the join with the build screen on `feat/build-join-all`.
 - **Open:** loss of rent with its own minimum, and a rating for an add-on group (Task 24). A guessed price waits for an answer from Nic (Task 24b).
 - **Not proved:** nobody posted a rating with a fixed premium to dev. F31 and F32 in `engine-facts.ts` need that test.
-- **Next step:** run `pnpm typecheck` in the queue, and correct each error. Then review the branch and make the join.
+- **Next step:** run `pnpm typecheck` in the queue, and fix each error. Then review the branch and make the join.
 
 Status: draft for Nic, 2026-12-18.
 Spec: [Slice 12, ratings in the bundle and the rating generator](slice-12-ratings.md). The plan of record is this file. `/build` reads it directly.
