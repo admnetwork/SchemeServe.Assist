@@ -289,7 +289,7 @@ export function matchedUnits(match: RuleMatch, set: QuestionSet): MatchedUnit[] 
     const { id: groupId, pass, failure } = groupBy.get(unitId)!;
     const { results, wrong } = checkUnit(match, one, set);
     const isGood = !isOpen(one, wrong);
-    const problem = isGood ? null : (one.problem ?? (wrong.length > 0 ? MATCH_FAULT.wrong : one.unread > 0 ? MATCH_FAULT.unreadable : null));
+    const problem = isGood ? null : (one.problem ?? (one.unread > 0 ? MATCH_FAULT.unreadable : wrong.length > 0 ? MATCH_FAULT.wrong : null));
     const state = isGood ? "done" : failure !== null ? "failed" : pass === "ended" ? "not-built" : "waiting";
     return { unit: one.unit, groupId, state, results, wrong, problem, unread: one.unread, failure: isGood ? null : failure, openLines: openLinesOf(one.unit.text, one.given ?? []) };
   });

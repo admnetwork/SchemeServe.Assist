@@ -78,11 +78,27 @@ const unique = <T>(items: readonly T[]): T[] => [...new Set(items)];
 const BUILDABLE = ["rule", "warning", "endorsement"];
 const HAS_CONDITIONS = ["rule", "warning"];
 
-// own has the choice of each deciding source. choice has only what they agree on.
-type Chosen = Draft & { own: { source: ReviewSource; choice: Choice }[]; choice: Choice; isMixed: boolean };
+// own has the choice of each deciding source. isStale is true when the person decided later about another result of the unit, so the old
+// accept or leave-out no longer applies. choice has only what the sources agree on.
+type Chosen = Draft & { own: { source: ReviewSource; choice: Choice; isStale: boolean }[]; choice: Choice; isMixed: boolean };
 
-function withChoice(draft: Draft, choices: ReviewChoices): Chosen {
-  const own = draft.sources.filter(({ decides }) => decides).map((source) => ({ source, choice: choices.items.get(source.key)?.choice ?? {} }));
+// The choices whose result is not there now, by unit. A unit that waits for a call can still get its results back.
+function lostChoices({ units, asking }: ReviewInput, drafts: readonly Draft[], choices: ReviewChoices) {
+  const present = new Set(drafts.flatMap(({ sources }) => sources.map(({ key }) => key)));
+  const waiting = new Set(units.filter(({ unit, state }) => state === "waiting" || asking?.has(unit.id)).map(({ unit }) => unit.id));
+  const lost = [...choices.items].filter(([key, { unitId }]) => !present.has(key) && !waiting.has(unitId)).map(([, entry]) => entry);
+  // The ones whose result was there without this source, so this source can be a new result for them.
+  return ({ key, unitId }: ReviewSource) => lost.filter((entry) => entry.unitId === unitId && !entry.beside.includes(key));
+}
+
+function withChoice(draft: Draft, choices: ReviewChoices, lostFor: ReturnType<typeof lostChoices>): Chosen {
+  const own = draft.sources.filter(({ decides }) => decides).map((source): Chosen["own"][number] => {
+    const { at, choice } = choices.items.get(source.key) ?? { at: 0, choice: {} };
+    // Two results that the person left out agree.
+    const isStale = at > 0 && lostFor(source).some((newer) => newer.at > at && !(choice.isLeftOut && newer.choice.isLeftOut));
+    const { isAccepted: _accepted, isLeftOut: _leftOut, ...rest } = choice;
+    return { source, choice: isStale ? rest : choice, isStale };
+  });
   const all = own.map(({ choice }) => choice);
   const isMixed = unique(all.map(({ isAccepted, isLeftOut }) => JSON.stringify([isAccepted, isLeftOut]))).length > 1 || unique(all.flatMap(({ answer }) => answer ?? [])).length > 1;
   const { isAccepted, isLeftOut, level, insurerId } = all[0]!;
@@ -106,9 +122,10 @@ function pairsOf(pairs: readonly ItemPair[], byId: ReadonlyMap<string, Chosen>, 
     const id = JSON.stringify([pair.kind, ...pair.itemIds.map((itemId) => sides.get(itemId))]);
     const entry = choices.pairs.get(id);
     if (entry === undefined || entry.keep === "both") return { ...pair, id, chosen: entry === undefined ? null : "both" };
-    // A later decision about a part of the other side ends the choice.
+    // A later decision about a part of the other side ends the choice. So does a later decision about another result of one of the units.
     const isWhole = decidingKeys(byId.get(pair.itemIds[1 - entry.keep]!)!).every((key) => entry.lost.includes(key));
-    return { ...pair, id, chosen: isWhole ? pair.itemIds[entry.keep] : null };
+    const isStale = pair.itemIds.some((itemId) => byId.get(itemId)!.own.some((one) => one.isStale));
+    return { ...pair, id, chosen: isWhole && !isStale ? pair.itemIds[entry.keep] : null };
   });
   // The sources that lost a pair whose choice does not apply now, for example because the other side changed.
   const applied = new Set(all.filter(({ chosen }) => chosen !== null).map(({ id }) => id));
@@ -154,20 +171,17 @@ function questionOf(set: QuestionSet, id: string, result: CheckedResult, answer:
 }
 
 export function buildReview(input: ReviewInput, choices: ReviewChoices): Review {
-  const { units, set, toPlain, asking } = input;
+  const { units, set, toPlain } = input;
   const { drafts, pairs: found } = draftsOf(input, choices);
-  const chosen = drafts.map((draft) => withChoice(draft, choices));
+  const lostFor = lostChoices(input, drafts, choices);
+  const chosen = drafts.map((draft) => withChoice(draft, choices, lostFor));
   const byId = new Map(chosen.map((item) => [item.id, item]));
   const pairs = pairsOf(found, byId, choices);
   const names = ruleTexts(set, toPlain);
   const hiddenIn = hiddenFinder(set, names);
 
-  // The choices whose result is not there now, by unit. A unit that waits for a call can still get its results back.
-  const present = new Set(chosen.flatMap(({ sources }) => sources.map(({ key }) => key)));
-  const waiting = new Set(units.filter(({ unit, state }) => state === "waiting" || asking?.has(unit.id)).map(({ unit }) => unit.id));
-  const lost = [...choices.items].filter(([key, { unitId }]) => !present.has(key) && !waiting.has(unitId)).map(([, entry]) => entry);
   // The match never takes away a result with no new one for it, so a lost choice always has a new result to ask about.
-  const isNew = ({ key, unitId }: ReviewSource) => lost.some((entry) => entry.unitId === unitId && !entry.beside.includes(key));
+  const isNew = (source: ReviewSource) => lostFor(source).length > 0;
 
   const needsLevel = ({ kind, rule }: Pick<Chosen, "kind" | "rule">) => kind === "rule" && rule!.result.rules.length > 0 && rule!.result.kind === "refer" && rule!.levels.length !== 1;
   // True when the choices do not agree. It looks at each source, so the order of the sources has no effect.
@@ -175,7 +189,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     const { own, isMixed, rule } = one;
     // The specification now gives one level, and the person chose another one.
     const hasOtherLevel = !needsLevel(one) && own.some(({ choice: { level } }) => level !== undefined && level !== rule?.levels[0]);
-    return isMixed || hasOtherLevel || own.some(({ source, choice }) => !choice.isAccepted && !choice.isLeftOut && (pairs.lostBefore.has(source.key) || (!choice.isInPair && isNew(source))));
+    return isMixed || hasOtherLevel || own.some(({ source, choice, isStale }) => isStale || (!choice.isAccepted && !choice.isLeftOut && (pairs.lostBefore.has(source.key) || (!choice.isInPair && isNew(source)))));
   }
 
   const isOut = ({ id, choice }: Chosen) => choice.isLeftOut === true || pairs.isOut(id);
@@ -206,6 +220,9 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
         ] as [boolean, OpenReason][]).flatMap(([is, why]) => (is ? [why] : []));
     const state: ItemState = isDone ? "left-out" : open.some((why) => why !== "waiting" && why !== "failed") ? "decision" : isBuildable ? "built" : "not-built";
     const result = rule === undefined ? undefined : { ...rule.result, authorityLevel: canLevel ? (choice.level ?? null) : rule.result.authorityLevel, endorsement: record?.identifier ?? rule.result.endorsement };
+    // A set back with "changed" keeps the choices that do not agree, so there it only opens the pairs and clears the insurer.
+    const hasOwn = (...names: (keyof Choice)[]) => own.some(({ choice: one }) => names.some((name) => one[name] !== undefined));
+    const setBack = pairs.hasChoice(id) || hasOwn("insurerId") || (!open.includes("changed") && hasOwn("isAccepted", "isLeftOut", "level", "answer"));
     return {
       ...item,
       ...(question === undefined ? {} : { question, reason: question.reason === null ? null : ("warning" as const) }),
@@ -219,7 +236,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
       can: {
         accept: (needsRules && isBuildable ? hasRules : kind === "endorsement" || isMissing || (isChanged && reason !== "waiting")) && !(pairs.isOut(id) && !choice.isLeftOut),
         leaveOut: reason !== "waiting" && !isDone,
-        setBack: own.some(({ choice: one }) => Object.keys(one).some((name) => name !== "isAlone" && name !== "isInPair")) || pairs.hasChoice(id),
+        setBack,
         level: canLevel,
         insurer: isRule,
         answer: question !== undefined && isBuildable,
