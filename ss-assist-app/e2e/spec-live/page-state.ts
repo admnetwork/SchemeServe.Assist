@@ -10,7 +10,7 @@ export type PageSuggestion = { text: string; isAsked: boolean; button: PageButto
 // - group: one question for more than one rule. pair: two rules to compare. item: one rule or one text.
 // - question: the suggested question that comes from the text, when its form is open. It can be in the build already.
 // - losesPriceOf: the page can only leave out this table for the decision, and the table gives the price of a cover.
-// - list: the first list with no value, such as the authority levels or the endorsements, with its place and its values.
+// - list: the first list with no value, such as the authority levels or the endorsements, with its place, its values, and the text of each value.
 // - group: the group that has the actions of an item. hasDecline: a rule of a group declines.
 // - rules: the rules of a group with their text, or the rule of an item. form: the open form for a question that the person writes for them.
 // - sides: the two rules of a pair, each with its button and its quotes.
@@ -22,7 +22,7 @@ export type PageWording = { identifier: { at: number; value: string }; title: { 
 export type PageRule = { name: string; quote: string; does: "declines" | "refers" | "other"; fact: string; isDecided: boolean; check?: { at: number; isOn: boolean } };
 // problem: why the build cannot have the question, or "".
 export type PageForm = { textAt: number; typeAt: number; placeAt: number; places: string[]; send: PageButton; problem: string };
-export type PageDecision = { kind: "group" | "pair" | "item"; key: string; text: string; buttons: PageButton[]; question: string | null; losesPriceOf?: string; group?: string; hasDecline?: boolean; matchesNone?: boolean; quotes?: string; wording?: PageWording; entries?: string[]; rules?: PageRule[]; form?: PageForm; sides?: { button: string; quotes: string }[]; list: { at: number; name: string; values: string[] } | null };
+export type PageDecision = { kind: "group" | "pair" | "item"; key: string; text: string; buttons: PageButton[]; question: string | null; losesPriceOf?: string; group?: string; hasDecline?: boolean; matchesNone?: boolean; quotes?: string; wording?: PageWording; entries?: string[]; rules?: PageRule[]; form?: PageForm; sides?: { button: string; quotes: string }[]; list: { at: number; name: string; values: string[]; texts?: string[] } | null };
 // An item of the mapping review with no target. radios are its choices, and index is the place of each one in the document.
 export type PageMapping = { name: string; radios: { index: number; name: string; isOn: boolean }[]; list: PageDecision["list"] };
 // What the page shows as open, missing, or limited, by the title of its part.
@@ -72,7 +72,7 @@ export function readPage(): PageState {
   const buttonsIn = (box: ParentNode) => [...box.querySelectorAll("button")].filter((one) => isShown(one) && one.closest(FORM) === null).map(buttonOf);
   const listIn = (box: ParentNode) => {
     const list = [...box.querySelectorAll("select")].find((one) => one.value === "" && one.closest(FORM) === null);
-    return list === undefined ? null : { at: allSelects.indexOf(list), name: nameOf(list), values: [...list.options].filter((one) => !one.disabled && one.value !== "").map((one) => one.value) };
+    return list === undefined ? null : { at: allSelects.indexOf(list), name: nameOf(list), values: [...list.options].filter((one) => !one.disabled && one.value !== "").map((one) => one.value), texts: [...list.options].filter((one) => !one.disabled && one.value !== "").map((one) => clean(one.textContent)) };
   };
   const shown = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].filter(isShown);
   const questionIn = (box: Element) => {
@@ -148,7 +148,7 @@ export function readPage(): PageState {
     const text = clean(box.querySelector("span")?.textContent);
     const [out] = isStuck ? outs : [];
     // The head of the values says if they are a price of a cover, or a percentage on the premium.
-    const isPrice = [...(out?.closest("section")?.querySelectorAll("th") ?? [])].some((head) => /^(Rate for each |Percentage of the sum insured$|Premium in pounds$)/.test(clean(head.textContent)));
+    const isPrice = [...(out?.closest("section")?.querySelectorAll("th") ?? [])].some((head) => /^(Rate for each |Percentage of the sum insured$|Premium in pounds( for each one)?$)/.test(clean(head.textContent)));
     // One question can have a list of texts, and a text can have a list of notes.
     const entries = [...box.querySelectorAll(":scope > ul > li")].flatMap((one) => {
       const line = clean(one.querySelector("span")?.textContent);

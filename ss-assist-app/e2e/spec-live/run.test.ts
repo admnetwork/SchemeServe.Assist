@@ -8,6 +8,8 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createRating, getRating, listRatings } from "../../src/client/ratings";
 import { fakeCore } from "../../test/fake-core";
 import { fakeFetch, json } from "../../test/fake-fetch";
+import { listSpec } from "../../test/rules-review";
+import { FULL, open as openRules } from "../../test/rules-review-view";
 import { PATH_SPEC, pathModel, RATED_SPEC, UNPRICED_SPEC } from "../../test/rules-path";
 import { App } from "../../src/ui/App";
 import { GROUP_TEXT, QUESTION_TEXT } from "../../src/ui/build/rules-groups-text";
@@ -21,7 +23,7 @@ import { readPage, type PageDecision } from "./page-state";
 import { newMemory, nextMapping, nextMove, nextSuggestion, questionFrom, TEST_WORDING } from "./policy";
 import { ruleLines } from "./records";
 import { overviewText, reportText, runSteps, type RunnerDeps } from "./runner";
-import { STEPS, stepsOf, type Screen, type Step } from "./steps";
+import { choicesOf, STEPS, stepsOf, type Screen, type Step } from "./steps";
 
 // The steps of the start-to-end run on the real app in jsdom, with a fake model and the fake SchemeServe of the run. It finds a change of the
 // words or the form of the page before a person starts the real run. Synthetic values only.
@@ -385,6 +387,96 @@ it("answers the limit and the other open question of a rule, and lists the rule 
   document.body.innerHTML = "";
 });
 
+// The answers of the policy on the real review of the rules, until it has no more.
+function answerAll(policy: "careful" | "first" = "careful") {
+  const [memory, words, entries] = [newMemory(), [] as string[], [] as string[]];
+  for (let times = 0; times < 20; times += 1) {
+    const move = nextMove(readPage().decisions, policy, memory);
+    if (move === undefined) break;
+    if (move.opens !== true) words.push(move.words);
+    entries.push(...(move.entries ?? []));
+    if (move.choose !== undefined) fireEvent.change(document.querySelectorAll("select")[move.choose.at]!, { target: { value: move.choose.value } });
+    if (move.press !== undefined) fireEvent.click(document.querySelectorAll("button")[move.press.index]!);
+  }
+  return { words, entries, open: readPage().decisions.length };
+}
+// The review of rules on an amount, with one question for each text here. asked: the question that the model gave each rule.
+const [LAST, NEXT] = ["Fees for the last completed year", "Estimated fees for the coming year"];
+const openAmounts = async (texts: string[], asked: number[]) => {
+  cleanup();
+  const [first, ...others] = FULL.questionPages;
+  const fee = first!.questions.find(({ formName }) => formName === "Fee")!;
+  const set = { ...FULL, questionPages: [{ ...first!, questions: [...first!.questions.filter((one) => one !== fee), ...texts.map((text, index) => ({ ...fee, formName: `Fees${index}`, text }))] }, ...others] };
+  const lines = asked.map((_, index) => `Refer fees over £${index + 5}00`);
+  await openRules(listSpec(...lines), Object.fromEntries(lines.map((line, index) => [`- ${line}`, [given(line, { reason: "High fees", authorityLevel: index + 2, anyOf: [[tests(`Fees${asked[index]}`, "more-than", `${index + 5}00`)]] })]])), { set });
+};
+
+it("takes the question about the coming period for an amount, and else keeps the question of each rule", async () => {
+  for (const policy of ["careful", "first"] as const) {
+    await openAmounts([LAST, NEXT], [0, 0]);
+    const group = answerAll(policy);
+    expect(group).toMatchObject({ words: [expect.stringContaining(`Use “${NEXT}” for all`)], open: 0 });
+    // A person can check the choice, because it has each question and each rule.
+    expect(group.entries).toEqual([`Possible: “${LAST}”`, `Chosen: “${NEXT}”`, expect.stringMatching(/^Rule: Refers .+ <- “Refer fees over £500”$/), expect.stringMatching(/^Rule: .+£900”$|^Rule: .+£600”$/)]);
+  }
+  await openAmounts([LAST, NEXT], [0]);
+  expect(answerAll()).toMatchObject({ words: [`Question for the amount: ${NEXT}`], entries: [`Possible: “${LAST}”`, `Chosen: “${NEXT}”`, expect.stringContaining("Rule: Refers ")], open: 0 });
+  // No question, or two of them, is about the coming period.
+  for (const texts of [["Fees for the last completed year", "Total fees"], ["Estimated fees", "Expected fees for the coming year"]]) {
+    await openAmounts(texts, [1, 1]);
+    const same = answerAll();
+    expect(same).toMatchObject({ words: [expect.stringContaining(`Use “${texts[1]}” for all`)], open: 0 });
+    expect(same.entries).toContain("Not one question alone is an estimate or for the coming period, so the rule keeps its question.");
+    await openAmounts(texts, [1, 0]);
+    expect(answerAll()).toMatchObject({ words: [`Question for the amount: ${texts[1]}`, `Question for the amount: ${texts[0]}`], open: 0 });
+  }
+});
+
+it("does not take the first question for an amount when the page does not say which one the rule has", () => {
+  document.body.innerHTML = `<div data-rule="r"><span data-rule-name>Refers when it is over 5</span><span class="mapping-pill">Needs a decision</span><label>Question for the amount <select aria-label="Question for the amount: A"><option value="" selected disabled>Choose</option><option value="Q1">Fees last year</option><option value="Q2">Fees</option></select></label><button>Leave out: A</button></div>`;
+  expect(nextMove(readPage().decisions)).toBeUndefined();
+  document.body.innerHTML = "";
+});
+
+it("builds a referral and leaves out a decline when the model left out words of the row, and names each one", async () => {
+  const table = (...rows: string[]) => `## 3. Limits\n\n| What | Level |\n| --- | --- |\n${rows.join("\n")}\n`;
+  const reply = (kind: "refer" | "decline", quote: string, limit: string) => [given(quote, { kind, reason: "Far", ...(kind === "refer" ? { authorityLevel: 4 } : {}), anyOf: [[tests("Fee", "more-than", limit)]] })];
+  await openRules(table('| Fee over 5 in "Far away" and not listed | Refer |', '| Fee over 9 in "Far away" and not listed | Decline |'), { "| Fee over 5": reply("refer", "| Fee over 5 in | Refer |", "5"), "| Fee over 9": reply("decline", "| Fee over 9 in | Decline |", "9") });
+  expect(document.body.textContent).toContain("The model left out these words of the row: “and not listed”");
+  const { words, entries, open } = answerAll();
+  expect(words.map((one) => one.split(":")[0]).sort()).toEqual(["Build it without that part", "Leave out"]);
+  expect(words.find((one) => one.startsWith("Leave out"))).toContain("Declines");
+  expect(open).toBe(0);
+  expect(entries).toHaveLength(2);
+  for (const entry of entries) expect(entry).toMatch(/^(Refers|Declines) .+ <- “.+” \(The model left out these words of the row: “and not listed”\./);
+});
+
+it("opens a group that builds all its rules when the model left out words of one of them", () => {
+  const line = (name: string, says: string) => `<li data-member><div><span class="rule-lines__name">${name}</span><p class="assist-says__text">${says}</p></div></li>`;
+  const LOST = "The model left out these words of the row: “and not listed”. They can change the rule.";
+  const group = (isOpen: boolean, says: string, items = "") => `<div data-group="remark" class="rule-group--open"><h3 data-group-title>Do you build 2 rules with a remark?</h3><button>Build all: r</button><button>Leave all out: r</button><button aria-expanded="${isOpen}">${isOpen ? "Close the single rules" : "Decide each rule"}: r</button>${items}<ul>${isOpen ? "" : line("Declines when A is Yes", says) + line("Declines when B is Yes", "Only a note.")}</ul></div>`;
+  const item = (name: string, says: string) => `<div data-rule="${name}"><span data-rule-name>${name}</span><span class="mapping-pill">Needs a decision</span><p class="assist-says__text">${says}</p><button>Build it without that part: ${name}</button><button aria-expanded="false">Add a question: ${name}</button><button>Leave out: ${name}</button></div>`;
+  const next = (html: string) => ((document.body.innerHTML = html), nextMove(readPage().decisions)?.words);
+  expect(next(group(false, "Only a note."))).toBe("Build all: r");
+  expect(next(group(false, LOST))).toBe("Decide each rule: r");
+  expect(next(group(true, LOST, item("Declines when A is Yes", LOST)))).toBe("Leave out: Declines when A is Yes");
+  // The other rule gets the answer that the group gives.
+  expect(next(group(true, LOST, item("Declines when B is Yes", "Only a note.")))).toBe("Build it without that part: Declines when B is Yes");
+  document.body.innerHTML = "";
+});
+
+it("puts a rule with words that the model left out under the rules that lose a part, and not a question with the word without", () => {
+  expect(choicesOf([{ kind: "group", decision: "D", choice: "Use “Fees without tax” for all: rules" }, { kind: "item", decision: "D", choice: "Refer each case with these answers: A", losesPart: true, entries: ["E"] }])).toEqual([{ place: "Rules that lose a part", text: "E (Refer each case with these answers)" }]);
+});
+
+it("knows the new answers of the rating about slices, a number of things, and the rows of a table", () => {
+  for (const name of ["Add the slices", "Use this number", "Count each row", "Leave the premium as it is", "Refer each case"]) expect(nextMove([{ kind: "item", key: "k", text: "T", question: null, list: null, buttons: [{ name, index: 0, isOff: false, isToggle: false, isOpen: false }] }])?.words).toBe(name);
+  // The price of a cover can be for each thing.
+  document.body.innerHTML = `<div class="rating-editor"><section class="rating-decisions"><ul><li><span><strong>Vets</strong>: Type it.</span><button>Go to Vets</button></li></ul></section><section><table><thead><tr><th>Premium in pounds for each one</th></tr></thead></table><button>Leave out Vets</button></section></div>`;
+  expect(readPage().ratings[0]?.losesPriceOf).toBe("Vets");
+  document.body.innerHTML = "";
+});
+
 it("asks the suggested question of a rule that declines before its group goes out", () => {
   const button = (name: string, index: number, isToggle = false, isOpen = false) => ({ name, index, isOff: false, isToggle, isOpen });
   const group = (isOpen: boolean, hasDecline = true): PageDecision => ({ kind: "group", key: "underwriter-decision", text: "Do you leave out 2 rules?", list: null, question: null, hasDecline, buttons: [button("Leave all out: rules", 0), button(isOpen ? "Close the single rules: rules" : "Decide each rule: rules", 1, true, isOpen)] });
@@ -700,13 +792,13 @@ it("puts the uplift on the current rates, and names the buttons that it does not
   };
   draw(uplift, "");
   expect(nextMove(readPage().ratings)?.words).toBe("Put the uplift on the current rates");
-  // The policy presses no button that starts with "Add", and "Put ... back" takes back a choice of the person.
-  const back = "<li><span>Fire has no rate.</span><button>Add the normal rate</button><button>Go to Fire</button></li><li><span>You left out Flood.</span><button>Put Flood back</button></li>";
+  // The policy presses no button that starts with "Divide", and "Put ... back" takes back a choice of the person.
+  const back = "<li><span>Fire has no rate.</span><button>Divide the rate</button><button>Go to Fire</button></li><li><span>You left out Flood.</span><button>Put Flood back</button></li>";
   const block = "<li>Decide about Fire.</li>";
   draw(back, block);
   const screen = { read: async () => readPage(), press: async () => {}, toggle: async () => draw(back, document.querySelector("input")!.checked ? block : "") } as unknown as Screen;
   const report = await runSteps(STEPS.filter(({ name }) => name === "make the rating"), deps(specCore(), screen).own);
-  expect(report.steps[0]!.error).toContain('The script does not know these buttons: "Add the normal rate" for "Fire has no rate.". The run stops here');
+  expect(report.steps[0]!.error).toContain('The script does not know these buttons: "Divide the rate" for "Fire has no rate.". The run stops here');
   document.body.innerHTML = "";
 });
 
@@ -728,7 +820,7 @@ it("knows each answer of the decisions of the rating", () => {
   // The other ones are a comment, a type, or the constant below.
   const others = values.filter((value) => literals(value).length === 0 && !/^(string\b|the |what )/.test(value));
   expect([...new Set(others)]).toEqual(["DOES"]);
-  const named = texts.flatMap((text) => [...text.matchAll(/const DOES = "([^"]+)"|\bdecision\(cover, `[^`]*`, "([^"]+)"\)/g)].map(([, one, two]) => (one ?? two)!));
+  const named = texts.flatMap((text) => [...text.matchAll(/const (?:DOES|does) = "([^"]+)"|\bdecision\(cover, `[^`]*`, "([^"]+)"\)/g)].map(([, one, two]) => (one ?? two)!));
   const bases = [undefined, "loading", "per-1000", "percent", "fixed", "minimum", "fee", "commission", "tax"] as const;
   const answers = [...new Set([...values.flatMap(literals), ...named, ...bases.map((basis) => agreeText({}, basis)), RATING_TEXT.useIpt])];
   expect(answers).toEqual(expect.arrayContaining(["Put the uplift on the current rates", "Give no loading", "Use the price without these words", "Use one choice for both", "Use the premium X its loadings", "Import without these referrals"]));
@@ -741,15 +833,22 @@ const buttonTexts = (path: string) => {
   const tags = text.split("<button").slice(1).map((one) => one.slice(0, one.indexOf("</button>")));
   const shown = tags.filter((one) => !one.includes("aria-expanded")).map((one) => one.trimEnd().split("\n").at(-1)!.trim());
   const called = [...text.matchAll(/(?<![\w.])button\(((?:\([^()]*(?:\([^()]*\)[^()]*)*\)|[^,()])+),/g)].map(([, one]) => one!);
-  return [...new Set([...shown, ...called])].sort();
+  return [...shown, ...called].sort();
 };
+// The name of each list, because a list is an answer too.
+const listNames = (path: string) => [...sourceOf(path).matchAll(/<select\b[^>]*?aria-label=\{`([^`]*)`\}/g)].map(([, name]) => name!).sort();
 
 it("knows each button of the decisions, so a new one needs a look at the policy", () => {
   // The answers have a test of their own above and below. The other ones take back an answer, or start a reading.
-  expect(buttonTexts("ui/build/RatingDecisions.tsx")).toEqual(["Ask again", "Go to {label}", "Go to {one.label}", "Keep {own}", "Put {label} back", "Use {now}", "{RATING_TEXT.removeChange}", "{RATING_TEXT.useIpt}", "{agreeText({ does }, itemOf(item)?.basis)}"]);
-  // {text} is a choice of GROUP_TEXT.choices.
-  expect(buttonTexts("ui/build/RulesReviewGroups.tsx")).toEqual(["{GROUP_TEXT.askFactsAgain}", '{GROUP_TEXT.choices["add-question"]("missing-question", new Set(own.flatMap(({ unitIds }) => unitIds)).size, rows.length)}', "{text}"]);
+  expect(buttonTexts("ui/build/RatingDecisions.tsx")).toEqual(["Ask again", "Go to {label}", "Go to {label}", "Go to {label}", "Go to {one.label}", "Keep {own}", "Put {label} back", "Use {now}", "{RATING_TEXT.removeChange}", "{RATING_TEXT.useIpt}", "{agreeText({ does }, itemOf(item)?.basis)}"]);
+  // {text} is a choice of GROUP_TEXT.choices, the question for an amount, or the level of all the rules.
+  expect(buttonTexts("ui/build/RulesReviewGroups.tsx")).toEqual(["{GROUP_TEXT.askFactsAgain}", '{GROUP_TEXT.choices["add-question"]("missing-question", new Set(own.flatMap(({ unitIds }) => unitIds)).size, rows.length)}', "{text}", "{text}", "{text}"]);
+  expect(Object.keys(GROUP_TEXT).filter((name) => name.startsWith("set"))).toEqual(["setQuestion", "setLevel"]);
   expect(buttonTexts("ui/build/RulesReviewItem.tsx")).toEqual(['(open.includes("number") ? RULES_TEXT.numberActions : RULES_TEXT.actions)[one]', "RULES_TEXT.divide", "RULES_TEXT.join", "RULES_TEXT.leaveOut", "RULES_TEXT.setBack", "accept", "{RULES_TEXT.askAgain}", "{RULES_TEXT.readAgain}", "{RULES_TEXT.takeOut}", "{text}"]);
+  // The policy knows the question for an amount by its name. Each other list gets its first value, or the start of the policy.
+  expect(listNames("ui/build/RulesReviewItem.tsx")).toEqual(["${RULES_TEXT.endorsementLabel}: ${label}", "${RULES_TEXT.insurerLabel}: ${label}", "${RULES_TEXT.levelLabel}: ${label}", "${RULES_TEXT.measuredAtLabel}: ${label}", "${RULES_TEXT.questionLabel}: ${label}", "${name}: ${label}"]);
+  expect(listNames("ui/build/RulesReviewGroups.tsx")).toEqual(["${RULES_TEXT.levelLabel}: ${words.name}"]);
+  expect(RULES_TEXT.amountLabel).toBe("Question for the amount");
   expect(buttonTexts("ui/build/RulesReviewList.tsx")).toEqual(['{RULES_TEXT.keep(names[index] ?? "")}', "{RULES_TEXT.keepBoth}", "{RULES_TEXT.more(Math.min(left, PAGE_ROWS))}"]);
   expect(buttonTexts("ui/build/EndorsementWording.tsx")).toEqual(["{RULES_TEXT.removeWording}", "{RULES_TEXT.saveWording}"]);
 });

@@ -243,7 +243,7 @@ async function makeMove(context: StepContext, { decision, choose, wording, write
 
 // entries: each text that the choice is for, when one question has a list of them.
 export type Choice = { kind: string; decision: string; choice: string; losesPart?: true; entries?: string[] };
-const leavesOut = ({ choice, losesPart }: Choice) => losesPart === true || /^Leave |without/i.test(choice.split(":")[0]!);
+const leavesOut = ({ choice, losesPart }: Choice) => losesPart === true || (!choice.startsWith("Use “") && /^Leave |without/i.test(choice.split(":")[0]!));
 const choicePoints = (place: string, moves: readonly Choice[]) => pointsOf(place, moves.filter(leavesOut).flatMap(({ decision, choice, entries = [decision] }) => entries.map((one) => `${one} (${choice.split(":")[0]})`)));
 
 // Makes each choice of the policy until no open decision is left. more puts other decisions on the page, and gives false when there are none.
@@ -277,6 +277,9 @@ async function makeAll(context: StepContext, decisionsOf: (state: PageState) => 
   }
 }
 
+// The rules that are built and lose a part. A list of questions for an amount is no such rule.
+export const choicesOf = (moves: readonly Choice[]) => choicePoints("Rules that lose a part", moves.filter(({ choice }) => !/^(Leave |Question for the amount)/.test(choice)));
+
 const makeChoices: Step = {
   name: "make the choices",
   run: async (context) => {
@@ -295,7 +298,7 @@ const makeChoices: Step = {
     context.note(TEST_WORDINGS, context.memory.wordings);
     context.note("questions that the run wrote", context.memory.written);
     // The last look of the page names each rule that goes out. This note is for a rule that loses a part.
-    context.note(LEFT_OUT, choicePoints("Rules that lose a part", moves.filter(({ choice }) => !choice.startsWith("Leave "))));
+    context.note(LEFT_OUT, choicesOf(moves));
     // A choice can start a call, such as a question that the build then has.
     await waitFor(context, "the end of each call", (page) => buttonOf(page, RULES_JOB.stop) === undefined);
   },

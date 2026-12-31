@@ -15,6 +15,9 @@ import type { PageButton, PageDecision, PageMapping, PageRule, PageSuggestion } 
 //   quote, so a person can check them.
 // - An option that a rate table does not name keeps the default, which refers the case. overview.txt has each one.
 // - A cover with no price and a cell that refers keep the default of Assist, which refers the case.
+// - When two or more questions can give the amount of a rule, the one that asks for an estimate or for the coming period gives it. With no such
+//   question, or with more than one, each rule keeps the question that it has. The first one can be the amount of last year. overview.txt has
+//   each choice with all the questions. When the page does not show which question the rule has, the run stops.
 //
 // careful, the default, acts as a careful person:
 // - It accepts each suggested question before the reading of the rules, but not one that can repeat a question of the build. After the
@@ -37,7 +40,10 @@ import type { PageButton, PageDecision, PageMapping, PageRule, PageSuggestion } 
 // - The page can ask if one limit is for each of two answers, or for their total. With a word for a sum in the quoted text, it adds a question for
 //   the total. With no such word, it takes each answer alone. overview.txt lists each rule that is built so under "Rules that lose a part".
 //   The page can ask this beside another question, and one answer then settles the two.
-// first takes the first answer each time, and adds no question. The first live run had this policy.
+// - The model can leave out words of a row beside its quotation marks, such as "and not". Such a rule can mean the opposite, and a new question
+//   does not help. So a referral is built, and each other rule is left out. A group that builds all its rules is then decided one by one, and
+//   its other rules are built.
+// first takes the first answer each time, and adds no question. The first live run had this policy. The question for an amount is as above.
 
 export type PolicyName = "careful" | "first";
 // from: the text that gives the question. toggles: the boxes to press, so that the form has the right rules.
@@ -54,12 +60,23 @@ const FACT_GROUP = "missing-fact";
 // A rule that only the underwriter or a step decides gets no question.
 const CAN_WRITE = /^(missing-|partly-tested)/;
 
-const NO_ANSWER = /^(Type or paste|Use this wording|Change the wording|Remove the wording|Add|Undo|Divide|Join|Take it out|Read this text again|Go to|Ask again|Ask Assist again|Put .+ back$)/;
+const NO_ANSWER = /^(Type or paste|Use this wording|Change the wording|Remove the wording|Add (a|one) question|Add (it|the question) and read|Undo|Divide|Join|Take it out|Read this text again|Go to|Ask again|Ask Assist again|Put .+ back$)/;
 // A decision with an answer has these buttons too, so an error does not name them.
 const NO_CHOICE = /^(Go to|Ask again|Ask Assist again|Undo|Put .+ back$)/;
 const BUILD = /^(Accept|Build|Each one alone|I read this text|Continue|Keep)/;
 const ADD = /^Add (the question|it) and read /;
 const IN_PART = /build it (without that part|for each answer alone)|^Accept the number, for each answer alone|^(Refer|Decline) each case with these answers/i;
+
+// The words of a question for an amount that is not known yet.
+const AHEAD = /\b(estimate[sd]?|expected|forecast(ed)?|projected|anticipated|predicted|budgeted|coming|next|future|ahead)\b/i;
+const AMOUNT_GROUP = "amount:";
+const AMOUNT_LIST = /^Question for the amount\b/;
+const USE_QUESTION = /^Use “(.+)” for (all|\d+ of the \d+)(:|$)/;
+
+const LEFT_WORDS = "The model left out these words of the row";
+const losesWords = ({ fact }: PageRule) => fact.includes(LEFT_WORDS);
+// The groups whose first answer builds each rule.
+const BUILT_GROUP = /^(remark|exception|default)/;
 
 // The question about one limit for two answers, and the same when the text is clear about the total.
 const ONE_LIMIT = "The text gives one limit for these answers";
@@ -108,6 +125,29 @@ function narrowSide(sides: NonNullable<PageDecision["sides"]>) {
   return [...sides].sort((a, b) => asks(b).size - asks(a).size || b.button.length - a.button.length)[0];
 }
 
+// The question for an amount that fits two or more questions, for a group or for one rule. "wait": the rules have different questions now, or
+// the page does not show the one that the rule has.
+function amountMove(decision: PageDecision, open: () => Move | undefined): Move | "wait" | undefined {
+  const { kind, key, buttons, list, rules = [] } = decision;
+  const isList = kind === "item" && list !== null && AMOUNT_LIST.test(list.name);
+  if (!isList && !(kind === "group" && key.startsWith(AMOUNT_GROUP))) return undefined;
+  const options: { text: string; move: Move }[] = isList
+    ? list.values.map((value, index) => ({ text: list.texts?.[index] ?? value, move: { decision, words: `${list.name.split(":")[0]}: ${list.texts?.[index] ?? value}`, choose: { at: list.at, value } } }))
+    : buttons.flatMap((button) => {
+        const text = USE_QUESTION.exec(button.name)?.[1];
+        return text === undefined || button.isOff ? [] : [{ text, move: pressOf(decision, button)! }];
+      });
+  const own = rules.filter(({ isDecided }) => !isDecided);
+  const ahead = options.filter(({ text }) => AHEAD.test(text));
+  // The name of a rule has its questions in quotes.
+  const now = options.filter(({ text }) => own.some(({ name }) => name.includes(`“${text}”`)));
+  const isShown = own.length > 0 && own.every(({ name }) => options.some(({ text }) => name.includes(`“${text}”`)));
+  const chosen = ahead.length === 1 ? ahead[0] : isShown && now.length === 1 ? now[0] : undefined;
+  if (chosen === undefined) return isList ? "wait" : (open() ?? "wait");
+  const kept = ahead.length === 1 ? [] : ["Not one question alone is an estimate or for the coming period, so the rule keeps its question."];
+  return { ...chosen.move, entries: [...options.map((one) => `${one === chosen ? "Chosen" : "Possible"}: “${one.text}”`), ...kept, ...own.map(({ name, quote }) => `Rule: ${name} <- “${quote}”`)] };
+}
+
 // The move of the careful policy, "wait" for a group whose rules are open one by one, or undefined when the first answer is right.
 function carefulMove(decision: PageDecision, memory: Memory): Move | "wait" | undefined {
   const { accepted, asked, askedTexts, wordings, written } = memory;
@@ -116,6 +156,13 @@ function carefulMove(decision: PageDecision, memory: Memory): Move | "wait" | un
     const move = pressOf(decision, buttons.find((one) => one.isToggle && !one.isOpen && !one.isOff && name.test(one.name)));
     return move && { ...move, opens: true };
   };
+  // Before each other answer, because a question for the rule does not give the words back.
+  if (kind === "item" && decision.rules?.some(losesWords)) {
+    const lost = pressOf(decision, buttons.find(({ name, isOff }) => !isOff && (text.startsWith("Refers ") ? BUILD.test(name) : name.startsWith("Leave out"))));
+    if (lost !== undefined) return lost;
+  }
+  // An open group has its rules in items of their own, so it has no lines for them.
+  if (kind === "group" && BUILT_GROUP.test(decision.key) && (buttons.some(({ isToggle, isOpen }) => isToggle && isOpen) || decision.rules?.some((rule) => !rule.isDecided && losesWords(rule)))) return opening(/^Decide each rule/) ?? "wait";
   const eachRow = kind === "item" ? pressOf(decision, buttons.find(({ name, isOff }) => !isOff && name.startsWith("Build it for each row"))) : undefined;
   if (eachRow !== undefined) return eachRow;
   // The title of a group has its question.
@@ -137,7 +184,7 @@ function carefulMove(decision: PageDecision, memory: Memory): Move | "wait" | un
     return keep && { ...keep, entries: sides.map((side) => `${side === narrow ? "Kept" : "Not kept"}: ${side.quotes}`) };
   }
   if (kind === "group" && decision.key === NO_WORDING_GROUP) return opening(/^Decide each rule/) ?? "wait";
-  if (kind !== "item") return undefined;
+  if (kind !== "item" || (decision.group !== undefined && BUILT_GROUP.test(decision.group))) return undefined;
   const isOneLimit = text.includes(ONE_LIMIT);
   const isTotal = isOneLimit && SUM.test(decision.quotes ?? "");
   const eachAlone = isOneLimit ? pressOf(decision, buttons.find(({ name, isOff }) => !isOff && EACH_ALONE.test(name))) : undefined;
@@ -173,12 +220,19 @@ const leavesGroupOut = ({ kind, buttons }: PageDecision) => kind === "group" && 
 function moveFor(decision: PageDecision, policy: PolicyName, memory: Memory): Move | undefined {
   const move = answerFor(decision, policy, memory);
   const isBuilt = decision.kind === "item" && move?.press !== undefined && move.opens !== true && move.adds !== true && move.wording === undefined && !move.words.startsWith("Leave ");
+  const [rule] = decision.rules ?? [];
+  // A rule that goes out has its words in the choices of the run.
+  if (move?.press !== undefined && decision.kind === "item" && policy === "careful" && rule !== undefined && losesWords(rule) && (isBuilt || move.words.startsWith("Leave ")))
+    return { ...move, ...(isBuilt ? { losesPart: true as const } : {}), entries: [`${rule.name} <- ${decision.quotes ?? `“${rule.quote}”`} (${rule.fact})`] };
   if (move === undefined || !isBuilt || !(decision.text.includes(ONE_LIMIT) || decision.text.includes(LOST_TOTAL))) return move;
   return { ...move, losesPart: true, entries: [`${decision.rules?.[0]?.name ?? decision.text} <- ${decision.quotes ?? ""}`] };
 }
 
 function answerFor(decision: PageDecision, policy: PolicyName, memory: Memory): Move | undefined {
   const { kind, list } = decision;
+  const each = decision.buttons.find(({ name, isToggle, isOpen, isOff }) => isToggle && !isOpen && !isOff && name.startsWith("Decide each rule"));
+  const amount = amountMove(decision, () => each && { ...pressOf(decision, each)!, opens: true });
+  if (amount !== undefined) return amount === "wait" ? undefined : amount;
   const careful = policy === "careful" ? carefulMove(decision, memory) : undefined;
   if (careful === "wait") return undefined;
   if (careful !== undefined) return careful;
