@@ -3,8 +3,10 @@ import { column, question, setWithPages } from "../../../../test/question-set-bu
 import type { QuestionSet } from "../../question-set/types";
 import type { CoverNeeds, PricedQuestions } from "../ratings/priced-questions";
 import { withConditions } from "../spec-conditions";
-import { decisionQuestions, decisionQuestionsText, GROUP_ID, ofBuild, settledPart, type RequiredChoice } from "./decision-questions";
+import { BLANK_TEXT, decisionQuestions, decisionQuestionsText, ofBuild, settledPart, type SettingChoice } from "./decision-questions";
 import type { RuleSource } from "./record";
+import { shownWhen } from "./shown-when";
+import { withWarnings } from "./warning-questions";
 
 // The questions of the specification that a decline, a referral, or a price reads, and that the pages built as optional (slice 18). The scheme is
 // made up: a riding school with a list of its yards.
@@ -35,7 +37,7 @@ const rule = (kind: RuleSource["result"]["kind"], ...tests: Tests[number]): Rule
 const when = (set: QuestionSet, target: string, on: string, ...answers: string[]) =>
   withConditions(set, [{ sectionId: "one", conditions: [{ target, hasTarget: true, required: false, question: on, test: "is", answers }] }]);
 
-type Given = { set?: QuestionSet; rules?: RuleSource[]; choices?: Record<string, RequiredChoice>; optional?: string[]; limited?: Record<string, string>; priced?: PricedQuestions; needs?: CoverNeeds };
+type Given = { set?: QuestionSet; rules?: RuleSource[]; choices?: Record<string, SettingChoice>; optional?: string[]; limited?: Record<string, string>; priced?: PricedQuestions; needs?: CoverNeeds };
 const inputOf = ({ rules = [], choices = {}, optional = [], limited = {}, priced, needs }: Given) => ({ rules, added: [], choices: new Map(Object.entries(choices)), optional: new Set(optional), limited: new Map(Object.entries(limited)), priced, needs });
 const requiredOf = (set: QuestionSet) =>
   set.questionPages.flatMap(({ questions }) => questions).flatMap((one) => [...(one.required ? [one.formName!] : []), ...one.columns.filter(({ required }) => required).map(({ formName }) => `${one.formName}_${formName}`)]);
@@ -108,26 +110,101 @@ describe("a column that Core would check in an empty list", () => {
 describe("a question that the specification does not ask of each client", () => {
   const rules = [guard, rule("refer", test("Yard_HayValue", "5000", "Greater_Than"))];
   const given = { rules, optional: ["Yard_HayValue"], limited: { Yard_NightGuardYN: "For a yard with a night watch" } };
+  const [GUARD, HAY] = [ofBuild("Yard_NightGuardYN"), ofBuild("Yard_HayValue")];
+  const of = (made: ReturnType<typeof run>, name: string) => made.group?.questions.find((one) => one.name === name);
 
-  it("is not forced, and all of them are in one group question", () => {
+  it("is not forced, and blocks the import until the person chooses, with the name of each rule", () => {
     const made = run(given);
     expect(made.required).toEqual(["Level"]);
     expect(made.lines.map(({ name }) => name)).toEqual(["Level"]);
-    expect(made.group).toMatchObject({ id: GROUP_ID, state: "optional", questions: [{ name: "Yard_NightGuardYN", onlyFor: "For a yard with a night watch" }, { name: "Yard_HayValue", why: "specification" }] });
-    expect(made.group).not.toHaveProperty("choice");
-    expect(made.notes).toContain(decisionQuestionsText.optionalOfGroup(['"NightGuardYN" in "Yard"', '"HayValue" in "Yard"']));
+    expect(made.group).toMatchObject({ toMake: 2, questions: [{ id: GUARD, onlyFor: "For a yard with a night watch", state: "optional", blank: [BLANK_TEXT.rule("decline", ['"A reason"'])] }, { id: HAY, why: "specification", blank: [BLANK_TEXT.rule("refer", ['"A reason"'])] }] });
+    expect(of(made, "Yard_HayValue")).not.toHaveProperty("choice");
+    expect(made.reasons).toEqual([
+      decisionQuestionsText.open('"NightGuardYN" in "Yard"', [BLANK_TEXT.rule("decline", ['"A reason"'])]),
+      decisionQuestionsText.open('"HayValue" in "Yard"', [BLANK_TEXT.rule("refer", ['"A reason"'])]),
+    ]);
+    const part = settledPart(() => ({ reasons: ["first"] }), inputOf(given));
+    expect(part({ set: setOf(), parts: undefined as never, withoutRules: false }).reasons).toEqual(["first", ...made.reasons]);
   });
 
-  it("follows the one answer of the person", () => {
-    const made = run({ ...given, choices: { [GROUP_ID]: "required" } });
-    expect(made.required).toEqual(["Level", "Yard_NightGuardYN", "Yard_HayValue"]);
-    expect(made.group).toMatchObject({ state: "required", choice: "required" });
-    expect(run({ ...given, choices: { [GROUP_ID]: "optional" } })).toMatchObject({ required: ["Level"], group: { state: "optional", choice: "optional" }, lost: [] });
+  it("follows the choice for each question", () => {
+    const made = run({ ...given, choices: { [GUARD]: "required", [HAY]: "optional" } });
+    expect(made.required).toEqual(["Level", "Yard_NightGuardYN"]);
+    expect(made.group).toMatchObject({ toMake: 0, questions: [{ choice: "required", state: "required" }, { choice: "optional", state: "optional" }] });
+    expect([made.reasons, made.lost]).toEqual([[], []]);
+    expect(run({ ...given, choices: { [GUARD]: "optional" } }).reasons).toHaveLength(1);
+  });
+
+  it("blocks for a price without that part, and not for a price that refers the empty answer", () => {
+    const limited = { Yard_NightGuardYN: "Some" };
+    const made = run({ limited, priced: new Map([["Yard_NightGuardYN", "price"]]) });
+    expect(of(made, "Yard_NightGuardYN")).toMatchObject({ blank: [BLANK_TEXT.price] });
+    expect(made.reasons).toHaveLength(1);
+    const needs: CoverNeeds = new Map([["Yard_NightGuardYN", { covers: [{ question: "LessonsYN", answer: "Yes" }], isSum: false, isNumber: false, refers: true }]]);
+    expect(run({ limited, needs })).toMatchObject({ reasons: [], lines: [] });
   });
 
   it("is no doubt when the build has a condition for it", () => {
     const made = run({ ...given, optional: [], set: when(setOf(), "Yard_NightGuardYN", "LessonsYN", "Yes") });
     expect([made.group, made.line("Yard_NightGuardYN")?.state]).toEqual([undefined, "required"]);
+  });
+
+  describe("that is asked only when it matters", () => {
+    const chosen = { ...given, choices: { [GUARD]: "when-it-matters" as const, [HAY]: "optional" as const } };
+    const shows = (set: QuestionSet, name: string) => shownWhen(set).filter((one) => one.name === name).flatMap(({ anyOf }) => anyOf.map((tests) => tests.map((one) => `${one.question} ${one.test} ${one.answer}`).join(" and ")));
+
+    it("takes its condition from the other tests of the rule, on a question of the policy", () => {
+      const made = run(chosen);
+      expect(of(made, "Yard_NightGuardYN")).toMatchObject({ when: '"Level" is Expert', choice: "when-it-matters", state: "required", mustAnswer: "shown" });
+      expect(made.required).toEqual(["Level", "Yard_NightGuardYN"]);
+      expect(shows(made.set, "Yard_NightGuardYN")).toEqual(["Level is Expert"]);
+      expect(made.notes).toContain(decisionQuestionsText.requiredWhen(['"NightGuardYN" in "Yard"']));
+      expect(made.reasons).toEqual([]);
+      // Before the choice, nothing hides.
+      expect(shows(run(given).set, "Yard_NightGuardYN")).toEqual([]);
+    });
+
+    it("shows for each rule that reads it, and leaves out a test on a row", () => {
+      const other = rule("refer", test("LessonsYN", "Yes"), test("JumpHeight", "1", "Greater_Than"), test("Yard_LockAge", "3", "Greater_Than"), test("Yard_NightGuardYN", "No"));
+      const made = run({ ...chosen, rules: [...rules, other] });
+      expect(shows(made.set, "Yard_NightGuardYN")).toEqual(["Level is Expert", "LessonsYN is Yes and JumpHeight more-than 1"]);
+      expect(of(made, "Yard_NightGuardYN")?.when).toBe('"Level" is Expert, or "LessonsYN" is Yes and "JumpHeight" is more than 1');
+    });
+
+    // A hidden question would stop these. The choice then does not count, so the question is open again.
+    it.each<[string, Given]>([
+      ["a rule reads it alone", { rules: [...rules, rule("refer", test("Yard_NightGuardYN", "No"))] }],
+      ["a warning reads it alone", { rules: [...rules, rule("warning", test("Yard_NightGuardYN", "No"))] }],
+      ["an endorsement reads it alone", { rules: [...rules, rule("endorsement-trigger", test("Yard_NightGuardYN", "No"))] }],
+      ["the other test is on a row", { rules: [rules[1]!, rule("decline", test("Yard_LockAge", "3", "Greater_Than"), test("Yard_NightGuardYN", "No"))] }],
+      ["a price reads it", { priced: new Map([["Yard_NightGuardYN", "price"]]) }],
+      ["it shows another question", { set: when(setOf(), "Yard_LockAge", "Yard_NightGuardYN", "No") }],
+      ["the other question waits for a choice", { limited: { Yard_NightGuardYN: "Some", Level: "Some" } }],
+    ])("is not possible when %s", (_name, more) => {
+      const made = run({ ...chosen, ...more });
+      expect(of(made, "Yard_NightGuardYN")).toMatchObject({ state: "optional" });
+      expect(of(made, "Yard_NightGuardYN")).not.toHaveProperty("when");
+      expect(of(made, "Yard_NightGuardYN")).not.toHaveProperty("choice");
+      expect(made.reasons.length).toBeGreaterThan(0);
+    });
+
+    // The hand over decides on a set that has the questions of the warnings, and the page on a set without them. The two must agree.
+    it("stays possible after the question of a warning is in the set", () => {
+      const warning = rule("warning", test("LessonsYN", "Yes"), test("Yard_NightGuardYN", "No"));
+      const { set, added } = withWarnings(setOf(), [{ id: "w", result: warning.result, answer: "confirm" }]);
+      expect(added).toHaveLength(1);
+      for (const one of [setOf(), set]) expect(of(run({ ...chosen, set: one, rules: [...rules, warning] }), "Yard_NightGuardYN")).toMatchObject({ choice: "when-it-matters", when: '"Level" is Expert, or "LessonsYN" is Yes' });
+    });
+
+    it("is not possible when the other question is on a later page", () => {
+      const set = setOf();
+      const [page] = set.questionPages;
+      const isLevel = ({ formName }: { formName: string | null }) => formName === "Level";
+      const later = { ...set, questionPages: [{ ...page!, questions: page!.questions.filter((one) => !isLevel(one)) }, { ...page!, questionPageId: "Page2", questions: page!.questions.filter(isLevel) }] };
+      const before = { ...later, questionPages: [later.questionPages[1]!, later.questionPages[0]!] };
+      expect(of(run({ ...chosen, set: later }), "Yard_NightGuardYN")).not.toHaveProperty("when");
+      expect(of(run({ ...chosen, set: before }), "Yard_NightGuardYN")).toHaveProperty("when");
+    });
   });
 });
 
