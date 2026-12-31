@@ -5,8 +5,8 @@ import { readBackText } from "./quote-step";
 import { ATTACH_LINE, type QuoteWrite } from "./useQuoteWrite";
 
 // What part 4 shows after the run (Q2, Q3, Q4, and Q11 of slice 19, artboards S08 and S09). Code makes each word from the step
-// results and the record that Assist read. Only a done quote with each part done and read again gets the look of a success. A value
-// that differs is known, so the banner names it and stays green, as in S08. A value that Assist could not read is not known.
+// results and the record that Assist read. Only a done quote with each part done, read again, and with the same values gets the look
+// of a success. S08 is green for a record with a difference. Here the banner is amber, and it names the difference.
 
 export const RESULT_VIEW_TEXT = {
   done: (done: number, of: number, environment: string) => `${done} of ${of} ${of === 1 ? "change" : "changes"} done on ${environment}.`,
@@ -74,7 +74,7 @@ export function resultView(write: ResultInput): ResultView | null {
     const done = steps.filter((other) => other.state === "done").length;
     const first = result.kind === "held" ? RESULT_VIEW_TEXT.held(NOUN[purpose], declined) : RESULT_VIEW_TEXT.done(done, changeCount(write), proposal.environment);
     const text = [first, where, attachLine, isRead ? undefined : RESULT_VIEW_TEXT.notChecked, client?.ok === false ? PROPOSED_CLIENT_TEXT.notRead : undefined, isDifferent ? RESULT_VIEW_TEXT.differs : undefined].filter((line) => line !== undefined).join(" ");
-    const tone = result.kind === "done" && attachLine === undefined && isRead && client?.ok !== false ? "all-done" : "warning";
+    const tone = result.kind === "done" && attachLine === undefined && isRead && !isDifferent && client?.ok !== false ? "all-done" : "warning";
     const lines = isRead ? [readBackText(result.differences, detail?.compared ?? 0, purpose === "new-business" ? "draft" : "change")] : [];
     return { step, label, banner: { tone, text }, record, lines, platform: [] };
   }

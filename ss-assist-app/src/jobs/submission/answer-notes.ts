@@ -15,7 +15,7 @@ const noteKey = (name: string) => rowName(name).toLowerCase();
 
 type NotesInput = Partial<Pick<Ingest, "questions" | "review" | "reviewRows">>;
 
-// A quote stands beside a fact that gave its value to a question, and beside a decision that the person or code closed. A fact
+// A quote stands beside a fact that gave its value to a question, and beside a decision that Clef or code closed. A fact
 // whose value the person replaced gives no quote, because the quote does not say what the answer says.
 export function answerNotes({ questions = [], review = null, reviewRows = [] }: NotesInput): AnswerNotes {
   const notes = new Map<string, AnswerNote>();
@@ -44,8 +44,9 @@ export function answerNotes({ questions = [], review = null, reviewRows = [] }: 
   return notes;
 }
 
-// The sources whose value does not come from the submission.
-const NOT_FROM_SUBMISSION: readonly AfterAnswer["source"][] = ["default", "case", "convention", "request"];
+// The sources whose value does not come from the submission. The person can choose a value that the quote contradicts, so a value
+// of the person has no quote.
+const NOT_FROM_SUBMISSION: readonly AfterAnswer["source"][] = ["default", "case", "convention", "request", "person"];
 
 export function noteOfAnswer(notes: AnswerNotes, name: string, source: AfterAnswer["source"] | undefined): AnswerNote {
   const note = notes.get(noteKey(name)) ?? { title: null, quotes: [] };

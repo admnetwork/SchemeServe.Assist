@@ -55,14 +55,15 @@ export function doneLineOf({ decision, view }: ReviewRow): string {
 }
 
 // The key of the decision that the person just closed, from the places of the decisions before and now (true is done). focused is
-// the key of the decision that has the focus. Undefined when no decision closed. Null when one press closed more than one.
+// the key of the decision that has the focus. Undefined when no answer of the person closed a decision, because code and Clef can
+// close one too. Null when the person closed more than one with one press.
 export function lastAnswered(rows: readonly ReviewRow[], before: ReadonlyMap<string, boolean>, now: ReadonlyMap<string, boolean>, focused: string | null): string | null | undefined {
-  const closed = rows.filter(({ decision: { key } }) => before.get(key) === false && now.get(key) === true);
-  const [first] = closed;
+  const answered = rows.filter(({ decision: { key, closed } }) => before.get(key) === false && now.get(key) === true && closed?.source === "person");
+  const [first] = answered;
   if (first === undefined) return undefined;
-  if (closed.some(({ decision }) => decision.key === focused)) return focused;
+  if (answered.some(({ decision }) => decision.key === focused)) return focused;
   // One answer can close two decisions of the same question.
-  return closed.every(({ view }) => view.name === first.view.name) ? first.decision.key : null;
+  return answered.every(({ view }) => view.name === first.view.name) ? first.decision.key : null;
 }
 
 // The line in the place of the last answered decision.

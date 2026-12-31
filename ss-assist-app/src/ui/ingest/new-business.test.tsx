@@ -440,7 +440,8 @@ describe("the new business proposal", () => {
     fireEvent.click(confirmButton()!);
     await resultShows("Done");
     const table = within(await proposalPanel().findByRole("table", { name: "Answers sent and stored" }));
-    // The quote is made, but the record holds another value, and the banner says so.
+    // The quote is made, but the record holds another value. The banner says so and is not green.
+    expect(result().getByRole("status").className).toContain("banner--warning");
     expect(result().getByRole("status").textContent).toContain("The record does not hold each value that Assist sent.");
     expect(table.getAllByRole("row")).toHaveLength(2);
     const cells = within(table.getByRole("row", { name: /PolicyholderType/ }));

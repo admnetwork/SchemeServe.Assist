@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Proposal, StepResult } from "../../domain/proposal";
 import type { QuoteRunDetail } from "./quote-step";
 import { answerNotes, noteOfAnswer } from "./answer-notes";
+import { lastAnswered } from "./facts-review";
 import { periodLine, periodOf } from "./quote-words";
 import { resultView } from "./result-view";
 
@@ -29,9 +30,9 @@ describe("the banner of the result", () => {
       view([done, done], { ...made(), client: { ok: false } }),
     ];
     expect(others.map((other) => other!.banner.tone)).toEqual(Array(4).fill("warning"));
-    // A difference is known. The banner names it, as in S08.
+    // A difference is not a success. The banner names it, and it is not green as in S08.
     const known = [view([done, done], made({}, "done", [{ questionName: "Q", sent: "1", stored: "2" }])), view([done, done], { ...made(), client: { ok: true, differences: ["name"] } })];
-    for (const one of known) expect(one!.banner).toEqual({ tone: "all-done", text: expect.stringContaining("The record does not hold each value that Assist sent.") });
+    for (const one of known) expect(one!.banner).toEqual({ tone: "warning", text: expect.stringContaining("The record does not hold each value that Assist sent.") });
     // The person left the file out, so its step is not a problem.
     expect(view([done, { state: "not run" }], made(), { attachIncluded: false })!.banner).toEqual({ tone: "all-done", text: "1 of 1 change done on dev. The new case is 910001." });
   });
@@ -79,5 +80,25 @@ describe("the quote beside an answer", () => {
     expect(noteOfAnswer(notes(), "flatcount", "fact").quotes).toEqual(["14 flats"]);
     expect(noteOfAnswer(notes(), "FlatCount", "default").quotes).toEqual([]);
     expect(noteOfAnswer(notes({ changedByYou: true }), "FlatCount", "person").quotes).toEqual([]);
+  });
+
+  it("does not show beside a value that the person chose in a decision, and shows beside a value that Clef chose", () => {
+    const closedBy = (source: "person" | "clef") =>
+      answerNotes({ reviewRows: [{ decision: { closed: { source, answers: [{ name: "Limit", value: "5000000" }] } }, view: { quotes: [{ text: "Limit: 3m" }] } }] } as unknown as Parameters<typeof answerNotes>[0]);
+    expect(noteOfAnswer(closedBy("person"), "Limit", "person").quotes).toEqual([]);
+    expect(noteOfAnswer(closedBy("clef"), "Limit", "clef").quotes).toEqual(["Limit: 3m"]);
+  });
+});
+
+describe("the last answered decision", () => {
+  const row = (key: string, source: string) => ({ decision: { key, closed: { source, answers: [] } }, view: { name: key } }) as unknown as Parameters<typeof lastAnswered>[0][number];
+  const open = new Map([["a", false], ["b", false]]);
+  const done = new Map([["a", true], ["b", true]]);
+
+  it("is an answer of the person, and never a decision that code closed", () => {
+    expect(lastAnswered([row("a", "derived")], open, done, null)).toBeUndefined();
+    expect(lastAnswered([row("a", "derived")], open, done, "a")).toBeUndefined();
+    // Code can close another decision with the answer of the person.
+    expect(lastAnswered([row("a", "derived"), row("b", "person")], open, done, null)).toBe("b");
   });
 });
