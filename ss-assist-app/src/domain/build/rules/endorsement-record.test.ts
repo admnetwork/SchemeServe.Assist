@@ -253,3 +253,49 @@ describe("the columns and the rows of a table", () => {
     expect(built.map(({ text, warnings }) => [text, warnings])).toEqual([["Mend it.", [ENDORSEMENT_ROW_TEXT.otherText("Wording", ["Description"])]], ["Use it.", []]]);
   });
 });
+
+describe("a wording in a paragraph", () => {
+  const TABLE = ["## 5. Endorsements", "", "### 5.1 When they apply", "", "| Ref | Title | Goes on when |", "| --- | --- | --- |", "| BT1 | Life jackets | The boat has a crew |", "| BT2 | Winter lay-up | The boat is out in winter |", ""];
+  const read = (title: string, ...paragraphs: string[]) => specEndorsements(specSections([...TABLE, `### 5.2 ${title}`, "", ...paragraphs.flatMap((one) => [one, ""])].join("\n")));
+  const JACKETS = "Each person on deck must wear a life jacket. We do not pay when\nnobody wears one.";
+
+  it.each([
+    ["a full stop", `BT1 Life jackets. ${JACKETS}`],
+    ["a colon", `BT1: Life jackets: ${JACKETS}`],
+    ["a dash", `BT1 - Life jackets - ${JACKETS}`],
+    ["bold words", `**BT1 Life jackets.** ${JACKETS}`],
+    ["a list item", `- bt1 life jackets. ${JACKETS.replace("\n", " ")}`],
+  ])("is the text after the identifier and the title of the table, with %s", (_name, paragraph) => {
+    const { built, refused } = read("The wordings", paragraph);
+    expect(refused).toEqual([]);
+    expect(built).toMatchObject([{ identifier: "BT1", title: "Life jackets", needsWording: false, warnings: [] }]);
+    expect(built[0]!.text.replace("\n", " ")).toBe(JACKETS.replace("\n", " "));
+  });
+
+  it("is one record for each paragraph, and the table row stays a trigger", () => {
+    const { built, unread } = read("The wordings", `BT1 Life jackets. ${JACKETS}`, "BT2 Winter lay-up. Take the boat out of the water by 1 November.");
+    expect(built.map(({ identifier, text }) => [identifier, text])).toEqual([["BT1", JACKETS], ["BT2", "Take the boat out of the water by 1 November."]]);
+    expect(unread.filter(({ text }) => /^BT/.test(text))).toEqual([]);
+  });
+
+  it("has the mark when the heading or the text does not say that it is complete", () => {
+    for (const [title, text] of [["Draft wordings", JACKETS], ["Texts", JACKETS], ["The wordings", "To be confirmed"]] as const) expect(read(title, `BT1 Life jackets. ${text}`).built).toMatchObject([{ needsWording: true }]);
+  });
+
+  it("has a warning when the next paragraph has no identifier, so that no text is lost with no word", () => {
+    const { built, unread } = read("The wordings", `BT1 Life jackets. ${JACKETS}`, "A child must wear one at all times.", "BT2 Winter lay-up. Take the boat out by 1 November.");
+    expect(built).toMatchObject([{ needsWording: true, warnings: [ENDORSEMENT_ROW_TEXT.moreParagraph] }, { needsWording: false, warnings: [] }]);
+    expect(unread.map(({ text }) => text)).toContain("A child must wear one at all times.");
+  });
+
+  it("is not read from another title, a longer identifier, a title with no text, or a section with triggers", () => {
+    for (const one of ["BT1 Flares. Keep two flares on deck.", "BT12 Life jackets. Wear one.", "BT1 Life jackets.", "BT1 Life jackets are in the locker. Wear one."]) expect(read("The wordings", one).built).toEqual([]);
+    expect(read("Endorsement triggers", `BT1 Life jackets. ${JACKETS}`).built).toEqual([]);
+  });
+
+  it("gives way to a table with the wording, and two paragraphs with one identifier are refused", () => {
+    const table = ["| Ref | Title | Full wording |", "| --- | --- | --- |", "| BT1 | Life jackets | Wear a jacket. |"].join("\n");
+    expect(read("The wordings", table, `BT1 Life jackets. ${JACKETS}`)).toMatchObject({ built: [{ text: "Wear a jacket." }], refused: [] });
+    expect(read("The wordings", `BT1 Life jackets. ${JACKETS}`, "BT1 Life jackets. Wear one.")).toMatchObject({ built: [], refused: [{}, {}] });
+  });
+});
