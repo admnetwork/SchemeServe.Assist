@@ -86,7 +86,7 @@ it("counts each failed section one time as an open point, although one reason na
   expect(reasons.filter((text) => text.includes("2 sections failed"))).toHaveLength(1);
   const { sections } = view.lists().missing;
   expect(sections.filter(({ blocks }) => blocks)).toHaveLength(2);
-  const points = (reasonCount: number) => openPointsOf(job.spec, { reasons: reasonCount, missing: sections, pages: [], checks: 0, facts: { unread: 0, notRead: 0, base: 0, plan: 0, suggestions: 0, rules: 0, rates: 0, documents: 0 } });
+  const points = (reasonCount: number) => openPointsOf(job.spec, { reasons: reasonCount, missing: sections, pages: [], checks: 0, facts: { unread: 0, notRead: 0, base: 0, plan: 0, suggestions: 0, rules: 0, ruleCheck: 0, rates: 0, documents: 0 } });
   const parts = sections.reduce((sum, one) => sum + openPartsOf(one), 0);
   expect(points(1)).toBe(parts + openSuggestions(job.spec) + job.spec.notCheckedCounts.decide + job.spec.notCheckedCounts.compare + faultsToCheck(job.spec));
   // Each more reason, such as rules that Assist did not read, is one more point.

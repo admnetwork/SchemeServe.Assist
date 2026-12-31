@@ -42,6 +42,8 @@
 // eval/e4/rules-run.ts. A GET gives the hash of the prompt, so that the runner refuses a Worker with old code before the first call.
 // POST /ratings is the build-ratings task of the act route, in the same way (slice 12 Part B Task 19). The runner is
 // eval/e4/ratings-run.ts. A GET gives the hash of the prompt, so that the runner refuses a Worker with old code before the first call.
+// POST /opposites is the build-opposites task of the act route, in the same way (slice 18). The runner is eval/e4/opposites/run.ts. A GET gives the
+// hash of the prompt, so that the runner refuses a Worker with old code before the first call.
 // POST /summary is the scheme-summary task of the act route, in the same way (slice 13 Task 33). The runner (eval/summary/run.ts)
 // sends made-up schemes, and counts the sentences that code refused.
 // POST /chat-probe streams one chat call with made-up scheme text (slice 13 Task 5). See eval/chat-probe.ts.
@@ -100,6 +102,7 @@ import {
   e4BuildWorkerHash,
   e4ListWorkerHash,
   e4RulesPromptHash,
+  e4OppositesPromptHash,
   e4RatingsPromptHash,
   e4SectionsPromptHash,
   e4SuggestWorkerHash,
@@ -144,7 +147,7 @@ import { READ_PAGE_SCHEMA, readPageInput, readPageRequest, VISION_MODEL } from "
 export type EvalEnv = ModelEnv;
 
 // The paths that take one task of the act route.
-const ACT_PATHS: Readonly<Record<string, string>> = { "/submission": "write-submission", "/personal": "find-personal", "/options": "match-options", "/rules": "build-rules", "/ratings": "build-ratings", "/summary": "scheme-summary" };
+const ACT_PATHS: Readonly<Record<string, string>> = { "/submission": "write-submission", "/personal": "find-personal", "/options": "match-options", "/rules": "build-rules", "/ratings": "build-ratings", "/opposites": "build-opposites", "/summary": "scheme-summary" };
 
 // The paths that take the effort in the address, beside /chat. The effort goes on the request at the binding, so that the code
 // of the product stays as it is.
@@ -617,6 +620,7 @@ const routes = {
       return "stream" in reply ? new Response(reply.stream, { headers: { "content-type": "text/event-stream" } }) : json(reply.body, reply.status);
     }
     if (url.pathname === "/rules" && request.method === "GET") return json({ promptHash: await e4RulesPromptHash() }, 200);
+    if (url.pathname === "/opposites" && request.method === "GET") return json({ promptHash: await e4OppositesPromptHash() }, 200);
     if (url.pathname === "/ratings" && request.method === "GET") return json({ promptHash: await e4RatingsPromptHash() }, 200);
     const actTask = Object.hasOwn(ACT_PATHS, url.pathname) ? ACT_PATHS[url.pathname] : undefined;
     if (actTask !== undefined) {

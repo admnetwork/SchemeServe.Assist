@@ -21,8 +21,9 @@ const none = { authorityLevel: null };
 function open(first: Partial<GivenResult>, second: Partial<GivenResult> = {}) {
   const sections = specSections(listSpec(ONE, BOTH));
   const units = matchedUnits(runMatch(sections, { [`- ${ONE}`]: [refer(ONE, "VetYN", { ...none, anyOf: [LOAD], ...first })], [`- ${BOTH}`]: [refer(BOTH, "VetYN", { ...none, anyOf: [[...LOAD].reverse(), ALARM], ...second })] }, set), set);
-  const now = () => buildReview({ units, set, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (text) => text }, NO_CHOICES);
-  return { now };
+  let choices = NO_CHOICES;
+  const now = () => buildReview({ units, set, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (text) => text }, choices);
+  return { now, act: (action: ReviewAction) => void (choices = decide(choices, now(), action)) };
 }
 
 describe("the same rule from two sections", () => {
@@ -37,10 +38,33 @@ describe("the same rule from two sections", () => {
     const reasons = (one: string, both: string) => open({ reason: one }, { reason: both }).now().items[0]!.rule!;
     expect(reasons("Many dogs.", "Head office case").result.reason).toBe("Head office case; Many dogs.");
     expect(reasons("Many dogs", "many  dogs").result.reason).toBe("many  dogs");
+    expect(reasons("Many dogs", "Many dogs.").result.reason).toBe("Many dogs.");
     const [long, other] = ["a".repeat(120), "b".repeat(120)];
     expect(reasons(other, long)).toMatchObject({ result: { reason: long }, noRoom: [other] });
     const same = open({ reason: "Many dogs", anyOf: [LOAD] }, { reason: "Head office case", anyOf: [LOAD] }).now().items;
     expect(same.map(({ rule }) => rule!.result.reason)).toEqual(["Many dogs; Head office case"]);
+  });
+
+  it.each([
+    ["levels", "Many dogs, level 3", "Head office case, level 5"],
+    ["levels in words", "For an underwriter of level two", "For an underwriter of level four"],
+    ["insurers", "Many dogs, so ask Alpha", "Many dogs, so ask Beta"],
+  ])("asks if it is one rule when the reasons name different %s", (_name, one, both) => {
+    const { now, act } = open({ reason: one }, { reason: both });
+    act({ do: "level", ids: [now().items[0]!.id], level: 3 });
+    expect(now().items[0]).toMatchObject({ state: "decision", open: ["reasons"], can: { accept: true, divide: true } });
+    expect(decisionGroups(now(), () => []).singles).toMatchObject([{ why: ["reasons"] }]);
+    expect(now().accepted.rules).toEqual([]);
+    act({ do: "accept", ids: [now().items[0]!.id] });
+    expect(now().items[0]!.state).toBe("built");
+  });
+
+  it.each([
+    ["only one of them names something", "Many dogs", "Head office case, level 5"],
+    ["one names all that the other names", "Over 40 dogs, level 3", "More than 40 dogs"],
+    ["they have only capitals of a title", "Many Dogs Here", "Large Kennel Site"],
+  ])("does not ask when %s", (_name, one, both) => {
+    expect(open({ reason: one }, { reason: both }).now().items[0]!.open).toEqual(["level"]);
   });
 
   it.each([

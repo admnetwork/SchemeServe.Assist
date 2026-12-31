@@ -13,7 +13,7 @@ import insurersJson from "./e1/insurers.json";
 import lookupsJson from "./e1/lookups.json";
 import setJson from "./e1/question-set.json";
 import type { E1Case } from "./e1/score";
-import { E1_OUTPUT_NAME, e1Messages, e4RulesPromptHash, e4RatingsPromptHash } from "./prompt";
+import { E1_OUTPUT_NAME, e1Messages, e4RulesPromptHash, e4OppositesPromptHash, e4RatingsPromptHash } from "./prompt";
 import worker, { type EvalEnv } from "./worker";
 import { ACT_ACCEPT, ACT_STREAM_TYPE, ACT_WORKING_LINE, wholeActReply } from "../src/domain/act-stream";
 import e5CasesJson from "./e5/cases.json";
@@ -386,6 +386,18 @@ describe("eval worker, the tasks of the act route", () => {
     expect(ai.calls.map(({ inputs }) => inputs.reasoning_effort)).toEqual(["high"]);
     expect((await call(env, postAct({ ...body, task: "build-rules" }, "/ratings"))).status).toBe(400);
     expect(await call(env, new Request("http://localhost:8790/ratings"))).toMatchObject({ status: 200, body: { promptHash: await e4RatingsPromptHash() } });
+    expect(ai.calls).toHaveLength(1);
+  });
+
+  // The comparison of the efforts of the call that finds the texts that disagree with a rule (slice 18).
+  it("runs build-opposites on /opposites with the effort of the address, and gives the hash of its prompt with no model call", async () => {
+    const reply = { rules: [{ id: "rule-1", against: [] }] };
+    const body = { task: "build-opposites", rules: [{ id: "rule-1", action: "decline", sections: ["Tea"], quotes: ["Decline a tea shop."] }], sections: [{ id: "section-1", title: "Tea", text: "Decline a tea shop." }] };
+    const { env, ai } = makeEnv([{ reply: choicesReply(JSON.stringify(reply)) }]);
+    expect(await call(env, postAct(body, "/opposites?effort=high"))).toMatchObject({ status: 200, body: { reply } });
+    expect(ai.calls.map(({ inputs }) => inputs.reasoning_effort)).toEqual(["high"]);
+    expect((await call(env, postAct({ ...body, task: "build-rules" }, "/opposites"))).status).toBe(400);
+    expect(await call(env, new Request("http://localhost:8790/opposites"))).toMatchObject({ status: 200, body: { promptHash: await e4OppositesPromptHash() } });
     expect(ai.calls).toHaveLength(1);
   });
 

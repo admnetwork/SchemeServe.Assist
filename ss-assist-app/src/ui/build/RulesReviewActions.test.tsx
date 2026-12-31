@@ -268,8 +268,24 @@ describe("a decline for a client who wants a cover", () => {
     expect(group(TITLE).queryByText(/weaker\. Each such case/)).toBeNull();
     pressOf(TITLE, /^Refer all, and decline none of them/);
     expect(group(TITLE).getByText("Your answer: refer 2.")).toBeTruthy();
-    expect(group(TITLE).getByText(GROUP_TEXT.weaker(2))).toBeTruthy();
+    expect(group(TITLE).getByText(GROUP_TEXT.weaker(2, 0))).toBeTruthy();
     expect(lines(TITLE).map((line) => line!.startsWith("Refers when"))).toEqual([true, true]);
+  });
+
+  it("also counts a decline that joined a referral of another text", async () => {
+    const texts = ["Vet fees are excluded with no fence", "No vet fees with no alarm", "Vet fees with no fence go to the head office"];
+    const same = refer(texts[2]!, "VetYN", { anyOf: [[test("VetYN", "is", "Yes"), test("FenceYN", "is", "No")]], authorityLevel: 3 });
+    await open(listSpec(...texts), { [`- ${texts[0]}`]: [stops(texts[0]!, "FenceYN")], [`- ${texts[1]}`]: [stops(texts[1]!, "AlarmYN")], [`- ${texts[2]}`]: [same] }, { set });
+    pressOf(TITLE, /^Refer all, and decline none of them/);
+    expect(screen.getByText(GROUP_TEXT.weaker(2, 1))).toBeTruthy();
+  });
+
+  it("says it also when each such decline joined a referral, so that no group is there", async () => {
+    const texts = ["Vet fees are excluded with no fence", "Vet fees with no fence go to the head office"];
+    const same = refer(texts[1]!, "VetYN", { anyOf: [[test("VetYN", "is", "Yes"), test("FenceYN", "is", "No")]], authorityLevel: 3 });
+    await open(listSpec(...texts), { [`- ${texts[0]}`]: [stops(texts[0]!, "FenceYN")], [`- ${texts[1]}`]: [same] }, { set });
+    pressIn(/^Declines when .*The FenceYN/, "Refer it");
+    expect(screen.getByText(GROUP_TEXT.weaker(1, 1))).toBeTruthy();
   });
 
   it("asks the same at a single rule, and marks the weaker rule", async () => {
@@ -291,6 +307,15 @@ describe("a decline for a client who wants a cover", () => {
     expect(rule.getByText(RULES_TEXT.oneCover)).toBeTruthy();
     expect(rule.getByRole("button", { name: /^Decline it/ })).toBeTruthy();
   });
+});
+
+it("asks if two texts are one rule when their reasons name different levels", async () => {
+  await open(listSpec("Risk A", "Risk B"), { "- Risk A": [refer("Risk A", "VetYN", { reason: "For level 3", authorityLevel: null })], "- Risk B": [refer("Risk B", "VetYN", { reason: "For level 5", authorityLevel: null })] });
+  const rule = row(/^Refers when .*The VetYN/);
+  expect(rule.getByText(RULES_TEXT.why.reasons)).toBeTruthy();
+  expect(rule.getByRole("button", { name: new RegExp(`^${RULES_TEXT.divide}`) })).toBeTruthy();
+  pressIn(/^Refers when .*The VetYN/, RULES_TEXT.acceptReasons);
+  expect(screen.queryByText(RULES_TEXT.why.reasons)).toBeNull();
 });
 
 it("says when the reason of a rule has no room for the reason of another text", async () => {
