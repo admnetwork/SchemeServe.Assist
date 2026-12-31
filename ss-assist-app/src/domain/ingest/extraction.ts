@@ -1,4 +1,4 @@
-import { hasExactKeys, quoteMatcher, isObject, quoteOfPieces, readDisposition, readQuoteParts, type Disposition, type Fact } from "./facts";
+import { hasExactKeys, foldWhiteSpace, quoteLocator, quoteMatcher, isObject, quoteOfPieces, readDisposition, readQuoteParts, type Disposition, type Fact } from "./facts";
 import { repairMojibake, repairModelText } from "./mojibake";
 import { readLines, statementPieces, type Line } from "./quote-lines";
 
@@ -85,34 +85,63 @@ function inPageOrder(item: ExtractedFact, found: ReturnType<typeof quoteMatcher>
 
 // The marks that the model can swap when it copies a quote. A tick box, a currency sign, and a percent sign are not here,
 // because they carry an answer.
-const MARK = "[,;:.()'\"\u2018\u2019\u201C\u201D\u2013\u2014-]";
-const MARKS = new RegExp(MARK, "gu");
+const MARK = /[,;:.()'"\u2018\u2019\u201C\u201D\u2013\u2014-]/u;
+const WORD = /[\p{L}\p{N}]/u;
+// A piece with more marks or characters than this is a list or a row of dots. It stays dropped, which keeps the check fast.
+const MOST_MARKS = 12;
+const LONGEST_PIECE = 400;
+
+// True when a wrong mark at this place can change what the text says: a mark in a number or before an amount, a mark inside
+// an email address, a name, or a reference, and a mark that stands alone, such as "-" in the cell of a table.
+function markCarriesMeaning(before: string, after: string): boolean {
+  const left = before.at(-1) ?? " ";
+  const right = after[0] ?? " ";
+  if (/\d\s*$/u.test(before) || /^\s*[\d\u00A3$\u20AC]/u.test(after)) return true;
+  return (WORD.test(left) && WORD.test(right)) || (!WORD.test(left) && !WORD.test(right));
+}
+
+type Submission = { folded: string; places: (quote: string) => number };
 
 // The piece in the words of the submission, when the model swapped one punctuation mark for another, such as "apprentices,
 // paid" for "apprentices) paid". A live run lost a fact so, and the default of the scheme stood. The rule is narrow on
 // purpose: another live run left out one digit of a sum insured, and no rule may accept that. So the piece has three words
-// or more, the mark is not beside a digit, all other characters are equal, and the text fits one place only.
+// or more, the mark carries no meaning, all other characters are equal, and the text fits one place only.
 // null when no such place exists.
-function withRightMark(piece: string, submission: string): string | null {
-  const text = piece.replace(/\s+/gu, " ").trim();
-  if ((text.match(/[\p{L}\p{N}]+/gu) ?? []).length < 3) return null;
-  const exact = (part: string): string => part.replace(/[\\^$.*+?()[\]{}|]/gu, "\\$&").replace(/ /gu, "\\s+");
+function withRightMark(piece: string, submission: Submission): string | null {
+  const text = foldWhiteSpace(piece);
+  const marks = [...text].length === text.length ? [...text].flatMap((character, index) => (MARK.test(character) ? [index] : [])) : [];
+  if (marks.length === 0 || marks.length > MOST_MARKS || text.length > LONGEST_PIECE || (text.match(/[\p{L}\p{N}]+/gu) ?? []).length < 3) return null;
+  const { folded } = submission;
   const places = new Map<number, string>();
-  for (const { index } of text.matchAll(MARKS)) {
+  for (const index of marks) {
     const before = text.slice(0, index);
     const after = text.slice(index + 1);
-    if (/\d\s*$/u.test(before) || /^\s*\d/u.test(after)) continue;
-    const near = new RegExp(`(?<![\\p{L}\\p{N}])${exact(before)}${MARK}${exact(after)}(?![\\p{L}\\p{N}])`, "gu");
-    for (const match of submission.matchAll(near)) places.set(match.index, match[0].replace(/\s+/gu, " ").trim());
+    if (markCarriesMeaning(before, after)) continue;
+    // Find the longer side, then compare the other side beside it.
+    const [part, offset] = before.length >= after.length ? [before, 0] : [after, index + 1];
+    for (let at = folded.indexOf(part); at !== -1; at = folded.indexOf(part, at + 1)) {
+      const start = at - offset;
+      const words = start < 0 ? "" : folded.slice(start, start + text.length);
+      if (words.length !== text.length || !words.startsWith(before) || !words.endsWith(after) || !MARK.test(words[index]!)) continue;
+      if (WORD.test(folded[start - 1] ?? " ") && WORD.test(words[0]!)) continue;
+      if (WORD.test(folded[start + text.length] ?? " ") && WORD.test(words.at(-1)!)) continue;
+      places.set(start, words);
+    }
   }
-  return places.size === 1 ? [...places.values()][0]! : null;
+  const [words] = places.values();
+  return places.size === 1 && words !== undefined && submission.places(words) === 1 ? words : null;
 }
 
-// The fact with each piece that fails in the words of the submission (withRightMark). Null when a piece has no such words.
-function rightMarksFact(item: ExtractedFact, found: ReturnType<typeof quoteMatcher>, submission: string): ExtractedFact | null {
-  const pieces = piecesOf(item).map((piece) => (found(piece) ? piece : withRightMark(piece, submission)));
+// The fact with each piece that fails in the words of the submission (withRightMark). Null when a piece has no such words,
+// and when the value or the label holds the wrong mark too, because the fact would then carry it to the case.
+function rightMarksFact(item: ExtractedFact, found: ReturnType<typeof quoteMatcher>, submission: () => Submission): ExtractedFact | null {
+  const pieces = piecesOf(item).map((piece) => (found(piece) ? piece : withRightMark(piece, submission())));
   const [quote, ...quoteMore] = pieces.filter((piece) => piece !== null);
   if (quote === undefined || quoteMore.length + 1 < pieces.length) return null;
+  const given = foldWhiteSpace(piecesOf(item).join(" "));
+  const right = foldWhiteSpace([quote, ...quoteMore].join(" "));
+  const lost = (text: string | undefined): boolean => text !== undefined && given.includes(foldWhiteSpace(text)) && !right.includes(foldWhiteSpace(text));
+  if (lost(item.value) || lost(item.label)) return null;
   const { quoteMore: _old, ...rest } = item;
   return { ...rest, quote, ...(quoteMore.length > 0 ? { quoteMore } : {}) };
 }
@@ -155,6 +184,14 @@ export function factsFromExtraction(
 ): { facts: Fact[]; dropped: ExtractDrop[]; repaired: ExtractRepair[] } {
   const found = quoteMatcher(submission);
   let lines: Line[] | undefined;
+  let read: Submission | undefined;
+  const places = (): Submission => {
+    if (read === undefined) {
+      const locate = quoteLocator(submission);
+      read = { folded: foldWhiteSpace(submission), places: (quote) => locate(quote)?.places ?? 0 };
+    }
+    return read;
+  };
   const facts: Fact[] = [];
   const dropped: ExtractDrop[] = [];
   const repaired: ExtractRepair[] = [];
@@ -162,7 +199,7 @@ export function factsFromExtraction(
     const given = inPageOrder(reply, found, () => (lines ??= readLines(submission)));
     let item = given;
     if (!found(piecesOf(given))) {
-      const repair = [repairedFact(given), rightMarksFact(given, found, submission)].find((fact) => fact !== null && found(piecesOf(fact)));
+      const repair = [repairedFact(given), rightMarksFact(given, found, places)].find((fact) => fact !== null && found(piecesOf(fact)));
       if (!repair) {
         dropped.push({ index, reason: "quote-not-found", ...quoteOfPieces(piecesOf(given)), value: given.value, ...(given.label === undefined ? {} : { label: given.label }) });
         return;

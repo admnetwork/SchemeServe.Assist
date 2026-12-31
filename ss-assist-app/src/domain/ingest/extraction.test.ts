@@ -356,7 +356,7 @@ describe("factsFromExtraction: a label that leaves out the not of the form", () 
 
 // Synthetic text. In a live run the model wrote "," for ")", code dropped the fact, and the default of the scheme stood.
 describe("factsFromExtraction: a quote with one wrong punctuation mark", () => {
-  const FORM = "Staff (casual, trainees, helpers) paid below the limit: No\nRebuild sum insured | 1200000 |\nAny heaters used: [x] No\nLimit of 1,500 for each item\nWood, felt roof\nWood; felt roof";
+  const FORM = "Staff (casual, trainees, helpers) paid below the limit: No\nRebuild sum insured | 1200000 |\nAny heaters used: [x] No\nLimit of 1,500 for each item\nWood, felt roof\nWood; felt roof\nContact email: jo.smith@made.test today\nTrading name: Smith, Jones Ltd\nNet result last year -£5,000\nClaims | Fire cover | - | Shop\nShop A\nRoof of shop\n: flat felt\nShop B\nRoof of shop: flat felt";
   const read = (quote: string, quoteMore?: string[]) => factsFromExtraction([{ quote, ...(quoteMore ? { quoteMore } : {}), value: "No", label: "Made up" }], FORM);
 
   it("keeps the fact, with the words of the submission, and lists the repair", () => {
@@ -379,9 +379,26 @@ describe("factsFromExtraction: a quote with one wrong punctuation mark", () => {
     ["a part of a word", "rainees, helpers, paid below"],
     ["a mark left out", "trainees, helpers paid below"],
     ["two places that fit", "Wood. felt roof"],
+    ["a mark inside an email address", "Contact email: jo-smith@made.test today"],
+    ["a minus before an amount", "Net result last year .£5,000"],
+    ["a mark that stands alone", "Claims | Fire cover | . | Shop"],
+    ["two places, one of them a definition list", "Roof of shop; flat felt"],
     ["fewer than three words", "helpers, paid"],
   ])("drops the fact: %s", (_name, quote) => {
     const { facts, dropped, repaired } = read(quote);
     expect([facts, dropped.length, repaired]).toEqual([[], 1, []]);
+  });
+
+  it("drops the fact when its value holds the wrong mark", () => {
+    const { facts, dropped } = factsFromExtraction([{ quote: "Trading name: Smith. Jones Ltd", value: "Smith. Jones Ltd", label: "Name" }], FORM);
+    expect([facts, dropped.length]).toEqual([[], 1]);
+  });
+
+  it("stays fast for many failed quotes of a long submission", () => {
+    const long = Array.from({ length: 4000 }, (_, row) => `Row ${row}: made up words, for the test (number ${row}) of speed`).join("\n");
+    const bad = Array.from({ length: 200 }, (_, row) => ({ quote: `Row ${row}: made up words, for the test (number ${row}) of size`, value: "x" }));
+    const start = performance.now();
+    expect(factsFromExtraction(bad, long).dropped).toHaveLength(200);
+    expect(performance.now() - start).toBeLessThan(5000);
   });
 });

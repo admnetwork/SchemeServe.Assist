@@ -110,7 +110,7 @@ export type ReviewDataUnused = { state: UnusedFact["state"]; quote: string; line
 export type ReviewDataFile = { name: string; number: number | null; parent: number | null; characters: number; notRead: string | null };
 
 // The sources: the files, the pages not read, the pages that the vision model read, the counts of the extract call, the
-// drop counts by reason, the failed units, and the count of the texts whose encoding code repaired.
+// drop counts by reason, the failed units, and the count of the texts whose wrong characters code corrected.
 export type ReviewDataSources = {
   files: ReviewDataFile[];
   notReadPages: { file: string; page: number; reason: string; detail: string }[];
@@ -135,7 +135,7 @@ export type ReviewData = {
   mapped: ReviewDataMapped[];
   issues: ReviewDataIssue[];
   unused: ReviewDataUnused[];
-  // The facts that code dropped, and the facts whose encoding code repaired. Each text is the model's text.
+  // The facts that code dropped, and the facts whose wrong characters code corrected. Each text is the model's text.
   dropped: { model: { label: string | null; quote: string; value: string } }[];
   repaired: { model: { label: string | null; before: string; after: string } }[];
 };

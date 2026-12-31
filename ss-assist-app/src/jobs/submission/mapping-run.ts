@@ -81,7 +81,7 @@ export function retryWait(waits: RetryWaits, retries: number): number {
 // memory only.
 export type DroppedFact = { quote: string; value: string; label?: string };
 
-// A fact whose broken encoding code repaired (2026-12-02): the quote of the model, the repaired quote, and the repaired
+// A fact whose wrong characters code corrected (2026-12-02): the quote of the model, the repaired quote, and the repaired
 // label when the model gave one. The review shows it as information only. It stays in memory only.
 export type RepairedFact = { before: string; after: string; label?: string };
 
@@ -92,7 +92,7 @@ export type DropCount = { reason: DropReason; count: number };
 
 // One model call of the job, for the method badges. label is fixed text with names of the set only. dropped is the
 // count of dropped facts. droppedFacts lists each dropped fact that has a quote and a value. merged is the count of the
-// copies of a fact that code removed (Task 9ad). drops gives the count of dropped facts by reason (Task 35). repairedFacts lists each fact whose broken encoding code repaired, and
+// copies of a fact that code removed (Task 9ad). drops gives the count of dropped facts by reason (Task 35). repairedFacts lists each fact whose wrong characters code corrected, and
 // repaired is the count of the texts of a unit reply that code repaired. Each is absent when code repaired nothing.
 export type MappingCall =
   | { kind: "extract"; model: string; task: "extract-facts"; durationMs: number; facts: number; dropped: number; merged: number; drops: DropCount[]; droppedFacts: DroppedFact[]; repairedFacts?: RepairedFact[] }
@@ -275,7 +275,7 @@ export function repairedFacts(calls: readonly MappingCall[]): RepairedFact[] {
   return calls.flatMap((call) => (call.kind === "extract" ? (call.repairedFacts ?? []) : []));
 }
 
-// The count of the texts of the model replies whose broken encoding code repaired (2026-12-02): each repaired fact, and
+// The count of the texts of the model replies whose wrong characters code corrected (2026-12-02): each repaired fact, and
 // each repaired text of a unit reply that code used.
 export function repairedTexts(calls: readonly MappingCall[]): number {
   return repairedFacts(calls).length + calls.reduce((sum, call) => sum + (call.kind === "unit" ? (call.repaired ?? 0) : 0), 0);
@@ -291,7 +291,7 @@ export function repairedText(calls: readonly MappingCall[]): string | null {
 // The reply of extract-facts, read strictly. Code checks each quote again, also each quote piece, and drops a fact whose
 // quote is not in the submission. dropped counts each drop of the route and of the browser, and drops counts them by
 // reason. droppedFacts lists each one with a quote and a value. Code keeps one fact of each set of copies
-// (mergeSameFacts). Null when the reply is not one list of facts. repairedFacts lists each fact whose encoding the route
+// (mergeSameFacts). Null when the reply is not one list of facts. repairedFacts lists each fact whose wrong characters the route
 // repaired.
 export function readExtract(
   body: unknown,

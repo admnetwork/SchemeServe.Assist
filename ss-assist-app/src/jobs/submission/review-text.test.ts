@@ -192,7 +192,7 @@ describe("reviewText", () => {
   it("copies no repair line when Assist repaired no text", () => {
     const { review, rows } = sample();
     const calls: MappingCall[] = [{ kind: "extract", model: "m", task: "extract-facts", durationMs: 1, facts: 3, dropped: 0, merged: 0, drops: [], droppedFacts: [] }];
-    expect(reviewText(review, rows, new Map(), { calls })).not.toContain("repaired the encoding");
+    expect(reviewText(review, rows, new Map(), { calls })).not.toContain("corrected wrong characters");
   });
 
   it("copies the pages not read of one file", () => {
