@@ -4,7 +4,7 @@ import { FakeAi, choicesReply } from "../../test/fake-ai";
 import { chooseAi } from "../ai-mode";
 import { recorderOptionsOf, workerVarFlags } from "../global-setup";
 import { callsModel, isLiveMode } from "../helpers/configParts";
-import { collectModelCalls, totalsOf, type ModelCalls } from "../spec-live/model-calls";
+import { callLines, collectModelCalls, totalsOf, type ModelCalls } from "../spec-live/model-calls";
 import { watchingAi } from "./watching";
 
 // The watch mode of the e2e Worker and the collector of its calls, on 127.0.0.1. The model is fake.
@@ -43,6 +43,22 @@ describe("watchingAi", () => {
     const totals = totalsOf(calls.calls);
     expect(totals).toMatchObject({ calls: 1, open: 0, failed: 0, promptTokens: 1000, cachedPromptTokens: 400, completionTokens: 200, withoutUsage: 0 });
     expect(totals.usd).toBeGreaterThan(0);
+  });
+
+  it("counts the usage before it gives the last part, because the platform stops an open fetch when the page leaves", async () => {
+    const calls = await collector();
+    const last = `data: ${JSON.stringify({ usage })}\n\ndata: [DONE]\n\n`;
+    const real = new ReadableStream<Uint8Array>({ start: (controller) => controller.enqueue(bytes(last)) });
+    const held: Promise<unknown>[] = [];
+    const settings = { reasoning_effort: "high", response_format: { type: "json_schema", json_schema: { name: "build_rules" } } };
+    const watch = watchingAi(binding(real), new URL(calls.url), undefined, undefined, (task) => void held.push(task));
+    const reader = ((await watch.run(MODEL, settings)) as ReadableStream<Uint8Array>).getReader();
+    await reader.read();
+    // The adapter cancels the stream at [DONE]. That is no second end, and no failure.
+    await reader.cancel();
+    expect(totalsOf(calls.calls)).toMatchObject({ calls: 1, open: 0, failed: 0, promptTokens: 1000, withoutUsage: 0 });
+    expect(callLines(calls.calls, calls.calls[0]!.startedAt)).toMatchObject([{ task: "build_rules", effort: "high", startedAt: 0, usage: { completionTokens: 200 } }]);
+    expect(held).toHaveLength(1);
   });
 
   it("gives a sign while the model works, so that a long call is no quiet call", async () => {

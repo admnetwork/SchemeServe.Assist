@@ -7,9 +7,11 @@ import { fakeCore } from "../../test/fake-core";
 import { fakeFetch, json } from "../../test/fake-fetch";
 import { PATH_SPEC, pathModel } from "../../test/rules-path";
 import { App } from "../../src/ui/App";
+import { sectionReply, type ActBody } from "../../test/spec-build";
 import { CREDENTIALS, specCore } from "./core";
 import { readPage, type PageDecision } from "./page-state";
-import { nextMove } from "./policy";
+import { nextMove, nextSuggestion } from "./policy";
+import { ruleLines } from "./records";
 import { reportText, runSteps, type RunnerDeps } from "./runner";
 import { STEPS, stepsOf, type Screen, type Step } from "./steps";
 
@@ -30,11 +32,18 @@ afterEach(() => {
 
 const FILE = "/synthetic/Kennel scheme.md";
 
-function appScreen(core: ReturnType<typeof specCore>): Screen {
+// The fake model with one suggested question. The text about the roof needs its answer.
+const TALK = "Did you talk with the client about the roof?";
+const suggestingModel: typeof pathModel = (url, init) =>
+  (JSON.parse(String(init.body)) as ActBody).task === "build-suggest"
+    ? sectionReply({ suggestions: [{ quotes: ["Refer a thatch roof, after a talk with the client"], question: TALK, controlType: "YesNo", options: [], table: null, page: "PageKennel", reason: "The rule needs the talk." }], notes: [] })
+    : pathModel(url, init);
+
+function appScreen(core: ReturnType<typeof specCore>, model = pathModel): Screen {
   const api = fakeFetch(async (url, init) => {
     if (url.endsWith("/api/session")) return json(200, { mode: "local" });
     if (url.endsWith("/api/usage")) return new Response(null, { status: 204 });
-    if (url.endsWith("/api/act")) return pathModel(url, init);
+    if (url.endsWith("/api/act")) return model(url, init);
     if (!url.startsWith("http")) return json(404, {});
     const answer = await core.answer({ method: init.method ?? "GET", url, body: (init.body ?? undefined) as string | Blob | undefined, headers: Object.fromEntries(new Headers(init.headers)) });
     if (answer === undefined) throw new TypeError("The router stopped the request.");
@@ -49,6 +58,7 @@ function appScreen(core: ReturnType<typeof specCore>): Screen {
     read: async () => readPage(),
     press: async ({ index }) => void fireEvent.click(at("button", index)),
     choose: async (index, value) => void fireEvent.change(at("select", index), { target: { value } }),
+    toggle: async (index) => void fireEvent.click(at("input", index)),
     fillAt: async (index, value) => void fireEvent.change(at("input", index), { target: { value } }),
     fill: async (label, value) => void fireEvent.change(page.getAllByLabelText(label)[0]!, { target: { value } }),
     has: async (label) => page.queryAllByLabelText(label).length > 0,
@@ -65,6 +75,7 @@ function deps(core: ReturnType<typeof specCore>, screen: Screen, more: Partial<R
     core,
     credentials: CREDENTIALS,
     signs: () => 0,
+    policy: "careful",
     check: () => {
       if (core.refused.length > 0) throw new Error(`The run refused a request: ${core.refused.join(", ")}`);
     },
@@ -107,7 +118,7 @@ it("goes from the sign-in to the records of the import, and saves each step", as
   // The defaults of the documents are in use, and each preview has a picture.
   expect(notes["pressed the defaults of the documents"]).toBe(false);
   expect(pictures).toHaveLength(STEPS.length + 2);
-  expect(pictures).toEqual(expect.arrayContaining(["07-read-the-documents-preview-of-Statement-of-Fact.png", "07-read-the-documents-preview-of-Policy-Schedule.png"]));
+  expect(pictures).toEqual(expect.arrayContaining(["08-read-the-documents-preview-of-Statement-of-Fact.png", "08-read-the-documents-preview-of-Policy-Schedule.png"]));
   expect(saved.get("document-Policy-Schedule.html")).toContain("Wording needed");
   // The person still sees the decisions of the documents after the hand over, and the notes about the import.
   const open = report.stillOpen.map(({ step, place, text }) => `${step} | ${place} | ${text}`).join("\n");
@@ -115,10 +126,43 @@ it("goes from the sign-in to the records of the import, and saves each step", as
   expect(open).toMatch(/hand over \| What to know before the import: \| .*no category, no insurer/);
   expect(reportText(report)).toContain("What the person still sees as open or missing:");
   expect(pictures[0]).toBe("01-sign-in.png");
-  expect(saved.get("06-make-the-choices.txt")).toContain("No decision is open");
+  expect(saved.get("07-make-the-choices.txt")).toContain("No decision is open");
+  // The set is published for the ratings.
+  expect(notes["published question sets"]).toBe(1);
+  // The closed lists are in the text, and the page after it has them closed again.
+  expect(saved.get("07-make-the-choices.txt")).toContain("Warn the broker to ask again about the vet");
+  expect(readPage().buttons.filter(({ name, isToggle, isOpen }) => isToggle && isOpen && name.startsWith("Close the list"))).toEqual([]);
+  const rules = saved.get("rules.txt")!.trimEnd().split("\n");
+  expect(rules).toHaveLength(10);
+  expect(rules.filter((line) => line.includes("More than 20 dogs"))).toEqual([expect.stringMatching(/^\d+ \| All \| Quotation \| "How many dogs are there\?" \(Dogs\) is over 20 \| Refer \| level 1 \| More than 20 dogs$/)]);
   expect(JSON.parse(saved.get("run.json")!)).toEqual(report);
   expect(JSON.parse(saved.get("posts.json")!)).toHaveLength(core.posts.length);
 }, 60_000);
+
+it.each([
+  ["before the reading of the rules", STEPS, [TALK], false],
+  ["at its rule, when it was not accepted before", STEPS.filter(({ name }) => name !== "accept the suggested questions"), undefined, true],
+] as const)("adds a suggested question %s", async (_name, steps, accepted, isLater) => {
+  const core = specCore();
+  const report = await runSteps(steps, deps(core, appScreen(core, suggestingModel)).own);
+  expect(report.steps.find(({ ok }) => !ok)).toBeUndefined();
+  const notes = Object.assign({}, ...report.steps.map((one) => one.notes)) as Record<string, unknown>;
+  expect(notes["accepted questions"]).toEqual(accepted);
+  expect((notes.choices as { choice: string }[]).some(({ choice }) => /^Add (it|the question) and read /.test(choice))).toBe(isLater);
+  expect(notes.records).toMatchObject({ questionsByPage: { Kennel: 7 } });
+}, 60_000);
+
+it("stops at the limit of the run", async () => {
+  let time = 0;
+  const wait = step("wait", async ({ check }) => {
+    for (;;) {
+      time += 60_000;
+      check();
+    }
+  });
+  const report = await runSteps([wait, wait], deps(specCore(), quiet, { now: () => time }).own);
+  expect(report.steps).toMatchObject([{ ok: false, error: "The run reached its limit of 30 minutes." }]);
+});
 
 const step = (name: string, run: Step["run"]): Step => ({ name, run });
 const quiet = { read: async () => ({ ...readPage(), text: `Working 0:0${Date.now() % 10}` }) } as Screen;
@@ -141,9 +185,9 @@ it("keeps the reason of the failure when the picture fails too", async () => {
 
 it("waits while the model gives a sign, and fails when nothing changes but the clock", async () => {
   let time = 0;
-  const reads = (signs: () => number) => deps(specCore(), { ...quiet, read: async () => ({ ...(await quiet.read()), buttons: [{ index: 0, name: "Make the page plan", isOff: false, isToggle: false }] }), press: async () => {} } as Screen, { signs, now: () => time, pause: async () => void (time += 1000), quietMs: 60_000 }).own;
+  const reads = (signs: () => number) => deps(specCore(), { ...quiet, read: async () => ({ ...(await quiet.read()), buttons: [{ index: 0, name: "Make the page plan", isOff: false, isToggle: false, isOpen: false }] }), press: async () => {} } as Screen, { signs, now: () => time, pause: async () => void (time += 1000), quietMs: 60_000 }).own;
   // The page offers no plan and no second try, so the wait for the plan goes on.
-  const plan = [step("wait", async (context) => STEPS[2]!.run({ ...context, screen: { ...context.screen, read: async () => ({ ...(await context.screen.read()), buttons: time < 1 ? [{ index: 0, name: "Make the page plan", isOff: false, isToggle: false }] : [{ index: 0, name: "Stop", isOff: false, isToggle: false }] }), press: async () => void (time = 1) } }))];
+  const plan = [step("wait", async (context) => STEPS[2]!.run({ ...context, screen: { ...context.screen, read: async () => ({ ...(await context.screen.read()), buttons: time < 1 ? [{ index: 0, name: "Make the page plan", isOff: false, isToggle: false, isOpen: false }] : [{ index: 0, name: "Stop", isOff: false, isToggle: false, isOpen: false }] }), press: async () => void (time = 1) } }))];
   const silent = await runSteps(plan, reads(() => 0));
   expect(silent.steps[0]!.error).toMatch(/Nothing changed for 60 seconds/);
   expect(time).toBeLessThan(70_000);
@@ -167,12 +211,11 @@ it("refuses each request that the fake SchemeServe does not know, and each other
 
 it("reads the choice from the buttons and the lists of a decision, also for a new kind", () => {
   const one = (kind: "group" | "pair" | "item", names: string[], list: PageDecision["list"] = null, off: string[] = []) =>
-    nextMove([{ kind, key: "k", text: "t", list, buttons: [...names, "Open details"].map((name, index) => ({ name, index, isOff: off.includes(name), isToggle: name === "Open details" })) }]);
+    nextMove([{ kind, key: "k", text: "t", question: null, list, buttons: [...names, "Open details"].map((name, index) => ({ name, index, isOff: off.includes(name), isToggle: name === "Open details", isOpen: false })) }]);
   const words = (...given: Parameters<typeof one>) => one(...given)?.words;
   expect(words("group", ["Build all without the exception", "Leave all out"])).toBe("Build all without the exception");
   expect(words("group", ["Leave all out"])).toBe("Leave all out");
   expect(words("group", ["Refer 2 of the 5", "Decline 1 of the 5", "Leave all out"])).toBe("Refer 2 of the 5");
-  expect(words("group", ["Add the question and read 3 texts again", "Leave all out"])).toBe("Leave all out");
   expect(one("group", ["Set the level of all"], { at: 3, name: "Authority level: referrals", values: ["1", "2"] }, ["Set the level of all"])).toMatchObject({ choose: { at: 3, value: "1" }, press: { index: 0 } });
   expect(words("pair", ["Keep: A", "Keep: B", "Keep the two rules"])).toBe("Keep: A");
   expect(words("item", ["Leave out: A", "Accept the number: A"])).toBe("Accept the number: A");
@@ -183,8 +226,58 @@ it("reads the choice from the buttons and the lists of a decision, also for a ne
   expect(words("item", ["Go to Flats"])).toBeUndefined();
 });
 
+it("acts as a careful person, and takes the first answer only when the run asks for it", () => {
+  const decision = (kind: "group" | "item", names: string[], more: Partial<PageDecision> = {}, open: string[] = []): PageDecision => ({
+    kind,
+    key: "k",
+    text: "Declines when the roof is flat",
+    list: null,
+    question: null,
+    buttons: names.map((name, index) => ({ name, index, isOff: false, isToggle: /^(Decide|Add a question|Close)/.test(name), isOpen: open.includes(name) })),
+    ...more,
+  });
+  const add = decision("group", ["Add the question and read 3 texts again", "Leave all out"]);
+  expect(nextMove([add])).toMatchObject({ words: "Add the question and read 3 texts again", adds: true });
+  expect(nextMove([add], "first")?.words).toBe("Leave all out");
+  // The rules that test a part are decided one by one, below the open group.
+  const part = decision("group", ["Build all as they are: rules", "Decide each rule: rules"]);
+  expect(nextMove([part])).toMatchObject({ words: "Decide each rule: rules", opens: true });
+  expect(nextMove([part], "first")?.words).toBe("Build all as they are: rules");
+  const opened = decision("group", ["Build all as they are: rules", "Close the single rules: rules"], {}, ["Close the single rules: rules"]);
+  const names = ["Build it without that part: A", "Add a question: A", "Leave out: A"];
+  const next = (more: Partial<PageDecision>, isOpen = true, extra: string[] = []) => nextMove([opened, decision("item", [...names, ...extra], more, isOpen ? ["Add a question: A"] : [])])?.words;
+  expect(next({}, false)).toBe("Add a question: A");
+  expect(next({ question: "Is it flat?" }, true, ["Add it and read the text again: A"])).toBe("Add it and read the text again: A");
+  // A question that comes from another text does not help the rule.
+  expect(next({}, true, ["Add it and read the text again: A"])).toBe("Leave out: A");
+  // A rule for each case with a cover (feat/slice-18-no-action): the question comes first.
+  const wide = (text: string, action: string, open: string[]) => nextMove([decision("item", ["Add a question: A", `${action} each case with these answers: A`, "Leave out: A"], { text }, open)])?.words;
+  expect(wide("Refers when cover is Yes", "Refer", [])).toBe("Add a question: A");
+  expect(wide("Refers when cover is Yes", "Refer", ["Add a question: A"])).toBe("Refer each case with these answers: A");
+  expect(wide("Declines when cover is Yes", "Decline", ["Add a question: A"])).toBe("Leave out: A");
+  const pair = (text: string) => ({ ...decision("item", ["Keep: 3 or over", "Keep: 2 or over", "Keep the two rules: 3 or over, and 2 or over"], { text }), kind: "pair" as const });
+  const limits = pair("These rules do the same, but their limits are different. Which one do you keep?");
+  expect(nextMove([limits])?.words).toMatch(/^Keep the two rules/);
+  expect(nextMove([limits], "first")?.words).toBe("Keep: 3 or over");
+  expect(nextMove([pair("These rules can be the same rule. Which one do you keep?")])?.words).toBe("Keep: 3 or over");
+  // The page still offers a question that is in the build.
+  const asking = decision("item", [...names, "Add it and read the text again: A"], { question: "Is it flat?" }, ["Add a question: A"]);
+  expect(nextMove([asking], "careful", { accepted: ["Is it flat?"], asked: new Set() })?.words).toBe("Leave out: A");
+  expect(nextMove([asking], "careful", { accepted: [], asked: new Set(["item k"]) })?.words).toBe("Leave out: A");
+  expect(next({ text: "Refers when the roof is flat" })).toBe("Build it without that part: A");
+  const button = { index: 1, name: "Accept: A", isOff: false, isToggle: false, isOpen: false };
+  expect(nextSuggestion([{ text: "A", isAsked: true, button }, { text: "B", isAsked: false, button }])?.text).toBe("B");
+});
+
+it("writes a rule with a column of a table, an empty value, and a type with no words", () => {
+  const set = { questionPages: [{ questions: [{ formName: "Homes", text: "Homes", columns: [{ formName: "Kind", text: "Kind of home" }] }] }] };
+  const rule = { priority: 2, caseRecordType: "All", caseRecordStatus: "Quotation", conditions: [{ conditionTypeId: 54, operator: "Not_Equal_To", testValue: "", parameters: [{ name: "QuestionName", value: "Homes" }, { name: "ColumnName", value: "Kind" }] }, { conditionTypeId: 999, operator: "Is_Odd", testValue: "1", parameters: [] }], actions: [{ actionTypeId: 3, parameters: [{ name: "EndorsementValue", value: "0001" }] }] };
+  expect(ruleLines([{ path: "/questionsets/scheme/1/", body: set }, { path: "/rules/", body: rule }])).toEqual(['2 | All | Quotation | "Kind of home" (Kind) in "Homes" (Homes) is not (empty) AND type 999 of the case Is_Odd 1 | Include Endorsement EndorsementValue 0001 | level none | no message']);
+});
+
 it("keeps the step of the rating out until the run asks for it", () => {
-  expect(stepsOf({ hasRatings: false })).toBe(STEPS);
+  expect(stepsOf({ hasRatings: false })).toEqual(STEPS);
+  expect(stepsOf({ hasRatings: false, policy: "first" }).map(({ name }) => name)).not.toContain("accept the suggested questions");
   expect(stepsOf({ hasRatings: true }).map(({ name }) => name)).toEqual(STEPS.flatMap(({ name }) => (name === "hand over" ? ["make the rating", name] : [name])));
 });
 

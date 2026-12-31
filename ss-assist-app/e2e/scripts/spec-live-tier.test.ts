@@ -61,10 +61,22 @@ describe("mainSpecLive", () => {
   });
 
   it("takes a file from the folder of the shell", async () => {
-    const { root, calls, deps } = setup({ args: ["--", "other.md", "--ratings"] });
+    const { root, calls, deps } = setup({ args: ["--", "other.md", "--ratings", "--first-answers"] });
     expect(await mainSpecLive(deps)).toBe(0);
     expect(calls[1]!.env.ASSIST_E2E_SPEC_FILE).toBe(join(root, "other.md"));
     expect(calls[1]!.env.ASSIST_E2E_SPEC_RATINGS).toBe("1");
+    expect(calls[1]!.env.ASSIST_E2E_SPEC_POLICY).toBe("first");
+  });
+
+  it("takes a place in the queue for the build only, when the run asks for it", async () => {
+    const { calls, deps } = setup({ args: ["--queue-build-only"] });
+    expect(await mainSpecLive(deps)).toBe(0);
+    expect(calls.map(({ command }) => command.split("/").at(-1))).toEqual(["run-heavy.sh", "playwright"]);
+    expect(calls[0]!.args.map((one) => one.split("/").at(-1))).toEqual(["--", "vite", "build", "--outDir", ".dist", "--emptyOutDir"]);
+    // The build did not start, because the queue had no place.
+    const full = setup({ args: ["--queue-build-only"] });
+    expect(await mainSpecLive({ ...full.deps, run: async (...args) => (await full.deps.run(...args), 75) })).toBe(75);
+    expect(full.calls).toHaveLength(1);
   });
 
   it("starts no child with no token, no file, a wrong argument, or a folder that git does not ignore", async () => {
@@ -85,5 +97,5 @@ describe("mainSpecLive", () => {
 
 it("counts the folders of one day", () => {
   expect(nextFolder(["spec-live-2026-12-31-9", "spec-live-2026-12-31-10", "spec-live-2026-12-30-40", "e4"], "2026-12-31")).toBe("spec-live-2026-12-31-11");
-  expect(parseSpecArgs([])).toEqual({ file: undefined, hasRatings: false });
+  expect(parseSpecArgs([])).toEqual({ file: undefined, hasRatings: false, policy: "careful", isQueued: false });
 });
