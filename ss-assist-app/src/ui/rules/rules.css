@@ -314,12 +314,78 @@
   box-shadow: 0 0 0 1px var(--accent);
 }
 
+.warnings-tab {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+}
+
+.warnings-tab__summary {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+
+/* One rule check, artboard R03 (row RU1 of slice 19). */
+.warning-card {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.warning-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.warning-card__head .mapping-pill {
+  margin-left: 0;
+}
+
+.warning-card__title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.warning-card__count {
+  font-size: 12px;
+  color: var(--text);
+}
+
+.warning-card__source {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.warning-card__source > summary {
+  cursor: pointer;
+}
+
+.warning-card__source > p {
+  margin: 2px 0 0;
+}
+
+.warning-card__text {
+  margin: 0;
+  font-size: 13px;
+  color: var(--text);
+}
+
 .warning-rules {
-  display: inline-flex;
+  display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  margin-left: 6px;
 }
 
 .warning-rules__rule {
