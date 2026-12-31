@@ -565,6 +565,23 @@ describe("Confirm", () => {
     expect((JSON.parse(String(attach[0]!.init.body)) as { caseRecordId: number }).caseRecordId).toBe(NEW_RECORD_ID);
   });
 
+  it("opens the case of a held quote with its button, writes nothing more, and puts the focus on the heading of the case", async () => {
+    const api = await toValid(routes({ adjust: () => json(200, { caseRecord: newRecord({ referred: true }) }) }));
+    fireEvent.click(confirmButton()!);
+    await resultShows("Held");
+    await within(await proposalPanel().findByRole("group", { name: "Attach result" })).findByText("Done");
+    const writes = () => api.calls.filter((call) => (call.init.method ?? "GET") !== "GET").length;
+    const before = writes();
+    const button = proposalPanel().getByRole("button", { name: `Open case ${CASE_ID}` });
+    act(() => button.focus());
+    fireEvent.click(button);
+    const heading = await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
+    await waitFor(() => expect(document.activeElement).toBe(heading));
+    await settle();
+    expect(document.activeElement).toBe(heading);
+    expect(writes()).toBe(before);
+  });
+
   it("shows failed with Core's message for a refusal", async () => {
     await toValid(routes({ adjust: () => json(400, { title: "Case must be on cover.", status: 400 }) }));
     fireEvent.click(confirmButton()!);
