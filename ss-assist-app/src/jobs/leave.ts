@@ -39,8 +39,8 @@ export type InProgress = Readonly<{
   // plan: the page plan is complete, and no section is built from it.
   build?: Readonly<{ sections: number; changes: number; plan?: boolean; running?: boolean; reading?: boolean }>;
   // The review of the rules of a specification build has results, or Assist reads the rules now (running). decisions counts the
-  // decisions of the person.
-  rules?: Readonly<{ decisions: number; running?: boolean }>;
+  // decisions of the person, and drafts the wordings that the person typed and did not use.
+  rules?: Readonly<{ decisions: number; drafts?: number; running?: boolean }>;
   // The changes to the rating of a build. The rating stays open with the build.
   ratingEdits?: number;
   // The changes of the person to the documents of a build.
@@ -135,10 +135,11 @@ function buildItem({ sections, changes, plan, running, reading }: NonNullable<In
   };
 }
 
-function rulesItem({ decisions, running }: NonNullable<InProgress["rules"]>): Item {
-  const line = `${running ? "The reading stops. " : ""}The rules that Assist read and your decisions go. Assist keeps no copy. To keep the rules that are ready to build, finish the import of the build, or download its bundle. A bundle with no rules does not keep them.`;
-  if (running && decisions === 0) return { name: "rules that Assist reads now", line, many: true };
-  return { name: `a review of the rules${decisions > 0 ? ` with ${plural(decisions, "decision", "decisions")}` : ""}`, line };
+function rulesItem({ decisions, drafts = 0, running }: NonNullable<InProgress["rules"]>): Item {
+  const line = `${running ? "The reading stops. " : ""}The rules that Assist read and your decisions go. Assist keeps no copy. To keep the rules that are ready to build, finish the import of the build, or download its bundle. A bundle with no rules does not keep them.${drafts > 0 ? " To keep a wording that you typed, use it first. No bundle has a wording that you did not use." : ""}`;
+  if (running && decisions + drafts === 0) return { name: "rules that Assist reads now", line, many: true };
+  const parts = [...(decisions > 0 ? [plural(decisions, "decision", "decisions")] : []), ...(drafts > 0 ? [`${plural(drafts, "wording", "wordings")} that you did not use`] : [])];
+  return { name: `a review of the rules${parts.length > 0 ? ` with ${listOf(parts)}` : ""}`, line };
 }
 
 const submissionName = ({ form, answers }: SubmissionWork): string => `${form ? "a quote form" : "a submission"}${answers > 0 ? ` with ${plural(answers, "answer", "answers")}` : ""}`;
@@ -239,6 +240,9 @@ export function dropFormQuestion(form: "edit" | "leave"): LeaveQuestion {
       : { name: "a reason that you did not use", line: "The form closes, and the reason goes. To use it, press Leave out this row." },
   ]);
 }
+
+// The question before the review of the rules removes the wording that the person gave for an endorsement.
+export const removeWordingQuestion = (): LeaveQuestion => dropOf("remove", [{ name: "a wording that you gave", line: "The wording goes, and Assist keeps no copy. Each rule of this endorsement then asks for a wording again." }]);
 
 // A person leaves out a part of a rating while one of its cells has a text that the rating did not take.
 export const leaveOutQuestion = (label: string): LeaveQuestion => ({

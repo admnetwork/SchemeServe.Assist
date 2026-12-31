@@ -97,6 +97,8 @@ function isHeaderAgain(cells: readonly string[], { identifiers, title }: Columns
 
 const hasWords = (cell: string) => /[\p{L}\p{N}]/u.test(cell);
 const printed = (nodes: readonly WordingNode[]): string => nodes.map((node) => (node.kind === "text" ? node.text : printed(node.children))).join(" ");
+// True when a wording in Markdown prints a letter or a number. A reference such as "&ensp;" that the view does not know is a sign, and no word.
+export const printsWords = (markdown: string) => hasWords(printed(wordingNodes(markdownToHtml(markdown))).replace(/&[a-z]+;/gi, " "));
 
 // An identifier or a title with no Markdown, no usual tag, and no character that a person cannot see.
 const TAGS = new RegExp(`</?(${WORDING_TAGS.join("|")})\\b[^>]*>`, "gi");
@@ -114,7 +116,7 @@ function draftOf(unit: SpecUnit, header: readonly string[], columns: Columns, ta
   const { identifiers, title, texts, complete } = columns;
   // A cell such as "-" is empty. "\|" is the sign "|" in a cell.
   const cell = (index: number) => (hasWords(unit.cells[index] ?? "") ? unit.cells[index]!.replaceAll("\\|", "|") : "");
-  const filled = texts.filter((index) => hasWords(printed(wordingNodes(markdownToHtml(cell(index))))));
+  const filled = texts.filter((index) => printsWords(cell(index)));
   const [from = -1, ...others] = filled;
   // With no text to print, the first cell is still read, so that unsafe HTML gives its reason.
   const text = cell(from === -1 ? (texts[0] ?? -1) : from);

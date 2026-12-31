@@ -26,7 +26,7 @@ export type SuggestedText = { id: string; text: string; rules: readonly { sectio
 // - groupOf has the group of calls of each text, for "Read this text again".
 // - suggestions has all the suggested questions. notAdded has the accepted ones that do not fit the build.
 // - canAsk: a question can go in the build now. canRead: a call can start now.
-export type ItemContext = Pick<RulesReview, "accept" | "setAction" | "leaveOut" | "setBack" | "setLevel" | "setMeasuredAt" | "setInsurer" | "setEndorsement" | "setWording" | "removeWording" | "wordingFaults" | "choosePair" | "divide" | "join" | "setAnswer"> & {
+export type ItemContext = Pick<RulesReview, "accept" | "setAction" | "leaveOut" | "setBack" | "setLevel" | "setMeasuredAt" | "setInsurer" | "setEndorsement" | "setWording" | "setDraft" | "removeWording" | "wordingFaults" | "choosePair" | "divide" | "join" | "setAnswer"> & {
   run: (row: Row, words: string, action: () => void) => void;
   // Reads the group of calls of the item again.
   readAgain: (row: Row, groupId: string) => void;

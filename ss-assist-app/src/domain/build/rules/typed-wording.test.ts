@@ -150,3 +150,15 @@ describe("with no wording", () => {
     ]);
   });
 });
+
+describe("a wording with no words", () => {
+  const reasonsOf = (text: string) => typedWordingReasons({ ...TYPED, text }, []);
+  it.each(["", "  ", "&nbsp;", "&#160;", "&#xA0;", "&ensp;", "&zwnj;", "<br>", "<p></p>", "<p>&nbsp;</p>", "<!-- to follow -->", "****", "-", "\u200b", "&#8203;", "1. \n"])("refuses %j", (text) => {
+    expect(reasonsOf(text)).toHaveLength(1);
+    expect(reasonsOf(text)[0]).toMatch(/no wording/i);
+  });
+
+  it.each(["Nil", "**Turf** is not covered.", "<p>Turf</p>", "&pound;50 excess"])("takes %j", (text) => {
+    expect(reasonsOf(text)).toEqual([]);
+  });
+});

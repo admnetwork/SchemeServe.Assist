@@ -210,5 +210,9 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
   return { items, pairs, wordings };
 }
 
+// The key of a wording that the person types for the item and did not use yet. Each item of the same endorsement has the same one. An item with
+// no name has the key of its first source, with a space in front, so that no name can be the same.
+export const draftKey = (item: Pick<ReviewItem, "wordingFor" | "sources">): string => (item.wordingFor === null ? ` ${decidingKeys(item)[0] ?? ""}` : wordingKey(item.wordingFor));
+
 // The identifiers that the endorsement of the item cannot have.
 export const otherIdentifiers = ({ items }: Pick<Review, "items">, item: Pick<ReviewItem, "id">): string[] => items.flatMap(({ id, endorsement }) => (endorsement === undefined || id === item.id ? [] : [endorsement.identifier]));

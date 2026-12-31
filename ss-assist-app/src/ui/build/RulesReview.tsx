@@ -23,8 +23,9 @@ import type { RulesReview as Review, SuggestedQuestions } from "./useRulesReview
 // (SpecRules.tsx).
 
 // running: a call is in progress. decisions: the items that the person decided. It is absent before the first result.
+// drafts: the wordings that the person typed and did not use. It is absent when there is none.
 // bundleId: the bundle with these decisions that went to the import panel last.
-export type RulesActivity = { running: boolean; decisions?: number; bundleId?: string };
+export type RulesActivity = { running: boolean; decisions?: number; drafts?: number; bundleId?: string };
 export type RulesCalls = { send: FetchLike; onCall?: (failed: boolean) => void; onSessionEnded: () => void; onActivity?: (activity: RulesActivity | undefined) => void };
 
 type Props = {
@@ -61,7 +62,7 @@ const sourceIdsOf = (row: Row | undefined) => row?.sources.map((source) => sourc
 
 export function RulesReview({ review, sections, set, suggested, insurers, isReady, withoutRules = false, calls, progress }: Props) {
   const id = useId();
-  const { items, pairs, units, match, decisions } = review;
+  const { items, pairs, units, match, decisions, drafts } = review;
   const counts = useMemo(() => countsOf(review), [review.items, review.counts]);
   const [seen, setSeen] = useState(NOT_SEEN);
   let now = seen;
@@ -176,13 +177,13 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
     if (activeElement === document.body || (isParked.current && activeElement === status.current)) focusItem(own.find(({ kind }) => kind !== "unit") ?? own[0]);
   }, [running, items, match.stopped]);
   const { onActivity } = calls;
-  useEffect(() => onActivity?.({ running, ...(hasResult ? { decisions: decided } : {}) }), [onActivity, running, hasResult, decided]);
+  useEffect(() => onActivity?.({ running, ...(hasResult ? { decisions: decided } : {}), ...(drafts > 0 ? { drafts } : {}) }), [onActivity, running, hasResult, decided, drafts]);
   useEffect(() => () => onActivity?.(undefined), [onActivity]);
 
   const broken = rows.filter((row) => row.state !== "left-out" && isBroken(row, now)).length;
   const notAdded = useMemo(() => suggested.accepted.filter((one) => !suggested.added.some((item) => item.id === one)), [suggested.accepted, suggested.added]);
   const groupOf = useMemo(() => new Map(units.map(({ unit, groupId }) => [unit.id, groupId])), [units]);
-  const { accept, setAction, leaveOut, setBack, setLevel: setLevels, setMeasuredAt, setInsurer, setEndorsement, setWording, removeWording, wordingFaults, choosePair, divide, join, addQuestion, setAnswer, titles } = review;
+  const { accept, setAction, leaveOut, setBack, setLevel: setLevels, setMeasuredAt, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, addQuestion, setAnswer, titles } = review;
   const { runAgain } = match;
   const suggestions = useMemo(() => suggestedTexts(suggested.suggestions, sections), [suggested.suggestions, sections]);
   // Reads the texts of the rules again with the question. The focus goes to the new result of the first text.
@@ -240,6 +241,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
         make("endorsement", [rowId]);
         setWording(rowId, wording);
       },
+      setDraft,
       removeWording,
       wordingFaults,
       choosePair: (pairId, keep) => {
@@ -267,7 +269,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
       canAsk: isReady,
       canRead: isReady && !running,
     }),
-    [make, accept, setAction, leaveOut, setBack, setLevels, setMeasuredAt, setInsurer, setEndorsement, setWording, removeWording, wordingFaults, choosePair, divide, join, run, runAgain, addQuestion, askFor, setAnswer, groupOf, names, pages, insurers, titles, suggestions, notAdded, isReady, running],
+    [make, accept, setAction, leaveOut, setBack, setLevels, setMeasuredAt, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, run, runAgain, addQuestion, askFor, setAnswer, groupOf, names, pages, insurers, titles, suggestions, notAdded, isReady, running],
   );
   const goToFirst = () => {
     const next: Filters = { ...NO_FILTERS, state: "decision" };

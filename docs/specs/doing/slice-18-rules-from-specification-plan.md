@@ -553,9 +553,12 @@ The first live run of the motor trade specification lost a decline. A date quest
 - The rule was not ready because no row of a table gave a text for its endorsement.
 - The person types or pastes the wording at the rule, or at the text that names the endorsement (`typed-wording.ts`). One wording makes each rule of that endorsement ready.
 - A trigger with no name can get a wording too.
+- A wording that the person typed and did not use stays, also when its group closes. Each rule of the same endorsement shows the same words.
+- When a click drops the review, the question names the wordings that the person did not use. "Remove the wording" asks first.
+- Assist refuses a wording that prints no letter and no number, such as `&nbsp;`, an empty paragraph, or a comment.
 - With more than one such rule, the group `no-wording` can leave all of them out with one choice.
 - An endorsement with no wording goes to the list to add by hand, with its rules in words. The import does not create it.
-- **Limit.** The wording is in browser memory only, as each other choice of the review. A form that was not saved loses its words when its group closes.
+- **Limit.** The wording is in browser memory only, as each other choice of the review.
 
 ### Task 11: The endorsement rules
 

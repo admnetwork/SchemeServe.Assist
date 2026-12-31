@@ -154,6 +154,7 @@ export const RULES_TEXT = {
   removeWording: "Remove the wording",
   saveWording: "Use this wording",
   typed: {
+    notUsed: "You typed a wording here and did not use it yet.",
     note: "Use the approved wording. Assist does not write it and does not change its words.",
     fields: { identifier: "Identifier, at most 25 characters", title: "Title", text: "Wording" },
   },

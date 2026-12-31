@@ -27,6 +27,8 @@ const WORK: [keyof InProgress, InProgress, Exit, string][] = [
   ["build", { build: { sections: 0, changes: 0, running: true, reading: true } }, "view", "a document that Assist reads now"],
   ["rules", { rules: { decisions: 2 } }, "view", "a review of the rules with 2 decisions"],
   ["rules", { rules: { decisions: 0 } }, "view", "a review of the rules"],
+  ["rules", { rules: { decisions: 2, drafts: 1 } }, "view", "a review of the rules with 2 decisions and 1 wording that you did not use"],
+  ["rules", { rules: { decisions: 0, drafts: 2 } }, "view", "a review of the rules with 2 wordings that you did not use"],
   ["rules", { rules: { decisions: 0, running: true } }, "view", "rules that Assist reads now"],
   ["rules", { rules: { decisions: 2, running: true } }, "view", "a review of the rules with 2 decisions"],
   ["documents", { documents: 2 }, "view", "2 changes to the documents"],
