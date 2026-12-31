@@ -259,7 +259,7 @@ The known Core requests, and what they mean for this import:
 
 - [R2](/docs/core-issues/r2-rule-patch-skips-row.md): no route takes a rule off a scheme or changes a parameter, such as the reason. A person changes a wrong rule in the admin screens. A new import of a changed build makes a new scheme.
 - [R3](/docs/core-issues/r3-rule-post-insurer-zero.md): most built rules are for any insurer. Each environment accepts them now. If one does not, the import lists each such rule as not created.
-- [R9](/docs/core-issues/r9-rules-list-deleted-children.md): a new scheme has no deleted condition, so the read-back is correct. The summary of a built bundle does not have the note about deleted parameters.
+- R9 in the [Core requests](/docs/core-issues/README.md): a new scheme has only live conditions, so the read-back is correct. The summary of a built bundle does not have the note of an export about R9.
 
 To join in `SpecBuild.tsx` (the second and the fourth criterion wait for this):
 
