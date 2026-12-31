@@ -327,20 +327,29 @@ describe("factsFromExtraction: a label that leaves out the not of the form", () 
     factsFromExtraction([{ quote, quoteMore, value, label }], [quote, ...quoteMore].join("\n")).facts[0]!.label;
 
   it.each([
-    ["The shop is not self contained [ ] [x]", "No", "Shop self contained", ["with its own door"], "The shop is not self contained with its own door"],
-    ["The tenant is not the sole occupant", "No", "Sole occupant", ["[other than offices [ ] [x]", "or homes]"], "The tenant is not the sole occupant [other than offices or homes]"],
+    ["The shop is not self contained [ ] [x]", "No", "Shop self contained", ["with its own door"], "The shop is not self contained"],
+    ["The tenant is not the sole occupant", "No", "Sole occupant", ["[other than offices [ ] [x]", "or homes]"], "The tenant is not the sole occupant [other than offices"],
     ["Stock is not kept outside | Yes", "Yes", "Stock outside", [], "Stock is not kept outside"],
+    ["Stock is not kept outside | **No**", "No", "Stock outside", [], "Stock is not kept outside"],
+    ["Stock is not kept outside: No.", "No.", "Stock outside", [], "Stock is not kept outside"],
+    ["Stock is not kept outside Yes [ ] No [x]", "No", "Stock outside", [], "Stock is not kept outside"],
+    ["Stock is not kept outside ☐ ☒", "No", "Stock outside", [], "Stock is not kept outside"],
+    ["Stock isn't kept outside [ ] [x]", "No", "Stock outside", [], "Stock isn't kept outside"],
   ])("takes the words of the form: %s", (quote, value, label, more, expected) => {
     expect(labelOf(quote, value, label, more)).toBe(expected);
   });
 
   it.each([
-    ["The shop is not self contained [ ] [x]", "No", "Shop not self contained"],
-    ["The shop isn't self contained and not new | No", "No", "Shop isn't self contained"],
-    ["The shop is self contained [x] [ ]", "Yes", "Self contained"],
-    ["Notes on the shop | No", "No", "Notes"],
-    ["Cover not to exceed | 4,000", "4,000", "Cover limit"],
-  ])("keeps the label of the model: %s", (quote, value, label) => {
+    ["the label has it", "The shop is not self contained [ ] [x]", "No", "Shop not self contained"],
+    ["the form has no not", "The shop is self contained [x] [ ]", "Yes", "Self contained"],
+    ["a word starts with not", "Notes on the shop | No", "No", "Notes"],
+    ["the value is an amount", "Cover not to exceed | 4,000", "4,000", "Cover limit"],
+    ["the not is the answer", "The property is not listed.", "No", "Listed building"],
+    ["the not comes after the answer", "Is the building listed? | No, not listed", "No", "Listed building"],
+    ["the not is in a second statement", "Smoker: No, Does not drink: Yes", "No", "Smoker"],
+    ["the not is in a later cell", "Sprinklers | No | Not applicable", "No", "Sprinklers"],
+    ["the not is in an instruction", "Is the alarm in use? (if not, give details) [ ] [x]", "No", "Alarm in use"],
+  ])("keeps the label of the model when %s", (_case, quote, value, label) => {
     expect(labelOf(quote, value, label)).toBe(label);
   });
 });

@@ -83,18 +83,26 @@ function inPageOrder(item: ExtractedFact, found: ReturnType<typeof quoteMatcher>
   return { ...rest, quote, ...(quoteMore.length > 0 ? { quoteMore } : {}) };
 }
 
-const YES_OR_NO = /^\s*(?:yes|no)\s*$/iu;
-const NOT = /\bnot\b/iu;
+const YES_OR_NO = /^\s*(?:yes|no)\.?\s*$/iu;
+const NOT = /\bnot\b|n['’]t\b/iu;
 const NEGATION = /\b(?:not|no|non|never|without|cannot)\b|n['’]t\b/iu;
+// The first answer place of a form: a tick box, or a printed Yes or No after a bar or a colon.
+const ANSWER_PLACE = /\[[ x]?\]|[☐☑☒]|[|:][\s|:*]*(?:yes|no)\b/iu;
 
-// The words of the form as the label of a Yes or No fact, when the quote says "not" and the label of the model leaves it
-// out. "The business is not self contained: No" with the label "Business self contained" reads as the opposite answer,
-// and a live run mapped it so. null when the label can stay.
+// The words of the form as the label of a Yes or No fact, when the statement of the form says "not" and the label of the
+// model leaves it out. "The business is not self contained: No" with the label "Business self contained" reads as the
+// opposite answer, and a live run mapped it so. The statement is the text before the first answer place. A "not" with no
+// answer place after it can be the answer itself, such as "The property is not listed", so that label stays.
+// null when the label can stay.
 function negatedLabel(item: ExtractedFact): string | null {
   if (item.label === undefined || !YES_OR_NO.test(item.value) || NEGATION.test(item.label)) return null;
-  const words = piecesOf(item).join(" ").replace(/\[[ x]?\]/giu, " ").replace(/\s+/gu, " ").trim();
-  const statement = words.replace(/[\s|:]+(?:yes|no)$/iu, "").trim();
-  return NOT.test(statement) ? statement : null;
+  const quote = piecesOf(item).join(" ").replace(/\s+/gu, " ");
+  const place = ANSWER_PLACE.exec(quote);
+  if (place === null) return null;
+  // The word beside the first box, as in "Yes [ ] No [x]", is a part of the answer.
+  const statement = quote.slice(0, place.index).replace(/[\s|:*]+(?:yes|no)\s*$/iu, "").replace(/[\s|:*]+$/u, "").trim();
+  // An instruction in brackets, such as "(if not, give details)", does not negate the statement.
+  return NOT.test(statement.replace(/\([^)]*\)?/gu, " ")) ? statement : null;
 }
 
 function piecesOf(item: ExtractedFact): string[] {
