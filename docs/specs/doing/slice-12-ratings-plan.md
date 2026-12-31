@@ -889,7 +889,8 @@ These forms came from the second run of a commercial combined specification (202
 - A gap of £1 between two bands in whole pounds closes: the next band takes it, and the person sees it (`band-gaps.ts`). Each other gap blocks.
 - "Add 0.15% to the rate" gives each row of the rate a second row with the two numbers together (`rate-points.ts`). It asks a question that blocks. When Assist cannot build it, the question says that the price is wrong.
 - A loading below 1% gives a question that blocks. So does a loading that is not larger than the largest rate of its covers, as a percentage. A rate of £4 for each £1,000 is 0.4%.
-- There is no such question when the text says "to the premium", "of the premium", or "off the premium" directly after the number.
+- A number with "of" directly after it is a percentage of that thing, such as "1.5% of the sum insured". When that thing is not the premium, the question blocks, whatever the size.
+- Assist does not ask about the size when "to the premium", "of the premium", or "off the premium" comes directly after the number.
 - A loading with no percentage for its number in the text gives a question that blocks. The number can be a factor.
 - A section can say that its loadings add. They are then amounts on the charge, and the other loadings are rates after them (`added-loadings.ts`). The question has the words of the text, and it blocks. A switch multiplies them all.
 - An empty sum insured of one property refers when the client takes the cover (`empty-number.ts`). The rule tests the two answers in one row, which needs a key column. With no key column, there is no rule when the sum can be required with the cover (`cover-condition.ts`). The sum cannot be required, or the specification or the person can make it optional. The rule then tests the sum only. The notes say that it also refers a property without the cover.
@@ -898,7 +899,9 @@ The hand prices of two cases are in `eval/e4/third/hand-prices.json`. They are a
 
 Known limits of these forms:
 
-- "Add 15% to the rate" stays a percentage of the premium when it is ten times the rate or more. There is no question.
+- "Increase the rate by 15%" stays a percentage of the premium when it is 1% or more, and ten times the rate or more. There is no question. "Add 15% to the rate" always gives a question that blocks.
+- "1.5% on the sum insured" has no "of", so it gives no question when it is larger than the rate.
+- The person can change the end of the last band, and the row above it then overlaps. The fault must say that the row above overlaps the changed band. This is later work.
 - The text can add a percentage to the rate in words that code does not know. When that percentage is 1% or more and larger than the rate, it stays a percentage of the premium.
 - One loading can have a factor and a percentage, such as 1.40 in one row and 15% in another row. Assist does not find this mix by itself. This is later work.
 - A run that stopped before its rules has no rule to compare with, so each number of a rule blocks.
