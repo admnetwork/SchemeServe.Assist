@@ -13,9 +13,9 @@ import { runParts, stoppedParts, waitingPart, type PartProgress } from "./person
 // The document of the panel "Sanitise data" and its run (slice 13 Task 42). The text and the list stay in the React state
 // of the panel. They go when the person removes the document or leaves the panel.
 
-// isEdited: the person changed the text in the file viewer.
+// isEdited: the text is not firstText, because the person changed it in the file viewer.
 // hasConverted: a file of a bundle was a PDF or a DOCX.
-export type PersonalDocument = { name: string; text: string; characters: number; unread: readonly UnreadPage[]; input: BrowserInput; hasConverted?: boolean; isEdited?: true };
+export type PersonalDocument = { name: string; text: string; characters: number; unread: readonly UnreadPage[]; input: BrowserInput; hasConverted?: boolean; isEdited?: boolean; firstText?: string };
 export type PersonalRun = { status: "working" | "stopped" | "done"; parts: readonly PartProgress[]; startedAt: number; isAgain: boolean };
 export type DocumentRefusal = "kind" | "empty" | "too-long" | "unreadable" | { convert: ConvertRefusal };
 
@@ -143,7 +143,8 @@ export function useFindPersonal({ session, fetch, onSessionEnded, given }: Optio
       if (!result.ok) return result.reason;
       leave();
       setRun(null);
-      setDocument({ ...document, isEdited: true, text, characters: result.characters, input: { ...document.input, browserInputChars: result.characters } });
+      const firstText = document.firstText ?? document.text;
+      setDocument({ ...document, isEdited: text !== firstText, firstText, text, characters: result.characters, input: { ...document.input, browserInputChars: result.characters } });
       return undefined;
     },
     [document, leave],

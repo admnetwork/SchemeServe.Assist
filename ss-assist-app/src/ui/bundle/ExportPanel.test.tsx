@@ -386,11 +386,19 @@ describe("ExportPanel rating lookups", () => {
     fireEvent.click(screen.getByRole("checkbox", { name: "Lookups" }));
     fireEvent.change(screen.getByLabelText(EXPORT_PANEL_TEXT.ratingFile), { target: { files: [new File(["A,B\n1,2"], "synth-rating.csv", { type: "text/csv" })] } });
     await screen.findByText("1 rating file read.");
-    fireEvent.click(screen.getByRole("button", { name: "View" }));
-    const viewer = within(await screen.findByRole("dialog", { name: "synth-rating.csv" }));
-    fireEvent.change(viewer.getByDisplayValue("2"), { target: { value: "3" } });
-    fireEvent.click(viewer.getByRole("button", { name: FILE_VIEWER_TEXT.use }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const edit = async (from: string, to: string) => {
+      fireEvent.click(screen.getByRole("button", { name: "View" }));
+      const viewer = within(await screen.findByRole("dialog", { name: "synth-rating.csv" }));
+      fireEvent.change(viewer.getByDisplayValue(from), { target: { value: to } });
+      fireEvent.click(viewer.getByRole("button", { name: FILE_VIEWER_TEXT.use }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    };
+    await edit("2", "3");
+    expect(onUnsent).toHaveBeenLastCalledWith(true, 1);
+    // A second edit that brings the first text back leaves no edit.
+    await edit("3", "2");
+    expect(onUnsent.mock.lastCall![1]).toBe(0);
+    await edit("2", "3");
     // The used edits are work of the person, so a click that drops them asks.
     expect(onUnsent).toHaveBeenLastCalledWith(true, 1);
     const files = screen.getByLabelText(EXPORT_PANEL_TEXT.ratingFile);

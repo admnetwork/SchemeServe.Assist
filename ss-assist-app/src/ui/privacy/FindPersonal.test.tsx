@@ -95,16 +95,23 @@ describe("the edited text of the document", () => {
   it("asks before Remove and before a leave drop used edits, also with no list", async () => {
     await open(server(() => list()));
     fireEvent.change(panel().getByLabelText("Document file"), { target: { files: [file("proposal.md", TEXT)] } });
-    fireEvent.click(await panel().findByRole("button", { name: "View proposal.md" }));
-    const viewer = within(await screen.findByRole("dialog"));
-    fireEvent.click(viewer.getByRole("tab", { name: "Source" }));
-    fireEvent.change(viewer.getByRole("textbox", { name: "Source text" }), { target: { value: "Jane Testley left." } });
-    fireEvent.click(viewer.getByRole("button", { name: FILE_VIEWER_TEXT.use }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    const edit = async (value: string) => {
+      fireEvent.click(await panel().findByRole("button", { name: "View proposal.md" }));
+      const viewer = within(await screen.findByRole("dialog"));
+      fireEvent.click(viewer.getByRole("tab", { name: "Source" }));
+      fireEvent.change(viewer.getByRole("textbox", { name: "Source text" }), { target: { value } });
+      fireEvent.click(viewer.getByRole("button", { name: FILE_VIEWER_TEXT.use }));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    };
+    await edit("Jane Testley left.");
     fireEvent.click(screen.getByRole("button", { name: "Start" }));
     fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Stay here" }));
     press("Remove the document");
-    leaveWork();
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Stay here" }));
+    // The first text again is no edit, so Remove asks nothing.
+    await edit(TEXT);
+    press("Remove the document");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(panel().getByLabelText("Document file")).toBeTruthy();
   });
 

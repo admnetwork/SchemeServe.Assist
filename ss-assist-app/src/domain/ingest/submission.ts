@@ -58,8 +58,9 @@ export type Submission = {
   formFieldValues?: number;
   files?: BundleFile[];
   request?: QuoteRequest;
-  // True when the person changed the text in the file viewer.
+  // True when the person changed the text in the file viewer. first is then the submission before the first edit.
   isEdited?: true;
+  first?: Submission;
 };
 
 export type SubmissionRefusal = "kind" | "empty" | "too-long";
@@ -159,12 +160,15 @@ export const canTakeEdits = ({ kind, unreadPages = [], visionPages = [], files =
 
 // The submission with the edited text, after the checks of a new text. It keeps its name and its kind.
 // The case must get what the broker sent, so the first text stays as the original when the submission has no original file.
+// An edit that brings the first text back gives the first submission, which is not edited.
 export function editedSubmission(submission: Submission, text: string): SubmissionResult {
   if (looksLikeQuoteRequest(text)) return { ok: false, reason: "kind" };
   const result = checked(submission.name, submission.kind, text);
   if (!result.ok) return result;
+  const first = submission.first ?? submission;
+  if (result.submission.text === first.text) return { ok: true, submission: first };
   const original = submission.original ?? Object.assign(new Blob([submission.text], { type: "text/plain" }), { name: submission.name });
-  return { ok: true, submission: { ...submission, ...result.submission, original, isEdited: true } };
+  return { ok: true, submission: { ...submission, ...result.submission, original, first, isEdited: true } };
 }
 
 export const SUBMISSION_SOURCE_ID = "submission";
