@@ -17,10 +17,27 @@ export const RECORD_TYPE: Readonly<Record<QuoteType, string>> = { FirstPremium: 
 const PASSWORD_REASON = "The answer is a password, so the rule test does not read it.";
 const isPasswordPart = (part: string): boolean => PASSWORD_PARTS.some((item) => item === part);
 
+// The sum of plain decimal numbers with no loss, as Core adds decimals. An empty cell counts as 0. Null when a cell has
+// another form, because Core can read some of those forms as a number.
+function exactSum(cells: readonly string[]): string | null {
+  const numbers = cells.map((cell) => cell.trim()).filter((cell) => cell !== "").map((cell) => /^(-?)(\d+)(?:\.(\d+))?$/.exec(cell));
+  const places = Math.max(0, ...numbers.map((match) => match?.[3]?.length ?? 0));
+  let sum = 0n;
+  for (const match of numbers) {
+    if (match === null) return null;
+    const [, sign, whole, fraction = ""] = match;
+    const value = BigInt(`${whole}${fraction.padEnd(places, "0")}`);
+    sum += sign === "-" ? -value : value;
+  }
+  const digits = (sum < 0n ? -sum : sum).toString().padStart(places + 1, "0");
+  const fraction = digits.slice(digits.length - places).replace(/0+$/, "");
+  return `${sum < 0n ? "-" : ""}${digits.slice(0, digits.length - places)}${places > 0 && fraction !== "" ? `.${fraction}` : ""}`;
+}
+
 // Core stores the answer of the request, or else the default of the question set, also for a question that is not in play
 // (CRS:498-545, CRS:1345-1371). It also stores the counts of the rows of each table (CRS:1523-1550).
 // An adjustment and a renewal take the other answers from the earlier record. Here they have the defaults.
-// It stores the total of each numeric column, and a cell with no number counts as 0 (CRS:1475-1521). Reading
+// It stores the total of each numeric column, and a cell with no number counts as 0 (CRS:1475-1521, CRS:1985-2031). Reading
 // COLUMN_TOTAL_REFERENCE.
 export function syntheticCase(set: QuestionSet, answers: readonly QuoteAnswer[], scenario: Pick<Scenario, "schemeId" | "questionSetId" | "quoteType" | "today">, status: string): CaseRead {
   const sent = new Map(answers.map(({ questionName, value }) => [upper(questionName), value]));
@@ -59,10 +76,10 @@ export function syntheticCase(set: QuestionSet, answers: readonly QuoteAnswer[],
     }
     for (const column of question.columns) {
       if (column.formName === null || !isNumberControl(column.controlType)) continue;
-      const cells = Array.from({ length: rows }, (_, row) => Number(sent.get(upper(`${name}_${column.formName}_Row#${row}`)) ?? column.defaultValue ?? 0));
-      // The sum goes in pence, so that it has no error of a binary fraction.
-      const total = cells.reduce((sum, cell) => sum + (Number.isFinite(cell) ? Math.round(cell * 100) : 0), 0) / 100;
-      stored.push({ questionName: `${name}_${column.formName}_Total`, value: String(total) });
+      const cells = Array.from({ length: rows }, (_, row) => sent.get(upper(`${name}_${column.formName}_Row#${row}`)) ?? column.defaultValue ?? "");
+      const total = exactSum(cells);
+      if (total === null) unread.set(`${name}_${column.formName}_Total`, "A cell of the column is not a plain number, so Assist does not know the total.");
+      else stored.push({ questionName: `${name}_${column.formName}_Total`, value: total });
     }
     stored.push({ questionName: `${name}_RowCount`, value: String(rows) }, { questionName: `${name}_DeletedRowCount`, value: "0" });
   }
