@@ -32,8 +32,8 @@ describe("the words of the combined result", () => {
 
 // The parameter names of Generate Document: docs/core-contract-questions.md, query D1.
 describe("the email of a document", () => {
-  const email = (parameters: Record<string, string>, type = "Generate Document", kind: ActionKind = "document") => {
-    const found = documentEmail({ ruleId: 1, actionId: 2, actionType: type, kind, parameters: Object.entries({ DocumentName: "Synthetic schedule", ...parameters }).map(([name, value]) => ({ name, value })) });
+  const email = (parameters: Record<string, string>, kind: ActionKind = "document") => {
+    const found = documentEmail({ kind, parameters: Object.entries({ DocumentName: "Synthetic schedule", ...parameters }).map(([name, value]) => ({ name, value })) });
     return found === null ? null : [wordsText(found.words), found.isCertain];
   };
   const LEAD = "Document Synthetic schedule also sends an email";
@@ -45,7 +45,6 @@ describe("the email of a document", () => {
     [{ EmailTemplateSystemName: "SynthMail" }, `${LEAD}, because SendEmail has no value, with template SynthMail`],
   ])("shows it for %j", (parameters, words) => {
     expect(email(parameters)).toEqual([words, true]);
-    expect(email(parameters, "Generate document and send to client")).toEqual([words, true]);
   });
 
   it("says when Assist cannot read SendEmail", () => {
@@ -54,7 +53,7 @@ describe("the email of a document", () => {
 
   it("gives none for a document that sends no email, and for another action", () => {
     expect(email({ SendEmail: "False", EmailTemplateSystemName: "SynthMail" })).toBeNull();
-    expect(email({}, "Send Email", "email")).toBeNull();
+    expect(email({}, "email")).toBeNull();
   });
 
   it("shows each stored parameter that the words of the document do not cover", () => {
