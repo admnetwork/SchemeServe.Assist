@@ -6,6 +6,7 @@ import { withConditions } from "../spec-conditions";
 import { withFlags } from "../spec-required";
 import type { AcceptedQuestion } from "../spec-suggest";
 import { coverGate, nameOf, ruleName, type CoverGate } from "./cover-condition";
+import { conditionsOf } from "./cover-shown";
 import type { RuleSource } from "./record";
 
 // The questions that a decline or a referral uses, and that the broker can leave empty (slice 18). A test of a rule is not true for an
@@ -56,7 +57,7 @@ export type EmptyEffect = (typeof EFFECTS)[number];
 // - specification: the specification says that it is optional.
 // - everyone, condition, rule: Assist cannot ask it only of a client with the cover (CoverGate in cover-condition.ts). readBy has what reads it.
 // isWithCover: a client without the cover does not see it.
-// mustAnswer: it is required, and a client without the cover must answer it too. seen: only the clients that its own condition shows it to.
+// mustAnswer: it is required, and a client without the cover must answer it too. seen: only the clients that see it, because it, its table, or its page has a condition.
 // totals: the rules with a total of the column. Assist gave the column the condition of the cover, so the total has only the items with it.
 export type DecisionQuestion = { id: string; name: string; text: string; table: string | null; uses: DecisionUse[]; empty: EmptyEffect[]; state: RequiredChoice | "table" | "can-be-empty"; why?: "specification" | Extract<CoverGate, { kind: "none" }>["why"]; readBy?: string[]; isWithCover?: true; mustAnswer?: "each" | "seen"; totals?: string[] };
 
@@ -162,7 +163,7 @@ export function decisionQuestions({ set, rules, added, choices, priced = NO_PRIC
       ...(state === "optional" && why !== undefined ? { why } : {}),
       ...((state === "can-be-empty" || (state === "optional" && why === "rule")) && readBy !== undefined ? { readBy } : {}),
       ...(state === "required" && hasGate(of.name) ? { isWithCover: true } : {}),
-      ...(state === "required" && blockOf(of.name) !== undefined ? { mustAnswer: blockOf(of.name)?.why === "condition" ? "seen" : "each" } : {}),
+      ...(state === "required" && blockOf(of.name) !== undefined ? { mustAnswer: conditionsOf(set, of.name).length > 0 ? "seen" : "each" } : {}),
       ...(state === "required" && gates.get(of.name)?.kind === "add" && totalsOf(of.name).length > 0 ? { totals: totalsOf(of.name) } : {}),
     };
   };

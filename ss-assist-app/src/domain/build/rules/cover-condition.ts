@@ -16,6 +16,12 @@ import { shownWhen } from "./shown-when";
 //   - rule: something else reads the sum for a client without the cover. With the condition, that rule would not work. readBy names it.
 export type CoverGate = { kind: "shown" } | { kind: "none"; why: "everyone" | "condition" | "rule"; readBy?: string[] } | { kind: "add"; section: ConditionsOfSection };
 
+// The key of the referral of the rating for a number with no answer (empty-number.ts).
+const NO_ANSWER = "no-answer";
+export const noAnswerKey = (item: string, question: string) => JSON.stringify([item, NO_ANSWER, question]);
+// Such a rule looks for the empty answer that the condition and the required answer prevent, so it never prevents them.
+const isNoAnswerRule = ({ unitId }: RuleSource["result"], question: string) => unitId.startsWith("refer:[") && unitId.endsWith(`,${JSON.stringify(NO_ANSWER)},${JSON.stringify(question)}]`);
+
 export const nameOf = ({ question, column }: { question: string; column: string | null }) => (column === null ? question : `${question}_${column}`);
 
 export const ruleName = ({ reason, endorsement, kind }: RuleSource["result"]) => reason ?? endorsement ?? kind;
@@ -25,7 +31,7 @@ function readersOf(set: QuestionSet, name: string, covers: CoverNeed["covers"], 
   const isForCover = ({ question, column, operator, testValue }: RuleSource["result"]["rules"][number][number]) =>
     operator === "Equal_To" && covers.some((cover) => nameOf({ question, column }) === cover.question && testValue.toLowerCase() === cover.answer.toLowerCase());
   const ofRules = rules
-    .filter((result) => result.rules.some((tests) => tests.some((one) => one.measure !== "row-count" && nameOf(one) === name) && !tests.some(isForCover)))
+    .filter((result) => !isNoAnswerRule(result, name) && result.rules.some((tests) => tests.some((one) => one.measure !== "row-count" && nameOf(one) === name) && !tests.some(isForCover)))
     .map(ruleName);
   const texts = new Map(set.questionPages.flatMap(({ questionPageId, pageTitle, questions }) => [[questionPageId ?? "", pageTitle] as const, ...questions.flatMap(({ formName, text, columns }) => [[formName ?? "", text] as const, ...columns.map((column) => [`${formName ?? ""}_${column.formName ?? ""}`, column.text] as const)])]));
   const ofConditions = shownWhen(set)

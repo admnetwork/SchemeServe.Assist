@@ -8,8 +8,10 @@ import type { UnpricedCover } from "./unpriced";
 export type QuestionName = string;
 
 // A cover with a price. selectedBy: the answer that means that the client wants the cover. With none, each property has it.
+// partOf: the cover of the specification, when code made a part of it for each amount (cover-parts.ts).
 // sumInsured: with none, the cover has a fixed price for the policy, and selectedBy is a question of the policy.
-export type Cover = { name: string; sumInsured?: QuestionName; selectedBy?: { question: QuestionName; answer: string } };
+// asks: what the person must answer about the cover (same-question.ts).
+export type Cover = { name: string; sumInsured?: QuestionName; selectedBy?: { question: QuestionName; answer: string }; partOf?: string; asks?: OpenWords[] };
 
 // - per-1000: a rate for each 1,000 of the sum insured. percent: a percentage of the sum insured.
 // - fixed: one amount for the policy, for a cover with no sum insured.
@@ -46,10 +48,13 @@ export type BandRates = { used: "full" | "slices" | null; ends?: number[]; sizes
 // edited: a person changed the cell, so it does not need to agree with the source.
 // noRate: no row of the table gives the option (no-rate.ts) or the number (higher-numbers.ts) of the cell. The cell then refers, or it is
 // "not-built" for a number that needs no loading. It is the reason in plain words.
+// above: the end of the last band, for a cell of the numbers above it. The person can choose no loading or a referral for it.
 // toCome: the cell refers because the specification gives no number for the item yet (to-come.ts).
-export type Cell = { label: string; when: Match[]; source?: string; edited?: true; noRate?: string; toCome?: true } & CellState;
+// plus: the number is the number of another cell of the item with this percentage on it, because the text adds it to the rate (rate-points.ts).
+export type Cell = { label: string; when: Match[]; source?: string; edited?: true; noRate?: string; above?: string; toCome?: true; plus?: { cell: number; value: string; isLess?: true } } & CellState;
 
-export type OpenWords = { reason: string; does: string };
+// said: a text and its numbers and words that the rating does not use. Such a question can change no price (no-price-texts.ts).
+export type OpenWords = { reason: string; does: string; said?: { text: string; words: string[] } };
 // A text whose words are not all in the rating (left-texts.ts). notes: the notes of the rows of a table, in place of a sentence.
 // words: the words that the rating does not use. cells: the rows of the item with the price of the text. isLimit: a limit or a tax is one of the
 // words. note: what the rating does. isOther: the note also has the text about the other cases (normal-rate.ts).
@@ -79,6 +84,10 @@ export type RatingItem = {
   share?: { cover: string; on?: ShareOn };
   // For a loading only: the specification says that it changes the theft-exposed covers.
   theftExposedOnly?: true;
+  // For a loading only: the text gives a factor, such as "multiply by 1.25" (factor-words.ts). It multiplies the premium also when the loadings add.
+  isFactor?: true;
+  // For a loading only: the text of its section says that its loadings add (added-loadings.ts). quote: that text.
+  adds?: { section: string; quote: string };
   // For a loading only: other words of the specification for its covers. Nobody said yet which covers they are.
   coverWords?: string;
   // For a fixed price only: the cells depend on a fact that no question asks, so the rating uses the cell with the label of used (choice.ts).
@@ -90,10 +99,17 @@ export type RatingItem = {
   eachAsk?: string;
   // For a rate with bands on its own sum only (slices.ts).
   bands?: BandRates;
+  // The gaps between two bands in whole pounds that code closed (band-gaps.ts). after: the end of the band before. to: the start of the next band
+  // in the text. from: its start in the rating.
+  closedGaps?: { after: string; to: string; from: string }[];
   // The words of the specification for the number of rows of a table that a factor uses (row-count.ts).
   counted?: string;
   // The words of the specification that the item does not use (price-text.ts). The import waits until the person agrees.
   openWords?: OpenWords[];
+  // What the person must answer for an item that code made from another text (cover-parts.ts).
+  asks?: OpenWords[];
+  // The rate is a copy of the rate of this other item (cover-parts.ts). So a change of the person to that one changes this one too (edits.ts).
+  copyOf?: { item: string; cover: string };
   // The other texts with words that the item does not use. They are in one question for the scheme.
   leftTexts?: LeftText[];
   // The title, the line above, and the header of the price, when they have words that the rating does not use. The editor shows them beside it.
@@ -111,8 +127,10 @@ export type RatingItem = {
 
 // What the specification asks and the rating does not have, such as a cover with no rate, or a loading with a fault. source is its text.
 // item: the id of an item that the person left out.
+// changes: the covers with a price that it changes. Their price is then wrong, so the person must agree (absent-charges.ts).
+// values: its numbers.
 // isOtherType: only an adjustment or a renewal uses it, so the price of a new policy does not miss it.
-export type NotBuilt = { label: string; reason: string; source?: string; item?: string; isOtherType?: true };
+export type NotBuilt = { label: string; reason: string; source?: string; item?: string; isOtherType?: true; changes?: string[]; values?: string[] };
 // Each price names what notBuilt has, apart from the parts of another type.
 // noPrice: the covers of the specification that the rating has no price for.
 // noItemTexts: the sentences of the sections with prices, and the tables with amounts, that no item uses (sentences.ts, unused-tables.ts).

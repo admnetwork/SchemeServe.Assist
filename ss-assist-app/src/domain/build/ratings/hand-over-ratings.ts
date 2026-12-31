@@ -17,6 +17,7 @@ import { questionWords } from "./questions";
 import type { RateUnitState } from "./read";
 import { notSentText } from "./unused-tables";
 import { cellPlaces, EXAMPLE_IPT_RATE, noRowsOf, ratingOf, type RatingReview } from "./review";
+import { idleLine } from "./no-price-texts";
 import type { RatingSettings } from "./settings";
 
 // What the rating gives to the hand over (slice 12 Part B Task 21): the question set with its groups and charges, one record for
@@ -76,6 +77,7 @@ export const RATINGS_HAND_OVER_TEXT = {
   ipt: (isOnFee: boolean) => `IPT is on ${isOnFee ? "the premium and the policy fee" : "the premium only"}.`,
   loadings: (how: RatingSettings["loadings"]) => (how === "multiply" ? "Two loadings on one case multiply." : "Two loadings on one case add."),
   covers: (label: string, covers: readonly string[]) => `The specification names no cover for ${label}. It changes ${covers.length === 0 ? "no cover" : list.format(covers)}.`,
+  idle: (texts: readonly string[]) => `The rating does not use these texts, because you said that they change no price. ${texts.join(" ")}`,
   asked: (place: string, reason: string) => `Assist used its default for ${place}. ${reason}`,
   changed: (place: string, now: string, was: string | null) => `You changed ${place}: ${now}. The specification has ${was ?? "no value"}.`,
   absent: (label: string, reason: string, source = "") => `${label} is not in the rating. ${reason}${source === "" ? "" : ` The specification says: "${source}"${source.endsWith(".") ? "" : "."}`}`,
@@ -230,6 +232,7 @@ function partOf({ review, settings, units, refused = [] }: RatingsHandOver, set:
       ...(settings.iptOnFee ? [] : feeWords(spec).map(TEXT.iptFees)),
       ...(loadings.length > 1 ? [TEXT.loadings(settings.loadings)] : []),
       ...loadings.filter(({ covers }) => covers === undefined).map((item) => TEXT.covers(item.label, loadingCovers(item, spec, settings))),
+      ...agreed.flatMap(({ idle = [] }) => some(idle.map(idleLine), TEXT.idle)),
       ...open.filter(({ kind, blocks }) => kind === "check" && !blocks).map((one) => TEXT.asked(placeOf(one), one.reason)),
       ...places.flatMap(({ state, edit }) => {
         if (state === "gone" || !("to" in edit)) return [];

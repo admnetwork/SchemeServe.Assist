@@ -40,6 +40,7 @@ function thingOf({ value, row, around }: PriceText): (Said & { isAround?: true }
   return said(AFTER, after);
 }
 
+const COUNTS_THINGS = /\b(?:how many|numbers? of)\b/i;
 const COUNT_WORDS = new Set(stemsOf("number numbers many how total count"));
 // "carry" and "carried" are one word here.
 const plainForm = (word: string) => word.replace(/ied$/, "y").replace(/(?:ed|ing)$/, "");
@@ -55,9 +56,13 @@ export function countedOf(given: GivenItem, prices: readonly PriceText[], set: Q
     const asked = question === null ? undefined : questions.get(question);
     return asked?.controlType === "Number" && asked.table === undefined && isAny(index) ? [{ index, each: asked.name }] : [];
   });
-  const [one, ...others] = found;
   const things = prices.map(thingOf);
-  if (one === undefined || others.length > 0) return undefined;
+  // The model can leave the number question out. The only question of the policy that counts the thing is then the number, and the person
+  // answers for it.
+  const isNamed = found.length > 0;
+  const counts = (name: string) => things.every((thing) => thing !== undefined && stemsOf(thing.thing).every((word) => stemsOf(questionWords(set).textOf(name)).includes(word)));
+  const [one, ...others] = isNamed ? found : [...questions.values()].filter(({ name, controlType, table }) => controlType === "Number" && table === undefined && COUNTS_THINGS.test(questionWords(set).textOf(name)) && counts(name)).map(({ name }) => ({ index: -1, each: name }));
+  if (one === undefined || others.length > 0 || (!isNamed && given.factors.some(({ question }) => question === one.each))) return undefined;
   const words = new Set(wordsIn(one.each, set));
   if (!things.every((thing) => thing !== undefined && contentWords(thing.thing).length > 0 && stemsOf(thing.thing).every((word) => words.has(word)))) return undefined;
   const known = new Set([given.cover ?? "", ...prices.flatMap(({ row, around }) => [row, ...around])].flatMap(stemsOf).map(plainForm));
@@ -67,6 +72,6 @@ export function countedOf(given: GivenItem, prices: readonly PriceText[], set: Q
   return {
     given: { ...given, factors: without(given.factors), cells: given.cells.map((cell) => ({ ...cell, when: without(cell.when) })) },
     each: one.each,
-    ...(later !== undefined ? { asks: later } : isSame ? {} : { asks: things[0]!.words }),
+    ...(later !== undefined ? { asks: later } : isSame && isNamed ? {} : { asks: things[0]!.words }),
   };
 }

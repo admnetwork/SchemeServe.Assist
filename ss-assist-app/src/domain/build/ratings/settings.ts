@@ -15,6 +15,8 @@ export type RatingSettings = {
   // Question 8: multiply: 25% and then 10% give 37.5%, which is what SchemeServe does with rates. add: they give 35%, and
   // the rating then sets each loading as an amount.
   loadings: "multiply" | "add";
+  // True: the loadings of a section add when its text says so, and the other loadings multiply (added-loadings.ts). False: they all multiply.
+  addAsText: boolean;
   // A cover with a percentage of the premium of other covers: the premium that the percentage is on.
   shareOn: ShareOn;
   // Question 9: true: IPT is also on the policy fee. The rating then sets IPT as an amount, so it needs the IPT rate.
@@ -26,6 +28,8 @@ export type RatingSettings = {
   pricedWithout: readonly string[];
   // The cells that refer and that need no referral rule, by the key of the cell (rules/refer-cells.ts).
   cellsWithoutRule: readonly string[];
+  // The texts that change the price, as the person says, by their key (no-price-texts.ts). Each one then has a question of its own.
+  textsWithPrice: readonly string[];
   // The authority level of these referrals. Undefined: the level that the person chose for the referrals of the specification.
   noPriceLevel: number | undefined;
   // Question 11: the person who approved the prices of the key. Undefined: nobody, so the key is a draft.
@@ -44,11 +48,13 @@ export const RATING_SETTINGS: RatingSettings = {
   loadingCovers: "all",
   theftExposedCovers: ["Contents"],
   loadings: "multiply",
+  addAsText: true,
   shareOn: "loaded",
   iptOnFee: false,
   renewalLoadingOn: "current-rates",
   pricedWithout: [],
   cellsWithoutRule: [],
+  textsWithPrice: [],
   noPriceLevel: undefined,
   keyApprovedBy: undefined,
 };
