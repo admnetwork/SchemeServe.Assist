@@ -17,7 +17,8 @@ import { hasWords, rowCells, wordsOf } from "./source-words";
 // Code makes them from the reply. The state keeps the reply.
 
 // partOf: the cover of each part. asks: what the person must answer for an item that code made.
-export type MadeParts = { partOf: ReadonlyMap<string, string>; asks: ReadonlyMap<GivenItem, OpenWords> };
+// copies: each copied rate, with the rate that it comes from.
+export type MadeParts = { partOf: ReadonlyMap<string, string>; asks: ReadonlyMap<GivenItem, OpenWords>; copies: ReadonlyMap<GivenItem, { rate: GivenItem; cover: string }> };
 
 const RATES: readonly GivenItem["basis"][] = ["rate-per-1000", "percent-of-sum-insured"];
 const PRICES: readonly GivenItem["basis"][] = [...RATES, "flat-premium", "percent-of-premium"];
@@ -90,6 +91,7 @@ export function withParts(read: RatingRead, set: QuestionSet): RatingRead & { ma
     splits.set(item, { items: made, covers: own.map(({ name, sum }) => ({ name, sumInsured: sum, chosenBy })) });
   }
   const copies = new Map<GivenItem, GivenItem[]>();
+  const sources = new Map<GivenItem, { rate: GivenItem; cover: string }>();
   for (const cover of new Map(covers.map((one) => [key(one.name), one])).values()) {
     const sum = covers.find((one) => key(one.name) === key(cover.name) && one.sumInsured !== null && questions.get(one.sumInsured)?.controlType === "Money")?.sumInsured;
     if (sum === undefined || items.some((item) => PRICES.includes(item.basis) && item.appliesTo === "new-business" && isOf(item, cover.name))) continue;
@@ -97,6 +99,7 @@ export function withParts(read: RatingRead, set: QuestionSet): RatingRead & { ma
     if (found === undefined || splits.has(found.rate)) continue;
     const copy = { ...found.rate, label: `${cover.name}: ${found.rate.label}`, cover: cover.name };
     asks.set(copy, { reason: `The specification says: "${found.quote}". The rating uses the rate of ${found.other} on the answer of "${questionWords(set).textOf(sum!)}". Say if this is correct.`, does: "Use this rate" });
+    sources.set(copy, { rate: found.rate, cover: found.other });
     copies.set(found.rate, [...(copies.get(found.rate) ?? []), copy]);
   }
   const expand = (list: readonly string[]) => list.flatMap((name) => names.get(key(name)) ?? [name]);
@@ -111,7 +114,7 @@ export function withParts(read: RatingRead, set: QuestionSet): RatingRead & { ma
     covers: [...group.covers.map((cover) => (names.has(key(cover.name)) ? { ...cover, sumInsured: null } : cover)), ...group.items.flatMap((item) => splits.get(item)?.covers ?? [])],
     items: group.items.flatMap((item) => splits.get(item)?.items ?? [change(item), ...(copies.get(item) ?? [])]),
   }));
-  return { ...read, groups, made: { partOf, asks } };
+  return { ...read, groups, made: { partOf, asks, copies: sources } };
 }
 
 // The names of the parts in one text, such as "Lessons: Group and Private".

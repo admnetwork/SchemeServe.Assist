@@ -276,6 +276,11 @@ export function ratingSpecOf(state: RatingRead, set: QuestionSet): RatingsRead {
       }
     }
   }
+  for (const [item, given] of givenOf) {
+    const source = read.made.copies.get(given);
+    const rate = [...givenOf].find(([, other]) => other === source?.rate)?.[0];
+    if (source !== undefined && rate !== undefined) item.copyOf = { item: rate.id, cover: source.cover };
+  }
   // Each part that the ratings do not have: a cover with no price, an item that Assist cannot build yet, an item with a
   // fault, and a text with no item. A price without them can be wrong, so the editor and the hand over name each one.
   const textsOf = (given: GivenItem) => unitsOf(given).flatMap((id) => read.units.get(id)?.unit.text ?? []).join("\n");

@@ -97,6 +97,8 @@ export type RatingItem = {
   openWords?: OpenWords[];
   // What the person must answer for an item that code made from another text (cover-parts.ts).
   asks?: OpenWords[];
+  // The rate is a copy of the rate of this other item (cover-parts.ts). So a change of the person to that one changes this one too (edits.ts).
+  copyOf?: { item: string; cover: string };
   // The other texts with words that the item does not use. They are in one question for the scheme.
   leftTexts?: LeftText[];
   // The title, the line above, and the header of the price, when they have words that the rating does not use. The editor shows them beside it.

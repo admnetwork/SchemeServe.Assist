@@ -4,7 +4,10 @@ import { list, readOf } from "../../../../test/rating-fixed";
 import { answers, givenCell, givenItem, type UnitId } from "../../../../test/rating-read";
 import { caseOf, COVERS, cover, netsOf, rate, review, schoolSet } from "../../../../test/rating-school";
 import type { QuestionSet } from "../../question-set/types";
+import { agree, changeResult, leaveOut, type RatingEdit } from "./edits";
 import type { GivenItem } from "./reply";
+import { reviewRating, withTax } from "./review";
+import { RATING_SETTINGS } from "./settings";
 
 // A rate for each kind of a thing with an amount for each kind, and a cover with the rate of another cover (slice 12 Part B Task 24). Each
 // text is made up. The hand calculations are in the comments.
@@ -77,28 +80,63 @@ describe("A rate for each kind, with an amount for each kind", () => {
 });
 
 describe("A cover with the rate of another cover", () => {
-  const set = setWith(money("LostIncome", "Income in one year"), list("Months", "6 months", "12 months", "24 months"));
-  const read = (sentence: string) => readOf(`# Riding School Scheme\n\n## 1. Saddle rates\n\n- Saddles: 0.50% of the value of the saddles\n\n## 2. Lost income rates\n\n${sentence}\n\n| Period | Factor |\n| --- | --- |\n| 6 months | 80% |\n| 12 months | 100% |\n| 24 months | 115% |\n`, set, (id) => ({
-    covers: [COVERS[1]!, cover("Lost income", "LostIncome", "TicketsYN")],
+  const set = setWith(money("CafeSales", "Sales of the cafe in one year"), list("Season", "Summer", "Winter", "All year"));
+  const read = (sentence: string) => readOf(`# Riding School Scheme\n\n## 1. Saddle rates\n\n- Saddles: 0.60% of the value of the saddles\n\n## 2. Cafe rates\n\n${sentence}\n\n| Season | Factor |\n| --- | --- |\n| Summer | 60% |\n| Winter | 100% |\n| All year | 130% |\n`, set, (id) => ({
+    covers: [COVERS[1]!, cover("Cafe", "CafeSales", "TicketsYN")],
     items: [
-      rate("Saddles", "percent-of-sum-insured", id("- Saddles"), "0.50"),
-      givenItem("Period", "loading", [["6 months", "80"], ["12 months", "100"], ["24 months", "115"]].map(([period, value]) => givenCell(id(`| ${period}`), period!, value!, [answers(period!)])), { covers: ["Lost income"], factors: [{ question: "Months", fact: "The period" }] }),
+      rate("Saddles", "percent-of-sum-insured", id("- Saddles"), "0.60"),
+      givenItem("Season", "loading", [["Summer", "60"], ["Winter", "100"], ["All year", "130"]].map(([season, value]) => givenCell(id(`| ${season}`), season!, value!, [answers(season!)])), { covers: ["Cafe"], factors: [{ question: "Season", fact: "The season" }] }),
     ],
   }));
+  const SENTENCE = "The cafe has the saddles rate, on its sales of one year.";
+  const own = { SaddleValue: "10000", CafeSales: "20000" };
+  const cases = ["Summer", "Winter", "All year"].map((Season) => caseOf({ ...own, Season }));
+  const asked = (found: ReturnType<typeof review>) => found.open.filter(({ does }) => does === "Use this rate").map(({ reason, blocks }) => [reason, blocks]);
+  const ASK = 'The specification says: "The cafe has the saddles rate, on its sales of one year". The rating uses the rate of Saddles on the answer of "Sales of the cafe in one year". Say if this is correct.';
 
-  it("gets that rate on its own amount, with a factor for the period, and asks", () => {
-    const got = read("You take the saddles rate and charge it on the income of one year.");
+  it("gets that rate on its own amount, with a factor for the season, and asks", () => {
+    const got = read(SENTENCE);
     expect([got.aside, got.wrong]).toEqual([[], []]);
-    const own = { SaddleValue: "8000", LostIncome: "50000" };
-    const found = review([caseOf({ ...own, Months: "6 months" }), caseOf({ ...own, Months: "12 months" }), caseOf({ ...own, Months: "24 months" })], got, undefined, set);
+    const found = review(cases, got, undefined, set);
     expect([found.faults, found.notEqual]).toEqual([[], []]);
-    // The saddles are 40. The income is 50,000 x 0.5% = 250, x 0.80 = 200, and x 1.15 = 287.50.
-    expect(netsOf(found)).toEqual(["240.00", "290.00", "327.50"]);
-    expect(found.open.filter(({ does }) => does === "Use this rate").map(({ reason, blocks }) => [reason, blocks])).toEqual([['The specification says: "You take the saddles rate and charge it on the income of one year". The rating uses the rate of Saddles on the answer of "Income in one year". Say if this is correct.', true]]);
+    // The saddles are 60. The cafe is 20,000 x 0.6% = 120, x 0.60 = 72, and x 1.30 = 156.
+    expect(netsOf(found)).toEqual(["132.00", "180.00", "216.00"]);
+    expect(asked(found)).toEqual([[ASK, true]]);
   });
 
-  it.each(["We charge for the income of one year.", "This does not use the saddles rate."])("has no price when the text does not name one: %s", (sentence) => {
+  describe("after a change of the person", () => {
+    const { spec } = read(SENTENCE);
+    const idOf = (cover: string) => spec.items.find(({ target }) => target.kind === "cover" && target.cover === cover)!.id;
+    const to = (value: string) => ({ state: "built" as const, value });
+    const after = (change: (edits: RatingEdit[]) => RatingEdit[]) => {
+      const tax = withTax(spec);
+      const edits = change(agree(changeResult(tax, [], "ipt", 0, to("12")), idOf("Cafe"), ASK, spec.items.find(({ id }) => id === idOf("Cafe"))!.label));
+      return reviewRating({ read: tax, set, edits, settings: RATING_SETTINGS, cases: cases.map((priced, index) => ({ id: `${index}`, label: "", priced })), rules: { levels: [7] } });
+    };
+
+    it("follows the rate of the other cover, and asks again", () => {
+      const found = after((edits) => changeResult(spec, edits, idOf("Saddles"), 0, to("0.90")));
+      expect([found.faults, found.notEqual]).toEqual([[], []]);
+      // The saddles are 90. The cafe is 20,000 x 0.9% = 180, x 0.60 = 108, and x 1.30 = 234.
+      expect(netsOf(found)).toEqual(["198.00", "270.00", "324.00"]);
+      expect(asked(found)).toEqual([[`${ASK} You changed the rate of Saddles, and this rate changed with it.`, true]]);
+    });
+
+    it("keeps a rate that the person gave it, and says that it does not follow", () => {
+      const found = after((edits) => changeResult(spec, changeResult(spec, edits, idOf("Cafe"), 0, to("0.30")), idOf("Saddles"), 0, to("0.90")));
+      // 90, and 20,000 x 0.3% = 60, x 0.60 = 36, and x 1.30 = 78.
+      expect(netsOf(found)).toEqual(["126.00", "150.00", "168.00"]);
+      expect(asked(found)).toEqual([[`${ASK} You gave this cover a number of its own, and that number does not change with the rate of Saddles.`, true]]);
+    });
+
+    it("says that the rate stays when the person leaves out the other one", () => {
+      const found = after((edits) => leaveOut(spec, edits, idOf("Saddles")));
+      expect(asked(found)).toEqual([[`${ASK} You left out the rate of Saddles. This rate stays as the specification gives it.`, true]]);
+    });
+  });
+
+  it.each(["The cafe pays for its sales of one year.", "The cafe does not have the saddles rate."])("has no price when the text does not name one: %s", (sentence) => {
     const got = read(sentence);
-    expect(got.spec.noPrice?.map(({ name }) => name)).toEqual(["Lost income"]);
+    expect(got.spec.noPrice?.map(({ name }) => name)).toEqual(["Cafe"]);
   });
 });

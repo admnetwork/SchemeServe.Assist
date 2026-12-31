@@ -215,6 +215,27 @@ function isNow(edit: RatingEdit, now: ReturnType<typeof valueAt>): boolean {
   return edit.kind === "covers" && Array.isArray(now) && sameCovers(now, edit.to);
 }
 
+// A copied rate (cover-parts.ts) follows the changes of the rate that it comes from. A cell that the person changed in the copy keeps its own
+// value. The question of the copy then says what occurred, so an earlier "yes" does not answer it.
+function followSources(spec: RatingSpec, left: ReadonlySet<string>): void {
+  for (const item of spec.items) {
+    const { copyOf } = item;
+    const source = spec.items.find(({ id }) => id === copyOf?.item);
+    if (copyOf === undefined || source === undefined) continue;
+    const isOwn = item.cells.some(({ edited }) => edited) || item.bands?.byPerson === true;
+    const isChanged = source.cells.some(({ edited }) => edited) || source.bands?.byPerson === true;
+    if (isChanged && !left.has(source.id)) {
+      item.cells = item.cells.map((cell, index) => { const now = source.cells[index]; return cell.edited || !now?.edited ? cell : structuredClone(now); });
+      if (item.bands !== undefined && !item.bands.byPerson && source.bands?.byPerson) item.bands = { ...item.bands, used: source.bands.used, byPerson: true };
+      if (source.given !== undefined) item.given = [...(item.given ?? []), ...source.given];
+    }
+    const words = left.has(source.id) ? `You left out the rate of ${copyOf.cover}. This rate stays as the specification gives it.`
+      : isOwn ? `You gave this cover a number of its own, and that number does not change with the rate of ${copyOf.cover}.`
+      : isChanged ? `You changed the rate of ${copyOf.cover}, and this rate changed with it.` : undefined;
+    if (words !== undefined) item.asks = item.asks?.map((ask) => ({ ...ask, reason: `${ask.reason} ${words}` }));
+  }
+}
+
 // The items with the changes in them. read stays the same.
 export function applyEdits(read: RatingSpec, edits: readonly RatingEdit[]): AppliedEdits {
   const spec = structuredClone(read);
@@ -249,6 +270,7 @@ export function applyEdits(read: RatingSpec, edits: readonly RatingEdit[]): Appl
     }
     return ["was" in edit && (whenNow !== undefined || !same(now, edit.was)) ? { key, edit, ...row, state: "spec-changed", now, ...(whenNow === undefined ? {} : { whenNow }) } : { key, edit, ...row, state: "applied" }];
   });
+  followSources(spec, left);
   // A cover refers when the person chose it, when its limits are for the total, or when the person left out its only price.
   const isPrice = ({ appliesTo }: RatingItem) => appliesTo === undefined;
   const coverOf = ({ target }: RatingItem) => (target.kind === "cover" ? target.cover : undefined);
