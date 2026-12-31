@@ -10,12 +10,13 @@ import type { Suggestion } from "../spec-suggest";
 import { specEndorsements } from "./endorsement-record";
 import { askUnitsAgain, MATCH_FAULT, matchedUnits, recordMatch, startMatch, type RuleMatch } from "./match";
 import type { GivenResult } from "./match-reply";
+import { rulesHandOver } from "./hand-over-rules";
 import { ruleItems } from "./record";
 import type { CheckedResult } from "./result";
 import { buildReview, inOrder, promoted, type ReviewItem } from "./review";
 import { decide, NO_CHOICES, type ReviewAction } from "./review-choice";
 import { formulaOptions, suggestionsFor } from "./review-signs";
-import { WARNING_REASON } from "./warning-questions";
+import { WARNING_REASON, withWarnings } from "./warning-questions";
 
 // The state of the review of the rules (slice 18 Task 8a). All values are synthetic.
 
@@ -701,6 +702,28 @@ it("gives the accepted items to ruleItems in the order of the specification", ()
   expect(rules.map(({ actions: [action] }) => [action!.actionTypeName, action!.parameters.find(({ name }) => name === "AuthLevel")?.value])).toEqual([["Decline", undefined], ["Refer", "5"], ["Decline", undefined], ["Refer", "5"]]);
 });
 
+// The hand over has exactly the built items: each rule but the triggers of endorsements, each record, and the question of each warning. It has
+// nothing of an item that is open, left out, or not built, and an open item blocks it (slice 18 Task 9).
+function expectInBundle(now: ReturnType<Opened["now"]>) {
+  const set = reviewSet();
+  const warnings = withWarnings(set, now.accepted.warnings);
+  const { parts, reasons } = rulesHandOver(now, warnings);
+  const built = now.items.filter(({ state }) => state === "built");
+  const ofRule = (item: ReviewItem) => item.kind === "rule" && item.rule!.result.kind !== "endorsement-trigger";
+  // Each rule with its action, its insurer, its level, and its conditions. The reason can have a reference or a number after it.
+  const given = built.filter(ofRule).flatMap(({ rule }) => rule!.result.rules.map((tests) => [rule!.result.kind === "refer" ? "Refer" : "Decline", rule!.insurerId, rule!.result.kind === "refer" ? String(rule!.result.authorityLevel) : undefined, tests.map(({ testValue }) => testValue)]));
+  const names = (record: { body: unknown }) => record.body as { insurerId: number; identifier: string; conditions: { testValue: string }[]; actions: { parameters: { name: string; value: string }[] }[] };
+  const inBundle = parts.rules.map(({ record }) => {
+    const { insurerId, conditions, actions: [action] } = names(record);
+    const level = action!.parameters.find(({ name }) => name === "AuthLevel")?.value;
+    return [level === undefined ? "Decline" : "Refer", insurerId, level, conditions.map(({ testValue }) => testValue)];
+  });
+  expect(inBundle).toEqual(given);
+  expect(parts.endorsements.map((record) => names(record).identifier)).toEqual(built.flatMap(({ endorsement }) => endorsement?.identifier ?? []));
+  expect(new Set(warnings.added.map(({ id }) => id))).toEqual(new Set(built.filter(({ question }) => question !== undefined).map(({ id }) => id)));
+  expect(reasons.length > 0).toBe(now.items.some(({ open: decisions }) => decisions.length > 0));
+}
+
 // A small generator with a seed, so that a failure comes back.
 function randomOf(seed: number) {
   let state = seed;
@@ -759,6 +782,7 @@ describe("the counts", () => {
       for (const { state, open: decisions } of items) if (state !== "not-built") expect(decisions.length > 0).toBe(state === "decision");
       expect(blocks.map(({ itemId }) => itemId)).toEqual(items.filter(({ open: decisions }) => decisions.length > 0).map(({ id }) => id));
       expect(accepted.rules.length + accepted.endorsements.length + accepted.warnings.length).toBe(items.filter(({ state }) => state === "built").length);
+      expectInBundle(review.now());
       expect(new Set(items.map(({ id }) => id)).size).toBe(items.length);
       // Each item that is out has a choice of the person: its own, or a pair whose kept side is not out.
       const isOut = (id: string) => items.find((item) => item.id === id)!.state === "left-out";
