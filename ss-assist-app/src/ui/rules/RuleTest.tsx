@@ -8,10 +8,10 @@ import { CombinedResult } from "./CombinedResult";
 import { insurerLabel } from "./insurer-label";
 import { ReadingLabel } from "./ReadingLabel";
 import { RuleTrace } from "./RuleTrace";
-import { coverageLine, evaluatedCount } from "./test-text";
+import { coverageLine, evaluatedCount } from "../../jobs/rules/test-text";
 import type { Rule } from "../../domain/rules/types";
-import type { RulesData } from "./useRules";
-import { recordLine, RULE_TEST_TEXT, type CaseView, type TestChoices } from "./useRuleTest";
+import type { RulesData } from "../../jobs/rules/useRules";
+import { recordLine, RULE_TEST_TEXT, type CaseView, type TestChoices } from "../../jobs/rules/useRuleTest";
 import { WorkingLine } from "../parts/WorkingLine";
 
 // The Test on a case tab, artboard R06. Task 12 opens a case and shows the test inputs. Task 15 runs the test and shows

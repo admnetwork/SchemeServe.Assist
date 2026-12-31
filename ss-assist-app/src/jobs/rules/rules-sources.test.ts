@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import type { ApiClient, ApiResult } from "../../client/api";
 import { openSession } from "../../client/session";
-import type { OpenSchemeRef } from "../useLoop";
+import type { OpenSchemeRef } from "../loop";
 import { DOCUMENT_TEMPLATES_SOURCE_ID, ENDORSEMENT_LIBRARY_SOURCE_ID, INSURERS_SOURCE_ID, loadRules } from "./useRules";
 
 // The check sources of the rules view: the endorsement library, the document templates, the insurer ids of the

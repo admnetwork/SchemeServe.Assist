@@ -13,12 +13,12 @@ import type { FindOutcome } from "../../jobs/find/search";
 import type { Find } from "../../jobs/find/useFind";
 import type { OpenCase } from "../case/useOpenCase";
 import type { ChatPick } from "../case/useStatusChange";
-import type { RulesComparison } from "../rules/request-text";
-import { rulesRequestContext, testChoices, viewRequestContext } from "../rules/rules-request";
-import { coverageLine } from "../rules/test-text";
-import type { RulesData, useRules } from "../rules/useRules";
-import type { useRulesRequest } from "../rules/useRulesRequest";
-import { defaultInsurer, type useRuleTest } from "../rules/useRuleTest";
+import type { RulesComparison } from "../../jobs/rules/request-text";
+import { rulesRequestContext, testChoices, viewRequestContext } from "../../jobs/rules/rules-request";
+import { coverageLine } from "../../jobs/rules/test-text";
+import type { RulesData, useRules } from "../../jobs/rules/useRules";
+import type { useRulesRequest } from "../../jobs/rules/useRulesRequest";
+import { defaultInsurer, type useRuleTest } from "../../jobs/rules/useRuleTest";
 import type { Compared, useCompareVersions, VersionChoice } from "../useCompareVersions";
 import { PUBLISHED, SAVED } from "../useCompareVersions";
 import type { FromChat, Loop, OpenSchemeRef } from "../useLoop";
@@ -131,7 +131,7 @@ async function waitFor<T>(find: () => T | undefined, goOn: () => boolean): Promi
 const safe = (text: string): string => safeLines(text.split("\n")).lines.join("\n");
 
 // The similar rules by the part that differs. The label of a difference is "Condition", or "Action" with the type (differenceWords in
-// ui/rules/request-text.ts).
+// jobs/rules/request-text.ts).
 function similarCounts(pairs: RulesComparison["pairs"]) {
   if (pairs.length === 0) return { rules: 0 };
   const counts = { conditionOnly: 0, actionOnly: 0, conditionAndAction: 0, other: 0 };

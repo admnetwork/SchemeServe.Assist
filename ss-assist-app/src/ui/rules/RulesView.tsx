@@ -5,15 +5,15 @@ import type { RuleInRunOrder, ScopeGroup } from "../../domain/rules/run-order";
 import { matchPlaces, searchFields, searchQuery } from "../../domain/rules/search";
 import { statusGroups, type ScopeGroupRules, type StatusGroup } from "../../domain/rules/status-groups";
 import { groupByInsurer, groupByRecordType, groupByStatus, rulesInViewOrder } from "../../domain/rules/view-groups";
-import type { Rule } from "../../domain/rules/types";
 import type { QuestionTexts } from "../../domain/rules/words";
 import { Chevron } from "../icons";
 import { plural } from "../text";
 import { insurerLabel, type InsurerNames } from "./insurer-label";
+import { ruleMatchesSearch } from "../../jobs/rules/rules-list";
 import { useRuleMarks } from "./rule-marks";
 import { RuleRow } from "./RuleRow";
 import { RulesToolbar } from "./RulesToolbar";
-import type { RulesData } from "./useRules";
+import type { RulesData } from "../../jobs/rules/useRules";
 
 // The Rules tab below the summary line: the controls, the notes, and the groups of artboards R01, R02, and R04.
 // The view state comes from the parent, so that the parent, or a request in words, can set it.
@@ -21,6 +21,9 @@ import type { RulesData } from "./useRules";
 // Switched-off rules: the Show control (On only, Off only, Both) holds the choice. "Show them" sets Both,
 // and "Hide them" sets On only. So the note and the control always agree.
 // A search or a filter shows every match, with no "N more". With no search and no filter, a group shows its first rows.
+
+// The source viewer takes the search of a rule from here.
+export { ruleMatchesSearch };
 
 // A group shows its first rows. "N more rules in this group" shows the rest.
 export const ROWS_PER_GROUP = 5;
@@ -49,26 +52,6 @@ type RowProps = {
 function useSelectedIndex(rules: readonly RuleInRunOrder[]): number {
   const { selectedRuleId } = useRuleMarks();
   return selectedRuleId === null ? -1 : rules.findIndex((item) => item.rule.ruleId === selectedRuleId);
-}
-
-// True when the search text is blank, or when the rule holds it.
-export function ruleMatchesSearch(rule: Rule, text: string, data: Pick<RulesData, "insurerNames" | "questionTexts">): boolean {
-  const query = searchQuery(text);
-  if (query === null) return true;
-  const fields = searchFields(rule, { questionTexts: data.questionTexts, insurerLabel: (id) => insurerLabel(id, data.insurerNames) });
-  return matchPlaces(fields, query).length > 0;
-}
-
-// The number of rules that the view shows for a state, as the match line counts them: the selectors, the Show
-// control, and the search. Grouped by status, a rule with no status is in no group (reading NULL_STATUS).
-export function shownRuleCount(data: Pick<RulesData, "rules" | "insurerNames" | "questionTexts">, state: RulesViewState): number {
-  return data.rules.filter(
-    (rule) =>
-      passesSelectors(rule, state) &&
-      !(state.groupBy === "status" && rule.caseRecordStatus === null) &&
-      passesShow(rule, state.show) &&
-      ruleMatchesSearch(rule, state.text, data),
-  ).length;
 }
 
 function Rows({ rules, rows }: { rules: readonly RuleInRunOrder[]; rows: RowProps }) {

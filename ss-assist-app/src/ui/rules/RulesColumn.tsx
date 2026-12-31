@@ -5,15 +5,16 @@ import { formulaCount } from "../../domain/rules/formula-words";
 import { DEFAULT_RULES_VIEW_STATE, revealRule, type RulesViewState } from "../../domain/rules/filter";
 import { summarizeRules } from "../../domain/rules/summary";
 import { READINGS } from "../../domain/rules/readings";
-import type { RuleCheckId } from "../../domain/rules/view-request";
 import { useDebug } from "../debug";
 import { LoopStrip, type Stage } from "../Proposal";
 import { plural } from "../text";
 import { ComparisonGroup } from "./ComparisonGroup";
-import type { RulesComparison } from "./request-text";
+import type { RulesComparison } from "../../jobs/rules/request-text";
+import type { RulesAction } from "../../jobs/rules/rules-action";
+import { ruleMatchesSearch } from "../../jobs/rules/rules-list";
 import { RuleMarksProvider, warningsLabel } from "./rule-marks";
-import { ruleMatchesSearch, RulesView } from "./RulesView";
-import type { RulesData } from "./useRules";
+import { RulesView } from "./RulesView";
+import type { RulesData } from "../../jobs/rules/useRules";
 import { WarningsTab, type FocusCheck, type RuleCounts } from "./WarningsTab";
 import { PanelHeader } from "../parts/PanelHeader";
 
@@ -26,20 +27,6 @@ const TABS = [
   { id: "test", label: "Test on a case" },
 ] as const;
 type TabId = (typeof TABS)[number]["id"];
-
-// One view action from a request in words (useRulesRequest). The column applies each seq once, then calls
-// onActionDone. Each control stays editable after it.
-// - view: a search or a filter. apply gives the new view state from the current one. done gets the new state.
-// - comparison: a comparison or an insurer change, as a group on the Rules tab.
-// - test: the Test on a case tab. LoopWorkspace fills the inputs.
-// - warnings: the Warnings tab, and the check to expand, if any.
-export type RulesAction =
-  | { seq: number; kind: "view"; apply: (state: RulesViewState) => RulesViewState; done: (state: RulesViewState) => void }
-  // keepFocus: the person can type while the chat opens a rule, so the row does not take the focus.
-  | { seq: number; kind: "open-rule"; ruleId: number; keepFocus?: boolean }
-  | { seq: number; kind: "comparison"; comparison: RulesComparison }
-  | { seq: number; kind: "test" }
-  | { seq: number; kind: "warnings"; checkId?: RuleCheckId };
 
 // Slice 2a Task 17: each count says what it counts. The first count is every rule on the scheme, as in the reply
 // "I read 14 rules". The summary then says how many Assist did not read, and how many of the rest are switched on.

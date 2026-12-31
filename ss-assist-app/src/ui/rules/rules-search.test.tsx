@@ -7,7 +7,7 @@ import tokensCss from "../tokens.css?raw";
 import viewCss from "./rules-view.css?raw";
 import { RulesColumn } from "./RulesColumn";
 import { RulesView } from "./RulesView";
-import type { RulesData } from "./useRules";
+import type { RulesData } from "../../jobs/rules/useRules";
 
 // Group by, filters, and search of the rules view, artboards R01, R02, and R04.
 // The fixture is synthetic. No value comes from inputs/.

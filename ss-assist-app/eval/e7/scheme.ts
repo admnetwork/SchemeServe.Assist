@@ -5,7 +5,7 @@ import type { Note } from "../../src/domain/notes/note";
 import { parseRules } from "../../src/domain/rules/parse";
 import { choiceQuestionNames } from "../../src/domain/rules/question-text";
 import { comparedRules } from "../../src/ui/chat/tool-handlers";
-import { insurerChangeComparison, insurerComparison, schemeComparison } from "../../src/ui/rules/request-text";
+import { insurerChangeComparison, insurerComparison, schemeComparison } from "../../src/jobs/rules/request-text";
 import { answers, NO_VIEWS, portsWith, rawRule, rulesOf, validSet } from "../../test/chat-reads";
 
 // The made-up scheme of E7 (slice 13 Task 18). It has the size of a large real scheme, so that a review needs a

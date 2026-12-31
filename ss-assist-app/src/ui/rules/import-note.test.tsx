@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it } from "vitest";
 import type { Rule } from "../../domain/rules/types";
 import { importNoteText, RulesColumn } from "./RulesColumn";
-import type { RulesData } from "./useRules";
+import type { RulesData } from "../../jobs/rules/useRules";
 
 // Slice 2a Task 16: the note when an import of the open scheme did not finish. Every value here is synthetic.
 

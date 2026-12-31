@@ -2,7 +2,7 @@ import { useId, useState, type ReactNode } from "react";
 import { useDebug } from "../debug";
 import { Chevron } from "../icons";
 import { plural } from "../text";
-import type { ComparisonLine, ComparisonList, ComparisonPair, DifferenceSide, RuleRef, RulesComparison, StatusLines } from "./request-text";
+import type { ComparisonLine, ComparisonList, ComparisonPair, DifferenceSide, RuleRef, RulesComparison, StatusLines } from "../../jobs/rules/request-text";
 import { WordsText } from "./WordsText";
 
 // The group of a comparison or an insurer change on the Rules tab, above the rule list. Code makes each part

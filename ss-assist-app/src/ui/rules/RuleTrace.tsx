@@ -5,8 +5,8 @@ import { conditionRaw, conditionWords, ruleSummary, type QuestionTexts } from ".
 import { plural } from "../text";
 import { useRuleMarks } from "./rule-marks";
 import { ReadingLabel } from "./ReadingLabel";
-import { ruleList } from "./test-text";
-import { readWords } from "./read-words";
+import { ruleList } from "../../jobs/rules/test-text";
+import { readWords } from "../../jobs/rules/read-words";
 import { WordsText } from "./WordsText";
 
 // The trace of the rule test, artboard R06: each rule that applies, in run order, with its outcome and the reason.

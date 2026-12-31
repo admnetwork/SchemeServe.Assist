@@ -10,7 +10,7 @@ import { getEndorsementRecords } from "../../client/library";
 import type { OpenScheme } from "../../domain/chat/tool";
 import { parseQuestionSet } from "../../domain/question-set/parse";
 import { setCounts } from "../question-counts";
-import { loadRules } from "../rules/useRules";
+import { loadRules } from "../../jobs/rules/useRules";
 import { readSchemeFacts, type FactsOptions, type FactsProgress } from "./read-facts";
 
 // The reads of the scheme facts on a fake SchemeServe that pages as Core does. All data is made up.
