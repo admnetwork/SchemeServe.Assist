@@ -29,7 +29,7 @@ Merged in this branch:
 - `feat/build-documents-2` at `ba2b01ca`: the documents without the questions for the broker.
 - `feat/slice-12-fixed-premiums` at `45e9fede`: the covers with one price for each policy, the percentages of other premiums, and the options that no rate table names. A second merge has `a48ff675`: the person sees each word of a price that the rating does not use.
 - `feat/slice-18-age-and-wording` at `fbdaf38f`: the rules on an age or a period, and the wording of an endorsement that the person types.
-- `main` at `4d2a11f3`, in the merge `962da35a`. The live runs start from `47998f54`, which does not have this `main`.
+- `main` at `fa4c0d0d`, which has slice 19. An earlier merge, `962da35a`, has `4d2a11f3`. The live runs start from `47998f54`, which does not have this `main`.
 
 Open:
 
@@ -39,7 +39,7 @@ Open:
 - A person can accept two suggested questions that ask for the same fact in other words. The page only warns.
 - Nobody tried these rules and ratings in SchemeServe.
 
-Next step: merge `main` at `fa4c0d0d`, which has slice 19. Then run the full gate one time.
+Next step: the final review. Then run the full gate one time.
 
 ## Phase 1: Facts and an honest page
 
