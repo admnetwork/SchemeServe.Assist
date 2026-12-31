@@ -1,124 +1,111 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { bytesOf, firstPart, isLoaded, type FileDocument } from "../../domain/office/file-document";
+import { canEditFile, FILE_EDITORS, isEditedKind } from "../../domain/office/file-access";
+import { bytesOf, type FileDocument } from "../../domain/office/file-document";
+import { isEdited, openView, viewedFile, type ViewState } from "../../domain/office/file-view";
 import { downloadFile } from "../../jobs/download";
-import { sizeText } from "../../jobs/export/words";
-import { MarkdownFile } from "../chat/Markdown";
-import { leavesCellsOut, MAX_COLUMNS, readBlocks } from "../chat/markdown-blocks";
+import { closeEditsQuestion, type LeaveQuestion } from "../../jobs/leave";
+import { useLeave } from "../../jobs/useLeave";
+import { useUnloadAsk } from "../notes/useUnloadAsk";
+import { useAccessGroup } from "./file-access";
+import { CsvBody, FILE_BODY_TEXT, JsonBody, MarkdownBody, OtherBody, PdfBody, type BodyProps } from "./file-bodies";
+import { LeaveBox } from "./LeaveBox";
 
-// The shared viewer of a file that Assist made or read (slice 19 Task 25). The kind of the file selects its view. A Markdown
-// file has two tabs. Another file has its name, size, and type. The viewer makes no request, writes nothing, and stores
-// nothing. The file stays in the React state of the button that opened the viewer.
+// The shared viewer of a file that Assist made or read (slice 19 Tasks 25 and 26). The kind of the file selects its body
+// (file-bodies.tsx). The viewer makes no request, writes nothing, and stores nothing. The file stays in the React state of the
+// button that opened the viewer, and each edit stays in the viewer. Only "Download" and "Use edits" take an edit out of it.
 // The viewer is a modal dialog of the browser, so the page under it keeps its state and takes no key and no click.
 
 export const FILE_VIEWER_TEXT = {
   view: "View",
-  tabs: "How to show the file",
-  formatted: "Formatted",
-  source: "Source",
   close: "Close",
   download: "Download",
-  name: "Name",
-  size: "Size",
-  type: "Type",
-  noType: "Not known",
-  cells: `The viewer leaves out some cells of a table. It shows no cell after the last column of the head, and at most ${MAX_COLUMNS} columns. Source has all of the cells.`,
-  first: (shown: number, all: number, loaded: boolean) =>
-    `This text is long. The viewer shows the first ${shown.toLocaleString("en-GB")} of ${all.toLocaleString("en-GB")} characters. ${loaded ? "Your file" : "The download"} has all of it.`,
+  use: "Use edits",
+  using: "Assist checks the edited file.",
+  failed: "Assist could not use the edits. An unexpected error occurred.",
+  edited: "Edited",
+  readOnly: "Read only",
+  clean: "This is a clean copy. An edit can put personal data back, so nobody can edit it here.",
+  superUsers: "Only a person of the group AdmSuperUsers can edit this file.",
+  ...FILE_BODY_TEXT,
 } as const;
 
-const TABS = ["formatted", "source"] as const;
-type Tab = (typeof TABS)[number];
-
-// The tab that a key goes to.
-function nextTab(key: string, tab: Tab): Tab | undefined {
-  const at = TABS.indexOf(tab);
-  if (key === "ArrowRight") return TABS[(at + 1) % TABS.length];
-  if (key === "ArrowLeft") return TABS[(at + TABS.length - 1) % TABS.length];
-  if (key === "Home") return TABS[0];
-  if (key === "End") return TABS[TABS.length - 1];
-  return undefined;
+// Why the person cannot edit a file whose kind has an edit. Undefined for a reason that the viewer does not know.
+function whyReadOnly({ file, readOnly }: ViewState, isAllowed: boolean): string | undefined {
+  if (readOnly !== undefined || isAllowed) return readOnly;
+  if (file.place === "clean-copy") return FILE_VIEWER_TEXT.clean;
+  return FILE_EDITORS[file.place] === "super-users" ? FILE_VIEWER_TEXT.superUsers : undefined;
 }
 
-function MarkdownView({ text, loaded }: { text: string; loaded: boolean }) {
-  const id = useId();
-  const [tab, setTab] = useState<Tab>("formatted");
-  const tabs = useRef<Partial<Record<Tab, HTMLButtonElement | null>>>({});
-  const shown = useMemo(() => firstPart(text), [text]);
-  const blocks = useMemo(() => readBlocks(shown, false, true), [shown]);
-  const isCut = useMemo(() => leavesCellsOut(blocks), [blocks]);
-  const onKeyDown = (event: KeyboardEvent) => {
-    const next = nextTab(event.key, tab);
-    if (next === undefined) return;
-    event.preventDefault();
-    setTab(next);
-    tabs.current[next]?.focus();
-  };
-  return (
-    <>
-      <div role="tablist" aria-label={FILE_VIEWER_TEXT.tabs} className="rules-tabs file-viewer__tabs" onKeyDown={onKeyDown}>
-        {TABS.map((one) => (
-          <button
-            key={one}
-            ref={(element) => {
-              tabs.current[one] = element;
-            }}
-            type="button"
-            role="tab"
-            id={`${id}-${one}`}
-            className="rules-tabs__tab"
-            aria-selected={tab === one}
-            aria-controls={tab === one ? `${id}-panel` : undefined}
-            tabIndex={tab === one ? 0 : -1}
-            data-first={one === TABS[0] || undefined}
-            onClick={() => setTab(one)}
-          >
-            {FILE_VIEWER_TEXT[one]}
-          </button>
-        ))}
-      </div>
-      {shown.length < text.length && <p className="file-viewer__note">{FILE_VIEWER_TEXT.first(shown.length, text.length, loaded)}</p>}
-      {tab === "formatted" && isCut && <p className="file-viewer__note">{FILE_VIEWER_TEXT.cells}</p>}
-      {/* The key gives each tab its own scroll position at the top. */}
-      <div key={tab} role="tabpanel" id={`${id}-panel`} aria-labelledby={`${id}-${tab}`} tabIndex={0} className="file-viewer__body">
-        {tab === "formatted" ? <MarkdownFile blocks={blocks} /> : <pre className="file-viewer__source">{shown}</pre>}
-      </div>
-    </>
-  );
+function Body(props: BodyProps) {
+  switch (props.state.file.kind) {
+    case "markdown":
+      return typeof props.state.file.content === "string" ? <MarkdownBody {...props} /> : <OtherBody file={props.state.file} />;
+    case "csv":
+      return <CsvBody {...props} />;
+    case "json":
+      return <JsonBody state={props.state} />;
+    case "pdf":
+      return <PdfBody state={props.state} />;
+    case "other":
+      return <OtherBody file={props.state.file} />;
+  }
 }
 
-function OtherView({ file }: { file: FileDocument }) {
-  const bytes = bytesOf(file);
-  return (
-    <div className="file-viewer__body">
-      <dl className="import-facts">
-        {(
-          [
-            [FILE_VIEWER_TEXT.name, file.name],
-            [FILE_VIEWER_TEXT.size, sizeText(bytes.length)],
-            [FILE_VIEWER_TEXT.type, file.type || FILE_VIEWER_TEXT.noType],
-          ] as const
-        ).map(([term, value]) => (
-          <div key={term} className="import-facts__row">
-            <dt>{term}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
-      <button type="button" className="small-button" data-first onClick={() => void downloadFile(file.name, bytes, file.type)}>
-        {FILE_VIEWER_TEXT.download}
-      </button>
-    </div>
-  );
-}
+// What a panel does with an edited file.
+export type UseEdits = {
+  // Runs the same checks as for a new file. It gives the reason of a refusal, and the viewer then stays open.
+  use: (file: FileDocument) => string | undefined | Promise<string | undefined>;
+  // The question before the edits replace work of the person, or undefined for none.
+  question?: () => LeaveQuestion | undefined;
+};
 
-type ViewerProps = { file: FileDocument; onClose: () => void; opener: RefObject<HTMLElement | null> };
+type ViewerProps = { file: FileDocument; onClose: () => void; opener: RefObject<HTMLElement | null>; edits?: UseEdits };
 
-function FileViewer({ file, onClose, opener }: ViewerProps) {
+function FileViewer({ file, onClose, opener, edits }: ViewerProps) {
   const id = useId();
   const box = useRef<HTMLDialogElement>(null);
-  const close = useRef(onClose);
-  close.current = onClose;
+  const isAllowed = canEditFile(useAccessGroup(), file.place);
+  const [state, setState] = useState(() => openView(file, isAllowed));
+  const edited = useMemo(() => isEdited(state), [state]);
+  const [refusal, setRefusal] = useState<string>();
+  const [isUsing, setIsUsing] = useState(false);
+  const leaving = useLeave();
+  useUnloadAsk(edited);
+  const change = useCallback((next: (now: ViewState) => ViewState) => {
+    setRefusal(undefined);
+    setState(next);
+  }, []);
+
+  const tryClose = () => {
+    if (isUsing) return;
+    leaving.ask(edited ? closeEditsQuestion(edits !== undefined) : undefined, onClose);
+  };
+  const isAsking = leaving.question !== undefined;
+  const now = useRef({ tryClose, isAsking });
+  now.current = { tryClose, isAsking };
+
+  const isLive = useRef(true);
+  useEffect(() => {
+    isLive.current = true;
+    return () => {
+      isLive.current = false;
+    };
+  }, []);
+  const useNow = async (use: UseEdits["use"]) => {
+    setIsUsing(true);
+    setRefusal(undefined);
+    let reason: string | undefined;
+    try {
+      reason = await use(viewedFile(state));
+    } catch {
+      reason = FILE_VIEWER_TEXT.failed;
+    }
+    if (!isLive.current) return;
+    setIsUsing(false);
+    if (reason === undefined) onClose();
+    else setRefusal(reason);
+  };
 
   useLayoutEffect(() => {
     const dialog = box.current;
@@ -131,18 +118,23 @@ function FileViewer({ file, onClose, opener }: ViewerProps) {
   }, [opener]);
 
   // The page has its own uses of Escape, such as the menu of the top bar and the recording. This listener comes before them,
-  // also when the focus is on no part of the viewer.
+  // also when the focus is on no part of the viewer. The question about the edits has its own Escape.
   useEffect(() => {
     const onEscape = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || now.current.isAsking) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      close.current();
+      now.current.tryClose();
     };
     window.addEventListener("keydown", onEscape, true);
     return () => window.removeEventListener("keydown", onEscape, true);
   }, []);
 
+  const why = isEditedKind(file) ? whyReadOnly(state, isAllowed) : undefined;
+  const download = () => {
+    const given = viewedFile(state);
+    void downloadFile(given.name, bytesOf(given), given.type);
+  };
   return createPortal(
     <dialog
       ref={box}
@@ -154,22 +146,51 @@ function FileViewer({ file, onClose, opener }: ViewerProps) {
       // The browser can also ask for the close, such as with the back gesture of a phone.
       onCancel={(event) => {
         event.preventDefault();
-        onClose();
+        if (isAsking) leaving.stay();
+        else tryClose();
       }}
       // A close with no request first. The event comes late, so the viewer can be open again, such as in StrictMode.
       onClose={() => {
-        if (box.current?.open === false) onClose();
+        if (box.current?.open !== false) return;
+        if (!edited && !isUsing) return onClose();
+        box.current.showModal();
+        if (!isAsking) tryClose();
       }}
     >
       <div className="file-viewer__head">
         <h2 id={id} className="file-viewer__title">
           {file.name}
         </h2>
-        <button type="button" className="small-button" onClick={onClose}>
-          {FILE_VIEWER_TEXT.close}
-        </button>
+        {edited && <span className="mapping-pill mapping-pill--choice">{FILE_VIEWER_TEXT.edited}</span>}
+        {isEditedKind(file) && !state.canEdit && <span className="mapping-pill mapping-pill--quiet">{FILE_VIEWER_TEXT.readOnly}</span>}
+        <div className="file-viewer__buttons">
+          {edits && state.canEdit && (
+            <button type="button" className="primary-button primary-button--small" disabled={!edited || isUsing} onClick={() => leaving.ask(edits.question?.(), () => void useNow(edits.use))}>
+              {FILE_VIEWER_TEXT.use}
+            </button>
+          )}
+          {/* A Markdown file gives the focus to its first tab. */}
+          <button type="button" className="small-button" data-first={file.kind !== "markdown" || undefined} onClick={download}>
+            {FILE_VIEWER_TEXT.download}
+          </button>
+          <button type="button" className="small-button" disabled={isUsing} onClick={tryClose}>
+            {FILE_VIEWER_TEXT.close}
+          </button>
+        </div>
       </div>
-      {file.kind === "markdown" && typeof file.content === "string" ? <MarkdownView text={file.content} loaded={isLoaded(file.place)} /> : <OtherView file={file} />}
+      {isUsing && (
+        <p role="status" className="file-viewer__note">
+          {FILE_VIEWER_TEXT.using}
+        </p>
+      )}
+      {refusal !== undefined && (
+        <p role="alert" className="file-viewer__note">
+          {refusal}
+        </p>
+      )}
+      {why !== undefined && <p className="file-viewer__note">{why}</p>}
+      <Body state={isUsing ? { ...state, canEdit: false } : state} change={change} />
+      <LeaveBox leaving={leaving} within={box} />
     </dialog>,
     document.body,
   );
@@ -182,10 +203,12 @@ export type ViewButtonProps = {
   disabled?: boolean;
   // The id of the text that says why the button is off.
   describedBy?: string;
+  // Present for a file that Assist works from. The viewer then has "Use edits".
+  edits?: UseEdits;
 };
 
 // The button that opens a file in the viewer. Put it beside the download of the file.
-export function ViewButton({ label, file, disabled = false, describedBy }: ViewButtonProps) {
+export function ViewButton({ label, file, disabled = false, describedBy, edits }: ViewButtonProps) {
   const button = useRef<HTMLButtonElement>(null);
   const [shown, setShown] = useState<FileDocument>();
   const open = async () => {
@@ -197,7 +220,7 @@ export function ViewButton({ label, file, disabled = false, describedBy }: ViewB
       <button ref={button} type="button" className="small-button" disabled={disabled} aria-haspopup="dialog" aria-describedby={describedBy} onClick={() => void open()}>
         {label}
       </button>
-      {shown && <FileViewer file={shown} onClose={() => setShown(undefined)} opener={button} />}
+      {shown && <FileViewer file={shown} onClose={() => setShown(undefined)} opener={button} edits={edits} />}
     </>
   );
 }

@@ -211,6 +211,14 @@ export function dropFormQuestion(form: "edit" | "leave"): LeaveQuestion {
 // typed an answer and did not save it.
 export const dropAnswerQuestion = (): LeaveQuestion => dropOf("remove", [{ name: "an answer that you did not save", line: "The question closes, and the text that you typed goes. To keep it, press Save." }]);
 
+// The file viewer (slice 19 Task 26). canUse: the viewer has the button "Use edits".
+export const closeEditsQuestion = (canUse: boolean): LeaveQuestion => ({
+  title: "You have edits in this file. Close it and leave them?",
+  lines: [`The edits are only in the viewer, and they go. To keep them, ${canUse ? "press Use edits, or download the file" : "download the file"}.`],
+  stay: STAY,
+  leave: "Yes, leave them",
+});
+
 // The count of the rating files that the question of a load names.
 export const loadNamesFiles = ({ shown, notAskedFiles = 0 }: Pick<ImportWork, "shown" | "notAskedFiles">): number => shown?.ratingFiles || notAskedFiles;
 
