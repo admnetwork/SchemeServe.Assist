@@ -5,7 +5,7 @@ import { specOutline } from "../spec-rule-text";
 import type { SpecSection } from "../spec-sections";
 import { pagesOf, type SetField, type SetPage } from "../spec-suggest";
 import { clashOf } from "./item-clash";
-import type { NotBuilt, RatingItem, RatingSpec } from "./items";
+import type { Cell, NotBuilt, RatingItem, RatingSpec } from "./items";
 import { ratedQuestions } from "./questions";
 import { itemId, pricedCover, readItem, unitsOf, type ItemContext, type ReadItem } from "./read-item";
 import type { GivenCover, GivenItem, NoRate, RatingsInput, RatingsReply } from "./reply";
@@ -197,13 +197,19 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
   const all = checkGroups(read, set).flatMap(({ items }) => items);
   const found: RatingsRead = { spec: { covers: [], items: [] }, aside: [], wrong: [] };
   const taken = new Map<string, RatingItem>();
+  // A second item with the same numbers changes nothing. A specification often gives its fees and its minimum two times.
+  const repeats = new Set<GivenItem>();
+  const numbers = (cells: readonly Cell[]) => cells.flatMap((cell) => (cell.state === "built" ? [`${Number(cell.value)} ${cell.discount === true}`] : []));
   for (const one of all) {
     if (one.state === "wrong") found.wrong.push(one);
     else if (one.state === "aside") found.aside.push(one);
     else {
       const key = oneTimeKey(one.item);
       const first = key === null ? found.spec.items.find((item) => clashOf(item, one.item) === "same") : taken.get(key);
-      if (first !== undefined) found.aside.push({ state: "aside", given: one.given, reasons: [`${first.label} gives this already. Compare the two.`] });
+      if (first !== undefined) {
+        found.aside.push({ state: "aside", given: one.given, reasons: [`${first.label} gives this already. Compare the two.`] });
+        if (numbers(one.item.cells).every((number) => numbers(first.cells).includes(number))) repeats.add(one.given);
+      }
       else {
         if (key !== null) taken.set(key, one.item);
         found.spec.items.push(one.item);
@@ -214,13 +220,26 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
   // fault, and a text with no item. A price without them can be wrong, so the editor and the hand over name each one.
   const textsOf = (given: GivenItem) => unitsOf(given).flatMap((id) => read.units.get(id)?.unit.text ?? []).join("\n");
   const named = (given: GivenItem, reasons: readonly string[]) => (given.appliesTo === "new-business" ? [{ label: given.label, reason: reasons.join(" "), source: textsOf(given) }] : []);
-  const lost = readUnits(read, set).filter(({ state, items }) => state === "not-built" && items.length === 0);
+  const states = readUnits(read, set);
+  const lost = states.filter(({ state, items }) => state === "not-built" && items.length === 0);
   const priced = new Set(found.spec.items.flatMap(({ target }) => (target.kind === "cover" ? [target.cover] : [])));
+  // The model can give a row of a rate table as a rule, because it refers. The item then has no cell for the case of that row.
+  const tableOf = ({ unit }: RateUnitState) => (unit.source === "row" && unit.header.length > 0 ? JSON.stringify([unit.sectionId, unit.header]) : undefined);
+  const rows = states.filter((one) => one.state === "no-rate" && one.reason === "rule").flatMap((one) => {
+    const table = tableOf(one);
+    // A table with one subject in each row, such as a list of limits and fees, has items with no factor.
+    const inTable = table === undefined ? [] : states.filter((other) => other.state === "item" && tableOf(other) === table).flatMap(({ items }) => items);
+    const item = inTable.find(({ given }) => given.factors.length > 0 && given.appliesTo === "new-business");
+    return item === undefined ? [] : [{ label: item.given.label, reason: "No cell of the item has this row of its table.", source: one.unit.text }];
+  });
+  // An item that gives the price of a cover and is not in the rating has its own line.
+  const withItem = new Set([...found.aside, ...found.wrong].flatMap(({ given }) => (given.cover === null || given.basis === "minimum" || given.appliesTo !== "new-business" ? [] : [nameKey(given.cover)])));
   const notBuilt: NotBuilt[] = [
-    ...allCovers(read).filter(({ name }) => !priced.has(name)).map(({ name }) => ({ label: name, reason: "No rate item gives its price." })),
-    ...found.aside.flatMap(({ given, reasons }) => named(given, reasons)),
+    ...allCovers(read).filter(({ name }) => !priced.has(name) && !withItem.has(nameKey(name))).map(({ name }) => ({ label: name, reason: "No rate item gives its price." })),
+    ...found.aside.filter(({ given }) => !repeats.has(given)).flatMap(({ given, reasons }) => named(given, reasons)),
     ...found.wrong.flatMap(({ given, faults }) => named(given, faults)),
     ...lost.map(({ unit, problem }) => ({ label: unit.sectionTitle.trim() === "" ? "A part with no title" : unit.sectionTitle, reason: problem ?? READ_PROBLEM.missing, source: unit.text })),
+    ...rows,
   ];
   if (notBuilt.length > 0) found.spec.notBuilt = notBuilt;
   // A loading of a cover with no price has no charge to change. buildRating says so when it then changes no cover.

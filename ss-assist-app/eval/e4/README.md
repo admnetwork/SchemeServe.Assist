@@ -185,7 +185,7 @@ The output folder gets three files:
 
 - `e4-ratings.jsonl` holds one line for each call, with the reply, the time, the tokens, the effort, and the hash of the prompt.
 - `e4-ratings-set.json` holds the question set.
-- `e4-ratings-summary.json` holds the report. It has the state of each unit of section 6, and the items with their cells and faults. It has the amounts that no item uses, and the open decisions. It also says if a rating builds from the items.
+- `e4-ratings-summary.json` holds the report. It has the state of each unit of section 6, and the items with their cells and faults. It has the amounts that no item uses, and the open decisions. It also says if a rating builds from the items, and what is not in the rating. It gives the prices of the draft key (T1, T2, T4, and T8) for the items.
 
 After a change of the code, read the saved replies again with `pnpm eval:e4:ratings --replay <folder>`. It makes no call and writes no file. `--json` gives the whole report.
 

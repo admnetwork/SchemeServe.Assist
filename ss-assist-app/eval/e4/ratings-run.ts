@@ -12,6 +12,7 @@ import type { FetchLike } from "../../src/client/auth";
 import { ACT_ACCEPT } from "../../src/domain/act-stream";
 import { buildRating } from "../../src/domain/build/ratings/build-rating";
 import { checkItems, type OpenDecision } from "../../src/domain/build/ratings/check-items";
+import type { NotBuilt } from "../../src/domain/build/ratings/items";
 import { prepareSet } from "../../src/domain/build/ratings/prepare-set";
 import { openReadGroups, ratingSpecOf, readInput, readUnits, startRead, type RateUnitState, type RatingRead, type ReadFailure } from "../../src/domain/build/ratings/read";
 import type { ReadItem } from "../../src/domain/build/ratings/read-item";
@@ -25,6 +26,7 @@ import { refuseOtherRuns } from "../active-runs";
 import { costsOf, costText, measuredCall, seconds, type CallUsage, type Costs } from "../measures";
 import { e4RatingsInputHash, e4RatingsPromptHash } from "../prompt";
 import { DEFAULT_BASE_URL, isDone, readBase, readLines, type CommandIo, type E1Line } from "../runner";
+import { keyPrices, type KeyPrice } from "./ratings-key";
 import { correctionsOf, loadE4, planOf, summarizeE4, waitOf } from "./build";
 
 export const RATINGS_FILE = "e4-ratings.jsonl";
@@ -157,6 +159,10 @@ export type RatingsReport = {
   decisions: OpenDecision[];
   // The rating of the built items, with the default settings and no IPT rate.
   rating: { ok: true; tables: string[]; rows: number; noRow: OpenDecision[] } | { ok: false; reasons: string[] };
+  // The prices of the draft key, with the default settings and IPT of 12%.
+  prices: KeyPrice[];
+  // What the editor names as not in the rating.
+  notBuilt: NotBuilt[];
 };
 
 const FAILURE_TEXT = { "too-large": "The group is too large for one call.", unreadable: "Assist cannot read the reply." } as const;
@@ -231,12 +237,14 @@ async function reportOf(lines: readonly RatingsLine[], { set, ...build }: Rating
     items: [...built, ...aside, ...wrong].map(itemLine),
     decisions: checkItems(spec, set).decisions,
     rating: rating.ok ? { ok: true, tables: rating.built.tables, rows: rating.built.rows.length, noRow: rating.noRow } : { ok: false, reasons: rating.reasons },
+    prices: keyPrices(spec, set),
+    notBuilt: spec.notBuilt ?? [],
   };
 }
 
 // The report as text for a person.
 export function ratingsText(report: RatingsReport): string {
-  const { promptHash, isSameInputs, effort, build, isComplete, counts, notUsed, measures, failures, guide, notDone, openAmounts, items, decisions, rating } = report;
+  const { promptHash, isSameInputs, effort, build, isComplete, counts, notUsed, measures, failures, guide, notDone, openAmounts, items, decisions, rating, prices, notBuilt } = report;
   const guideCount = (...states: RateUnitState["state"][]) => guide.filter(({ state }) => states.includes(state)).length;
   const itemsOf = (state: ReadItem["state"], title: string) => {
     const own = items.filter((item) => item.state === state);
@@ -265,6 +273,10 @@ export function ratingsText(report: RatingsReport): string {
     ...(rating.ok
       ? [`The rating builds: ${rating.tables.length} tables, ${rating.rows} rows.`, `Numbers with no row in the rating: ${rating.noRow.length}`, ...rating.noRow.map(({ item, label, reason }) => `  ${item}, ${label}: ${reason}`)]
       : [`The rating does not build: ${rating.reasons.join(" ")}`]),
+    `Not in the rating, as the editor shows it: ${notBuilt.length}`,
+    ...notBuilt.map(({ label, reason, source = "" }) => `  ${label}: ${reason} [${source.replaceAll("\n", "; ")}]`),
+    "Prices of the draft key, with IPT of 12%. Nobody approved the key:",
+    ...prices.map(({ ref, key, total, refers, note }) => `  ${ref}: ${total ?? "no price"}${refers ? " and refers" : ""}, and the key has ${key}.${note === null ? "" : ` ${note}`}`),
   ].join("\n");
 }
 

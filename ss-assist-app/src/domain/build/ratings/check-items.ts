@@ -1,3 +1,4 @@
+import { shownWhen } from "../rules/shown-when";
 import { parseControlType } from "../../question-set/control-types";
 import type { QuestionSet } from "../../question-set/types";
 import { conflict, holes } from "./coverage";
@@ -107,6 +108,10 @@ function cellFaults(item: RatingItem, asked: readonly RatedQuestion[]): { kind: 
     if (cell.when.length !== item.factors.length || cell.when.some((match, index) => match.kind !== "any" && match.kind !== item.factors[index].kind)) {
       return [{ kind: "wrong-cell" as const, message: `The cell ${cell.label} does not have one match for each factor.` }];
     }
+    // A referral has no number, so no overlap shows this fault.
+    if (cell.state === "refer" && item.factors.length > 0 && cell.when.every(({ kind }) => kind === "any")) {
+      return [{ kind: "wrong-cell" as const, message: `The cell ${cell.label} refers and has no condition, so it refers each case.` }];
+    }
     const faults = cell.when.flatMap((match, index): { kind: FaultKind; message: string }[] => {
       if (match.kind === "any") return [];
       if (match.kind === "range") return rangeFaults(match, stepOf(asked[index]) ?? 1, item.source, own);
@@ -184,6 +189,23 @@ function itemCheck(item: RatingItem, all: readonly Cover[], table: string | unde
   };
 }
 
+// A question that shows only for some answers. When its item does not test the question that shows it, an empty or an old answer selects the
+// cell. SchemeServe clears a hidden answer to its default value only (docs/schemeserve-rules.md, reset-if-hidden). A rate runs only for a
+// cover that the client wants, so the question that chooses the cover needs no test.
+function hiddenQuestions({ items, covers }: RatingSpec, set: QuestionSet): OpenDecision[] {
+  const conditions = shownWhen(set);
+  return items.flatMap(({ id, label, target, factors }) => {
+    const tested = new Set(factors.map(({ question }) => question));
+    const chosen = target.kind === "cover" ? covers.find(({ name }) => name === target.cover)?.selectedBy?.question : undefined;
+    return factors.flatMap(({ question }) => {
+      const gates = [...new Set(conditions.filter(({ name }) => name === question).flatMap(({ anyOf }) => anyOf.flat().map((one) => one.question)))];
+      if (gates.length === 0 || gates.some((gate) => tested.has(gate) || gate === chosen)) return [];
+      const names = new Intl.ListFormat("en-GB", { type: "disjunction" }).format(gates);
+      return [{ item: id, label, reason: `${question} shows only for some answers of ${names}, and ${label} does not test ${names}. A hidden question can be empty or keep an old answer.`, does: "Use the answer as it is" }];
+    });
+  });
+}
+
 export function checkItems(spec: RatingSpec, set: QuestionSet): ItemCheck {
   const questions = ratedQuestions(set);
   const checks = spec.items.map((item) => itemCheck(item, spec.covers, questions.get(spec.covers[0]?.sumInsured)?.table, questions));
@@ -200,6 +222,7 @@ export function checkItems(spec: RatingSpec, set: QuestionSet): ItemCheck {
     decisions: [
       ...coverQuestions(spec.covers),
       ...checks.flatMap(({ decisions }) => decisions),
+      ...hiddenQuestions(spec, set),
       ...pairs.flatMap(({ first, second, clash }) => (clash === "ask" ? [{ item: second.id, label: second.label, reason: `${first.label} and ${second.label} can both change the same case. Say if both apply.`, does: "Use both" }] : [])),
     ],
   };

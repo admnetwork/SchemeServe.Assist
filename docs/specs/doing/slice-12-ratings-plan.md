@@ -531,6 +531,8 @@ No swap of two rates is left. The 22 are:
 
 A person sees these only in the comparison with the source row (Task 20b). `eval/e4/README.md`, "The ratings", has the commands. No view starts the call yet. Task 20b calls `runRead` and then `ratingSpecOf`. In the tests, a fake model gives the hand-written items, and the ratings then give the hand prices.
 
+Three model runs gave the same rates and the four prices of the draft key (2026-12-31): two at effort `high` and one at `max`. Nobody approved the key. The replay is `pnpm eval:e4:ratings --replay <folder>`.
+
 #### Task 20: The state of the editor
 
 **Description:** Keep the changes of the person apart from the read items, as a list. Apply them to the items, run the checks, and build the rating. Put the state in a job, so that both designs of the UI can use it.
@@ -566,7 +568,7 @@ Status: built (2026-12-31). `src/domain/build/ratings/edits.ts` and `review.ts` 
 **Files likely touched:** `src/ui/build/RatingEditor.tsx` (new), `src/ui/build/SpecBuild.tsx`, tests.
 **Estimated scope:** L.
 
-Status: the editor is built (2026-12-31), but no screen shows it yet. It takes the name of the rule through `ruleOf`. The join with slice 18 must supply that function, start `runRead`, and show the editor in `SpecBuild.tsx`. `pnpm designs Rating RatingEdit` makes a picture of it. The table is `src/ui/parts/EditTable.tsx`. It knows no rating, so slice 19 Task 26 can use it. A review found seven faults, and they are corrected (2026-12-31). The editor now names each part of the specification that is not in the rating, with its source text.
+Status: the editor is built (2026-12-31), but no screen shows it yet. It takes the name of the rule through `ruleOf`. The join with slice 18 must supply that function, start `runRead`, and show the editor in `SpecBuild.tsx`. `pnpm designs Rating RatingEdit` makes a picture of it. The table is `src/ui/parts/EditTable.tsx`. It knows no rating, so slice 19 Task 26 can use it. The fixes for the seven faults of its review are in (2026-12-31). The editor now names each part of the specification that is not in the rating, with its source text.
 
 #### Task 20c: Rows, factors, and new items
 
