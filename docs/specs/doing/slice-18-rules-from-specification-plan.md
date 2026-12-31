@@ -18,6 +18,26 @@ The faster build of slice 11 is on `main` since 2026-12-26, so this plan can sta
 - [Phase 4: Warnings](#phase-4-warnings)
 - [Phase 5: Quality and hand over](#phase-5-quality-and-hand-over)
 
+## Where this stands
+
+The branch `feat/build-join-all` joins the parts of the build. This list is from 2026-12-31.
+
+Merged in this branch:
+
+- `feat/slice-12-refer-cells` at `db219449`: the rules for the covers with no price, and for the cells that refer.
+- `feat/slice-18-no-action` at `80a606c7`: the action of a text that gives none, and the left-out rules beside the import.
+- `feat/build-documents-2` at `ba2b01ca`: the documents without the questions for the broker.
+- `main` at `4d2a11f3`, in the merge `962da35a`. The live runs start from `47998f54`, which does not have this `main`.
+
+Open:
+
+- `feat/slice-12-fixed-premiums` is not merged. Its review found wrong prices at `bcb78477`. Merge it only when the review accepts a later commit.
+- No session ran the typecheck after the merge of `main`. The tests of the changed import files passed.
+- Nobody looked at the pictures of the new screens. Nobody ran the full suite, the build, or e2e on this branch.
+- Nobody tried these rules and ratings in SchemeServe.
+
+Next step: run the typecheck. Then merge the fixed premiums, and use `key` for each view in `review.referCells`. Then run the full gate one time.
+
 ## Phase 1: Facts and an honest page
 
 ### Task 1: Record how the rule engine works
