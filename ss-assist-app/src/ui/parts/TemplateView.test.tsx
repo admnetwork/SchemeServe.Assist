@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { StrictMode } from "react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { StrictMode, type ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import "../../../test/dialog";
-import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
 import { openCookieSession } from "../../client/cookie-session";
 import { sessionLog } from "../../client/session-log";
 import { UNREAD_TEMPLATE_TEXT } from "../../domain/bundle/templates";
 import { FileAccessProvider } from "./file-access";
-import { FILE_VIEWER_TEXT } from "./FileViewer";
+import { markdownDocument } from "../../domain/office/file-document";
+import { FILE_VIEWER_TEXT, ViewButton } from "./FileViewer";
 import { SourceReaderProvider } from "./source-reader";
 import { TEMPLATE_VIEW_TEXT, templateDocument, TemplateView } from "./TemplateView";
 
@@ -29,7 +30,7 @@ const answers = (record: () => Response | Promise<Response>, file: () => Respons
   throw new Error("no route");
 };
 
-function setup(handler: FetchHandler = answers(() => json(200, RECORD))) {
+function setup(handler: FetchHandler = answers(() => json(200, RECORD)), more?: ReactNode) {
   const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
   if (!opened.ok) throw new Error("no session");
   const fake = fakeFetch(handler);
@@ -39,6 +40,7 @@ function setup(handler: FetchHandler = answers(() => json(200, RECORD))) {
       <FileAccessProvider accessGroup="Administrators">
         <SourceReaderProvider session={opened.session} fetch={fake.fetch} onSessionEnded={onSessionEnded}>
           <TemplateView id={31} name="Made-up schedule" />
+          {more}
         </SourceReaderProvider>
       </FileAccessProvider>
     </StrictMode>,
@@ -132,6 +134,80 @@ describe("View of a document template", () => {
   it("has no button with no session to read with", () => {
     render(<TemplateView id={31} name="Made-up schedule" />);
     expect(screen.queryByRole("button")).toBeNull();
+  });
+});
+
+describe("two presses of View on one page", () => {
+  const linkOf = (id: string) => SIGNED.replace("_31_", `_${id}_`);
+  // Each file waits until the test gives it. An abort stops the wait, as in a browser.
+  function openTwo() {
+    const files = { "31": deferred<Response>(), "32": deferred<Response>() };
+    const { calls, unmount, session } = setup(
+      (url, init) => {
+        const id = url.includes("32") ? "32" : "31";
+        if (new URL(url).pathname === `/documenttemplates/${id}`) return json(200, { ...RECORD, documentTemplateId: Number(id), fileUrl: linkOf(id) });
+        const stopped = new Promise<Response>((_, fail) => init.signal?.addEventListener("abort", () => fail(init.signal!.reason as Error)));
+        return Promise.race([files[id].promise, stopped]);
+      },
+      <>
+        <TemplateView id={32} name="Second" />
+        <ViewButton label="View summary" file={() => markdownDocument("summary.md", "# One", "export-summary")} />
+      </>,
+    );
+    const fileCall = async (id: string) => {
+      await waitFor(() => expect(calls.some(({ url }) => url === linkOf(id))).toBe(true));
+      return calls.find(({ url }) => url === linkOf(id))!;
+    };
+    return { files, fileCall, unmount, session, press: (name: string) => fireEvent.click(screen.getByRole("button", { name })) };
+  }
+  const settle = () => act(() => new Promise<void>((done) => setTimeout(done, 20)));
+
+  it("opens the file of the last press only, and stops the older read with no error", async () => {
+    const page = openTwo();
+    page.press("View Made-up schedule");
+    const older = await page.fileCall("31");
+    page.press("View Second");
+    expect(older.init.signal?.aborted).toBe(true);
+    const newer = await page.fileCall("32");
+    expect(newer.init.signal?.aborted).toBe(false);
+    // One button reads, and the older one says nothing.
+    expect(screen.getAllByRole("status")).toHaveLength(1);
+    page.files["32"].resolve(new Response(TEXT));
+    await screen.findByRole("dialog", { name: "Second.qsd" });
+    page.files["31"].resolve(new Response(TEXT));
+    await settle();
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect([screen.queryByRole("alert"), screen.queryByText(TEMPLATE_VIEW_TEXT.reading)]).toEqual([null, null]);
+  });
+
+  it("opens nothing over a file of another kind that the person opened later", async () => {
+    const page = openTwo();
+    page.press("View Made-up schedule");
+    const older = await page.fileCall("31");
+    page.press("View summary");
+    expect(older.init.signal?.aborted).toBe(true);
+    await settle();
+    expect(screen.getAllByRole("dialog").map((one) => one.querySelector("h2")!.textContent)).toEqual(["summary.md"]);
+    expect(screen.queryByText(TEMPLATE_VIEW_TEXT.reading)).toBeNull();
+  });
+
+  it("can read the older template again after its read stopped", async () => {
+    const page = openTwo();
+    page.press("View Made-up schedule");
+    await page.fileCall("31");
+    page.press("View Second");
+    page.press("View Made-up schedule");
+    page.files["31"].resolve(new Response(TEXT));
+    await screen.findByRole("dialog", { name: "Made-up schedule.qsd" });
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+  });
+
+  it("stops the read of the file when the list closes", async () => {
+    const page = openTwo();
+    page.press("View Made-up schedule");
+    const call = await page.fileCall("31");
+    page.unmount();
+    expect(call.init.signal?.aborted).toBe(true);
   });
 });
 

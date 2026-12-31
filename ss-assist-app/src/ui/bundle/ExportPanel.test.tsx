@@ -1,14 +1,17 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_BATCH_LIMITS } from "../../domain/bundle/batch";
 import { DEFAULT_HISTORIC_CUT, type HistoricItem } from "../../domain/bundle/historic";
 import "../../../test/dialog";
-import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { openCookieSession } from "../../client/cookie-session";
 import { FileAccessProvider } from "../parts/file-access";
 import { FILE_VIEWER_TEXT } from "../parts/FileViewer";
+import { DebugProvider } from "../debug";
 import { SourceReaderProvider } from "../parts/source-reader";
+import { SourceRow } from "../parts/SourceRow";
+import { TEMPLATE_VIEW_TEXT } from "../parts/TemplateView";
 import { EXPORT_PANEL_TEXT, ExportPanel, FIRST_BATCHES, historicOrder, itemLabel, uniqueLabels } from "./ExportPanel";
 import { MANY_BATCHES } from "../../jobs/export/words";
 import { EXPORT_TEXT, type ExportState } from "../../jobs/export/useExport";
@@ -329,6 +332,46 @@ describe("ExportPanel templates", () => {
       ["View Synth schedule", null],
     ]);
     expect(fake.calls).toEqual([]);
+  });
+
+  it("drops its read when the person presses View in a card of Context", async () => {
+    const file = deferred<Response>();
+    const link = (id: string) => `https://schemeservedevuk.blob.core.windows.net/archive/7/${id}.qsd?sig=made-up`;
+    const fake = fakeFetch((url) => {
+      const path = new URL(url).pathname;
+      if (path === "/documenttemplates/") return json(200, { skip: 0, size: 50, sortBy: null, sortDirection: "ASC", totalItemCount: 1, items: [{ documentTemplateId: 31, name: "Card schedule", insurerId: 0 }] });
+      const id = /^\/documenttemplates\/(\d+)$/.exec(path)?.[1];
+      if (id) return json(200, { documentTemplateId: Number(id), fileExtension: "qsd", fileUrl: link(id) });
+      return url === link("31") ? new Response("<p>a</p>") : file.promise;
+    });
+    const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
+    if (!opened.ok) throw new Error("no session");
+    const reader = { session: opened.session, fetch: fake.fetch, onSessionEnded: () => {} };
+    // The panel and Context each have their own reader, as on the page.
+    render(
+      <DebugProvider available storage={{ getItem: () => "true", setItem: () => {} }}>
+        <SourceReaderProvider {...reader}>
+          <ul>
+            <SourceRow source={{ id: "t", name: "Document templates", environment: "dev", path: "/documenttemplates/?Schemes=12", readAt: "2026-12-31T10:00:00Z", size: {} }} />
+          </ul>
+        </SourceReaderProvider>
+        <SourceReaderProvider {...reader}>
+          <ExportPanel name="Synthetic shop" version="saved" state={{ status: "ready", plan: { ...plan(1), exclusions: [TEMPLATE] }, building: false }} off={false} onRead={() => {}} onChoose={() => {}} onDownload={() => {}} />
+        </SourceReaderProvider>
+      </DebugProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Show Document templates" }));
+    const card = await screen.findByRole("button", { name: "View Card schedule" });
+    fireEvent.click(screen.getByRole("button", { name: "View Synth schedule", hidden: true }));
+    await waitFor(() => expect(fake.calls.some(({ url }) => url === link("8401"))).toBe(true));
+    fireEvent.click(card);
+    await screen.findByRole("dialog", { name: "Card schedule.qsd" });
+    await act(async () => {
+      file.resolve(new Response("<p>b</p>"));
+      await new Promise((done) => setTimeout(done, 20));
+    });
+    expect(screen.getAllByRole("dialog")).toHaveLength(1);
+    expect(screen.queryByText(TEMPLATE_VIEW_TEXT.reading)).toBeNull();
   });
 
   it("counts the templates in the Read complete line", () => {

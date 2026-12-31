@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PAGE_POLICY, pageFrame, pageView } from "./template-page";
+import { pageFrame, pageView } from "./template-page";
 
 // The page view of a document template (slice 19 Task 27). scripts/template-page.test.mjs opens it in Chromium. All texts are made up.
 
@@ -33,7 +33,7 @@ describe("the page of a template", () => {
     expect(view.body.textContent!.replace("[Image]", "")).toBe("a");
     expect(view.querySelectorAll("a, script, style, link, base, form, input, button, iframe, object, embed, svg, math")).toHaveLength(0);
     expect(Array.from(view.body.querySelectorAll("*")).flatMap((element) => element.getAttributeNames())).toEqual([]);
-    expect(Array.from(view.querySelectorAll("meta[http-equiv]"), (meta) => meta.getAttribute("content"))).toEqual([PAGE_POLICY]);
+    expect(Array.from(view.querySelectorAll("meta[http-equiv]"), (meta) => meta.getAttribute("content"))).toEqual(["default-src 'none'; base-uri 'none'; form-action 'none'"]);
     expect(pageView(source).html).not.toMatch(/example\.invalid|javascript/);
   });
 
@@ -54,6 +54,13 @@ describe("the page of a template", () => {
     ['<body background="a.png">', true],
   ])("knows if the view of %s leaves something out: %s", (source, answer) => {
     expect(pageView(source).leavesOut).toBe(answer);
+  });
+});
+
+describe("the policy of a page", () => {
+  it("allows no load, no base, and no form", () => {
+    const head = pageView("<p>a</p>").html.split("<body>")[0];
+    expect(head).toContain(`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'">`);
   });
 });
 
