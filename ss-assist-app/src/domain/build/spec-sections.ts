@@ -36,10 +36,15 @@ import { convertMarks, withoutImages } from "../ingest/convert-marks";
 //    3 stays in section 3. This is the form of a PDF.
 // 8. When no rule gives a heading, each "#" heading is a heading, with or without a number. Word can number its
 //    headings itself, and the convert route can then give the headings with no number.
-// The title of a section is the number and the title of rule 3, or the text of the "#" heading of rule 8, with each
+// 9. With rule 5, a "#" heading that is no candidate also starts a section when text is directly under it, no lower heading follows that text,
+//    and it is not a lower heading of the section before it. An example is "## Part 8. Exclusions" after "### 7.3 Other cases". Without this
+//    rule, its text has the title of a section with another subject. A heading before the first numbered one stays in Start.
+// The title of a section is the number and the title of rule 3, or the text of the "#" heading of rule 8 or 9, with each
 // run of spaces, tabs, and no-break spaces made one space.
 //
 // Limits:
+// - A "#" heading with no number that has text and also a lower heading does not start a section. Its text stays in the section before it. The
+//   same is true for each heading with no number in the bold form and in the plain form.
 // - In the plain form, a numbered list item at the first column whose number continues the outline is a heading. An
 //   example is "2. Year built" directly under heading "1.". A PDF transcript cannot tell the two apart.
 // - A PDF heading that wraps to a second line gives only its first line as the title.
@@ -154,6 +159,29 @@ function markdownHeadings(lines: readonly Line[]): Start[] {
   });
 }
 
+const levelOf = (line: string): number => /^ {0,3}(#+)/.exec(line)?.[1]!.length ?? 0;
+
+// starts, with the "#" headings of rule 9.
+function withUnnumbered(lines: readonly Line[], starts: readonly Start[]): Start[] {
+  const headings = lines.flatMap((line, index) => (line.mark || !ATX_OPEN.test(line.text) || headingText(line.text) === "" ? [] : [{ index, at: line.at, level: levelOf(line.text), title: headingText(line.text) }]));
+  const numbered = new Map(starts.map((start) => [start.at, start]));
+  const all: Start[] = [];
+  let open: number | null = null;
+  headings.forEach(({ index, at, level, title }, place) => {
+    const next = headings[place + 1];
+    const known = numbered.get(at);
+    const isOwn = open !== null && level <= open && title.length <= MAX_HEADING_LENGTH && (next === undefined || next.level <= level) && hasContent(lines.slice(index + 1, next?.index));
+    if (known === undefined && !isOwn) {
+      // The section before this heading ends in sense, so a lower heading after it is not under that section.
+      if (open !== null && level <= open) open = Number.POSITIVE_INFINITY;
+      return;
+    }
+    all.push(known ?? { at, title });
+    open = level;
+  });
+  return all;
+}
+
 // True when a line that the convert route did not add has a letter or a digit outside an image mark, and is not a page mark.
 export function isContent(line: string): boolean {
   return !PAGE_MARKER.test(line.trim()) && /[\p{L}\p{N}]/u.test(withoutImages(line));
@@ -189,6 +217,7 @@ export function specSections(text: string): SpecSection[] {
   const candidates = lines.map(candidateOf).filter((one): one is Candidate => one !== null);
   let starts = numberedHeadings(candidates);
   if (starts.length === 0) starts = markdownHeadings(lines);
+  else if (candidates.some(({ form }) => form === "atx")) starts = withUnnumbered(lines, starts);
 
   // The part before the first heading: the section Start, or a part of the first section.
   const first = starts[0];
