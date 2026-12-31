@@ -1,18 +1,21 @@
 import { VERSION_TEXT } from "../domain/scheme-version";
 import { OpenSavedButton } from "./OpenSavedButton";
-import { useEffect, useId, useRef, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, type KeyboardEvent, type RefObject } from "react";
 import { CHAT_NOTE, ChatControls, type ChatControl } from "./chat/ChatControls";
-import { ChatSettings, DATA_CHOICE_NOTE } from "./chat/ChatSettings";
+import { isSendOff } from "../jobs/off";
+import { ChatSettings } from "./chat/ChatSettings";
 import { useFeedbackPanel } from "./chat/FeedbackPanel";
 import { useReportPanel } from "./chat/ReportPanel";
 import { useSourcesPanel } from "./chat/SourcesPanel";
 import { useGrow } from "./useGrow";
-import { MicrophoneButton, MicrophoneLine } from "./voice/Microphone";
+import { MicrophoneButton, MicrophoneLine, MicrophoneOff } from "./voice/Microphone";
 import type { Dictation } from "./voice/useDictation";
 
 export const COMPOSER_NOTE = "Replies point to a proposal. Only its Confirm button writes.";
 
 type ComposerProps = {
+  // The page gives it when another part moves the focus to the message box.
+  box?: RefObject<HTMLTextAreaElement>;
   draft: string;
   busy: boolean;
   onDraft: (text: string) => void;
@@ -29,8 +32,9 @@ type ComposerProps = {
 
 // The composer. The draft comes from useLoop, so it stays when Workspace mounts the composer again.
 // Enter sends. Shift+Enter adds a line. A typed reply is a message. It never confirms a proposal.
-export function Composer({ draft, busy, onDraft, onSend, note, chat, voice }: ComposerProps) {
-  const input = useRef<HTMLTextAreaElement>(null);
+export function Composer({ box, draft, busy, onDraft, onSend, note, chat, voice }: ComposerProps) {
+  const own = useRef<HTMLTextAreaElement>(null);
+  const input = box ?? own;
   useGrow(input, draft);
   const sendButton = useRef<HTMLButtonElement>(null);
   const noteId = useId();
@@ -40,7 +44,7 @@ export function Composer({ draft, busy, onDraft, onSend, note, chat, voice }: Co
   const footNote = chat ? CHAT_NOTE : COMPOSER_NOTE;
   // The note below the box. The microphone uses its place while it has something to say.
   const line = (text = footNote) => (voice ? <MicrophoneLine dictation={voice.dictation} asSpoken={voice.asSpoken} input={input} note={text} /> : <p className="composer__note">{text}</p>);
-  const canSend = !busy && note === undefined && !voice?.dictation.busy && draft.trim() !== "";
+  const canSend = !isSendOff({ composerBusy: busy, reason: note, voiceBusy: voice?.dictation.busy === true, text: draft });
 
   // A click on Send starts the turn and turns Send off. The focus goes back to the message box, and not to nowhere.
   const chatBusy = chat?.busy === true;
@@ -95,11 +99,11 @@ export function Composer({ draft, busy, onDraft, onSend, note, chat, voice }: Co
           </button>
         </div>
       </div>
-      {/* The status element stays in the page, so a screen reader announces each new note. The data choice is in view below,
-          so its note is for a screen reader only. */}
-      <p id={noteId} className={note === undefined || note === DATA_CHOICE_NOTE ? "visually-hidden" : "composer__note composer__note--strong"} role="status">
+      {/* The status element stays in the page, so a screen reader announces each new note. */}
+      <p id={noteId} className={note === undefined ? "visually-hidden" : "composer__note composer__note--strong"} role="status">
         {note ?? ""}
       </p>
+      {voice && <MicrophoneOff dictation={voice.dictation} off={voice.off} />}
       {note === VERSION_TEXT.openSaved && <OpenSavedButton />}
       {feedback.panel}
       {report.panel}

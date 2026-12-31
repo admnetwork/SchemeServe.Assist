@@ -1,6 +1,6 @@
 import { useId, useRef, useState, type ReactNode } from "react";
 import type { EnvironmentName } from "../client/environments";
-import { ChatReplyView } from "./chat/ChatReplyView";
+import { ChatReplyView, type OfferBelow } from "./chat/ChatReplyView";
 import { useFollow } from "./chat/useFollow";
 import { Greeting, Speaker } from "./EmptyPanels";
 import type { ModelProgress } from "../jobs/usage/model-progress";
@@ -15,6 +15,8 @@ type ConversationProps = {
   chat?: boolean;
   // The model call of a request in words on cases or rules. It is absent when no such request is in progress.
   working?: ModelProgress;
+  // The offer of the chat. It belongs to the last reply of the chat.
+  offer?: OfferBelow;
 };
 
 const WORKING_TEXT = "Assist is working on your request";
@@ -64,11 +66,12 @@ function Bubble({ message, folded }: { message: Message; folded?: ReactNode }) {
 // The messages of this session. A proposal shows in the proposal panel, so the conversation has no proposal links.
 // The "This session" strip of the proposal panel selects an earlier proposal.
 // The older history lines of a request fold above its latest line. The person opens them with the button.
-export function Conversation({ environment, messages, chat = false, working }: ConversationProps) {
+export function Conversation({ environment, messages, chat = false, working, offer }: ConversationProps) {
   const list = useRef<HTMLOListElement>(null);
   useFollow(list, messages.length, chat);
   const [open, setOpen] = useState<ReadonlySet<string>>(() => new Set());
   const baseId = useId();
+  const lastReply = messages.filter((message) => typeof message.chat === "object").at(-1);
   const toggle = (fold: string) =>
     setOpen((current) => {
       const next = new Set(current);
@@ -86,7 +89,7 @@ export function Conversation({ environment, messages, chat = false, working }: C
         if (typeof message.chat === "object") {
           return (
             <li key={`message:${message.id}`} className="message-bubble" aria-live="off">
-              <ChatReplyView reply={message.chat} at={message.at} />
+              <ChatReplyView reply={message.chat} at={message.at} offer={message === lastReply ? offer : undefined} />
             </li>
           );
         }

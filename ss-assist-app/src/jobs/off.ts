@@ -35,6 +35,11 @@ export type OffFacts = {
   bulkChecking: boolean;
 };
 
+// The data choice of the chat. Undefined until the person makes it.
+type DataFact = Readonly<{ data: "real" | "hide" | undefined }>;
+// What code knows of the answers of the submission or the form of the page.
+export type ChatFormState = "read" | "reading" | "cleaning" | "not-read";
+
 type Facts<K extends keyof OffFacts> = Readonly<Pick<OffFacts, K>>;
 type ImportFacts = Facts<"editBusy" | "confirming" | "importRunning" | "endorsementsWriting" | "viewRunning">;
 type BuildFacts = ImportFacts & Facts<"buildOpen" | "buildRunning" | "buildHasResults">;
@@ -62,6 +67,32 @@ export const OFF_TEXT = {
   notesUndecided: "Decide about the notes first.",
   noteSaves: "Assist saves a note now. Wait for the result.",
   endorsementTyped: "A form has text that you did not use. Use it, or press Cancel in the form.",
+  chatData: "Send is off. First choose how the chat uses personal data.",
+  // With "Hide personal data", nothing goes out while Assist does not know the personal data of a case that the page opened.
+  chatNotHidden: "Assist could not hide the personal data, so it sent nothing to the model. Start a new conversation.",
+  chatCaseReading: (caseId: number) => `Assist sent nothing to the model, because it still reads case ${caseId}. Wait until the case is open. Then send the message again.`,
+  // isOpen is true while that case is open. A new conversation then does not help.
+  chatCaseNotRead: (caseId: number, isOpen: boolean) =>
+    `Assist sent nothing to the model. It could not read all of case ${caseId}, so it cannot hide the personal data of that case. Open the case again, or choose "Use real data" and send a new message.${isOpen ? "" : " You can also start a new conversation."}`,
+  // The same for the submission of the ingest form (slice 13 Task 20).
+  // earlier: the submission is not open now. held: a request of this conversation held this submission, so its removal does not help.
+  // cleaning and earlier come only for a submission that a request held.
+  chatFormBlocks: (state: Exclude<ChatFormState, "read"> | "earlier", held: boolean) => {
+    const cause = { reading: "Assist still works on the submission", cleaning: "Assist has no answers of the submission yet", "not-read": "Assist has no answers of the submission", earlier: "Assist has no answers of an earlier submission" }[state];
+    const way = {
+      cleaning: 'Finish the clean copy and wait until the answers show, or choose "Use real data".',
+      reading: `Wait until the answers show${held ? "" : ", or remove the submission"}.`,
+      "not-read": held
+        ? 'Answer by hand or map a clean copy, if the panel offers it. You can also remove the submission and start a new conversation, or choose "Use real data".'
+        : 'Remove the submission, or choose "Use real data".',
+      earlier: 'Start a new conversation, or choose "Use real data".',
+    }[state];
+    return `Assist sent nothing to the model. ${cause}, so it does not know which personal data to hide. ${way} Then send the message again.`;
+  },
+  microphoneData: "The microphone is off. First choose how the chat uses personal data.",
+  noteRecords: "The microphone of the note is on. Stop it first.",
+  messageRecords: "The microphone of the message box is on. Stop it first.",
+  noteWorks: "Assist saves the note.",
 } as const;
 
 // "Import a bundle" and "Build from a source" are off while any run is in progress. With no scheme, the open status stays
@@ -253,4 +284,57 @@ export function quoteConfirmOffReason(facts: Readonly<{ issues: readonly Readonl
 // "Make" of the answer sets. New sets would replace the sets that SchemeServe checks now.
 export function makeSetsOffReason(facts: Facts<"bulkChecking">): string | undefined {
   return facts.bulkChecking ? OFF_TEXT.bulkRuns : undefined;
+}
+
+// The chat, before the person makes the data choice.
+export function chatOffReason({ data }: DataFact): string | undefined {
+  return data === undefined ? OFF_TEXT.chatData : undefined;
+}
+
+// Send of the message box. reason: why the composer sends nothing now. voiceBusy: a recording has no text yet.
+export function isSendOff({ composerBusy, reason, voiceBusy, text }: Facts<"composerBusy"> & Readonly<{ reason: string | undefined; voiceBusy: boolean; text: string }>): boolean {
+  return composerBusy || reason !== undefined || voiceBusy || text.trim() === "";
+}
+
+// Why no hidden text can go to the model now, with "Hide personal data". The first reason counts.
+export type ChatHideFacts = Readonly<{
+  // A read of the values that code hides did not fail.
+  knowsValues: boolean;
+  readingCase: number | undefined;
+  // A case of this conversation that Assist could not read in full.
+  unreadCase: Readonly<{ caseId: number; isOpen: boolean }> | undefined;
+  // A request held an earlier submission, and code does not know its answers.
+  isEarlierFormHeld: boolean;
+  // isHeld: a request of this conversation held this submission.
+  form: Readonly<{ state: ChatFormState; isHeld: boolean }> | undefined;
+}>;
+
+export function chatHideOffReason({ knowsValues, readingCase, unreadCase, isEarlierFormHeld, form }: ChatHideFacts): string | undefined {
+  if (!knowsValues) return OFF_TEXT.chatNotHidden;
+  if (readingCase !== undefined) return OFF_TEXT.chatCaseReading(readingCase);
+  if (form?.state === "reading") return OFF_TEXT.chatFormBlocks("reading", form.isHeld);
+  if (unreadCase) return OFF_TEXT.chatCaseNotRead(unreadCase.caseId, unreadCase.isOpen);
+  // The way out for an earlier submission is a new conversation, whatever is open now.
+  if (isEarlierFormHeld) return OFF_TEXT.chatFormBlocks("earlier", true);
+  return form && form.state !== "read" && (form.isHeld || form.state === "not-read") ? OFF_TEXT.chatFormBlocks(form.state, form.isHeld) : undefined;
+}
+
+// The microphone of the message box.
+export function microphoneOffReason({ data, noteRecords }: DataFact & Readonly<{ noteRecords: boolean }>): string | undefined {
+  if (data === undefined) return OFF_TEXT.microphoneData;
+  return noteRecords ? OFF_TEXT.noteRecords : undefined;
+}
+
+// The microphone of a note. noteWorks: the editor saves or loads.
+export function noteMicrophoneOffReason({ messageRecords, noteWorks }: Readonly<{ messageRecords: boolean; noteWorks: boolean }>): string | undefined {
+  if (messageRecords) return OFF_TEXT.messageRecords;
+  return noteWorks ? OFF_TEXT.noteWorks : undefined;
+}
+
+// The audio of the message box. It has the rules of the chat: no audio goes out before the data choice, and none with "Hide
+// personal data" while the chat cannot hide the text.
+export function audioOffReason({ data, chatOn, whyNotHidden }: DataFact & Readonly<{ chatOn: boolean; whyNotHidden: () => string | undefined }>): string | undefined {
+  if (!chatOn) return undefined;
+  if (data === undefined) return OFF_TEXT.microphoneData;
+  return data === "hide" ? whyNotHidden() : undefined;
 }

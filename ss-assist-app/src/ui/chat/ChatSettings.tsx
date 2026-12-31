@@ -9,10 +9,6 @@ import type { ChatSettingsState, DataChoice } from "./chat-settings";
 // Each statement on the data comes from docs/specs/doing/slice-13-chat-and-generation.md, "Hide personal data". Do not
 // promise more here. The statement on Cloudflare is false if the calls go through AI Gateway with its logs or its cache on.
 
-// The note of the composer until the person makes the data choice. The question itself is in view, so the note is for a
-// screen reader only.
-export const DATA_CHOICE_NOTE = "Send is off. First choose how the chat uses personal data.";
-
 const TEXT = {
   deep: "Deep is for hard questions. It can think for minutes and usually costs more. A change applies from the next message.",
   deepNote: "Deep can take minutes and usually costs more.",

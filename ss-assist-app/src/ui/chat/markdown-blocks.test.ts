@@ -98,7 +98,9 @@ describe("readBlocks", () => {
 });
 
 describe("growBlocks", () => {
-  it("gives the blocks of a full read after each part of the stream", () => {
+  const QUOTES = "Lead\n> A **quote** of it.\n> | a | b |\n> |---|---|\n> | 1 | 2 |\n\nAnd more:\n> | a |\n\nOne\ntwo\nthree\n\n> > Inner\n> - x\nEnd";
+
+  it.each([["all kinds", DOCUMENT], ["quotes", QUOTES]])("gives the blocks of a full read after each part of the stream: %s", (_name, DOCUMENT) => {
     for (const size of [1, 3, 7]) {
       let grown: Blocks | undefined;
       for (let end = size; end < DOCUMENT.length + size; end += size) {
@@ -164,16 +166,21 @@ describe("readInline", () => {
 
 describe("the blocks of a file", () => {
   it("gives a heading its level, in a file and in a reply", () => {
-    for (const isFile of [true, false]) expect(readBlocks("# a\n\n###### b", false, isFile)).toEqual([{ kind: "heading", level: 1, text: "a" }, { kind: "heading", level: 6, text: "b" }]);
+    expect(readBlocks("# a\n\n###### b", false)).toEqual([{ kind: "heading", level: 1, text: "a" }, { kind: "heading", level: 6, text: "b" }]);
   });
 
-  it("reads a quote in a file only", () => {
+  it("reads a quote", () => {
     const text = "Lead\n> **a**\n>\n> b\\\n> c\nlast";
-    expect(readBlocks(text, false, true)).toEqual([
+    expect(readBlocks(text, false)).toEqual([
       { kind: "paragraph", text: "Lead" },
       { kind: "quote", blocks: [{ kind: "paragraph", text: "**a**" }, { kind: "paragraph", text: "b\\\nc" }] },
       { kind: "paragraph", text: "last" },
     ]);
-    expect(kinds(text)).toEqual(["paragraph"]);
+  });
+
+  // More text can come in the last quote only.
+  it("does not take a line of a quote that ended for the start of a table", () => {
+    expect(readBlocks("> | a |\n\nlast", true)).toEqual(readBlocks("> | a |\n\nlast", false));
+    expect(readBlocks("> | a |", true)).toMatchObject([{ kind: "quote", blocks: [{ kind: "table" }] }]);
   });
 });

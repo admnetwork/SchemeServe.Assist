@@ -9,7 +9,7 @@ import { literalText, plainText } from "./markdown-blocks";
 
 afterEach(cleanup);
 
-const ALLOWED = new Set(["DIV", "P", "UL", "OL", "LI", "STRONG", "CODE", "PRE", "TABLE", "THEAD", "TBODY", "TR", "TH", "TD"]);
+const ALLOWED = new Set(["DIV", "P", "UL", "OL", "LI", "STRONG", "CODE", "PRE", "TABLE", "THEAD", "TBODY", "TR", "TH", "TD", "BLOCKQUOTE"]);
 
 function show(text: string, open = false): HTMLElement {
   return render(<Markdown text={text} open={open} />).container;
@@ -30,6 +30,19 @@ describe("Markdown", () => {
     expect(root.querySelector("pre code")?.textContent).toBe("let x");
   });
 
+  // Slice 19 Task 21.
+  it("shows a quote as a quote, with no mark", () => {
+    const root = show("Before\n\n> A rule can **still** hold it.");
+    expect(root.querySelector("blockquote p")?.textContent).toBe("A rule can still hold it.");
+    expect(root.textContent).not.toContain(">");
+  });
+
+  it("shows a hidden value that starts with the mark of a quote as text", () => {
+    const root = show(literalText("> Quillet Ltd"));
+    expect(root.querySelector("blockquote")).toBeNull();
+    expect(root.textContent).toBe("> Quillet Ltd");
+  });
+
   it("shows a heading as bold text", () => {
     const root = show("## The roof");
     expect(root.querySelector("p strong")?.textContent).toBe("The roof");
@@ -47,7 +60,7 @@ describe("Markdown", () => {
     ["a comment", "<!-- hidden -->"],
     ["an entity", "&lt;b&gt;"],
   ])("shows %s as plain text", (_label, text) => {
-    for (const source of [text, `**${text}**`, `- ${text}`, `# ${text}`, `| a |\n|---|\n| ${text} |`]) {
+    for (const source of [text, `**${text}**`, `- ${text}`, `# ${text}`, `> ${text}`, `| a |\n|---|\n| ${text} |`]) {
       const root = show(source);
       expect(root.textContent).toContain(text.split("\n")[0]);
       expect(names(root).filter((name) => !ALLOWED.has(name))).toEqual([]);

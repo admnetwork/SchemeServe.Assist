@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  audioOffReason,
   bulkCheckOffReason,
+  chatHideOffReason,
+  chatOffReason,
   editConfirmOffReason,
   getQuoteOffReason,
   isBuildHeld,
@@ -13,11 +16,14 @@ import {
   isResumeOff,
   isRulesOff,
   isScoreTestOff,
+  isSendOff,
   isShowCaseOff,
   isStartOff,
   isSubmissionOff,
   isSubmissionRemoveOff,
   isUsageOff,
+  microphoneOffReason,
+  noteMicrophoneOffReason,
   specificationOff,
   statusConfirmOffReason,
   statusOffReason,
@@ -281,4 +287,74 @@ it("turns the mapping off for the reason of its offer, or while a Confirm runs",
 it("turns off a new Make of answer sets while SchemeServe checks the sets, and says why", () => {
   expect(makeSetsOffReason({ bulkChecking: false })).toBeUndefined();
   expect(makeSetsOffReason({ bulkChecking: true })).toBe("Assist checks answer sets with SchemeServe now. Wait until the check ends, or stop it.");
+});
+
+describe("the chat", () => {
+  const SEND = "Send is off. First choose how the chat uses personal data.";
+  const NOT_HIDDEN = "Assist could not hide the personal data, so it sent nothing to the model. Start a new conversation.";
+
+  it("is off until the person makes the data choice", () => {
+    expect(chatOffReason({ data: undefined })).toBe(SEND);
+    expect(chatOffReason({ data: "real" })).toBeUndefined();
+    expect(chatOffReason({ data: "hide" })).toBeUndefined();
+  });
+
+  it("sends nothing while a request runs, with a reason to wait, while a recording has no text, and with no words", () => {
+    const READY = { composerBusy: false, reason: undefined, voiceBusy: false, text: "Which trades?" };
+    expect(isSendOff(READY)).toBe(false);
+    expect([{ composerBusy: true }, { reason: SEND }, { voiceBusy: true }, { text: " \n" }].map((fact) => isSendOff({ ...READY, ...fact }))).toEqual([true, true, true, true]);
+  });
+
+  // With "Hide personal data". Each reason, in the order in which the first one counts.
+  const READY = { knowsValues: true, readingCase: undefined, unreadCase: undefined, isEarlierFormHeld: false, form: undefined };
+  const REASONS: [string, Partial<Parameters<typeof chatHideOffReason>[0]>, string][] = [
+    ["a read of the known values failed", { knowsValues: false }, NOT_HIDDEN],
+    ["a case opens", { readingCase: 7 }, "Assist sent nothing to the model, because it still reads case 7. Wait until the case is open. Then send the message again."],
+    ["Assist works on the submission", { form: { state: "reading", isHeld: false } }, "Assist sent nothing to the model. Assist still works on the submission, so it does not know which personal data to hide. Wait until the answers show, or remove the submission. Then send the message again."],
+    ["a case is not read in full", { unreadCase: { caseId: 7, isOpen: true } }, 'Assist sent nothing to the model. It could not read all of case 7, so it cannot hide the personal data of that case. Open the case again, or choose "Use real data" and send a new message.'],
+    ["an earlier submission has no answers", { isEarlierFormHeld: true }, 'Assist sent nothing to the model. Assist has no answers of an earlier submission, so it does not know which personal data to hide. Start a new conversation, or choose "Use real data". Then send the message again.'],
+    ["the submission has no answers", { form: { state: "not-read", isHeld: false } }, 'Assist sent nothing to the model. Assist has no answers of the submission, so it does not know which personal data to hide. Remove the submission, or choose "Use real data". Then send the message again.'],
+  ];
+
+  it.each(REASONS)("does not hide the text when %s", (_name, fact, reason) => {
+    expect(chatHideOffReason({ ...READY, ...fact })).toBe(reason);
+  });
+
+  it("gives the first reason of the list when it and each later one apply", () => {
+    const found = REASONS.map((_, index) => chatHideOffReason({ ...READY, ...Object.assign({}, ...REASONS.slice(index).reverse().map(([, fact]) => fact)) }));
+    expect(found).toEqual(REASONS.map(([, , reason]) => reason));
+  });
+
+  it("can hide the text with no case and no submission, with the answers of one, and during a clean copy that no request held", () => {
+    expect(chatHideOffReason(READY)).toBeUndefined();
+    expect(chatHideOffReason({ ...READY, form: { state: "read", isHeld: true } })).toBeUndefined();
+    expect(chatHideOffReason({ ...READY, form: { state: "cleaning", isHeld: false } })).toBeUndefined();
+    expect(chatHideOffReason({ ...READY, form: { state: "cleaning", isHeld: true } })).toContain("Finish the clean copy");
+  });
+});
+
+describe("the microphone", () => {
+  const FIRST = "The microphone is off. First choose how the chat uses personal data.";
+
+  it("of the message box is off until the data choice, and then while a note records", () => {
+    expect(microphoneOffReason({ data: "real", noteRecords: false })).toBeUndefined();
+    expect(microphoneOffReason({ data: undefined, noteRecords: true })).toBe(FIRST);
+    expect(microphoneOffReason({ data: "hide", noteRecords: true })).toBe("The microphone of the note is on. Stop it first.");
+  });
+
+  it("of a note is off while the message box records, and while the note saves", () => {
+    expect(noteMicrophoneOffReason({ messageRecords: false, noteWorks: false })).toBeUndefined();
+    expect(noteMicrophoneOffReason({ messageRecords: true, noteWorks: true })).toBe("The microphone of the message box is on. Stop it first.");
+    expect(noteMicrophoneOffReason({ messageRecords: false, noteWorks: true })).toBe("Assist saves the note.");
+  });
+
+  it("sends no audio before the data choice, and none with hidden data while the chat cannot hide the text", () => {
+    const why = () => "The chat cannot hide it.";
+    expect(audioOffReason({ data: undefined, chatOn: true, whyNotHidden: why })).toBe(FIRST);
+    expect(audioOffReason({ data: "hide", chatOn: true, whyNotHidden: why })).toBe("The chat cannot hide it.");
+    expect(audioOffReason({ data: "hide", chatOn: true, whyNotHidden: () => undefined })).toBeUndefined();
+    expect(audioOffReason({ data: "real", chatOn: true, whyNotHidden: why })).toBeUndefined();
+    // With no chat, the text goes to no chat.
+    expect(audioOffReason({ data: undefined, chatOn: false, whyNotHidden: why })).toBeUndefined();
+  });
 });

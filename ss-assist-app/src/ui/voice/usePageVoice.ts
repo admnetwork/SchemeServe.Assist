@@ -1,13 +1,9 @@
 import { useState } from "react";
 import { namesForSpeech } from "../../domain/voice/names";
+import { audioOffReason, microphoneOffReason, noteMicrophoneOffReason } from "../../jobs/off";
 import type { Page, OpenSchemeState } from "../../jobs/workspace/page";
 import type { ChatSettingsState } from "../chat/chat-settings";
-import { MICROPHONE_OFF, useDictation } from "./useDictation";
-
-const OTHER_MICROPHONE = {
-  note: "The microphone of the note is on. Stop it first.",
-  message: "The microphone of the message box is on. Stop it first.",
-} as const;
+import { useDictation } from "./useDictation";
 
 type Options = Pick<Page, "session" | "fetch" | "loop"> & {
   scheme: OpenSchemeState;
@@ -31,21 +27,17 @@ export function usePageVoice({ session, fetch, loop, scheme, chatOn, settings, w
     value: loop.draft,
     onValue: loop.setDraft,
     names: () => namesForSpeech(scheme.openedSet?.schemeId === scheme.subject?.schemeId ? scheme.openedSet?.set : undefined),
-    blocked: () => {
-      if (!chatOn) return undefined;
-      const data = settings.dataNow();
-      return data === undefined ? MICROPHONE_OFF : data === "hide" ? whyNot() : undefined;
-    },
+    blocked: () => audioOffReason({ data: settings.dataNow(), chatOn, whyNotHidden: whyNot }),
   });
   // Before the data choice, the line shows only where the microphone can start.
   const asSpoken = settings.data === "hide";
   const [noteRecords, setNoteRecords] = useState(false);
-  const voice = { dictation, off: settings.data === undefined ? MICROPHONE_OFF : noteRecords ? OTHER_MICROPHONE.note : undefined, asSpoken };
+  const voice = { dictation, off: microphoneOffReason({ data: settings.data, noteRecords }), asSpoken };
   // The text of a note goes to SchemeServe and not to the chat, so the data choice does not hold the microphone. The line below
   // the box says that the audio goes to the model as spoken.
   const noteVoice = {
     asSpoken: settings.data !== "real",
-    off: dictation.phase === "off" ? undefined : OTHER_MICROPHONE.message,
+    messageRecords: dictation.phase !== "off",
     names: () => namesForSpeech(scheme.openedSet?.set, notedQuestion),
     onRecording: setNoteRecords,
   };

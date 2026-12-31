@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { inBanner } from "../../../test/banner";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { rawRule } from "../../../test/chat-reads";
 import { storedChoice, turnChatOn } from "../../../test/chat-page";
@@ -139,7 +140,7 @@ describe("the button of the product specification", () => {
     expect(await screen.findByText(SPEC_TEXT.off.note)).toBeTruthy();
     expect(readButton().disabled).toBe(true);
     await act(async () => save.resolve());
-    await editor().findByText(SAVE_NOTE_TEXT.saved);
+    await editor().findByText(inBanner(SAVE_NOTE_TEXT.saved));
     expect(readButton().disabled).toBe(false);
     expect(screen.queryByText(SPEC_TEXT.off.note)).toBeNull();
   });
@@ -173,7 +174,7 @@ describe("the notes in the page", () => {
     fireEvent.click(within(screen.getByRole("region", { name: "Rule 5010 in words" })).getByRole("button", { name: "Add a note" }));
     fireEvent.change(editor().getByRole("textbox"), { target: { value: "The insurer asks to see bakeries." } });
     fireEvent.click(confirm());
-    await editor().findByText(SAVE_NOTE_TEXT.saved);
+    await editor().findByText(inBanner(SAVE_NOTE_TEXT.saved));
     expect(core.lookups[0].rows[0]).toEqual(expect.arrayContaining(["rule:5010", "The insurer asks to see bakeries.", "Test Person"]));
     expect(within(screen.getByRole("region", { name: "Rule 5010 in words" })).getByText("The insurer asks to see bakeries.")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Open the note on the rule 5010" })).toBeTruthy();
@@ -229,7 +230,7 @@ describe("the notes in the page", () => {
       return;
     }
     fireEvent.click(confirm());
-    await editor().findByText(SAVE_NOTE_TEXT.saved);
+    await editor().findByText(inBanner(SAVE_NOTE_TEXT.saved));
     await waitFor(() => expect(api.core.sent.filter((line) => line.startsWith("POST"))).toHaveLength(1));
     expect(api.calls.every(({ url }) => url.startsWith("/") || url.startsWith(DEV))).toBe(true);
   });
@@ -304,7 +305,7 @@ describe("the notes and the other work of the page", () => {
     await screen.findByRole("button", { name: "Open rule 5010" });
     expect(editor().getByText(NOTE_TEXT.saving)).toBeTruthy();
     await act(async () => go());
-    expect(await editor().findByText(SAVE_NOTE_TEXT.saved)).toBeTruthy();
+    expect(await editor().findByText(inBanner(SAVE_NOTE_TEXT.saved))).toBeTruthy();
   });
 
   // The own login has Sign out. It cannot write on live, but the person can have a text there.
@@ -364,7 +365,7 @@ describe("the notes and the other work of the page", () => {
       signOut();
       expect(screen.getByRole("alertdialog", { name: "You have a note that Assist saves now. Sign out?" })).toBeTruthy();
       await act(async () => save.resolve());
-      await editor().findByText(SAVE_NOTE_TEXT.saved);
+      await editor().findByText(inBanner(SAVE_NOTE_TEXT.saved));
       expect(screen.queryByRole("alertdialog")).toBeNull();
       signOut();
       expect(signedOut()).toBe(true);

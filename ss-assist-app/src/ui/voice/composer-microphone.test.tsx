@@ -7,7 +7,8 @@ import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { fakeMicrophone, type FakeMicrophone } from "../../../test/fake-recorder";
 import { question, setWithPages } from "../../../test/question-set-builder";
 import { App } from "../App";
-import { MICROPHONE_OFF, VOICE_TEXT } from "./useDictation";
+import { OFF_TEXT } from "../../jobs/off";
+import { VOICE_TEXT } from "./useDictation";
 
 // The microphone in the composer of the whole app (slice 13 Task 25). Everything is made up.
 
@@ -95,6 +96,7 @@ describe("the microphone of the composer", () => {
     expect(foot.closest("form")?.className).toBe("composer composer--recording");
     // The line then says that no text came.
     fireEvent.click(screen.getByRole("button", { name: "Throw away the recording" }));
+    fireEvent.click(screen.getByRole("button", { name: "Yes, throw it away" }));
     expect(foot.textContent).not.toBe(usual);
     expect(document.activeElement).toBe(box());
   });
@@ -103,13 +105,20 @@ describe("the microphone of the composer", () => {
     const mic = giveMicrophone();
     const { routes } = await start();
     expect(microphone()?.disabled).toBe(true);
-    expect(document.getElementById(microphone()?.getAttribute("aria-describedby") ?? "")?.textContent).toBe(MICROPHONE_OFF);
+    // Slice 19 Task 21: both reasons are in view, one time each.
+    const reason = document.getElementById(microphone()?.getAttribute("aria-describedby") ?? "");
+    expect(reason?.textContent).toBe(OFF_TEXT.microphoneData);
+    expect(reason?.className).toBe("composer__note composer__note--strong");
+    expect(screen.getAllByText(OFF_TEXT.microphoneData)).toHaveLength(1);
+    expect(screen.getByText(OFF_TEXT.chatData).className).toBe("composer__note composer__note--strong");
+    expect(document.getElementById(box().getAttribute("aria-describedby") ?? "")?.textContent).toBe(OFF_TEXT.chatData);
     fireEvent.click(microphone() as HTMLButtonElement);
     await wait(100);
     expect(mic.tracks).toHaveLength(0);
     expect(routes()).toEqual([]);
     fireEvent.click(screen.getByRole("button", { name: "Use real data" }));
     expect(microphone()?.disabled).toBe(false);
+    expect(screen.queryByText(OFF_TEXT.microphoneData)).toBeNull();
     expect(screen.queryByText(VOICE_TEXT.asSpoken)).toBeNull();
   });
 
@@ -117,7 +126,8 @@ describe("the microphone of the composer", () => {
     giveMicrophone();
     localStorage.setItem(DATA, storedChoice("hide"));
     await start();
-    expect(screen.getByText(VOICE_TEXT.asSpoken)).toBeTruthy();
+    // It is directly below the line of the recording, before the buttons.
+    expect(screen.getByText(VOICE_TEXT.asSpoken).previousElementSibling?.className).toBe("microphone");
   });
 
   it("puts a spoken yes in the box, and sends nothing. Send and Enter wait for the text", async () => {

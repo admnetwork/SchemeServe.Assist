@@ -64,7 +64,7 @@ const write = async () => {
 };
 const close = async () => {
   await press("Close the note");
-  await screen.findByRole("group", { name: "Leave this note?" });
+  await screen.findByRole("alertdialog");
 };
 const save = (end: RegExp) => async () => {
   await press(/^Confirm 1 change on/, editor());
@@ -86,14 +86,14 @@ const decide = async () => {
 };
 
 export const NOTES_BOARDS: Record<string, BoardState> = {
-  ...inLooks("NotesList", { answers, steps: [open, gone] }),
+  ...inLooks("NotesList", { answers, steps: [open, gone] }, { dark: true }),
   ...inLooks("NotesNotRead", { answers: noRead, steps: [openFailed] }),
   ...inLooks("NoteNew", { answers: none, steps: [open, openEditor] }),
   ...inLooks("NoteEdited", { answers, steps: [open, openEditor, write] }, { dark: true, narrow: true }),
-  ...inLooks("NoteLeave", { answers, steps: [open, openEditor, write, close] }),
-  ...inLooks("NoteSaved", { answers: fresh(), steps: [open, openEditor, write, save(/^SchemeServe saved the note/)] }),
-  ...inLooks("NoteRefused", { answers: refuses, steps: [open, openEditor, write, save(/^SchemeServe refused the save/)] }),
-  ...inLooks("NoteConflict", { answers: changing(), steps: [open, openEditor, write, save(/^The note changed after you opened it/)] }),
-  ...inLooks("NoteDiffers", { answers: differs, steps: [open, openEditor, write, save(/^SchemeServe does not have the same notes/)] }),
-  ...inLooks("NotesDecide", { answers: decides, steps: [decide] }),
+  ...inLooks("NoteLeave", { answers, steps: [open, openEditor, write, close] }, { dark: true }),
+  ...inLooks("NoteSaved", { answers: fresh(), steps: [open, openEditor, write, save(/^SchemeServe saved the note/)] }, { dark: true }),
+  ...inLooks("NoteRefused", { answers: refuses, steps: [open, openEditor, write, save(/^SchemeServe refused the save/)] }, { dark: true }),
+  ...inLooks("NoteConflict", { answers: changing(), steps: [open, openEditor, write, save(/^The note changed after you opened it/)] }, { dark: true }),
+  ...inLooks("NoteDiffers", { answers: differs, steps: [open, openEditor, write, save(/^SchemeServe does not have the same notes/)] }, { dark: true }),
+  ...inLooks("NotesDecide", { answers: decides, steps: [decide] }, { dark: true }),
 };

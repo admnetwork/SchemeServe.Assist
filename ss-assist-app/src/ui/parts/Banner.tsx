@@ -6,9 +6,10 @@ const DEFAULT_MESSAGE: Partial<Record<BannerKind, string>> = {
   "read-only": "Local dev does not write to live, so Assist cannot apply a change here.",
 };
 
-export function Banner({ kind, message }: { kind: BannerKind; message?: string }) {
+// isLive is false in a parent that is a live region already, so that a screen reader reads the text one time.
+export function Banner({ kind, message, isLive = true }: { kind: BannerKind; message?: string; isLive?: boolean }) {
   // A stop and an unknown outcome need the person's attention now. The other kinds are status.
-  const role = kind === "stop" || kind === "unknown-outcome" ? "alert" : "status";
+  const role = !isLive ? undefined : kind === "stop" || kind === "unknown-outcome" ? "alert" : "status";
   const text = message ?? DEFAULT_MESSAGE[kind] ?? "";
   // The first sentence is the title. A text of one sentence is the title only.
   const [, title = text, rest] = /^(.+?[.?!])\s+(.+)$/s.exec(text) ?? [];

@@ -25,6 +25,8 @@ export type ReplyState = {
   open: boolean;
   // The reason of an end that is not a complete reply, or of a pause. A fixed text.
   note?: string;
+  // The note says that the reply failed, or that it stopped before its end.
+  isProblem?: boolean;
 };
 
 export type ChatReply = {

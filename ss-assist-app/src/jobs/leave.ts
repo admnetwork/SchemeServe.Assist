@@ -157,6 +157,9 @@ const submissionItem = (work: SubmissionWork): Item => {
   return { name: submissionName(work), line: `${names} go. Assist keeps no copy.` };
 };
 
+const NOTE_ITEM: Item = { name: "a note that you did not save", line: "The text of the note goes." };
+const NOTES_FILE_ITEM: Item = { name: "a file of notes that you did not download", line: "The file can have the only copy of a lost note. It goes." };
+
 // Each kind of work, with the first exit that drops it, in the order of the words.
 function itemsOf(work: InProgress, exit: Exit): readonly { from: Exit; item: Item | false | undefined }[] {
   const { submission } = work;
@@ -193,11 +196,8 @@ function itemsOf(work: InProgress, exit: Exit): readonly { from: Exit; item: Ite
     { from: "version", item: work.answerSets !== undefined && work.answerSets > 0 && { name: plural(work.answerSets, "answer set", "answer sets"), line: "The answer sets, their documents, and their check results go.", many: work.answerSets > 1 } },
     { from: "version", item: work.proposal !== undefined && proposalItem(work.proposal, exit) },
     { from: "scheme", item: submission && !(submission.form && submission.answers === 0) && submissionItem(submission) },
-    {
-      from: "page",
-      item: work.note && (work.note === "saving" ? { name: "a note that Assist saves now", line: "You do not see the result of the save." } : { name: "a note that you did not save", line: "The text of the note goes." }),
-    },
-    { from: "page", item: work.notesFile && { name: "a file of notes that you did not download", line: "The file can have the only copy of a lost note. It goes." } },
+    { from: "page", item: work.note && (work.note === "saving" ? { name: "a note that Assist saves now", line: "You do not see the result of the save." } : NOTE_ITEM) },
+    { from: "page", item: work.notesFile && NOTES_FILE_ITEM },
     { from: "page", item: work.message && { name: "a message that you did not send", line: "The text of the message goes." } },
     { from: "page", item: work.report && { name: "words in a feedback or a problem report", line: "The words go." } },
   ];
@@ -346,3 +346,29 @@ export function removeSubmissionQuestion(work: SubmissionWork): LeaveQuestion | 
   const { name, line } = submissionItem(work);
   return { title: `You have ${name}. Remove it?`, lines: [line], stay: STAY, leave: `Yes, remove the ${work.form ? "form" : "submission"}` };
 }
+
+// "New conversation" of the chat. isReplying: a reply comes in now.
+export const newConversationQuestion = (isReplying: boolean): LeaveQuestion => ({
+  title: "You have a conversation with Assist. Start a new conversation?",
+  lines: [`${isReplying ? "The reply that runs now stops. " : ""}The messages of the chat go, and Assist keeps no copy. The proposals of this session stay.`],
+  stay: STAY,
+  leave: "Yes, start a new conversation",
+});
+
+// "Throw away" of the microphone. part is the number of a part that failed. Without it, the question is about the whole recording.
+export const dropRecordingQuestion = (part?: number): LeaveQuestion => ({
+  title: `You have speech ${part === undefined ? "" : `in part ${part} `}that has no text yet. Throw it away?`,
+  lines: ["The speech goes, and Assist keeps no copy. The text in the box stays."],
+  stay: STAY,
+  leave: "Yes, throw it away",
+});
+
+// "Close" of the note editor, and each control that opens another note. hasFile: the editor has a file that the person did not download.
+export function closeNoteQuestion({ hasText, hasFile }: Readonly<{ hasText: boolean; hasFile: boolean }>): LeaveQuestion {
+  const items = [...(hasText || !hasFile ? [NOTE_ITEM] : []), ...(hasFile ? [NOTES_FILE_ITEM] : [])];
+  const them = themOf(items);
+  return { title: `You have ${listOf(items.map(({ name }) => name))}. Leave ${them}?`, lines: items.map(({ line }) => line), stay: STAY, leave: `Yes, leave ${them}` };
+}
+
+// "Throw away the file" of a file of notes that the person did not download.
+export const closeNotesFileQuestion = (): LeaveQuestion => ({ title: `You have ${NOTES_FILE_ITEM.name}. Throw it away?`, lines: [NOTES_FILE_ITEM.line], stay: STAY, leave: "Yes, throw it away" });
