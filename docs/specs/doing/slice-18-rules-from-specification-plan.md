@@ -250,6 +250,20 @@ The interface for Task 8b, from `useRulesReview`:
 - `isDefault` of an item marks a default. Show the `untested` text of a remark at its item.
 - Waiting and failed units are not in `toMake`. `open` still blocks the hand over for them.
 
+Result of the view of Task 8c:
+
+- `RulesReviewGroups.tsx` draws the groups, and `rules-review-groups.ts` has the pure part. The words are in `rules-groups-text.ts`.
+- Each rule has its actions at one place: in the lists, or in the first group that the person opened with "One by one". In another group, it is a short line.
+- A group with one member shows as an item in the lists. The groups `remark`, `remark-referral`, and `default` always show as groups.
+- A group shows each rule, and it is never cut. After the choice, the lines close, except for a remark.
+- The number of the rules that a choice changes comes from `actsOn(group, choice)`.
+- An open group that had an answer says how many rules are new, or how many the person set back. A rule with the reason `changed` is a single question.
+- The open groups and the counts of the lists add up to `toMake`.
+- "Select rules for one question" shows for two or more rules that need a fact, when the build has a suggestion.
+- The status says "No decision is open so far" while a text is not read.
+
+Open point of Task 8c: `chooseGroup` in `useRulesReview.ts` reads `latest.current.review` in the updater of the state. In StrictMode, React calls the updater again after the review changed, and the choice is lost. `pnpm dev` uses StrictMode. Read the review before `setState`.
+
 **Dependencies:** Task 8a. **Size:** M.
 
 ### Task 8b: The view of the review
