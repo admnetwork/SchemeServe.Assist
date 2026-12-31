@@ -310,6 +310,32 @@ describe("A price in place of Refer", () => {
     type("Kennel buildings", "Other", "value", "2");
     expect(cellOf("Kennel buildings", "Other", "referral").textContent).toBe("RefersThe rule R7 still refers this case. Your price does not stop the referral.");
   });
+
+  it("has no switch in the list of the referrals, because only the rule of the specification refers it", () => {
+    render(<Page read={start} rules={accepted} />);
+    type("Kennel buildings", "Other", "value", "2");
+    const own = within(within(screen.getByRole("region", { name: RATING_TEXT.referrals })).getByRole("group", { name: "Kennel buildings" }));
+    expect(own.queryByRole("checkbox")).toBeNull();
+    expect(own.getByText("Other: The rule R7 still refers this case. Your price does not stop the referral.")).toBeTruthy();
+  });
+
+  it("has a switch for each part of a cell, when a rule of the specification refers only some of its answers", () => {
+    const read = structuredClone(start);
+    const { cells } = read.items.find(({ id }) => id === "kennel-buildings")!;
+    const cell = cells.find(({ label }) => label === "Other")!;
+    cells.splice(cells.findIndex(({ label }) => label === "Brick"), 1);
+    cell.when[0] = { kind: "answers", answers: ["Brick", "Other"] };
+    render(<Page read={read} rules={accepted} ruleOf={() => undefined} />);
+    const own = within(within(screen.getByRole("region", { name: RATING_TEXT.referrals })).getByRole("group", { name: "Kennel buildings" }));
+    const [box, ...more] = own.getAllByRole<HTMLInputElement>("checkbox");
+    expect(more).toEqual([]);
+    expect(box!.getAttribute("aria-label")).toMatch(/Brick/);
+    expect(own.getByText(/R7.*already refers this case/)).toBeTruthy();
+    expect(cellOf("Kennel buildings", "Other", "referral").textContent).toContain(RATING_TEXT.madeRule);
+    fireEvent.click(box!);
+    expect(box!.checked).toBe(false);
+    expect(cellOf("Kennel buildings", "Other", "referral").textContent).toContain(RATING_TEXT.noRule);
+  });
 });
 
 describe("A new read that gives a row other answers", () => {
