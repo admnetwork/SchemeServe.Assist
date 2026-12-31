@@ -1,16 +1,57 @@
 ---
 type: Reference
-title: "R24: A lookup column in a table with no rows fails validation"
-description: A Core request stub. A visible table has a lookup column, and the request has no rows for it. Then the check route and POST /quote fail with "Value not found in DataLookup <id>". Core checks the bare column name with an empty value. The lookup route gives a 404 for an empty value. The column default does not help, because Core skips _Row#0 when it finds the rows.
+title: "R24: Core does not check the first row of a table, so a quote with one row fails"
+description: A Core request. Core skips _Row#0 of a table when it finds the rows to check, since 892c59cc9 (2026-11-30). A table with one row and a required column then fails with "This question is required", although the row has the answers. A lookup column in a table with no rows fails too, with "Value not found in DataLookup <id>".
 tags: [api, reference, validation, quote]
 timestamp: 2026-12-21T00:00:00Z
 ---
 
-# R24: A lookup column in a table with no rows fails validation
+# R24: Core does not check the first row of a table, so a quote with one row fails
 
-Status: stub. Not raised yet.
+Status: ready to raise. Nic raises it. Raise it early, because the one-row fault can refuse real submissions that come through `POST /quote`.
 
-## Problem
+## Problem 1: a table with one row fails
+
+A request has one claim, in the row `_Row#0` of the table `ClaimTable`. All five columns have an answer.
+The route `validate-all` gives `Invalid`, and names each required column with no row:
+
+```
+ClaimTable_ClaimDate: This question is required for ClaimTable_ClaimDate
+```
+
+This occurred on dev on 2026-12-31, on scheme 91523.
+Core ignores the first row. It finds no other row, so it checks the name with no row, which has no answer.
+With two or more rows, Core checks the later rows only. Then the check passes, but nothing checked the first row.
+
+`POST /quote` calls the same check (`QA/BLL/CaseRecordCreationService.cs`, `ValidateAnswers`), so from the source it refuses the same request. No test call of `POST /quote` proved this yet.
+
+### The commit that started it
+
+Commit `892c59cc9` (SCH-9235, 2026-11-30) changed one line of `GetMultiRowIndexes`:
+
+| | The name that Core skips | Result for a row named `_Row#0` |
+|---|---|---|
+| Before | A name with `_Row0` in it | `_Row#0` does not match, so Core checks the row. |
+| After | A name with `_Row#0` in it | Core skips the row. |
+
+Commit `46427ee66` (2026-12-08) corrected this for a MultiPage only.
+`origin/master` had the fault on 2026-12-31. The first tag that contains `892c59cc9` is `2026-11-30.3`, created on 2026-12-30.
+The tags `2026-11-30.1` and `2026-11-30.2` do not contain it. No document here shows which version of the quote service each environment runs.
+
+### Who it can affect
+
+The approved Heron cases of labs, created from 2026-11-16 to 2026-11-28, show two routes in their logs:
+
+| Route in the log | Cases |
+|---|---|
+| `API`, not the quote service of Core | 486 |
+| `POST /quote` (`CaseRecordCreationService.ProcessQuoteRequest`) | 148, on schemes 15070 and 2313 |
+
+- Only the second route goes through the quote service, so this fault can affect only that route.
+- 15 of the cases of scheme 15070 from `POST /quote` hold exactly one claim row. People edited these cases later, so the record does not prove the exact rows that Heron sent.
+- The data ends before the release of the change, so it does not show a refusal.
+
+## Problem 2: a lookup column in a table with no rows fails
 
 Scheme 89660 on dev has a table `Cover_Away_from_Premises` with the lookup column `Location` (DataLookup 12758) and the column default `UK`.
 A new business request with no cells for the table fails.
@@ -74,7 +115,8 @@ Requested change 1 corrects both cases.
 ## Requested change
 
 1. `IsLookupMatch` passes an empty value before it calls the DataLookups API.
-2. `GetMultiRowIndexes` includes `_Row#0` for a table, as `POST /quote` now writes it. A table with no rows gets no column check.
+2. `GetMultiRowIndexes` includes `_Row#0` for a table, as `POST /quote` now writes it. This corrects problem 1. A table with no rows gets no column check.
+3. A test for a table with one row, with two rows, and with no rows, for a required column. `SchemeServe.Core` has no test of these cases.
 
 ## Open questions
 
@@ -83,4 +125,5 @@ Requested change 1 corrects both cases.
 ## What Assist does until then
 
 Nothing. Assist cannot send an answer that gets past the check without adding a table row that the person did not ask for.
+For problem 1, a second copy of the row would pass the check, but the case would then hold a false second claim.
 The check and the quote show the platform message as it is.
