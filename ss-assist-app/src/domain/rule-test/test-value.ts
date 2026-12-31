@@ -45,6 +45,33 @@ export function engineNumber(value: string): number | "too long" | undefined {
   return open !== undefined || before === "-" || after === "-" ? 0 - size : size;
 }
 
+// The text of a number with two decimals, as the engine makes it for the contents and the pattern of two numbers (EvaluateDecimal). A half
+// rounds away from 0. Undefined for a number that engineNumber does not know, and for one below 0 that becomes 0.00: versions of .NET
+// write it as 0.00 or as -0.00.
+export function twoDecimals(value: string): string | undefined {
+  const number = engineNumber(value);
+  if (typeof number !== "number") return undefined;
+  const size = Math.abs(number);
+  if (size >= 1e21) return undefined;
+  const [whole, part = ""] = (size < 1e-6 ? "0" : String(size)).split(".");
+  const cents = String(BigInt(whole + part.slice(0, 2).padEnd(2, "0")) + (part.charAt(2) >= "5" ? 1n : 0n)).padStart(3, "0");
+  const text = `${cents.slice(0, -2)}.${cents.slice(-2)}`;
+  if (text === "0.00" && /[-(]/.test(value.replace(/e-/i, ""))) return undefined;
+  return number < 0 ? `-${text}` : text;
+}
+
+const PLAIN = /[a-z0-9 ]/;
+
+// True when Assist knows the order of two different texts in .NET: the first characters that differ are a letter of the alphabet with no
+// accent, a digit, or a space. Another character can come at another place there, or have no effect.
+export function hasKnownOrder(left: string, right: string): boolean {
+  const [a, b] = [left.toLowerCase(), right.toLowerCase()];
+  if (a === b) return true;
+  let at = 0;
+  while (at < a.length && a[at] === b[at]) at += 1;
+  return [a, b].every((item) => at === item.length || PLAIN.test(item.charAt(at)));
+}
+
 // True when an answer is the same as the stored test value, and the engine finds no match because it changed a single quote.
 export function quoteStopsMatch({ operator, testValue }: Pick<RuleCondition, "operator" | "testValue">, answer: string): boolean {
   if (!operator.known || !COMPARE_OPERATORS.has(operator.name) || testValue === null) return false;

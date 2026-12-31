@@ -7,7 +7,7 @@ import type { CompareOperator } from "../formula/parse";
 import { readDateLimit } from "../rules/date-limit";
 import type { ConditionOperator, RuleOperator } from "../rules/types";
 import { dateOrder } from "./dates";
-import { engineNumber, preparedTestValue, withHyphens } from "./test-value";
+import { engineNumber, hasKnownOrder, preparedTestValue, twoDecimals, withHyphens } from "./test-value";
 
 export type Comparison = { kind: "true" } | { kind: "false" } | { kind: "not evaluated"; reason: string };
 
@@ -59,12 +59,26 @@ function textOf(value: FormulaValue, user: string): string | NotEvaluated {
 const isNotEvaluated = (value: unknown): value is NotEvaluated =>
   typeof value === "object" && value !== null && (value as { kind?: unknown }).kind === "not evaluated";
 
+const TOO_LONG_REASON = "One of the two numbers has more than 15 digits or is very large. The rule engine can round it, and Assist does not know the result.";
+
+// The engine compares the contents and the pattern of two numbers as texts with two decimals. Reading CONDITION_NUMBERS.
+// Null when one of the two is no number.
+function numberTexts(value: string, test: string): [string, string] | NotEvaluated | null {
+  const numbers = [engineNumber(value), engineNumber(test)];
+  if (numbers.includes(undefined)) return null;
+  if (numbers.includes("too long")) return notEvaluated(TOO_LONG_REASON);
+  const [a, b] = [twoDecimals(value), twoDecimals(test)];
+  return a === undefined || b === undefined ? notEvaluated("Assist does not know how the rule engine writes one of the two numbers with two decimals.") : [a, b];
+}
+
 function contains(name: "Contains" | "Not_Contains", left: FormulaValue, right: FormulaValue): Comparison {
   const value = textOf(left, name);
   if (isNotEvaluated(value)) return value;
   const test = textOf(right, name);
   if (isNotEvaluated(test)) return test;
-  const [whole, part] = [withHyphens(value), withHyphens(test)];
+  const numbers = numberTexts(value, test);
+  if (isNotEvaluated(numbers)) return numbers;
+  const [whole, part] = numbers ?? [withHyphens(value), withHyphens(test)];
   const exact = whole.includes(part);
   const ignored = whole.toLowerCase().includes(part.toLowerCase());
   if (exact !== ignored) return caseDiffers(exact, ignored);
@@ -235,6 +249,14 @@ function regularExpression(left: FormulaValue, right: FormulaValue): Comparison 
   if (isNotEvaluated(value)) return value;
   const pattern = textOf(right, "Regular_Expression");
   if (isNotEvaluated(pattern)) return pattern;
+  const numbers = numberTexts(value, pattern);
+  if (isNotEvaluated(numbers)) return numbers;
+  if (numbers !== null) {
+    // The settings of the server decide the decimal sign. A dot in the pattern matches each character, and a comma does not.
+    const [whole, part] = numbers;
+    const [withDot, withComma] = [new RegExp(part).test(whole), whole.includes(part)];
+    return withDot === withComma ? result(withDot) : notEvaluated("The settings of the server decide the decimal sign of the two numbers, and the sign changes the result. Assist does not know them.");
+  }
   const scan = scanPattern(pattern);
   if (scan.refusal) return notEvaluated(scan.refusal);
   if (scan.shorthand && /[^\x00-\x7f]/.test(value)) {
@@ -273,8 +295,6 @@ const FORMULA_REASON = "The test value is a formula. The rule engine works it ou
 
 const isSpaces = (value: string) => value !== "" && value.trim() === "";
 
-const TOO_LONG_REASON = "One of the two numbers has more than 15 digits or is very large. The rule engine can round it, and Assist does not know the result.";
-
 // A text that the engine reads as a number, as a number. Another text compares with each long dash as a hyphen. An empty text stays.
 function engineValue(value: FormulaValue): FormulaValue | "too long" {
   if (value.kind !== "text") return value;
@@ -289,7 +309,12 @@ function compareInOrder(op: CompareOperator, left: FormulaValue, right: FormulaV
   const isNumber = (value: typeof a) => value === "too long" || value.kind === "number";
   if (isNumber(a) && isNumber(b)) return a === "too long" || b === "too long" ? notEvaluated(TOO_LONG_REASON) : fromEvaluation(compareValues(op, a, b, emptySide));
   const texts = left.kind === "text" && right.kind === "text" ? compareTexts(op, left.value, right.value) : null;
-  return texts ?? fromEvaluation(compareValues(op, a === "too long" ? left : a, b === "too long" ? right : b, emptySide));
+  if (texts !== null) return texts;
+  const isOrder = op !== "=" && op !== "<>";
+  if (isOrder && typeof a === "object" && typeof b === "object" && a.kind === "text" && b.kind === "text" && a.value !== "" && b.value !== "" && !hasKnownOrder(a.value, b.value)) {
+    return notEvaluated(`The operator ${op} needs the order of two texts. The first characters that differ are not both a plain letter, a digit, or a space, so Assist does not know their order in the rule engine.`);
+  }
+  return fromEvaluation(compareValues(op, a === "too long" ? left : a, b === "too long" ? right : b, emptySide));
 }
 
 // What the six operators need beside compareValues, for two texts: a date by time, and no order for spaces.

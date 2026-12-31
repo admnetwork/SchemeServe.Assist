@@ -51,14 +51,14 @@ describe("readWords", () => {
   });
 
   it("says why a test value with a single quote does not match the same answer", () => {
-    const why = `SchemeServe changes ' to " in a test value before it compares, so this test value does not match the same answer.`;
+    const why = `SchemeServe changes ' to " in a test value before it compares, so this test value does not match the same answer. `;
     const item = (operator: RuleOperator) => condition("Get Answer", operator, "O'Brien", { QuestionName: "SynthSI" });
     const words = (operator: RuleOperator, outcome: "true" | "false", value: string) => wordsText(readWords(item(operator), outcome, { kind: "answer", value }, NAMES));
-    expect(words("Equal_To", "false", "O'Brien")).toBe(`The answer to “Buildings sum insured” is O'Brien, which is not O'Brien. ${why}`);
-    expect(words("Not_Equal_To", "true", "O'Brien")).toBe(`The answer to “Buildings sum insured” is O'Brien, which is not O'Brien. ${why}`);
+    expect(words("Equal_To", "false", "O'Brien")).toBe(`${why}The answer to “Buildings sum insured” is O'Brien.`);
+    expect(words("Not_Equal_To", "true", "O'Brien")).toBe(`${why}The answer to “Buildings sum insured” is O'Brien.`);
     expect(words("Equal_To", "false", "Smith")).not.toContain("changes");
     const rows = condition("Get Multipage Child (by name)", "Equal_To", "O'Brien", { QuestionName: "SynthStock", ColumnName: "Kind" });
-    expect(wordsText(readWords(rows, "false", { kind: "rows", rows: [{ row: 1, value: "O'Brien" }], total: 1 }, new Map()))).toContain(why);
+    expect(wordsText(readWords(rows, "false", { kind: "rows", rows: [{ row: 1, value: "O'Brien" }], total: 1 }, new Map())).startsWith(why)).toBe(true);
   });
 
   it("says that the rule engine reads an empty answer as less than the test value", () => {

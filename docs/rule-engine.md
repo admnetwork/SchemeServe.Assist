@@ -121,7 +121,7 @@ Core's quote API writes an answer for each column of each row (`QuoteApi/BLL/Cas
 
 ## What the pages say about the email of a document
 
-The rule test and the case page use the same code, `documentEmail` in `ss-assist-app/src/domain/rules/document-email.ts`. It follows the row on `SendEmail` above, for the four document actions. For a value such as `true`, the pages say that the document sends no email, and why. Such a document is not in the count of the emails.
+The rule test, the case page, and the words of a rule use the same code, `documentEmail` in `ss-assist-app/src/domain/rules/document-email.ts`. It follows the row on `SendEmail` above, for the four document actions. For a value such as `true`, the pages say that the document sends no email, and why. Such a document is not in the count of the emails.
 
 ## What the rule test does
 
@@ -150,11 +150,13 @@ For the six operators that compare, the rule test also does this, since 2026-12-
 - **A band.** The engine can read a band such as 6-10 as a date of the current year. The rule test tells two different bands apart, and does not order them.
 - **The text of a test value.** It changes the quotes, the dashes, and the codes as the engine does. When a single quote is the reason that the same answer does not match, the trace says so. The reading is `CONDITION_TEST_VALUE`.
 - **Number forms.** It reads the forms of a number that the engine reads. For two numbers, when one has more than 15 digits or is very large, it shows "not evaluated". The reading is `CONDITION_NUMBERS`.
+- **Two decimals.** For `Contains`, `Not_Contains`, and `Regular_Expression`, it compares two numbers as texts with two decimals. For `Regular_Expression`, it shows "not evaluated" when the decimal sign of the server can change the result.
+- **The order of texts.** .NET orders a character such as "£", an accent, or "[" by its own tables. When such a character decides the order, the rule test shows "not evaluated". Equality does not need the order.
 - **An offset.** The engine moves a date with an offset to the time zone of the server. The rule test shows "not evaluated" when that zone can change the result.
 
 ### Where the rule test differs from the engine
 
-- **Two decimals.** The rule test compares the texts of two numbers as they are. The engine uses two decimals for `Contains`, `Not_Contains`, and `Regular_Expression`.
+- **Contents of two dates.** The rule test compares the texts of two dates as they are for `Contains`, `Not_Contains`, and `Regular_Expression`. The engine uses the form year-month-day, with no time.
 - **Adjustments.** The engine can add up values across the case records of the term. The rule test reads one case record.
 - **Key column.** The engine takes the key column from the question set version of the case (`Endorsement.ParsedTemplate`). Assist takes it from the Published set. The two can differ after a publish.
 - **Errors.** With conditions on two tables, the engine can give an error in one order of the conditions. The rule test can show "did not fire" when each other order gives false.
