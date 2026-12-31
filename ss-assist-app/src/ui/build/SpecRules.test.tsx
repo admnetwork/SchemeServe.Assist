@@ -47,16 +47,16 @@ it.each<[string, Partial<Props>]>([
   expect(show(props).disabled).toBe(true);
 });
 
-it("keeps the review as work in progress after a download or an import, while a wording is not used", () => {
+it.each([["a wording is not used", { drafts: 1 }], ["a question is not added", { questions: 1 }]])("keeps the review as work in progress after a download or an import, while %s", (_name, typed) => {
   const onActivity = vi.fn();
   const review = { accepted: { rules: [], endorsements: [], warnings: [] } };
   const given = { download: vi.fn(), onImport: vi.fn() } as unknown as Parameters<typeof useRulesActivity>[2];
   const calls = { send: vi.fn(), onSessionEnded: vi.fn(), onActivity };
   const { result: hook } = renderHook(() => useRulesActivity(review, false, given, calls));
-  act(() => hook.current.calls.onActivity!({ running: false, decisions: 1, drafts: 1 }));
+  act(() => hook.current.calls.onActivity!({ running: false, decisions: 1, ...typed }));
   act(() => hook.current.actions.onImport({ manifest: { bundleId: "b-1" } } as never));
   act(() => hook.current.actions.download!("a.zip" as never, "" as never));
-  expect(onActivity.mock.lastCall![0]).toEqual({ running: false, decisions: 1, drafts: 1 });
+  expect(onActivity.mock.lastCall![0]).toEqual({ running: false, decisions: 1, ...typed });
   act(() => hook.current.calls.onActivity!({ running: false, decisions: 1 }));
   expect(onActivity.mock.lastCall![0]).toEqual({ running: false });
 });

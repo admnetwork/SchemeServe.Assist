@@ -3,6 +3,7 @@ import { cleanup, configure, fireEvent, screen, waitFor, within } from "@testing
 import { afterEach, expect, it } from "vitest";
 import { test } from "../../../test/rule-result";
 import { decline, listSpec, refer } from "../../../test/rules-review";
+import { RULES_TEXT } from "./rules-review-text";
 import { FULL, open, row, status, without } from "../../../test/rules-review-view";
 
 // The question that a person writes for the rules that need a fact (slice 18). Synthetic values only.
@@ -81,12 +82,42 @@ it("keeps the typed words when the form closes, and says why a question cannot b
   expect(bodies).toHaveLength(1);
 });
 
+it("counts the question that the person typed until it is in the build", async () => {
+  const { activity } = await start();
+  const now = () => activity.mock.lastCall![0];
+  openForm();
+  type(/^Place/, "table:Kennels");
+  expect(now()).not.toHaveProperty("questions");
+  type(/^Answers to choose/, "Home");
+  expect(now()).toMatchObject({ questions: 1 });
+  type(/^Answers to choose/, "");
+  expect(now()).not.toHaveProperty("questions");
+  type(/^Question/, "In which waters is the boat?");
+  expect(now()).toMatchObject({ questions: 1 });
+  openForm();
+  expect(now()).toMatchObject({ questions: 1 });
+  expect(group().getByText("You typed a question here and did not add it yet.")).toBeTruthy();
+  openForm();
+  expect(group().queryByText("You typed a question here and did not add it yet.")).toBeNull();
+  type(/^Answers to choose/, "Home\nOther");
+  fireEvent.click(group().getByRole("checkbox", { name: new RegExp(WATERS) }));
+  fireEvent.click(group().getByRole("button", { name: /^Add the question and read/ }));
+  await waitFor(() => expect(now()).not.toHaveProperty("questions"));
+});
+
 it("offers the same form at one rule", async () => {
   const quote = "Decline a boat with a red sail at sea";
-  await open(listSpec(quote), { [`- ${quote}`]: [decline(quote, "FenceYN", { untested: "The colour of the sail", untestedKinds: ["missing-fact"] })] });
+  const { activity } = await open(listSpec(quote), { [`- ${quote}`]: [decline(quote, "FenceYN", { untested: "The colour of the sail", untestedKinds: ["missing-fact"] })] });
   const item = () => row(/^Declines when the answer to “The FenceYN”/);
   fireEvent.click(item().getByRole("button", { name: /^Add a question/ }));
   fireEvent.change(item().getByLabelText(/^Question/), { target: { value: "What colour is the sail?" } });
+  expect(activity.mock.lastCall![0]).toMatchObject({ questions: 1 });
+  const search = screen.getByRole("searchbox", { name: RULES_TEXT.searchLabel });
+  fireEvent.change(search, { target: { value: "no such words" } });
+  expect(activity.mock.lastCall![0]).toMatchObject({ questions: 1 });
+  fireEvent.change(search, { target: { value: "" } });
+  if (item().queryByLabelText(/^Question/) === null) fireEvent.click(item().getByRole("button", { name: /^Add a question/ }));
+  expect(item().getByLabelText<HTMLInputElement>(/^Question/).value).toBe("What colour is the sail?");
   expect(item().queryByRole("checkbox")).toBeNull();
   expect(item().getByRole("button", { name: /^Add the question and read 1 text again/ })).toBeTruthy();
 });

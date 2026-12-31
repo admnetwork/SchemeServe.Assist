@@ -189,5 +189,6 @@ export const QUESTION_TEXT = {
   table: (text: string) => `Each row of “${text}”`,
   send: "Add the question",
   suggested: "Or write a new question:",
+  notAdded: "You typed a question here and did not add it yet.",
   problem: ({ why, same }: NotWritten, text: string) => (why === "asked" ? `The build already asks “${same ?? text}” at this place.` : (PROBLEMS[why] ?? "The build cannot have this question. Change the words or the place.")),
 } as const;

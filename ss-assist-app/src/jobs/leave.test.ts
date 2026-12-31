@@ -29,6 +29,9 @@ const WORK: [keyof InProgress, InProgress, Exit, string][] = [
   ["rules", { rules: { decisions: 0 } }, "view", "a review of the rules"],
   ["rules", { rules: { decisions: 2, drafts: 1 } }, "view", "a review of the rules with 2 decisions and 1 wording that you did not use"],
   ["rules", { rules: { decisions: 0, drafts: 2 } }, "view", "a review of the rules with 2 wordings that you did not use"],
+  ["rules", { rules: { decisions: 0, questions: 1 } }, "view", "a review of the rules with 1 question that you did not add"],
+  ["rules", { rules: { decisions: 2, drafts: 1, questions: 2 } }, "view", "a review of the rules with 2 decisions, 1 wording that you did not use and 2 questions that you did not add"],
+  ["rules", { rules: { decisions: 0, questions: 1, running: true } }, "view", "a review of the rules with 1 question that you did not add"],
   ["rules", { rules: { decisions: 0, running: true } }, "view", "rules that Assist reads now"],
   ["rules", { rules: { decisions: 2, running: true } }, "view", "a review of the rules with 2 decisions"],
   ["documents", { documents: 2 }, "view", "2 changes to the documents"],
@@ -108,6 +111,12 @@ describe("the words", () => {
   it("say how to keep the rules of the review, and that a new file drops it", () => {
     expect(leaveQuestion("view", { rules: { decisions: 1 } })!.lines[0]).toMatch(/To keep the rules that are ready to build, finish the import of the build, or download its bundle/);
     expect(dropQuestion("replace", { rules: { decisions: 1 } })!.title).toBe("You have a review of the rules with 1 decision. Replace it?");
+  });
+
+  it("say that a typed question goes, and how to keep it", () => {
+    const [line] = leaveQuestion("view", { rules: { decisions: 0, questions: 1 } })!.lines;
+    expect(line).toMatch(/To keep a question that you typed, add it first\. No bundle has a question that you did not add\.$/);
+    expect(line).not.toMatch(/wording/);
   });
 
   it("do not say that the build stops when only the reading of the rules stops", () => {

@@ -6,7 +6,7 @@ import { coveredText, allRowsText, isJoined, narrowerTexts, noDateTexts, placeOf
 import { answerOf, changedBy, isLostDecline, openedAgain, showsRules, type GroupsSeen } from "./rules-review-groups";
 import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
-import { NO_DRAFT, QuestionForm } from "./RulesQuestionForm";
+import { QuestionDraftNote, QuestionForm } from "./RulesQuestionForm";
 import { LevelOptions, QuestionPlaces, type SuggestedText } from "./RulesReviewItem";
 import { EntryItem, type ListProps } from "./RulesReviewList";
 import type { RulesReview } from "./useRulesReview";
@@ -34,7 +34,6 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
   const [isChanging, setChanging] = useState(false);
   const [level, setLevel] = useState("");
   const [isWriting, setWriting] = useState(false);
-  const [draft, setDraft] = useState(NO_DRAFT);
   const formId = useId();
   const { suggestions, notAdded, canAsk } = list.context;
   const words = GROUP_TEXT.kinds[kind];
@@ -129,9 +128,10 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
           {isOneByOne ? GROUP_TEXT.allTogether : GROUP_TEXT.oneByOne}
         </button>
       </div>
+      {lacking.length > 0 && !isWriting && <QuestionDraftNote draft={list.context.questionDrafts.get(id)} />}
       {lacking.length > 0 && isWriting && (
         <div id={formId}>
-          <QuestionForm rows={lacking} labels={list.labels} name={words.name} places={list.context.places} canAsk={canAsk} draft={draft} onDraft={setDraft} onWrite={list.context.write} />
+          <QuestionForm rows={lacking} labels={list.labels} name={words.name} places={list.context.places} canAsk={canAsk} draft={list.context.questionDrafts.get(id)} onDraft={(next) => list.context.setQuestionDraft(id, next)} onWrite={list.context.write} />
         </div>
       )}
       {canChoose && most === 0 && <p className="compare__note">{kind === "level" ? GROUP_TEXT.ownLevels : GROUP_TEXT.noChoice}</p>}
