@@ -28,10 +28,12 @@ export const NO_CHOICES: ReviewChoices = { items: new Map(), pairs: new Map() };
 //   person read the unit. For an item that Assist cannot build, it closes only the question "changed", and the item stays not built.
 // - set-back: the item has no choice, and each pair with it is open. A divided item stays divided. It does not settle "changed": the
 //   choices that do not agree stay until an accept, a leave-out, or a choice for a pair of the item.
-// - join: puts the parts of a divided item together.
+// - divide: makes an item of each deciding source. A covered rule becomes an item too. With sourceId, only that covered rule does.
+// - join: puts the parts of a divided item together. A covered rule that the person took out can go under the wider rule again.
 export type ReviewAction =
   | { do: "accept" | "leave-out"; ids: readonly string[] }
-  | { do: "set-back" | "divide" | "join"; id: string }
+  | { do: "set-back" | "join"; id: string }
+  | { do: "divide"; id: string; sourceId?: string }
   | { do: "level"; ids: readonly string[]; level: number }
   | { do: "insurer"; id: string; insurerId: number }
   | { do: "pair"; pairId: string; keep: string };
@@ -96,7 +98,8 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
       if (item === undefined) break;
       for (const { id, itemIds, chosen } of review.pairs) if (chosen !== null && itemIds.includes(item.id)) pairs.delete(id);
       const hasChanged = item.open.includes("changed");
-      edit(item.sources, (old) => without(old, "insurerId", ...(hasChanged ? [] : ["isAccepted" as const, "isLeftOut" as const, "level" as const])));
+      // The insurer of a covered rule is a choice about that rule only.
+      edit(item.sources.filter(({ isCovered }) => !isCovered), (old) => without(old, "insurerId", ...(hasChanged ? [] : ["isAccepted" as const, "isLeftOut" as const, "level" as const])));
       break;
     }
     case "pair": {
@@ -116,12 +119,16 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
     }
     case "divide": {
       const item = byId(action.id);
-      if (item?.can.divide) edit(deciding(item), (old) => ({ ...old, isAlone: true }));
+      if (!item?.can.divide) break;
+      const covered = item.sources.filter(({ isCovered }) => isCovered);
+      const own = deciding(item);
+      const apart = action.sourceId === undefined ? [...(own.length > 1 ? own : []), ...covered] : covered.filter(({ id }) => id === action.sourceId);
+      edit(apart, (old) => ({ ...old, isAlone: true }));
       break;
     }
     case "join": {
       const item = byId(action.id);
-      if (item?.can.join) edit(all.filter(({ key }) => item.parts.includes(key)), (old) => without(old, "isAlone"));
+      if (item?.can.join) edit(all.filter(({ key }) => (item.parts.length > 0 ? item.parts : decidingKeys(item)).includes(key)), (old) => without(old, "isAlone"));
       break;
     }
   }

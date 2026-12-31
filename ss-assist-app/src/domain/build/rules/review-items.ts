@@ -28,6 +28,7 @@ export type NotBuiltReason = "warning" | "refused" | "no-record" | "fault" | "wa
 // - decides: false for a result that only repeats an endorsement record, and for a covered one.
 // - isCovered: true for a narrower rule that is inside the rule of the item (compare.ts). It comes back as its own item when the wider rule
 //   goes away.
+// - reason, authorityLevel: those of the result of this source. authorityLevel is null when the specification gives none.
 // - quote: the place of the words in the text of the unit, or null for the whole unit.
 // - openLines: the lines of the unit that no rule uses. pages: the pages of its section that the model read from a picture.
 export type ReviewSource = {
@@ -41,6 +42,8 @@ export type ReviewSource = {
   reference: string | null;
   untested: string | null;
   untestedKinds: UntestedKind[];
+  reason: string | null;
+  authorityLevel: number | null;
   openLines: string[];
   pages: number[];
 };
@@ -89,13 +92,15 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
     reference: null,
     untested: null,
     untestedKinds: [],
+    reason: null,
+    authorityLevel: null,
     openLines: byId.get(unit.id)?.openLines ?? [],
     pages: pages.get(unit.sectionId) ?? [],
     ...more,
   });
   const keyOfResult = ({ id, result }: ItemSource) => keyOf(id, result);
   const resultSource = (source: ItemSource, more: Partial<ReviewSource> = {}) =>
-    sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { quote: source.quote, reference: source.reference, untested: source.result.untested, untestedKinds: source.result.untestedKinds, ...more });
+    sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { quote: source.quote, reference: source.reference, untested: source.result.untested, untestedKinds: source.result.untestedKinds, reason: source.result.reason, authorityLevel: source.result.authorityLevel, ...more });
   const draft = (id: string, kind: ItemKind, reason: NotBuiltReason | null, sources: ReviewSource[], more: Partial<Draft> = {}): Draft => ({ id, kind, reason, isMissing: false, sources, parts: [], ...more });
 
   // The results, with the choices of the person that change what is the same.

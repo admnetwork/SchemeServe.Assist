@@ -45,7 +45,8 @@ export type RulesReview = Omit<Review, "items"> & {
   setInsurer: (id: string, insurerId: number) => void;
   // keep is the id of the item that stays, or "both".
   choosePair: (pairId: string, keep: string) => void;
-  divide: (id: string) => void;
+  // sourceId takes out one covered rule only.
+  divide: (id: string, sourceId?: string) => void;
   join: (id: string) => void;
   // Accepts the suggested question when it is not in the build yet, and then calls the units of the items again.
   addQuestion: (itemIds: string | readonly string[], suggestionId: string) => void;
@@ -121,7 +122,7 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
       setLevel: (ids: readonly string[], level: number) => act({ do: "level", ids, level }),
       setInsurer: (id: string, insurerId: number) => act({ do: "insurer", id, insurerId }),
       choosePair: (pairId: string, keep: string) => act({ do: "pair", pairId, keep }),
-      divide: (id: string) => act({ do: "divide", id }),
+      divide: (id: string, sourceId?: string) => act({ do: "divide", id, ...(sourceId === undefined ? {} : { sourceId }) }),
       join: (id: string) => act({ do: "join", id }),
     }),
     [act],

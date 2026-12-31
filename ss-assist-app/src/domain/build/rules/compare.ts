@@ -22,6 +22,9 @@ import { shownWhen, type ShownWhen } from "./shown-when";
 // insurer. The narrower rule then adds nothing, so it is no item. The wider item shows it in covers. It stays an item when:
 // - one of the two has an "untested" text, because the conditions are then not the whole rule
 // - it has an authority level that is not the one level of the wider item
+// - it tests a column, and the wider rule tests no column of the same table. SchemeServe works out a rule on a column for each row
+//   (docs/rule-engine.md), so the wider rule then acts on the case, and not on the property
+// - it is a referral with its own reason, and the wider item has no authority level. The underwriter then loses the exact reason
 // - it has another limit of a number than the wider rule, or a pair, because the person then has a question
 // - it is a warning, because the person who types the answers reads its text.
 //
@@ -72,8 +75,8 @@ export type CompareOptions = { set: QuestionSet; insurers?: ReadonlyMap<string, 
 type Range = { low: number; hasLow: boolean; high: number; hasHigh: boolean; not: number[]; isWhole: boolean };
 // The answers that make a condition true: a range, or a sorted list of options.
 type Answers = Range | string[];
-// name is the form name of the question. A case must match each part of a rule.
-type Part = { name: string; answers: Answers };
+// name is the form name of the question. rowsOf is the table when the test is about the answer in one row, or else null. A case must match each part of a rule.
+type Part = { name: string; rowsOf: string | null; answers: Answers };
 type Parts = ReadonlyMap<string, Part>;
 
 const isRange = (answers: Answers): answers is Range => !Array.isArray(answers);
@@ -168,7 +171,8 @@ function readerOf(set: QuestionSet) {
     const subjects = unique(tests.map(subjectOf));
     return new Map(subjects.map((subject) => {
       const own = tests.filter((test) => subjectOf(test) === subject);
-      return [subject, { name: nameOf(own[0]!), answers: answersOf(own) }];
+      const { question, column, measure } = own[0]!;
+      return [subject, { name: nameOf(own[0]!), rowsOf: column !== null && measure === "answer" ? question : null, answers: answersOf(own) }];
     }));
   }
 
@@ -283,8 +287,12 @@ export function sourcesOf(units: readonly ComparedUnit[]): ItemSource[] {
 // A unit of matchedUnits (match.ts). Only its checked results take part in the compare.
 export type ComparedUnit = Pick<MatchedUnit, "unit"> & { results: readonly Pick<MatchedResult, "result" | "quote">[] };
 
-// True when each case that matches the narrow rule also matches the wide one, and the two have the same limit for each number.
+const rowsIn = (parts: Parts) => [...parts.values()].flatMap(({ rowsOf }) => rowsOf ?? []);
+
+// True when each case that matches the narrow rule also matches the wide one, for the same rows, and the two have the same limit for each
+// number.
 const isInsideRule = (narrow: Parts, wide: Parts) =>
+  rowsIn(narrow).every((table) => rowsIn(wide).includes(table)) &&
   [...wide].every(([subject, { answers }]) => {
     const own = narrow.get(subject)?.answers;
     return own !== undefined && (isRange(answers) ? isSame(own, answers) : isInside(own, answers));
@@ -293,6 +301,8 @@ const isInsideRule = (narrow: Parts, wide: Parts) =>
 function isCovered({ item: narrow, rules }: Group, { item: wide, rules: wideRules }: Group): boolean {
   if (narrow.result.kind !== wide.result.kind || narrow.result.kind === "warning" || narrow.result.endorsement !== wide.result.endorsement || narrow.insurerId !== wide.insurerId) return false;
   if (narrow.untested.length > 0 || wide.untested.length > 0) return false;
+  const reasonsOf = ({ sources }: ComparedItem) => sources.map(({ result }) => plain(result.reason));
+  if (narrow.result.kind === "refer" && wide.levels.length === 0 && !reasonsOf(narrow).every((reason) => reasonsOf(wide).includes(reason))) return false;
   const hasSameLevel = narrow.levels.length === 0 || (narrow.levels.length === 1 && wide.levels.length === 1 && narrow.levels[0] === wide.levels[0]);
   return hasSameLevel && rules.length > 0 && rules.every((one) => wideRules.some((other) => isInsideRule(one, other)));
 }

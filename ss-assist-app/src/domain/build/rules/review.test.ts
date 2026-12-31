@@ -239,7 +239,7 @@ describe("a rule inside a wider rule", () => {
   });
 
   it("comes out when the person divides it, and goes back after a join", () => {
-    const more = { ...REPLIES, "- Refer C": [refer("Refer C", "VetYN", { anyOf: [[test("VetYN", "is", "Yes"), test("CatYN", "is", "Yes")]], authorityLevel: null })] };
+    const more = { ...REPLIES, "- Refer C": [refer("Refer C", "VetYN", { anyOf: [[test("VetYN", "is", "Yes"), test("LicenceYN", "is", "Yes")]], authorityLevel: null })] };
     const review = open(listSpec("Refer A", "Refer B in a case", "Refer C"), more);
     const names = () => review.now().items.map(({ sources }) => sources.map(({ unit }) => unit.text.slice(8, 9)).join(""));
     expect(names()).toEqual(["ABC"]);
@@ -268,10 +268,10 @@ describe("a rule inside a wider rule", () => {
   it("is not lost when an old leave-out of the wider rule no longer applies", () => {
     const review = open(TEXT, REPLIES);
     leaveOut(review, "Refer A");
-    const again = (next: GivenResult): void => review.again([review.unitId("- Refer A")], { ...REPLIES, "- Refer A": [next] });
-    again(refer("Refer A", "TruthYN"));
+    // The set has no such question for a time, so the result is a fault, and the person decides about it.
+    review.use(setWithout("VetYN"));
     accept(review, "Refer A");
-    again(REPLIES["- Refer A"][0]!);
+    review.use(reviewSet());
     expect(review.item("Refer A")).toMatchObject({ state: "decision", open: ["changed"], sources: [{}] });
     expect(review.item("Refer B")).toMatchObject({ kind: "rule", state: "decision", sources: [{ isCovered: false }] });
     accept(review, "Refer A");
@@ -751,7 +751,7 @@ describe("the counts", () => {
     refer(name, "FenceYN", { untested }),
   ]);
   // Rules inside each other.
-  const inside = (name: string): GivenResult[] => [["VetYN"], ["FenceYN"], ["VetYN", "FenceYN"], ["VetYN", "CatYN"], ["VetYN", "FenceYN", "CatYN"]].flatMap((questions) =>
+  const inside = (name: string): GivenResult[] => [["VetYN"], ["FenceYN"], ["VetYN", "FenceYN"], ["VetYN", "LicenceYN"], ["VetYN", "FenceYN", "LicenceYN"]].flatMap((questions) =>
     [refer, decline].map((make) => make(name, "VetYN", { anyOf: [questions.map((one) => test(one, "is", "Yes"))], authorityLevel: make === refer && questions.length === 1 ? 4 : null })),
   );
   // Rules that make groups.
