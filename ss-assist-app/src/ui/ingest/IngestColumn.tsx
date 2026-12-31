@@ -9,7 +9,7 @@ import { useLeave } from "../../jobs/useLeave";
 import { LeaveBox } from "../parts/LeaveBox";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { formatTime } from "../parts/SourceRow";
-import { LoopStrip, Part, type Stage } from "../Proposal";
+import { LoopStrip, Part } from "../Proposal";
 import { plural } from "../text";
 import { MAP_BUTTON } from "../../domain/chat/tools/ingest";
 import { addValueOf } from "./AddLookupValue";
@@ -29,7 +29,7 @@ import { caseTarget, offerView, type AdjustmentOffer } from "../../jobs/submissi
 import { requestNote } from "../../domain/quote/quote-request";
 import type { ReportUnsent } from "../useUnsent";
 import { issueName, issueText, REQUEST_ISSUE_TEXT } from "../../jobs/submission/request-issue-words";
-import { actStatus, applyStatus, canRetry, decisionOf, decisionTargets, openDecisions, type DecisionTarget } from "../../jobs/submission/submission-status";
+import { canRetry, decisionOf, decisionTargets, isOutdatedShown, mapOfferShown, submissionStages, type DecisionTarget } from "../../jobs/submission/submission-status";
 import { isMapOff, isSubmissionRemoveOff } from "../../jobs/off";
 import { lookupOf } from "../../jobs/submission/facts-review";
 
@@ -299,7 +299,6 @@ function SubmissionView({ submission }: { submission: Submission | null }) {
 
 export function IngestColumn({ ingest, schemeName, environment, quote, adjustment, renewal, caseId, onUnsent, score, clean }: IngestColumnProps) {
   const { state, rows, values, lookups, check, review } = ingest;
-  const open = openDecisions(ingest);
   const targets = decisionTargets(ingest);
   // The write knows whether the session can write (useQuoteWrite). A read-only session is the own login on live.
   const readOnly = quote !== undefined && !quote.writable;
@@ -317,8 +316,8 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
     action();
   };
   const leaving = useLeave();
-  // A quote that the person confirmed needs no new check.
-  const outdated = ingest.outdated && quote?.confirmed !== true;
+  const outdated = isOutdatedShown(ingest, quote);
+  const mapOffer = mapOfferShown(ingest, quote);
   const checkArea = (
     <>
       {/* The element is always there, so a screen reader hears the text when it comes. */}
@@ -350,29 +349,13 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
   const noSubmission = "submission" in state && state.submission === null;
   // The sample is made-up data, and each check on live saves a copy. So no session on live gets the sample.
   const sample = environment !== "live";
-  const sources = ingest.sources.length;
-  const stages: Stage[] = [
-    { name: "Load", status: `${plural(sources, "source", "sources")} read`, done: sources > 0, current: state.kind === "loading" },
-    {
-      name: "Act",
-      status: actStatus(state, open),
-      done: state.kind === "ready" && open === 0,
-      current: state.kind === "ready" || state.kind === "mapping" || state.kind === "cleaning",
-    },
-    {
-      name: "Apply",
-      status: applyStatus(quote),
-      done: quote?.progress?.kind === "finished" && quote.progress.run.result.steps[0]?.state === "done",
-      current: quote?.proposal !== null && quote?.proposal !== undefined && quote.progress?.kind !== "finished",
-    },
-  ];
   return (
     <article className="proposal manual-form">
       <PanelHeader>
         <h1 ref={title} className="proposal__title" tabIndex={-1}>
           {noSubmission ? INGEST_COLUMN_TEXT.formTitle : INGEST_COLUMN_TEXT.title}
         </h1>
-        <LoopStrip stages={stages} />
+        <LoopStrip stages={submissionStages(ingest, quote)} />
       </PanelHeader>
       {readOnly && <Banner kind="read-only" message={INGEST_COLUMN_TEXT.liveCheck} />}
       {score}
@@ -452,14 +435,14 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
                 {checkArea}
               </>
             )}
-            {ingest.mapOffer !== undefined && quote?.confirmed !== true && (
+            {mapOffer !== undefined && (
               <>
-                <button type="button" className="small-button" disabled={isMapOff({ offer: ingest.mapOffer, confirming: quote?.running === true })} aria-describedby={ingest.mapOffer.off && mapOffId} onClick={thenTitle(() => ingest.mapOpen())}>
+                <button type="button" className="small-button" disabled={isMapOff({ offer: mapOffer, confirming: quote?.running === true })} aria-describedby={mapOffer.off && mapOffId} onClick={thenTitle(() => ingest.mapOpen())}>
                   {!ingest.needsClean ? INGEST_COLUMN_TEXT.mapNow : ingest.hasSignedCopy ? CLEAN_TEXT.mapAgain : CLEAN_TEXT.makeCopy}
                 </button>
-                {ingest.mapOffer.off !== undefined && (
+                {mapOffer.off !== undefined && (
                   <p id={mapOffId} className="proposal-part__text">
-                    {ingest.mapOffer.off}
+                    {mapOffer.off}
                   </p>
                 )}
               </>

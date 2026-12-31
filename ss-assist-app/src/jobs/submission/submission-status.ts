@@ -51,3 +51,38 @@ export function applyStatus(quote: QuoteWrite | undefined): string {
   if (quote.outdated) return "blocked";
   return quote.proposal === null ? "waiting for a Valid check" : "waiting for Confirm";
 }
+
+// The three stages, each with its words, and whether it is done and is the one in progress.
+export function submissionStages(ingest: Pick<Ingest, "state" | "sources" | "review" | "rows">, quote: QuoteWrite | undefined) {
+  const { state } = ingest;
+  const open = openDecisions(ingest);
+  const sources = ingest.sources.length;
+  const progress = quote?.progress;
+  return [
+    { name: "Load", status: `${plural(sources, "source", "sources")} read`, done: sources > 0, current: state.kind === "loading" },
+    {
+      name: "Act",
+      status: actStatus(state, open),
+      done: state.kind === "ready" && open === 0,
+      current: state.kind === "ready" || state.kind === "mapping" || state.kind === "cleaning",
+    },
+    {
+      name: "Apply",
+      status: applyStatus(quote),
+      done: progress?.kind === "finished" && progress.run.result.steps[0]?.state === "done",
+      current: quote !== undefined && quote.proposal !== null && progress?.kind !== "finished",
+    },
+  ];
+}
+
+type Confirmed = Pick<QuoteWrite, "confirmed"> | undefined;
+
+// The notice of a Publish after the check. A quote that the person confirmed needs no new check.
+export function isOutdatedShown({ outdated }: Pick<Ingest, "outdated">, quote: Confirmed): boolean {
+  return outdated && quote?.confirmed !== true;
+}
+
+// The offer to map the submission with the model. A quote that the person confirmed has none, because a mapping starts again.
+export function mapOfferShown({ mapOffer }: Pick<Ingest, "mapOffer">, quote: Confirmed): Ingest["mapOffer"] {
+  return quote?.confirmed === true ? undefined : mapOffer;
+}
