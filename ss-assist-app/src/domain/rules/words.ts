@@ -17,7 +17,7 @@ import type { Rule, RuleAction, RuleCondition, RuleOperator, RuleParameter } fro
 // - "name": a form name with no question text. The UI shows it in mono.
 // - "value": a value from the rule, such as a test value or an endorsement identifier.
 // - "case": a value that the rule test read from the case. Only the trace of the rule test makes this kind
-//   (src/ui/rules/read-words.ts). The UI shows it in mono, in the record style.
+//   (src/jobs/rules/read-words.ts). The UI shows it in mono, in the record style.
 export type WordPart = { kind: "text" | "question" | "name" | "value" | "case"; text: string };
 export type Words = readonly WordPart[];
 

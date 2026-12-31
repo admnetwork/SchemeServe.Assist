@@ -27,7 +27,7 @@ import { columnsOf, keyColumnsOf, type RuleTestInputs } from "../../domain/rule-
 import { plainText } from "../plain-text";
 import type { Rule } from "../../domain/rules/types";
 import { failureReason, plural } from "../text";
-import { fieldNames, loopIssue, type Loop, type OpenSchemeRef } from "../useLoop";
+import { fieldNames, loopIssue, type LoopStage, type OpenSchemeRef } from "../loop";
 
 // The Load of the rules view: the rules of the open scheme, the name of each insurer of the scheme, the Published set,
 // and the endorsement library and the document templates for the rule checks.
@@ -434,7 +434,11 @@ type RulesOptions = {
   session: Session;
   fetch: FetchLike;
   onSessionEnded: () => void;
-  loop: Pick<Loop, "begin" | "stop" | "showRules">;
+  loop: {
+    begin: (title: string) => number;
+    stop: (stage: LoopStage, issue: Issue, sources: Source[], token?: number) => void;
+    showRules: (reply?: string, token?: number) => boolean;
+  };
 };
 
 export function useRules({ session, fetch, onSessionEnded, loop }: RulesOptions) {

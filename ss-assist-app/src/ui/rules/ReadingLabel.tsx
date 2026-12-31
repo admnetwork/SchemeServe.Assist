@@ -1,4 +1,4 @@
-import { READING_LABEL } from "./test-text";
+import { READING_LABEL } from "../../jobs/rules/test-text";
 
 // The label on every result of the rule test, artboard R06.
 export function ReadingLabel() {

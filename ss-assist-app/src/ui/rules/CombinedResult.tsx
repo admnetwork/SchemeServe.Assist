@@ -1,7 +1,7 @@
 import type { ActionKind, ResultLine } from "../../domain/rule-test/actions";
 import { useRuleMarks } from "./rule-marks";
 import { ReadingLabel } from "./ReadingLabel";
-import { ruleList } from "./test-text";
+import { ruleList } from "../../jobs/rules/test-text";
 
 // The combined result of the rule test, artboard R06: what the rules that fired would do, by group.
 // Each line names its rule. Each value comes from the rule record, never from model text.

@@ -6,7 +6,7 @@ import { boats, boatSet, garage, garageSet } from "../rating-fixed";
 import { kennelSet, kennelSpecOthers } from "../rating-kennel";
 import type { BoardState } from "./board";
 
-// The editor of the rating items (slice 12 Part B Task 20b). The board shows it alone. RatesInBuild in rules.ts shows it in a build. The scheme, the names, and the rates are made up.
+// The editor of the rating items (slice 12 Part B Task 20b). The board shows it alone. RatesInBuild in spec-rules.ts shows it in a build. The scheme, the names, and the rates are made up.
 
 // Two levels, so the editor asks for one.
 const RULES = { levels: [4, 7] };
