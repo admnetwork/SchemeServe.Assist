@@ -355,7 +355,8 @@ describe("the model in the UI", () => {
     // A long list gets no Clef call, and the row says why in fixed text.
     expect(row("D3 TradeCode").getByText("The list has more than 255 options, so Clef gives no proposal. Choose the option.")).toBeTruthy();
 
-    // Every page is covered.
+    // Every page is covered, so the pages fold to one line.
+    expect(coverage().getByText("4 pages covered").closest("details")!.open).toBe(false);
     expect(coverage().getByText("Proposer details: covered")).toBeTruthy();
     expect(coverage().getByText("Extra details: covered")).toBeTruthy();
     // The extract step reports the fact that it dropped.
@@ -400,6 +401,8 @@ describe("the model in the UI", () => {
     await settle(50);
     expect(proposalPanel().queryByRole("group", { name: "Summary" })).toBeNull();
     expect(proposalPanel().getByText("Mapping the facts: 1 of 2 units done.")).toBeTruthy();
+    // The person can read the submission while the model works.
+    expect(contextPanel().getByRole("region", { name: "Submission text" }).textContent).toContain("Larchmont Lettings Ltd");
     expect(actBodies(api, "choose-option")).toHaveLength(0);
     held.resolve(unitReply(["Extra"], EXTRA_DISPOSITIONS, 1000));
     await proposalPanel().findByRole("group", { name: "Summary" }, { timeout: 3000 });
@@ -619,7 +622,9 @@ describe("the model in the UI", () => {
     }
     expect(lines).not.toContain(TRADE_LINE);
     const sources = within(contextPanel().getByRole("list", { name: "Sources" }));
-    expect(sources.queryByText(/Larchmont/)).toBeNull();
+    // The card of the submission shows its text on the page. No Source holds it.
+    const text = sources.getByRole("region", { name: "Submission text" });
+    expect(sources.getAllByText(/Larchmont/).every((element) => text.contains(element))).toBe(true);
     expect(sources.getByText(FILE_NAME)).toBeTruthy();
   });
 

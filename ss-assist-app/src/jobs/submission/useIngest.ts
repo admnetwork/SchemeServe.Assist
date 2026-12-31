@@ -56,6 +56,7 @@ import {
   type Loaded,
   type ReviewSource,
   type StartMode,
+  type CasePurpose,
 } from "./submission-state";
 import { withTableRows } from "../../domain/quote/dry-run";
 import { withoutPersonAnswers, withPersonAnswers } from "../../domain/ingest/all-questions";
@@ -267,7 +268,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
 
   const isCurrent = useCallback((own: number) => mounted.current && own === token.current && session.current() === session.identity, [session]);
 
-  const { loaded, reviewSource, outdated, issuesOfRequest, draft, defaults, conventions, body, questions, answerLists, key, rows, decisions, labels, facts, reviewRows, review, marks, messageAt, openCount, back, madeUp, quote } = useSubmissionReview({ state, publishes, draftState, checked, named, lists, conventionRead, registry, setRegistry, notNeeded, declined, leftOut, selected, rightAnswers });
+  const { loaded, reviewSource, outdated, issuesOfRequest, draft, defaults, conventions, body, questions, answerLists, key, rows, decisions, labels, facts, reviewRows, review, marks, messageAt, openCount, waitingCount, back, madeUp, quote } = useSubmissionReview({ state, publishes, draftState, checked, named, lists, conventionRead, registry, setRegistry, notNeeded, declined, leftOut, selected, rightAnswers });
   // True when the last answer came from a text or number box that the person types in. Then the check waits longer.
   // A date uses the short wait.
   const typed = useRef(false);
@@ -312,7 +313,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
   // The check by itself: once after the load, then after each change once no decision is open. A change waits
   // CHECK_DELAY_MS, and a later change starts the wait again. A check is sent once for the same answers.
   const sentKey = sent?.key ?? null;
-  const due = loaded !== undefined && !held && !outdated && defaultsRead === null && sentKey !== key && (sent === null || openCount === 0);
+  const due = loaded !== undefined && !held && !outdated && defaultsRead === null && sentKey !== key && (sent === null || waitingCount === 0);
   useEffect(() => {
     if (!due || !loaded) return;
     if (sentKey === null) {
@@ -866,8 +867,8 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     const text = failure !== null && failure.key === key ? failure.text : null;
     // A check was sent for the current answers, and the platform did not answer it.
     if (checked !== null && sentKey === key) return { kind: "stale", at: checked.at, text };
-    return { kind: "not-checked", anyway: openCount > 0, open: openCount, text, before: checked?.at ?? null, held };
-  }, [checking, checked, key, failure, sent, sentKey, openCount, held]);
+    return { kind: "not-checked", anyway: waitingCount > 0, open: waitingCount, text, before: checked?.at ?? null, held };
+  }, [checking, checked, key, failure, sent, sentKey, waitingCount, held]);
 
   stepFailed.current = state.kind === "failed" || defaultsRead?.kind === "failed" || ("text" in check && check.text !== null);
 
@@ -938,8 +939,12 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     return [...sources, row];
   }, [sources, conventionRead, conventions, environment]);
 
+  // The kind of the proposal, also before the reads end. start sets it before each change of the state.
+  const purpose: CasePurpose | "new-business" = (loaded === undefined ? lastAdjust.current : loaded.adjust)?.purpose ?? "new-business";
+
   return {
     state,
+    purpose,
     submissionId,
     answerLists,
     rows,

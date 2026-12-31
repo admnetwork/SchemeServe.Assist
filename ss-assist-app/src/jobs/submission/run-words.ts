@@ -1,15 +1,18 @@
 import { formatDuration, plural } from "../text";
-import { repairedFacts, repairedText, UNIT_RETRY_KINDS, type MappingCall, type MappingProgress, type MappingResult, type UnitFailure, type UnitFailureKind } from "./mapping-run";
+import { repairedFacts, repairedText, UNIT_RETRY_KINDS, type MappingCall, type MappingProgress, type MappingResult, type UnitFailure, type UnitFailureKind, type UnitProgress, type UnitState } from "./mapping-run";
 
 // The words of a model job: its progress, its failures, and its counts. Each text is fixed, with names and counts only.
 
 export const RUN_TEXT = {
+  reading: "Reading the scheme defaults and the question set.",
   extracting: "Reading the facts of the submission with the model.",
   retrying: (count: number, atWork: string) => `Assist maps ${plural(count, "unit", "units")} again${atWork}.`,
   heading: "How the model mapped the submission",
   coverage: "Coverage",
   calls: "Model calls",
   extract: "Facts",
+  unitsBar: "Units mapped",
+  unitList: "Units",
   retry: "Try this unit again",
   droppedList: "Dropped facts",
   droppedCount: (count: number) => `${plural(count, "fact", "facts")} dropped`,
@@ -122,7 +125,32 @@ export function callsSummary(run: MappingResult): string {
   return `${plural(run.calls.length, "call", "calls")}, ${retried} retried, ${failedUnits(run.calls)} failed, ${minutesAndSeconds(totalTime(run.calls))} of model time in all`;
 }
 
-// N2 of slice 19: the rows of the units and the percentage go here. MappingProgress has the counts.
+// The words of each state of a unit.
+export const UNIT_STATE_TEXT: Readonly<Record<UnitState, string>> = { waiting: "Waiting", running: "Running", retrying: "Failed. Assist tries again.", done: "Done", failed: "Failed" };
+
+// The bar and the rows of the progress (N2 of slice 19): the percentage of the units, and one row for each unit. Null while the
+// model reads the facts, because that is one call with no parts. The run can go on after the last unit, because Clef chooses options
+// for decisions that no count is known for before. So the percentage is null from then on: it never goes back, and it never shows
+// 100% before the end.
+export function progressBar(progress: MappingProgress): { percent: number | null; units: UnitProgress[] } | null {
+  if (progress.step === "extract") return null;
+  const { done, total, units } = progress;
+  return { percent: progress.step === "clef" || done >= total ? null : Math.floor((100 * done) / total), units };
+}
+
+export function unitLine({ number, pages }: UnitProgress): string {
+  return `Unit ${number}: ${pages.join(", ")}`;
+}
+
+// The pages of the coverage: how many the model saw, and each other page with its state (P28 of slice 19).
+export function coverageGroups(coverage: MappingResult["coverage"]) {
+  return { covered: coverage.filter(({ state }) => state === "covered"), others: coverage.filter(({ state }) => state !== "covered") };
+}
+
+export function coveredText(count: number): string {
+  return `${plural(count, "page", "pages")} covered`;
+}
+
 // The progress of the model job, in fixed text with counts only.
 export function progressText(progress: MappingProgress, atWork: string): string {
   if (progress.step === "extract") return RUN_TEXT.extracting;

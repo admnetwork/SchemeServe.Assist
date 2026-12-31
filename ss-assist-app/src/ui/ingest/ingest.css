@@ -1,6 +1,6 @@
 /* Slice 5: the submission drop (artboard S01), the "Required" decision rows (S04, D7), and the check result. */
 
-/* The decision row. An open row has the accent bar at its left edge. */
+/* The decision row. The colour of its status says who acts next. */
 .decision-row {
   display: flex;
   flex-direction: column;
@@ -9,10 +9,6 @@
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--surface);
-}
-
-.decision-row--open {
-  border-left: 3px solid var(--accent);
 }
 
 .decision-row__head {
@@ -30,12 +26,12 @@
 }
 
 .decision-row__kind {
-  padding: 1px 7px;
+  padding: 1px 6px;
+  border: 1px solid var(--border);
   border-radius: 5px;
-  background: var(--info-surface);
-  color: var(--info-text);
+  background: var(--surface);
+  color: var(--text-strong);
   font-size: 11px;
-  font-weight: 600;
 }
 
 .decision-row__label {
@@ -49,14 +45,27 @@
 }
 
 .decision-row__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   margin-left: auto;
   font-size: 12px;
-  font-weight: 600;
-  color: var(--text-strong);
+  font-weight: 700;
+  color: var(--state-success);
 }
 
-.decision-row__status--done {
-  color: var(--success-text);
+.decision-row__status--needs-you {
+  color: var(--state-warning);
+}
+
+.decision-row__status--clef-chose,
+.decision-row__status--derived-chose,
+.decision-row__status--convention-chose {
+  color: var(--accent-ink);
+}
+
+.decision-row__status--refused {
+  color: var(--state-danger);
 }
 
 .decision-row__question,
@@ -95,8 +104,9 @@
 }
 
 .decision-option--chosen {
-  border: 2px solid var(--accent);
-  background: var(--selected);
+  border: 2px solid var(--selected);
+  background: var(--accent-soft);
+  color: var(--text-strong);
   font-weight: 600;
 }
 
@@ -150,8 +160,8 @@
 }
 
 .submission-drop__zone--over {
-  border-color: var(--accent);
-  background: var(--selected);
+  border-color: var(--selected);
+  background: var(--accent-soft);
 }
 
 .submission-drop__zone--refused {
@@ -202,9 +212,51 @@
   color: var(--text-strong);
 }
 
+.submission-drop__purpose {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  max-width: 340px;
+  padding: 6px 10px;
+  text-align: left;
+  white-space: normal;
+}
+
 .submission-drop__purpose[aria-pressed="true"] {
-  border: 2px solid var(--accent);
-  background: var(--selected);
+  border-color: var(--selected);
+  outline: 1px solid var(--selected);
+  background: var(--accent-soft);
+  color: var(--text-strong);
+  font-weight: 700;
+}
+
+.submission-drop__reason {
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.submission-drop__note {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px dashed var(--border);
+  border-radius: 5px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.submission-drop__more {
+  max-width: 680px;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.submission-drop__more > summary {
+  cursor: pointer;
+}
+
+.submission-drop__more[open] > summary {
+  margin-bottom: 4px;
 }
 
 /* The manual form and its check. */
@@ -257,6 +309,22 @@
   padding: 0;
   list-style: none;
   font-size: 13px;
+}
+
+.check-status__question {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 8px;
+}
+
+.check-status__question > .check-status__link {
+  margin-left: auto;
+}
+
+.check-status__question-text {
+  font-weight: 600;
+  color: var(--text-strong);
 }
 
 .check-status__label {
@@ -342,12 +410,12 @@
 
 /* Clef's option above the threshold, not yet the person's: a dashed outline. */
 .decision-option--clef {
-  border: 2px dashed var(--accent);
+  border: 2px dashed var(--selected);
 }
 
 .decision-row__select--clef,
 .decision-row__input--clef {
-  border: 2px dashed var(--accent);
+  border: 2px dashed var(--selected);
 }
 
 .decision-option__item {
@@ -356,24 +424,61 @@
   gap: 4px;
 }
 
+/* P24 of slice 19: the box of a typed answer, with the reason that the check would refuse it below. */
+.decision-row__box {
+  flex-wrap: wrap;
+  width: 100%;
+  max-width: 420px;
+}
+
+.decision-row__bad-form {
+  flex: 1 1 100%;
+  color: var(--state-danger);
+  font-size: 12px;
+}
+
 .clef-mark {
   padding: 0 5px;
-  border: 1px dashed var(--accent);
+  border: 1px dashed var(--selected);
   border-radius: 4px;
-  color: var(--muted);
+  color: var(--accent-ink);
   font-size: 11px;
   white-space: nowrap;
 }
 
+/* The quotes of a decision. Two quotes that conflict are side by side when the row is wide. */
+.decision-row__quotes {
+  display: grid;
+  gap: 6px;
+}
+
+.decision-row__quotes--pair {
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr));
+}
+
+/* The words of the submission are on paper, with a line at the left, so that they do not read as words of Assist. */
 .decision-row__quote,
 .fact-row__quote {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
+  gap: 2px 8px;
   margin: 0;
+  padding: 5px 9px;
+  border: 1px solid var(--quote-border);
+  border-left-width: 3px;
+  border-radius: 2px;
+  background: var(--quote-surface);
+  color: var(--quote-text);
   font-size: 13px;
-  color: var(--text);
+}
+
+.decision-row__quote > q,
+.fact-row__quote > q {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  font-family: var(--font-quote);
+  font-style: italic;
 }
 
 .decision-row__locator {
@@ -402,7 +507,7 @@
 /* The keyboard-selected row: a 2px outline. Its quote is marked in the submission. */
 .decision-row:focus-visible,
 .decision-row--selected {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--selected);
   outline-offset: 1px;
 }
 
@@ -434,6 +539,31 @@
   margin: 0;
   font-size: 12px;
   color: var(--muted);
+}
+
+/* The clear control of the bar, in place of a small grey one. */
+.review-decisions__accept {
+  margin-left: auto;
+  padding: 6px 12px;
+  border-color: var(--selected);
+  color: var(--accent-ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.facts-review {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.facts-review > .manual-form__heading {
+  margin-bottom: -6px;
+}
+
+/* A button of the panel is as wide as its words. */
+.manual-form .proposal-part__body > .small-button {
+  align-self: flex-start;
 }
 
 .review-section {
@@ -495,7 +625,7 @@
 }
 
 .fact-row--selected {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--selected);
 }
 
 .fact-row__head {
@@ -565,8 +695,8 @@
 .submission-source {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 6px;
-  margin-top: 8px;
 }
 
 .submission-source__note {
@@ -576,13 +706,15 @@
 }
 
 .submission-source__text {
+  box-sizing: border-box;
+  width: 100%;
   max-height: 60vh;
   overflow: auto;
   padding: 8px;
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  background: var(--surface);
-  color: var(--text);
+  border: 1px solid var(--quote-border);
+  border-radius: 2px;
+  background: var(--quote-surface);
+  color: var(--quote-text);
   font-family: var(--font-mono);
   font-size: 12px;
   white-space: pre-wrap;
@@ -658,7 +790,79 @@
 }
 
 .mapping-run__page--missing {
+  color: var(--state-danger);
   font-weight: 600;
+}
+
+/* P28 of slice 19: the covered pages fold to one line. */
+.mapping-run__covered {
+  color: var(--state-success);
+  cursor: pointer;
+}
+
+.mapping-run__covered + .mapping-run__list {
+  padding: 6px 0 0 16px;
+}
+
+/* N2 of slice 19, artboard S02: one row for each unit, in the colour of its state. */
+.mapping-run__units {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mapping-run__unit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--text-strong);
+  font-size: 12px;
+}
+
+.mapping-run__unit-pages {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mapping-run__unit-state {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.mapping-run__unit--running,
+.mapping-run__unit--retrying {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.mapping-run__unit--running .mapping-run__unit-state,
+.mapping-run__unit--retrying .mapping-run__unit-state {
+  color: var(--accent-ink);
+}
+
+.mapping-run__unit--done {
+  border-color: var(--success);
+  background: var(--success-surface);
+}
+
+.mapping-run__unit--done .mapping-run__unit-state {
+  color: var(--state-success);
+}
+
+.mapping-run__unit--failed {
+  border-color: var(--danger);
+  background: var(--danger-surface);
+}
+
+.mapping-run__unit--failed .mapping-run__unit-state {
+  color: var(--state-danger);
 }
 
 /* The new business proposal, artboard S06: who the quote is for, the step, and the result (slice 5 Task 14). */

@@ -112,6 +112,8 @@ export function useSourcePress(source: ViewableSource) {
 
 export type SourceRowProps = {
   source: Source;
+  // Content that is always open in the card, such as the text of the submission.
+  children?: ReactNode;
 };
 
 // The Show control of a source and its viewer, or nothing for a source with no viewer. The cards of the case use it
@@ -149,7 +151,7 @@ export function SourceShow({ source }: { source: ViewableSource }) {
 // time. Hide unmounts the viewer, so the data that it read goes. Slice 7 Task 19: document templates have Show in debug
 // only.
 // It is a memo, because a tick in the export draws the page again and the sources do not change.
-export const SourceRow = memo(function SourceRow({ source }: SourceRowProps) {
+export const SourceRow = memo(function SourceRow({ source, children }: SourceRowProps) {
   const [open, setOpen] = useState(false);
   const bodyId = useId();
   const reader = useSourceReader();
@@ -183,6 +185,7 @@ export const SourceRow = memo(function SourceRow({ source }: SourceRowProps) {
         </button>
       )}
       {viewer}
+      {children !== undefined && <div className="source-row__body source-row__body--open">{children}</div>}
       {debug && (
         <>
           <button

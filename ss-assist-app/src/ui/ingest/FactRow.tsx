@@ -1,6 +1,7 @@
 import { lineText, NO_AMOUNT_NOTE, type FactView } from "../../domain/ingest/review";
 import { plainText } from "../plain-text";
 import { QuotePlaces } from "./QuotePlaces";
+import { ShowInSubmission } from "./ShowInSubmission";
 import { VisionMarks } from "./VisionMarks";
 
 // One mapped fact of the facts review, artboard S03 and the Fact row of B02: the label, the quote with its locator,
@@ -9,7 +10,6 @@ import { VisionMarks } from "./VisionMarks";
 // The quote is the span that code found in the submission. Every text shows as plain text only.
 
 export const FACT_TEXT = {
-  show: "Show in the submission",
   change: "Change the answer",
   yourAnswer: (value: string) => `Your answer: ${value === "" ? "no answer" : value}`,
   changed: "Changed by you",
@@ -58,9 +58,7 @@ export function FactRow({ fact, selected, onSelect, onChange, answer }: FactRowP
       {fact.sameAnswer !== undefined && fact.sameAnswer.length > 0 && <p className="decision-row__note">{FACT_TEXT.sameAnswer(fact.sameAnswer)}</p>}
       {fact.noAmountQuestion === true && <p className="decision-row__note">{NO_AMOUNT_NOTE}</p>}
       <div className="review-decisions__bar">
-        <button type="button" className="check-status__link" onClick={onSelect}>
-          {FACT_TEXT.show}
-        </button>
+        <ShowInSubmission onSelect={onSelect} />
         {onChange !== undefined && (
           <button type="button" className="check-status__link" onClick={onChange}>
             {FACT_TEXT.change}

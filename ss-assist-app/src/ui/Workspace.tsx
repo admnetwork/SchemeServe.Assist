@@ -1,6 +1,7 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Divider } from "./Divider";
 import { PanelIcon } from "./icons";
+import { ShowContext } from "./ingest/ShowInSubmission";
 import { PanelBandContext } from "./parts/PanelHeader";
 
 // The one key for the panel sizes. The value holds two numbers and nothing else.
@@ -184,6 +185,8 @@ export function Workspace(props: WorkspaceProps) {
   const scroll = useRef<HTMLDivElement>(null);
   const railButton = useRef<HTMLButtonElement>(null);
   const railArea = useRef<HTMLDivElement>(null);
+  // The control in the panel that opened the rail. Escape gives the focus back to it.
+  const railOpener = useRef<HTMLElement | null>(null);
   const conversationId = useId();
   const contextId = useId();
 
@@ -206,12 +209,14 @@ export function Workspace(props: WorkspaceProps) {
   }, [railed]);
 
   // The open panel covers part of the view, so it must not keep focus away from it.
-  // Escape closes it and moves focus to the rail button, as in the find panel.
+  // Escape closes it and moves focus to the control that opened it, as in the find panel.
   function closeRailOnEscape(event: KeyboardEvent) {
     if (event.key !== "Escape" || !railOpen) return;
     event.preventDefault();
     setRailOpen(false);
-    railButton.current?.focus();
+    const opener = railOpener.current;
+    railOpener.current = null;
+    (opener?.isConnected ? opener : railButton.current)?.focus();
   }
 
   // Focus that moves out of both the rail and the panel closes the panel. Focus that goes nowhere, such as
@@ -240,6 +245,15 @@ export function Workspace(props: WorkspaceProps) {
     setSizes(next);
     writeSizes(storage, next);
   }
+
+  // "Show in the submission" of a fact opens the rail, because the text is in Context. The focus goes to the button of the
+  // rail, so Escape closes it. With Context on the page, there is nothing to open.
+  const showContext = useCallback((opener: HTMLElement) => {
+    if (!railed) return;
+    railOpener.current = opener;
+    setRailOpen(true);
+    railButton.current?.focus();
+  }, [railed]);
 
   const className = ["workspace", docked ? "workspace--docked" : "", stacked ? "workspace--stacked" : "", narrow ? "narrow" : ""]
     .filter(Boolean)
@@ -322,7 +336,10 @@ export function Workspace(props: WorkspaceProps) {
               open={railOpen}
               area={railArea}
               button={railButton}
-              onToggle={() => setRailOpen((open) => !open)}
+              onToggle={() => {
+                railOpener.current = null;
+                setRailOpen((open) => !open);
+              }}
               onKeyDown={closeRailOnEscape}
               onBlur={closeRailOnFocusOut}
             />
@@ -331,7 +348,9 @@ export function Workspace(props: WorkspaceProps) {
           <div ref={scroll} className="panel__scroll">
             {!railed && stacked && contextPanel}
             <div className="panel__body panel__body--proposal">
-              <PanelBandContext.Provider value={band}>{props.proposal}</PanelBandContext.Provider>
+              <PanelBandContext.Provider value={band}>
+                <ShowContext.Provider value={showContext}>{props.proposal}</ShowContext.Provider>
+              </PanelBandContext.Provider>
             </div>
           </div>
         </section>

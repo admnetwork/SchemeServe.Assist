@@ -165,7 +165,7 @@ export const TICK_READING_NOTE = "Code cannot prove which column the marked box 
 export const UNCLEAR_TICK_NOTE = "The value does not say clearly whether the box is ticked. Choose Ticked or Not ticked.";
 
 // The state of a value that code cannot prove (Task 9l). The decision row and an answer of an "answers" decision show it.
-export const UNPROVEN_NOTE = "Not proven by code. Not accepted yet.";
+export const UNPROVEN_NOTE = "Value from the model. Not accepted yet.";
 
 // The draft name of a cover date that waits for the person's accept (Task 9l). The space keeps it apart from any form
 // name. The answer never goes to the body: checkMapping reads it into the cover field of the request.
@@ -836,7 +836,7 @@ function messageOf(issue: Draft): string {
     case "unknown-destination":
       return "The published set has no such question or part.";
     case "not-for-quote-type":
-      return "Core's check does not ask this question for this quote type.";
+      return "SchemeServe does not ask this question for this quote type.";
     case "bad-value":
       return "The value does not have the shape that the question takes.";
     case "missing-conversion":
@@ -844,7 +844,7 @@ function messageOf(issue: Draft): string {
     case "unproven-conversion":
       if (issue.notRestored) return NOT_RESTORED_MESSAGE;
       if (issue.formFailed !== undefined) return FORM_OFFER_MESSAGE;
-      return "Code cannot prove the conversion of the model. Accept the value, or enter another.";
+      return "The submission does not give the value in this form. Accept the value of the model, or enter another.";
     case "split-value":
       return "The value differs from the part of the fact that its conversion names.";
     case "join-value":
@@ -866,7 +866,7 @@ function messageOf(issue: Draft): string {
     case "conflict":
       return issue.with === null ? "The fact differs from the person's answer. The person's answer wins." : "Two facts give the question different values.";
     case "not-in-play":
-      return "The question is not in play for these answers, so Core's check does not ask it.";
+      return "The question is not in play for these answers, so SchemeServe does not ask it.";
     case "in-play-unknown":
       return "Code cannot tell whether the question is in play. Code treats it as in play.";
     case "gate":

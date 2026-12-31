@@ -141,8 +141,13 @@ export type MappingOutcome = { ok: true; result: MappingResult } | { ok: false; 
 // retrying lists the numbers of the units that wait for a retry or whose retry runs. It is absent when no unit does.
 export type MappingProgress =
   | { step: "extract" }
-  | { step: "units"; done: number; total: number; retrying?: number[] }
-  | { step: "clef"; done: number; total: number };
+  | { step: "units"; done: number; total: number; retrying?: number[]; units: UnitProgress[] }
+  // units keeps the last state of each unit, so that a failed one stays in view.
+  | { step: "clef"; done: number; total: number; units: UnitProgress[] };
+
+// The state of one unit (N2 of slice 19). "retrying" is the wait before the second call, and that call. pages holds the titles of its pages.
+export type UnitState = "waiting" | "running" | "retrying" | "done" | "failed";
+export type UnitProgress = { number: number; pages: string[]; state: UnitState };
 
 export type MappingInput = {
   send: FetchLike;
@@ -414,6 +419,8 @@ export type UnitsInput = {
   current: () => boolean;
   job: UnitJob;
   units: readonly Unit[];
+  // The titles of the pages, by page id, for the progress. A page with no title shows its id.
+  titles?: ReadonlyMap<string, string>;
   onProgress: (progress: MappingProgress) => void;
   onSessionEnded?: () => void;
   // UNIT_RETRY when absent.
@@ -461,21 +468,26 @@ export async function callUnits<U, R>(input: {
 // (Task 9o). results and calls come in the order of units. A unit that the job did not call has no entry.
 export async function mapUnits(input: UnitsInput): Promise<{ results: UnitResult[]; calls: MappingCall[] }> {
   const { send, signal, current, job, units, retryWaits } = input;
-  const retrying = new Set<number>();
-  let done = 0;
+  const states: UnitState[] = units.map(() => "waiting");
   const report = () => {
-    if (!current()) return;
-    const waiting = [...retrying].sort((a, b) => a - b);
-    input.onProgress(waiting.length === 0 ? { step: "units", done, total: units.length } : { step: "units", done, total: units.length, retrying: waiting });
+    const rows = units.map(({ pageIds }, index): UnitProgress => ({ number: index + 1, pages: pageIds.map((id) => input.titles?.get(id) ?? id), state: states[index]! }));
+    const retrying = rows.filter(({ state }) => state === "retrying").map(({ number }) => number);
+    const done = states.filter((state) => state === "done" || state === "failed").length;
+    input.onProgress({ step: "units", done, total: units.length, ...(retrying.length === 0 ? {} : { retrying }), units: rows });
+  };
+  const move = (index: number, state: UnitState) => {
+    states[index] = state;
+    if (current()) report();
   };
   const failureIn = ({ call }: { call: MappingCall }) => (call.kind === "unit" ? call.failure : null);
-  input.onProgress({ step: "units", done: 0, total: units.length });
+  report();
   const outcomes = await callUnits<Unit, { result: UnitResult; call: MappingCall }>({
     units,
     signal,
     current,
     retryWaits,
     call: async (unit, index, first) => {
+      if (first === null) move(index, "running");
       const outcome = await mapUnit(send, signal, job, unit, index + 1);
       const firstFailure = first === null ? null : failureIn(first);
       return firstFailure !== null && outcome.call.kind === "unit" ? { result: outcome.result, call: { ...outcome.call, firstFailure } } : outcome;
@@ -484,15 +496,10 @@ export async function mapUnits(input: UnitsInput): Promise<{ results: UnitResult
       const failure = failureIn(outcome);
       return failure !== null && UNIT_RETRY_KINDS.has(failure.kind) ? "wait" : null;
     },
-    onAgain: (index) => {
-      retrying.add(index + 1);
-      report();
-    },
+    onAgain: (index) => move(index, "retrying"),
     onDone: (index, outcome) => {
-      retrying.delete(index + 1);
       if (failureIn(outcome)?.kind === "session-ended" && current()) input.onSessionEnded?.();
-      done += 1;
-      report();
+      move(index, failureIn(outcome) === null ? "done" : "failed");
     },
   });
   const made = outcomes.filter((outcome) => outcome !== undefined);
@@ -589,7 +596,12 @@ export async function runMapping(input: MappingInput): Promise<MappingOutcome | 
   if (!slice.ok) return { ok: false, text: MAPPING_TEXT.tooLarge };
 
   const job: UnitJob = { submission, facts: facts.map(({ id, label, value, quote }) => ({ id, label, value, quote })) };
-  const mapped = await mapUnits({ send, signal: input.signal, current, job, units: slice.units, onProgress, onSessionEnded: input.onSessionEnded, retryWaits: input.retryWaits });
+  let shown: UnitProgress[] = [];
+  const onUnits = (progress: MappingProgress) => {
+    if (progress.step === "units") shown = progress.units;
+    onProgress(progress);
+  };
+  const mapped = await mapUnits({ send, signal: input.signal, current, job, units: slice.units, titles, onProgress: onUnits, onSessionEnded: input.onSessionEnded, retryWaits: input.retryWaits });
   if (!current()) return null;
   calls.push(...mapped.calls);
   const unitResults = mapped.results;
@@ -606,13 +618,13 @@ export async function runMapping(input: MappingInput): Promise<MappingOutcome | 
     const body = clefBody(decision, byId);
     return body === null ? [] : [{ decision, body }];
   });
-  if (asks.length > 0) onProgress({ step: "clef", done: 0, total: asks.length });
+  if (asks.length > 0) onProgress({ step: "clef", done: 0, total: asks.length, units: shown });
   const clefRun = await runClef({
     send,
     signal: input.signal,
     current,
     asks,
-    onDone: (done) => onProgress({ step: "clef", done, total: asks.length }),
+    onDone: (done) => onProgress({ step: "clef", done, total: asks.length, units: shown }),
   });
   if (!current()) return null;
   calls.push(...clefRun.calls);

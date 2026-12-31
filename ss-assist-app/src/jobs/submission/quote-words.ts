@@ -151,6 +151,11 @@ export function dateNotes(step: Step, { effectiveDate, effectiveFromFact }: Pick
 }
 
 // What Confirm does, in words.
+// The count of the changes that Confirm makes. The person can leave out the attach step.
+export function changeCount({ proposal, attachIncluded }: Pick<QuoteWrite, "proposal" | "attachIncluded">): number {
+  return (proposal?.change.steps ?? []).filter((step) => step.operation !== "case.attach-file" || attachIncluded).length;
+}
+
 export function confirmTextOf(step: Step, caseId: number | undefined, environment: EnvironmentName, attach: boolean): string {
   if (step.operation === "quote.renew") return RENEWAL_VIEW_TEXT.confirmText(caseId, environment, attach);
   if (step.operation === "quote.adjust") return ADJUSTMENT_VIEW_TEXT.confirmText(caseId, environment, attach);

@@ -1,9 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import type { EnvironmentName } from "../../domain/environments";
-import type { Submission } from "../../domain/ingest/submission";
-import { markdownDocument } from "../../domain/office/file-document";
 import { Banner } from "../parts/Banner";
-import { FILE_VIEWER_TEXT, ViewButton } from "../parts/FileViewer";
 import { removeSubmissionQuestion } from "../../jobs/leave";
 import { useLeave } from "../../jobs/useLeave";
 import { LeaveBox } from "../parts/LeaveBox";
@@ -11,17 +8,18 @@ import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { formatTime } from "../parts/SourceRow";
 import { LoopStrip, Part } from "../Proposal";
 import { plural } from "../text";
+import { titleOfName } from "../../jobs/submission/question-list";
 import { MAP_BUTTON } from "../../domain/chat/tools/ingest";
 import { addValueOf } from "./AddLookupValue";
 import { AllQuestions } from "./AllQuestions";
 import { DecisionRow } from "./DecisionRow";
-import { FactsReview, reviewDecisionId } from "./FactsReview";
+import { CHECK_ID, FactsReview, focusFactGroup, focusId, refusedNav, reviewDecisionId } from "./FactsReview";
 import { SubmissionDrop } from "./SubmissionDrop";
 import type { Ingest } from "../../jobs/submission/useIngest";
 import type { CheckState } from "../../jobs/submission/submission-state";
 import { CLEAN_TEXT, unreadPagesText } from "../../jobs/submission/clean-rule";
-import { MappingRunDetails, MappingRunNotes } from "./MappingRunView";
-import { progressText } from "../../jobs/submission/run-words";
+import { MappingProgressView, MappingRunDetails, MappingRunNotes } from "./MappingRunView";
+import { RUN_TEXT } from "../../jobs/submission/run-words";
 import { UnreadPagesNote } from "./UnreadPagesNote";
 import { WorkingLine } from "../parts/WorkingLine";
 import { QuoteChange, QuoteResultPart } from "./QuoteProposal";
@@ -30,7 +28,7 @@ import { caseTarget, offerView, type AdjustmentOffer } from "../../jobs/submissi
 import { requestNote } from "../../domain/quote/quote-request";
 import type { ReportUnsent } from "../useUnsent";
 import { issueName, issueText, REQUEST_ISSUE_TEXT } from "../../jobs/submission/request-issue-words";
-import { canRetry, decisionOf, decisionTargets, isOutdatedShown, mapOfferShown, submissionStages, type DecisionTarget } from "../../jobs/submission/submission-status";
+import { canRetry, decisionOf, decisionTargets, isOutdatedShown, mapOfferShown, refusedRows, submissionStages, submissionTitle, type DecisionTarget } from "../../jobs/submission/submission-status";
 import { isMapOff, isSubmissionRemoveOff } from "../../jobs/off";
 import { lookupOf } from "../../jobs/submission/facts-review";
 
@@ -43,7 +41,7 @@ export const INGEST_COLUMN_TEXT = {
   // A form with no submission, from "Get quote" (slice 13 Task 47).
   formTitle: "New quote: answer the required questions",
   removeForm: "Remove the form",
-  reading: "Reading the scheme defaults and the question set.",
+  reading: RUN_TEXT.reading,
   byHand: "Answer the required questions by hand",
   decisions: "Decisions",
   // The chat names this button (slice 13 Task 17).
@@ -125,19 +123,11 @@ function RequestIssues({ ingest }: { ingest: Ingest }) {
 // The id of decision row n. The validation status links to it.
 export const decisionId = reviewDecisionId;
 
-function focusDecision(n: number) {
-  const element = document.getElementById(decisionId(n));
-  if (!element) return;
-  // jsdom has no scrollIntoView.
-  element.scrollIntoView?.({ block: "nearest" });
-  element.focus();
-}
-
 function checkedText(at: string, answerCount: number): string {
   return `Checked at ${formatTime(at)} with ${plural(answerCount, "answer", "answers")}.`;
 }
 
-function CheckStatus({ check, rows, onCheck }: { check: CheckState; rows: readonly DecisionTarget[]; onCheck: () => void }) {
+function CheckStatus({ check, rows, pages, onCheck }: { check: CheckState; rows: readonly DecisionTarget[]; pages: Ingest["questions"]; onCheck: () => void }) {
   let className = "check-status";
   let body: ReactNode;
   let action: string | null = null;
@@ -172,18 +162,19 @@ function CheckStatus({ check, rows, onCheck }: { check: CheckState; rows: readon
           <ul className="check-status__list" aria-label="Invalid questions">
             {questions.map((question) => {
               const n = decisionOf(rows, question.name);
+              const text = titleOfName(pages, question.name);
               return (
                 <li key={question.name}>
-                  <code className="mono">{question.name}</code>
-                  {n !== null && (
-                    <>
-                      {" "}
-                      <button type="button" className="check-status__link" onClick={() => focusDecision(n)}>
+                  <div className="check-status__question">
+                    {text !== null && text !== question.name && <span className="check-status__question-text">{text}</span>}
+                    <code className="mono">{question.name}</code>
+                    {n !== null && (
+                      <button type="button" className="check-status__link" onClick={() => focusId(decisionId(n))}>
                         Go to D{n}
                       </button>
-                    </>
-                  )}
-                  <span className="check-status__label"> {INGEST_COLUMN_TEXT.messageLabel}</span>
+                    )}
+                  </div>
+                  <span className="check-status__label">{INGEST_COLUMN_TEXT.messageLabel}</span>
                   {/* Core's message, as plain text only. */}
                   <p className="check-status__message">{question.message}</p>
                 </li>
@@ -238,7 +229,9 @@ function CheckStatus({ check, rows, onCheck }: { check: CheckState; rows: readon
   }
   return (
     <div className="check-status-box">
-      <h3 className="manual-form__heading">{INGEST_COLUMN_TEXT.checkTitle}</h3>
+      <h3 id={CHECK_ID} tabIndex={-1} className="manual-form__heading">
+        {INGEST_COLUMN_TEXT.checkTitle}
+      </h3>
       <div role="status" aria-label="Validation check" className={className}>
         {body}
       </div>
@@ -304,20 +297,10 @@ export type IngestColumnProps = {
   clean?: ReactNode;
 };
 
-// The Markdown file of the person, also while the model reads it (slice 19 Task 25). "Sanitise data" has its own View.
-function SubmissionView({ submission }: { submission: Submission | null }) {
-  if (submission?.kind !== "markdown") return null;
-  const { name, text } = submission;
-  return (
-    <div className="export-row">
-      <ViewButton label={`${FILE_VIEWER_TEXT.view} ${name}`} file={() => markdownDocument(name, text, "submission")} />
-    </div>
-  );
-}
-
 export function IngestColumn({ ingest, schemeName, environment, quote, adjustment, renewal, caseId, onUnsent, score, clean }: IngestColumnProps) {
   const { state, rows, values, lookups, check, review } = ingest;
   const targets = decisionTargets(ingest);
+  const refused = refusedRows(ingest);
   // The write knows whether the session can write (useQuoteWrite). A read-only session is the own login on live.
   const readOnly = quote !== undefined && !quote.writable;
   // A button that goes away on a press moves the focus to the title.
@@ -360,7 +343,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
           </button>
         </>
       ) : (
-        <CheckStatus check={check} rows={targets} onCheck={ingest.checkNow} />
+        <CheckStatus check={check} rows={targets} pages={ingest.questions} onCheck={ingest.checkNow} />
       )}
     </>
   );
@@ -371,9 +354,9 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
     <article className="proposal manual-form">
       <PanelHeader>
         <h1 ref={title} className="proposal__title" tabIndex={-1}>
-          {noSubmission ? INGEST_COLUMN_TEXT.formTitle : INGEST_COLUMN_TEXT.title}
+          {noSubmission ? INGEST_COLUMN_TEXT.formTitle : state.kind === "empty" ? INGEST_COLUMN_TEXT.title : submissionTitle(ingest, quote)}
         </h1>
-        <LoopStrip stages={submissionStages(ingest, quote)} />
+        <LoopStrip stages={submissionStages(ingest, quote).map(({ facts, ...stage }) => ({ ...stage, links: facts?.map(({ group, text }) => ({ text, onPress: () => focusFactGroup(group) })) }))} />
       </PanelHeader>
       {readOnly && <Banner kind="read-only" message={INGEST_COLUMN_TEXT.liveCheck} />}
       {score}
@@ -393,7 +376,6 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
         />
       ) : (
         <>
-          {state.kind !== "cleaning" && "submission" in state && <SubmissionView submission={state.submission} />}
           <Part n={2} title="Action" subtitle={review !== null ? "facts, decisions and the validation check" : "required questions and the validation check"}>
             {state.kind === "cleaning" && clean}
             {state.kind !== "cleaning" && "submission" in state && <UnreadPagesNote pages={state.submission?.unreadPages} reads={ingest.pageReads} progress={ingest.jobs.progress} onSkip={ingest.skipPages} />}
@@ -401,7 +383,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
               // One line for both states, so the time counts from the drop to the end of the mapping. The note of the pages has its
               // own line while the vision model reads, so this one is then hidden, and its time goes on.
               <div hidden={state.kind === "loading" && ingest.pageReads.some(({ status }) => status === "waiting" || status === "reading")}>
-                <WorkingLine text={(atWork) => (state.kind === "loading" ? INGEST_COLUMN_TEXT.reading : progressText(state.progress, atWork))} progress={ingest.jobs.progress} />
+                <MappingProgressView state={state.kind === "mapping" ? state.progress : null} progress={ingest.jobs.progress} />
               </div>
             )}
             {state.kind === "failed" && (
@@ -444,6 +426,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
                           values={values}
                           lookup={lookupOf(lookups, row)}
                           onAnswer={ingest.answer}
+                          refused={refusedNav(refused, index + 1)}
                           addValue={addValueOf(ingest.lookupWrite, row)}
                         />
                       </li>

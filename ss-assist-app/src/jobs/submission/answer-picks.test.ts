@@ -198,6 +198,9 @@ describe("Task 9aa: the answers of a fact with several answers", () => {
     const { checked, decisions, own } = run({ set: { roomsShownByYes: true } });
     const decision = answersOf(decisions);
     const view = decisionView(decision, { text: TEXT, facts: new Map(checked.facts.map((fact) => [fact.id, fact])), labels: optionLabels(own), invalid: new Map(), clefFailed: new Set() });
+    // A message for a question that has the label of the fact as its name is not a message of this decision.
+    const named = decisionView(decision, { text: TEXT, facts: new Map(), labels: optionLabels(own), invalid: new Map([[decision.name.toUpperCase(), "bad"]]), clefFailed: new Set() });
+    expect(named.message).toBeNull();
     expect(view.kind).toBe("answers");
     expect(view.status).toBe("needs-you");
     expect(view.quotes.map((quote) => quote.factId)).toEqual(["fr"]);

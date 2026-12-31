@@ -4,11 +4,13 @@ import { plural } from "../text";
 import { WorkingLine } from "../parts/WorkingLine";
 import { addValueOf } from "./AddLookupValue";
 import { AllQuestions, type QuestionJump } from "./AllQuestions";
-import { DecisionRow } from "./DecisionRow";
+import { DecisionRow, type RefusedNav } from "./DecisionRow";
 import { FactRow } from "./FactRow";
 import { showFactRow } from "./show-fact";
+import { ShowInSubmission } from "./ShowInSubmission";
 import { QuotePlaces } from "./QuotePlaces";
 import { VisionMarks } from "./VisionMarks";
+import { refusedLinks, refusedRows, type FactGroup } from "../../jobs/submission/submission-status";
 import type { Ingest } from "../../jobs/submission/useIngest";
 import { changedAnswer, questionOf, questionsByName } from "../../jobs/submission/question-list";
 import type { ReviewRow } from "../../jobs/submission/submission-state";
@@ -18,6 +20,8 @@ import { doneLineOf, groupCounts, isMarked, lookupOf, openSummary, pickActions, 
 // line with counts as links, the decisions D1 to Dn, the facts with an issue, the mapped facts folded by page, then
 // not relevant and replaced. IngestColumn adds the validation status after it.
 
+const ISSUE_NOTE = "Mark each fact as not needed. You can give its value to a question under All questions. Confirm stays blocked until each fact is resolved.";
+
 export const REVIEW_TEXT = {
   summary: "Summary",
   decisions: "Decisions",
@@ -26,9 +30,9 @@ export const REVIEW_TEXT = {
   readingList: (count: number) => `The model reads the full list for ${plural(count, "value", "values")}`,
   mapped: "Mapped facts",
   withIssue: "Facts with an issue",
-  issueNote: "Resolve this fact before Confirm. Mark it as not needed. You can give its value to a question under All questions.",
+  issueNote: ISSUE_NOTE,
   notMapped: "No question in this scheme takes these facts",
-  notMappedNote: "Mark each fact as not needed. You can give its value to a question under All questions. Confirm stays blocked until each fact is resolved.",
+  notMappedNote: ISSUE_NOTE,
   markAll: "Mark all as not needed",
   mark: "Mark as not needed",
   notNeededLine: "not needed",
@@ -65,7 +69,25 @@ export function reviewDecisionId(n: number): string {
   return `ingest-decision-${n}`;
 }
 
-function focusId(id: string) {
+// The element ids of the groups of open facts. The strip of the loop links to them (P27 of slice 19).
+const FACT_GROUP_ID: Readonly<Record<FactGroup, string>> = { issues: "ingest-facts-issues", notMapped: "ingest-facts-not-mapped", unplaced: "ingest-facts-unplaced" };
+
+export function focusFactGroup(group: FactGroup) {
+  focusId(FACT_GROUP_ID[group]);
+}
+
+// The element id of the validation check. A refused decision links back to it (P25 of slice 19).
+export const CHECK_ID = "ingest-check";
+
+// The links of a refused row. Undefined for a row that the check did not refuse.
+export function refusedNav(refused: readonly number[], n: number): RefusedNav | undefined {
+  const links = refusedLinks(refused, n);
+  if (links === undefined) return undefined;
+  const { next } = links;
+  return { next, onNext: () => next !== null && focusId(reviewDecisionId(next)), onCheck: () => focusId(CHECK_ID) };
+}
+
+export function focusId(id: string) {
   const element = document.getElementById(id);
   if (!element) return;
   // A row in the Done group is inside closed details. Open each one, so that the row shows (Task 9z).
@@ -112,9 +134,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
   const ids = {
     decisions: useId(),
     mapped: useId(),
-    issues: useId(),
-    notMapped: useId(),
-    unplaced: useId(),
+    ...FACT_GROUP_ID,
     unused: useId(),
   };
   // Task 9ac: each new mapping mounts the groups again, so that the open or collapsed rule applies to the new review.
@@ -275,17 +295,17 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
         <span className="review-decisions__open">{open.length === 0 ? REVIEW_TEXT.noneOpen : `${open.length} open: ${byKind.join(", ")}`}</span>
         {ingest.listsAsked > 0 && <WorkingLine text={(atWork) => `${REVIEW_TEXT.readingList(ingest.listsAsked)}${atWork}.`} progress={ingest.jobs.progress} size="small" />}
         {clefChoices > 0 && (
-          <button type="button" className="small-button" onClick={ingest.acceptAllClef}>
+          <button type="button" className="small-button review-decisions__accept" onClick={ingest.acceptAllClef}>
             {`Accept the ${clefChoices} ${clefChoices === 1 ? "choice" : "choices"} Clef made`}
           </button>
         )}
         {derivedChoices > 0 && (
-          <button type="button" className="small-button" onClick={ingest.acceptAllDerived}>
+          <button type="button" className="small-button review-decisions__accept" onClick={ingest.acceptAllDerived}>
             {`Accept the ${derivedChoices} ${derivedChoices === 1 ? "value" : "values"} that code worked out`}
           </button>
         )}
         {conventionChoices > 0 && (
-          <button type="button" className="small-button" onClick={ingest.acceptAllConventions}>
+          <button type="button" className="small-button review-decisions__accept" onClick={ingest.acceptAllConventions}>
             {`Accept the ${conventionChoices} ${conventionChoices === 1 ? "convention" : "conventions"}`}
           </button>
         )}
@@ -322,10 +342,11 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
           counts={groupCounts(review.withIssue.length, markedIn(review.withIssue))}
           startOpen={markedIn(review.withIssue) < review.withIssue.length}
         >
+          <p className="proposal-part__text">{REVIEW_TEXT.issueNote}</p>
           <ul className="manual-form__rows">
             {review.withIssue.map((item) => (
               <li key={item.id} data-issue-fact-id={item.id}>
-                <OpenFactRow item={item} ingest={ingest} actions={rowActions} note={REVIEW_TEXT.issueNote} />
+                <OpenFactRow item={item} ingest={ingest} actions={rowActions} />
               </li>
             ))}
           </ul>
@@ -454,9 +475,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
                   <VisionMarks mark={item.vision} />
                 </p>
                 <p className="decision-row__note">{item.reason}</p>
-                <button type="button" className="check-status__link" onClick={() => ingest.select([item.id])}>
-                  Show in the submission
-                </button>
+                <ShowInSubmission onSelect={() => ingest.select([item.id])} />
               </li>
             ))}
           </ul>
@@ -487,6 +506,7 @@ function ReviewDecisionRow({ item, ingest, onKeyDown, setAnnouncement, onChangeA
       }}
       selected={sameIds(decision.factIds, ingest.selected)}
       onChangeAnswer={onChangeAnswer}
+      refused={refusedNav(refusedRows(ingest), decision.number)}
       addValue={addValueOf(ingest.lookupWrite, decision, seedOf(decision))}
       onPicks={
         decision.kind === "answers"
@@ -501,7 +521,7 @@ function ReviewDecisionRow({ item, ingest, onKeyDown, setAnnouncement, onChangeA
 // fixed message, the model's question in its own field as plain text, and the person's resolution. A fact marked as not
 // needed shows so, with an action to take the mark back. Confirm stays blocked until each such fact is resolved.
 // A mark counts only for the issues that it resolved (review R4 of Task 9n). A marked fact gives no value (review R3).
-function OpenFactRow({ item, ingest, actions, note }: { item: IssueFact; ingest: Ingest; actions: { mark: (id: string) => void; undo: (id: string) => void }; note?: string }) {
+function OpenFactRow({ item, ingest, actions }: { item: IssueFact; ingest: Ingest; actions: { mark: (id: string) => void; undo: (id: string) => void } }) {
   const done = isMarked(item, ingest.notNeeded);
   // Task 9ac: a marked fact is one line: "<label> <value>: not needed · Undo · Show in the submission". "not needed"
   // says that the fact gives no value to the quote (review R3).
@@ -514,9 +534,7 @@ function OpenFactRow({ item, ingest, actions, note }: { item: IssueFact; ingest:
           {REVIEW_TEXT.undo}
         </button>
         <span aria-hidden="true">·</span>
-        <button type="button" className="check-status__link" onClick={() => ingest.select([item.id])}>
-          Show in the submission
-        </button>
+        <ShowInSubmission onSelect={() => ingest.select([item.id])} />
       </div>
     );
   }
@@ -542,14 +560,11 @@ function OpenFactRow({ item, ingest, actions, note }: { item: IssueFact; ingest:
           {REVIEW_TEXT.modelReason} <q>{item.reason}</q>
         </p>
       )}
-      {note !== undefined && <p className="decision-row__note">{note}</p>}
       <div className="review-decisions__bar">
         <button type="button" className="small-button" onClick={() => actions.mark(item.id)}>
           {REVIEW_TEXT.mark}
         </button>
-        <button type="button" className="check-status__link" onClick={() => ingest.select([item.id])}>
-          Show in the submission
-        </button>
+        <ShowInSubmission onSelect={() => ingest.select([item.id])} />
       </div>
     </div>
   );

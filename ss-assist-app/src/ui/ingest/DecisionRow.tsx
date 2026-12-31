@@ -1,5 +1,5 @@
-import { useId, type KeyboardEvent, type ReactNode } from "react";
-import type { ManualRow, RowPart } from "../../domain/ingest/manual-rows";
+import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
+import { answerFormProblem, canBecomeForm, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
 import { formatTime } from "../parts/SourceRow";
 import { plainText } from "../plain-text";
 import { NOT_TICKED_TEXT, tickText } from "../../domain/ingest/review";
@@ -33,6 +33,19 @@ import {
 import { QuotePlaces } from "./QuotePlaces";
 import { VisionMarks } from "./VisionMarks";
 import { WorkingLine } from "../parts/WorkingLine";
+import { ClefIcon, JobIcon, QuestionIcon, TickIcon, WarningIcon } from "../icons";
+
+// The icon of each status, artboard S04. The words say the same, so the icon has no name.
+const STATUS_ICON: Readonly<Record<DecisionView["status"], ReactNode>> = {
+  "needs-you": <QuestionIcon size={12} className="" />,
+  "clef-chose": <ClefIcon />,
+  "derived-chose": <QuestionIcon size={12} className="" />,
+  "convention-chose": <QuestionIcon size={12} className="" />,
+  answered: <JobIcon name="person" size={12} />,
+  accepted: <TickIcon />,
+  changed: <JobIcon name="person" size={12} />,
+  refused: <WarningIcon />,
+};
 
 // One decision row, artboard S04, for the manual form and for the facts review. Both give a DecisionView, so the two
 // use one row and one set of part controls. In the manual form (S04 D7, with the S05 states): A "Required" row is a required question
@@ -40,6 +53,8 @@ import { WorkingLine } from "../parts/WorkingLine";
 // option list, Yes or No, a date, a number, or text. Each answer goes to onAnswer by its answer name. An empty answer
 // removes the person's answer. Core's message for the row shows as plain text only.
 // Question text from the set can hold HTML. The row shows it as plain text only.
+
+export type RefusedNav = { next: number | null; onNext: () => void; onCheck: () => void };
 
 export type DecisionRowProps = {
   // The element id, so that the validation status can link to the row.
@@ -67,6 +82,8 @@ export type DecisionRowProps = {
   onShowFact?: (factId: string) => void;
   // The facts review: the actions of the answers of an "answers" decision (Task 9aa).
   onPicks?: PickActions;
+  // A row whose answer the check refused: the way to the next one, and back to the check (P25 of slice 19).
+  refused?: RefusedNav;
   // "Add a value to this list", for a question whose options come from a data lookup. It shows for a row with one control.
   addValue?: (label: string) => ReactNode;
 };
@@ -229,10 +246,22 @@ function OptionControl({ label, name, value, options, onAnswer, clef = null, lab
 // A text control. proposal is a value that code worked out (Task 9x) or the model's value (Task 9l). While the person has
 // not answered, the box shows it dashed with its mark and Accept. The answer stays empty. An edit is the person's value.
 function TextControl({ label, name, value, kind, onAnswer, proposal = null, onAccept }: { label: string; name: string; value: string; kind: "date" | "number" | "text" | "multiline"; onAnswer: (name: string, value: string) => void; proposal?: Proposal | null; onAccept?: () => void }) {
+  const noteId = useId();
+  // True from an edit until the focus leaves the box.
+  const [typing, setTyping] = useState(false);
+  const change = (next: string) => {
+    setTyping(true);
+    onAnswer(name, next);
+  };
   const dashed = proposal !== null && value === "";
+  const found = kind === "number" || kind === "date" ? answerFormProblem({ kind }, value) : null;
+  // "-" can become a number, so the row says nothing until the person leaves the box.
+  const problem = found !== null && typing && canBecomeForm({ kind: found }, value) ? null : found;
+  const error = problem === null ? {} : { "aria-invalid": true, "aria-describedby": noteId };
+  const leave = () => setTyping(false);
   const box = dashed ? "decision-row__input decision-row__input--clef" : "decision-row__input";
   const input = kind === "multiline" ? (
-    <textarea className={box} aria-label={label} rows={3} value={dashed ? proposal.option : value} onChange={(event) => onAnswer(name, event.target.value)} />
+    <textarea className={box} aria-label={label} rows={3} value={dashed ? proposal.option : value} onChange={(event) => change(event.target.value)} />
   ) : (
     <input
       className={box}
@@ -242,18 +271,25 @@ function TextControl({ label, name, value, kind, onAnswer, proposal = null, onAc
       max={kind === "date" ? "9999-12-31" : undefined}
       inputMode={kind === "number" ? "decimal" : undefined}
       value={dashed ? proposal.option : value}
-      onChange={(event) => onAnswer(name, event.target.value)}
+      onChange={(event) => change(event.target.value)}
+      onBlur={leave}
+      {...error}
     />
   );
-  if (!dashed) return input;
+  // The box keeps its place in each state, so it keeps the focus while the person types.
   return (
-    <span className="decision-option__item">
+    <span className="decision-option__item decision-row__box">
       {input}
-      <span className="clef-mark">{proposal.mark}</span>
-      {onAccept !== undefined && (
+      {dashed && <span className="clef-mark">{proposal.mark}</span>}
+      {dashed && onAccept !== undefined && (
         <button type="button" className="small-button" aria-label={proposal.accept(proposal.option)} onClick={onAccept}>
           {DECISION_TEXT.accept}
         </button>
+      )}
+      {problem !== null && (
+        <span id={noteId} className="decision-row__bad-form" role="status">
+          <WarningIcon /> {DECISION_TEXT.badForm[problem]}
+        </span>
       )}
     </span>
   );
@@ -312,11 +348,25 @@ type PartProps = {
   // Present in the facts review: true when the person or a proposal answered the row. A tick box that is not required
   // then shows its two states. The platform refuses a required box with no tick, so that box shows the tick only.
   answered?: boolean;
+  // True when SchemeServe refused the answer of the row.
+  isRefused?: boolean;
 };
 
-export function PartControl({ part, label, value, lookup, onAnswer, clef = null, labels, choices, onAcceptClef, derivedInBox = false, anyBox = false, answered }: PartProps) {
+export function PartControl({ part, label, value, lookup, onAnswer, clef = null, labels, choices, onAcceptClef, derivedInBox = false, anyBox = false, answered, isRefused = false }: PartProps) {
   const { control } = part;
-  if (choices !== undefined) return <OptionControl label={label} name={part.name} value={value} options={choices} onAnswer={onAnswer} />;
+  // The person can give another value than those of the facts, after SchemeServe refused one of them. The box then stays, also while
+  // its text is equal to one of the values.
+  const ownValue = choices !== undefined && (isRefused || (value !== "" && !choices.includes(value)));
+  const [hasOwn, setHasOwn] = useState(ownValue);
+  if (ownValue && !hasOwn) setHasOwn(true);
+  if (choices !== undefined) {
+    return (
+      <>
+        <OptionControl label={label} name={part.name} value={value} options={choices} onAnswer={onAnswer} />
+        {(ownValue || hasOwn) && <PartControl part={part} label={DECISION_TEXT.otherValue(label)} value={value} lookup={lookup} onAnswer={onAnswer} labels={labels} answered={answered} />}
+      </>
+    );
+  }
   if (control.kind === "tick" && answered !== undefined && !part.required) return <TickChoice label={label} name={part.name} value={answered ? value : null} onAnswer={onAnswer} proposal={clef} />;
   if (control.kind === "tick") return <TickControl label={label} name={part.name} value={value} onAnswer={onAnswer} />;
   if (control.kind === "options") {
@@ -419,7 +469,7 @@ function PickList({ picks, values, actions, onAnswer }: { picks: readonly PickRo
   );
 }
 
-export function DecisionRow({ id, number, row: manual, view, messageAt = null, values, lookup, onAnswer, onSelect, onKeyDown, selected = false, onAcceptClef, onShowFact, onPicks, addValue, onChangeAnswer }: DecisionRowProps) {
+export function DecisionRow({ id, number, row: manual, view, messageAt = null, values, lookup, onAnswer, onSelect, onKeyDown, selected = false, onAcceptClef, onShowFact, onPicks, addValue, onChangeAnswer, refused }: DecisionRowProps) {
   const textId = useId();
   const messageId = useId();
   const row = view ?? (manual ? manualRowView(manual) : null);
@@ -453,22 +503,43 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
         </span>
         {row.formName !== null && <code className="mono decision-row__form-name">{row.formName}</code>}
         {row.rowNumber !== null && <span className="decision-row__row">row {row.rowNumber}</span>}
-        <span className={open ? "decision-row__status" : "decision-row__status decision-row__status--done"}>{statusText(row)}</span>
+        <span className={`decision-row__status decision-row__status--${row.status}`}>
+          {STATUS_ICON[row.status]}
+          {statusText(row)}
+        </span>
       </div>
-      {row.quotes.map((quote) => (
-        <p key={quote.factId} className="decision-row__quote">
-          {/* The quote is the text that code found in the submission. Plain text only. */}
-          <q>{quote.text}</q>
-          {quote.locator !== null && <span className="decision-row__locator">{quote.locator}</span>}
-          <QuotePlaces places={quote.places} />
-          <VisionMarks mark={quote.vision} />
-        </p>
-      ))}
+      {row.quotes.length > 0 && (
+        // The quotes of a conflict are side by side, so that the person can compare them.
+        <div className={row.quotes.length > 1 ? "decision-row__quotes decision-row__quotes--pair" : "decision-row__quotes"}>
+          {row.quotes.map((quote) => (
+            <p key={quote.factId} className="decision-row__quote">
+              {/* The quote is the text that code found in the submission. Plain text only. */}
+              <q>{quote.text}</q>
+              {quote.locator !== null && <span className="decision-row__locator">{quote.locator}</span>}
+              <QuotePlaces places={quote.places} />
+              <VisionMarks mark={quote.vision} />
+            </p>
+          ))}
+        </div>
+      )}
       {row.message !== null && (
         <p id={messageId} className="decision-row__message">
           <span className="decision-row__message-label">{DECISION_TEXT.messageLabel}</span> {row.message}
           {messageAt !== null && <span className="decision-row__message-label"> {`From the check at ${formatTime(messageAt)}.`}</span>}
         </p>
+      )}
+      {refused !== undefined && (
+        // The row's own click selects its facts, so the links stop there.
+        <div className="review-decisions__bar" onClick={(event) => event.stopPropagation()}>
+          {refused.next !== null && (
+            <button type="button" className="small-button" onClick={refused.onNext}>
+              {DECISION_TEXT.nextRefused(refused.next)}
+            </button>
+          )}
+          <button type="button" className="small-button" onClick={refused.onCheck}>
+            {DECISION_TEXT.backToCheck}
+          </button>
+        </div>
       )}
       {row.because?.map((branch, index) => <BecauseLine key={index} branch={branch} first={index === 0} onShowFact={onShowFact} />)}
       {onChangeAnswer !== undefined && <ChangeCauses because={row.because} onChange={onChangeAnswer} />}
@@ -495,7 +566,8 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
                 onAcceptClef={onePart ? onAcceptClef : undefined}
                 derivedInBox={row.status === "derived-chose" && row.derived?.preselected === true && (onePart || row.derived.parts !== undefined)}
                 anyBox={row.kind === "conversion"}
-                answered={review ? !open : undefined}
+                isRefused={row.status === "refused"}
+                answered={review ? !open || row.status === "refused" : undefined}
                 onAnswer={(name, value) => {
                   onAnswer(name, value);
                   for (const copy of part.copies ?? []) onAnswer(copy, value);
