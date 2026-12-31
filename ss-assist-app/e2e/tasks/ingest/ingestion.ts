@@ -5,9 +5,10 @@ import { SignIn } from "../../components/signIn/signIn";
 import { SubjectBar } from "../../components/workspace/subjectBar";
 import { signInData } from "../../data/signIn";
 import type { CorpusEntry } from "../../helpers/corpusEntry";
-import { waitForRunEnd, type RunEnd, type WaitOptions } from "../../helpers/settle";
+import { waitForQuietCalls, waitForRunEnd, type QuietOptions, type RunEnd, type WaitOptions } from "../../helpers/settle";
 
 export const ACT_ROUTE = "/apps/assist/api/act";
+export const CONVERT_ROUTE = "/apps/assist/api/convert";
 
 // What one drop gives. transcript is the submission of the extract-facts request: the exact text that the model gets
 // (Nic, 2026-12-02). The UI shows the submission only after the review opens.
@@ -68,8 +69,14 @@ export class Ingestion {
     return this.stopOnFailure(
       (async () => {
         const request = this.page.waitForRequest((candidate) => extractFactsBody(candidate) !== null);
+        // A Word file is converted first. After a failed conversion no extract-facts request comes, so the test stops here.
+        const refused = this.page
+          .waitForResponse((reply) => new URL(reply.url()).pathname === CONVERT_ROUTE && !reply.ok())
+          .then((reply) => Promise.reject(new Error(`The conversion of the submission failed with HTTP ${reply.status()}. In the replay tier, its recording can be stale: see stale-recordings.txt.`)));
+        refused.catch(() => {});
+        request.catch(() => {});
         await this.submissionDrop.actions.chooseFile(entry.submissionPath);
-        const body = extractFactsBody(await request);
+        const body = extractFactsBody(await Promise.race([request, refused]));
         if (body === null) throw new Error("The captured request is not an extract-facts request.");
         return { transcript: body.submission };
       })(),
@@ -79,6 +86,11 @@ export class Ingestion {
   // The live tier: waits for the end of the run with the review of this page and the real clock (helpers/settle.ts).
   async waitForRunEnd(options: SettleOptions): Promise<RunEnd> {
     return this.stopOnFailure(waitForRunEnd({ ...options, reviewOpen: () => this.factsReview.actions.isOpen(), now: () => Date.now(), sleep: pause }));
+  }
+
+  // The replay tier with no review to wait for: waits until each model call has ended and the counts stay the same.
+  async waitForQuietCalls(options: Omit<QuietOptions, "now" | "sleep">): Promise<{ quiet: boolean }> {
+    return waitForQuietCalls({ ...options, now: () => Date.now(), sleep: pause });
   }
 
   // The copy of the review as text, with its data block (src/jobs/submission/review-text.ts).
