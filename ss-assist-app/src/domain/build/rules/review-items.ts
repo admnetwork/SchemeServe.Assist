@@ -252,7 +252,13 @@ export function draftsOf({ units, set, endorsements, sections, pictures, toPlain
   const present = new Set(found.map(keyOfResult));
   const isNew = (source: ItemSource) => [...choices.items].some(([key, { unitId, beside }]) => unitId === source.unitId && !present.has(key) && !beside.includes(keyOfResult(source)));
   const notCovered = idsWith((source) => isProposed(source) || Object.keys(choiceOf(source) ?? {}).some((name) => !["insurerId", "measuredAt", "amounts", "endorsement"].includes(name)) || lost.has(keyOfResult(source)) || isNew(source));
-  const compared = compareUnits(units, { set, insurers, actions, endorsements: endorsementsChosen, measuredAt, amounts, notWide, notCovered });
+  // The same rule from another text is still the same with a level of the person.
+  const levels = new Map(found.flatMap((source) => {
+    const level = choiceOf(source)?.level;
+    return level === undefined ? [] : [[source.id, level] as const];
+  }));
+  const onlyLevel = idsWith((source) => levels.has(source.id) && !isProposed(source) && !lost.has(keyOfResult(source)) && !isNew(source) && Object.keys(choiceOf(source)!).every((name) => ["level", "isGroupLevel", "insurerId", "measuredAt", "amounts", "endorsement"].includes(name)));
+  const compared = compareUnits(units, { levels, onlyLevel, set, insurers, actions, endorsements: endorsementsChosen, measuredAt, amounts, notWide, notCovered });
   // The parts of a divided item: each source that is alone, and the other ones together.
   const divided = new Map(compared.items.map((item): [string, ComparedItem[]] => {
     const alone = item.sources.length < 2 ? [] : item.sources.filter((source) => choiceOf(source)?.isAlone);

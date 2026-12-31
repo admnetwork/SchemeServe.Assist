@@ -109,6 +109,7 @@ export const RULES_TEXT = {
   // A narrower rule inside the rule of the item.
   coveredByLevel: "The rule above, or another rule with an authority level, already refers each case of this text. So Assist does not build it:",
   covered: "This narrower rule is inside the rule above, so Assist does not build it:",
+  coveredSame: "This text gives the same rule as the one above, so Assist builds only one rule:",
   // A text that says only "endorsement", at the trigger that Assist put it at.
   unnamed: "This text names no endorsement. Assist matched it because the conditions are the same.",
   unnamedInside: "This text names no endorsement. Assist matched it because its conditions are inside the conditions of this rule.",

@@ -1,6 +1,6 @@
 import type { GivenResult } from "../../domain/build/rules/match-reply";
 import type { MatchedUnit } from "../../domain/build/rules/match";
-import { ALL_ROWS_TEXT } from "../../domain/build/rules/result";
+import { ALL_ROWS_TEXT, type RuleTest } from "../../domain/build/rules/result";
 import { promoted, type ItemState, type Review, type ReviewPair, type ReviewSource } from "../../domain/build/rules/review";
 import { decidingKeys } from "../../domain/build/rules/review-choice";
 import type { SpecUnit } from "../../domain/build/rules/units";
@@ -151,11 +151,18 @@ export function levelledRules(rows: readonly Row[]): { id: string; level: number
   });
 }
 
+// True when each rule of the first list is in the second one. The order of the conditions has no effect.
+function isSameRule(own: readonly (readonly RuleTest[])[], all: readonly (readonly RuleTest[])[]): boolean {
+  const keyOf = (tests: readonly RuleTest[]) => JSON.stringify(tests.map(({ measure, question, column, operator, testValue, measuredAt }) => JSON.stringify([measure, question, column, operator, testValue, measuredAt])).sort());
+  const keys = new Set(all.map(keyOf));
+  return own.length > 0 && own.every((tests) => keys.has(keyOf(tests)));
+}
+
 // What the person must read at a covered text: it names no endorsement, or it is a narrower rule. The conditions can be narrower too.
 export function coveredText(row: Row, source: ReviewSource): string {
   const [{ rule }, { id, isUnnamed }] = [row, source];
   const result = rule?.covers.find((cover) => cover.id === id)?.result;
-  if (!isUnnamed) return isByLevel(row, source) ? RULES_TEXT.coveredByLevel : RULES_TEXT.covered;
+  if (!isUnnamed) return isByLevel(row, source) ? RULES_TEXT.coveredByLevel : isSameRule(result?.rules ?? [], rule?.result.rules ?? []) ? RULES_TEXT.coveredSame : RULES_TEXT.covered;
   const own = result?.rules;
   return JSON.stringify(own) === JSON.stringify(rule?.result.rules) ? RULES_TEXT.unnamed : RULES_TEXT.unnamedInside;
 }

@@ -28,7 +28,8 @@ import { shownWhen, type ShownWhen } from "./shown-when";
 // - it has an authority level that is not the one level of the wider item
 // - it tests a column, and the wider rule tests no column of the same table. SchemeServe works out a rule on a column for each row
 //   (docs/rule-engine.md), so the wider rule then acts on the case, and not on the property
-// - it is a referral with its own reason, and the wider item has no authority level. The underwriter then loses the exact reason
+// - it is a referral with its own reason, and the wider item has no authority level. The underwriter then loses the exact reason. The same rule
+//   from two texts is different: when each rule of the item is exactly a rule of the other one, with the same action and level, it goes under it
 // - it has another limit of a number than the wider rule, or a pair, because the person then has a question
 // - it is a trigger that also tests a question that the wider one does not, because the person then has a question (the pair "wider")
 // - it is a warning, because the person who types the answers reads its text.
@@ -89,7 +90,8 @@ export type Comparison = { near: ReadonlyMap<string, string[]>; narrower: Readon
 // measuredAt has the date that the person chose for the ages and the periods of a text that does not say it, by the id of a source.
 // amounts has the questions that the person chose for the amounts of a text, by the id of a source (which-amount.ts).
 // notWide and notCovered have the ids of sources. The first ones cover no other rule, and the second ones are always in an item.
-export type CompareOptions = { set: QuestionSet; insurers?: ReadonlyMap<string, number>; actions?: ReadonlyMap<string, "refer" | "decline">; endorsements?: ReadonlyMap<string, string>; measuredAt?: ReadonlyMap<string, MeasuredAt>; amounts?: ReadonlyMap<string, ChosenAmounts>; notWide?: ReadonlySet<string>; notCovered?: ReadonlySet<string> };
+// levels has the authority level that the person chose, by the id of a source. onlyLevel has the ids of notCovered that have no other choice.
+export type CompareOptions = { set: QuestionSet; insurers?: ReadonlyMap<string, number>; actions?: ReadonlyMap<string, "refer" | "decline">; endorsements?: ReadonlyMap<string, string>; measuredAt?: ReadonlyMap<string, MeasuredAt>; amounts?: ReadonlyMap<string, ChosenAmounts>; notWide?: ReadonlySet<string>; notCovered?: ReadonlySet<string>; levels?: ReadonlyMap<string, number>; onlyLevel?: ReadonlySet<string> };
 
 // The numbers that make a condition true. not has the numbers between the limits that do not.
 type Range = { low: number; hasLow: boolean; high: number; hasHigh: boolean; not: number[]; isWhole: boolean };
@@ -376,6 +378,18 @@ function isCovered({ item: narrow, rules }: Group, { item: wide, rules: wideRule
   return hasSameLevel && rules.length > 0 && rules.every((one) => wideRules.some((other) => isInsideRule(one, other)));
 }
 
+// True when each rule of the first item is exactly a rule of the second one, with the same action, insurer, and level. A level that the person
+// chose for the first item must be the one of the second item.
+function isRepeat({ item: one, rules }: Group, { item: other, rules: otherRules }: Group, chosen: ReadonlyMap<string, number> | undefined): boolean {
+  if (one.result.kind !== other.result.kind || one.result.kind === "warning" || one.result.endorsement !== other.result.endorsement || one.insurerId !== other.insurerId) return false;
+  if (![...one.sources, ...other.sources].every(hasNoOpenText)) return false;
+  const levelsOf = ({ sources }: ComparedItem) => unique(sources.map(({ id }) => chosen?.get(id) ?? null));
+  const own = levelsOf(one).filter((level) => level !== null);
+  if (JSON.stringify(one.levels) !== JSON.stringify(other.levels) || (own.length > 0 && JSON.stringify(own) !== JSON.stringify(levelsOf(other)))) return false;
+  const keys = new Set(otherRules.map(keyOf));
+  return rules.length > 0 && rules.every((parts) => keys.has(keyOf(parts)));
+}
+
 // True when each case of the narrow rule is also a case of the wide one. An answer can have decimals, so "over 5" is not inside "6 or more".
 const isFullyInside = (narrow: Parts, wide: Parts) =>
   rowsIn(narrow).every((table) => rowsIn(wide).includes(table)) && [...wide].every(([subject, { answers }]) => narrow.has(subject) && isInside(narrow.get(subject)!.answers, answers));
@@ -416,20 +430,22 @@ const hasOne = ({ item }: Group, ids: ReadonlySet<string> | undefined) => item.s
 
 // The wider item of each item that is inside one, by id. inPair has the items that the person has a question about.
 // levelled has the ones of levelledHome.
-function widerItems(groups: readonly Group[], inPair: ReadonlySet<string>, levelled: ReadonlyMap<string, string>, { notWide, notCovered }: Pick<CompareOptions, "notWide" | "notCovered">): Map<string, string> {
+function widerItems(groups: readonly Group[], inPair: ReadonlySet<string>, levelled: ReadonlyMap<string, string>, { notWide, notCovered, levels, onlyLevel }: Pick<CompareOptions, "notWide" | "notCovered" | "levels" | "onlyLevel">): Map<string, string> {
   const wider = new Map(levelled);
   for (const group of groups) {
     if (wider.has(group.item.id)) continue;
-    if (inPair.has(group.item.id) || hasOne(group, notCovered)) continue;
+    const isFixed = hasOne(group, notCovered);
+    if (inPair.has(group.item.id) || (isFixed && !group.item.sources.every(({ id }) => !notCovered?.has(id) || onlyLevel?.has(id)))) continue;
     // A trigger with no endorsement goes to the one endorsement that has a trigger for each of its cases.
     if (isUnnamed(group.item.result)) {
+      if (isFixed) continue;
       const { same } = namedFor(group, groups);
       const home = same.find((other) => !hasOne(other, notWide) && isWhole(other));
       if (home !== undefined && unique(same.map(({ item }) => item.result.endorsement)).length === 1 && group.item.sources.every(({ result }) => isOnlyRemark(result))) wider.set(group.item.id, home.item.id);
       continue;
     }
     // An item that is inside another one covers nothing. So two items that are inside each other do not both go away.
-    const home = groups.find((other) => other !== group && !wider.has(other.item.id) && !hasOne(other, notWide) && isCovered(group, other));
+    const home = groups.find((other) => other !== group && !wider.has(other.item.id) && !hasOne(other, notWide) && ((!isFixed && isCovered(group, other)) || isRepeat(group, other, levels)));
     if (home !== undefined) wider.set(group.item.id, home.item.id);
   }
   // The wider item can itself be inside one that comes later.
