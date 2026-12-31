@@ -157,7 +157,10 @@ Working rules:
 Git rules:
 
 - Use Conventional Commits. Do not use emojis. Do not add a `Co-Authored-By` trailer.
-- The local trunk is `main`. No remote exists. `/ship` runs in local-only mode: branch, then merge locally.
+- The trunk is `main`, on `origin` (GitHub). There are no PRs.
+- Each session decides when its own work goes to `main` (Nic, 2026-12-31). Do not ask Nic for a yes to a merge, a push, a full run, or a rebuild of the primary checkout. The work must have a review with no open Required finding, and the full gate must pass. Share one full run with the other sessions. Follow "Land a branch on main" in `.agent/skills/laptop/SKILL.md`.
+- This works here because Nic tests on `main` in the primary checkout, and because a deployment is a separate step that Nic requests. It is not permission to deploy, to run `pnpm copy:workers`, or to push to another repo.
+- Ask Nic the questions that only Nic can answer: what Assist must do, and what only Nic can see or test.
 
 
 ## Harness Configuration
