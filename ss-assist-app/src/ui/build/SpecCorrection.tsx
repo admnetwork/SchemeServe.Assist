@@ -158,7 +158,7 @@ const coverNames = (covers: readonly { text: string; dependents?: string[] }[]) 
 function notMovedTexts(doubts: readonly PlaceDoubt[], from: (sectionId: string) => string): Line[] {
   const isOther = ({ isGeneral, hasAmount, isAmount }: PlaceDoubt) => isGeneral === true && hasAmount !== true && isAmount !== true;
   const others = doubts.filter(isOther);
-  const single = (list: readonly PlaceDoubt[]) => list.map((doubt) => lineOf(notMovedText(doubt) + from(doubt.sectionId), doubt.sectionId, [doubt.name], doubt.text));
+  const single = (list: readonly PlaceDoubt[]) => list.map((doubt) => lineOf(notMovedText(doubt) + from(doubt.sectionId), doubt.sectionId, doubt.given?.names ?? [doubt.name], doubt.given === undefined ? doubt.text : ofAll([doubt.text, ...(doubt.dependents ?? [])])));
   const own = doubts.filter((doubt) => !isOther(doubt));
   const first = [...own.filter(({ isGeneral }) => isGeneral === true), ...own.filter(({ isGeneral }) => isGeneral !== true)];
   if (others.length < 2) return single([...first, ...others]);
@@ -185,9 +185,10 @@ function stayedTexts(stayed: readonly PlaceStay[]): Line[] {
     return lineOf(stayedText(table, texts), undefined, own.map(({ name }) => name), ofAll(texts));
   });
 }
-function notMovedText({ text, tableText, because, why, isGeneral, hasAmount, isAmount, dependents = [], stops }: PlaceDoubt): string {
+function notMovedText({ text, tableText, because, why, isGeneral, hasAmount, isAmount, dependents = [], stops, given }: PlaceDoubt): string {
   const items = `each item${tableText === null ? "" : ` of "${tableText}"`}`;
   if (isGeneral === true) return `"${text}" is asked one time for the policy${dependents.length === 0 ? "" : `, with ${quoted(dependents)}`}. But the specification says in general that cover is for ${tableText === null ? "each item" : items}. Assist did not move ${dependents.length === 0 ? "it" : "them"}, because ${why === "not-clear" && hasAmount !== true && isAmount !== true ? "no sum insured or value shows that this cover is for each item" : NOT_MOVED_WORDS[why]}.`;
+  if (given !== undefined) return `A table of the specification has "${given.heading}: ${given.words}" for "${given.cover}". ${dependents.length === 0 ? "This question is" : "These questions are"} asked one time for the policy: ${quoted([text, ...dependents])}. Assist did not move ${dependents.length === 0 ? "it" : "them"}, because ${NOT_MOVED_WORDS[why]}.`;
   if (because !== null && stops !== undefined) {
     const reasons = [...(stops.hasCondition ? ["it has a condition of its own"] : []), ...(stops.questions.length === 0 ? [] : [`${quoted(stops.questions)} ${stops.questions.length === 1 ? "is asked one time for the policy and shows" : "are asked one time for the policy and show"} only for an answer of "${text}"`])];
     return `"${text}" is asked one time for the policy, but its amount "${because}" is asked for ${items}. So one answer decides for all the items. Assist did not move it, because ${reasons.join(", and ")}.`;

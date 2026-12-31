@@ -8,19 +8,22 @@ import { given } from "../../../test/rule-match";
 import { test } from "../../../test/rule-result";
 import { sectionReply } from "../../../test/spec-build";
 import { openLines } from "../../../test/review-rows";
-import { FLAT, PATH_SPEC, pathCore, pathModel, RATED_SPEC, UNPRICED_SPEC } from "../../../test/rules-path";
+import { FLAT, guardRates, PATH_SPEC, pathCore, pathModel, RATED_SPEC, UNPRICED_SPEC } from "../../../test/rules-path";
 import { RATINGS_HAND_OVER_TEXT } from "../../domain/build/ratings/hand-over-ratings";
 import { checkBundle } from "../../domain/bundle/check";
 import { readBundleFiles } from "../../domain/bundle/read";
 import { noPriceText } from "../../domain/build/rules/no-price-rules";
+import { decisionQuestionsText } from "../../domain/build/rules/decision-questions";
 import { RULES_HAND_OVER_TEXT } from "../../domain/build/rules/hand-over-rules";
 import { WARNING_REASON } from "../../domain/build/rules/warning-questions";
+import { nameFor } from "../../domain/build/spec-suggest";
 import { NOT_FINISHED_TEXT } from "../../jobs/import/words";
 import { downloadFile } from "../../jobs/download";
 import { App } from "../App";
 import { BUILD_TEXT } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
 import { LAST_LOOK_TEXT } from "./LastLook";
+import { DECISION_QUESTIONS_TEXT } from "./DecisionQuestions";
 import { RATING_READ_TEXT } from "./rating-read-text";
 import { RATING_TEXT } from "./rating-editor-words";
 import { RULES_TEXT } from "./rules-review-text";
@@ -673,3 +676,44 @@ it("takes a question that the person writes to the set, the documents, and the r
   // SchemeServe holds 85% for £850 for each £1,000.
   expect(core.posts.filter(({ path }) => path === "/ratings/").map(({ body }) => JSON.stringify(body)).join()).toMatch(/"SetRate","parameter":"[^"]*","value":"85"/);
 }, 120_000);
+
+const GUARD = "Does a guard walk the site at night?";
+// The build with an accepted question about a guard, and the rates that use it.
+async function openGuard(without: string | null) {
+  const suggestion = { quotes: ["A site with a night guard has a loading of 10%"], question: GUARD, controlType: "YesNo", options: [], table: null, page: null, reason: "The loading needs it." };
+  let reads = 0;
+  await openBuild(`${RATED_SPEC}- A site with a night guard has a loading of 10%, and a site with no guard ${without === null ? "is referred" : `has ${without}%`}\n`, async (url, init) => {
+    const body = String(init.body);
+    if (body.includes('"build-suggest"')) return sectionReply({ suggestions: body.includes("night guard") ? [suggestion] : [], notes: [] });
+    if (!body.includes('"build-ratings"')) return pathModel(url, init);
+    reads += 1;
+    return sectionReply(guardRates(JSON.parse(body).units, nameFor({ text: GUARD, type: "YesNo" }), without));
+  });
+  fireEvent.click(await panel().findByRole("button", { name: /^Accept.*guard walk/i }));
+  await press(RATING_READ_TEXT.start);
+  const box = await panel().findByRole<HTMLInputElement>("checkbox", { name: DECISION_QUESTIONS_TEXT.isRequired(GUARD) });
+  await waitFor(() => expect(panel().queryByRole("button", { name: RATING_READ_TEXT.stop })).toBeNull());
+  return { box, reads: () => reads, note: () => panel().getByRole("list", { name: STEP_TEXT.notes }).textContent! };
+}
+
+// Slice 18: a price uses a suggested question. The choice about the question starts no call.
+it("makes a suggested question required when a loading uses it, with no new call", async () => {
+  const { box, reads, note } = await openGuard("0");
+  const before = reads();
+  expect([box.checked, panel().queryByText(DECISION_QUESTIONS_TEXT.required({ uses: ["price"], empty: ["price"] })) !== null]).toEqual([true, true]);
+  expect(note()).toContain(decisionQuestionsText.requiredForPrice([`"${GUARD}"`]));
+  fireEvent.click(box);
+  expect(box.checked).toBe(false);
+  expect(note()).toMatch(/optional, and a price uses [^.]*Does a guard walk/);
+  fireEvent.click(box);
+  await waitFor(() => expect(box.checked).toBe(true));
+  expect(reads()).toBe(before);
+}, 60_000);
+
+it("makes a suggested question required when a referral of the rating uses it", async () => {
+  const { note } = await openGuard(null);
+  expect(note()).not.toMatch(/a decline or a referral uses/);
+  fireEvent.change(within(panel().getByRole("region", { name: RATING_TEXT.referrals })).getByRole("combobox"), { target: { value: "8" } });
+  await waitFor(() => expect(panel().queryByText(DECISION_QUESTIONS_TEXT.required({ uses: ["price", "refer"], empty: ["rule", "price"] }))).not.toBeNull());
+  expect(note()).toContain(decisionQuestionsText.required([`"${GUARD}"`]));
+}, 60_000);

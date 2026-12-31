@@ -103,12 +103,12 @@ describe("prepareSet", () => {
     expect(slots.filter(({ idKind }) => idKind === "insurer").map(({ sourceId }) => sourceId)).toEqual([SOURCE_INSURER_ID, SOURCE_INSURER_ID, SOURCE_INSURER_ID]);
   });
 
-  it("does not change the set that it gets, and refuses a cover that is not a column", () => {
+  it("does not change the set that it gets, and refuses a sum insured that is not money", () => {
     const set = specSet();
     prepared(specItems(), set);
     expect(set).toEqual(specSet());
     const spec = specItems();
-    spec.covers[0].sumInsured = "TotalClaims";
-    expect(prepareSet(set, spec)).toEqual({ ok: false, reason: "TotalClaims is not a column of the properties, so Assist cannot add a charge for Buildings." });
+    spec.covers[0].sumInsured = "ClaimCount";
+    expect(prepareSet(set, spec)).toEqual({ ok: false, reason: "ClaimCount is not a money question, so Assist cannot add a charge for Buildings." });
   });
 });

@@ -1,0 +1,108 @@
+import { describe, expect, it } from "vitest";
+import { question } from "../../../../test/question-set-builder";
+import { answers, givenCell, givenItem, type UnitId } from "../../../../test/rating-read";
+import { caseOf, netsOf, school, set as schoolSet } from "../../../../test/rating-school";
+import type { QuestionSet } from "../../question-set/types";
+import type { GivenCell, GivenMatch } from "./reply";
+import { reviewRating, withTax } from "./review";
+import { RATING_SETTINGS } from "./settings";
+
+// The numbers above the last band of a loading (slice 12 Part B Task 24). The direction of the bands says if a higher number is a higher
+// risk. Each text is made up.
+
+const set: QuestionSet = { ...schoolSet, questionPages: schoolSet.questionPages.map((page, index) => (index === 0 ? { ...page, questions: [...page.questions.map((one) => (one.formName === "Horses" ? { ...one, text: "Horses on the site" } : one)), { ...question("Falls", "TableControl"), text: "Each fall of a rider" }, { ...question("Grass", "Percentage"), text: "Share of the land that is grass" }] } : page)) };
+const band = (from: string | null, to: string | null = from): GivenMatch => ({ answers: null, from, to });
+type Band = [when: GivenMatch, value: string | null, isDiscount?: boolean];
+const given = ([when, value, isDiscount = false]: Band, unit: string, index: number, more: GivenMatch[] = []): GivenCell =>
+  givenCell(unit, `Band ${index + 1}`, value, [...more, when], value === null ? { result: "no-change" } : { isDiscount });
+const factorOf = (asked: string) => (asked === "Falls" ? { question: null, fact: "The number of falls" } : { question: asked, fact: "The number" });
+const read = (text: string, bands: Band[], asked = "Horses") =>
+  school((items, id: UnitId) => [...items, givenItem("Extra", "loading", bands.map((one, index) => given(one, id("- Extra"), index)), { factors: [factorOf(asked)] })], `- Ticket income: £3.00 for each £1,000 of the ticket sales\n- Extra. ${text}`, undefined, set);
+const cellsOf = (got: ReturnType<typeof read>) => {
+  expect([got.aside, got.wrong]).toEqual([[], []]);
+  return got.spec.items.find(({ label }) => label === "Extra")!.cells.filter(({ noRate }) => noRate !== undefined).map(({ label, state }) => [label, state]);
+};
+const review = (got: ReturnType<typeof read>, ...cases: Record<string, string>[]) =>
+  reviewRating({ read: withTax(got.spec), set, edits: [], settings: RATING_SETTINGS, cases: cases.map((own, index) => ({ id: String(index), label: "", priced: caseOf({ SaddlesYN: "No", TicketsYN: "No", ...own }) })), rules: { levels: [7] } });
+const group = (got: ReturnType<typeof read>) => review(got).open.filter(({ label }) => label === "Options with no rate").map(({ reason, does, blocks }) => [reason, does, blocks ?? false]);
+
+// A number question and the rows of a table work in the same way.
+describe.each([["Horses", 'in "Horses on the site"'], ["Falls", 'rows of "Each fall of a rider"']])("A number above the last band of %s", (asked, words) => {
+  const text = (from: string) => `The specification gives no loading for ${from} or more ${words}.`;
+
+  it.each<[string, string, Band[], string]>([
+    ["one band of a loading with two ends", "3 to 5 adds 10%", [[band("3", "5"), "10"]], "6"],
+    ["one band up to a number", "Up to 4 adds 10%", [[band(null, "4"), "10"]], "5"],
+    ["two loadings that rise", "One adds 10%. Two add 20%", [[band("1"), "10"], [band("2"), "20"]], "3"],
+    ["no change at the low end", "One, no change. Two add 20%", [[band("1"), null], [band("2"), "20"]], "3"],
+    ["a discount at the low end", "None gives 5% off. One to four, no change. Five to six add 10%", [[band("0"), "5", true], [band("1", "4"), null], [band("5", "6"), "10"]], "7"],
+    ["one exact number", "One adds 10%", [[band("1"), "10"]], "2"],
+  ])("refers for %s", (_, source, bands, from) => {
+    const got = read(source, bands, asked);
+    expect(cellsOf(got)).toEqual([[`${from} or more`, "refer"]]);
+    expect(group(got)).toEqual([[`Extra: ${text(from)} These cases refer to an underwriter.`, "Refer these cases", false]]);
+    expect(review(got).referCells.filter(({ itemLabel }) => itemLabel === "Extra")).toMatchObject([{ state: "refers", level: 7 }]);
+    expect([review(got).faults, review(got).notEqual]).toEqual([[], []]);
+  });
+
+  it.each<[string, string, Band[], string]>([
+    ["a loading that falls", "Up to 2 adds 20%. 3 to 5 adds 10%", [[band(null, "2"), "20"], [band("3", "5"), "10"]], "6"],
+    ["discounts that grow", "3 to 5 gives 5% off. 6 to 9 gives 10% off", [[band("3", "5"), "5", true], [band("6", "9"), "10", true]], "10"],
+    ["bands that rise and fall", "One adds 10%. Two add 20%. Three add 5%", [[band("1"), "10"], [band("2"), "20"], [band("3"), "5"]], "4"],
+  ])("gives no loading for %s, and says so in the group that does not block", (_, source, bands, from) => {
+    const got = read(source, bands, asked);
+    expect(cellsOf(got)).toEqual([[`${from} or more`, "not-built"]]);
+    expect(group(got)).toEqual([[`Extra: ${text(from)} These cases get no loading.`, "Give no loading", false]]);
+    expect(review(got).referCells.filter(({ itemLabel }) => itemLabel === "Extra")).toEqual([]);
+    expect([review(got).faults, review(got).notEqual]).toEqual([[], []]);
+  });
+
+  it.each<[string, string, Band[]]>([
+    ["less than", "Less than three adds 10%", [[band(null, "2"), "10"]]],
+    ["under", "Under 3 adds 10%", [[band("0", "2"), "10"]]],
+    ["a last band with no end", "3 to 5 gives 5% off. 6 or more gives 10% off", [[band("3", "5"), "5", true], [band("6", null), "10", true]]],
+    ["bands that rise with no end", "One adds 10%. Two or more add 20%", [[band("1"), "10"], [band("2", null), "20"]]],
+    ["a discount for none", "None gives 5% off", [[band("0"), "5", true]]],
+    ["no change only", "One, no change", [[band("1"), null]]],
+  ])("asks nothing for %s", (_, source, bands) => {
+    const got = read(source, bands, asked);
+    expect(cellsOf(got)).toEqual([]);
+    expect(group(got)).toEqual([]);
+  });
+});
+
+describe("The numbers above the last band", () => {
+  it("prices the established firm with no loading, and refers the one with more claims", () => {
+    expect(netsOf(review(read("Less than three adds 10%", [[band(null, "2"), "10"]]), { Horses: "2" }, { Horses: "30" }))).toEqual(["440.00", "400.00"]);
+    const found = review(read("One adds 10%. Two add 20%", [[band("1"), "10"], [band("2"), "20"]]), { Horses: "2" }, { Horses: "4" });
+    expect(found.examples.map(({ now }) => now.text)).toEqual([null, "Refers."]);
+  });
+
+  it("does not take a limit of another number as the limit of the band", () => {
+    expect(cellsOf(read("One adds 10%. We cover up to 40 on one site", [[band("1"), "10"]]))).toEqual([["2 or more", "refer"]]);
+  });
+
+  it("stops at 100%", () => {
+    expect(cellsOf(read("1% to 50% adds 10%. 50.01% to 100% adds 20%", [[band("1", "50"), "10"], [band("50.01", "100"), "20"]], "Grass"))).toEqual([]);
+    expect(cellsOf(read("1% to 25% adds 10%. 25.01% to 50% adds 20%", [[band("1", "25"), "10"], [band("25.01", "50"), "20"]], "Grass"))).toEqual([["50.01 or more", "refer"]]);
+  });
+
+  it("looks at each other answer by itself, and uses one question for the group", () => {
+    const got = school((items, id) => [...items, givenItem("Extra", "loading", [
+      given([band("1"), "10"], id("- Extra"), 0, [answers("Dressage")]), given([band("2"), "20"], id("- Extra"), 1, [answers("Dressage")]),
+      given([band("3", "5"), "5", true], id("- Extra"), 2, [answers("Jumping")]), given([band("6", "9"), "10", true], id("- Extra"), 3, [answers("Jumping")]),
+    ], { factors: [{ question: "Discipline", fact: "The kind" }, { question: "Horses", fact: "The number" }] })], "- Ticket income: £3.00 for each £1,000 of the ticket sales\n- Extra. Dressage: one adds 10%. Two add 20%. Jumping: 3 to 5 gives 5% off. 6 to 9 gives 10% off", undefined, set);
+    expect(cellsOf(got)).toEqual([["Dressage, 3 or more", "refer"], ["Jumping, 10 or more", "not-built"]]);
+    const [entry, ...others] = group(got);
+    expect(others).toEqual([]);
+    expect(entry![0]).toMatch(/with Dressage\. These cases refer to an underwriter\. Extra: .* with Jumping\. These cases get no loading\.$/);
+    expect(entry![1]).toBe("Refer the first cases, and give no loading for the others");
+  });
+
+  it("knows that a wider band of another number covers the higher numbers", () => {
+    const got = school((items, id) => [...items, givenItem("Extra", "loading", [
+      given([band("1", "20"), "10"], id("- Extra"), 0, [band("1", "2")]), given([band("21", null), "20"], id("- Extra"), 1, [band("1", null)]), given([band("1", "20"), "15"], id("- Extra"), 2, [band("3", null)]),
+    ], { factors: [{ question: "Horses", fact: "The number" }, { question: "Grass", fact: "The share" }] })], "- Ticket income: £3.00 for each £1,000 of the ticket sales\n- Extra. 1 to 2 with 1% to 20% adds 10%. 1 or more with 21% or more adds 20%. 3 or more with 1% to 20% adds 15%", undefined, set);
+    expect(cellsOf(got)).toEqual([]);
+  });
+});

@@ -68,6 +68,11 @@ const KINDS: Record<GroupKind, Words> = {
     note: "The specification does not say it. SchemeServe works out each age or period from the date in the answers, so nobody types it. With the start of the policy, a birthday between the quote and the start counts. " + START_ON_ADJUSTMENT,
     name: "rules on an age or a period",
   },
+  amount: {
+    title: (count) => `Which question gives the amount for ${rules(count)}?`,
+    note: "The words of each rule do not say which question they mean, or a question that you chose is not in the build now. Assist used one of the questions. Read the rules below, and choose the question.",
+    name: "rules with an amount that fits more than one question",
+  },
   "no-wording": {
     title: (count) => `${rules(count)} ${count === 1 ? "adds an endorsement that has" : "add endorsements that have"} no wording. Do you leave ${count === 1 ? "it" : "them"} out?`,
     note: "The specification names these endorsements, and gives no wording. To type or paste a wording, use “Decide each rule”. One wording is for each rule of its endorsement. If you leave a rule out, its endorsement goes to the list to add by hand, with its rule.",
@@ -92,7 +97,7 @@ const KINDS: Record<GroupKind, Words> = {
 
 // all: the count of the group. count: the rules that the choice changes.
 const some = (count: number, all: number) => (count === all ? "all" : `${count} of the ${all}`);
-const CHOICES: Record<Exclude<GroupAnswer, "set-level">, (kind: GroupKind, count: number, all: number) => string> = {
+const CHOICES: Record<Exclude<GroupAnswer, "set-level" | "set-question">, (kind: GroupKind, count: number, all: number) => string> = {
   "build-all": (kind, count, all) => `Build ${some(count, all)}${kind === "exception" ? " without the exception" : kind === "partly-tested" ? " as they are" : ""}`,
   "refer-all": (_kind, count, all) => `Refer ${some(count, all)}`,
   "decline-all": (_kind, count, all) => `Decline ${some(count, all)}`,
@@ -103,15 +108,20 @@ const CHOICES: Record<Exclude<GroupAnswer, "set-level">, (kind: GroupKind, count
   "add-question": (_kind, count) => `Add the question and read ${plural(count, "text", "texts")} again`,
 };
 
-export type Answer = { built: number; referred: number; declined: number; leftOut: number; keptBoth: number; keptOne: number; atStart: number; atToday: number; levels: ReadonlyMap<number, number> };
+export type Answer = { built: number; referred: number; declined: number; leftOut: number; keptBoth: number; keptOne: number; atStart: number; atToday: number; levels: ReadonlyMap<number, number>; questions: ReadonlyMap<string, number> };
 
 export const GROUP_TEXT = {
   kinds: KINDS,
   choices: CHOICES,
+  // The note of a group for an amount, when other text of the specification gives a period.
+  saidNote: "Other text of the specification gives a period, or a question that you chose is not in the build now. Assist used one of the questions. Read this text and the rules below, and choose the question.",
+  said: "The specification also says",
+  saidOf: (words: string, section: string) => `“${words}” (${section})`,
+  saidMore: (shown: number, all: number) => `This list shows ${shown} of ${all} sentences.`,
   listOf: (name: string) => `Each of the ${name}`,
   // The choice does not change each rule of the group.
   changes: (count: number, all: number, unit: "rules" | "pairs") => `This choice changes ${count} of the ${all} ${unit}. The other ones keep your answer.`,
-  answer: ({ built, referred, declined, leftOut, keptBoth, keptOne, atStart, atToday, levels }: Answer) => {
+  answer: ({ built, referred, declined, leftOut, keptBoth, keptOne, atStart, atToday, levels, questions }: Answer) => {
     const parts = [
       ...(built > 0 ? [`build ${built}`] : []),
       ...(referred > 0 ? [`refer ${referred}`] : []),
@@ -121,6 +131,7 @@ export const GROUP_TEXT = {
       ...(atStart > 0 ? [`the start of the policy for ${atStart}`] : []),
       ...(atToday > 0 ? [`the day of the quote for ${atToday}`] : []),
       ...[...levels].sort(([a], [b]) => a - b).map(([level, count]) => `authority level ${level} for ${count}`),
+      ...[...questions].map(([text, count]) => `“${text}” for ${count}`),
       ...(leftOut > 0 ? [`leave out ${leftOut}`] : []),
     ];
     return parts.length === 0 ? "" : `Your answer: ${parts.join(", ")}.`;
@@ -151,6 +162,7 @@ export const GROUP_TEXT = {
   // After "Change", when no choice for all of the group is left.
   noChoice: "All of these rules have this answer. To change one, use “Decide each rule”.",
   ownLevels: "You set the level of each rule yourself. To change one, use “Decide each rule”.",
+  setQuestion: (text: string, count: number, all: number) => `Use “${text}” for ${some(count, all)}`,
   setLevel: (count: number, all: number) => `Set the level of ${some(count, all)}`,
   isDefault: "Assist adds the endorsement each time the answer is given. It does not check that the underwriter accepted it.",
   elsewhere: { list: "Its actions are in the lists below.", group: "Its actions are in a group above." },

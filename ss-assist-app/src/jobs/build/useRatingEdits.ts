@@ -1,5 +1,5 @@
 import { useCallback, useMemo, useState } from "react";
-import { agree, bandFromText, changeBand, changeChoice, changeCovers, changeResult, keepEdit, leaveOut, resultFromText, stateOf, undoEdit, undoPart, type BandEnd, type RatingEdit } from "../../domain/build/ratings/edits";
+import { agree, bandFromText, changeBand, changeBands, changeChoice, changeCovers, changeResult, changeSumOf, keepEdit, leaveOut, referCover, resultFromText, stateOf, undoEdit, undoPart, type BandEnd, type RatingEdit, type SumOf } from "../../domain/build/ratings/edits";
 import { caseForCell, exampleCases, ROW_CASE } from "../../domain/build/ratings/example-cases";
 import type { Basis, CellState, RatingSpec } from "../../domain/build/ratings/items";
 import { questionWords, ratedQuestions } from "../../domain/build/ratings/questions";
@@ -140,6 +140,11 @@ export function useRatingEdits({ read, set, owner, rules }: Options) {
       const cell = source.items.find(({ id }) => id === item)?.cells.findIndex(({ label }) => label === to) ?? -1;
       if (cell !== -1) setChanged({ item, cell });
     },
+    // What the rate of a band is on.
+    setBands: (item: string, to: "full" | "slices") => setEdits((old) => changeBands(source, old, item, to)),
+    // What the limits of the slices are for. One answer is for all the items of the question.
+    setSumOf: (items: readonly string[], to: SumOf) => setEdits((old) => changeSumOf(source, old, items, to)),
+    referCover: (items: readonly string[]) => setEdits((old) => items.reduce<readonly RatingEdit[]>((all, item) => referCover(source, all, item), old)),
     leaveOut: (item: string) => setEdits((old) => leaveOut(source, old, item)),
     agree: (item: string, reason: string, label?: string) => setEdits((old) => agree(old, item, reason, label)),
     keep: (key: string) => setEdits((old) => keepEdit(source, old, key)),

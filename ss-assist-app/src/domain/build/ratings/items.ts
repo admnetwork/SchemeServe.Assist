@@ -1,4 +1,4 @@
-import type { NoPriceCover } from "../rules/no-price-rules";
+import type { UnpricedCover } from "./unpriced";
 
 // The rating items of a specification, slice 12 Part B Task 15. Spec: docs/specs/doing/slice-12-ratings.md, "The
 // division of work". A rating item is one table or one sentence that gives a rate. It holds the numbers as the
@@ -33,10 +33,19 @@ export type CellState =
   | { state: "decision"; reason: string }
   | { state: "not-built"; reason: string };
 
+// - used: "slices": each rate is for its own part of the sum, and the premium adds the parts. "full": the rate of the band is on the full sum.
+//   null: the text does not say it. The rating then uses the full sum, and the import waits for the answer of the person.
+// - ends, sizes: the ends of the slices, and the numbers of the text that give them ("the next £30,000").
+// sum: the sum is a question of each property. of: the limits are for each property. null: the text does not say it (slice-sums.ts). isTotal: a text of the
+// section speaks of a total. section: the
+// id of the section of the rates.
+export type BandRates = { used: "full" | "slices" | null; ends?: number[]; sizes?: number[]; byPerson?: true; sum?: { of: "each" | null; section: string; isTotal?: true } };
+
 // when has one match for each factor of the item, in the same order.
 // source: the row or the sentence of the specification that gives the cell. The editor shows it beside the value.
 // edited: a person changed the cell, so it does not need to agree with the source.
-// noRate: the cell refers because no row of the table names its option (no-rate.ts). It is the reason in plain words.
+// noRate: no row of the table gives the option (no-rate.ts) or the number (higher-numbers.ts) of the cell. The cell then refers, or it is
+// "not-built" for a number that needs no loading. It is the reason in plain words.
 // toCome: the cell refers because the specification gives no number for the item yet (to-come.ts).
 export type Cell = { label: string; when: Match[]; source?: string; edited?: true; noRate?: string; toCome?: true } & CellState;
 
@@ -47,6 +56,10 @@ export type OpenWords = { reason: string; does: string };
 // table: a table that no item uses, with its rows that have an amount. hasPriceWord: a row, the header, or the title has a word of a price. text then has the words of Assist, and not of the specification.
 // isPlain: a sentence that no price uses, and that has no number and no word of a price.
 export type LeftText = { section: string; text: string; words: string[]; cells: number[]; isLimit?: true; note?: string; isOther?: true; isPlain?: true; table?: { unitIds: string[]; hasPriceWord?: true }; notes?: { row: string; note: string; cells: number[] }[] };
+
+// table: the row of a table whose price column has no amount in any row. All the rows of one table have the same key.
+// isLabel: a price label or a price column with no amount.
+export type ChargeText = { section: string; text: string; isLabel?: true; table?: string };
 
 // label: the case that has the number. texts: what the specification says about the other cases.
 export type OtherCases = { label?: string; texts: string[] };
@@ -71,6 +84,14 @@ export type RatingItem = {
   // For a fixed price only: the cells depend on a fact that no question asks, so the rating uses the cell with the label of used (choice.ts).
   // null: each case with the cover refers. source: the sentence of the specification that gives the default. asks: it has words that the rating does not use.
   choice?: { fact: string; used: string | null; source?: string; asks?: true; byPerson?: true };
+  // For a fixed price only: the amount is for each one of the things that this number question counts (each-thing.ts). eachAsk: the words of
+  // the specification, when the question can count other things.
+  each?: QuestionName;
+  eachAsk?: string;
+  // For a rate with bands on its own sum only (slices.ts).
+  bands?: BandRates;
+  // The words of the specification for the number of rows of a table that a factor uses (row-count.ts).
+  counted?: string;
   // The words of the specification that the item does not use (price-text.ts). The import waits until the person agrees.
   openWords?: OpenWords[];
   // The other texts with words that the item does not use. They are in one question for the scheme.
@@ -95,5 +116,6 @@ export type NotBuilt = { label: string; reason: string; source?: string; item?: 
 // Each price names what notBuilt has, apart from the parts of another type.
 // noPrice: the covers of the specification that the rating has no price for.
 // noItemTexts: the sentences of the sections with prices, and the tables with amounts, that no item uses (sentences.ts, unused-tables.ts).
+// chargeTexts: the sentences that name a charge and give no number for it (no-base-price.ts).
 // notSent: the titles of the sections with an amount that the model did not get.
-export type RatingSpec = { covers: Cover[]; items: RatingItem[]; notBuilt?: NotBuilt[]; noPrice?: NoPriceCover[]; noItemTexts?: LeftText[]; notSent?: string[] };
+export type RatingSpec = { covers: Cover[]; items: RatingItem[]; notBuilt?: NotBuilt[]; noPrice?: UnpricedCover[]; noItemTexts?: LeftText[]; chargeTexts?: ChargeText[]; notSent?: string[] };

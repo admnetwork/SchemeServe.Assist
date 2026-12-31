@@ -422,7 +422,7 @@ type Added = { set: QuestionSet; name: string; page: string | null };
 
 // Put a suggestion at the end of its page or its table. Null when SchemeServe does not permit it. The question is optional,
 // because the specification does not ask for it. A required one could stop a quote: in a table with no row, or on a page
-// that does not show.
+// that does not show. A decline or a referral that uses the question can make it required (decision-questions.ts).
 function addSuggestion(set: QuestionSet, suggestion: Suggestion): Added | null {
   const { text: words, type, options, table, sectionId } = suggestion;
   const field = {

@@ -1,6 +1,8 @@
 import type { QuestionSet } from "../../question-set/types";
 import { oncePer } from "../once-per-source";
-import { specQuoteFinder } from "../spec-quote";
+import { amountReader, hasTime, isTimeTitle, timedSentences, validAmounts, type TimedSentence, type ChosenAmounts, type OpenAmount } from "./which-amount";
+import { ruleTexts } from "../../rules/question-text";
+import { ruleQuoteFinder } from "./row-quote";
 import { specOutline } from "../spec-rule-text";
 import type { SpecSection } from "../spec-sections";
 import { compareUnits, isUnnamed, itemOf, sourcesOf, type ComparedItem, type ItemPair, type ItemSource } from "./compare";
@@ -11,7 +13,8 @@ import { pagesOfSection, type PicturePage } from "./review-signs";
 import type { ReviewChoices } from "./review-choice";
 import type { UntestedKind } from "./result";
 import { typedEndorsement, wordingKey, type TypedWording } from "./typed-wording";
-import type { SpecUnit } from "./units";
+import { specUnits, type SpecUnit } from "./units";
+import { numbersIn } from "./quote-numbers";
 
 // The items of the review before their states (slice 18 Task 8a): the compared results, the endorsement records, the faults, and the units
 // that are not complete. Each unit with none of them has no rule.
@@ -36,6 +39,8 @@ export type NotBuiltReason = "refused" | "no-record" | "fault" | "waiting" | "fa
 //   conditions, so the view must say so.
 // - lacksAction: the text does not say to refer or to decline. Then the kind of the rule can be the choice of the person.
 // - asksDate: a condition has an age or a period, and the text does not say up to which date it counts.
+// - amounts: the amounts of the rule that fit two or more questions, because the text does not say which one it means. chosenAmounts: the
+//   questions that the person chose for them, without a question that is not in the set now.
 // - lead: the sentence above the list of an item, because it can say what to do with the item.
 // - proposed: the number that Assist took from the text (match.ts). doubtful: the numbers of the model that the text does not have.
 // - reason, authorityLevel: those of the result of this source. authorityLevel is null when the specification gives none.
@@ -52,6 +57,8 @@ export type ReviewSource = {
   lead: string | null;
   lacksAction: boolean;
   asksDate: boolean;
+  amounts: OpenAmount[];
+  chosenAmounts: ChosenAmounts;
   proposed: ProposedNumber | null;
   doubtful: DoubtfulNumber[];
   quote: { start: number; end: number } | null;
@@ -103,9 +110,57 @@ export const sameIdentifier = (a: string, b: string) => a.trim().toLowerCase() =
 const keyOf = (id: string, content: unknown) => `${id}\n${JSON.stringify(content)}`;
 
 const outlineOf = oncePer(specOutline);
+const plainTitle = (title: string) => title.replace(/^[\s#*_]+|[\s*_]+$/g, "");
+// The titles of a section and of the sections above it, and the sentences above a unit. They can give the period of an amount.
+// The words of the specification are found once, because it takes time. The other texts depend on the results.
+const wordsAboveIn = oncePer((sections: readonly SpecSection[]) => {
+  const outline = outlineOf(sections);
+  const byId = new Map(sections.map((section, index) => [section.id, { ...section, above: outline.parents(index).map((parent) => sections[parent]!) }]));
+  const inner = specUnits(sections).leftOut.filter(({ reason, sectionTitle, text }) => reason === "title" && !text.includes(sectionTitle));
+  const leads = new Map<string, string>();
+  // The words above a table can be of a section above. The ones of its own section are in earlierIn.
+  const find = ({ source, start, sectionId }: SpecUnit) => {
+    if (source === "item") return outline.lead(start) ?? "";
+    const line = outline.before(start).split("\n").filter((one) => one.trim() !== "" && !one.includes("|")).at(-1) ?? "";
+    return byId.get(sectionId)?.text.includes(line.trim()) ? "" : line;
+  };
+  // sectionIds has the section of the unit and the ones above it. A section beside it is not there.
+  return (unit: SpecUnit) => {
+    const lead = leads.get(unit.id) ?? find(unit);
+    leads.set(unit.id, lead);
+    const above = byId.get(unit.sectionId)?.above ?? [];
+    const titles = inner.filter(({ sectionId, start }) => sectionId === unit.sectionId && start < unit.start).map(({ text }) => plainTitle(text));
+    return { titles: [unit.sectionTitle, ...above.map(({ title }) => title).filter(isTimeTitle), ...titles], lead, sectionIds: new Set([unit.sectionId, ...above.map(({ id }) => id)]) };
+  };
+});
+
+// The sentences of a unit that are about more than one rule. A row with a rule has none. A rule that no question can test is a rule too, and
+// also one with a fault. A quote can have a sentence with no limit of its rule, such as "All figures are for last year. Refer wages over £500."
+// Code cannot know that it is only for that rule, so it counts.
+function sharedSentences({ unit, wrong }: MatchedUnit, sources: readonly ItemSource[]): string[] {
+  const isRule = (kind: string) => RULE_KINDS.includes(kind) && kind !== "warning";
+  const find = wrong.length > 0 ? ruleQuoteFinder(unit.text) : () => null;
+  const rules = [
+    ...sources.flatMap(({ quote, result }) => (isRule(result.kind) ? [{ quote, limits: result.rules.flat().map(({ testValue }) => testValue) }] : [])),
+    ...wrong.flatMap(({ given }) => {
+      const quote = isRule(given.kind) ? find(given.quote) : null;
+      return quote === null ? [] : [{ quote, limits: given.anyOf.flat().flatMap(({ answers }) => answers) }];
+    }),
+  ];
+  if (unit.source === "row" && rules.length > 0) return [];
+  const sentences = [...unit.text.matchAll(/[^\n]+?(?:[.!?](?=\s)|(?=\n)|$)/g)].map(({ 0: text, index }) => ({ text, start: index, end: index + text.length }));
+  return sentences.flatMap((sentence) => {
+    const isOfRule = rules.some(({ quote, limits }) => {
+      const own = sentences.filter(({ text, start, end }) => start < quote.end && quote.start < end && text.trim() !== "");
+      const values = limits.flatMap((limit) => (limit === "" ? [] : [Number(limit)]));
+      return own.includes(sentence) && (own.length === 1 || numbersIn(sentence.text).some((found) => found.values.some((value) => values.includes(value))));
+    });
+    return isOfRule ? [] : [sentence.text];
+  });
+}
 const leadsIn = (sections: readonly SpecSection[], units: ReviewInput["units"]) => new Map(units.flatMap(({ unit }) => (unit.source === "item" ? [[unit.id, outlineOf(sections).lead(unit.start)] as const] : [])));
 
-export function draftsOf({ units, set, endorsements, sections, pictures, asking }: ReviewInput, choices: ReviewChoices): { drafts: Draft[]; pairs: ItemPair[] } {
+export function draftsOf({ units, set, endorsements, sections, pictures, toPlain, asking }: ReviewInput, choices: ReviewChoices): { drafts: Draft[]; pairs: ItemPair[]; timed: TimedSentence[] } {
   const byId = new Map(units.map((one, index) => [one.unit.id, { ...one, index }]));
   const pages = new Map(sections.map((section) => [section.id, pagesOfSection(section, pictures)]));
   const leads = leadsIn(sections, units);
@@ -120,6 +175,8 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
     lead: leads.get(unit.id) ?? null,
     lacksAction: false,
     asksDate: false,
+    amounts: [],
+    chosenAmounts: {},
     proposed: null,
     doubtful: [],
     quote: null,
@@ -137,7 +194,7 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
   const given = new Map(found.map(({ id, result }) => [id, { key: keyOf(id, result), lacksAction: result.kind === "refer" && result.untestedKinds.includes("doubt"), asksDate: result.rules.flat().some(({ measuredAt }) => measuredAt === "not-said") }]));
   const keyOfResult = ({ id }: ItemSource) => given.get(id)!.key;
   const resultSource = (source: ItemSource, more: Partial<ReviewSource> = {}) =>
-    sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { key: keyOfResult(source), quote: source.quote, reference: source.reference, untested: source.result.untested, untestedKinds: source.result.untestedKinds, reason: source.result.reason, authorityLevel: source.result.authorityLevel, isUnnamed: isUnnamed(source.result) || source.isNamedByPerson === true, lacksAction: given.get(source.id)!.lacksAction, asksDate: given.get(source.id)!.asksDate, proposed: source.proposed ?? null, doubtful: source.doubtful ?? [], ...more });
+    sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { key: keyOfResult(source), quote: source.quote, reference: source.reference, untested: source.result.untested, untestedKinds: source.result.untestedKinds, reason: source.result.reason, authorityLevel: source.result.authorityLevel, ...amountsBy.get(source.id)!, isUnnamed: isUnnamed(source.result) || source.isNamedByPerson === true, lacksAction: given.get(source.id)!.lacksAction, asksDate: given.get(source.id)!.asksDate, proposed: source.proposed ?? null, doubtful: source.doubtful ?? [], ...more });
   const draft = (id: string, kind: ItemKind, reason: NotBuiltReason | null, sources: ReviewSource[], more: Partial<Draft> = {}): Draft => ({ id, kind, reason, isMissing: false, sources, parts: [], near: [], narrower: [], ...more });
 
   // The results, with the choices of the person that change what is the same.
@@ -154,6 +211,33 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
     const at = choiceOf(source)?.measuredAt;
     return at === undefined ? [] : [[source.id, at] as const];
   }));
+  const openAmounts = amountReader(set, ruleTexts(set, toPlain));
+  const wordsAbove = wordsAboveIn(sections);
+  const textOf = new Map(sections.map(({ id, text }) => [id, text]));
+  const inUnit = new Map<string, ItemSource[]>();
+  for (const source of found) inUnit.set(source.unitId, [...(inUnit.get(source.unitId) ?? []), source]);
+  const shared = units.map((one) => ({ unit: one.unit, text: sharedSentences(one, inUnit.get(one.unit.id) ?? []) }));
+  // A title with nothing under it is also a unit. Its words are with the titles.
+  const withTime = shared.flatMap(({ unit, text }) => {
+    const own = plainTitle(unit.text) === unit.sectionTitle ? [] : text.filter(hasTime);
+    return own.length === 0 ? [] : [{ unit, text: own }];
+  });
+  const nearTexts = (unit: SpecUnit) => {
+    const { titles, lead, sectionIds } = wordsAbove(unit);
+    const earlier = withTime.filter((one) => sectionIds.has(one.unit.sectionId) && one.unit.start < unit.start).flatMap(({ text }) => text);
+    return { titles, sentence: [...earlier, lead].join("\n") };
+  };
+  const amountsBy = new Map(found.map((source): [string, Pick<ReviewSource, "amounts" | "chosenAmounts">] => {
+    const { unitId, quote, result } = source;
+    const { unit } = byId.get(unitId)!;
+    if (!RULE_KINDS.includes(result.kind) || result.kind === "warning") return [source.id, { amounts: [], chosenAmounts: {} }];
+    const beside = inUnit.get(unitId)!.filter((other) => other !== source && other.quote.start < quote.end && quote.start < other.quote.end).flatMap((other) => other.result.rules);
+    const saved = choiceOf(source)?.amounts;
+    const rest = `${unit.text.slice(0, quote.start)}\n${unit.text.slice(quote.end)}`;
+    const open = openAmounts({ unit, quote: unit.text.slice(quote.start, quote.end), rest, ...nearTexts(unit), sectionText: textOf.get(unit.sectionId) ?? "", rules: result.rules, beside, ...(saved === undefined ? {} : { saved }) });
+    return [source.id, { amounts: open, chosenAmounts: validAmounts(open, saved) }];
+  }));
+  const amounts = new Map([...amountsBy].map(([id, { chosenAmounts }]) => [id, chosenAmounts]));
   const endorsementsChosen = new Map(found.flatMap((source) => {
     const endorsement = choiceOf(source)?.endorsement;
     return endorsement === undefined ? [] : [[source.id, endorsement] as const];
@@ -167,8 +251,8 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
   // A rule with a choice of its own stays an item, and also a new result in the place of one with a choice.
   const present = new Set(found.map(keyOfResult));
   const isNew = (source: ItemSource) => [...choices.items].some(([key, { unitId, beside }]) => unitId === source.unitId && !present.has(key) && !beside.includes(keyOfResult(source)));
-  const notCovered = idsWith((source) => isProposed(source) || Object.keys(choiceOf(source) ?? {}).some((name) => !["insurerId", "measuredAt", "endorsement"].includes(name)) || lost.has(keyOfResult(source)) || isNew(source));
-  const compared = compareUnits(units, { set, insurers, actions, endorsements: endorsementsChosen, measuredAt, notWide, notCovered });
+  const notCovered = idsWith((source) => isProposed(source) || Object.keys(choiceOf(source) ?? {}).some((name) => !["insurerId", "measuredAt", "amounts", "endorsement"].includes(name)) || lost.has(keyOfResult(source)) || isNew(source));
+  const compared = compareUnits(units, { set, insurers, actions, endorsements: endorsementsChosen, measuredAt, amounts, notWide, notCovered });
   // The parts of a divided item: each source that is alone, and the other ones together.
   const divided = new Map(compared.items.map((item): [string, ComparedItem[]] => {
     const alone = item.sources.length < 2 ? [] : item.sources.filter((source) => choiceOf(source)?.isAlone);
@@ -197,8 +281,9 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
     ...endorsements.built.filter(({ unit }) => byId.has(unit.id)).map((endorsement) => ({ endorsement, refused: undefined, row: endorsement })),
     ...endorsements.refused.filter(({ unit }) => byId.has(unit.id)).map((refused) => ({ endorsement: undefined, refused, row: refused })),
   ].map(({ row, ...one }) => {
-    const id = `${row.unit.id}:record`;
-    const source = sourceOf(row.unit, id, [row.identifier, row.title, row.text]);
+    // One paragraph can have more than one wording.
+    const id = `${row.unit.id}:record${row.quote === undefined ? "" : `:${row.quote.start}`}`;
+    const source = sourceOf(row.unit, id, [row.identifier, row.title, row.text], { quote: row.quote ?? null });
     return { row, draft: draft(id, one.refused === undefined ? "endorsement" : "refused", one.refused === undefined ? null : "refused", [source], one) };
   });
   // The wordings of the person, each at the first text that has the name of its endorsement. A record of the specification has its own text.
@@ -247,7 +332,7 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
       const count = (seen.get(base) ?? 0) + 1;
       seen.set(base, count);
       const id = count === 1 ? base : `${base}:${count}`;
-      return draft(id, "fault", "fault", [sourceOf(unit, id, one.given, { quote: specQuoteFinder(unit.text)(one.given.quote), untested: one.given.untested })], { wrong: one });
+      return draft(id, "fault", "fault", [sourceOf(unit, id, one.given, { quote: ruleQuoteFinder(unit.text)(one.given.quote), untested: one.given.untested })], { wrong: one });
     });
     drafts.push(...faults);
     const isMissing = state === "not-built" && (faults.length === 0 || notRead > 0);
@@ -258,5 +343,5 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
 
   const placeOf = ({ sources: [first] }: Draft) => [byId.get(first!.unitId)!.index, first!.quote?.start ?? -1] as const;
   drafts.sort((a, b) => placeOf(a)[0] - placeOf(b)[0] || Number(a.kind === "unit") - Number(b.kind === "unit") || placeOf(a)[1] - placeOf(b)[1]);
-  return { drafts, pairs: split };
+  return { drafts, pairs: split, timed: timedSentences(shared) };
 }

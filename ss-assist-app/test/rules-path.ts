@@ -130,6 +130,13 @@ function ratesOf(units: readonly { id: string; text: string }[]) {
   };
 }
 
+// The same rates, with a loading for the text about the guard. question: the question that asks for the guard. without: null for a
+// site with no guard that refers.
+export function guardRates(units: readonly { id: string; text: string }[], question: string, without: string | null = "0") {
+  const [rates, id] = [ratesOf(units), unitIdIn(units)];
+  return { ...rates, items: [...rates.items, givenItem("Night guard", "loading", [givenCell(id("- A site with a night"), "Night guard", "10", [answers("Yes")]), givenCell(id("- A site with a night"), "No guard", without, [answers("No")])], { target: "policy", factors: [{ question, fact: "The guard at night" }] })] };
+}
+
 export const pathModel: FetchHandler = (_url, init) => {
   const body = JSON.parse(String(init.body)) as ActBody & { units?: { id: string; text: string }[] };
   switch (body.task) {

@@ -8,6 +8,8 @@ import type { CorrectionOutcome } from "../../domain/build/spec-correct-loop";
 import { MAX_PAGE_TITLE_CHARS, MAX_SECTION_TITLE_CHARS } from "../../domain/build/spec-index";
 import { parseSubjects, type SubjectsReply } from "../../domain/build/spec-divide";
 import { checkPlanCoverage, parsePlan, planPageTitles, refusedPageTitles, type PlanProblem, type PlanSection, type SpecPlan } from "../../domain/build/spec-plan";
+import { coverRowOf } from "../../domain/build/spec-cover-places";
+import { referencesOf } from "../../domain/build/spec-references";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import { parseSuggestReply, type SuggestInput, type SuggestOutcome } from "../../domain/build/spec-suggest";
 import type { QuestionSet } from "../../domain/question-set/types";
@@ -135,11 +137,11 @@ export async function planCall(send: FetchLike, signal: AbortSignal, sections: r
 }
 
 // ended is true when the session ended. The caller then makes no more calls.
-// sections has all sections, for the titles of the ones that the call does not see. again says that it is the second call of the section.
+// sections has all sections, for the titles of the ones that the call does not see and for the parts that the section names by number. again says that it is the second call of the section.
 export async function sectionCall(send: FetchLike, signal: AbortSignal, section: SpecSection, draft: SpecDraft, sections: readonly SpecSection[], again: boolean, divided: Divided = {}): Promise<{ outcome: SectionOutcome; ended: boolean }> {
   const { others, ...place } = placeOf(draft, section.id, again);
   const titled = sections.filter(({ id }) => others.includes(id)).map(({ id, title }) => ({ id, title }));
-  const reply = await sendAct(send, { task: "build-page", ...place, others: titled, ...divided, section: { title: section.title, text: section.text } }, signal);
+  const reply = await sendAct(send, { task: "build-page", ...place, others: titled, ...divided, ...coverRowOf(sections, section), ...referencesOf(sections, section), section: { title: section.title, text: section.text } }, signal);
   if (reply === null || reply.status !== 200) return { outcome: { failure: { kind: "call-failed", ...callFailure(reply) } }, ended: reply?.status === 401 };
   const body = bodyOf(reply);
   if (issueIds(body).includes("act:build-page-empty")) return { outcome: { failure: { kind: "empty-reply" } }, ended: false };

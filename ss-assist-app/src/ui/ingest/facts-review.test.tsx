@@ -19,6 +19,15 @@ vi.mock("../../jobs/submission/convention-sources", async (original) => ({
   conventionSourceFor: () => ({ rows: () => Promise.resolve(conventionMock.read) }),
 }));
 
+// A leftover fact beside the first kept default. leftover-facts.test.ts tests the match itself.
+const leftoverMock = vi.hoisted(() => ({ on: false }));
+vi.mock("../../jobs/submission/leftover-facts", async (original) => {
+  const actual = await original<typeof import("../../jobs/submission/leftover-facts")>();
+  const leftoverFacts: typeof actual.leftoverFacts = (review, questions, kept, notNeeded) =>
+    leftoverMock.on ? kept.slice(0, 1).map((page) => ({ factId: "F1", quote: "Open fire: Yes", matches: page.items.slice(0, 1) })) : actual.leftoverFacts(review, questions, kept, notNeeded);
+  return { ...actual, leftoverFacts };
+});
+
 // Slice 5 Task 10: the facts review on the sample mapping, artboards S03 and S04. No model call. Synthetic data only.
 
 const SESSION_URL = "/apps/assist/api/session";
@@ -228,6 +237,23 @@ describe("the facts review", () => {
     expect(summary().getByRole("button", { name: /kept at the scheme default$/ })).toBeTruthy();
     expect((await checkStatus()).queryByText("Stale")).toBeNull();
     expect(checkBodies(api)).toHaveLength(bodies);
+  });
+
+  it("opens the group with a leftover fact at the top, until the person checked the group, and adds no open decision", async () => {
+    leftoverMock.on = true;
+    try {
+      await openSample(routes({ keptDefault: true }));
+      const hint = "1 can have an answer in the submission";
+      expect(summary().getByText(new RegExp(hint))).toBeTruthy();
+      expect(summary().getByRole("button", { name: "5 need you" })).toBeTruthy();
+      const region = proposalPanel().getByRole("region", { name: "Kept at the scheme default" });
+      expect(region.closest("details")?.open ?? region.querySelector("details")?.open).toBe(true);
+      expect(within(region).getByText(/^The submission says "Open fire: Yes"\. .+ kept .+\.$/)).toBeTruthy();
+      fireEvent.click(within(region).getByRole("button", { name: "I checked all of these" }));
+      expect(summary().queryByText(new RegExp(hint))).toBeNull();
+    } finally {
+      leftoverMock.on = false;
+    }
   });
 
   it("misfit above the threshold: Clef's option has a dashed outline, the word Clef and its score, and is not the person's", async () => {

@@ -2,6 +2,8 @@ import { NO_RATINGS_TEXT } from "../../bundle/origin";
 import { leftLine, NO_PRICE_TEXT } from "./left-texts";
 import type { BundleInsurer } from "../../bundle/types";
 import { NO_ID, type AddPart } from "../built-parts";
+import { chargeLine, chargeLines, openCharges } from "./no-base-price";
+import { namesCharge } from "./sentences";
 import { noPriceReferrals, noPriceText } from "../rules/no-price-rules";
 import type { RuleSource } from "../rules/record";
 import { cellReferrals, type ReferCellView } from "../rules/refer-cells";
@@ -67,6 +69,7 @@ export const RATINGS_HAND_OVER_TEXT = {
   noRate: `Assist built no rate from the specification, so the bundle has no rating. ${NO_PRICE_TEXT}`,
   acceptNoRating: `The specification has prices, and Assist built no rate from them. ${NO_PRICE_TEXT} Accept this in the part "Rating", or choose to import with no ratings.`,
   noRateTexts: (lines: readonly string[]) => `These texts of the specification have a price, and Assist built no rate from them: ${lines.map((line) => line.replace(/\.$/, "")).join("; ")}.`,
+  noCharge: (lines: readonly string[]) => `The rating does not use these texts about a charge, so the price can be without it: ${lines.join("; ")}. Set each charge by hand, or add it to the rating.`,
   noItem: (places: readonly string[]) => `Assist gives no rate for these parts of the specification: ${list.format(places)}. Compare them with the rating.`,
   noIpt: `The specification gives no IPT rate. The example prices use ${EXAMPLE_IPT_RATE}%, but the posted rating sets no IPT. A new case takes the IPT rate of the scheme.`,
   iptFees: (text: string) => `The specification names fees beside IPT: "${text}". The rating puts IPT on the premium only. You can change this with the switch for IPT.`,
@@ -125,6 +128,17 @@ export function ratingsPart(given: RatingsHandOver | undefined, { withoutRatings
     const { reasons = [], notes = [], ...part } = partOf(given, set, parts.rules);
     return { ...part, reasons: reasons.map(say), notes: notes.map(say) };
   };
+}
+
+// The charges of the specification with no price in the rating. The agreement about the unused texts is for a list, so each charge of that list
+// keeps its own words here.
+function missingCharges({ spec, agreed }: Pick<RatingReview, "spec" | "agreed">, set: Parameters<AddPart>[0]["set"]): string[] {
+  const lines = agreed.flatMap(({ texts: own = [] }) => own).filter(({ text, words, table }) => (table === undefined ? namesCharge(text, words) : table.hasPriceWord));
+  const open = chargeLines(openCharges(spec, set));
+  return [...new Set([...open, ...lines.map(({ item, label, section, text, table }) => {
+    const place = item === "" ? label : section;
+    return table === undefined ? chargeLine({ section: place, text: text.replace(/\.$/, "") }) : `${text.replace(/\.$/, "")} (${place})`;
+  })])];
 }
 
 function partOf({ review, settings, units, refused = [] }: RatingsHandOver, set: Parameters<AddPart>[0]["set"], rules: Parameters<AddPart>[0]["parts"]["rules"]): ReturnType<AddPart> {
@@ -209,6 +223,7 @@ function partOf({ review, settings, units, refused = [] }: RatingsHandOver, set:
       ...some(cellPlaces(referCells.filter(({ isPriced }) => isPriced)), TEXT.pricedCells),
       ...withoutNotes(referCells),
       ...noPrice.flatMap((view) => (view.state === "refers" ? [TEXT.refers(view.cover, view.level, view.always)] : view.state === "refers-already" ? [TEXT.refersAlready(view.cover, view.references)] : view.state === "without" ? [TEXT.without(view.cover)] : [])),
+      ...some(missingCharges(review, set), TEXT.noCharge),
       ...(iptRate === undefined ? [TEXT.noIpt, TEXT.noIptOthers] : []),
       TEXT.ipt(settings.iptOnFee),
       ...(settings.iptOnFee ? [TEXT.iptAdjustment] : []),

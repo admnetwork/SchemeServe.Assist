@@ -1,6 +1,8 @@
+import { hasChargeAmount } from "./units";
 import type { QuestionSet } from "../../question-set/types";
 import type { Cell, LeftText, OpenWords, RatingItem } from "./items";
 import { eachParts, limitOf, limitWords, numberWords, oneParts, periodWords, sentencesOf, timesWords } from "./left-over";
+import { SLICE_WORDS } from "./slices";
 import { contentWords, HEADING_STEMS, isFree, minimumWords, namesIt, stemsOf } from "./price-words";
 import { isUplift } from "./quote-types";
 import type { GivenItem } from "./reply";
@@ -90,10 +92,10 @@ function usesOf({ item, given }: HeldItem, set: QuestionSet, units: ReadonlyMap<
   const questions = ratedQuestions(set);
   const asks = (item.factors.length > 0 && item.share === undefined) || item.choice !== undefined;
   const keys = asks ? unitIds.flatMap((id) => rowCells(units.get(id)?.text ?? "")[0] ?? []) : [];
-  const answers = item.factors.flatMap(({ question }) => [textOf(question), question.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replaceAll("_", " "), ...(questions.get(question)?.answers ?? [])]);
+  const answers = [...item.factors.map(({ question }) => question), ...(item.each === undefined ? [] : [item.each])].flatMap((question) => [textOf(question), question.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replaceAll("_", " "), ...(questions.get(question)?.answers ?? [])]);
   const values = item.cells.flatMap((cell) => (cell.state === "built" ? [Number(cell.value)] : []));
   const refers = item.cells.some((cell) => cell.state === "refer" || (cell.state === "built" && cell.alsoRefers)) ? ["refer refers referred referral underwriter approval approve look looks review contact ask check discuss"] : [];
-  const kind = [KIND[item.basis] ?? "", ...(item.basis === "fixed" && values.includes(0) ? ["included inclusive free nil no"] : []), ...(item.choice === undefined ? [] : ["choice choose selection"]), TYPE[item.appliesTo ?? "new-business"], ...(asks || item.share !== undefined ? ["no none not"] : []), ...(item.factors.some((one) => one.kind === "range") ? [RANGE] : []), ...(item.share?.on === undefined ? [] : [`before after with including ${LOADING}`])];
+  const kind = [KIND[item.basis] ?? "", item.bands?.used === "slices" ? SLICE_WORDS : "", ...(item.basis === "fixed" && values.includes(0) ? ["included inclusive free nil no"] : []), ...(item.choice === undefined ? [] : ["choice choose selection"]), TYPE[item.appliesTo ?? "new-business"], ...(asks || item.share !== undefined ? ["no none not"] : []), ...(item.factors.some((one) => one.kind === "range") ? [RANGE] : []), ...(item.share?.on === undefined ? [] : [`before after with including ${LOADING}`])];
   // The names of the properties of a rate or a loading.
   const tables = item.basis === "fixed" ? [] : set.questionPages.flatMap(({ questions: all }) => all).filter(({ controlType }) => controlType === "MultiPage").flatMap(({ text, formName }) => [text ?? "", formName ?? "", "property"]);
   const phrase = item.theftExposedOnly || item.coverWords !== undefined ? unitIds.flatMap((id) => coverPhrase(units.get(id)?.text ?? "") ?? []) : [];
@@ -106,18 +108,18 @@ function usesOf({ item, given }: HeldItem, set: QuestionSet, units: ReadonlyMap<
   const whole = item.basis === "per-1000" ? [1000] : item.basis === "percent" ? [100] : [];
   // The build takes out a row for a client who does not want the cover.
   const read = given.cells.flatMap(({ value }) => (value === null ? [] : [Number(value)]));
-  return { bare: { stems: bareStems, numbers: [...values, ...given.cells.flatMap(({ value }) => (value === null ? [] : [Number(value)])), ...whole, ...bareNumbers] }, answers, keys, values, ends, numbers: [...values, ...read, ...whole, ...amountsOf(known)], stems: new Set(stemsOf(words.join("\n"))), tables: new Set(stemsOf(tables.join("\n"))) };
+  return { bare: { stems: bareStems, numbers: [...values, ...given.cells.flatMap(({ value }) => (value === null ? [] : [Number(value)])), ...whole, ...bareNumbers] }, answers, keys, values, ends, numbers: [...values, ...read, ...whole, ...(item.bands?.sizes ?? []), ...amountsOf(known)], stems: new Set(stemsOf(words.join("\n"))), tables: new Set(stemsOf(tables.join("\n"))) };
 }
 type Uses = ReturnType<typeof usesOf>;
 
 const usesNumber = ({ numbers, ends }: Uses, value: number) => numbers.some((one) => isNear(one, value, [0])) || ends.some((one) => isNear(one, value, [0, 0.01, 1]));
 
 // The parts of a sentence that change its price in a known way, and that the item does not use.
-function strongIn(sentence: string, { basis, share, factors }: RatingItem, uses: Uses, others: readonly Uses[]): string[] {
+function strongIn(sentence: string, { basis, share, factors, each: number }: RatingItem, uses: Uses, others: readonly Uses[]): string[] {
   const isKnown = (word: string) => stemsOf(word).every((one) => uses.stems.has(one));
   const isRow = factors.length > 0 || basis === "loading";
   // A rate and a loading work on each property.
-  const each = [...eachParts(sentence), ...oneParts(sentence, isRow)].filter(({ thing }) => share === undefined && !(basis === "per-1000" || basis === "percent" || (isRow && uses.tables.has(stemsOf(thing)[0] ?? ""))));
+  const each = [...eachParts(sentence), ...oneParts(sentence, isRow)].filter(({ thing }) => share === undefined && !((number !== undefined && isKnown(thing)) || basis === "per-1000" || basis === "percent" || (isRow && uses.tables.has(stemsOf(thing)[0] ?? ""))));
   const numbers = numberWords(sentence).filter(({ value }) => !usesNumber(uses, value) && !others.some((one) => usesNumber(one, value)));
   return [...new Set([...numbers.map(({ text }) => text), ...each.map(({ words }) => words), ...[...timesWords(sentence), ...periodWords(sentence)].filter((word) => !isKnown(word) && !each.some(({ words }) => words.includes(word)))])];
 }
@@ -142,7 +144,7 @@ const nounsOf = (text: string) => stemsOf(text).filter((word) => word.length > 3
 function thingOf(item: RatingItem, own: readonly TextUnit[], set: QuestionSet): OpenWords[] {
   const cover = coverOf(item);
   const prices = item.cells.flatMap((cell: Cell) => (cell.state === "built" && Number(cell.value) > 0 ? [cell.value] : []));
-  if (item.basis !== "fixed" || cover === undefined || prices.length === 0) return [];
+  if (item.basis !== "fixed" || item.each !== undefined || cover === undefined || prices.length === 0) return [];
   if (own.some(({ text, header, before }) => /\bpolic(?:y|ies)\b/i.test([text, ...header, before].join("\n")))) return [];
   const words = new Set([cover, ...own.map(({ text }) => text)].flatMap(nounsOf));
   const { textOf } = questionWords(set);
@@ -340,21 +342,23 @@ export function openWords({ units, built, aside, absent, named, told, covers, de
   // With no item that gives a price, no section has one. Then each sentence with a price that the model refused has its line, also a rule.
   const hasPrice = built.some(({ item }) => item.basis !== "tax" && item.basis !== "commission");
   const isRefused = (unit: TextUnit) => !hasPrice && unit.refusal !== undefined && !told.has(unit.id) && !named.has(unit.id);
+  // An amount beside a word for a charge has a line in each section, also when the model says that the sentence is about another subject.
+  const isLost = (unit: TextUnit) => unit.refusal !== undefined && !told.has(unit.id) && !named.has(unit.id) && sentencesOf(unit.text).some(hasChargeAmount);
   const noItem = units.flatMap((unit): LeftText[] => {
     if (rowCells(unit.text).length > 0) return [];
     const byOwner = owners.get(unit.id);
     const isHeld = holders(unit.id).length > 0;
     const all = absentOf(unit.id);
-    if (byOwner === undefined && (isHeld || (all.length === 0 && !isLeft(unit) && !isRefused(unit)))) return [];
+    if (byOwner === undefined && (isHeld || (all.length === 0 && !isLeft(unit) && !isRefused(unit) && !isLost(unit)))) return [];
     return sentencesOf(unit.text).flatMap((sentence): LeftText[] => {
       const own = byOwner === undefined ? all : (byOwner.get(sentence) ?? []);
       if (own.some(isPriced) || defaults.includes(sentence) || read.has(`${unit.id}\n${sentence}`)) return [];
       // A section with an item that is not in the rating shows each of its sentences, and another section only the ones with a price.
-      if (own.length === 0 && !isLeft(unit) && !givesPrice(sentence)) return [];
+      if (own.length === 0 && !isLeft(unit) && !(isRefused(unit) ? givesPrice(sentence) : hasChargeAmount(sentence))) return [];
       const words = own.length === 0 ? priceSigns(sentence) : otherNumbers(sentence, own.map(({ given }) => given));
       if (own.length === 0 ? saysNothing(sentence) : words.length === 0) return [];
       const marked = [...new Set(words)];
-      return [{ section: unit.sectionTitle, text: cleanOf(sentence), words: marked, cells: [], ...(own.length === 0 && isRefused(unit) ? { note: unit.refusal } : {}), ...(marked.length === 0 ? { isPlain: true as const } : limitOf([...marked, ...limitWords(sentence)])) }];
+      return [{ section: unit.sectionTitle, text: cleanOf(sentence), words: marked, cells: [], ...(own.length === 0 && (isRefused(unit) || (isLost(unit) && !isLeft(unit))) ? { note: unit.refusal } : {}), ...(marked.length === 0 ? { isPlain: true as const } : limitOf([...marked, ...limitWords(sentence)])) }];
     });
   });
   return { found, noItem };

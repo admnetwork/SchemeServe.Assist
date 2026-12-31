@@ -4,7 +4,8 @@
 // docs/specs/doing/slice-11-build-from-specification.md, "The model build", step 3.
 //
 // The model sees the name index of the set so far (specNameIndex), the title and the id of one page of the plan, the id and the
-// title of each section that the call does not see, and the text of one section of that page only. It never sees the text of a question, an option, or another section.
+// title of each section that the call does not see, and the text of one section of that page. It sees the text of another section only when the
+// section names it by number (spec-references.ts). It never sees the text of a question or an option.
 //
 // Rules (docs/specs/doing/model-analysis.md, "Rules for GLM 5.3 calls"): the fixed part comes first, so that cached
 // input applies (rule 4). The request sets no token cap and no reasoning effort, so the model default applies (spec
@@ -22,7 +23,8 @@ import { MAX_INDEX_NAME_CHARS, MAX_PAGE_TITLE_CHARS, isIndexName, isIndexTitle, 
 import { MULTI_ROW_TYPES } from "../../domain/question-set/control-types";
 import { RESERVED_NAMES } from "../../domain/question-set/reserved-names";
 import type { ChatMessage, ModelRequest } from "../model";
-import { changesBlock, dividedBlock, generalBlock, readChanges, readDivided, readGeneral } from "./general-sentences";
+import type { SectionReference } from "../../domain/build/spec-references";
+import { changesBlock, dividedBlock, generalBlock, readChanges, readDivided, readGeneral, readReferences, referencesBlock } from "./general-sentences";
 
 // The name of the schema for the response_format method.
 export const BUILD_PAGE_OUTPUT_NAME = "build_page";
@@ -49,8 +51,9 @@ export type OtherSection = { id: string; title: string };
 // is absent when the call sees all sections, and in the second call of a section. general has the sentences about more than one subject that
 // are not in the section (spec-general.ts). It is absent when there is none.
 // changes has the later sentences that change an earlier statement (spec-changes.ts). It is absent when there is none.
+// references has the other parts that the section names by number (spec-references.ts). It is absent when there is none.
 // divided is true for a specification with no heading, and absent for each other one.
-export type BuildPageInput = { pageTitle: string; pageId: string | null; section: BuildSection; index: SpecNameIndex; others?: OtherSection[]; general?: string[]; changes?: string[]; divided?: true };
+export type BuildPageInput = { pageTitle: string; pageId: string | null; section: BuildSection; index: SpecNameIndex; others?: OtherSection[]; general?: string[]; changes?: string[]; references?: SectionReference[]; divided?: true };
 
 // The reserved form names that the prompt lists. The source is the list of the name-reserved check. The prompt leaves out
 // each name that breaks the rule for a form name in the prompt (letters and digits only, a letter first), such as
@@ -116,7 +119,7 @@ export function buildPageFixedPart(): string {
 }
 
 // The messages for one section. Each value is JSON, so that a title or a text cannot break the list.
-export function buildPageMessages({ pageTitle, pageId, section, index, others = [], general, changes, divided }: BuildPageInput): ChatMessage[] {
+export function buildPageMessages({ pageTitle, pageId, section, index, others = [], general, changes, references, divided }: BuildPageInput): ChatMessage[] {
   return [
     { role: "system", content: buildPageFixedPart() },
     {
@@ -129,6 +132,7 @@ export function buildPageMessages({ pageTitle, pageId, section, index, others = 
         generalBlock(general, "Build only the questions of the section below.") +
         changesBlock(changes, "Build each question as it is after the change. Do not build a question that a later sentence takes back.") +
         dividedBlock(divided) +
+        referencesBlock(references, 'When the section needs a part that is too long to show, name that part in "notBuilt".') +
         `The section:\n${JSON.stringify({ title: section.title, text: section.text })}`,
     },
   ];
@@ -218,10 +222,11 @@ function readOthers(value: unknown): OtherSection[] | string {
 // - others: can be absent. Each one is exactly id and title.
 // - general: can be absent. It is a list of texts (readGeneral).
 // - changes: can be absent. It is a list of texts (readChanges).
+// - references: can be absent. It is a list of parts, each with a title and a text or null (readReferences).
 // - divided: true, or absent.
 // - index: exactly pages and otherNames, as specNameIndex gives them. No question text and no option can be in it.
 export function readBuildPageInput(body: Record<string, unknown>, extra: readonly string[]): BuildPageInput | string {
-  const keys = ["pageTitle", "pageId", "section", "index", "others", "general", "changes", "divided", ...extra];
+  const keys = ["pageTitle", "pageId", "section", "index", "others", "general", "changes", "references", "divided", ...extra];
   if (Object.keys(body).some((key) => !keys.includes(key))) return `The build-page body can hold only ${keys.join(", ")}.`;
   if (!isTitle(body.pageTitle, MAX_PAGE_TITLE_CHARS)) return `pageTitle must be text of no more than ${MAX_PAGE_TITLE_CHARS} characters.`;
   const section = readSection(body.section);
@@ -236,7 +241,9 @@ export function readBuildPageInput(body: Record<string, unknown>, extra: readonl
   if (typeof divided === "string") return divided;
   const changes = readChanges(body.changes);
   if (typeof changes === "string") return changes;
-  if (body.others === undefined) return { pageTitle: body.pageTitle, pageId: pageId as string | null, section, index, ...general, ...changes, ...divided };
+  const references = readReferences(body.references, MAX_SECTION_TITLE_CHARS);
+  if (typeof references === "string") return references;
+  if (body.others === undefined) return { pageTitle: body.pageTitle, pageId: pageId as string | null, section, index, ...general, ...changes, ...references, ...divided };
   const others = readOthers(body.others);
-  return typeof others === "string" ? others : { pageTitle: body.pageTitle, pageId: pageId as string | null, section, index, others, ...general, ...changes, ...divided };
+  return typeof others === "string" ? others : { pageTitle: body.pageTitle, pageId: pageId as string | null, section, index, others, ...general, ...changes, ...references, ...divided };
 }

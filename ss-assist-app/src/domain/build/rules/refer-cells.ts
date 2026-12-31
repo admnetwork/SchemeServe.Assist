@@ -44,8 +44,9 @@ function referReason(item: string, labels: readonly string[], noRate: string | u
 const refers = (cell: Cell) => cell.state === "refer" || (cell.state === "built" && cell.alsoRefers === true);
 const isPriced = (cell: Cell, before: Cell | undefined) => cell.state === "built" && cell.alsoRefers !== true && before?.state === "refer";
 
-function conditionsOf(question: string, match: Match): RuleResultCondition[] {
-  const one = (test: RuleResultCondition["test"], answers: string[]): RuleResultCondition => ({ question, measure: "answer", test, answers });
+// table: the table whose rows the question counts (ratings/row-count.ts). The rule engine has a measure of its own for it.
+function conditionsOf(question: string, match: Match, table?: string): RuleResultCondition[] {
+  const one = (test: RuleResultCondition["test"], answers: string[]): RuleResultCondition => ({ ...(table === undefined ? { question, measure: "answer" } : { question: table, measure: "row-count" }), test, answers });
   if (match.kind === "any") return [];
   if (match.kind === "answers") return [one("is", match.answers)];
   return [...(match.from === undefined ? [] : [one("at-least", [match.from])]), ...(match.to === undefined ? [] : [one("at-most", [match.to])])];
@@ -56,7 +57,8 @@ type Checked = { result: CheckedResult; isWider: boolean } | { faults: RuleFault
 function ruleOf({ item, cell, label }: Found, labels: readonly string[], level: number | undefined, spec: RatingSpec, set: QuestionSet): Checked {
   const chosen = item.target.kind === "cover" ? spec.covers.find(({ name }) => item.target.kind === "cover" && name === item.target.cover)?.selectedBy : undefined;
   const cover = chosen === undefined ? [] : conditionsOf(chosen.question, { kind: "answers", answers: [chosen.answer] });
-  const own = item.factors.flatMap(({ question }, index) => conditionsOf(question, cell.when[index]!));
+  const questions = ratedQuestions(set);
+  const own = item.factors.flatMap(({ question }, index) => conditionsOf(question, cell.when[index]!, questions.get(question)?.rowsOf));
   const check = (entry: RuleResultCondition[]) =>
     checkResult({ unitId: `refer:${item.id}:${label}`, kind: "refer", anyOf: [entry], reason: referReason(item.label, labels, cell.noRate), authorityLevel: isLevel(level) ? level : null, endorsement: null, untested: null, untestedKinds: [] }, { set, endorsements: [] });
   const full = check([...cover, ...own]);

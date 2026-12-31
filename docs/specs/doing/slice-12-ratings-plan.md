@@ -772,13 +772,25 @@ A specification can give all its prices in one paragraph (`sentences.ts`).
 - When Assist built no item, the page and the hand over show the same lines (`no-rating.test.ts`). They show each table, each sentence with a price, each item that Assist cannot build, and the sections that were not sent. Each line has the reason.
 - Both say that SchemeServe gives no price for the scheme before it has a rating. When the specification has prices, the person accepts this one time before the import. The titles of the sections that were not sent do not block.
 - A section with an amount and no word of a price does not go to the model. The rating page and the hand over give the titles of these sections. They do not block.
+- An amount in one sentence or one column with "charge", "costs", or "price" sends its section to the model. With no item, that sentence always has an entry in the list, in each section.
+- The person can agree with the list. The hand over still names each text about a charge that the rating does not use.
 - The line of an item that is "not built" quotes its own sentences, on the rating page and in the hand over.
+
+A cover also refers by default when the person leaves out its only price (`slice-sums.ts`). "Put {item} back" gives the price back.
 
 A cover with no number in the specification refers by default (`to-come.ts`).
 - A question that does not block says that the rate table is still to come. The person can type one price in place.
 - With no question that chooses the cover, the rule has the condition `Always Run`, so it also refers a case with an empty answer.
 - Core permits such a case. It checks a required question only on a page that shows for the type of quote (`SchemeServe.QuoteApi/DAL/ValidationData.cs:75-112`). A cancellation runs the rules with no check (`BLL/CaseRecordCreationService.cs:343-355`).
 - With a number in its text, also in words, the cover stops the import, and its question quotes the text.
+
+A rating can have no price that each case pays (`no-base-price.ts`). A normal case then gets a price of zero, or only the minimum. So each case refers by default, with the question "Each case refers" and a switch.
+- Code needs a sign, which is a sentence that names a charge and gives no number. Examples are "Each driver adds a charge" and "The rates will follow".
+- A price label or a price column with no amount is also a sign. Examples are "Base premium: TBC" and an empty column "Premium". A column such as "Affects the rate", and a table of documents or questions, is not a sign.
+- With no such sign, there is no referral. A client can choose one or more of several covers that all have a price.
+- A sentence about a cover with a price is not a sign. A sentence about a cover with its own yes or no question refers only that cover.
+- A column counts only when no row has an amount in a price column. The other rows of a table with prices have their own checks.
+- The forms of these sentences are a short list. A sentence in another form gives no referral, but it stays in the list of the unused texts.
 
 An item can have a number for the normal case, and another case with no number (`normal-rate.ts`). An example is a commission of 25%, unless an agreement with the broker applies.
 - The commission, a fee, and a minimum keep the normal number for each case. A renewal uplift and a fixed price do the same when no question asks for the fact.
@@ -790,6 +802,83 @@ An item can have a number for the normal case, and another case with no number (
 - The item with the number takes the text of the other one, such as "The fee for a taxi firm is to be agreed".
 - A text that says only that no number is given goes away.
 - The question names the number that the rating uses, and the case that has it.
+
+A sum insured can also be one money question of the policy (`policy-sum.test.ts`, F33):
+
+- The premium is a question of the policy, with a value and a rate. The case pays it one time, also with two or more properties.
+- A loading of each property cannot change it, so the person gets a question. A rate that depends on a property goes back to the model.
+- A good item keeps its sum insured when the second reply of a call gives none.
+
+A table with two or more amounts in one row goes to the model, also with no word of a price. The bands of a grid can be in its header. Each price can use only the band of its own column.
+
+The next three forms follow one rule. Assist builds the form with no blocking question only when the text has a clear form. In each other case, it asks and it shows the words of the specification.
+
+An amount for each thing (`each-thing.ts`, F34). `SetCover` takes the answer of a number question, and `SetRate` takes 100 times the amount. It works together with a limit:
+
+- Each price must name the thing directly after its amount. If nothing comes after the amount, the header of its own column or a line above must name it.
+- A text of the item can speak of the policy, the whole, or one premium. A header or a line above then does not name the thing, and the item stays out of the rating. The words "flat", "fixed", and "any number of" do the same.
+- When a later sentence of the section speaks of the policy, the person decides, and the import waits.
+- The number question must count that thing. When it has a word that the text of the prices does not have, the person decides.
+
+A rate for each slice of a sum (`slices.ts`, F35). The row of each band sets the premium with one formula of whole numbers:
+
+- The clear form is "the first £N", then "the next £N" for each slice in the middle. The code adds the sizes to get the end of each slice. Each case has its own list of slices.
+- There are two other clear forms: "for each additional £1,000", and "of the amount above £N". Each slice after the first one must have it.
+- When each rate says "of the full sales", or a similar text, the rate is on the full sum, and there is no question. "Of the total sales up to £20,000" is not clear, so the person decides.
+- Each price must have its own unit (`price-places.ts`). In "£60 for the first £20,000, and £1.00 for each £1,000 above that", £60 is not a rate. The item then stays out of the rating.
+- "£2.00 for the next £30,000" in the middle has the unit of the first and the last rate. The two units must be equal, and the rate must be between the two others.
+- Slices of the total of all the properties stay out of the rating, because a charge uses the sum of each property only. Code reads the text, the lines above, and the title of the section.
+- In each other text, the limits of slices on a sum of each property give a question that blocks (`slice-sums.ts`). Are the limits for each property, or for the total of all properties? The question has an example price with two properties.
+- "Each property" builds the slices. "The total" takes the item out of the rating, and its cover refers. One answer is for all such items of one section.
+- The text of each price can say "each property", or name the thing. There is then no question, unless a text of the section speaks of a total. A plain rate gives the same price for the two answers.
+- A person who does not know can choose "Refer each case with this cover". The bands question has this answer too. It leaves out the item, and the cover refers. Each other price of the cover goes out too, so that no case with the cover has a price that is too low. The example price then says that the case refers. For the rates of a renewal only, the button is "Refer each renewal with this cover". The cells of these rates refer, and the rules are for renewals only. An adjustment is the same. "The total of all properties" does the same as this button.
+- The two questions close when each band refers, because no band has a rate then.
+- A rate can also be on the full sum of each property. It asks the same question only when a text or the title of the section speaks of a total. This is also so after the answer "Use the full sum".
+- With no such text, each property uses its own band, because that is the normal reading. A note at the item says it, and the note does not block.
+- Each other rate with bands on its own sum gives a question. Is the rate on the full sum, or on the part in the band? The question gives an example price for each answer, and the rating can use each answer.
+- "No charge above that" is a slice with the rate 0. When the text gives no last slice, the person types its rate or uses Refer.
+- The rows also test the question that chooses the cover. A formula reads the sum also when the client does not take the cover.
+- When the model names no sum insured, the money question of the slices is the sum.
+
+A loading by the number of rows of a table (`row-count.ts`, F36). The condition `TableRowCount` counts the rows. It does not test the date of a row:
+
+- Exactly one table question must have the thing that the specification counts.
+- There is no question when the table and the specification count the same things in the same period. If not, the person decides, and the import waits.
+- The code reads the things and the period in the source text, and not in the words of the model. Two periods that it cannot read are not equal.
+- A cell that refers for a count gets a rule with the measure `row-count` (`rules/refer-cells.ts`). When a rule of the specification already refers each of those cases, there is no second rule.
+- The client can say that there are claims and list no rows. When the table is not required, that case gets no loading, and Assist does not ask.
+- The rows of a MultiPage are not counted.
+
+A sum insured or a number of things can be empty while the client takes the cover, and the premium is then zero. Such a case refers by default (`empty-number.ts`). There is no rule when the question is required and shows with the cover.
+
+The two calculations do not share the decision about a slice or a thing. `second-reading.ts` reads the text again for the second one. They share these parts:
+
+- The cells and the bands that the model gives, and the source text of each cell.
+- The answer of the person about the bands. When the person did not answer, both use the full sum, and the import waits.
+- The question that counts the things, and the table and the period of a row count.
+
+The numbers above the last band of a loading (`higher-numbers.ts`). The rule is the same for a number question and for the rows of a table:
+
+- The loading rises with the number: a higher number refers by default. "No change" or a discount at the low end is a part of the rise.
+- The loading falls, or the discount grows: a higher number gets no loading. The person sees it in the group that does not block.
+- One loading with "less than" or "under", such as "less than three years": a higher number gets no loading. There is no question.
+- When the number counts claims, losses, accidents, or convictions, a higher number refers also after "less than" and "under".
+- One other loading, such as "one claim", "1 to 3 claims", or "up to three claims": a higher number refers.
+
+The direction of a percentage comes from the words in its clause (`source-words.ts`). "Add 20%" is a loading. "Add 20% discount" is a discount, because the word comes directly after the number. "Add 20% to the discounted premium" is not clear, so the person decides.
+
+Known limits of these forms, from the review of 2026-12-31:
+
+- The model can give the rates of two slices in the wrong order. The two calculations use the same cells, so they do not find it.
+- "The first £20,000 is free" can stay out of the rating.
+- "One year in business: add 10%" refers each higher number of years.
+- "Rates are based on the postcode" is a sign of an absent price. It can refer each case in a scheme that has all its prices. The switch takes the rule out.
+- "Sets are £45 each" has no word for a charge. The section does not go to the model when it has no other price word.
+- "The policy covers legal costs up to £50,000" gives a blocking line, because "costs" is a word for a charge.
+- A text about a total in a different section gives no question about the limits.
+- "Stables, rates for all stables:" gives only the note, and no question about the total.
+- "N/A" or "£0.00" in a price column gives no referral.
+- "Refer each renewal with this cover" also refers a renewal that has 0 as the sum of a property. The rules test the bands, and 0 is in the first band.
 
 After Publish, the import reads the published set and the risk groups (`fixed-premium-check.ts`). It compares the risk group of each fixed premium. A difference stops the import before the post of the rating.
 

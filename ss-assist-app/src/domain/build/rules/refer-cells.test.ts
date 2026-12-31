@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { question } from "../../../../test/question-set-builder";
 import { itemOf, specItems, specSet } from "../../../../test/rating-items";
 import type { QuestionSet } from "../../question-set/types";
 import type { RatingItem, RatingSpec } from "../ratings/items";
@@ -20,8 +21,8 @@ const rulesOf = (views: ReturnType<typeof viewsOf>) =>
     reason: rule.actions[0]!.parameters.find(({ name }) => name === "Reason")?.value,
   }));
 const on = (question: string, test: RuleResultCondition["test"], ...answers: string[]): RuleResultCondition => ({ question, measure: "answer", test, answers });
-const given = (anyOf: RuleResultCondition[][], more: Partial<RuleResult> = {}, own: Partial<RuleSource> = {}): RuleSource => {
-  const checked = checkResult({ unitId: "u", kind: "refer", anyOf, reason: "r", authorityLevel: 5, endorsement: null, untested: null, untestedKinds: [], ...more }, { set, endorsements: [] });
+const given = (anyOf: RuleResultCondition[][], more: Partial<RuleResult> = {}, own: Partial<RuleSource> = {}, from = set): RuleSource => {
+  const checked = checkResult({ unitId: "u", kind: "refer", anyOf, reason: "r", authorityLevel: 5, endorsement: null, untested: null, untestedKinds: [], ...more }, { set: from, endorsements: [] });
   if (!checked.ok) throw new Error(JSON.stringify(checked.faults));
   return { result: checked.result, reference: "R8", ...own };
 };
@@ -155,4 +156,34 @@ it("leaves the cells of a cover to the decision about the cover", () => {
   const noPrice = [{ cover: "Contents", chosenBy: [], state: "without" as const }];
   expect(viewsOf(only("contents-rate"), { noPrice })).toEqual([]);
   expect(viewsOf(only("contents-rate"), { noPrice: [{ cover: "Contents", chosenBy: [], state: "no-rule", reason: "" }] })).toHaveLength(2);
+});
+
+describe("a cell that refers for a number of rows", () => {
+  const counted: QuestionSet = { ...set, questionPages: set.questionPages.map((page, index) => (index === 0 ? { ...page, questions: [...page.questions, { ...question("Breaks", "TableControl"), text: "Each break in the last 3 years" }] } : page)) };
+  const band = (label: string, from: string, to?: string): RatingItem["cells"][number] => ({ label, when: [{ kind: "range", from, ...(to === undefined ? {} : { to }) }], state: "refer" });
+  const spec = (...cells: RatingItem["cells"]): RatingSpec => ({ ...ITEMS, items: [{ ...itemOf(ITEMS, "contents-rate"), id: "breaks", label: "Breaks", basis: "loading", target: { kind: "policy" }, factors: [{ question: "Breaks_RowCount", kind: "range" }], cells }] });
+  const rows = (test: RuleResultCondition["test"], count: string): RuleResultCondition => ({ question: "Breaks", measure: "row-count", test, answers: [count] });
+  const views = (cells: RatingItem["cells"], more: Partial<ReferCellsInput> = {}) => viewsOf(spec(...cells), { set: counted, ...more });
+
+  it("gets a rule that counts the rows of the table", () => {
+    const own = views([band("Three or more", "3")]);
+    expect(own).toMatchObject([{ state: "refers", level: 7 }]);
+    expect(cellReferrals(own).map(({ result }) => result.rules)).toEqual([[[expect.objectContaining({ measure: "row-count", question: "Breaks", column: null, operator: "Greater_Than_Or_EqualTo", testValue: "3" })]]]);
+    const [rule] = bundleRules(cellReferrals(own), { set: counted, authorityLevel: 0 });
+    expect(rule!.rule.conditions[0]!.parameters.at(-1)).toMatchObject({ name: "QuestionName", value: "Breaks" });
+  });
+
+  it("gets one rule for two bands that touch", () => {
+    expect(rulesOf(views([band("Three", "3", "3"), band("Four or more", "4")]))).toHaveLength(1);
+  });
+
+  it.each([["at-least", "3"], ["more-than", "2"]] as const)("gets no second rule when a rule of the specification has %s %s", (test, count) => {
+    const own = views([band("Three or more", "3")], { rules: { levels: [7], accepted: [given([[rows(test, count)]], {}, {}, counted)] } });
+    expect(own).toMatchObject([{ state: "refers-already", references: ["R8"] }]);
+    expect(cellReferrals(own)).toEqual([]);
+  });
+
+  it("keeps its rule when the rule of the specification starts at a higher number", () => {
+    expect(views([band("Three or more", "3")], { rules: { levels: [7], accepted: [given([[rows("at-least", "5")]], {}, {}, counted)] } })).toMatchObject([{ state: "refers" }]);
+  });
 });

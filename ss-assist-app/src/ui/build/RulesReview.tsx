@@ -185,7 +185,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
   const broken = rows.filter((row) => row.state !== "left-out" && isBroken(row, now)).length;
   const notAdded = useMemo(() => suggested.accepted.filter((one) => !suggested.added.some((item) => item.id === one)), [suggested.accepted, suggested.added]);
   const groupOf = useMemo(() => new Map(units.map(({ unit, groupId }) => [unit.id, groupId])), [units]);
-  const { accept, setAction, leaveOut, setBack, setLevel: setLevels, setMeasuredAt, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, addQuestion, writeQuestion, setAnswer, titles } = review;
+  const { accept, setAction, leaveOut, setBack, setLevel: setLevels, setMeasuredAt, setAmount, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, addQuestion, writeQuestion, setAnswer, titles } = review;
   const { runAgain } = match;
   const suggestions = useMemo(() => suggestedTexts(suggested.suggestions, sections), [suggested.suggestions, sections]);
   // Reads the texts of the rules again with the question. The focus goes to the new result of the first text.
@@ -238,6 +238,10 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
         make("measured-at", ids);
         setMeasuredAt(ids, at);
       },
+      setAmount: (ids, among, question) => {
+        make("amount", ids);
+        setAmount(ids, among, question);
+      },
       setInsurer: (rowId, insurerId) => {
         make("insurer", [rowId]);
         setInsurer(rowId, insurerId);
@@ -288,7 +292,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
       canAsk: isReady,
       canRead: isReady && !running,
     }),
-    [make, accept, setAction, leaveOut, setBack, setLevels, setMeasuredAt, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, run, runAgain, addQuestion, writeQuestion, askFor, questionDrafts, setQuestionDraft, factsFailed, askFactsAgain, places, setAnswer, groupOf, names, pages, insurers, titles, suggestions, notAdded, isReady, running],
+    [make, accept, setAction, leaveOut, setBack, setLevels, setMeasuredAt, setAmount, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, run, runAgain, addQuestion, writeQuestion, askFor, questionDrafts, setQuestionDraft, factsFailed, askFactsAgain, places, setAnswer, groupOf, names, pages, insurers, titles, suggestions, notAdded, isReady, running],
   );
   const goToFirst = () => {
     const next: Filters = { ...NO_FILTERS, state: "decision" };
@@ -429,7 +433,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
                 const question = choice === "add-question" ? suggestions.find((one) => one.id === group.suggestionId) : undefined;
                 const own = actsOn(group, choice);
                 const action = () => {
-                  if (choice !== "add-question") make(typeof choice !== "string" ? "level" : choice === "keep-all" ? "pair" : choice === "at-start-all" || choice === "at-today-all" ? "measured-at" : "build", own.map((member) => member.id));
+                  if (choice !== "add-question") make(typeof choice !== "string" ? ("level" in choice ? "level" : "amount") : choice === "keep-all" ? "pair" : choice === "at-start-all" || choice === "at-today-all" ? "measured-at" : "build", own.map((member) => member.id));
                   if (choice === "refer-all" || choice === "decline-all") setActed(new Set(own.flatMap((member) => sourceIdsOf(byId.get(member.id)))));
                   review.chooseGroup(group, choice);
                 };
