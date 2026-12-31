@@ -28,7 +28,7 @@ import type { Jobs } from "../../jobs/usage/job";
 import { useActurisBuild } from "./useActurisBuild";
 import { useBuildJob } from "./useBuildJob";
 import { isBuilding, useSpecBuild, type SpecBuildState, type SpecSource } from "./useSpecBuild";
-import { dropQuestion } from "../../jobs/leave";
+import { dropQuestion, referenceQuestion } from "../../jobs/leave";
 import { useLeave } from "../../jobs/useLeave";
 import { LeaveBox } from "../parts/LeaveBox";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
@@ -140,9 +140,9 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
 
   // A new file replaces the build. The list of the input is empty after the choice, so the question keeps the files.
   const leaving = useLeave();
+  const held = <T extends { bundleId?: string }>(part: T | undefined) => (part !== undefined && !isKept(part.bundleId) ? part : undefined);
   function choose(list: FileList | null) {
     const files = [...(list ?? [])];
-    const held = <T extends { bundleId?: string }>(part: T | undefined) => (part !== undefined && !isKept(part.bundleId) ? part : undefined);
     const work = { sections: held(now.results)?.sections ?? 0, changes: held(now.changes)?.count ?? 0, running: now.running, reading: now.reading };
     if (files.length > 0) leaving.ask(dropQuestion("replace", { build: work, rules: now.rules }), () => void take(files));
   }
@@ -195,6 +195,12 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
     if (mine !== token.current) return;
     if (read.ok) usage.close();
     end(read.ok ? { next: { status: "read", n: mine, source: read.source, file: file.name } } : { reason: read.reason });
+  }
+
+  // Another reference scheme, or none, starts a specification build again. A workbook build keeps the changes of the person.
+  function askReference(verb: "change" | "remove", go: () => void) {
+    const { results, running } = activity.now;
+    leaving.ask(state.status === "spec" ? referenceQuestion(verb, { build: { sections: held(results)?.sections ?? 0, changes: 0, running }, rules: now.rules }) : undefined, go);
   }
 
   async function takeReference(files: File[]) {
@@ -279,7 +285,19 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
         />
       )}
       {state.status === "read" && <ActurisReadView key={`read-${state.n}`} source={state.source} />}
-      {(source ?? specSource) && <ReferenceStep state={reference} lead={specSource && SPEC_BUILD_TEXT.referenceLead} onFiles={(files) => void takeReference(files)} onRemove={() => setReference(({ reading }) => ({ reading }))} />}
+      {(source ?? specSource) && (
+        <ReferenceStep
+          state={reference}
+          lead={specSource && SPEC_BUILD_TEXT.referenceLead}
+          onFiles={(files) => askReference("change", () => void takeReference(files))}
+          onRemove={(done) =>
+            askReference("remove", () => {
+              setReference(({ reading }) => ({ reading }));
+              done();
+            })
+          }
+        />
+      )}
       {state.status === "spec" && (
         <SpecBuildView
           key={`spec-${state.n}`}

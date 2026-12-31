@@ -190,6 +190,18 @@ export function dropQuestion(verb: "replace" | "remove", work: InProgress): Leav
   return items.length === 0 ? undefined : dropOf(verb, items);
 }
 
+// The question before another reference scheme, or none, starts a specification build again.
+export function referenceQuestion(verb: "change" | "remove", work: InProgress): LeaveQuestion | undefined {
+  const items = lostItems("scheme", work);
+  if (items.length === 0) return undefined;
+  return {
+    title: `You have ${listOf(items.map(({ name }) => name))}. ${verb === "change" ? "Change" : "Remove"} the reference scheme?`,
+    lines: items.map(({ line }) => line),
+    stay: STAY,
+    leave: `Yes, ${verb} the reference scheme`,
+  };
+}
+
 function dropOf(verb: "replace" | "remove", items: readonly Item[]): LeaveQuestion {
   const them = themOf(items);
   return {
