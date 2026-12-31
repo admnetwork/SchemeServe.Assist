@@ -37,7 +37,7 @@ import { convertMarks, withoutImages } from "../ingest/convert-marks";
 // 8. When no rule gives a heading, each "#" heading is a heading, with or without a number. Word can number its
 //    headings itself, and the convert route can then give the headings with no number.
 // 9. With rule 5, a "#" heading that is no candidate also starts a section when text is directly under it, no lower heading follows that text,
-//    and it is not a lower heading of the section before it. An example is "## Part 8. Exclusions" after "### 7.3 Other cases". Without this
+//    and it is not a lower heading of the section before it. An example is "## Boats we refuse" after "### 1.1 Hull". Without this
 //    rule, its text has the title of a section with another subject. A heading before the first numbered one stays in Start.
 // The title of a section is the number and the title of rule 3, or the text of the "#" heading of rule 8 or 9, with each
 // run of spaces, tabs, and no-break spaces made one space.

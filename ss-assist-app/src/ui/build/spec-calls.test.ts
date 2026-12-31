@@ -33,7 +33,7 @@ describe("a 400 of the plan call", () => {
 });
 
 it("sends the text of a section that the words name by number, for reference only", async () => {
-  const sections = specSections("## 1. Hulls\n\nSteel or timber.\n\n## 2. Boat\n\nThe hull, from the list in section 1.\n");
+  const sections = specSections("## 1. Hulls\n\nSteel or timber.\n\n## 2. Boat\n\nThe hull, as section 1 gives it.\n");
   const [hulls, boat] = [sections[0]!, sections[1]!];
   const draft = startDraft(startBuild(newSchemeSet(), [{ title: "Boats", sectionIds: [hulls.id, boat.id] }]), null);
   const bodyFor = async (section: SpecSection) => {

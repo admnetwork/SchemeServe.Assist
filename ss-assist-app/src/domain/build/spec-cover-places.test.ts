@@ -6,10 +6,10 @@ import { coverPlaces } from "./spec-cover-places";
 import { moveCovers } from "./spec-place";
 import { specSections } from "./spec-sections";
 
-// A table that says for what each cover is taken, apart from the sections of the covers. Synthetic values only.
+// A table that says if a cover is for each item or for the policy, apart from the sections of the covers. Synthetic values only.
 
-const PLACES = "| Cover | Taken for | Can be left out |\n| --- | --- | --- |\n| Hull | each of the boats | Yes |\n| Trailer | per boat | Yes |\n| Crew liability | the policy | No |";
-const spec = (places = PLACES) => specChecklist(specSections(`## 1. Boats\n\nThe boats.\n\n## 2. Which covers go where\n\n${places}\n\n## 3. Hull\n\nThe amount to rebuild the hull.\n\n## 4. Crew liability\n\nThe number of crew.\n\n## 5. Racing\n\nDoes the client race?\n`));
+const PLACES = "| Cover | Arranged for | Can be left out |\n| --- | --- | --- |\n| Hull | each of the boats | Yes |\n| Trailer | per boat | Yes |\n| Crew liability | the policy | No |";
+const spec = (places = PLACES) => specChecklist(specSections(`## 1. Boats\n\nThe boats.\n\n## 2. Places of the covers\n\n${places}\n\n## 3. Hull\n\nThe amount to rebuild the hull.\n\n## 4. Crew liability\n\nThe number of crew.\n\n## 5. Racing\n\nDoes the client race?\n`));
 
 describe("coverPlaces", () => {
   it("reads the covers that a table gives to each item, and leaves out the ones for the policy", () => {
@@ -21,7 +21,7 @@ describe("coverPlaces", () => {
 
   it.each([
     ["a column with other values", "| Cover | Price |\n| --- | --- |\n| Hull | each boat |\n| Trailer | 20 per cent |"],
-    ["only the policy", "| Cover | Taken for |\n| --- | --- |\n| Hull | the policy |\n| Trailer | the policy |"],
+    ["only the policy", "| Cover | Arranged for |\n| --- | --- |\n| Hull | the policy |\n| Trailer | the policy |"],
     ["a time or a claim", "| Cover | Limit for |\n| --- | --- |\n| Hull | each claim |\n| Trailer | each year |"],
     ["no line under the header", "| Hull | each boat |"],
   ])("reads nothing in a table with %s", (_name, places) => {

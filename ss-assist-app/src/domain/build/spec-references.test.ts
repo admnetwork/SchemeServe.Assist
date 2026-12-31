@@ -15,17 +15,17 @@ const named = (text: string, sails?: string) => {
 
 describe("referencesOf", () => {
   it("gives the text of the section that the words name", () => {
-    const sections = spec("1. Hull of the boat, from the list in 1.1.\n2. Its engine.");
+    const sections = spec("1. Hull of the boat, one of those in 1.1.\n2. Its engine.");
     expect(referencesOf(sections, own(sections))).toEqual({ references: [{ title: "1.1 Hulls", text: sections.find(({ title }) => title === "1.1 Hulls")!.text }] });
   });
 
   it.each([
-    ["Use the rows of the table at 1.1", ["1.1 Hulls"]],
+    ["The classes of hull are at 1.1", ["1.1 Hulls"]],
     ["Hull (see 1.1), and engine (see section 1.2).", ["1.1 Hulls", "1.2 Engines"]],
     ["The answers are in sections 1.1 and 1.2.", ["1.1 Hulls", "1.2 Engines"]],
     ["The answers are in 1.1, 1.2 or 2.2 for each boat.", ["1.1 Hulls", "1.2 Engines", "2.2 Sails"]],
     ["The answers are in sections 1.2 to 2.2.", ["1.2 Engines", "2.2 Sails"]],
-    ["| Hull | List in 1.1 |", ["1.1 Hulls"]],
+    ["| Hull | One of table 1.1 |", ["1.1 Hulls"]],
     ["Masts are in 2.10.", ["2.10 Masts"]],
     ["Part 3 says which boats we refuse.", ["Part 3. Boats we refuse"]],
     ["The lists are in Part 1.", ["1.1 Hulls", "1.2 Engines"]],

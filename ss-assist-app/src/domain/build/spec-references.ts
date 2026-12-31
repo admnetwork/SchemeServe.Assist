@@ -1,12 +1,12 @@
 import { headingText, linesOf, ownTitle, type SpecSection } from "./spec-sections";
 
-// The other parts of a specification that the text of a section names by number, such as "from the list in 1.1" or "Part 3 says so". The call
+// The other parts of a specification that the text of a section names by number, such as "one of the hulls in 1.1" or "as part 3 gives". The call
 // of a section gets only its own section, so it cannot see the answers of such a list. Code finds the number and gives the text of that
 // section to the calls that build and correct the section. The text is for reference only: the call of the other section builds its questions.
 //
 // A number is a reference only when a section of the specification has it, and when the words around it name a place:
 // - "section 3", "part 3", "sections 1.1 and 1.2".
-// - A number with a dot after "in", "at", "see", "from", "under", "table", or "list", as in "the table at 1.1". A word such as "metres" or a
+// - A number with a dot after "in", "at", "see", "from", "under", "table", or "list", as in "the hulls at 1.1". A word such as "metres" or a
 //   percent sign after it makes it an amount.
 // "Part 3" is the text under the heading "Part 3", when the specification has such headings. In each other case it is section 3 with the
 // sections under it.
