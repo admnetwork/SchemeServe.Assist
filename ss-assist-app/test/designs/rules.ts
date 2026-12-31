@@ -115,6 +115,8 @@ export const RULES_BOARDS: Record<string, BoardState> = {
   R04: { ...board, steps: [open, byInsurer] },
   R05: { ...board, answers: answersWith([...RULES, AGENT]), steps: [open, readCase, run] },
   R06: { ...board, steps: [open, readCase, run] },
+  // The dark theme of the warnings, which have no dark artboard.
+  R03Dark: { ...board, like: "R03", theme: "dark", steps: [open, openTab(/^Warnings/)] },
   R07: { ...board, steps: [open, readCase, offRule, run] },
   R08: { ...board, environment: "live", steps: [open] },
   R09a: { ...board, steps: [open, search] },
