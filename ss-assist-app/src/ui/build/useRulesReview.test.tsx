@@ -19,10 +19,12 @@ const SUGGESTION = { id: ":the region", at: KENNEL_SPEC.indexOf("A kennel in the
 const FULL = reviewSet();
 const NO_REGION = { ...FULL, questionPages: FULL.questionPages.map((page) => ({ ...page, questions: page.questions.filter(({ formName }) => formName !== "Region") })) };
 
-type Options = { replies?: (call: number, body: RulesInput) => Replies | Promise<Response>; fits?: boolean; canAccept?: boolean };
+const missing = (quote: string) => ({ ...COUNTRY, quote, untestedKinds: ["missing-fact" as const] });
+
+type Options = { suggestions?: Suggestion[]; replies?: (call: number, body: RulesInput) => Replies | Promise<Response>; fits?: boolean; canAccept?: boolean };
 
 // A build that has no question Region before the person accepts the suggestion.
-function open({ replies = () => ({}), fits = true, canAccept = true }: Options = {}) {
+function open({ replies = () => ({}), fits = true, canAccept = true, suggestions = [SUGGESTION] }: Options = {}) {
   let calls = 0;
   const bodies: RulesInput[] = [];
   const api = fakeFetch(async (_url, init) => {
@@ -38,7 +40,7 @@ function open({ replies = () => ({}), fits = true, canAccept = true }: Options =
       const isIn = accepted.length > 0 && fits;
       const suggested = useMemo(
         () => ({
-          suggestions: [SUGGESTION],
+          suggestions,
           accepted,
           added: isIn ? [{ id: SUGGESTION.id, name: "Region" }] : [],
           canAccept,
@@ -109,6 +111,31 @@ it("calls the unit again with a question that is already in the build, and accep
   }
   expect(accepts).toHaveBeenCalledTimes(1);
   expect(item("A kennel").state).toBe("built");
+});
+
+it("answers a group with one question, and calls each text of the group in one time", async () => {
+  // One table row and one list item with the same suggested question.
+  const at = (words: string) => ({ ...SUGGESTION, at: KENNEL_SPEC.indexOf(words) });
+  const replies = (call: number): Replies => (call === 1 ? { "- A kennel": [missing("A kennel in the East")], "- An owner": [missing("An owner with no licence")] } : { "- A kennel": [EAST] });
+  const { now, start, idle, bodies, accepts } = open({ replies, suggestions: [at("A kennel in the East"), at("An owner with no licence")] });
+  await start();
+  const group = now().decisions.groups.find(({ kind }) => kind === "missing-question")!;
+  expect(group).toMatchObject({ suggestionId: SUGGESTION.id, isOpen: true, members: [{}, {}] });
+  act(() => now().chooseGroup(group, "add-question"));
+  await waitFor(() => expect(bodies).toHaveLength(2));
+  await idle();
+  expect(accepts).toHaveBeenCalledTimes(1);
+  expect(bodies[1]!.units.map(({ text }) => text)).toEqual(["- A kennel in the East", "- An owner with no licence"]);
+  expect(now().decisions.groups.find(({ kind }) => kind === "missing-question")).toBeUndefined();
+});
+
+it("leaves out a group with one choice", async () => {
+  const { now, start, item } = open({ replies: () => ({ "- A kennel": [missing("A kennel in the East")] }) });
+  await start();
+  const before = now().decisions.toMake;
+  act(() => now().chooseGroup(now().decisions.groups.find(({ kind }) => kind === "missing-question")!, "leave-out-all"));
+  expect(item("A kennel").state).toBe("left-out");
+  expect(now().decisions.toMake).toBe(before - 1);
 });
 
 it("blocks the hand over from the accept to the end of the new call", async () => {
