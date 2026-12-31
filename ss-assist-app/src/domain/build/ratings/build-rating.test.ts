@@ -5,7 +5,7 @@ import { ratingNamesOf } from "../../bundle/target-scheme";
 import { buildRating, OPEN_END, per1000ToPercent, type BuiltRating, type BuildRatingOptions } from "./build-rating";
 import type { RatingSpec } from "./items";
 import { prepareSet } from "./prepare-set";
-import { RATING_SETTINGS } from "./settings";
+import { RATING_SETTINGS, type RatingSettings } from "./settings";
 
 // Slice 12 Task 17: the First Premium rating of the rating items.
 
@@ -51,6 +51,7 @@ describe("buildRating", () => {
     expect(reset.rows[0].actions.map(({ name, parameter, value }) => [name, parameter, value])).toEqual([
       ...prepared.groups.flatMap(({ charge }) => [["SetCover", charge, "0"], ["SetRate", charge, "0"]]),
       ...prepared.loads.map(({ name }) => ["SetRate", name, "0"]),
+      ["SetFee", "AutoLoad_Total_Main", "0"],
     ]);
   });
 
@@ -111,8 +112,32 @@ describe("buildRating", () => {
     expect(actions).toEqual([prepared.mainId, ...prepared.groups.map(({ id }) => id)].map((id) => ["SetRate", `CommissionFromInsurer_${id}`, "25"]));
   });
 
-  it("passes the checks of Part A against the prepared set, with no empty value", () => {
-    const { prepared, result } = run(specItems(), { iptRate: "12" });
+  it("builds loadings that add: each one is an amount on the charge of the property", () => {
+    const settings = { ...RATING_SETTINGS, loadings: "add" as const };
+    const rating = built(specItems(), { iptRate: "12", settings });
+    const amounts = (item: string) => tableOf(rating, item).rows[0].actions.map(({ name, parameter, value }) => [name, parameter, value]);
+    expect(amounts("unoccupied")).toEqual([["SetFee", "MP_UnoccupiedBuildings", "[MP_BuildingsSICalc_Result]*25/100"], ["SetFee", "MP_UnoccupiedContents", "[MP_ContentsSICalc_Result]*25/100"]]);
+    expect(amounts("claims")).toEqual([["SetFee", "MP_ClaimsBuildings", "0-[MP_BuildingsSICalc_Result]*10/100"], ["SetFee", "MP_ClaimsContents", "0-[MP_ContentsSICalc_Result]*10/100"]]);
+    expect(tableOf(rating, "alarm").rows[1].actions[0].value).toBe("0-[MP_ContentsSICalc_Result]*75/1000");
+  });
+
+  it("builds IPT on the premium and the fee, after the fee", () => {
+    const settings = { ...RATING_SETTINGS, iptOnFee: true };
+    const rating = built(specItems(), { iptRate: "12", settings });
+    expect(rating.body.tables[rating.tables.indexOf("IPT")].rows.map(text)).toEqual([" -> SetFee:IPT = RoundUp(([TotalPremiumNet_Result]+[PolicyFee_Result])*12/100, 2)"]);
+    expect(rating.tables.indexOf("IPT")).toBeGreaterThan(rating.tables.indexOf("New business policy fee"));
+  });
+
+  it("sets the minimum only when there is a premium, and clears the old one first", () => {
+    const rating = built();
+    expect(rating.body.tables[rating.tables.indexOf("Minimum policy premium")].rows).toEqual([
+      { conditions: [{ name: "Result", parameter: "TotalPremiumNet", value: `0.01-${OPEN_END}`, columnIndex: 0, rangeMin: 0.01, rangeMax: OPEN_END }], actions: [{ name: "SetMinNet", parameter: null, value: "250", columnIndex: 1 }] },
+    ]);
+    expect(rating.body.tables[0].rows[0].actions.at(-1)).toMatchObject({ name: "SetFee", parameter: "AutoLoad_Total_Main", value: "0" });
+  });
+
+  it.each<[string, Partial<RatingSettings>]>([["the defaults", {}], ["loadings that add and IPT on the fee", { loadings: "add", iptOnFee: true }]])("passes the checks of Part A against the prepared set, with no empty value: %s", (_, change) => {
+    const { prepared, result } = run(specItems(), { iptRate: "12", settings: { ...RATING_SETTINGS, ...change } });
     if (!result.ok) throw new Error("refused");
     const { body } = result.built;
     expect(unknownItemNames(body)).toEqual([]);
@@ -122,8 +147,7 @@ describe("buildRating", () => {
   });
 
   it.each([
-    ["loadings that add", { settings: { ...RATING_SETTINGS, loadings: "add" as const } }, "SchemeServe multiplies the loadings, so Assist cannot build loadings that add."],
-    ["IPT on the fee", { settings: { ...RATING_SETTINGS, iptOnFee: true } }, "SchemeServe calculates IPT on the premium only, so Assist cannot build IPT on the policy fee."],
+    ["IPT on the fee with no IPT rate", { settings: { ...RATING_SETTINGS, iptOnFee: true } }, "Give the IPT rate. Without it, Assist cannot put IPT on the policy fee."],
     ["an IPT rate that is not a number", { iptRate: "12%" }, "The IPT rate 12% is not a plain number."],
   ])("refuses %s", (_, options, reason) => {
     expect(run(specItems(), options).result).toEqual({ ok: false, reasons: [reason] });

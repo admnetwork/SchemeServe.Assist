@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { caseOf, house } from "../../../../test/rating-case";
 import { specItems, specSet } from "../../../../test/rating-items";
+import type { QuestionSet } from "../../question-set/types";
 import type { RatingBody } from "../../change/rating-names";
 import { buildRating } from "./build-rating";
 import type { PriceCase } from "./case";
@@ -10,18 +11,22 @@ import type { RatingItem } from "./items";
 import { prepareSet } from "./prepare-set";
 import { priceRating } from "./price";
 import { ratedQuestions } from "./questions";
+import { RATING_SETTINGS, type RatingSettings } from "./settings";
 
 // Slice 12 Task 18: the two calculations agree for each cell, at each end of each band, and around the minimum. A fault in
 // the rating makes them differ. This finds a fault of the builder, not a wrong idea of the engine (engine-facts.ts).
 
 const spec = specItems();
-const prepared = prepareSet(specSet(), spec);
-if (!prepared.ok) throw new Error(prepared.reason);
-const { set } = prepared.prepared;
-const built = buildRating(spec, prepared.prepared, { iptRate: "12" });
-if (!built.ok) throw new Error(built.reasons.join(" "));
-const { body } = built.built;
-const questions = ratedQuestions(set);
+type Setup = { set: QuestionSet; body: RatingBody; settings: RatingSettings };
+function setup(change: Partial<RatingSettings>): Setup {
+  const settings = { ...RATING_SETTINGS, ...change };
+  const prepared = prepareSet(specSet(), spec, settings);
+  if (!prepared.ok) throw new Error(prepared.reason);
+  const built = buildRating(spec, prepared.prepared, { iptRate: "12", settings });
+  if (!built.ok) throw new Error(built.reasons.join(" "));
+  return { set: prepared.prepared.set, body: built.built.body, settings };
+}
+const questions = ratedQuestions(specSet());
 
 // The answers that a factor can need: each option, and each end of each band with the number on each side of it.
 function answersOf(item: RatingItem, index: number): string[] {
@@ -51,28 +56,42 @@ const CASES = spec.items.filter(({ factors }) => factors.length > 0).map((item) 
 // 250 / 0.9 / 0.00085 = 326,797.39: the sum that gives the policy minimum, with the discount for no claims.
 const AROUND_MINIMUM = ["0", "1", "326790", "326797.39", "326800", "326830"].map((sum) => caseOf([house({ BuildingsSI: sum })]));
 
-function differences(rating: RatingBody, priced: PriceCase): string[] {
-  const calculated = priceRating(rating, set, priced);
-  const expected = expectedPrice(spec, priced, { iptRate: "12" });
+function differences({ set, body, settings }: Setup, priced: PriceCase): string[] {
+  const calculated = priceRating(body, set, priced);
+  const expected = expectedPrice(spec, priced, { iptRate: "12", settings });
   if (!calculated.ok || !expected.ok) throw new Error("no price");
   return priceDifferences(calculated.price, expected.price);
 }
 
-describe("the two calculations", () => {
+// Nic, 2026-12-31: the person can switch each choice that SchemeServe can do.
+const SWITCHES: [string, Partial<RatingSettings>][] = [
+  ["the defaults", {}],
+  ["loadings that add", { loadings: "add" }],
+  ["IPT on the policy fee", { iptOnFee: true }],
+  ["loadings on buildings only", { loadingCovers: ["Buildings"], theftExposedCovers: ["Buildings"] }],
+  ["each switch at the same time", { loadings: "add", iptOnFee: true, loadingCovers: ["Contents"], theftExposedCovers: ["Buildings", "Contents"] }],
+];
+
+describe.each(SWITCHES)("the two calculations with %s", (_name, change) => {
   it.each(CASES)("agree for each cell and each band end of %s", (_, cases) => {
+    const made = setup(change);
     expect(cases.length).toBeGreaterThan(5);
-    for (const priced of cases) expect(differences(body, priced), JSON.stringify(priced)).toEqual([]);
+    for (const priced of cases) expect(differences(made, priced), JSON.stringify(priced)).toEqual([]);
   });
 
-  it("agree below, at, and above the minimum of the policy", () => {
-    for (const priced of AROUND_MINIMUM) expect(differences(body, priced), priced.properties[0].MP_BuildingsSI).toEqual([]);
+  it("agree at zero, and below, at, and above the minimum of the policy", () => {
+    const made = setup(change);
+    for (const priced of AROUND_MINIMUM) expect(differences(made, priced), priced.properties[0].MP_BuildingsSI).toEqual([]);
   });
 
   it("agree for ten properties", () => {
     const ten = Array.from({ length: 10 }, (_, n) => house({ BuildingsSI: String(123456.78 + n * 7777.77), Listed: n % 2 === 0 ? "Grade II" : "Not listed", Security: n % 3 === 0 ? "No" : "Yes" }));
-    expect(differences(body, caseOf(ten, { ClaimCount: "2", TotalClaims: "8000" }))).toEqual([]);
+    expect(differences(setup(change), caseOf(ten, { ClaimCount: "2", TotalClaims: "8000" }))).toEqual([]);
   });
+});
 
+describe("a fault in the rating", () => {
+  const base = setup({});
   const actionOf = (rating: RatingBody, name: string, parameter: string | null, value?: string) => {
     const found = rating.tables.slice(1).flatMap(({ rows }) => rows).flatMap(({ actions }) => actions).find((action) => action.name === name && action.parameter === parameter && (value === undefined || action.value === value));
     if (!found) throw new Error(`no action ${name} ${String(parameter)}`);
@@ -87,11 +106,12 @@ describe("the two calculations", () => {
     ["a minimum with another amount", (rating) => void (actionOf(rating, "SetMinNet", null).value = "200")],
     ["another policy fee", (rating) => void (actionOf(rating, "SetFee", "PolicyFee").value = "25")],
     ["another commission", (rating) => rating.tables.at(-1)!.rows[0].actions.forEach((action) => void (action.value = "20"))],
+    ["a minimum that also raises a premium of zero", (rating) => rating.tables.forEach(({ rows }) => rows.forEach((row) => void (row.actions[0].name === "SetMinNet" && (row.conditions = []))))],
     ["no cover table", (rating) => void rating.tables.splice(1, 1)],
     ["the minimum before the loadings", (rating) => void rating.tables.splice(1, 0, ...rating.tables.splice(rating.tables.findIndex(({ rows }) => rows[0].actions[0].name === "SetMinNet"), 1))],
-  ])("differ when the rating has %s", (_, fault) => {
-    const wrong = structuredClone(body);
-    fault(wrong);
+  ])("makes them differ: %s", (_, fault) => {
+    const wrong = structuredClone(base);
+    fault(wrong.body);
     expect([...AROUND_MINIMUM, ...CASES.flatMap(([, cases]) => cases)].some((priced) => differences(wrong, priced).length > 0)).toBe(true);
   });
 });

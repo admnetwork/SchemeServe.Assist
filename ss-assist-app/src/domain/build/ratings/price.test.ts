@@ -55,8 +55,14 @@ describe("priceRating", () => {
     expect(price(baseItems(), caseOf([house()])).minimumLoad).toBe("0.00");
   });
 
-  it("raises a premium of zero to the minimum too, as the engine does", () => {
-    expect(price(baseItems(), caseOf([house({ PropertyType: "Other" })])).net).toBe("250.00");
+  it("leaves a premium of zero at zero, because the rating sets the minimum only when there is a premium", () => {
+    expect(price(baseItems(), caseOf([house({ PropertyType: "Other" })]))).toMatchObject({ net: "0.00", minimumLoad: "0.00" });
+  });
+
+  it("raises a premium of zero when the minimum has no condition, as the engine does", () => {
+    const { body, set } = ratingOf(baseItems());
+    for (const row of body.tables.flatMap(({ rows }) => rows)) if (row.actions[0].name === "SetMinNet") row.conditions = [];
+    expect(priceRating(body, set, caseOf([house({ PropertyType: "Other" })]))).toMatchObject({ ok: true, price: { net: "250.00" } });
   });
 
   it("rounds a half away from zero", () => {
@@ -70,7 +76,7 @@ describe("priceRating", () => {
   });
 
   it("matches an answer of 0 to a text condition with no range, as the engine does", () => {
-    expect(price(baseItems(), caseOf([house({ PropertyType: "0" })])).net).not.toBe("250.00");
+    expect(price(baseItems(), caseOf([house({ PropertyType: "0" })])).net).toBe("700.00");
   });
 
   it("refuses each thing that it does not know", () => {
@@ -81,6 +87,7 @@ describe("priceRating", () => {
     expect(refusal((body) => void (body.tables[1].rows[0].actions[0].value = "[MP_BuildingsSI_Cover]*2"))).toBe("Assist cannot calculate the value [MP_BuildingsSI_Cover]*2.");
     expect(refusal((body) => void (body.tables[1].rows[0].conditions[0].name = "CLR"))).toBe("Assist cannot calculate the condition CLR.");
     expect(refusal((body) => void (body.tables[1].rows[0].conditions[0].parameter = "MP_Nothing"))).toBe("The case has no answer for MP_Nothing.");
+    expect(refusal((body) => void (body.tables[1].rows[0].conditions[0] = { name: "Result", parameter: "PolicyFee", value: "1", columnIndex: 0 }))).toBe("Assist cannot calculate the condition Result of PolicyFee.");
     expect(refusal((body) => void (body.recordType = "Renewal"))).toBe("Assist cannot calculate a Renewal rating.");
     expect(refusal((body) => void body.tables.at(-3)?.rows[0].conditions.push({ name: "Answer", parameter: "MP_PropertyType", value: "House", columnIndex: 9 }))).toBe("Assist cannot calculate SetFee of PolicyFee for one property.");
   });

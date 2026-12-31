@@ -29,8 +29,15 @@ describe("the draft price key", () => {
     expect(calculated.ok && pick(calculated.price)).toEqual(price);
   });
 
-  it.each(DRAFT_KEY.flatMap(({ ref, priced, otherAnswers }) => otherAnswers.map((other) => [ref, other.question, priced, other] as const)))("%s: another answer to question %s gives the other hand price", (_, __, priced, { settings, total }) => {
-    const direct = expectedPrice(specItems(), priced, { iptRate: DRAFT_KEY_IPT, settings: { ...RATING_SETTINGS, ...settings } });
+  it.each(DRAFT_KEY.flatMap(({ ref, priced, otherAnswers }) => otherAnswers.map((other) => [ref, other.question, priced, other] as const)))("%s: another answer to question %s gives the other hand price, also from the built rating", (_, __, priced, { settings, total }) => {
+    const all = { ...RATING_SETTINGS, ...settings };
+    const direct = expectedPrice(specItems(), priced, { iptRate: DRAFT_KEY_IPT, settings: all });
     expect(direct.ok && direct.price.total).toBe(total);
+    const prepared = prepareSet(specSet(), specItems(), all);
+    if (!prepared.ok) throw new Error(prepared.reason);
+    const built = buildRating(specItems(), prepared.prepared, { iptRate: DRAFT_KEY_IPT, settings: all });
+    if (!built.ok) throw new Error(built.reasons.join(" "));
+    const calculated = priceRating(built.built.body, prepared.prepared.set, priced);
+    expect(calculated.ok && calculated.price.total).toBe(total);
   });
 });

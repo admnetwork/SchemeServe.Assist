@@ -70,6 +70,13 @@ describe("prepareSet", () => {
     expect(loads.filter(({ item }) => item === "alarm").map(({ cover }) => cover)).toEqual(["Buildings", "Contents"]);
   });
 
+  it("puts each loading on the property when the loadings add, because each one is an amount on the charge of the property", () => {
+    const added = prepared(specItems(), specSet(), { ...RATING_SETTINGS, loadings: "add" });
+    expect(added.loads.every(({ level }) => level === "property")).toBe(true);
+    expect(added.loads.filter(({ item }) => item === "claims").map(({ name }) => name)).toEqual(["MP_ClaimsBuildings", "MP_ClaimsContents"]);
+    expect(added.set.riskGroups.slice(1).flatMap(({ modifiers }) => modifiers)).toEqual([]);
+  });
+
   it("uses no name that the set has already", () => {
     const set = specSet();
     const [table] = set.questionPages[0].questions;

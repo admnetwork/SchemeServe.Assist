@@ -40,6 +40,12 @@ describe("expectedPrice", () => {
     expect(expected(priced)).toMatchObject({ refers: ["Property 1: Other property type", "Two claims"], open: ["Property 1: Owner occupied"] });
   });
 
+  it("gives no minimum to a premium of zero, and names the cell that gives no price", () => {
+    expect(expected(caseOf([house({ PropertyType: "Other" })]))).toMatchObject({ net: "0.00", ipt: "0.00", noPrice: ["Property 1: Other property type"] });
+    // A loading that refers has a price, so it is not in the list.
+    expect(expected(caseOf([house({ Listed: "Grade I" })])).noPrice).toEqual([]);
+  });
+
   it("names a number that no cell of a rate covers", () => {
     const spec = baseItems();
     itemOf(spec, "buildings-rate").cells.splice(0, 1);
