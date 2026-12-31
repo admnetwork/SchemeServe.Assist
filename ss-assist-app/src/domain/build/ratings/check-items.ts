@@ -230,9 +230,17 @@ function itemCheck(item: RatingItem, all: readonly Cover[], table: string | unde
       ...(item.cells.some(({ state }) => state === "built") ? [...(item.asks ?? []), ...(item.openWords ?? [])] : []).map((one) => ({ item: item.id, label: item.label, ...one, blocks: true as const })),
       ...tickGaps(item, asked).map((reason) => ({ item: item.id, label: item.label, reason, does: "Give no rate" })),
       ...rows.asked.map((one) => ({ item: item.id, ...one })),
-      ...(unit === "silent" ? [{ item: item.id, label: item.label, reason: `The source text does not say that the numbers are ${unitText}.` }] : []),
+      ...(unit === "silent" ? [{ item: item.id, label: item.label, ...silentText(item, numbers, unitText) }] : []),
     ],
   };
+}
+
+// 1.15 as a percentage changes the premium by almost nothing, and as a factor it adds 15%.
+function silentText({ basis, share }: RatingItem, numbers: readonly string[], unitText: string): Pick<OpenDecision, "reason" | "does" | "blocks"> {
+  const reason = `The source text does not say that the numbers are ${unitText}.`;
+  if (basis !== "loading" || share !== undefined) return { reason };
+  const used = new Intl.ListFormat("en-GB").format([...new Set(numbers)].map((value) => `${value}%`));
+  return { reason: `${reason} The rating uses ${used} of the premium. If ${numbers.length === 1 ? "it is a factor" : "they are factors"}, the price is wrong. Say if this is correct, or change the numbers.`, does: "Use percentages of the premium", blocks: true };
 }
 
 const sentenceOf = (text: string) => text.split("\n").map((line) => line.trim().replace(/^[-*•]\s+|^\|\s*|\s*\|$|\.$/g, "")).join("; ");

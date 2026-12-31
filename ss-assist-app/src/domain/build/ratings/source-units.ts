@@ -25,6 +25,11 @@ export function unitCheck(basis: Basis, source: Source, values: readonly string[
     return HUNDRED.test(text) || PERCENT.test(text) ? "conflict" : "silent";
   }
   if (places.some(({ before, after }) => MULTIPLIER.test(before) && !PERCENT_AFTER.test(after))) return "conflict";
+  if (basis === "loading") {
+    // "The rate is 0.40%" above the price says nothing about the unit of this price. So a percent sign counts only with no other number.
+    const others = text.replace(/(\d[\d,]*(?:\.\d+)?)\s?(?:%|per ?cent\b)/gi, (all, number: string) => (values.some((value) => Number(value) === Number(number.replaceAll(",", ""))) ? all : " "));
+    return PERCENT.test(others) ? "agrees" : THOUSAND.test(text) && !PERCENT.test(text) ? "conflict" : "silent";
+  }
   if (PERCENT.test(text) || (basis === "percent" && HUNDRED.test(text))) return "agrees";
   return THOUSAND.test(text) ? "conflict" : "silent";
 }

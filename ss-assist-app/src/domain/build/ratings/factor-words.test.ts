@@ -21,6 +21,8 @@ const read = (text: string, two = "1.25", three = "1.60", sum: string | null = "
   readOf(`# Riding School Scheme\n\n## 1. Rates\n\n${RATE}\n${text}\n`, set, (id) => ({ covers: [cover("Tickets", sum, "TicketsYN")], items: [tickets(id), isTable === undefined ? factors(id, two, three) : factors(id, two, three, isTable, "| Three")] }));
 const cells = ({ spec }: ReturnType<typeof read>) => spec.items.find(({ label }) => label === "Rings")?.cells.map((cell) => (cell.state === "built" ? `${cell.discount === true ? "-" : "+"}${cell.value}` : cell.state));
 
+const silent = (found: ReturnType<typeof review>) => found.open.filter(({ reason }) => reason.includes("percentages")).map(({ reason, does, blocks }) => [reason, does, blocks]);
+
 describe("A cover with a list of limits as its sum insured", () => {
   it.each(["RingLimit", null])("takes the amount of the slices of its rate, and keeps the factor: %s", (sum) => {
     const got = read(FACTORS, "1.25", "1.60", sum);
@@ -48,6 +50,27 @@ describe("A factor of the premium", () => {
     ["- The rates are for one ring. Two rings: multiply by 1.35 and three rings add 5%", "1.35", "5", []],
   ])("is a percentage only when each number has a word for it: %s", (text, two, three, wanted) => {
     expect(cells(read(text, two, three)) ?? []).toEqual(wanted);
+  });
+
+  // Nothing in the text says that the number is a percentage, so 1.35 can be 1.35% or a factor.
+  it.each<[string, string | undefined]>([
+    ["- The rates are for one ring. The price for two rings is 1.35 of the rate, and for three rings 1.70", undefined],
+    ["- The rates are for one ring, and a claim adds 5% to them. The price for two rings is 1.35 of the rate, and for three rings 1.70", undefined],
+    ["\nThe rate for one ring is 0.40%.\n\n| Rings | Rate |\n| --- | --- |\n| Two rings | 1.35 |\n| Three rings | 1.70 |\n", "| Two"],
+  ])("blocks a loading when the text gives no percentage for it: %s", (text, isTable) => {
+    const got = read(text, "1.35", "1.70", "RingLimit", isTable);
+    expect([got.wrong, got.aside]).toEqual([[], []]);
+    expect(silent(review([], got, undefined, set))).toEqual([["The source text does not say that the numbers are percentages. The rating uses 1.35% and 1.70% of the premium. If they are factors, the price is wrong. Say if this is correct, or change the numbers.", "Use percentages of the premium", true]]);
+  });
+
+  it.each<[string, string, string, string?]>([
+    ["- The rates are for one ring. Two rings add 12%. Three rings add 35%", "12", "35"],
+    ["- The rates are for one ring. Two rings add 12, and three rings add 35 per cent", "12", "35"],
+    ["\n| Rings | Loading, % |\n| --- | --- |\n| Two rings | 12 |\n| Three rings | 35 |\n", "12", "35", "| Two"],
+    ["\nLoadings in percent:\n\n| Rings | Loading |\n| --- | --- |\n| Two rings | 12 |\n| Three rings | 35 |\n", "12", "35", "| Two"],
+    ["- The rates are for one ring. Two rings x 0.80, three rings x 1.25", "0.80", "1.25"],
+  ])("asks nothing when the text has the percentage, or a word for a factor: %s", (text, two, three, isTable) => {
+    expect(silent(review([], read(text, two, three, "RingLimit", isTable), undefined, set))).toEqual([]);
   });
 
   it("does not change a percentage", () => {
