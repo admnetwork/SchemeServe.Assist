@@ -264,8 +264,8 @@ function itemsOf(defaults: DocumentDefaults, choices: ReviewChoices, shapes: Rea
   const stateOf = (item: RequestedItem): RequestedItem => {
     const choice = choices.items[item.id] ?? {};
     const own = known[item.document];
-    // The labels of the document, with the changes of the person.
-    const named = (keys: readonly string[]) => [...new Set(own.filter(({ key }) => keys.includes(key)).map(({ shown }) => shown))];
+    // The labels of the document, with the changes of the person, in the order of the keys.
+    const named = (keys: readonly string[]) => [...new Set(keys.flatMap((key) => own.filter((one) => one.key === key).map(({ shown }) => shown)))];
     const answered = (keys: readonly string[], by: string[]): RequestedItem => {
       const on = own.filter(({ key, isOff }) => !isOff && keys.includes(key));
       return { ...item, parts: [...keys], by, isCertain: true, missing: [], ...(on.length === 0 ? { state: "not-built", reason: "off" } : { state: "built", reason: null }) };

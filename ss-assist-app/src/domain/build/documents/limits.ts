@@ -16,11 +16,26 @@ const LIMIT = new RegExp(String.raw`^(?:the )?(?:standard|default) (?:cover |ind
 const NAMES_LIMIT = /\b(?:standard|default)\b.*\blimit\b/is;
 const ANY_AMOUNT = /(?:GBP|£|\bEUR|\bUSD)\s?\d/gi;
 
+// A table with a column "Standard limit" has only the amount in the cell. The amounts of the columns for the price are no limit.
+const LIMIT_COLUMN = /^(?:standard|default) (?:cover |indemnity )?limit$/i;
+const PRICE_COLUMN = /^(?:premium|rate|excess|standard excess|price)$/i;
+const ONLY_AMOUNT = new RegExp(`^${AMOUNT}$`, "i");
+const NAMES_OTHER = /\b(?:limits?|maximum|minimum|up to|exceeds?)\b/i;
+const tidy = (text: string) => text.replace(/\s+/g, " ").trim();
+const hasAmount = (text: string) => text.search(ANY_AMOUNT) >= 0;
+
 // The amount of a text, or null when it is not clear. undefined is a text with no standard limit.
-function amountOf({ source, cells, text }: SpecUnit): string | null | undefined {
+function amountOf({ source, cells, header, text }: SpecUnit): string | null | undefined {
+  const column = source === "row" ? header.findIndex((title) => LIMIT_COLUMN.test(tidy(title))) : -1;
+  if (column >= 0) {
+    const own = tidy(cells[column] ?? "");
+    if (!hasAmount(own)) return undefined;
+    const isUnclear = cells.some((cell, index) => index !== column && (NAMES_OTHER.test(cell) || (hasAmount(cell) && !PRICE_COLUMN.test(tidy(header[index] ?? "")))));
+    return ONLY_AMOUNT.test(own) && !isUnclear ? own : null;
+  }
   const amounts = text.match(ANY_AMOUNT) ?? [];
   if (!NAMES_LIMIT.test(text) || amounts.length === 0) return undefined;
-  const parts = (source === "row" ? cells : [text.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "")]).map((part) => part.replace(/\s+/g, " ").trim());
+  const parts = (source === "row" ? cells : [text.replace(/^\s*(?:[-*•]|\d+[.)])\s+/, "")]).map(tidy);
   const own = parts.find((part) => LIMIT.test(part));
   if (own === undefined || amounts.length > 1 || parts.some((part) => part !== own && /\blimit/i.test(part))) return null;
   return LIMIT.exec(own)?.[1]?.trim() ?? null;
@@ -33,21 +48,28 @@ function coverOf({ source, cells, header, sectionTitle }: SpecUnit): string {
 }
 
 // covers has the covers that the specification lists for the schedule. A limit of another thing, such as the number of properties, gives
-// nothing. When two texts give different amounts for one cover, or when one of them is not clear, code proposes nothing for it.
+// nothing. When two texts give different amounts for one cover, or when one of them is not clear, code proposes nothing for it. Another
+// text with an amount for the same cover, such as a maximum, is a quote, so that the person sees it.
 export function proposedLimits(sections: readonly SpecSection[], covers: readonly string[]): Proposal | null {
   const found = new Map<string, { cover: string; amounts: Set<string | null>; units: SpecUnit[] }>();
   for (const unit of specUnits(sections).units) {
     const amount = amountOf(unit);
     const cover = coverOf(unit);
-    if (amount === undefined || !covers.some((one) => isOfCover(cover, one))) continue;
+    const isOther = amount === undefined && NAMES_OTHER.test(unit.text) && hasAmount(unit.text);
+    if ((amount === undefined && !isOther) || !covers.some((one) => isOfCover(cover, one))) continue;
     const own = found.get(plainOf(cover)) ?? { cover, amounts: new Set(), units: [] };
-    own.amounts.add(amount);
+    if (amount !== undefined) own.amounts.add(amount);
     own.units.push(unit);
     found.set(plainOf(cover), own);
   }
-  const clear = [...found.values()].flatMap(({ cover, amounts, units }) => {
-    const [amount] = amounts;
-    return amounts.size === 1 && amount ? [{ line: `${cover}: ${amount}`, units }] : [];
+  // A limit for "Liability" is for no class of it, so it is only a quote beside the limit of a class.
+  const general = found.get("liability");
+  const classes = [...found.values()].filter((one) => one !== general && isOfCover(one.cover, "liability") && one.amounts.size > 0);
+  const clear = [...found.values()].flatMap((one) => {
+    const [amount] = one.amounts;
+    return one.amounts.size === 1 && amount && (one !== general || classes.length === 0) ? [{ ...one, line: `${one.cover}: ${amount}` }] : [];
   });
-  return clear.length === 0 ? null : { text: clear.map(({ line }) => line).join("\n"), units: clear.flatMap(({ units }) => units) };
+  if (clear.length === 0) return null;
+  const quotes = [...clear.flatMap(({ units }) => units), ...(classes.some((one) => clear.some(({ cover }) => cover === one.cover)) ? (general?.units ?? []) : [])];
+  return { text: clear.map(({ line }) => line).join("\n"), units: quotes };
 }

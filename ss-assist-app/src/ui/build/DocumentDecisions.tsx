@@ -105,8 +105,9 @@ export function ItemRow({ item, wasOpen, choice = {}, questions, onItem }: ItemP
   // Each label is here, because a wrong match can be the last one.
   const found = by.length === 0 || use === "write" ? [] : [`${isProduction ? "SchemeServe makes the document at" : isOut ? "The document still shows" : isCertain ? "In the document" : "Assist matched it with"}: ${sentence(wholeList(by))}`];
   const lacks = item.missing.length === 0 ? [] : [`The document does not have: ${sentence(wholeList(item.missing))}`];
+  const also = isOut || isCertain || item.also.length === 0 ? [] : [`The build also has: ${sentence(wholeList(item.also))}`];
   return (
-    <ReviewRow name={text} state={row} isShort={!wasOpen} notes={[[placeOf(item), ...(reason === null ? [] : [REASON_TEXT[reason]]), ...found, ...lacks].join(" ")]}>
+    <ReviewRow name={text} state={row} isShort={!wasOpen} notes={[[placeOf(item), ...(reason === null ? [] : [REASON_TEXT[reason]]), ...found, ...also, ...lacks].join(" ")]}>
       <div className="export-row">
         {!isOut && (!wasOpen || by.length > 0) && use !== "pick" && use !== "write" && (
           <Action key="accept" label={isAccepted ? "Undo" : isProduction ? "Keep these times" : wasOpen ? "This is enough" : "Correct"} of={text} onClick={() => onItem(id, { use: isAccepted ? undefined : "accept" })} />

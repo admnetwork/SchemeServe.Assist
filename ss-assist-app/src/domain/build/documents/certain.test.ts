@@ -112,7 +112,7 @@ describe("the covers", () => {
   it.each(["Tenants liability required?", "Waiver of liability required?", "Exclusion of asbestos liability required?", "Proof of employers liability required?"])("are to check for liability and %s", (label) => {
     expect(outcomes(schedule("Cover summary | Liability"), text(label, "YesNo"))[0]![1]).toBe(false);
     // It does not hide behind a cover that code knows.
-    expect(outcomes(schedule("Cover summary | Liability"), text(label, "YesNo"), text("Public liability required?", "YesNo", "B"))).toEqual([["built", false, [label, "Public liability required?"]]]);
+    expect(outcomes(schedule("Cover summary | Liability"), text(label, "YesNo"), text("Public liability required?", "YesNo", "B"))).toEqual([["built", false, ["Public liability required?", label]]]);
   });
 
   it.each([
@@ -153,7 +153,7 @@ describe("the covers", () => {
     const spec = `${statement("Cover selections and sums insured")}\n${schedule(COVERS)}`;
     const declaration = text("The sums insured are adequate.", "YesNo", "D");
     const rent = text("Loss of rent sum insured", "Money", "RS");
-    expect(outcomes(spec, ...OWN, rent, declaration)[0]).toEqual(["built", true, ["Contents cover required?", "Contents sum insured", "Employers liability required?", "Loss of rent required?", "Loss of rent sum insured"]]);
+    expect(outcomes(spec, ...OWN, rent, declaration)[0]).toEqual(["built", true, ["Contents cover required?", "Employers liability required?", "Loss of rent required?", "Contents sum insured", "Loss of rent sum insured"]]);
     // The build has no question for one of the covers.
     expect(outcomes(spec, ...OWN.slice(0, 3), rent, declaration)[0]![1]).toBe(false);
   });
