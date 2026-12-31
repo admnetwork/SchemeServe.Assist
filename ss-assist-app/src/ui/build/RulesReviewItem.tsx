@@ -69,6 +69,8 @@ export const RulesReviewItem = memo(
           </>
         )}
         {words.length === 1 && words[0] === null && <Note>{RULES_TEXT.noWords}</Note>}
+        {row.rowsOf.length > 0 && <Note>{RULES_TEXT.eachRow(row.rowsOf.map(({ text }) => text))}</Note>}
+        {row.textId !== null && <Note>{RULES_TEXT.sameText}</Note>}
         {/* The question of a pair is below its two rules. */}
         {open
           .filter((one) => one !== reason && one !== "pair")

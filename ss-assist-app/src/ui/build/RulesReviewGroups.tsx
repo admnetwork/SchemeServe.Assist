@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import type { DecisionGroup, GroupAnswer, GroupChoice, GroupMember } from "../../domain/build/rules/decision-groups";
 import { AssistSays } from "../SchemeEditParts";
 import { nameOf, quotedOf, type Row } from "./rules-review-list";
-import { answerOf, changedBy, openedAgain, type GroupsSeen } from "./rules-review-groups";
+import { answerOf, changedBy, isRemark, openedAgain, type GroupsSeen } from "./rules-review-groups";
 import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
 import { LevelOptions, type SuggestedText } from "./RulesReviewItem";
@@ -39,7 +39,7 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
   const canChoose = isOpen || isChanging;
   const isLost = suggestionId !== null && notAdded.includes(suggestionId);
   const all = members.length;
-  const counts = choices.map((choice) => ({ choice, count: changedBy(group, choice, rows).length }));
+  const counts = choices.map((choice) => ({ choice, count: changedBy(group, choice) }));
   const most = Math.max(...counts.map(({ count }) => count));
   const inOwn = new Set(entries.flatMap(({ items }) => items.map((row) => row.id)));
   const choose = (choice: GroupChoice, text: string) => {
@@ -49,11 +49,11 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
   };
   const textOf = (choice: GroupAnswer, count: number) => (choice === "set-level" ? GROUP_TEXT.setLevel(count, all) : GROUP_TEXT.choices[choice](kind, count, all));
   // The rules whose actions are at another place, or all of them while the group is not open one by one.
-  const short = isOneByOne ? members.filter(({ itemIds }) => !itemIds.some((itemId) => inOwn.has(itemId))) : canChoose || words === GROUP_TEXT.kinds.remark ? members : [];
+  const short = isOneByOne ? members.filter(({ itemIds }) => !itemIds.some((itemId) => inOwn.has(itemId))) : canChoose || isRemark(kind) ? members : [];
   return (
     <div role="group" aria-labelledby={titleId} data-group={id} className={`rule-group${isOpen ? " rule-group--open" : ""}`}>
       <h3 id={titleId} tabIndex={-1} data-group-title="" className="rule-group__title">
-        {words.title(all, question?.text ?? "", isOpen || answer !== "")}
+        {words.title(all, question?.text ?? "")}
       </h3>
       {words.note !== "" && canChoose && <p className="compare__note">{words.note}</p>}
       {again !== null && <p className="rule-question">{GROUP_TEXT.openAgain(again.added.size, again.back)}</p>}
@@ -123,7 +123,7 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
 
 // One short line for each rule: its words, the quoted words of each text with the place, and what no question tests.
 function Line({ member: { itemIds, isOpen, untested }, rows, isNew, elsewhere }: { member: GroupMember; rows: ReadonlyMap<string, Row>; isNew: boolean; elsewhere: string | null }) {
-  const texts = [...new Set(untested.map(({ text }) => text))];
+  const texts = new Map(untested.map(({ text, kinds }) => [text, kinds.length > 0 && kinds.every((kind) => kind === "remark")]));
   return (
     <li data-member="" className="rule-lines__item">
       {itemIds.map((itemId) => {
@@ -133,6 +133,7 @@ function Line({ member: { itemIds, isOpen, untested }, rows, isNew, elsewhere }:
           <div key={itemId}>
             <span className="rule-lines__name">{nameOf(row)}</span>
             {!isOpen && ` ${RULES_TEXT.states[row.state]}.`}
+            {row.rowsOf.length > 0 && <p className="compare__note">{RULES_TEXT.eachRow(row.rowsOf.map(({ text }) => text))}</p>}
             {row.sources
               .filter(({ isCovered }) => !isCovered)
               .map((source) => {
@@ -147,8 +148,11 @@ function Line({ member: { itemIds, isOpen, untested }, rows, isNew, elsewhere }:
           </div>
         );
       })}
-      {texts.map((text) => (
-        <AssistSays key={text} text={text} />
+      {[...texts].map(([text, isOnlyRemark]) => (
+        <div key={text}>
+          {isOnlyRemark && <p className="compare__note">{RULES_TEXT.remark}</p>}
+          <AssistSays text={text} />
+        </div>
       ))}
       {isNew && <p className="rule-question">{GROUP_TEXT.isNew}</p>}
       {elsewhere !== null && <p className="compare__note">{elsewhere}</p>}

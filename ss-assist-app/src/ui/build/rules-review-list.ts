@@ -162,13 +162,20 @@ export function entriesOf(items: readonly Row[], pairs: readonly ReviewPair[]): 
     linked.set(b, [...(linked.get(b) ?? []), a]);
   }
   const placed = new Set<string>();
-  return items.flatMap(({ id }) => {
+  const entries = items.flatMap(({ id }): Entry[] => {
     if (placed.has(id)) return [];
     const all = new Set([id]);
     for (const one of all) for (const other of linked.get(one) ?? []) all.add(other);
     for (const one of all) placed.add(one);
     return [{ key: id, items: items.filter((item) => all.has(item.id)), pairs: pairs.filter(({ itemIds }) => all.has(itemIds[0])) }];
   });
+  // The rules of one text go together, at the place of the first one.
+  const byText = new Map<string, Entry[]>();
+  for (const entry of entries) {
+    const id = entry.items[0]?.textId ?? `entry ${entry.key}`;
+    byText.set(id, [...(byText.get(id) ?? []), entry]);
+  }
+  return [...byText.values()].flat();
 }
 
 export type Filters = { state: StateFilter; kind: RowKind | "all"; search: string };

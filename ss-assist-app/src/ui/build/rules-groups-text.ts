@@ -7,15 +7,15 @@ import { plural } from "../text";
 const rules = (count: number) => plural(count, "rule", "rules");
 
 type Words = {
-  // The question of the group. question is the suggested question of the group. isOpen: false for a group that never has a question.
-  title: (count: number, question: string, isOpen: boolean) => string;
+  // The question of the group. question is the suggested question of the group.
+  title: (count: number, question: string) => string;
   // What the person must know before the choice.
   note: string;
   // For a screen reader, because the groups have the same buttons.
   name: string;
 };
 
-const KINDS: Record<GroupKind | "remark", Words> = {
+const KINDS: Record<GroupKind, Words> = {
   "missing-question": {
     title: (count, question) => `Do you add the question “${question}” for ${rules(count)}?`,
     note: "These rules need its answer. Assist adds the question to the build, and reads the texts again.",
@@ -57,9 +57,14 @@ const KINDS: Record<GroupKind | "remark", Words> = {
     name: "endorsements for something accepted",
   },
   remark: {
-    title: (count, _question, isOpen) => (isOpen ? `Do you build ${rules(count)} with a remark?` : `${rules(count)} with a remark`),
+    title: (count) => `Do you build ${rules(count)} with a remark?`,
     note: "A remark is only a note about the text. If it is part of the rule, leave the rule out, or add a question.",
     name: "rules with a remark",
+  },
+  "remark-referral": {
+    title: (count) => `${plural(count, "referral", "referrals")} with a remark`,
+    note: "A remark is only a note about the text. If it is part of the rule, change the answer below.",
+    name: "referrals with a remark",
   },
 };
 

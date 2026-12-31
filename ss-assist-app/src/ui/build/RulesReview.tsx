@@ -335,7 +335,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
                 const question = choice === "add-question" ? suggestions.find((one) => one.id === group.suggestionId) : undefined;
                 const action = () => review.chooseGroup(group, choice);
                 if (question === undefined) run(undefined, words, action, group.id);
-                else askFor(actsOn(group).flatMap((member) => byId.get(member.id) ?? []), question, action, group.id);
+                else askFor(actsOn(group, choice).flatMap((member) => byId.get(member.id) ?? []), question, action, group.id);
               }}
               seen={now}
               labels={labels}

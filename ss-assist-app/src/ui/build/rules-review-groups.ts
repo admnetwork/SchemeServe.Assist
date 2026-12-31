@@ -8,7 +8,11 @@ import type { Entry, Row } from "./rules-review-list";
 // the person answered. It is pure. rules/decision-groups.ts makes the groups.
 
 // A group of these kinds shows also with one rule, because its words must be on the page with no click.
-const ALWAYS: readonly (GroupKind | "remark")[] = ["default", "remark"];
+const ALWAYS: readonly GroupKind[] = ["remark", "remark-referral", "default"];
+
+const NEVER_OPEN: readonly GroupKind[] = ["remark-referral", "default"];
+// The groups that show each rule also after the choice, because a wrong remark hides a decision.
+export const isRemark = (kind: GroupKind) => kind === "remark" || kind === "remark-referral";
 
 // What the view remembers of the groups:
 // - grouped: the groups that had more than one member at some time. So a group stays when a choice takes a member out of it.
@@ -28,10 +32,10 @@ export function groupsSeenNow(old: GroupsSeen, decisions: Decisions, rows: reado
   };
 }
 
-// The groups that show. A group with one member is easier as an item, with the question at it. The ones that never need a choice, or whose words must always show, go last.
+// The groups that show. A group with one member is easier as an item, with the question at it. The ones that never need a choice go last.
 export function shownGroups({ groups }: Decisions, { grouped }: GroupsSeen): DecisionGroup[] {
   const shown = groups.filter(({ id, kind }) => grouped.has(id) || ALWAYS.includes(kind));
-  return [...shown.filter(({ kind }) => !ALWAYS.includes(kind)), ...shown.filter(({ kind }) => ALWAYS.includes(kind))];
+  return [...shown.filter(({ kind }) => !NEVER_OPEN.includes(kind)), ...shown.filter(({ kind }) => NEVER_OPEN.includes(kind))];
 }
 
 // The entries that the lists below the groups have. Each entry has its actions at one place, so a group takes only the entries whose every
@@ -59,11 +63,8 @@ export function openIn({ singles, pairs, groups }: Decisions, shown: readonly De
   return ({ items, pairs }) => [...items, ...pairs].reduce((sum, { id }) => sum + (ask.get(id) ?? 0), 0);
 }
 
-const isOut = ({ itemIds }: GroupMember, rows: ReadonlyMap<string, Row>) => itemIds.some((id) => rows.get(id)?.state === "left-out");
-
-// The members that the choice changes. A choice that builds skips a member that the person left out.
-export const changedBy = (group: DecisionGroup, answer: GroupAnswer, rows: ReadonlyMap<string, Row>): GroupMember[] =>
-  actsOn(group).filter((member) => member.isOpen || (answer !== "build-all" && answer !== "keep-all") || !isOut(member, rows));
+// The number of the members that the choice changes. The level itself makes no difference here.
+export const changedBy = (group: DecisionGroup, answer: GroupAnswer): number => actsOn(group, answer === "set-level" ? { level: 1 } : answer).length;
 
 // The answers of the members that are not open. A default has no answer of the person.
 export function answerOf({ kind, members }: DecisionGroup, rows: ReadonlyMap<string, Row>, pairs: readonly ReviewPair[]): Answer {
@@ -77,10 +78,10 @@ export function answerOf({ kind, members }: DecisionGroup, rows: ReadonlyMap<str
       if (chosen === "both") answer.keptBoth++;
       else if (chosen) answer.keptOne++;
       else answer.leftOut++;
-    } else if (row?.state === "left-out") answer.leftOut++;
+    } else if (member.isOut) answer.leftOut++;
     else if (kind === "level") {
       if (row?.choice.level !== undefined) levels.set(row.choice.level, (levels.get(row.choice.level) ?? 0) + 1);
-    } else if (row !== undefined && !row.isDefault) answer.built++;
+    } else if (row?.choice.isAccepted) answer.built++;
   }
   return answer;
 }

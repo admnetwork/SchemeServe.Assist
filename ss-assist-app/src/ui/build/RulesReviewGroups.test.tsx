@@ -254,6 +254,39 @@ it("shows a remark with no click", async () => {
   expect(status()).toContain("No decision is open");
 });
 
+it("asks about a remark on a decline, and marks it as a remark", async () => {
+  await open(listSpec("Decline no vet"), { "- Decline": [decline("Decline no vet", "VetYN", lacks("The text also names a fee", "remark"))] });
+  const REMARK = /^Do you build 1 rule with a remark/;
+  expect(status()).toContain("1 decision is open");
+  expect(lines(REMARK)[0]!.textContent).toMatch(/makes no decision.+The text also names a fee/);
+  pressOf(REMARK, /^Build all/);
+  expect(count(RULES_TEXT.count.built)).toBe("1");
+  // A remark stays on the page after the choice.
+  expect(group(REMARK).getByText("The text also names a fee")).toBeTruthy();
+});
+
+it("keeps the level that the person set for one referral when the group gets another level", async () => {
+  await open(listSpec("Refer A", "Refer B", "Refer C"), Object.fromEntries(["A", "B", "C"].map((one, index) => [`- Refer ${one}`, [refer(`Refer ${one}`, NAMES[index]!, { authorityLevel: null })]])));
+  const LEVEL = /^Which authority level do 3 referrals get/;
+  const setAll = (value: string) => {
+    fireEvent.change(group(LEVEL).getByRole("combobox", { name: "Authority level: referrals with no level" }), { target: { value } });
+    pressOf(LEVEL, /^Set the level/);
+  };
+  pressOf(LEVEL, /^One by one/);
+  fireEvent.change(row(/The VetYN/).getByRole("combobox"), { target: { value: "2" } });
+  setAll("4");
+  pressOf(LEVEL, /^Change/);
+  expect(group(LEVEL).getByText(/^This choice changes 2 of the 3 rules\./)).toBeTruthy();
+  setAll("5");
+  expect(group(LEVEL).getByText("Your answer: authority level 2 for 1, authority level 5 for 2.")).toBeTruthy();
+});
+
+it("says that a rule works for each row of a table", async () => {
+  await open(listSpec("Decline a thatch roof"), { "- Decline": [given("Decline a thatch roof", { kind: "decline", authorityLevel: null, anyOf: [[test("Kennels_Roof", "is", "Thatch")]], reason: "Thatch" })] });
+  press(RULES_TEXT.openGroup(RULES_TEXT.groups.decline, false));
+  expect(row(/The Roof/).getByText('This rule works for each row of "The Kennels", and not for the full policy.')).toBeTruthy();
+});
+
 it("names the texts that Assist did not read beside no open decision, and never says that all is done", async () => {
   const answer: Answer = (_body, call) => (call === 1 ? new Response("", { status: 500 }) : {});
   await open(listSpec("Refer no vet"), {}, { answer });
