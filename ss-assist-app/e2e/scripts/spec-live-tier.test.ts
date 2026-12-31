@@ -20,6 +20,8 @@ function setup(overrides: Partial<SpecLiveDeps> = {}) {
   mkdirSync(join(root, "inputs"));
   writeFileSync(join(root, "inputs", "Property Owners Spec - fake.txt"), "1. Rules");
   writeFileSync(join(root, "other.md"), "# Rules");
+  mkdirSync(join(root, "ss-assist-app", "eval", "e4", "second"), { recursive: true });
+  writeFileSync(join(root, "ss-assist-app", "eval", "e4", "second", "specification.txt"), "Rules");
   const calls: Call[] = [];
   const said: string[] = [];
   const deps: SpecLiveDeps = {
@@ -44,14 +46,14 @@ function setup(overrides: Partial<SpecLiveDeps> = {}) {
 }
 
 describe("mainSpecLive", () => {
-  it("builds the page, then runs the config in watch mode with the default file and a new folder", async () => {
+  it("builds the page one time, then runs the config in watch mode for each default file, each with a new folder", async () => {
     const { root, calls, said, deps } = setup();
     expect(await mainSpecLive(deps)).toBe(0);
-    expect(await mainSpecLive(deps)).toBe(0);
-    expect(calls.map(({ command }) => command.split("/").at(-1))).toEqual(["vite", "playwright", "vite", "playwright"]);
-    const [first, second] = [calls[1]!, calls[3]!];
+    expect(calls.map(({ command }) => command.split("/").at(-1))).toEqual(["vite", "playwright", "playwright"]);
+    const [first, second] = [calls[1]!, calls[2]!];
     expect(first.args).toEqual(["test", "-c", "e2e/spec-live.config.ts"]);
-    expect(first.env).toMatchObject({ ASSIST_E2E_AI_MODE: "watch", ASSIST_E2E_SPEC_FILE: join(root, "inputs", "Property Owners Spec - fake.txt"), ASSIST_E2E_SPEC_DIR: join(root, "inputs", "eval-runs", "spec-live-2026-12-31-1"), ASSIST_E2E_LIVE_TOKEN: TOKEN });
+    expect(first.env).toMatchObject({ ASSIST_E2E_AI_MODE: "watch", ASSIST_E2E_SPEC_FILE: join(root, "inputs", "Property Owners Spec - fake.txt"), ASSIST_E2E_SPEC_DIR: join(root, "inputs", "eval-runs", "spec-live-2026-12-31-1"), ASSIST_E2E_SPEC_RATINGS: "1", ASSIST_E2E_SPEC_POLICY: "careful", ASSIST_E2E_LIVE_TOKEN: TOKEN });
+    expect(second.env.ASSIST_E2E_SPEC_FILE).toBe(join(root, "ss-assist-app", "eval", "e4", "second", "specification.txt"));
     expect(second.env.ASSIST_E2E_SPEC_DIR).toMatch(/-2$/);
     expect(existsSync(String(second.env.ASSIST_E2E_SPEC_DIR))).toBe(true);
     // The token goes to Playwright only, and in no text.
@@ -60,18 +62,19 @@ describe("mainSpecLive", () => {
     expect(JSON.stringify([calls[0], calls.map(({ args }) => args), said])).not.toContain(TOKEN);
   });
 
-  it("takes a file from the folder of the shell", async () => {
-    const { root, calls, deps } = setup({ args: ["--", "other.md", "--ratings", "--first-answers"] });
-    expect(await mainSpecLive(deps)).toBe(0);
-    expect(calls[1]!.env.ASSIST_E2E_SPEC_FILE).toBe(join(root, "other.md"));
-    expect(calls[1]!.env.ASSIST_E2E_SPEC_RATINGS).toBe("1");
-    expect(calls[1]!.env.ASSIST_E2E_SPEC_POLICY).toBe("first");
+  it("takes the files from the folder of the shell, and goes on after a run that fails", async () => {
+    const { root, calls, said, deps } = setup({ args: ["--", "other.md", "inputs/Property Owners Spec - fake.txt", "--no-ratings", "--first-answers"] });
+    const run: SpecLiveDeps["run"] = async (...args) => (await deps.run(...args), args[2].ASSIST_E2E_SPEC_FILE === join(root, "other.md") ? 1 : 0);
+    expect(await mainSpecLive({ ...deps, run })).toBe(1);
+    expect(calls.slice(1).map(({ env }) => env.ASSIST_E2E_SPEC_FILE)).toEqual([join(root, "other.md"), join(root, "inputs", "Property Owners Spec - fake.txt")]);
+    expect(calls[1]!.env).toMatchObject({ ASSIST_E2E_SPEC_RATINGS: "0", ASSIST_E2E_SPEC_POLICY: "first" });
+    expect(said.at(-1)).toMatch(/^FAILED +other\.md: .+-1\/overview\.txt\ncomplete +Property Owners .+-2\/overview\.txt$/);
   });
 
   it("takes a place in the queue for the build only, when the run asks for it", async () => {
     const { calls, deps } = setup({ args: ["--queue-build-only"] });
     expect(await mainSpecLive(deps)).toBe(0);
-    expect(calls.map(({ command }) => command.split("/").at(-1))).toEqual(["run-heavy.sh", "playwright"]);
+    expect(calls.map(({ command }) => command.split("/").at(-1))).toEqual(["run-heavy.sh", "playwright", "playwright"]);
     expect(calls[0]!.args.map((one) => one.split("/").at(-1))).toEqual(["--", "vite", "build", "--outDir", ".dist", "--emptyOutDir"]);
     // The build did not start, because the queue had no place.
     const full = setup({ args: ["--queue-build-only"] });
@@ -80,7 +83,7 @@ describe("mainSpecLive", () => {
   });
 
   it("starts no child with no token, no file, a wrong argument, or a folder that git does not ignore", async () => {
-    for (const overrides of [{ lookup: () => null }, { args: ["missing.md"] }, { args: ["--fast"] }, { args: ["a", "b"] }, { isIgnored: () => false }]) {
+    for (const overrides of [{ lookup: () => null }, { args: ["missing.md"] }, { args: ["--fast"] }, { args: ["other.md", "missing.md"] }, { isIgnored: () => false }]) {
       const { calls, said, deps } = setup(overrides);
       expect(await mainSpecLive(deps)).toBe(1);
       expect(calls).toEqual([]);
@@ -97,5 +100,5 @@ describe("mainSpecLive", () => {
 
 it("counts the folders of one day", () => {
   expect(nextFolder(["spec-live-2026-12-31-9", "spec-live-2026-12-31-10", "spec-live-2026-12-30-40", "e4"], "2026-12-31")).toBe("spec-live-2026-12-31-11");
-  expect(parseSpecArgs([])).toEqual({ file: undefined, hasRatings: false, policy: "careful", isQueued: false });
+  expect(parseSpecArgs([])).toEqual({ files: [], hasRatings: true, policy: "careful", isQueued: false });
 });

@@ -5,12 +5,12 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { createRating, getRating, listRatings } from "../../src/client/ratings";
 import { fakeCore } from "../../test/fake-core";
 import { fakeFetch, json } from "../../test/fake-fetch";
-import { PATH_SPEC, pathModel } from "../../test/rules-path";
+import { PATH_SPEC, pathModel, RATED_SPEC, UNPRICED_SPEC } from "../../test/rules-path";
 import { App } from "../../src/ui/App";
-import { sectionReply, type ActBody } from "../../test/spec-build";
+import { sectionReply, startsReply, type ActBody } from "../../test/spec-build";
 import { CREDENTIALS, specCore } from "./core";
 import { readPage, type PageDecision } from "./page-state";
-import { nextMove, nextSuggestion } from "./policy";
+import { nextMapping, nextMove, nextSuggestion } from "./policy";
 import { ruleLines } from "./records";
 import { reportText, runSteps, type RunnerDeps } from "./runner";
 import { STEPS, stepsOf, type Screen, type Step } from "./steps";
@@ -39,7 +39,7 @@ const suggestingModel: typeof pathModel = (url, init) =>
     ? sectionReply({ suggestions: [{ quotes: ["Refer a thatch roof, after a talk with the client"], question: TALK, controlType: "YesNo", options: [], table: null, page: "PageKennel", reason: "The rule needs the talk." }], notes: [] })
     : pathModel(url, init);
 
-function appScreen(core: ReturnType<typeof specCore>, model = pathModel): Screen {
+function appScreen(core: ReturnType<typeof specCore>, model = pathModel, text = PATH_SPEC): Screen {
   const api = fakeFetch(async (url, init) => {
     if (url.endsWith("/api/session")) return json(200, { mode: "local" });
     if (url.endsWith("/api/usage")) return new Response(null, { status: 204 });
@@ -62,9 +62,11 @@ function appScreen(core: ReturnType<typeof specCore>, model = pathModel): Screen
     fillAt: async (index, value) => void fireEvent.change(at("input", index), { target: { value } }),
     fill: async (label, value) => void fireEvent.change(page.getAllByLabelText(label)[0]!, { target: { value } }),
     has: async (label) => page.queryAllByLabelText(label).length > 0,
-    attach: async (label) => void fireEvent.change(await page.findByLabelText(label), { target: { files: [new File([PATH_SPEC], "Kennel scheme.md")] } }),
+    attach: async (label) => void fireEvent.change(await page.findByLabelText(label), { target: { files: [new File([text], "Kennel scheme.md")] } }),
   };
 }
+
+const notesOf = ({ steps }: { steps: { notes: Record<string, unknown> }[] }) => Object.assign({}, ...steps.map((one) => one.notes)) as Record<string, unknown>;
 
 function deps(core: ReturnType<typeof specCore>, screen: Screen, more: Partial<RunnerDeps> = {}) {
   const saved = new Map<string, string>();
@@ -99,7 +101,7 @@ it("goes from the sign-in to the records of the import, and saves each step", as
   const report = await runSteps(STEPS, own);
   expect(report.steps.find(({ ok }) => !ok)).toBeUndefined();
   expect(report).toMatchObject({ ok: true, failedStep: null, refusedRequests: [] });
-  const notes = Object.assign({}, ...report.steps.map((one) => one.notes)) as Record<string, unknown>;
+  const notes = notesOf(report);
   // The two referrals with no level are one choice. The policy builds the thatch roof without the talk, and leaves out the warning with no place.
   expect((notes.choices as { choice: string }[]).map(({ choice }) => choice.replace(/: \D.*/, ""))).toEqual(["Authority level: 1", "Build it without that part", "Accept the number", "Leave out", "Endorsement: 0001"]);
   expect(notes["warnings with a question on a page"]).toBe(1);
@@ -118,16 +120,24 @@ it("goes from the sign-in to the records of the import, and saves each step", as
   // The defaults of the documents are in use, and each preview has a picture.
   expect(notes["pressed the defaults of the documents"]).toBe(false);
   expect(pictures).toHaveLength(STEPS.length + 2);
-  expect(pictures).toEqual(expect.arrayContaining(["08-read-the-documents-preview-of-Statement-of-Fact.png", "08-read-the-documents-preview-of-Policy-Schedule.png"]));
+  expect(pictures).toEqual(expect.arrayContaining(["09-read-the-documents-preview-of-Statement-of-Fact.png", "09-read-the-documents-preview-of-Policy-Schedule.png"]));
   expect(saved.get("document-Policy-Schedule.html")).toContain("Wording needed");
   // The person still sees the decisions of the documents after the hand over, and the notes about the import.
   const open = report.stillOpen.map(({ step, place, text }) => `${step} | ${place} | ${text}`).join("\n");
   expect(open).toMatch(/hand over \| Documents \| Number of dogs\. Decision needed/);
-  expect(open).toMatch(/hand over \| What to know before the import: \| .*no category, no insurer/);
+  expect(open).toMatch(/hand over \| What to know before the import \| .*no category, no insurer/);
   expect(reportText(report)).toContain("What the person still sees as open or missing:");
   expect(pictures[0]).toBe("01-sign-in.png");
   expect(saved.get("07-make-the-choices.txt")).toContain("No decision is open");
-  // The set is published for the ratings.
+  // The specification has no rate, so there is no reading and no rating.
+  expect(notes.rating).toBe("The specification has no rate.");
+  expect(notes["how Assist made the sections"]).toBe("Assist used the text as it is.");
+  // What a person compares with the specification.
+  const overview = saved.get("overview.txt")!;
+  expect(overview).toMatch(/WHAT WAS BUILT[^]+Page "Kennel": 6\n  How many dogs are there\? \(Dogs\), Number[^]+Rules .+: 10\n[^]+More than 20 dogs[^]+Endorsements: 1\n  0001 Fence condition/);
+  expect(overview).toMatch(/WHAT WAS LEFT OUT[^]+Sections on no page: 7\. Policy Schedule: It asks no question\.[^]+Rules and endorsements: .+\(Leave out\)[^]+WHAT IS OPEN\n  .+[^]+THE CHOICES OF THE RUN/);
+  expect(overview).toContain("Nothing compares it with an answer key.");
+  // The set is published for a rating.
   expect(notes["published question sets"]).toBe(1);
   // The closed lists are in the text, and the page after it has them closed again.
   expect(saved.get("07-make-the-choices.txt")).toContain("Warn the broker to ask again about the vet");
@@ -139,6 +149,63 @@ it("goes from the sign-in to the records of the import, and saves each step", as
   expect(JSON.parse(saved.get("posts.json")!)).toHaveLength(core.posts.length);
 }, 60_000);
 
+it("reads the rates, refers a cover with no price, and imports the rating", async () => {
+  const core = specCore();
+  const { own, saved } = deps(core, appScreen(core, pathModel, UNPRICED_SPEC));
+  const report = await runSteps(STEPS, own);
+  expect(report.steps.find(({ ok }) => !ok)).toBeUndefined();
+  const notes = notesOf(report);
+  expect(notes["covers with no price"]).toEqual([expect.stringMatching(/^Vet liability: A case with this cover refers to an underwriter with the authority level 1/)]);
+  expect(notes["decisions of the rating that stay open"]).toEqual([]);
+  expect(notes.rating).toMatch(/^The rating /);
+  expect(notes.mappings).toEqual([{ item: expect.stringContaining("Insurer of the new rating"), choice: "Pick another insurer" }, { item: expect.stringContaining("Insurer of the new rating"), choice: expect.stringMatching(/^\d+$/) }]);
+  expect(notes.records).toMatchObject({ ratings: 1 });
+  expect(saved.get("rules.txt")).toContain("Vet liability has no price in the rating");
+  expect(saved.get("overview.txt")).toMatch(/Rating, First Premium: \d+\n[^]*Thatch => SetRate \S+ 0\.24/);
+  // The person uploads the other two ratings.
+  expect(report.stillOpen.some(({ text }) => /upload 2 rating files/.test(text))).toBe(true);
+}, 90_000);
+
+it("imports with no ratings when the page has a problem that the policy cannot answer, and says so", async () => {
+  const core = specCore();
+  // The reply has no value for one rate of the only cover, so the run leaves the rate out, and the cover has no rate.
+  const model: typeof pathModel = async (url, init) => {
+    const response = await pathModel(url, init);
+    if ((JSON.parse(String(init.body)) as ActBody).task !== "build-ratings") return response;
+    const given = (await response.json()) as { reply: { items: { cells: { label: string; value: string | null }[] }[] } };
+    for (const { cells } of given.reply.items) for (const cell of cells) if (cell.label === "Thatch") cell.value = null;
+    return json(200, given);
+  };
+  const { own } = deps(core, appScreen(core, model, RATED_SPEC));
+  const report = await runSteps(STEPS, own);
+  expect(report.steps.find(({ ok }) => !ok)).toBeUndefined();
+  expect(notesOf(report).rating).toMatch(/^The run left out the rating: /);
+  expect(report.leftOut.some(({ place }) => place === "The rating")).toBe(true);
+  expect(notesOf(report).records).toMatchObject({ ratings: 0 });
+}, 90_000);
+
+it("goes from a text with no headings, no tables, and no documents to the records of the import", async () => {
+  const filler = "We wrote this part for the people who read it later. ".repeat(50).trim();
+  const text = `Ask the number of dogs, the number of cats, if a vet visits, if the site has a fence, and the material of the roof.\n\n${filler}\n\nThese cases need an underwriter.\n\n- Refer more than 20 dogs\n- Refer when no vet visits\n`;
+  const tasks: string[] = [];
+  const model: typeof pathModel = (url, init) => {
+    const { task } = JSON.parse(String(init.body)) as ActBody;
+    tasks.push(task);
+    return task === "build-sections" ? startsReply([{ quote: "Ask the number of dogs", title: "Questions" }, { quote: "These cases need an underwriter", title: "Who decides" }]) : pathModel(url, init);
+  };
+  const core = specCore();
+  const { own, saved } = deps(core, appScreen(core, model, text));
+  const report = await runSteps(STEPS, own);
+  expect(report.steps.find(({ ok }) => !ok)).toBeUndefined();
+  const notes = notesOf(report);
+  expect(tasks.indexOf("build-sections")).toBeLessThan(tasks.indexOf("build-plan"));
+  expect(tasks.filter((one) => one === "build-sections")).toHaveLength(1);
+  expect(notes).toMatchObject({ "how Assist made the sections": "The text has no headings, so the model found the sections.", rating: "The specification has no rate." });
+  expect(notes.sections).toMatch(/^2 sections, /);
+  expect(notes.records).toMatchObject({ schemes: 1, endorsements: 0, ratings: 0, questionsByPage: { Kennel: 5 } });
+  expect(saved.get("rules.txt")).toMatch(/More than 20 dogs/);
+}, 90_000);
+
 it.each([
   ["before the reading of the rules", STEPS, [TALK], false],
   ["at its rule, when it was not accepted before", STEPS.filter(({ name }) => name !== "accept the suggested questions"), undefined, true],
@@ -146,7 +213,7 @@ it.each([
   const core = specCore();
   const report = await runSteps(steps, deps(core, appScreen(core, suggestingModel)).own);
   expect(report.steps.find(({ ok }) => !ok)).toBeUndefined();
-  const notes = Object.assign({}, ...report.steps.map((one) => one.notes)) as Record<string, unknown>;
+  const notes = notesOf(report);
   expect(notes["accepted questions"]).toEqual(accepted);
   expect((notes.choices as { choice: string }[]).some(({ choice }) => /^Add (it|the question) and read /.test(choice))).toBe(isLater);
   expect(notes.records).toMatchObject({ questionsByPage: { Kennel: 7 } });
@@ -275,20 +342,38 @@ it("writes a rule with a column of a table, an empty value, and a type with no w
   expect(ruleLines([{ path: "/questionsets/scheme/1/", body: set }, { path: "/rules/", body: rule }])).toEqual(['2 | All | Quotation | "Kind of home" (Kind) in "Homes" (Homes) is not (empty) AND type 999 of the case Is_Odd 1 | Include Endorsement EndorsementValue 0001 | level none | no message']);
 });
 
-it("keeps the step of the rating out until the run asks for it", () => {
-  expect(stepsOf({ hasRatings: false })).toEqual(STEPS);
-  expect(stepsOf({ hasRatings: false, policy: "first" }).map(({ name }) => name)).not.toContain("accept the suggested questions");
-  expect(stepsOf({ hasRatings: true }).map(({ name }) => name)).toEqual(STEPS.flatMap(({ name }) => (name === "hand over" ? ["make the rating", name] : [name])));
+it("makes the rating by default, and leaves it out when the run asks for it", () => {
+  const names = (...given: Parameters<typeof stepsOf>) => stepsOf(...given).map(({ name }) => name);
+  expect(stepsOf()).toEqual(STEPS);
+  expect(names({ policy: "first" })).not.toContain("accept the suggested questions");
+  expect(names({ hasRatings: false })).toEqual(names().map((name) => (name === "make the rating" ? "leave out the rating" : name)));
 });
 
-it("answers the decisions of the rating, and names the ones with no default", async () => {
-  document.body.innerHTML = '<h2>Rating</h2><section class="rating-decisions"><ul><li id="ipt"><span>IPT: no rate</span><button>Use 12%</button><button>Go to IPT</button></li><li><span>Flats: no rate</span><button>Go to Flats</button></li></ul></section>';
-  document.querySelector("button")!.addEventListener("click", () => document.querySelector("#ipt")!.remove());
-  const screen = { read: async () => readPage(), press: async ({ index }) => void fireEvent.click(document.querySelectorAll("button")[index]!) } as Screen;
-  const step = stepsOf({ hasRatings: true }).filter(({ name }) => name === "make the rating");
-  const report = await runSteps(step, deps(specCore(), screen).own);
-  expect(report.steps[0]).toMatchObject({ ok: true, notes: { choices: [{ decision: "IPT: no rate", choice: "Use 12%" }], "decisions of the rating that stay open": ["Flats: no rate"] } });
+it("answers each kind of decision of the rating", () => {
+  const show = (rows: string, more = "") => {
+    document.body.innerHTML = `<div class="rating-editor"><section class="rating-decisions"><ul>${rows}</ul></section>${more}<button>Leave out Plant</button><button>Leave out Plant hire</button></div>`;
+    return nextMove(readPage().ratings);
+  };
+  expect(show("<li><span><strong>IPT</strong>: no rate</span><button>Use 12%</button><button>Go to IPT</button></li>")?.words).toBe("Use 12%");
+  expect(show("<li><span><strong>Tools</strong>: no price</span><button>Import without the price of this cover</button></li>")?.words).toBe("Import without the price of this cover");
+  // Only a person knows the value, so the item goes out.
+  expect(show("<li><span><strong>Plant hire, Cranes</strong>: no value</span><button>Go to Cranes</button></li>")?.words).toBe("Leave out Plant hire");
+  expect(show("<li><span><strong>Another case</strong>: not equal</span><button>Go to Cranes</button></li>")).toBeUndefined();
+  expect(show("<li><span>You chose: Use the rate.</span><button>Ask again</button></li>")).toBeUndefined();
+  const level = (value: string) => show("", `<section><h3>Covers with no price</h3><label>Authority level of these referrals<select><option value="">Choose a level</option><option value="1" ${value}>1</option></select></label><div><span class="export-card__label">Tools</span><p class="compare__note">Give the authority level first.</p></div></section>`);
+  expect(level("")).toMatchObject({ words: "Authority level of these referrals: 1", choose: { at: 0, value: "1" } });
+  expect(readPage().noPrice).toEqual(["Tools: Give the authority level first."]);
+  expect(level("selected")).toBeUndefined();
   document.body.innerHTML = "";
+});
+
+it("takes a target that Assist found before the list of the environment", () => {
+  const radio = (name: string, index: number, isOn = false) => ({ name, index, isOn });
+  const list = { at: 4, name: "Insurer", values: ["1007", "1050"] };
+  expect(nextMapping([{ name: "A", radios: [radio("Create from the source record", 1), radio("Pick another insurer", 2), radio("Use Synth Re (dev 1050)", 3)], list: null }])).toMatchObject({ toggle: 3 });
+  expect(nextMapping([{ name: "A", radios: [radio("Create from the source record", 1, true), radio("Pick another insurer", 2)], list: null }])).toMatchObject({ toggle: 2 });
+  expect(nextMapping([{ name: "A", radios: [radio("Pick another insurer", 2, true)], list }])).toMatchObject({ choose: { at: 4, value: "1007" } });
+  expect(nextMapping([{ name: "Category", radios: [], list: null }])).toBeUndefined();
 });
 
 it("keeps a rating in the fake SchemeServe, and gives it to the reads of the import", async () => {
