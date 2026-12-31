@@ -236,8 +236,15 @@ Result of Task 8b:
 - The groups are: rules that Assist can no longer build, decisions, and then each kind. The first two groups start open. A list shows 20 places at first.
 - The view calls a unit a "text". It has one count for texts that are not built, one for texts with no rule, and one for texts that wait.
 - Items that pairs link show one time, side by side, with one choice for each pair.
+- An item is compact: the rule in words, the question that the person must answer, the place, and the actions. The text, the reason on the case, and the points to check open on a click. A row of a table shows its cells with their headings.
+- A text with no result shows all of its words, because the person must read it.
+- A pair counts as one decision, in the status and in the leave question.
+- The status says "No decision is open" only when Assist read each text. Else it gives the number of texts that Assist did not read.
 - A file or a click that drops the review asks first. `rules` in `leave.ts` holds the number of decisions. A download of the bundle does not remove this question, because the bundle does not have the rules.
-- A reference scheme that changes removes the build and the review with no question. The build had this behaviour before Task 8b.
+- A change or a removal of the reference scheme also asks first, because it removes the build and the review.
+- The reading of the rules turns off no control outside the panel. The leave question protects it.
+- The list of the parts with rules, warnings, and endorsements in "Sections" points to the review.
+- The decision groups go above the lists in `RulesReview.tsx`. A comment there marks the place.
 
 Notes for Task 9:
 

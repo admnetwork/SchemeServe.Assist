@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { SpecPlan } from "../../domain/build/spec-plan";
 import { specSections } from "../../domain/build/spec-sections";
 import { RULES_TEXT } from "./rules-review-text";
@@ -47,6 +47,16 @@ describe.each([
     expect(lead).toContain(`"${RULES_TEXT.title}"`);
     expect(lead).toMatch(/builds no rating and no document/);
     expect(document.body.textContent).not.toMatch(/not built yet/i);
+  });
+
+  it("have a button to the rules only when the build has them", () => {
+    const onRules = vi.fn();
+    render(<NotUsed plan={planWith("section-2")} sections={SECTIONS} asks={[]} closed={closed} onRules={onRules} />);
+    fireEvent.click(screen.getByRole("button", { name: SPEC_PLAN_TEXT.toRules }));
+    expect(onRules).toHaveBeenCalledTimes(1);
+    cleanup();
+    show();
+    expect(screen.queryByRole("button", { name: SPEC_PLAN_TEXT.toRules })).toBeNull();
   });
 
   it("give the section and the words of each part", () => {

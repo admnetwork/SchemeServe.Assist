@@ -77,7 +77,8 @@ export const RulesReviewItem = memo(
           ))}
         {untested.map((text) => (
           <div key={text}>
-            <Note>{RULES_TEXT.notTested}</Note>
+            {/* The question above says the same. */}
+            {!open.includes("untested") && <Note>{RULES_TEXT.notTested}</Note>}
             <AssistSays text={text} />
           </div>
         ))}
