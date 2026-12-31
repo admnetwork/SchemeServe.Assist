@@ -4,7 +4,7 @@ import { MODEL_KINDS, type ModelKind, type PersonalValue } from "../../domain/pr
 import { findKeptWords, findLeftovers, type Leftover, type Why } from "../../domain/privacy/leftovers";
 import { cleanCopy, decide, isReplaced, piecesOf, readSource, reviewValues, type Choice, type CleanCopy, type Decided, type ReviewValue, type SourceText } from "../../domain/privacy/replace";
 import { DOCX_MIME } from "../../domain/office/docx";
-import { bytesOf, markdownDocument, type FileDocument } from "../../domain/office/file-document";
+import { bytesOf, fileDocument, markdownDocument, type FileDocument } from "../../domain/office/file-document";
 import { downloadFile } from "../../jobs/download";
 import { CLEAN_TEXT } from "../../jobs/submission/clean-rule";
 import { ViewButton } from "../parts/FileViewer";
@@ -126,6 +126,14 @@ export function CleanCopyReview({ document, found, review, open, onUse }: Props)
         <button type="button" className="small-button" disabled={usable === null} onClick={() => save("docx")}>
           Download DOCX
         </button>
+        <ViewButton
+          label="View DOCX"
+          file={() => {
+            const date = new Date();
+            return usable === null ? undefined : fileDocument({ name: cleanFileName(date, "docx"), type: DOCX_MIME, content: cleanDocx(usable.file, date), place: "clean-copy" });
+          }}
+          disabled={usable === null}
+        />
       </div>
       <p className="synthetic__hint">
         {TEXT.output} {TEXT.rare}

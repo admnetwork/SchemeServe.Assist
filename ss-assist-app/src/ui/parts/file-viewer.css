@@ -114,6 +114,19 @@
   border-top: 1px solid var(--border);
 }
 
+.file-viewer__pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.file-viewer__pick select {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .file-viewer__pager {
   display: flex;
   align-items: center;

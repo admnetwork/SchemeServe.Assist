@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bytesOf, fileDocument, firstPart, isLoaded, isMarkdownName, kindOf, markdownDocument, TEXT_LIMIT } from "./file-document";
+import { bytesOf, fileDocument, firstPart, isLoaded, isMarkdownName, kindOf, markdownDocument, textDocument, TEXT_LIMIT } from "./file-document";
 
 // The value that the file viewer takes (slice 19 Task 25). All texts are made up.
 
@@ -34,6 +34,15 @@ describe("a file document", () => {
     const file = fileDocument({ name: "a.bin", type: "application/octet-stream", content: bytes, place: "submission" });
     expect(file.kind).toBe("other");
     expect(bytesOf(file)).toBe(bytes);
+  });
+
+  it.each([
+    ["notes.txt", "notes.txt", "text/plain"],
+    ["notes.md", "notes.md", "text/markdown"],
+    ["schedule.v2.pdf", "schedule.v2.md", "text/markdown"],
+    ["Pasted text", "Pasted text.md", "text/markdown"],
+  ])("shows the text of %s as Markdown, with the name %s", (name, shown, type) => {
+    expect(textDocument(name, "a", "submission")).toEqual({ name: shown, kind: "markdown", type, content: "a", place: "submission" });
   });
 
   it("does not show bytes as Markdown", () => {

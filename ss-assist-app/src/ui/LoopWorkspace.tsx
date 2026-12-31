@@ -61,7 +61,7 @@ import { ExportPanel } from "./bundle/ExportPanel";
 import { EndorsementExport } from "./build/EndorsementExport";
 import { useExport } from "../jobs/export/useExport";
 import { EXPORT_RESULT_TEXT } from "../jobs/export/words";
-import { leaveQuestion, type Exit, type ImportWork, type InProgress } from "../jobs/leave";
+import { dropQuestion, leaveQuestion, type Exit, type ImportWork, type InProgress } from "../jobs/leave";
 import { useLeave } from "../jobs/useLeave";
 import { useImportJob } from "../jobs/import/useImportJob";
 import { IMPORT_RESULT_TEXT, importSource } from "../jobs/import/words";
@@ -101,6 +101,7 @@ import { stateAfterRun } from "./chat/proposal-state";
 import { MICROPHONE_OFF, useDictation } from "./voice/useDictation";
 import { CompareVersions } from "./CompareVersions";
 import { ContextPart } from "./ContextPart";
+import type { UseEdits } from "./parts/FileViewer";
 import { LeaveBox } from "./parts/LeaveBox";
 import { focusTitle } from "./parts/PanelHeader";
 import { RulesControlProvider, SourceReaderProvider, type RulesControl } from "./parts/source-reader";
@@ -1659,8 +1660,13 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     else {
       showContext(ingest.sources, ingest.notRead);
       const submission = "submission" in ingest.state ? ingest.state.submission : null;
+      const { takeEdits } = ingest;
+      const submissionEdits: UseEdits | undefined = takeEdits && {
+        use: ({ content }) => takeEdits(content as string),
+        question: () => (isQuoteWritten(quoteWrite) ? undefined : dropQuestion("replace", { cleanCopy: ingest.cleanToLose(), ...(ingest.ownAnswers > 0 ? { submission: { form: false, answers: ingest.ownAnswers } } : {}) })),
+      };
       // The submission stays open in its card, from the drop on. The review marks the selected quote (slice 5 Task 10).
-      const inside = submission === null ? undefined : { sourceId: SUBMISSION_SOURCE_ID, content: <SubmissionSource text={submission.text} marks={ingest.review === null ? undefined : ingest.marks} file={submission} /> };
+      const inside = submission === null ? undefined : { sourceId: SUBMISSION_SOURCE_ID, content: <SubmissionSource text={submission.text} marks={ingest.review === null ? undefined : ingest.marks} file={submission} edits={submissionEdits} /> };
       context = <ContextPart context={{ sources: ingest.sources, notRead: ingest.notRead }} inside={inside} />;
     }
     proposal = (

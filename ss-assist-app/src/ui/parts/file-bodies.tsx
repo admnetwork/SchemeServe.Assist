@@ -281,7 +281,7 @@ export function JsonBody({ state: { text, file } }: Pick<BodyProps, "state">) {
   const isWhole = !view.ok || view.shape === "value";
   return (
     <div className="file-viewer__body" tabIndex={0}>
-      {!view.ok && <Note>{FILE_BODY_TEXT.notJson}</Note>}
+      {!view.ok && !view.isLarge && <Note>{FILE_BODY_TEXT.notJson}</Note>}
       {isWhole ? (
         <JsonText text={view.ok ? jsonText(view.value) : text} loaded={loaded} />
       ) : (

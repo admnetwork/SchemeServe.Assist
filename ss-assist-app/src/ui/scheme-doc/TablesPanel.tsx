@@ -6,9 +6,11 @@ import { VERSION_TEXT, type Specification } from "../../domain/scheme-doc/docume
 import { XLSX_MIME } from "../../domain/office/xlsx-write";
 import { notShown, xlsxTexts } from "../../domain/scheme-doc/other-insurer-check";
 import { fixedTableTexts, insurerTables, internalTables, SHEET_NAME, TABLE_SHEETS, tablesVersion, tableTexts, tablesXlsx, type SchemeTables, type TableSheet } from "../../domain/scheme-doc/tables";
+import { fileDocument, type FileDocument } from "../../domain/office/file-document";
 import { downloadFile } from "../../jobs/download";
 import "../bundle/export.css";
 import { EnvTag } from "../EnvTag";
+import { ViewButton } from "../parts/FileViewer";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { WorkingLine } from "../parts/WorkingLine";
 import { pageWork } from "../synthetic/page-work";
@@ -49,6 +51,7 @@ export const TABLES_TEXT = {
   notesNote: "For one insurer, the sheet Notes is there only when you pick a note below.",
   pickOne: "Pick at least one sheet.",
   download: "Download Excel file",
+  view: "View Excel file",
   about: "About this file",
   aboutNote: "This is the sheet About of the file.",
   againNote: "The file has the scheme at the time of the read. After a change or a new note, read the scheme again. A new read starts with “All insurers” and drops your decisions.",
@@ -93,7 +96,7 @@ export function TablesPanel({ session, fetch, onSessionEnded, scheme, off, onUns
     if (version.choices.reader === "internal") return internalTables(document.facts, document.made, picked);
     return own && insurerTables(own, document.made, hasValues, document.facts, picked);
   }, [document, version.choices.reader, own, hasValues, picked]);
-  const { file, save, clearFile, isDownloaded } = useTablesFile(document, tables, insurerFile);
+  const { file, save, view, clearFile, isDownloaded } = useTablesFile(document, tables, insurerFile);
   const isReading = state.status === "reading";
   useUnsent(isReading || (document !== undefined && !isDownloaded), onUnsent);
 
@@ -205,6 +208,7 @@ export function TablesPanel({ session, fetch, onSessionEnded, scheme, off, onUns
               >
                 {TABLES_TEXT.download}
               </button>
+              <ViewButton label={TABLES_TEXT.view} file={view} disabled={waits || isEmpty} describedBy={isEmpty ? `${id}-pick` : waits ? `${id}-waits` : undefined} />
             </div>
             {!version.isInsurer && <p className="spec__warning">{TABLES_TEXT.internal}</p>}
             {isEmpty && (
@@ -283,7 +287,8 @@ function useTablesFile(document: Specification | undefined, tables: SchemeTables
     };
   }, []);
   const show = (next: FileState) => setState({ document, file: next });
-  const save = async () => {
+  // Makes the file, and gives it to one action: the download or the viewer. The checks are the same for the two.
+  const make = async (use: (tables: SchemeTables, bytes: Uint8Array) => void) => {
     if (tables === undefined || making.current || (insurer !== undefined && insurer.waits.length > 0)) return;
     making.current = true;
     show({ kind: "making" });
@@ -298,9 +303,7 @@ function useTablesFile(document: Specification | undefined, tables: SchemeTables
       // The last look at the text of the finished file, before it leaves the page.
       const names = check === undefined ? [] : notShown(check.search, check.kept, [tables.fileName, ...xlsxTexts(bytes)]);
       if (names.length > 0) return show({ kind: "failed", text: SPEC_ERROR.notShown(names.join(", ")) });
-      downloadFile(tables.fileName, bytes, XLSX_MIME);
-      show({ kind: "done", name: tables.fileName });
-      setDownloaded(document);
+      use(tables, bytes);
     } catch (error) {
       console.error("Assist export tables:", error);
       show({ kind: "failed", text: TABLES_TEXT.failed(error instanceof Error ? error.message : "") });
@@ -308,6 +311,22 @@ function useTablesFile(document: Specification | undefined, tables: SchemeTables
       making.current = false;
     }
   };
+  const save = () =>
+    make(({ fileName }, bytes) => {
+      downloadFile(fileName, bytes, XLSX_MIME);
+      show({ kind: "done", name: fileName });
+      setDownloaded(document);
+    });
+  // The tables still wait for their download. The line about an earlier download stays.
+  const view = async (): Promise<FileDocument | undefined> => {
+    let made: FileDocument | undefined;
+    const before = file.kind === "done" ? file : NO_FILE;
+    await make(({ fileName }, bytes) => {
+      made = fileDocument({ name: fileName, type: XLSX_MIME, content: bytes, place: "export-tables" });
+      show(before);
+    });
+    return made;
+  };
   const clearFile = () => setState((old) => (old.file.kind === "making" ? old : { file: NO_FILE }));
-  return { file, save, clearFile, isDownloaded: document !== undefined && downloaded === document };
+  return { file, save, view, clearFile, isDownloaded: document !== undefined && downloaded === document };
 }

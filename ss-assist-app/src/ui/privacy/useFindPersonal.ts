@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
-import { convertedSubmission, convertKind, pastedSubmission, readSubmission, submissionKind, tooLargeToRead, type SubmissionResult } from "../../domain/ingest/submission";
+import { checkedText, convertedSubmission, convertKind, pastedSubmission, readSubmission, submissionKind, tooLargeToRead, type SubmissionRefusal, type SubmissionResult } from "../../domain/ingest/submission";
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
 import { documentParts, partsCover } from "../../domain/privacy/find";
 import type { JobOutcome } from "../../domain/usage/event";
@@ -133,7 +133,22 @@ export function useFindPersonal({ session, fetch, onSessionEnded, given }: Optio
     setIsReading(false);
   }, [leave]);
 
-  return { document, run, progress: jobs.progress, isReading, refusal, usePasted, useFile, find, stop, remove };
+  // The edited text of the file viewer (slice 19 Task 26). It takes the place of the document, and its list goes. It gives the
+  // reason of a refusal, after the checks of a new text.
+  const takeEdits = useCallback(
+    (text: string): SubmissionRefusal | undefined => {
+      if (document === null) return undefined;
+      const result = checkedText(text);
+      if (!result.ok) return result.reason;
+      leave();
+      setRun(null);
+      setDocument({ ...document, text, characters: result.characters, input: { ...document.input, browserInputChars: result.characters } });
+      return undefined;
+    },
+    [document, leave],
+  );
+
+  return { document, run, progress: jobs.progress, isReading, refusal, usePasted, useFile, find, stop, remove, takeEdits };
 }
 
 // Blob.text() where the browser has it, else FileReader.

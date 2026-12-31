@@ -20,13 +20,14 @@ export type FilePlace =
   | "import-bundle"
   | "import-map"
   | "rating-files"
+  | "rating-upload"
   | "lookup-copy"
   | "notes-file"
   | "usage-report"
   | "export-tables"
   | "submission-original";
 
-const LOADED: ReadonlySet<FilePlace> = new Set(["submission", "submission-original", "build-specification", "endorsement-load", "personal-document", "import-bundle"]);
+const LOADED: ReadonlySet<FilePlace> = new Set(["submission", "submission-original", "build-specification", "endorsement-load", "personal-document", "import-bundle", "rating-upload"]);
 
 // True when the person has the file already, so it has no download here.
 export const isLoaded = (place: FilePlace): boolean => LOADED.has(place);
@@ -66,6 +67,13 @@ export function fileDocument({ name, type, content, place }: Omit<FileDocument, 
 }
 
 export const markdownDocument = (name: string, text: string, place: FilePlace): FileDocument => fileDocument({ name, type: MARKDOWN_TYPE, content: text, place });
+
+// A text that Assist read, such as a pasted text or the text of a PDF. It shows as Markdown. A text of another kind of file gets the
+// name of a Markdown file, because the download has the text and not that file.
+export function textDocument(name: string, text: string, place: FilePlace): FileDocument {
+  const isText = /\.txt$/i.test(name);
+  return { name: isText || isMarkdownName(name) ? name : `${name.replace(/\.[a-z0-9]{1,5}$/i, "")}.md`, kind: "markdown", type: isText ? "text/plain" : MARKDOWN_TYPE, content: text, place };
+}
 
 // The bytes of the download.
 export const bytesOf = ({ content }: FileDocument): Uint8Array => (typeof content === "string" ? new TextEncoder().encode(content) : content);

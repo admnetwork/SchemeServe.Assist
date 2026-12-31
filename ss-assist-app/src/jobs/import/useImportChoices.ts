@@ -58,6 +58,9 @@ export type ImportChoicesInput = {
 };
 
 // The run of the proposal: its state, the import map, and the actions of the person.
+// One rating file of the zip, for the viewer.
+export type ViewedRatingFile = Readonly<{ name: string; bytes: Uint8Array }>;
+
 export type ImportRunView = {
   state: ImportRunState;
   // True when the proposal is still the one of the last run.
@@ -81,7 +84,7 @@ export type ImportRunView = {
   // Start a new import map: the stored map becomes empty (re-review 2).
   onForget?: () => void;
   // Slice 12 Task 9: the rating files of the last run, and their download.
-  ratingFiles?: { files: number; bundle?: { id: string; schemeName: string }; isOfLastRun?: boolean; isDownloaded?: boolean };
+  ratingFiles?: { files: number; parts?: readonly ViewedRatingFile[]; bundle?: { id: string; schemeName: string }; isOfLastRun?: boolean; isDownloaded?: boolean };
   onDownloadRatingFiles?: () => void;
   // Slice 19 Task 28: the lookups of the loaded bundle whose rows the person uploads, and the download of their files. The list
   // comes from the import map, so it is here again in a later session, before any run.
@@ -291,7 +294,7 @@ export function useImportChoices({
           onRecreate: (key) => void runner.recreate(key),
           onDownloadResult: runner.downloadResult,
           ...(runner.resultFile ? { resultFile: runner.resultFile } : {}),
-          ...(runner.ratingFiles && runner.downloadRatingFiles ? { ratingFiles: { files: runner.ratingFiles.files, ...(runner.ratingFilesBundle ? { bundle: runner.ratingFilesBundle } : {}), isOfLastRun: runner.areRatingFilesOfLastRun, isDownloaded: runner.areRatingFilesDownloaded }, onDownloadRatingFiles: runner.downloadRatingFiles } : {}),
+          ...(runner.ratingFiles && runner.downloadRatingFiles ? { ratingFiles: { files: runner.ratingFiles.files, parts: (runner.ratingFiles.parts ?? []).map(({ entry, bytes }) => ({ name: entry.fileName, bytes })), ...(runner.ratingFilesBundle ? { bundle: runner.ratingFilesBundle } : {}), isOfLastRun: runner.areRatingFilesOfLastRun, isDownloaded: runner.areRatingFilesDownloaded }, onDownloadRatingFiles: runner.downloadRatingFiles } : {}),
           ...(manualLookups.length > 0 ? { lookupFiles: { lookups: manualLookups, state: lookupFiles.state, onDownload: lookupFiles.download } } : {}),
           onForget: () => startNewMap(),
         }

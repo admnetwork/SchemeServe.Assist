@@ -21,6 +21,7 @@ export const FILE_EDITORS: Readonly<Record<FilePlace, FileEditors>> = {
   "personal-document": "administrators",
   "import-result": "administrators",
   "rating-files": "administrators",
+  "rating-upload": "administrators",
   "lookup-copy": "administrators",
   "notes-file": "administrators",
   "usage-report": "administrators",

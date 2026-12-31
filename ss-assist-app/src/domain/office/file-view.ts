@@ -61,12 +61,17 @@ export function viewedFile(state: ViewState): FileDocument {
 
 // JSON, with a part for each entry of the top level. A part makes its text only when it opens, because a file can be large.
 export type JsonEntry = Readonly<{ key: string; value: unknown }>;
-export type JsonView = Readonly<{ ok: true; shape: "array" | "object" | "value"; value: unknown; entries: readonly JsonEntry[] }> | Readonly<{ ok: false }>;
+// isLarge: the text is above JSON_PARSE_CAP, so the viewer does not parse it.
+export type JsonView = Readonly<{ ok: true; shape: "array" | "object" | "value"; value: unknown; entries: readonly JsonEntry[] }> | Readonly<{ ok: false; isLarge?: true }>;
+
+// A parse of a longer text can use up the memory of the page.
+export const JSON_PARSE_CAP = 50_000_000;
 
 // The most entries that the viewer shows.
 export const JSON_ENTRY_CAP = 1_000;
 
 export function jsonView(text: string): JsonView {
+  if (text.length > JSON_PARSE_CAP) return { ok: false, isLarge: true };
   let value: unknown;
   try {
     value = JSON.parse(text.replace(/^\ufeff/, ""));

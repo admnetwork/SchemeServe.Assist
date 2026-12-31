@@ -118,11 +118,16 @@ export function characterCount(text: string): number {
   return count;
 }
 
-function checked(name: string, kind: SubmissionKind, text: string): SubmissionResult {
+// The checks of each text that comes in, also of an edited one.
+export function checkedText(text: string): { ok: true; characters: number } | { ok: false; reason: SubmissionRefusal } {
   if (text.trim() === "") return { ok: false, reason: "empty" };
   const characters = characterCount(text);
-  if (characters > SUBMISSION_MAX_CHARACTERS) return { ok: false, reason: "too-long" };
-  return { ok: true, submission: { name, kind, text, characters } };
+  return characters > SUBMISSION_MAX_CHARACTERS ? { ok: false, reason: "too-long" } : { ok: true, characters };
+}
+
+function checked(name: string, kind: SubmissionKind, text: string): SubmissionResult {
+  const result = checkedText(text);
+  return result.ok ? { ok: true, submission: { name, kind, text, characters: result.characters } } : result;
 }
 
 // The submission of a file and its text.
@@ -142,6 +147,18 @@ export function convertedSubmission(name: string, kind: ConvertKind, text: strin
 export function pastedSubmission(text: string): SubmissionResult {
   if (looksLikeQuoteRequest(text)) return checked(PASTED_REQUEST_NAME, "quote-request", text);
   return checked(PASTED_NAME, "pasted", text);
+}
+
+// True when the edited text can take the place of the submission. The marks of the pages of a PDF, and of the files of a bundle,
+// hold places in the text, so an edit makes them wrong. Code reads a quote request, and the viewer does not edit JSON.
+export const canTakeEdits = ({ kind, unreadPages = [], visionPages = [], files = [] }: Submission): boolean =>
+  kind !== "quote-request" && kind !== "bundle" && unreadPages.length === 0 && visionPages.length === 0 && files.length === 0;
+
+// The submission with the edited text, after the checks of a new text. It keeps its name, its kind, and its original file.
+export function editedSubmission(submission: Submission, text: string): SubmissionResult {
+  if (looksLikeQuoteRequest(text)) return { ok: false, reason: "kind" };
+  const result = checked(submission.name, submission.kind, text);
+  return result.ok ? { ok: true, submission: { ...submission, ...result.submission } } : result;
 }
 
 export const SUBMISSION_SOURCE_ID = "submission";

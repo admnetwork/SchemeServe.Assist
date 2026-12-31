@@ -26,6 +26,7 @@ export const FILE_VIEWER_TEXT = {
   edited: "Edited",
   readOnly: "Read only",
   clean: "This is a clean copy. An edit can put personal data back, so nobody can edit it here.",
+  fileToView: "File to view",
   superUsers: "Only a person of the group AdmSuperUsers can edit this file.",
   ...FILE_BODY_TEXT,
 } as const;
@@ -222,5 +223,33 @@ export function ViewButton({ label, file, disabled = false, describedBy, edits }
       </button>
       {shown && <FileViewer file={shown} onClose={() => setShown(undefined)} opener={button} edits={edits} />}
     </>
+  );
+}
+
+export type ViewFilesProps = {
+  // The names of the files, in their order. A bundle can have very many.
+  names: readonly string[];
+  open: (name: string) => FileDocument | undefined | Promise<FileDocument | undefined>;
+  disabled?: boolean;
+  // Present for files that Assist works from.
+  editsOf?: (name: string) => UseEdits;
+};
+
+// One of many files: a list of the names, and one button.
+export function ViewFiles({ names, open, disabled, editsOf }: ViewFilesProps) {
+  const id = useId();
+  const [chosen, setChosen] = useState("");
+  const name = names.includes(chosen) ? chosen : names[0];
+  if (name === undefined) return null;
+  return (
+    <div className="file-viewer__pick">
+      <label htmlFor={id}>{FILE_VIEWER_TEXT.fileToView}</label>
+      <select id={id} className="rules-filter__select" value={name} disabled={disabled} onChange={({ target }) => setChosen(target.value)}>
+        {names.map((one) => (
+          <option key={one}>{one}</option>
+        ))}
+      </select>
+      <ViewButton label={FILE_VIEWER_TEXT.view} file={() => open(name)} disabled={disabled} edits={editsOf?.(name)} />
+    </div>
   );
 }
