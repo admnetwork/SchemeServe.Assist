@@ -521,7 +521,7 @@ The first live run of the motor trade specification lost a decline. A date quest
 - The model also gives the date up to which the age counts. When the text does not say it, the group `measured-at` asks one time for all these rules. The choices are the start of the policy and the day of the quote.
 - **Limit.** Nobody proved on a live case how SchemeServe stores a date answer. The engine reads it with the regional settings of the server. The test on dev below proves it.
 - **Limit.** "The day of the quote" is the time at which SchemeServe evaluates the rules. A later evaluation uses the later day.
-- **Limit.** Assist does not build a rule on a future date, or on a fixed day of the calendar. It also builds no warning on an age.
+- **Limit.** Assist does not build a rule on a future date, or on a given day of the calendar. It also builds no warning on an age.
 - The rule test on a case gives no outcome for such a condition.
 
 **Test on dev.** Nic does this test. It is not done yet.
@@ -542,8 +542,8 @@ The first live run of the motor trade specification lost a decline. A date quest
 | 05/07/2008 | Decline and refer | Refer only proves a swap of the day and the month. |
 | 07/05/2008 | Refer only | A decline proves a swap of the day and the month. |
 | Empty | Nothing | |
-| 2008-06-15T10:30:00, through the API | Refer only | A decline proves that the time counts. |
-| Two rows: 31/12/1980 and 16 June 2008 | Decline and refer | Nothing proves that only one row counts. |
+| 2008-06-15T10:30:00, through the API | Refer only | |
+| Two rows: 31/12/1980 and 16 June 2008 | Decline and refer | |
 | An adjustment on 15 July 2026 that adds 1 July 2008 | Decline and refer | Refer only proves that the date of the adjustment counts. |
 
 `dates.test.ts` has these cases with a simulation of the engine, except the two rows. The simulation is our reading of the code, and it is no proof.
