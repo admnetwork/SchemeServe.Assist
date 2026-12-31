@@ -18,6 +18,7 @@ import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
 import { SUM_OF_ALL, sumOf } from "./slice-sums";
 import { toCome } from "./to-come";
 import { withRowCount } from "./row-count";
+import { itemInPlace } from "./same-question";
 import { isProse, sentencesFor } from "./sentences";
 import { readBands } from "./slices";
 import { coverPhrase, hasWords, wordsOf } from "./source-words";
@@ -36,8 +37,9 @@ export type ReadItem =
 // above and before are the texts above the unit. A unit of a rate, such as "for each 1,000", can be there.
 export type PlacedUnit = SpecUnit & { above?: string[]; before?: string };
 // texts: each text of the specification outside the rules.
+// inPlace: the required question to use in place of an optional one (same-question.ts).
 // fixedCovers: the covers with a fixed price and no rate, in lower case (fixedCoversOf).
-export type ItemContext = { set: QuestionSet; units: ReadonlyMap<string, PlacedUnit>; covers: readonly GivenCover[]; fixedCovers?: ReadonlySet<string>; texts?: readonly SpecText[] };
+export type ItemContext = { set: QuestionSet; units: ReadonlyMap<string, PlacedUnit>; covers: readonly GivenCover[]; fixedCovers?: ReadonlySet<string>; texts?: readonly SpecText[]; inPlace?: ReadonlyMap<string, string> };
 
 export const unitsOf = ({ cells, alsoFrom }: GivenItem): string[] => [...new Set([...cells.map(({ unitId }) => unitId), ...alsoFrom])];
 
@@ -294,17 +296,18 @@ function choiceOf(given: GivenItem, plain: GivenItem, context: ItemContext): Pic
 }
 
 // id is the id that code made for the item.
-export function readItem(source: GivenItem, all: ItemContext, id: string): ReadItem {
+export function readItem(reply: GivenItem, all: ItemContext, id: string): ReadItem {
+  const source = itemInPlace(reply, all.inPlace ?? new Map());
   const context: ItemContext = { ...all, fixedCovers: all.fixedCovers ?? fixedCoversOf([source]) };
   const questions = ratedQuestions(context.set);
   const wrong = formFaults(source, context, questions);
-  if (wrong.length > 0) return { state: "wrong", given: source, faults: wrong };
+  if (wrong.length > 0) return { state: "wrong", given: reply, faults: wrong };
   const rows = withRowCount(source, context.set);
   const counted = countedOf(source, pricesOf(source, context), context.set, questions);
   const each = counted?.each;
   const own = readGiven(counted?.given ?? rows.given, { each, eachAsk: counted?.asks, counted: rows.counted }, context, questions, id);
   // The state keeps what the model gave.
-  return { ...own, given: source };
+  return { ...own, given: reply };
 }
 
 // What the text says about the sum of the bands, when it is a question of each property.
