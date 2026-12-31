@@ -18,8 +18,8 @@ export const NOT_COVERED_TEXT = {
   blocks: "Blocks the import",
   page: (page: number) => `Page ${page} of the PDF`,
   notRead: (detail: string) => `Assist could not read this page. ${detail}`,
-  toSection: (title: string) => `Go to the section "${title}"`,
-  go: "Go to the section",
+  toSection: (title: string) => `Show the section "${title}"`,
+  go: "Show the section",
   noPage: ({ rules, noBuild }: NoPageCounts) =>
     [...(rules === 0 ? [] : [`${plural(rules, "section has", "sections have")} rules, warnings, or endorsements. Assist reads them in the steps below, and not in the pages.`]), ...(noBuild === 0 ? [] : [`${plural(noBuild, "more section", "more sections")} probably ${noBuild === 1 ? "needs" : "need"} no build.`])].join(" "),
 } as const;

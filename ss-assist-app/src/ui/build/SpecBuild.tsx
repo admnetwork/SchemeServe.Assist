@@ -207,7 +207,9 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   // The sections that block are in closed pages, so they do not come from a search in the page.
   const blockingSection = sectionsOf(spec).find((section) => isOpenSection(section) && spec.leftOut[section.sectionId] === undefined)?.sectionId;
   const goToProblem = () => (blockingSection === undefined ? goTo(problemOf(state?.reasons ?? [], partReasons)) : goToSection(blockingSection));
-  const outcome = useMemo((): SpecOutcome | undefined => (state === undefined ? undefined : { canGo: state.canGo, reasons: state.reasons.length, notCovered: lists.count }), [state, lists.count]);
+  // From its values, because the state can be a new object at each render. A new outcome for the same values makes the panel render again and again.
+  const [canGo, reasonCount] = [state?.canGo ?? false, state?.reasons.length];
+  const outcome = useMemo((): SpecOutcome | undefined => (reasonCount === undefined ? undefined : { canGo, reasons: reasonCount, notCovered: lists.count }), [canGo, reasonCount, lists.count]);
   // Before the paint, so the title and the status never disagree.
   useLayoutEffect(() => onOutcome?.(outcome), [outcome, onOutcome]);
   const documentsOpen = openWork(documents.review);

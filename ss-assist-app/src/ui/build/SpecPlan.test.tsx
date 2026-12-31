@@ -28,21 +28,24 @@ const planWith = (...onPage: string[]): SpecPlan => ({
 const itemsOf = (name: string) => [...screen.getByRole("list", { name }).children].map((item) => item.getAttribute("aria-label"));
 
 describe.each([
-  ["the plan", false],
-  ["the build after the plan", true],
-])("the sections on no page, in %s", (_name, closed) => {
-  const show = (plan = planWith("section-2")) => render(<NotUsed plan={plan} sections={SECTIONS} asks={[]} closed={closed} />);
-  const openList = () => void (closed && fireEvent.click(screen.getByRole("button", { name: "Open the sections on no page" })));
+  ["the plan", undefined],
+  ["the build after the plan", new Set<string>()],
+])("the sections on no page, in %s", (_name, built) => {
+  const show = (plan = planWith("section-2")) => render(<NotUsed plan={plan} sections={SECTIONS} asks={[]} built={built} />);
+  const openList = () => fireEvent.click(screen.getByRole("button", { name: /^Open the sections on no page/ }));
+  const openParts = () => fireEvent.click(screen.getByRole("button", { name: /^Open the parts with rules/ }));
 
   it("come after the parts that the rules part reads, with their counts", () => {
     show();
+    openParts();
     expect(itemsOf(SPEC_PLAN_TEXT.rulesParts)).toEqual(["Referral rules: 2 rows", "Decline rules: 1 list item", "Warnings", "Endorsements: 1 row"]);
-    expect(screen.getAllByRole("heading", { level: 3 }).map(({ textContent }) => textContent)).toEqual([SPEC_PLAN_TEXT.rulesParts, `${SPEC_PLAN_TEXT.notUsed}: 6`]);
-    expect(screen.getByText(SPEC_PLAN_TEXT.notUsedAbove(4))).toBeTruthy();
+    // Each closed line has its count.
+    expect(screen.getAllByRole("button", { name: /the parts with rules|the sections/ }).map(({ textContent }) => textContent)).toEqual([expect.stringMatching(/Referral rules: 2 rows, Decline rules: 1 list item, Warnings, Endorsements: 1 row/), "Open the sections on no page (1)", "Open the sections that probably need no build (1)"]);
   });
 
   it("say where Assist reads the parts, and what it does not build", () => {
     show();
+    openParts();
     const lead = screen.getByText(SPEC_PLAN_TEXT.rulesPartsLead).textContent;
     expect(lead).toContain(`"${RULES_TEXT.title}"`);
     expect(lead).toMatch(/First Premium rating from the rates in "Rating".*"Documents"/);
@@ -51,7 +54,7 @@ describe.each([
 
   it("have a button to the rules only when the build has them", () => {
     const onRules = vi.fn();
-    render(<NotUsed plan={planWith("section-2")} sections={SECTIONS} asks={[]} closed={closed} onRules={onRules} />);
+    render(<NotUsed plan={planWith("section-2")} sections={SECTIONS} asks={[]} built={built} onRules={onRules} />);
     fireEvent.click(screen.getByRole("button", { name: SPEC_PLAN_TEXT.toRules }));
     expect(onRules).toHaveBeenCalledTimes(1);
     cleanup();
@@ -61,6 +64,7 @@ describe.each([
 
   it("give the section and the words of each part", () => {
     show();
+    openParts();
     const part = within(screen.getByRole("listitem", { name: /^Referral rules/ }));
     expect(part.getByText("4. Referral rules")).toBeTruthy();
     fireEvent.click(part.getByRole("button", { name: "Open the text of 4. Referral rules" }));
@@ -69,6 +73,7 @@ describe.each([
 
   it("do not say in a part that its section asks no question, because the rules part reads it", () => {
     show();
+    openParts();
     expect(within(screen.getByRole("listitem", { name: /^Referral rules/ })).queryByText("No question in section-4.")).toBeNull();
   });
 
@@ -79,7 +84,7 @@ describe.each([
     expect(itemsOf(SPEC_PLAN_TEXT.notUsed)).toEqual(["3. Overview"]);
     expect(screen.getByText("No question in section-3.")).toBeTruthy();
     // After the Confirm, the panel has no button for a new plan.
-    expect(screen.getByText(closed ? SPEC_PLAN_TEXT.notUsedLeadBuild : SPEC_PLAN_TEXT.notUsedLead).textContent).toContain(closed ? "load the specification again" : "make the plan again");
+    expect(screen.getByText(built ? SPEC_PLAN_TEXT.notUsedLeadBuild : SPEC_PLAN_TEXT.notUsedLead).textContent).toContain(built ? "load the specification again" : "make the plan again");
   });
 
   it("have the sections that probably need no build apart and closed", () => {
@@ -92,6 +97,7 @@ describe.each([
 
   it("keep a part on the list when the plan put its section on a page, because Assist does not build the rules there", () => {
     show(planWith(...SECTIONS.map(({ id }) => id)));
+    openParts();
     expect(itemsOf(SPEC_PLAN_TEXT.rulesParts)).toHaveLength(4);
     expect(screen.getByText(SPEC_PLAN_TEXT.allUsed)).toBeTruthy();
   });

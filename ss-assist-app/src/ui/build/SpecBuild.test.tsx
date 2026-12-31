@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { StrictMode } from "react";
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { openPages } from "../../../test/build-pages";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { importWithNoRules } from "../../../test/no-rules";
 import { viewFile } from "../../../test/file-viewer";
@@ -37,7 +38,10 @@ afterEach(() => {
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
 const noButton = (name: string | RegExp) => expect(screen.queryByRole("button", { name })).toBeNull();
 const press = (name: string | RegExp) => fireEvent.click(button(name));
-const section = (title: string) => within(screen.getByRole("listitem", { name: title }));
+const section = (title: string) => {
+  openPages();
+  return within(screen.getByRole("listitem", { name: title }));
+};
 const runAgain = (title: string) => `${SPEC_BUILD_TEXT.runAgain}: ${title}`;
 const status = () => screen.getByRole("status", { name: SPEC_BUILD_TEXT.statusLabel }).textContent ?? "";
 const reasons = () => within(screen.getByRole("list", { name: "Reasons that block the import" })).getAllByRole("listitem").map((item) => item.textContent);
@@ -80,8 +84,11 @@ async function toBuild(api?: FakeFetch) {
 
 const finished = () => waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.done));
 const mark = (title: string, reason: string) => {
-  fireEvent.change(screen.getByLabelText(`Reason not to build ${title}`), { target: { value: reason } });
-  fireEvent.click(section(title).getByRole("button", { name: "Do not build" }));
+  const row = section(title);
+  const first = row.queryByRole("button", { name: `Do not build: ${title}` });
+  if (first !== null) fireEvent.click(first);
+  fireEvent.change(row.getByLabelText(`Reason not to build ${title}`), { target: { value: reason } });
+  fireEvent.click(row.getByRole("button", { name: "Do not build" }));
 };
 const failFor = (...titles: string[]) => (body: ActBody) => (titles.includes(body.section.title) ? modelFailure(3046) : sectionReply(REPLIES[body.section.title]));
 
@@ -109,7 +116,8 @@ describe("the plan", () => {
     expect(premises.getByText("3. Heating")).toBeTruthy();
     expect(premises.getByText(SPEC_PLAN_TEXT.newPage)).toBeTruthy();
     expect(within(screen.getByRole("listitem", { name: "Client Details" })).queryByText(SPEC_PLAN_TEXT.newPage)).toBeNull();
-    expect(section("4. Notes for the team").getByText("It asks no question.")).toBeTruthy();
+    press(`Open ${SPEC_PLAN_TEXT.notUsedLabel(1)}`);
+    expect(within(screen.getByRole("listitem", { name: "4. Notes for the team" })).getByText("It asks no question.")).toBeTruthy();
     await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))));
     expect(api.bodies("build-page")).toEqual([]);
     noButton(STEP_TEXT.import);
@@ -206,8 +214,8 @@ describe("the section calls", () => {
     expect(section("2. Premises").getByText(SPEC_BUILD_TEXT.states.built)).toBeTruthy();
     expect(section("2. Premises").getByText("The referral is a rule.")).toBeTruthy();
     noButton(new RegExp(`^${SPEC_BUILD_TEXT.runAgain}`));
-    fireEvent.click(screen.getByRole("button", { name: "Open the sections on no page" }));
-    expect(section("4. Notes for the team").getByText("It asks no question.")).toBeTruthy();
+    press(`Open ${SPEC_PLAN_TEXT.notUsedLabel(1)}`);
+    expect(within(screen.getByRole("listitem", { name: "4. Notes for the team" })).getByText("It asks no question.")).toBeTruthy();
   });
 
   it("show a failed section with the Workers AI code, block the hand-over, and run only that section again", async () => {
@@ -287,8 +295,10 @@ describe("the section calls", () => {
   it("let the person mark the open sections of a page together", async () => {
     await toBuild(specAct({ section: failFor("2. Premises", "3. Heating") }));
     await finished();
+    openPages();
+    press("Do not build these 2 sections: the 2 open sections of Premises");
     fireEvent.change(screen.getByLabelText("Reason not to build the 2 open sections of Premises"), { target: { value: "Later." } });
-    fireEvent.click(within(screen.getByRole("listitem", { name: "Premises" })).getAllByRole("button", { name: "Do not build" }).at(-1)!);
+    press("Do not build these 2 sections");
     expect(screen.getAllByText("Reason: Later.")).toHaveLength(2);
     expect(button(STEP_TEXT.import).disabled).toBe(false);
   });
@@ -321,7 +331,7 @@ describe("the section calls", () => {
     const api = specAct({ section: (body) => (hold && body.section.title === "2. Premises" ? late.promise : sectionReply(REPLIES[body.section.title])) });
     await toBuild(api);
     await waitFor(() => expect(api.bodies("build-page")).toHaveLength(2));
-    press(SPEC_BUILD_TEXT.stop);
+    press(SPEC_BUILD_TEXT.stopBuild);
     expect(api.calls.at(-1)!.init.signal?.aborted).toBe(true);
     await act(async () => late.resolve(sectionReply(REPLIES["2. Premises"])));
     expect(section("1. Proposer").getByText(SPEC_BUILD_TEXT.states.built)).toBeTruthy();
@@ -355,7 +365,7 @@ describe("the section calls", () => {
     const api = specAct({ section: (body) => (body.section.title === "1. Proposer" ? wait.promise : sectionReply(REPLIES[body.section.title])) });
     await toBuild(api);
     await waitFor(() => expect(api.bodies("build-page")).toHaveLength(1));
-    press(SPEC_BUILD_TEXT.stop);
+    press(SPEC_BUILD_TEXT.stopBuild);
     mark("1. Proposer", "By hand.");
     press(SPEC_BUILD_TEXT.goOn);
     await finished();
@@ -424,6 +434,7 @@ describe("the review", () => {
   it("marks each table setting, names each added column with its table and section, and names each page with no question", async () => {
     await toBuild();
     await finished();
+    openPages();
     const tables = within(screen.getByRole("table", { name: SPEC_BUILD_TEXT.tables }));
     const cells = tables.getAllByRole("row")[1]!.textContent;
     expect(cells).toMatch(/Premises.*2\. Premises.*Street.*suggestion.*suggestion.*25.*specification/);
@@ -439,6 +450,7 @@ describe("the review", () => {
     });
     const { imported } = await toBuild(api);
     await finished();
+    openPages();
     const notes = within(screen.getByRole("list", { name: SPEC_BUILD_TEXT.ruleNotes })).getAllByRole("listitem").map((item) => item.textContent);
     expect(notes).toEqual([expect.stringMatching(/: Phone, ShopPhone$/), expect.stringMatching(/: Mobile, ShopMobile$/)]);
     expect(status()).toContain(SPEC_BUILD_TEXT.ready);
@@ -449,6 +461,7 @@ describe("the review", () => {
   it("shows no rule note when the build follows the rules", async () => {
     await toBuild();
     await finished();
+    openPages();
     expect(screen.queryByRole("list", { name: SPEC_BUILD_TEXT.ruleNotes })).toBeNull();
   });
 
@@ -470,6 +483,7 @@ describe("the review", () => {
     const api = specAct({ section: ({ section: { title } }) => sectionReply(title === "1. Proposer" ? { operations, conditions, notBuilt: null } : REPLIES[title]) });
     const { imported } = await toBuild(api);
     await finished();
+    openPages();
     const texts = (name: string) => within(screen.getByRole("list", { name })).getAllByRole("listitem").map((item) => item.textContent);
     expect(texts(SPEC_BUILD_TEXT.conditions)).toEqual([expect.stringMatching(/^MooringName shows when MooredYN is Yes\..*1\. Proposer/), expect.stringMatching(/^EngineNote shows when EnginePower is 50 or more\./)]);
     expect(texts(SPEC_BUILD_TEXT.openConditions)).toEqual([expect.stringMatching(/^BerthNote shows when Berth is Yes\..*no question "Berth".*1\. Proposer/)]);
@@ -498,6 +512,7 @@ describe("the review", () => {
     fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm }));
     importWithNoRules();
     await finished();
+    openPages();
     expect(api.bodies("build-plan")[0]!.pageTitles).toEqual(expect.arrayContaining(["Client Details", "Buildings", "People", "Underwriting"]));
     expect(api.bodies("build-plan")[0]!.pageTitles).not.toContain("Cover Details");
     expect(screen.getByRole("list", { name: SPEC_BUILD_TEXT.addedColumns }).textContent).toMatch(/Age.*SynthPeople.*reference scheme/);
@@ -512,6 +527,7 @@ describe("the review", () => {
     const proposer = { operations: [addQuestion("Page1", "Kind", { controlType: "DropDown", options: [{ key: "Person", value: "Person" }] })], notBuilt: null };
     await toBuild(specAct({ section: ({ section: { title } }) => sectionReply(title === "3. Heating" ? heating : title === "1. Proposer" ? proposer : REPLIES[title]) }));
     await finished();
+    openPages();
     fireEvent.click(section("3. Heating").getByRole("button", { name: /^Open the 2 built items/ }));
     expect(section("3. Heating").getByText(/HeatingNote.*on the page "General Questions"/)).toBeTruthy();
     const other = within(screen.getByRole("list", { name: SPEC_BUILD_TEXT.otherPages }));
@@ -534,6 +550,7 @@ describe("the review", () => {
     const setItem = vi.spyOn(Storage.prototype, "setItem");
     await toBuild();
     await finished();
+    openPages();
     expect(setItem).not.toHaveBeenCalled();
   });
 });
@@ -606,6 +623,7 @@ it("moves the focus to the status when a button goes away", async () => {
 it("shows only a page with no question that the build started from", async () => {
   await toBuild(specAct({ section: (body) => sectionReply(body.section.title === "3. Heating" ? { operations: [addColumns("Premises", "Heating")], notBuilt: null } : body.section.title === "1. Proposer" ? REPLIES["1. Proposer"] : { ...REPLIES["2. Premises"], operations: [...REPLIES["2. Premises"]!.operations, addPage("PageSpare", "Spare")] }) }));
   await finished();
+  openPages();
   expect(within(screen.getByRole("list", { name: SPEC_BUILD_TEXT.emptyPages })).getAllByRole("listitem").map((item) => item.textContent)).toEqual(["General Questions"]);
 });
 
@@ -627,12 +645,12 @@ describe("the status and the notes of a section", () => {
   it("leaves out each count of 0, and does not call a section on no page not built", async () => {
     await toBuild();
     await finished();
-    expect(status()).toBe("The build ended. 3 sections built. 1 section is on no page. Nothing blocks the import.");
+    expect(status()).toBe("The build ended. 3 sections built. 1 section is on no page. The build does not cover 2 parts of the specification. Nothing blocks the import.");
   });
 
   it("counts the failed sections, and goes to the first one", async () => {
     await toBuild(specAct({ section: failFor("2. Premises") }));
-    await waitFor(() => expect(status()).toMatch(/^The build ended\. 1 section built, 2 failed\. 1 section is on no page\. \d problems? blocks? the import\.$/));
+    await waitFor(() => expect(status()).toMatch(/^The build ended\. 1 section built, 2 failed\. 1 section is on no page\. The build does not cover 3 parts of the specification\. \d problems? blocks? the import\.$/));
     press(/^Go to the (first )?problem$/);
     expect(document.activeElement?.textContent).toBe("2. Premises");
   });

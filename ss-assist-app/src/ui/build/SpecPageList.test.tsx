@@ -49,16 +49,17 @@ async function toBuild(api: FakeFetch, text?: string, onContext?: (context: Spec
 }
 
 it("shows one line for each page, and opens only the page that needs the person", async () => {
-  await toBuild(specAct({ section: failFor("1. Proposer") }));
+  await toBuild(specAct());
   await ended();
-  await waitFor(() => expect(isOpen("Client Details")).toBe(true));
-  expect(lineOf("Client Details").textContent).toContain("1 failed");
-  expect(isOpen("Premises")).toBe(false);
-  expect(lineOf("Premises").textContent).toMatch(/2 sections, 1 question, 3 columns.*Built$/);
-  expect(screen.queryByRole("listitem", { name: "2. Premises" })).toBeNull();
-  press(/^Premises /);
-  expect(screen.getByRole("listitem", { name: "2. Premises" })).toBeTruthy();
-  expect(screen.getByRole("table", { name: "Questions of Premises" })).toBeTruthy();
+  // The model says that it did not build a part of section 2.
+  await waitFor(() => expect(isOpen("Premises")).toBe(true));
+  expect(lineOf("Premises").textContent).toMatch(/2 sections, 1 question, 3 columns.*1 open point$/);
+  expect(isOpen("Client Details")).toBe(false);
+  expect(lineOf("Client Details").textContent).toMatch(/1 section, \d+ questions?.*Built$/);
+  expect(screen.queryByRole("listitem", { name: "1. Proposer" })).toBeNull();
+  press(/^Client Details /);
+  expect(screen.getByRole("listitem", { name: "1. Proposer" })).toBeTruthy();
+  expect(screen.getByRole("table", { name: "Questions of Client Details" })).toBeTruthy();
 });
 
 it("keeps the choice of the person while results arrive, and opens no page during the run", async () => {
@@ -127,7 +128,7 @@ it("shows a bar and Stop build while it builds, and says that the finished secti
   await waitFor(() => expect(screen.getByRole("progressbar").getAttribute("aria-valuenow")).toBe("66"));
   expect(button(SPEC_BUILD_TEXT.stopBuild)).toBeTruthy();
   expect(screen.getByText(SPEC_BUILD_TEXT.stopKeeps)).toBeTruthy();
-  expect(screen.getByText("2 built, 1 in progress")).toBeTruthy();
+  expect(screen.getByText("1 built, 1 built in part, 1 in progress")).toBeTruthy();
 });
 
 it("goes from the status to the Confirm of the plan, and folds the sections on no page to a line with their count", async () => {

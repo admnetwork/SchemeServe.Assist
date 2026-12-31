@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { openPages } from "../../../test/build-pages";
 import { afterEach, expect, it, vi } from "vitest";
 import { importWithNoRules } from "../../../test/no-rules";
 import { buildJobs } from "../../../test/build-hand-over";
@@ -46,7 +47,10 @@ afterEach(() => {
 
 const OWNER = "1. Proposer";
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
-const section = (title: string) => within(screen.getByRole("listitem", { name: title }));
+const section = (title: string) => {
+  openPages();
+  return within(screen.getByRole("listitem", { name: title }));
+};
 const status = () => screen.getByRole("status", { name: SPEC_BUILD_TEXT.statusLabel }).textContent ?? "";
 const finished = () => waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.done));
 const own = REPLIES[OWNER]!.operations;
@@ -117,7 +121,7 @@ it("keeps the first result when the person stops the new call", async () => {
   await finished();
   fireEvent.click(button(again));
   await waitFor(() => expect(section(OWNER).getByText(SPEC_BUILD_TEXT.states.running)).toBeTruthy());
-  fireEvent.click(button(SPEC_BUILD_TEXT.stop));
+  fireEvent.click(button(SPEC_BUILD_TEXT.stopBuild));
   expect(section(OWNER).getByText(SPEC_BUILD_TEXT.states["built-in-part"])).toBeTruthy();
   expect(button(STEP_TEXT.import).disabled).toBe(false);
   expect(button(again).disabled).toBe(false);
