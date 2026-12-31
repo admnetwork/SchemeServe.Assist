@@ -43,7 +43,7 @@ type Options = Parameters<typeof useRuleMatch>[0] & { pictures: readonly Picture
 type Ask = { suggestionId: string; unitIds: readonly string[] };
 // drafts has the wordings that the person typed and did not use, by draftKey. They stay when the form goes from the page.
 // questionDrafts has the questions that the person typed and did not add, by the id of the group or of the item with the form.
-type State = { drafts: ReadonlyMap<string, TypedWording>; questionDrafts: ReadonlyMap<string, QuestionDraft>; sections: Options["sections"]; choices: ReviewChoices; asks: readonly Ask[]; first: ReadonlySet<string>; rankedFor: unknown };
+type State = { drafts: ReadonlyMap<string, TypedWording>; questionDrafts: ReadonlyMap<string, QuestionDraft>; sections: Options["sections"]; choices: ReviewChoices; asks: readonly Ask[]; first: ReadonlySet<string>; rankedFor: unknown; rankedWith?: unknown };
 
 export type RulesReview = Omit<Review, "items"> & {
   match: RuleMatchState;
@@ -132,8 +132,8 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
   const reviewWith = useCallback((made: ReviewChoices) => buildReview({ units, set, endorsements, sections, pictures, toPlain: plainText, asking, opposites: found }, made), [units, set, endorsements, sections, pictures, asking, found]);
   const review = useMemo(() => reviewWith(choices), [reviewWith, choices]);
   // Only new results change the order, and not an action of the person.
-  if (state.rankedFor !== units) {
-    state = { ...state, first: promoted(state.first, review.items), rankedFor: units };
+  if (state.rankedFor !== units || state.rankedWith !== found) {
+    state = { ...state, first: promoted(state.first, review.items), rankedFor: units, rankedWith: found };
     setState(state);
   }
   const { first } = state;

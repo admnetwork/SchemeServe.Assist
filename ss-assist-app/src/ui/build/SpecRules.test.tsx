@@ -51,7 +51,7 @@ it.each<[string, Partial<Props>]>([
 it.each([["a wording is not used", { drafts: 1 }], ["a question is not added", { questions: 1 }]])("keeps the review as work in progress after a download or an import, while %s", (_name, typed) => {
   const onActivity = vi.fn();
   const review = { accepted: { rules: [], endorsements: [], warnings: [] } };
-  const given = { download: vi.fn(), onImport: vi.fn() } as unknown as Parameters<typeof useRulesActivity>[2];
+  const given = { download: vi.fn(), onImport: vi.fn(), schemeOf: vi.fn() } as unknown as Parameters<typeof useRulesActivity>[2];
   const calls = { send: vi.fn(), onSessionEnded: vi.fn(), onActivity };
   const { result: hook } = renderHook(() => useRulesActivity(review, false, given, calls));
   act(() => hook.current.calls.onActivity!({ running: false, decisions: 1, ...typed }));
@@ -105,7 +105,7 @@ it("shows why a suggested question is required, and the choice of the person sta
 it("counts a choice about a required question as a change after a download", () => {
   const onActivity = vi.fn();
   const accepted = { rules: [], endorsements: [], warnings: [] };
-  const given = { download: vi.fn(), onImport: vi.fn() } as unknown as Parameters<typeof useRulesActivity>[2];
+  const given = { download: vi.fn(), onImport: vi.fn(), schemeOf: vi.fn() } as unknown as Parameters<typeof useRulesActivity>[2];
   const calls = { send: vi.fn(), onSessionEnded: vi.fn(), onActivity };
   const { result: hook, rerender } = renderHook(({ required }: { required: ReadonlyMap<string, "required" | "optional"> }) => useRulesActivity({ accepted, required }, false, given, calls), { initialProps: { required: new Map() } });
   act(() => hook.current.calls.onActivity!({ running: false, decisions: 1 }));

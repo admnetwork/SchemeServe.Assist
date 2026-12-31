@@ -145,7 +145,17 @@ function useSentWith(content: unknown, isWhole: boolean, actions: HandOverAction
 // The review as work in progress.
 export function useRulesActivity({ accepted, required }: Pick<Review, "accepted"> & { required?: RequiredChoices }, withoutRules: boolean, given: HandOverActions, calls: RulesCalls): { actions: HandOverActions; calls: RulesCalls } {
   const [activity, setActivity] = useState<RulesActivity>();
-  const { isDownloaded, bundleId: sent, actions } = useSentWith(useMemo(() => ({ accepted, required }), [accepted, required]), !withoutRules, given);
+  // The rules of each bundle that went to the import, because Assist can find a text that disagrees with one of them after it.
+  const [bundles, setBundles] = useState<readonly { bundleId: string; sourceIds: string[] }[]>([]);
+  const imported = useSameContent(bundles.map(({ bundleId, sourceIds }) => ({ sourceIds, scheme: given.schemeOf(bundleId)?.name })));
+  const { isDownloaded, bundleId: sent, actions: sending } = useSentWith(useMemo(() => ({ accepted, required }), [accepted, required]), !withoutRules, given);
+  const actions: HandOverActions = {
+    ...sending,
+    onImport: (bundle) => {
+      if (!withoutRules) setBundles((old) => [...old, { bundleId: bundle.manifest.bundleId, sourceIds: accepted.rules.flatMap(({ sources }) => sources.map(({ id }) => id)) }]);
+      sending.onImport(bundle);
+    },
+  };
   // No bundle has a wording that the person did not use, or a question that the person did not add.
   const hasDrafts = activity?.drafts !== undefined || activity?.questions !== undefined;
   const bundleId = hasDrafts ? undefined : sent;
@@ -153,7 +163,7 @@ export function useRulesActivity({ accepted, required }: Pick<Review, "accepted"
   const { onActivity } = calls;
   useEffect(() => onActivity?.(activity === undefined ? undefined : isDone ? { running: false } : { ...activity, bundleId }), [onActivity, activity, isDone, bundleId]);
   useEffect(() => () => onActivity?.(undefined), [onActivity]);
-  return { calls: useMemo(() => ({ ...calls, onActivity: setActivity }), [calls]), actions };
+  return { calls: useMemo(() => ({ ...calls, onActivity: setActivity, imported }), [calls, imported]), actions };
 }
 
 // The changes of the person to the documents or to the ratings as work in progress.

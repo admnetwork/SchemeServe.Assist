@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, configure, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { fakeFetch, json } from "../../../test/fake-fetch";
 import { replyFor } from "../../../test/rule-match";
@@ -9,7 +9,7 @@ import type { OppositeInput } from "../../domain/build/rules/opposite-reply";
 import { RULES_HAND_OVER_TEXT } from "../../domain/build/rules/hand-over-rules";
 import type { SpecResult } from "../../domain/build/spec-result";
 import { specSections } from "../../domain/build/spec-sections";
-import { SpecRules, useHandedOver, useSpecRules } from "./SpecRules";
+import { SpecRules, useHandedOver, useRulesActivity, useSpecRules } from "./SpecRules";
 import type { SpecBuildState } from "./useSpecBuild";
 import { RULES_TEXT } from "./rules-review-text";
 
@@ -72,4 +72,33 @@ it("tells the import that the check runs or failed, and never blocks it", async 
   await waitFor(() => expect(handed!.build!.added.notes).toContain(RULES_HAND_OVER_TEXT.opposites.failed));
   expect(handed!.reasons.rules).toEqual([]);
   expect(screen.getByRole("button", { name: RULES_TEXT.opposites.again })).toBeTruthy();
+});
+
+it("says that the scheme already has the rule when the reply comes after the import", async () => {
+  let release: (value: Response) => void = () => undefined;
+  const check = new Promise<Response>((resolve) => (release = resolve));
+  const api = fakeFetch((_url, init) => {
+    const body = JSON.parse(String(init.body)) as { task: string; units: { id: string; text: string }[] };
+    return body.task === "build-opposites" ? check : json(200, { reply: replyFor(body.units, { "- Decline a": [decline(VET, "VetYN")] }), model: "synth-model", durationMs: 1, issues: [] });
+  });
+  const spec = { sections: specSections(listSpec(WELCOME, VET)), build: { pages: [{ sections: [{ state: "built" }] }] }, corrections: {}, canGoOn: false, accept: vi.fn() } as unknown as SpecBuildState;
+  const result = { build: { set: reviewSet(), lookups: [] }, suggested: { added: [], notAdded: [] } } as unknown as SpecResult;
+  const calls = { send: api.fetch, onSessionEnded: vi.fn() };
+  let scheme: { id: number; name: string } | undefined;
+  const actions = { schemeOf: (bundleId: string) => (bundleId === "b-1" ? scheme : undefined), onImport: vi.fn() } as unknown as Parameters<typeof useRulesActivity>[2];
+  let handed: ReturnType<typeof useRulesActivity> | undefined;
+  const Whole = () => {
+    const rules = useSpecRules({ spec, result, reference: undefined, off: false, calls });
+    handed = useRulesActivity({ accepted: rules.review.accepted }, rules.withoutRules, actions, calls);
+    return <SpecRules rules={rules} calls={handed.calls} />;
+  };
+  const view = render(<Whole />);
+  fireEvent.click(screen.getByRole("button", { name: RULES_TEXT.start }));
+  await waitFor(() => expect(screen.getByText(RULES_TEXT.opposites.running)).toBeTruthy());
+  act(() => handed!.actions.onImport({ manifest: { bundleId: "b-1" } } as never));
+  release(json(200, { reply: { rules: [{ id: "rule-1", against: [{ kind: "opposite", quote: WELCOME }] }] } }));
+  await waitFor(() => expect(row(RULE).getByText(RULES_TEXT.sentToImport)).toBeTruthy());
+  scheme = { id: 7, name: "Kennels" };
+  view.rerender(<Whole />);
+  expect(row(RULE).getByText(RULES_TEXT.inScheme("Kennels"))).toBeTruthy();
 });
