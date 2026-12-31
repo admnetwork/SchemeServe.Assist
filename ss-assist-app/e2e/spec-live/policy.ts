@@ -26,10 +26,12 @@ import type { PageButton, PageDecision, PageMapping, PageRule, PageSuggestion } 
 // - It builds a rule for each row when the text can also be about all the rows. The rule can then apply to more cases, but it is not lost.
 // - It keeps the narrow rule of a pair that adds the same endorsement, because its text is more exact. The choices have the two quotes.
 // - It types a test wording for an endorsement that has none, so that its rule and the import get a test. overview.txt has each one.
+//   The same is true when the page says that no endorsement of the list matches the text.
 // - It keeps the rule that declines when the other rule of the pair refers the same answer.
 // - It keeps the two rules of a pair whose limits are different. One of them can have the level of the specification, and the other one can
 //   have a second line, so the choice of one rule loses something.
-// - It decides each rule that tests only a part of its text alone. The same is true for a rule that applies to each case with an answer. A referral is built, because an underwriter then sees each case. Each
+// - It decides each rule that tests only a part of its text alone. The same is true for a rule that applies to each case with an answer, and for one that
+//   tests each answer of a total alone. A referral is built, because an underwriter then sees each case. Each
 //   other rule is left out, because it can decline or change too many cases with no look of a person.
 //   The page still offers a question that is in the build, so the run asks each rule one time, and not for a question of the first point.
 // first takes the first answer each time, and adds no question. The first live run had this policy.
@@ -51,7 +53,7 @@ const CAN_WRITE = /^(missing-|partly-tested)/;
 const NO_ANSWER = /^(Type or paste|Use this wording|Change the wording|Remove the wording|Add|Undo|Divide|Join|Take it out|Read this text again|Go to|Ask again|Put )/;
 const BUILD = /^(Accept|Build|I read this text|Continue|Keep)/;
 const ADD = /^Add (the question|it) and read /;
-const IN_PART = /build it without that part|^(Refer|Decline) each case with these answers/i;
+const IN_PART = /build it (without that part|for each answer alone)|^(Refer|Decline) each case with these answers/i;
 
 const answersOf = (buttons: readonly PageButton[]) => buttons.filter(({ name, isToggle }) => !isToggle && !NO_ANSWER.test(name));
 const pressOf = (decision: PageDecision, button: PageButton | undefined): Move | undefined => button && { decision, words: button.name, press: { index: button.index, name: button.name } };
@@ -129,8 +131,8 @@ function carefulMove(decision: PageDecision, memory: Memory): Move | "wait" | un
   if (write !== undefined) return write;
   const isInPart = buttons.some(({ name }) => IN_PART.test(name));
   if (isInPart && !text.startsWith("Refers ")) return pressOf(decision, buttons.find(({ name, isOff }) => !isOff && name.startsWith("Leave out")));
-  // An endorsement of the specification comes first, for a text that names none.
-  if ((decision.list?.values.length ?? 0) > 0) return undefined;
+  // An endorsement of the specification comes first, for a text that names none, but not when the page says that no one matches.
+  if (decision.matchesNone !== true && (decision.list?.values.length ?? 0) > 0) return undefined;
   const openForm = opening(/^Type or paste the wording/);
   if (openForm !== undefined || decision.wording === undefined) return openForm;
   const { identifier, title, textAt } = decision.wording;

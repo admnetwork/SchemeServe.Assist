@@ -289,6 +289,34 @@ it("has the words of the page for a new question, a rule for each row, and a wid
   expect(RULES_TEXT.pair.wider).toContain("one of them applies to more cases");
 });
 
+it("types a test wording when no endorsement of the list matches the text, and takes the list in each other case", () => {
+  const NONE = "No endorsement in the list matches the words of this text. Type the wording of a new one, or choose one from the list.";
+  const show = (note: string, isOpen: boolean) => {
+    document.body.innerHTML = `<div data-rule="r1"><span data-rule-name>Adds an endorsement when A is No</span><span class="mapping-pill">Needs a decision</span>
+      <p class="rule-question">Which endorsement does this text mean?</p><p class="compare__note">${note}</p>
+      <button aria-expanded="${isOpen}">Type or paste the wording of a new endorsement: A</button>
+      <form class="rule-group__form" ${isOpen ? "" : "hidden"}><input name="identifier"><input name="title"><textarea name="text"></textarea><button type="submit">Use this wording: A</button></form>
+      <select aria-label="Endorsement: A"><option value="" disabled selected>Choose an endorsement</option><option value="0001">0001</option></select><button>Leave out: A</button></div>`;
+    return readPage().decisions;
+  };
+  expect(nextMove(show(NONE, false))).toMatchObject({ words: "Type or paste the wording of a new endorsement: A", opens: true });
+  expect(nextMove(show(NONE, true))).toMatchObject({ words: "Type a test wording: TEST-1", press: { name: "Use this wording: A" }, wording: { identifier: "TEST-1" } });
+  expect(nextMove(show(NONE, false), "first")?.words).toBe("Endorsement: 0001");
+  // The pages with no such note.
+  expect(nextMove(show("", false))?.words).toBe("Endorsement: 0001");
+  document.body.innerHTML = "";
+});
+
+it("builds an endorsement for every case, and never a decline for each answer alone", () => {
+  const item = (text: string, names: string[], isOpen = true): PageDecision => ({ kind: "item", key: "k", text, list: null, question: null, buttons: names.map((name, index) => ({ name: `${name}: A`, index, isOff: false, isToggle: name === "Add a question", isOpen })) });
+  expect(nextMove([item("Adds endorsement E1 to every case", ["Leave out", "Build it for every case"])])?.words).toBe("Build it for every case: A");
+  const sum = ["Add a question", "Build it for each answer alone", "Leave out"];
+  const [declines, refers] = ["Declines when the fee is over 40", "Refers when the fee is over 40"];
+  for (const text of [declines, refers]) expect(nextMove([item(text, sum, false)])).toMatchObject({ words: "Add a question: A", opens: true });
+  expect(nextMove([item(declines, sum)])?.words).toBe("Leave out: A");
+  expect(nextMove([item(refers, sum)])?.words).toBe("Build it for each answer alone: A");
+});
+
 it("asks the suggested question of a rule that declines before its group goes out", () => {
   const button = (name: string, index: number, isToggle = false, isOpen = false) => ({ name, index, isOff: false, isToggle, isOpen });
   const group = (isOpen: boolean, hasDecline = true): PageDecision => ({ kind: "group", key: "underwriter-decision", text: "Do you leave out 2 rules?", list: null, question: null, hasDecline, buttons: [button("Leave all out: rules", 0), button(isOpen ? "Close the single rules: rules" : "Decide each rule: rules", 1, true, isOpen)] });
