@@ -9,6 +9,7 @@ import { buildCorrectRequest } from "./build-correct";
 import { buildPageRequest } from "./build-page";
 import { buildPlanRequest } from "./build-plan";
 import { buildRatingsRequest } from "./build-ratings";
+import { buildOppositesRequest } from "./build-opposites";
 import { buildRulesRequest } from "./build-rules";
 import { buildSectionsRequest } from "./build-sections";
 import { buildSuggestRequest } from "./build-suggest";
@@ -85,6 +86,7 @@ describe("the schema in the prompt and the strict schema of the call", () => {
     ["build-suggest", buildSuggestRequest({ section, set: [] } as unknown as Parameters<typeof buildSuggestRequest>[0])],
     ["build-rules", buildRulesRequest({ units: [{ id: "unit-0000000a", sectionTitle: "Engines", above: [], before: "", header: [], text: "Decline a boat with no engine." }], pages: [], shownWhen: [] })],
     ["build-ratings", buildRatingsRequest({ units: [{ id: "unit-0000000a", sectionTitle: "Hull prices", above: [], before: "", header: [], text: "The fee is £12." }], pages: [], shownWhen: [] })],
+    ["build-opposites", buildOppositesRequest({ rules: [{ id: "rule-1", action: "decline", sections: ["Engines"], quotes: ["Decline a boat with no engine."] }], sections: [section].map((one) => ({ id: "section-1", ...one })) })],
     ["find-personal", findPersonalRequest("The boat is blue.")],
     ["scheme-summary", schemeSummaryRequest({ items: [{ id: "F1", kind: "scheme", text: "Scheme: Boats" }] })],
     ["write-submission", writeSubmissionRequest({ style: "tidy", section: "Boats", items: [], again: null })],
