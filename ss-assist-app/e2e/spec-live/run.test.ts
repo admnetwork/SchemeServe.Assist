@@ -1,4 +1,7 @@
 // @vitest-environment jsdom
+import { readdirSync, readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { cleanup, configure, fireEvent, render, screen as page } from "@testing-library/react";
 import { createElement } from "react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -8,7 +11,7 @@ import { fakeFetch, json } from "../../test/fake-fetch";
 import { PATH_SPEC, pathModel, RATED_SPEC, UNPRICED_SPEC } from "../../test/rules-path";
 import { App } from "../../src/ui/App";
 import { GROUP_TEXT, QUESTION_TEXT } from "../../src/ui/build/rules-groups-text";
-import { VALUE_HEAD } from "../../src/ui/build/rating-editor-words";
+import { agreeText, RATING_TEXT, VALUE_HEAD } from "../../src/ui/build/rating-editor-words";
 import { RULES_TEXT } from "../../src/ui/build/rules-review-text";
 import { given } from "../../test/rule-match";
 import { test as tests } from "../../test/rule-result";
@@ -686,6 +689,85 @@ it("answers each kind of decision of the rating", () => {
   expect(readPage().noPrice).toEqual(["Tools: Give the authority level first."]);
   expect(level("selected")).toBeUndefined();
   document.body.innerHTML = "";
+});
+
+it("puts the uplift on the current rates, and names the buttons that it does not know when the rating blocks", async () => {
+  const uplift = "<li><span><strong>Renewal uplift</strong>: The rating uses the current rates.</span><button>Put the uplift on the current rates</button></li>";
+  const draw = (rows: string, blocks: string) => {
+    document.body.innerHTML = `<section><h2>Rating</h2><p>Assist read 3 texts about rates.</p><button>Read the rates</button><div class="rating-editor"><section class="rating-decisions"><ul>${rows}</ul></section></div>
+      <ul aria-label="Reasons that block the import">${blocks}</ul><label><input type="checkbox"${blocks === "" ? " checked" : ""}>Import with no ratings</label></section>`;
+  };
+  draw(uplift, "");
+  expect(nextMove(readPage().ratings)?.words).toBe("Put the uplift on the current rates");
+  // The policy presses no button that starts with "Add", and "Put ... back" takes back a choice of the person.
+  const back = "<li><span>Fire has no rate.</span><button>Add the normal rate</button><button>Go to Fire</button></li><li><span>You left out Flood.</span><button>Put Flood back</button></li>";
+  const block = "<li>Decide about Fire.</li>";
+  draw(back, block);
+  const screen = { read: async () => readPage(), press: async () => {}, toggle: async () => draw(back, document.querySelector("input")!.checked ? block : "") } as unknown as Screen;
+  const report = await runSteps(STEPS.filter(({ name }) => name === "make the rating"), deps(specCore(), screen).own);
+  expect(report.steps[0]!.error).toContain('The script does not know these buttons: "Add the normal rate" for "Fire has no rate.". The run stops here');
+  document.body.innerHTML = "";
+});
+
+// Each answer button of the page, from the source of the page. A new button makes one of these tests fail, and not a run of 30 minutes.
+const PACKAGE = join(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const sourceOf = (path: string) => readFileSync(join(PACKAGE, "src", path), "utf8");
+const canAnswer = (name: string, kind: PageDecision["kind"], text = "Refers when A is Yes") =>
+  (["careful", "first"] as const).some((policy) => {
+    const decision: PageDecision = { kind, key: "k", text, question: null, list: null, buttons: [`${name}: A`, "Go to A"].map((one, index) => ({ name: one, index, isOff: false, isToggle: false, isOpen: false })) };
+    return nextMove([decision], policy)?.press?.name === `${name}: A`;
+  });
+
+it("knows each answer of the decisions of the rating", () => {
+  const folder = "domain/build/ratings";
+  const texts = readdirSync(join(PACKAGE, "src", folder)).filter((name) => /^[^.]+\.ts$/.test(name)).map((name) => sourceOf(`${folder}/${name}`));
+  // "does" is the text of the button. A value that is no text here is in the list below.
+  const values = texts.flatMap((text) => [...text.matchAll(/\bdoes: ((?:`[^`]*`|"[^"]*"|[^,}`"\n])+)/g)].map(([, value]) => value!.trim()));
+  const literals = (value: string) => [...value.matchAll(/`([A-Z][^`]*)`|"([A-Z][^"]*)"/g)].map(([, one, two]) => (one ?? two)!.replace(/\$\{[^}]*\}/g, "X"));
+  // The other ones are a comment, a type, or the constant below.
+  const others = values.filter((value) => literals(value).length === 0 && !/^(string\b|the |what )/.test(value));
+  expect([...new Set(others)]).toEqual(["DOES"]);
+  const named = texts.flatMap((text) => [...text.matchAll(/const DOES = "([^"]+)"|\bdecision\(cover, `[^`]*`, "([^"]+)"\)/g)].map(([, one, two]) => (one ?? two)!));
+  const bases = [undefined, "loading", "per-1000", "percent", "fixed", "minimum", "fee", "commission", "tax"] as const;
+  const answers = [...new Set([...values.flatMap(literals), ...named, ...bases.map((basis) => agreeText({}, basis)), RATING_TEXT.useIpt])];
+  expect(answers).toEqual(expect.arrayContaining(["Put the uplift on the current rates", "Give no loading", "Use the price without these words", "Use one choice for both", "Use the premium X its loadings", "Import without these referrals"]));
+  expect(answers.filter((name) => !canAnswer(name, "item", "Fire: no rate"))).toEqual([]);
+});
+
+// The text in each button of a view, as its source has it. A button that opens a part of the page is no answer, so it is not here.
+const buttonTexts = (path: string) => {
+  const text = sourceOf(path);
+  const tags = text.split("<button").slice(1).map((one) => one.slice(0, one.indexOf("</button>")));
+  const shown = tags.filter((one) => !one.includes("aria-expanded")).map((one) => one.trimEnd().split("\n").at(-1)!.trim());
+  const called = [...text.matchAll(/(?<![\w.])button\(((?:\([^()]*(?:\([^()]*\)[^()]*)*\)|[^,()])+),/g)].map(([, one]) => one!);
+  return [...new Set([...shown, ...called])].sort();
+};
+
+it("knows each button of the decisions, so a new one needs a look at the policy", () => {
+  // The answers have a test of their own above and below. The other ones take back an answer, or start a reading.
+  expect(buttonTexts("ui/build/RatingDecisions.tsx")).toEqual(["Ask again", "Go to {label}", "Go to {one.label}", "Keep {own}", "Put {label} back", "Use {now}", "{RATING_TEXT.removeChange}", "{RATING_TEXT.useIpt}", "{agreeText({ does }, itemOf(item)?.basis)}"]);
+  // {text} is a choice of GROUP_TEXT.choices.
+  expect(buttonTexts("ui/build/RulesReviewGroups.tsx")).toEqual(["{GROUP_TEXT.askFactsAgain}", '{GROUP_TEXT.choices["add-question"]("missing-question", new Set(own.flatMap(({ unitIds }) => unitIds)).size, rows.length)}', "{text}"]);
+  expect(buttonTexts("ui/build/RulesReviewItem.tsx")).toEqual(['(open.includes("number") ? RULES_TEXT.numberActions : RULES_TEXT.actions)[one]', "RULES_TEXT.divide", "RULES_TEXT.join", "RULES_TEXT.leaveOut", "RULES_TEXT.setBack", "accept", "{RULES_TEXT.askAgain}", "{RULES_TEXT.readAgain}", "{RULES_TEXT.takeOut}", "{text}"]);
+  expect(buttonTexts("ui/build/RulesReviewList.tsx")).toEqual(['{RULES_TEXT.keep(names[index] ?? "")}', "{RULES_TEXT.keepBoth}", "{RULES_TEXT.more(Math.min(left, PAGE_ROWS))}"]);
+  expect(buttonTexts("ui/build/EndorsementWording.tsx")).toEqual(["{RULES_TEXT.removeWording}", "{RULES_TEXT.saveWording}"]);
+});
+
+it("knows each answer of the decisions of the rules", () => {
+  const source = sourceOf("ui/build/RulesReviewItem.tsx");
+  const accepts = source.slice(source.indexOf("function acceptText"), source.indexOf("// children: the button of the details."));
+  const keys = [...new Set([...accepts.matchAll(/RULES_TEXT\.(\w+)/g)].map(([, key]) => key!))];
+  expect(keys).toContain("acceptRows");
+  const wordsOf = (value: unknown): string[] => (typeof value === "string" ? [value] : Object.values(value as Record<string, string>));
+  const answers = [...keys.flatMap((key) => wordsOf(RULES_TEXT[key as keyof typeof RULES_TEXT])), ...wordsOf(RULES_TEXT.actions), ...wordsOf(RULES_TEXT.numberActions), RULES_TEXT.leaveOut];
+  expect(answers.filter((name) => !canAnswer(name, "item"))).toEqual([]);
+  expect([RULES_TEXT.keep("A"), RULES_TEXT.keepBoth].filter((name) => !canAnswer(name, "pair"))).toEqual([]);
+  const kinds = Object.keys(GROUP_TEXT.kinds) as (keyof typeof GROUP_TEXT.kinds)[];
+  const groups = kinds.flatMap((kind) => Object.values(GROUP_TEXT.choices).flatMap((words) => [words(kind, 3, 3), words(kind, 2, 3)]));
+  const canAdd = (name: string) => nextMove([{ kind: "group", key: "k", text: "A", question: null, list: null, buttons: [{ name, index: 0, isOff: false, isToggle: false, isOpen: false }] }])?.adds === true;
+  expect([...new Set(groups)].filter((name) => !canAnswer(name, "group") && !canAdd(name))).toEqual([]);
+  // This button starts a call again, so it is no answer.
+  expect(canAnswer(GROUP_TEXT.askFactsAgain, "group")).toBe(false);
 });
 
 it("takes a target that Assist found before the list of the environment", () => {

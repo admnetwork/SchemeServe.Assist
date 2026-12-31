@@ -1,6 +1,6 @@
 import type { SpecCore } from "./core";
 import type { PageState, PageSwitch } from "./page-state";
-import { memoryKey, nextMapping, nextMove, nextSuggestion, TEST_WORDING, type Memory, type Move, type PolicyName } from "./policy";
+import { memoryKey, nextMapping, nextMove, nextSuggestion, TEST_WORDING, type Memory, type Move, type PolicyName, unknownButtons } from "./policy";
 import { recordCounts, ruleLines } from "./records";
 
 // The steps of the start-to-end run of "Build from a specification". Each step uses only the page, so a unit test runs the same steps on
@@ -260,7 +260,8 @@ async function makeAll(context: StepContext, decisionsOf: (state: PageState) => 
       if (!(await more(state))) return moves;
       const next = decisionsOf(await context.screen.read());
       if (nextMove(next, context.policy, context.memory) !== undefined) continue;
-      throw new Error(`The policy has no choice for: ${next.map(({ text }) => text).join(" / ") || "a decision that the page does not show"}`);
+      const unknown = unknownButtons(next, context.policy, context.memory);
+      throw new Error(`The policy has no choice for: ${next.map(({ text }) => text).join(" / ") || "a decision that the page does not show"}${unknown === undefined ? "" : `. ${unknown}`}`);
     }
     const { kind, key, text } = move.decision;
     const entries = move.entries ?? move.decision.entries;
@@ -369,7 +370,8 @@ const makeRatings: Step = {
     const advice = "The run stops here, because a run with no rating proves nothing about the price. To test the other parts, use --no-ratings.";
     const lost = ratings.flatMap(({ text, losesPriceOf }) => (losesPriceOf === undefined ? [] : [`"${text}" The only other answer removes the table "${losesPriceOf}", which gives the price of a cover.`]));
     if (lost.length > 0) throw new Error(`The rating needs a person: ${lost.join(" ")} ${advice}`);
-    if (problems.length > 0) throw new Error(`The rating blocks the import: ${problems.join(" / ")}. ${advice}`);
+    const unknown = unknownButtons(ratings, context.policy, context.memory);
+    if (problems.length > 0) throw new Error(`The rating blocks the import: ${problems.join(" / ")}. ${unknown === undefined ? "" : `${unknown} `}${advice}`);
   },
 };
 

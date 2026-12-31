@@ -54,7 +54,9 @@ const FACT_GROUP = "missing-fact";
 // A rule that only the underwriter or a step decides gets no question.
 const CAN_WRITE = /^(missing-|partly-tested)/;
 
-const NO_ANSWER = /^(Type or paste|Use this wording|Change the wording|Remove the wording|Add|Undo|Divide|Join|Take it out|Read this text again|Go to|Ask again|Put )/;
+const NO_ANSWER = /^(Type or paste|Use this wording|Change the wording|Remove the wording|Add|Undo|Divide|Join|Take it out|Read this text again|Go to|Ask again|Ask Assist again|Put .+ back$)/;
+// A decision with an answer has these buttons too, so an error does not name them.
+const NO_CHOICE = /^(Go to|Ask again|Ask Assist again|Undo|Put .+ back$)/;
 const BUILD = /^(Accept|Build|Each one alone|I read this text|Continue|Keep)/;
 const ADD = /^Add (the question|it) and read /;
 const IN_PART = /build it (without that part|for each answer alone)|^Accept the number, for each answer alone|^(Refer|Decline) each case with these answers/i;
@@ -213,6 +215,16 @@ export function nextMove(decisions: readonly PageDecision[], policy: PolicyName 
     if (move !== undefined) return move;
   }
   return undefined;
+}
+
+// The buttons of the decisions that get no answer, each with its decision, for the error of a run that stops. Undefined: there are none.
+export function unknownButtons(decisions: readonly PageDecision[], policy: PolicyName, memory: Memory): string | undefined {
+  const names = decisions.flatMap((decision) =>
+    decision.buttons.some(({ name }) => /^Ask again/.test(name)) || nextMove([decision], policy, memory) !== undefined
+      ? []
+      : decision.buttons.filter(({ name, isToggle, isOff }) => !isToggle && !isOff && !NO_CHOICE.test(name)).map(({ name }) => `"${name}" for "${decision.text}"`),
+  );
+  return names.length === 0 ? undefined : `The script does not know these buttons: ${names.join(", ")}.`;
 }
 
 // The next suggested question to accept. After each one, the page says which other ones can now be the same.
