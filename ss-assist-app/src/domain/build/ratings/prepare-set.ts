@@ -150,13 +150,16 @@ export function prepareSet(source: QuestionSet, spec: RatingSpec, settings: Rati
   // loading of the group would change it, so each loading is then on the property.
   const hasBase = loadings.some((item) => isOnBase(item) || loadingCovers(item, spec, settings).some((cover) => isBeside(item, cover)));
   const others = loadings.filter((one) => !isUplift(one));
+  // A rate is on the running total. So when the loadings add, the factors come after the amounts.
+  const plain = others.filter(({ share }) => share === undefined);
+  const inOrder = settings.loadings === "add" ? [...plain.filter(({ isFactor }) => !isFactor), ...plain.filter(({ isFactor }) => isFactor)] : plain;
   // An uplift is on the premium with its other loadings, so it is on the group and comes last (F8, F17).
-  for (const item of [...others.filter(({ share }) => share === undefined), ...others.filter((one) => one.share !== undefined && !isOnBase(one)), ...others.filter(isOnBase), ...loadings.filter(isUplift)]) {
+  for (const item of [...inOrder, ...others.filter((one) => one.share !== undefined && !isOnBase(one)), ...others.filter(isOnBase), ...loadings.filter(isUplift)]) {
     const isOfProperty = hasPropertyFactor(item, questions);
     for (const cover of loadingCovers(item, spec, settings)) {
       const isShareAmount = isBeside(item, cover);
       // Loadings that add are amounts on the charge of a property, so each one is on the property.
-      const isAmount = item.share === undefined ? settings.loadings === "add" && !isUplift(item) : isOnBase(item) || isShareAmount;
+      const isAmount = item.share === undefined ? settings.loadings === "add" && !isUplift(item) && !item.isFactor : isOnBase(item) || isShareAmount;
       const isOnProperty = !isUplift(item) && (isAmount || item.share !== undefined || hasBase);
       const on = isShareAmount ? { on: loads.filter((load) => load.cover === cover && spec.items.some(({ id, share }) => id === load.item && share === undefined)).map(({ name }) => name) } : {};
       const group = groups.find((found) => found.cover === cover);

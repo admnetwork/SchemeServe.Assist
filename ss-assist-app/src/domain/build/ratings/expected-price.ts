@@ -206,6 +206,8 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
     let factor: Fraction = [1n, 1n];
     // The uplift of a renewal is on the premium with each loading, also when the loadings add.
     let uplift: Fraction = [1n, 1n];
+    // A factor of the text, such as "multiply by 1.25", never adds.
+    let multiplied: Fraction = [1n, 1n];
     // The price of another cover, as a percentage of this premium with its loadings, or of the premium of the rate.
     // One such percentage is not on another one, so they add.
     let onLoaded: Fraction = [1n, 1n];
@@ -223,9 +225,10 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
       else if (item.share) {
         if ((item.share.on ?? settings.shareOn) === "base") onBase = add(onBase, change);
         else onLoaded = add(onLoaded, change);
-      } else factor = settings.loadings === "multiply" ? times(factor, add([1n, 1n], change)) : add(factor, change);
+      } else if (item.isFactor) multiplied = times(multiplied, add([1n, 1n], change));
+      else factor = settings.loadings === "multiply" ? times(factor, add([1n, 1n], change)) : add(factor, change);
     }
-    return times(add(times(factor, onLoaded), onBase), uplift);
+    return times(add(times(times(factor, multiplied), onLoaded), onBase), uplift);
   };
 
   let exact = ZERO;

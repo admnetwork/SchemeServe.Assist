@@ -81,6 +81,8 @@ export type RatingItem = {
   share?: { cover: string; on?: ShareOn };
   // For a loading only: the specification says that it changes the theft-exposed covers.
   theftExposedOnly?: true;
+  // For a loading only: the text gives a factor, such as "multiply by 1.25" (factor-words.ts). It multiplies the premium also when the loadings add.
+  isFactor?: true;
   // For a loading only: other words of the specification for its covers. Nobody said yet which covers they are.
   coverWords?: string;
   // For a fixed price only: the cells depend on a fact that no question asks, so the rating uses the cell with the label of used (choice.ts).
