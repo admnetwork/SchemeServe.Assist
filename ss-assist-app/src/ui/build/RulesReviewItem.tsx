@@ -19,6 +19,8 @@ import type { RulesReview } from "./useRulesReview";
 // the question that the person must answer, the quoted words of each text with their place, and the actions. So the person sees a wrong
 // limit with no click. The whole text, the reason on the case, and the other details open on a click.
 
+// scheme is the name of the scheme that the import made. It is absent before that, and for an import into a scheme that exists.
+export type ImportedRules = { sourceIds: readonly string[]; scheme: string | undefined };
 export type Insurer = { id: number; name: string };
 // rules has each rule of the specification that needs the answer: its section, its words, and the place of the words.
 export type SuggestedText = { id: string; text: string; rules: readonly { section: string; words: string; at: number }[] };
@@ -29,6 +31,8 @@ export type SuggestedText = { id: string; text: string; rules: readonly { sectio
 // - suggestions has all the suggested questions. notAdded has the accepted ones that do not fit the build.
 // - canAsk: a question can go in the build now. canRead: a call can start now.
 export type ItemContext = Pick<RulesReview, "accept" | "setAction" | "leaveOut" | "setBack" | "setLevel" | "setMeasuredAt" | "setAmount" | "setInsurer" | "setEndorsement" | "setWording" | "setDraft" | "removeWording" | "wordingFaults" | "choosePair" | "divide" | "join" | "setAnswer" | "questionDrafts" | "setQuestionDraft"> & {
+  // The rules that went to an import, by the ids of their sources.
+  imported?: readonly ImportedRules[];
   // Makes the failed call for the missing questions again. It is absent when no such call failed. row and groupId get the focus.
   askFacts?: (row: Row | undefined, groupId?: string) => void;
   run: (row: Row, words: string, action: () => void) => void;
@@ -108,6 +112,7 @@ export const RulesReviewItem = memo(
             {open.includes("opposite") && rules.map((other) => <Note key={other.id}>{RULES_TEXT.oppositeRule(other.words.map((one) => (one === null ? RULES_TEXT.noWords : wordsText(one))).join(" / "), other.isOpen)}</Note>)}
           </Fragment>
         ))}
+        {open.includes("opposite") && importTexts(row, context.imported).map((text) => <p key={text} className="rule-question">{text}</p>)}
         {open.includes("opposite") && choice.isAccepted && choice.action === undefined && <Note>{RULES_TEXT.oppositeLater}</Note>}
         {row.question !== "sum" && open.includes("untested") && sumText(row) !== null && <p className="rule-question">{sumText(row)}</p>}
         {row.question === "too-wide" && row.can.action && open.includes("untested") && <p className="rule-question">{RULES_TEXT.oneCover}</p>}
@@ -276,6 +281,14 @@ export function UnitText({ unit, quote = null, from = 0, to = unit.text.length, 
 }
 
 const sumText = ({ sum, rule }: Row): string | null => (sum === null || rule === undefined ? null : RULES_TEXT.sum(sum, rule.result.kind));
+
+// The rule is open again, so an import that has it came before the answer of the person.
+function importTexts({ sources }: Row, imported: readonly ImportedRules[] = []): string[] {
+  const own = imported.filter(({ sourceIds }) => sources.some(({ id, decides }) => decides && sourceIds.includes(id)));
+  const schemes = own.flatMap(({ scheme }) => scheme ?? []);
+  if (schemes.length > 0) return [...new Set(schemes)].map(RULES_TEXT.inScheme);
+  return own.length > 0 ? [RULES_TEXT.sentToImport] : [];
+}
 
 const otherRules = ({ open, opposite }: Row) => (open.includes("opposite") ? [...new Set(opposite.flatMap(({ rules }) => rules.map(({ id }) => id)))] : []);
 

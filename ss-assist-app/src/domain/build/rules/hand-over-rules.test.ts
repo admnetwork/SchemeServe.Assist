@@ -77,6 +77,7 @@ describe("the rules in the hand over", () => {
       return notes.filter((note) => Object.values<string>(RULES_HAND_OVER_TEXT.opposites).includes(note));
     };
     expect(notesWith("running")).toEqual([RULES_HAND_OVER_TEXT.opposites.running]);
+    expect(notesWith("running")[0]).toMatch(/can still find a text that does not agree with a rule.*After the import, you must correct such a rule by hand/);
     expect(notesWith("failed")).toEqual([RULES_HAND_OVER_TEXT.opposites.failed]);
     expect([notesWith("done"), notesWith(), notesWith("running", true)]).toEqual([[], [], []]);
   });

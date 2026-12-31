@@ -33,7 +33,7 @@ export const RULES_HAND_OVER_TEXT = {
   warnings: (count: number) => `The bundle has ${many(count, "question", "questions")} for the warnings of the specification.`,
   // The check against the whole specification (opposite.ts). It is an extra check, so these notes block nothing.
   opposites: {
-    running: "Assist still compares the rules with the whole specification. The import does not wait for this check. If you wait, Assist can find a text that does not agree with a rule.",
+    running: "Assist still compares the rules with the whole specification. The import does not wait for this check, and Assist can still find a text that does not agree with a rule. After the import, you must correct such a rule by hand in SchemeServe.",
     failed: "Assist did not compare the rules with the whole specification, because the call failed. You can import without this check, or press \"Compare again\" in the list of the rules.",
   },
   // removals: the rules that Assist adds, so they do not come from the specification.

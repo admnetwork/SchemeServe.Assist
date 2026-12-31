@@ -16,7 +16,7 @@ import { agreesWith, countsOf, decidedCount, entriesOf, filtered, groupsOf, isBr
 import { RULES_TEXT } from "./rules-review-text";
 import { RulesReviewCalls } from "./RulesReviewCalls";
 import type { QuestionPlace } from "./RulesQuestionForm";
-import { type Insurer, type ItemContext, type SuggestedText } from "./RulesReviewItem";
+import { type ImportedRules, type Insurer, type ItemContext, type SuggestedText } from "./RulesReviewItem";
 import { NoRuleLists, RulesReviewGroup, SectionNotes } from "./RulesReviewList";
 import { typeWords } from "./SpecCorrection";
 import type { RulesReview as Review, SuggestedQuestions } from "./useRulesReview";
@@ -29,11 +29,10 @@ import type { RulesReview as Review, SuggestedQuestions } from "./useRulesReview
 // drafts: the wordings that the person typed and did not use. questions: the questions that the person typed and did not add. Each is absent when there is none.
 // bundleId: the bundle with these decisions that went to the import panel last.
 export type RulesActivity = { running: boolean; decisions?: number; drafts?: number; questions?: number; bundleId?: string };
-export type RulesCalls = { send: FetchLike; onCall?: (failed: boolean) => void; onSessionEnded: () => void; onActivity?: (activity: RulesActivity | undefined) => void };
+export type RulesCalls = { send: FetchLike; onCall?: (failed: boolean) => void; onSessionEnded: () => void; onActivity?: (activity: RulesActivity | undefined) => void; imported?: readonly ImportedRules[] };
 
 type Props = {
-  // opposites is absent while no call compares the rules with the whole specification.
-  review: Review & { opposites?: Omit<Opposites, "found"> };
+  review: Review;
   sections: readonly SpecSection[];
   // The set with the accepted suggestions.
   set: QuestionSet;
@@ -87,9 +86,13 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
   const counts = useMemo(() => countsOf(review), [review.items, review.counts]);
   const [seen, setSeen] = useState(NOT_SEEN);
   let now = seen;
-  if (seen.units !== units) {
+  // A text that disagrees with a rule moves the rule to the decisions, also when its list is closed.
+  const found = review.opposites.found;
+  const [foundBefore, setFoundBefore] = useState(found);
+  if (seen.units !== units || foundBefore !== found) {
     now = seenNow(seen, units, items);
     setSeen(now);
+    setFoundBefore(found);
   }
   // A text that waits for its call has only a count.
   const rows = useMemo(() => items.filter(({ reason }) => reason !== "waiting"), [items]);
@@ -197,7 +200,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
     const { activeElement } = document;
     if (activeElement === document.body || (isParked.current && activeElement === status.current)) focusItem(own.find(({ kind }) => kind !== "unit") ?? own[0]);
   }, [running, items, match.stopped]);
-  const { onActivity } = calls;
+  const { onActivity, imported } = calls;
   useEffect(() => onActivity?.({ running, ...(hasResult ? { decisions: decided } : {}), ...(drafts > 0 ? { drafts } : {}), ...(typedQuestions > 0 ? { questions: typedQuestions } : {}) }), [onActivity, running, hasResult, decided, drafts, typedQuestions]);
   useEffect(() => () => onActivity?.(undefined), [onActivity]);
 
@@ -308,10 +311,11 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
       titles,
       suggestions,
       notAdded,
+      imported,
       canAsk: isReady,
       canRead: isReady && !running,
     }),
-    [make, accept, setAction, leaveOut, setBack, setLevels, setMeasuredAt, setAmount, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, run, runAgain, addQuestion, writeQuestion, askFor, questionDrafts, setQuestionDraft, factsFailed, askFactsAgain, places, setAnswer, groupOf, names, pages, insurers, titles, suggestions, notAdded, isReady, running],
+    [make, accept, setAction, leaveOut, setBack, setLevels, setMeasuredAt, setAmount, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, run, runAgain, addQuestion, writeQuestion, askFor, questionDrafts, setQuestionDraft, factsFailed, askFactsAgain, places, setAnswer, groupOf, names, pages, insurers, titles, suggestions, notAdded, imported, isReady, running],
   );
   const goToFirst = () => {
     const next: Filters = { ...NO_FILTERS, state: "decision" };

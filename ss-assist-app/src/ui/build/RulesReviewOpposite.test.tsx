@@ -67,6 +67,23 @@ it("names the rule of the other text, says that it stays, and takes one answer f
   expect(leaveOut.mock.lastCall).toEqual([[item.id]]);
 });
 
+it("says that the scheme already has the rule when the import came before the other text", () => {
+  const item = itemAfter("opposite");
+  const inBundle = item.sources.map((source) => source.id);
+  const texts = (imported: ItemContext["imported"], now = item) => {
+    const { own } = show(now, { imported });
+    const found = [RULES_TEXT.inScheme("Kennels"), RULES_TEXT.sentToImport].map((text) => own.queryByText(text) !== null);
+    cleanup();
+    return found;
+  };
+  expect(texts([{ sourceIds: inBundle, scheme: "Kennels" }])).toEqual([true, false]);
+  expect(texts([{ sourceIds: inBundle, scheme: undefined }])).toEqual([false, true]);
+  expect(texts([{ sourceIds: ["other"], scheme: "Kennels" }])).toEqual([false, false]);
+  expect(texts(undefined)).toEqual([false, false]);
+  // The person answered before the import, so the import has that answer.
+  expect(texts([{ sourceIds: inBundle, scheme: "Kennels" }], itemAfter("opposite", [], ["accept"]))).toEqual([false, false]);
+});
+
 it("says why a rule that the person accepted is open again", () => {
   const { own } = show(itemAfter("opposite", ["accept"]));
   expect(own.getByText(RULES_TEXT.oppositeLater)).toBeTruthy();
