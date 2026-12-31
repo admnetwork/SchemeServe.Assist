@@ -17,9 +17,9 @@ import { LeaveBox } from "../parts/LeaveBox";
 import { PanelHeader } from "../parts/PanelHeader";
 import { useDropZone } from "../parts/useDropZone";
 import { WorkingLine } from "../parts/WorkingLine";
-import { useUnsent, type ReportUnsent } from "../useUnsent";
+import { useUnsent, type ReportUnsent } from "../../jobs/useUnsent";
 import { plural } from "../text";
-import { stepTitle, type EndorsementField, type EndorsementLoadReport, type EndorsementReadBack } from "./endorsement-steps";
+import { stepTitle, type EndorsementField, type EndorsementLoadReport, type EndorsementReadBack } from "../../jobs/build/endorsement-steps";
 
 // The endorsement load review, slice 11 Task 3. Spec: docs/specs/doing/slice-11-build-from-specification.md, "Load".
 // The person drops an endorsement file. Each section shows as one row: the identifier and the title side by side, then

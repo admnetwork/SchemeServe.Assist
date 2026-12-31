@@ -17,7 +17,7 @@ import { RULES_TEXT } from "./rules-review-text";
 import { SpecWords } from "./SpecWords";
 import { SPEC_READ_TEXT } from "../../jobs/build/spec-read";
 import { PictureList, PictureNote } from "./SpecPictures";
-import type { SpecDivision, SpecSource } from "./useSpecBuild";
+import type { SpecDivision, SpecSource } from "../../jobs/build/useSpecBuild";
 
 // The first steps of a specification build (slice 11 Task 22): the sections of the specification, and the page plan of the
 // model. The person confirms the plan before the first section call. The Confirm starts model calls only.

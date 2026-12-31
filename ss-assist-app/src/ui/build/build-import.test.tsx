@@ -16,7 +16,7 @@ import { TARGET_CHOICE_TEXT } from "../bundle/TargetChoice";
 import { reusedLookupText } from "../../jobs/import/words";
 import { BUILD_TEXT } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
-import { readSourceBytes } from "./read-view";
+import { readSourceBytes } from "../../jobs/build/read-view";
 
 // From the build to the import panel and back (slice 11 Task 15). The import panel takes the bundle in memory. The build
 // stays while the import panel shows, so the person does not lose the choices.

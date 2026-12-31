@@ -43,7 +43,7 @@ import { RulesLastLook } from "./LastLook";
 import { RULES_TEXT } from "./rules-review-text";
 import { SpecRatings } from "./SpecRatings";
 import { NotUsed, PlanStep, SectionText, SPEC_PLAN_TEXT, SpecReadView } from "./SpecPlan";
-import { isBuilding, type SpecBuildState, type SpecSource, type Reading, type SpecWork } from "./useSpecBuild";
+import { isBuilding, type SpecBuildState, type SpecSource, type Reading, type SpecWork } from "../../jobs/build/useSpecBuild";
 
 // The build of a specification (slice 11 Task 22): the sections, the plan and its Confirm, the state of each section, the
 // review, and the hand-over of Task 15. The words of the model have the label "Assist says". A build that the domain code

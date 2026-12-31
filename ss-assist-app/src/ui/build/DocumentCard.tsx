@@ -12,7 +12,7 @@ import { Disclosure } from "./choice-parts";
 import { QuestionOptions, TextLine } from "./DocumentFields";
 import { DocumentPreview } from "./DocumentPreview";
 import { DOCUMENT_NAMES, LEFT_OUT_TEXT, listOf, sentence, textOf } from "./documents-text";
-import { withEntry, type DocumentsState } from "./useDocumentsReview";
+import { withEntry, type DocumentsState } from "../../jobs/build/useDocumentsReview";
 
 // One document of the build: its name, its switches, its preview, and its parts.
 

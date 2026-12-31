@@ -10,7 +10,7 @@ import { Disclosure } from "./choice-parts";
 import { DocumentCard } from "./DocumentCard";
 import { ItemRow, timesLead, WordingRow } from "./DocumentDecisions";
 import { DOCUMENT_NAMES, listOf, REASON_TEXT, sentence, textOf } from "./documents-text";
-import type { DocumentsState } from "./useDocumentsReview";
+import type { DocumentsState } from "../../jobs/build/useDocumentsReview";
 
 // The review of the Statement of Fact and the Policy Schedule of a build. The decisions come first, then the matches to check. The rest is
 // closed. Assist gives a default for each part, and the person can change it.

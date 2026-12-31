@@ -1,7 +1,7 @@
 import type { SectionState } from "../../domain/build/spec-build";
 import { questionsBesideList, waitsFor } from "../../domain/build/spec-assemble";
 import { CALLS_IN_FLIGHT, planNeeds } from "../../domain/build/spec-schedule";
-import type { SpecBuildState } from "./useSpecBuild";
+import type { SpecBuildState } from "../../jobs/build/useSpecBuild";
 
 // What the row of a section says about the other sections (slice 11 Task 39): the sections that it waits for, and what code
 // changed because two sections picked the same system name.
