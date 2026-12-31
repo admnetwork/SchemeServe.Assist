@@ -42,6 +42,14 @@ describe("referencesOf", () => {
     expect(named("| Question | Answers |\n| --- | --- |\n| Hull | Section 1.1 |\n| Name | Any text |")).toEqual(["1.1 Hulls"]);
   });
 
+  it("does not take a heading for a reference, also one of the next part at the end of the section", () => {
+    const sections = spec("The colour of the boat.");
+    // The heading "Part 2. The form" is at the end of 1.2.
+    const engines = sections.find(({ title }) => title === "1.2 Engines")!;
+    expect(engines.text).toContain("Part 2");
+    expect(referencesOf(sections, engines)).toEqual({});
+  });
+
   it("names a part that is too long, with no text", () => {
     const sections = spec("The sails are in 2.2.", "a".repeat(MAX_REFERENCE_CHARS));
     expect(referencesOf(sections, own(sections))).toEqual({ references: [{ title: "2.2 Sails", text: null }] });

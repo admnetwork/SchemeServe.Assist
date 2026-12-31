@@ -52,6 +52,9 @@ function withoutContents(text: string): string {
   });
 }
 
+// The text without its headings. The heading of the next part can be at the end of a section, and it names no other part.
+const withoutHeadings = (text: string) => linesOf(text).map(({ text: line }) => (/^ {0,3}#{1,6}[ \t]/.test(line) || (HEADING_MARK.test(line) && NAMED_HEADING.test(headingText(line))) ? "" : line)).join("\n");
+
 type Heading = { word: string; number: string; at: number };
 
 // The headings such as "Part 3. Boats we refuse", with their places. Many of them have no section of their own.
@@ -94,7 +97,7 @@ function namedBy(word: string | null, list: string, sections: readonly SpecSecti
 // The part of the body of a call. It is empty when the section names no other part, so the request then has no such key.
 export function referencesOf(sections: readonly SpecSection[], section: SpecSection): { references?: SectionReference[] } {
   if (ownTitle(section) === "") return {};
-  const text = withoutContents(section.text);
+  const text = withoutContents(withoutHeadings(section.text));
   const headings = namedHeadings(sections);
   const named = [...[...text.matchAll(WORDED)].map((found) => ({ at: found.index, word: found[1]!.toLowerCase(), list: found[2]! })), ...[...text.matchAll(BARE)].map((found) => ({ at: found.index, word: null, list: found[1]! }))]
     .sort((a, b) => a.at - b.at)

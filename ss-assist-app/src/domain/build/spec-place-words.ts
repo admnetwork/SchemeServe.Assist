@@ -155,7 +155,7 @@ export function mentionsItems({ text, rows }: CoverWords, tableText: string): bo
 // A clause that says only where the cover is asked. Words such as "GBP 500 per boat" say something about the amount.
 const ASKED_FOR = /^(?:(?:the |this |these )?(?:covers?|questions?) )?(?:is |are )?(?:applies |apply |asked |answered |chosen |selected |available |given )?(?:separately |individually |once )?(?:per|(?:for|to|in|on|at) (?:each|every)|each|every) (\w+)$/;
 // "Per policy" is not an item, and "per year" or "per claim" is about an amount or a time.
-const NO_ITEM = new Set(["policy", "year", "annum", "month", "week", "day", "period", "term", "quote", "claim", "event", "occurrence", "loss", "cover", "question", "section", "answer", "person", "time", "case"]);
+export const NO_ITEM = new Set(["policy", "year", "annum", "month", "week", "day", "period", "term", "quote", "claim", "event", "occurrence", "loss", "cover", "question", "section", "answer", "person", "time", "case"]);
 
 // The items for which the specification clearly asks the cover, such as "boat" of "Applies per boat". It is empty when the
 // specification does not say it.

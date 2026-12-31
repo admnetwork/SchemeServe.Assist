@@ -6,6 +6,7 @@ import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { checksOf, conditionRecords, conditionsOf, newFailures, withoutEmptyPages, type BuiltItem, type SectionState, type SpecBuild } from "./spec-build";
 import type { Checklist, ChecklistItem } from "./spec-checklist";
 import { NO_QUESTION, boxFieldsOf, compareBuild, matchesOf, type Match } from "./spec-compare";
+import { coverPlaces, placeOfTitle, type CoverPlace } from "./spec-cover-places";
 import { resolveCondition } from "./spec-condition-text";
 import { testedAnswers, withConditions, type AskedCondition, type ConditionRecord } from "./spec-conditions";
 import { askedItems, asksAboutItem, canBeForPolicy, coverIsForItems, coversAreForItems, generalItems, isAboutAllItems, isItemOf, namesCover, mentionsItems, placeWords, subjectOf, withoutItems, type CoverWords } from "./spec-place-words";
@@ -56,8 +57,9 @@ export type PlaceMove = Cover & { tableText: string; from: string; name: string;
 // isGeneral is true when the only sign is a sentence about the covers in general. dependents then has the texts of the questions outside a
 // table that depend on the cover. isAmount is true for a sum insured or a value of an item that no cover takes with it, and hasAmount when such an amount depends on the cover.
 // stops says why a question with the reason used-elsewhere stays: the questions of the policy that need it, and if it has a condition of its own.
+// given has the cover of the section and the words that give it to each item, when only a table of another section says it (spec-cover-places.ts).
 // isPolicyCover is true for a cover without an amount for each item. It stays with the policy (Nic, 2026-12-24), so it is no question to the person.
-export type PlaceDoubt = Cover & { tableText: string | null; name: string; isGeneral?: true; isAmount?: true; hasAmount?: true; dependents?: string[]; isPolicyCover?: true; stops?: { questions: string[]; hasCondition: boolean }; why: "name-in-use" | "name-reserved" | "asked-there" | "which-table" | "used-elsewhere" | "missing-dependent" | "unsure-dependent" | "not-clear" | "words-differ" | "grid" | "less-certain" | "checks" };
+export type PlaceDoubt = Cover & { tableText: string | null; name: string; isGeneral?: true; isAmount?: true; hasAmount?: true; dependents?: string[]; isPolicyCover?: true; given?: Pick<CoverPlace, "cover" | "words">; stops?: { questions: string[]; hasCondition: boolean }; why: "name-in-use" | "name-reserved" | "asked-there" | "which-table" | "used-elsewhere" | "missing-dependent" | "unsure-dependent" | "not-clear" | "words-differ" | "grid" | "less-certain" | "checks" };
 
 // A question that stays on its page when another question of its section is in the table of the items. Code moved the other one, or the model put it
 // there. The person must see the question that stays, because the specification can ask it for each item too.
@@ -482,6 +484,22 @@ function amountDoubt(name: string, sectionId: string, { build, checklist, ...fac
   return { sectionId, text, because: null, tableText, name, isGeneral: true, isAmount: true, why: tableText === null ? "which-table" : "not-clear" };
 }
 
+// A doubt for a question on a page of the policy, when a table of the specification gives the cover of its section to each item. The sentences of the
+// section can say nothing about the place, and the call that built the section did not see the table.
+function givenDoubt(name: string, sectionId: string, places: readonly CoverPlace[], facts: Facts): PlaceDoubt | null {
+  const { build, checklist } = facts;
+  const given = placeOfTitle(checklist.sections.find((section) => section.sectionId === sectionId)?.title ?? "", places);
+  const page = build.set.questionPages.find(({ questions }) => questions.some(({ formName }) => formName === name));
+  const question = page?.questions.find(({ formName }) => formName === name);
+  if (given === null || question === undefined || isMultiRow(question.controlType) || NO_QUESTION.includes(parseControlType(question.controlType)) || RESERVED_PAGE_IDS.includes(page?.questionPageId ?? "")) return null;
+  const text = question.text ?? "";
+  const found = allQuestions(build.set).filter((table) => isMultiPage(table) && isItemOf(given.noun, table.text ?? ""));
+  const tableText = found.length === 1 ? (found[0]!.text ?? "") : null;
+  const row = rowOf(name, facts);
+  if (isTotalText(text) || placeWords(checklist, { text, sectionId, rows: row === undefined ? [] : [row] }, tableText ?? "").policy === "here") return null;
+  return { sectionId, text, because: null, tableText, name, given: { cover: given.cover, words: given.words }, why: tableText === null ? "which-table" : "not-clear" };
+}
+
 // The build with the cover and its followers in the table, in the order of the followers. It gives the problems when one of them does not apply.
 function withGroup(build: SpecBuild, place: Place): { ok: true; build: SpecBuild } | { ok: false; problems: ApplyProblem[] } {
   let next = build;
@@ -656,5 +674,9 @@ function movePass(from: SpecBuild, checklist: Checklist): { build: SpecBuild; mo
   }
   doubts.push(...questions.flatMap(({ sectionId, formName }) => (named.has(formName) ? [] : (amountDoubt(formName, sectionId, facts) ?? []))));
   doubts.forEach(({ name }) => named.add(name));
+  const places = coverPlaces(checklist);
+  const given = places.length === 0 ? [] : questions.flatMap(({ sectionId, formName }) => (named.has(formName) ? [] : (givenDoubt(formName, sectionId, places, facts) ?? [])));
+  doubts.push(...given);
+  given.forEach(({ name }) => named.add(name));
   return { build, moves, doubts, named };
 }
