@@ -145,7 +145,7 @@ describe("ratingTargets", () => {
 
   it("gives the live ratings of a scheme that an earlier run created, and claims no name of its set", () => {
     const list = [{ id: 40, insurerId: 10005, riskGroupId: 19501, recordType: "First Premium" }];
-    expect(ratingTargets({ later: [10005], ratings: { ok: true, list } })).toEqual({ targetInsurers: new Set([10005]), targetRatings: { live: list } });
+    expect(ratingTargets({ later: [10005], ratings: { ok: true, list } })).toEqual({ targetInsurers: new Set([10005]), targetRatings: { live: list }, isContinued: true });
     expect(ratingTargets({ later: [10005], ratings: { ok: false, reason: "The read failed." } }).targetRatings).toEqual({ unread: "The read failed." });
     expect(ratingTargets({ later: undefined, ratings: undefined }).targetRatings).toEqual({ unread: RATING_PLAN_TEXT.ratingsNotRead });
   });
@@ -154,7 +154,7 @@ describe("ratingTargets", () => {
     const insurers = new Set([10005]);
     expect(ratingTargets({ insurers, inScheme: { ratings: undefined } }).targetRatings).toEqual({ unread: RATING_PLAN_TEXT.ratingsNotRead });
     expect(ratingTargets({ insurers, inScheme: { ratings: { ok: false, reason: "The read failed." } } }).targetRatings).toEqual({ unread: "The read failed." });
-    expect(ratingTargets({ insurers, inScheme: { ratings: { ok: true, list: [] } } })).toEqual({ targetInsurers: insurers, targetRatings: { live: [] } });
+    expect(ratingTargets({ insurers, inScheme: { ratings: { ok: true, list: [] } } })).toEqual({ targetInsurers: insurers, targetRatings: { live: [] }, isContinued: true });
   });
 
   it("gives no live rating for a new scheme", () => {

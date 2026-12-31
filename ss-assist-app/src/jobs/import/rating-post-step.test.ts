@@ -958,18 +958,32 @@ describe("the First Premium post of a continued import", () => {
     expect(fileNames(files)).toEqual([`rating-scheme${TARGET_SCHEME_ID}-insurer${7 + OFFSET}-riskgroup0-renewal-2026-01-01.csv`, RATING_FILES_TEXT.listName]);
   });
 
-  it("names the live rating that the post replaces, and does not post over a rating of another record type", () => {
-    const first = continued(readOf([liveRating(700, GROUP, "First Premium")])).built.plan.ratings?.[0];
-    expect(first).toMatchObject({ post: { post: true }, target: { state: "read", replaces: { id: 700 } } });
-    const renewal = continued(readOf([liveRating(701, GROUP, "Renewal")])).built.plan.ratings?.[0];
-    expect(renewal?.post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.newestOther(701, "Renewal") });
+  it.each(["First Premium", "Renewal"])("does not post over a live %s rating that the import map does not name, and gives the reason with the file", async (recordType) => {
+    const other = liveRating(700, GROUP, recordType);
+    const { built, map } = continued(readOf([other]));
+    const reason = "Rating 700 is on the scheme already, and this import did not post it. Assist does not replace it.";
+    expect(built.plan.ratings?.[0].post).toEqual({ post: false, reason });
+    const core = fakeCore({ live: [other] });
+    const { step, files } = await run(built, core, { map });
+    expect(posts(core)).toEqual([]);
+    expect([...core.live.keys()]).toEqual([700]);
+    expect(step?.message).toContain(RATING_POST_TEXT.notPosted("Rating 6101", reason));
+    expect(files[0].files).toBe(2);
   });
 
-  it.each([
-    ["no live rating", []],
-    ["a live First Premium rating", [liveRating(700, GROUP, "First Premium")]],
-  ])("does not delete a rating file that the person uploaded after the proposal showed %s", async (_name, before) => {
-    const { built, map } = continued(readOf(before));
+  it("holds the same rule directly before the post", async () => {
+    const other = liveRating(700, GROUP, "First Premium");
+    const { built, map } = continued(readOf([other]));
+    // A plan that posts the rating, as if its rule did not hold.
+    const plan = { ...built.plan, ratings: built.plan.ratings?.map((rating, at) => (at === 0 ? { ...rating, post: { post: true as const } } : rating)) };
+    const core = fakeCore({ live: [other] });
+    const { step } = await run({ ...built, plan }, core, { map });
+    expect(posts(core)).toEqual([]);
+    expect(step?.message).toContain(RATING_POST_TEXT.notPosted("Rating 6101", RATING_POST_RULE_TEXT.notOfImport(700)));
+  });
+
+  it("does not delete a rating file that the person uploaded after the proposal", async () => {
+    const { built, map } = continued(readOf([]));
     expect(built.plan.ratings?.[0].post).toEqual({ post: true });
     const core = fakeCore({ live: [liveRating(800, GROUP, "First Premium", "uploaded")] });
     const { step, files } = await run(built, core, { map });

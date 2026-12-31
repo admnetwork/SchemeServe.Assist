@@ -134,6 +134,10 @@ export type RatingPlanInput = {
   targetRatings: { live: readonly TargetRating[] } | { unread: string };
   // The id of the new rating that an earlier run posted for a source rating, from the import map.
   postedId?: (sourceId: SourceId) => number | undefined;
+  // The source rating that this import posted as a live rating, from the import map.
+  postedFor?: (ratingId: number) => SourceId | undefined;
+  // True when the import continues in the scheme that an earlier run created (ratingTargets).
+  isContinued?: boolean;
   questionNames: QuestionTargets;
   // Slice 12 Task 10: true for a rating of the bundle that the person left out. The post rule counts the First Premium
   // ratings of a group in each batch of the bundle, from the manifest, apart from these.
@@ -178,6 +182,7 @@ export const RATING_POST_RULE_TEXT = {
   unread: "Assist did not read the live ratings of this group, so it does not post the rating.",
   newestOther: (id: number, recordType: string) =>
     `The newest live rating of this group is rating ${id} (${recordType}). A post would delete it, so Assist does not post this rating.`,
+  notOfImport: (id: number) => `Rating ${id} is on the scheme already, and this import did not post it. Assist does not replace it.`,
 } as const;
 
 // Slice 12 Task 10b: the one route of a rating.
@@ -234,6 +239,8 @@ export function isFirstPremium(recordType: string): boolean {
 //   ratings of the batches that the person did not load too.
 // - its target group is new, or Assist read the group and it has no live rating, or its newest live rating is a First
 //   Premium rating. An unread group never gets a post.
+// - in a continued import, the import map names each live rating of the group. The person most likely uploaded any other
+//   rating from the rating files of the earlier run, and that file can hold tables that a post strips.
 // The step reads the live ratings of the group again before each post (rating-post-step.ts).
 function firstPremiumPost(rating: Omit<PlannedRating, "post">, planned: readonly Omit<PlannedRating, "post">[], input: RatingPlanInput): RatingPost {
   if (!isFirstPremium(rating.recordType)) return { post: false, reason: RATING_POST_RULE_TEXT.recordType(rating.recordType) };
@@ -265,6 +272,8 @@ function firstPremiumPost(rating: Omit<PlannedRating, "post">, planned: readonly
   if (count !== 1) return { post: false, reason: RATING_POST_RULE_TEXT.twoInGroup(count) };
   const { target } = rating;
   if (target.state === "unread") return { post: false, reason: RATING_POST_RULE_TEXT.unread };
+  const other = target.state === "read" && input.isContinued ? target.live.find(({ id }) => input.postedFor?.(id) === undefined) : undefined;
+  if (other) return { post: false, reason: RATING_POST_RULE_TEXT.notOfImport(other.id) };
   if (target.state === "read" && target.replaces && !isFirstPremium(target.replaces.recordType)) {
     return { post: false, reason: RATING_POST_RULE_TEXT.newestOther(target.replaces.id, target.replaces.recordType) };
   }
@@ -308,11 +317,11 @@ export function ratingTargets(
     | { existing: TargetScheme | undefined }
     | { later: readonly number[] | undefined; ratings?: TargetRatingsRead | undefined }
     | { insurers: ReadonlySet<number>; inScheme?: { ratings: TargetRatingsRead | undefined } | undefined },
-): Pick<RatingPlanInput, "targetInsurers" | "targetNames" | "targetRatings"> {
+): Pick<RatingPlanInput, "targetInsurers" | "targetNames" | "targetRatings" | "isContinued"> {
   const notRead = { unread: RATING_PLAN_TEXT.ratingsNotRead };
   const ratingsOf = (read: TargetRatingsRead | undefined) => (!read ? notRead : read.ok ? { live: read.list } : { unread: read.reason });
-  if ("insurers" in mode) return { targetInsurers: mode.insurers, targetRatings: mode.inScheme ? ratingsOf(mode.inScheme.ratings) : { live: [] } };
-  if ("later" in mode) return { ...(mode.later ? { targetInsurers: new Set(mode.later) } : {}), targetRatings: ratingsOf(mode.ratings) };
+  if ("insurers" in mode) return { targetInsurers: mode.insurers, ...(mode.inScheme ? { targetRatings: ratingsOf(mode.inScheme.ratings), isContinued: true } : { targetRatings: { live: [] } }) };
+  if ("later" in mode) return { ...(mode.later ? { targetInsurers: new Set(mode.later) } : {}), targetRatings: ratingsOf(mode.ratings), isContinued: true };
   const scheme = mode.existing;
   if (!scheme) return { targetRatings: notRead };
   return {
