@@ -1,7 +1,8 @@
 import type { QuestionSet } from "../question-set/types";
+import { compositeSuffixes } from "../question-set/control-types";
 import { foldedAnswers, questionsInPlay } from "../ingest/in-play";
 import { upper as fold } from "../ingest/rule-match";
-import { quoteScope, type QuoteType } from "../ingest/set-behaviour";
+import { quoteScope, type QuoteType, type ScopedQuestion } from "../ingest/set-behaviour";
 
 // The result of the validation check, POST /quote/{requestId}:validate-all.
 // The reply is a QuoteResponse (QA/Models/Validation/QuoteResponse.cs:20-38). Its questions and pages are objects
@@ -20,7 +21,6 @@ export type DryRun = { status: "Valid" } | { status: "Invalid"; questions: Inval
 // reply names each multi-page cell in both forms. Only the # form gives a true check (dev, 2026-11-27, requests 3 and 6).
 // A later Core saves and names the # form only.
 const PLAIN_ROW = /_Row\d+$/i;
-const ANY_ROW = /_Row#?\d+$/i;
 
 type Entry = { isVisible: boolean; isValid: boolean; message: string };
 
@@ -69,26 +69,30 @@ type SentAnswer = { questionName: string; value: string };
 
 // Core skips "_Row#0" of a table (docs/core-issues/r24-empty-table-lookup-column-fails.md). With no later row, it checks each
 // column by its name with no row, which no answer of a quote can fill. A message with such a name is one of two things:
-// - The first row has no answer for a required column. The message takes the name of that cell, so the person answers it.
-// - The first row has the answer, or the column is optional. The message is a fault of the platform. It goes to notChecked,
-//   because a question about it would ask for the same answer again. The result stays Invalid.
-export function withTableRows(result: DryRun, set: QuestionSet, quoteType: QuoteType, sent: readonly SentAnswer[]): DryRun {
+// - The first row needs an answer: the column is required, its cell is in play, and it has no answer. The message takes the
+//   name of that cell, so the person answers it.
+// - Any other case. No answer in the first row corrects the message, so it goes to notChecked. The result stays Invalid.
+export function withTableRows(result: DryRun, set: QuestionSet, quoteType: QuoteType, sent: readonly SentAnswer[], now?: Date): DryRun {
   if (result.status === "Valid") return result;
   const scope = quoteScope(set, quoteType);
-  const own = new Set(scope.questions.filter(({ parent }) => parent === null).map(({ name }) => fold(name)));
-  // The longest name first, because the name of one column can start with the name of another.
-  const columns = scope.questions
-    .filter(({ parent }) => parent !== null && scope.multiRow.get(parent) !== "MultiPage")
-    .sort((a, b) => b.name.length - a.name.length);
-  const columnOf = (name: string) => columns.find((column) => name === fold(column.name) || name.startsWith(`${fold(column.name)}_`));
+  const namesOf = (scoped: ScopedQuestion) => [scoped.name, ...compositeSuffixes(scoped.controlType).map((suffix) => `${scoped.name}_${suffix}`)].map(fold);
+  const own = new Set(scope.questions.filter(({ parent }) => parent === null).flatMap(namesOf));
+  const columns = new Map<string, ScopedQuestion>();
+  for (const scoped of scope.questions) {
+    if (scoped.parent === null || scope.multiRow.get(scoped.parent) === "MultiPage") continue;
+    for (const name of namesOf(scoped)) if (!own.has(name) && !columns.has(name)) columns.set(name, scoped);
+  }
+  if (!result.questions.some(({ name }) => columns.has(fold(name)))) return result;
+  const inPlay = questionsInPlay(set, foldedAnswers(sent.map(({ questionName, value }) => [questionName, value] as const)), quoteType, { now });
+  const playing = new Set([...inPlay.questions, ...inPlay.unknown].map(({ name }) => fold(name)));
   const answered = new Set(sent.filter(({ value }) => value.trim() !== "").map(({ questionName }) => fold(questionName)));
   const questions: InvalidQuestion[] = [];
   const notChecked: InvalidQuestion[] = [];
   for (const question of result.questions) {
-    const column = ANY_ROW.test(question.name) || own.has(fold(question.name)) ? undefined : columnOf(fold(question.name));
+    const column = columns.get(fold(question.name));
     const cell = `${question.name}_Row#0`;
     if (column === undefined) questions.push(question);
-    else if (column.required && !answered.has(fold(cell))) questions.push({ ...question, name: cell });
+    else if (column.required && !answered.has(fold(cell)) && playing.has(fold(`${column.name}_Row#0`))) questions.push({ ...question, name: cell });
     else notChecked.push(question);
   }
   return notChecked.length === 0 ? { ...result, questions } : { ...result, questions, notChecked };

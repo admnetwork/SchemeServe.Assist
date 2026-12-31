@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import invalidRaw from "../../../test/fixtures/quote/validate-invalid.json?raw";
-import { col, page, q, setOf } from "../../../test/property-owners-set";
+import { col, page, q, rule, setOf, show } from "../../../test/property-owners-set";
 import { readDryRun, withoutAnsweredSince, withTableRows, type DryRun } from "./dry-run";
 
 // The fixture copies the shape of the failed :validate-all reply on dev of 2026-11-27, request 6: 19 visible invalid
@@ -180,5 +180,21 @@ describe("withTableRows", () => {
     const result = invalid("Loss_Date_Row#1", "Unit_Use_Row#0", "Unit_Use", "Notes");
     expect(read(result)).toEqual(result);
     expect(read({ status: "Valid" })).toEqual({ status: "Valid" });
+  });
+
+  it("asks nothing for a required cell that is not in play in the first row, because no question can show it", () => {
+    const loss = setOf([
+      page("Page1", [q("L", "TableControl", { columns: [col("Kind", "Text", { required: true }), col("Detail", "Text", { required: true })] })], [
+        show("L_Detail", rule("L_Kind", "NOT_EQUAL", "String", "Fire")),
+      ]),
+    ]);
+    const result = withTableRows(invalid("L_Kind", "L_Detail"), loss, "FirstPremium", [{ questionName: "L_Kind_Row#0", value: "Fire" }]);
+    expect(result.status === "Invalid" && [result.questions, result.notChecked?.map(({ name }) => name)]).toEqual([[], ["L_Kind", "L_Detail"]]);
+  });
+
+  it("keeps a message on a question whose name starts with the name of a column", () => {
+    const near = setOf([page("Page1", [q("Loss", "TableControl", { columns: [col("Site", "Address")] }), q("Loss_Site_Office", "Address", { required: true })])]);
+    const result = invalid("Loss_Site_Office_Postcode");
+    expect(withTableRows(result, near, "FirstPremium", [])).toEqual(result);
   });
 });

@@ -62,7 +62,7 @@ export const INGEST_COLUMN_TEXT = {
     "SchemeServe named no question that Assist can show. A saved default of a table or multi-page row may have failed the check.",
   // R24: the platform does not read the first row of a table.
   rowNotChecked:
-    "The platform cannot check the first row of a table. It refuses this quote although the row has its answers. This is a known fault of the platform (R24). No answer here can correct it.",
+    "The platform does not read the first row of a table. It checks the columns below with no row, and refuses this quote. An answer in the first row does not correct this. It is a known fault of the platform (R24).",
   notCheckedList: "Table columns that the platform cannot check",
   messageLabel: "Message from the platform",
   checkNow: "Check now",
@@ -198,6 +198,8 @@ function CheckStatus({ check, rows, onCheck }: { check: CheckState; rows: readon
               {notChecked.map((question) => (
                 <li key={question.name}>
                   <code className="mono">{question.name}</code>
+                  <span className="check-status__label"> {INGEST_COLUMN_TEXT.messageLabel}</span>
+                  <p className="check-status__message">{question.message}</p>
                 </li>
               ))}
             </ul>

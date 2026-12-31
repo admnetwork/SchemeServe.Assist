@@ -2249,6 +2249,25 @@ describe("checkMapping: one line of a claim goes to the cells of one table row",
   });
 });
 
+describe("checkMapping: a part of a split that code cannot prove goes to the person", () => {
+  const set = setOf([page("P", [q("Loss", "TableControl", { columns: [col("Date", "DatePicker"), col("Details", "Text"), col("Paid", "Money")] })])]);
+  it.each([
+    ["Paid", "Leak £500 paid £900 reserve", "£500 paid £900 reserve", "900"],
+    ["Paid", "Leak £1,200 less £200", "£1,200 less £200", "200"],
+    ["Date", "Leak 03/02/2024 to 05/02/2024", "03/02/2024 to 05/02/2024", "2024-02-05"],
+    ["Paid", "Leak £1.5m", "5m", "5000000"],
+    ["Paid", "Leak £1,250", "250", "250"],
+    ["Paid", "Leak £410.50", "£410", "410"],
+  ])("%s from «%s»", (column, line, part, value) => {
+    const f = fact(line, line);
+    const to = (name: string): Destination => ({ kind: "cell", table: "Loss", column: name, row: 0 });
+    const dispositions = [mapped(f, to("Details"), "Leak", "Part «Leak» of the fact."), mapped(f, to(column), value, `Part «${part}» of the fact.`)];
+    const result = checkMapping({ facts: [f], dispositions }, line, set, "FirstPremium", { now: NOW });
+    expect(result.answers.filter(({ name }) => name === `Loss_${column}_Row#0`)).toEqual([]);
+    expect(result.issues.some((issue) => issue.blocking)).toBe(true);
+  });
+});
+
 describe("checkMapping: a number of years and the option with the word years", () => {
   const split = (quote: string) => {
     const f = fact("3 & 9+", quote);
@@ -2262,7 +2281,9 @@ describe("checkMapping: a number of years and the option with the word years", (
     expect(result.answers.map(({ name, value }) => [name, value])).toEqual([["BldCF", "3 years"], ["CntCF", "9+ years"]]);
   });
 
-  it("asks the person when the quote does not speak of years", () => {
+  it("asks the person when the quote is not a label that asks for years", () => {
     expect(kinds(split("Claim free: 3 & 9+").issues)).toContain("misfit");
+    expect(kinds(split("Claims in the last 5 years: 3 & 9+").issues)).toContain("misfit");
+    expect(kinds(split("Years, less than: 3 & 9+").issues)).toContain("misfit");
   });
 });

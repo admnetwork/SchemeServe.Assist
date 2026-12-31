@@ -236,7 +236,7 @@ function buildTriggers(set: QuestionSet, scope: QuoteScope, quoteType: QuoteType
 }
 
 // read holds the row suffixes that Core reads, by multi-row question. tableRowZero holds the tables with an answer in
-// "_Row#0", which Core does not read.
+// "_Row#0", which Core does not read, and the tables with no row, whose first row a quote needs.
 type RowIndexes = { read: Map<string, string[]>; tableRowZero: Set<string> };
 
 // The multi-row question that owns a cell name with no row suffix, or undefined. The name is a column name, or a part of
@@ -290,8 +290,8 @@ function multiRowIndexes(scope: QuoteScope, answerNames: readonly string[]): Row
   return { read, tableRowZero };
 }
 
-// The row suffixes of a column whose trigger code evaluates: the rows that Core reads, and "_Row#0" of a table with an
-// answer there. Null stands for the name with no row, which Core uses when it reads no row (IVS:192-263).
+// The row suffixes of a column whose trigger code evaluates: the rows that Core reads, and "_Row#0" of a table in
+// tableRowZero. Null stands for the name with no row, which Core uses when it reads no row (IVS:192-263).
 function rowsOfTrigger(trigger: CoreTrigger, indexes: RowIndexes): (string | null)[] {
   if (!trigger.targetIsMultiRow) return [null];
   const read = indexes.read.get(trigger.parentQuestionName) ?? [null];

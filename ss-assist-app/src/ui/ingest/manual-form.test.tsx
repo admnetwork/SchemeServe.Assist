@@ -534,7 +534,7 @@ describe("the manual form", () => {
       await start24("Burst pipe");
       const status = await checkStatus();
       await status.findByText("Invalid");
-      expect(status.getByText(/The platform cannot check the first row of a table\./)).toBeTruthy();
+      expect(status.getByText(/The platform does not read the first row of a table\./)).toBeTruthy();
       expect(within(status.getByRole("list", { name: "Table columns that the platform cannot check" })).getByText("Loss_Cause")).toBeTruthy();
       expect(proposalPanel().queryByRole("group", { name: /Loss_Cause/ })).toBeNull();
     });
