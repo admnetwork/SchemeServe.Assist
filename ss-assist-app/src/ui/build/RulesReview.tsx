@@ -64,7 +64,7 @@ const sourceIdsOf = (row: Row | undefined) => row?.sources.map((source) => sourc
 
 export function RulesReview({ review, sections, set, suggested, insurers, isReady, withoutRules = false, calls, progress }: Props) {
   const id = useId();
-  const { items, pairs, units, match, decisions, drafts, typedQuestions, questionDrafts, setQuestionDraft } = review;
+  const { items, pairs, units, match, decisions, drafts, typedQuestions, questionDrafts, setQuestionDraft, factsFailed, askFactsAgain } = review;
   const counts = useMemo(() => countsOf(review), [review.items, review.counts]);
   const [seen, setSeen] = useState(NOT_SEEN);
   let now = seen;
@@ -276,6 +276,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
       },
       questionDrafts,
       setQuestionDraft,
+      askFacts: factsFailed ? (row, groupId) => run(row, GROUP_TEXT.askedFactsAgain, askFactsAgain, groupId) : undefined,
       places,
       groupOf,
       names,
@@ -287,7 +288,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
       canAsk: isReady,
       canRead: isReady && !running,
     }),
-    [make, accept, setAction, leaveOut, setBack, setLevels, setMeasuredAt, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, run, runAgain, addQuestion, writeQuestion, askFor, questionDrafts, setQuestionDraft, places, setAnswer, groupOf, names, pages, insurers, titles, suggestions, notAdded, isReady, running],
+    [make, accept, setAction, leaveOut, setBack, setLevels, setMeasuredAt, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, run, runAgain, addQuestion, writeQuestion, askFor, questionDrafts, setQuestionDraft, factsFailed, askFactsAgain, places, setAnswer, groupOf, names, pages, insurers, titles, suggestions, notAdded, isReady, running],
   );
   const goToFirst = () => {
     const next: Filters = { ...NO_FILTERS, state: "decision" };
@@ -446,6 +447,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
             suggestions={suggestions}
             notAdded={notAdded}
             canAsk={isReady}
+            askFacts={context.askFacts}
             onAsk={(own, question) => askFor(own, question, () => addQuestion(own.map((row) => row.id), question.id))}
           />
           {placed.length > 0 && shown.length > 0 && <p className="compare__note">{GROUP_TEXT.notInLists}</p>}

@@ -82,6 +82,22 @@ it("keeps the typed words when the form closes, and says why a question cannot b
   expect(bodies).toHaveLength(1);
 });
 
+it.each([["a group", TEXTS], ["one rule", [WATERS]]])("says at %s that the call for the questions did not end, and asks again", async (_name, texts) => {
+  const seen: unknown[] = [];
+  await open(listSpec(...texts), first, { set: without("VetYN"), failsFacts: 1, onFacts: (facts) => void seen.push(facts) });
+  const box = () => within(screen.getByRole("group", { name: /^\d rules? needs? a fact that no question asks for/ }));
+  expect(box().getByText(/^The call for the missing questions did not end\./)).toBeTruthy();
+  expect(box().queryByText(/no suggested question/)).toBeNull();
+  expect(seen).toHaveLength(1);
+  const again = box().getByRole("button", { name: /^Ask Assist again for the questions/ });
+  again.focus();
+  fireEvent.click(again);
+  expect(seen).toEqual([seen[0], seen[0]]);
+  expect(box().getByText(/no suggested question/)).toBeTruthy();
+  expect(status()).toContain("Assist asks again for the questions.");
+  expect(document.activeElement).not.toBe(document.body);
+});
+
 it("counts the question that the person typed until it is in the build", async () => {
   const { activity } = await start();
   const now = () => activity.mock.lastCall![0];

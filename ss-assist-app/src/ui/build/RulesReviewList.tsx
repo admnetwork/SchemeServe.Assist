@@ -79,25 +79,28 @@ export function EntryItem({ entry: { items, pairs }, seen, labels, context }: Li
       )}
       <div className="rule-pair__sides">{rows}</div>
       {pairs.map((pair) => (
-        <PairChoice key={pair.id} pair={pair} items={items} labels={labels} context={context} />
+        <PairChoice key={pair.id} pair={pair} pairs={pairs} items={items} labels={labels} context={context} />
       ))}
     </li>
   );
 }
 
 // The one choice for the two rules of a pair. The buttons stay after the choice, so the person can change it.
-function PairChoice({ pair: { id, kind, itemIds, chosen }, items, labels, context: { choosePair, run } }: { pair: ReviewPair; items: readonly Row[]; labels: ReadonlyMap<string, string>; context: ItemContext }) {
+function PairChoice({ pair: { id, kind, itemIds, chosen, isOpen }, pairs, items, labels, context: { choosePair, run } }: { pair: ReviewPair; pairs: readonly ReviewPair[]; items: readonly Row[]; labels: ReadonlyMap<string, string>; context: ItemContext }) {
   const textId = useId();
   // The entry has the order of a conflict (entriesOf).
   const sides = kind === "conflict" ? items.filter((row) => itemIds.includes(row.id)) : itemIds.flatMap((itemId) => items.find((row) => row.id === itemId) ?? []);
   const choose = (keep: string, name: string | null) => run(sides[0], RULES_TEXT.done.pair(name), () => choosePair(id, keep));
   // Two sides can have the same words, for example for two insurers. The names tell them apart.
   const names = sides.map((row) => labels.get(row.id) ?? "");
+  // The pair opened again, because the person kept another rule in place of the one that this pair keeps.
+  const keptFor = isOpen && chosen !== null ? pairs.find((other) => other.chosen !== null && other.chosen !== "both" && other.chosen !== chosen && other.itemIds.includes(chosen))?.chosen : undefined;
   return (
     <div role="group" aria-labelledby={textId} className="rule-pair__choice">
       <p id={textId} className="mapping-row__name">
         {RULES_TEXT.pair[kind]}
       </p>
+      {chosen && keptFor && <p className="compare__note">{RULES_TEXT.alreadyOut(labels.get(chosen) ?? "", labels.get(keptFor) ?? "")}</p>}
       {sides.map((row, index) => (
         <div key={row.id}>
           <button type="button" className="small-button rule-pair__keep" aria-pressed={chosen === row.id} aria-describedby={`${textId}-${index}`} onClick={() => choose(row.id, names[index] ?? "")}>

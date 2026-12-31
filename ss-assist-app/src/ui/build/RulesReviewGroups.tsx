@@ -75,7 +75,7 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
       {declines > lostDeclines && canChoose && <p className="rule-question">{GROUP_TEXT.declines(declines)}</p>}
       {noCondition > 0 && <p className="compare__note">{GROUP_TEXT.noCondition(noCondition)}</p>}
       {notAll > 0 && <p className="compare__note">{open.some((member) => member.testsAll) ? GROUP_TEXT.notAll(notAll) : GROUP_TEXT.noneTestsAll}</p>}
-      {kind === "missing-fact" && canChoose && canAsk && suggestions.length === 0 && <p className="compare__note">{GROUP_TEXT.noSuggestion}</p>}
+      {kind === "missing-fact" && canChoose && canAsk && (list.context.askFacts !== undefined ? <FactsFailed name={words.name} onAsk={() => list.context.askFacts?.(rows.get(members[0]?.id ?? ""), id)} /> : suggestions.length === 0 && <p className="compare__note">{GROUP_TEXT.noSuggestion}</p>)}
       {again !== null && <p className="rule-question">{GROUP_TEXT.openAgain(again.added.size, again.back)}</p>}
       {answer !== "" && <p className="rule-question">{answer}</p>}
       {kind === "default" && members.some((member) => rows.get(member.id)?.isDefault) && <p className="compare__note">{GROUP_TEXT.isDefault}</p>}
@@ -255,10 +255,24 @@ function Line({ members, rows, isNew, elsewhere }: { members: readonly GroupMemb
   );
 }
 
-// One suggested question for several rules that need a fact. The model does not link such rules, for example the ones about a country.
-type SelectProps = { rows: readonly Row[]; labels: ReadonlyMap<string, string>; suggestions: readonly SuggestedText[]; notAdded: readonly string[]; canAsk: boolean; onAsk: (rows: readonly Row[], question: SuggestedText) => void };
+// With a failed call, "no suggested question" is not true.
+function FactsFailed({ name, onAsk }: { name: string; onAsk: () => void }) {
+  return (
+    <>
+      <p className="compare__note">{GROUP_TEXT.factsFailed}</p>
+      <div className="export-row">
+        <button type="button" className="small-button" aria-label={`${GROUP_TEXT.askFactsAgain}: ${name}`} onClick={onAsk}>
+          {GROUP_TEXT.askFactsAgain}
+        </button>
+      </div>
+    </>
+  );
+}
 
-export function SelectForQuestion({ rows, labels, suggestions, notAdded, canAsk, onAsk }: SelectProps) {
+// One suggested question for several rules that need a fact. The model does not link such rules, for example the ones about a country.
+type SelectProps = { rows: readonly Row[]; labels: ReadonlyMap<string, string>; suggestions: readonly SuggestedText[]; notAdded: readonly string[]; canAsk: boolean; askFacts?: (row: Row | undefined) => void; onAsk: (rows: readonly Row[], question: SuggestedText) => void };
+
+export function SelectForQuestion({ rows, labels, suggestions, notAdded, canAsk, askFacts, onAsk }: SelectProps) {
   const titleId = useId();
   const formId = useId();
   const [isOpen, setOpen] = useState(false);
@@ -280,7 +294,7 @@ export function SelectForQuestion({ rows, labels, suggestions, notAdded, canAsk,
         <h3 id={titleId} className="rule-group__title">
           {isPart ? select.partTitle(rows.length) : select.title(rows.length)}
         </h3>
-        <p className="compare__note">{isPart ? select.part : select.noSuggestion(rows.length)}</p>
+        {askFacts !== undefined ? <FactsFailed name={GROUP_TEXT.kinds["missing-fact"].name} onAsk={() => askFacts(rows[0])} /> : <p className="compare__note">{isPart ? select.part : select.noSuggestion(rows.length)}</p>}
       </div>
     );
   }

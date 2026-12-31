@@ -136,6 +136,9 @@ export const GROUP_TEXT = {
   // For a rule with no condition, because it has no rule in words.
   textAction: { refer: "The text asks for a referral.", decline: "The text declines the case.", "endorsement-trigger": "The text adds an endorsement.", none: "The text gives no action." },
   noSuggestion: "Assist has no suggested question for these rules, so write the question here.",
+  factsFailed: "The call for the missing questions did not end. Assist does not know if it can suggest a question.",
+  askFactsAgain: "Ask Assist again for the questions",
+  askedFactsAgain: "Assist asks again for the questions.",
   isNew: "New after your answer.",
   // added: the rules that were not in the group at the time of the answer. back: the ones whose answer the person took back.
   openAgain: (added: number, back: number) =>
@@ -172,6 +175,7 @@ export const GROUP_TEXT = {
 // The form for a question that the person writes.
 const PROBLEMS: Partial<Record<NotWritten["why"], string>> = {
   "no-text": "Type the question.",
+  unsafe: "The question or an answer has HTML that can run code. Take it out.",
   options: "Give two or more different answers, each one on its own line.",
   "long-option": "An answer is too long. Make it shorter.",
   table: "The build does not have this table now. Choose another place.",

@@ -30,6 +30,8 @@ export type SuggestedQuestions = {
   write: (question: WrittenQuestion, places: readonly PlaceInSpec[]) => { id: string } | NotWritten;
   // Asks Assist for the questions of the rules that need a fact. False when no call can start now.
   suggestFor: (facts: readonly MissingFact[]) => boolean;
+  // The last such call failed, or the person stopped it.
+  factsFailed?: boolean;
 };
 
 // set is the set of the build with the accepted suggestions.
@@ -75,6 +77,9 @@ export type RulesReview = Omit<Review, "items"> & {
   setWording: (id: string, wording: TypedWording) => void;
   // Undefined takes the draft away.
   setDraft: (id: string, wording: TypedWording | undefined) => void;
+  // The call for the questions of the rules that need a fact did not end, and the new call.
+  factsFailed: boolean;
+  askFactsAgain: () => void;
   removeWording: (id: string) => void;
   wordingFaults: (id: string, wording: TypedWording) => ReturnType<typeof typedWordingFaults>;
   // keep is the id of the item that stays, or "both".
@@ -204,19 +209,27 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
   // After the reading, one call asks for the questions that the rules still need, the declines first. A text is in one such call only, so a
   // fact with no answer does not make a call again and again.
   const factsAsked = useRef<{ sections: unknown; unitIds: Set<string> }>({ sections, unitIds: new Set() });
-  const { canAccept, suggestFor } = suggested;
+  const { canAccept, suggestFor, factsFailed = false } = suggested;
+  const facts = useMemo(() => {
+    const lacking = review.items.filter((item) => item.kind === "rule" && item.open.includes("untested") && item.can.question && suggestionsFor(item, suggestions).length === 0);
+    const isDecline = ({ rule }: ReviewItem) => rule?.result.kind === "decline";
+    return [...lacking.filter(isDecline), ...lacking.filter((item) => !isDecline(item))].flatMap(({ sources }) =>
+      sources.flatMap(({ decides, unit, lead, untested, untestedKinds }) => (decides && untested !== null && untestedKinds.includes("missing-fact") ? [{ id: unit.id, text: unit.text, sectionTitle: unit.sectionTitle, lead, start: unit.start, fact: untested }] : [])),
+    );
+  }, [review, suggestions]);
+  const askFacts = useCallback(
+    (own: typeof facts) => {
+      if (own.length > 0 && suggestFor(own.map(({ id: _id, ...fact }) => fact))) for (const { id } of own) factsAsked.current.unitIds.add(id);
+    },
+    [suggestFor],
+  );
   useEffect(() => {
     if (factsAsked.current.sections !== sections) factsAsked.current = { sections, unitIds: new Set() };
     const { unitIds } = factsAsked.current;
     if (!canAccept || work !== undefined || asks.length > 0 || units.length === 0 || units.some(({ state: now }) => now === "waiting")) return;
-    const lacking = review.items.filter((item) => item.kind === "rule" && item.open.includes("untested") && item.can.question && suggestionsFor(item, suggestions).length === 0);
-    const isDecline = ({ rule }: ReviewItem) => rule?.result.kind === "decline";
-    const facts = [...lacking.filter(isDecline), ...lacking.filter((item) => !isDecline(item))].flatMap(({ sources }) =>
-      sources.flatMap(({ decides, unit, lead, untested, untestedKinds }) => (decides && untested !== null && untestedKinds.includes("missing-fact") && !unitIds.has(unit.id) ? [{ id: unit.id, text: unit.text, sectionTitle: unit.sectionTitle, lead, start: unit.start, fact: untested }] : [])),
-    );
-    if (facts.length === 0 || !suggestFor(facts.map(({ id: _id, ...fact }) => fact))) return;
-    for (const { id } of facts) unitIds.add(id);
-  }, [sections, canAccept, work, asks, units, review, suggestions, suggestFor]);
+    askFacts(facts.filter(({ id }) => !unitIds.has(id)));
+  }, [sections, canAccept, work, asks, units, facts, askFacts]);
+  const askFactsAgain = useCallback(() => askFacts(facts), [askFacts, facts]);
   const noLevel = useMemo(() => review.items.filter(({ open }) => open.includes("level")).map(({ id }) => id), [review]);
   const warnings = useSameContent(review.accepted.warnings);
   const builtSet = useSameContent(set);
@@ -245,5 +258,5 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
     }),
     [act, setDraft],
   );
-  return { ...review, match, items, drafts: drafts.size, questionDrafts, typedQuestions: [...questionDrafts.values()].filter(hasWords).length, setQuestionDraft, noLevel, withWarnings: built, ...actions, addQuestion, writeQuestion, decisions, chooseGroup, titles };
+  return { ...review, match, items, drafts: drafts.size, questionDrafts, typedQuestions: [...questionDrafts.values()].filter(hasWords).length, setQuestionDraft, factsFailed, askFactsAgain, noLevel, withWarnings: built, ...actions, addQuestion, writeQuestion, decisions, chooseGroup, titles };
 }

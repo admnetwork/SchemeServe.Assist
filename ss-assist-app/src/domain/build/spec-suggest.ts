@@ -3,6 +3,7 @@ import { isMultiRow } from "../question-set/control-types";
 import type { ParseIssue } from "../question-set/parse";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { changesOf, type Change } from "./spec-changes";
+import { checkBodyHtml } from "./endorsements/markdown";
 import { applyAll, checksOf, newFailures, object, text, type BuildChange } from "./spec-build";
 import { canMisread, readNames } from "./spec-names";
 import { specQuoteFinder } from "./spec-quote";
@@ -589,17 +590,18 @@ export function recordFacts(state: SuggestState = NO_CALL, set: QuestionSet, sec
 // A question that the person writes for rules that need a fact, when no suggestion gives it. It has only the types that a rule can test.
 export const WRITTEN_TYPES = ["DropDown", "YesNo", "Number", "Money", "Percentage", "DatePicker"] as const;
 export type WrittenQuestion = Pick<SuggestedQuestion, "question" | "controlType" | "options" | "table" | "page">;
-export type NotWritten = { why: WhyNot | "no-text"; same?: string };
+export type NotWritten = { why: WhyNot | "no-text" | "unsafe"; same?: string };
 
 // Adds the question as an accepted suggestion. places has the words of each rule that needs it. set is the set of the build with no accepted
 // suggestion. The state stays as it is when the set cannot have the question.
 export function writeQuestion(state: SuggestState = NO_CALL, set: QuestionSet, sections: readonly SpecSection[], { question, controlType: type, options: given, table, page }: WrittenQuestion, places: readonly PlaceInSpec[]): { state: SuggestState; id: string } | NotWritten {
   const words = question.trim();
-  if (words === "") return { why: "no-text" };
+  if (!/[\p{L}\p{N}]/u.test(words)) return { why: "no-text" };
   if (!(WRITTEN_TYPES as readonly string[]).includes(type)) return { why: "type" };
   const options = type === "DropDown" ? answersOf(given) : [];
   if (type === "DropDown" && options.length < 2) return { why: "options" };
   if (options.some((option) => option.length > MAX_OPTION_CHARS)) return { why: "long-option" };
+  if ([words, ...options].some((one) => checkBodyHtml(one).unsafe.length > 0)) return { why: "unsafe" };
   const outline = specOutline(sections);
   const rules = apart(places.map((place): RulePlace => {
     const { text: quote, mark } = outline.around(place);

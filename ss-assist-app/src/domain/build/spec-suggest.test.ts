@@ -620,6 +620,10 @@ describe("a question that the person writes", () => {
 
   it("says why it cannot be in the set, and changes nothing", () => {
     expect(write({ question: "  " })).toEqual({ why: "no-text" });
+    expect(write({ question: " ?! " })).toEqual({ why: "no-text" });
+    expect(write({ question: "Is it raced? <script>x()</script>" })).toEqual({ why: "unsafe" });
+    expect(write({ controlType: "DropDown", options: ["North", "<img src=x onerror=y()>"] })).toEqual({ why: "unsafe" });
+    expect(write({ question: "Is the dog < 5 years old?" })).toHaveProperty("id");
     expect(write({ controlType: "DropDown", options: ["One", "one", ""] })).toEqual({ why: "options" });
     expect(write({ controlType: "DropDown", options: ["One", "x".repeat(MAX_OPTION_CHARS + 1)] })).toEqual({ why: "long-option" });
     expect(write({ controlType: "Postcode" })).toEqual({ why: "type" });
