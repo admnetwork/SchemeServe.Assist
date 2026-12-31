@@ -47,7 +47,7 @@ export const SPEC_BUILD_TEXT = {
   toNotCovered: "Go to the parts that are not covered",
   pages: "Pages of the new question set",
   pagesLead: "These are all the pages: the pages of the plan, and the pages that the build started from. To make another plan, load the specification again. That removes this build.",
-  reviewLine: (count: number) => (count === 0 ? "No point." : `${plural(count, "point", "points")} to compare. They do not block the import.`),
+  reviewLine: (count: number) => (count === 0 ? "No point." : `${plural(count, "point", "points")} to compare. ${count === 1 ? "It does" : "They do"} not block the import.`),
   reviewOpen: (count: number) => `${count} not in the build.`,
   goOn: "Go on with the build",
   runAgain: "Run again",

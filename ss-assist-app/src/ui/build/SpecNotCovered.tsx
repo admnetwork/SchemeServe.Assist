@@ -12,7 +12,7 @@ import { SectionText } from "./SpecText";
 export const NOT_COVERED_TEXT = {
   title: "What the build did not cover",
   building: "The build is not complete. Assist adds each part that the build does not cover to this list.",
-  lead: (count: number, blocks: number) => `${plural(count, "part of the specification is", "parts of the specification are")} not in the build, or not in full.${blocks === 0 ? " They do not block the import." : ` ${blocks === count ? (count === 1 ? "It blocks" : "They block") : `${blocks} of them ${blocks === 1 ? "blocks" : "block"}`} the import.`}`,
+  lead: (count: number, blocks: number) => `${plural(count, "part of the specification is", "parts of the specification are")} not in the build, or not in full.${blocks === 0 ? ` ${count === 1 ? "It does" : "They do"} not block the import.` : ` ${blocks === count ? (count === 1 ? "It blocks" : "They block") : `${blocks} of them ${blocks === 1 ? "blocks" : "block"}`} the import.`}`,
   none: "Assist found no part that the build does not cover. Assist cannot check each sentence, so compare the build with the specification.",
   pill: "Not covered",
   blocks: "Blocks the import",

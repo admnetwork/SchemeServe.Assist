@@ -1138,6 +1138,11 @@
   overflow-y: auto;
 }
 
+/* A status with no words takes no room. It stays in the page, so that a screen reader says its next words. */
+.export-card > [role="status"]:empty {
+  position: absolute;
+}
+
 /* Buttons that open something, side by side. The content of an open one takes the whole width below. */
 .build-actions {
   display: flex;

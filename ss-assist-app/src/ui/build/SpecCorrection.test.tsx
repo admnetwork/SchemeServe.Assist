@@ -141,7 +141,7 @@ it("names each section that Assist did not check, and says why, also with no cha
     'Assist has no result for "3. Part".',
     CORRECTION_TEXT.noPage(1),
   ]);
-  expect(CORRECTION_TEXT.noPage(35)).toBe('35 sections are on no page. The list is in "Sections on no page".');
+  expect(CORRECTION_TEXT.noPage(35)).toBe('35 sections are on no page. The list is in "What the build did not cover".');
   expect(screen.queryByText(CORRECTION_TEXT.clean)).toBeNull();
   expect(screen.getByText(CORRECTION_TEXT.cleanInPart)).toBeTruthy();
 });

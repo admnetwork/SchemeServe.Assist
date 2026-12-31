@@ -256,6 +256,8 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
       )}
       {build === undefined && (work === undefined || plan !== undefined) && (
         <NumberedPart n={2} title="Action" subtitle="the page plan" className="build-part">
+          {/* The plan and its Confirm come first. The call that makes another plan is below them (BU13 of slice 19). */}
+          {build === undefined && plan !== undefined && <PlanStep plan={plan} sections={sections} base={base} asks={spec.leftOutAsks} against={spec.askedAgainst} noAsk={spec.noAsks} readsLeft={spec.readsLeft} placed={spec.placed} unclearItems={spec.unclearItems} off={off} onConfirm={confirm} />}
           {build === undefined && work === undefined && (
             <section className="export-card" aria-label="Plan call">
               {planProblems.length > 0 && (
@@ -277,7 +279,6 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
               </div>
             </section>
           )}
-          {build === undefined && plan !== undefined && <PlanStep plan={plan} sections={sections} base={base} asks={spec.leftOutAsks} against={spec.askedAgainst} noAsk={spec.noAsks} readsLeft={spec.readsLeft} placed={spec.placed} unclearItems={spec.unclearItems} off={off} onConfirm={confirm} />}
         </NumberedPart>
       )}
       {build !== undefined && plan !== undefined && result !== undefined && state !== undefined && handedOver !== undefined && review !== undefined && outcome !== undefined && lists.totals !== undefined && (
@@ -314,7 +315,7 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
             <SpecReview review={review} notes={notes} sections={sections} inPart={skippedParts(build)} onSection={goToSection} />
           </NumberedPart>
           <NumberedPart n={3} title="Change" subtitle="the new scheme: its question set, and then the import" className="build-part">
-            <BuildCounts totals={lists.totals} openPoints={openPointsOf(spec, outcome, { blocking: lists.blocking, missingFaults: lists.missingFaults, documents: documentsOpen.decisions.length + documentsOpen.texts.length })} />
+            <BuildCounts totals={lists.totals} openPoints={openPointsOf(spec, outcome, { missingFaults: lists.missingFaults, documents: documentsOpen.decisions.length + documentsOpen.texts.length })} />
             <div ref={list} className="export-card">
               <h4 className="export-card__title">{SPEC_BUILD_TEXT.pages}</h4>
               <p className="compare__note">{SPEC_BUILD_TEXT.pagesLead}</p>
@@ -338,10 +339,11 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
             <HandOverStep
               lastLook={!ruled.withoutRules && <RulesLastLook review={ruled.review} insurers={ruled.insurers} />}
               partOf={(reason) => {
-                const failed = blockingTitles.find(({ title }) => reason.includes(`"${title}"`));
-                if (failed !== undefined) return { title: failed.title, go: () => goToSection(failed.sectionId) };
+                // First the rules and the rates, because a reason of theirs can also quote the title of a section.
                 const place = placeOfReason(reason, partReasons);
-                return place && { title: place.title, go: () => goTo(place.selector) };
+                if (place !== undefined) return { title: place.title, go: () => goTo(place.selector) };
+                const failed = blockingTitles.find(({ title }) => reason.includes(`"${title}"`));
+                return failed && { title: failed.title, go: () => goToSection(failed.sectionId) };
               }}
               build={handedOver}
               withoutRules={{ chosen: ruled.withoutRules, onChange: ruled.chooseWithoutRules }}

@@ -6,7 +6,9 @@ import { json } from "../../../test/fake-fetch";
 import { SPEC, REPLIES, sectionReply, specAct } from "../../../test/spec-build";
 import { buildIds } from "../../domain/build/built-bundle";
 import { notCovered } from "./spec-not-covered";
+import { faultsToCheck, openPointsOf } from "./spec-outcome";
 import { pageList, totalsOf } from "./spec-page-list";
+import { openSuggestions } from "./spec-progress";
 import { useBuild } from "./useBuild";
 import { useSpecHandOver } from "./useSpecHandOver";
 
@@ -73,4 +75,19 @@ it("keeps a section that the person left out in the list, with the reason and no
   const { pages, missing } = view.lists();
   expect(missing.sections.find(({ sectionId }) => sectionId === "section-1")).toMatchObject({ blocks: false, parts: [{ kind: "left-out", reason: "Another system asks this." }] });
   expect(pages.find(({ sections }) => sections.some(({ sectionId }) => sectionId === "section-1"))).toMatchObject({ needsPerson: false });
+});
+
+it("counts each failed section one time as an open point, although one reason names all of them", async () => {
+  const view = open(fail(() => ["1. Proposer", "3. Heating"]));
+  await build(view);
+  const { build: job, review } = view.now();
+  const reasons = review.state!.reasons;
+  expect(reasons.filter((text) => text.includes("2 sections failed"))).toHaveLength(1);
+  const { sections } = view.lists().missing;
+  expect(sections.filter(({ blocks }) => blocks)).toHaveLength(2);
+  const points = (reasonCount: number) => openPointsOf(job.spec, { canGo: false, reasons: reasonCount, notCovered: sections.length }, { missingFaults: 0, documents: 0 });
+  const others = points(1) - sections.length;
+  expect(others).toBe(openSuggestions(job.spec) + job.spec.notCheckedCounts.decide + faultsToCheck(job.spec));
+  // Each more reason, such as rules that Assist did not read, is one more point.
+  expect(points(3)).toBe(points(1) + 2);
 });

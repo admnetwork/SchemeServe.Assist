@@ -38,7 +38,7 @@ export const CORRECTION_TEXT = {
   clean: "Assist found no fault that stays.",
   cleanInPart: "Assist found no fault that stays in the sections that it compared.",
   unchecked: "Sections that Assist did not check",
-  noPage: (count: number) => `${plural(count, "section is", "sections are")} on no page. The list is in "Sections on no page".`,
+  noPage: (count: number) => `${plural(count, "section is", "sections are")} on no page. The list is in "What the build did not cover".`,
   uncheckedLead: "Compare these sections with the build yourself.",
   readAgain: "Read the text of these sections again",
   refused: (questions: number, parts: number) => `Assist refused ${[...(questions === 0 ? [] : [plural(questions, "question", "questions")]), ...(parts === 0 ? [] : [`${plural(parts, "part", "parts")} of a question`])].join(" and ")} that the model read in the text, because the words of the specification do not support them.`,

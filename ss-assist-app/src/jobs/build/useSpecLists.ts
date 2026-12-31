@@ -19,7 +19,6 @@ export function useSpecLists({ spec, source, set, conditions = NO_CONDITIONS }: 
       missing,
       // The pages of the PDF that Assist could not read are not in the build either.
       count: missing.sections.length + source.read.unread.length,
-      blocking: missing.sections.filter(({ blocks }) => blocks).length,
       missingFaults: [...faultsOf(spec).missing.values()].reduce((sum, count) => sum + count, 0),
       pages: set === undefined ? [] : pageList({ spec, set, missing: missing.sections, conditions }),
       totals: set === undefined ? undefined : totalsOf(set, conditions),
