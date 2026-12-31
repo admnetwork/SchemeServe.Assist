@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef } from "react";
-import { pageReadLine } from "../ingest/UnreadPagesNote";
+import { pageReadLine } from "../../jobs/submission/vision-words";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
-import { hasOtherText, type SpecPagesState } from "./spec-pages";
+import { hasOtherText, type SpecPagesState } from "../../jobs/build/spec-pages";
 
 // The step between a PDF specification and its page plan, when code could not read each page (slice 11 Task 35, Part D). Assist never goes on
 // without a page before the person says so.

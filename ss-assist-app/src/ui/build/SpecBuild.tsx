@@ -1,19 +1,18 @@
-import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from "react";
 import { MAX_FAILED_CALLS, MAX_ROUNDS, isToDecide, openFaults } from "../../domain/build/spec-correct-loop";
-import { failReasons } from "../../domain/build/acturis-result";
-import { HAND_OVER_TEXT, handOver, notInBase } from "../../domain/build/hand-over";
+import { HAND_OVER_TEXT } from "../../domain/build/hand-over";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
 import type { BuiltItem, SectionFailure, SectionState, SkippedPart } from "../../domain/build/spec-build";
 import type { LeftOutCondition } from "../../domain/build/spec-compare";
 import { testedAnswers, type ConditionRecord } from "../../domain/build/spec-conditions";
 import { testWords } from "../../domain/build/spec-fault-words";
-import { isOpenSection, itemsOf, specReview, type SpecReview } from "../../domain/build/spec-result";
+import { isOpenSection, itemsOf, type SpecReview } from "../../domain/build/spec-result";
 import { skippedParts, type SkippedParts } from "../../domain/build/spec-rerun";
 import { nowInBuild, type NowInBuild } from "../../domain/build/spec-old-note";
-import { specRuleNotes, type RuleNote } from "../../domain/build/spec-rule-notes";
+import type { RuleNote } from "../../domain/build/spec-rule-notes";
 import { countOnPage as countOfWarnings } from "../../domain/build/rules/warning-questions";
 import type { SpecSection } from "../../domain/build/spec-sections";
-import { acceptedOf, isLastRun, progressOf } from "../../domain/build/spec-suggest";
+import { isLastRun, progressOf } from "../../domain/build/spec-suggest";
 import type { TableSetting } from "../../domain/build/spec-table";
 import { ALL_CHECKS } from "../../domain/checks/run-checks";
 import type { Question, QuestionSet, TableColumn } from "../../domain/question-set/types";
@@ -26,12 +25,16 @@ import { BuiltSetView } from "./BuiltSetView";
 import { SpecPicturesProvider } from "./SpecPictures";
 import { SpecWords, SpecWordsProvider } from "./SpecWords";
 import { Disclosure, ReasonForm } from "./choice-parts";
-import { HandOverStep, type HandOverActions } from "./HandOverStep";
-import { callFailureText } from "./spec-calls";
+import type { HandOverActions } from "../../jobs/build/useHandOver";
+import { HandOverStep } from "./HandOverStep";
+import { callFailureText } from "../../jobs/build/spec-calls";
 import { CORRECTION_TEXT, LineItem, SpecCorrection, TextList, typeWords, type Line } from "./SpecCorrection";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
-import { LONG_CALL_MS, type OpenCalls } from "./open-calls";
-import { blocksAgain, completeOf, SectionNotes } from "./SpecSectionNotes";
+import type { OpenCalls } from "../../jobs/build/open-calls";
+import { useLongCall } from "../../jobs/build/useLongCall";
+import { blocksAgain, completeOf, countOnPage, countsOf, openSuggestions, sectionMarks, sectionsOf, type Counts } from "../../jobs/build/spec-progress";
+import { useSpecHandOver } from "../../jobs/build/useSpecHandOver";
+import { SectionNotes } from "./SpecSectionNotes";
 import { SpecAskedTwice } from "./SpecAskedTwice";
 import { failedParts, sectionCount, SpecSuggestions, SUGGEST_TEXT } from "./SpecSuggestions";
 import { openWork } from "../../domain/build/documents/review";
@@ -43,7 +46,7 @@ import { RulesLastLook } from "./LastLook";
 import { RULES_TEXT } from "./rules-review-text";
 import { SpecRatings } from "./SpecRatings";
 import { NotUsed, PlanStep, SectionText, SPEC_PLAN_TEXT, SpecReadView } from "./SpecPlan";
-import { isBuilding, type SpecBuildState, type SpecSource, type Reading, type SpecWork } from "./useSpecBuild";
+import { isBuilding, type SpecBuildState, type SpecSource, type Reading, type SpecWork } from "../../jobs/build/useSpecBuild";
 
 // The build of a specification (slice 11 Task 22): the sections, the plan and its Confirm, the state of each section, the
 // review, and the hand-over of Task 15. The words of the model have the label "Assist says". A build that the domain code
@@ -154,28 +157,6 @@ function conditionText(record: ConditionRecord): string {
 
 const recordText = (record: ConditionRecord) => `${conditionText(record)}${record.state === "built" ? "" : ` Not built: ${record.reason}`}`;
 
-// notBuilt counts the sections of the plan that gave no question or that the person left out. noPage counts the sections that the
-// plan put on no page.
-// lost has the parts of a reply that are not in the build, and the count of their sections.
-type Counts = { lost: { count: number; sections: number }; built: number; notBuilt: number; failed: number; notRun: number; noPage: number };
-
-function sectionsOf({ build }: SpecBuildState): SectionState[] {
-  return build === undefined ? [] : build.pages.flatMap((page) => page.sections);
-}
-
-function lostOf(build: SpecBuildState["build"]): Counts["lost"] {
-  const parts = build === undefined ? [] : skippedParts(build);
-  return { count: parts.reduce((sum, { count }) => sum + count, 0), sections: parts.length };
-}
-
-function countsOf(spec: SpecBuildState): Counts {
-  const { build, plan, leftOut } = spec;
-  if (build === undefined || plan === undefined) return { lost: lostOf(build), built: 0, notBuilt: 0, failed: 0, notRun: 0, noPage: 0 };
-  const count = (state: SectionState["state"]) => sectionsOf(spec).filter((section) => section.state === state && (!isOpenSection(section) || leftOut[section.sectionId] === undefined)).length;
-  const [built, failed, notRun] = [count("built"), count("failed"), count("not-run")];
-  return { lost: lostOf(build), built, failed, notRun, notBuilt: sectionsOf(spec).length - built - failed - notRun, noPage: plan.notUsed.length };
-}
-
 // The loop strip of the panel for a specification.
 export function specStages(spec: SpecBuildState): Stage[] {
   const { plan, build, work } = spec;
@@ -223,8 +204,6 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   const { plan, planProblems, build, work, result, base, sections, division } = spec;
   // The next plan first needs the call that finds the sections.
   const needsSections = source.read.startOnly && (division?.by !== "model" || division.failedParts > 0);
-  // The person can use the build while the last calls only suggest questions.
-  const building = isBuilding(work);
   const status = useRef<HTMLDivElement>(null);
   const top = useRef<HTMLDivElement>(null);
   // An item that the page scrolls to stops below the sticky status, and the height of the status changes with its text.
@@ -272,16 +251,7 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   const { content, changes, hasReferralChoice } = ratings.job;
   // With no rules, the bundle has the rating, but not the choices about its referrals.
   const handedActions = useEditsActivity({ content, count: changes, isWhole: !ratings.withoutRatings && (!ruled.withoutRules || !hasReferralChoice), unused: Math.max(0, unsentRatings - changes) }, documentActions, onRatings);
-  const state = useMemo(
-    () => (result === undefined || handedOver === undefined ? undefined : handOver({ result: { ...result, build: handedOver }, stopped: false, running: building, reading, schemeName: name, reference, fileKind: "specification", lost: lostOf(build) })),
-    [result, handedOver, build, building, reading, name, reference],
-  );
-  const baseFails = useMemo(() => (reference === undefined ? [] : failReasons(base).reasons), [reference, base]);
-  const missing = useMemo(() => (reference === undefined ? [] : notInBase(reference)), [reference]);
-  // The set with the accepted suggestions.
-  const set = result?.build.set;
-  const review = useMemo(() => (build === undefined ? undefined : specReview(set === undefined ? build : { ...build, set }, base)), [build, set, base]);
-  const notes = useMemo(() => (build === undefined ? [] : specRuleNotes(build)), [build]);
+  const { state, baseFails, missing, review, notes } = useSpecHandOver({ spec, handedOver, reading, name, reference });
   return (
     <div ref={top} className="build-steps">
       <Status progress={progress} spec={spec} sections={sections} reasons={state?.reasons.length} focus={status} off={off} onStop={then(spec.stop)} onGoOn={then(spec.goOn)} onProblem={() => goTo(problemOf(state?.reasons ?? [], partReasons))} openDocuments={openWork(documents.review).decisions.length} onDocuments={() => goTo("[data-documents]")} onDecide={() => goTo("[data-to-decide]")} onSuggestions={() => goTo("[data-suggestions]")} onCallAgain={() => status.current?.focus()} />
@@ -364,10 +334,6 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   );
 }
 
-function countOnPage(spec: SpecBuildState, pageId: string | null): number {
-  return sectionsOf(spec).flatMap(itemsOf).filter((item) => (item.kind === "question" || item.kind === "table") && item.pageId === pageId && !spec.askedTwice.names.has(item.formName)).length;
-}
-
 type StatusProps = { progress?: ModelProgress; spec: SpecBuildState; sections: readonly SpecSection[]; reasons: number | undefined; focus: Ref<HTMLDivElement>; off: boolean; onStop: () => void; onGoOn: () => void; onProblem: () => void; onDecide: () => void; onSuggestions: () => void; onCallAgain: () => void; openDocuments: number; onDocuments: () => void };
 
 type PartReasons = Record<"rules" | "ratings", readonly string[]>;
@@ -447,21 +413,15 @@ function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn,
 
 // The longest call in progress, when it runs for more than LONG_CALL_MS. It is outside the live region, so its minutes do not interrupt a screen reader.
 function LongestCall({ calls, onAgain }: { calls: OpenCalls; onAgain: () => void }) {
-  const open = useSyncExternalStore(calls.subscribe, calls.get);
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
-  const longest = open.reduce<(typeof open)[number] | undefined>((first, call) => (first === undefined || call.startedAt < first.startedAt ? call : first), undefined);
-  if (longest === undefined || now - longest.startedAt <= LONG_CALL_MS) return null;
+  const long = useLongCall(calls);
+  if (long === undefined) return null;
   const again = () => {
-    longest.again();
+    long.again();
     onAgain();
   };
   return (
     <div className="export-row">
-      <span>{SPEC_BUILD_TEXT.longCall(Math.floor((now - longest.startedAt) / 60_000), longest.title)}</span>
+      <span>{SPEC_BUILD_TEXT.longCall(long.minutes, long.title)}</span>
       <button type="button" className="small-button" onClick={again}>
         {SPEC_BUILD_TEXT.callAgain}
       </button>
@@ -490,8 +450,6 @@ function workText(spec: SpecBuildState, work: SpecWork, sections: readonly SpecS
 }
 
 const readingText = (reading: Reading | undefined, atWork?: string) => (reading === undefined ? "" : ` ${SPEC_BUILD_TEXT.reading(reading.done, reading.of, atWork)}`);
-
-const openSuggestions = ({ suggest }: SpecBuildState) => (suggest?.suggestions.length ?? 0) - acceptedOf(suggest).length;
 
 // The result, then what blocks the import, then what the person can do. A list with no options blocks the import, so it is not
 // also one of the faults to check.
@@ -527,16 +485,11 @@ function leadText({ work, stopped, canGoOn, buildsAgain }: SpecBuildState, count
 
 function SectionList({ spec, conditions, sections, off, onRunAgain, onRules }: { spec: SpecBuildState; conditions: readonly ConditionRecord[]; sections: readonly SpecSection[]; off: boolean; onRunAgain: (sectionId: string) => void; onRules: () => void }) {
   const id = useId();
-  const { build, plan, leftOut, leaveOut, work, result } = spec;
+  const { build, plan, leftOut, leaveOut, result } = spec;
   if (build === undefined || plan === undefined) return null;
   const byId = new Map(sections.map((section) => [section.id, section]));
-  // Also a section that can still build something in this run.
-  const builtIds = new Set((spec.build?.pages ?? []).flatMap((page) => page.sections).flatMap(({ sectionId, state }) => (state === "built" || (state === "not-run" && spec.leftOut[sectionId] === undefined) ? [sectionId] : [])));
-  const given = new Set(spec.corrections?.given.map(({ name }) => name));
-  const running = work?.step === "section" ? [work.sectionId] : work?.step === "sections" ? [...work.running, ...spec.buildsAgain.map(({ sectionId }) => sectionId)] : [];
-  // The questions that Assist changed after the sections. "Changed by Assist" lists each of them (SpecCorrection.tsx).
+  const { builtIds, given, running, changed } = sectionMarks(spec);
   const leftOutLines = spec.leftOutConditions;
-  const changed = new Set([...(spec.corrections?.texts ?? []), ...(spec.corrections?.moves ?? []), ...(spec.corrections?.required ?? []), ...(spec.corrections?.changes ?? [])].map(({ sectionId }) => sectionId));
   return (
     <section className="export-card" aria-labelledby={id}>
       <h2 id={id} className="export-card__title">

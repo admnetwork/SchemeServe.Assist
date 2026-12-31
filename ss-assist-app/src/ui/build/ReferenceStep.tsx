@@ -1,5 +1,6 @@
 import { useId, useRef } from "react";
-import type { LoadedReference, ReferenceRead } from "../../domain/build/reference-bundle";
+import type { LoadedReference } from "../../domain/build/reference-bundle";
+import type { ReferenceState } from "../../jobs/build/useBuild";
 import { REFUSAL_TEXT } from "../../jobs/import/problem-words";
 import { ProblemRows } from "../bundle/ImportPanel";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -25,8 +26,6 @@ export const REFERENCE_TEXT = {
 } as const;
 
 // onRemove gets what to do after the removal, because the panel can ask first.
-// loaded stays while Assist reads another bundle, and when Assist refuses that bundle.
-export type ReferenceState = { loaded?: LoadedReference; reading: boolean; failed?: Extract<ReferenceRead, { ok: false }> };
 
 export function ReferenceStep({ state: { loaded, reading, failed }, lead = REFERENCE_TEXT.lead, onFiles, onRemove }: { state: ReferenceState; lead?: string; onFiles: (files: File[]) => void; onRemove: (done: () => void) => void }) {
   const titleId = useId();

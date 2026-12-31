@@ -8,7 +8,8 @@ import { readEndorsementFile } from "../../domain/build/endorsements/file";
 import type { EnvironmentName } from "../../domain/environments";
 import type { Source } from "../../domain/proposal";
 import { failureReason } from "../text";
-import { ENDORSEMENT_LOAD_TEXT, type EndorsementLoadState } from "./EndorsementLoad";
+import type { EndorsementLoadState } from "./endorsement-load";
+import { ENDORSEMENT_LOAD_TEXT } from "./endorsement-load-words";
 
 // The reads of an endorsement load, slice 11 Task 3. The person gives a file. Assist reads the file, then the
 // endorsement library and the insurers of the open scheme, with GET only, through the read queue of the session that

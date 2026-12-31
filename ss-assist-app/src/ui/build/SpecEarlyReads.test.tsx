@@ -10,7 +10,7 @@ import { CALLS_IN_FLIGHT } from "../../domain/build/spec-schedule";
 import { BuildPanel } from "./BuildPanel";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
 import { SPEC_PLAN_TEXT } from "./SpecPlan";
-import { SPEC_READ_TEXT } from "./spec-read";
+import { SPEC_READ_TEXT } from "../../jobs/build/spec-read";
 
 // The first calls of a specification with no heading (slice 11 Task 35): the parts of the text at the same time, then the calls that list the
 // questions of each section, and then the plan call with these questions. Synthetic values only.

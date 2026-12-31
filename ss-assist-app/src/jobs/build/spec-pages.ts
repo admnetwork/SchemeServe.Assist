@@ -4,8 +4,8 @@ import type { VisionPage } from "../../domain/ingest/page-vision";
 import { unreadBlock, type UnreadPage } from "../../domain/ingest/pdf-layout";
 import { characterCount, type Submission } from "../../domain/ingest/submission";
 import { PAGE_LINES } from "../../domain/build/spec-quote";
-import { openPageImages } from "../ingest/page-render";
-import { readUnreadPages, type PageRead, type VisionResult } from "../ingest/page-vision-run";
+import { openPageImages } from "../submission/page-render";
+import { readUnreadPages, type PageRead, type VisionResult } from "../submission/page-vision-run";
 import type { SpecReadResult } from "./spec-read";
 
 // The pages of a PDF specification that code could not read, such as a scanned page (slice 11 Task 35, Part D). The reader of slice 5 reads
