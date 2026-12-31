@@ -475,6 +475,7 @@ it("asks which question gives the fact before it adds one that can repeat a ques
   const added = () => screen.queryByRole("list", { name: SPEC_BUILD_TEXT.accepted });
   fireEvent.click(accept(again.question));
   expect(screen.getByRole("alertdialog").textContent).toContain('The build asks "Text of TradingName". Does its answer give this fact?');
+  expect(screen.getByRole("alertdialog").textContent).toContain(again.question);
   fireEvent.click(button("Use the question of the build"));
   expect(added()).toBeNull();
   fireEvent.click(accept(again.question));

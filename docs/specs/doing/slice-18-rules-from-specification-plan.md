@@ -487,7 +487,7 @@ The join in the app:
   - When the specification says that the question is optional, it stays optional. The person has the same switch as for a suggested question.
   - In a list that can have no item, the sum becomes required when the question of the cover is in the same row. If not, it stays optional.
   - Limit: an empty sum in a list of items refers no case, so an optional one still gives a premium of 0. The hand-over names it. The referral needs a change in `ratings/empty-number.ts`.
-  - Limit: a typed 0 is an answer. SchemeServe accepts it, the premium of the cover is 0, and no rule refers the case.
+  - Open: a typed 0 is an answer. SchemeServe accepts it, the premium of the cover is 0, and no rule refers the case. This did not change.
   - The same applies when a price uses the suggested question (`ratings/priced-questions.ts`). The question chooses a rate, a loading, or a cover, or it gives a number that the rating multiplies. With no answer, that part of the price is missing.
   - When an empty answer already refers the case, the question stays optional. When the person takes that referral out, the question becomes required.
   - A referral of the rating counts too, such as a cell that refers, or a cover with no price.

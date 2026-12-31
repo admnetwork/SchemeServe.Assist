@@ -2,7 +2,7 @@ import { useId, useState } from "react";
 import { actsOn, type DecisionGroup, type GroupAnswer, type GroupChoice, type GroupMember } from "../../domain/build/rules/decision-groups";
 import { wordsText } from "../../domain/rules/words";
 import { AssistSays } from "../SchemeEditParts";
-import { coveredText, allRowsText, isJoined, narrowerTexts, noDateTexts, placeOf, quotedOf, titleOf, untestedOf, type Row } from "./rules-review-list";
+import { namedFor, coveredText, allRowsText, isJoined, narrowerTexts, noDateTexts, placeOf, quotedOf, titleOf, untestedOf, type Row } from "./rules-review-list";
 import { answerOf, changedBy, isLostDecline, openedAgain, showsRules, type GroupsSeen } from "./rules-review-groups";
 import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
@@ -174,6 +174,7 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
               key={own[0]?.id}
               members={own}
               rows={rows}
+              named={kind === "missing-fact" ? namedFor(own.flatMap(({ isOpen: isMemberOpen, itemIds }) => (isMemberOpen ? itemIds.flatMap((itemId) => rows.get(itemId) ?? []) : [])), list.context.named) : []}
               isNew={own.some((member) => again?.added.has(member.id))}
               elsewhere={isOneByOne ? GROUP_TEXT.elsewhere[own.some(({ itemIds }) => itemIds.some((itemId) => listed.has(itemId))) ? "list" : "group"] : null}
             />
@@ -200,7 +201,7 @@ function byText(members: readonly GroupMember[], rows: ReadonlyMap<string, Row>)
 }
 
 // One short line for each text: the words of its rules, the quoted words of each text with the place, and what no question tests.
-function Line({ members, rows, isNew, elsewhere }: { members: readonly GroupMember[]; rows: ReadonlyMap<string, Row>; isNew: boolean; elsewhere: string | null }) {
+function Line({ members, rows, named, isNew, elsewhere }: { members: readonly GroupMember[]; rows: ReadonlyMap<string, Row>; named: readonly string[]; isNew: boolean; elsewhere: string | null }) {
   const about = new Map(members.flatMap(({ itemIds }) => itemIds.flatMap((itemId) => [...untestedOf(rows.get(itemId)!)])));
   const texts = [...new Set(members.flatMap(({ untested }) => untested.map(({ text }) => text)))];
   return (
@@ -266,6 +267,11 @@ function Line({ members, rows, isNew, elsewhere }: { members: readonly GroupMemb
           </div>
         );
       })}
+      {named.map((text) => (
+        <p key={text} className="compare__note">
+          {RULES_TEXT.stillUntested(text)}
+        </p>
+      ))}
       {texts.map((text) => (
         <div key={text}>
           {about.has(text) && about.get(text) !== RULES_TEXT.notTested && <p className="compare__note">{about.get(text)}</p>}

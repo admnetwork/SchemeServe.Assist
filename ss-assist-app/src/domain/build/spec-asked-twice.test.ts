@@ -195,6 +195,41 @@ describe("two questions with nearly the same words", () => {
     expect([...made.names]).toEqual([[names[1], names[0]]]);
   });
 
+  // Each list has the questions of one section: the name of the call, and the text.
+  const three = (...asked: (readonly [string, string])[][]) => {
+    const titles = ["Kennel", "Yard", "Barn"];
+    const sections = sectionsOf("Dogs.\n", "Cats.\n", "Hens.\n");
+    let draft = startDraft(startBuild(newSchemeSet(), asked.map((_, index) => ({ title: titles[index]!, sectionIds: [`section-${index + 1}`] }))), new Map());
+    asked.forEach((own, index) => {
+      const page = `Page${titles[index]}`;
+      const parsed = parseSectionReply({ operations: [addPage(page, titles[index]!), ...own.map(([name, text]) => addQuestion(page, name, { text, controlType: "YesNo", required: name === "FarmYN" }))], conditions: [], notBuilt: null });
+      if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
+      draft = withOutcome(draft, `section-${index + 1}`, { reply: parsed.reply });
+    });
+    const input = { build: draftBuild(draft), checklist: specChecklist(sections), sections };
+    const { groups } = askedTwice({ ...input, choices: new Map() });
+    const textsOf = groups.map(({ questions }) => questions[0]!.copies.map(({ sectionId, text }) => `${sectionId} ${texts.indexOf(text as never) + 1}`).join(", ")).sort();
+    // keep: the section to keep, for each line.
+    const choose = (keep: (line: string) => string) => {
+      const lines = groups.map((group) => [group.id, { keep: keep(group.questions[0]!.copies.map(({ sectionId }) => sectionId).join()) }] as const);
+      const made = askedTwice({ ...input, choices: new Map(lines) });
+      return { ...made, left: made.set.questionPages.flatMap(({ questions }) => questions).filter(({ formName }) => ["FarmYN", "FarmYN2", "Farm2YN", "OtherYN", "OutsideYN"].includes(formName ?? "")).map(({ formName, required }) => `${formName} ${required}`) };
+    };
+    return { textsOf, choose };
+  };
+
+  it("keeps the line of two questions with one text beside a near pair", () => {
+    expect(three([["FarmYN", texts[0]]], [["OtherYN", texts[0]], ["FarmYN", texts[1]]]).textsOf).toEqual(["section-1 1, section-2 1", "section-1 1, section-2 2"]);
+    expect(three([["FarmYN", texts[0]]], [["FarmYN", texts[1]]], [["OutsideYN", texts[1]]]).textsOf).toEqual(["section-1 1, section-2 2", "section-2 2, section-3 2"]);
+  });
+
+  it("follows the two choices to the one question that stays, which is then required", () => {
+    const { choose } = three([["FarmYN", texts[0]]], [["FarmYN", texts[1]]], [["OutsideYN", texts[1]]]);
+    const made = choose((line) => (line.includes("section-3") ? "section-3" : "section-2"));
+    expect(made.left).toEqual(["OutsideYN true"]);
+    expect(new Set(made.names.values())).toEqual(new Set(["OutsideYN"]));
+  });
+
   it("has no line for another name, another type, or other words", () => {
     for (const other of [built(texts[1], "OutsideFoodYN"), built(texts[1], "FarmFoodYN", "Text"), built("Does a farm dog live in the yard?")]) expect(other.groups).toEqual([]);
   });

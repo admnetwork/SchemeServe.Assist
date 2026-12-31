@@ -39,7 +39,8 @@ export type SuggestedQuestions = {
 type Options = Parameters<typeof useRuleMatch>[0] & { pictures: readonly PicturePage[]; suggested: SuggestedQuestions };
 
 // The units that wait for their call with an accepted question.
-type Ask = { suggestionId: string; unitIds: readonly string[] };
+// questions: the names in the set of the questions that the person said give the fact.
+type Ask = ({ suggestionId: string } | { questions: readonly string[] }) & { unitIds: readonly string[] };
 // drafts has the wordings that the person typed and did not use, by draftKey. They stay when the form goes from the page.
 // questionDrafts has the questions that the person typed and did not add, by the id of the group or of the item with the form.
 type State = { drafts: ReadonlyMap<string, TypedWording>; questionDrafts: ReadonlyMap<string, QuestionDraft>; sections: Options["sections"]; choices: ReviewChoices; asks: readonly Ask[]; first: ReadonlySet<string>; rankedFor: unknown };
@@ -92,7 +93,9 @@ export type RulesReview = Omit<Review, "items"> & {
   join: (id: string) => void;
   // Accepts the suggested question when it is not in the build yet, and then calls the units of the items again.
   addQuestion: (itemIds: string | readonly string[], suggestionId: string) => void;
-  // The same with a question that the person wrote. It gives the id of the question, or why the build cannot have it.
+  // Calls the units of the items again with a question of the build that the person says gives the fact. question is its name in the set.
+  askWithBuilt: (itemIds: readonly string[], question: string) => void;
+  // The same as addQuestion with a question that the person wrote. It gives the id of the question, or why the build cannot have it.
   writeQuestion: (itemIds: readonly string[], question: WrittenQuestion) => { id: string } | NotWritten;
   // The groups, and the number of choices to make (rules/decision-groups.ts).
   decisions: Decisions;
@@ -168,6 +171,11 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
     if (!isAccepted) suggested.accept(suggestionId);
   }, []);
 
+  const askWithBuilt = useCallback((itemIds: readonly string[], question: string) => {
+    const unitIds = [...new Set(latest.current.review.items.filter(({ id, can }) => can.question && itemIds.includes(id)).flatMap((item) => item.unitIds))];
+    if (unitIds.length > 0) setState((old) => ({ ...old, asks: [...old.asks, { questions: [question], unitIds }] }));
+  }, []);
+
   const writeQuestion = useCallback((itemIds: readonly string[], question: WrittenQuestion): { id: string } | NotWritten => {
     const { review, suggested } = latest.current;
     const items = review.items.filter(({ id, can }) => can.question && itemIds.includes(id));
@@ -191,7 +199,7 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
   const { added } = suggested;
   useEffect(() => {
     if (asks.length === 0 || work !== undefined) return;
-    askAgain(asks.flatMap(({ suggestionId, unitIds }) => added.filter(({ id }) => id === suggestionId).map(({ name }) => ({ unitIds, questions: [name] }))));
+    askAgain(asks.flatMap((one) => ("questions" in one ? [one] : added.filter(({ id }) => id === one.suggestionId).map(({ name }) => ({ unitIds: one.unitIds, questions: [name] })))));
     setState((old) => ({ ...old, asks: old.asks.filter((one) => !asks.includes(one)) }));
   }, [asks, work, added, askAgain]);
 
@@ -262,5 +270,5 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
     }),
     [act, setDraft],
   );
-  return { ...review, match, items, drafts: drafts.size, questionDrafts, typedQuestions: [...questionDrafts.values()].filter(hasWords).length, setQuestionDraft, factsFailed, askFactsAgain, noLevel, withWarnings: built, ...actions, addQuestion, writeQuestion, decisions, chooseGroup, titles };
+  return { ...review, match, items, drafts: drafts.size, questionDrafts, typedQuestions: [...questionDrafts.values()].filter(hasWords).length, setQuestionDraft, factsFailed, askFactsAgain, noLevel, withWarnings: built, ...actions, addQuestion, askWithBuilt, writeQuestion, decisions, chooseGroup, titles };
 }
