@@ -253,7 +253,7 @@ How it works:
 - The text of an endorsement with no full wording starts with "Wording needed. ". The proposal names each one. This changes the choice of Task 10, where the mark was beside the record only. A document prints the mark until a person writes the wording.
 - The proposal of each import has a list of its rules in words, also for the export of a scheme. The person opens it. A rule with no words shows its values.
 - The read-back is the one of slice 7: the import compares each rule with the rule that SchemeServe gives back.
-- **The triggers of endorsements are not in the bundle.** Without a rule that removes the endorsement, a changed answer does not take it off. The hand over names these endorsements. Task 11 adds the rules.
+- The triggers of endorsements are in the bundle, after the rules that remove the endorsements (Task 11).
 
 The known Core requests, and what they mean for this import:
 
@@ -318,38 +318,21 @@ Notes for Task 11:
 
 Each trigger of section 8.1 becomes a rule that adds the endorsement. One earlier rule removes them.
 
-- [ ] The check `include-without-remove` of slice 3 finds no problem.
-- [ ] The rule that removes does not name an endorsement that only a person adds.
+- [x] The check `include-without-remove` of slice 3 finds no problem.
+- [x] The rule that removes does not name an endorsement that only a person adds.
 - [ ] Each trigger that says "accepted" or "restricted" asks the person.
-- [ ] The import writes the endorsements before the rules.
+- [x] The import writes the endorsements before the rules.
 
-Stopped on 2026-12-31. The evidence does not show that a rule can remove an endorsement and keep one that a person added.
+Decided by Nic on 2026-12-31: build the design of the spec. A colleague showed him that a rule can remove an endorsement and another rule can add it again. So we do not read the stored procedure, we make no manual twins, and we do not wait for Core (R4).
 
-- The order is probably good. The grounding documents give it, but the stored procedure decides it, and we did not read it. Rules for any insurer and record type `All` run first, then by priority. So one rule with priority 1 runs before the others ([Rule Engine](/docs/rule-engine.md#actions)).
-- `Remove Endorsement` gives the stored procedure the case record, the identifier, and the key of a row. It does not say who added the endorsement. A rule and a person can add the same identifier, and the two then look the same to the rule.
-- An endorsement with another identifier is safe, because the rule names each identifier.
+How it works:
 
-First, Nic can run this query. It is read-only, and it reads no case data:
-
-```sql
-SELECT o.name, m.definition
-FROM sys.sql_modules m JOIN sys.objects o ON o.object_id = m.object_id
-WHERE o.name LIKE 'EndorsementsForCaseRecords_Delete%ByCriteria%'
-   OR o.name LIKE 'EndorsementsForCaseRecords%Insert_v%'
-   OR o.name LIKE 'Rules_GetForRunningOnCase%'
-```
-
-It must show three things:
-
-1. Does the removal keep an endorsement that a person added?
-2. Does a removal with no row also take off the endorsements of single rows?
-3. In which order do the rules run?
-
-The options, if the removal does not keep it:
-
-- **A. One rule removes each endorsement that a built rule adds.** An underwriter who adds one of these by hand loses it at the next quote. This is the design of the spec.
-- **B. A manual twin.** The library gets a second record of each automatic endorsement, such as `0004M`. The rule removes only `0004`, and an underwriter adds `0004M`. Some bespoke schemes do this. The library is then larger, and an underwriter must use the twin.
-- **C. The triggers stay out** until Core has a flag for a manual endorsement (R4). A person adds the rules in SchemeServe.
+- `bundleRules` in `rules/record.ts` puts the rules that remove before all other rules. They are for any insurer and record type `All`.
+- The first rule has priority 1 and `Always Run`. It removes each endorsement that a trigger adds.
+- An endorsement of one property needs a second rule. SchemeServe removes an endorsement from the case or from the matched rows, and one rule does only one of them ([Rule Engine](/docs/rule-engine.md#actions)). So each multi-page question that a trigger reads gets its own rule.
+- The condition of that rule is true for each row: the key column is at least the empty text. An exported scheme uses the same condition.
+- The rules name only an endorsement that a trigger in the bundle adds. If a person leaves out the trigger, no rule names the endorsement.
+- The hand over and the import name each endorsement that the rules remove. They say that we did not test one that an underwriter added by hand.
 
 **Dependencies:** Tasks 9 and 10. **Size:** M.
 
@@ -357,6 +340,9 @@ The options, if the removal does not keep it:
 
 - [ ] T3, T4, and T12 give the correct endorsements on the correct properties.
 - [ ] A second quote changes the answer that gave an endorsement to one property. The endorsement goes away.
+- [ ] A trigger about a property adds an endorsement to two properties. A second quote changes the answer of one property. The endorsement goes from that property and stays on the other.
+- [ ] On dev, an underwriter adds an endorsement of a trigger by hand, and the trigger is false. Quote again, and write down if the endorsement stays. This does not block the slice.
+- [ ] On dev, an underwriter adds an endorsement with no trigger by hand. Quote again. The endorsement stays.
 - [ ] Ben or James uses the endorsements in the app and says what is wrong or missing.
 
 ## Phase 4: Warnings

@@ -137,7 +137,7 @@ Code also finds these problems, and the person decides:
 
 The endorsements go to the library first, because a rule names an endorsement by its identifier.
 Assist keeps the text that the specification gives. When that text is only a summary, the item has the mark "Wording needed". The model never writes the wording of an endorsement.
-One rule with `Always Run` removes the endorsements that the built rules add. It runs before them. It does not name an endorsement that only a person adds, so it cannot take off the choice of an underwriter.
+One rule with `Always Run` removes the endorsements that the built rules add. It runs before them. For an endorsement of one property, one more rule matches each property and removes it there. The two rules do not name an endorsement that only a person adds. We did not test what happens when an underwriter adds an endorsement of a trigger by hand.
 
 ### Warnings
 
@@ -232,7 +232,7 @@ Not in this slice: ratings, documents, the statement of fact, the policy schedul
 | The engine on dev is not the same as the copy that the agent read. | Low | The rule classes did not change over three builds. The Wonderwriters use the rules in the app. |
 | Two conditions match the wrong property. | High | The test cases of Checkpoint 2 include such a rule. If it fails, code refuses that pair of conditions, or uses a calculated question. |
 | A wrong rule is hard to correct after the import. The API cannot take a rule off a scheme, and a patch can change an unrelated rule. | High | The review comes before the write. The scheme is new, so the person can build it again. |
-| A rule that always runs and removes an endorsement does not remove it from one property. A stored procedure that nobody read decides this. | High | The test cases of Checkpoint 3 change an answer and look if the endorsement goes away. If it stays, the endorsement rules of Task 11 need another way to remove. |
+| A rule that always runs and removes an endorsement does not remove it from one property. | High | One more rule matches each property and removes it there. The test cases of Checkpoint 3 change an answer and look if the endorsement goes away. |
 | With no ratings, SchemeServe refers each quote, because the premium is zero. | Medium | The tests on dev read the reasons of the referral, not only the status. |
 | The type table of rules is known for dev only. | Medium | The import asks the person to confirm the types on the other environments, as today. |
 | The model reads a note as a rule when it is not one. | Medium | The key counts invented rules. The person sees the source of each item. |
