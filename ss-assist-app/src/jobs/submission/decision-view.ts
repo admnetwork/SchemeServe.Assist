@@ -93,7 +93,8 @@ export function decisionView(
     return [{ factId, label: fact.label ?? factId, line: span === null ? null : span.line, ...(span?.file === undefined ? {} : { file: span.file }), quote: excerpt }];
   });
   const notes: string[] = [];
-  let message: string | null = context.invalid.get(fold(decision.name)) ?? null;
+  // The name of an "answers" decision is the label of its fact, not the name of a question.
+  let message: string | null = decision.kind === "answers" ? null : (context.invalid.get(fold(decision.name)) ?? null);
   const { derived } = decision;
   switch (decision.kind) {
     case "misfit":
@@ -134,6 +135,7 @@ export function decisionView(
       notes.push(decision.message);
       break;
   }
+  message = decision.refused ?? message;
   // An accepted derived value that code now works out to another value opens again (review of T9f). The draft keeps
   // the accepted value until the person decides. The note shows the label of an option, as the row does.
   if (decision.derivedStale && derived !== null) {
@@ -158,7 +160,8 @@ export function decisionView(
   if (clef !== null && !clef.preselected) notes.push(DECISION_TEXT.underThreshold(Math.round(CLEF_THRESHOLD * 100)));
   let status: DecisionView["status"];
   const proposed = derived?.value ?? clef?.option ?? convention?.value ?? null;
-  if (closed === null) status = derived !== null ? "derived-chose" : clef?.preselected ? "clef-chose" : convention !== null ? "convention-chose" : "needs-you";
+  if (decision.refused !== undefined) status = "refused";
+  else if (closed === null) status = derived !== null ? "derived-chose" : clef?.preselected ? "clef-chose" : convention !== null ? "convention-chose" : "needs-you";
   else if (closed.source === "clef" || closed.source === "derived" || closed.source === "convention") status = "accepted";
   else status = proposed !== null && closed.answers.some((answer) => fold(answer.value) !== fold(proposed)) ? "changed" : "answered";
   // A placeholder, such as "-select-", is never offered as an option.
@@ -174,7 +177,8 @@ export function decisionView(
     parts,
     noOptions: decision.control.kind === "no-options",
     message,
-    notes,
+    // Two causes can give the same note. The row shows it one time (P30 of slice 19).
+    notes: [...new Set(notes)],
     status,
     open: closed === null,
     quotes,

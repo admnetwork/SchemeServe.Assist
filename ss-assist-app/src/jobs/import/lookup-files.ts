@@ -32,12 +32,13 @@ export const LOOKUP_FILES_TEXT = {
     ...(lookups.some(({ rowsNow }) => rowsNow !== undefined && rowsNow > 0) ? ["When a lookup has some of its rows, look at it in SchemeServe before you upload its file. An earlier upload can still be in progress, or the rows can be from another file."] : []),
     lookups.length === 1 ? "In SchemeServe, find the lookup by its name and id, and upload its file." : "In SchemeServe, find each lookup by its name and id, and upload its file.",
     "Upload one file at a time.",
-    "The SchemeServe page can time out on a large file. That does not mean that the upload failed. Wait, then reload the page. Check the row count before you upload the file again.",
+    "For a large file, the SchemeServe page can time out or show an error page, such as 520. The upload can still be in progress. Do not upload the file again because of that page. Wait some minutes, then reload the lookup. Use the row count to see if the upload worked.",
     "Compare the row count in SchemeServe with the expected row count.",
   ],
   download: "Download the lookup files",
   downloadStep: "Download the lookup files. The zip has one CSV file for each lookup, and a list.",
-  notProved: "Nobody tested the upload of the files of Assist in SchemeServe yet.",
+  // Nic uploaded a file of 2,548,474 rows on dev on 2026-12-31, and the row count was right. Nobody compared the values.
+  valuesNote: "The right row count does not prove the values. Look at some rows too.",
   making: "Assist is making the lookup files.",
   failed: "Assist could not make the lookup files. Try again. If it fails again, load the bundle again.",
   notLoaded: (schemeName: string, bundleId: string) => `The bundle of ${schemeName} (${bundleId}) is no longer loaded. To download the lookup files, load that bundle again, map it, and build the proposal.`,
@@ -62,7 +63,7 @@ export const lookupLine = (lookup: ManualLookup, environment: string, mostUses?:
 // The list in the zip.
 function listText(items: readonly FileItem[], environment: string): string {
   const own = items.map(({ lookup }) => lookup);
-  const lines = [LOOKUP_FILES_TEXT.title(own), "", LOOKUP_FILES_TEXT.why(items.length), "", ...LOOKUP_FILES_TEXT.steps(own, environment).map((step, at) => `${at + 1}. ${step}`), "", LOOKUP_FILES_TEXT.notProved];
+  const lines = [LOOKUP_FILES_TEXT.title(own), "", LOOKUP_FILES_TEXT.why(items.length), "", ...LOOKUP_FILES_TEXT.steps(own, environment).map((step, at) => `${at + 1}. ${step}`), "", LOOKUP_FILES_TEXT.valuesNote];
   for (const { lookup, fileName, count } of items) {
     lines.push("", fileName, `  Lookup: ${lookup.name}`, `  Id on ${environment}: ${lookup.targetId}`, `  ${LOOKUP_FILES_TEXT.counts(lookup, environment)}`, `  ${usedByText(lookup.uses)}`);
     if (count.quoted > 0) lines.push(`  Check: ${LOOKUP_FILES_TEXT.quoted(count.quoted)}`);
@@ -101,7 +102,7 @@ export function manualLookupLines(lookups: readonly ManualLookup[], environment:
     "",
     ...uploadSteps(lookups, environment).map((step, at) => `${at + 1}. ${step}`),
     "",
-    LOOKUP_FILES_TEXT.notProved,
+    LOOKUP_FILES_TEXT.valuesNote,
     "",
     ...lookups.map((lookup) => `- ${lookup.name.replace(/\r?\n/g, " ")} (id ${lookup.targetId} on ${environment}${lookup.rows === undefined ? "" : `; ${lookupSizeText({ rows: lookup.rows, bytes: lookup.bytes })}`}). ${lookupLine(lookup, environment)}`),
   ];

@@ -5,8 +5,8 @@ import { quoteAnswers, type QuoteDraft } from "../quote/quote-answers";
 import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { checkMapping } from "./check-mapping";
 import type { Mapping } from "./facts";
-import { resolveDecisions } from "./resolve";
-import { buildReview, closedIn, factLocation, findQuote, findQuoteParts, issueKeyOf, keepDecisions, lineText, openFactIds, optionLabels, withoutMarked } from "./review";
+import { resolveDecisions, type Decision } from "./resolve";
+import { buildReview, closedIn, closedValue, factLocation, findQuote, findQuoteParts, issueKeyOf, keepDecisions, lineText, openFactIds, optionLabels, withoutMarked } from "./review";
 
 // Slice 5 Task 10: the model of the facts review. Synthetic data only.
 
@@ -198,6 +198,57 @@ describe("keepDecisions", () => {
     const next = keepDecisions(first.registry, without, new Map());
     expect(next.decisions.map((item) => item.number)).toEqual([1, 3, 4, 5]);
   });
+
+  // P24 of slice 19.
+  it("keeps a decision open and in place while its answer is not a number or a date", () => {
+    const first = keepDecisions(new Map(), review().decisions, new Map());
+    const without = review({ Target_Premium: "x" }).decisions.filter((item) => item.name !== "Target_Premium");
+    const closedFor = (value: string) => keepDecisions(first.registry, without, new Map([["Target_Premium", { value, source: "person" as const }]])).decisions.find((item) => item.number === 3)?.closed;
+    expect(["about 500", "£500", "12/2"].map(closedFor)).toEqual([null, null, null]);
+    expect(["500", "1,250,000.50", "-3"].map((value) => closedFor(value)?.answers[0]?.value)).toEqual(["500", "1,250,000.50", "-3"]);
+  });
+
+  it("does not keep a decision open for a bad answer that is not sent, and opens it again with its question", () => {
+    const first = keepDecisions(new Map(), review().decisions, new Map());
+    const draft: QuoteDraft = new Map([["YearBuilt", { value: "about 1984", source: "person" }]]);
+    const open = (isSent: boolean) => keepDecisions(first.registry, [], draft, [], () => isSent).decisions.map(({ name, closed }) => [name, closed]);
+    expect([open(false), open(true)]).toEqual([[], [["YearBuilt", null]]]);
+  });
+
+  // P22 and P23 of slice 19: SchemeServe refuses an answer.
+  describe("with a refused answer", () => {
+    const first = keepDecisions(new Map(), review().decisions, new Map());
+    const draft: QuoteDraft = new Map([["YearBuilt", { value: "3000", source: "person" }]]);
+    const refused = [{ name: "yearbuilt", message: "Enter a year before today" }];
+    const closedNow = review({ YearBuilt: "3000" }, draft).decisions;
+
+    it("opens the first decision again with its number and the message", () => {
+      const next = keepDecisions(first.registry, closedNow, draft, refused);
+      const year = next.decisions.find((item) => item.key === "required:YEARBUILT")!;
+      expect([year.number, year.closed, year.refused]).toEqual([5, null, "Enter a year before today"]);
+    });
+
+    it("does not take the label of a fact for the name of a question", () => {
+      const year = first.registry.get("required:YEARBUILT")!.decision;
+      const byFact = { ...year, key: "answers:f1", number: 0, kind: "answers", parts: [], picks: [], closed: { source: "person", answers: [{ name: "Other", value: "5" }] } } as unknown as Decision;
+      const own = { ...year, key: "invalid:YEARBUILT", number: 0, kind: "invalid", coreMessage: refused[0]!.message, closed: null } as Decision;
+      const next = keepDecisions(new Map(), [byFact, own], draft, refused).decisions;
+      expect(next.map((item) => [item.key, item.refused, item.closed === null])).toEqual([["answers:f1", undefined, false], ["invalid:YEARBUILT", undefined, true]]);
+    });
+
+    it("gives the question no second decision, and closes the first one when the message goes", () => {
+      const again = { ...closedNow[0]!, key: "invalid:YEARBUILT", name: "YearBuilt", kind: "invalid" as const, coreMessage: refused[0]!.message, closed: null } as Decision;
+      const next = keepDecisions(first.registry, [...closedNow, again], draft, refused);
+      expect(next.decisions.filter((item) => item.name === "YearBuilt").map((item) => item.key)).toEqual(["required:YEARBUILT"]);
+      expect(next.registry.has("invalid:YEARBUILT")).toBe(false);
+      expect(keepDecisions(next.registry, closedNow, draft).decisions.find((item) => item.name === "YearBuilt")!.closed).not.toBeNull();
+    });
+  });
+});
+
+it("shows each part of a closed composite decision with its label", () => {
+  const answers = [{ name: "Home_AddressLine1_Row#0", value: "1 Test Lane" }, { name: "Home_Postcode_Row#0", value: "ZZ1 1ZZ" }];
+  expect(closedValue({ source: "person", answers }, undefined)).toBe("Address line 1: 1 Test Lane, Postcode: ZZ1 1ZZ");
 });
 
 describe("closedIn", () => {

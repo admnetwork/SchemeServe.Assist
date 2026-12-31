@@ -1,8 +1,9 @@
 import type { QuestionPageRows, QuestionRow } from "../../domain/ingest/all-questions";
+import { answerFormProblem } from "../../domain/ingest/manual-rows";
 import { NOT_TICKED_TEXT } from "../../domain/ingest/review";
 import { upper } from "../../domain/ingest/rule-match";
 import { TICKED } from "../../domain/ingest/tick-box";
-import { ISO_DATE, type AnswerSource } from "../../domain/quote/quote-answers";
+import type { AnswerSource } from "../../domain/quote/quote-answers";
 import { plainText } from "../plain-text";
 
 // The words and the logic of the list "All questions": the answer line, the search, and the answers of one save.
@@ -20,7 +21,6 @@ export const ALL_QUESTIONS_TEXT = {
   cancel: "Cancel",
   clear: "Remove the answer",
   takeBack: "Take back my answer",
-  badDate: "Give a date with a year of four digits.",
   saved: (name: string) => `Saved your answer of ${name}.`,
   tookBack: (name: string) => `Took back your answer of ${name}.`,
   status: "Answer changes",
@@ -73,6 +73,17 @@ export function questionOf(questions: ReadonlyMap<string, QuestionRow>, name: st
   return name === null ? undefined : questions.get(name.toLowerCase());
 }
 
+// The question text of an answer name, with the label of its part, or null when the question is not in the list. The check can
+// name a question, a part, or the copy of a part (N8 of slice 19).
+export function titleOfName(pages: readonly QuestionPageRows[], name: string): string | null {
+  for (const row of pages.flatMap((page) => page.rows)) {
+    if (same(row.name, name)) return titleOf(row);
+    const part = row.parts.find((item) => [item.name, ...(item.copies ?? [])].some((own) => same(own, name)));
+    if (part !== undefined) return part.label === null ? titleOf(row) : `${titleOf(row)}, ${part.label}`;
+  }
+  return null;
+}
+
 // The answer of the person that replaced the value of a fact, or undefined.
 export function changedAnswer(row: QuestionRow, labels: Labels): string | undefined {
   return row.byPerson ? shownValue(row, labels) : undefined;
@@ -99,7 +110,7 @@ export function answerNames(row: QuestionRow): string[] {
   return row.parts.flatMap((part) => [part.name, ...(part.copies ?? [])]);
 }
 
-// True when a typed date is not yyyy-MM-dd.
-export function hasBadDate(row: QuestionRow, typed: Readonly<Record<string, string>>): boolean {
-  return row.parts.some((part) => part.control.kind === "date" && (typed[part.name] ?? "") !== "" && !ISO_DATE.test(typed[part.name]!));
+// True when a typed answer is not a number or a date that the check takes.
+export function hasBadForm(row: QuestionRow, typed: Readonly<Record<string, string>>): boolean {
+  return row.parts.some((part) => answerFormProblem(part.control, typed[part.name] ?? "") !== null);
 }

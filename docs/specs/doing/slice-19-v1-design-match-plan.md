@@ -154,7 +154,7 @@ Match the proposal, the progress, and the result to `E12` to `E16`.
 
 - [ ] The pictures of `E12` to `E16` and `E19b` agree with the marked list.
 - [x] The run shows each step and what is complete.
-- [ ] Nic imports one bundle on dev.
+- [x] Nic imports one bundle on dev.
 
 **State, 2026-12-30:** on `main` since 2026-12-31, with tests. The proposal has the parts Action, Change, and Result. One box names what blocks the import, with the choices of each item. The state, the count, and the percentage of a run come from the results of the steps (`src/jobs/import/run-progress.ts`). The result keeps the step names of its own run when a later batch gives another proposal. P20 stays open, because it changes a write path. The first box stays open until Nic looks at the pictures.
 
@@ -261,6 +261,8 @@ Status: built on 2026-12-31. The merge to `main` is open.
 Match these views to `S01` to `S05` and `S12`.
 
 - [ ] The pictures of these artboards, `S13a` to `S14a`, and `S15a` agree with the marked list.
+
+Status: built on 2026-12-31. The merge to `main` is open. The pictures of `S01` to `S05`, `S14a`, and `S15a` agree with the marked list. `S12`, `S13a`, and `S13b` have no picture, so the box stays open. `S12` needs a made-up PDF with scanned pages. `S13a` and `S13b` need the read-only login on live.
 
 **Dependencies:** Task 3, Task 10, Task 11. **Size:** M.
 

@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import type { Proposal, Source } from "../domain/proposal";
 import { NothingRead } from "./EmptyPanels";
 import { SchemeSourceRow, type SchemeSource } from "./parts/SchemeSourceRow";
@@ -57,12 +57,12 @@ export function sourceMatches(source: Source, text: string): boolean {
 }
 
 // The rows of the list that match the search. A group keeps only its sources that match. A group with no match goes.
-export function filterItems(items: readonly SourceItem[], text: string): SourceItem[] {
+export function filterItems(items: readonly SourceItem[], text: string, always?: string): SourceItem[] {
   if (text.trim() === "") return [...items];
   const kept: SourceItem[] = [];
   for (const item of items) {
     if (item.kind === "card") {
-      if (sourceMatches(item.source, text)) kept.push(item);
+      if (item.source.id === always || sourceMatches(item.source, text)) kept.push(item);
       continue;
     }
     const sources = item.sources.filter((source) => sourceMatches(source, text));
@@ -99,12 +99,13 @@ function SourceGroup({ label, sources, searching = false }: { label: string; sou
 // each note is a line inside that row, as A02 shows the counts. Without one, each note is its own row.
 // Without a scheme row, a search box above the list filters the cards and the groups (Task 9af). A part not read and a
 // note stay visible, because each can tell a problem.
-export function ContextPart({ context, scheme, notes = [] }: { context: Proposal["context"]; scheme?: SchemeSource; notes?: readonly string[] }) {
+// inside is content that is always open in the card of one source. That card stays in the list during a search.
+export function ContextPart({ context, scheme, notes = [], inside }: { context: Proposal["context"]; scheme?: SchemeSource; notes?: readonly string[]; inside?: { sourceId: string; content: ReactNode } }) {
   const [search, setSearch] = useState("");
   const searchId = useId();
   if (context.sources.length === 0 && context.notRead.length === 0) return <NothingRead />;
   const searching = search.trim() !== "";
-  const items = scheme ? [] : filterItems(groupSources(context.sources), search);
+  const items = scheme ? [] : filterItems(groupSources(context.sources), search, inside?.sourceId);
   const list = (
     <ul className="source-list" aria-label="Sources">
       {scheme ? (
@@ -112,7 +113,9 @@ export function ContextPart({ context, scheme, notes = [] }: { context: Proposal
       ) : (
         items.map((item) =>
           item.kind === "card" ? (
-            <SourceRow key={item.source.id} source={item.source} />
+            <SourceRow key={item.source.id} source={item.source}>
+              {inside?.sourceId === item.source.id ? inside.content : undefined}
+            </SourceRow>
           ) : (
             <SourceGroup key={`group:${item.key}`} label={item.label} sources={item.sources} searching={searching} />
           ),

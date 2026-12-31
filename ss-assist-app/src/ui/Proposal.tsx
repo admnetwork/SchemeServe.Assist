@@ -411,6 +411,8 @@ export type Stage = {
   current: boolean;
   // The mark of the stage, when it is not that of done or current: a run in progress, a block, a stop, or nothing to do.
   state?: Exclude<StageState, "done" | "waiting">;
+  // The work of the stage that has a place of its own on the page, each as a link to that place.
+  links?: { text: string; onPress: () => void }[];
 };
 
 const stageState = ({ done, current, state }: Stage): StageState => (done ? "done" : (state ?? (current ? "waiting" : "none")));
@@ -429,6 +431,11 @@ export function LoopStrip({ stages }: { stages: Stage[] }) {
             {index + 1} {stage.name}
           </span>
           <span className="loop-strip__status">{stage.status}</span>
+          {stage.links?.map(({ text, onPress }) => (
+            <button key={text} type="button" className="loop-strip__link" onClick={onPress}>
+              {text}
+            </button>
+          ))}
           {index < stages.length - 1 && <Chevron open={false} />}
         </li>
       ))}

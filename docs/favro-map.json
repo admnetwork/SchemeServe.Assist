@@ -2889,7 +2889,7 @@
  },
  "task:slice-19-v1-design-match-plan.md#8": {
   "cardId": "edae7a7747ffac3a69c5e618",
-  "column": "doing",
+  "column": "done",
   "deps": [
    "task:slice-19-v1-design-match-plan.md#3",
    "task:slice-19-v1-design-match-plan.md#7"
@@ -2901,7 +2901,7 @@
  },
  "task:slice-19-v1-design-match-plan.md#9": {
   "cardId": "8d97e4bce6d07e673030d44d",
-  "column": "doing",
+  "column": "done",
   "deps": [
    "task:slice-19-v1-design-match-plan.md#8"
   ],

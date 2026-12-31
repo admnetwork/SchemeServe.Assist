@@ -122,6 +122,8 @@ export type RatingPostInput = {
   postedId: (sourceId: SourceId) => number | undefined;
   // Review O1: the source rating of a rating that the import posted, from the import map, or undefined.
   postedFor: (ratingId: number) => SourceId | undefined;
+  // True when the import created the scheme. The step then never posts over a rating that the import map does not name.
+  isOwnScheme: boolean;
   // Records the new rating in the import map. False when the browser did not save the map. Task 10g: `stale` is the id
   // that the map holds for the source rating and that is not live. The new id replaces it.
   record: (sourceId: SourceId, id: number, stale?: number) => boolean;
@@ -137,7 +139,8 @@ export type RatingPostResult =
   | { stopped: false; state: StepState; posted: ReadonlySet<string>; lines: string[]; rows: ReadBackRow[]; results: RatingResults }
   | { stopped: true; state: StepState; lines: string[]; rows: ReadBackRow[]; results: RatingResults };
 
-type Candidate = { rating: PlannedRating; body: RatingBody; expected: readonly number[] };
+// isOver: the proposal showed that the newest live rating has other content, and the person chose the post over it (otherContent).
+type Candidate = { rating: PlannedRating; body: RatingBody; expected: readonly number[]; isOver: boolean };
 
 // The facts of a rating for the read-back table. The table shows no item of a rating.
 function ratingShape(body: RatingBody): Record<string, unknown> {
@@ -238,11 +241,11 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
       lines.push(RATING_POST_TEXT.notPosted(rating.label, RATING_POST_RULE_TEXT.unread));
       continue;
     }
-    candidates.push({ rating, body: strip?.body ?? rating.mapping.body, expected: proposal.target.state === "read" ? proposal.target.live.map(({ id }) => id) : [] });
+    candidates.push({ rating, body: strip?.body ?? rating.mapping.body, expected: proposal.target.state === "read" ? proposal.target.live.map(({ id }) => id) : [], isOver: proposal.otherContent === true });
   }
 
   input.progress?.(0, candidates.length);
-  for (const [at, { rating, body, expected }] of candidates.entries()) {
+  for (const [at, { rating, body, expected, isOver }] of candidates.entries()) {
     const { label } = rating;
     // A rating that the step does not post goes in the files. The progress moves on.
     const skip = (line: string) => {
@@ -280,6 +283,13 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
       if (!input.record(rating.sourceId, newest.id, stale.get(rating.key))) return stop("failed", RATING_POST_TEXT.mapNotSaved(label, newest.id));
       posted.set(rating.key, { label, id: newest.id, sourceId: rating.sourceId, body });
       skip(RATING_POST_TEXT.live(label, newest.id));
+      continue;
+    }
+    // The person can choose the post over the newest live rating, when Assist showed that its content is not the same.
+    const chosen = isOver ? newest?.id : undefined;
+    const other = input.isOwnScheme ? group.find(({ id }) => id !== chosen && input.postedFor(id) === undefined) : undefined;
+    if (other) {
+      skip(RATING_POST_TEXT.notPosted(label, RATING_POST_RULE_TEXT.notOfImport(other.id)));
       continue;
     }
     if (newest && !isFirstPremium(newest.recordType)) {

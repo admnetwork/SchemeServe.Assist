@@ -194,6 +194,20 @@ function StripFacts({ rating, onKeep, onIndex }: { rating: PlannedRating } & Str
 
 type RowProps = { rating: PlannedRating; onAsFile: (rating: PlannedRating, asFile: boolean) => void; environment: string; targetInsurers: readonly TargetItem[]; posted: number; onLeaveOut: (keys: readonly string[]) => void } & StripChoices;
 
+// A rating that an earlier run posted. The import does nothing with it, so the row shows no route, no strip, and no warning.
+function PostedRow({ rating, id, environment, targetInsurers }: { rating: PlannedRating; id: number; environment: string; targetInsurers: readonly TargetItem[] }) {
+  return (
+    <li className="mapping-row mapping-row--matched" aria-label={rating.label}>
+      <div className="mapping-row__head">
+        <span className="mapping-row__name">{rating.label}</span>
+        <span className="mapping-pill mapping-pill--matched">{RATINGS_REVIEW_TEXT.postedState}</span>
+      </div>
+      <p className="compare__note">{ratingFactsText(rating, environment, targetInsurers)}</p>
+      <p className="compare__note">{RATINGS_REVIEW_TEXT.alreadyPosted(id)}</p>
+    </li>
+  );
+}
+
 function RatingRow({ rating, environment, targetInsurers, posted, onLeaveOut, onAsFile, onKeep, onIndex }: RowProps) {
   const { mapping } = rating;
   const notMoved = expectedRoute(rating) === "not moved";
@@ -257,13 +271,14 @@ function RatingRow({ rating, environment, targetInsurers, posted, onLeaveOut, on
 
 export function RatingsReview({ ratings, environment, targetInsurers, edits, onEdit }: RatingsReviewProps) {
   if (ratings.length === 0) return null;
+  const open = ratings.filter((rating) => rating.posted === undefined);
   // Each rating counts once: a rating that is not moved counts apart from its state.
-  const count = (state: PlannedRating["mapping"]["state"]) => ratings.filter((rating) => rating.mapping.state === state && expectedRoute(rating) !== "not moved").length;
+  const count = (state: PlannedRating["mapping"]["state"]) => open.filter((rating) => rating.mapping.state === state && expectedRoute(rating) !== "not moved").length;
   const routes = expectedRouteCounts(ratings);
   // The count of the ratings that Assist posts, for each group.
   const posted = new Map<string, number>();
-  for (const { group, post } of ratings) if (post.post) posted.set(group, (posted.get(group) ?? 0) + 1);
-  const expired = ratings.filter((rating) => rating.expired).map(({ key }) => key);
+  for (const { group, post } of open) if (post.post) posted.set(group, (posted.get(group) ?? 0) + 1);
+  const expired = open.filter((rating) => rating.expired).map(({ key }) => key);
   const leaveOut = (keys: readonly string[]) => onEdit(withUnitsLeftOut(edits, keys));
   const onKeep = (key: string, keep: boolean) => onEdit(withRatingKept(edits, key, keep));
   const onAsFile = (rating: PlannedRating, asFile: boolean) => onEdit(withRatingAsFile(edits, rating, asFile));
@@ -272,7 +287,8 @@ export function RatingsReview({ ratings, environment, targetInsurers, edits, onE
     <>
       <h4 className="export-card__label">{RATINGS_REVIEW_TEXT.heading}</h4>
       <p className="compare__note">{RATINGS_REVIEW_TEXT.routes(routes.post, routes.files, routes.notMoved + routes.blocked)}</p>
-      <p className="compare__note">{RATINGS_REVIEW_TEXT.counts(ratings.length, count("mapped"), routes.notMoved, count("pending"), count("blocked"))}</p>
+      <p className="compare__note">{RATINGS_REVIEW_TEXT.counts(open.length, count("mapped"), routes.notMoved, count("pending"), count("blocked"))}</p>
+      {open.length < ratings.length && <p className="compare__note">{RATINGS_REVIEW_TEXT.earlierRun(ratings.length - open.length)}</p>}
       <details className="map-row__text">
         <summary>How this step decides</summary>
         <p className="compare__note">{RATINGS_REVIEW_TEXT.intro}</p>
@@ -285,9 +301,13 @@ export function RatingsReview({ ratings, environment, targetInsurers, edits, onE
         </div>
       )}
       <ul className="mapping-list" aria-label="Ratings">
-        {ratings.map((rating) => (
-          <RatingRow key={rating.key} rating={rating} environment={environment} targetInsurers={targetInsurers} posted={posted.get(rating.group) ?? 0} onLeaveOut={leaveOut} onAsFile={onAsFile} onKeep={onKeep} onIndex={onIndex} />
-        ))}
+        {ratings.map((rating) =>
+          rating.posted !== undefined ? (
+            <PostedRow key={rating.key} rating={rating} id={rating.posted} environment={environment} targetInsurers={targetInsurers} />
+          ) : (
+            <RatingRow key={rating.key} rating={rating} environment={environment} targetInsurers={targetInsurers} posted={posted.get(rating.group) ?? 0} onLeaveOut={leaveOut} onAsFile={onAsFile} onKeep={onKeep} onIndex={onIndex} />
+          ),
+        )}
       </ul>
     </>
   );

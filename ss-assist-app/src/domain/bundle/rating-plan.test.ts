@@ -5,7 +5,8 @@ import { RATING_CSV_TEXT } from "./rating-csv";
 import { fileReasonsOf, isFirstPremium, planRatings, RATING_PLAN_TEXT, RATING_POST_RULE_TEXT, rateNames, ratingRoute, ratingRouteCounts, ratingTargets, stripApplies, type RatingPlanInput } from "./rating-plan";
 import { ratingRecord } from "./ratings";
 import type { Resolve } from "./remap";
-import type { TargetRating, TargetScheme } from "./target-scheme";
+import { parseRatingRead } from "../change/rating-names";
+import type { LiveContent, TargetRating, TargetScheme } from "./target-scheme";
 import type { BundleRecord, ManifestRating } from "./types";
 
 // The ratings of the import plan, slice 12 Task 5. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 5.
@@ -141,7 +142,21 @@ describe("ratingTargets", () => {
     expect(ratingTargets({ existing: { ...scheme, ratings: { ok: false, reason: "The read failed." } } }).targetRatings).toEqual({ unread: "The read failed." });
     expect(ratingTargets({ existing: undefined }).targetRatings).toEqual({ unread: RATING_PLAN_TEXT.ratingsNotRead });
     expect(ratingTargets({ later: [10005] }).targetRatings).toEqual({ unread: RATING_PLAN_TEXT.ratingsNotRead });
-    expect(ratingTargets({ later: [10005], ratings: { live: [] } }).targetRatings).toEqual({ live: [] });
+    expect(ratingTargets({ later: [10005], ratings: { ok: true, list: [] } }).targetRatings).toEqual({ live: [] });
+  });
+
+  it("gives the live ratings of a scheme that an earlier run created, and claims no name of its set", () => {
+    const list = [{ id: 40, insurerId: 10005, riskGroupId: 19501, recordType: "First Premium" }];
+    expect(ratingTargets({ later: [10005], ratings: { ok: true, list } })).toEqual({ targetInsurers: new Set([10005]), targetRatings: { live: list }, isContinued: true });
+    expect(ratingTargets({ later: [10005], ratings: { ok: false, reason: "The read failed." } }).targetRatings).toEqual({ unread: "The read failed." });
+    expect(ratingTargets({ later: undefined, ratings: undefined }).targetRatings).toEqual({ unread: RATING_PLAN_TEXT.ratingsNotRead });
+  });
+
+  it("does not claim that a scheme of the import map has no rating before a batch is done", () => {
+    const insurers = new Set([10005]);
+    expect(ratingTargets({ insurers, inScheme: { ratings: undefined } }).targetRatings).toEqual({ unread: RATING_PLAN_TEXT.ratingsNotRead });
+    expect(ratingTargets({ insurers, inScheme: { ratings: { ok: false, reason: "The read failed." } } }).targetRatings).toEqual({ unread: "The read failed." });
+    expect(ratingTargets({ insurers, inScheme: { ratings: { ok: true, list: [] } } })).toEqual({ targetInsurers: insurers, targetRatings: { live: [] }, isContinued: true });
   });
 
   it("gives no live rating for a new scheme", () => {
@@ -198,6 +213,20 @@ describe("planRatings: the First Premium post rule", () => {
   it("does not post a rating whose newest live rating of the group is of another record type", () => {
     const [planned] = planRatings(input([typed(1, 5, 9501, "First Premium")], { targetRatings: { live: [live(45, 10005, 19501, "First Premium"), live(50, 10005, 19501, "Renewal")] } }));
     expect(planned.post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.newestOther(50, "Renewal") });
+  });
+
+  it("lets the person choose the post over the newest live rating of a continued import only, and only when Assist could compare it", () => {
+    const read = parseRatingRead({ ratingId: 50, isMainRiskGroup: false, schemeId: 10101, insurerId: 10005, riskGroupId: 19501, recordType: "First Premium", tables: [] });
+    if (read === undefined) throw new Error("Assist cannot read the rating.");
+    const newest = { ...live(50, 10005, 19501, "First Premium"), read };
+    const planned = (own: readonly LiveContent[], more: Partial<RatingPlanInput> = {}) => planRatings(input([typed(1, 5, 9501, "First Premium")], { targetRatings: { live: own }, isContinued: true, postsOver: () => true, ...more }))[0];
+    expect(planned([newest], { postsOver: () => false }).post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.otherContent });
+    expect(planned([newest]).post).toEqual({ post: true });
+    expect(planned([newest, live(45, 10005, 19501, "First Premium")]).post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.notOfImport(45) });
+    expect(planned([live(50, 10005, 19501, "First Premium")]).post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.notOfImport(50) });
+    // A rating that the import map names is on the target already, so there is no choice.
+    expect(planned([newest], { postedId: () => 50, postedFor: () => 1 })).toMatchObject({ posted: 50 });
+    expect(planned([newest], { postedId: () => 50, postedFor: () => 1 }).otherContent).toBeUndefined();
   });
 
   it("never posts to an unread group", () => {

@@ -51,7 +51,7 @@ export function useLateCalls({ reviewSource, decisions, facts, labels, data, dat
     const asks = decisions.flatMap((decision) => {
       const { key } = decision;
       if (clean !== undefined && decision.factIds.some((id) => clean.changed.has(id))) return [];
-      if (decision.closed !== null || reviewSource.clef.has(key) || run.clefFailed.has(key) || askedLate.current.has(key)) return [];
+      if (decision.closed !== null || decision.refused !== undefined || reviewSource.clef.has(key) || run.clefFailed.has(key) || askedLate.current.has(key)) return [];
       const body = clefBody(decision, sentFacts);
       return body === null ? [] : [{ decision, body }];
     });
@@ -84,7 +84,7 @@ export function useLateCalls({ reviewSource, decisions, facts, labels, data, dat
     const isReal = () => dataNowRef.current?.() === "real";
     if (!isReal()) return;
     const asks = decisions.flatMap((decision) => {
-      if (!wantsList(decision) || decision.control.kind !== "options" || askedLists.current.has(listKey(decision))) return [];
+      if (decision.refused !== undefined || !wantsList(decision) || decision.control.kind !== "options" || askedLists.current.has(listKey(decision))) return [];
       return [{ key: listKey(decision), question: plainText(decision.text) || null, value: decision.value, options: decision.control.options, labels: decision.formName === null ? undefined : labels.get(fold(decision.formName)) }];
     });
     if (asks.length === 0) return;

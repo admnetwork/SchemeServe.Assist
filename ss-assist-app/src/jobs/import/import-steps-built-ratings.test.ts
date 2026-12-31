@@ -157,11 +157,11 @@ const runImport = async (source: Source = handMade()) => runBundle(await builtBu
 
 const CHOSEN: [string, MappingChoice][] = [[mappingKey("insurer", INSURER), { kind: "use", target: { id: TARGET_INSURER, name: "Other Re" } }]];
 
-type Earlier = { map?: ImportMap; laterRatings?: Parameters<typeof buildImportPlan>[0]["laterRatings"]; world?: ReturnType<typeof coreWithRatings> };
+type Earlier = { map?: ImportMap; schemeRatings?: Parameters<typeof buildImportPlan>[0]["schemeRatings"]; world?: ReturnType<typeof coreWithRatings> };
 
-function planOf({ manifest, records }: Awaited<ReturnType<typeof builtBundle>>, chosen = CHOSEN, edits: Partial<ImportEdits> = {}, { map, laterRatings }: Earlier = {}) {
+function planOf({ manifest, records }: Awaited<ReturnType<typeof builtBundle>>, chosen = CHOSEN, edits: Partial<ImportEdits> = {}, { map, schemeRatings }: Earlier = {}) {
   const review = reviewMappings(buildMappings(manifest, records, TARGET), new Map(chosen), TARGET);
-  return { review, plan: buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, publish: true, ...edits }, ...(map ? { map, schemeInsurers: [TARGET_INSURER] } : {}), ...(laterRatings ? { laterRatings } : {}) }) };
+  return { review, plan: buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, publish: true, ...edits }, ...(map ? { map, schemeInsurers: [TARGET_INSURER] } : {}), ...(schemeRatings ? { schemeRatings } : {}) }) };
 }
 
 async function runBundle({ manifest, records }: Awaited<ReturnType<typeof builtBundle>>, chosen = CHOSEN, edits: Partial<ImportEdits> = {}, earlier: Earlier = {}) {
@@ -311,7 +311,7 @@ describe("the rating that the person edited, into a new scheme", () => {
     expect(first.result.steps.at(-1)?.state).toBe("outcome unknown");
     const live = await readLiveRatings(world.reads, first.map.entries.find(({ idKind }) => idKind === "scheme")!.targetId, 4471, new Map());
     if (!live.ok) throw new Error(live.reason);
-    const second = await runBundle(bundle, ALL, {}, { world, map: first.map, laterRatings: { live: live.list } });
+    const second = await runBundle(bundle, ALL, {}, { world, map: first.map, schemeRatings: { ok: true, list: live.list } });
     expect(second.plan.ratings?.map(({ post }) => post.post)).toEqual([true, false, false]);
     expect(second.result.steps.at(-1)?.state).toBe("done");
     expect(world.posted).toHaveLength(posts);
@@ -328,7 +328,7 @@ describe("the rating that the person edited, into a new scheme", () => {
       world.live.set(60_001, change(structuredClone(world.live.get(60_001)!)));
       const read = await readLiveRatings(world.reads, first.map.entries.find(({ idKind }) => idKind === "scheme")!.targetId, 4471, new Map());
       if (!read.ok) throw new Error(read.reason);
-      const again = (edits: Partial<ImportEdits> = {}) => runBundle(bundle, ALL, edits, { world, map: first.map, laterRatings: { live: read.list } });
+      const again = (edits: Partial<ImportEdits> = {}) => runBundle(bundle, ALL, edits, { world, map: first.map, schemeRatings: { ok: true, list: read.list } });
       return { world, list: read.list, again };
     }
     const byHand = (raw: Row): Row => {
@@ -367,7 +367,7 @@ describe("the rating that the person edited, into a new scheme", () => {
     const { bundle } = await edited();
     const { map } = await runBundle(bundle, ALL, { fileRatings: [unitKey] });
     const other = { id: 5, insurerId: 1007, riskGroupId: 0, recordType: "First Premium" };
-    const notesOf = (live: (typeof other)[]) => planOf(bundle, ALL, { fileRatings: [unitKey] }, { map, laterRatings: { live } }).plan;
+    const notesOf = (live: (typeof other)[]) => planOf(bundle, ALL, { fileRatings: [unitKey] }, { map, schemeRatings: { ok: true, list: live } }).plan;
     expect(notesOf([]).isUnrated).toBe(true);
     expect(notesOf([other]).isUnrated).toBeUndefined();
   });
@@ -376,7 +376,7 @@ describe("the rating that the person edited, into a new scheme", () => {
     const { bundle } = await edited();
     const world = coreWithRatings({ writes: true });
     const first = await runBundle(bundle, ALL, {}, { world });
-    const second = await runBundle(bundle, ALL, {}, { world, map: first.map, laterRatings: { unread: "The read failed." } });
+    const second = await runBundle(bundle, ALL, {}, { world, map: first.map, schemeRatings: { ok: false, reason: "The read failed." } });
     expect(world.posted).toHaveLength(1);
     expect(second.ratingFiles?.parts[0]!.entry.check).toBe(RATING_FILES_TEXT.unsure);
   });

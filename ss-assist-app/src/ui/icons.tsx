@@ -19,11 +19,21 @@ export function PageIcon() {
 }
 
 // A circle with a question mark.
-export function QuestionIcon() {
+export function QuestionIcon({ size = 14, className = "qs-tree__icon" }: { size?: number; className?: string }) {
   return (
-    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" className="icon qs-tree__icon">
+    <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" className={`icon ${className}`.trim()}>
       <circle cx="12" cy="12" r="8.5" />
       <path d="M9.5 9.5a2.5 2.5 0 114 2c-.9.6-1.5 1.2-1.5 2.2M12 16.8v.1" />
+    </svg>
+  );
+}
+
+// A chip: Clef made the choice. Artboard S04.
+export function ClefIcon() {
+  return (
+    <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" className="icon">
+      <rect x="7" y="7" width="10" height="10" rx="1.5" />
+      <path d="M10 3v4M14 3v4M10 17v4M14 17v4M3 10h4M3 14h4M17 10h4M17 14h4" />
     </svg>
   );
 }

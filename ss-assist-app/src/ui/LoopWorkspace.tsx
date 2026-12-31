@@ -67,6 +67,7 @@ import { CleanSubmission } from "./privacy/CleanSubmission";
 import { IngestColumn } from "./ingest/IngestColumn";
 import { adjustmentOffer } from "../jobs/submission/adjustment-offer";
 import { renewalOffer } from "../jobs/submission/renewal-offer";
+import { SUBMISSION_SOURCE_ID } from "../domain/ingest/submission";
 import { SubmissionSource } from "./ingest/SubmissionSource";
 import { useIngest } from "../jobs/submission/useIngest";
 import { INGEST_TEXT } from "../jobs/submission/submission-state";
@@ -1539,7 +1540,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   // The first page and the import with no bundle read nothing, so they have no Context (slice 19, F9).
   let context: ReactNode;
   let proposal: ReactNode = <EmptyProposal onRules={findForRules} onSubmission={submissionOff ? undefined : findForSubmission} onImport={onImport} onBuild={onBuild} />;
-  // Below 1000 the Context of these views collapses to its rail first. The proposals, the case, and the submission keep Context
+  // Below 1000 the Context of these views collapses to its rail first. The proposals and the case keep Context
   // above the panel, as in artboards A12a and A12b.
   let contextRail: { sources: number; notRead: number } | undefined;
   const showContext = (sources: readonly Source[], notRead: readonly string[]) => {
@@ -1636,16 +1637,14 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
       scheme.status === "opened" ? ([...loop.proposals].reverse().find((item) => item.scheme?.schemeId === ingestSchemeId)?.scheme?.renewable ?? null) : null;
     // The submission drop and the manual form, artboard S01. Phase 1 has no proposal. Context lists the submission by
     // its name and size, and the reads of the form by their counts.
-    context =
-      ingest.state.kind === "empty" ? (
-        <ContextPart context={{ sources: [], notRead: [TEXT.noSubmission] }} />
-      ) : (
-        <>
-          <ContextPart context={{ sources: ingest.sources, notRead: ingest.notRead }} />
-          {/* The facts review keeps the submission open in Context, with the selected quote marked (slice 5 Task 10). */}
-          {ingest.review !== null && ingest.state.kind === "ready" && ingest.state.submission !== null && <SubmissionSource text={ingest.state.submission.text} marks={ingest.marks} />}
-        </>
-      );
+    if (ingest.state.kind === "empty") showContext([], [TEXT.noSubmission]);
+    else {
+      showContext(ingest.sources, ingest.notRead);
+      const submission = "submission" in ingest.state ? ingest.state.submission : null;
+      // The submission stays open in its card, from the drop on. The review marks the selected quote (slice 5 Task 10).
+      const inside = submission === null ? undefined : { sourceId: SUBMISSION_SOURCE_ID, content: <SubmissionSource text={submission.text} marks={ingest.review === null ? undefined : ingest.marks} file={submission} /> };
+      context = <ContextPart context={{ sources: ingest.sources, notRead: ingest.notRead }} inside={inside} />;
+    }
     proposal = (
       <IngestColumn
         ingest={ingest}

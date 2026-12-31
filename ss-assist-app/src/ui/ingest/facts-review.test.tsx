@@ -9,6 +9,7 @@ import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
 import { SAMPLE_SUBMISSION_NAME, SAMPLE_SUBMISSION_TEXT } from "../../domain/ingest/sample-review";
 import type { ConventionRead } from "../../jobs/submission/convention-sources";
+import { DECISION_TEXT } from "../../jobs/submission/decision-words";
 import { REVIEW_DATA_MARKER, type ReviewData } from "../../jobs/submission/review-data";
 
 // Task 9u: the scheme conventions of a test. null gives no source, as a build without VITE_ASSIST_LOCAL_CONVENTIONS.
@@ -40,8 +41,10 @@ function scheme() {
 // PolicyholderType and POL_Required get more than six options, so each shows as a drop-down.
 // With premiumNotes, a required PremiumNotes question shows when Target_Premium is 4200, the value of the first of the
 // two facts that conflict on it (review R1 of Task 9s).
-function questionSetOf(roofType = false, longLists = false, premiumNotes = false) {
+// With numberNotes, LegalNotes takes a number. It is in play only while the legal expenses answer is Yes.
+function questionSetOf(roofType = false, longLists = false, premiumNotes = false, numberNotes = false) {
   const set = sampleReviewSet();
+  if (numberNotes) set.questionPages.flatMap((item) => item.questions).find((item) => item.formName === "LegalNotes")!.controlType = "Number";
   if (premiumNotes) {
     const claims = set.questionPages.find((item) => item.questionPageId === "Claims")!;
     claims.questions.push(q("PremiumNotes", "Text", { required: true, text: "Premium notes" }));
@@ -61,6 +64,8 @@ function questionSetOf(roofType = false, longLists = false, premiumNotes = false
   return { ...set, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID };
 }
 
+const YEAR_MESSAGE = "Enter a year that is not after this year";
+
 type Body = { answers: { questionName: string; value: string }[] };
 
 // The check: YearBuilt is required. With invalidName, Core also calls Insured_Name invalid.
@@ -68,6 +73,7 @@ function checkReply(body: Body, invalidName: boolean) {
   const values = new Map(body.answers.map((answer) => [answer.questionName, answer.value]));
   const questions: Record<string, unknown> = {};
   questions.YearBuilt = (values.get("YearBuilt") ?? "") === "" ? { isVisible: true, isValid: false, validationError: "This question is required" } : { isVisible: true, isValid: true };
+  if (values.get("YearBuilt") === "3000") questions.YearBuilt = { isVisible: true, isValid: false, validationError: YEAR_MESSAGE };
   if (invalidName) questions.Insured_Name = { isVisible: true, isValid: false, validationError: CORE_MESSAGE };
   const valid = Object.values(questions).every((entry) => (entry as { isValid: boolean }).isValid);
   return { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, status: valid ? "Valid" : "Invalid", pages: {}, questions };
@@ -79,9 +85,10 @@ function routes({
   live = false,
   longLists = false,
   premiumNotes = false,
-}: { invalidName?: boolean; roofType?: boolean; live?: boolean; longLists?: boolean; premiumNotes?: boolean } = {}) {
+  numberNotes = false,
+}: { invalidName?: boolean; roofType?: boolean; live?: boolean; longLists?: boolean; premiumNotes?: boolean; numberNotes?: boolean } = {}) {
   const DEV = live ? LIVE : "https://api.dev.schemeserve.com";
-  const questionSet = () => questionSetOf(roofType, longLists, premiumNotes);
+  const questionSet = () => questionSetOf(roofType, longLists, premiumNotes, numberNotes);
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment: live ? "live" : "dev", accessGroup: "Administrators", userId: 42 }),
     [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
@@ -337,6 +344,13 @@ describe("the facts review", () => {
     expect(both).toEqual(["Target premium: 4200", "Budget for the premium: 4500"]);
   });
 
+  it("the check names a question by its text, then its form name, with the link to its decision", async () => {
+    await openSample();
+    const list = within((await checkStatus()).getByRole("list", { name: "Invalid questions" }));
+    const [item] = list.getAllByRole("listitem");
+    expect(item!.textContent).toMatch(/^In what year was the building built\?YearBuiltGo to D\d+Message from the platform/);
+  });
+
   it("Up and Down move between decisions, and Enter accepts Clef's selected option", async () => {
     await openSample();
     const d1 = proposalPanel().getByRole("group", { name: "D1 PolicyholderType" });
@@ -368,7 +382,9 @@ describe("the facts review", () => {
     const lines = logged.map((item) => (item instanceof Error ? item.message : String(item))).join("\n");
     expect(lines).not.toContain("Larchmont");
     const sources = within(contextPanel().getByRole("list", { name: "Sources" }));
-    expect(sources.queryByText(/Larchmont/)).toBeNull();
+    // The card of the submission shows its text on the page. No Source holds it.
+    const text = sources.getByRole("region", { name: "Submission text" });
+    expect(sources.getAllByText(/Larchmont/).every((element) => text.contains(element))).toBe(true);
     expect(sources.getByText(`${[...SAMPLE_SUBMISSION_TEXT].length} characters`)).toBeTruthy();
   });
 
@@ -712,6 +728,44 @@ describe("the facts review: the Done group", () => {
     act(() => moved.blur());
     expect(openNames().slice(0, 5)).toEqual(["D1 PolicyholderType", "D2 POL_Required", "D3 Target_Premium", "D4 Legal_Expenses_Required", "D5 YearBuilt"]);
     expect(proposalPanel().queryByText(/^D5 In what year/)).toBeNull();
+  });
+
+  // P22 to P25 of slice 19.
+  it("opens a refused answer again with its number, counts it, and links it to the check", async () => {
+    await openSample(routes({ invalidName: true }));
+    for (const [name, option] of [["D1 PolicyholderType", "Commercial SME customer"], ["D2 POL_Required", "£5,000,000"], ["D4 Legal_Expenses_Required", "Yes"]] as const) fireEvent.click(row(name).getByRole("button", { name: option }));
+    const premium = proposalPanel().getByRole("group", { name: "D3 Target_Premium" });
+    fireEvent.click(within(premium).getAllByRole("button")[0]!);
+    for (const name of openNames().filter((item) => !item.includes("YearBuilt"))) fireEvent.change(row(name).getByRole("textbox"), { target: { value: "Made-up text" } });
+    const year = () => row("D5 YearBuilt");
+    fireEvent.change(year().getByRole("textbox"), { target: { value: "about 1984" } });
+    expect(year().getByText(DECISION_TEXT.badForm.number)).toBeTruthy();
+    expect(openNames()).toEqual(["D5 YearBuilt"]);
+    fireEvent.change(year().getByRole("textbox"), { target: { value: "3000" } });
+    expect(openNames()).toEqual([]);
+    await waitFor(() => expect(openNames()).toContain("D5 YearBuilt"), { timeout: 4000 });
+    expect(year().getByText("SchemeServe refused this answer")).toBeTruthy();
+    expect(year().getByText(YEAR_MESSAGE)).toBeTruthy();
+    expect(proposalPanel().getAllByRole("group", { name: /^D\d+ YearBuilt$/, hidden: true })).toHaveLength(1);
+    fireEvent.click(year().getByRole("button", { name: DECISION_TEXT.backToCheck }));
+    expect(document.activeElement?.id).toBe("ingest-check");
+    expect(summary().getByRole("button", { name: `${openNames().length} need you` })).toBeTruthy();
+  });
+
+  it("does not wait for a bad answer whose question left play, and asks for it again with its question", async () => {
+    const api = routes({ numberNotes: true });
+    await openSample(api);
+    for (const [name, option] of [["D1 PolicyholderType", "Commercial SME customer"], ["D2 POL_Required", "£5,000,000"], ["D3 Target_Premium", "4200"], ["D4 Legal_Expenses_Required", "Yes"]] as const) fireEvent.click(row(name).getByRole("button", { name: option }));
+    const notes = openNames().find((name) => name.includes("LegalNotes"))!;
+    fireEvent.change(row(notes).getByRole("textbox"), { target: { value: "none" } });
+    fireEvent.change(row("D5 YearBuilt").getByRole("textbox"), { target: { value: "1984" } });
+    expect(openNames()).toContain(notes);
+    const gate = (option: string) => fireEvent.click(within(proposalPanel().getByRole("group", { name: "D4 Legal_Expenses_Required", hidden: true })).getByRole("button", { name: option, hidden: true }));
+    gate("No");
+    expect(openNames()).toEqual([]);
+    await (await checkStatus()).findByText("Valid", undefined, { timeout: 4000 });
+    gate("Yes");
+    expect(openNames()).toContain(notes);
   });
 
   it("moves the focus to the next open decision when the answered row moves, and announces the move", async () => {

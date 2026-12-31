@@ -11,6 +11,7 @@ import { postOverKey, RATING_PLAN_TEXT, RATING_POST_RULE_TEXT, type PlannedRatin
 import { indexStripKey, RATING_STRIP_TEXT } from "../../domain/bundle/rating-strip";
 import { ratingRecord } from "../../domain/bundle/ratings";
 import { unitKeyText, type BundleRecord, type Manifest, type ManifestRating, type SourceId } from "../../domain/bundle/types";
+import { expectedRouteCounts } from "../../jobs/import/ratings-words";
 import { ImportPanel } from "./ImportPanel";
 import { ImportProposal } from "./ImportProposal";
 import { RATINGS_REVIEW_TEXT } from "./RatingsReview";
@@ -67,6 +68,19 @@ describe("The ratings step in the import proposal", () => {
     renderWith([makeRating(6101), makeRating(6102, { recordType: "Renewal", post: { post: false, reason: RATING_POST_RULE_TEXT.recordType("Renewal") } })]);
     expect(screen.getByText(RATINGS_REVIEW_TEXT.intro)).toBeTruthy();
     expect(screen.getByText(RATINGS_REVIEW_TEXT.routes(1, 1, 0))).toBeTruthy();
+  });
+
+  it("says that a rating of an earlier run is there already, and leaves it out of the counts", () => {
+    const live = [{ id: 900, insurerId: 7 + OFFSET, riskGroupId: 0, recordType: "First Premium" }];
+    renderWith([makeRating(6101, { posted: 900, target: { state: "read", live, replaces: live[0] } }), makeRating(6102)]);
+    const row = rowOf("Rating 6101");
+    expect(row.getByText(RATINGS_REVIEW_TEXT.alreadyPosted(900))).toBeTruthy();
+    expect(row.queryByText(RATINGS_REVIEW_TEXT.post)).toBeNull();
+    expect(row.queryByText(/would replace/)).toBeNull();
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.routes(1, 0, 0))).toBeTruthy();
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.counts(1, 1, 0, 0, 0))).toBeTruthy();
+    expect(screen.getByText(RATINGS_REVIEW_TEXT.earlierRun(1))).toBeTruthy();
+    expect(expectedRouteCounts([makeRating(6101, { posted: 900 }), makeRating(6102)]).post).toBe(1);
   });
 
   it("shows for each rating if Assist posts it, or why it goes in the rating files", () => {

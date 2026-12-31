@@ -1567,6 +1567,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       proposed: plan.ratings ?? [],
       postedId: (sourceId) => postedRatingOf(map, sourceId),
       postedFor: (ratingId) => postedSourceOf(map, ratingId),
+      isOwnScheme: scheme.how === "created",
       record: (sourceId, targetId, stale) => {
         map = stale === undefined ? addPostedRating(map, { sourceId, targetId }) : replacePostedRating(map, { sourceId, targetId }, stale);
         return onMap(map) !== false;

@@ -2,13 +2,14 @@ import { useCallback, useMemo, useRef, useState } from "react";
 import { createApiClient } from "../../client/api";
 import { isAdmSuperUser } from "../../client/claims";
 import type { FetchLike } from "../../client/auth";
-import { pacedReads } from "../../client/retry";
-import type { Session } from "../../client/session";
+import { pacedReads, ReadStoppedError } from "../../client/retry";
+import { StaleSessionError, type Session } from "../../client/session";
 import type { ImportPlan } from "../../domain/bundle/import-plan";
 import { emptyImportMap, importMapFile, loadImportMap, mergeImportMaps, parseImportMap, saveImportMap, type ImportMap, type MapStorage } from "../../domain/bundle/import-map";
 import { manualLookupsOf, type ManualLookup } from "../../domain/bundle/large-lookups";
 import type { LoadedFile } from "../../domain/bundle/read";
 import type { MappingReview, TargetItem } from "../../domain/bundle/mapping";
+import type { TargetRatingsRead } from "../../domain/bundle/target-scheme";
 import type { BundleRecord, Manifest } from "../../domain/bundle/types";
 import type { Proposal, StepState } from "../../domain/proposal";
 import { useJobs } from "../usage/useJobs";
@@ -18,9 +19,8 @@ import { WRITE_PAUSE_MS } from "../write-pause";
 import { importResultMarkdown } from "./import-result";
 import { importRuns, readSchemeInsurers, type ImportProgress, type MissingItem } from "./import-steps";
 import { runSteps, type RatingSplit, type RunStep, type StepCount } from "./run-progress";
-import type { RatingPlanInput } from "../../domain/bundle/rating-plan";
-import { readLiveRatings } from "./target-read";
 import { mergeRatingFiles, settleRatingFiles, type RatingFiles, type RatingResults } from "./rating-files-step";
+import { readSchemeRatings } from "./target-read";
 import { browserLocks, withRunLock, type LockManagerLike } from "../run-lock";
 
 // The run of an import proposal, slice 7 Task 10. Only the person's Confirm calls start. It loads the import map of
@@ -75,8 +75,9 @@ export type MapFileNote = { ok: boolean; text: string };
 // than a scheme of 2,745 units gives.
 export const MAP_FILE_MAX_BYTES = 5 * 1024 * 1024;
 
-// The read of the insurers of the scheme of a later batch (review R3).
-export type LaterRead = { status: "reading"; schemeId: number } | { status: "ready"; schemeId: number; insurers: number[]; ratings?: RatingPlanInput["targetRatings"] } | { status: "failed"; schemeId: number; reason: string; gone?: boolean };
+// The read of the scheme that an earlier run created: its insurers (review R3) and, for a bundle with ratings, its live
+// ratings. A failed read of the ratings does not fail the read of the insurers.
+export type LaterRead = { status: "reading"; schemeId: number } | { status: "ready"; schemeId: number; insurers: number[]; ratings?: TargetRatingsRead } | { status: "failed"; schemeId: number; reason: string; gone?: boolean };
 
 export const MAP_FILE_TEXT = {
   tooLarge: "This file is larger than 5 MB, so it is not an import map of Assist. Assist did not read it.",
@@ -95,6 +96,7 @@ export const RUN_TEXT = {
   otherEnvironment: (planned: string, signedIn: string) =>
     `This proposal is for ${planned}, and you are signed in to ${signedIn}. Assist did not start the import, and it wrote nothing. Sign in to ${planned}, or build the proposal again.`,
   busy: "Another run is going, or Assist refused the proposal. Assist wrote nothing.",
+  laterFailed: "Assist stopped because of an unexpected error, so it did not read the scheme.",
   otherTab: "Another tab of this browser runs this import on this environment. Assist did not start. Wait for it to finish, or close it.",
 } as const;
 
@@ -171,6 +173,8 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
   const [saved, setSaved] = useState(true);
   const [mapFile, setMapFile] = useState<MapFileNote | undefined>(undefined);
   const [later, setLater] = useState<LaterRead | undefined>(undefined);
+  // Only the answer to the last read shows.
+  const lastLater = useRef(0);
   // Slice 12 Task 9: the zip of the rating files. It stays in memory only, never in storage. Slice 19 Task 24: a run adds
   // its files to the files of the same import that the person did not download. source is the bundle and the environment.
   // isOfLastRun is false when the last run gave no file.
@@ -217,16 +221,23 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     [storage],
   );
 
-  // Read the insurers of the scheme of the map, for the proposal of a later batch (review R3), and its live ratings when the bundle
-  // has ratings: an earlier post can have no clear answer. A read only.
+  // Read the scheme that an earlier run created, for the proposal of an import that goes on in it (review R3). A read only.
   const readLater = useCallback(
     async (schemeId: number, withRatings = false): Promise<void> => {
+      const request = ++lastLater.current;
+      const isCurrent = () => request === lastLater.current;
       setLater({ status: "reading", schemeId });
-      const reads = queue.reads({ isCurrent: () => true });
-      const read = await readSchemeInsurers(reads, schemeId);
-      const live = read.ok && withRatings ? await readLiveRatings(reads, schemeId, session.identity.accountId, new Map()) : undefined;
-      const ratings = live && (live.ok ? { live: live.list } : { unread: live.reason });
-      setLater(read.ok ? { status: "ready", schemeId, insurers: read.ids, ...(ratings ? { ratings } : {}) } : { status: "failed", schemeId, reason: read.reason, gone: read.gone });
+      try {
+        const reads = queue.reads({ isCurrent });
+        const read = await readSchemeInsurers(reads, schemeId);
+        const ratings = read.ok && withRatings ? await readSchemeRatings(reads, schemeId, session.identity.accountId) : undefined;
+        if (!isCurrent()) return;
+        setLater(read.ok ? { status: "ready", schemeId, insurers: read.ids, ...(ratings ? { ratings } : {}) } : { status: "failed", schemeId, reason: read.reason, gone: read.gone });
+      } catch (error) {
+        if (!isCurrent() || error instanceof ReadStoppedError || error instanceof StaleSessionError) return;
+        console.error("Assist scheme read:", error);
+        setLater({ status: "failed", schemeId, reason: RUN_TEXT.laterFailed });
+      }
     },
     [queue, session],
   );
@@ -462,6 +473,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     setMissing([]);
     setSaved(true);
     setMapFile(undefined);
+    lastLater.current += 1;
     setLater(undefined);
     setHeld(undefined);
     savedRef.current = true;

@@ -74,10 +74,27 @@ describe("useImportRun: the import map file and a later batch", () => {
     expect(result.current.later).toEqual({ status: "ready", schemeId: 70002, insurers: [1007, 70001] });
   });
 
-  it("also reads the live ratings of that scheme for a bundle with ratings, and says why it could not", async () => {
-    const storage = { getItem: () => null, setItem: () => {} };
-    const { result } = hook(storage, (url: string) => (new URL(url).pathname === "/schemes/70002" ? json(200, { schemeId: 70002, name: "Synth Home", insurers: [1007] }) : json(404, {})));
-    await act(async () => void (await result.current.readLater(70002, true)));
-    expect(result.current.later).toMatchObject({ status: "ready", insurers: [1007], ratings: { unread: expect.stringContaining("70002") } });
+  // The scheme 70002 of the account of the session, with the live rating 9001.
+  const withRatings = (read: () => Response, masterAccountId = 7) => (url: string) => {
+    const { pathname } = new URL(url);
+    if (pathname === "/schemes/70002") return json(200, { schemeId: 70002, name: "Synth Home", insurers: [1007], masterAccountId });
+    if (pathname === "/ratings/") return json(200, { skip: 0, size: 100, totalItemCount: 1, items: [{ schemeId: 70002, recordTypes: { FirstPremium: { main: [{ ratingId: 9001 }], riskGroups: {} } } }] });
+    return pathname === "/ratings/9001" ? read() : json(404, {});
+  };
+  const live = () => json(200, { ratingId: 9001, isMainRiskGroup: true, schemeId: 70002, insurerId: 1007, riskGroupId: 0, recordType: "First Premium", tables: [] });
+  const storage = { getItem: () => null, setItem: () => {} };
+
+  it("reads the live ratings of the scheme of the map when the bundle has ratings", async () => {
+    const { result } = hook(storage, withRatings(live));
+    await act(() => result.current.readLater(70002, true));
+    expect(result.current.later).toMatchObject({ status: "ready", schemeId: 70002, insurers: [1007], ratings: { ok: true, list: [{ id: 9001, insurerId: 1007, riskGroupId: 0, recordType: "First Premium" }] } });
+  });
+
+  it("never gives an empty list after a failed read of a rating, or for a scheme of another account", async () => {
+    for (const handler of [withRatings(() => json(403, {})), withRatings(live, 5000)]) {
+      const { result } = hook(storage, handler);
+      await act(() => result.current.readLater(70002, true));
+      expect(result.current.later).toMatchObject({ status: "ready", insurers: [1007], ratings: { ok: false } });
+    }
   });
 });
