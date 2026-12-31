@@ -32,7 +32,7 @@ async function change(table: string, row: string, column: string, text: string) 
 const open = async () => {
   await screen.findByRole("heading", { name: "Rating" });
 };
-const base = { environment: "dev", like: "E10", at: "2026-12-31T09:00:00Z", answers: {}, part: Editor } as const;
+const base = { environment: "dev", like: "E10", at: "2026-12-31T09:00:00Z", answers: {}, view: () => <Editor /> } as const;
 
 export const RATING_BOARDS: Record<string, BoardState> = {
   // As the read gave it, with its open decisions.

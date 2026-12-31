@@ -14,6 +14,8 @@ import { isNotesLookupName } from "../notes/table";
 import { isOwnSlot, mappingKey, namedByRule, NOTES_LOOKUP_TEXT, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
 import { isSchemeField, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
 import { mapResolver } from "./remap";
+import { REMOVED_TEXT, removedIdentifiers } from "./removed-endorsements";
+import { needsWordingMark, WORDING_NEEDED } from "./wording-needed";
 import { planRuleMatch, RULE_MATCH_TEXT, type RuleChoice, type RuleMatchRow } from "./rule-match";
 import { keptSchemeSettings, leaveOutSettings, leftOutSettingNote, type LeftOutSetting } from "./settings-access";
 import { questionReview, questionTargetsOf, QUESTION_MAP_TEXT, type QuestionNameRow } from "./question-map";
@@ -23,11 +25,12 @@ import { RATING_IMPORT_TEXT } from "./rating-import";
 import { chosenQuestionNames, clearedQuestionNames, savedQuestionNames } from "./question-name-choices";
 import { existingNeedsOf, isExistingTarget, TARGET_TEXT, targetMode, testedQuestionNames, type TargetScheme } from "./target-scheme";
 import { templateInsurerCreates, templateInsurerKeys, templateInsurerNote } from "./template-insurers";
+import { renamedInTemplate, TEMPLATE_TEXT, templateWordings } from "./template-text";
 import { templateFileOf } from "./templates";
 import { fileTypeChange, TEMPLATE_TYPE_TEXT, withFileType } from "./template-type";
 import { bundleRiskGroupIds, planTemplateIds, templateIdNotes, type TemplateIdResult } from "./template-ids";
 import { pickConflicts } from "./template-pick";
-import { sourceSchemeId, sourceSchemeName } from "./origin";
+import { NO_RULES_TEXT, sourceSchemeId, sourceSchemeName } from "./origin";
 import { SCHEME_NAME_MAX, schemeNameFault } from "./scheme-name";
 import { REFERENCE_KINDS, type BundleRecord, type IdKind, type Manifest, type SchemeField, type SchemeSetting, type SourceId, type UnitKey, type UnitKind } from "./types";
 
@@ -266,6 +269,8 @@ export function planUnitKey(unit: Pick<UnitKey, "kind" | "sourceId">): string {
 }
 
 export const PLAN_TEXT = {
+  // Slice 18 Task 9.
+  wordingNeeded: (names: readonly string[]) => `${WORDING_NEEDED}: ${names.join(", ")}. The specification gives only a summary. The text starts with "${WORDING_NEEDED}", and a document prints that too. Write the full text in SchemeServe before you use the scheme.`,
   clearedTemplates: (count: number, ids: readonly string[]) =>
     `Import sends ${plural(count, "template field", "template fields")} empty. ${ids.length === 1 ? "Each names template" : "They name templates"} ${and(ids)}, which the bundle does not hold, on questions that are not document controls. Only a Download Documents or a Privacy, Terms & Conditions question uses these fields (Nic, 2026-11-30).`,
   unusedLookups: (count: number, ids: readonly string[]) =>
@@ -1079,7 +1084,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           insurers: insurers.map(({ target, create, name }) => (target ? target.id : create ? `new: ${name}` : `not resolved: ${name}`)),
           ...(hasSchemeRecord(manifest) ? { fields: scheme.fields.length, settings: scheme.settings.length } : {}),
         };
-        step.notes = scheme.notes;
+        step.notes = manifest.origin?.withoutRules ? [...(scheme.notes ?? []), NO_RULES_TEXT] : scheme.notes;
         break;
       case "empty-lookups":
         step.title = `Create ${plural(step.count, "empty lookup", "empty lookups")}, with columns and no rows`;
@@ -1096,6 +1101,11 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
       case "endorsements":
         step.title = `Create ${plural(step.count, "endorsement", "endorsements")}${from}`;
         step.after = { endorsements: names };
+        {
+          const shownKeys = new Set(shown.map(({ key }) => key));
+          const marked = records.filter((record) => shownKeys.has(planUnitKey(record.unit)) && needsWordingMark(record)).map((record) => names[shown.findIndex(({ key }) => key === planUnitKey(record.unit))] ?? "");
+          if (marked.length > 0) step.notes = [PLAN_TEXT.wordingNeeded(marked)];
+        }
         break;
       case "endorsement-updates": {
         // Before from the target record, after from the bundle record (spec Part A, "Endorsement update", point 2).
@@ -1114,7 +1124,13 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           const keptKeys = new Set(members.filter(({ key }) => !left.has(key)).map(({ key }) => key));
           const typeNotes = templateTypes.filter(({ key, set }) => set && keptKeys.has(key)).map((offer) => TEMPLATE_TYPE_TEXT.plan(offer.name, offer));
           const idNotes = templateIds.filter(({ key }) => keptKeys.has(key)).flatMap(({ result }) => templateIdNotes(result, "plan"));
-          if (typeNotes.length + idNotes.length > 0) step.notes = [...typeNotes, ...idNotes];
+          const textNotes = records.filter((record) => record.unit.kind === "template" && keptKeys.has(planUnitKey(record.unit))).flatMap((record) => {
+            const name = (isObject(record.body) ? textOf(record.body.name) : undefined) ?? String(record.unit.sourceId);
+            const [places, renamed] = [templateWordings(record), renamedInTemplate(record, existing && addPlan ? addPlan.renames : {})];
+            return [...(places.length > 0 ? [TEMPLATE_TEXT.wording(name, places)] : []), ...(renamed.length > 0 ? [TEMPLATE_TEXT.renamed(name, renamed)] : [])];
+          });
+          const notes = [...typeNotes, ...idNotes, ...textNotes];
+          if (notes.length > 0) step.notes = notes;
         }
         break;
       case "question-set": {
@@ -1161,6 +1177,9 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           const notes = (ruleMatch?.rows ?? [])
             .filter((row) => keptKeys.has(row.key) && row.priority !== row.sourcePriority)
             .map((row) => RULE_MATCH_TEXT.priorityNote(row.label, row.priority, row.sourcePriority));
+          // Slice 18 Task 11. An export has the rules of its own scheme, so only a built bundle gets the note.
+          const removed = manifest.origin ? removedIdentifiers(records.filter(({ unit }) => keptKeys.has(planUnitKey(unit)))) : [];
+          if (removed.length > 0) notes.push(REMOVED_TEXT(removed));
           if (notes.length > 0) step.notes = notes;
         }
         break;

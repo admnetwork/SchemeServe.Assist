@@ -23,6 +23,7 @@ const WORK: [keyof InProgress, InProgress, Exit, string][] = [
   ["build", { build: { sections: 3, changes: 0 } }, "view", "a build with 3 sections"],
   ["build", { build: { sections: 0, changes: 0, running: true } }, "view", "a build that runs now"],
   ["build", { build: { sections: 0, changes: 0, running: true, reading: true } }, "view", "a document that Assist reads now"],
+  ["documents", { documents: 2 }, "view", "2 changes to the documents"],
   ["answerSets", { answerSets: 3 }, "version", "3 answer sets"],
   ["proposal", { proposal: 2 }, "version", "proposal 2 that you did not confirm"],
   ["submission", { submission: { form: false, answers: 2 } }, "scheme", "a submission with 2 answers"],

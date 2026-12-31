@@ -698,6 +698,8 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
               setAsksReview(true);
             }}
             mapApart
+            records={job.records}
+            targetSet={job.targetSet}
             {...(earlier ? { earlier } : {})}
             {...(job.run ? { run: job.run } : {})}
           />

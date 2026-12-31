@@ -3,6 +3,7 @@ import type { BuiltFileKind } from "../bundle/types";
 import type { Question, QuestionSet, TableCharge } from "../question-set/types";
 import type { ActurisBuild } from "./acturis-build";
 import type { ImportReason } from "./acturis-result";
+import type { Added } from "./built-parts";
 import { FIXED_PAGE_TITLES, type FixedPagesRecord } from "./fixed-pages";
 import { lookupAnswers } from "./lookups";
 import type { LoadedReference } from "./reference-bundle";
@@ -23,6 +24,8 @@ import type { ActurisSource } from "./units";
 //   cannot use, and a fail check of slice 1.
 // - A reference of a copied page that worked in the reference scheme and does not work in the new one. SchemeServe
 //   accepts the save, and then a calculation or a trigger is wrong with no error.
+// - Each reason of the parts of a specification build, such as an open decision, or rules that Assist did not read yet
+//   (built-parts.ts, rules/hand-over-rules.ts).
 // - A lookup of the reference scheme with the name of a built lookup. The import finds a lookup by its name.
 // - A scheme name that SchemeServe refuses, or that the import cannot look up.
 // These are notes:
@@ -81,8 +84,9 @@ export type HandOver = {
   lookupWarning?: { lead: string; cases: string[] };
 };
 
-// The parts of a build that the hand-over needs. An Acturis build and a specification build both have them.
-export type HandOverBuild = { set: QuestionSet; lookups: ActurisBuild["lookups"]; fixedPages?: FixedPagesRecord };
+// The parts of a build that the hand-over needs. An Acturis build and a specification build both have them. added has the
+// records of the rules and of each other part, with their reasons and notes (withParts in built-parts.ts).
+export type HandOverBuild = { set: QuestionSet; lookups: ActurisBuild["lookups"]; fixedPages?: FixedPagesRecord; added?: Added };
 export type HandOverInput = {
   result: { build: HandOverBuild; importState: { reasons: readonly ImportReason[] } };
   stopped: boolean;
@@ -98,7 +102,7 @@ export type HandOverInput = {
 
 export function handOver({ result, stopped, running = false, reading = false, schemeName, reference, fileKind = "acturis", lost }: HandOverInput): HandOver {
   const { build, importState } = result;
-  const { fixedPages } = build;
+  const { fixedPages, added } = build;
   const nameProblem = nameProblemOf(schemeName);
   const reasons = unique([
     ...(stopped ? [HAND_OVER_TEXT.stopped] : []),
@@ -106,6 +110,7 @@ export function handOver({ result, stopped, running = false, reading = false, sc
     ...(reading ? [HAND_OVER_TEXT.reading] : []),
     ...(fixedPages?.pages.length === 0 ? [HAND_OVER_TEXT.notActuris] : []),
     ...importState.reasons.map(({ text }) => text),
+    ...(added?.reasons ?? []),
     ...(fixedPages?.dangling ?? []).filter((item) => item.inReference).map((item) => (item.place === "page-trigger-test" ? HAND_OVER_TEXT.lostTrigger : HAND_OVER_TEXT.dangling)(item.pageTitle, item.name)),
     ...sameLookups(build.lookups, reference),
     ...(nameProblem === undefined ? [] : [nameProblem]),
@@ -115,7 +120,7 @@ export function handOver({ result, stopped, running = false, reading = false, sc
     canGo: reasons.length === 0,
     reasons,
     ...(nameProblem === undefined ? {} : { nameProblem }),
-    notes: unique(fileKind === "specification" ? [...(lost === undefined || lost.count === 0 ? [] : [HAND_OVER_TEXT.lostParts(lost.count, lost.sections)]), ...specificationNotes(reference)] : fixedPages === undefined ? [HAND_OVER_TEXT.noFixedPages, HAND_OVER_TEXT.noSchemeRecord] : fixedPageNotes(fixedPages, reference)),
+    notes: unique(fileKind === "specification" ? [...(lost === undefined || lost.count === 0 ? [] : [HAND_OVER_TEXT.lostParts(lost.count, lost.sections)]), ...specificationNotes(reference, added?.notes)] : fixedPages === undefined ? [HAND_OVER_TEXT.noFixedPages, HAND_OVER_TEXT.noSchemeRecord] : fixedPageNotes(fixedPages, reference)),
     ...(lookupWarning === undefined ? {} : { lookupWarning }),
   };
 }
@@ -124,9 +129,9 @@ function nameProblemOf(name: string): string | undefined {
   return schemeNameFault(name) ?? (isDigitsName(name) ? HAND_OVER_TEXT.digits : startsWithBracket(name) ? HAND_OVER_TEXT.bracket : undefined);
 }
 
-function specificationNotes(reference: LoadedReference | undefined): string[] {
+function specificationNotes(reference: LoadedReference | undefined, parts: readonly string[] = [HAND_OVER_TEXT.questionsOnly]): string[] {
   const base = reference === undefined ? [HAND_OVER_TEXT.newSchemeBase, HAND_OVER_TEXT.noSchemeRecord] : [HAND_OVER_TEXT.referenceBase(reference.source.schemeName), ...referenceNotes(reference), ...insurerCutNotes(reference)];
-  return [...base, HAND_OVER_TEXT.questionsOnly];
+  return [...base, ...parts];
 }
 
 // A charge names the column of its question that gives its cover. The quote looks for that column with no regard to case,

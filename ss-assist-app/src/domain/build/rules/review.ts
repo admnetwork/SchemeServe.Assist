@@ -1,0 +1,281 @@
+import type { QuestionSet } from "../../question-set/types";
+import type { Words } from "../../rules/words";
+import type { ComparedItem, ItemPair } from "./compare";
+import type { BuiltEndorsement } from "./endorsement-record";
+import type { MatchedUnit } from "./match";
+import type { CheckedResult } from "./result";
+import { decidingKeys, type Choice, type ReviewChoices } from "./review-choice";
+import { draftsOf, sameIdentifier, type Draft, type ReviewInput, type ReviewSource } from "./review-items";
+import { answerFor, withWarnings, type AcceptedWarning, type WarningAnswer, type WarningQuestion } from "./warning-questions";
+import { formulaOptions, hiddenFinder, resultWords, ruleTexts } from "./review-signs";
+
+export type { ItemKind, NotBuiltReason, ReviewInput, ReviewSource } from "./review-items";
+
+// The state of the review of the rules, the warnings, and the endorsements of a specification (slice 18 Task 8a). It joins the results of
+// the match with the choices of the person (review-choice.ts). The module is pure, and it stores nothing.
+//
+// The state of an item:
+// - built: the hand over has it. An item with no decision is built without an accept, because the person confirms the import after it.
+// - decision: the person must decide.
+// - left-out: the person left it out, or kept the other side of a pair.
+// - not-built: Assist cannot build it. reason says why.
+//
+// The count of a unit. One unit can have more than one item, and it counts one time, with the first state in this order that one of its
+// items has: decision, not-built, built, left-out. So a unit counts as built only when nothing of it is open or missing. A unit with no
+// item has no rule. It counts as not built, and noRule says how many of these there are.
+
+export type ItemState = "built" | "decision" | "left-out" | "not-built";
+
+// Why an item blocks the hand over. Only waiting and failed can be with the state not-built.
+// - changed: the result is not the one of the earlier choice, the sources of the item have different choices, or the other side of a pair is
+//   not the one that the person chose. When choices do not agree, code asks and never builds.
+// - pair: a pair with the item has no choice, or the side that the person kept is not there now.
+// - untested: a text that no condition tests. level, levels: no authority level, or more than one.
+// - record: the endorsement of a trigger has no record in the hand over.
+// - missing: the model gave no result that code can read.
+export type OpenReason = "changed" | "pair" | "untested" | "level" | "levels" | "record" | "missing" | "waiting" | "failed";
+
+// - rule: the compared item of a result, with the level and the identifier that the hand over gets. words has one text for each rule.
+// - endorsement, refused, wrong: the record, the refused row, or the result with a fault.
+// - hidden: the questions that SchemeServe can hide while the rule still applies. formulas: the options that read as a formula or a date.
+// - can: the actions that change the item now. question is for "Add a question".
+// - parts: the keys of the sources of the whole item, for a part of a divided one.
+// - question: only for a warning with a condition. added has its questions, or reason says why it has none. The names of added can get a
+//   number in the hand over, when two warnings have the same words.
+export type ReviewItem = Omit<Draft, "isMissing"> & {
+  state: ItemState;
+  open: OpenReason[];
+  unitIds: string[];
+  words: (Words | null)[];
+  hidden: { name: string; text: string }[];
+  formulas: string[];
+  choice: Choice;
+  isMixed: boolean;
+  question?: { answer: WarningAnswer; added: WarningQuestion[]; reason: string | null };
+  can: { accept: boolean; leaveOut: boolean; setBack: boolean; level: boolean; insurer: boolean; answer: boolean; divide: boolean; join: boolean; question: boolean };
+};
+
+// chosen is the id of the item that the person kept, or "both".
+export type ReviewPair = ItemPair & { id: string; chosen: string | null; isOpen: boolean };
+export type ReviewCounts = { built: number; needsDecision: number; leftOut: number; notBuilt: number; noRule: number; total: number };
+export type OpenItem = { itemId: string; unitIds: string[]; why: OpenReason[] };
+
+// - items: in the order of the specification. inOrder gives the order of the list.
+// - noRule: the units with no item, for the closed list.
+// - open: each open decision blocks the hand over.
+// - accepted: the input of Task 9. ruleItems (record.ts) takes rules as they are, and withWarnings (warning-questions.ts) takes warnings.
+export type Review = {
+  items: ReviewItem[];
+  pairs: ReviewPair[];
+  units: readonly MatchedUnit[];
+  noRule: MatchedUnit[];
+  counts: ReviewCounts;
+  open: OpenItem[];
+  accepted: { rules: ComparedItem[]; endorsements: BuiltEndorsement[]; warnings: AcceptedWarning[] };
+};
+
+const unique = <T>(items: readonly T[]): T[] => [...new Set(items)];
+const BUILDABLE = ["rule", "warning", "endorsement"];
+const HAS_CONDITIONS = ["rule", "warning"];
+
+// own has the choice of each deciding source. isStale is true when the person decided later about another result of the unit, so the old
+// accept or leave-out no longer applies. choice has only what the sources agree on.
+type Chosen = Draft & { own: { source: ReviewSource; choice: Choice; isStale: boolean }[]; choice: Choice; isMixed: boolean };
+
+// The choices whose result is not there now, by unit. A unit that waits for a call can still get its results back.
+function lostChoices({ units, asking }: ReviewInput, drafts: readonly Draft[], choices: ReviewChoices) {
+  const present = new Set(drafts.flatMap(({ sources }) => sources.map(({ key }) => key)));
+  const waiting = new Set(units.filter(({ unit, state }) => state === "waiting" || asking?.has(unit.id)).map(({ unit }) => unit.id));
+  const lost = [...choices.items].filter(([key, { unitId }]) => !present.has(key) && !waiting.has(unitId)).map(([, entry]) => entry);
+  // The ones whose result was there without this source, so this source can be a new result for them.
+  return ({ key, unitId }: ReviewSource) => lost.filter((entry) => entry.unitId === unitId && !entry.beside.includes(key));
+}
+
+function withChoice(draft: Draft, choices: ReviewChoices, lostFor: ReturnType<typeof lostChoices>): Chosen {
+  const own = draft.sources.filter(({ decides }) => decides).map((source): Chosen["own"][number] => {
+    const { at, choice } = choices.items.get(source.key) ?? { at: 0, choice: {} };
+    // Two results that the person left out agree.
+    const isStale = at > 0 && lostFor(source).some((newer) => newer.at > at && !(choice.isLeftOut && newer.choice.isLeftOut));
+    const { isAccepted: _accepted, isLeftOut: _leftOut, ...rest } = choice;
+    return { source, choice: isStale ? rest : choice, isStale };
+  });
+  const all = own.map(({ choice }) => choice);
+  const isMixed = unique(all.map(({ isAccepted, isLeftOut }) => JSON.stringify([isAccepted, isLeftOut]))).length > 1 || unique(all.flatMap(({ answer }) => answer ?? [])).length > 1;
+  const { isAccepted, isLeftOut, level, insurerId } = all[0]!;
+  const answers = unique(all.flatMap(({ answer }) => answer ?? []));
+  const agreed: Choice = {
+    ...(isMixed ? {} : { isAccepted, isLeftOut }),
+    ...(all.every((one) => one.level === level) ? { level } : {}),
+    ...(answers.length === 1 ? { answer: answers[0] } : {}),
+    // The compare joins only the sources with the same insurer.
+    insurerId,
+    isAlone: all.some((one) => one.isAlone) || undefined,
+    isInPair: all.some((one) => one.isInPair) || undefined,
+  };
+  return { ...draft, own, isMixed, choice: Object.fromEntries(Object.entries(agreed).filter(([, value]) => value !== undefined)) };
+}
+
+// The pairs with their choice, and what they do to each item.
+function pairsOf(pairs: readonly ItemPair[], byId: ReadonlyMap<string, Chosen>, choices: ReviewChoices) {
+  const sides = new Map([...byId.values()].filter(({ kind }) => HAS_CONDITIONS.includes(kind)).map((item) => [item.id, [item.rule!.insurerId, ...decidingKeys(item).sort()]]));
+  const all = pairs.map((pair) => {
+    const id = JSON.stringify([pair.kind, ...pair.itemIds.map((itemId) => sides.get(itemId))]);
+    const entry = choices.pairs.get(id);
+    if (entry === undefined || entry.keep === "both") return { ...pair, id, chosen: entry === undefined ? null : "both" };
+    // A later decision about a part of the other side ends the choice. So does a later decision about another result of one of the units.
+    const isWhole = decidingKeys(byId.get(pair.itemIds[1 - entry.keep]!)!).every((key) => entry.lost.includes(key));
+    const isStale = pair.itemIds.some((itemId) => byId.get(itemId)!.own.some((one) => one.isStale));
+    return { ...pair, id, chosen: isWhole && !isStale ? pair.itemIds[entry.keep] : null };
+  });
+  // The sources that lost a pair whose choice does not apply now, for example because the other side changed.
+  const applied = new Set(all.filter(({ chosen }) => chosen !== null).map(({ id }) => id));
+  const lostBefore = new Set([...choices.pairs].flatMap(([id, { lost }]) => (applied.has(id) ? [] : lost)));
+  const byItem = new Map<string, typeof all>();
+  for (const pair of all) for (const id of pair.itemIds) {
+    const own = byItem.get(id);
+    if (own === undefined) byItem.set(id, [pair]);
+    else own.push(pair);
+  }
+  const isDirectlyOut = (id: string) => byId.get(id)!.choice.isLeftOut === true;
+  // The other side of each pair where the person did not keep this item.
+  const lostTo = new Map([...byItem].map(([id, own]) => [id, own.flatMap(({ chosen }) => (chosen !== null && chosen !== "both" && chosen !== id ? [chosen] : []))]));
+  // A side that the person kept, and that is not there now, leaves out nothing. Else both rules could go away with no question.
+  const isLost = (id: string) => (lostTo.get(id) ?? []).length > 0;
+  const canBeOut = (id: string) => isDirectlyOut(id) || isLost(id);
+  const isOut = (id: string) => isDirectlyOut(id) || (lostTo.get(id) ?? []).some((other) => !canBeOut(other));
+  const isOpen = ({ itemIds, chosen }: (typeof all)[number]) => {
+    if (chosen === null) return !itemIds.some(isOut);
+    return chosen !== "both" && canBeOut(chosen) && !itemIds.some((id) => id !== chosen && isOut(id));
+  };
+  const list = all.map((pair): ReviewPair => ({ ...pair, isOpen: isOpen(pair) }));
+  // For an open pair with a choice, only the side that the person did not keep has a question.
+  const withQuestion = new Set(list.filter((pair) => pair.isOpen).flatMap(({ itemIds, chosen }) => itemIds.filter((id) => id !== chosen)));
+  return { list, isOut, lostBefore, hasOpen: (id: string) => withQuestion.has(id), hasChoice: (id: string) => (byItem.get(id) ?? []).some(({ chosen }) => chosen !== null) };
+}
+
+type Question = NonNullable<ReviewItem["question"]>;
+// The questions of each warning for a set. The review runs again after each action of the person, and only the set changes them.
+const questionsBySet = new WeakMap<QuestionSet, Map<string, Question>>();
+
+// The question of one warning by itself, so that the state of an item does not depend on the other warnings.
+function questionOf(set: QuestionSet, id: string, result: CheckedResult, answer: WarningAnswer = answerFor(result.reason ?? "")): Question {
+  const known = questionsBySet.get(set) ?? new Map<string, Question>();
+  questionsBySet.set(set, known);
+  const key = JSON.stringify([id, result, answer]);
+  const held = known.get(key);
+  if (held !== undefined) return held;
+  const { added, notAdded } = withWarnings(set, [{ id, result, answer }]);
+  const question = { answer, added, reason: notAdded[0]?.reason ?? null };
+  known.set(key, question);
+  return question;
+}
+
+export function buildReview(input: ReviewInput, choices: ReviewChoices): Review {
+  const { units, set, toPlain } = input;
+  const { drafts, pairs: found } = draftsOf(input, choices);
+  const lostFor = lostChoices(input, drafts, choices);
+  const chosen = drafts.map((draft) => withChoice(draft, choices, lostFor));
+  const byId = new Map(chosen.map((item) => [item.id, item]));
+  const pairs = pairsOf(found, byId, choices);
+  const names = ruleTexts(set, toPlain);
+  const hiddenIn = hiddenFinder(set, names);
+
+  // The match never takes away a result with no new one for it, so a lost choice always has a new result to ask about.
+  const isNew = (source: ReviewSource) => lostFor(source).length > 0;
+
+  const needsLevel = ({ kind, rule }: Pick<Chosen, "kind" | "rule">) => kind === "rule" && rule!.result.rules.length > 0 && rule!.result.kind === "refer" && rule!.levels.length !== 1;
+  // True when the choices do not agree. It looks at each source, so the order of the sources has no effect.
+  function hasChanged(one: Chosen): boolean {
+    const { own, isMixed, rule } = one;
+    // The specification now gives one level, and the person chose another one.
+    const hasOtherLevel = !needsLevel(one) && own.some(({ choice: { level } }) => level !== undefined && level !== rule?.levels[0]);
+    return isMixed || hasOtherLevel || own.some(({ source, choice, isStale }) => isStale || (!choice.isAccepted && !choice.isLeftOut && (pairs.lostBefore.has(source.key) || (!choice.isInPair && isNew(source)))));
+  }
+
+  const isOut = ({ id, choice }: Chosen) => choice.isLeftOut === true || pairs.isOut(id);
+  const recordFor = (identifier: string | null) => chosen.find((item) => item.kind === "endorsement" && !isOut(item) && sameIdentifier(item.endorsement!.identifier, identifier ?? ""))?.endorsement;
+
+  const items = chosen.map((one): ReviewItem => {
+    const { isMissing, own, ...item } = one;
+    const { id, kind, reason, choice, rule, sources, wrong, parts } = item;
+    const [isRule, needsRules, hasRules] = [kind === "rule", HAS_CONDITIONS.includes(kind), (rule?.result.rules.length ?? 0) > 0];
+    const question = kind === "warning" && hasRules ? questionOf(set, id, rule!.result, choice.answer) : undefined;
+    const isBuildable = BUILDABLE.includes(kind) && (question?.reason ?? null) === null;
+    const record = rule?.result.kind === "endorsement-trigger" ? recordFor(rule.result.endorsement) : undefined;
+    const canLevel = needsLevel(one);
+    const isChanged = hasChanged(one);
+    const untested = sources.some((source) => source.decides && source.untested !== null);
+    const isDone = isOut(one) || (isMissing && choice.isAccepted === true);
+    const open = isDone
+      ? []
+      : ([
+          [isChanged, "changed"],
+          [pairs.hasOpen(id), "pair"],
+          // With no condition there is no rule, so an accept cannot settle it.
+          [isBuildable && untested && !(choice.isAccepted && (hasRules || !needsRules)), "untested"],
+          [canLevel && choice.level === undefined, rule?.levels.length === 0 ? "level" : "levels"],
+          [rule?.result.kind === "endorsement-trigger" && record === undefined, "record"],
+          [isMissing, "missing"],
+          [reason === "waiting" || reason === "failed", reason],
+        ] as [boolean, OpenReason][]).flatMap(([is, why]) => (is ? [why] : []));
+    const state: ItemState = isDone ? "left-out" : open.some((why) => why !== "waiting" && why !== "failed") ? "decision" : isBuildable ? "built" : "not-built";
+    const result = rule === undefined ? undefined : { ...rule.result, authorityLevel: canLevel ? (choice.level ?? null) : rule.result.authorityLevel, endorsement: record?.identifier ?? rule.result.endorsement };
+    // A set back with "changed" keeps the choices that do not agree, so there it only opens the pairs and clears the insurer.
+    const hasOwn = (...names: (keyof Choice)[]) => own.some(({ choice: one }) => names.some((name) => one[name] !== undefined));
+    const setBack = pairs.hasChoice(id) || hasOwn("insurerId") || (!open.includes("changed") && hasOwn("isAccepted", "isLeftOut", "level", "answer"));
+    return {
+      ...item,
+      ...(question === undefined ? {} : { question, reason: question.reason === null ? null : ("warning" as const) }),
+      ...(result === undefined ? {} : { rule: { ...rule!, result } }),
+      state,
+      open,
+      unitIds: unique(sources.map(({ unitId }) => unitId)),
+      words: needsRules ? resultWords(rule!, set, names) : [],
+      hidden: needsRules ? hiddenIn(rule!.result) : [],
+      formulas: needsRules ? formulaOptions(rule!.result) : [],
+      can: {
+        accept: (needsRules && isBuildable ? hasRules : kind === "endorsement" || isMissing || (isChanged && reason !== "waiting")) && !(pairs.isOut(id) && !choice.isLeftOut),
+        leaveOut: reason !== "waiting" && !isDone,
+        setBack,
+        level: canLevel,
+        insurer: isRule,
+        answer: question !== undefined && isBuildable,
+        divide: isRule && sources.length > 1,
+        join: parts.length > 0,
+        question: (needsRules && isBuildable && untested) || (wrong?.faults.some((fault) => fault.kind === "question") ?? false),
+      },
+    };
+  });
+
+  const statesBy = new Map<string, ItemState[]>();
+  for (const { unitIds, state } of items) for (const id of unitIds) statesBy.set(id, [...(statesBy.get(id) ?? []), state]);
+  const stateOf = (id: string): ItemState => (["decision", "not-built", "built", "left-out"] as const).find((state) => statesBy.get(id)?.includes(state)) ?? "not-built";
+  const count = (state: ItemState) => units.filter(({ unit }) => stateOf(unit.id) === state).length;
+  const noRule = units.filter(({ unit }) => !statesBy.has(unit.id));
+  const built = items.filter(({ state }) => state === "built");
+  return {
+    items,
+    pairs: pairs.list,
+    units,
+    noRule,
+    counts: { built: count("built"), needsDecision: count("decision"), leftOut: count("left-out"), notBuilt: count("not-built"), noRule: noRule.length, total: units.length },
+    open: items.filter(({ open }) => open.length > 0).map(({ id, unitIds, open }) => ({ itemId: id, unitIds, why: open })),
+    accepted: {
+      rules: built.flatMap(({ kind, rule }) => (kind === "rule" ? [rule!] : [])),
+      endorsements: built.flatMap(({ endorsement }) => endorsement ?? []),
+      warnings: built.flatMap(({ id, rule, question }) => (question === undefined ? [] : [{ id, result: rule!.result, answer: question.answer }])),
+    },
+  };
+}
+
+// The keys of the sources that go first in the list. Call it when the match or the set changes, and not after an action of the person. So
+// an item keeps its place while the person works.
+export function promoted(first: ReadonlySet<string>, items: readonly ReviewItem[]): ReadonlySet<string> {
+  return new Set([...first, ...items.filter(({ state }) => state === "decision").flatMap(decidingKeys)]);
+}
+
+// The items that needed a decision come first, and each part is in the order of the specification.
+export function inOrder(items: readonly ReviewItem[], first: ReadonlySet<string>): ReviewItem[] {
+  const isFirst = (item: ReviewItem) => decidingKeys(item).some((key) => first.has(key));
+  return [...items.filter(isFirst), ...items.filter((item) => !isFirst(item))];
+}

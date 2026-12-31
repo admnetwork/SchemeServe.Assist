@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { question, setWithPages } from "../../../test/question-set-builder";
 import { addTable, item } from "../../../test/spec-build";
 import { kennel, list, q, sectionsOf, when } from "../../../test/spec-kennel";
 import { MULTI_ROW_TYPES } from "../question-set/control-types";
@@ -314,7 +315,8 @@ describe("likeFinder", () => {
   });
 
   it("compares many suggestions with a large set in a short time", () => {
-    const { set } = kennel({ operations: Array.from({ length: 1000 }, (_, index) => q(`Q${index}`, `Has the kennel item${index} a door that is number ${index} of the building?`)) });
+    // Not with the operations of a build, because 1,000 of them take seconds.
+    const set = setWithPages(Array.from({ length: 1000 }, (_, index) => ({ ...question(`Q${index}`), text: `Has the kennel item${index} a door that is number ${index} of the building?` })));
     const startedAt = performance.now();
     const like = likeFinder(set);
     const { suggestions: [one] } = check(COUNT);

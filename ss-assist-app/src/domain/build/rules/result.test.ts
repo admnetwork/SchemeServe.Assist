@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { rule, show } from "../../../../test/property-owners-set";
+import { hide, rule, show } from "../../../../test/property-owners-set";
 import { DECLARATIONS, kennelRuleSet, ruleResult, test } from "../../../../test/rule-result";
 import type { QuestionSet } from "../../question-set/types";
 import { checkResult, MAX_REASON_CHARS, readRuleResult, RULE_FAULT, type RuleResult, type RuleResultCondition } from "./result";
@@ -74,8 +74,12 @@ describe("two conditions on the rows of a table", () => {
     expect(faultsOf(test("Kennels_Roof", "is", "Thatch"), { ...test("Kennels_Value", "more-than", "5"), measure: "total" })).toEqual([RULE_FAULT.twoTables]);
   });
 
-  it("permits them for a warning, because it becomes a trigger", () => {
-    expect(faults(ruleResult([[test("Loose_Roof", "is", "Thatch"), test("Claims_HeatedYN", "is", "Yes")], [test("Loose_Built", "less-than", "1900")]], { kind: "warning" }))).toEqual([]);
+  it("permits a table with no key column for a warning, because a trigger reads the row of its own question", () => {
+    expect(faults(ruleResult([[test("Loose_Roof", "is", "Thatch"), test("Loose_HeatedYN", "is", "Yes")], [test("Loose_Built", "less-than", "1900")]], { kind: "warning" }))).toEqual([]);
+  });
+
+  it("refuses the rows of two tables for a warning, because a trigger cannot test a row of another table", () => {
+    expect(faults(ruleResult([[test("Kennels_Roof", "is", "Thatch"), test("Claims_HeatedYN", "is", "Yes")]], { kind: "warning" }))).toEqual([RULE_FAULT.twoTables]);
   });
 
   it("builds them for a table with a key column, and beside a question of the policy", () => {
@@ -96,6 +100,69 @@ describe("a test that a box has no tick", () => {
     expect(faults(ruleResult([[untickedCover, test("truthyn", "is", "Yes")]]), own)).toEqual([]);
     expect(faults(ruleResult([[test("FireCover", "is", "ticked")]]), own)).toEqual([]);
     expect(faults(ruleResult([[untickedCover]]))).toEqual([]);
+  });
+
+  it("needs both questions of a trigger with two conditions, but only one of two triggers", () => {
+    const withTriggers = (...questionTriggers: QuestionSet["questionPages"][number]["questionTriggers"]): QuestionSet => ({ ...set, questionPages: set.questionPages.map((item, index) => (index === 0 ? { ...item, questionTriggers } : item)) });
+    const [truth, vet] = [test("TruthYN", "is", "Yes"), test("VetYN", "is", "Yes")];
+    const both = withTriggers(show("FireCover", shownBy("TruthYN"), shownBy("VetYN")));
+    const fault = [RULE_FAULT.hiddenTick("FireCover", ["TruthYN and VetYN"])];
+    for (const more of [[], [truth], [vet]]) expect(faults(ruleResult([[untickedCover, ...more]]), both)).toEqual(fault);
+    expect(faults(ruleResult([[untickedCover, truth, vet]]), both)).toEqual([]);
+
+    const either = withTriggers(show("FireCover", shownBy("TruthYN")), show("FireCover", shownBy("VetYN")));
+    expect(faults(ruleResult([[untickedCover]]), either)).toEqual([RULE_FAULT.hiddenTick("FireCover", ["TruthYN", "VetYN"])]);
+    expect(faults(ruleResult([[untickedCover, vet]]), either)).toEqual([]);
+    const mixed = withTriggers(show("FireCover", shownBy("TruthYN"), shownBy("VetYN")), show("FireCover", shownBy("FenceYN")));
+    expect(faults(ruleResult([[untickedCover, truth]]), mixed)).toEqual([RULE_FAULT.hiddenTick("FireCover", ["TruthYN and VetYN", "FenceYN"])]);
+    expect(faults(ruleResult([[untickedCover, test("FenceYN", "is", "Yes")]]), mixed)).toEqual([]);
+  });
+
+  it("needs one question of each Hide trigger, and also those of a Show trigger", () => {
+    const hiddenBy = (name: string) => rule(name, "EQUAL", "String", "No");
+    const withTriggers = (...questionTriggers: QuestionSet["questionPages"][number]["questionTriggers"]): QuestionSet => ({ ...set, questionPages: set.questionPages.map((item, index) => (index === 0 ? { ...item, questionTriggers } : item)) });
+    const [truth, vet, fence] = ["TruthYN", "VetYN", "FenceYN"].map((name) => test(name, "is", "Yes"));
+    const fault = (...names: string[]) => RULE_FAULT.hiddenTick("FireCover", names);
+
+    const twoHide = withTriggers(hide("FireCover", hiddenBy("TruthYN")), hide("FireCover", hiddenBy("VetYN")));
+    expect(faults(ruleResult([[untickedCover, truth!]]), twoHide)).toEqual([fault("VetYN")]);
+    expect(faults(ruleResult([[untickedCover]]), twoHide)).toEqual([fault("TruthYN"), fault("VetYN")]);
+    expect(faults(ruleResult([[untickedCover, truth!, vet!]]), twoHide)).toEqual([]);
+
+    // One false condition of a Hide trigger is sufficient to show the box.
+    const oneHide = withTriggers(hide("FireCover", hiddenBy("TruthYN"), hiddenBy("VetYN")));
+    expect(faults(ruleResult([[untickedCover]]), oneHide)).toEqual([fault("TruthYN", "VetYN")]);
+    expect(faults(ruleResult([[untickedCover, vet!]]), oneHide)).toEqual([]);
+
+    const showAndHide = withTriggers(show("FireCover", shownBy("TruthYN")), hide("FireCover", hiddenBy("FenceYN")));
+    expect(faults(ruleResult([[untickedCover, truth!]]), showAndHide)).toEqual([fault("FenceYN")]);
+    expect(faults(ruleResult([[untickedCover, fence!]]), showAndHide)).toEqual([fault("TruthYN")]);
+    expect(faults(ruleResult([[untickedCover, truth!, fence!]]), showAndHide)).toEqual([]);
+  });
+
+  it("follows the order of the triggers, as SchemeServe does", () => {
+    const hiddenBy = (name: string) => rule(name, "EQUAL", "String", "No");
+    const withTriggers = (...questionTriggers: QuestionSet["questionPages"][number]["questionTriggers"]): QuestionSet => ({ ...set, questionPages: set.questionPages.map((item, index) => (index === 0 ? { ...item, questionTriggers } : item)) });
+    const [truth, vet, fence] = ["TruthYN", "VetYN", "FenceYN"].map((name) => test(name, "is", "Yes"));
+    const fault = (...names: string[]) => RULE_FAULT.hiddenTick("FireCover", names);
+    // A later Show trigger that is true shows the box again.
+    const hideFirst = withTriggers(hide("FireCover", hiddenBy("TruthYN")), show("FireCover", shownBy("VetYN"), shownBy("FenceYN")));
+    expect(faults(ruleResult([[untickedCover, vet!, fence!]]), hideFirst)).toEqual([]);
+    expect(faults(ruleResult([[untickedCover, vet!]]), hideFirst)).toEqual([fault("TruthYN")]);
+    // With the Hide trigger first, the box shows when that trigger is false.
+    expect(faults(ruleResult([[untickedCover, truth!]]), hideFirst)).toEqual([]);
+    // A Hide trigger after it still hides the box.
+    const between = withTriggers(hide("FireCover", hiddenBy("TruthYN")), show("FireCover", shownBy("VetYN")), hide("FireCover", hiddenBy("FenceYN")));
+    expect(faults(ruleResult([[untickedCover, vet!]]), between)).toEqual([fault("FenceYN")]);
+    expect(faults(ruleResult([[untickedCover, vet!, fence!]]), between)).toEqual([]);
+  });
+
+  it("needs each trigger of a page, because one false trigger hides the page", () => {
+    const pageTrigger = (name: string) => ({ action: "Show" as const, pageName: set.questionPages[0]!.questionPageId, rules: [shownBy(name)] });
+    const paged: QuestionSet = { ...set, pageTriggers: [pageTrigger("TruthYN"), pageTrigger("VetYN")] };
+    const [truth, vet] = ["TruthYN", "VetYN"].map((name) => test(name, "is", "Yes"));
+    expect(faults(ruleResult([[untickedCover, vet!]]), paged)).toEqual([RULE_FAULT.hiddenTick("FireCover", ["TruthYN"])]);
+    expect(faults(ruleResult([[untickedCover, truth!, vet!]]), paged)).toEqual([]);
   });
 
   it("is refused also when a trigger can hide the column, its table, or its page", () => {

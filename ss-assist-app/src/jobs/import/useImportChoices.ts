@@ -321,6 +321,8 @@ export function useImportChoices({
     // The loaded bundle. The manifest is undefined while a problem blocks the bundle.
     checked,
     manifest,
+    records,
+    targetSet: targetScheme?.sets?.published,
     notLoaded,
     onlyLoaded,
     chooseOnlyLoaded: setOnlyLoaded,

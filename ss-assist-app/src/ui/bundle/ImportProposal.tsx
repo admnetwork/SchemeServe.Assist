@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { SCHEME_NAME_MAX, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
 import type { MappingChoice, ReviewedMapping, TargetItem } from "../../domain/bundle/mapping";
+import type { BundleRecord } from "../../domain/bundle/types";
 import type { EnvironmentName } from "../../domain/environments";
 import type { Issue } from "../../domain/proposal";
 import { withInsurerAdded, withInsurerBack, withoutInsurer, withTemplateType, withUnitsBack } from "../../jobs/import/edits";
@@ -57,6 +58,10 @@ export type ImportProposalProps = {
   earlier?: EarlierUnits;
   // Slice 2a Task 18: the import panel shows the import map in a section of its own. The run result then omits it.
   mapApart?: boolean;
+  // Slice 18 Task 9: the records of the bundle, for the words of its rules. Without them, a rules step shows no list.
+  records?: readonly BundleRecord[];
+  // The published question set of an existing target scheme, for the same words.
+  targetSet?: unknown;
 };
 
 // The note about the units that the person left out in an earlier session, with one button that puts them all back. The
@@ -281,7 +286,7 @@ function ImportConfirm({ plan, environment, ready, run }: { plan: ImportPlan; en
 // The check that repeats the open mappings of the box above it.
 const MAPPING_CHECK = "import:mappings";
 
-export function ImportProposal({ plan, issues, environment, targetInsurers, edits, onEdit, mappings, onChoose, lists, onOpenReview, run, earlier, mapApart = false }: ImportProposalProps) {
+export function ImportProposal({ plan, issues, environment, targetInsurers, edits, onEdit, mappings, onChoose, lists, onOpenReview, run, earlier, mapApart = false, records, targetSet }: ImportProposalProps) {
   const ready = issues.length === 0 && plan.ready;
   const included = plan.steps.filter(({ included: on }) => on).length;
   const blockedText = `Blocked: ${issues.map(({ title }) => title).join(". ")}.`;
@@ -324,7 +329,7 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
 
         <h4 className="export-card__label">Steps</h4>
         <p className="compare__note">{`${plural(plan.steps.length, "step", "steps")} in the order they run: ${included} included. ${IMPORT_PROPOSAL_TEXT.stepsNote}`}</p>
-        <ImportSteps steps={plan.steps} edits={edits} onEdit={onEdit} scheme={plan.scheme} />
+        <ImportSteps steps={plan.steps} edits={edits} onEdit={onEdit} scheme={plan.scheme} {...(records ? { rules: { plan, records, mappings, targetSet } } : {})} />
 
         {/* Slice 12 Task 7: the ratings of the ratings step. */}
         {plan.ratings && <RatingsReview ratings={plan.ratings} environment={environment} targetInsurers={targetInsurers} edits={edits} onEdit={onEdit} />}

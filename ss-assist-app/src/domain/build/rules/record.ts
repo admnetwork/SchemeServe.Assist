@@ -4,6 +4,7 @@ import type { BundleRecord, SourceId } from "../../bundle/types";
 import { parseControlType } from "../../question-set/control-types";
 import type { QuestionSet } from "../../question-set/types";
 import type { Rule } from "../../rules/types";
+import { DOCUMENT_NAME } from "../../rules/document-actions";
 import type { CheckedResult, RuleTest } from "./result";
 import type { SpecUnit } from "./units";
 
@@ -57,11 +58,82 @@ function actionOf({ kind, endorsement }: CheckedResult, reason: string, level: n
   return { actionTypeId: typeOf("action-type", name), actionTypeName: name, parameters };
 }
 
+const REMOVE = "Remove Endorsement";
+const ALWAYS = { conditionTypeId: typeOf("condition-type", "Always Run"), conditionTypeName: "Always Run", operator: "Equal_To" as const, testValue: "true", parameters: [] };
+
 const isRuleKind = ({ kind }: CheckedResult) => kind === "refer" || kind === "decline" || kind === "endorsement-trigger";
+
+type RuleParts = { insurerId: number; recordType?: string; status?: string; conditions: readonly ReturnType<typeof conditionOf>[]; actions: readonly ReturnType<typeof actionOf>[] };
+
+// Makes the rules of one list. The id and the priority of a rule are its place in the list, from 1. earlier has the rules before this list.
+function ruleMaker(earlier: readonly BundleRecord[] = []) {
+  const last = (...kinds: string[]) => earlier.flatMap(({ sourceIds }) => sourceIds).reduce((most, { idKind, sourceId }) => (kinds.includes(idKind) ? Math.max(most, Number(sourceId)) : most), 0);
+  let [ruleId, childId, parameterId] = [last("rule"), last("condition", "action"), last("parameter")];
+  const withIds = (parameters: Parameters) => parameters.map(([name, value]) => ({ parameterValueId: ++parameterId, name, value }));
+  return ({ insurerId, recordType = "All", status = "Quotation", conditions, actions }: RuleParts): BuiltRule => {
+    ruleId += 1;
+    const read = ruleRecord({
+      ruleId,
+      // withSchemeId gives the scheme. The import finds no scheme with the id 0, so it cannot write a rule without one.
+      schemeId: 0,
+      masterAccountId: 0,
+      insurerId,
+      enabled: true,
+      priority: ruleId,
+      caseRecordType: recordType,
+      caseRecordStatus: status,
+      conditions: conditions.map((condition) => ({ ...condition, conditionId: ++childId, parameters: withIds(condition.parameters) })),
+      actions: actions.map((action) => ({ ...action, actionId: ++childId, parameters: withIds(action.parameters) })),
+    });
+    if (!read.ok) throw new Error(`Assist made a rule that it cannot read: ${read.reason}.`);
+    return { rule: read.rule, record: read.record };
+  };
+}
+
+// The parts of the rules that remove each endorsement that a trigger adds (Task 11). They run before the triggers, so a changed answer
+// takes the endorsement off. They never name an endorsement with no trigger, because only a person adds that one.
+//
+// SchemeServe removes an endorsement from the case or from the matched rows of a multi-page question, and one rule does only one of them
+// (docs/rule-engine.md). So the first rule always runs, and each multi-page question with a key column that a trigger reads gets its own
+// rule. Its condition is true for each row: the key column has an answer on each row, and each text is at least the empty text.
+function removeParts(sources: readonly RuleSource[], set: QuestionSet): RuleParts[] {
+  const triggers = sources.flatMap(({ result }) => (result.kind === "endorsement-trigger" && result.rules.length > 0 ? [result] : []));
+  const removes = (results: readonly CheckedResult[]) =>
+    [...new Set(results.map(({ endorsement }) => endorsement ?? ""))].map((identifier) => ({ actionTypeId: typeOf("action-type", REMOVE), actionTypeName: REMOVE, parameters: [["EndorsementValue", identifier]] as Parameters }));
+  if (triggers.length === 0) return [];
+  const ofRows = set.questionPages
+    .flatMap(({ questions }) => questions)
+    .flatMap(({ formName, controlType, columns }): RuleParts[] => {
+      const key = columns.find((column) => column.key === true)?.formName;
+      const adding = triggers.filter(({ rules }) => rules.flat().some(({ question, column }) => column !== null && question === formName));
+      if (formName === null || !key || parseControlType(controlType) !== "MultiPage" || adding.length === 0) return [];
+      const name = "Get Multipage Child (by name)";
+      const eachRow = { conditionTypeId: typeOf("condition-type", name), conditionTypeName: name, operator: "Greater_Than_Or_EqualTo" as const, testValue: "", parameters: [["QuestionName", formName], ["ColumnName", key]] as Parameters };
+      return [{ insurerId: 0, conditions: [eachRow], actions: removes(adding) }];
+    });
+  return [{ insurerId: 0, conditions: [ALWAYS], actions: removes(triggers) }, ...ofRows];
+}
+
+// The rules of a bundle: the rules that remove the endorsements, then the rules of the items.
+export function bundleRules(sources: readonly RuleSource[], options: RuleOptions): BuiltRule[] {
+  const make = ruleMaker();
+  const removing = removeParts(sources, options.set).map(make);
+  return [...removing, ...ruleItems(sources, options, make).flatMap(({ rules }) => rules)];
+}
+
+// The rules that make the documents, after the other rules of the bundle. SchemeServe sends an email when a rule has no SendEmail value, so
+// each one says "False" (docs/specs/idea/build-documents-from-specification.md, "When SchemeServe makes a document").
+export function documentRules(documents: readonly { name: string; status: string; recordType: string }[], earlier: readonly BundleRecord[]): BuiltRule[] {
+  const type = "Generate Document";
+  const make = ruleMaker(earlier);
+  return documents.map(({ name, status, recordType }) =>
+    make({ insurerId: 0, status, recordType, conditions: [ALWAYS], actions: [{ actionTypeId: typeOf("action-type", type), actionTypeName: type, parameters: [[DOCUMENT_NAME, name], ["SendEmail", "False"], ["Visible", "True"]] }] }),
+  );
+}
 
 // The items in the order of the units. The priority of a rule is its place in the list, from 1. The order has no effect on a referral or
 // a decline, because a decline does not stop the later rules.
-export function ruleItems(sources: readonly RuleSource[], { set, authorityLevel }: RuleOptions): RuleItem[] {
+export function ruleItems(sources: readonly RuleSource[], { set, authorityLevel }: RuleOptions, make = ruleMaker()): RuleItem[] {
   // SchemeServe can skip a referral when the case has a cleared one with the same reason. So each referral gets its own reason.
   const usedReasons = new Set<string>();
   const ownReason = (reason: string, reference: string | null, place: number, count: number): string => {
@@ -71,30 +143,10 @@ export function ruleItems(sources: readonly RuleSource[], { set, authorityLevel 
     usedReasons.add(own.toLowerCase());
     return own;
   };
-  let [ruleId, childId, parameterId] = [0, 0, 0];
-  const withIds = (parameters: Parameters) => parameters.map(([name, value]) => ({ parameterValueId: ++parameterId, name, value }));
-
   return sources.map(({ result, reference, insurerId = 0 }) => {
     const rules = (isRuleKind(result) ? result.rules : []).map((tests, index, all): BuiltRule => {
       const reason = result.kind === "refer" ? ownReason(result.reason ?? "", reference, index + 1, all.length) : (result.reason ?? "");
-      const conditions = tests.map((test) => conditionOf(test, set));
-      const action = actionOf(result, reason, result.authorityLevel ?? authorityLevel);
-      ruleId += 1;
-      const read = ruleRecord({
-        ruleId,
-        // withSchemeId gives the scheme. The import finds no scheme with the id 0, so it cannot write a rule without one.
-        schemeId: 0,
-        masterAccountId: 0,
-        insurerId,
-        enabled: true,
-        priority: ruleId,
-        caseRecordType: "All",
-        caseRecordStatus: "Quotation",
-        conditions: conditions.map((condition) => ({ ...condition, conditionId: ++childId, parameters: withIds(condition.parameters) })),
-        actions: [{ ...action, actionId: ++childId, parameters: withIds(action.parameters) }],
-      });
-      if (!read.ok) throw new Error(`Assist made a rule that it cannot read: ${read.reason}.`);
-      return { rule: read.rule, record: read.record };
+      return make({ insurerId, conditions: tests.map((test) => conditionOf(test, set)), actions: [actionOf(result, reason, result.authorityLevel ?? authorityLevel)] });
     });
     return { unitId: result.unitId, rules };
   });
