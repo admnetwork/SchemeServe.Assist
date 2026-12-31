@@ -40,8 +40,9 @@ export type CellState =
 export type Cell = { label: string; when: Match[]; source?: string; edited?: true; noRate?: string } & CellState;
 
 export type OpenWords = { reason: string; does: string };
-// A text whose words are not all in the rating (left-texts.ts). notes: the notes of the rows of a table, in place of a sentence.
-export type LeftText = { section: string; text: string; notes?: { row: string; note: string }[] };
+// A text whose words are not all in the rating (left-texts.ts). notes: the notes of the rows of a table, in place of a sentence. does: what the
+// rating does with the price, in the words of Assist.
+export type LeftText = { section: string; text: string; does?: string; notes?: { row: string; note: string }[] };
 
 export type RatingItem = {
   // A short id of lower case words with "-" between them. Code makes the names of the loadings from it.

@@ -71,7 +71,7 @@ function usesOf({ item, given }: HeldItem, set: QuestionSet, units: ReadonlyMap<
   const keys = asks ? unitIds.flatMap((id) => rowCells(units.get(id)?.text ?? "")[0] ?? []) : [];
   const answers = item.factors.flatMap(({ question }) => [textOf(question), question.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replaceAll("_", " "), ...(questions.get(question)?.answers ?? [])]);
   const values = item.cells.flatMap((cell) => (cell.state === "built" ? [Number(cell.value)] : []));
-  const refers = item.cells.some((cell) => cell.state === "refer" || (cell.state === "built" && cell.alsoRefers)) ? ["refer refers referred referral underwriter approval approve look looks review contact check discuss"] : [];
+  const refers = item.cells.some((cell) => cell.state === "refer" || (cell.state === "built" && cell.alsoRefers)) ? ["refer refers referred referral underwriter approval approve look looks review contact ask check discuss"] : [];
   const kind = [KIND[item.basis] ?? "", ...(item.basis === "fixed" && values.includes(0) ? ["included inclusive free nil no"] : []), ...(item.choice === undefined ? [] : ["choice choose selection"]), TYPE[item.appliesTo ?? "new-business"], ...(asks || item.share !== undefined ? ["no none not"] : []), ...(item.factors.some((one) => one.kind === "range") ? [RANGE] : []), ...(item.share?.on === undefined ? [] : [`before after with including ${LOADING}`])];
   // The names of the properties of a rate or a loading.
   const tables = item.basis === "fixed" ? [] : set.questionPages.flatMap(({ questions: all }) => all).filter(({ controlType }) => controlType === "MultiPage").flatMap(({ text, formName }) => [text ?? "", formName ?? "", "property"]);
@@ -99,10 +99,10 @@ function strongIn(sentence: string, { basis, share, factors }: RatingItem, uses:
 }
 
 const DOES = "Use the price without these words";
-const ALL_COVERS = " The minimum of the rating is on the premium of all covers together.";
+const ALL_COVERS = "The minimum of the rating is on the premium of all covers together.";
 const cleanOf = (text: string) => text.replace(/[.;]$/, "");
 const question = (text: string, left: readonly string[], { basis }: RatingItem): OpenWords => ({
-  reason: `The specification says: "${cleanOf(text)}". The rating does not use ${quoted.format([...new Set(left)].map((word) => `"${word}"`))}.${basis === "minimum" ? ALL_COVERS : ""}`,
+  reason: `The specification says: "${cleanOf(text)}". The rating does not use ${quoted.format([...new Set(left)].map((word) => `"${word}"`))}.${basis === "minimum" ? ` ${ALL_COVERS}` : ""}`,
   does: DOES,
 });
 const upliftQuestion = (text: string, left: readonly string[]): OpenWords => ({
@@ -215,7 +215,7 @@ export function openWords({ units, built, aside, named, covers, defaults, set }:
         seen.add(key);
         if (isUplift(item) && own.includes(unit)) words.openWords.push(upliftQuestion(text, [...strong, ...(EXPIRING.exec(text) ?? [])]));
         else if (strong.length > 0) words.openWords.push(question(text, strong, item));
-        else words.leftTexts.push({ section: unit.sectionTitle, text: `${cleanOf(text)}${item.basis === "minimum" ? `.${ALL_COVERS.slice(0, -1)}` : ""}` });
+        else words.leftTexts.push({ section: unit.sectionTitle, text: cleanOf(text), ...(item.basis === "minimum" ? { does: ALL_COVERS.slice(0, -1) } : {}) });
       }
     }
     words.openWords.push(...thingOf(item, own, set));

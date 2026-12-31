@@ -42,7 +42,7 @@ export type ItemFault = { item: string; kind: FaultKind; message: string };
 // does: what the rating does when the person agrees, as the words of a button. Undefined: the rating uses the value.
 // blocks: the rating has no safe default, so the import waits for the answer.
 // texts: the list of a question about more than one price (left-texts.ts).
-export type OpenDecision = { item: string; label: string; reason: string; does?: string; blocks?: true; texts?: { item: string; label: string; section: string; text: string }[] };
+export type OpenDecision = { item: string; label: string; reason: string; does?: string; blocks?: true; texts?: { item: string; label: string; section: string; text: string; does?: string }[] };
 export type ItemCheck = { faults: ItemFault[]; decisions: OpenDecision[] };
 
 type Questions = ReadonlyMap<string, RatedQuestion>;

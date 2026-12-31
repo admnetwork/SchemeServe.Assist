@@ -104,10 +104,13 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
                 <strong>{nameOf(item, label)}</strong>: {texts === undefined ? job.say(reason) : RATING_TEXT.leftTexts} {kind === "ipt" && RATING_TEXT.examplesIpt}
               </span>
               {texts !== undefined && (
-                <ul aria-label={label}>
+                <ul className="rating-decisions__texts" aria-label={label}>
                   {texts.map((one) => (
                     <li key={`${one.item} ${one.text}`}>
-                      <strong>{one.label}</strong>: "{one.text}"{one.section === "" ? "" : ` (${one.section})`}{" "}
+                      <span>
+                        <strong>{one.label}</strong>: "{one.text}"{one.section === "" ? "" : ` (${one.section})`}
+                        {one.does !== undefined && `. ${one.does}.`}
+                      </span>
                       <button type="button" className="small-button" onClick={() => goTo({ item: one.item, cell: 0 })}>
                         Go to {one.label}
                       </button>

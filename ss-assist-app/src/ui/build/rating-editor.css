@@ -55,6 +55,17 @@
   gap: 6px 10px;
 }
 
+/* The full width, so that the button for all texts is below the list and not beside one of them. */
+.rating-decisions__texts {
+  flex-basis: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding-left: 16px;
+  list-style: none;
+}
+
 .rating-decisions__source {
   flex-basis: 100%;
   color: var(--muted);

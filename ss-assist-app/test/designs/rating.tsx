@@ -2,7 +2,7 @@ import { fireEvent, screen, within } from "@testing-library/dom";
 import { useState } from "react";
 import { useRatingEdits } from "../../src/jobs/build/useRatingEdits";
 import { RatingEditor } from "../../src/ui/build/RatingEditor";
-import { boats, boatSet } from "../rating-fixed";
+import { boats, boatSet, garage, garageSet } from "../rating-fixed";
 import { kennelSet, kennelSpecOthers } from "../rating-kennel";
 import type { BoardState } from "./board";
 
@@ -24,6 +24,22 @@ function Editor() {
 function BoatEditor() {
   const [read] = useState(() => boats().spec);
   const [set] = useState(boatSet);
+  return (
+    <section className="export-card" aria-label="Rating">
+      <RatingEditor job={useRatingEdits({ read, set, rules: { levels: [7] } })} />
+    </section>
+  );
+}
+
+const NOT_USED = {
+  "- Breakdown": "- Breakdown costs £48 for the policy in Wales",
+  "- A policy": "- A policy has a fee of £30 unless we agree another one",
+  "- The smallest": "- The smallest premium of a policy is £100 before key cover",
+};
+
+function GarageEditor() {
+  const [read] = useState(() => garage(garageSet(), null, NOT_USED).spec);
+  const [set] = useState(garageSet);
   return (
     <section className="export-card" aria-label="Rating">
       <RatingEditor job={useRatingEdits({ read, set, rules: { levels: [7] } })} />
@@ -60,6 +76,8 @@ export const RATING_BOARDS: Record<string, BoardState> = {
     view: () => <BoatEditor />,
     steps: [open, async () => void fireEvent.change(await screen.findByRole("combobox", { name: "Rate for Houseboat" }), { target: { value: "0" } })],
   },
+  // The texts with words that the rating does not use. One answer is for all of them.
+  RatingLeftTexts: { ...base, view: () => <GarageEditor />, steps: [open] },
   // In a narrow window: one changed rate, and a cell with a text that is not a rate.
   RatingEdit: {
     ...base,
