@@ -27,7 +27,7 @@ function review(quote: string, one: GivenResult) {
 const isAsked = (quote: string, one = rule(quote)) => review(quote, one).items[0]!.open.includes("untested");
 
 describe("a decline on the rows of a table", () => {
-  it.each(["Decline a site with neither heat nor a roof", "Decline when no kennel has heat", "Decline when none has heat", "Decline when not one kennel has heat"])("asks about all rows, with the effect in plain words: %s", (quote) => {
+  it.each(["Decline a site with neither heat nor a roof", "Decline when no kennel has heat", "Decline when none has heat", "Decline when not one kennel has heat", "Decline when all kennels are cold", "Decline when every kennel is cold", "Decline when there is not any heat"])("asks about all rows, with the effect in plain words: %s", (quote) => {
     const now = review(quote, rule(quote));
     expect(now.items[0]).toMatchObject({ state: "decision", open: ["untested"], question: "partly-tested", sources: [{ untested: ALL_ROWS_TEXT, untestedKinds: ["all-rows"] }] });
     expect(decisionGroups(now, () => []).groups).toMatchObject([{ kind: "partly-tested" }]);

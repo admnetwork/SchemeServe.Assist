@@ -125,4 +125,41 @@ describe("the notes of a section", () => {
     const notes = notesOf("## 1. Rules\n\nThe owner can change each rule.\n\nA kennel with a pool is a high risk.\n\n- No vet\n", { "- No vet": [refer("No vet", "VetYN")] });
     expect(notes.map(({ isAboutRules }) => isAboutRules)).toEqual([true, false]);
   });
+
+  const missed = (heading: string, header: string, ...rows: string[]) =>
+    notesOf(`## 1. Dogs\n\n- No vet\n\n## 2. ${heading}\n\n| ${header} |\n|${header.split("|").map(() => " --- |").join("")}\n${rows.map((row) => `| ${row} |\n`).join("")}`, { "- No vet": [refer("No vet", "VetYN")], "| R1 ": [refer("Old roof", "VetYN")] })
+      .filter(({ isMissedRow }) => isMissedRow)
+      .map(({ text }) => text);
+
+  it("marks a row with no result in a table of referrals or declines", () => {
+    expect(missed("Dogs and cats", "Ref | Referral trigger", "R1 | Old roof", "R2 | Too many cats")).toEqual(["| R2 | Too many cats |"]);
+    expect(missed("Decline rules", "Ref | Text", "R1 | Old roof", "R2 | Too many cats")).toEqual(["| R2 | Too many cats |"]);
+    // It is the most important when no row gave a result.
+    expect(missed("Dogs and cats", "Ref | Decline when", "D1 | Too many cats")).toEqual(["| D1 | Too many cats |"]);
+  });
+
+  it("does not mark a row of another table, or one with nothing in the column for the referral", () => {
+    expect(missed("Questions", "Ref | Notes", "R1 | Old roof", "R2 | Used for the referral")).toEqual([]);
+    expect(missed("Reference data", "Reference | Notes", "R1 | Old roof", "R2 | A list")).toEqual([]);
+    expect(missed("Limits", "Item | Refer if | Decline if", "R1 | Old roof | |", "Cats | - | None", "Dogs | Over 5 | -")).toEqual(["| Dogs | Over 5 | - |"]);
+  });
+});
+
+describe("the sentence above a list", () => {
+  const leadOf = (text: string, words: string) => {
+    const sections = specSections(text);
+    const units = matchedUnits(runMatch(sections, { [words]: [refer("No vet", "VetYN")] }, set), set);
+    return buildReview({ units, set, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (one) => one }, NO_CHOICES).items[0]!.sources[0]!.lead;
+  };
+
+  it("is at the source of each item, with the item above a list in a list", () => {
+    expect(leadOf("## 1. Rules\n\nThis is a scheme. The scheme is not intended for:\n\n- No fence\n- No vet\n", "- No vet")).toBe("The scheme is not intended for:");
+    expect(leadOf("## 1. Rules\n\nDecline:\n\n- Kennels with:\n  - No vet\n", "- No vet")).toBe("Decline: Kennels with:");
+  });
+
+  it("is absent for a paragraph, for a row, and for a list with no sentence above it", () => {
+    expect(leadOf("## 1. Rules\n\nDecline:\n\nNo vet\n", "No vet")).toBeNull();
+    expect(leadOf("## 1. Rules\n\nDecline:\n\n| Ref | Text |\n| --- | --- |\n| R1 | No vet |\n", "| R1")).toBeNull();
+    expect(leadOf("## 1. Rules\n\n- No vet\n", "- No vet")).toBeNull();
+  });
 });

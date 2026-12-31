@@ -131,3 +131,12 @@ it("says that another text gives the action, when the rule needs no question", a
   expect(lines(/^1 referral with a remark/)[0]).toMatch(/Another text of this rule gives the action\. About this text:.*No action: Risk A/);
   expect(screen.queryByText(RULES_TEXT.remark)).toBeNull();
 });
+
+it("shows the sentence above the list in the group with no action, and in the group with a missing fact", async () => {
+  const text = "## 1. Rules\n\nThe scheme is not intended for:\n\n- Risk A\n- Risk B\n- Risk C\n- Risk D\n";
+  const lacks = (quote: string) => decline(quote, "VetYN", { anyOf: [], untested: `A fact: ${quote}`, untestedKinds: ["missing-fact"] });
+  await open(text, { "- Risk A": [unclear("Risk A", "VetYN")], "- Risk B": [unclear("Risk B", "FenceYN")], "- Risk C": [lacks("Risk C")], "- Risk D": [lacks("Risk D")] });
+  const all = screen.getAllByRole("listitem").filter((one) => one.dataset.member !== undefined).map(({ textContent }) => textContent);
+  expect(all).toHaveLength(4);
+  for (const line of all) expect(line).toContain("Above the list: “The scheme is not intended for:”");
+});

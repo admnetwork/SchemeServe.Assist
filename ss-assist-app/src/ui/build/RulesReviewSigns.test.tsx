@@ -169,6 +169,11 @@ it("shows a number that the text does not have, with the numbers of the text, un
   expect(row(rule).getByText(/^The rule has the number 50/)).toBeTruthy();
 });
 
+it("asks when the limit of a rule is wrong by one, with the words of the text", async () => {
+  await open(listSpec("Refer over twenty dogs"), { "- Refer": [dogs("Refer over twenty dogs", { authorityLevel: 5 }, test("Dogs", "at-least", "20"))] });
+  expect(row(/^Refers when .*The Dogs/).getByText("The limit of the rule for “The Dogs” is wrong by one. The text says “over twenty”.")).toBeTruthy();
+});
+
 it("asks if a decline is about one row or about all rows, and says it one time", async () => {
   await open(listSpec("Decline a site with neither heat nor a roof"), { "- Decline": [decline("Decline a site with neither heat nor a roof", "Kennels_HeatedYN")] });
   const rule = /^Declines when .*, in one or more rows/;
@@ -187,4 +192,21 @@ it("tells a text about the rules of a section apart from a text that gave no rul
   expect(first).toContain("A kennel with a pool is a high risk.");
   expect(first).toContain("Assist made no rule from this text, and its section has rules.");
   expect(second).not.toContain("Assist made no rule from this text");
+});
+
+it("shows a row with no rule of a decline table open above the rules, and not in the closed list", async () => {
+  await open("## 1. Decline rules\n\n| Ref | Text |\n| --- | --- |\n| D1 | No vet |\n| D2 | A pool |\n\nA kennel with a pool is a high risk.\n", { "| D1": [decline("No vet", "VetYN")] });
+  const items = (name: string) => within(screen.getByRole("list", { name })).getAllByRole("listitem").filter((one) => one.parentElement?.getAttribute("aria-label") === name).map(({ textContent }) => textContent);
+  expect(items(RULES_TEXT.missedRows)).toEqual([expect.stringContaining("Text: A pool")]);
+  const [list, rule] = [screen.getByRole("list", { name: RULES_TEXT.missedRows }), screen.getByRole("group", { name: /^Declines when/ })];
+  expect(list.compareDocumentPosition(rule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByRole("list", { name: RULES_TEXT.notes })).toBeNull();
+  press(RULES_TEXT.openGroup(RULES_TEXT.noRule, false));
+  expect(items(RULES_TEXT.noRule)).toEqual([expect.stringContaining("A kennel with a pool is a high risk.")]);
+  expect(screen.getByText(new RegExp(RULES_TEXT.noRuleNotes))).toBeTruthy();
+});
+
+it("shows the sentence above a list at the rule of each item", async () => {
+  await open("## 1. Rules\n\nThe scheme is not intended for:\n\n- No vet\n", { "- No vet": [decline("No vet", "VetYN")] });
+  expect(sourceLines(/^Declines when/)[0]).toContain("Above the list: “The scheme is not intended for:”");
 });

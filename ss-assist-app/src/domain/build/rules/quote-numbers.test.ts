@@ -100,6 +100,66 @@ describe("a number that the words of the rule do not have", () => {
     expect(doubtOf(quote, condition)).toHaveLength(1);
   });
 
+  it.each([
+    ["words, with ten times the number", "Decline over twenty dogs", "more-than", "200", ["twenty"]],
+    ["words, with a digit too few", "Decline twenty or more dogs", "at-least", "2", ["twenty"]],
+    ["one word", "Decline three claims", "is", "30", ["three"]],
+    ["a space after two digits", "Refer over 10 000 dogs", "more-than", "10", ["10 000"]],
+    ["a space after one digit", "Refer over 5 000", "more-than", "5", ["5 000"]],
+  ] as const)("is there for a number in %s", (_name, quote, name, number, inText) => {
+    expect(doubtOf(quote, test("Dogs", name, number))).toEqual([{ question: "Dogs", test: name, number, inText, edge: null }]);
+    const { now } = open({ [quote]: [rule(quote, test("Dogs", name, number))] });
+    expect(now()).toMatchObject({ items: [{ state: "decision", open: ["number"] }], accepted: { rules: [] } });
+  });
+
+  it.each([
+    ["Decline over twenty dogs", test("Dogs", "at-least", "21")],
+    ["Decline a dozen dogs in two years", test("Dogs", "at-least", "12")],
+    ["Decline a hundred dogs in two years", test("Dogs", "at-least", "100")],
+    ["Decline two claims in three years", test("Dogs", "at-least", "2")],
+    ["Decline any claim in three years", test("Dogs", "more-than", "0")],
+    ["Decline many dogs", test("Dogs", "more-than", "7")],
+  ] as const)("is not there for the words of: %s", (quote, condition) => {
+    expect(doubtOf(quote, condition)).toEqual([]);
+  });
+
+  it("reads “5m” for an amount of money as 5 million only", () => {
+    for (const quote of ["Refer a fee over 5m", "Refer a fee over £5 m"]) {
+      expect(doubtOf(quote, test("Fee", "more-than", "5000000"))).toEqual([]);
+      expect(doubtOf(quote, test("Fee", "more-than", "5"))).toHaveLength(1);
+    }
+    expect(doubtOf("Refer a wall over 5m", test("Dogs", "more-than", "5"))).toEqual([]);
+    expect(proposedFor("Refer over £5 m", "Fee")).toBeUndefined();
+  });
+
+  it.each([
+    ["Refer over 20 dogs", "more-than", "19", "over 20"],
+    ["Refer over 20 dogs", "at-least", "20", "over 20"],
+    ["Refer more than twenty dogs", "at-least", "20", "more than twenty"],
+    ["Refer 20 or more dogs", "more-than", "20", "20 or more"],
+    ["Refer at least 20 dogs", "at-least", "21", "at least 20"],
+    ["Refer under 20 dogs", "at-most", "20", "under 20"],
+    ["Refer up to 20 dogs", "less-than", "20", "up to 20"],
+  ] as const)("is there when the limit is wrong by one: %s, %s %s", (quote, name, number, edge) => {
+    expect(doubtOf(quote, test("Dogs", name, number))).toMatchObject([{ number, edge }]);
+  });
+
+  it.each([
+    ["Accept no more than 20 dogs", "more-than", "20"],
+    ["Accept no more than 20 dogs", "at-least", "21"],
+    ["The site must have at least 20 dogs", "less-than", "20"],
+    ["Refer 20 dogs", "at-least", "20"],
+    ["Refer 20 dogs", "more-than", "20"],
+    ["Refer 20 dogs or over 5 cats", "at-least", "20"],
+    ["Refer over 20 dogs, or 20 cats", "at-least", "20"],
+  ] as const)("is not there when the limit agrees, or when the words do not say it: %s, %s %s", (quote, name, number) => {
+    expect(doubtOf(quote, test("Dogs", name, number))).toEqual([]);
+  });
+
+  it("does not compare the limit of an amount of money, where the difference is a penny", () => {
+    expect(doubtOf("Refer a fee over £500", test("Fee", "at-least", "500"))).toEqual([]);
+  });
+
   it("does not compare the code of the row or the level", () => {
     const TABLE = "## 1. Rules\n\n| Ref | Rule | Level |\n| --- | --- | --- |\n| R5 | Dogs over ten | 9 |\n";
     const quote = "| R5 | Dogs over ten | 9 |";
