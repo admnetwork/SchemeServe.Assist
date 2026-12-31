@@ -11,7 +11,10 @@ export type PageSuggestion = { text: string; isAsked: boolean; button: PageButto
 // - question: the suggested question that comes from the text, when its form is open. It can be in the build already.
 // - losesPriceOf: the page can only leave out this table for the decision, and the table gives the price of a cover.
 // - list: the first list with no value, such as the authority levels or the endorsements, with its place and its values.
-export type PageDecision = { kind: "group" | "pair" | "item"; key: string; text: string; buttons: PageButton[]; question: string | null; losesPriceOf?: string; list: { at: number; name: string; values: string[] } | null };
+// - group: the group that has the actions of an item. hasDecline: a rule of a group declines.
+// - wording: the open form for the wording of an endorsement. entries: each text of one question about more than one text.
+export type PageWording = { identifier: { at: number; value: string }; title: { at: number; value: string }; textAt: number };
+export type PageDecision = { kind: "group" | "pair" | "item"; key: string; text: string; buttons: PageButton[]; question: string | null; losesPriceOf?: string; group?: string; hasDecline?: boolean; wording?: PageWording; entries?: string[]; list: { at: number; name: string; values: string[] } | null };
 // An item of the mapping review with no target. radios are its choices, and index is the place of each one in the document.
 export type PageMapping = { name: string; radios: { index: number; name: string; isOn: boolean }[]; list: PageDecision["list"] };
 // What the page shows as open, missing, or limited, by the title of its part.
@@ -67,16 +70,23 @@ export function readPage(): PageState {
     const list = [...box.querySelectorAll("select")].find((one) => nameOf(one).startsWith("Question"));
     return clean(list?.selectedOptions[0]?.textContent) || null;
   };
-  const groups = shown(".rule-group--open[data-group]").map((box) => ({ kind: "group" as const, key: box.dataset.group ?? "", text: clean(box.querySelector("[data-group-title]")?.textContent), buttons: buttonsIn(box), question: null, list: listIn(box) }));
+  const wordingIn = (box: Element) => {
+    const [text] = [...box.querySelectorAll<HTMLTextAreaElement>('textarea[name="text"]')].filter(isShown);
+    const [identifier, title] = ["identifier", "title"].map((name) => text?.closest("form")?.querySelector<HTMLInputElement>(`input[name="${name}"]`));
+    if (text === undefined || !identifier || !title) return undefined;
+    const placeOf = (field: HTMLInputElement) => ({ at: allInputs.indexOf(field), value: field.value });
+    return { identifier: placeOf(identifier), title: placeOf(title), textAt: [...document.querySelectorAll("textarea")].indexOf(text) };
+  };
+  const groups = shown(".rule-group--open[data-group]").map((box) => ({ kind: "group" as const, key: box.dataset.group ?? "", text: clean(box.querySelector("[data-group-title]")?.textContent), buttons: buttonsIn(box), question: null, hasDecline: [...box.querySelectorAll(".rule-lines__name, [data-rule-name]")].some((one) => clean(one.textContent).startsWith("Declines ")), list: listIn(box) }));
   const pairs = shown(".rule-pair__choice")
     .filter((box) => box.querySelector('[aria-pressed="true"]') === null)
     .map((box) => ({ kind: "pair" as const, key: buttonsIn(box).map(({ name }) => name).join(" | "), text: clean(box.textContent), buttons: buttonsIn(box), question: null, list: null }));
   // The question of a pair is not at its two rules, so an open rule can have no question of its own.
   const items = shown("[data-rule]")
     .filter((box) => ["Needs a decision", "Not built"].includes(clean(box.querySelector(".mapping-pill")?.textContent)) && box.closest(".rule-pair")?.querySelector(".rule-pair__choice:not(:has([aria-pressed='true']))") == null)
-    .map((box) => ({ kind: "item" as const, key: box.dataset.rule ?? "", text: clean(`${box.querySelector("[data-rule-name]")?.textContent ?? ""} ${[...box.querySelectorAll(".rule-question")].map((one) => one.textContent).join(" ")}`), buttons: buttonsIn(box), question: questionIn(box), list: listIn(box) }));
+    .map((box) => ({ kind: "item" as const, key: box.dataset.rule ?? "", text: clean(`${box.querySelector("[data-rule-name]")?.textContent ?? ""} ${[...box.querySelectorAll(".rule-question")].map((one) => one.textContent).join(" ")}`), buttons: buttonsIn(box), question: questionIn(box), group: box.closest<HTMLElement>("[data-group]")?.dataset.group, wording: wordingIn(box), list: listIn(box) }));
   const leaveOuts = shown(".rating-editor button").filter((one) => /^Leave out /.test(nameOf(one))) as HTMLButtonElement[];
-  const ratingDecisions = shown(".rating-decisions li").map((box) => {
+  const ratingDecisions = shown(".rating-decisions > ul > li").map((box) => {
     const own = buttonsIn(box);
     // A value that only a person knows has no answer here. The page can then only leave out the full item, in the table of the item.
     const place = clean(box.querySelector("strong")?.textContent);
@@ -86,8 +96,14 @@ export function readPage(): PageState {
     const [out] = isStuck ? outs : [];
     // The head of the values says if they are a price of a cover, or a percentage on the premium.
     const isPrice = [...(out?.closest("section")?.querySelectorAll("th") ?? [])].some((head) => /^(Rate for each |Percentage of the sum insured$|Premium in pounds$)/.test(clean(head.textContent)));
+    // One question can have a list of texts, and a text can have a list of notes.
+    const entries = [...box.querySelectorAll(":scope > ul > li")].flatMap((one) => {
+      const line = clean(one.querySelector("span")?.textContent);
+      const notes = [...one.querySelectorAll(":scope > ul > li")].map((note) => `${line}: ${clean(note.textContent)}`);
+      return notes.length > 0 ? notes : [line];
+    });
     const lost = out !== undefined && isPrice ? { losesPriceOf: nameOf(out).slice("Leave out ".length) } : {};
-    return { kind: "item" as const, key: text, text, buttons: out !== undefined && !isPrice ? [...own, buttonOf(out)] : own, question: null, list: null, ...lost };
+    return { kind: "item" as const, key: text, text, buttons: out !== undefined && !isPrice ? [...own, buttonOf(out)] : own, question: null, list: null, ...lost, ...(entries.length > 0 ? { entries } : {}) };
   });
   const referralBox = shown("section h3").find((one) => clean(one.textContent) === "Referrals of the rating")?.closest("section");
   const partsOfReferrals = [...(referralBox?.children ?? [])].filter((one) => one.querySelector(".export-card__label") !== null);

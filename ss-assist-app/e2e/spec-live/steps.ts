@@ -1,6 +1,6 @@
 import type { SpecCore } from "./core";
 import type { PageState, PageSwitch } from "./page-state";
-import { memoryKey, nextMapping, nextMove, nextSuggestion, type Memory, type Move, type PolicyName } from "./policy";
+import { memoryKey, nextMapping, nextMove, nextSuggestion, TEST_WORDING, type Memory, type Move, type PolicyName } from "./policy";
 import { recordCounts, ruleLines } from "./records";
 
 // The steps of the start-to-end run of "Build from a specification". Each step uses only the page, so a unit test runs the same steps on
@@ -16,6 +16,8 @@ export type Screen = {
   choose(at: number, value: string): Promise<void>;
   toggle(at: number): Promise<void>;
   fillAt(at: number, value: string): Promise<void>;
+  // The same for a text of more than one line.
+  writeAt(at: number, value: string): Promise<void>;
   fill(label: string, value: string): Promise<void>;
   has(label: string): Promise<boolean>;
   attach(label: string, path: string): Promise<void>;
@@ -94,6 +96,8 @@ async function finish(context: StepContext, { stop, goOn, isDone, canBePart = fa
 export const STILL_OPEN = "still open";
 // The note of the parts of the specification that the build does not have.
 export const LEFT_OUT = "left out";
+// The note of the endorsements whose wording the run typed.
+export const TEST_WORDINGS = "endorsements with a test wording";
 // The note of the options that a rate table does not name. Each one refers by default, and the run changes none.
 export const NO_RATE_OPTIONS = "options that the table does not name";
 const pointsOf = (place: string, texts: readonly string[]) => texts.map((text) => ({ place, text }));
@@ -195,20 +199,27 @@ const readRules: Step = {
   },
 };
 
-async function makeMove(context: StepContext, { decision, choose, press: button, adds }: Move): Promise<void> {
+async function makeMove(context: StepContext, { decision, choose, wording, press: button, adds }: Move): Promise<void> {
   const { screen, pause, memory } = context;
   if (choose !== undefined) await screen.choose(choose.at, choose.value);
+  if (wording !== undefined) {
+    for (const { at, value } of wording.fields) await screen.fillAt(at, value);
+    await screen.writeAt(wording.textAt, TEST_WORDING);
+    if (!memory.wordings.includes(wording.identifier)) memory.wordings.push(wording.identifier);
+  }
   if (button !== undefined) await screen.press(button);
   if (adds !== true) return;
   memory.asked.add(memoryKey(decision));
+  if (decision.kind === "group") memory.askedTexts.push(decision.text);
   // The new question goes in the build first, and the reading starts after it.
   await pause(POLL_MS);
   await finish(context, { ...RULES_JOB, isDone: () => true });
 }
 
-type Choice = { kind: string; decision: string; choice: string };
+// entries: each text that the choice is for, when one question has a list of them.
+export type Choice = { kind: string; decision: string; choice: string; entries?: string[] };
 const leavesOut = ({ choice }: Choice) => /^Leave |without/i.test(choice);
-const choicePoints = (place: string, moves: readonly Choice[]) => pointsOf(place, moves.filter(leavesOut).map(({ decision, choice }) => `${decision} (${choice.split(":")[0]})`));
+const choicePoints = (place: string, moves: readonly Choice[]) => pointsOf(place, moves.filter(leavesOut).flatMap(({ decision, choice, entries = [decision] }) => entries.map((one) => `${one} (${choice.split(":")[0]})`)));
 
 // Makes each choice of the policy until no open decision is left. more puts other decisions on the page, and gives false when there are none.
 async function makeAll(context: StepContext, decisionsOf: (state: PageState) => PageState["decisions"], more: (state: PageState) => Promise<boolean>): Promise<Choice[]> {
@@ -225,11 +236,11 @@ async function makeAll(context: StepContext, decisionsOf: (state: PageState) => 
       if (nextMove(next, context.policy, context.memory) !== undefined) continue;
       throw new Error(`The policy has no choice for: ${next.map(({ text }) => text).join(" / ") || "a decision that the page does not show"}`);
     }
-    const { kind, key, text } = move.decision;
+    const { kind, key, text, entries } = move.decision;
     const id = `${kind} ${key} ${move.words}`;
     const times = (seen.get(id) ?? 0) + 1;
     seen.set(id, times);
-    if (move.opens !== true) moves.push({ kind, decision: text, choice: move.words });
+    if (move.opens !== true) moves.push({ kind, decision: text, choice: move.words, ...(entries === undefined ? {} : { entries }) });
     if (times > MOVES_EACH || moves.length > MOST_MOVES) throw new Error(`The same choice has no effect: "${move.words}" for "${text}".`);
     await makeMove(context, move);
   }
@@ -250,6 +261,7 @@ const makeChoices: Step = {
         return canGo;
       },
     );
+    context.note(TEST_WORDINGS, context.memory.wordings);
     // The last look of the page names each rule that goes out. This note is for a rule that loses a part.
     context.note(LEFT_OUT, choicePoints("Rules that lose a part", moves.filter(({ choice }) => !choice.startsWith("Leave "))));
     // A choice can start a call, such as a question that the build then has.

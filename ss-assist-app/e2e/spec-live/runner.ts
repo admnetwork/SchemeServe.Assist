@@ -2,9 +2,9 @@ import { DEFAULT_LIMIT_MINUTES } from "../scripts/spec-live-limit.mjs";
 import { closeLists, openLists } from "./closed-lists";
 import { callLines, totalsOf, type CallLine, type CallTotals, type ModelCall } from "./model-calls";
 import type { OpenPoint } from "./page-state";
-import { newMemory, type PolicyName } from "./policy";
+import { newMemory, TEST_WORDING, type PolicyName } from "./policy";
 import { builtParts, type Post, type SentDocument } from "./records";
-import { LEFT_OUT, NO_RATE_OPTIONS, STILL_OPEN, type Step, type StepContext } from "./steps";
+import { LEFT_OUT, NO_RATE_OPTIONS, STILL_OPEN, TEST_WORDINGS, type Choice, type Step, type StepContext } from "./steps";
 
 // Runs the steps in order, and saves what each one left: the picture and the text of the page, the console errors, the failed requests,
 // the time, and the calls of the model. It saves run.json after each step, so a run that breaks keeps what it has.
@@ -116,22 +116,28 @@ export function reportText(report: RunReport): string {
   ].join("\n");
 }
 
+// The declines that Assist read and that the import does not create, from the last look of the page. SchemeServe can give a price for such a case.
+const lostDeclines = (leftOut: readonly OpenPoint[]) =>
+  leftOut.flatMap(({ place, text }) => (/^You left out /.test(place) ? (text.startsWith("Decline: ") ? [`Left out: ${text.slice("Decline: ".length)}`] : []) : /^Assist cannot build \d+ declines?\b/.test(place) ? [`Assist cannot build it: ${text}`] : []));
+
 // What was built, what was left out, and what is open, for a person who compares it with the specification. The run has no answer key.
 export function overviewText(report: RunReport, posts: readonly Post[], documents: readonly SentDocument[]): string {
   const { file, ok, failedStep, steps, leftOut, stillOpen } = report;
   const pointLines = (points: readonly OpenPoint[]) => [...new Set(points.map(({ place, text }) => `${place}: ${text}`))];
-  const choices = steps.flatMap(({ notes }) => (Array.isArray(notes.choices) ? (notes.choices as { decision: string; choice: string }[]) : []));
+  const choices = steps.flatMap(({ notes }) => (Array.isArray(notes.choices) ? (notes.choices as Choice[]) : []));
   const part = (title: string, lines: readonly string[]) => ["", title, ...(lines.length === 0 ? ["  nothing"] : lines.map((line) => `  ${line}`))];
   const built = builtParts(posts, documents);
   return `${[
     `The result of the run on ${file}. Nothing compares it with an answer key.`,
     ok ? "The run is complete." : failedStep === null ? "The run is not complete." : stopText(report),
+    ...part("DECLINES OF THE SPECIFICATION THAT THE BUILD DOES NOT HAVE", steps.some(({ step, ok: isDone }) => step === "hand over" && isDone) ? lostDeclines(leftOut) : ["not known, because the run did not complete the hand over"]),
+    ...part("ENDORSEMENTS WITH A TEST WORDING", steps.flatMap(({ notes }) => (notes[TEST_WORDINGS] as string[] | undefined) ?? []).map((one) => `${one}: "${TEST_WORDING}"`)),
     "",
     "WHAT WAS BUILT",
     ...(posts.length === 0 ? ["  The import wrote nothing. The text of the page of each step shows the build."] : built.flatMap(({ title, lines }) => part(title, lines))),
     ...part("WHAT WAS LEFT OUT", pointLines(leftOut)),
     ...part("WHAT IS OPEN", pointLines(stillOpen)),
     ...part("OPTIONS THAT NO RATE TABLE NAMES", steps.flatMap(({ notes }) => (notes[NO_RATE_OPTIONS] as string[] | undefined) ?? [])),
-    ...part("THE CHOICES OF THE RUN", choices.map(({ decision, choice }) => `${choice} <- ${decision}`)),
+    ...part("THE CHOICES OF THE RUN", choices.flatMap(({ decision, choice, entries = [] }) => [`${choice} <- ${decision}`, ...entries.map((one) => `  ${one}`)])),
   ].join("\n")}\n`;
 }

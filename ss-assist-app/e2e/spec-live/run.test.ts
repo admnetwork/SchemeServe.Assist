@@ -9,10 +9,12 @@ import { PATH_SPEC, pathModel, RATED_SPEC, UNPRICED_SPEC } from "../../test/rule
 import { App } from "../../src/ui/App";
 import { VALUE_HEAD } from "../../src/ui/build/rating-editor-words";
 import { RULES_TEXT } from "../../src/ui/build/rules-review-text";
-import { sectionReply, startsReply, type ActBody } from "../../test/spec-build";
+import { given } from "../../test/rule-match";
+import { test as tests } from "../../test/rule-result";
+import { addQuestion, sectionReply, startsReply, type ActBody } from "../../test/spec-build";
 import { CREDENTIALS, specCore } from "./core";
 import { readPage, type PageDecision } from "./page-state";
-import { nextMapping, nextMove, nextSuggestion } from "./policy";
+import { newMemory, nextMapping, nextMove, nextSuggestion, TEST_WORDING } from "./policy";
 import { ruleLines } from "./records";
 import { overviewText, reportText, runSteps, type RunnerDeps } from "./runner";
 import { STEPS, stepsOf, type Screen, type Step } from "./steps";
@@ -62,6 +64,7 @@ function appScreen(core: ReturnType<typeof specCore>, model = pathModel, text = 
     choose: async (index, value) => void fireEvent.change(at("select", index), { target: { value } }),
     toggle: async (index) => void fireEvent.click(at("input", index)),
     fillAt: async (index, value) => void fireEvent.change(at("input", index), { target: { value } }),
+    writeAt: async (index, value) => void fireEvent.change(at("textarea", index), { target: { value } }),
     fill: async (label, value) => void fireEvent.change(page.getAllByLabelText(label)[0]!, { target: { value } }),
     has: async (label) => page.queryAllByLabelText(label).length > 0,
     attach: async (label) => void fireEvent.change(await page.findByLabelText(label), { target: { files: [new File([text], "Kennel scheme.md")] } }),
@@ -180,6 +183,57 @@ it("keeps the switch of a cell that refers, so the import has its rule", async (
   expect(notesOf(report).records).toMatchObject({ ratings: 1 });
 }, 90_000);
 
+it("types a test wording, uses the start of the policy for a period, and names each decline that goes out at the top", async () => {
+  const core = specCore();
+  const [visit, noise, long, far] = ["Refer when the last visit of the vet is over 2 years ago", "Add the Night noise clause when no vet visits", "Add the Condition about the safety of all visitors when the site has no fence", "Decline a site on an island"] as const;
+  const text = PATH_SPEC.replace("- Refer more than 15 cats\n", `- Refer more than 15 cats\n- ${visit}\n- ${noise}\n- ${long}\n- ${far}\n`);
+  const adds = (quote: string, endorsement: string, name: string) => given(quote, { kind: "endorsement-trigger", anyOf: [[tests(name, "is", "No")]], reason: null, authorityLevel: null, endorsement });
+  const results = [
+    given(visit, { anyOf: [[{ question: "LastVisit", measure: "years-since", test: "more-than", answers: ["2"], measuredAt: "not-said" }]], reason: "Old visit", authorityLevel: 5 }),
+    adds(noise, "Night noise clause", "VetYN"),
+    adds(long, "Condition about the safety of all visitors", "FenceYN"),
+    given(far, { kind: "decline", anyOf: [], reason: "Island", authorityLevel: null, untested: "No question gives the island.", untestedKinds: ["missing-fact"] }),
+  ];
+  const model: typeof pathModel = async (url, init) => {
+    const body = JSON.parse(String(init.body)) as ActBody & { units: { id: string; text: string }[] };
+    const response = await pathModel(url, init);
+    if (body.task !== "build-page" && body.task !== "build-rules") return response;
+    const reply = (await response.json()) as { reply: { operations?: unknown[]; units?: { unitId: string; results: unknown[] }[] } };
+    reply.reply.operations?.push(addQuestion("PageKennel", "LastVisit", { text: "Last visit of the vet", controlType: "DatePicker" }));
+    for (const unit of reply.reply.units ?? []) unit.results.push(...results.filter(({ quote }) => body.units.some(({ id, text: own }) => id === unit.unitId && own.includes(quote))));
+    return json(200, reply);
+  };
+  const { own, saved } = deps(core, appScreen(core, model, text));
+  const report = await runSteps(STEPS, own);
+  expect(report.steps.find(({ ok }) => !ok)).toBeUndefined();
+  const choices = (notesOf(report).choices as { choice: string }[]).map(({ choice }) => choice);
+  expect(choices).toEqual(expect.arrayContaining(["Date of the age or the period: start", "Endorsement: 0001", "Type a test wording: Night noise clause", expect.stringMatching(/^Type a test wording: TEST-/)]));
+  expect(notesOf(report)["endorsements with a test wording"]).toEqual(expect.arrayContaining(["Night noise clause", expect.stringMatching(/^TEST-\d$/)]));
+  // The two endorsements and their rules go to SchemeServe with the test wording.
+  expect(core.posts.filter(({ path, body }) => path === "/endorsements/" && JSON.stringify(body).includes(TEST_WORDING))).toHaveLength(2);
+  expect(saved.get("rules.txt")).toMatch(/Include Endorsement EndorsementValue Night noise clause/);
+  const overview = saved.get("overview.txt")!;
+  expect(overview.slice(0, overview.indexOf("WHAT WAS BUILT"))).toMatch(/DECLINES OF THE SPECIFICATION THAT THE BUILD DOES NOT HAVE\n  Left out: “Decline a site on an island” \(2\. Referral rules\)\n\nENDORSEMENTS WITH A TEST WORDING\n  .*Night noise clause: "TEST WORDING[^]+TEST-\d: "TEST WORDING/);
+  // Before the hand over, the run cannot know it.
+  expect(overviewText({ ...report, steps: report.steps.slice(0, 7) }, [], [])).toContain("not known, because the run did not complete the hand over");
+}, 90_000);
+
+it("asks the suggested question of a rule that declines before its group goes out", () => {
+  const button = (name: string, index: number, isToggle = false, isOpen = false) => ({ name, index, isOff: false, isToggle, isOpen });
+  const group = (isOpen: boolean, hasDecline = true): PageDecision => ({ kind: "group", key: "underwriter-decision", text: "Do you leave out 2 rules?", list: null, question: null, hasDecline, buttons: [button("Leave all out: rules", 0), button(isOpen ? "Close the single rules: rules" : "Decide each rule: rules", 1, true, isOpen)] });
+  const item = (text: string, isOpen: boolean): PageDecision => ({ kind: "item", key: text, group: "underwriter-decision", text, list: null, question: isOpen ? "Is it an island?" : null, buttons: [button(`Build it without that part: ${text}`, 2), button(`Add a question: ${text}`, 3, true, isOpen), ...(isOpen ? [button(`Add it and read the text again: ${text}`, 4)] : []), button(`Leave out: ${text}`, 5)] });
+  const [refers, declines] = ["Refers when the site is wet", "Declines when the site is far"];
+  const memory = newMemory();
+  expect(nextMove([group(false)], "careful", memory)).toMatchObject({ words: "Decide each rule: rules", opens: true });
+  // The other rules of the group wait.
+  expect(nextMove([group(true), item(refers, false), item(declines, false)], "careful", memory)).toMatchObject({ words: `Add a question: ${declines}`, opens: true });
+  expect(nextMove([group(true), item(refers, false), item(declines, true)], "careful", memory)).toMatchObject({ words: `Add it and read the text again: ${declines}`, adds: true });
+  // The build has the question, and the rule still needs the underwriter.
+  expect(nextMove([group(true), item(refers, false), item(declines, true)], "careful", { ...memory, asked: new Set([`item ${declines}`]) })?.words).toBe("Leave all out: rules");
+  expect(nextMove([group(false, false)], "careful", memory)?.words).toBe("Leave all out: rules");
+  expect(nextMove([group(false)], "first", memory)?.words).toBe("Leave all out: rules");
+});
+
 it("stops at the rating when its only answer removes the table that gives the price of a cover", async () => {
   const core = specCore();
   // The reply asks a person for one rate of the only cover.
@@ -206,7 +260,7 @@ it("stops at the rating when its only answer removes the table that gives the pr
 it("agrees to the words that a price leaves over, and refers an option that the table does not name", async () => {
   const core = specCore();
   // The table has no row for a thatch roof, and the fee has a condition that no rating uses.
-  const text = RATED_SPEC.replace("| Thatch | £2.40 |\n", "").replace("a fee of £35", "a fee of £35, unless the client pays by the month");
+  const text = RATED_SPEC.replace("| Thatch | £2.40 |\n", "").replace("a fee of £35", "a fee of £35, unless we agree another one");
   const model: typeof pathModel = async (url, init) => {
     const body = JSON.parse(String(init.body)) as ActBody & { units: { id: string; text: string }[] };
     if (body.task !== "build-ratings") return pathModel(url, init);
@@ -221,14 +275,14 @@ it("agrees to the words that a price leaves over, and refers an option that the 
   expect(report.steps.find(({ ok }) => !ok)).toBeUndefined();
   const notes = notesOf(report);
   const making = report.steps.find((one) => one.step === "make the rating")!.notes;
-  expect((making.choices as { decision: string; choice: string }[]).filter(({ choice }) => choice === "Use the price without these words")).toEqual([
-    { kind: "item", decision: expect.stringContaining('The specification says: "A new policy has a fee of £35, unless the client pays by the month"'), choice: "Use the price without these words" },
+  expect((making.choices as { decision: string; choice: string }[]).filter(({ choice }) => choice === "Use the prices without these words")).toEqual([
+    { kind: "item", decision: expect.stringMatching(/^These words are not in the rating: /), choice: "Use the prices without these words", entries: [expect.stringMatching(/^Policy fee: "A new policy has a fee of £35, unless we agree another one"/)] },
   ]);
   const option = /^Buildings rate: The specification gives no rate for .*Thatch.*\. A case with it refers\.$/;
   expect(making["options that the table does not name"]).toEqual([expect.stringMatching(option)]);
   const overview = saved.get("overview.txt")!;
   expect(overview).toMatch(/OPTIONS THAT NO RATE TABLE NAMES\n  Buildings rate: The specification gives no rate for .*Thatch.* A case with it refers\.\n/);
-  expect(overview).toMatch(/THE CHOICES OF THE RUN[^]+Use the price without these words <- .+unless the client pays by the month/);
+  expect(overview).toMatch(/THE CHOICES OF THE RUN[^]+Use the prices without these words <- .+\n    Policy fee: .+unless we agree another one/);
   expect(notes.records).toMatchObject({ ratings: 1 });
 }, 90_000);
 
@@ -374,6 +428,7 @@ it("reads the choice from the buttons and the lists of a decision, also for a ne
   expect(words("item", ["Leave out: A"], { at: 2, name: "Endorsement: A", values: [] })).toBe("Leave out: A");
   expect(words("item", ["Use 12%", "Go to IPT"])).toBe("Use 12%");
   expect(words("item", ["Go to Flats"])).toBeUndefined();
+  expect(one("item", ["Leave out: A"], { at: 1, name: "Date of the age or the period: A", values: ["today", "start"] })).toMatchObject({ choose: { value: "start" } });
 });
 
 it("acts as a careful person, and takes the first answer only when the run asks for it", () => {
@@ -421,8 +476,8 @@ it("acts as a careful person, and takes the first answer only when the run asks 
   expect(nextMove([opposite(declines, "Declines when the kennel has a lake")])?.words).toBe(`Keep: ${declines}`);
   // The page still offers a question that is in the build.
   const asking = decision("item", [...names, "Add it and read the text again: A"], { question: "Is it flat?" }, ["Add a question: A"]);
-  expect(nextMove([asking], "careful", { accepted: ["Is it flat?"], asked: new Set() })?.words).toBe("Leave out: A");
-  expect(nextMove([asking], "careful", { accepted: [], asked: new Set(["item k"]) })?.words).toBe("Leave out: A");
+  expect(nextMove([asking], "careful", { ...newMemory(), accepted: ["Is it flat?"] })?.words).toBe("Leave out: A");
+  expect(nextMove([asking], "careful", { ...newMemory(), asked: new Set(["item k"]) })?.words).toBe("Leave out: A");
   expect(next({ text: "Refers when the roof is flat" })).toBe("Build it without that part: A");
   const button = { index: 1, name: "Accept: A", isOff: false, isToggle: false, isOpen: false };
   expect(nextSuggestion([{ text: "A", isAsked: true, button }, { text: "B", isAsked: false, button }])?.text).toBe("B");
@@ -448,6 +503,9 @@ it("answers each kind of decision of the rating", () => {
   };
   expect(show("<li><span><strong>IPT</strong>: no rate</span><button>Use 12%</button><button>Go to IPT</button></li>")?.words).toBe("Use 12%");
   expect(show("<li><span><strong>Tools</strong>: no price</span><button>Import without the price of this cover</button></li>")?.words).toBe("Import without the price of this cover");
+  // One question about more than one text. Its "Go to" buttons are no decisions.
+  expect(show('<li><span><strong>These words</strong>: read the list.</span><ul><li><span>Fee: "a fee, unless"</span> <button>Go to Fee</button></li><li><span>Boats: the notes of the table</span> <button>Go to Boats</button><ul><li><span>Canoe: only on a lake.</span></li><li><span>Raft: only by day.</span></li></ul></li></ul><button>Use the prices without these words</button></li>')).toMatchObject({ words: "Use the prices without these words", decision: { entries: ['Fee: "a fee, unless"', "Boats: the notes of the table: Canoe: only on a lake.", "Boats: the notes of the table: Raft: only by day."] } });
+  expect(readPage().ratings).toHaveLength(1);
   // Only a person knows the value, so the item goes out.
   expect(show("<li><span><strong>Plant hire, Cranes</strong>: no value</span><button>Go to Cranes</button></li>")?.words).toBe("Leave out Plant hire");
   expect(show("<li><span><strong>Another case</strong>: not equal</span><button>Go to Cranes</button></li>")).toBeUndefined();
