@@ -772,6 +772,8 @@ A specification can give all its prices in one paragraph (`sentences.ts`).
 - When Assist built no item, the page and the hand over show the same lines (`no-rating.test.ts`). They show each table, each sentence with a price, each item that Assist cannot build, and the sections that were not sent. Each line has the reason.
 - Both say that SchemeServe gives no price for the scheme before it has a rating. When the specification has prices, the person accepts this one time before the import. The titles of the sections that were not sent do not block.
 - A section with an amount and no word of a price does not go to the model. The rating page and the hand over give the titles of these sections. They do not block.
+- An amount in one sentence or one column with "charge", "costs", or "price" sends its section to the model. With no item, that sentence always has an entry in the list, in each section.
+- The person can agree with the list. The hand over still names each text about a charge that the rating does not use.
 - The line of an item that is "not built" quotes its own sentences, on the rating page and in the hand over.
 
 A cover with no number in the specification refers by default (`to-come.ts`).
@@ -779,6 +781,12 @@ A cover with no number in the specification refers by default (`to-come.ts`).
 - With no question that chooses the cover, the rule has the condition `Always Run`, so it also refers a case with an empty answer.
 - Core permits such a case. It checks a required question only on a page that shows for the type of quote (`SchemeServe.QuoteApi/DAL/ValidationData.cs:75-112`). A cancellation runs the rules with no check (`BLL/CaseRecordCreationService.cs:343-355`).
 - With a number in its text, also in words, the cover stops the import, and its question quotes the text.
+
+A rating can have no price that each case pays (`no-base-price.ts`). A normal case then gets a price of zero, or only the minimum. So each case refers by default, with the question "Each case refers" and a switch.
+- Code needs a sign, which is a sentence that names a charge and gives no number. Examples are "Each driver adds a charge" and "The rates will follow".
+- With no such sentence, there is no referral. A client can choose one or more of several covers that all have a price.
+- A sentence about a cover with a price is not a sign. A sentence about a cover with its own yes or no question refers only that cover.
+- The forms of these sentences are a short list. A sentence in another form gives no referral, but it stays in the list of the unused texts.
 
 An item can have a number for the normal case, and another case with no number (`normal-rate.ts`). An example is a commission of 25%, unless an agreement with the broker applies.
 - The commission, a fee, and a minimum keep the normal number for each case. A renewal uplift and a fixed price do the same when no question asks for the fact.
@@ -804,7 +812,7 @@ The next three forms follow one rule. Assist builds the form with no blocking qu
 An amount for each thing (`each-thing.ts`, F34). `SetCover` takes the answer of a number question, and `SetRate` takes 100 times the amount. It works together with a limit:
 
 - Each price must name the thing directly after its amount. If nothing comes after the amount, the header of its own column or a line above must name it.
-- A header or a line above does not name the thing when a text of the item speaks of the policy, the whole, or one premium. The item then stays out of the rating.
+- A text of the item can speak of the policy, the whole, or one premium. A header or a line above then does not name the thing, and the item stays out of the rating.
 - When a later sentence of the section speaks of the policy, the person decides, and the import waits.
 - The number question must count that thing. When it has a word that the text of the prices does not have, the person decides.
 

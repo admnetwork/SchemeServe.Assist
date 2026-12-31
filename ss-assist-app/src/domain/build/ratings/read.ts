@@ -15,6 +15,7 @@ import { fixedCoversOf, NEEDS_SUM, pricedCover, readItem, slicedSum, unitsOf, ty
 import { isUplift } from "./quote-types";
 import type { GivenCover, GivenItem, NoRate, RatingsInput, RatingsReply } from "./reply";
 import { quoteOf } from "./sentences";
+import { chargeTexts } from "./no-base-price";
 import { notSentTitles, unusedTables, refusalOf } from "./unused-tables";
 import { rateUnits } from "./units";
 import { amountOf } from "./unpriced";
@@ -340,6 +341,8 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
   });
   const noItemTexts = [...unusedTables(states), ...noItem];
   if (noItemTexts.length > 0) found.spec.noItemTexts = noItemTexts;
+  const charges = chargeTexts([...states.filter(({ state, reason }) => state !== "no-rate" || reason !== "test-case").map(({ unit }) => unit), ...read.notSent]);
+  if (charges.length > 0) found.spec.chargeTexts = charges;
   const notSent = notSentTitles(read.notSent);
   if (notSent.length > 0) found.spec.notSent = notSent;
   found.spec.covers = ratedCovers(read, set).flatMap((cover) => (priced.has(cover.name) ? (pricedCover(cover, { fixedCovers }) ?? []) : []));
