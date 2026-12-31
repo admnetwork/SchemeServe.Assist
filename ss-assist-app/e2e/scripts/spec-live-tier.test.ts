@@ -1,0 +1,88 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it } from "vitest";
+import { mainSpecLive, nextFolder, parseSpecArgs, type SpecLiveDeps } from "./spec-live-tier.mjs";
+
+// The launcher of the start-to-end run. The keychain lookup and the child runner are fake, so no child starts.
+
+const TOKEN = "fake-token-for-test-only";
+const folders: string[] = [];
+afterEach(() => {
+  for (const one of folders.splice(0)) rmSync(one, { recursive: true, force: true });
+});
+
+type Call = { command: string; args: string[]; env: Record<string, string | undefined> };
+
+function setup(overrides: Partial<SpecLiveDeps> = {}) {
+  const root = mkdtempSync(join(tmpdir(), "assist-spec-live-"));
+  folders.push(root);
+  mkdirSync(join(root, "inputs"));
+  writeFileSync(join(root, "inputs", "Property Owners Spec - fake.txt"), "1. Rules");
+  writeFileSync(join(root, "other.md"), "# Rules");
+  const calls: Call[] = [];
+  const said: string[] = [];
+  const deps: SpecLiveDeps = {
+    args: [],
+    env: { PATH: "/usr/bin", CLOUDFLARE_API_TOKEN: "inherited", PW_TEST_REPORTER: "blob" },
+    cwd: root,
+    lookup: () => TOKEN,
+    gitCommonDir: () => join(root, ".git"),
+    workTreeRoots: () => [root],
+    isIgnored: (workTree, path) => path.startsWith(`${join(workTree, "inputs")}/`),
+    now: () => new Date(2026, 11, 31, 9, 30),
+    packageDir: join(root, "ss-assist-app"),
+    run: async (command, args, env) => {
+      calls.push({ command, args, env });
+      return 0;
+    },
+    log: (text) => said.push(text),
+    error: (text) => said.push(text),
+    ...overrides,
+  };
+  return { root, calls, said, deps };
+}
+
+describe("mainSpecLive", () => {
+  it("builds the page, then runs the config in watch mode with the default file and a new folder", async () => {
+    const { root, calls, said, deps } = setup();
+    expect(await mainSpecLive(deps)).toBe(0);
+    expect(await mainSpecLive(deps)).toBe(0);
+    expect(calls.map(({ command }) => command.split("/").at(-1))).toEqual(["vite", "playwright", "vite", "playwright"]);
+    const [first, second] = [calls[1]!, calls[3]!];
+    expect(first.args).toEqual(["test", "-c", "e2e/spec-live.config.ts"]);
+    expect(first.env).toMatchObject({ ASSIST_E2E_AI_MODE: "watch", ASSIST_E2E_SPEC_FILE: join(root, "inputs", "Property Owners Spec - fake.txt"), ASSIST_E2E_SPEC_DIR: join(root, "inputs", "eval-runs", "spec-live-2026-12-31-1"), ASSIST_E2E_LIVE_TOKEN: TOKEN });
+    expect(second.env.ASSIST_E2E_SPEC_DIR).toMatch(/-2$/);
+    expect(existsSync(String(second.env.ASSIST_E2E_SPEC_DIR))).toBe(true);
+    // The token goes to Playwright only, and in no text.
+    expect(first.env).not.toHaveProperty("CLOUDFLARE_API_TOKEN");
+    expect(first.env).not.toHaveProperty("PW_TEST_REPORTER");
+    expect(JSON.stringify([calls[0], calls.map(({ args }) => args), said])).not.toContain(TOKEN);
+  });
+
+  it("takes a file from the folder of the shell", async () => {
+    const { root, calls, deps } = setup({ args: ["--", "other.md"] });
+    expect(await mainSpecLive(deps)).toBe(0);
+    expect(calls[1]!.env.ASSIST_E2E_SPEC_FILE).toBe(join(root, "other.md"));
+  });
+
+  it("starts no child with no token, no file, a wrong argument, or a folder that git does not ignore", async () => {
+    for (const overrides of [{ lookup: () => null }, { args: ["missing.md"] }, { args: ["--fast"] }, { args: ["a", "b"] }, { isIgnored: () => false }]) {
+      const { calls, said, deps } = setup(overrides);
+      expect(await mainSpecLive(deps)).toBe(1);
+      expect(calls).toEqual([]);
+      expect(said).toHaveLength(1);
+    }
+  });
+
+  it("stops after a failed build of the page", async () => {
+    const { calls, deps } = setup();
+    expect(await mainSpecLive({ ...deps, run: async (...args) => (await deps.run(...args), 2) })).toBe(2);
+    expect(calls).toHaveLength(1);
+  });
+});
+
+it("counts the folders of one day", () => {
+  expect(nextFolder(["spec-live-2026-12-31-9", "spec-live-2026-12-31-10", "spec-live-2026-12-30-40", "e4"], "2026-12-31")).toBe("spec-live-2026-12-31-11");
+  expect(parseSpecArgs([])).toBeUndefined();
+});

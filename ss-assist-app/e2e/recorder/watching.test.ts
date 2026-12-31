@@ -1,0 +1,87 @@
+import { afterEach, describe, expect, it } from "vitest";
+import type { AiBinding } from "../../src/worker/model";
+import { FakeAi, choicesReply } from "../../test/fake-ai";
+import { chooseAi } from "../ai-mode";
+import { recorderOptionsOf, workerVarFlags } from "../global-setup";
+import { callsModel, isLiveMode } from "../helpers/configParts";
+import { collectModelCalls, totalsOf, type ModelCalls } from "../spec-live/model-calls";
+import { watchingAi } from "./watching";
+
+// The watch mode of the e2e Worker and the collector of its calls, on 127.0.0.1. The model is fake.
+
+const MODEL = "@cf/zai-org/glm-5.3";
+const open: ModelCalls[] = [];
+afterEach(async () => {
+  await Promise.all(open.splice(0).map((one) => one.stop()));
+});
+async function collector() {
+  const made = await collectModelCalls(0);
+  open.push(made);
+  return made;
+}
+const bytes = (text: string) => new TextEncoder().encode(text);
+const usage = { prompt_tokens: 1000, completion_tokens: 200, prompt_tokens_details: { cached_tokens: 400 } };
+const binding = (stream: ReadableStream): AiBinding => ({ run: async () => stream });
+
+describe("watchingAi", () => {
+  it("gives each part of the stream at once, unchanged, and counts the usage", async () => {
+    const calls = await collector();
+    let model!: ReadableStreamDefaultController<Uint8Array>;
+    const real = new ReadableStream<Uint8Array>({ start: (controller) => void (model = controller) });
+    const reader = ((await watchingAi(binding(real), new URL(calls.url)).run(MODEL, {})) as ReadableStream<Uint8Array>).getReader();
+    model.enqueue(bytes('data: {"response":"a"}\n\n'));
+    // The model has not ended yet.
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe('data: {"response":"a"}\n\n');
+    expect(totalsOf(calls.calls)).toMatchObject({ calls: 1, open: 1 });
+    const last = `data: ${JSON.stringify({ usage })}\n\ndata: [DONE]\n\n`;
+    model.enqueue(bytes(last.slice(0, 20)));
+    model.enqueue(bytes(last.slice(20)));
+    model.close();
+    let text = "";
+    for (let part = await reader.read(); !part.done; part = await reader.read()) text += new TextDecoder().decode(part.value);
+    expect(text).toBe(last);
+    const totals = totalsOf(calls.calls);
+    expect(totals).toMatchObject({ calls: 1, open: 0, failed: 0, promptTokens: 1000, cachedPromptTokens: 400, completionTokens: 200, withoutUsage: 0 });
+    expect(totals.usd).toBeGreaterThan(0);
+  });
+
+  it("gives a sign while the model works, so that a long call is no quiet call", async () => {
+    const calls = await collector();
+    let clock = 0;
+    const real = new ReadableStream<Uint8Array>({ pull: (controller) => (clock < 60_000 ? controller.enqueue(bytes(`data: ${(clock += 10_000)}\n\n`)) : controller.close()) });
+    await new Response((await watchingAi(binding(real), new URL(calls.url), undefined, () => clock).run(MODEL, {})) as ReadableStream).text();
+    expect(calls.signs()).toBeGreaterThan(3);
+  });
+
+  it("counts a call that breaks, a call that the page stops, and a call that the model refuses", async () => {
+    const calls = await collector();
+    const url = new URL(calls.url);
+    const broken = new ReadableStream<Uint8Array>({ pull: (controller) => controller.error(new Error("The stream broke.")) });
+    await expect(new Response((await watchingAi(binding(broken), url).run(MODEL, {})) as ReadableStream).text()).rejects.toThrow("The stream broke.");
+    let isStopped = false;
+    const slow = new ReadableStream<Uint8Array>({ cancel: () => void (isStopped = true) });
+    await ((await watchingAi(binding(slow), url).run(MODEL, {})) as ReadableStream).cancel();
+    expect(isStopped).toBe(true);
+    await expect(watchingAi(new FakeAi([{ error: new Error("No capacity.") }]), url).run(MODEL, {})).rejects.toThrow("No capacity.");
+    expect(totalsOf(calls.calls)).toMatchObject({ calls: 3, open: 0, failed: 3, withoutUsage: 3 });
+  });
+
+  it("sends no call to the model when the collector does not answer", async () => {
+    const { url, stop } = await collectModelCalls(0);
+    await stop();
+    const real = new FakeAi([{ whole: choicesReply("{}") }]);
+    await expect(watchingAi(real, new URL(url)).run(MODEL, {})).rejects.toThrow(/No model call was sent/);
+    expect(real.calls).toEqual([]);
+  });
+});
+
+it("chooses the watch mode with its settings, and starts no recorder", async () => {
+  const calls = await collector();
+  const real = new FakeAi([{ whole: { ...choicesReply("{}"), usage } }]);
+  await chooseAi({ AI: real, E2E_AI_MODE: "watch", E2E_RECORDER_URL: calls.url }).run(MODEL, {});
+  expect(totalsOf(calls.calls)).toMatchObject({ calls: 1, promptTokens: 1000 });
+  const env = { ASSIST_E2E_AI_MODE: "watch" };
+  expect(recorderOptionsOf(env)).toBeUndefined();
+  expect(workerVarFlags(env)).toBe(" --var E2E_AI_MODE:watch --var E2E_RECORDER_URL:http://127.0.0.1:8792");
+  expect([callsModel(env), isLiveMode(env), callsModel({})]).toEqual([true, false, false]);
+});
