@@ -14,10 +14,11 @@
   color: var(--text-strong);
 }
 
-/* The lead and its lines stand together. */
-.compare__lead + .export-panel__flag,
-.export-panel__flag + .export-panel__flag {
-  margin-top: -14px;
+/* The lead and its lines stand together, 8 px apart. A panel with another gap names it. In a card, the gap of the card is
+   enough. */
+.export-panel > .compare__lead + .export-panel__flag,
+.export-panel > .export-panel__flag + .export-panel__flag {
+  margin-top: calc(8px - var(--panel-gap, 22px));
 }
 
 .export-panel__flag--warning {

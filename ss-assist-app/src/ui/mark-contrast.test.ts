@@ -40,3 +40,18 @@ it.each([":root", ':root[data-theme="dark"]', '  :root:not([data-theme="light"])
 it("gives a banner with no kind an icon, and not a full square", () => {
   expect(valueOf(blockOf(css("./parts.css"), ".banner::before"), "clip-path")).toMatch(/^path\(/);
 });
+
+// Slice 19: a button that is off has the grey look of Send. Its words stay readable, and its edge shows on a card.
+it.each([
+  ["./shell.css", '.small-button:is(:disabled, [aria-disabled="true"]):not([aria-current="true"], [aria-pressed="true"])'],
+  ["./shell.css", '.primary-button:is(:disabled, [aria-disabled="true"])'],
+])("%s: the button that is off in %s is readable, and does not look active", (path, selector) => {
+  const rule = blockOf(css(path), selector);
+  const nameOf = (property: string) => /var\((--[\w-]+)\)/.exec(valueOf(rule, property)!)![1]!;
+  expect(nameOf("background")).toBe("--blocked-surface");
+  for (const theme of [":root", ':root[data-theme="dark"]', ':root:not([data-theme="light"])']) {
+    const colour = (name: string) => valueOf(blockOf(tokens, theme), name)!;
+    expect(contrast(colour("--blocked-surface"), colour(nameOf("color")))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(colour("--surface"), colour(nameOf("border-color")))).toBeGreaterThanOrEqual(3);
+  }
+});
