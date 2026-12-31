@@ -1,9 +1,11 @@
 import { parseControlType } from "../../question-set/control-types";
 import type { Question, QuestionSet, TableColumn } from "../../question-set/types";
 import type { AddPart } from "../built-parts";
-import type { PricedQuestions } from "../ratings/priced-questions";
+import type { CoverNeeds, PricedQuestions } from "../ratings/priced-questions";
+import { withConditions } from "../spec-conditions";
 import { withFlags } from "../spec-required";
 import type { AcceptedQuestion } from "../spec-suggest";
+import { coverGate, type CoverGate } from "./cover-condition";
 import type { RuleSource } from "./record";
 
 // The questions that a decline or a referral uses, and that the broker can leave empty (slice 18). A test of a rule is not true for an
@@ -15,22 +17,31 @@ import type { RuleSource } from "./record";
 // The same applies to a price (Nic's reason for a decline, taken over on 2026-12-31): with no answer, no rate or loading fits, and the price is
 // too low. A question whose empty answer refers the case is not in this (priced-questions.ts).
 //
+// A question that the price of a cover needs is also required when it comes from the specification, but only for a client who takes the cover
+// (cover-condition.ts). It stays optional when the specification says so. The person has the same switch. An empty number of a cover gives a
+// premium of 0, and nobody sees that.
+//
 // The setting follows the rules each time, so it goes back when the last rule goes. Only the choice of the person stays. Core does not check a
 // hidden question, so a condition needs no change.
 
-// By the id of the suggestion. No entry: the setting follows the rules.
+// By the id of the suggestion, or by ofBuild for a question of the specification. No entry: the setting follows the rules.
 export type RequiredChoice = "required" | "optional";
 export type RequiredChoices = ReadonlyMap<string, RequiredChoice>;
+export const ofBuild = (name: string) => `question:${name}`;
 export type DecisionUse = "decline" | "price" | "refer";
 // What an empty answer does.
-const EFFECTS = ["rule", "total", "price"] as const;
+const EFFECTS = ["rule", "total", "price", "refer"] as const;
 export type EmptyEffect = (typeof EFFECTS)[number];
 
 // - required, optional: the setting in the bundle. The person can change it.
 // - table: a column of a TableControl. Core also checks its required columns when the table has no row, and it then refuses the quote.
 // - can-be-empty: a column of a MultiPage that needs no item now. Core always checks the first row, so a first required column would refuse
 //   each quote with no item. See table-can-be-empty in spec-compare.ts.
-export type DecisionQuestion = { id: string; name: string; text: string; table: string | null; uses: DecisionUse[]; empty: EmptyEffect[]; state: RequiredChoice | "table" | "can-be-empty" };
+// why: only for a question that is optional and that the person did not choose.
+// - specification: the specification says that it is optional.
+// - condition: a client without the cover sees it too, and Assist cannot give it a condition.
+// isWithCover: a client without the cover does not see it.
+export type DecisionQuestion = { id: string; name: string; text: string; table: string | null; uses: DecisionUse[]; empty: EmptyEffect[]; state: RequiredChoice | "table" | "can-be-empty"; why?: "specification" | "condition"; isWithCover?: true };
 
 const line = (one: string, more: string, why: string, end = "") => (texts: readonly string[]) =>
   `${texts.length === 1 ? `This ${one} is` : `These ${texts.length} ${one}s are`} ${more}, ${why} ${texts.length === 1 ? "it" : "each one"}: ${texts.join(", ")}.${end === "" ? "" : ` ${end}`}`;
@@ -38,19 +49,25 @@ export const EMPTY_TEXT: Readonly<Record<EmptyEffect, string>> = {
   rule: "An empty answer does not start the rule.",
   total: "An empty answer counts as 0 in the total.",
   price: "With an empty answer, that part of the price is missing.",
+  refer: "An empty answer refers the case.",
 };
 export const decisionQuestionsText = {
   required: line("suggested question", "required", "because a decline or a referral uses"),
   requiredForPrice: line("suggested question", "required", "because a price uses"),
+  requiredForCover: line("question", "required when the client takes the cover", "because the price of the cover uses"),
+  shownWithCover: (texts: readonly string[]) => `Assist gave ${texts.length === 1 ? "this question" : `these ${texts.length} questions`} a condition, so that only a client who takes the cover sees ${texts.length === 1 ? "it" : "them"}: ${texts.join(", ")}.`,
   optional: line("question", "optional", "and a decline or a referral uses", EMPTY_TEXT.rule),
   optionalForEndorsement: line("question", "optional", "and a rule that adds an endorsement uses", EMPTY_TEXT.rule),
   optionalForTotal: line("question", "optional", "and a total in a decline or a referral uses", EMPTY_TEXT.total),
   optionalForPrice: line("question", "optional", "and a price uses", EMPTY_TEXT.price),
 } as const;
 
-// priced: the questions that a price uses. Absent before the rating, because the rating reads the set after the rules.
-type Input = { set: QuestionSet; rules: readonly RuleSource[]; added: readonly AcceptedQuestion[]; choices: RequiredChoices; priced?: PricedQuestions };
+// priced: the questions that a price uses. needs: the ones that the price of a cover needs. optional: the names of the questions that the
+// specification says are optional. Absent before the rating, because the rating reads the set after the rules.
+type Input = { set: QuestionSet; rules: readonly RuleSource[]; added: readonly AcceptedQuestion[]; choices: RequiredChoices; priced?: PricedQuestions; needs?: CoverNeeds; optional?: ReadonlySet<string> };
 const NO_PRICES: PricedQuestions = new Map();
+const NO_NEEDS: CoverNeeds = new Map();
+const NO_NAMES: ReadonlySet<string> = new Set();
 type Field = { name: string; field: Question | TableColumn; table: Question | null };
 
 const fieldsOf = (set: QuestionSet): Field[] =>
@@ -70,7 +87,7 @@ const NOT_USED: Used = { uses: new Set(), empty: new Set() };
 const testsOf = ({ rules }: RuleSource["result"]) =>
   rules.flat().flatMap(({ measure, question, column, operator, testValue }) => (measure === "row-count" || (operator === "Equal_To" && testValue === "") ? [] : [{ name: column === null ? question : `${question}_${column}`, effect: measure === "total" ? ("total" as const) : ("rule" as const) }]));
 
-function usesOf(rules: readonly RuleSource[], priced: PricedQuestions): Map<string, Used> {
+function usesOf(rules: readonly RuleSource[], priced: PricedQuestions, needs: CoverNeeds): Map<string, Used> {
   const found = new Map<string, Used>();
   const add = (name: string, use: DecisionUse, effect: EmptyEffect) => {
     const own = found.get(name) ?? NOT_USED;
@@ -82,50 +99,86 @@ function usesOf(rules: readonly RuleSource[], priced: PricedQuestions): Map<stri
     for (const { name, effect } of testsOf(result)) add(name, kind, effect);
   }
   for (const name of priced.keys()) add(name, "price", "price");
+  for (const name of needs.keys()) if (!priced.has(name)) add(name, "price", "refer");
   return found;
 }
 
-export function decisionQuestions({ set, rules, added, choices, priced = NO_PRICES }: Input): { set: QuestionSet; lines: DecisionQuestion[]; notes: string[] } {
-  const used = usesOf(rules, priced);
+export function decisionQuestions({ set, rules, added, choices, priced = NO_PRICES, needs = NO_NEEDS, optional = NO_NAMES }: Input): { set: QuestionSet; lines: DecisionQuestion[]; notes: string[] } {
+  const used = usesOf(rules, priced, needs);
   const fields = fieldsOf(set);
   const byName = new Map(fields.map((one) => [one.name, one]));
   const conditional = new Set(set.questionPages.flatMap(({ questionTriggers }) => questionTriggers.map(({ targetQuestion }) => targetQuestion)));
   const needsItem = (table: Question) => fields.some((one) => one.table === table && one.field.required && !conditional.has(one.name));
-  const stateOf = ({ table }: Field, choice: RequiredChoice | undefined): DecisionQuestion["state"] => {
+  const gates = new Map([...needs].flatMap(([name, need]): [string, CoverGate][] => (byName.has(name) ? [[name, coverGate(set, name, need)]] : [])));
+  const hasGate = (name: string) => (gates.get(name)?.kind ?? "none") !== "none";
+  // With no answer in the row, the condition on a column of the same row is not true. So the first row of an empty table is no problem.
+  const isInRow = (name: string, table: Question) => hasGate(name) && (needs.get(name)?.covers ?? []).every(({ question }) => question.startsWith(`${table.formName ?? ""}_`));
+  const stateOf = ({ name, table }: Field, choice: RequiredChoice): DecisionQuestion["state"] => {
     if (table !== null && parseControlType(table.controlType) === "TableControl") return "table";
-    if (table !== null && !needsItem(table)) return "can-be-empty";
-    return choice ?? "required";
+    if (table !== null && !needsItem(table) && !isInRow(name, table)) return "can-be-empty";
+    return choice;
   };
-  const lines = added.flatMap(({ id, name, text, table }): DecisionQuestion[] => {
+  const lineOf = (of: Pick<DecisionQuestion, "id" | "name" | "text" | "table">, state: DecisionQuestion["state"], why?: DecisionQuestion["why"]): DecisionQuestion => {
+    const own = used.get(of.name);
+    return {
+      ...of,
+      uses: [...(own?.uses ?? [])].sort(),
+      empty: EFFECTS.filter((effect) => own?.empty.has(effect)),
+      state,
+      ...(state === "optional" && why !== undefined ? { why } : {}),
+      ...(state === "required" && hasGate(of.name) ? { isWithCover: true } : {}),
+    };
+  };
+  const ofSuggestions = added.flatMap(({ id, name, text, table }): DecisionQuestion[] => {
     const [own, choice, found] = [used.get(name), choices.get(id), byName.get(name)];
     // A question with a choice keeps its line with no rule too, so that the person can undo the choice.
     if (found === undefined || !canMissAnswer(found) || (own === undefined && choice === undefined)) return [];
-    const state = stateOf(found, choice);
+    const state = stateOf(found, choice ?? "required");
     if (own === undefined && state !== "required" && state !== "optional") return [];
-    return [{ id, name, text, table, uses: [...(own?.uses ?? [])].sort(), empty: EFFECTS.filter((effect) => own?.empty.has(effect)), state }];
+    return [lineOf({ id, name, text, table }, state)];
   });
+  const suggested = new Set(added.map(({ name }) => name));
+  const ofCovers = fields.flatMap((one): DecisionQuestion[] => {
+    const { name, field, table } = one;
+    const need = needs.get(name);
+    if (need === undefined || suggested.has(name) || field.required || !canMissAnswer(one)) return [];
+    // Each client can answer a factor such as the region, so it gets no line when each client sees it. The hand over names it.
+    if (!hasGate(name) && !need.isNumber) return [];
+    const why = optional.has(name) ? "specification" : hasGate(name) ? undefined : "condition";
+    const id = ofBuild(name);
+    const choice = choices.get(id);
+    const of = { id, name, text: field.text ?? field.formName ?? "", table: table === null ? null : (table.text ?? table.formName) };
+    return [lineOf(of, stateOf(one, choice ?? (why === undefined ? "required" : "optional")), choice === undefined ? why : undefined)];
+  });
+  const lines = [...ofSuggestions, ...ofCovers];
 
   const flags = new Map(lines.filter(({ state }) => state === "required").map(({ name }) => [name, true]));
   const textOf = ({ field, table }: Field) => `"${field.text ?? field.formName ?? ""}"${table === null ? "" : ` in "${table.text ?? table.formName ?? ""}"`}`;
-  const suggested = new Set(added.map(({ name }) => name));
   // An endorsement makes no question required, so only the hand over tells the person about the empty answer.
   const endorsed = new Set(rules.filter(({ result }) => result.kind === "endorsement-trigger").flatMap(({ result }) => testsOf(result)).map(({ name }) => name));
   const noteOf = (text: (texts: string[]) => string, isIn: (one: Field, own: Used) => boolean) => {
     const own = fields.filter((one) => canMissAnswer(one) && isIn(one, used.get(one.name) ?? NOT_USED));
     return own.length === 0 ? [] : [text(own.map(textOf))];
   };
+  const sections = lines.flatMap(({ name, state }) => {
+    const gate = gates.get(name);
+    return state === "required" && gate?.kind === "add" ? [gate.section] : [];
+  });
+  const conditioned = new Set(sections.flatMap(({ conditions }) => conditions.map(({ target }) => target)));
   const isMade = ({ name }: Field) => flags.has(name);
   const isOpen = ({ name, field }: Field) => !flags.has(name) && !field.required;
   // An empty choice or sum of a cover in the specification can mean that the client does not want the cover, so it is no doubt.
   const isPrice = ({ name }: Field) => priced.get(name) === "price" || (priced.has(name) && suggested.has(name));
   return {
-    set: flags.size === 0 ? set : withFlags(set, flags),
+    set: flags.size === 0 ? set : withFlags(withConditions(set, sections), flags),
     lines,
     notes: [
-      ...noteOf(decisionQuestionsText.required, (one, { uses }) => isMade(one) && (uses.has("decline") || uses.has("refer"))),
-      ...noteOf(decisionQuestionsText.requiredForPrice, (one) => isMade(one) && isPrice(one)),
+      ...noteOf(decisionQuestionsText.required, (one, { uses }) => isMade(one) && suggested.has(one.name) && (uses.has("decline") || uses.has("refer"))),
+      ...noteOf(decisionQuestionsText.requiredForPrice, (one) => isMade(one) && suggested.has(one.name) && (isPrice(one) || needs.has(one.name))),
+      ...noteOf(decisionQuestionsText.requiredForCover, (one) => isMade(one) && !suggested.has(one.name)),
+      ...noteOf(decisionQuestionsText.shownWithCover, ({ name }) => conditioned.has(name)),
       ...noteOf(decisionQuestionsText.optional, (one, { empty }) => isOpen(one) && empty.has("rule")),
-      ...noteOf(decisionQuestionsText.optionalForEndorsement, (one, { empty }) => isOpen(one) && endorsed.has(one.name) && empty.size === 0),
+      ...noteOf(decisionQuestionsText.optionalForEndorsement, (one, { empty }) => isOpen(one) && endorsed.has(one.name) && [...empty].every((effect) => effect === "refer")),
       ...noteOf(decisionQuestionsText.optionalForTotal, (one, { empty }) => isOpen(one) && empty.has("total")),
       ...noteOf(decisionQuestionsText.optionalForPrice, (one) => isOpen(one) && isPrice(one)),
     ],
