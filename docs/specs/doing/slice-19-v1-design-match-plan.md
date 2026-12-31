@@ -219,7 +219,7 @@ Assist makes and loads no QSD or HTML file today. It lists the names of the docu
 
 Nic makes no new recording (Nic, 2026-12-30). Use the two submission recordings of 2026-12-30, from 21:54 and 22:50 UTC. They stop before a quote, so use pictures with made-up data for the quote. Add the rows to `design/DIFFERENCES.md`.
 
-- [ ] Each of `S01` to `S15b`, `A06`, and `A07` has a check.
+- [x] Each of `S01` to `S15b`, `A06`, and `A07` has a check.
 - [ ] Nic marks each row.
 
 **Dependencies:** Task 1. **Size:** S.
