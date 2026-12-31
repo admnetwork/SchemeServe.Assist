@@ -3,6 +3,7 @@ import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { buildJobs, noHandOver } from "../../../test/build-hand-over";
 import { deferred, json } from "../../../test/fake-fetch";
+import { importWithNoRules } from "../../../test/no-rules";
 import { referenceBundle, zipOf } from "../../../test/reference-bundle";
 import { SPEC, specAct } from "../../../test/spec-build";
 import { buildIds, type BuiltBundle } from "../../domain/build/built-bundle";
@@ -26,10 +27,10 @@ const chooseReference = async () => {
 const LOADED = REFERENCE_TEXT.loaded("Synth Reference", "labs");
 const answer = (name: RegExp) => fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name }));
 
-async function build({ hasReference = false, answers = {} }: { hasReference?: boolean; answers?: Parameters<typeof specAct>[0] } = {}) {
+async function build({ hasReference = false, answers = {}, isKept }: { hasReference?: boolean; isKept?: (bundleId: string | undefined) => boolean; answers?: Parameters<typeof specAct>[0] } = {}) {
   const api = specAct(answers);
   const [onImport, onActivity] = [vi.fn<(bundle: BuiltBundle) => void>(), vi.fn<(activity: BuildActivity) => void>()];
-  render(<BuildPanel handOver={{ environment: "dev", ids: buildIds(), off: false, schemeOf: () => undefined, onImport, download: vi.fn() }} jobs={buildJobs(api.fetch)} onSessionEnded={vi.fn()} onActivity={onActivity} />);
+  render(<BuildPanel isKept={isKept} handOver={{ environment: "dev", ids: buildIds(), off: false, schemeOf: () => undefined, onImport, download: vi.fn() }} jobs={buildJobs(api.fetch)} onSessionEnded={vi.fn()} onActivity={onActivity} />);
   const drop = () => fireEvent.change(screen.getByLabelText("Source specification"), { target: { files: [new File([SPEC], "synth.txt")] } });
   drop();
   await screen.findByRole("button", { name: SPEC_PLAN_TEXT.make });
@@ -55,14 +56,31 @@ it("shows the review before the import step, and reads the rules only after the 
   expect(JSON.stringify(api.bodies("build-rules")[0]!.pages)).toContain("Premises_Heating");
 });
 
-it("puts no rule in the bundle, and asks before a new file drops the review", async () => {
-  const { onImport, onActivity, drop } = await build();
+it("asks before a new file drops the review, until a download or a whole import has its rules", async () => {
+  const isKept = vi.fn<(bundleId: string | undefined) => boolean>(() => false);
+  const { onImport, onActivity, drop } = await build({ isKept });
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: STEP_TEXT.import }).disabled).toBe(true);
   fireEvent.click(screen.getByRole("button", { name: RULES_TEXT.start }));
   await waitFor(() => expect(onActivity.mock.lastCall![0]).toMatchObject({ running: false, rules: { decisions: 0 } }));
   fireEvent.click(screen.getByRole("button", { name: STEP_TEXT.import }));
   await waitFor(() => expect(onImport).toHaveBeenCalledTimes(1));
-  expect([...onImport.mock.calls[0]![0].files.keys()].filter((name) => /rule|endorsement/.test(name))).toEqual([]);
-  // A download of the bundle keeps the build, but not the review.
+  const { bundleId } = onImport.mock.calls[0]![0].manifest;
+  await waitFor(() => expect(onActivity.mock.lastCall![0].rules).toMatchObject({ bundleId }));
+  drop();
+  expect(screen.getByRole("alertdialog").textContent).toContain("a review of the rules. Replace");
+  answer(/^Stay here/);
+  isKept.mockImplementation((id) => id === bundleId);
+  fireEvent.click(screen.getByRole("button", { name: STEP_TEXT.download }));
+  await waitFor(() => expect(onActivity.mock.lastCall![0]).toEqual({ running: false }));
+  drop();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+it("still asks about the review after a download with no rules", async () => {
+  const { onActivity, drop } = await build();
+  fireEvent.click(screen.getByRole("button", { name: RULES_TEXT.start }));
+  await waitFor(() => expect(onActivity.mock.lastCall![0]).toMatchObject({ running: false, rules: { decisions: 0 } }));
+  importWithNoRules();
   fireEvent.click(screen.getByRole("button", { name: STEP_TEXT.download }));
   await waitFor(() => expect(onActivity.mock.lastCall![0].results).toBeUndefined());
   drop();
@@ -101,6 +119,7 @@ it("asks before the removal of the reference scheme drops the build, and keeps t
 
 it("names the reading of the rules in the question, and not the build", async () => {
   const { onActivity, drop } = await build({ answers: { rules: () => deferred<Response>().promise } });
+  importWithNoRules();
   fireEvent.click(screen.getByRole("button", { name: STEP_TEXT.download }));
   await waitFor(() => expect(onActivity.mock.lastCall![0].results).toBeUndefined());
   fireEvent.click(screen.getByRole("button", { name: RULES_TEXT.start }));
@@ -114,6 +133,7 @@ it("names the reading of the rules in the question, and not the build", async ()
 
 it("does not ask about a review when Assist read nothing", async () => {
   const { onActivity, drop } = await build({ answers: { rules: () => json(500, { error: "x", message: "The call failed." }) } });
+  importWithNoRules();
   fireEvent.click(screen.getByRole("button", { name: STEP_TEXT.download }));
   fireEvent.click(screen.getByRole("button", { name: RULES_TEXT.start }));
   await waitFor(() => expect(screen.getByRole("status", { name: RULES_TEXT.statusLabel }).textContent).toMatch(/did not read/));

@@ -102,8 +102,8 @@ describe("the words", () => {
     expect(leaveQuestion("view", { build: { sections: 0, changes: 1 } })!.title).toBe("You have a build with 1 change. Leave it?");
   });
 
-  it("say that no file keeps the review of the rules, and that a new file drops it", () => {
-    expect(leaveQuestion("view", { rules: { decisions: 1 } })!.lines[0]).toMatch(/the bundle of the build does not have them/);
+  it("say how to keep the rules of the review, and that a new file drops it", () => {
+    expect(leaveQuestion("view", { rules: { decisions: 1 } })!.lines[0]).toMatch(/To keep the rules that are ready to build, finish the import of the build, or download its bundle/);
     expect(dropQuestion("replace", { rules: { decisions: 1 } })!.title).toBe("You have a review of the rules with 1 decision. Replace it?");
   });
 

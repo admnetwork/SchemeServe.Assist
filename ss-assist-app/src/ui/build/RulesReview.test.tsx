@@ -7,6 +7,8 @@ import { test } from "../../../test/rule-result";
 import { adds, decline, listSpec, refer, type Replies } from "../../../test/rules-review";
 import { FULL, VET, button, choose, count, details, expectSum, open, press, pressIn, row, rows, sourceLines, status, type Answer, without } from "../../../test/rules-review-view";
 import { RULES_TEXT } from "./rules-review-text";
+import { WARNING_TEXT } from "./RulesReviewWarning";
+import { WARNING_REASON } from "../../domain/build/rules/warning-questions";
 import { PAGE_ROWS } from "./rules-review-list";
 
 // The view of the review of the rules (slice 18 Task 8b). Synthetic values only.
@@ -25,9 +27,9 @@ it("makes no call before the person asks for it, and says what the import has to
   const { bodies } = await open(KENNEL_SPEC, {}, {}, false);
   expect(bodies).toEqual([]);
   expect(screen.getByText(RULES_TEXT.today)).toBeTruthy();
-  expect(RULES_TEXT.today).toMatch(/writes nothing to SchemeServe.+question set only.+does not have these rules/);
+  expect(RULES_TEXT.today).toMatch(/writes nothing to SchemeServe.+import creates the rules, declines, warnings, and endorsements that are ready to build/);
   expect(screen.getByText(RULES_TEXT.enabled)).toBeTruthy();
-  expect(RULES_TEXT.enabled).toMatch(/creates them enabled.+immediately after you press Confirm/);
+  expect(RULES_TEXT.enabled).toMatch(/creates the rules enabled.+immediately after you press Confirm/);
 });
 
 it("cannot start while the build is not complete, and says why", async () => {
@@ -201,13 +203,27 @@ it("shows first a rule that Assist could build before a change of the questions"
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-it("shows a warning with the reason that it is not built, and no accept", async () => {
+it("asks about a warning whose question has no place, with the reason, and the person can leave it out", async () => {
   await open(listSpec("Warn about a flat roof"), { "- Warn": [given("Warn about a flat roof", { kind: "warning", anyOf: [[{ ...test("Kennels", "more-than", "2"), measure: "row-count" }]], reason: "Is the roof flat?" })] });
-  press(RULES_TEXT.openGroup(RULES_TEXT.groups.warning, false));
-  const [item] = rows(RULES_TEXT.groups.warning);
-  expect(within(item!).getByText(RULES_TEXT.states["not-built"])).toBeTruthy();
-  expect(within(item!).getByText(RULES_TEXT.notBuilt.warning)).toBeTruthy();
+  const [item] = rows(RULES_TEXT.groups.decisions);
+  expect(within(item!).getByText(RULES_TEXT.why.place)).toBeTruthy();
+  expect(within(item!).getByText(WARNING_REASON.count("The Kennels"))).toBeTruthy();
   expect(within(item!).queryByRole("button", { name: /accept|build/i })).toBeNull();
+  fireEvent.click(within(item!).getByRole("button", { name: new RegExp(`^${RULES_TEXT.leaveOut}`) }));
+  expect(status()).toContain(RULES_TEXT.noDecision);
+});
+
+it("shows where the question of a warning goes, and the person can change its kind of answer", async () => {
+  await open(listSpec("Warn with no alarm"), { "- Warn": [given("Warn with no alarm", { kind: "warning", anyOf: [[test("AlarmYN", "is", "No")]], reason: "Please confirm the bell is on." })] });
+  press(RULES_TEXT.openGroup(RULES_TEXT.groups.warning, false));
+  const own = () => within(rows(RULES_TEXT.groups.warning)[0]!);
+  const page = FULL.questionPages.find(({ questions }) => questions.some(({ formName }) => formName === "AlarmYN"))!.pageTitle!;
+  expect(own().getByText(WARNING_TEXT.onPage(page))).toBeTruthy();
+  const kind = () => own().getByRole<HTMLSelectElement>("combobox", { name: new RegExp(`^${WARNING_TEXT.kind}`) });
+  expect(kind().value).toBe("confirm");
+  fireEvent.change(kind(), { target: { value: "details" } });
+  expect(kind().value).toBe("details");
+  expect(own().getByRole("button", { name: new RegExp(`^${RULES_TEXT.accept}`) })).toBeTruthy();
 });
 
 it("does not say that Assist builds a text that the model gave no result for", async () => {

@@ -712,11 +712,14 @@ describe("a warning", () => {
     expect(review.now().accepted.warnings).toHaveLength(1);
   });
 
-  it("is not built, with a plain reason, when a question cannot have its condition", () => {
+  it("asks, with a plain reason, when its question has no place, and the person can leave it out", () => {
     const count = { ...test("Kennels", "more-than", "2"), measure: "row-count" as const };
-    const { items, accepted } = open(ONE, { "- Warn": [warns("Warn with no alarm", "AlarmYN", { anyOf: [[count]] })] }).now();
-    expect(items).toMatchObject([{ state: "not-built", reason: "warning", open: [], warning: { reason: WARNING_REASON.count("The Kennels"), added: [] }, can: { accept: false, answer: false } }]);
+    const review = open(ONE, { "- Warn": [warns("Warn with no alarm", "AlarmYN", { anyOf: [[count]] })] });
+    const { items, accepted } = review.now();
+    expect(items).toMatchObject([{ state: "decision", reason: null, open: ["place"], warning: { reason: WARNING_REASON.count("The Kennels"), added: [] }, can: { accept: false, leaveOut: true, answer: false } }]);
     expect(accepted.warnings).toEqual([]);
+    leaveOut(review, "Warn");
+    expect(review.now()).toMatchObject({ open: [], items: [{ state: "left-out" }] });
   });
 
   it("asks about one trigger with two texts, and the person keeps one or both", () => {
