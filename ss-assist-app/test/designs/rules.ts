@@ -208,6 +208,8 @@ async function decidePath() {
   fireEvent.submit(level.closest("form")!);
   fireEvent.click(itemWith(/Thatch/).getByRole("button", { name: /^Build it without that part/ }));
   fireEvent.click(itemWith(/ask again about the vet/).getByRole("button", { name: /^Leave out/ }));
+  fireEvent.click(itemWith(/15 cats/).getByRole("button", { name: /^Accept the number/ }));
+  fireEvent.change(itemWith(/A tiled roof needs/).getByRole("combobox", { name: /^Endorsement/ }), { target: { value: "0001" } });
   await waitFor(() => {
     if (proposal().getByRole("button", { name: "Import as a new scheme" }).matches(":disabled")) throw new Error("The import is off.");
   });

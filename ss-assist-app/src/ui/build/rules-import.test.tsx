@@ -75,6 +75,17 @@ async function decide() {
   fireEvent.submit(level.closest("form")!);
   pressIn(/Thatch/, RULES_TEXT.acceptWithout);
   pressIn(/ask again about the vet/, RULES_TEXT.leaveOut);
+  // The number and the endorsement that Assist does not know block the import, each one by itself.
+  expect(reasons()).toMatch(/2 decisions about the rules are open/);
+  pressIn(/15 cats/, RULES_TEXT.acceptNumber);
+  expect(reasons()).toMatch(/1 decision about the rules is open/);
+  expect(button(STEP_TEXT.import).disabled).toBe(true);
+  fireEvent.change(item(/A tiled roof needs/).getByRole("combobox", { name: /^Endorsement/ }), { target: { value: "0001" } });
+  await waitFor(() => expect(button(STEP_TEXT.import).disabled).toBe(false));
+  // With the endorsement again, the number alone blocks too.
+  pressIn(/15 cats/, RULES_TEXT.setBack);
+  expect(button(STEP_TEXT.import).disabled).toBe(true);
+  pressIn(/15 cats/, RULES_TEXT.acceptNumber);
   await waitFor(() => expect(button(STEP_TEXT.import).disabled).toBe(false));
 }
 
@@ -104,8 +115,8 @@ it("takes the decisions of the review to the records that the import creates", a
   expect(button(STEP_TEXT.import).disabled).toBe(true);
   await readRules();
   // The review and the hand over have one count: the two referrals with no level are one decision.
-  expect(panel().getByRole("status", { name: RULES_TEXT.statusLabel }).textContent).toContain(RULES_TEXT.decisions(3));
-  expect(reasons()).toMatch(/3 decisions about the rules are open/);
+  expect(panel().getByRole("status", { name: RULES_TEXT.statusLabel }).textContent).toContain(RULES_TEXT.decisions(5));
+  expect(reasons()).toMatch(/5 decisions about the rules are open/);
   // The warning with no place says why, and the person solves it there.
   expect(item(/ask again about the vet/).getByText(WARNING_REASON.asked("Does a vet visit each month?"))).toBeTruthy();
   await decide();
@@ -131,11 +142,12 @@ it("takes the decisions of the review to the records that the import creates", a
   const html = new TextDecoder().decode(template!.file);
   expect(html).toContain(FLAT);
   expect(html).toContain("Wording needed");
-  // The rule that removes the endorsement, the three referrals, and the rule that adds it.
-  expect(rules).toHaveLength(5);
+  // The rule that removes the endorsement, the four referrals, and the two rules that add it.
+  expect(rules).toHaveLength(7);
   expect(rules.every((rule) => rule.schemeId === schemeId && rule.enabled)).toBe(true);
-  expect([typesOf(rules[0]!), typesOf(rules[4]!)]).toEqual([[70], [3]]);
+  expect([typesOf(rules[0]!), typesOf(rules[5]!), typesOf(rules[6]!)]).toEqual([[70], [3], [3]]);
   expect(JSON.stringify(rules)).toContain("More than 20 dogs");
+  expect(JSON.stringify(rules.find((rule) => JSON.stringify(rule).includes("More than 15 cats")))).toContain('"15"');
   expect(JSON.stringify(rules)).not.toContain("ask again");
   const set = core.savedSets.get(schemeId!) as unknown as { questionPages: { questions: { text: string; controlType: string }[] }[] };
   expect(set.questionPages.flatMap(({ questions }) => questions).filter(({ text }) => text === FLAT)).toMatchObject([{ controlType: "TextArea" }]);
