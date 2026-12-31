@@ -3,6 +3,7 @@ import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "
 import { strFromU8, unzipSync } from "fflate";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { sectionReply } from "../../../test/spec-build";
 import { openLines } from "../../../test/review-rows";
 import { FLAT, PATH_SPEC, pathCore, pathModel, RATED_SPEC } from "../../../test/rules-path";
 import { RATINGS_HAND_OVER_TEXT } from "../../domain/build/ratings/hand-over-ratings";
@@ -48,12 +49,12 @@ const reasons = () => panel().queryByRole("list", { name: "Reasons that block th
 const item = (words: RegExp) => within(panel().getAllByRole("group").find((one) => one.dataset.rule !== undefined && words.test(one.textContent ?? ""))!);
 const pressIn = (words: RegExp, name: string) => fireEvent.click(item(words).getByRole("button", { name: new RegExp(`^${name}`) }));
 
-async function openBuild(text = PATH_SPEC) {
+async function openBuild(text = PATH_SPEC, model: typeof pathModel = pathModel) {
   const core = pathCore(ACCOUNT);
   const api = fakeFetch((url, init) => {
     if (url.endsWith("/api/session")) return json(200, { environment: "dev", accessGroup: "AdmSuperUsers", userId: 42 });
     if (url.endsWith("/api/usage")) return new Response(null, { status: 204 });
-    if (url.endsWith("/api/act")) return pathModel(url, init);
+    if (url.endsWith("/api/act")) return model(url, init);
     if (url.endsWith("/users/self")) return json(200, { firstname: "Test", surname: "Person" });
     return url.startsWith("http") ? core.answer(url, init) : json(404, { error: "not_found" });
   });
@@ -322,4 +323,96 @@ it("shows the questions, the rules, the rates, the documents, and the hand over 
   expect(rateCell("Flat", "referral").textContent).toBe(RATING_TEXT.refers);
   await readRules();
   expect(rateCell("Flat", "referral").textContent).toContain("Refer a property with a flat roof");
+}, 60_000);
+
+const documentsPart = () => within(panel().getByRole("region", { name: "Documents" }));
+const documentCard = (name: string) => within(panel().getByRole("region", { name }));
+const NO_RULE = /no rule makes this document/;
+
+it("says in the documents that no rule makes them, when the person imports with no rules", async () => {
+  await openBuild();
+  const text = () => panel().getByRole("region", { name: "Documents" }).textContent;
+  expect(text()).toMatch(/A rule makes the document\./);
+  expect(text()).not.toMatch(NO_RULE);
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
+  for (const open of documentsPart().queryAllByRole("button", { name: /built items?$/ })) fireEvent.click(open);
+  for (const name of ["Statement of Fact", "Policy Schedule"]) {
+    expect(documentCard(name).getByText(NO_RULE).textContent).toMatch(/times have no effect/);
+  }
+  expect(text()).not.toMatch(/A rule makes the document\.|When SchemeServe makes this document|SchemeServe makes the document at/);
+}, 60_000);
+
+it("names the open decisions of the documents in the status, says that they do not block, and goes to them", async () => {
+  await openBuild();
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
+  await waitFor(() => expect(button(STEP_TEXT.import).disabled).toBe(false));
+  const count = Number(/^(\d+) decision/.exec(documentsPart().getByRole("status").textContent!)![1]);
+  expect(count).toBeGreaterThan(0);
+  expect(panel().getByText(SPEC_BUILD_TEXT.documents(count))).toBeTruthy();
+  expect(documentsPart().getByText(/do not block the import.*"Wording needed"/)).toBeTruthy();
+  fireEvent.click(button(SPEC_BUILD_TEXT.toDocuments));
+  expect(document.activeElement?.textContent).toBe("Documents");
+}, 60_000);
+
+it("goes to the rules when only the rules block, and to the rates when only the rates block", async () => {
+  await openBuild(RATED_SPEC);
+  const go = () => fireEvent.click(button(/^Go to the (first )?problem$/));
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
+  go();
+  expect(document.activeElement?.textContent).toBe(RULES_TEXT.title);
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
+  go();
+  expect(document.activeElement?.textContent).toBe(RATING_READ_TEXT.title);
+  // Both parts block, so no one part is the problem.
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
+  go();
+  expect(document.activeElement?.textContent).toContain(RATINGS_HAND_OVER_TEXT.notRead);
+}, 60_000);
+
+it("ends the changes of the documents after a download with no rules, but not a change of the times", async () => {
+  await openBuild();
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
+  const loadOther = () => fireEvent.change(panel().getByLabelText("Source specification"), { target: { files: [new File([PATH_SPEC], "Other.md")] } });
+  const asked = () => {
+    loadOther();
+    const title = within(screen.getByRole("alertdialog")).getByRole("heading").textContent;
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Stay here" }));
+    return title;
+  };
+  const save = async () => {
+    vi.mocked(downloadFile).mockClear();
+    await press("Download bundle");
+    await waitFor(() => expect(downloadFile).toHaveBeenCalled());
+  };
+  fireEvent.change(documentCard("Statement of Fact").getByLabelText("Name of the document"), { target: { value: "Facts" } });
+  expect(asked()).toMatch(/document/);
+  await save();
+  await waitFor(() => expect(asked()).not.toMatch(/document/));
+  fireEvent.click(documentCard("Statement of Fact").getByRole("checkbox", { name: "Referred" }));
+  await save();
+  await new Promise((done) => setTimeout(done, 100));
+  expect(asked()).toMatch(/document/);
+}, 60_000);
+
+// The person accepts a suggested question after the review of the rules. The preview then shows what the file of the import has.
+it("puts a question that the person accepts late in the preview and in the file", async () => {
+  const late = "Did a talk with the client happen?";
+  const suggestion = { quotes: ["Refer a thatch roof"], question: late, controlType: "YesNo", options: [], table: null, page: null, reason: "The rule needs it." };
+  const core = await openBuild(PATH_SPEC, (url, init) => {
+    const body = String(init.body);
+    return body.includes('"build-suggest"') && body.includes("thatch roof") ? sectionReply({ suggestions: [suggestion], notes: [] }) : pathModel(url, init);
+  });
+  fireEvent.click(documentCard("Statement of Fact").getByRole("button", { name: /preview/i }));
+  const shown = () => [...documentCard("Statement of Fact").getByText(/Made-up answers/).closest(".document-preview")!.querySelectorAll(".document-preview__page th, .document-preview__page h4, .document-preview__page p")].map(({ textContent }) => textContent!);
+  await readRules();
+  await decide();
+  expect(shown().join()).not.toContain(late);
+  fireEvent.click(panel().getByRole("button", { name: /^Accept.*talk with the client/i }));
+  await waitFor(() => expect(shown().join()).toContain(late));
+  const preview = shown();
+  await openImport();
+  await confirmImport();
+  const [statement] = [...core.templates.values()].map(({ file }) => new DOMParser().parseFromString(new TextDecoder().decode(file as Uint8Array), "text/html").body.textContent!);
+  expect(preview.filter((text) => !statement!.includes(text.replace(/ [12]$/, "")))).toEqual([]);
 }, 60_000);
