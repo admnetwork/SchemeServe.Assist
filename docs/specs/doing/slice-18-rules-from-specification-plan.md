@@ -236,7 +236,7 @@ Result of Task 8b:
 - The groups are: rules that Assist can no longer build, decisions, and then each kind. The first two groups start open. A list shows 20 places at first.
 - The view calls a unit a "text". It has one count for texts that are not built, one for texts with no rule, and one for texts that wait.
 - Items that pairs link show one time, side by side, with one choice for each pair.
-- An item is compact: the rule in words, the question that the person must answer, the quoted words of each text with their place and level, and the actions. The quoted words show a wrong limit with no click. The whole text, the reason on the case, and the points to check open on a click. A row of a table shows its cells with their headings.
+- An item is compact. It has the rule in words, the question that the person must answer, and the actions. It also has the quoted words of each text, with their place and level. The quoted words show a wrong limit with no click. The whole text, the reason on the case, and the points to check open on a click. A row of a table shows its cells with their headings.
 - A text with no result shows all of its words, because the person must read it.
 - A pair counts as one decision, in the status and in the leave question. The status and the headings use the same count. The other counts are counts of texts, and their line says so.
 - A page plan with no build also asks before a click drops it.
