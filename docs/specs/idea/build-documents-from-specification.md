@@ -171,7 +171,7 @@ The review has a "Documents" part with two entries. Each entry shows:
 - The preview, with two made-up properties and made-up answers. The mark "Made-up answers" is always on it.
 - A download of the file.
 - Each match that is not certain, with a way to say that it is correct or to change it.
-- The questions that Assist chose as covers, and each section that the build cannot fill. The person can add or remove a question.
+- The questions that Assist chose as covers, and each section that the build cannot fill. The person can add a question or leave one out.
 - The list of the items with their states, and each notice with the mark "Wording needed".
 
 The person can change the name, a label, and a notice. The person can leave out a row or a document.
