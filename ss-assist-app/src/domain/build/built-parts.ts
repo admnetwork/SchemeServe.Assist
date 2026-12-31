@@ -12,17 +12,18 @@ import type { HandOverBuild } from "./hand-over";
 //
 // A record has the scheme id 0. builtBundle gives it the id of the bundle, because the content decides that id.
 // - endorsements: in the order of the library.
-// - rules: in the order of the priority. Each one has the source ids of the endorsements that it names.
+// - templates: the documents, with their files.
+// - rules: in the order of the priority. Each one has the source ids of the endorsements and the templates that it names.
 // - ratings: a function, because the record of a rating has the id and the time of the bundle (builtRatingRecord of slice 12). It must give
 //   the same record for the same id, because the key of the content comes from it.
 export type RatingPart = (id: BuildId) => { record: BundleRecord; entry: ManifestRating };
-export type BuiltParts = { endorsements: BundleRecord[]; rules: RuleItem[]; ratings: RatingPart[] };
+export type BuiltParts = { endorsements: BundleRecord[]; templates: BundleRecord[]; rules: RuleItem[]; ratings: RatingPart[] };
 
-export const NO_PARTS: BuiltParts = { endorsements: [], rules: [], ratings: [] };
+export const NO_PARTS: BuiltParts = { endorsements: [], templates: [], rules: [], ratings: [] };
 
 // The records of a rating before the bundle has an id.
 export const NO_ID: BuildId = { bundleId: "", builtAt: "" };
-export const partRecords = ({ endorsements, rules, ratings }: BuiltParts): BundleRecord[] => [...endorsements, ...rules.map(({ record }) => record), ...ratings.map((rating) => rating(NO_ID).record)];
+export const partRecords = ({ endorsements, templates, rules, ratings }: BuiltParts): BundleRecord[] => [...endorsements, ...templates, ...rules.map(({ record }) => record), ...ratings.map((rating) => rating(NO_ID).record)];
 
 // What the parts added. handOver() reads the reasons and the notes from the build, so a caller cannot give the records without them.
 // reasons block the import and the download. withoutRules: the person chose to import with no rules.
@@ -33,8 +34,9 @@ export type Added = { parts: BuiltParts; reasons: string[]; notes: string[]; wit
 export const PART_ORDER = ["warnings", "rules", "ratings", "documents"] as const;
 type PartName = (typeof PART_ORDER)[number];
 
-// A part gets the build with the parts before it, and gives only what it adds. set is the whole set with its additions.
-export type AddPart = (build: { set: QuestionSet; parts: BuiltParts }) => { set?: QuestionSet; parts?: Partial<BuiltParts>; reasons?: readonly string[]; notes?: readonly string[]; withoutRules?: true };
+// A part gets the build with the parts before it, and gives only what it adds. set is the whole set with its additions. withoutRules is true
+// when an earlier part said it, so the documents then add no rule.
+export type AddPart = (build: { set: QuestionSet; parts: BuiltParts; withoutRules: boolean }) => { set?: QuestionSet; parts?: Partial<BuiltParts>; reasons?: readonly string[]; notes?: readonly string[]; withoutRules?: true };
 
 export const PARTS_TEXT = {
   none: (kinds: readonly string[]) => `Assist built no ${kinds.join(", and no ")} from the specification.`,
@@ -61,7 +63,7 @@ export function withParts<T extends HandOverBuild>(build: T, given: Partial<Reco
   const notes: string[] = [];
   let withoutRules = false;
   for (const name of PART_ORDER) {
-    const result = given[name]?.({ set, parts });
+    const result: ReturnType<AddPart> | undefined = given[name]?.({ set, parts, withoutRules });
     if (result === undefined) continue;
     if (result.set !== undefined && result.set !== set) {
       const kept = new Set(namesOf(result.set));
@@ -72,8 +74,8 @@ export function withParts<T extends HandOverBuild>(build: T, given: Partial<Reco
       if (lost.length > 0) throw new Error(`The part "${name}" changes or takes these out of the question set: ${lost.join(", ")}.`);
       set = result.set;
     }
-    const { endorsements = [], rules = [], ratings = [] } = result.parts ?? {};
-    parts = { endorsements: [...parts.endorsements, ...endorsements], rules: [...parts.rules, ...rules], ratings: [...parts.ratings, ...ratings] };
+    const { endorsements = [], templates = [], rules = [], ratings = [] } = result.parts ?? {};
+    parts = { endorsements: [...parts.endorsements, ...endorsements], templates: [...parts.templates, ...templates], rules: [...parts.rules, ...rules], ratings: [...parts.ratings, ...ratings] };
     reasons.push(...(result.reasons ?? []));
     notes.push(...(result.notes ?? []));
     withoutRules ||= result.withoutRules === true;

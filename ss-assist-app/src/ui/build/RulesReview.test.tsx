@@ -43,7 +43,7 @@ it("shows the decisions first and open, and each kind of the other items closed 
   expect(rows(RULES_TEXT.groups.decisions).map((one) => one.getAttribute("aria-label"))).toEqual([expect.stringContaining("The Dogs"), expect.stringContaining("The Roof")]);
   expect(status()).toContain("2 decisions are open");
   const headings = screen.getAllByRole("heading", { level: 3 }).map(({ textContent }) => textContent);
-  expect(headings).toEqual([RULES_TEXT.heading(RULES_TEXT.groups.decisions, 2, 2), RULES_TEXT.heading(RULES_TEXT.groups.decline, 3, 0), RULES_TEXT.heading(RULES_TEXT.noRule, 2, 0)]);
+  expect(headings).toEqual([RULES_TEXT.heading(RULES_TEXT.notes, 1, 0), RULES_TEXT.heading(RULES_TEXT.groups.decisions, 2, 2), RULES_TEXT.heading(RULES_TEXT.groups.decline, 3, 0), RULES_TEXT.heading(RULES_TEXT.noRule, 1, 0)]);
   expect(screen.queryByRole("group", { name: /The Region/ })).toBeNull();
   press(RULES_TEXT.openGroup(RULES_TEXT.groups.decline, false));
   expect(rows(RULES_TEXT.groups.decline)).toHaveLength(3);
@@ -224,6 +224,15 @@ it("shows where the question of a warning goes, and the person can change its ki
   fireEvent.change(kind(), { target: { value: "details" } });
   expect(kind().value).toBe("details");
   expect(own().getByRole("button", { name: new RegExp(`^${RULES_TEXT.accept}`) })).toBeTruthy();
+});
+
+it("says that the broker can go on with no answer when the question of a warning in a table is not required", async () => {
+  const tests = [test("Region", "is", "North"), test("Claims_Inspected", "is-not", "ticked")];
+  await open(listSpec("Warn with no inspection"), { "- Warn": [given("Warn with no inspection", { kind: "warning", anyOf: [tests], reason: "Give the date of the next inspection" })] });
+  press(RULES_TEXT.openGroup(RULES_TEXT.groups.warning, false));
+  const text = rows(RULES_TEXT.groups.warning)[0]!.textContent;
+  expect(text).toMatch(/can go on with no answer/);
+  expect(text).not.toMatch(/must answer/);
 });
 
 it("does not say that Assist builds a text that the model gave no result for", async () => {

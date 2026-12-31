@@ -63,11 +63,13 @@ describe("suggestionsText", () => {
     expect(text).toContain("| DCL5 | Property is awaiting demolition | Outside scheme appetite |");
   });
 
-  it("gives the words of the model for a quote that is not in the specification, and the question that is the same", () => {
+  it("gives the words of the model for a quote that is not in the specification, and each rule of a suggestion", () => {
     const [first, second] = [SUGGESTED[1]!, SUGGESTED[2]!];
-    const text = suggestionsText({ state: "ok", durationMs: 0, promptTokens: 0, completionTokens: 0, callsMs: 0, parts: [], calls: [], score: score([{ ...first, quote: "Refer each zebra" }, second, second]) }).join("\n");
+    const text = suggestionsText({ state: "ok", durationMs: 0, promptTokens: 0, completionTokens: 0, callsMs: 0, parts: [], calls: [], score: score([{ ...first, quotes: ["Refer each zebra"] }, { ...second, quotes: [...second.quotes, ...first.quotes, "Decline each zebra"] }]) }).join("\n");
     expect(text).toContain('quote. Not in the specification: "Refer each zebra"');
-    expect(text).toContain(`repeated: "${second.question}"`);
+    // Each rule of a suggestion, and the words that code did not use.
+    expect(text).toMatch(/Only available where the insured has employees[\s\S]*Property is in Northern Ireland without/);
+    expect(text).toContain('Not used: "Decline each zebra"');
   });
 });
 
@@ -81,7 +83,8 @@ describe("the hashes", () => {
     // This hash includes the prompts. It was 38a471db.
     expect(await e4InputHash(loadE4())).toBe("0bb04bf400e704e66612a0c51528eefc32ef3cb122bacbfbf7af1d9964b90092");
     // Real calls measure this prompt.
-    expect(await e4SuggestPromptHash()).toBe("b192bea9f859404c79392b9f01770e73c4b0967e6eba6b1763a866caf711f536");
+    // Changed on 2026-12-31 from b192bea9. A suggestion has the words of each rule that needs it, and a related answer is not sufficient.
+    expect(await e4SuggestPromptHash()).toBe("afd9efcde31efea499ca95939efa03c776a6d3e6ed3db2aac6b6e55ff232b1e8");
     expect(await e4SuggestPromptHash()).not.toBe(await e4PromptHash());
     // The lines of a specification with later sentences have a hash of their own, so the other saved lines stay comparable.
     const input = { sections: [], pages: [] };

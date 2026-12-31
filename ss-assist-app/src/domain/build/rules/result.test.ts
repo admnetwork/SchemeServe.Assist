@@ -48,9 +48,9 @@ describe("a condition that code refuses", () => {
   it("refuses an empty value, and a value that is not one plain number", () => {
     expect(faultsOf(test("Region", "is"))).toEqual([RULE_FAULT.noAnswer("Region")]);
     expect(faultsOf(test("Region", "is", "North", " "))).toEqual([RULE_FAULT.noAnswer("Region")]);
-    expect(faultsOf(test("Dogs", "more-than", ""))).toEqual([RULE_FAULT.noAnswer("Dogs")]);
-    expect(faultsOf(test("Dogs", "more-than", "ten"))).toEqual([RULE_FAULT.number("Dogs")]);
-    expect(faultsOf(test("Dogs", "more-than", "5", "10"))).toEqual([RULE_FAULT.number("Dogs")]);
+    expect(faultsOf(test("Dogs", "more-than", ""))).toEqual([RULE_FAULT.number("Dogs", "more-than")]);
+    expect(faultsOf(test("Dogs", "more-than", "ten"))).toEqual([RULE_FAULT.number("Dogs", "more-than")]);
+    expect(faultsOf(test("Dogs", "more-than", "5", "10"))).toEqual([RULE_FAULT.number("Dogs", "more-than", 2)]);
   });
 
   it("refuses a count of a question with no rows", () => {
@@ -266,7 +266,8 @@ describe("the other fields of a result", () => {
   it("refuses an endorsement that does not exist, and takes the identifier of the specification", () => {
     const trigger = (endorsement: string | null) => ruleResult([[test("Region", "is", "North")]], { kind: "endorsement-trigger", reason: null, authorityLevel: null, endorsement });
     expect(faults(trigger("K-09"))).toEqual([RULE_FAULT.endorsement("K-09")]);
-    expect(faults(trigger(null))).toEqual([RULE_FAULT.noEndorsement]);
+    // The text names none, so the person chooses it.
+    expect(faults(trigger(null))).toEqual([]);
     expect(check(trigger("K-02"))).toMatchObject({ ok: true, result: { endorsement: "k-02" } });
   });
 

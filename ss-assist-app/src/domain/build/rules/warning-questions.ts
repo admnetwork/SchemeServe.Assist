@@ -31,7 +31,8 @@ export type WarningAnswer = "details" | "confirm";
 // result is a checked warning. id is the id of the item of the review.
 export type AcceptedWarning = { id: string; result: CheckedResult; answer: WarningAnswer };
 // name is the form name, or "<table>_<column>". page is null for a column.
-export type WarningQuestion = { id: string; name: string; table: string | null; page: string | null; controlType: string };
+// isRequired is false for a question that SchemeServe would also ask in a table with no row (withConditions in spec-conditions.ts).
+export type WarningQuestion = { id: string; name: string; table: string | null; page: string | null; controlType: string; isRequired: boolean };
 export type WithWarnings = { set: QuestionSet; added: WarningQuestion[]; notAdded: { id: string; reason: string }[] };
 
 export const WARNING_REASON = {
@@ -146,7 +147,7 @@ function addWarning(set: QuestionSet, first: QuestionSet, { id, result: { rules,
     const next = addField(current, { base, field, table, page, sectionId: unitId });
     if (next === null) return { reason: WARNING_REASON.refused };
     current = next.set;
-    added.push({ id, name: next.name, table, page, controlType });
+    added.push({ id, name: next.name, table, page, controlType, isRequired: true });
     conditions.push(...own.map(([one, ...and]) => ({ target: next.name, hasTarget: true, required: true, ...one!, and })));
   }
   // A question with a condition that is not built always shows. So the warning is only in the set when all of them are built.
@@ -162,7 +163,14 @@ function addWarning(set: QuestionSet, first: QuestionSet, { id, result: { rules,
     return because(named[0] ?? cause.reason, records.some((record) => record.state === "built") || wrong.some(isOther));
   }
   const withTriggers = withConditions(current, sections);
-  return newFailures(checksOf(set, {}), checksOf(withTriggers, {})).length > 0 ? { reason: WARNING_REASON.refused } : { set: withTriggers, added };
+  const built = new Map(controlsOf(withTriggers).map(({ name, field }) => [name, field.required]));
+  return newFailures(checksOf(set, {}), checksOf(withTriggers, {})).length > 0 ? { reason: WARNING_REASON.refused } : { set: withTriggers, added: added.map((one) => ({ ...one, isRequired: built.get(one.name) ?? false })) };
+}
+
+// The number of questions on a page, with the ones in a table of the page.
+export function countOnPage({ questionPages }: QuestionSet, added: readonly WarningQuestion[], pageId: string | null): number {
+  const tables = new Set(questionPages.filter(({ questionPageId }) => questionPageId === pageId).flatMap(({ questions }) => questions.map(({ formName }) => formName)));
+  return added.filter(({ table, page }) => (table === null ? page !== null && page === pageId : tables.has(table))).length;
 }
 
 // The set with the questions of the accepted warnings. It never changes the input. With no question to add, the result has the same set

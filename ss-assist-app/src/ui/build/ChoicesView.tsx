@@ -25,7 +25,6 @@ export const CHOICES_TEXT = {
   leaveOut: "Do not build",
   build: "Build the question",
   setBack: "Undo my answer",
-  setBackOther: "Build this question again",
   ownChoice: "Fixed for this question",
   notBuilt: "Not built",
   leftOut: (reason: string) => `Not built. Reason: ${reason}`,
@@ -176,8 +175,8 @@ function QuestionItem({ unit, group, build, problems, choices, onChange }: Omit<
           <option value="leave-out">{CHOICES_TEXT.leaveOut}</option>
         </select>
         {own !== undefined && (
-          <button type="button" className="small-button" aria-label={`${group === null ? CHOICES_TEXT.setBackOther : CHOICES_TEXT.setBack}: ${name}`} onClick={() => set(undefined)}>
-            {group === null ? CHOICES_TEXT.setBackOther : CHOICES_TEXT.setBack}
+          <button type="button" className="small-button" aria-label={`${CHOICES_TEXT.setBack}: ${name}`} onClick={() => set(undefined)}>
+            {CHOICES_TEXT.setBack}
           </button>
         )}
       </div>

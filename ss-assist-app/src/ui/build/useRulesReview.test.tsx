@@ -24,10 +24,10 @@ const NO_REGION = { ...FULL, questionPages: FULL.questionPages.map((page) => ({ 
 
 const missing = (quote: string) => ({ ...COUNTRY, quote, untestedKinds: ["missing-fact" as const] });
 
-type Options = { suggestions?: Suggestion[]; replies?: (call: number, body: RulesInput) => Replies | Promise<Response>; fits?: boolean; canAccept?: boolean; hasRegion?: boolean };
+type Options = { spec?: string; suggestions?: Suggestion[]; replies?: (call: number, body: RulesInput) => Replies | Promise<Response>; fits?: boolean; canAccept?: boolean; hasRegion?: boolean };
 
 // A build that has no question Region before the person accepts the suggestion.
-function open({ replies = () => ({}), fits = true, canAccept = true, hasRegion = false, suggestions = [SUGGESTION] }: Options = {}) {
+function open({ spec = KENNEL_SPEC, replies = () => ({}), fits = true, canAccept = true, hasRegion = false, suggestions = [SUGGESTION] }: Options = {}) {
   let calls = 0;
   const bodies: RulesInput[] = [];
   const api = fakeFetch(async (_url, init) => {
@@ -56,7 +56,7 @@ function open({ replies = () => ({}), fits = true, canAccept = true, hasRegion =
       );
       return useRulesReview({ send: api.fetch, onSessionEnded: vi.fn(), sections, set: isIn || hasRegion ? FULL : NO_REGION, pictures: [], suggested });
     },
-    { initialProps: { sections: specSections(KENNEL_SPEC) } },
+    { initialProps: { sections: specSections(spec) } },
   );
   const now = () => hook.result.current;
   const item = (words: string) => now().items.find(({ sources: [one] }) => one!.unit.text.includes(words))!;
@@ -90,6 +90,16 @@ it("changes the review with each function, and the order stays", async () => {
   expect(now().open).toMatchObject([{ itemId: item("A kennel").id, why: ["untested"] }]);
 });
 
+it("takes the endorsement for a trigger whose text names none", async () => {
+  const spec = "## 1. Rules\n\n- No vet needs an endorsement\n\n## 2. Endorsements\n\n| Endorsement ID | Title | Wording |\n| --- | --- | --- |\n| E1 | Alarm | An alarm is set each night. |\n| E2 | Vet | A vet sees each dog. |\n";
+  const trigger = given("No vet needs an endorsement", { kind: "endorsement-trigger", anyOf: [[test("VetYN", "is", "No")]], reason: null, authorityLevel: null, endorsement: null });
+  const { now, item, start } = open({ spec, replies: () => ({ "- No vet": [trigger] }) });
+  await start();
+  expect(item("No vet")).toMatchObject({ open: ["endorsement"], endorsementChoices: ["E1", "E2"] });
+  act(() => now().setEndorsement(item("No vet").id, "E2"));
+  expect(item("No vet")).toMatchObject({ state: "built", rule: { result: { endorsement: "E2" } } });
+});
+
 it("accepts the suggested question, and then calls only the unit that needs it", async () => {
   const { now, start, item, idle, bodies, accepts } = open({ replies: (call) => (call === 1 ? noRegion : { "- A kennel": [EAST] }) });
   await start();
@@ -118,9 +128,9 @@ it("calls the unit again with a question that is already in the build, and accep
 
 it("answers a group with one question, and calls each text of the group in one time", async () => {
   // One table row and one list item with the same suggested question.
-  const at = (words: string) => ({ ...SUGGESTION, at: KENNEL_SPEC.indexOf(words) });
+  const at = (words: string) => KENNEL_SPEC.indexOf(words);
   const replies = (call: number): Replies => (call === 1 ? { "- A kennel": [missing("A kennel in the East")], "- An owner": [missing("An owner with no licence")] } : { "- A kennel": [EAST] });
-  const { now, start, idle, bodies, accepts } = open({ replies, suggestions: [at("A kennel in the East"), at("An owner with no licence")] });
+  const { now, start, idle, bodies, accepts } = open({ replies, suggestions: [{ ...SUGGESTION, at: at("A kennel in the East"), more: [{ at: at("An owner with no licence") }] } as Suggestion] });
   await start();
   const group = now().decisions.groups.find(({ kind }) => kind === "missing-question")!;
   expect(group).toMatchObject({ suggestionId: SUGGESTION.id, isOpen: true, members: [{}, {}] });

@@ -46,6 +46,13 @@ describe("withParts", () => {
     expect(added.reasons).toEqual(["reason A", "reason B", "reason C", "reason D"]);
   });
 
+  it("gives a document the set of the same call with no document, so that its review can use that set", () => {
+    const parts = { warnings: adds("A"), rules: () => ({}), ratings: adds("C") };
+    let seen: QuestionSet | undefined;
+    withParts(BUILD, { ...parts, documents: ({ set }) => ((seen = set), {}) });
+    expect(seen).toEqual(withParts(BUILD, parts).set);
+  });
+
   it("keeps the records of each part", () => {
     const { added } = withParts(BUILD, { rules: () => ({ parts: { endorsements: [endorsement(1)] } }), ratings: adds("R", { parts: { ratings: [rating], endorsements: [endorsement(2)] } }) });
     expect(added.parts.endorsements.map(({ unit }) => unit.sourceId)).toEqual([1, 2]);

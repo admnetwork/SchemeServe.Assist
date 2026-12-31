@@ -118,8 +118,21 @@ export function quotedOf(row: Row, { quote, unit }: ReviewSource): string | null
   return words === nameOf(row) ? null : words;
 }
 
+// What the person must read at a covered text: it names no endorsement, or it is a narrower rule. The conditions can be narrower too.
+export function coveredText({ rule }: Row, { id, isUnnamed }: ReviewSource): string {
+  if (!isUnnamed) return RULES_TEXT.covered;
+  const own = rule?.covers.find((cover) => cover.id === id)?.result.rules;
+  return JSON.stringify(own) === JSON.stringify(rule?.result.rules) ? RULES_TEXT.unnamed : RULES_TEXT.unnamedInside;
+}
+
+export const isOnAllRows = ({ sources }: Row): boolean => sources.some(({ isCovered, untestedKinds }) => !isCovered && untestedKinds.includes("all-rows"));
+
+// The place of a text, its level, and the number that Assist took from it.
+export const placeOf = ({ unit, reference, proposed }: ReviewSource, level: number | null): string =>
+  [RULES_TEXT.source(RULES_TEXT.place(unit.sectionTitle, reference), level), ...(proposed === null ? [] : [RULES_TEXT.tookNumber([proposed.number])])].join(" ");
+
 // One choice of the person, for one item or for all the items of a group. ids has the items, or the pairs.
-export type Made = { about: "build" | "level" | "insurer" | "pair"; ids: readonly string[] };
+export type Made = { about: "build" | "level" | "insurer" | "endorsement" | "pair"; ids: readonly string[] };
 
 // A later choice about the same thing takes the place of the earlier one, only for its own items.
 export const withMade = (made: readonly Made[], next: Made): Made[] => [...made.map((one) => (one.about === next.about ? { ...one, ids: one.ids.filter((id) => !next.ids.includes(id)) } : one)).filter(({ ids }) => ids.length > 0), next];
@@ -133,7 +146,7 @@ export function decidedCount(made: readonly Made[], rows: readonly Row[], pairs:
       const choice = choices.get(id);
       if (about === "pair") return chosen.has(id);
       // 0 is any insurer, and that is no choice.
-      return about === "build" ? choice?.isAccepted || choice?.isLeftOut : about === "level" ? choice?.level !== undefined : Boolean(choice?.insurerId);
+      return about === "build" ? choice?.isAccepted || choice?.isLeftOut : about === "level" ? choice?.level !== undefined : about === "endorsement" ? choice?.endorsement !== undefined : Boolean(choice?.insurerId);
     });
   return made.filter(applies).length;
 }

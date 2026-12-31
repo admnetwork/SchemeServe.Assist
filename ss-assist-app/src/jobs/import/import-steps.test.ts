@@ -2126,7 +2126,7 @@ describe("importRuns: a built bundle", () => {
     const [sections, set] = [specSections(spec), withoutInsurer(reviewSet())];
     const units = matchedUnits(runMatch(sections, { "- A": [refer("A rule", "VetYN")], "- C": [decline("C rule", "FenceYN")], "- T": [adds("T rule", "K-01", { anyOf: [[given("Kennels_Roof", "is", "Thatch")]] })] }, set), set);
     const review = buildReview({ units, set, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (html) => html }, NO_CHOICES);
-    const build = withParts({ set, lookups: [] }, rulesParts(review));
+    const build = withParts({ set, lookups: [] }, rulesParts({ ...review, toMake: 0 }));
     const bundle = await builtBundleOf(builtContent({ build, file: "kennel.txt", fileKind: "specification", schemeName: "Kennels" }), { bundleId: "b-rules-1", builtAt: "2026-12-31T10:00:00.000Z" });
     const records = bundleRecords(bundle.files, bundle.manifest);
     // The person gives the category in the mapping review. The fixture maps category 4.

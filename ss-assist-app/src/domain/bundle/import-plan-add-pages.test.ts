@@ -6,6 +6,8 @@ import { TARGET_SCHEME, TARGET_SCHEME_ID } from "../../../test/target-scheme";
 import { ADD_PAGES_TEXT, addedPageKey, withSavedPageRenames } from "./add-pages";
 import { addEntry, emptyImportMap } from "./import-map";
 import { PLAN_TEXT, planUnitKey, type ImportPlan } from "./import-plan";
+import { TEMPLATE_TEXT } from "./template-text";
+import { templateRecord } from "./templates";
 
 // Slice 10 Task 18: the plan of an import into an existing scheme that adds the pages that the target does not have.
 // Every value is synthetic (test/add-pages.ts).
@@ -54,6 +56,39 @@ function withRating(): { manifest: Manifest; records: typeof ADD_RECORDS } {
 }
 
 const findings = (plan: ImportPlan, id: string) => plan.checks.find((check) => check.id === id)?.findings ?? [];
+
+// A template prints an empty text for a name that the question set does not have, and SchemeServe gives no error.
+describe("buildImportPlan: a template that prints a renamed question", () => {
+  const html = "[Limit_Value]";
+  const template = templateRecord({ documentTemplateId: 31, record: { schemeId: 501, insurerId: 7, name: "Synth SOF", type: "QSD" }, file: { fileExtension: "qsd", bytes: new TextEncoder().encode(html) } });
+  const given = {
+    manifest: { ...ADD_MANIFEST, units: [...ADD_MANIFEST.units, { ...template.unit, batch: "templates-1.json" }], batches: [...ADD_MANIFEST.batches, { file: "templates-1.json", kinds: [], unitCount: 1, bytes: 1, sha256: "d".repeat(64), dependsOn: [] }] } satisfies Manifest,
+    records: [...ADD_RECORDS, template],
+  };
+
+  it("names the question on the step of the templates", () => {
+    expect(step(addPlan({ ...given, edits: RENAMED }), "templates")?.notes).toContain(TEMPLATE_TEXT.renamed("Synth SOF", ["Limit"]));
+    const same = step(addPlan(given), "templates");
+    expect(same).toMatchObject({ count: 1 });
+    expect(same?.notes).toBeUndefined();
+  });
+
+  it("has a warning in the checks, which the person sees with the step closed", () => {
+    expect(findings(addPlan({ ...given, edits: RENAMED }), "import:renamed-in-template").map(({ message }) => message)).toEqual([TEMPLATE_TEXT.renamed("Synth SOF", ["Limit"])]);
+    expect(findings(addPlan(given), "import:renamed-in-template")).toEqual([]);
+    expect(findings(addPlan({ ...given, edits: { ...RENAMED, leftOutUnits: [planUnitKey(template.unit)] } }), "import:renamed-in-template")).toEqual([]);
+  });
+
+  // A rule finds its document by the name, so it can make the old one.
+  it("warns of a template with the same name in the target scheme", () => {
+    const sameName = (templates: typeof TARGET_WITH_SETS.templates, record = template) => findings(addPlan({ ...given, records: [...ADD_RECORDS, record], scheme: { ...TARGET_WITH_SETS, templates } }), "import:same-template").map(({ message }) => message);
+    expect(sameName([{ id: 88, name: "synth sof ", insurerId: 0 }])).toEqual([TEMPLATE_TEXT.sameName("Synth SOF", TARGET_SCHEME_ID)]);
+    expect(sameName([{ id: 88, name: "Synth SOF", insurerId: 1007 }])).toHaveLength(1);
+    expect(sameName([{ id: 88, name: "Synth SOF", insurerId: 1009 }])).toEqual([]);
+    expect(sameName([{ id: 88, name: "Synth SOF", insurerId: 1009 }], templateRecord({ documentTemplateId: 31, record: { schemeId: 501, insurerId: 0, name: "Synth SOF", type: "QSD" }, file: { fileExtension: "qsd", bytes: new TextEncoder().encode(html) } }))).toHaveLength(1);
+    expect(sameName([{ id: 88, name: "Synth SOF 2", insurerId: 0 }])).toEqual([]);
+  });
+});
 
 describe("buildImportPlan: added pages that do not run (review R1, O1, O5)", () => {
   it("does not count a new page that is left out for a broken lookup as added", () => {

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { builtPlan } from "../../../../test/built-plan";
 import { loadedFile } from "../../../../test/reference-bundle";
 import { KENNEL_SPEC } from "../../../../test/rule-match";
+import { test } from "../../../../test/rule-result";
 import { adds, listSpec, refer, reviewSet, runMatch, withoutInsurer, type Replies } from "../../../../test/rules-review";
 import { planUnitKey } from "../../bundle/import-plan";
 import { NO_INCLUDE_TEXT, removedIdentifiers, REMOVED_TEXT, STAYS_TEXT } from "../../bundle/removed-endorsements";
@@ -17,8 +18,9 @@ import { builtBundle, builtContent } from "../built-bundle";
 import { HAND_OVER_TEXT, handOver } from "../hand-over";
 import { specSections } from "../spec-sections";
 import { specEndorsements } from "./endorsement-record";
-import { withParts } from "../built-parts";
+import { PARTS_TEXT, withParts } from "../built-parts";
 import { RULES_HAND_OVER_TEXT, rulesParts } from "./hand-over-rules";
+import { decisionGroups } from "./decision-groups";
 import { matchedUnits, startMatch } from "./match";
 import { buildReview } from "./review";
 import { decide, NO_CHOICES, type ReviewAction } from "./review-choice";
@@ -34,6 +36,9 @@ const REPLIES: Replies = {
   "- C": [adds("C rule", "K-01")],
 };
 
+// The count of the choices to make, as the review shows it.
+const counted = <T extends Parameters<typeof decisionGroups>[0]>(review: T) => ({ ...review, toMake: decisionGroups(review, () => []).toMake });
+
 function open(text: string, replies: Replies, hasCalls = true) {
   const [sections, set] = [specSections(text), SET];
   const units = matchedUnits(hasCalls ? runMatch(sections, replies, set) : startMatch(sections), set);
@@ -42,7 +47,7 @@ function open(text: string, replies: Replies, hasCalls = true) {
   return {
     review,
     act: (action: ReviewAction) => void (choices = decide(choices, review(), action)),
-    build: (withoutRules = false) => withParts({ set, lookups: [] }, rulesParts(review(), { withoutRules })),
+    build: (withoutRules = false) => withParts({ set, lookups: [] }, rulesParts(counted(review()), { withoutRules })),
   };
 }
 
@@ -98,7 +103,7 @@ describe("the rules in the hand over", () => {
       });
       const keysOf = (identifier: string) => named.filter(({ value }) => value === identifier).map(({ key }) => key);
       const endorsementKey = (identifier: string) => planUnitKey(bundleRecords(files, manifest).find(({ unit, body }) => unit.kind === "endorsement" && (body as { identifier: string }).identifier === identifier)!.unit);
-      const plan = (...left: string[]) => builtPlan(files, manifest, undefined, left);
+      const plan = (...left: string[]) => builtPlan(files, manifest, undefined, { leftOutUnits: left });
       const notes = (made: ReturnType<typeof plan>) => made.steps.find(({ kind }) => kind === "rules")?.notes ?? [];
       return { keysOf, endorsementKey, plan, notes };
     };
@@ -127,10 +132,22 @@ describe("the rules in the hand over", () => {
   });
 
   // SchemeServe reads "K-01/K-02" as two identifiers, so the rule could remove K-02, which only a person adds. Task 10 refuses the record.
+  it("says that an endorsement stays only when the place of the removal still gets it: the case, or the rows of one question", async () => {
+    const replies = { ...REPLIES, "- A": [adds("A rule", "K-01", { anyOf: [[test("Kennels_Roof", "is", "Thatch")]] })] };
+    const { files, manifest } = await builtBundle(contentOf(open(SPEC, replies).build()), ID);
+    const rules = bundleRecords(files, manifest).filter(({ unit }) => unit.kind === "rule");
+    const isRows = ({ body }: BundleRecord) => JSON.stringify((body as { conditions: unknown }).conditions).includes('"Kennels"');
+    const isRemoval = (record: BundleRecord) => removedIdentifiers([record]).length > 0;
+    const notes = (left: BundleRecord[]) => builtPlan(files, manifest, undefined, { leftOutUnits: left.map(({ unit }) => planUnitKey(unit)) }).steps.find(({ kind }) => kind === "rules")?.notes;
+    expect(rules.map((record) => [isRemoval(record), isRows(record)])).toEqual([[true, false], [true, true], [false, true], [false, false]]);
+    expect(notes(rules.filter(isRows))).toEqual([REMOVED_TEXT(["K-01"])]);
+    expect(notes(rules.filter((record) => isRows(record) && isRemoval(record)))).toEqual([REMOVED_TEXT(["K-01"]), STAYS_TEXT(["K-01"])]);
+  });
+
   it("gives no rule for an identifier that SchemeServe reads as two", () => {
     const rules = open(SPEC.replace("K-01", "K-01/K-02"), { ...REPLIES, "- C": [adds("C rule", "K-01/K-02")] }).build().added;
     expect(rules.parts.rules).toHaveLength(1);
-    expect(rules.reasons).toEqual([RULES_HAND_OVER_TEXT.decisions(1, [{ title: "1. Rules", count: 1 }])]);
+    expect(rules.reasons).toEqual([RULES_HAND_OVER_TEXT.decisions(1, ["1. Rules"])]);
   });
 
   it("gives an import that writes the endorsements before the rules, and names the texts with the mark", async () => {
@@ -171,8 +188,9 @@ describe("the block of the hand over", () => {
 
   it("counts the open decisions and names their sections, and goes away after the last decision", () => {
     const review = open(KENNEL_SPEC, {});
-    expect(state(review.build())).toMatchObject({ canGo: false, reasons: [RULES_HAND_OVER_TEXT.decisions(2, [{ title: "3. Limits", count: 2 }])] });
-    expect(RULES_HAND_OVER_TEXT.decisions(2, [{ title: "3. Limits", count: 2 }])).toMatch(/2 .*"3\. Limits"/);
+    expect(state(review.build())).toMatchObject({ canGo: false, reasons: [RULES_HAND_OVER_TEXT.decisions(1, ["3. Limits"])] });
+    // Two referrals with no level are one choice, as in the review.
+    expect(review.build().added.reasons[0]).toMatch(/^1 decision about the rules is open\..*"3\. Limits"/);
     review.act({ do: "level", ids: review.review().items.map(({ id }) => id), level: 5 });
     expect(state(review.build())).toMatchObject({ canGo: true, reasons: [] });
     expect(review.build().added.parts.rules).toHaveLength(5);
@@ -181,13 +199,20 @@ describe("the block of the hand over", () => {
   it("blocks while a unit has no call yet, with another reason than a decision", () => {
     const { reasons } = open(KENNEL_SPEC, {}, false).build().added;
     expect(reasons).toHaveLength(1);
-    expect(reasons[0]).toMatch(/wait/);
+    expect(reasons[0]).toMatch(/wait.*Press "Go on with the reading"/);
   });
 
   it("does not say that Assist builds no rule when the build has rules", () => {
     const { notes } = state(open(SPEC, REPLIES).build());
     expect(notes).not.toContain(HAND_OVER_TEXT.questionsOnly);
-    expect(notes).toEqual(expect.arrayContaining([RULES_HAND_OVER_TEXT.warnings(1), RULES_HAND_OVER_TEXT.built(3, 2)]));
+    expect(notes).toEqual(expect.arrayContaining([RULES_HAND_OVER_TEXT.warnings(1), RULES_HAND_OVER_TEXT.built(2, 1, 2)]));
+    // A rule that removes an endorsement does not come from the specification.
+    expect(notes.join(" ")).toContain("The bundle has 2 rules and 2 endorsements from the specification, and 1 rule that removes an endorsement before a trigger adds it again.");
+  });
+
+  it("has no note with a count of 0", () => {
+    const { notes } = open(listSpec("A rule"), { "- A": [refer("A rule", "VetYN")] }).build().added;
+    expect(notes).toEqual(["The bundle has 1 rule from the specification.", PARTS_TEXT.none(["rating or risk group", "document"])]);
   });
 });
 
@@ -195,7 +220,7 @@ it("never puts a referral with no level in the bundle", () => {
   const { review } = open(listSpec("A rule"), { "- A": [refer("A rule", "VetYN")] });
   const now = review();
   const noLevel = now.accepted.rules.map((one) => ({ ...one, result: { ...one.result, authorityLevel: null } }));
-  expect(() => withParts({ set: SET, lookups: [] }, rulesParts({ ...now, accepted: { ...now.accepted, rules: noLevel } }))).toThrow(/level/);
+  expect(() => withParts({ set: SET, lookups: [] }, rulesParts({ ...counted(now), accepted: { ...now.accepted, rules: noLevel } }))).toThrow(/level/);
 });
 
 it("names a warning that the hand over cannot add, and blocks", () => {
@@ -203,7 +228,7 @@ it("names a warning that the hand over cannot add, and blocks", () => {
   const [warning] = now.accepted.warnings;
   // The condition of the warning names a question that the set does not have.
   const rules = warning!.result.rules.map((tests) => tests.map((one) => ({ ...one, question: "GoneYN" })));
-  const { reasons } = withParts({ set: SET, lookups: [] }, rulesParts({ ...now, accepted: { ...now.accepted, warnings: [{ ...warning!, result: { ...warning!.result, rules } }] } })).added;
+  const { reasons } = withParts({ set: SET, lookups: [] }, rulesParts({ ...counted(now), accepted: { ...now.accepted, warnings: [{ ...warning!, result: { ...warning!.result, rules } }] } })).added;
   expect(reasons).toHaveLength(1);
   expect(reasons[0]).toMatch(/^Assist cannot add the question of the warning "B rule"\./);
 });
@@ -221,7 +246,7 @@ describe("the review before the rules are read (review R1 of Task 9)", () => {
   const state = (build: Build) => handOver({ result: { build, importState: { reasons: [] } }, stopped: false, schemeName: "Kennels", fileKind: "specification" });
   const notStarted = (withoutRules = false) => {
     const review = buildReview({ units: [], set: SET, endorsements: specEndorsements(specSections(SPEC)), sections: specSections(SPEC), pictures: [], toPlain: (html) => html }, NO_CHOICES);
-    return withParts({ set: SET, lookups: [] }, rulesParts(review, { withoutRules }));
+    return withParts({ set: SET, lookups: [] }, rulesParts(counted(review), { withoutRules }));
   };
 
   it("blocks, because Assist did not read the rules yet", () => {
@@ -257,5 +282,5 @@ it("names the items that are not built, with their sections, and does not block 
 });
 
 it("gives words for a part of the specification with no section title", () => {
-  expect(RULES_HAND_OVER_TEXT.decisions(1, [{ title: "", count: 1 }])).toContain("a part with no title (1)");
+  expect(RULES_HAND_OVER_TEXT.decisions(1, [""])).toContain("a part with no title");
 });

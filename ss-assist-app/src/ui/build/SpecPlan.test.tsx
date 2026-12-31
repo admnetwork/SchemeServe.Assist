@@ -45,7 +45,7 @@ describe.each([
     show();
     const lead = screen.getByText(SPEC_PLAN_TEXT.rulesPartsLead).textContent;
     expect(lead).toContain(`"${RULES_TEXT.title}"`);
-    expect(lead).toMatch(/builds no rating and no document/);
+    expect(lead).toMatch(/builds no rating.*"Documents"/);
     expect(document.body.textContent).not.toMatch(/not built yet/i);
   });
 

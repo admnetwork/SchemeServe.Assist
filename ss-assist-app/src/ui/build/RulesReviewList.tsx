@@ -1,6 +1,6 @@
 import { useId, useState, type ReactNode } from "react";
 import type { ReviewPair } from "../../domain/build/rules/review";
-import { isBroken, nameOf, PAGE_ROWS, quotedOf, type Entry, type Group, type ListState, type Row, type Seen } from "./rules-review-list";
+import { isBroken, nameOf, PAGE_ROWS, placeOf, quotedOf, type Entry, type Group, type ListState, type Row, type Seen } from "./rules-review-list";
 import { RULES_TEXT } from "./rules-review-text";
 import { RulesReviewItem, UnitText, type ItemContext } from "./RulesReviewItem";
 import type { RulesReview } from "./useRulesReview";
@@ -70,7 +70,7 @@ export function EntryItem({ entry: { items, pairs }, seen, labels, context }: Li
   return (
     <li className="rule-pair" aria-label={isOneText ? RULES_TEXT.sameText(items.length) : RULES_TEXT.pairTitle(items.length)}>
       {isOneText && first !== undefined && source !== undefined && (
-        <p className="rule-question">{`“${quotedOf(first, source) ?? nameOf(first)}”. ${RULES_TEXT.source(RULES_TEXT.place(source.unit.sectionTitle, source.reference), first.rule?.result.kind === "refer" ? source.authorityLevel : null)}`}</p>
+        <p className="rule-question">{`“${quotedOf(first, source) ?? nameOf(first)}”. ${placeOf(source, first.rule?.result.kind === "refer" ? source.authorityLevel : null)}`}</p>
       )}
       <div className="rule-pair__sides">{rows}</div>
       {pairs.map((pair) => (
@@ -106,12 +106,33 @@ function PairChoice({ pair: { id, kind, itemIds, chosen }, items, labels, contex
   );
 }
 
+// The texts that can change each rule of their section. They start open, because the person must read them before the rules.
+export function SectionNotes({ review: { notes, units } }: { review: RulesReview }) {
+  const byId = new Map(units.map(({ unit }) => [unit.id, unit]));
+  return (
+    <TextGroup title={RULES_TEXT.notes} note={RULES_TEXT.notesNote} count={notes.length} startsOpen>
+      {(from, to) => notes.slice(from, to).map(({ unitId, sectionTitle }) => {
+        const unit = byId.get(unitId);
+        return (
+          unit && (
+            <PlainText key={unitId} section={sectionTitle}>
+              <UnitText unit={unit} of={sectionTitle} />
+            </PlainText>
+          )
+        );
+      })}
+    </TextGroup>
+  );
+}
+
 // The texts with no rule, and the lines that no rule uses. They start closed, and the person can find a rule that the model missed.
-export function NoRuleLists({ review: { noRule, units } }: { review: RulesReview }) {
+export function NoRuleLists({ review: { noRule: all, notes, units } }: { review: RulesReview }) {
+  const inNotes = new Set(notes.map(({ unitId }) => unitId));
+  const noRule = all.filter(({ unit }) => !inNotes.has(unit.id));
   const withLines = units.filter(({ state, openLines }) => state !== "waiting" && openLines.length > 0);
   return (
     <>
-      <TextGroup title={RULES_TEXT.noRule} note={RULES_TEXT.noRuleNote} count={noRule.length}>
+      <TextGroup title={RULES_TEXT.noRule} note={notes.length === 0 ? RULES_TEXT.noRuleNote : `${RULES_TEXT.noRuleNote} ${RULES_TEXT.noRuleNotes}`} count={noRule.length}>
         {(from, to) => noRule.slice(from, to).map(({ unit }) => (
             <PlainText key={unit.id} section={unit.sectionTitle}>
               <UnitText unit={unit} of={unit.sectionTitle} />
@@ -133,9 +154,9 @@ export function NoRuleLists({ review: { noRule, units } }: { review: RulesReview
   );
 }
 
-function TextGroup({ title, note, count, children }: { title: string; note: string; count: number; children: (from: number, to: number) => ReactNode }) {
+function TextGroup({ title, note, count, startsOpen = false, children }: { title: string; note: string; count: number; startsOpen?: boolean; children: (from: number, to: number) => ReactNode }) {
   const listId = useId();
-  const [isOpen, setOpen] = useState(false);
+  const [isOpen, setOpen] = useState(startsOpen);
   const [limit, setLimit] = useState(PAGE_ROWS);
   if (count === 0) return null;
   return (

@@ -6,8 +6,8 @@
 // token cap. It sets no reasoning effort, so the model default max applies.
 
 import { isIndexName } from "../../domain/build/spec-index";
-import { readGiven, rulesReplySchema, type RuleUnitInput, type RulesInput } from "../../domain/build/rules/match-reply";
-import { MAX_REASON_CHARS } from "../../domain/build/rules/result";
+import { readGiven, rulesReplySchema, type GivenResult, type RuleUnitInput, type RulesInput } from "../../domain/build/rules/match-reply";
+import { MAX_REASON_CHARS, replyCondition } from "../../domain/build/rules/result";
 import type { ShownWhen } from "../../domain/build/rules/shown-when";
 import type { ChatMessage, ModelRequest } from "../model";
 import { hasExactly } from "./build-page";
@@ -37,26 +37,28 @@ const RULES = [
   '7. "kind" is "refer" when an underwriter must look at the case, "decline" when the scheme refuses the case, and "warning" when the person who types the answers must read a message, give details, or confirm something. It is "endorsement" when the unit gives the identifier, the title, or the wording of an endorsement, and "endorsement-trigger" when the unit says when an endorsement applies. A row that does both gives two results. When the text does not give the action, such as a list of unwanted risks, use "refer", write in "untested" that the action is missing, and add the kind "doubt". The person then chooses. Do not take the action from another section.',
   `8. "reason" is for a referral or a decline: a short text that tells an underwriter what was found, with no more than ${MAX_REASON_CHARS} characters. Use the reason of the specification when it gives one. For a warning, it is the text of the message, in the words of the specification. It is null for each other kind.`,
   '9. "authorityLevel" is the number of the level when the specification gives one for this referral. Otherwise it is null. Never guess it.',
-  '10. "endorsement" is the identifier of the endorsement, as the specification writes it. Use the title when there is no identifier. It is null for each other kind. Never write the wording of an endorsement.',
+  '10. "endorsement" is the identifier of the endorsement, as the specification writes it. Use the title when there is no identifier. When the unit names no endorsement, such as "add an endorsement", "endorsement" is null, also for an "endorsement-trigger". The person then chooses it, so write nothing about it in "untested". Never make a name, and never take one from another section. It is null for each other kind. Never write the wording of an endorsement.',
   '11. "untested" says in one or two short sentences what the conditions do not test: an agreement, an exception, a decision of a person, or a fact that no question gives. It is null when the conditions test the whole rule. An "endorsement-trigger" can depend on a decision of the underwriter. When the text also names a fact of the case, test that fact, and name the decision here. For "add it to a boat of more than 20 years if the surveyor is content", test the age. When the text names only a decision, give an empty "anyOf", and name the decision here. An example is "add it if the surveyor is not content". A question about the same subject does not give the decision.',
+  '    A sentence in "above" or "before" is true for each unit of its section when it only says who can change these rules, what usually happens to them, or how to use the texts. For example, "the harbour master can choose to allow any of these". Do not write it in "untested", because the person sees it one time for the section. An exception in the unit itself still goes in "untested". So does an exception in "above" or "before" that names a fact of the case.',
   '    "untestedKinds" has the kind of each part of "untested", one time each. It is an empty list when "untested" is null, and it has at least one kind when it is not:',
   '    - "exception": the rule applies, unless somebody agreed to something else, and no question gives that agreement. A permission or an arrangement counts too, also when the underwriter gave it.',
-  '    - "missing-fact": the rule needs another fact of the case, and no question gives it, or a condition cannot test it, as in rule 18 and rule 24.',
+  '    - "missing-fact": the rule needs another fact of the case, and no question gives it, or a condition cannot test it, as in rule 24.',
   '    - "acceptance": the rule applies when a person says yes to the fact that the conditions test, and to nothing more. Use it also when that person is the underwriter.',
   '    - "underwriter-decision": the rule applies only after another decision than a plain yes to that fact. Examples are a refusal, a limit, and a yes that comes with a term of its own. One decision never has this kind and "acceptance" together.',
   '    - "process": a step in the life of the policy, such as a change or a renewal, that no answer can show.',
   '    - "doubt": the text is possibly not a rule, or it does not give the action.',
   '    - "other-option": a condition has the option with the words of the rule, and another option of the same question could mean the same. Use only this kind for it.',
-  '    - "remark": a note that changes nothing about when the rule applies, such as a missing identifier, or a sentence about who can change the document. When you are not sure if a note changes the rule, do not use "remark".',
+  '    - "all-rows": the text is about all rows of a table together, and the conditions match one row, as in rule 18.',
+  '    - "remark": a note that changes nothing about when the rule applies, such as a reference to another document, or a sentence about who can change the document. When you are not sure if a note changes the rule, do not use "remark".',
   "",
   "The conditions:",
   '12. "anyOf" is a list of entries, and an entry is a list of conditions. The rule applies when one entry is true. An entry is true when all of its conditions are true. So "A or B" for two questions gives two entries, and "A and B" gives one entry with two conditions. A rule about any one of six answers gives one result with six entries, and not six results. An "endorsement" has an empty list.',
   '13. "question" is the "name" of a question of the set, copied exactly. A column of a table has the name "<table>_<column>". Use a question only when it gives the fact of the rule. Never invent a name. When no question gives a fact, leave out that condition, and name the fact in "untested". When no condition is left, give an empty "anyOf". The person can then add the question. A table or a section can be about one cover, and its rows then do not repeat the name of the cover. A rule in it applies only to a case with that cover. So add the condition that this cover is selected when a question asks for it. When no question does, or when another rule here does not permit the condition, name it in "untested".',
   '14. "measure" is "answer" for the answer of a question. It is "row-count" for the number of rows of a table, with the name of the table. It is "total" for the sum of a number column over all rows, with the name of the column.',
   '15. "test" is "is" or "is-not" for a list, a yes or no question, or a tick box. A tick box has the answer "ticked". A number, an amount, or a percentage can also have "more-than", "at-least", "less-than", or "at-most". Look at the exact words of a limit: "over 5" is "more-than", and "5 or more" is "at-least". A text and a date cannot be tested, so name such a fact in "untested".',
-  '16. "answers" has the answers in the exact words of the options, or one plain number for a limit. "moreOptions" is the number of options that the list does not show. More than one answer means one of these for "is", and none of these for "is-not". When an option has the words of the rule, the condition is that option. Do not add the other options. When another option could mean the same, name it in "untested" with the kind "other-option". Do not write "is-not" with the opposite option. Rule 23 is an exception, because it asks for the opposite condition.',
+  '16. A condition has "answers" or "number", and never the two. "number" has the number of a limit, a count, or a total, as a plain number with no quote marks, such as 20 or 1500000. Each "more-than", "at-least", "less-than", and "at-most" has it, and also "is" or "is-not" for a question with a number. Never leave it out. The number is in the text of the unit. "answers" has the answers in the exact words of the options. "moreOptions" is the number of options that the list does not show. More than one answer means one of these for "is", and none of these for "is-not". When an option has the words of the rule, the condition is that option. Do not add the other options. When another option could mean the same, name it in "untested" with the kind "other-option". Do not write "is-not" with the opposite option. Rule 23 is an exception, because it asks for the opposite condition.',
   '17. Write "is not A or B" as one condition with both answers: "is-not" and the answers A and B. Do not write two entries for it, because one of the two is then always true.',
-  '18. A condition on a column is true when one or more rows match, and the rule then works for every such row. So "is-not" on a column is true when one row has another answer. A text such as "it has neither a sail nor an engine" can be read for each row, also when no row is named. Give the conditions for one row, such as "No" for both columns, and write nothing about the other rows. A condition cannot say that no row at all has an answer. Only when the text clearly needs that, such as "not one boat of the fleet has a sail", write it in "untested".',
+  '18. A condition on a column is true when one or more rows match, and the rule then works for every such row. So "is-not" on a column is true when one row has another answer. A text such as "it has neither a sail nor an engine" can be read for each row, also when no row is named. Give the conditions for one row, such as "No" for both columns, and write nothing about the other rows. A condition cannot say that no row at all has an answer. When the text clearly needs that no row at all has an answer, such as "not one boat of the fleet has a sail", also give the conditions for one row. That rule applies in each such case, and also when only some rows match. So say in "untested" that it applies when one row matches, with the kind "all-rows". Never give an empty "anyOf" for this reason.',
   "19. All conditions of an entry on the columns of one table must match the same row. An entry cannot use the columns of two tables, or the columns and a total.",
   '20. The list of conditions says which questions show only for some answers. A hidden question can keep an old answer. So when a rule tests such a question, add the condition that shows it to the same entry. When the name in the list is a page or a table, it applies to each question in it.',
   '21. A question can have more than one item in that list: its own, one of its table, and one of its page. Each item must allow it, so add a condition for each item. In an item, all conditions of one list must be true, and only the lists in one "anyOf" are alternatives. Give an entry for each alternative.',
@@ -66,7 +68,7 @@ const RULES = [
   '25. An empty answer needs no condition of its own. Code adds it for "less-than", "at-most", and "is-not".',
   "",
   "Units that come back:",
-  '26. A unit can have "earlier". "done" has the results that code accepted, and "wrong" has the results with a fault, each with its faults. Correct each wrong one, and quote the same words. Do not repeat the results of "done", because code keeps them. Give each result of "wrong" again with the correction. When a fault says that a question does not exist, use the right question, or leave out the condition and name the fact in "untested".',
+  '26. A unit can have "earlier". "done" has the results that code accepted, and "wrong" has the results with a fault, each with its faults. Correct each wrong one, and quote the same words. Do not repeat the results of "done", because code keeps them. Give each result of "wrong" again with the correction. A condition with no number is not in the "anyOf" of a wrong result. Its fault names the question, the test, and the numbers of the text. Give that condition again with its "number". When a fault says that a question does not exist, use the right question, or leave out the condition and name the fact in "untested".',
   '27. Code possibly could not read a result of such a unit. So also give each rule of the unit that is in neither list.',
   "28. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");
@@ -76,6 +78,7 @@ const EXAMPLE_UNITS = [
   { id: "unit-00000001", sectionTitle: "Racing", text: "Refer a boat that is raced. Decline it when the crew has no racing certificate." },
   { id: "unit-00000002", sectionTitle: "Moorings", text: "Refer a mooring that is not in a marina or a boatyard, unless the harbour master agreed to it." },
   { id: "unit-00000003", sectionTitle: "Moorings", text: "Ask the name of the mooring." },
+  { id: "unit-00000004", sectionTitle: "Racing", text: "Refer a boat longer than 24 metres." },
 ];
 const EXAMPLE = {
   units: [
@@ -107,6 +110,7 @@ const EXAMPLE = {
       ],
     },
     { unitId: "unit-00000003", results: [] },
+    { unitId: "unit-00000004", results: [{ ...none, quote: "Refer a boat longer than 24 metres", kind: "refer", anyOf: [[{ question: "Boats_Length", measure: "answer", test: "more-than", number: 24 }]], reason: "A boat is longer than 24 metres" }] },
   ],
 };
 
@@ -115,11 +119,21 @@ export function buildRulesFixedPart(): string {
   return [TASK, RULES, `Example units: ${JSON.stringify(EXAMPLE_UNITS)}\nExample reply: ${JSON.stringify(EXAMPLE)}`, `The JSON schema of the reply, for a call with the unit "unit-00000001":\n\n${JSON.stringify(rulesReplySchema(["unit-00000001"]))}`].join("\n\n");
 }
 
+// An earlier result in the form of a reply. A condition with no number is not there, so that the model does not copy it.
+function shownResult({ anyOf, ...result }: GivenResult) {
+  return { ...result, anyOf: anyOf.map((entry) => entry.flatMap((condition) => replyCondition(condition) ?? [])).filter((entry) => entry.length > 0) };
+}
+
+function shownUnit({ earlier, ...unit }: RuleUnitInput) {
+  if (earlier === undefined) return unit;
+  return { ...unit, earlier: { done: earlier.done.map(shownResult), wrong: earlier.wrong.map(({ result, faults }) => ({ result: shownResult(result), faults })) } };
+}
+
 // The messages of the call. Each value is JSON, so that a text of the specification cannot look like a part of the prompt.
 export function buildRulesMessages({ units, pages, shownWhen }: RulesInput): ChatMessage[] {
   return [
     { role: "system", content: buildRulesFixedPart() },
-    { role: "user", content: `The pages of the set, in order:\n${JSON.stringify(pages)}\n\nThe conditions that show or hide a question:\n${JSON.stringify(shownWhen)}\n\nThe units, in order:\n${JSON.stringify(units)}` },
+    { role: "user", content: `The pages of the set, in order:\n${JSON.stringify(pages)}\n\nThe conditions that show or hide a question:\n${JSON.stringify(shownWhen)}\n\nThe units, in order:\n${JSON.stringify(units.map(shownUnit))}` },
   ];
 }
 

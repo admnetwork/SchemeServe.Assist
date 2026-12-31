@@ -69,7 +69,7 @@ function referencesOf(records: readonly BundleRecord[], scheme: BundleScheme, lo
   });
 }
 
-// The references of the parts, as an export gives them (scheme.ts): each id of a slot, and each endorsement that a rule names.
+// The references of the parts, as an export gives them (scheme.ts): each id of a slot, and each endorsement and template that a rule names.
 function withPartReferences(references: readonly Reference[], parts: BuiltParts, scheme: BundleScheme, riskGroups: readonly SourceId[]): Reference[] {
   const keyOf = ({ kind, sourceId }: Pick<Reference, "kind" | "sourceId">) => JSON.stringify([kind, sourceId]);
   const all = new Map(references.map((reference) => [keyOf(reference), reference]));
@@ -77,14 +77,16 @@ function withPartReferences(references: readonly Reference[], parts: BuiltParts,
   const kinds: ReadonlySet<string> = new Set(REFERENCE_KINDS);
   for (const { sourceIds } of partRecords(parts)) {
     for (const { path, idKind, sourceId, name } of sourceIds) {
-      // The id slot of an endorsement names the endorsement itself.
-      if (!kinds.has(idKind) || path === "endorsementLibId") continue;
+      // The id slot of an endorsement or a template names the record itself.
+      if (!kinds.has(idKind) || path === "endorsementLibId" || path === "documentTemplateId") continue;
       const insurer = idKind === "insurer" ? scheme.insurers.find((item) => item.sourceId === sourceId) : undefined;
       add({ kind: idKind as ReferenceKind, sourceId, name: insurer?.name ?? name ?? "", held: insurer !== undefined || (idKind === "risk-group" && riskGroups.includes(sourceId)) });
     }
   }
   const identifierOf = new Map(parts.endorsements.map(({ unit, body }) => [unit.sourceId, (body as { identifier: string }).identifier]));
   for (const id of parts.rules.flatMap(({ endorsements }) => endorsements)) add({ kind: "endorsement", sourceId: id, name: identifierOf.get(id) ?? "", held: identifierOf.has(id) });
+  const templateNames = new Map(parts.templates.map(({ unit, body }) => [unit.sourceId, (body as { name: string }).name]));
+  for (const id of parts.rules.flatMap(({ templates = [] }) => templates)) add({ kind: "template", sourceId: id, name: templateNames.get(id) ?? "", held: templateNames.has(id) });
   return [...all.values()];
 }
 
@@ -118,10 +120,11 @@ export function buildIds(newId: () => string = () => crypto.randomUUID(), now: (
 export async function builtBundle({ origin, scheme, questionSet, riskGroups, lookups, references, parts }: BuiltContent, { bundleId, builtAt }: BuildId): Promise<BuiltBundle> {
   const limits = DEFAULT_BATCH_LIMITS;
   const endorsements = parts.endorsements.map((record) => withSchemeId(record, bundleId));
+  const templates = parts.templates.map((record) => withSchemeId(record, bundleId));
   const rules = parts.rules.map((item) => ({ ...item, record: withSchemeId(item.record, bundleId) }));
   const ratings = parts.ratings.map((rating) => rating({ bundleId, builtAt }));
-  const batches = planBatches({ bundleId, limits, lookups, endorsements, questionSet: { records: questionSet, riskGroups }, rules, ratings: ratings.map(({ record }) => record) });
-  const counts: Partial<Record<BundleKind, number>> = { rules: rules.length, endorsements: endorsements.length, lookups: lookups.length, ratings: ratings.length };
+  const batches = planBatches({ bundleId, limits, lookups, endorsements, templates, questionSet: { records: questionSet, riskGroups }, rules, ratings: ratings.map(({ record }) => record) });
+  const counts: Partial<Record<BundleKind, number>> = { rules: rules.length, endorsements: endorsements.length, lookups: lookups.length, templates: templates.length, ratings: ratings.length };
   const result = await buildManifest({
     bundleId,
     origin: { ...origin, builtAt },

@@ -85,9 +85,12 @@ export function useImportJob({ session, fetch, confirmer, storage, onSessionEnde
     onLoad: (files: readonly LoadedFile[]) => take(() => importer.load(files, (bundleId) => runner.mapFor(bundleId, environment))),
     // A built bundle is always whole, so its load needs no import map.
     loadBuilt: (files: Map<string, Uint8Array>, bundleId: string) => take(() => importer.loadBuilt(files), bundleId),
-    // The build no longer gives this bundle. A run that started goes on, because the person confirmed its bundle.
+    // The build no longer gives this bundle. A run that started goes on, because the person confirmed its bundle. A run that Assist refused
+    // before its first step has no import map.
     dropBuilt: (bundleId: string) => {
-      if (builtId.current !== bundleId || confirmer.running || runner.running || runner.state.status !== "idle") return;
+      if (builtId.current !== bundleId || confirmer.running || runner.running) return;
+      const { status } = runner.state;
+      if (status !== "idle" && (status !== "refused" || runner.mapFor(bundleId, environment) !== undefined)) return;
       clearAll();
       setStale(true);
     },

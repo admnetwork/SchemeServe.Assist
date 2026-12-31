@@ -504,7 +504,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     viewRunning: loop.view.kind === "running",
     buildOpen,
     buildRunning: activity.running,
-    buildHasResults: activity.results !== undefined || activity.rules !== undefined,
+    buildHasResults: activity.results !== undefined || activity.rules !== undefined || activity.documents !== undefined,
   };
   const importOff = isImportOff(runFacts);
   const writes = stepRunner.running || importRun.running || endorsementWriter.running || resume.continuing;
@@ -525,7 +525,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     const { submission, endorsements, endorsementLoad, synthetic, specification, tables, personal } = unsent.current;
     const isOpen = ({ has, count }: Unsent) => has && count !== 0;
     const built = (part: { bundleId?: string } | undefined) => buildOpen && part !== undefined && !isBuildKept(part.bundleId);
-    const { results, changes, rules } = activity;
+    const { results, changes, rules, documents } = activity;
     // A proposal that Confirm can still run. A new open of the scheme ends that.
     const waits = readOnly ? undefined : loop.proposals.filter(({ proposal: { id } }) => edit.isCurrent(id) && !confirmer.runs.has(id)).at(-1);
     const { state: generated } = generator;
@@ -536,6 +536,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
       import: importWork.current && { ...importWork.current, kept: importJob.areChoicesKept() },
       build: { sections: built(results) ? (results?.sections ?? 0) : 0, changes: built(changes) ? (changes?.count ?? 0) : 0, plan: buildOpen && activity.plan, running: buildOpen && activity.running, reading: buildOpen && activity.reading },
       rules: built(rules) ? rules : undefined,
+      documents: built(documents) ? documents?.count : undefined,
       endorsementExport: isOpen(endorsements),
       endorsementLoad: endorsementLoad.has ? (endorsementLoad.count ?? 1) : 0,
       endorsementRun: endorsementRun(),

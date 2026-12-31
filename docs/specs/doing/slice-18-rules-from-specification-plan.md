@@ -110,6 +110,10 @@ How it works:
 - For a unit with a result and more than one line, `openLines` has the lines that no quote touches. The model possibly left out a rule there. This is a sign for the review and not a fault, so it starts no new call. A unit of one line has no such sign.
 - Code joins two entries for the same unit. It counts an entry for a unit that is not in the call, and does not use it.
 - In the second call, the good results of a unit stay. A new result answers a wrong one of the same kind when their quotes touch, and it answers one only. A good result that comes back is not an answer. With another `untested`, it stays as one more result. A wrong result with no answer stays in `wrong`, the unit is "not built", and "Run again" sends it again.
+- When the second call gives the same fault again, small last calls ask only these units. Each one has 5 units at most (`MAX_LAST_UNITS`).
+- **A limit has its own field in the reply.** A condition has `number` or `answers`. With only a list of texts, in 11 replies of the saved runs, no limit had a plain number. No reply mixed good and bad numbers. The schema permitted an empty list. Code changes `number` to one text in `answers`, so old runs still read. No run of the model has proved the new form yet.
+- A fault for a number names the question, the test, and the numbers of the quote. The second call does not show the condition with no number, so that the model cannot copy it.
+- When the calls end and the quote has exactly one number, the result gets `proposed`. The person must accept it. Code never builds it alone.
 - One result that code cannot read does not remove the other results of its unit. The unit runs again. It is "not built" until a new result takes the place of each one.
 - Each unit has the full text of `above` and `before`. A short form lost the line that reverses the rule, when a section has two lists.
 - `shownWhen` gives a pattern, an empty answer, or another test as `cannot-write`. The prompt then asks for it in `untested`.
@@ -230,8 +234,13 @@ The reply has a new field, `untestedKinds`. Code cannot see from the structure i
 | `default` | Triggers that need only the acceptance of a declared answer | No question. The person can change it |
 
 - The default uses the row "Endorsements that say accepted" of the slice specification. That row names HMO, listed building, and building works. Code uses the default for each trigger with only the kind `acceptance`.
-- A rule with a missing question joins a group only through `suggestionIds`. With no link, it is a single question. A suggestion has one place in the specification, so the country rules have no link today.
-- A `doubt`, a text with no kind, and an item with `changed` or `missing` are single questions.
+- A rule with a missing question joins a group only through `suggestionIds`. With no link, it is a single question. A suggestion has the place of each rule that needs it (`placesOf` in `spec-suggest.ts`), and a rule in any of these places has the link.
+- Two parts of the specification can give the same question. Code joins their places when the text, the table, the type, and the answers agree. When they do not agree, code keeps both suggestions, and the person compares them.
+- **The country.** A rule cannot test a postcode. So when a rule needs the country and the set has only a postcode, the build can suggest a question for the country. The person accepts it or not. The report of E4 still does not count the country as a missing question (Nic, 2026-12-24). No run of the model proves yet that it makes this suggestion.
+- A `doubt`, a text with no kind, and an item with `changed`, `missing`, `number`, or `endorsement` are single questions.
+- The kind `all-rows` is for a text about all rows of a table. The conditions match one row, so the rule also applies when only some rows match. Core has no condition that counts the rows with an answer. The group is `partly-tested`.
+- A trigger can name no endorsement. When each of its cases is inside the trigger of exactly one endorsement, it goes under that item. Otherwise the person chooses the endorsement.
+- A sentence for a full section, such as a permission to change each rule, is not in `untested`. `notes` of the review has these texts.
 - A `remark` on a referral makes no question, because an underwriter sees each case. A wrong remark can hide a decision, so the report of the rules run names each one.
 - The kind `other-option` is for another option that could mean the same. A narrower rule with only this kind goes under its wider rule. The wider item then has the text and the question. A new text after an accept asks again.
 
@@ -244,6 +253,10 @@ The interface for Task 8b, from `useRulesReview`:
 - `chooseGroup` acts on the open members. When no member is open, a choice to build or to keep does not change a member that is out, unless all are out. A level then changes only the levels that came from the group. `actsOn(group, choice)` gives these members.
 - A pair with a side that has `changed` is in `pairs`, and not in `limits`.
 - `textId` of an item is the same for the items of one text with one action. Show them together. `rowsOf` has the tables whose rows the rule tests. Say that such a rule works for each row, and not for the full policy.
+- The reason `number` of an item: show each entry of `proposed` with its question, test, and number. `accept` takes them.
+- The reason `endorsement`: show `endorsementChoices`, the best first, and call `setEndorsement(id, identifier)`. `accept` does not close this question.
+- A source with `isUnnamed` and `isCovered` names no endorsement in its text. Say that Assist put it there because of its conditions. `divide` takes it out.
+- `notes` has `unitId`, `sectionId`, `sectionTitle`, and `text`. Show each note one time, at the start of its section.
 - "Decide each rule" is no choice. The view opens the group and uses the actions of Task 8a.
 - `addQuestion` also takes a list of item ids. So the person can select rules with no link and give them one question.
 - An item can be in two groups, for example `exception` and `level`.
@@ -266,7 +279,13 @@ Result of the view of Task 8c:
 - When rules need a fact and the build has no suggestion, the view says what the person can do. A person cannot add a question to a build by hand. So the text names the import and a new load of the specification.
 - The question before leaving counts one decision for each choice of the person, for a group or for one rule (`decidedCount`).
 
-- The decision "Which endorsement does this text mean?" is not built. A comment in `RulesReviewItem.tsx` marks its place at the item.
+- The item shows the number that Assist took from the text, beside the quote. "Accept the number" closes the question.
+- The question "Which endorsement does this text mean?" has a list with the identifier and the title of each endorsement. An accept does not close it.
+- A covered text with no endorsement says why Assist put it there. When its conditions are narrower, it says that, and not that they are the same.
+- `resultWords` gives no words for a trigger with no endorsement. `rules-unnamed-words.ts` makes them for the view, so that the person sees the conditions.
+- A rule with the kind `all-rows` says that it also applies when only some of the properties match.
+- Where the person chooses a suggested question, the review shows "One question for N rules", with the section and the words of each one. A group shows only the texts that are not in its own lines. Two suggestions with the same words have their answers in the name.
+- The notes for a full section are in one open list above the rules. The list of the texts with no rule does not have them again.
 
 An updater of the state must be pure. It calculates the review from the choices that it gets, with the input of the moment of the click. It must not read `latest`, because React can call it again after the review changed. The tests of the review run under StrictMode for this reason.
 
@@ -291,7 +310,7 @@ Notes from Task 6:
 Notes from Task 8a:
 
 - Give the hook the set with the accepted suggestions, `suggest` and `accept` of `useSpecBuild`, and the added questions of its result.
-- `suggestionIds` of an item has the suggestions whose words are in its unit. When it is empty, let the person choose from the full list.
+- `suggestionIds` of an item has the suggestions with a rule in its unit. Show each place of the suggestion (`placesOf`), so that the person sees which rules one question is for. When it is empty, let the person choose from the full list.
 - `PictureNote` in `SpecPictures.tsx` and `pagesOfSection` in `review-signs.ts` have the same test. Let the view use one of them.
 - For a pair, show both rules in words and one decision.
 - Show a source with `isCovered` as a narrower rule that the item includes. It has its own `words`, `reason`, and `authorityLevel`. `divide(id, sourceId)` makes an item of it, and `divide(id)` takes out all of them. `join` puts it back.
@@ -366,10 +385,14 @@ The join in the app:
 
 - `useSpecRules` in `src/ui/build/SpecRules.tsx` holds the review above the view, so the hand over and the view use the same review.
 - `useHandedOver` in the same file makes the build that goes in the bundle. It calls `withParts` one time with all the parts. A second call gives an error, because it would lose the reasons of the first.
-- The ratings of slice 12 and the documents each add one part in that call: `ratings: ({ set }) => ...` and `documents: ...`. `prepareSet` must use the set that the part gets, and not the set of `result.build`.
+- The documents are the last part. Their review needs the set after all the other parts. So `useHandedOver` first makes that set with the same function, and `built-parts.test.ts` proves that both sets are equal.
+- The ratings of slice 12 add one part to `parts` in `useHandedOver`: `ratings: ({ set }) => ...`. A comment marks the place. `prepareSet` must use the set that the part gets, and not the set of `result.build`.
 - A later part must keep the names, the options, the key columns, the triggers, the loadings, and the order of the pages.
-- When the review changes after the hand over, the old bundle goes away, also in the import panel. After a run started, it stays.
-- A warning whose question has no place is an open decision. The person leaves it out. A warning can fit alone and not together with another one. The review does not mark it, but the hand over blocks and gives its text.
+- When the review changes after the hand over, the old bundle goes away, also in the import panel. After a run made something, it stays. A run that Assist refused before its first step does not keep it.
+- The review and the hand over show one count of the decisions, `toMake`. An open `number` and an open `endorsement` block the hand over too, and `rules-import.test.tsx` proves it.
+- A warning in a table can be not required, because SchemeServe would also ask it in a table with no row. The review says that the broker can go on with no answer.
+- "Import with no rules" also changes the notes of the review. The documents stay in the bundle.
+- A warning whose question has no place is an open decision. The person leaves it out. A warning can fit alone and not together with another one. Then both have the open reason `together`, and each one names the other. When the person leaves out one of them, both decisions are closed.
 
 **Dependencies:** Tasks 5, 8a, and 10. **Size:** M.
 

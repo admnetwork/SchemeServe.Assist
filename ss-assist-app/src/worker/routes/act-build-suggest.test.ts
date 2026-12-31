@@ -50,7 +50,7 @@ const INPUT = {
   pages: [{ id: "PageKennel", title: "Kennel", questions: [{ name: "Breed", text: "Breed", type: "Text" }] }],
 };
 const body = (overrides: object = {}) => JSON.stringify({ task: "build-suggest", ...INPUT, ...overrides });
-const REPLY = { suggestions: [{ quote: "Decline a dog that bites", question: "Does the dog bite?", controlType: "YesNo", options: [], table: null, page: "PageKennel", reason: "The rule needs it." }], notes: [] };
+const REPLY = { suggestions: [{ quotes: ["Decline a dog that bites"], question: "Does the dog bite?", controlType: "YesNo", options: [], table: null, page: "PageKennel", reason: "The rule needs it." }], notes: [] };
 const step = (value: unknown): FakeAiStep => ({ reply: choicesReply(typeof value === "string" ? value : JSON.stringify(value)) });
 
 async function run(env: Env, raw = body(), options: { origin?: string; token?: string } = {}): Promise<{ status: number; result: BuildSuggestReply }> {

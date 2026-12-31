@@ -1,9 +1,9 @@
 import type { QuestionSet } from "../../question-set/types";
 import { specQuoteFinder } from "../spec-quote";
 import type { SpecSection } from "../spec-sections";
-import { compareUnits, itemOf, sourcesOf, type ComparedItem, type ItemPair, type ItemSource } from "./compare";
+import { compareUnits, isUnnamed, itemOf, sourcesOf, type ComparedItem, type ItemPair, type ItemSource } from "./compare";
 import type { BuiltEndorsement, RefusedEndorsement, SpecEndorsements } from "./endorsement-record";
-import type { MatchedUnit, WrongResult } from "./match";
+import type { MatchedUnit, ProposedNumber, WrongResult } from "./match";
 import { pagesOfSection, type PicturePage } from "./review-signs";
 import type { ReviewChoices } from "./review-choice";
 import type { UntestedKind } from "./result";
@@ -28,6 +28,9 @@ export type NotBuiltReason = "refused" | "no-record" | "fault" | "waiting" | "fa
 // - decides: false for a result that only repeats an endorsement record, and for a covered one.
 // - isCovered: true for a narrower rule that is inside the rule of the item (compare.ts). It comes back as its own item when the wider rule
 //   goes away.
+// - isUnnamed: true for a trigger whose text names no endorsement. When it is covered, Assist took the endorsement of the item because of the
+//   conditions, so the view must say so.
+// - proposed: the number that Assist took from the text (match.ts).
 // - reason, authorityLevel: those of the result of this source. authorityLevel is null when the specification gives none.
 // - quote: the place of the words in the text of the unit, or null for the whole unit.
 // - openLines: the lines of the unit that no rule uses. pages: the pages of its section that the model read from a picture.
@@ -38,6 +41,8 @@ export type ReviewSource = {
   unit: SpecUnit;
   decides: boolean;
   isCovered: boolean;
+  isUnnamed: boolean;
+  proposed: ProposedNumber | null;
   quote: { start: number; end: number } | null;
   reference: string | null;
   untested: string | null;
@@ -50,6 +55,7 @@ export type ReviewSource = {
 
 // - missing: the model gave no result that code can read, so the person must read the unit.
 // - parts: the keys of the sources of the whole item, for a part of a divided one.
+// - near: the endorsements that a trigger with no endorsement can mean, the best first (compare.ts).
 export type Draft = {
   id: string;
   kind: ItemKind;
@@ -57,6 +63,7 @@ export type Draft = {
   isMissing: boolean;
   sources: ReviewSource[];
   parts: string[];
+  near: string[];
   rule?: ComparedItem;
   endorsement?: BuiltEndorsement;
   refused?: RefusedEndorsement;
@@ -89,6 +96,8 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
     unit,
     decides: true,
     isCovered: false,
+    isUnnamed: false,
+    proposed: null,
     quote: null,
     reference: null,
     untested: null,
@@ -101,8 +110,8 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
   });
   const keyOfResult = ({ id, result }: ItemSource) => keyOf(id, result);
   const resultSource = (source: ItemSource, more: Partial<ReviewSource> = {}) =>
-    sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { quote: source.quote, reference: source.reference, untested: source.result.untested, untestedKinds: source.result.untestedKinds, reason: source.result.reason, authorityLevel: source.result.authorityLevel, ...more });
-  const draft = (id: string, kind: ItemKind, reason: NotBuiltReason | null, sources: ReviewSource[], more: Partial<Draft> = {}): Draft => ({ id, kind, reason, isMissing: false, sources, parts: [], ...more });
+    sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { quote: source.quote, reference: source.reference, untested: source.result.untested, untestedKinds: source.result.untestedKinds, reason: source.result.reason, authorityLevel: source.result.authorityLevel, isUnnamed: isUnnamed(source.result), proposed: source.proposed ?? null, ...more });
+  const draft = (id: string, kind: ItemKind, reason: NotBuiltReason | null, sources: ReviewSource[], more: Partial<Draft> = {}): Draft => ({ id, kind, reason, isMissing: false, sources, parts: [], near: [], ...more });
 
   // The results, with the choices of the person that change what is the same.
   const choiceOf = (source: ItemSource) => choices.items.get(keyOfResult(source))?.choice;
@@ -114,11 +123,13 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
   // A rule that the person left out, or that lost a pair, covers no other rule.
   const lost = new Set([...choices.pairs.values()].flatMap((entry) => entry.lost));
   const idsWith = (test: (source: ItemSource) => boolean | undefined) => new Set(found.filter(test).map(({ id }) => id));
-  const notWide = idsWith((source) => choiceOf(source)?.isLeftOut || choiceOf(source)?.isAlone || lost.has(keyOfResult(source)));
+  // The same for a rule with a number that the person did not accept.
+  const isProposed = (source: ItemSource) => source.proposed !== undefined && !choiceOf(source)?.isAccepted;
+  const notWide = idsWith((source) => isProposed(source) || choiceOf(source)?.isLeftOut || choiceOf(source)?.isAlone || lost.has(keyOfResult(source)));
   // A rule with a choice of its own stays an item, and also a new result in the place of one with a choice.
   const present = new Set(found.map(keyOfResult));
   const isNew = (source: ItemSource) => [...choices.items].some(([key, { unitId, beside }]) => unitId === source.unitId && !present.has(key) && !beside.includes(keyOfResult(source)));
-  const notCovered = idsWith((source) => Object.keys(choiceOf(source) ?? {}).some((name) => name !== "insurerId") || lost.has(keyOfResult(source)) || isNew(source));
+  const notCovered = idsWith((source) => isProposed(source) || Object.keys(choiceOf(source) ?? {}).some((name) => name !== "insurerId") || lost.has(keyOfResult(source)) || isNew(source));
   const compared = compareUnits(units, { set, insurers, notWide, notCovered });
   // The parts of a divided item: each source that is alone, and the other ones together.
   const divided = new Map(compared.items.map((item): [string, ComparedItem[]] => {
@@ -130,17 +141,17 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
   }));
   const isRule = ({ result }: ComparedItem) => RULE_KINDS.includes(result.kind);
   const results = compared.items.flatMap((whole) =>
-    divided.get(whole.id)!.map((item) => ({ item, parts: divided.get(whole.id)!.length === 1 ? [] : whole.sources.map(keyOfResult) })),
+    divided.get(whole.id)!.map((item) => ({ item, near: compared.near.get(whole.id) ?? [], parts: divided.get(whole.id)!.length === 1 ? [] : whole.sources.map(keyOfResult) })),
   );
   // An endorsement has no pair here, because it gives no rule.
   const byItem = new Map(compared.items.map((item) => [item.id, item]));
   const pairs = compared.pairs.filter(({ itemIds }) => itemIds.every((id) => isRule(byItem.get(id)!)));
   const split = pairs.flatMap(({ itemIds: [a, b], ...pair }) => divided.get(a)!.flatMap((one) => divided.get(b)!.map((other): ItemPair => ({ ...pair, itemIds: [one.id, other.id] }))));
 
-  const drafts = results.flatMap(({ item, parts }) => {
+  const drafts = results.flatMap(({ item, near, parts }) => {
     if (item.result.kind === "endorsement") return [];
     const isWarning = item.result.kind === "warning";
-    return [draft(item.id, isWarning ? "warning" : "rule", null, [...item.sources.map((one) => resultSource(one)), ...item.covers.map((one) => resultSource(one, { decides: false, isCovered: true }))], { rule: item, parts })];
+    return [draft(item.id, isWarning ? "warning" : "rule", null, [...item.sources.map((one) => resultSource(one)), ...item.covers.map((one) => resultSource(one, { decides: false, isCovered: true }))], { rule: item, parts, near })];
   });
 
   // The endorsement records. A result of the model for the same endorsement is one more source of the record.

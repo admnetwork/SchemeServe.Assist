@@ -14,7 +14,7 @@ import { isNotesLookupName } from "../notes/table";
 import { isOwnSlot, mappingKey, namedByRule, NOTES_LOOKUP_TEXT, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
 import { isSchemeField, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
 import { mapResolver } from "./remap";
-import { includedIdentifiers, NO_INCLUDE_TEXT, REMOVED_TEXT, removedIdentifiers, STAYS_TEXT } from "./removed-endorsements";
+import { includedIdentifiers, NO_INCLUDE_TEXT, REMOVED_TEXT, removedIdentifiers, stayingIdentifiers, STAYS_TEXT } from "./removed-endorsements";
 import { needsWordingMark, WORDING_NEEDED } from "./wording-needed";
 import { planRuleMatch, RULE_MATCH_TEXT, type RuleChoice, type RuleMatchRow } from "./rule-match";
 import { keptSchemeSettings, leaveOutSettings, leftOutSettingNote, type LeftOutSetting } from "./settings-access";
@@ -25,6 +25,7 @@ import { RATING_IMPORT_TEXT } from "./rating-import";
 import { chosenQuestionNames, clearedQuestionNames, savedQuestionNames } from "./question-name-choices";
 import { existingNeedsOf, isExistingTarget, TARGET_TEXT, targetMode, testedQuestionNames, type TargetScheme } from "./target-scheme";
 import { templateInsurerCreates, templateInsurerKeys, templateInsurerNote } from "./template-insurers";
+import { renamedInTemplate, TEMPLATE_TEXT, templateWordings } from "./template-text";
 import { templateFileOf } from "./templates";
 import { fileTypeChange, TEMPLATE_TYPE_TEXT, withFileType } from "./template-type";
 import { bundleRiskGroupIds, planTemplateIds, templateIdNotes, type TemplateIdResult } from "./template-ids";
@@ -1137,7 +1138,13 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           const keptKeys = new Set(members.filter(({ key }) => !left.has(key)).map(({ key }) => key));
           const typeNotes = templateTypes.filter(({ key, set }) => set && keptKeys.has(key)).map((offer) => TEMPLATE_TYPE_TEXT.plan(offer.name, offer));
           const idNotes = templateIds.filter(({ key }) => keptKeys.has(key)).flatMap(({ result }) => templateIdNotes(result, "plan"));
-          if (typeNotes.length + idNotes.length > 0) step.notes = [...typeNotes, ...idNotes];
+          const textNotes = records.filter((record) => record.unit.kind === "template" && keptKeys.has(planUnitKey(record.unit))).flatMap((record) => {
+            const name = (isObject(record.body) ? textOf(record.body.name) : undefined) ?? String(record.unit.sourceId);
+            const [places, renamed] = [templateWordings(record), renamedInTemplate(record, existing && addPlan ? addPlan.renames : {})];
+            return [...(places.length > 0 ? [TEMPLATE_TEXT.wording(name, places)] : []), ...(renamed.length > 0 ? [TEMPLATE_TEXT.renamed(name, renamed)] : [])];
+          });
+          const notes = [...typeNotes, ...idNotes, ...textNotes];
+          if (notes.length > 0) step.notes = notes;
         }
         break;
       case "question-set": {
@@ -1187,8 +1194,8 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           // Slice 18 Task 11. An export has the rules of its own scheme, so only a built bundle gets the note.
           const removed = manifest.origin ? removedIdentifiers(records.filter(({ unit }) => keptKeys.has(planUnitKey(unit)))) : [];
           if (removed.length > 0) notes.push(REMOVED_TEXT(removed));
-          const added = new Set(ruleRecords.filter(({ key }) => keptKeys.has(key)).flatMap(({ adds }) => adds));
-          const stays = [...new Set(ruleRecords.filter(({ key }) => left.has(key) && left.get(key)!.by !== "match").flatMap(({ removes }) => removes))].filter((identifier) => added.has(identifier));
+          const isOut = (key: string) => left.has(key) && left.get(key)!.by !== "match";
+          const stays = manifest.origin ? stayingIdentifiers(records.filter(({ unit }) => keptKeys.has(planUnitKey(unit))), records.filter(({ unit }) => isOut(planUnitKey(unit)))) : [];
           if (stays.length > 0) notes.push(STAYS_TEXT(stays));
           if (notes.length > 0) step.notes = notes;
         }
@@ -1323,14 +1330,46 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     state: notLoaded.length > 0 ? "failed" : "passed",
     findings: notLoaded.map((file) => ({ target: file, message: PLAN_TEXT.notLoadedOne(file) })),
   });
+  const documentsOfRule = new Map(records.filter(({ unit }) => unit.kind === "rule").map((record) => [planUnitKey(record.unit), namedByRule(record).templates.map((name) => TEMPLATE_TEXT.leftOutRule(name, isObject(record.body) ? textOf(record.body.caseRecordStatus) : undefined))]));
   checks.push({
     id: "import:left-out",
     level: "warn",
     title: "Units left out of the import",
     source: "Nic, 2026-11-30: the proposal lists each unit left out, with the reason",
     state: leftOut.length > 0 ? "failed" : "passed",
-    findings: leftOut.map((item) => ({ target: item.key, message: `${item.label}: ${item.reason}` })),
+    findings: leftOut.map((item) => ({ target: item.key, message: [`${item.label}: ${item.reason}`, ...(documentsOfRule.get(item.key) ?? [])].join(" ") })),
   });
+  // A rule finds its document by the name, and a file prints a question by its name. SchemeServe gives no error for a wrong one, so each has
+  // a warning here, which the person sees with the step closed.
+  if (existing?.read && targetScheme) {
+    const kept = records.filter(({ unit }) => unit.kind === "template" && !left.has(planUnitKey(unit)));
+    const nameOf = ({ unit, body }: BundleRecord) => (isObject(body) ? textOf(body.name) : undefined) ?? String(unit.sourceId);
+    const plain = (name: string | null) => (name ?? "").trim().toLowerCase();
+    const sameName = kept.filter((record) => {
+      const { insurerId } = isObject(record.body) ? record.body : {};
+      const insurer = typeof insurerId === "number" && insurerId > 0 ? insurerTarget(mappingKey("insurer", insurerId)) : 0;
+      // An earlier run of this import can have made the template.
+      const own = inMap(mappingKey("template", record.unit.sourceId))?.targetId;
+      return targetScheme.templates.some((target) => target.id !== own && plain(target.name) === plain(nameOf(record)) && (insurer === 0 || target.insurerId === 0 || target.insurerId === insurer));
+    });
+    checks.push({
+      id: "import:same-template",
+      level: "warn",
+      title: "Documents with the name of a document of the scheme",
+      source: "A rule names its document by DocumentName (docs/specs/idea/build-documents-from-specification.md)",
+      state: sameName.length > 0 ? "failed" : "passed",
+      findings: sameName.map((record) => ({ target: planUnitKey(record.unit), message: TEMPLATE_TEXT.sameName(nameOf(record), existing.schemeId) })),
+    });
+    const renamed = kept.map((record) => ({ record, names: renamedInTemplate(record, addPlan?.renames ?? {}) })).filter(({ names }) => names.length > 0);
+    checks.push({
+      id: "import:renamed-in-template",
+      level: "warn",
+      title: "Documents that print a question with another name",
+      source: "Import does not change the names in the file of a template (docs/specs/idea/build-documents-from-specification.md)",
+      state: renamed.length > 0 ? "failed" : "passed",
+      findings: renamed.map(({ record, names }) => ({ target: planUnitKey(record.unit), message: TEMPLATE_TEXT.renamed(nameOf(record), names) })),
+    });
+  }
 
   // Slice 10 Task 5: the question names of the kept rules in existing mode. Each warning names the question or the
   // parameter. It does not block.

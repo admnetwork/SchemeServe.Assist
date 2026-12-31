@@ -24,10 +24,12 @@ import {
   likeFinder,
   needsSuggestions,
   parseSuggestReply,
+  placesOf,
   suggestInput,
   undoSuggestion,
   withAccepted,
   type SuggestOutcome,
+  type Suggestion,
   type SuggestReply,
   type SuggestState,
   type SuggestedQuestion,
@@ -41,9 +43,12 @@ const TABLE = addTable("PageKennel", "Dogs", ["Breed"], { text: "Dogs" });
 const BUILD = kennel({ operations: [q("KennelName", "Kennel name"), q("Heating", "Type of heating", "DropDown", list("Gas", "Oil")), TABLE] });
 const SET = BUILD.set;
 
-const BITE: SuggestedQuestion = { quote: "Decline a dog that has bitten a person", question: "Has the dog bitten a person?", controlType: "YesNo", options: [], table: "Dogs", page: null, reason: "The rule declines the dog." };
-const COUNT: SuggestedQuestion = { quote: "Refer a kennel with more than 20 dogs", question: "How many dogs can the kennel hold?", controlType: "Number", options: [], table: null, page: "PageKennel", reason: "The rule needs the number." };
-const reply = (suggestions: object[], notes: object[] = []) => ({ suggestions, notes }) as SuggestReply;
+// One quote in place of the list of them, which is also the form of an old reply.
+type OneQuote = Omit<SuggestedQuestion, "quotes"> & { quote: string };
+const BITE: OneQuote = { quote: "Decline a dog that has bitten a person", question: "Has the dog bitten a person?", controlType: "YesNo", options: [], table: "Dogs", page: null, reason: "The rule declines the dog." };
+const COUNT: OneQuote = { quote: "Refer a kennel with more than 20 dogs", question: "How many dogs can the kennel hold?", controlType: "Number", options: [], table: null, page: "PageKennel", reason: "The rule needs the number." };
+const listed = ({ quote, ...one }: { quote?: string }) => (quote === undefined ? one : { ...one, quotes: [quote] });
+const reply = (suggestions: object[], notes: object[] = []) => ({ suggestions: suggestions.map(listed), notes }) as SuggestReply;
 const check = (...suggestions: object[]) => checkSuggestions(reply(suggestions), SET, SECTIONS);
 const questionsOf = (set: QuestionSet) => set.questionPages.flatMap((page) => page.questions);
 const pageOf = (set: QuestionSet, id = "PageKennel") => set.questionPages.find(({ questionPageId }) => questionPageId === id)!;
@@ -80,11 +85,18 @@ describe("suggestInput", () => {
 
 describe("parseSuggestReply", () => {
   it("reads a reply, with no white space around its texts", () => {
-    expect(parseSuggestReply({ suggestions: [{ ...BITE, question: ` ${BITE.question} ` }], notes: [{ question: "Heating", note: " A tick box fits. " }] })).toEqual({ ok: true, reply: { suggestions: [BITE], notes: [{ question: "Heating", note: "A tick box fits." }] } });
+    expect(parseSuggestReply({ suggestions: [{ ...listed(BITE), quotes: [` ${BITE.quote}`, COUNT.quote, " "], question: ` ${BITE.question} ` }], notes: [{ question: "Heating", note: " A tick box fits. " }] })).toEqual({ ok: true, reply: { suggestions: [{ ...listed(BITE), quotes: [BITE.quote, COUNT.quote] }], notes: [{ question: "Heating", note: "A tick box fits." }] } });
+  });
+
+  it("reads a saved reply with one quote", () => {
+    expect(parseSuggestReply({ suggestions: [BITE], notes: [] })).toEqual({ ok: true, reply: reply([BITE]) });
   });
 
   it.each([
     ["no object", "text"],
+    ["a suggestion with one quote and a list of them", { suggestions: [{ ...BITE, quotes: [BITE.quote] }], notes: [] }],
+    ["a quote that is not a text", { suggestions: [{ ...listed(BITE), quotes: [1] }], notes: [] }],
+    ["quotes that are not a list", { suggestions: [{ ...listed(BITE), quotes: BITE.quote }], notes: [] }],
     ["another key", { suggestions: [], notes: [], more: 1 }],
     ["no notes", { suggestions: [] }],
     ["a suggestion with no reason", { suggestions: [{ ...BITE, reason: undefined }], notes: [] }],
@@ -146,10 +158,10 @@ describe("checkSuggestions", () => {
     expect(dropped).toMatchObject([{ text: (change as { question?: string }).question ?? BITE.question, why }]);
   });
 
-  it("drops a question that the set asks in the same words, and a second suggestion with the same words, and names the other question", () => {
-    const { suggestions, dropped } = check({ ...COUNT, question: "kennel  Name?" }, COUNT, { ...COUNT, question: "how many dogs can the kennel hold" });
+  it("drops a question that the set asks in the same words, and names the other question", () => {
+    const { suggestions, dropped } = check({ ...COUNT, question: "kennel  Name?" }, COUNT);
     expect(suggestions.map(({ text }) => text)).toEqual([COUNT.question]);
-    expect(dropped).toEqual([{ text: "kennel  Name?", why: "asked", same: "Kennel name" }, { text: "how many dogs can the kennel hold", why: "repeated", same: COUNT.question }]);
+    expect(dropped).toEqual([{ text: "kennel  Name?", why: "asked", same: "Kennel name" }]);
   });
 
   it.each([
@@ -215,8 +227,73 @@ describe("checkSuggestions", () => {
     expect(check(answers(MAX_OPTION_CHARS + 1)).dropped).toMatchObject([{ why: "long-option" }]);
   });
 
-  it("drops a second suggestion that differs only in the type", () => {
-    expect(check(COUNT, { ...COUNT, controlType: "Text" }).dropped).toMatchObject([{ why: "repeated" }]);
+  describe("the places of the rules", () => {
+    const wordsOf = (one: Suggestion) => placesOf(one).map(({ quote, mark }) => quote.slice(mark.start, mark.end));
+    const both = (...quotes: string[]) => ({ ...listed(COUNT), quotes });
+
+    it("has each rule that needs the answer, in the order of the specification", () => {
+      const { suggestions, dropped } = check(both(BITE.quote, COUNT.quote));
+      expect(dropped).toEqual([]);
+      expect(suggestions).toHaveLength(1);
+      expect(wordsOf(suggestions[0]!)).toEqual([COUNT.quote, BITE.quote]);
+      expect(suggestions[0]!.at).toBeLessThan(suggestions[0]!.more![0]!.at);
+      expect(suggestions[0]!).not.toHaveProperty("unused");
+    });
+
+    it("drops only the wrong quotes, and names them", () => {
+      const [one] = check(both("Refer each zebra", COUNT.quote, "Decline")).suggestions;
+      expect(wordsOf(one!)).toEqual([COUNT.quote]);
+      expect(one!.unused).toEqual(["Refer each zebra", "Decline"]);
+      expect(one!).not.toHaveProperty("more");
+    });
+
+    it("drops the suggestion when no quote is good, and gives each one", () => {
+      expect(check(both("Refer each zebra", "Decline each cat"))).toMatchObject({ suggestions: [], dropped: [{ text: COUNT.question, why: "quote", quote: 'Refer each zebra", "Decline each cat' }] });
+      expect(check(both()).dropped).toEqual([{ text: COUNT.question, why: "no-quote" }]);
+    });
+
+    it("has one place for two quotes that share words", () => {
+      expect(wordsOf(check(both(COUNT.quote, "with more than 20 dogs")).suggestions[0]!)).toHaveLength(1);
+    });
+
+    it("reads the same words again as the next rule that has them", () => {
+      const sections = sectionsOf("Ask the name.\n", "- Decline a wet kennel\n- Refer a cat\n- Decline a wet kennel\n");
+      const all = sections.map(({ text }) => text).join("");
+      const [one] = checkSuggestions(reply([both("Decline a wet kennel", "Decline a wet kennel", "Decline a wet kennel")]), SET, sections).suggestions;
+      expect(placesOf(one!).map(({ at }) => at)).toEqual([all.indexOf("Decline a wet"), all.lastIndexOf("Decline a wet")]);
+      expect(one!).not.toHaveProperty("unused");
+    });
+
+    it("joins two suggestions when the question, the type, and the answers agree", () => {
+      const pick = (options: string[], quote: string, question = COUNT.question) => ({ ...COUNT, question, quote, controlType: "DropDown", options });
+      const { suggestions, dropped } = check(pick(["Few", "Many"], BITE.quote), pick(["many", "Few"], COUNT.quote, "how many dogs can the kennel hold"));
+      expect(dropped).toEqual([]);
+      expect(suggestions).toHaveLength(1);
+      expect(wordsOf(suggestions[0]!)).toEqual([COUNT.quote, BITE.quote]);
+    });
+
+    it.each<[string, object]>([
+      ["type", { controlType: "Text" }],
+      ["answers", { controlType: "DropDown", options: ["Few", "Many"] }],
+      ["table", { table: "Dogs", page: null }],
+    ])("keeps two suggestions with the same words when the %s does not agree", (_name, change) => {
+      const { suggestions, dropped } = check({ ...COUNT, controlType: "DropDown", options: ["Few", "Some", "Many"] }, { ...COUNT, ...change });
+      expect(dropped).toEqual([]);
+      expect(suggestions).toHaveLength(2);
+      expect(new Set(suggestions.map(({ id }) => id)).size).toBe(2);
+      expect(suggestions.map(({ near }) => near)).toEqual([[COUNT.question], [COUNT.question]]);
+    });
+
+    it("puts two questions beside each other when any rule is the same", () => {
+      const { suggestions } = check({ ...both(COUNT.quote, BITE.quote), question: "Largest number at night" }, { ...BITE, question: "Name of the vet" });
+      expect(suggestions.map(({ near }) => near)).toEqual([["Name of the vet"], ["Largest number at night"]]);
+    });
+
+    it("goes with an accepted question", () => {
+      const { suggestions } = check(both(COUNT.quote, BITE.quote));
+      expect(withAccepted(SET, suggestions).added).toMatchObject([{ quote: suggestions[0]!.quote, more: [{ sectionId: "section-2", quote: suggestions[0]!.more![0]!.quote }] }]);
+      expect(withAccepted(SET, check(COUNT).suggestions).added[0]).not.toHaveProperty("more");
+    });
   });
 
   it("gives no options to a type with no list", () => {
@@ -314,18 +391,36 @@ describe("likeFinder", () => {
     expect(likeFinder(after.set)(suggestions[0]!, after.added[0]!.name)).toBe("Heating");
   });
 
-  it("compares many suggestions with a large set in a short time", () => {
-    // Not with the operations of a build, because 1,000 of them take seconds.
-    const set = setWithPages(Array.from({ length: 1000 }, (_, index) => ({ ...question(`Q${index}`), text: `Has the kennel item${index} a door that is number ${index} of the building?` })));
-    const startedAt = performance.now();
+  // A clock limit failed on a busy machine. The time comes from the words of the set, so this counts the reads of its texts.
+  it("reads the words of the set one time for all the suggestions", () => {
+    const { set } = kennel({ operations: Array.from({ length: 5 }, (_, index) => q(`Q${index}`, `Has the kennel item${index} a door?`)) });
+    let reads = 0;
+    for (const question of questionsOf(set)) {
+      const { text } = question;
+      Object.defineProperty(question, "text", { get: () => ((reads += 1), text) });
+    }
     const like = likeFinder(set);
-    const { suggestions: [one] } = check(COUNT);
-    for (let index = 0; index < 200; index += 1) expect(like({ ...one!, text: `What type of item${index} does the kennel have at door number ${index}?` })).not.toBeUndefined();
-    expect(performance.now() - startedAt).toBeLessThan(400);
+    const before = reads;
+    expect(before).toBeGreaterThan(0);
+    const found = Array.from({ length: 20 }, (_, index) => like({ table: null, text: `Has the kennel item${index} a door?` }));
+    expect(found).not.toContain(null);
+    expect(reads).toBe(before);
   });
 
   it("does not compare a question with its own table", () => {
     expect(likeFinder(SET)(check(BITE).suggestions[0]!)).toBeNull();
+  });
+});
+
+describe("a rule that needs the country", () => {
+  const { set } = kennel({ operations: [q("Postcode", "Postcode of the kennel", "Postcode")] });
+  const country = { quote: COUNT.quote, question: "In which country is the kennel?", controlType: "DropDown", options: ["England", "Wales", "Other"], table: null, page: "PageKennel", reason: "The rule needs the country." };
+
+  // A rule can test the country, and it cannot test a postcode. The person accepts the suggestion or not.
+  it("offers its question also when the set has the postcode", () => {
+    const { suggestions, dropped } = checkSuggestions(reply([country]), set, SECTIONS);
+    expect(suggestions).toMatchObject([{ text: "In which country is the kennel?", type: "DropDown" }]);
+    expect(dropped).toEqual([]);
   });
 });
 
@@ -376,11 +471,28 @@ describe("the state of the suggestions", () => {
     expect(other.suggestions).toEqual(first.suggestions);
   });
 
-  it("drops the same question of a later part, whichever reply came first", () => {
-    const same = { ...COUNT, quote: BITE.quote };
+  it("joins the places of the same question of two parts, whichever reply came first", () => {
+    const same = { ...COUNT, quote: BITE.quote, reason: "Other." };
     const state = record(record(begin(), p2, good(same)), p1, good(COUNT));
-    expect(state.suggestions).toMatchObject([{ text: COUNT.question, sectionId: "section-1" }]);
-    expect(state.dropped).toMatchObject([{ why: "repeated", same: COUNT.question }]);
+    expect(state.suggestions).toMatchObject([{ text: COUNT.question, sectionId: "section-1", reason: COUNT.reason, more: [{ sectionId: "section-2" }] }]);
+    expect(state.dropped).toEqual([]);
+    expect(record(record(begin(), p1, good(COUNT)), p2, good(same)).suggestions).toEqual(state.suggestions);
+  });
+
+  it("adds the place of a later part to an accepted suggestion, and keeps its id", () => {
+    const one = record(begin(), p1, good(COUNT));
+    // The id of a suggestion from an earlier version has only the table and the text.
+    const id = ":how many dogs can the kennel hold";
+    const old = { ...one, suggestions: one.suggestions.map((item) => ({ ...item, id })), accepted: [id] };
+    const state = record(old, p2, good({ ...COUNT, quote: BITE.quote }, { ...COUNT, controlType: "Text" }));
+    expect(acceptedOf(state)).toMatchObject([{ id, type: "Number", sectionId: "section-1", more: [{ sectionId: "section-2" }] }]);
+    expect(state.suggestions.map(({ type }) => type).sort()).toEqual(["Number", "Text"]);
+    expect(state.dropped).toEqual([]);
+  });
+
+  it("does not add the second of two accepted questions with the same words", () => {
+    const { suggestions } = check(COUNT, { ...COUNT, controlType: "Text" });
+    expect(withAccepted(SET, suggestions)).toMatchObject({ added: [{ id: suggestions[0]!.id }], notAdded: [{ id: suggestions[1]!.id, why: "asked" }] });
   });
 
   it("puts two questions that can be the same beside each other, and names the other one in each", () => {

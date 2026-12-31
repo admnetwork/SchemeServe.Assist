@@ -2,11 +2,11 @@ import { useId, useState } from "react";
 import type { DecisionGroup, GroupAnswer, GroupChoice, GroupMember } from "../../domain/build/rules/decision-groups";
 import { wordsText } from "../../domain/rules/words";
 import { AssistSays } from "../SchemeEditParts";
-import { nameOf, quotedOf, type Row } from "./rules-review-list";
+import { coveredText, isOnAllRows, nameOf, placeOf, quotedOf, type Row } from "./rules-review-list";
 import { answerOf, changedBy, openedAgain, showsRules, type GroupsSeen } from "./rules-review-groups";
 import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
-import { LevelOptions, type SuggestedText } from "./RulesReviewItem";
+import { LevelOptions, QuestionPlaces, type SuggestedText } from "./RulesReviewItem";
 import { EntryItem, type ListProps } from "./RulesReviewList";
 import type { RulesReview } from "./useRulesReview";
 
@@ -35,6 +35,9 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
   const { suggestions, notAdded, canAsk } = list.context;
   const words = GROUP_TEXT.kinds[kind];
   const question = suggestions.find((one) => one.id === suggestionId);
+  // The lines of the group show the texts of its rules, so the list has only the others.
+  const units = members.flatMap((member) => rows.get(member.id)?.sources.map(({ unit }) => unit) ?? []);
+  const others = (question?.rules ?? []).filter(({ at }) => !units.some(({ start, end }) => start <= at && at < end));
   const answer = GROUP_TEXT.answer(answerOf(group, rows, pairs));
   const again = openedAgain(group, remembered);
   const canChoose = isOpen || isChanging;
@@ -106,6 +109,7 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
       </div>
       {canChoose && most === 0 && <p className="compare__note">{kind === "level" ? GROUP_TEXT.ownLevels : GROUP_TEXT.noChoice}</p>}
       {canChoose && most > 0 && most < all && <p className="compare__note">{GROUP_TEXT.changes(most, all, kind === "limits" ? "pairs" : "rules")}</p>}
+      {canChoose && <QuestionPlaces rules={others} title={RULES_TEXT.questionAlsoFor} />}
       {isOneByOne && entries.length > 0 && (
         <ul className="mapping-list" aria-label={GROUP_TEXT.listOf(words.name)}>
           {entries.map((entry) => (
@@ -168,6 +172,7 @@ function Line({ members, rows, isNew, elsewhere }: { members: readonly GroupMemb
             )}
             {!isOpen && ` ${RULES_TEXT.states[row.state]}.`}
             {row.rowsOf.length > 0 && <p className="compare__note">{RULES_TEXT.eachRow(row.rowsOf.map(({ text }) => text))}</p>}
+            {isOnAllRows(row) && <p className="rule-question">{RULES_TEXT.allRows}</p>}
             {row.sources
               .filter(({ isCovered }, at) => !isCovered && !(hasNext && at === 0))
               .map((source) => {
@@ -175,17 +180,17 @@ function Line({ members, rows, isNew, elsewhere }: { members: readonly GroupMemb
                 return (
                   <div key={source.id} className="rule-sources">
                     {quoted !== null && <span className="rule-sources__words">{`“${quoted}”. `}</span>}
-                    {RULES_TEXT.source(RULES_TEXT.place(source.unit.sectionTitle, source.reference), null)}
+                    {placeOf(source, null)}
                   </div>
                 );
               })}
             {row.sources.filter(({ isCovered }) => isCovered).map((source) => (
               <div key={source.id} className="rule-covered">
-                <p className="compare__note">{RULES_TEXT.covered}</p>
+                <p className="compare__note">{coveredText(row, source)}</p>
                 <p className="rule-question">{source.words.map((one) => (one === null ? RULES_TEXT.noWords : wordsText(one))).join(" ")}</p>
                 <div className="rule-sources">
                   <span className="rule-sources__words">{`“${quotedOf(row, source) ?? nameOf(row)}”. `}</span>
-                  {RULES_TEXT.source(RULES_TEXT.place(source.unit.sectionTitle, source.reference), source.authorityLevel)}
+                  {placeOf(source, source.authorityLevel)}
                 </div>
               </div>
             ))}
@@ -280,6 +285,7 @@ export function SelectForQuestion({ rows, labels, suggestions, notAdded, canAsk,
               ))}
             </select>
           </label>
+          {question !== undefined && <QuestionPlaces rules={question.rules} title={RULES_TEXT.questionFor} />}
           {isLost && <p className="compare__note">{RULES_TEXT.notAdded}</p>}
           <div className="export-row">
             <button type="submit" className="small-button" disabled={question === undefined || own.length === 0 || isLost || !canAsk}>
