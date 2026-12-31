@@ -87,7 +87,7 @@ Notes for the later tasks:
 
 - [x] Each item of sections 9 to 11 for these two documents has a state, as the spec says. The counts add up.
 - [x] Code matches the items by their words. A match by some words only has the mark "not certain", and the review must show it.
-The test is the saved build of the test specification. The two documents have 63 items. Code built 49, 10 need a decision, and 4 are not built.
+- [ ] Next step: one model call picks a system id for each item that has no match or a partial match. Code refuses an id that is not in the list.
 - [ ] The model never writes a notice or a token.
 
 The test is the saved build of the test specification. The two documents have 63 items: 49 are built, 10 need a decision, and 4 are not built.
