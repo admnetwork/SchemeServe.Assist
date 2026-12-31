@@ -226,6 +226,15 @@ it("shows where the question of a warning goes, and the person can change its ki
   expect(own().getByRole("button", { name: new RegExp(`^${RULES_TEXT.accept}`) })).toBeTruthy();
 });
 
+it("says that the broker can go on with no answer when the question of a warning in a table is not required", async () => {
+  const tests = [test("Region", "is", "North"), test("Claims_Inspected", "is-not", "ticked")];
+  await open(listSpec("Warn with no inspection"), { "- Warn": [given("Warn with no inspection", { kind: "warning", anyOf: [tests], reason: "Give the date of the next inspection" })] });
+  press(RULES_TEXT.openGroup(RULES_TEXT.groups.warning, false));
+  const text = rows(RULES_TEXT.groups.warning)[0]!.textContent;
+  expect(text).toMatch(/can go on with no answer/);
+  expect(text).not.toMatch(/must answer/);
+});
+
 it("does not say that Assist builds a text that the model gave no result for", async () => {
   await open(listSpec("Refer no vet"), { "- Refer": null });
   const accept = within(rows(RULES_TEXT.groups.decisions)[0]!).getByRole("button", { name: new RegExp(`^${RULES_TEXT.acceptRead}`) });

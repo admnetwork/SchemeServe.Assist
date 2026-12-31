@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { builtPlan } from "../../../../test/built-plan";
 import { loadedFile } from "../../../../test/reference-bundle";
 import { KENNEL_SPEC } from "../../../../test/rule-match";
+import { test } from "../../../../test/rule-result";
 import { adds, listSpec, refer, reviewSet, runMatch, withoutInsurer, type Replies } from "../../../../test/rules-review";
 import { planUnitKey } from "../../bundle/import-plan";
 import { NO_INCLUDE_TEXT, removedIdentifiers, REMOVED_TEXT, STAYS_TEXT } from "../../bundle/removed-endorsements";
@@ -17,7 +18,7 @@ import { builtBundle, builtContent } from "../built-bundle";
 import { HAND_OVER_TEXT, handOver } from "../hand-over";
 import { specSections } from "../spec-sections";
 import { specEndorsements } from "./endorsement-record";
-import { withParts } from "../built-parts";
+import { PARTS_TEXT, withParts } from "../built-parts";
 import { RULES_HAND_OVER_TEXT, rulesParts } from "./hand-over-rules";
 import { decisionGroups } from "./decision-groups";
 import { matchedUnits, startMatch } from "./match";
@@ -131,6 +132,18 @@ describe("the rules in the hand over", () => {
   });
 
   // SchemeServe reads "K-01/K-02" as two identifiers, so the rule could remove K-02, which only a person adds. Task 10 refuses the record.
+  it("says that an endorsement stays only when the place of the removal still gets it: the case, or the rows of one question", async () => {
+    const replies = { ...REPLIES, "- A": [adds("A rule", "K-01", { anyOf: [[test("Kennels_Roof", "is", "Thatch")]] })] };
+    const { files, manifest } = await builtBundle(contentOf(open(SPEC, replies).build()), ID);
+    const rules = bundleRecords(files, manifest).filter(({ unit }) => unit.kind === "rule");
+    const isRows = ({ body }: BundleRecord) => JSON.stringify((body as { conditions: unknown }).conditions).includes('"Kennels"');
+    const isRemoval = (record: BundleRecord) => removedIdentifiers([record]).length > 0;
+    const notes = (left: BundleRecord[]) => builtPlan(files, manifest, undefined, { leftOutUnits: left.map(({ unit }) => planUnitKey(unit)) }).steps.find(({ kind }) => kind === "rules")?.notes;
+    expect(rules.map((record) => [isRemoval(record), isRows(record)])).toEqual([[true, false], [true, true], [false, true], [false, false]]);
+    expect(notes(rules.filter(isRows))).toEqual([REMOVED_TEXT(["K-01"])]);
+    expect(notes(rules.filter((record) => isRows(record) && isRemoval(record)))).toEqual([REMOVED_TEXT(["K-01"]), STAYS_TEXT(["K-01"])]);
+  });
+
   it("gives no rule for an identifier that SchemeServe reads as two", () => {
     const rules = open(SPEC.replace("K-01", "K-01/K-02"), { ...REPLIES, "- C": [adds("C rule", "K-01/K-02")] }).build().added;
     expect(rules.parts.rules).toHaveLength(1);
@@ -186,13 +199,20 @@ describe("the block of the hand over", () => {
   it("blocks while a unit has no call yet, with another reason than a decision", () => {
     const { reasons } = open(KENNEL_SPEC, {}, false).build().added;
     expect(reasons).toHaveLength(1);
-    expect(reasons[0]).toMatch(/wait/);
+    expect(reasons[0]).toMatch(/wait.*Press "Go on with the reading"/);
   });
 
   it("does not say that Assist builds no rule when the build has rules", () => {
     const { notes } = state(open(SPEC, REPLIES).build());
     expect(notes).not.toContain(HAND_OVER_TEXT.questionsOnly);
-    expect(notes).toEqual(expect.arrayContaining([RULES_HAND_OVER_TEXT.warnings(1), RULES_HAND_OVER_TEXT.built(3, 2)]));
+    expect(notes).toEqual(expect.arrayContaining([RULES_HAND_OVER_TEXT.warnings(1), RULES_HAND_OVER_TEXT.built(2, 1, 2)]));
+    // A rule that removes an endorsement does not come from the specification.
+    expect(notes.join(" ")).toContain("The bundle has 2 rules and 2 endorsements from the specification, and 1 rule that removes an endorsement before a trigger adds it again.");
+  });
+
+  it("has no note with a count of 0", () => {
+    const { notes } = open(listSpec("A rule"), { "- A": [refer("A rule", "VetYN")] }).build().added;
+    expect(notes).toEqual(["The bundle has 1 rule from the specification.", PARTS_TEXT.none(["rating or risk group", "document"])]);
   });
 });
 

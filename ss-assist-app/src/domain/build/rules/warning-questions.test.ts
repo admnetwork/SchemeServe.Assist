@@ -10,7 +10,7 @@ import { checksOf, newFailures } from "../spec-build";
 import { compareBuild } from "../spec-compare";
 import { CONDITION_REASON, controlsOf } from "../spec-conditions";
 import { checkResult, type RuleResultCondition } from "./result";
-import { answerFor, withWarnings, WARNING_REASON, type AcceptedWarning } from "./warning-questions";
+import { countOnPage, answerFor, withWarnings, WARNING_REASON, type AcceptedWarning } from "./warning-questions";
 
 // The question of each accepted warning (slice 18 Task 13). questionsInPlay follows the check of Core, so it proves when a question shows.
 // All values are synthetic.
@@ -256,6 +256,24 @@ describe("the six warnings of the test specification", () => {
     expect([...shown].sort()).toEqual([...inRow].sort());
     expect(shownIn(set, { FCL1: "Yes" }, names)).toEqual([added[4]!.name]);
     expect(shownIn(set, {}, names)).toEqual([]);
+  });
+});
+
+describe("what the view says about a warning", () => {
+  it("has the required flag that the question has in the set", () => {
+    const outside = [test("Region", "is", "North"), test("Claims_Inspected", "is-not", "ticked")];
+    const flags = [[test("Claims_Roof", "is", "Thatch")], outside].map((tests) => {
+      const { set, added } = withWarnings(SET, [warning([tests])]);
+      expect(added.map(({ isRequired }) => isRequired)).toEqual(added.map(({ name }) => fieldOf(set, name)?.required));
+      return added.map(({ table, isRequired }) => [table, isRequired]);
+    });
+    expect(flags).toEqual([[["Claims", true]], [["Claims", false]]]);
+  });
+
+  it("counts the questions on a page, also those in a table of the page", () => {
+    const { set, added } = withWarnings(SET, [warning([[test("Claims_Roof", "is", "Thatch")]])]);
+    const pageOf = set.questionPages.find(({ questions }) => questions.some(({ formName }) => formName === "Claims"))!;
+    expect(set.questionPages.map(({ questionPageId }) => countOnPage(set, added, questionPageId))).toEqual(set.questionPages.map((page) => (page === pageOf ? 1 : 0)));
   });
 });
 
