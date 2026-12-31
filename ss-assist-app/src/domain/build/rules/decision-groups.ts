@@ -5,7 +5,7 @@ import type { OpenReason, Review, ReviewItem, ReviewPair } from "./review";
 import { sameIdentifier } from "./review-items";
 import type { ResultKind, UntestedKind } from "./result";
 import { wordingKey } from "./typed-wording";
-import { amountKey, amountsOf, type AmountQuestion } from "./which-amount";
+import { amountsOf, type AmountQuestion } from "./which-amount";
 import type { UntestedQuestion } from "./untested-question";
 
 // The groups of the decisions of the review (slice 18). Many items ask the same kind of question, so one choice can answer them together.
@@ -18,7 +18,7 @@ import type { UntestedQuestion } from "./untested-question";
 // - no-action: the texts that do not say to refer or to decline.
 // - limits: a pair where a closed range is inside the wider rule. level: the referrals with no authority level.
 // - measured-at: the rules on an age or a period whose text does not say up to which date it counts.
-// - amount: the rules whose limit fits the same two or more questions. There is one group for each list of questions.
+// - amount: the rules whose limit fits the same two or more questions. There is one group for each list of questions. A rule with a period in its text asks alone.
 // - no-wording: the rules that add an endorsement whose wording the specification does not give.
 // - The others: see untested-question.ts. The groups "default" and "remark-referral" are never open.
 export type GroupKind = Exclude<UntestedQuestion, "other" | "too-wide" | "always" | "sum"> | "missing-fact" | "limits" | "level" | "measured-at" | "amount" | "no-wording";
@@ -127,7 +127,8 @@ function byQuestion(members: readonly GroupMember[], linksOf: (itemId: string) =
 function byAmount({ items }: Seen, members: readonly GroupMember[]): DecisionGroup[] {
   const groups = new Map<string, { questions: AmountQuestion[]; members: GroupMember[] }>();
   for (const member of members) {
-    for (const { key, among, chosen, isOpen } of amountsOf(items.find(({ id }) => id === member.id)!)) {
+    for (const { key, among, chosen, isOpen, isAlone } of amountsOf(items.find(({ id }) => id === member.id)!)) {
+      if (isAlone) continue;
       const group = groups.get(key) ?? { questions: among, members: [] };
       group.members.push({ ...member, isOpen, amount: chosen });
       groups.set(key, group);
@@ -150,6 +151,8 @@ export function decisionGroups(review: Seen, suggestionIds: (item: ReviewItem) =
   const singles = review.items.flatMap((item) => {
     const why = item.open.filter((reason) => {
       if (reason === "pair" || reason === "waiting" || reason === "failed") return false;
+      // A rule can be in the group with one limit, and ask alone for another one.
+      if (reason === "amount" && amountsOf(item).some(({ isAlone, isOpen }) => isAlone && isOpen)) return true;
       if (reason === "level" || reason === "measured-at" || reason === "amount") return !isIn(item.id, (kind) => kind === reason);
       if (reason === "record") return !isIn(item.id, (kind) => kind === "no-wording");
       return reason !== "untested" || !isIn(item.id, (kind) => !["level", "measured-at", "amount", "no-wording"].includes(kind));
@@ -200,7 +203,7 @@ export function decideGroup(choices: ReviewChoices, review: Seen, group: Decisio
   if (!CHOICES[group.kind].includes(typeof choice === "string" ? choice : "level" in choice ? "set-level" : "set-question")) return choices;
   const ids = stillSame(review, group, choice).map(({ id }) => id);
   const act = (action: ReviewAction) => decide(choices, review, action);
-  if (typeof choice !== "string" && "question" in choice) return act({ do: "amount", ids, among: amountKey(group.questions ?? []), question: choice.question });
+  if (typeof choice !== "string" && "question" in choice) return act({ do: "amount", ids, among: group.id.slice("amount:".length), question: choice.question });
   if (typeof choice !== "string") return act({ do: "level", ids, level: choice.level, isGroup: true });
   if (choice === "build-all") return act({ do: "accept", ids });
   if (choice === "refer-all" || choice === "decline-all") return act({ do: "action", ids, action: ACTIONS[choice] });

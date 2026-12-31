@@ -23,7 +23,8 @@ export const SOURCE_INSURER_ID = 900_000_101;
 export const MINIMUM_LOAD = { text: "AutoLoad_Total", formName: "AutoLoad_Total_Main" };
 const COLOURS = ["#4234AB", "#3936AB", "#9A7BEA", "#8AA6B8", "#B7C9D6", "#C7B8F5", "#A9DDD7"];
 
-// charge: the name of the premium. For a cover with a fixed price, isFixed is true, and the charge is a question of the policy (F31).
+// charge: the name of the premium. For a cover with a fixed price (isFixed), or with a sum insured of the policy, it is a question of the
+// policy (F31, F33).
 export type PreparedGroup = { cover: string; id: number; name: string; charge: string; isFixed?: true };
 // name: the name that a rating uses. A loading of a property is on each property, and one of the policy is on the group.
 // isAmount: the rating sets the loading as an amount, because the loadings add. on: the amount is a part of the charge with these loadings.
@@ -114,8 +115,8 @@ export function prepareSet(source: QuestionSet, spec: RatingSpec, settings: Rati
     const table = cover.sumInsured === undefined ? undefined : questions.get(cover.sumInsured)?.table;
     const holder = table === undefined ? undefined : tableOf(table);
     const page = set.questionPages.find(({ questionPageId }) => questionPageId === CALCULATION_PAGE);
-    if (cover.sumInsured === undefined && page === undefined) return { ok: false, reason: `The question set has no page ${CALCULATION_PAGE}, so Assist cannot add the premium of ${cover.name}.` };
-    if (cover.sumInsured !== undefined && (table === undefined || holder === undefined)) return { ok: false, reason: `${cover.sumInsured} is not a column of the properties, so Assist cannot add a charge for ${cover.name}.` };
+    if (cover.sumInsured !== undefined && questions.get(cover.sumInsured)?.controlType !== "Money") return { ok: false, reason: `${cover.sumInsured} is not a money question, so Assist cannot add a charge for ${cover.name}.` };
+    if (table === undefined && page === undefined) return { ok: false, reason: `The question set has no page ${CALCULATION_PAGE}, so Assist cannot add the premium of ${cover.name}.` };
     let group = set.riskGroups.find(({ name }) => name?.toLowerCase() === cover.name.toLowerCase());
     if (group === undefined) {
       const position = Math.max(...set.riskGroups.map((other) => other.position)) + 1;
@@ -129,7 +130,7 @@ export function prepareSet(source: QuestionSet, spec: RatingSpec, settings: Rati
       // An underwriter sees the text on the case, so it has the limit that the rating assumes.
       const assumed = spec.items.filter(({ target }) => target.kind === "cover" && target.cover === cover.name).flatMap((item) => assumedText(item) ?? []);
       page?.questions.push(premiumRow(charge, [`${cover.name} premium`, ...assumed].join(", "), group.name));
-      groups.push({ cover: cover.name, id: withId(group).id, name: group.name ?? cover.name, charge, isFixed: true });
+      groups.push({ cover: cover.name, id: withId(group).id, name: group.name ?? cover.name, charge, ...(cover.sumInsured === undefined ? { isFixed: true as const } : {}) });
       continue;
     }
     tables.set(cover.name, table);
@@ -160,8 +161,8 @@ export function prepareSet(source: QuestionSet, spec: RatingSpec, settings: Rati
       const on = isShareAmount ? { on: loads.filter((load) => load.cover === cover && spec.items.some(({ id, share }) => id === load.item && share === undefined)).map(({ name }) => name) } : {};
       const group = groups.find((found) => found.cover === cover);
       const table = tables.get(cover);
-      // A fixed premium has no property, so a loading of a property cannot change it.
-      if (group === undefined || (group.isFixed && isOfProperty)) continue;
+      // A premium of the policy has no property, so a loading of a property cannot change it.
+      if (group === undefined || (table === undefined && isOfProperty)) continue;
       if (table !== undefined && (isOnProperty || isOfProperty)) {
         const base = `${pascal(nameWords(item.id))}${pascal(cover)}`;
         const formName = `${base}${free((n) => `${table}_${base}${n}`)}`;

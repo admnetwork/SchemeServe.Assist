@@ -39,6 +39,8 @@ import { unitSchema } from "../src/domain/ingest/mapping-schema";
 import type { SpecSection } from "../src/domain/build/spec-sections";
 import { buildCorrectRequest } from "../src/worker/prompts/build-correct";
 import { specChecklist } from "../src/domain/build/spec-checklist";
+import { coverRowOf } from "../src/domain/build/spec-cover-places";
+import { referencesOf } from "../src/domain/build/spec-references";
 import { DIVISION_VERSION } from "../src/domain/build/spec-divide";
 import { startOnly } from "../src/domain/build/spec-sections";
 import { buildChecklistRequest } from "../src/worker/prompts/build-checklist";
@@ -281,9 +283,17 @@ export async function e4DividedPromptHash(): Promise<string> {
   return sha256Hex(JSON.stringify([plan, buildPageRequest(page), fix]));
 }
 
+// The SHA-256, as hex, of the calls that build and correct a section that names another part by number (spec-references.ts). It is apart from the
+// hashes above, because most specifications have no such section.
+export async function e4ReferencesPromptHash(): Promise<string> {
+  const page = { pageTitle: "Page", pageId: "Page1", section: { title: "Title", text: "Text" }, index: { pages: [{ id: "Page1", title: "Page", questions: ["Name"] }], otherNames: [] }, references: [{ title: "Title", text: "Text" }, { title: "Title", text: null }] };
+  const fix = buildCorrectRequest({ ...page, faults: [{ id: "fault", question: null, text: "Text" }], questions: [], controls: [] });
+  return sha256Hex(JSON.stringify([buildPageRequest(page), fix]));
+}
+
 // What the eval Worker gives for a call that plans, builds, or corrects, and for a call that lists questions. They cover each form of the
 // request, so an eval Worker with old code stops the run also for a specification with no heading. The lines have e4InputHash.
-export const e4BuildWorkerHash = async (): Promise<string> => sha256Hex([await e4PromptHash(), await e4GeneralPromptHash(), await e4DividedPromptHash()].join("\n"));
+export const e4BuildWorkerHash = async (): Promise<string> => sha256Hex([await e4PromptHash(), await e4GeneralPromptHash(), await e4DividedPromptHash(), await e4ReferencesPromptHash()].join("\n"));
 export const e4ListWorkerHash = async (): Promise<string> => sha256Hex([await e4ChecklistPromptHash(), await e4GeneralPromptHash()].join("\n"));
 
 // The SHA-256, as hex, of the request that matches the units of a specification with the questions (slice 18 Task 6). It covers the
@@ -332,13 +342,17 @@ export async function e4SuggestInputHash({ sections, pages, changes = [] }: Pick
 // The SHA-256, as hex, of the prompt hash, the sections of the specification, and the base set. Each line of a run holds
 // it, so a resume never mixes the lines of two specifications. The expected set is not in it, because no call uses it.
 // The sections are those of the headings. A specification with no heading also adds the prompt that finds its sections, and the version of the cut.
+// One with a section that names another part by number adds the form of that text.
+// One with a table that gives the place of the cover of a section adds the form of a general sentence.
 // One with no table of questions adds the prompt that reads the questions in its text.
 // The effort of the suggestions is not in it, because those lines have a hash of their own. The effort of the sections
 // call is only in the hash of a specification with no heading, because no other one has the call.
 export async function e4InputHash(input: { sections: readonly SpecSection[]; base: QuestionSet }, { sections, list, plan, page, correct }: E4Efforts = {}): Promise<string> {
   const isDivided = startOnly(input.sections.map(({ text }) => text).join(""), input.sections);
   const hasNoTable = specChecklist(input.sections).sections.every(({ items }) => items.length === 0);
+  const hasReferences = input.sections.some((section) => referencesOf(input.sections, section).references !== undefined);
+  const hasCoverRows = input.sections.some((section) => coverRowOf(input.sections, section).general !== undefined);
   const own = { sections: isDivided ? sections : undefined, list, plan, page, correct };
   const efforts = Object.entries(own).map(([kind, effort]) => (effort === undefined ? "" : `\neffort ${kind} ${effort}`)).join("");
-  return sha256Hex(`${await e4PromptHash()}\n${JSON.stringify([input.sections, input.base])}${isDivided ? `\n${await e4SectionsPromptHash()}\n${await e4GeneralPromptHash()}\n${await e4DividedPromptHash()}\n${DIVISION_VERSION}` : ""}${hasNoTable ? `\n${await e4ChecklistPromptHash()}` : ""}${efforts}`);
+  return sha256Hex(`${await e4PromptHash()}\n${JSON.stringify([input.sections, input.base])}${isDivided ? `\n${await e4SectionsPromptHash()}\n${await e4GeneralPromptHash()}\n${await e4DividedPromptHash()}\n${DIVISION_VERSION}` : ""}${hasNoTable ? `\n${await e4ChecklistPromptHash()}` : ""}${hasReferences ? `\n${await e4ReferencesPromptHash()}` : ""}${hasCoverRows ? `\ncover rows ${await e4GeneralPromptHash()}` : ""}${efforts}`);
 }

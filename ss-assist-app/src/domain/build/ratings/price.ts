@@ -39,7 +39,7 @@ const refuse = (reason: string): never => {
 // A rate of undefined means that the result is a fixed amount.
 type Cell = { value: bigint; rate: bigint | undefined; result: bigint };
 type Line = { name: string; group: string; load: boolean; cells: Cell[] };
-// A fixed premium of the policy (F31).
+// A premium of the policy: a fixed amount (F31), or a rate on a sum insured of the policy (F33).
 type Row = { name: string; group: string; cell: Cell };
 type GroupLoad = { name: string; cell: Cell };
 type Group = { id: number; name: string; loads: GroupLoad[]; commission: bigint };
@@ -53,6 +53,8 @@ const sum = (values: readonly bigint[]) => values.reduce((total, value) => total
 // The two formulas of the builder that give an amount (F20): a part of the charge of the same property, also with its loadings, and IPT on
 // the premium and the policy fee.
 const LOADING_AMOUNT = /^(0-)?(\[[^[\]]+_Result\]|\(\[[^[\]]+_Result\](?:\+\[[^[\]]+_Result\])*\))\*([0-9]+)\/([0-9]+)$/;
+// The premium of a sum with a rate for each slice (F35).
+const SLICE_AMOUNT = /^\(\[([^[\]]+)_Cover\]\*([0-9]+)(?:([+-])([0-9]+))?\)\/([0-9]+)$/;
 const IPT_AMOUNT = /^RoundUp\(\(\[TotalPremiumNet_Result\]\+\[PolicyFee_Result\]\)\*([0-9]+)\/([0-9]+), 2\)$/;
 const MINIMUM_LOADS = ["AutoLoad_Total", "AutoLoad_Total_Main", "Z-AutoLoad_Total_Main"];
 
@@ -116,8 +118,9 @@ class Calculator {
       if (condition.parameter !== "TotalPremiumNet") return refuse(`Assist cannot calculate the condition Result of ${String(condition.parameter)}.`);
       return this.net >= this.bound(condition.rangeMin) && this.net <= this.bound(condition.rangeMax);
     }
-    if (condition.name !== "Answer" || condition.parameter === null) return refuse(`Assist cannot calculate the condition ${condition.name}.`);
-    const given = this.answer(condition.parameter, row).trim();
+    if (!["Answer", "TableRowCount"].includes(condition.name) || condition.parameter === null) return refuse(`Assist cannot calculate the condition ${condition.name}.`);
+    // F36: SchemeServe keeps the number of rows of a table as an answer.
+    const given = this.answer(condition.name === "Answer" ? condition.parameter : `${condition.parameter}_RowCount`, row).trim();
     const wanted = (condition.value ?? "").trim();
     // F1, F2.
     if (wanted.toUpperCase() === "NOT_USED" || wanted.toLowerCase() === (given === "" ? "null" : given).toLowerCase()) return true;
@@ -144,13 +147,13 @@ class Calculator {
   private run({ name, parameter, value }: RatingItemBody, place: number): void {
     const target = parameter ?? "";
     const line = this.lines.find((one) => one.name === target);
-    if ((name === "SetCover" || name === "SetRate" || (name === "SetFee" && line?.load)) && line) {
+    if ((name === "SetCover" || name === "SetRate" || name === "SetFee") && line) {
       // F7: with no property condition, the action sets each property.
       line.cells.forEach((cell, index) => {
         if (place !== -1 && place !== index) return;
         if (name === "SetRate") cell.rate = this.number(value);
         // F19: an amount has no rate, so a later calculation does not change it.
-        else if (name === "SetFee") this.setAmount(cell, this.loadingAmount(value, index));
+        else if (name === "SetFee") this.setAmount(cell, line.load ? this.loadingAmount(value, index) : this.sliceAmount(value, index));
         else if (line.load) refuse(`Assist cannot calculate SetCover of ${target}.`);
         else cell.value = this.cover(value, index);
         calculate(cell);
@@ -161,7 +164,12 @@ class Calculator {
     if (place !== -1) refuse(`Assist cannot calculate ${name} of ${target || "the policy"} for one property.`);
     const load = this.groups.flatMap(({ loads }) => loads).find((one) => one.name === target);
     const own = this.rows.find((one) => one.name === target);
-    if (name === "SetFee" && own) return this.setAmount(own.cell, this.number(value));
+    if (name === "SetFee" && own) return this.setAmount(own.cell, this.sliceAmount(value, -1));
+    if ((name === "SetCover" || name === "SetRate") && own) {
+      if (name === "SetCover") own.cell.value = this.policyCover(value);
+      else own.cell.rate = this.number(value);
+      return calculate(own.cell);
+    }
     if (name === "SetFee" && MINIMUM_LOADS.includes(target)) {
       if (load === undefined) return this.noMinimumLoad();
       return this.setAmount(load.cell, this.number(value));
@@ -183,6 +191,22 @@ class Calculator {
     if (name === undefined || !this.isColumn(name)) return this.number(value);
     const given = this.answer(name, row);
     return given.trim() === "" ? 0n : this.number(given);
+  }
+
+  // The same formula for a premium of the policy: the value of a money question of the policy.
+  private policyCover(value: string | null): bigint {
+    const name = /^\[([^[\]]+)_Cover\]$/.exec(value ?? "")?.[1];
+    if (name === undefined || this.isColumn(name)) return this.number(value);
+    const given = this.answer(name, -1);
+    return given.trim() === "" ? 0n : this.number(given);
+  }
+
+  private sliceAmount(value: string | null, row: number): bigint {
+    const [, name, rate, sign, plus = "0", bottom] = SLICE_AMOUNT.exec(value ?? "") ?? [];
+    if (name === undefined || rate === undefined || bottom === undefined) return this.number(value);
+    const given = this.answer(name, row).trim();
+    const more = this.number(plus);
+    return partOf((given === "" ? 0n : this.number(given)) * BigInt(rate) + (sign === "-" ? -more : more), 1n, BigInt(bottom));
   }
 
   private setAmount(cell: Cell, amount: bigint): void {

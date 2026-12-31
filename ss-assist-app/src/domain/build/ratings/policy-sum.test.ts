@@ -1,0 +1,105 @@
+import { describe, expect, it } from "vitest";
+import { list, readOf } from "../../../../test/rating-fixed";
+import { answers, givenCell, givenItem, unitIdIn, unitsIn, type UnitId } from "../../../../test/rating-read";
+import { caseOf, cover, COVERS, itemsOf, netsOf, rate, review, saddles, school, set, TEXT } from "../../../../test/rating-school";
+import type { QuestionSet } from "../../question-set/types";
+import { specSections } from "../spec-sections";
+import { changeResult } from "./edits";
+import { ratingSpecOf, recordRead, startRead } from "./read";
+import { reviewRating, withTax } from "./review";
+import { RATING_SETTINGS } from "./settings";
+
+// A cover whose sum insured is one question of the policy, and not a column of the properties (slice 12 Part B Task 24). The hand calculations
+// are in the comments.
+
+describe("A sum insured of the policy", () => {
+  it("prices the cover one time for the policy, and both calculations agree", () => {
+    const found = review([
+      // 200 x 2.00 + 8,000 x 0.50% + 30 x 3.00 = 400 + 40 + 90
+      caseOf(),
+      // Two yards: 400 + 200, and the saddles and the tickets one time.
+      caseOf({}, [{ Yard_StableSI: "200000", Yard_Alarm: "None" }, { Yard_StableSI: "100000", Yard_Alarm: "None" }]),
+      // No saddles: an old value of a hidden question gives no premium.
+      caseOf({ SaddlesYN: "No" }),
+      // 530 x 1.10
+      caseOf({ ClaimsYN: "Yes" }),
+      // The alarm is an answer of each yard, so it changes the stables only: 400 x 0.95 + 130
+      caseOf({}, [{ Yard_StableSI: "200000", Yard_Alarm: "Fitted" }]),
+      // No value for the saddles: 400 + 90
+      caseOf({ SaddleValue: "" }),
+    ]);
+    expect(found.faults).toEqual([]);
+    expect(found.rating.ok).toBe(true);
+    expect(netsOf(found)).toEqual(["530.00", "730.00", "490.00", "583.00", "510.00", "490.00"]);
+    expect(found.notEqual).toEqual([]);
+  });
+
+  it("gives the same prices when the loadings add", () => {
+    // 530 x 1.10. The alarm with the claims: 400 x 1.05 + 130 x 1.10
+    const found = review([caseOf({ ClaimsYN: "Yes" }), caseOf({ ClaimsYN: "Yes" }, [{ Yard_StableSI: "200000", Yard_Alarm: "Fitted" }])], school(), { ...RATING_SETTINGS, loadings: "add" });
+    expect(netsOf(found)).toEqual(["583.00", "563.00"]);
+    expect(found.notEqual).toEqual([]);
+  });
+
+  it("asks about a loading that depends on each property, because it cannot change the cover", () => {
+    const asked = review([]).open.filter(({ label }) => label === "Alarm").map(({ reason }) => reason);
+    expect(asked).toContainEqual("Alarm depends on an answer of each property, so it cannot change the premium of Saddles and Tickets, which is for the policy.");
+  });
+
+  it("gives back a rate with a factor of each property", () => {
+    const { wrong } = school((items, id) => items.map((item) => (item.label === "Saddles" ? { ...saddles(id), factors: [{ question: "Yard_Alarm", fact: "The alarm" }], cells: [givenCell(id("- Saddles"), "Saddles", "0.50", [answers("None", "Fitted")])] } : item)));
+    expect(wrong.map(({ faults }) => faults)).toEqual([["Yard_Alarm is a question of each property, and the sum insured of Saddles is for the policy."]]);
+  });
+
+  it("gives back a sum insured that is not an amount of money", () => {
+    const { wrong } = school(undefined, undefined, COVERS.map((one) => (one.name === "Saddles" ? { ...one, sumInsured: "Horses" } : one)));
+    expect(wrong.map(({ faults }) => faults)).toEqual([["Saddles: Horses is not a money question."]]);
+  });
+});
+
+describe("The second reply of a group", () => {
+  it("keeps the sum insured of a good item when the second reply gives none", () => {
+    const start = startRead(specSections(TEXT()));
+    const id = unitIdIn(unitsIn(start));
+    const [group] = start.groups;
+    // The first reply has no item for the tickets, so there is a second call.
+    const first = recordRead(start, group!.id, { reply: { covers: COVERS, items: itemsOf(id).filter(({ label }) => label !== "Tickets"), noRate: [] } }, set);
+    const second = recordRead(first, group!.id, { reply: { covers: [cover("Saddles", null, "SaddlesYN"), COVERS[2]!], items: [itemsOf(id)[2]!], noRate: [] } }, set);
+    const { spec, aside } = ratingSpecOf(second, set);
+    expect(aside).toEqual([]);
+    expect(spec.covers.find(({ name }) => name === "Saddles")).toEqual({ name: "Saddles", sumInsured: "SaddleValue", selectedBy: { question: "SaddlesYN", answer: "Yes" } });
+  });
+});
+
+// The limit goes down the side of the table, and the ticket sales go across.
+describe("A grid of fixed prices with its bands in the header", () => {
+  const GRID = "# Riding School Scheme\n\n## 1. Refunds\n\n| Limit | Sales up to £40,000 | Sales £40,001 to £90,000 |\n| --- | --- | --- |\n| Low | £15 | £25 |\n| High | £35 | £65 |\n";
+  const gridSet: QuestionSet = { ...set, questionPages: set.questionPages.map((page, index) => (index === 0 ? { ...page, questions: [...page.questions, list("RefundLimit", "Low", "High")] } : page)) };
+  const BANDS = [{ answers: null, from: null, to: "40000" }, { answers: null, from: "40001", to: "90000" }];
+  const grid = (bands = BANDS) =>
+    readOf(GRID, gridSet, (id) => ({
+      covers: [cover("Refunds", null, "SaddlesYN")],
+      items: [
+        givenItem("Refunds", "flat-premium", ([["Low", "15", "25"], ["High", "35", "65"]] as const).flatMap(([limit, ...prices]) => prices.map((price, at) => givenCell(id(`| ${limit}`), `${limit} ${at}`, price, [answers(limit), bands[at]!]))), {
+          target: "cover",
+          cover: "Refunds",
+          factors: [{ question: "RefundLimit", fact: "The limit" }, { question: "TicketSales", fact: "The sales" }],
+        }),
+      ],
+    }));
+
+  it("prices each cell of the grid", () => {
+    const { spec, wrong } = grid();
+    expect(wrong).toEqual([]);
+    const read = withTax(spec);
+    const priced = (RefundLimit: string, TicketSales: string) => ({ id: RefundLimit + TicketSales, label: "", priced: caseOf({ RefundLimit, TicketSales }) });
+    const found = reviewRating({ read, set: gridSet, edits: changeResult(read, [], "ipt", 0, { state: "built", value: "12" }), settings: RATING_SETTINGS, cases: [priced("Low", "40000"), priced("Low", "40001"), priced("High", "1000"), priced("High", "90000")], rules: { levels: [7] } });
+    expect(netsOf(found)).toEqual(["15.00", "25.00", "35.00", "65.00"]);
+    expect(found.notEqual).toEqual([]);
+  });
+
+  it("gives back a price with the band of another column", () => {
+    const { wrong } = grid([BANDS[1]!, BANDS[0]!]);
+    expect(wrong.flatMap(({ faults }) => faults)).toContain("The source text does not give 90000.");
+  });
+});

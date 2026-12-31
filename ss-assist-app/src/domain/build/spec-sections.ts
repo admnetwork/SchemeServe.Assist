@@ -36,10 +36,19 @@ import { convertMarks, withoutImages } from "../ingest/convert-marks";
 //    3 stays in section 3. This is the form of a PDF.
 // 8. When no rule gives a heading, each "#" heading is a heading, with or without a number. Word can number its
 //    headings itself, and the convert route can then give the headings with no number.
-// The title of a section is the number and the title of rule 3, or the text of the "#" heading of rule 8, with each
+// 9. With rule 5, a "#" heading that is no candidate also starts a section when it has fewer "#" marks than the numbered heading before it, because it
+//    then cannot belong to that heading. Text must be directly under it, with no lower heading after that text. An example is "## Boats we
+//    refuse" after "### 1.1 Hull". At the same level or lower, it stays with its subject, such as "### Hull answers". After such
+//    a heading, each heading before the next numbered one needs only the text, because it is not under 1.1. Without this rule, the text has the
+//    title of a section with another subject. A heading before the first numbered one stays in Start.
+// The title of a section is the number and the title of rule 3, or the text of the "#" heading of rule 8 or 9, with each
 // run of spaces, tabs, and no-break spaces made one space.
 //
 // Limits:
+// - A "#" heading with no number at the level of the numbered heading before it can have another subject, such as "# Notes" after "# 1. Boats".
+//   Its text stays in the section before it.
+// - A "#" heading with no number that has text and also a lower heading does not start a section. Its text stays in the section before it. The
+//   same is true for each heading with no number in the bold form and in the plain form.
 // - In the plain form, a numbered list item at the first column whose number continues the outline is a heading. An
 //   example is "2. Year built" directly under heading "1.". A PDF transcript cannot tell the two apart.
 // - A PDF heading that wraps to a second line gives only its first line as the title.
@@ -154,6 +163,31 @@ function markdownHeadings(lines: readonly Line[]): Start[] {
   });
 }
 
+const levelOf = (line: string): number => /^ {0,3}(#+)/.exec(line)?.[1]!.length ?? 0;
+
+// starts, with the "#" headings of rule 9.
+function withUnnumbered(lines: readonly Line[], starts: readonly Start[]): Start[] {
+  const headings = lines.flatMap((line, index) => (line.mark || !ATX_OPEN.test(line.text) || headingText(line.text) === "" ? [] : [{ index, at: line.at, level: levelOf(line.text), title: headingText(line.text) }]));
+  const numbered = new Map(starts.map((start) => [start.at, start]));
+  const all: Start[] = [];
+  // The level of the last numbered heading, and if a higher heading came after it.
+  let subject: number | null = null;
+  let isLeft = false;
+  headings.forEach(({ index, at, level, title }, place) => {
+    const known = numbered.get(at);
+    if (known !== undefined) {
+      all.push(known);
+      subject = level;
+      isLeft = false;
+      return;
+    }
+    isLeft ||= subject !== null && level < subject;
+    const next = headings[place + 1];
+    if (isLeft && title.length <= MAX_HEADING_LENGTH && (next === undefined || next.level <= level) && hasContent(lines.slice(index + 1, next?.index))) all.push({ at, title });
+  });
+  return all;
+}
+
 // True when a line that the convert route did not add has a letter or a digit outside an image mark, and is not a page mark.
 export function isContent(line: string): boolean {
   return !PAGE_MARKER.test(line.trim()) && /[\p{L}\p{N}]/u.test(withoutImages(line));
@@ -189,6 +223,7 @@ export function specSections(text: string): SpecSection[] {
   const candidates = lines.map(candidateOf).filter((one): one is Candidate => one !== null);
   let starts = numberedHeadings(candidates);
   if (starts.length === 0) starts = markdownHeadings(lines);
+  else if (candidates.some(({ form }) => form === "atx")) starts = withUnnumbered(lines, starts);
 
   // The part before the first heading: the section Start, or a part of the first section.
   const first = starts[0];

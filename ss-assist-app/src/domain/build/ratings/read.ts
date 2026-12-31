@@ -11,12 +11,13 @@ import { factOf } from "./choice";
 import { itemIds } from "./item-id";
 import { hasNumber, hasOneNumber, otherText } from "./normal-rate";
 import { openWords } from "./price-text";
-import { fixedCoversOf, pricedCover, readItem, unitsOf, type ItemContext, type ReadItem } from "./read-item";
+import { fixedCoversOf, NEEDS_SUM, pricedCover, readItem, slicedSum, unitsOf, type ItemContext, type ReadItem } from "./read-item";
 import { isUplift } from "./quote-types";
 import type { GivenCover, GivenItem, NoRate, RatingsInput, RatingsReply } from "./reply";
 import { quoteOf } from "./sentences";
 import { notSentTitles, unusedTables, refusalOf } from "./unused-tables";
 import { rateUnits } from "./units";
+import { amountOf } from "./unpriced";
 
 // The read of the rate tables of a specification (slice 12 Part B Task 19). Each call takes a group of units. Code checks each
 // item, and it sends the items with a fault and the units with no item one more time. The module makes no network call.
@@ -62,11 +63,23 @@ function allCovers({ groups }: RatingRead): GivenCover[] {
   return found;
 }
 
+// The covers with the sum that the slices of their rate name, when the model gives no sum insured (slices.ts).
+function ratedCovers(read: RatingRead, set: QuestionSet): GivenCover[] {
+  const questions = ratedQuestions(set);
+  const units = new Map([...read.units].map(([id, { unit }]) => [id, unit]));
+  const items = read.groups.flatMap((group) => group.items);
+  return allCovers(read).map((cover) => {
+    if (cover.sumInsured !== null) return cover;
+    const sums = [...new Set(items.flatMap((item) => (item.cover !== null && nameKey(item.cover) === nameKey(cover.name) ? (slicedSum(item, units, questions) ?? []) : [])))];
+    return sums.length === 1 ? { ...cover, sumInsured: sums[0]! } : cover;
+  });
+}
+
 type GroupCheck = { group: RateGroup; items: ReadItem[]; missing: string[] };
 
 // Each item of each group, with the id that item-id.ts gives. missing has the units with no item and no reason.
 function checkGroups(read: RatingRead, set: QuestionSet): GroupCheck[] {
-  const covers = allCovers(read);
+  const covers = ratedCovers(read, set);
   const fixedCovers = fixedCoversOf(read.groups.flatMap(({ items }) => items));
   const rules = new Set(read.groups.flatMap(({ noRate }) => noRate.flatMap(({ unitId, reason }) => (reason === "rule" ? [unitId] : []))));
   // The covers that already have the text. A text of another cover gives no price for this one.
@@ -139,11 +152,14 @@ export function recordRead(read: RatingRead, groupId: string, outcome: ReadOutco
   const answered = new Set([...added.flatMap(unitsOf), ...reply.noRate.map(({ unitId }) => unitId)]);
   // A wrong item with a unit that nothing answers stays, so that a person can see it.
   const still = wrongOf(check).map(({ given }) => given).filter((item) => !unitsOf(item).every((id) => answered.has(id)));
+  // The second reply has only the open units, so it can name no sum insured for a cover of a good item. The good item keeps its own.
+  const rated = new Set(good.flatMap(({ basis, cover }) => (NEEDS_SUM.includes(basis) && cover !== null ? [nameKey(cover)] : [])));
+  const sumOf = (name: string) => (rated.has(nameKey(name)) ? (group.covers.find((one) => nameKey(one.name) === nameKey(name))?.sumInsured ?? null) : null);
   const names = new Set(reply.covers.map(({ name }) => nameKey(name)));
   const noRate = new Map([...group.noRate, ...reply.noRate].filter(({ unitId }) => group.unitIds.includes(unitId)).map((one) => [one.unitId, one]));
   const recorded = withGroup(read, groupId, {
     hasReply: true,
-    covers: [...group.covers.filter(({ name }) => !names.has(nameKey(name))), ...reply.covers],
+    covers: [...group.covers.filter(({ name }) => !names.has(nameKey(name))), ...reply.covers.map((cover) => ({ ...cover, sumInsured: cover.sumInsured ?? sumOf(cover.name) }))],
     items: [...good, ...fresh, ...still],
     noRate: [...noRate.values()],
     unread: reply.items.length - added.length,
@@ -302,7 +318,7 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
     const all = read.groups.flatMap(({ covers }) => covers).flatMap((cover) => (nameKey(cover.name) === nameKey(name) ? (cover.chosenBy ?? []) : []));
     return [...new Map(all.map((one) => [JSON.stringify([one.question, one.answer]), one])).values()];
   };
-  const noPrice = [...new Set(allCovers(read).map(({ name }) => name))].filter((name) => !priced.has(name)).map((name) => ({ name, chosenBy: chosenBy(name) }));
+  const noPrice = [...new Set(allCovers(read).map(({ name }) => name))].filter((name) => !priced.has(name)).map((name) => ({ name, chosenBy: chosenBy(name), ...(chosenBy(name).length > 0 ? {} : amountOf(name, allCovers(read), set)) }));
   if (noPrice.length > 0) found.spec.noPrice = noPrice;
   // A loading of a cover with no price has no charge to change. buildRating says so when it then changes no cover.
   found.spec.items = found.spec.items.map((item) => (item.covers === undefined ? item : { ...item, covers: item.covers.filter((name) => priced.has(name)) }));
@@ -326,6 +342,6 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
   if (noItemTexts.length > 0) found.spec.noItemTexts = noItemTexts;
   const notSent = notSentTitles(read.notSent);
   if (notSent.length > 0) found.spec.notSent = notSent;
-  found.spec.covers = allCovers(read).flatMap((cover) => (priced.has(cover.name) ? (pricedCover(cover, { fixedCovers }) ?? []) : []));
+  found.spec.covers = ratedCovers(read, set).flatMap((cover) => (priced.has(cover.name) ? (pricedCover(cover, { fixedCovers }) ?? []) : []));
   return found;
 }

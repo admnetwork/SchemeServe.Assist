@@ -9,7 +9,7 @@ import type { SpecSection } from "./spec-sections";
 // uses, so no call would see them. The call that finds the sections gives a quote of each one. Code finds the quote and takes the whole sentence.
 //
 // The plan call, and each call of a section, get the sentences as data. A sentence in the text of the section itself is not sent
-// again. A specification with headings has none, so its calls stay the same.
+// again. A specification with headings has none. Its calls have this key only for the row of a cover (spec-cover-places.ts).
 
 export type GeneralSentence = { text: string; start: number; end: number };
 

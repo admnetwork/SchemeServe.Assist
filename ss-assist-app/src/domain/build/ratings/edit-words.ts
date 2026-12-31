@@ -7,10 +7,12 @@ export const DISCOUNT = "Discount";
 export const REFER_EACH = "Refer each case";
 export const LOADING = "Loading";
 
+export const BANDS_TEXT = { full: "Each rate is on the full sum", slices: "Each rate is on the part of the sum in its band" } as const;
 export const valueText = (state: CellState): string => (state.state === "built" ? state.value : state.state === "refer" ? "Refer" : state.state === "decision" ? "Not decided" : "No change");
 
 export function editValue(edit: RatingEdit, value: CellState | string | string[] | null): string {
   if (value === null && edit.kind === "choice") return REFER_EACH;
+  if (edit.kind === "bands") return value === null ? "Not decided" : BANDS_TEXT[value === "slices" ? "slices" : "full"];
   if (value === null) return edit.kind === "covers" ? "the default covers" : "no end";
   if (typeof value === "string") return value;
   if (Array.isArray(value)) return value.length === 0 ? "no cover" : value.join(" and ");

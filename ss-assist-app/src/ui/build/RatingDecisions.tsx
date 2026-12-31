@@ -100,7 +100,7 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
             </li>
           );
         })}
-        {review.open.map(({ kind, item, label, reason, cell, does, blocks, texts }) => {
+        {review.open.map(({ kind, item, label, reason, cell, does, blocks, bands, texts }) => {
           return (
             <li key={`${kind} ${item} ${label} ${reason}`} {...(kind === "cell" || blocks ? BLOCKS : {})}>
               <span>
@@ -155,7 +155,17 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
                   Go to {label}
                 </button>
               )}
-              {kind === "check" && (
+              {bands && (
+                <>
+                  <button type="button" className="small-button" onClick={() => job.setBands(item, "full")}>
+                    {does}
+                  </button>
+                  <button type="button" className="small-button" onClick={() => job.setBands(item, "slices")}>
+                    {RATING_TEXT.usePart}
+                  </button>
+                </>
+              )}
+              {kind === "check" && !bands && (
                 <button type="button" className="small-button" onClick={() => job.agree(item, reason, label)}>
                   {agreeText({ does }, itemOf(item)?.basis)}
                 </button>

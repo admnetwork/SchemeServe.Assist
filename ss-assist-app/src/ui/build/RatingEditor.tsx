@@ -12,7 +12,7 @@ import { LeaveBox } from "../parts/LeaveBox";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import { NoRateRows } from "./NoRateRows";
 import { BLOCKS, RatingDecisions } from "./RatingDecisions";
-import { bandText, changesText, directionText, matchText, pounds, RATING_TEXT, REFER_EACH, sourceText, startText, unitNote, VALUE_HEAD, valueText } from "./rating-editor-words";
+import { bandText, changesText, directionText, matchText, pounds, RATING_TEXT, REFER_EACH, sourceText, startText, unitNote, valueHead, valueText } from "./rating-editor-words";
 import { RatingReferrals } from "./RatingReferrals";
 import { PriceTable, RatingPrices } from "./RatingPrices";
 import { RatingSwitches } from "./RatingSwitches";
@@ -48,7 +48,7 @@ function valueCell(job: RatingEdits, item: RatingItem, index: number): EditTable
     text: valueText(cell),
     note: (isOfPolicy(item) || isOther(item)) && cell.state === "built" ? (cell.discount ? "% off the premium" : unitNote(item.basis)) : undefined,
     isQuiet: cell.state !== "built",
-    edit: { label: `${isOfPolicy(item) ? "Value" : VALUE_HEAD[item.basis]} of ${cell.label}`, start: startText(cell), onCommit: (text) => job.typeResult(item.id, index, text) },
+    edit: { label: `${isOfPolicy(item) ? "Value" : valueHead(item)} of ${cell.label}`, start: startText(cell), onCommit: (text) => job.typeResult(item.id, index, text) },
     ...(isChanged ? { change: { was: valueText(was), backLabel: `Go back to ${valueText(was)} for ${cell.label}`, onBack: () => job.undoPart(item.id, index, "value") } } : {}),
   };
 }
@@ -123,9 +123,9 @@ type TableProps = { job: RatingEdits; ruleOf?: RuleOfCell; drafts: Drafts; onDra
 
 function Covers({ job, item }: { job: RatingEdits; item: RatingItem }) {
   const { covers } = job.review.spec;
-  // A loading of each property cannot change a fixed price of the policy.
+  // A loading of each property cannot change a premium of the policy.
   const isOfProperty = item.factors.some(({ question }) => job.isOfProperty(question));
-  const names = covers.filter(({ sumInsured }) => sumInsured !== undefined || !isOfProperty).map(({ name }) => name);
+  const names = covers.filter(({ sumInsured }) => !isOfProperty || (sumInsured !== undefined && job.isOfProperty(sumInsured))).map(({ name }) => name);
   const now = item.covers ?? coversOf(item.theftExposedOnly ? job.settings.theftExposedCovers : job.settings.loadingCovers, covers);
   const place = job.review.places.find(({ edit }) => edit.kind === "covers" && edit.item === item.id);
   return (
@@ -180,6 +180,33 @@ function RowChoice({ job, item }: { job: RatingEdits; item: RatingItem }) {
   );
 }
 
+// The bands of a rate on its own sum. The specification can leave out what the rate of a band is on, and the two answers give two prices.
+function BandUse({ job, item }: { job: RatingEdits; item: RatingItem }) {
+  const name = useId();
+  if (item.bands === undefined) return null;
+  const { used } = item.bands;
+  const place = job.review.places.find(({ edit }) => edit.kind === "bands" && edit.item === item.id);
+  const options = [["full", RATING_TEXT.onFull], ["slices", RATING_TEXT.onPart]] as const;
+  return (
+    <fieldset className="rating-switch rating-switch--row">
+      <legend className="export-card__label">What the rates of {item.label} are on</legend>
+      {options.map(([to, text]) => (
+        <label key={to} className="rating-switch__option">
+          <input type="radio" name={name} checked={used === to} onChange={() => job.setBands(item.id, to)} /> {text}
+        </label>
+      ))}
+      {place?.edit.kind === "bands" && (
+        <>
+          <span className="mapping-pill mapping-pill--quiet">{EDIT_TABLE_TEXT.changed}</span>
+          <button type="button" className="small-button" onClick={() => job.undo(place.key)}>
+            {place.edit.was === null ? `Ask again what the rates of ${item.label} are on` : `Go back to ${place.edit.was === "slices" ? RATING_TEXT.onPart : RATING_TEXT.onFull}`}
+          </button>
+        </>
+      )}
+    </fieldset>
+  );
+}
+
 function Faults({ job, items }: { job: RatingEdits; items: readonly RatingItem[] }) {
   const faults = job.review.faults.filter(({ item }) => items.some(({ id }) => id === item));
   return faults.length === 0 ? null : (
@@ -206,7 +233,7 @@ function ItemTable({ job, item, ruleOf, drafts, onDraft, leaving }: TableProps &
       const head = job.textOf(question);
       return kind === "range" ? [{ id: `from-${index}`, head: `${head}, from`, isNumber: true }, { id: `to-${index}`, head: `${head}, to`, isNumber: true }] : [{ id: `factor-${index}`, head }];
     }),
-    { id: "value", head: VALUE_HEAD[item.basis], isNumber: true },
+    { id: "value", head: valueHead(item), isNumber: true },
     { id: "source", head: RATING_TEXT.source },
     ...(item.basis === "loading" ? [{ id: "effect", head: "Loading or discount" }] : []),
     { id: "referral", head: "Referral" },
@@ -232,6 +259,7 @@ function ItemTable({ job, item, ruleOf, drafts, onDraft, leaving }: TableProps &
       </div>
       {item.basis === "loading" && <Covers job={job} item={item} />}
       <RowChoice job={job} item={item} />
+      <BandUse job={job} item={item} />
       <NoRateRows job={job} item={item} />
       <Faults job={job} items={[item]} />
       <EditTable label={item.label} columns={columns} rows={rows} onRow={(id) => job.showRow(rowFrom(id))} onDraft={(...rows) => onDraft(item.id, ...rows)} />

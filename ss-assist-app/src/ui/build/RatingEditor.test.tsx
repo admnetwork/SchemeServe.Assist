@@ -92,10 +92,10 @@ describe("The covers with no price", () => {
     expect(level()!.closest("[data-rating-problem]")).toBeNull();
   });
 
-  it("name a cover that no rule can refer, and have no switch for it", () => {
+  it("say that each case refers for a cover with no question, and have a switch for it", () => {
     render(<Page read={read} rules={ONE_LEVEL} />);
-    expect(covers().getByText(/names no question that chooses this cover/)).toBeTruthy();
-    expect(covers().queryByRole("group", { name: "Terrorism" })).toBeNull();
+    expect(covers().getByText("Each case of this scheme refers to an underwriter with the authority level 7.")).toBeTruthy();
+    expect(covers().getByRole("group", { name: "Terrorism" })).toBeTruthy();
   });
 
   it("are not there when each cover has a price", () => {
@@ -418,7 +418,8 @@ describe("The words that are not in the rating", () => {
     const { spec } = kennel();
     const Prose = () => <RatingEditor job={useRatingEdits({ read: spec, set: proseSet(), rules: { levels: [7] } })} />;
     render(<Prose />);
-    expect(screen.getByText("Each case of this scheme refers to an underwriter with the authority level 7.")).toBeTruthy();
+    // The boarding has no rates yet, and the walkers have no price.
+    expect(screen.getAllByText("Each case of this scheme refers to an underwriter with the authority level 7.")).toHaveLength(2);
   });
 
   it("are bold, and each entry has the price of the rating", () => {

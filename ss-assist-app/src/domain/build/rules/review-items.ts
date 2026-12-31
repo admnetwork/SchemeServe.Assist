@@ -1,6 +1,6 @@
 import type { QuestionSet } from "../../question-set/types";
 import { oncePer } from "../once-per-source";
-import { amountReader, validAmounts, type ChosenAmounts, type OpenAmount } from "./which-amount";
+import { amountReader, isTimeTitle, validAmounts, type ChosenAmounts, type OpenAmount } from "./which-amount";
 import { ruleTexts } from "../../rules/question-text";
 import { ruleQuoteFinder } from "./row-quote";
 import { specOutline } from "../spec-rule-text";
@@ -13,7 +13,8 @@ import { pagesOfSection, type PicturePage } from "./review-signs";
 import type { ReviewChoices } from "./review-choice";
 import type { UntestedKind } from "./result";
 import { typedEndorsement, wordingKey, type TypedWording } from "./typed-wording";
-import type { SpecUnit } from "./units";
+import { specUnits, type SpecUnit } from "./units";
+import { numbersIn } from "./quote-numbers";
 
 // The items of the review before their states (slice 18 Task 8a): the compared results, the endorsement records, the faults, and the units
 // that are not complete. Each unit with none of them has no rule.
@@ -109,6 +110,52 @@ export const sameIdentifier = (a: string, b: string) => a.trim().toLowerCase() =
 const keyOf = (id: string, content: unknown) => `${id}\n${JSON.stringify(content)}`;
 
 const outlineOf = oncePer(specOutline);
+// The titles of a section and of the sections above it, and the sentences above a unit. They can give the period of an amount.
+// The words of the specification are found once, because it takes time. The other texts depend on the results.
+const wordsAboveIn = oncePer((sections: readonly SpecSection[]) => {
+  const outline = outlineOf(sections);
+  const byId = new Map(sections.map((section, index) => [section.id, { ...section, parents: outline.parents(index).map((parent) => sections[parent]!.title).filter(isTimeTitle) }]));
+  const plain = (title: string) => title.replace(/^[\s#*_]+|[\s*_]+$/g, "");
+  const inner = specUnits(sections).leftOut.filter(({ reason, sectionTitle, text }) => reason === "title" && !text.includes(sectionTitle));
+  const leads = new Map<string, string>();
+  // The words above a table can be of a section above. The ones of its own section are in earlierIn.
+  const find = ({ source, start, sectionId }: SpecUnit) => {
+    if (source === "item") return outline.lead(start) ?? "";
+    const line = outline.before(start).split("\n").filter((one) => one.trim() !== "" && !one.includes("|")).at(-1) ?? "";
+    return byId.get(sectionId)?.text.includes(line.trim()) ? "" : line;
+  };
+  return (unit: SpecUnit) => {
+    const lead = leads.get(unit.id) ?? find(unit);
+    leads.set(unit.id, lead);
+    const titles = inner.filter(({ sectionId, start }) => sectionId === unit.sectionId && start < unit.start).map(({ text }) => plain(text));
+    return { titles: [unit.sectionTitle, ...(byId.get(unit.sectionId)?.parents ?? []), ...titles], lead };
+  };
+});
+
+// The sentences of a unit that are about more than one rule. A row with a rule has none. A rule that no question can test is a rule too, and
+// also one with a fault. A quote can have a sentence with no limit of its rule, such as "All figures are for last year. Refer wages over £500."
+// Code cannot know that it is only for that rule, so it counts.
+function sharedSentences({ unit, wrong }: MatchedUnit, sources: readonly ItemSource[]): string[] {
+  const isRule = (kind: string) => RULE_KINDS.includes(kind) && kind !== "warning";
+  const find = wrong.length > 0 ? ruleQuoteFinder(unit.text) : () => null;
+  const rules = [
+    ...sources.flatMap(({ quote, result }) => (isRule(result.kind) ? [{ quote, limits: result.rules.flat().map(({ testValue }) => testValue) }] : [])),
+    ...wrong.flatMap(({ given }) => {
+      const quote = isRule(given.kind) ? find(given.quote) : null;
+      return quote === null ? [] : [{ quote, limits: given.anyOf.flat().flatMap(({ answers }) => answers) }];
+    }),
+  ];
+  if (unit.source === "row" && rules.length > 0) return [];
+  const sentences = [...unit.text.matchAll(/[^\n]+?(?:[.!?](?=\s)|(?=\n)|$)/g)].map(({ 0: text, index }) => ({ text, start: index, end: index + text.length }));
+  return sentences.flatMap((sentence) => {
+    const isOfRule = rules.some(({ quote, limits }) => {
+      const own = sentences.filter(({ text, start, end }) => start < quote.end && quote.start < end && text.trim() !== "");
+      const values = limits.flatMap((limit) => (limit === "" ? [] : [Number(limit)]));
+      return own.includes(sentence) && (own.length === 1 || numbersIn(sentence.text).some((found) => found.values.some((value) => values.includes(value))));
+    });
+    return isOfRule ? [] : [sentence.text];
+  });
+}
 const leadsIn = (sections: readonly SpecSection[], units: ReviewInput["units"]) => new Map(units.flatMap(({ unit }) => (unit.source === "item" ? [[unit.id, outlineOf(sections).lead(unit.start)] as const] : [])));
 
 export function draftsOf({ units, set, endorsements, sections, pictures, toPlain, asking }: ReviewInput, choices: ReviewChoices): { drafts: Draft[]; pairs: ItemPair[] } {
@@ -163,16 +210,24 @@ export function draftsOf({ units, set, endorsements, sections, pictures, toPlain
     return at === undefined ? [] : [[source.id, at] as const];
   }));
   const openAmounts = amountReader(set, ruleTexts(set, toPlain));
+  const wordsAbove = wordsAboveIn(sections);
   const textOf = new Map(sections.map(({ id, text }) => [id, text]));
   const inUnit = new Map<string, ItemSource[]>();
   for (const source of found) inUnit.set(source.unitId, [...(inUnit.get(source.unitId) ?? []), source]);
+  const shared = units.map((one) => ({ unit: one.unit, text: sharedSentences(one, inUnit.get(one.unit.id) ?? []).join("\n") }));
+  const nearTexts = (unit: SpecUnit) => {
+    const { titles, lead } = wordsAbove(unit);
+    const earlier = shared.filter((one) => one.unit.sectionId === unit.sectionId && one.unit.start < unit.start).map(({ text }) => text);
+    return { titles, sentence: [...earlier, lead].join("\n") };
+  };
   const amountsBy = new Map(found.map((source): [string, Pick<ReviewSource, "amounts" | "chosenAmounts">] => {
     const { unitId, quote, result } = source;
     const { unit } = byId.get(unitId)!;
     if (!RULE_KINDS.includes(result.kind) || result.kind === "warning") return [source.id, { amounts: [], chosenAmounts: {} }];
     const beside = inUnit.get(unitId)!.filter((other) => other !== source && other.quote.start < quote.end && quote.start < other.quote.end).flatMap((other) => other.result.rules);
     const saved = choiceOf(source)?.amounts;
-    const open = openAmounts({ unit, quote: unit.text.slice(quote.start, quote.end), sectionText: textOf.get(unit.sectionId) ?? "", rules: result.rules, beside, ...(saved === undefined ? {} : { saved }) });
+    const rest = `${unit.text.slice(0, quote.start)}\n${unit.text.slice(quote.end)}`;
+    const open = openAmounts({ unit, quote: unit.text.slice(quote.start, quote.end), rest, ...nearTexts(unit), sectionText: textOf.get(unit.sectionId) ?? "", rules: result.rules, beside, ...(saved === undefined ? {} : { saved }) });
     return [source.id, { amounts: open, chosenAmounts: validAmounts(open, saved) }];
   }));
   const amounts = new Map([...amountsBy].map(([id, { chosenAmounts }]) => [id, chosenAmounts]));

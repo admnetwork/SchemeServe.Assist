@@ -496,6 +496,30 @@ it("asks one time which question gives an amount, shows both questions, and keep
   expect(group(WAGES).getByText(`Your answer: “${LAST}” for 2.`)).toBeTruthy();
 });
 
+it("names the number of each amount when a rule asks for two of them alone", async () => {
+  const quote = "Refer wages over £900 or wages under £500 with a claim last year";
+  await open(listSpec(quote), { "- Refer": [given(quote, { reason: "Wages", authorityLevel: 2, anyOf: [[test("WagesLast", "more-than", "900")], [test("WagesLast", "less-than", "500")]] })] }, { set: wageSet() });
+  expect(screen.queryByText(WAGES)).toBeNull();
+  choose(/^Question for the amount 500:/, "WagesNext");
+  expect(status()).toContain("1 decision is open");
+  choose(/^Question for the amount 900:/, "WagesLast");
+  expect(status()).toContain("No decision is open");
+});
+
+it("shows the words with a period beside the question for an amount", async () => {
+  await open("## 3. Last year's figures\n\n- Refer wages over £500\n", { "- Refer": [wages("500")] }, { set: wageSet() });
+  const words = "A title above gives a period: “3. Last year's figures”.";
+  expect(screen.getByText(words)).toBeTruthy();
+  const picker = screen.getByRole("combobox", { name: /^Question for the amount/ });
+  expect(document.getElementById(picker.getAttribute("aria-describedby")!)?.textContent).toContain(words);
+});
+
+it("says that a text names both periods", async () => {
+  const quote = "Refer if actual or estimated wages are over £500";
+  await open(listSpec(quote), { "- Refer": [given(quote, { reason: "High wages", authorityLevel: 2, anyOf: [[test("WagesNext", "more-than", "500")]] })] }, { set: wageSet() });
+  expect(screen.getByText("The text names both periods, and the rule tests only one of them.")).toBeTruthy();
+});
+
 it("lets the person choose the question of an amount at one rule", async () => {
   await open(listSpec("Refer wages over £500"), { "- Refer": [wages("500")] }, { set: wageSet() });
   expect(screen.getByText(RULES_TEXT.why.amount)).toBeTruthy();
