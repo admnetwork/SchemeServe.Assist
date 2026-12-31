@@ -327,6 +327,15 @@ describe("a rule that is fully inside a wider rule", () => {
     expect(covers([wide, row("T1", [[OUTSIDE, EMPTY], [EMPTY]])])).toEqual([["R7", ""], ["T1", ""]]);
   });
 
+  it("goes under the wider rule when a text is only about an option that could mean the same, and the wider item has each text", () => {
+    const option = (untested: string): Fields => ({ untested, untestedKinds: ["other-option"] });
+    const own = row("T1", [[OUTSIDE, EMPTY]], option("Abroad is an option"));
+    for (const other of [wide, ["R7 | Outside", refer([[OUTSIDE]], { authorityLevel: 10, ...option("Other") })] as Row]) expect(covers([other, own])).toEqual([["R7", "T1"]]);
+    expect(compare([wide, own]).items[0]).toMatchObject({ needsDecision: true, untested: ["Abroad is an option"], sources: [{}], covers: [{}] });
+    // Another kind beside it, or no kind.
+    for (const untestedKinds of [["other-option", "exception"], []] as Fields["untestedKinds"][]) expect(covers([wide, row("T1", [[OUTSIDE, EMPTY]], { untested: "A text", untestedKinds: untestedKinds! })])).toHaveLength(2);
+  });
+
   it("goes under a wider rule with no level when the reasons are the same", () => {
     expect(covers([row("R7", [[OUTSIDE]]), row("T1", [[OUTSIDE, EMPTY]])])).toEqual([["R7", "T1"]]);
   });
@@ -371,6 +380,35 @@ describe("a rule that is fully inside a wider rule", () => {
     const [one, two] = compare([wide, small]).items[0]!.sources.concat(compare([wide, small]).items[0]!.covers).map(({ id }) => id) as [string, string];
     for (const more of [{ insurers: new Map([[one, 5]]) }, { insurers: new Map([[two, 5]]) }, { notWide: new Set([one]) }, { notCovered: new Set([two]) }]) expect(covers([wide, small], more)).toHaveLength(2);
     expect(covers([wide, small], { insurers: new Map([[one, 5], [two, 5]]) })).toEqual([["R7", "T1"]]);
+  });
+});
+
+describe("more than one result of one text", () => {
+  // The results of one unit, with the same quote.
+  const joined = (...results: ReturnType<typeof ruleResult>[]) => {
+    const [one] = matched([["T1 | Any No", ...results]]);
+    const quote = { start: 0, end: 5 };
+    return compareUnits([{ unit: one!.unit, results: one!.results.map(({ result }) => ({ result, quote })) }], { set: SET }).items;
+  };
+  const no = (name: string, fields: Fields = {}) => refer([[test(name, "is", "No")]], fields);
+
+  it("are one source when only the conditions differ, and no condition is lost", () => {
+    const items = joined(no("LicenceYN"), no("Kennels_EmptyYN"));
+    expect(items).toMatchObject([{ sources: [{}] }]);
+    expect(items[0]!.result.rules).toHaveLength(2);
+  });
+
+  it.each<[string, Fields]>([
+    ["reason", { reason: "Another reason" }],
+    ["level", { authorityLevel: 3 }],
+    ["untested text", { untested: "An agreement", untestedKinds: ["exception"] }],
+    ["action", { kind: "decline", authorityLevel: null }],
+  ])("stay apart with another %s", (_name, fields) => {
+    expect(joined(no("LicenceYN"), no("Kennels_EmptyYN", fields))).toHaveLength(2);
+  });
+
+  it("stay apart when one of them has no condition", () => {
+    expect(joined(no("LicenceYN"), refer([], { untested: "A fact" }), refer([], { untested: "A fact" }))).toHaveLength(3);
   });
 });
 

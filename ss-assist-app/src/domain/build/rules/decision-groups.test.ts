@@ -43,6 +43,7 @@ function open(results: Make[], links: Record<string, string[]> = {}) {
     names: () => now().groups.map(({ kind, members, isOpen }) => `${kind}${isOpen ? "?" : ""}: ${members.map(({ itemIds }) => itemIds.map(letter).join("/")).join(" ")}`),
     states: () => Object.fromEntries(rules().map((item) => [letterOf(item), item.state])),
     choose: (one: DecisionGroup, choice: GroupChoice) => void (choices = decideGroup(choices, review(), one, choice)),
+    level: (starts: string, level: number) => void (choices = decide(choices, review(), { do: "level", ids: [rules().find((item) => letterOf(item).startsWith(starts))!.id], level })),
     act: (starts: string, action: "accept" | "leave-out") => void (choices = decide(choices, review(), { do: action, ids: [rules().find((item) => letterOf(item).startsWith(starts))!.id] })),
     // A new call gives this result for the text.
     again: (starts: string, result: GivenResult) => {
@@ -92,10 +93,21 @@ describe("the default of a trigger that only needs an acceptance", () => {
 });
 
 describe("a remark", () => {
-  it("makes no decision, and the item still has it", () => {
+  it("makes no decision on a referral, and the item still has it", () => {
     const own = open([(quote, question) => refer(quote, question, without("A note", "remark"))]);
     expect(own.states()).toEqual({ A: "built" });
+    expect(own.names()).toEqual(["remark-referral: A"]);
+    expect(own.now().toMake).toBe(0);
+    expect(own.group("remark-referral")).toMatchObject({ choices: ["build-all", "leave-out-all"], members: [{ untested: [{ text: "A note", kinds: ["remark"] }] }] });
     expect(own.rule().sources[0]).toMatchObject({ untested: "A note", untestedKinds: ["remark"] });
+  });
+
+  it("asks one time for the declines and the triggers", () => {
+    const own = open([(quote, question) => decline(quote, question, without("A note", "remark")), (quote) => adds(quote, "K-01", without("A note", "remark")), (quote, question) => refer(quote, question, without("A note", "remark"))]);
+    expect(own.names()).toEqual(["remark?: A B", "remark-referral: C"]);
+    expect(own.now().toMake).toBe(1);
+    own.choose(own.group("remark"), "build-all");
+    expect(own.states()).toEqual({ A: "built", B: "built", C: "built" });
   });
 
   it("does not hide another reason, or a rule with no condition", () => {
@@ -132,6 +144,36 @@ describe("a group", () => {
     expect(own.states()).toEqual({ A: "left-out", B: "left-out", C: "left-out" });
   });
 
+  it.each<[string, Make]>([
+    ["exception", exception],
+    ["default", (quote, question) => adds(quote, "K-01", { anyOf: [[test(question, "is", "Yes")]], ...without("The acceptance", "acceptance") })],
+  ])("does not build a rule that the person left out when nothing is open: %s", (kind, make) => {
+    const own = open([make, make, make]);
+    const build = () => own.choose(own.group(kind as DecisionGroup["kind"]), "build-all");
+    own.act("B", "leave-out");
+    build();
+    build();
+    expect(own.states()).toEqual({ A: "built", B: "left-out", C: "built" });
+    expect(own.group(kind as DecisionGroup["kind"]).members.map(({ isOut }) => isOut)).toEqual([false, true, false]);
+    // When all of them are out, a choice can bring them back.
+    own.choose(own.group(kind as DecisionGroup["kind"]), "leave-out-all");
+    build();
+    expect(own.states()).toEqual({ A: "built", B: "built", C: "built" });
+  });
+
+  it("does not change a level that the person set for one item when nothing is open", () => {
+    const level: Make = (quote, question) => refer(quote, question, { authorityLevel: null });
+    const own = open([level, level, level]);
+    const levels = () => own.review().items.filter(({ kind }) => kind === "rule").map(({ choice }) => choice.level);
+    own.level("B", 7);
+    own.choose(own.group("level"), { level: 4 });
+    own.choose(own.group("level"), { level: 5 });
+    expect(levels()).toEqual([5, 7, 5]);
+    own.level("A", 5);
+    own.choose(own.group("level"), { level: 6 });
+    expect(levels()).toEqual([5, 7, 6]);
+  });
+
   it("asks again about a rule that the person did not see", () => {
     const own = open([exception, (quote, question) => decline(quote, question, without("Not known"))]);
     const seen = own.group("exception");
@@ -149,6 +191,19 @@ describe("a group", () => {
     own.again("A", decline("A rule", "AlarmYN", without("Another agreement", "exception")));
     own.choose(seen, "build-all");
     expect(own.states()).toEqual({ A: "decision", B: "left-out" });
+  });
+
+  it("does not use a choice for a covered rule with a text that the person did not see", () => {
+    const option = (untested: string): Fields => without(untested, "other-option");
+    const small = (untested: string) => refer("B rule", "", { anyOf: [[test("VetYN", "is", "Yes"), test("FenceYN", "is", "Yes")]], authorityLevel: null, ...option(untested) });
+    const own = open([(quote) => refer(quote, "VetYN"), () => small("One option")]);
+    const seen = own.group("partly-tested");
+    expect(seen.members[0]!.untested).toMatchObject([{ text: "One option" }]);
+    own.again("B", small("Two options"));
+    own.choose(seen, "build-all");
+    expect(own.states()).toEqual({ "A+B": "decision" });
+    own.choose(own.group("partly-tested"), "build-all");
+    expect(own.states()).toEqual({ "A+B": "built" });
   });
 
   it("does not build a rule whose text the person left out later in another form", () => {
@@ -197,6 +252,23 @@ describe("two limits", () => {
     expect(own.names()).toEqual(["limits: A/B", "level: B C"]);
     expect(own.states()).toEqual({ A: "decision", B: "built", C: "decision" });
     expect(own.now().toMake).toBe(1);
+  });
+
+  it("stay out of the choice when one side is left out", () => {
+    const own = open([wide, band, load(["Load", "at-least", "40"], ["Load", "at-most", "80"])]);
+    expect(own.names()[0]).toBe("limits?: A/B A/C B/C");
+    own.act("B", "leave-out");
+    for (let turn = 0; turn < 2; turn += 1) own.choose(own.group("limits"), "keep-all");
+    expect(own.states().B).toBe("left-out");
+  });
+
+  it("are a question when the choices of one side do not agree", () => {
+    const own = open([wide, band, (quote) => refer(quote, "FenceYN", without("Not known"))]);
+    own.act("B", "leave-out");
+    own.again("C", band("C rule", ""));
+    expect(own.states()).toEqual({ A: "decision", "B+C": "decision" });
+    expect(own.now().groups.filter(({ kind }) => kind === "limits")).toEqual([]);
+    expect(own.now()).toMatchObject({ pairs: [expect.any(String)], singles: [{ why: ["changed", "level"] }] });
   });
 
   it("are a question when the range goes out of the wider rule, or has another level", () => {

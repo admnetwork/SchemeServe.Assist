@@ -20,11 +20,11 @@ describe("parseRulesReply", () => {
     expect(parseRulesReply(structuredClone(reply))).toEqual({ ok: true, reply });
   });
 
-  it("reads a reply from before the kinds of an untested text, and refuses an unknown kind", () => {
+  it("reads a reply from before the kinds of an untested text, and an unknown kind is as no kind", () => {
     const { untestedKinds: _kinds, ...old } = given("a", { untested: "An agreement" });
     const read = (result: object) => parseRulesReply({ units: [{ unitId: ID, results: [result] }] });
     expect(read(old)).toEqual({ ok: true, reply: { units: [{ unitId: ID, results: [{ ...old, untestedKinds: [] }] }] } });
-    expect(read({ ...old, untestedKinds: ["other"] })).toEqual({ ok: true, reply: { units: [{ unitId: ID, results: [null] }] } });
+    expect(read({ ...old, untestedKinds: ["other"] })).toEqual({ ok: true, reply: { units: [{ unitId: ID, results: [{ ...old, untestedKinds: [] }] }] } });
   });
 
   it("reads the kind none as no result", () => {

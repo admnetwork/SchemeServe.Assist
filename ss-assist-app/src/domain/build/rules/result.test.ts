@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { hide, rule, show } from "../../../../test/property-owners-set";
 import { DECLARATIONS, kennelRuleSet, ruleResult, test } from "../../../../test/rule-result";
 import type { QuestionSet } from "../../question-set/types";
-import { checkResult, MAX_REASON_CHARS, readRuleResult, RULE_FAULT, type RuleResult, type RuleResultCondition } from "./result";
+import { checkResult, MAX_REASON_CHARS, readRuleResult, RULE_FAULT, type RuleResult, type RuleResultCondition, type UntestedKind } from "./result";
 
 // The result of the model for one unit, and the faults that code refuses (slice 18 Task 5). All values are synthetic.
 
@@ -243,6 +243,11 @@ describe("the other fields of a result", () => {
     expect(faults(trigger("K-09"))).toEqual([RULE_FAULT.endorsement("K-09")]);
     expect(faults(trigger(null))).toEqual([RULE_FAULT.noEndorsement]);
     expect(check(trigger("K-02"))).toMatchObject({ ok: true, result: { endorsement: "k-02" } });
+  });
+
+  it("gives the kinds of an untested text one time each, in one order", () => {
+    const kinds = (...untestedKinds: UntestedKind[]) => check(ruleResult([[test("Region", "is", "North")]], { untested: "A text", untestedKinds }));
+    expect(kinds("remark", "exception", "remark", "missing-fact")).toMatchObject({ ok: true, result: { untestedKinds: ["exception", "missing-fact", "remark"] } });
   });
 
   it("keeps only the fields of the kind", () => {
