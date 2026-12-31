@@ -300,6 +300,8 @@ describe("two wordings of one endorsement", () => {
 
 describe("a rule that is fully inside a wider rule", () => {
   const OUTSIDE = test("Kennels_Country", "is", "Other", "Northern Ireland");
+  const LICENCE = test("LicenceYN", "is", "No");
+  const ROWS = { ...test("Kennels", "more-than", "3"), measure: "row-count" as const };
   const wide: Row = ["R7 | Outside", refer([[OUTSIDE]], { authorityLevel: 10 })];
   const row = (name: string, anyOf: Parameters<typeof ruleResult>[0], fields: Fields = {}): Row => [`${name} | Narrow`, refer(anyOf, { authorityLevel: null, ...fields })];
   const small = row("T1", [[test("Kennels_Country", "is", "Other"), EMPTY]]);
@@ -325,6 +327,15 @@ describe("a rule that is fully inside a wider rule", () => {
     expect(covers([wide, row("T1", [[OUTSIDE, EMPTY], [EMPTY]])])).toEqual([["R7", ""], ["T1", ""]]);
   });
 
+  it("goes under a wider rule with no level when the reasons are the same", () => {
+    expect(covers([row("R7", [[OUTSIDE]]), row("T1", [[OUTSIDE, EMPTY]])])).toEqual([["R7", "T1"]]);
+  });
+
+  it("goes under a wider rule on the same place", () => {
+    expect(covers([["R7 | Policy", refer([[LICENCE]], { authorityLevel: 10 })], row("T1", [[LICENCE, { ...ROWS }]])])).toEqual([["R7", "T1"]]);
+    expect(covers([["R7 | Rows", refer([[LICENCE], [OUTSIDE]], { authorityLevel: 10 })], row("T1", [[LICENCE, OUTSIDE]])])).toEqual([["R7", "T1"]]);
+  });
+
   it("goes to the widest item of a chain, and no rule is lost", () => {
     const middle = row("T2", [[OUTSIDE, EMPTY]]);
     expect(covers([small, middle, wide])).toEqual([["R7", "T1+T2"]]);
@@ -339,6 +350,10 @@ describe("a rule that is fully inside a wider rule", () => {
     ["has a lower authority level", [wide, row("T1", [[OUTSIDE, EMPTY]], { authorityLevel: 9 })]],
     ["has a level, and the wider rule has none", [row("R7", [[OUTSIDE]]), row("T1", [[OUTSIDE, EMPTY]], { authorityLevel: 9 })]],
     ["has a text that no condition tests", [wide, row("T1", [[OUTSIDE, EMPTY]], { untested: "The use" })]],
+    ["is a referral with its own reason, and the wider rule has no level", [row("R7", [[OUTSIDE]]), row("T1", [[OUTSIDE, EMPTY]], { reason: "Empty and abroad" })]],
+    ["tests a column, and the wider referral tests only the policy", [["R7 | Policy", refer([[LICENCE]], { authorityLevel: 10 })], row("T1", [[LICENCE, OUTSIDE]])]],
+    ["tests a column, and the wider trigger tests only the policy", [["R7 | Policy", adds([[LICENCE]])], ["T1 | Narrow", adds([[LICENCE, OUTSIDE]])]]],
+    ["tests a column, and the wider rule tests only the number of rows", [["R7 | Rows", refer([[ROWS]], { authorityLevel: 10 })], row("T1", [[ROWS, OUTSIDE]])]],
     ["is inside a rule with an exception", [["R7 | Outside", refer([[OUTSIDE]], { authorityLevel: 10, untested: "An agreement" })], small]],
     ["has another action", [wide, ["T1 | Narrow", decline([[OUTSIDE, EMPTY]])]]],
     ["is a warning, because the person reads its text", [["R7 | Outside", warns([[OUTSIDE]])], ["T1 | Narrow", warns([[OUTSIDE, EMPTY]])]]],

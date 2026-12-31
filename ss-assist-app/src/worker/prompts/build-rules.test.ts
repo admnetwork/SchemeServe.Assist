@@ -44,6 +44,8 @@ describe("the fixed part", () => {
     ["says what each kind of an untested text is", /"untestedKinds"[^]*"exception"[^]*"missing-fact"[^]*"acceptance"[^]*"underwriter-decision"[^]*"process"[^]*"doubt"[^]*"remark"/],
     ["does not permit a remark for a text that can change the rule", /not sure[^.]*do not use "remark"/],
     ["asks for the option with the words of the rule, and for no other option", /an option has the words of the rule[^.]*\. [^.]*Do not add the other options/],
+    ["asks for the name of another option that could mean the same", /another option could mean the same[^.]*name it in "untested"/],
+    ["says that the opposite condition of a hide item is an exception", /"is-not" with the opposite option[^.]*\. Rule 23 is an exception/],
     ["asks for the condition of a cover when the section is about that cover", /about one cover[^]*add the condition that this cover is selected[^]*name it in "untested"/],
     ["asks for no condition when a trigger depends only on a decision", /names only a decision[^.]*empty "anyOf"/],
     ["keeps the condition of a declared answer that somebody then accepts", /also names a fact of the case[^.]*test that fact/],
