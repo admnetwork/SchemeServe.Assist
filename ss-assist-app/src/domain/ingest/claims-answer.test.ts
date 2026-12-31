@@ -3,7 +3,7 @@ import { page, q, setOf, yesNo } from "../../../test/property-owners-set";
 import { checkMapping } from "./check-mapping";
 import { asksForClaims, listedClaim } from "./claims-answer";
 import type { Disposition, Fact } from "./facts";
-import { resolveDecisions } from "./resolve";
+import { resolveDecisions, wantsClef, wantsList } from "./resolve";
 
 // A No to claims beside listed claims, and a question of the model about an answer that fits (2026-12-31). Synthetic data only.
 const NOW = new Date("2026-12-31T12:00:00Z");
@@ -23,9 +23,14 @@ describe("asksForClaims", () => {
     "Any claims in the last five years?",
     "Any losses or incidents giving rise to losses in the last 5 years",
     "Has the proposer suffered any loss, damage, or injury in the past five years?",
+    "Has the proposer suffered a loss, claim or incident (which may give rise to a claim) at these premises in the last 5 years?",
     "Have you made a claim in the last 3 years?",
     "Has the business had any previous insurance claims?",
-  ])("is true for %s", (text) => expect(asksForClaims([text])).toBe(true));
+    "Claims in the last 5 years?",
+    "Have there been claims in the past 5 years?",
+    "Previous claims?",
+    "Have you claimed in the last 5 years?",
+  ])("is true for %s", (text) => expect(asksForClaims(text)).toBe(true));
 
   it.each([
     "Is any loss of licence cover required?",
@@ -34,47 +39,75 @@ describe("asksForClaims", () => {
     "Number of years claims free",
     "Is the building listed?",
     "Any loss of rent cover?",
-  ])("is false for %s", (text) => expect(asksForClaims([text])).toBe(false));
+    "Have you had no claims in the last 5 years?",
+    "Are you aware of any incidents that may give rise to a claim?",
+    "Any claims over £10,000 in the last 5 years?",
+    "Any loss prevention measures?",
+    "Is cover required for any loss or damage in transit?",
+    "Any convictions?",
+  ])("is false for %s", (text) => expect(asksForClaims(text)).toBe(false));
 });
 
 describe("listedClaim", () => {
-  const find = (facts: Fact[], asked = QUESTION, days = ["2026-12-31"]) => listedClaim({ asked: [asked], facts, days })?.id ?? null;
+  const find = (facts: Fact[], question = QUESTION, days = ["2026-12-31"]) => listedClaim({ question, facts, days })?.id ?? null;
   const count = (quote: string) => fact("count", quote, quote, "Claims history");
+  const dated = (quote: string, label = "Claim 1 date") => fact("d", quote, quote, label);
 
-  it("finds a count of claims", () => {
-    expect(find([count("Claims History [2 Claims]")])).toBe("count");
-    expect(find([count("Number of claims: 3")])).toBe("count");
-    expect(find([count("Two previous claims")])).toBe("count");
-  });
+  it.each(["Claims History [2 Claims]", "Number of claims: 3", "Two previous claims", "2 x claims", "2 water damage claims"])("finds the count of %s", (quote) => expect(find([count(quote)])).toBe("count"));
 
-  it("finds a dated claim in the period, also when only the label or the value names the claim", () => {
-    expect(find([fact("d", "14 Mar 2022", "14 Mar 2022", "Claim 1 date")])).toBe("d");
-    expect(find([fact("d", "Claim on 18/02/2022, storm", "18/02/2022", "Storm")])).toBe("d");
+  it.each([
+    ["14 Mar 2022", "Claim 1 date"],
+    ["Claim on 18/02/2022, storm", "Storm"],
+    ["Claims: 2024 water damage £4,500 settled", "Water damage"],
+    ["March 2024 - storm claim £4,500", "Storm"],
+    ["14/03/24 escape of water claim", "Water"],
+    ["14.03.2024 escape of water claim", "Water"],
+  ])("finds the dated claim %s", (quote, label) => expect(find([dated(quote, label)])).toBe("d"));
+
+  it("finds a dated claim when only its value names the claim", () => {
     expect(find([fact("d", "Burst pipe", "14 Mar 2022, claim settled", "Escape of water", ["Burst pipe", "14 Mar 2022"])])).toBe("d");
   });
 
   it("finds nothing when each dated claim is before the period", () => {
-    const old = fact("d", "14 Mar 2012", "14 Mar 2012", "Claim 1 date");
+    const old = dated("14 Mar 2012");
     expect(find([old])).toBeNull();
     expect(find([count("Claims History [1 Claim]"), old])).toBeNull();
     expect(find([old], "Any claims?")).toBe("d");
   });
 
+  it("keeps a count that is more than the claims from before the period", () => {
+    expect(find([count("3 claims"), dated("14 Mar 2012")])).toBe("count");
+  });
+
+  it.each(["Any claims in the last 12 months?", "Any claims in the last year?", "Any claims in the last 3yrs?", "Any claims within 2 years?", "Any claims in recent years?"])("reads the period of %s", (question) =>
+    expect(find([dated("14/03/2022")], question)).toBeNull(),
+  );
+
   it("counts the period back from the earlier of today and the inception date", () => {
-    const claim = fact("d", "10 Jan 2022", "10 Jan 2022", "Claim 1 date");
+    const claim = dated("10 Jan 2022");
     expect(find([claim], QUESTION, ["2026-12-31", "2027-02-01"])).toBe("d");
     expect(find([claim], QUESTION, ["2027-02-01"])).toBeNull();
   });
 
   it.each([
-    ["no claims", "No relevant claims experience"],
-    ["a count of zero", "Claims history: 0 claims"],
-    ["years with no claim", "Claims free years: 9"],
-    ["a date since the last claim", "No claims since 14/03/2022"],
-    ["the date of the declaration", "Claims declaration signed 14/12/2026"],
-    ["an amount", "Claims excess 250"],
-    ["a cover", "Loss of licence from 01/12/2026"],
-  ])("finds nothing for %s", (_why, quote) => expect(find([fact("x", quote, quote, "Section")])).toBeNull());
+    "No relevant claims experience",
+    "Claims history: 0 claims",
+    "Claims free years: 9",
+    "No claims since 14/03/2022",
+    "Claims declaration signed 14/12/2026",
+    "Claims excess 250",
+    "Loss of licence from 01/12/2026",
+    "Limit any one claim £5,000,000",
+    "Excess £250 any one claim",
+    "£2,000,000 any one incident",
+    "Nil claims as at 01/12/2026",
+    "Claims: None as at 01/12/2026",
+    "Losses: Nil (confirmed 01/12/2026)",
+    "Confirmed claims experience dated 01/12/2026",
+    "Claims made basis from 01/01/2026",
+    "Section 5 Claims History: none",
+    "5 years claims history",
+  ])("finds nothing for %s", (quote) => expect(find([fact("x", quote, quote, "Section")])).toBeNull());
 });
 
 describe("a No to claims in the mapping", () => {
@@ -111,6 +144,23 @@ describe("a No to claims in the mapping", () => {
     expect(read([claims, yes], [unused, map("no", "ClaimsYN", "Yes")]).answers).toMatchObject([{ name: "ClaimsYN", value: "Yes" }]);
   });
 
+  it("asks also when the model is not sure of a third fact", () => {
+    const third = fact("third", "Claims in household: No", "No", "Household");
+    const checked = read([claims, no, third], [unused, map("no", "ClaimsYN", "No"), { factId: "third", state: "needs clarification", question: "Which?", destination: { kind: "question", name: "ClaimsYN" } }]);
+    expect(checked.answers).toEqual([]);
+    expect(resolveDecisions(checked, set, "FirstPremium", { today: "2026-12-31" })).toMatchObject([{ kind: "conflict", name: "ClaimsYN" }]);
+  });
+
+  it("does not count a claim fact that a later fact replaced", () => {
+    const checked = read([claims, no], [{ factId: "claims", state: "replaced", reason: "Corrected.", replacedBy: "no" }, map("no", "ClaimsYN", "No")]);
+    expect(checked.answers).toMatchObject([{ name: "ClaimsYN", value: "No" }]);
+  });
+
+  it("keeps a No to a question whose words on the form also name claims", () => {
+    const listed = fact("l", "Have you had any claims, or is the building listed? | No", "No", "Listed");
+    expect(read([claims, listed], [unused, map("l", "ListedYN", "No")]).answers).toMatchObject([{ name: "ListedYN", value: "No" }]);
+  });
+
   it("keeps a No to another question beside listed claims", () => {
     const listed = fact("l", "Is the building listed? | No", "No", "Listed");
     expect(read([claims, listed], [unused, map("l", "ListedYN", "No")]).answers).toMatchObject([{ name: "ListedYN", value: "No" }]);
@@ -135,6 +185,25 @@ describe("a question of the model about a question whose options hold the value"
     const checked = read([paid, other], [ask("ExemptYN"), { factId: "f2", state: "mapped", destination: { kind: "question", name: "ExemptYN" }, value: "No" }]);
     expect(checked.answers).toMatchObject([{ name: "ExemptYN", value: "No" }]);
     expect(checked.issues).toMatchObject([{ kind: "unresolved", factId: "f1" }]);
+  });
+
+  it("gives a conflict with a different answer of another fact", () => {
+    const other = fact("f2", "Exempt: Yes", "Yes", "Exempt");
+    const checked = read([paid, other], [ask("ExemptYN"), { factId: "f2", state: "mapped", destination: { kind: "question", name: "ExemptYN" }, value: "Yes" }]);
+    expect(checked.answers).toEqual([]);
+    expect(resolveDecisions(checked, set, "FirstPremium", { today: "2026-12-31" })).toMatchObject([{ kind: "conflict", name: "ExemptYN" }]);
+  });
+
+  it("keeps the decision of another fact whose value code cannot prove", () => {
+    const other = fact("f2", "Exempt: No, except one in 2019", "No, except one in 2019", "Exempt");
+    const checked = read([paid, other], [ask("ExemptYN"), { factId: "f2", state: "mapped", destination: { kind: "question", name: "ExemptYN" }, value: "No", conversion: "No with an exception." }]);
+    expect(resolveDecisions(checked, set, "FirstPremium", { today: "2026-12-31" })).toMatchObject([{ kind: "conversion", name: "ExemptYN", factIds: ["f2"], value: "No" }]);
+  });
+
+  it("asks for no proposal of the model", () => {
+    const [decision] = resolveDecisions(read([paid], [ask("ExemptYN")]), set, "FirstPremium", { today: "2026-12-31" });
+    expect(wantsClef(decision!)).toBe(false);
+    expect(wantsList(decision!)).toBe(false);
   });
 
   it("stays a fact with a question for a text question", () => {

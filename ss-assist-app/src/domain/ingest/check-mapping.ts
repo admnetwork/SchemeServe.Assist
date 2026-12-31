@@ -1730,6 +1730,16 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     targets.splice(targets.indexOf(entry), 1);
   }
 
+  // The model asks about one fact, and another fact gives the same answer or has its own decision. The other fact then keeps its
+  // place, and the fact stays open as one that the model asked about. A different answer of another fact is a conflict below.
+  // This runs before the claims check, so that no such fact turns that check off.
+  issues.forEach((issue, index) => {
+    if (issue.kind !== "misfit" || issue.asked !== true) return;
+    const same = answers.some((answer) => answer.factId !== issue.factId && fold(answer.name) === fold(issue.name) && foldOption(answer.value) === foldOption(issue.value));
+    const waits = issues.some((other) => other.kind === "unproven-conversion" && other.factId !== issue.factId && fold(other.name) === fold(issue.name));
+    if (same || waits) issues[index] = { kind: "unresolved", state: "needs clarification", factId: issue.factId, blocking: true };
+  });
+
   // A No to claims beside a claim that the submission lists (claims-answer.ts). The fact of the claim becomes a misfit of the
   // question, so the No leaves the body below, and one conflict decision shows both facts.
   const days = [todayIso(options.now), ...covers.filter((answer) => answer.name === "inceptionDate").map((answer) => answer.value)];
@@ -1738,9 +1748,11 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
     const fact = byId.get(factId)?.fact;
     if (answer === undefined || fact === undefined || given.length !== 1 || fold(answer.value) !== "NO" || !answers.includes(answer)) continue;
     if (!isYesNoQuestion({ kind: "question", name: target.scoped.name }) || issues.some((issue) => issue.kind === "misfit" && fold(issue.name) === fold(answer.name))) continue;
-    const asked = [target.scoped.question.text ?? "", quotePieces(fact).join(" ")];
-    if (!asksForClaims(asked)) continue;
-    const claim = listedClaim({ asked, facts: facts.filter((other) => other.id !== factId), days });
+    // The question gives the subject. The words of the form can name more subjects than the question.
+    const question = target.scoped.question.text ?? "";
+    if (!asksForClaims(question)) continue;
+    const isReplaced = (id: string) => (own.get(id) ?? []).some((disposition) => disposition.state === "replaced");
+    const claim = listedClaim({ question, facts: facts.filter((other) => other.id !== factId && !isReplaced(other.id)), days });
     if (claim === null) continue;
     issues.push({ kind: "misfit", factId: claim.id, blocking: true, name: answer.name, value: claim.value, options: ["Yes", "No"] });
     targets.push({ factId: claim.id, target, answers: [] });
@@ -1784,12 +1796,6 @@ export function checkMapping(mapping: Mapping, submission: string, set: Question
   // the model asked about. An offer beside it could replace the proven date unseen.
   issues.forEach((issue, index) => {
     if (issue.kind === "derive" && issue.derivation === "date" && (answers.some((answer) => fold(answer.name) === fold(issue.name)) || issues.some((other) => other.kind === "unproven-conversion" && fold(other.name) === fold(issue.name)))) {
-      issues[index] = { kind: "unresolved", state: "needs clarification", factId: issue.factId, blocking: true };
-    }
-  });
-  // The model asks about one fact, and another fact answers the question. The answer stands, as for the date above.
-  issues.forEach((issue, index) => {
-    if (issue.kind === "misfit" && issue.asked === true && answers.some((answer) => fold(answer.name) === fold(issue.name) && answer.factId !== issue.factId)) {
       issues[index] = { kind: "unresolved", state: "needs clarification", factId: issue.factId, blocking: true };
     }
   });

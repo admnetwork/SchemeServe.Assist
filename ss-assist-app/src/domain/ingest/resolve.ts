@@ -249,7 +249,8 @@ function clefTakes(control: DecisionControl): boolean {
 // list gets none, and the person picks with no proposal.
 export function wantsClef(decision: Decision): boolean {
   // A value that code derived needs no Clef call (T9f). A misfit value of tick marks only gets none either (Task 9t).
-  if (decision.kind === "misfit" && isTickMarks(decision.value)) return false;
+  // Nor does a value that fits an option while the model asks: the person picks with no proposal.
+  if (decision.kind === "misfit" && (decision.asked === true || isTickMarks(decision.value))) return false;
   return decision.derived === null && (decision.kind === "misfit" || decision.kind === "gate") && clefTakes(decision.control);
 }
 
@@ -262,7 +263,7 @@ export const listKey = ({ key, value }: { key: string; value: string }): string 
 
 // True for a misfit of a long list with a value that the model can match. The caller checks the data choice.
 export function wantsList(decision: Decision): decision is Extract<Decision, { kind: "misfit" }> {
-  if (decision.kind !== "misfit" || decision.closed !== null || decision.derived !== null || decision.convention !== null) return false;
+  if (decision.kind !== "misfit" || decision.asked === true || decision.closed !== null || decision.derived !== null || decision.convention !== null) return false;
   return decision.control.kind === "options" && isLongList(decision.control.options) && decision.value.trim() !== "" && !isTickMarks(decision.value);
 }
 
