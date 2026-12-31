@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { page, q, setOf } from "../../../test/property-owners-set";
+import { col, page, q, rule, setOf, show } from "../../../test/property-owners-set";
 import { allQuestions } from "../../domain/ingest/all-questions";
+import { questionsInPlay } from "../../domain/ingest/in-play";
 import { closedOf } from "../../domain/ingest/resolve";
 import { closedValue } from "../../domain/ingest/review";
 import type { AnswerSource } from "../../domain/quote/quote-answers";
-import { answerText, changedAnswer, questionsWith } from "./question-list";
+import { answerText, changedAnswer, questionsWith, tableCausesOf } from "./question-list";
 
 // The words and the search of the list "All questions". Synthetic sets only.
 
@@ -35,5 +36,34 @@ describe("the list of all questions", () => {
     expect(closedValue(closedOf(draft, parts)!, undefined)).toBe("no answer");
     expect(closedValue(closedOf(new Map([["Alarm", draft.get("Limit")!]]), row(pagesOf("default"), "Alarm").parts)!, undefined)).toBe("Not ticked");
     expect(closedOf(draft, parts.map((part) => ({ ...part, required: true })))).toBeNull();
+  });
+});
+
+describe("the answers that show a table which the platform cannot check", () => {
+  const tables = setOf([
+    page("Risk", [
+      q("A", "Text"),
+      q("B", "Text"),
+      q("Loss", "TableControl", { columns: [col("Kind", "Text"), col("Detail", "Text"), col("Site", "Address")] }),
+      q("Away", "TableControl", { columns: [col("Place", "Text")] }),
+    ], [
+      show("Loss", rule("A", "EQUAL", "String", "Yes")),
+      show("Loss", rule("B", "EQUAL", "String", "Yes")),
+      show("Loss_Detail", rule("Loss_Kind", "NOT_EQUAL", "String", "Fire")),
+    ]),
+  ]);
+  const causes = (answers: Record<string, string>, names: string[], source: AnswerSource = "request") => {
+    const body = Object.entries(answers).map(([questionName, value]) => ({ questionName, value, source }));
+    const pages = allQuestions(tables, body, new Map(), "FirstPremium");
+    return tableCausesOf(names, pages, questionsInPlay(tables, answers, "FirstPremium", { reasons: true })).map(({ table, causes: rows }) => [table, rows.map(({ name }) => name)]);
+  };
+
+  it("names the answer that shows the table, for an answer of any source", () => {
+    expect(causes({ A: "No", B: "Yes", "Loss_Kind_Row#0": "Theft" }, ["Loss_Kind", "Loss_Site_Postcode"])).toEqual([["Loss", ["B"]]]);
+    expect(causes({ A: "Yes", B: "Yes", "Loss_Kind_Row#0": "Theft" }, ["Loss_Kind"], "person")).toEqual([["Loss", ["A", "B"]]]);
+  });
+
+  it("does not name a cell that shows only another column, and gives no line to a table that always shows", () => {
+    expect(causes({ A: "Yes", "Loss_Kind_Row#0": "Theft", "Away_Place_Row#0": "Hall" }, ["Loss_Detail", "Away_Place"])).toEqual([["Loss", ["A"]]]);
   });
 });

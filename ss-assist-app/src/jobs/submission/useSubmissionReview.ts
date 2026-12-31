@@ -1,7 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { checkMapping, coverAnswerName, firstAnswers, withoutCoverAnswers } from "../../domain/ingest/check-mapping";
 import { allQuestions } from "../../domain/ingest/all-questions";
-import { foldedAnswers } from "../../domain/ingest/in-play";
+import { foldedAnswers, questionsInPlay } from "../../domain/ingest/in-play";
 import { manualRows, type ManualRow } from "../../domain/ingest/manual-rows";
 import { resolveDecisions, type ListSuggestion } from "../../domain/ingest/resolve";
 import { checkConventions } from "../../domain/ingest/conventions";
@@ -16,6 +16,7 @@ import { adjustmentDelta, caseDraft, effectiveDateFact, overCase, type DateCandi
 import type { QuoteType } from "../../domain/ingest/set-behaviour";
 import type { CaseAnswer } from "../../domain/rule-test/case";
 import { decisionView, type ListState } from "./decision-view";
+import { tableCausesOf } from "./question-list";
 import { COVER_FIELDS } from "../../domain/ingest/facts";
 import { inceptionQuestionNames, personInception, type QuoteInput, type ReviewRow, type IngestState, type Checked, EMPTY_DRAFT, rightKey, fold, draftValue, withAnswer } from "./submission-state";
 
@@ -192,6 +193,12 @@ export function useSubmissionReview({ state, publishes, draftState, checked, nam
     () => (loaded && reviewSource && unmarked ? shownBecauseOf(loaded.set, quoteType, { defaults, caseAnswers: base, answers: unmarked.answers, draft }) : null),
     [loaded, reviewSource, unmarked, quoteType, defaults, base, draft],
   );
+  // The questions that show the tables of notChecked (dry-run.ts), so that the person can take a table out of play.
+  const tableCauses = useMemo(() => {
+    if (!loaded || checked?.result.status !== "Invalid" || checked.result.notChecked === undefined) return [];
+    const sent = foldedAnswers(checked.answers.map(({ questionName, value }) => [questionName, value] as const));
+    return tableCausesOf(checked.result.notChecked.map(({ name }) => name), questions, questionsInPlay(loaded.set, sent, quoteType, { reasons: true }));
+  }, [loaded, checked, quoteType, questions]);
   // An invalid decision gets a line only while the check that gave Core's message is for the current answers (review O2).
   const decisions = useMemo(() => (shown === null ? kept.decisions : withShownBecause(kept.decisions, shown, { checkCurrent: current })), [kept, shown, current]);
   useEffect(() => {
@@ -338,5 +345,6 @@ export function useSubmissionReview({ state, publishes, draftState, checked, nam
     back,
     madeUp,
     quote,
+    tableCauses,
   };
 }
