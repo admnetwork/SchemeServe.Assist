@@ -53,7 +53,7 @@ it("asks one question for the rules with an exception, above the single decision
 
 it("builds all with one choice, keeps the group with the answer, and lets the person change it", async () => {
   await open(...exceptions(3));
-  pressOf(EXCEPTION, /^Build all with no exception/);
+  pressOf(EXCEPTION, /^Build all without the exception/);
   expect(count(RULES_TEXT.count.built)).toBe("3");
   expect(status()).toContain("No decision is open");
   expect(group(EXCEPTION).getByText("Your answer: build 3.")).toBeTruthy();
@@ -75,7 +75,7 @@ it("opens the group one by one, with the actions of each rule, and one choice th
   expect(status()).toContain("1 decision is open");
   // The person must know how many rules the choice changes.
   expect(group(EXCEPTION).getByText(/^This choice changes 2 of the 3 rules\./)).toBeTruthy();
-  pressOf(EXCEPTION, /^Build 2 of the 3 with no exception/);
+  pressOf(EXCEPTION, /^Build 2 of the 3 without the exception/);
   expect(group(EXCEPTION).getByText("Your answer: build 2, leave out 1.")).toBeTruthy();
   // A choice that builds does not take back a rule that the person left out.
   pressOf(EXCEPTION, /^Change/);
@@ -157,7 +157,7 @@ it("opens an answered group again for a new rule, says why, and asks only about 
   let isWrong = true;
   const answer: Answer = () => (isWrong ? { ...replies, "- Decline AlarmYN": [decline("Decline AlarmYN, unless agreed", "Ghost")] } : replies);
   await open(text, {}, { answer });
-  pressOf(/^2 rules have an exception/, /^Build all with no exception/);
+  pressOf(/^2 rules have an exception/, /^Build all without the exception/);
   isWrong = false;
   fireEvent.click(screen.getByRole("button", { name: RULES_TEXT.openGroup(RULES_TEXT.groups.decline, false) }));
   press(new RegExp(`^${RULES_TEXT.readAgain}`));
@@ -165,7 +165,7 @@ it("opens an answered group again for a new rule, says why, and asks only about 
   expect(group(EXCEPTION).getByText(/^This question is open again/).textContent).toMatch(/1 rule is new/);
   expect(group(EXCEPTION).getByText("Your answer: build 2.")).toBeTruthy();
   expect(lines(EXCEPTION).filter(({ textContent }) => /New after your answer/.test(textContent ?? ""))).toHaveLength(1);
-  pressOf(EXCEPTION, /^Build 1 of the 3 with no exception/);
+  pressOf(EXCEPTION, /^Build 1 of the 3 without the exception/);
   expect(group(EXCEPTION).getByText("Your answer: build 3.")).toBeTruthy();
 });
 
@@ -210,7 +210,7 @@ it("counts one decision for each choice of the person, for a group and for one r
   pressOf(EXCEPTION, /^Decide each rule/);
   pressIn(ruleOf("VetYN"), RULES_TEXT.leaveOut);
   decided(1);
-  pressOf(EXCEPTION, /^Build 3 of the 4 with no exception/);
+  pressOf(EXCEPTION, /^Build 3 of the 4 without the exception/);
   decided(2);
   // The person takes one rule out of the answer for the group.
   pressIn(ruleOf("FenceYN"), RULES_TEXT.leaveOut);

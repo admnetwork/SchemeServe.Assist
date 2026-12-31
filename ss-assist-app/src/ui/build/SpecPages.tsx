@@ -20,8 +20,8 @@ export const SPEC_PAGES_TEXT = {
   notRead: (count: number) => `${pagesOf(count)} still ${count === 1 ? "has" : "have"} no text. If you go on, the build does not have what ${count === 1 ? "it says" : "they say"}.`,
   noText: "Assist has no text of this file, so it cannot make a build. Read the pages again, or load the specification as a .docx or .txt file.",
   again: (count: number) => `Read ${pagesOf(count)} again`,
-  goOn: (count: number) => `Go on without ${pagesOf(count)}`,
-  skip: (open: number, failed: number) => `Go on without the ${open + failed === 1 ? "page that is" : `${open + failed} pages that are`} not read`,
+  goOn: (count: number) => `Continue without ${pagesOf(count)}`,
+  skip: (open: number, failed: number) => `Continue without the ${open + failed === 1 ? "page that is" : `${open + failed} pages that are`} not read`,
   cancel: "Do not use this file",
 } as const;
 

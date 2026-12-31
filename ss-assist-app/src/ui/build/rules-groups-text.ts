@@ -71,7 +71,7 @@ const KINDS: Record<GroupKind, Words> = {
 // all: the count of the group. count: the rules that the choice changes.
 const some = (count: number, all: number) => (count === all ? "all" : `${count} of the ${all}`);
 const CHOICES: Record<Exclude<GroupAnswer, "set-level">, (kind: GroupKind, count: number, all: number) => string> = {
-  "build-all": (kind, count, all) => `Build ${some(count, all)}${kind === "exception" ? " with no exception" : kind === "partly-tested" ? " as they are" : ""}`,
+  "build-all": (kind, count, all) => `Build ${some(count, all)}${kind === "exception" ? " without the exception" : kind === "partly-tested" ? " as they are" : ""}`,
   "leave-out-all": (_kind, count, all) => `Leave ${some(count, all)} out`,
   "keep-all": (_kind, count, all) => `Keep ${some(count, all)}`,
   "add-question": (_kind, count) => `Add the question and read ${plural(count, "text", "texts")} again`,

@@ -24,7 +24,7 @@ export const CHOICES_TEXT = {
   reason: "Reason for the default:",
   leaveOut: "Do not build",
   build: "Build the question",
-  setBack: "Set back to the group",
+  setBack: "Undo my answer",
   setBackOther: "Build this question again",
   ownChoice: "Fixed for this question",
   notBuilt: "Not built",

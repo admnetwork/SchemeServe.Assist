@@ -77,7 +77,7 @@ export const SPEC_BUILD_TEXT = {
   goOn: "Go on with the build",
   runAgain: "Run again",
   runAgainNote: "The corrections of the build then start from zero.",
-  setBack: "Set back",
+  setBack: "Undo my answer",
   sections: "Sections",
   sectionsLead: "To make another plan, load the specification again. That removes this build.",
   states: { built: "Built", "built-in-part": "Built in part", "not-built": "Not built", failed: "Failed", "not-run": "Not started", running: "In progress" },
