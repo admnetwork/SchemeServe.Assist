@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clientViolations, jobViolations, listProblems, splitViolations, viewViolations, type PanelList } from "../../test/job-limits";
+import { clientViolations, frameViolations, jobViolations, listProblems, splitViolations, viewViolations, type PanelList } from "../../test/job-limits";
 
 // The limits of the job modules (slice 19 Task 4). A job file knows no view, and the view of a split panel makes no client
 // call. V2 can then use a job with another view.
@@ -63,6 +63,17 @@ const FRAME: PanelList = {
 
 // The only files through which the workspace reaches src/client. The last test uses them.
 const WORKSPACE_HOOKS = ["src/ui/chat/usePageChat.ts", "src/ui/notes/useNotes.ts", "src/ui/synthetic/useAnswerSets.ts"];
+
+// The functions that the workspace takes from a .tsx file. Each one has a reason.
+const WORKSPACE_FUNCTIONS = [
+  // The hook of the notes panel, which is not split. It holds the tables of notes that the person can download.
+  "useNotesFiles",
+  // The words of the first message.
+  "chatGreetingText",
+  "greetingText",
+  // Makes the element for the answers of a case in Context.
+  "answersReadInside",
+];
 
 const texts = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}", "!../{domain,worker}/**"], { query: "?raw", import: "default", eager: true });
 // Vite gives a file of this folder as "./off.ts", and another file as "../ui/App.tsx".
@@ -186,6 +197,47 @@ describe("the list of panels that are not split", () => {
   });
 });
 
+describe("the check of the workspace", () => {
+  const client = 'import { createApiClient } from "../../client/api";';
+  const parts = {
+    "src/ui/demo/Part.tsx": "export function Part() { return null; }\nexport const usePart = () => 1;",
+    "src/ui/demo/Again.tsx": 'export { createApiClient } from "../../client/api";',
+    "src/ui/demo/Renamed.tsx": `${client}\nexport { createApiClient as Api };`,
+    "src/ui/demo/Named.tsx": `${client}\nexport const Api = createApiClient;`,
+    "src/ui/demo/All.tsx": 'export * from "../../client/api";',
+    "src/ui/demo/Far.tsx": 'export { Api } from "./Renamed";',
+  };
+  const check = (source: string) => frameViolations(VIEW, { ...parts, [VIEW]: source }, ["usePart"]);
+
+  it.each([
+    'fetch("/x");',
+    'const { fetch } = props; void fetch("/x");',
+    'props.fetch("/x");',
+    'window["fetch"]("/x");',
+    "const send = fetch;",
+    "const api = make(fetch);",
+    'navigator.sendBeacon("/x");',
+    "new XMLHttpRequest();",
+    'import { createApiClient } from "./Again";',
+    'import { createApiClient as Api } from "./Again";',
+    'import { Api } from "./Renamed";',
+    'import { Api } from "./Named";',
+    'import { createApiClient } from "./All";',
+    'import { Api } from "./Far";',
+    'import * as all from "./Again";',
+    'import { useOther } from "./Part";',
+  ])("refuses %s", (source) => {
+    expect(check(source)).toHaveLength(1);
+  });
+
+  it.each([
+    'import { Part, usePart } from "./Part"; import type { Again } from "./Again";',
+    "function A({ fetch }: { fetch: F }) { useDemo({ fetch }); return <Part fetch={fetch} />; }",
+  ])("accepts %s", (source) => {
+    expect(check(source)).toEqual([]);
+  });
+});
+
 describe("the source tree", () => {
   it("has the files of the jobs, the client, and the views", () => {
     expect(jobs.map(([file]) => file)).toContain("src/jobs/off.ts");
@@ -214,5 +266,9 @@ describe("the source tree", () => {
   it("has no client call in the workspace, except through the hooks of the panels that are not split", () => {
     const hooks = viewViolations("src/ui/LoopWorkspace.tsx", ui).map((chain) => chain.split(" > ")[1]);
     expect(hooks.sort()).toEqual(WORKSPACE_HOOKS);
+  });
+
+  it("has no request in the workspace, and no client function that a view gives on", () => {
+    expect(frameViolations("src/ui/LoopWorkspace.tsx", ui, WORKSPACE_FUNCTIONS)).toEqual([]);
   });
 });

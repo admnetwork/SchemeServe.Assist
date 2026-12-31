@@ -19,6 +19,7 @@ import { useLeaveDoor } from "./useLeaveDoor";
 import { useRunState } from "./useRunState";
 import { useSchemeWork } from "./useSchemeWork";
 import { useSubmissionWork } from "./useSubmissionWork";
+import { useSessionItems } from "./useTopBar";
 import { useTransfers } from "./useTransfers";
 import { useUnsentInput } from "./useUnsentInput";
 import { workInProgress } from "./work-now";
@@ -31,6 +32,8 @@ const DEV = "https://api.dev.schemeserve.com";
 const ACT = "/apps/assist/api/act";
 const SCHEME_ID = 55;
 const SET = `${DEV}/questionsets/scheme/${SCHEME_ID}`;
+const OTHER_ID = 56;
+const OTHER_SET = `${DEV}/questionsets/scheme/${OTHER_ID}`;
 const { take: TAKE, release: RELEASE } = lockUrls(DEV);
 
 type SetJson = { questionSetId?: number; questionPages: { questions: { formName: string; required: boolean }[] }[] };
@@ -40,13 +43,21 @@ function start() {
   // The sets on the fake server. A save and a Publish change them, as Core does.
   let saved = JSON.parse(validRaw) as SetJson;
   let published = saved;
+  const otherSet = { ...saved, schemeId: OTHER_ID, questionSetId: 4001 };
+  // With a gate, the save waits after it reached the server.
+  let gate: Promise<void> | undefined;
+  // Each Publish that the Confirm reported to the submission.
+  const counted: [number | undefined, string | undefined][] = [];
   const page = (size: number) => ({ skip: 0, size, sortBy: null, sortDirection: 0, totalItemCount: 0, items: [] });
   const routes: Record<string, FetchHandler> = {
     [`${DEV}/schemes/${SCHEME_ID}`]: () => json(200, { schemeId: SCHEME_ID, name: "Synthetic cargo", description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7 }),
     [`${DEV}/datalookups/`]: () => json(200, page(100)),
     [`${SET}/saved`]: () => json(200, saved),
     [`${SET}/published`]: () => json(200, published),
-    [`${SET}/`]: (_url, init) => {
+    [`${DEV}/schemes/${OTHER_ID}`]: () => json(200, { schemeId: OTHER_ID, name: "Synthetic shops", description: "Test only", lcid: 2057, currencyCode: "GBP", masterAccountId: 7 }),
+    [`${OTHER_SET}/saved`]: () => json(200, otherSet),
+    [`${SET}/`]: async (_url, init) => {
+      await gate;
       saved = JSON.parse(String(init.body)) as SetJson;
       delete saved.questionSetId;
       return json(200, saved);
@@ -75,6 +86,10 @@ function start() {
     const { mapStorage, resume, edit, rules, versions, stepRunner: confirmer } = useSchemeWork({ ...page, scheme, storage: null, userName: undefined, onNotesFile: () => {}, closeFind });
     const { cases } = useCaseWork({ ...page, scheme, rules, confirmer, door });
     const { countPublish, ingest, quoteWrite } = useSubmissionWork({ ...page, schemeId: openSchemeId, dataChoice: undefined, confirmer, resuming: resume.continuing, userName: undefined });
+    const countAndRecord: typeof countPublish = (id, state) => {
+      counted.push([id, state]);
+      countPublish(id, state);
+    };
     const { exporter, importJob, importRun } = useTransfers({ ...page, confirmer, storage: mapStorage, rulesScheme: rules.data?.scheme });
     const build = useBuildWork({ ...page, importJob });
     const endorsements = useEndorsements({ ...page, confirmer, queue: exporter.queue, storage: mapStorage, schemeId: openSchemeId });
@@ -133,11 +148,18 @@ function start() {
     });
     const { view } = loop;
     const shown = view.kind === "proposal" ? loop.proposals.find(({ proposal }) => proposal.id === view.id) : undefined;
-    const confirm = shown && editConfirm({ shown, loop, edit, confirmer, countPublish, notes: { view: null, reload: async () => {} }, notesHeld: false, offFacts });
-    return { loop, scheme, edit, run, off, door, shown, confirm, askLeaveTo };
+    const confirm = shown && editConfirm({ shown, loop, edit, confirmer, countPublish: countAndRecord, notes: { view: null, reload: async () => {} }, notesHeld: false, offFacts });
+    const history = useSessionItems(loop.proposals);
+    return { loop, scheme, edit, confirmer, run, off, door, shown, confirm, history, askLeaveTo };
   });
   return {
     now: () => hooks.result.current,
+    counted,
+    holdSave: () => {
+      let release = () => {};
+      gate = new Promise((resolve) => (release = resolve));
+      return release;
+    },
     count: () => api.calls.length,
     callsAfter: (count: number) => api.calls.slice(count).filter(({ url }) => url.startsWith(DEV)).map(({ url, init }) => `${init.method ?? "GET"} ${url}`),
     writes: () => api.calls.filter(({ url, init }) => url.startsWith(DEV) && (init.method ?? "GET") !== "GET"),
@@ -178,6 +200,8 @@ describe("the workspace with the hooks only", () => {
     expect(ui.now().confirm?.progress).toMatchObject({ kind: "finished", run: { result: { steps: [{ n: 1, state: "done", check: "matches" }, { n: 2, state: "done", check: "matches" }] } } });
     expect(ui.now().confirm?.waitReason).toBe("This proposal starts from an earlier load of the scheme. Send the request again.");
     expect(ui.now().run.writes).toBe(false);
+    // The submission learns about the Publish, so the check of an open form becomes old.
+    expect(ui.counted).toEqual([[SCHEME_ID, "done"]]);
     expect(ui.now().off.startOff).toBe(false);
   });
 
@@ -196,5 +220,45 @@ describe("the workspace with the hooks only", () => {
     expect(ui.now().scheme.subject).toBeUndefined();
     expect(ui.now().loop.view).toEqual({ kind: "empty" });
     expect(ui.writes()).toEqual([]);
+  });
+
+  it("ends a write on its own scheme when the person opens another scheme", async () => {
+    const ui = await startWithProposal();
+    const { id } = ui.now().shown!.proposal;
+    const release = ui.holdSave();
+    const before = ui.count();
+    act(() => ui.now().confirm!.onConfirm!());
+    await waitFor(() => expect(ui.callsAfter(before)).toContain(`POST ${SET}/`));
+    act(() => ui.now().askLeaveTo({ to: "open", choice: { schemeId: OTHER_ID, name: "Synthetic shops", version: "saved" }, purpose: "open" }));
+    // The write goes on in this page, so Assist does not ask.
+    expect(ui.now().door.leaving.question).toBeUndefined();
+    await waitFor(() => expect(ui.now().scheme).toMatchObject({ status: "opened", openedSet: { schemeId: OTHER_ID } }));
+    expect(ui.now().run.writes).toBe(true);
+    await act(async () => release());
+    await waitFor(() => expect(ui.callsAfter(before)).toContain(`POST ${RELEASE}`));
+    await waitFor(() => expect(ui.now().run.writes).toBe(false));
+
+    // The save, the Publish, and its read are of the first scheme. The other scheme gets reads only.
+    expect(ui.writes().map(({ url }) => url)).toEqual([TAKE, `${SET}/`, `${SET}:publish`, RELEASE]);
+    expect(JSON.parse(String(ui.writes()[0]!.init.body))).toMatchObject({ objectId: SCHEME_ID });
+    expect(ui.callsAfter(before)).toContain(`GET ${SET}/published`);
+    expect(ui.counted).toEqual([[SCHEME_ID, "done"]]);
+
+    // The other scheme stays open and in view, with its own set as the base.
+    expect(ui.now().scheme).toMatchObject({ status: "opened", subject: { schemeId: OTHER_ID }, editBase: { schemeId: OTHER_ID } });
+    expect(isRequired(ui.now().scheme.editBase!.set as SetJson)).toBe(true);
+    const opened = ui.now().shown!;
+    expect(opened.scheme?.schemeId).toBe(OTHER_ID);
+    expect([...ui.now().confirmer.runs.keys()]).toEqual([id]);
+
+    // The history keeps the proposal of the first scheme, and the result shows there.
+    expect(ui.now().history).toEqual([
+      { id: expect.any(String), number: 1, title: "Open Synthetic cargo" },
+      { id, number: 2, title: "Change question Shop name" },
+      { id: opened.proposal.id, number: 3, title: "Open Synthetic shops" },
+    ]);
+    act(() => ui.now().askLeaveTo({ to: "proposal", id }));
+    expect(ui.now().shown?.scheme?.schemeId).toBe(SCHEME_ID);
+    expect(ui.now().confirm?.progress).toMatchObject({ kind: "finished", run: { result: { steps: [{ n: 1, state: "done", check: "matches" }, { n: 2, state: "done", check: "matches" }] } } });
   });
 });
