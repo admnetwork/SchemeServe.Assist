@@ -14,6 +14,7 @@ import { PATH_SPEC, pathModel, RATED_SPEC, UNPRICED_SPEC } from "../../test/rule
 import { App } from "../../src/ui/App";
 import { repeatQuestion } from "../../src/ui/build/repeat-question";
 import { ASKED_TWICE_TEXT, SpecAskedTwice } from "../../src/ui/build/SpecAskedTwice";
+import { decisionQuestionsText } from "../../src/domain/build/rules/decision-questions";
 import type { TwiceGroup } from "../../src/domain/build/spec-asked-twice";
 import { GROUP_TEXT, QUESTION_TEXT } from "../../src/ui/build/rules-groups-text";
 import { agreeText, RATING_TEXT, VALUE_HEAD } from "../../src/ui/build/rating-editor-words";
@@ -28,7 +29,7 @@ import { readPage, type PageDecision } from "./page-state";
 import { KNOWN_GROUPS, newMemory, nextMapping, nextMove, nextSuggestion, questionFrom, repeatOf, TEST_WORDING, unknownButtons, USE_BUILD } from "./policy";
 import { basesOfPrices, optionalQuestionsRead, ruleLines } from "./records";
 import { overviewText, reportText, runSteps, type RunnerDeps } from "./runner";
-import { choicesOf, exampleLines, STEPS, stepsOf, type Screen, type Step } from "./steps";
+import { choicesOf, exampleLines, OPEN_SETTING, STEPS, stepsOf, type Screen, type Step } from "./steps";
 
 // The steps of the start-to-end run on the real app in jsdom, with a fake model and the fake SchemeServe of the run. It finds a change of the
 // words or the form of the page before a person starts the real run. Synthetic values only.
@@ -714,17 +715,22 @@ it("knows the words of the dialog and of the card about questions that can be th
 it("shows a question only when a rule needs it, and makes it required when the page has no such choice", async () => {
   const field = (text: string, note: string, names: string[]) => `<fieldset><legend>${text}</legend><p>${note}</p>${names.map((name) => `<label><input type="radio" name="${text}"> ${name}</label>`).join("")}</fieldset>`;
   const [when, why] = ['Ask it only when it matters: "Level?" is Expert', 'With no answer, this decline does not start: "No guard".'];
-  document.body.innerHTML = `<section><h4>Questions that a decline, a referral, or a price uses</h4><ul></ul><h5>Questions that not each client must answer</h5><p>Choose for each question.</p>${field("Guard? (Yards)", why, [when, "Required", "Optional"])}${field("Height?", "With no answer, the case still gets a price, but without that part.", ["Required", "Optional"])}</section><button>Import as a new scheme</button><h2>Bundle of A</h2>`;
+  document.body.innerHTML = `<section><h4>Questions that a decline, a referral, or a price uses</h4><ul></ul><h5>Questions that not each client must answer</h5><p>Choose for each question.</p>${field("Guard? (Yards)", why, [when, "Required", "Optional"])}${field("Height?", "With no answer, the case still gets a price, but without that part.", ["Required", "Optional"])}${field("Roof? (Yards)", why, ["Optional"])}</section><button>Import as a new scheme</button><h2>Bundle of A</h2>`;
   const { own, saved } = deps(specCore(), { ...appScreen(specCore()), toggle: async (index) => void document.querySelectorAll("input")[index]!.click() });
   const report = await runSteps(STEPS.filter(({ name }) => name === "hand over"), { ...own, quietMs: 20 });
   expect(report.steps[0]!.notes.choices).toEqual([
     { kind: "setting", decision: "Guard? (Yards)", choice: when, entries: [why] },
     { kind: "setting", decision: "Height?", choice: "Required", entries: ["With no answer, the case still gets a price, but without that part."] },
+    { kind: "setting", decision: "Roof? (Yards)", choice: "Optional", entries: [why] },
   ]);
   const overview = saved.get("overview.txt")!;
   expect(overview).toContain(`WITH THE RULES THAT READ THEM\n  Guard? (Yards): ${when}\n    ${why}\n  Height?: Required\n`);
   document.body.innerHTML = "";
 }, 60_000);
+
+it("knows the reason of an open choice that the hand over answers", () => {
+  expect(decisionQuestionsText.open('"Guard?"', [])).toMatch(OPEN_SETTING);
+});
 
 it("names each optional question that a rule or a price reads", () => {
   const ask = (formName: string, more: object = {}) => ({ formName, text: `${formName}?`, controlType: "Number", ...more });

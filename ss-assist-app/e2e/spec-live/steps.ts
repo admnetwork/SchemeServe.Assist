@@ -441,6 +441,9 @@ const RATES_JOB = { stop: "Stop the reading of the rates", goOn: "Go on with the
 const NO_RATES = /so there is nothing to read\. The import creates no rating\./;
 const RATES_READ = /Assist read \d+ texts? about rates\.|Assist found no rate that it can use|too large for one call of the model/;
 
+// The page asks this about a question that the rating reads. The hand over answers it (chooseSettings), so it does not block the rating.
+export const OPEN_SETTING = /^Choose if a client must answer /;
+
 // Chooses to import with no ratings, and gives the reasons of the rating that blocked the import. With isTry, the switch goes back.
 async function leaveOutRating(context: StepContext, isTry = false): Promise<string[]> {
   const { screen } = context;
@@ -452,7 +455,7 @@ async function leaveOutRating(context: StepContext, isTry = false): Promise<stri
   const after = await waitFor(context, "the choice to import with no ratings", ({ switches }) => switches.some((one) => without(one) && one.isOn), SHORT_MS);
   const own = before.blocks.filter((text) => !after.blocks.includes(text));
   if (own.length === 0 || isTry) await screen.toggle(after.switches.find(without)!.index);
-  return own;
+  return own.filter((text) => !OPEN_SETTING.test(text));
 }
 
 // The first example has the best answer to each question, so it is the normal case. The rules of the specification are not in it.
@@ -516,14 +519,15 @@ const makeRatings: Step = {
 };
 
 // Chooses for each question that not each client must answer. The first choice shows it only when a rule needs it. A price needs the answer in
-// each case, so the page then has no such choice, and the question is required.
+// each case, so the page then has no such choice, and the question is required. When SchemeServe would refuse each quote with an empty list,
+// "Optional" is the only choice. The entries then say what an empty answer does.
 export const SETTING = "setting";
 async function chooseSettings(context: StepContext): Promise<Choice[]> {
   const made: Choice[] = [];
   for (;;) {
     const open = (await look(context)).settings.find(({ choices }) => !choices.some(({ isOn }) => isOn));
     if (open === undefined) return made;
-    const choice = open.choices.find(({ name }) => name.startsWith("Ask it only when it matters")) ?? open.choices.find(({ name }) => name === "Required");
+    const choice = open.choices.find(({ name }) => name.startsWith("Ask it only when it matters")) ?? open.choices.find(({ name }) => name === "Required") ?? (open.choices.length === 1 ? open.choices.find(({ name }) => name === "Optional") : undefined);
     if (choice === undefined) throw new Error(`The script does not know these choices for "${open.text}": ${open.choices.map(({ name }) => `"${name}"`).join(", ")}.`);
     if (made.length > MOST_MOVES || made.filter(({ decision }) => decision === open.text).length >= MOVES_EACH) throw new Error(`The same choice has no effect: "${choice.name}" for "${open.text}".`);
     await context.screen.toggle(choice.index);
