@@ -54,7 +54,7 @@ export function useSpecRatings({ sections, set, callSet, calls: { send, onCall, 
   const hasRating = !withoutRatings && review.read.items.length > 0;
   const referrals = useMemo(() => (hasRating ? ratingReferrals(review) : []), [hasRating, review]);
   const chooseWithoutRatings = (chosen: boolean) => setHeld((old) => ({ ...old, withoutRatings: chosen }));
-  return { reading, units, job, part, referrals, withoutRatings, chooseWithoutRatings };
+  return { reading, units, job, part, referrals, hasRating, withoutRatings, chooseWithoutRatings };
 }
 
 type Props = { ratings: SpecRatingsState; isReady: boolean; progress?: ModelProgress; ruleOf?: RuleOfCell; onUnsent?: ReportUnsent };
