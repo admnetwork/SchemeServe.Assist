@@ -422,6 +422,16 @@ The report also counts the choices of the person, with a group as one choice. It
 
 After a change of the code, read the saved replies again with `pnpm eval:e4:rules --replay <folder>`. It makes no call and writes no file. `--json` gives the whole report. When the change gives other units or groups, the replies do not fit, and a new run is necessary.
 
+### The missing facts
+
+After the reading of the rules, the product makes one suggestion call for the facts that no question gives. `pnpm eval:e4:facts` makes this call with the facts of a saved rules run. So two versions of the prompt get the same facts, with one call each.
+
+1. Start the eval Worker from the folder of this code: `pnpm eval:worker`.
+2. Stop each other test run.
+3. Start the call in a second terminal: `pnpm eval:e4:facts --rules <folder of a rules run> --out <new folder>`.
+
+The output folder gets `e4-facts.json`, with the facts, the reply, the questions, and the notes. It is not a score.
+
 ## The report
 
 | Field | Contents |
