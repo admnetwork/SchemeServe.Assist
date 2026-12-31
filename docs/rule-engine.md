@@ -97,6 +97,10 @@ Core's quote API writes an answer for each column of each row (`QuoteApi/BLL/Cas
 | `Include Endorsement` adds one endorsement for each row that matches, but only for a multi-page question with a key column. | `EndorsementIncludeEndorsementWrapper.Execute`, `Endorsement.GetAllMultiRowAnswerKeys` |
 | For a table, or with no key column, `Include Endorsement` adds one endorsement to the case. | `EndorsementIncludeEndorsementWrapper.Execute` |
 | `Remove Endorsement` uses a different stored procedure when rows match. | `EndorsementRemoveEndorsementWrapper` |
+| `Remove Endorsement` gives the procedure the case record, one identifier, and the key of the row. It does not say if a rule or a person added the endorsement. | `EndorsementsForCaseRecords.RemoveEndorsement` |
+| `Include Endorsement` adds the endorsement as the system user. | `EndorsementIncludeEndorsementWrapper.Execute` |
+| The rules run in the order that a stored procedure gives. There is one procedure for each value of the scheme setting that rates the main risk group first. | `Rules.GetForRunningOnCase`, `Rules.RunRules` |
+| The list of one insurer, record type, and status is in the order of the priority, then the rule id. This is not the list that runs on a case. | `Rules` |
 | `Table Column Total` with a key column marks only the first row. So the referral names the first row. | `EndorsementGetTableColumnTotalWrapper` |
 | A cleared referral with the same policy and the same full reason stops a new one, when the scheme setting is on. There is one setting each for new business, renewal, and adjustment. | `Endorsement.Refer` |
 | A decline does not stop the later rules. | `Rules.RunRules` |
@@ -129,5 +133,7 @@ It shows "not evaluated" when:
 ## What is not known
 
 - Does the platform choose a rule with no condition? A stored procedure decides it.
+- Does `Remove Endorsement` keep an endorsement that a person added with the same identifier? A stored procedure decides it. The case record has the user who added it, so the procedure could tell the two apart.
+- In which order does the procedure give the rules to run on a case? The order of the scopes comes from the grounding corpus only.
 - Does an `Always Run` rule with `Remove Endorsement` also take off the endorsements of single rows? A stored procedure decides it. The tests of Checkpoint 3 show it. This matters, because a rule that adds an endorsement needs an earlier rule that takes it off.
 - Does the later version of the package behave in the same way?

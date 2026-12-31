@@ -235,15 +235,37 @@ Notes from Task 8a:
 
 `built-bundle.ts` holds the rules that the person accepted. The import writes them.
 
-- [ ] The import proposal shows each rule in words before `Confirm`.
+- [x] The import proposal shows each rule in words before `Confirm`.
 - [ ] An open decision blocks the hand over and says which one.
-- [ ] A bundle with no rules stays the same as today.
+- [x] A bundle with no rules stays the same as today.
 - [ ] The built bundle has each endorsement that the person accepted, and the review shows the mark "Wording needed".
 
 Notes from Task 6:
 
 - Give `ruleItems` one source for each accepted result. Two sources can then have the same `unitId`, so do not use it as the key of an item.
 - Block the hand over also while a unit is `waiting` or `failed`, because its rules are not known.
+
+How it works:
+
+- `rulesHandOver` in `rules/hand-over-rules.ts` takes the review and `withWarnings`. It gives the set, the records, the reasons that block, and the notes. Only `accepted` goes in. The random test of the review proves it after each action.
+- `buildWithRules` puts the set and the records in the build. `handOver` and `HandOverStep` then take that build. `built-parts.ts` is the one place for a new part, such as the ratings or the documents. Its header gives the steps.
+- The hand over blocks for an open decision and for a unit that waits or failed. The reason has a count and the names of the sections. A warning that has no place for its question blocks too.
+- The text of an endorsement with no full wording starts with "Wording needed. ". The proposal names each one. This changes the choice of Task 10, where the mark was beside the record only. A document prints the mark until a person writes the wording.
+- The proposal of each import has a list of its rules in words, also for the export of a scheme. The person opens it. A rule with no words shows its values.
+- The read-back is the one of slice 7: the import compares each rule with the rule that SchemeServe gives back.
+- **The triggers of endorsements are not in the bundle.** Without a rule that removes the endorsement, a changed answer does not take it off. The hand over names these endorsements. Task 11 adds the rules.
+
+The known Core requests, and what they mean for this import:
+
+- [R2](/docs/core-issues/r2-rule-patch-skips-row.md): no route takes a rule off a scheme or changes a parameter, such as the reason. A person changes a wrong rule in the admin screens. A new import of a changed build makes a new scheme.
+- [R3](/docs/core-issues/r3-rule-post-insurer-zero.md): most built rules are for any insurer. Each environment accepts them now. If one does not, the import lists each such rule as not created.
+- [R9](/docs/core-issues/r9-rules-list-deleted-children.md): a new scheme has no deleted condition, so the read-back is correct. The summary of a built bundle does not have the note about deleted parameters.
+
+To join in `SpecBuild.tsx` (the second and the fourth criterion wait for this):
+
+1. `const rules = useMemo(() => rulesHandOver(review, review.withWarnings), [review.open, review.units, review.accepted, review.withWarnings])`.
+2. `const handedOver = useMemo(() => buildWithRules(result.build, rules), [result, rules])`. Keep the `useMemo`, because `HandOverStep` drops a bundle when the build object changes.
+3. Give `{ ...result, build: handedOver }` and `rules` to `handOver`, and `handedOver` to `HandOverStep`. The options of `useRulesReview` still get the set of `result.build`.
 
 **Dependencies:** Tasks 5, 8a, and 10. **Size:** M.
 
@@ -300,6 +322,34 @@ Each trigger of section 8.1 becomes a rule that adds the endorsement. One earlie
 - [ ] The rule that removes does not name an endorsement that only a person adds.
 - [ ] Each trigger that says "accepted" or "restricted" asks the person.
 - [ ] The import writes the endorsements before the rules.
+
+Stopped on 2026-12-31. The evidence does not show that a rule can remove an endorsement and keep one that a person added.
+
+- The order is good. Rules for any insurer and record type `All` run first, then by priority. So one rule with priority 1 runs before the others ([Rule Engine](/docs/rule-engine.md#actions)).
+- `Remove Endorsement` gives the stored procedure the case record, the identifier, and the key of a row. It does not say who added the endorsement. A rule and a person can add the same identifier, and the two then look the same to the rule.
+- An endorsement with another identifier is safe, because the rule names each identifier.
+
+First, Nic can run this query. It is read-only, and it reads no case data:
+
+```sql
+SELECT o.name, m.definition
+FROM sys.sql_modules m JOIN sys.objects o ON o.object_id = m.object_id
+WHERE o.name LIKE 'EndorsementsForCaseRecords_Delete%ByCriteria%'
+   OR o.name LIKE 'EndorsementsForCaseRecords%Insert_v%'
+   OR o.name LIKE 'Rules_GetForRunningOnCase%'
+```
+
+It must show three things:
+
+1. Does the removal keep an endorsement that a person added?
+2. Does a removal with no row also take off the endorsements of single rows?
+3. In which order do the rules run?
+
+The options, if the removal does not keep it:
+
+- **A. One rule removes each endorsement that a built rule adds.** An underwriter who adds one of these by hand loses it at the next quote. This is the design of the spec.
+- **B. A manual twin.** The library gets a second record of each automatic endorsement, such as `0004M`. The rule removes only `0004`, and an underwriter adds `0004M`. Some bespoke schemes do this. The library is then larger, and an underwriter must use the twin.
+- **C. The triggers stay out** until Core has a flag for a manual endorsement (R4). A person adds the rules in SchemeServe.
 
 **Dependencies:** Tasks 9 and 10. **Size:** M.
 
