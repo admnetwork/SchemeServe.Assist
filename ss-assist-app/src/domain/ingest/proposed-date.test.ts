@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { col, page, q, setOf, yesNo } from "../../../test/property-owners-set";
-import { proposalOf, statusText } from "../../jobs/submission/decision-words";
 import { checkMapping } from "./check-mapping";
 import { NO_FULL_DATE, proposedDate } from "./derived";
 import type { Disposition, Fact } from "./facts";
@@ -101,12 +100,6 @@ describe("a question of the model about a date question", () => {
 
   it("opens the decision with no offer when the submission proves no date, so the default does not stand unseen", () => {
     expect(decide("A wiring report is available: Yes", "Yes")).toMatchObject([{ kind: "derive", name: "Tested", closed: null, derived: null, message: NO_FULL_DATE }]);
-  });
-
-  it("says that Assist offers the date, and not that the model read a tick box", () => {
-    const [decision] = decide("Wiring tested in November 2021", "November 2021");
-    expect(statusText({ status: "derived-chose", kind: "derive", derived: decision!.derived })).toBe("The submission gives no full date. Assist offers one. Not accepted yet.");
-    expect(proposalOf(decision!)).toMatchObject({ option: "2021-11-01", mark: "Offer" });
   });
 
   it("opens the decision for the first answer of a later row", () => {

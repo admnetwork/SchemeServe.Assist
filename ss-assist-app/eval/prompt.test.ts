@@ -369,7 +369,10 @@ describe("e3PromptHash", () => {
     // for. The reply rule becomes rule 13. The hash below is the hash before the review of task 9t. E3 did not run
     // with it.
     expect(hash).not.toBe("7d9687097f1c9353dca181352da5a0b3b8bdfe28c0c3cc4742302f61b06d8bb1");
-    // Review O3 of task 9t: rule 12 also changes rules 10 and 11 for a tick box. E3 has not run with this hash.
-    expect(hash).toBe("ce41760e0022bd2d5b49354254831d1dff38b115b90ecd268241caf51591749e");
+    // Review O3 of task 9t: rule 12 also changes rules 10 and 11 for a tick box.
+    expect(hash).not.toBe("ce41760e0022bd2d5b49354254831d1dff38b115b90ecd268241caf51591749e");
+    // 2026-12-31: map rules 4, 11, and 22 for a part of a date, a mortgage, a gate that the sum insured does not answer, and a
+    // roof material. E3 has not run with this hash. Live runs of the pub, the thatched house, and the made-up presentation did.
+    expect(hash).toBe("f22700ee917eb7709f0eeb32329e524429c319f26be48a0b75c85f47591275f4");
   });
 });
