@@ -101,6 +101,9 @@ describe("Two percentages of the same premiums", () => {
 });
 
 describe("The words that the percentage did not use", () => {
+  // Goods in transit is not in the rating, and its line names only its 8%. The rating does not use the minimum, so the person sees it.
+  const minimum = { item: "", label: "1. Premiums", text: "Goods in transit costs 8% of the tools premium, subject to a minimum of £40", words: ["£40"] };
+
   it.each([
     [", or £30, whichever is greater", "£30"],
     ["\n- The smallest premium for glass is £15", "£15"],
@@ -115,10 +118,14 @@ describe("The words that the percentage did not use", () => {
 
   it("puts words with no number in the one question of the scheme", () => {
     const { spec } = workshop(", but not the tools premium");
-    expect(review({ spec }).open.filter(({ blocks }) => blocks)).toMatchObject([{ texts: [{ label: "Glass", text: expect.stringContaining("but not the tools premium") }] }]);
+    expect(review({ spec }).open.filter(({ blocks }) => blocks)).toMatchObject([{ texts: [minimum, { label: "Glass", text: expect.stringContaining("but not the tools premium") }] }]);
   });
 
   it("does not ask about a text that the rating uses", () => {
-    expect(review().open.filter(({ blocks }) => blocks)).toEqual([]);
+    const asked = review().open.filter(({ blocks }) => blocks);
+    expect(asked).toMatchObject([{ texts: [minimum] }]);
+    // Without the minimum, the rating uses each text.
+    const { spec } = workshop(undefined, { text: "- Goods in transit costs 10% of the building and tools premium", value: "10" });
+    expect(review({ spec }).open.filter(({ blocks }) => blocks)).toEqual([]);
   });
 });
