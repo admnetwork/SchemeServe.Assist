@@ -2,7 +2,7 @@ import { NO_RATINGS_TEXT } from "../../bundle/origin";
 import { leftLine, NO_PRICE_TEXT } from "./left-texts";
 import type { BundleInsurer } from "../../bundle/types";
 import { NO_ID, type AddPart } from "../built-parts";
-import { chargeLine, openCharges } from "./no-base-price";
+import { chargeLine, chargeLines, openCharges } from "./no-base-price";
 import { namesCharge } from "./sentences";
 import { noPriceReferrals, noPriceText } from "../rules/no-price-rules";
 import type { RuleSource } from "../rules/record";
@@ -134,7 +134,7 @@ export function ratingsPart(given: RatingsHandOver | undefined, { withoutRatings
 // keeps its own words here.
 function missingCharges({ spec, agreed }: Pick<RatingReview, "spec" | "agreed">, set: Parameters<AddPart>[0]["set"]): string[] {
   const lines = agreed.flatMap(({ texts: own = [] }) => own).filter(({ text, words, table }) => (table === undefined ? namesCharge(text, words) : table.hasPriceWord));
-  const open = openCharges(spec, set).map(chargeLine);
+  const open = chargeLines(openCharges(spec, set));
   return [...new Set([...open, ...lines.map(({ item, label, section, text, table }) => {
     const place = item === "" ? label : section;
     return table === undefined ? chargeLine({ section: place, text: text.replace(/\.$/, "") }) : `${text.replace(/\.$/, "")} (${place})`;

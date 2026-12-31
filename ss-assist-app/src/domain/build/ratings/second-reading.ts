@@ -39,9 +39,9 @@ export function partEnds({ bands, source }: RatingItem, cells: readonly Cell[], 
 }
 
 const EACH = ["each", "every", "per"];
-const WHOLE = ["policy", "whole", "entire", "all", "total", "single"];
+const WHOLE = ["policy", "whole", "entire", "all", "total", "single", "flat", "fixed"];
 const letters = (text: string) => text.toLowerCase().split(/[^a-z]+/);
-const speaksOfWhole = (text: string) => letters(text).some((word, index, all) => WHOLE.includes(word) || (word === "one" && ["premium", "price", "charge", "cost", "amount"].includes(all[index + 1] ?? "")));
+const speaksOfWhole = (text: string) => letters(text).some((word, index, all) => WHOLE.includes(word) || (word === "any" && all[index + 1] === "number") || (word === "one" && ["premium", "price", "charge", "cost", "amount"].includes(all[index + 1] ?? "")));
 const saysEach = (text: string) => letters(text).some((word) => EACH.includes(word));
 
 // True when the text gives the amount of the cell for each thing. The words after the amount decide. When there are none, the header of its
