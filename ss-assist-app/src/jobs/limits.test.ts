@@ -27,18 +27,6 @@ const NOT_SPLIT: PanelList = {
     "src/ui/build/SpecWords.tsx",
     "src/ui/build/choice-parts.tsx",
   ],
-  case: [
-    "src/ui/case/CaseAnswers.tsx",
-    "src/ui/case/CaseContext.tsx",
-    "src/ui/case/CaseDocumentsRow.tsx",
-    "src/ui/case/CaseSourceRow.tsx",
-    "src/ui/case/ClientSearch.tsx",
-    "src/ui/case/Consequences.tsx",
-    "src/ui/case/FindCase.tsx",
-    "src/ui/case/RecordRow.tsx",
-    "src/ui/case/StatusPicker.tsx",
-    "src/ui/case/StatusResult.tsx",
-  ],
   "scheme edit": [
     "src/ui/CompareVersions.tsx",
     "src/ui/Proposal.tsx",

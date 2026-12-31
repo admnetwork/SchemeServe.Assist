@@ -13,6 +13,7 @@ import { plural } from "../text";
 import { CaseAnswers } from "./CaseAnswers";
 import { CaseDocumentsRow } from "./CaseDocumentsRow";
 import { CaseSourceRow } from "./CaseSourceRow";
+import { caseNotRead, caseSourceCount, latestRecordId, setSourceOf } from "../../jobs/case/case-view";
 import { amountText, countText, findDateText } from "../../jobs/case/find-format";
 import { RecordField } from "./RecordRow";
 import type { CaseQuestions } from "../../jobs/case/useCaseQuestions";
@@ -44,20 +45,6 @@ export const CASE_TEXT = {
   liveBanner: "Live is read only. The case can be read here. Its status cannot be changed from Assist.",
   liveNote: "No status control on live. Open this case on an environment that can be written to.",
 } as const;
-
-// What Assist never reads for a case, as in C03. Context always lists them as not read. Slice 7 Task 21 removed the
-// documents line: the card "Documents on the case" lists them on Show.
-export const CASE_NOT_READ = ["Notes and diary entries on the case not read."] as const;
-
-// The question set source of the answers, when Assist read one for this case.
-function setSourceOf(questions: CaseQuestions) {
-  return questions.kind === "read" ? questions.source : null;
-}
-
-// The count of the sources that Context lists for the open case. The loop strip says "<n> sources read".
-export function caseSourceCount(openCase: OpenCase, questions: CaseQuestions): number {
-  return openCase.sources.length + (setSourceOf(questions) ? 1 : 0);
-}
 
 function typeOf(record: CaseRecord): string {
   return recordText(record, "Type") ?? "not known";
@@ -131,8 +118,7 @@ function HistoryRow({ row, latest }: { row: CaseRecordRow; latest: boolean }) {
 
 function HistoryRows({ openCase }: { openCase: OpenCase }) {
   const items = openCase.history?.page?.items ?? [];
-  // Only a whole history gives a latest record (history.ts). Without it, no row says "latest".
-  const latestId = openCase.history?.latest?.caseRecordId ?? null;
+  const latestId = latestRecordId(openCase);
   return (
     <ul className="case-history" aria-label="Records of the case">
       {items.map((row) => (
@@ -207,7 +193,7 @@ export function CaseContext({ state, questions }: { state: OpenCaseState; questi
   const setSource = setSourceOf(questions);
   const historyCount = openCase.history?.page?.items.length ?? 0;
   const type = recordText(record, "Type");
-  const notRead = [...openCase.notRead, ...(questions.kind === "not-read" ? [questions.text] : []), ...CASE_NOT_READ];
+  const notRead = caseNotRead(openCase, questions);
   return (
     <ul className="source-list" aria-label="Sources">
       {recordSource && (

@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from "react";
 import type { ConsequenceKind, ConsequenceLine } from "../../domain/rule-test/consequences";
 import { QuestionCard } from "../parts/QuestionCard";
 import { ReadingLabel } from "../rules/ReadingLabel";
+import { numberedQuestions } from "../../jobs/case/consequence-questions";
 import type { ConsequencesView } from "../../jobs/case/useConsequences";
 import { WorkingLine } from "../parts/WorkingLine";
 
@@ -178,11 +179,8 @@ function ReadyBlock({
   onAnswer: ConsequencesProps["onAnswer"];
   onChangeAnswer: ConsequencesProps["onChangeAnswer"];
 }) {
-  const { consequences, answers, questionOrder } = view;
-  const { lines, questions, refused } = consequences;
-  const fresh = questions.map((item) => item.field).filter((field) => !questionOrder.includes(field));
-  const number = (field: string) => (questionOrder.includes(field) ? questionOrder.indexOf(field) + 1 : questionOrder.length + fresh.indexOf(field) + 1);
-  const answered = [...answers].sort(([a], [b]) => number(a) - number(b));
+  const { lines, questions, refused } = view.consequences;
+  const { number, answered } = numberedQuestions(view);
   const summary = summaryLine(lines);
   // Where focus goes after the next render: the answered question, or the input of a reopened question.
   const [focus, setFocus] = useState<{ kind: "answered" | "question"; field: string } | null>(null);

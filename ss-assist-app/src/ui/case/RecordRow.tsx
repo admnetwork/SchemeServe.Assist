@@ -69,10 +69,3 @@ export function RecordRow({ row, records, onOpenCase, otherScheme = false }: Rec
     </button>
   );
 }
-
-// The count of the records of each case in a list, so that a case with several records says so.
-export function recordsPerCase(rows: readonly CaseRecordRow[]): Map<number, number> {
-  const perCase = new Map<number, number>();
-  for (const row of rows) perCase.set(row.caseId, (perCase.get(row.caseId) ?? 0) + 1);
-  return perCase;
-}

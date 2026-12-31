@@ -7,7 +7,7 @@ import { recordText } from "../../domain/rule-test/case";
 import type { RuleTestResult } from "../../domain/rule-test/run";
 import { insurerLabel } from "../../domain/rules/insurer-label";
 import { checkViewRequest, type ViewRequest } from "../../domain/rules/view-request";
-import type { FindTab } from "../case/FindCase";
+import type { FindTab } from "../../jobs/case/find-view";
 import { listFilters, type useCaseList } from "../../jobs/case/useCaseList";
 import type { FindOutcome } from "../../jobs/find/search";
 import type { Find } from "../../jobs/find/useFind";
