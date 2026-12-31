@@ -26,7 +26,7 @@ function fold(name: string): string {
 // gives the reason only. The note of the group says what the person can do.
 export const NO_CONTROL_TEXT = "The submission does not give this value in the form that the question takes.";
 function reasonOf(issue: CheckedMapping["issues"][number]): string {
-  return issue.kind === "unproven-conversion" ? NO_CONTROL_TEXT : issue.message;
+  return issue.kind === "unproven-conversion" && !issue.notRestored && issue.formFailed === undefined ? NO_CONTROL_TEXT : issue.message;
 }
 
 // The span of each piece of the quote in the text, as quoteMatcher finds them (facts.ts): under each fold in the order

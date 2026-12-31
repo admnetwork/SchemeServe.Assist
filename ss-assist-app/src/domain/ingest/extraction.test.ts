@@ -307,6 +307,16 @@ describe("factsFromExtraction: a statement that wraps, with its tick boxes on an
     expect(read(quote).dropped).toHaveLength(1);
   });
 
+  const QUOTE = "Refused a kite or had a lamp cancelled [ ] [x]";
+  const marked = (text: string, marks = "") => `${text.padEnd(42)}${marks}`.trimEnd();
+  it.each([
+    ["an indented statement between its lines", [marked("Refused a kite or"), marked("    Owned a glider", "[ ]   [x]"), "had a lamp cancelled", marked("", "[x]   [ ]")]],
+    ["a second column with the marks", [marked("Refused a kite or        Owned a glider", "[ ]   [x]"), "had a lamp cancelled"]],
+    ["a repeat with other marks", ["Refused a kite or", marked("", "[x]   [ ]"), "had a lamp cancelled", "Director", "Refused a kite or", marked("", "[ ]   [x]"), "had a lamp cancelled"]],
+  ])("never takes the marks of another statement: %s", (_name, form) => {
+    expect(read(QUOTE, form.join("\n")).dropped).toHaveLength(1);
+  });
+
   it("still drops a quote that has two places", () => {
     expect(read("been the owner of a kite or been the owner of a glider or a balloon [ ] [x]", `${FORM}\n\n${FORM}`).dropped).toHaveLength(1);
   });

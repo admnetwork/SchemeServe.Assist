@@ -9,10 +9,14 @@ const END_MARKS = /\s*(\[[xX ]\](?:\s*\[[xX ]\])*)$/u;
 const LINE_STEP = 2;
 
 type Cell = { start: number; text: string };
-type Line = { cells: Cell[]; marks: Cell[] };
+export type Line = { cells: Cell[]; marks: Cell[] };
 
 function fold(text: string): string {
   return text.replace(/\s+/gu, " ").trim();
+}
+
+export function readLines(submission: string): Line[] {
+  return submission.split("\n").map(readLine);
 }
 
 // The texts of a line that a column gap separates, and its runs of marks.
@@ -25,24 +29,22 @@ function readLine(line: string): Line {
 
 // The pieces of a statement with marks at its end. Each line of the statement is a whole text of one column, no text of
 // that column is skipped, one line only has marks, and the statement has one place. Else null.
-export function statementPieces(quote: string, submission: string): string[] | null {
+export function statementPieces(quote: string, lines: readonly Line[]): string[] | null {
   const whole = fold(quote);
   const ending = END_MARKS.exec(whole);
   if (ending === null) return null;
   const statement = whole.slice(0, ending.index);
   const wanted = ending[1]!.replace(/\s/gu, "").toLowerCase();
   if (statement === "") return null;
-  const lines = submission.split("\n").map(readLine);
-  const places: string[][] = [];
+  // Each place of the words counts, also one with other marks: a repeated statement can have another answer.
+  const places: Map<number, Cell>[] = [];
   lines.forEach((line, at) => {
     for (const cell of line.cells) {
       const taken = takeLines(lines, at, cell, statement);
-      if (taken === null) continue;
-      const pieces = withMarks(lines, taken, wanted);
-      if (pieces !== null) places.push(pieces);
+      if (taken !== null) places.push(taken);
     }
   });
-  return places.length === 1 ? places[0]! : null;
+  return places.length === 1 ? withMarks(lines, places[0]!, wanted) : null;
 }
 
 // The cells of the statement by line, from the cell on the line at.
@@ -69,6 +71,7 @@ function takeLines(lines: readonly Line[], at: number, first: Cell, statement: s
 
 function withMarks(lines: readonly Line[], taken: ReadonlyMap<number, Cell>, wanted: string): string[] | null {
   const rows = [...taken.keys()];
+  const column = taken.get(rows[0]!)!.start;
   const pieces: string[] = [];
   let runs = 0;
   for (let row = rows[0]!; row <= rows[rows.length - 1]!; row += 1) {
@@ -76,7 +79,9 @@ function withMarks(lines: readonly Line[], taken: ReadonlyMap<number, Cell>, wan
     if (cell !== undefined) pieces.push(cell.text);
     for (const run of lines[row]!.marks) {
       if (run.text.replace(/\s/gu, "").toLowerCase() !== wanted) return null;
-      if (cell !== undefined && run.start < cell.start) return null;
+      if (run.start < column) return null;
+      // Another text in the column or to its right can own the marks.
+      if (lines[row]!.cells.some((item) => item !== cell && item.start >= column && item.start < run.start)) return null;
       runs += 1;
       pieces.push(run.text);
     }

@@ -1,6 +1,6 @@
 import { hasExactKeys, quoteMatcher, isObject, quoteOfPieces, readDisposition, readQuoteParts, type Disposition, type Fact } from "./facts";
 import { repairMojibake, repairModelText } from "./mojibake";
-import { statementPieces } from "./quote-lines";
+import { readLines, statementPieces, type Line } from "./quote-lines";
 
 // Extract once (Nic, 2026-11-27, slice 5 Task 9b). The mapping of a submission has two steps:
 // 1. The extract-facts task: the model gets the submission alone, with no question set, and gives the list of facts.
@@ -75,9 +75,9 @@ function repairedFact(item: ExtractedFact): ExtractedFact | null {
 
 // The fact with the pieces of its quote in the order of the page, when the model moved the tick marks to the end of a
 // statement that wraps (quote-lines.ts). The fact stays as it is when its own quote passes or the new pieces do not.
-function inPageOrder(item: ExtractedFact, found: ReturnType<typeof quoteMatcher>, submission: string): ExtractedFact {
+function inPageOrder(item: ExtractedFact, found: ReturnType<typeof quoteMatcher>, lines: () => readonly Line[]): ExtractedFact {
   if (found(piecesOf(item))) return item;
-  const [quote, ...quoteMore] = statementPieces(piecesOf(item).join(" "), submission) ?? [];
+  const [quote, ...quoteMore] = statementPieces(piecesOf(item).join(" "), lines()) ?? [];
   if (quote === undefined || !found([quote, ...quoteMore])) return item;
   const { quoteMore: _old, ...rest } = item;
   return { ...rest, quote, ...(quoteMore.length > 0 ? { quoteMore } : {}) };
@@ -98,11 +98,12 @@ export function factsFromExtraction(
   submission: string,
 ): { facts: Fact[]; dropped: ExtractDrop[]; repaired: ExtractRepair[] } {
   const found = quoteMatcher(submission);
+  let lines: Line[] | undefined;
   const facts: Fact[] = [];
   const dropped: ExtractDrop[] = [];
   const repaired: ExtractRepair[] = [];
   extracted.forEach((reply, index) => {
-    const given = inPageOrder(reply, found, submission);
+    const given = inPageOrder(reply, found, () => (lines ??= readLines(submission)));
     let item = given;
     if (!found(piecesOf(given))) {
       const repair = repairedFact(given);
