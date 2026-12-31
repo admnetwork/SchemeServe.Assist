@@ -302,7 +302,7 @@ function FactsFailed({ name, onAsk }: { name: string; onAsk: () => void }) {
 }
 
 // One suggested question for several rules that need a fact. The model does not link such rules, for example the ones about a country.
-type SelectProps = { rows: readonly Row[]; labels: ReadonlyMap<string, string>; suggestions: readonly SuggestedText[]; notAdded: readonly string[]; canAsk: boolean; askFacts?: (row: Row | undefined) => void; onAsk: (rows: readonly Row[], question: SuggestedText) => void };
+type SelectProps = { rows: readonly Row[]; labels: ReadonlyMap<string, string>; suggestions: readonly SuggestedText[]; notAdded: readonly string[]; canAsk: boolean; askFacts?: (row: Row | undefined) => void; onAsk: (rows: readonly Row[], question: SuggestedText, onAnswer: () => void) => void };
 
 export function SelectForQuestion({ rows, labels, suggestions, notAdded, canAsk, askFacts, onAsk }: SelectProps) {
   const titleId = useId();
@@ -348,9 +348,10 @@ export function SelectForQuestion({ rows, labels, suggestions, notAdded, canAsk,
           onSubmit={(event) => {
             event.preventDefault();
             if (question === undefined || own.length === 0 || isLost || !canAsk) return;
-            onAsk(own, question);
-            setSelected(new Set());
-            setOpen(false);
+            onAsk(own, question, () => {
+              setSelected(new Set());
+              setOpen(false);
+            });
           }}
         >
           <fieldset className="rule-group__choices">

@@ -97,6 +97,8 @@ export type RulesReview = Omit<Review, "items"> & {
   join: (id: string) => void;
   // Accepts the suggested question when it is not in the build yet, and then calls the units of the items again.
   addQuestion: (itemIds: string | readonly string[], suggestionId: string) => void;
+  // The texts that wait for a call with a question.
+  asking: ReadonlySet<string>;
   // Calls the units of the items again with a question of the build that the person says gives the fact. question is its name in the set.
   askWithBuilt: (itemIds: readonly string[], question: string) => void;
   // The same as addQuestion with a question that the person wrote. It gives the id of the question, or why the build cannot have it.
@@ -131,7 +133,7 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
 
   const endorsements = useMemo(() => specEndorsements(sections), [sections]);
   const asking = useMemo(() => new Set(asks.flatMap(({ unitIds }) => unitIds)), [asks]);
-  const opposites = useOpposites({ send: options.send, onCall: options.onCall, onSessionEnded: options.onSessionEnded, sections, units, set, isReading: work !== undefined || asks.length > 0 });
+  const opposites = useOpposites({ send: options.send, onSessionEnded: options.onSessionEnded, sections, units, set, isReading: work !== undefined || asks.length > 0 });
   const { found } = opposites;
   const reviewWith = useCallback((made: ReviewChoices) => buildReview({ units, set, endorsements, sections, pictures, toPlain: plainText, asking, opposites: found }, made), [units, set, endorsements, sections, pictures, asking, found]);
   const review = useMemo(() => reviewWith(choices), [reviewWith, choices]);
@@ -203,9 +205,13 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
 
   // The call needs the set that has the question, and it waits for the end of a run. A question that does not fit the set gives no call.
   const { added } = suggested;
+  // The asks that went out. With an immediate reply, a call can end before the state has no such ask.
+  const sent = useRef(new WeakSet<Ask>());
   useEffect(() => {
     if (asks.length === 0 || work !== undefined) return;
-    askAgain(asks.flatMap((one) => ("questions" in one ? [one] : added.filter(({ id }) => id === one.suggestionId).map(({ name }) => ({ unitIds: one.unitIds, questions: [name] })))));
+    const open = asks.filter((one) => !sent.current.has(one));
+    for (const one of open) sent.current.add(one);
+    askAgain(open.flatMap((one) => ("questions" in one ? [one] : added.filter(({ id }) => id === one.suggestionId).map(({ name }) => ({ unitIds: one.unitIds, questions: [name] })))));
     setState((old) => ({ ...old, asks: old.asks.filter((one) => !asks.includes(one)) }));
   }, [asks, work, added, askAgain]);
 
@@ -277,5 +283,5 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
     }),
     [act, setDraft],
   );
-  return { ...review, match, opposites, items, drafts: drafts.size, questionDrafts, typedQuestions: [...questionDrafts.values()].filter(hasWords).length, setQuestionDraft, factsFailed, askFactsAgain, noLevel, withWarnings: built, ...actions, addQuestion, askWithBuilt, writeQuestion, decisions, chooseGroup, titles };
+  return { ...review, match, opposites, items, drafts: drafts.size, questionDrafts, typedQuestions: [...questionDrafts.values()].filter(hasWords).length, setQuestionDraft, factsFailed, askFactsAgain, noLevel, withWarnings: built, ...actions, addQuestion, asking, askWithBuilt, writeQuestion, decisions, chooseGroup, titles };
 }

@@ -3,6 +3,7 @@ import { openAct } from "../../../test/act-stream";
 import { actPhaseLine } from "../../domain/act-stream";
 import { PHASE_TEXT } from "../../jobs/usage/model-progress";
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { openPages } from "../../../test/build-pages";
 import { afterEach, expect, it, vi } from "vitest";
 import { buildJobs } from "../../../test/build-hand-over";
 import type { FakeFetch } from "../../../test/fake-fetch";
@@ -83,7 +84,7 @@ it("names the round and the section in the progress text, and stops and goes on"
   let isHeld = true;
   await build((body) => (isHeld ? new Promise<Response>(() => undefined) : good(body)));
   await waitFor(() => expect(status()).toContain(CORRECTION_TEXT.working(1, 1, 2, "1. Kennel")));
-  fireEvent.click(screen.getByRole("button", { name: SPEC_BUILD_TEXT.stop }));
+  fireEvent.click(screen.getByRole("button", { name: SPEC_BUILD_TEXT.stopBuild }));
   expect(status()).toContain(SPEC_BUILD_TEXT.stoppedByPerson);
   isHeld = false;
   fireEvent.click(screen.getByRole("button", { name: SPEC_BUILD_TEXT.goOn }));
@@ -140,7 +141,7 @@ it("names each section that Assist did not check, and says why, also with no cha
     'Assist has no result for "3. Part".',
     CORRECTION_TEXT.noPage(1),
   ]);
-  expect(CORRECTION_TEXT.noPage(35)).toBe('35 sections are on no page. The list is in "Sections on no page".');
+  expect(CORRECTION_TEXT.noPage(35)).toBe('35 sections are on no page. The list is in "What the build did not cover".');
   expect(screen.queryByText(CORRECTION_TEXT.clean)).toBeNull();
   expect(screen.getByText(CORRECTION_TEXT.cleanInPart)).toBeTruthy();
 });
@@ -419,7 +420,10 @@ it("gives the person a question that shows an amount for each item, and does not
 });
 
 const NOTE = "The firm is optional and always shown.";
-const noteOf = (title: string) => within(screen.getByRole("listitem", { name: title }));
+const noteOf = (title: string) => {
+  openPages();
+  return within(screen.getByRole("listitem", { name: title }));
+};
 
 it("says under the note of a section that Assist changed the section after it", async () => {
   FIRST.notBuilt = NOTE as never;

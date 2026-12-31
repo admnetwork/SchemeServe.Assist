@@ -7,7 +7,8 @@ import { expectSteadyMark } from "../../../test/drag";
 import { viewFile } from "../../../test/file-viewer";
 import { READ_TEXT, readEndorsementFile } from "../../domain/build/endorsements/file";
 import { LOAD_TEXT, type LoadTarget } from "../../domain/build/endorsements/load";
-import { ENDORSEMENT_LOAD_TEXT, EndorsementLoad, endorsementLoadEntry, type EndorsementLoadRunView, type EndorsementLoadState } from "./EndorsementLoad";
+import { endorsementLoadEntry, type EndorsementLoadRunView, type EndorsementLoadState } from "../../jobs/build/endorsement-load";
+import { ENDORSEMENT_LOAD_TEXT, EndorsementLoad } from "./EndorsementLoad";
 import { liveNote } from "../parts/ConfirmBox";
 
 // The review of an endorsement load, slice 11 Task 3: the list, the marks, the wording, the edits, and the coverage

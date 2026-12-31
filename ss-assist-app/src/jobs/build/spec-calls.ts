@@ -13,7 +13,7 @@ import { referencesOf } from "../../domain/build/spec-references";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import { parseSuggestReply, type SuggestInput, type SuggestOutcome } from "../../domain/build/spec-suggest";
 import type { QuestionSet } from "../../domain/question-set/types";
-import { failureOf, sendAct, type ActReply } from "../ingest/mapping-run";
+import { failureOf, sendAct, type ActReply } from "../submission/mapping-run";
 
 // The six model calls of a specification build (slice 11 Tasks 22, 33, 34, and 35). One call finds the sections of a text with no
 // heading, and one makes the plan. One builds a section, and one lists the questions in the text of a section. One corrects the faults of

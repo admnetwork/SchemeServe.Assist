@@ -142,7 +142,12 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
   // The texts that the person added a question for, or read again. Their new results stay with the decisions.
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set());
   // The question of the build that the person named for each text.
-  const [named, setNamed] = useState<ReadonlyMap<string, string>>(new Map());
+  const [namedFor, setNamed] = useState<ReadonlyMap<string, string>>(new Map());
+  // Only the texts whose new reading has ended with a result.
+  const named = useMemo(() => {
+    const ended = new Set(units.filter(({ unit, state }) => state === "done" && !review.asking.has(unit.id)).map(({ unit }) => unit.id));
+    return new Map([...namedFor].filter(([unitId]) => ended.has(unitId)));
+  }, [namedFor, units, review.asking]);
   const shown = useMemo(() => groupsOf(filtered(single, filters, kept), now, asked), [single, filters, kept, now, asked]);
 
   const root = useRef<HTMLElement>(null);
@@ -274,11 +279,21 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
     [run, askWithBuilt],
   );
   const askFirst = useCallback(
-    (own: readonly Row[], found: NearQuestion | null, text: string, add: () => void, groupId?: string) =>
-      ask(repeatQuestion(found?.text, text, [...new Set(own.flatMap((row) => [...untestedOf(row).keys()]))]), add, found === null ? undefined : () => readWithBuilt(own, found, groupId)),
+    (own: readonly Row[], found: NearQuestion | null, text: string, add: () => void, groupId?: string, onAnswer?: () => void) =>
+      ask(repeatQuestion(found?.text, text, [...new Set(own.flatMap((row) => [...untestedOf(row).keys()]))]), () => {
+        onAnswer?.();
+        add();
+      }, found === null ? undefined : () => {
+        onAnswer?.();
+        readWithBuilt(own, found, groupId);
+      }),
     [ask, readWithBuilt],
   );
-  const askFor = useCallback<typeof readWith>((own, question, action, groupId) => askFirst(own, nearOf(question.id), question.text, () => readWith(own, question, action, groupId), groupId), [askFirst, nearOf, readWith]);
+  // onAnswer: runs after an answer, and not when the person only closes the box.
+  const askFor = useCallback(
+    (own: readonly Row[], question: SuggestedText, action: () => void, groupId?: string, onAnswer?: () => void) => askFirst(own, nearOf(question.id), question.text, () => readWith(own, question, action, groupId), groupId, onAnswer),
+    [askFirst, nearOf, readWith],
+  );
   const places = useMemo(
     (): QuestionPlace[] => pagesOf(set).flatMap(({ id: page, title, questions }) => [
       { value: `page:${page}`, text: QUESTION_TEXT.page(title || page), page, table: null },
@@ -544,7 +559,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
             notAdded={notAdded}
             canAsk={isReady}
             askFacts={context.askFacts}
-            onAsk={(own, question) => askFor(own, question, () => addQuestion(own.map((row) => row.id), question.id))}
+            onAsk={(own, question, onAnswer) => askFor(own, question, () => addQuestion(own.map((row) => row.id), question.id), undefined, onAnswer)}
           />
           {weaker.count > 0 && <p className="rule-question">{GROUP_TEXT.weaker(weaker.count, weaker.joined)}</p>}
           {placed.length > 0 && shown.length > 0 && <p className="compare__note">{GROUP_TEXT.notInLists}</p>}

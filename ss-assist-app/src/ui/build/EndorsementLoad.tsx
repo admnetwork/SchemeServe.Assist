@@ -1,25 +1,23 @@
 import { createElement, useCallback, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ANY_INSURER, ENDORSEMENT_TYPES, type ReadEndorsementFile } from "../../domain/build/endorsements/file";
-import { reviewLoad, type LoadReview, type LoadRow, type LoadTarget, type RowEdit, type RowMark, type TargetInsurer } from "../../domain/build/endorsements/load";
+import type { LoadReview, LoadRow, LoadTarget, RowEdit, TargetInsurer } from "../../domain/build/endorsements/load";
 import { wordingNodes, type WordingNode } from "../../domain/build/endorsements/wording";
-import type { Coverage } from "../../domain/build/coverage";
 import type { EnvironmentName } from "../../domain/environments";
-import type { Source, StepState } from "../../domain/proposal";
 import { markdownDocument } from "../../domain/office/file-document";
 import { dropFormQuestion, dropQuestion } from "../../jobs/leave";
 import { STEP_STATE_TEXT } from "../../jobs/step-state";
-import { endorsementConfirmOffReason } from "../../jobs/off";
 import { useLeave } from "../../jobs/useLeave";
-import { WRITE_PAUSE_MS } from "../../jobs/write-pause";
 import { liveNote } from "../parts/ConfirmBox";
 import { FILE_VIEWER_TEXT, ViewButton } from "../parts/FileViewer";
 import { LeaveBox } from "../parts/LeaveBox";
 import { PanelHeader } from "../parts/PanelHeader";
 import { useDropZone } from "../parts/useDropZone";
 import { WorkingLine } from "../parts/WorkingLine";
-import { useUnsent, type ReportUnsent } from "../useUnsent";
-import { plural } from "../text";
-import { stepTitle, type EndorsementField, type EndorsementLoadReport, type EndorsementReadBack } from "./endorsement-steps";
+import { useUnsent, type ReportUnsent } from "../../jobs/useUnsent";
+import { runWork, type EndorsementLoadRunState, type EndorsementLoadRunView, type EndorsementLoadState } from "../../jobs/build/endorsement-load";
+import { ENDORSEMENT_LOAD_TEXT } from "../../jobs/build/endorsement-load-words";
+import { stepTitle, type EndorsementField, type EndorsementReadBack } from "../../jobs/build/endorsement-steps";
+import { useEndorsementReview } from "../../jobs/build/useEndorsementReview";
 
 // The endorsement load review, slice 11 Task 3. Spec: docs/specs/doing/slice-11-build-from-specification.md, "Load".
 // The person drops an endorsement file. Each section shows as one row: the identifier and the title side by side, then
@@ -31,78 +29,9 @@ import { stepTitle, type EndorsementField, type EndorsementLoadReport, type Endo
 // The wording never renders as HTML: wording.ts gives a tree of the allowed tags and text only, and the exact HTML that
 // the write saves shows as text.
 
-// The run of the load, Task 4.
-export type EndorsementLoadRunState =
-  | { status: "idle" }
-  | { status: "running"; done?: number; total?: number }
-  | { status: "finished"; state: StepState; message?: string; report: EndorsementLoadReport }
-  | { status: "refused"; reason: string }
-  // An unexpected error during the run. The step may have run, so the load stays locked, as after "finished".
-  | { status: "error"; reason: string };
-
-export type EndorsementLoadRunView = { state: EndorsementLoadRunState; off: boolean; onConfirm: (review: LoadReview) => void };
-
-export type EndorsementLoadState =
-  | { status: "idle" }
-  | { status: "reading"; fileName: string }
-  | { status: "failed"; reason: string }
-  | { status: "ready"; loadId: number; fileName: string; text: string; read: ReadEndorsementFile; target: LoadTarget; sources: Source[] };
-
-export const ENDORSEMENT_LOAD_TEXT = {
-  lead: "Drop an endorsement file. Assist reads the file, the endorsement library, and the insurers of this scheme, then shows each section of the file.",
-  noWrite: "This view writes nothing.",
-  dropTitle: "Drop an endorsement file here",
-  dropSmall: "A Markdown file in the format of Export endorsements. The file stays in this page only.",
-  choose: "Choose a file",
-  reading: (name: string) => `Assist is reading ${name}, the endorsement library, and the insurers of the scheme.`,
-  tooLarge: "The file is larger than 5 MB. Assist did not read it.",
-  fileUnreadable: "Assist could not read the file.",
-  libraryUnreadable: "Assist could not read the endorsement library of the scheme.",
-  libraryIncomplete: "Assist could not read the whole endorsement library of the scheme. SchemeServe gave fewer endorsements than it counted.",
-  insurersUnreadable: "Assist could not read the insurers of the scheme.",
-  insurersIncomplete: "Assist could not read the insurers of the scheme. SchemeServe sent the list in parts that do not agree.",
-  unexpected: "Assist stopped because of an unexpected error. Assist read nothing.",
-  noStorage: "Kept in this page only.",
-  marks: {
-    new: "New",
-    exists: "Exists on the scheme",
-    "left-out": "Left out",
-    duplicate: "Duplicate in the file",
-    "unknown-insurer": "Unknown insurer",
-    unreadable: "Unreadable section",
-    invalid: "Edit not valid",
-  } satisfies Record<RowMark, string>,
-  edited: "Edited",
-  coverage: (coverage: Coverage) =>
-    `${plural(coverage.total, "section", "sections")}: ${coverage.counts.built} to create, ${coverage.counts["not-built"]} not built, ${coverage.counts.failed} failed.`,
-  blocked: (failed: number) => `${plural(failed, "row failed", "rows failed")}. Fix each failed row or leave it out. Until then, the load cannot go on.`,
-  ready: (count: number) => `${plural(count, "endorsement is", "endorsements are")} ready to create.`,
-  nothing: "The file has no endorsement to create.",
-  noInsurer: "Choose an insurer",
-  confirm: (count: number, environment: string) => `Confirm: create ${plural(count, "endorsement", "endorsements")} on ${environment}`,
-  writes: (environment: string) =>
-    `Confirm reads the endorsement library again, then creates each endorsement on ${environment} in this order. Each create waits ${plural(WRITE_PAUSE_MS / 1000, "second", "seconds")} after the one before. A failure stops the load. Assist never sends a create again by itself. Then Assist reads the library back.`,
-  confirmOff: "Confirm is off until no row fails and at least one endorsement is ready to create.",
-  running: (done: number | undefined, total: number | undefined) =>
-    done === undefined || total === undefined ? "Assist is starting the load." : `Assist created ${done} of ${total} endorsements.`,
-  created: (identifier: string, id: number) => `${identifier}: created, id ${id}.`,
-  foundAfter: (identifier: string, id: number) => `${identifier}: found on the scheme after a create with no answer, id ${id}.`,
-  failed: (identifier: string | undefined, reason: string) => (identifier ? `${identifier}: ${reason}` : reason),
-  notSent: "Not sent",
-  again: "To load the rest, load the file again. Each endorsement that this run created then shows as exists.",
-  same: "Same",
-  different: "Different",
-  notFound: (identifier: string, id: number) => `The read-back has no endorsement ${identifier} with id ${id}.`,
-} as const;
+export { ENDORSEMENT_LOAD_TEXT };
 
 const FIELD_LABEL: Record<EndorsementField, string> = { identifier: "Identifier", title: "Title", type: "Type", body: "Wording", insurer: "Insurer" };
-
-// Where "Load endorsements" shows: an open scheme, in a session that can write.
-// While another run is in progress it shows, but it is off.
-export function endorsementLoadEntry({ readOnly, schemeOpen, busy }: { readOnly: boolean; schemeOpen: boolean; busy: boolean }): "hidden" | "off" | "on" {
-  if (readOnly || !schemeOpen) return "hidden";
-  return busy ? "off" : "on";
-}
 
 function renderNodes(nodes: readonly WordingNode[], prefix: string): ReactNode[] {
   return nodes.map((node, index) => {
@@ -146,9 +75,6 @@ function pillClass(row: LoadRow): string {
   if (row.state === "failed") return "mapping-pill mapping-pill--unresolved";
   return "mapping-pill";
 }
-
-// The work of the person that a run of the load holds: the run, or its result.
-export const runWork = ({ status }: EndorsementLoadRunState): "running" | "ended" | undefined => (status === "running" ? "running" : status === "finished" || status === "error" ? "ended" : undefined);
 
 // onTyped is told while an open form of the row has text or a choice that the person did not apply.
 type RowProps = { number: number; row: LoadRow; insurers: readonly TargetInsurer[]; edit: RowEdit; onEdit: (edit: RowEdit) => void; onTyped: (unitId: string, has: boolean) => void; locked?: boolean };
@@ -480,34 +406,8 @@ function LoadProposal({ review, environment, insurers, run, typedOff }: { typedO
 }
 
 function Review({ read, target, environment, run, onUnsent }: { read: ReadEndorsementFile; target: LoadTarget; environment: EnvironmentName; run?: EndorsementLoadRunView; onUnsent?: ReportUnsent }) {
-  // The edits stay in React state only. A new file drops them, because the parent gives each load its own key.
-  const [edits, setEdits] = useState<ReadonlyMap<string, RowEdit>>(new Map());
-  const review = useMemo(() => reviewLoad(read, target, edits), [read, target, edits]);
-  const onEdit = (unitId: string) => (edit: RowEdit) =>
-    setEdits((current) => {
-      const next = new Map(current);
-      if (Object.keys(edit).length === 0) next.delete(unitId);
-      else next.set(unitId, edit);
-      return next;
-    });
+  const { review, editOf, onEdit, onTyped, locked, confirmOff } = useEndorsementReview({ read, target, run, onUnsent });
   const { coverage } = review;
-  // A run fixes the review: the edits no longer change what Confirm sent.
-  const locked = run !== undefined && run.state.status !== "idle" && run.state.status !== "refused";
-  const [typed, setTyped] = useState<ReadonlySet<string>>(new Set());
-  const onTyped = useCallback(
-    (unitId: string, has: boolean) =>
-      setTyped((current) => {
-        if (current.has(unitId) === has) return current;
-        const next = new Set(current);
-        if (has) next.add(unitId);
-        else next.delete(unitId);
-        return next;
-      }),
-    [],
-  );
-  // A row that the person put back has no edit.
-  const changed = new Set([...edits.keys(), ...typed]).size;
-  useUnsent(changed > 0 && !locked, onUnsent, changed);
   return (
     <section className="export-card" aria-label="Endorsements of the file">
       {review.problems.map((problem, index) => (
@@ -525,10 +425,10 @@ function Review({ read, target, environment, run, onUnsent }: { read: ReadEndors
       )}
       <ul className="mapping-list" aria-label="Sections of the file">
         {review.rows.map((row, index) => (
-          <Row key={row.unitId} number={index + 1} row={row} insurers={target.insurers} edit={edits.get(row.unitId) ?? {}} onEdit={onEdit(row.unitId)} onTyped={onTyped} locked={locked} />
+          <Row key={row.unitId} number={index + 1} row={row} insurers={target.insurers} edit={editOf(row.unitId)} onEdit={onEdit(row.unitId)} onTyped={onTyped} locked={locked} />
         ))}
       </ul>
-      {run && <LoadProposal review={review} environment={environment} insurers={target.insurers} run={run} typedOff={endorsementConfirmOffReason({ typed: typed.size > 0 })} />}
+      {run && <LoadProposal review={review} environment={environment} insurers={target.insurers} run={run} typedOff={confirmOff} />}
     </section>
   );
 }

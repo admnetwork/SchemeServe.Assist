@@ -4,9 +4,9 @@ import { specSections, startOnly, type SpecSection } from "../../domain/build/sp
 import type { VisionPage } from "../../domain/ingest/page-vision";
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
 import { characterCount, convertKind, CONVERT_MAX_BYTES, SUBMISSION_MAX_CHARACTERS } from "../../domain/ingest/submission";
-import { convertFile, type ConvertRefusal } from "../ingest/convert-file";
-import { loadPdfJs } from "../ingest/pdf-js";
-import type { PdfJsLib } from "../ingest/pdf-text";
+import { convertFile, type ConvertRefusal } from "../submission/convert-file";
+import { loadPdfJs } from "../submission/pdf-js";
+import type { PdfJsLib } from "../submission/pdf-text";
 import { plural } from "../text";
 
 // The read of a specification in the browser (slice 11 Task 19). The browser turns the file into text, and code splits

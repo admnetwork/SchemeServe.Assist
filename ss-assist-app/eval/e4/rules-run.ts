@@ -1,5 +1,5 @@
 // The rules run of E4 (slice 18 Task 6). It matches the units of the specification with the questions of a finished build, on the real
-// model, and saves each reply. It makes the calls of the product (src/ui/build/match-run.ts). README.md, "The rules", has the steps.
+// model, and saves each reply. It makes the calls of the product (src/jobs/build/match-run.ts). README.md, "The rules", has the steps.
 //
 // The report says what the run gave. It is not a score, because no answer key of the rules is approved (Task 14).
 //
@@ -23,8 +23,8 @@ import { buildReview, type OpenReason } from "../../src/domain/build/rules/revie
 import { NO_CHOICES } from "../../src/domain/build/rules/review-choice";
 import { ruleTexts } from "../../src/domain/build/rules/review-signs";
 import { ruleSummary, wordsText } from "../../src/domain/rules/words";
-import { recordOutcome, runMatch } from "../../src/ui/build/match-run";
-import { rulesCall } from "../../src/ui/build/rule-calls";
+import { recordOutcome, runMatch } from "../../src/jobs/build/match-run";
+import { rulesCall } from "../../src/jobs/build/rule-calls";
 import type { ReasoningEffort } from "../../src/worker/model";
 import { refuseOtherRuns } from "../active-runs";
 import { costsOf, costText, measuredCall, seconds, type CallUsage, type Costs } from "../measures";
