@@ -207,6 +207,15 @@ describe("The covers with no price", () => {
     expect(joined({ read: READ, rules: {} }).reasons).toEqual([TEXT.levelCells(["Kennel buildings: Other", "Number of dogs: 51 to 100 dogs and Over 100 dogs"])]);
   });
 
+  it("says that a price in place of Refer does not stop a rule of the specification", () => {
+    const index = READ.items.find(({ id }) => id === "kennel-buildings")!.cells.findIndex(({ label }) => label === "Other");
+    const edits = changeResult(READ, RESCUE(), "kennel-buildings", index, { state: "built", value: "2.00" });
+    const { reasons, notes } = joined({ read: READ, edits });
+    expect(reasons).toEqual([]);
+    expect(notes).toContain(TEXT.pricedCells(["Kennel buildings: Other"]));
+    expect(joined({ read: READ, edits, rules: { levels: [7], accepted: [ACCEPTED[1]!] } }).notes).not.toContain(TEXT.pricedCells(["Kennel buildings: Other"]));
+  });
+
   it.each([
     ["Refer, No change, No change", ["refer", "not-built", "not-built"]],
     ["No change three times", ["not-built", "not-built", "not-built"]],

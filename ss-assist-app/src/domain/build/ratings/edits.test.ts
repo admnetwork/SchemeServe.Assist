@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { itemOf, specItems, specSet } from "../../../../test/rating-items";
 import { checkItems } from "./check-items";
 import { agree, applyEdits, bandFromText, changeBand, changeCovers, changeResult, keepEdit, leaveOut, placeOf, resultFromText, stateOf, undoEdit, undoPart, type RatingEdit } from "./edits";
+import { editPlaceText } from "./edit-words";
 import type { RatingSpec } from "./items";
 
 // The changes of a person to the rating items (slice 12 Part B Task 20).
@@ -143,8 +144,8 @@ describe("The text of a cell", () => {
     ["-5", "loading", { state: "built", value: "10", alsoRefers: true }, { state: "built", value: "5", discount: true, alsoRefers: true }],
     ["+5", "loading", discount, { state: "built", value: "5" }],
     ["refer", "per-1000", rate, { state: "refer" }],
-    // The rule of the specification still refers the case.
-    ["2", "per-1000", { state: "refer" }, { state: "built", value: "2", alsoRefers: true }],
+    // A typed price means that the cell does not refer.
+    ["2", "per-1000", { state: "refer" }, { state: "built", value: "2" }],
     ["2", "per-1000", { state: "decision", reason: "No rate." }, { state: "built", value: "2" }],
   ] as const)("%s as %s", (text, basis, now, to) => {
     expect(resultFromText(text, basis, now)).toEqual({ ok: true, to });
@@ -195,6 +196,48 @@ describe("A change after a new read of its row", () => {
     Object.assign(cellOf(next, "buildings-rate", "House"), { value: "0.95" });
     expect(applyEdits(next, toHouse("0.95")).places).toEqual([]);
   });
+});
+
+describe("A change after a new read that gives the row other answers", () => {
+  const swapped = () => {
+    const next = specItems();
+    const [house, flat] = itemOf(next, "buildings-rate").cells;
+    [house!.when, flat!.when] = [flat!.when, house!.when];
+    return next;
+  };
+
+  it("asks, also when the value of the row is the same, and holds the new answers after Keep", () => {
+    const [house] = itemOf(swapped(), "buildings-rate").cells;
+    const [place] = applyEdits(swapped(), toHouse("0.95")).places;
+    expect(place).toMatchObject({ state: "spec-changed", now: { value: "0.85" }, whenNow: house!.when });
+    const kept = keepEdit(swapped(), toHouse("0.95"), place!.key);
+    expect(kept).toMatchObject([{ cell: { label: "House", when: house!.when }, to: { value: "0.95" } }]);
+    expect(applyEdits(swapped(), kept).places).toMatchObject([{ state: "applied" }]);
+  });
+
+  it("asks when the row gets one more answer", () => {
+    const next = specItems();
+    itemOf(next, "buildings-rate").cells[0]!.when[0] = { kind: "answers", answers: ["House", "Shop with flat"] };
+    expect(applyEdits(next, toHouse("0.95")).places).toMatchObject([{ state: "spec-changed" }]);
+  });
+
+  it("does not name the answers when only the end that the person changed is different", () => {
+    const next = specItems();
+    const at = cellAt(next, "unoccupied", "Unoccupied 91 to 180 days");
+    const edits = changeBand(specItems(), [], "unoccupied", at, 1, "to", "200");
+    itemOf(next, "unoccupied").cells[at]!.when[1] = { kind: "range", from: "91", to: "185" };
+    const [place] = applyEdits(next, edits).places;
+    expect(place).toMatchObject({ state: "spec-changed", now: "185" });
+    expect(place).not.toHaveProperty("whenNow");
+    expect(applyEdits(next, keepEdit(next, edits, place!.key)).places).toMatchObject([{ state: "applied" }]);
+  });
+});
+
+it("holds the name of the item, for a change with no place", () => {
+  const read = specItems();
+  const edits = [...toHouse("0.95"), ...changeBand(read, [], "unoccupied", 1, 1, "to", "80"), ...changeCovers(read, [], "claims", ["Contents"]), ...leaveOut(read, [], "alarm")];
+  expect(edits.map(({ itemLabel }) => itemLabel)).toEqual(["Buildings base rate", "Unoccupied property", "Claims history", itemOf(read, "alarm").label]);
+  expect(editPlaceText(edits[0]!, undefined)).toBe("Buildings base rate, House");
 });
 
 describe("Going back", () => {
