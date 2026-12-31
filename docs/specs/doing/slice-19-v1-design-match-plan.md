@@ -418,7 +418,7 @@ Move `useRules` and `useRuleTest` to `src/jobs/rules/`. Then match the views to 
 
 Move the case search, the open case, and the status change to `src/jobs/case/`. Then match the views to `C01` to `C11b`.
 
-- [ ] The split and the match are separate commits.
+- [x] The split and the match are separate commits.
 - [ ] The pictures agree with the marked list.
 - [x] The reasons that block a status change are in `src/jobs/off.ts`, with a test for each one.
 
@@ -428,7 +428,7 @@ Move the case search, the open case, and the status change to `src/jobs/case/`. 
 
 Move `useSchemeEdit`, `useOpenScheme`, and `useConfirm` to `src/jobs/scheme/`. Then match the views to `A02`, `A09` to `A12a`, and `A13a`.
 
-- [ ] The split and the match are separate commits.
+- [x] The split and the match are separate commits.
 - [ ] The pictures agree with the marked list.
 - [ ] Nic saves one change on dev.
 - [x] The reasons that block the `Confirm` button are in `src/jobs/off.ts`, with a test for each one. Today they are `waitReason` in `LoopWorkspace.tsx`.
