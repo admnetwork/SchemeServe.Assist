@@ -1,3 +1,4 @@
+import { leftOutNote, minimumNote } from "./example-notes";
 import type { QuestionSet } from "../../question-set/types";
 import { chargesWithNoPrice, noBasePrice, openCharges } from "./no-base-price";
 import { sumsToAsk } from "./slice-sums";
@@ -122,7 +123,8 @@ function pricesOf(all: RatingSpec, set: QuestionSet, settings: RatingSettings, c
   const iptRate = iptRateOf(spec) ?? EXAMPLE_IPT_RATE;
   const { rating, prepared } = ratingOf(spec, set, settings, iptRate, type);
   const none = (...reasons: string[]): PriceView => ({ kind: "unknown", text: NO_PRICE_TEXT, reasons });
-  return cases.map(({ priced }): PriceView => {
+  return cases.map((example): PriceView => {
+    const { priced } = example;
     if (!rating.ok || prepared === undefined) return none(...(rating.ok ? [] : rating.reasons));
     const expected = expectedPrice(spec, priced, { iptRate, settings, type });
     if (!expected.ok) return none(expected.reason);
@@ -132,7 +134,7 @@ function pricesOf(all: RatingSpec, set: QuestionSet, settings: RatingSettings, c
     if (kind === "none") return { kind, text: text ?? "", reasons };
     if (priceDifferences(calculated.price, expected.price).length > 0) return none(NOT_EQUAL);
     const { net, ipt, fee, total, insurerCommission } = calculated.price;
-    return { kind, text, reasons, notes, amounts: { net, ipt, fee, total, insurerCommission } };
+    return { kind, text, reasons, notes: [...notes, ...minimumNote(expected.price), ...leftOutNote(example, refersFor, hasCover)], amounts: { net, ipt, fee, total, insurerCommission } };
   });
 }
 
