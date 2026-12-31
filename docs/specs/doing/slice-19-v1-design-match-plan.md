@@ -453,8 +453,8 @@ Nic records parts 3, 5 to 10, 12, and 15. Use the shared parts in the chat, note
 
 Move the remaining connections of the jobs out of `LoopWorkspace.tsx`.
 
-- [ ] The file has no API call, no model call, and no rule for "off".
-- [ ] The list of panels that are not split has only panels that Nic chose to leave.
+- [x] The file has no API call, no model call, and no rule for "off". The hooks are in `src/jobs/workspace/`. The spec lists them, and lists what stays in `src/ui/`.
+- [ ] The list of panels that are not split has only panels that Nic chose to leave. Today it has the chat, notes, product specification, tables, made-up submissions, personal data, and usage.
 
 **Dependencies:** Task 9, Task 13, Task 16, Task 18, Task 19, Task 20. **Size:** M.
 

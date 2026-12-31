@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import loopText from "../useLoop.ts?raw";
+import loopText from "../../jobs/useLoop.ts?raw";
 import { HELP, HELP_TOPICS } from "../../domain/chat/help";
 import { callFor, portsWith } from "../../../test/chat-reads";
 import { runCall } from "../../domain/chat/registry";
