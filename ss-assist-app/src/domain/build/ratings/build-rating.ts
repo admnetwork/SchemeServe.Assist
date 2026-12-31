@@ -135,12 +135,12 @@ function tablesOf(spec: RatingSpec, prepared: PreparedSet, iptRate: string | und
     // The rating tests the choice of the client here, because a fixed premium has no sum insured that can be 0.
     if (group.isFixed) return spec.items.filter(({ basis, target }) => basis === "fixed" && target.kind === "cover" && target.cover === cover.name).map((item) => cellTable(item, ({ value }) => (item.each === undefined ? [set("SetFee", group.charge, value)] : [set("SetCover", group.charge, `[${item.each}_Cover]`), set("SetRate", group.charge, asRate(value))]), chosen(cover)));
     const rates = spec.items.filter(({ basis, target }) => (basis === "per-1000" || basis === "percent") && target.kind === "cover" && target.cover === cover.name);
-    return [sumTable(cover, group), ...rates.map((item) => cellTable(item.slices ? forChosen(item, cover) : item, ({ value }, index) => {
+    return [sumTable(cover, group), ...rates.map((item) => cellTable(item.bands?.used === "slices" ? forChosen(item, cover) : item, ({ value }, index) => {
       // checkItems refuses slices with no formula.
-      const formula = item.slices && cover.sumInsured !== undefined ? sliceFormula(item, index, cover.sumInsured) : undefined;
+      const formula = item.bands?.used === "slices" && cover.sumInsured !== undefined ? sliceFormula(item, index, cover.sumInsured) : undefined;
       return [formula !== undefined ? set("SetFee", group.charge, formula) : set("SetRate", group.charge, item.basis === "per-1000" ? per1000ToPercent(value) : value)];
       // A formula reads the sum of the client also when the client does not take the cover. A rate does not, because its value is then 0.
-    }, item.slices && !testsChoice(item, cover) ? chosen(cover) : []))];
+    }, item.bands?.used === "slices" && !testsChoice(item, cover) ? chosen(cover) : []))];
   });
   // A percentage of the premium of other covers can use the amounts of the other loadings, so its table comes after them.
   const ordered = [...of("loading").filter(({ share }) => share === undefined), ...of("loading").filter(({ share }) => share !== undefined)];

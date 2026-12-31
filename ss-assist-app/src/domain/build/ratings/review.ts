@@ -3,6 +3,7 @@ import { inEachCase, ratesToCome } from "./to-come";
 import type { NoPriceView, SpecReferrals } from "../rules/no-price-rules";
 import { amountOf, eachCaseRefers, unpricedViews, type UnpricedCover } from "./unpriced";
 import { referCells, type ReferCellView } from "../rules/refer-cells";
+import { emptyNumbers } from "./empty-number";
 import { buildRating, type BuildRatingResult } from "./build-rating";
 import { inUse } from "./choice";
 import { checkItems, type ItemFault, type OpenDecision } from "./check-items";
@@ -164,10 +165,12 @@ const strangeValues = ({ items }: RatingSpec): OpenDecision[] =>
 export function coversWithNoPrice({ covers, items, noPrice = [] }: RatingSpec, set: QuestionSet): UnpricedCover[] {
   if (items.length === 0) return [];
   const own = covers.flatMap(({ name, selectedBy }): UnpricedCover[] => {
-    const cells = items.filter(({ target, appliesTo }) => appliesTo === undefined && target.kind === "cover" && target.cover === name).flatMap((item) => item.cells);
+    const own = items.filter(({ target, appliesTo }) => appliesTo === undefined && target.kind === "cover" && target.cover === name);
+    const cells = own.flatMap((item) => item.cells);
     if (cells.length === 0 || cells.some(({ state }) => state === "built" || state === "decision")) return [];
     if (selectedBy !== undefined) return [{ name, chosenBy: [selectedBy] }];
-    return cells.every(({ state }) => state === "refer") ? [] : [{ name, chosenBy: [], ...amountOf(name, covers, set) }];
+    // A referral with no condition is for each case, so no rule of a cell can say it. inEachCase has the rates that are still to come.
+    return cells.every(({ state }) => state === "refer") && (own.every(({ factors }) => factors.length > 0) || cells.some((cell) => cell.toCome)) ? [] : [{ name, chosenBy: [], ...amountOf(name, covers, set) }];
   });
   return [...noPrice, ...own];
 }
@@ -291,7 +294,8 @@ export function reviewRating({ read: source, set, edits, settings, cases, rules 
   const { rating, prepared } = ratingOf(spec, set, settings, iptRate);
   const now = pricesOf(spec, set, settings, cases);
   const noPrice = unpricedViews([...coversWithNoPrice(spec, set), ...inEachCase(spec)], { set, rules, pricedWithout: settings.pricedWithout, level: settings.noPriceLevel });
-  const cells = referCells({ read, spec, set, rules, noPrice, without: settings.cellsWithoutRule, level: settings.noPriceLevel });
+  const switches = { rules, noPrice, without: settings.cellsWithoutRule, level: settings.noPriceLevel };
+  const cells = [...referCells({ read, spec, set, ...switches }), ...emptyNumbers({ spec, set, ...switches })];
   return {
     read,
     spec,

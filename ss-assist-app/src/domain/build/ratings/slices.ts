@@ -1,20 +1,102 @@
-import type { RatingItem } from "./items";
+import type { BandRates, RatingItem } from "./items";
+import type { GivenCell, GivenItem } from "./reply";
 
 // A rate for each slice of a sum: "£3.00 for each £1,000 of the first £20,000, and £1.00 above that" (slice 12 Part B Task 24).
 //
 // The row of each band sets the premium with one formula: the sum x its rate, plus the part that the lower slices give more. So a sum S in
-// the second slice of the example gives (S x 1 + 40,000) / 1,000. The result is exact, because the formula has whole numbers only (F35).
+// the second slice of the example gives (S x 1 + 40,000) / 1,000. The formula has whole numbers only (F35).
+//
+// A rate with bands on its own sum can also be one rate on the full sum. Most texts do not say which one. So code decides only for the clear
+// form below, and the person answers for each other text.
 
-const REST = String.raw`\b(?:remainder|balance|thereafter)\b|\babove that\b`;
-const SLICE = new RegExp(String.raw`\b(?:first|next)\s+(?:£|GBP\b|\d|(?:[a-z]+\s+)?(?:thousand|million)\b)|${REST}`, "i");
-const MAYBE = new RegExp(String.raw`\b(?:first|next)\b|${REST}`, "i");
-// "maybe": the text has such a word with no amount, such as "in the first year".
-export function saysSlices(texts: readonly string[]): "yes" | "maybe" | "no" {
-  const text = texts.join("\n");
-  return SLICE.test(text) ? "yes" : MAYBE.test(text) ? "maybe" : "no";
-}
 // The words of a slice, for the check of the words that the rating does not use.
 export const SLICE_WORDS = "first next remainder remaining balance thereafter above over part slice then rest up";
+// The clear form: "the first £20,000", then "the next £30,000" for each slice in the middle, and a last slice with no end.
+const SIZE = /\b(first|next)\s+(?:£|GBP\s?)?([0-9][0-9,]*(?:\.[0-9]+)?)(?![0-9]|\s*(?:%|k\b|m\b|thousand|million))/gi;
+const ON_FULL = /\b(?:full|whole|entire)\b/i;
+const NO_CHARGE = /(?:£|\bGBP\s?)0(?:\.0+)?(?![0-9.])|\bno (?:further |extra |additional |more )?(?:charge|premium|cost)\b/i;
+export const saysNoCharge = (text: string): boolean => NO_CHARGE.test(text);
+
+const pounds = (value: number, decimals = 0) => `£${value.toLocaleString("en-GB", { minimumFractionDigits: decimals, maximumFractionDigits: decimals })}`;
+const step = (value: number) => Math.round(value * 100) / 100;
+type Line = { cells: number[]; ends: number[]; sizes: number[] };
+
+// The slices of the cells with the same other answers, when their texts have the clear form. textOf: the row or the sentence of a cell, and
+// its header.
+function clearLine(given: GivenItem, place: number, cells: number[], textOf: (cell: GivenCell) => readonly string[]): Line | undefined {
+  const text = [...new Set(cells.flatMap((index) => textOf(given.cells[index]!)))].join("\n");
+  const sizes = [...text.matchAll(SIZE)].map(([, word, size]) => ({ isFirst: word!.toLowerCase() === "first", size: Number(size!.replaceAll(",", "")) }));
+  const bands = cells.map((index) => given.cells[index]!.when[place]!);
+  const last = bands.at(-1)!;
+  if (ON_FULL.test(text) || sizes.length === 0 || sizes.some(({ isFirst }, index) => isFirst !== (index === 0))) return undefined;
+  if (sizes.length !== bands.length && !(sizes.length === bands.length - 1 && last.to === null)) return undefined;
+  let below = 0;
+  const ends = sizes.map(({ size }) => (below = step(below + size)));
+  // The model can give the size of a slice in place of its end.
+  const isEnd = sizes.every(({ size }, index) => [ends[index], size].includes(Number(bands[index]!.to ?? NaN)));
+  const isStart = bands.every(({ from }, index) => (index === 0 ? Number(from ?? 0) === 0 : [ends[index - 1]!, Number(bands[index - 1]!.to)].some((end) => [0, 0.01, 1].some((more) => step(Number(from ?? NaN) - end) === more))));
+  return isEnd && isStart ? { cells, ends, sizes: sizes.map(({ size }) => size) } : undefined;
+}
+
+// The bands of a rate on its own sum, and the item with the ends of the slices. Undefined: the item has one rate for each case, or only the
+// first band has a rate, and the two answers then give one price.
+export function readBands(given: GivenItem, sum: string, textOf: (cell: GivenCell) => readonly string[]): { given: GivenItem; bands: BandRates } | undefined {
+  const place = given.factors.findIndex(({ question }) => question === sum);
+  if (place === -1 || given.cells.some(({ when }) => when.length !== given.factors.length)) return undefined;
+  const lines = new Map<string, number[]>();
+  given.cells.forEach(({ when }, index) => {
+    if (when[place]!.from === null && when[place]!.to === null) return;
+    const key = JSON.stringify(when.filter((_, one) => one !== place));
+    lines.set(key, [...(lines.get(key) ?? []), index]);
+  });
+  const start = (index: number) => Number(given.cells[index]!.when[place]!.from ?? 0);
+  const all = [...lines.values()].map((cells) => [...cells].sort((a, b) => start(a) - start(b)));
+  if (all.length === 0) return undefined;
+  const clear = all.flatMap((cells) => clearLine(given, place, cells, textOf) ?? []);
+  if (clear.length < all.length) {
+    // A band with no price above the first one gives no other answer.
+    const isPriced = ({ result, value }: GivenCell) => result === "number" && Number(value) !== 0;
+    return all.some((cells) => cells.slice(1).some((index) => given.cells[index]!.result !== "refer") && cells.some((index) => isPriced(given.cells[index]!))) ? { given, bands: { used: null } } : undefined;
+  }
+  const cells = given.cells.map((cell) => ({ ...cell, when: [...cell.when] }));
+  const added: GivenCell[] = [];
+  for (const { cells: own, ends } of clear) {
+    own.forEach((index, at) => {
+      const cell = cells[index]!;
+      cell.when[place] = { answers: null, from: at === 0 ? null : String(step(ends[at - 1]! + 0.01)), to: ends[at] === undefined ? null : String(ends[at]) };
+      if (cell.result === "no-change" && textOf(cell).some(saysNoCharge)) Object.assign(cell, { result: "number", value: "0" });
+    });
+    const top = cells[own.at(-1)!]!;
+    const end = ends[own.length - 1];
+    // The text gives no slice above the last end, or the model left it out.
+    if (end !== undefined) {
+      const quote = (textOf(top)[0] ?? "").replace(/^\s*[-*•]\s+/, "").replace(/\.$/, "");
+      const when = top.when.map((match, at) => (at === place ? { answers: null, from: String(step(end + 0.01)), to: null } : match));
+      const reason = `The rates are for slices of the sum, and no slice starts above ${pounds(end)}. The specification says: "${quote}". Type the rate above it, or Refer.`;
+      added.push({ ...top, label: `Above ${pounds(end)}`, when, result: "not-decided", value: null, isDiscount: false, alsoRefers: false, reason });
+    }
+  }
+  return { given: { ...given, cells: [...cells, ...added] }, bands: { used: "slices", ends: [...new Set(clear.flatMap(({ ends }) => ends))], sizes: [...new Set(clear.flatMap(({ sizes }) => sizes))] } };
+}
+
+// The price of one sum with each answer, for the first cells that show a difference.
+function exampleOf({ basis, cells, factors }: RatingItem, sum: string): string {
+  const place = factors.findIndex(({ question }) => question === sum);
+  const first = cells.find((cell) => cell.state === "built" && cell.when[place]?.kind === "range" && Number((cell.when[place] as { from?: string }).from ?? 0) === 0);
+  const match = first?.when[place];
+  if (first?.state !== "built" || match?.kind !== "range" || match.to === undefined) return "";
+  const end = Number(match.to);
+  const other = (cell: RatingItem["cells"][number]) => JSON.stringify(cell.when.filter((_, index) => index !== place));
+  const next = cells.find((cell) => cell.state === "built" && other(cell) === other(first) && cell.when[place]?.kind === "range" && [0, 0.01, 1].includes(step(Number((cell.when[place] as { from?: string }).from ?? NaN) - end)));
+  const band = next?.when[place];
+  if (next?.state !== "built" || band?.kind !== "range") return "";
+  const value = Math.min(end * 1.5, Number(band.to ?? Infinity));
+  const unit = basis === "per-1000" ? 1000 : 100;
+  return ` For a sum of ${pounds(value)}, the full sum gives ${pounds((value * Number(next.value)) / unit, 2)}, and the parts give ${pounds((end * Number(first.value) + (value - end) * Number(next.value)) / unit, 2)}.`;
+}
+
+export const bandsAsk = (item: RatingItem, sum: string | undefined, quote: string): { reason: string; does: string; blocks: true; bands: true } | undefined =>
+  item.bands === undefined || item.bands.used !== null || sum === undefined ? undefined : { reason: `The specification says: "${quote}". Is the rate of a band for the full sum, or only for the part in the band?${exampleOf(item, sum)}`, does: "Use the full sum", blocks: true, bands: true };
 
 // A whole number with a number of decimals: 1.80 is 180 with 2.
 type Scaled = { units: bigint; places: number };
@@ -48,20 +130,6 @@ function slicesTo({ factors, cells }: Pick<RatingItem, "factors" | "cells">, ind
 }
 
 export const areSlices = (item: Pick<RatingItem, "factors" | "cells">, sum: string): boolean => item.cells.every((cell, index) => cell.state !== "built" || slicesTo(item, index, sum) !== undefined);
-
-// The numbers that the bands of the slices can have: the ones of the text, the start of a slice after the end of the one below, and the end
-// that "the next £30,000" gives.
-export function sliceNumbers({ factors, cells }: Pick<RatingItem, "factors" | "cells">, sum: string, known: ReadonlySet<number>): Set<number> {
-  const found = new Set(known);
-  cells.forEach((_, index) => {
-    const slices = slicesTo({ factors, cells }, index, sum) ?? [];
-    const end = Number(slices.at(-1)?.to ?? NaN);
-    const below = Number(slices.at(-2)?.to ?? NaN);
-    for (const step of [0, 0.01, 1]) found.add(Math.round((below + step) * 100) / 100);
-    if (known.has(Math.round((end - below) * 100) / 100)) found.add(end);
-  });
-  return found;
-}
 
 // The premium of a sum in the slice of the cell. Undefined: a lower slice has no rate.
 export function sliceFormula(item: RatingItem, index: number, sum: string): string | undefined {

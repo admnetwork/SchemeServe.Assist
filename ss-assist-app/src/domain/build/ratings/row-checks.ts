@@ -4,6 +4,7 @@ import type { Cell, Cover, RatingItem } from "./items";
 import type { RatedQuestion } from "./questions";
 import { isFree } from "./price-words";
 import { numbersIn } from "./source-numbers";
+import { saysNoCharge } from "./slices";
 import { canRefer, directionOf, hasAmountThatRefers, hasWords, isCommission, refersBeside, rowCells, wordsOf } from "./source-words";
 
 // The cells of a rating item against the row or the sentence that gives them (slice 12 Task 19). A model can give a right number for the
@@ -39,13 +40,13 @@ function numberWords(item: RatingItem, cell: Extract<Cell, { state: "built" }>):
   const text = textOf(cell, item);
   const found: Found = { faults: [], asked: [] };
   const ask = (reason: string) => void found.asked.push({ label: cell.label, reason });
-  if (value === 0 && !(item.basis === "fixed" && isFree(text, coverName(item)))) found.asked.push({ label: cell.label, reason: zeroText(cell), blocks: true });
+  if (value === 0 && !(item.bands?.used === "slices" && saysNoCharge(text)) && !(item.basis === "fixed" && isFree(text, coverName(item)))) found.asked.push({ label: cell.label, reason: zeroText(cell), blocks: true });
   if (!numbersIn(text).has(value)) return found;
   if (item.basis === "loading") {
     if (isCommission(text)) return { faults: [`The text gives ${cell.value} as a commission, and the basis of the item is loading.`], asked: [] };
     const direction = directionOf(value, text, [...(item.source.header ?? []), item.source.section]);
     if (item.share !== undefined) return found;
-    if (direction === undefined) ask(`The text does not say if ${cell.value} for ${cell.label} makes the premium higher or lower.`);
+    if (direction === undefined || direction === "unclear") found.asked.push({ label: cell.label, reason: `The text does not say if ${cell.value} for ${cell.label} makes the premium higher or lower.`, ...(direction === "unclear" ? { blocks: true as const } : {}) });
     else if ((direction === "discount") !== (cell.discount === true)) found.faults.push(`The text gives ${cell.value} as a ${direction}, and the cell ${cell.label} ${cell.discount === true ? "is a discount" : "does not"}.`);
   }
   // The text of a whole item cannot say which of its numbers refers.

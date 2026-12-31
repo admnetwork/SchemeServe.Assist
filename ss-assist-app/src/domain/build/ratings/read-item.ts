@@ -7,7 +7,7 @@ import type { Basis, Cell, Cover, Match, RatingItem, ShareOn } from "./items";
 import { questionWords, ratedQuestions, stepOf, type RatedQuestion } from "./questions";
 import type { GivenCell, GivenCover, GivenItem, GivenMatch } from "./reply";
 import { defaultOf, factOf } from "./choice";
-import { countedOf } from "./each-thing";
+import { countedOf, type PriceText } from "./each-thing";
 import { eachThing } from "./left-over";
 import { isFree } from "./price-words";
 import { givenRates, hasOneNumber, normalRate } from "./normal-rate";
@@ -17,8 +17,8 @@ import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
 import { toCome } from "./to-come";
 import { withRowCount } from "./row-count";
 import { isProse, sentencesFor } from "./sentences";
-import { areSlices, saysSlices } from "./slices";
-import { coverPhrase, hasWords, wordsOf } from "./source-words";
+import { readBands } from "./slices";
+import { coverPhrase, hasWords, rowCells, wordsOf } from "./source-words";
 
 // One item of a reply as a rating item, with its checks (slice 12 Part B Task 19).
 //
@@ -109,6 +109,15 @@ function thingsOf(given: GivenItem, { units }: ItemContext): string[] {
   return texts.flatMap((text) => eachThing(text) ?? []);
 }
 
+// The text of each price of the item. A price of 0 is 0 for each thing too.
+const pricesOf = (given: GivenItem, { units }: ItemContext): PriceText[] =>
+  given.cells.flatMap(({ unitId, value }) => {
+    const unit = value === null || Number(value) === 0 ? undefined : units.get(unitId);
+    if (value === null || unit === undefined) return [];
+    const lines = (unit.before ?? "").split("\n").filter((line) => PRICE_LINE.test(line) && !line.includes("|") && !isProse(line));
+    return [{ value, row: unit.text, around: [...unit.header.flatMap(rowCells).filter((cell) => PRICE_LINE.test(cell)), ...lines] }];
+  });
+
 function fixedReasons(given: GivenItem, isCounted: boolean, cover: GivenCover | undefined, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>): string[] {
   if (given.basis !== "flat-premium" || cover === undefined) return [];
   const own = pricedCover(cover, context);
@@ -142,27 +151,14 @@ const AGE = /\b(?:ages?|aged|date of birth|birthday|years? old)\b/i;
 const hasDate = ({ questionPages }: QuestionSet) => questionPages.flatMap(({ questions }) => questions).flatMap((question) => [question, ...question.columns]).some(({ controlType }) => DATE_QUESTION_TYPES.some((type) => type !== "InceptionDate" && type === parseControlType(controlType ?? "")));
 const unaskedText = (fact: string, set: QuestionSet) => (AGE.test(fact) && hasDate(set) ? "It depends on an age. Assist cannot use an age from a date in a rating yet." : `No question asks this: ${fact}`);
 
-const saidSlices = (given: GivenItem, units: ItemContext["units"]) => saysSlices(unitsOf(given).flatMap((id) => { const unit = units.get(id); return unit === undefined ? [] : [unit.text, ...unit.header]; }));
-const bandsOf = (given: GivenItem) => ({
-  factors: given.factors.map(({ question }) => ({ question: question ?? "", kind: "range" as const })),
-  cells: given.cells.map((cell): Cell => ({ label: cell.label, when: cell.when.map(matchOf), ...(cell.result === "number" ? { state: "built", value: cell.value ?? "" } : { state: "refer" }) })),
-});
+const textsOf = (units: ItemContext["units"]) => ({ unitId }: GivenCell): string[] => { const unit = units.get(unitId); return unit === undefined ? [] : [unit.text, ...unit.header]; };
 
-// A rate that has the sum of its own cover as a question. Two bands with one rate on the full sum would give another price than two slices,
-// and both calculations would agree on it.
-const isOnSum = (given: GivenItem, cover: GivenCover | undefined) => NEEDS_SUM.includes(given.basis) && cover != null && cover.sumInsured !== null && given.factors.some(({ question }) => question === cover.sumInsured);
-function sliceReasons(given: GivenItem, cover: GivenCover | undefined, { units }: ItemContext): string[] {
-  const said = saidSlices(given, units);
-  if (!isOnSum(given, cover) || said === "no") return [];
-  if (said === "maybe") return ["The text can mean a rate for each slice of the sum insured, and it gives no amount for a slice."];
-  return areSlices(bandsOf(given), cover?.sumInsured ?? "") ? [] : ["The rates are for slices of the sum insured, and the slices do not follow each other from 0."];
-}
-
-// The money question of the slices of a rate. The rate is on that amount, also when the model names no sum insured for the cover.
+// The money question of the slices of a rate, when their text has the clear form. The rate is on that amount, also when the model names no
+// sum insured for the cover.
 export function slicedSum(given: GivenItem, units: ItemContext["units"], questions: ReadonlyMap<string, RatedQuestion>): string | undefined {
-  if (!NEEDS_SUM.includes(given.basis) || saidSlices(given, units) !== "yes" || given.cells.some(({ when }) => when.length !== given.factors.length)) return undefined;
-  const [sum, ...others] = given.factors.flatMap(({ question }, index) => (question !== null && questions.get(question)?.controlType === "Money" && given.cells.some(({ when }) => when[index]!.from !== null || when[index]!.to !== null) ? [question] : []));
-  return sum !== undefined && others.length === 0 && areSlices(bandsOf(given), sum) ? sum : undefined;
+  if (!NEEDS_SUM.includes(given.basis)) return undefined;
+  const [sum, ...others] = given.factors.flatMap(({ question }) => (question !== null && questions.get(question)?.controlType === "Money" && readBands(given, question, textsOf(units))?.bands.used === "slices" ? [question] : []));
+  return others.length === 0 ? sum : undefined;
 }
 
 function asideReasons(given: GivenItem, isCounted: boolean, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>): string[] {
@@ -176,7 +172,6 @@ function asideReasons(given: GivenItem, isCounted: boolean, context: ItemContext
     ...(hasOneNumber(given) && given.basis !== "minimum" && given.target !== "policy" ? [`Assist cannot build a ${given.basis} for each ${given.target} yet.`] : []),
     ...(NEEDS_SUM.includes(given.basis) && cover?.sumInsured === null ? [`No question gives the sum insured of ${cover.name}.`] : []),
     ...(given.basis === "loading" && changes !== undefined && changes.length > 0 && changes.every((one) => pricedCover(one, context) === undefined) ? ["It changes only covers that Assist cannot price yet."] : []),
-    ...sliceReasons(given, cover, context),
     ...fixedReasons(given, isCounted, cover, context, questions),
     ...given.factors.flatMap(({ question, fact }) => (question === null ? [unaskedText(fact, context.set)] : [])),
   ];
@@ -285,23 +280,25 @@ export function readItem(source: GivenItem, all: ItemContext, id: string): ReadI
   const wrong = formFaults(source, context, questions);
   if (wrong.length > 0) return { state: "wrong", given: source, faults: wrong };
   const rows = withRowCount(source, context.set);
-  const counted = countedOf(source, thingsOf(source, context), context.set, questions);
+  const counted = countedOf(source, pricesOf(source, context), context.set, questions);
   const each = counted?.each;
-  const own = readGiven(counted?.given ?? rows.given, { each, counted: rows.counted }, context, questions, id);
+  const own = readGiven(counted?.given ?? rows.given, { each, eachAsk: counted?.asks, counted: rows.counted }, context, questions, id);
   // The state keeps what the model gave.
   return { ...own, given: source };
 }
 
-function readGiven(given: GivenItem, { each, counted }: { each: string | undefined; counted: string | undefined }, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>, id: string): ReadItem {
+function readGiven(given: GivenItem, { each, eachAsk, counted }: { each: string | undefined; eachAsk: string | undefined; counted: string | undefined }, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>, id: string): ReadItem {
   const normal = normalRate(given, unitsOf(given).map((unitId) => context.units.get(unitId)?.text ?? ""));
   const plain = normal !== undefined ? { given: normal.given, isUnasked: false } : given.basis === "flat-premium" ? plainFixed(given, coverOf(context, given.cover ?? "")) : { given, isUnasked: false };
   if (plain === undefined) return { state: "aside", given, reasons: ["It gives a price for an answer that does not choose the cover."] };
+  const sum = coverOf(context, given.cover ?? "")?.sumInsured;
+  const banded = NEEDS_SUM.includes(given.basis) && sum != null ? readBands(plain.given, sum, textsOf(context.units)) : undefined;
   const reasons = asideReasons(plain.given, each !== undefined, context, questions);
   const share = given.basis === "percent-of-premium" && reasons.length === 0 ? shareOf(given, context, questions, id) : undefined;
   if (share !== undefined && "reason" in share) return { state: "aside", given, reasons: [share.reason] };
   const basis = BASES[given.basis];
   if (reasons.length > 0 || (basis === undefined && share === undefined)) return { state: "aside", given, reasons };
-  const made: RatingItem = share !== undefined || basis === undefined ? share!.item : { ...itemOf(plain.given, basis, context, questions, id), ...(plain.isUnasked ? choiceOf(given, plain.given, context) : {}), ...(normal === undefined ? {} : { otherCases: normal.others }), ...(each === undefined ? {} : { each }), ...(counted === undefined ? {} : { counted }), ...(isOnSum(plain.given, coverOf(context, given.cover ?? "")) && saidSlices(plain.given, context.units) === "yes" ? { slices: true as const } : {}) };
+  const made: RatingItem = share !== undefined || basis === undefined ? share!.item : { ...itemOf(banded?.given ?? plain.given, basis, context, questions, id), ...(plain.isUnasked ? choiceOf(given, plain.given, context) : {}), ...(normal === undefined ? {} : { otherCases: normal.others }), ...(each === undefined ? {} : { each }), ...(eachAsk === undefined ? {} : { eachAsk }), ...(counted === undefined ? {} : { counted }), ...(banded === undefined ? {} : { bands: banded.bands }) };
   // The other rows of its table too, because the model can give one of them as a rule.
   const own = unitsOf(given).flatMap((unitId) => context.units.get(unitId) ?? []);
   const isOfTable = (unit: PlacedUnit) => own.some((one) => one.source === "row" && unit.source === "row" && one.sectionId === unit.sectionId && one.header.join("|") === unit.header.join("|"));

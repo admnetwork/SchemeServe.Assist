@@ -33,6 +33,11 @@ export type CellState =
   | { state: "decision"; reason: string }
   | { state: "not-built"; reason: string };
 
+// - used: "slices": each rate is for its own part of the sum, and the premium adds the parts. "full": the rate of the band is on the full sum.
+//   null: the text does not say it. The rating then uses the full sum, and the import waits for the answer of the person.
+// - ends, sizes: the ends of the slices, and the numbers of the text that give them ("the next £30,000").
+export type BandRates = { used: "full" | "slices" | null; ends?: number[]; sizes?: number[]; byPerson?: true };
+
 // when has one match for each factor of the item, in the same order.
 // source: the row or the sentence of the specification that gives the cell. The editor shows it beside the value.
 // edited: a person changed the cell, so it does not need to agree with the source.
@@ -72,10 +77,12 @@ export type RatingItem = {
   // For a fixed price only: the cells depend on a fact that no question asks, so the rating uses the cell with the label of used (choice.ts).
   // null: each case with the cover refers. source: the sentence of the specification that gives the default. asks: it has words that the rating does not use.
   choice?: { fact: string; used: string | null; source?: string; asks?: true; byPerson?: true };
-  // For a fixed price only: the amount is for each one of the things that this number question counts (each-thing.ts).
+  // For a fixed price only: the amount is for each one of the things that this number question counts (each-thing.ts). eachAsk: the words of
+  // the specification, when the question can count other things.
   each?: QuestionName;
-  // For a rate only: each rate is for its own slice of the sum insured, and the premium adds the slices (slices.ts).
-  slices?: true;
+  eachAsk?: string;
+  // For a rate with bands on its own sum only (slices.ts).
+  bands?: BandRates;
   // The words of the specification for the number of rows of a table that a factor uses (row-count.ts).
   counted?: string;
   // The words of the specification that the item does not use (price-text.ts). The import waits until the person agrees.

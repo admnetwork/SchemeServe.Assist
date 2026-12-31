@@ -10,6 +10,9 @@ import { EXAMPLE_IPT_RATE } from "../../domain/build/ratings/review";
 export { editPlaceText, editValue, REFER_EACH, valueText } from "../../domain/build/ratings/edit-words";
 
 export const RATING_TEXT = {
+  onFull: "The full sum",
+  onPart: "The part of the sum in the band",
+  usePart: "Use the part in each band",
   lead: "These are the rates that Assist read. Change a value in its cell. Nothing goes to SchemeServe before Confirm.",
   goBack: "Go back to the specification",
   decisions: "Decisions",

@@ -180,6 +180,33 @@ function RowChoice({ job, item }: { job: RatingEdits; item: RatingItem }) {
   );
 }
 
+// The bands of a rate on its own sum. The specification can leave out what the rate of a band is on, and the two answers give two prices.
+function BandUse({ job, item }: { job: RatingEdits; item: RatingItem }) {
+  const name = useId();
+  if (item.bands === undefined) return null;
+  const { used } = item.bands;
+  const place = job.review.places.find(({ edit }) => edit.kind === "bands" && edit.item === item.id);
+  const options = [["full", RATING_TEXT.onFull], ["slices", RATING_TEXT.onPart]] as const;
+  return (
+    <fieldset className="rating-switch rating-switch--row">
+      <legend className="export-card__label">What the rates of {item.label} are on</legend>
+      {options.map(([to, text]) => (
+        <label key={to} className="rating-switch__option">
+          <input type="radio" name={name} checked={used === to} onChange={() => job.setBands(item.id, to)} /> {text}
+        </label>
+      ))}
+      {place?.edit.kind === "bands" && (
+        <>
+          <span className="mapping-pill mapping-pill--quiet">{EDIT_TABLE_TEXT.changed}</span>
+          <button type="button" className="small-button" onClick={() => job.undo(place.key)}>
+            {place.edit.was === null ? `Ask again what the rates of ${item.label} are on` : `Go back to ${place.edit.was === "slices" ? RATING_TEXT.onPart : RATING_TEXT.onFull}`}
+          </button>
+        </>
+      )}
+    </fieldset>
+  );
+}
+
 function Faults({ job, items }: { job: RatingEdits; items: readonly RatingItem[] }) {
   const faults = job.review.faults.filter(({ item }) => items.some(({ id }) => id === item));
   return faults.length === 0 ? null : (
@@ -232,6 +259,7 @@ function ItemTable({ job, item, ruleOf, drafts, onDraft, leaving }: TableProps &
       </div>
       {item.basis === "loading" && <Covers job={job} item={item} />}
       <RowChoice job={job} item={item} />
+      <BandUse job={job} item={item} />
       <NoRateRows job={job} item={item} />
       <Faults job={job} items={[item]} />
       <EditTable label={item.label} columns={columns} rows={rows} onRow={(id) => job.showRow(rowFrom(id))} onDraft={(...rows) => onDraft(item.id, ...rows)} />

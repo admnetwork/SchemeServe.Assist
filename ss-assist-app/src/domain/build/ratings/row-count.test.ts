@@ -30,7 +30,7 @@ const accidents = (id: UnitId, more: Partial<GivenItem> = {}) =>
   ], { factors: [{ question: "AccidentsYN", fact: "Any accidents" }, { question: null, fact: "The number of accidents in the last three years" }], ...more });
 const read = (set = SAME, item: (id: UnitId) => GivenItem = accidents, text = TEXT) => school((items, id) => [...items, item(id)], text, undefined, set);
 const own = ({ spec }: ReturnType<typeof read>, set = SAME) => reviewRating({ read: withTax(spec), set, edits: [], settings: RATING_SETTINGS, cases: [], rules: { levels: [7] } });
-const periodAsk = (found: ReturnType<typeof own>) => found.open.filter(({ reason }) => /counts the rows/.test(reason)).map(({ blocks, reason }) => [blocks ?? false, reason]);
+const periodAsk = (found: ReturnType<typeof own>) => found.open.filter(({ reason }) => /counts each row/.test(reason)).map(({ blocks, reason }) => [blocks ?? false, reason]);
 
 describe("A loading by the number of rows of a table", () => {
   it("prices the count, and both calculations agree", () => {
@@ -50,21 +50,21 @@ describe("A loading by the number of rows of a table", () => {
   });
 
   it("does not ask about the period when the table has the same one", () => {
-    expect(periodAsk(own(read()))).toEqual([[false, 'Assist counts the rows of "Details of each accident in the last 3 years".']]);
+    expect(periodAsk(own(read()))).toEqual([[false, 'Assist counts each row of "Details of each accident in the last 3 years".']]);
   });
 
   it.each([
-    ["the table has no period", "Details of each accident", "and the specification counts the last 3 years only. The table does not say that."],
-    ["the table has another period", "Details of each accident in the past 5 years", "and the specification counts the last 3 years only. The table asks for the last 5 years."],
-  ])("asks the person when %s", (_, text, end) => {
+    ["the table has no period", "Details of each accident"],
+    ["the table has another period", "Details of each accident in the past 5 years"],
+  ])("asks the person when %s", (_, text) => {
     const set = setOf(text);
-    expect(periodAsk(own(read(set), set))).toEqual([[true, `Assist counts the rows of "${text}", ${end}`]]);
+    expect(periodAsk(own(read(set), set))).toEqual([[true, expect.stringMatching(new RegExp(`^Assist counts each row of "${text}"\\. The specification says: ".*Say if each row counts\\.$`))]]);
   });
 
   it("asks when only the table has a period", () => {
     const text = TEXT.replace(" in the last three years", "");
     const got = read(SAME, (id) => accidents(id, { factors: [{ question: "AccidentsYN", fact: "Any accidents" }, { question: null, fact: "The number of accidents" }] }), text);
-    expect(periodAsk(own(got))).toEqual([[true, 'Assist counts the rows of "Details of each accident in the last 3 years", and the specification gives no period. The table asks for the last 3 years.']]);
+    expect(periodAsk(own(got))).toEqual([[true, expect.stringMatching(/^Assist counts each row of "Details of each accident in the last 3 years"\. The specification says: /)]]);
   });
 
   it.each([

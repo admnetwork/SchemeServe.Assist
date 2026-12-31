@@ -4,8 +4,9 @@ import { numbersIn } from "./source-numbers";
 // both as a yes or a no, and a wrong one gives a wrong price that both calculations agree on. So code reads the words too.
 
 const DOWN = /\b(?:discount\w*|reduc\w+|rebate\w*|cheaper|deduct\w*|minus|off)\b|(?<!\bor )\b(?:less|lower)\b(?! than)/i;
-// "add" only directly before a number: "add 20%". In other places it can add a cover or a property.
-const UP = /\b(?:load(?:ing|ings|ed)?|increas\w+|surcharge\w*|uplift\w*|extra|plus)\b|\badd(?:s|ed|ing)?\s+(?:[£$€]\s*)?(?=\d)|(?<!\bor )\b(?:more|higher)\b(?! than)/i;
+const UP = /\b(?:load(?:ing|ings|ed)?|increas\w+|surcharge\w*|uplift\w*|extra|plus)\b|(?<!\bor )\b(?:more|higher)\b(?! than)/i;
+// "add 20%" is a loading. "add 10% off" and "add 5% discount" are not, so this word counts only when no other word gives a direction.
+const ADD = /\badd(?:s|ed|ing)?\s+(?:[£$€]\s*)?(?=\d)/i;
 const REFERS = /(?<!\b(?:no|not|without|non)[ -])\brefer(?:s|red|ral|rals)?\b/i;
 const LOOKS = /\b(?:refer|underwriter|approv|look|review|agree|discuss|contact|check)/i;
 const AMOUNT = /[£€$%]|\b(?:GBP|EUR|USD|per ?cent)\b/i;
@@ -16,13 +17,19 @@ const PART = /[|\n;]|\.(?!\d)/;
 const partsWith = (text: string, value: number, end: RegExp) => text.split(end).filter((part) => numbersIn(part).has(value)).join("\n");
 
 export type Direction = "discount" | "loading";
-const directionIn = (text: string): Direction | undefined => (DOWN.test(text) === UP.test(text) ? undefined : DOWN.test(text) ? "discount" : "loading");
+type Found = Direction | "unclear" | undefined;
+const directionIn = (text: string): Found => (DOWN.test(text) ? (UP.test(text) ? "unclear" : "discount") : UP.test(text) || ADD.test(text) ? "loading" : undefined);
+// Each part gives its own direction. The number can be in "one adds 10%" and in "six gives 10% off", and then it has two.
+function directionsIn(parts: string): Found {
+  const found = [...new Set(parts.split("\n").flatMap((part) => directionIn(part) ?? []))];
+  return found.length > 1 ? "unclear" : found[0];
+}
 
 // The nearest words decide: the clause of the number, its sentence, its row, and then the header and the title. Undefined: they give no
-// direction, or two.
-export function directionOf(value: number, text: string, around: readonly string[]): Direction | undefined {
+// direction. "unclear": the nearest words give two, so no word that is further away can decide.
+export function directionOf(value: number, text: string, around: readonly string[]): Found {
   for (const words of [partsWith(text, value, CLAUSE), partsWith(text, value, PART), text, ...around]) {
-    const found = directionIn(words);
+    const found = directionsIn(words);
     if (found !== undefined) return found;
   }
   return undefined;

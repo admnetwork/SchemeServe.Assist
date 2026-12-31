@@ -18,7 +18,7 @@ export function schoolSet(): QuestionSet {
   const set = newSchemeSet();
   const [first, ...rest] = set.questionPages;
   const yards = question("Yard", "MultiPage", [{ ...column("StableSI", "Money"), text: "Stables" }, { ...column("Alarm", "DropDown"), text: "Alarm", options: ["None", "Fitted"].map((value) => ({ key: value, value })) }]);
-  const own = [yesNo("SaddlesYN"), question("SaddleValue", "Money"), yesNo("TicketsYN"), question("TicketSales", "Money"), yesNo("ClaimsYN", "Previous claims"), list("Discipline", "Dressage", "Jumping"), question("Horses", "Number")];
+  const own = [yesNo("SaddlesYN"), question("SaddleValue", "Money"), yesNo("TicketsYN"), question("TicketSales", "Money"), yesNo("ClaimsYN", "Previous claims"), list("Discipline", "Dressage", "Jumping"), { ...question("Horses", "Number"), text: "Number of horses" }];
   return { ...set, questionPages: [{ ...first!, questions: [{ ...yards, charges: [], modifiers: [] }, ...own] }, ...rest] };
 }
 export const set = schoolSet();
@@ -37,7 +37,7 @@ export const itemsOf = (id: UnitId, hasTickets = true): GivenItem[] => [
   givenItem("Policy fee", "fee", [givenCell(id("- A policy"), "Policy fee", "30")]),
   givenItem("Commission", "commission", [givenCell(id("- Commission"), "Commission", "20")]),
 ];
-export const school = (change: (items: GivenItem[], id: UnitId) => GivenItem[] = (items) => items, tickets?: string, covers = COVERS, own = set) => readOf(TEXT(tickets), own, (id) => ({ covers, items: change(itemsOf(id, tickets?.startsWith("- Ticket") ?? true), id) }));
+export const school = (change: (items: GivenItem[], id: UnitId) => GivenItem[] = (items) => items, tickets?: string, covers = COVERS, own = set, rewrite: (text: string) => string = (text) => text) => readOf(rewrite(TEXT(tickets)), own, (id) => ({ covers, items: change(itemsOf(id, tickets?.startsWith("- Ticket") ?? true), id) }));
 
 export const caseOf = (own: Record<string, string> = {}, yards = [{ Yard_StableSI: "200000", Yard_Alarm: "None" }]): PriceCase => ({
   answers: { SaddlesYN: "Yes", SaddleValue: "8000", TicketsYN: "Yes", TicketSales: "30000", ClaimsYN: "No", Discipline: "Jumping", Horses: "4", ...own },

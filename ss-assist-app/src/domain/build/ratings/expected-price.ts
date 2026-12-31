@@ -1,3 +1,4 @@
+import { isForEach, partEnds } from "./second-reading";
 import type { PriceCase } from "./case";
 import { assumedText } from "./choice";
 import type { Cell, Cover, RatingItem, RatingSpec } from "./items";
@@ -139,8 +140,9 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
 
   // The premium with a rate for each slice: each slice that starts below the sum takes its rate on its own part of the sum.
   const slicesOf = (cover: Cover, property: number, insured: Fraction): Fraction | undefined => {
-    const item = spec.items.find(({ slices, target }) => slices && target.kind === "cover" && target.cover === cover.name);
-    if (item === undefined) return undefined;
+    const item = spec.items.find(({ bands, target }) => bands !== undefined && target.kind === "cover" && target.cover === cover.name);
+    const ends = item === undefined ? undefined : partEnds(item);
+    if (item === undefined || ends === undefined) return undefined;
     const { sumInsured = "" } = cover;
     const place = item.factors.findIndex(({ question }) => question === sumInsured);
     const parts = item.cells.flatMap((cell) => {
@@ -150,9 +152,13 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
     parts.sort((a, b) => (a.end === undefined ? 1 : b.end === undefined ? -1 : less(a.end, b.end) ? -1 : 1));
     let premium = ZERO;
     let start = ZERO;
-    for (const { cell, end } of parts) {
+    for (const [index, { cell, end: given }] of parts.entries()) {
       if (!less(start, insured)) break;
+      const size = ends === "of-the-bands" ? undefined : ends[index];
+      const end = ends === "of-the-bands" ? given : size === undefined ? undefined : toFraction(String(size));
       const stop = end !== undefined && less(end, insured) ? end : insured;
+      // A slice that refers has no premium, and the case then has no price for the cover.
+      if (cell.state !== "built") return less(stop, insured) ? ZERO : undefined;
       premium = add(premium, times(add(stop, [-start[0], start[1]]), over(builtNumber(cell), item.basis === "per-1000" ? 1000n : 100n)));
       start = stop;
     }
@@ -169,7 +175,7 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
       if (priceCell && amount !== undefined) throw new Unanswered(`${cover.name} has two prices for the same case.`);
       if (priceCell) {
         amount = builtNumber(priceCell);
-        if (item.each !== undefined) {
+        if (item.each !== undefined && isForEach(item, priceCell)) {
           const text = given(item.each, priced, 0).trim();
           const count = text === "" ? ZERO : toFraction(text);
           if (count === undefined) throw new Unanswered(`${item.each} has the answer ${text}, and it is not a plain number.`);
@@ -237,7 +243,7 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
       const insured = text.trim() === "" ? ZERO : toFraction(text);
       if (insured === undefined) throw new Unanswered(`${sumInsured} has the answer ${text}, and it is not a plain number.`);
       const rate = rateOf(cover, property);
-      premium = add(premium, times((less(ZERO, rate) ? slicesOf(cover, property, insured) : undefined) ?? times(insured, rate), loadingFactor(cover, property)));
+      premium = add(premium, times(slicesOf(cover, property, insured) ?? times(insured, rate), loadingFactor(cover, property)));
     });
     exact = add(exact, premium);
     return [cover.name, pence(premium)];

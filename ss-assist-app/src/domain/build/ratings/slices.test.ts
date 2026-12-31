@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { answers, anyAnswer, givenCell, givenItem, type UnitId } from "../../../../test/rating-read";
 import { caseOf, cover, COVERS, netsOf, rate, review, school, set } from "../../../../test/rating-school";
-import { changeResult } from "./edits";
+import { changeBands, changeResult } from "./edits";
 import { sliceFormula } from "./slices";
 import type { GivenCover, GivenItem, GivenMatch } from "./reply";
 import { ratingOf, reviewRating, withTax } from "./review";
@@ -85,9 +85,13 @@ describe("A rate for each slice of a sum", () => {
   it.each([
     ["with a hole between them", [band(null, "20000"), band("30000", null)]],
     ["with no start", [band("5000", "20000"), band("20000.01", null)]],
-  ])("does not price slices %s", (_, bands) => {
+  ])("asks about slices %s, and cannot build the parts", (_, bands) => {
     const text = `${LINE}. We look at £5,000 and £30,000`;
-    expect(read((id) => two(id, bands), text).aside.map(({ reasons }) => reasons)).toEqual([["The rates are for slices of the sum insured, and the slices do not follow each other from 0."]]);
+    const all = withTax(read((id) => two(id, bands), text).spec);
+    const id = all.items.find(({ label }) => label === "Tickets")!.id;
+    const found = (edits: Parameters<typeof reviewRating>[0]["edits"]) => reviewRating({ read: all, set, edits, settings: RATING_SETTINGS, cases: [], rules: { levels: [7] } });
+    expect(found([]).open.filter(({ item, blocks, bands: isBands }) => item === id && blocks && isBands)).toHaveLength(1);
+    expect(found(changeBands(all, [], id, "slices")).faults.map(({ message }) => message)).not.toEqual([]);
   });
 
   it("stops when the person takes the rate of a lower slice out", () => {
