@@ -72,7 +72,8 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
 
   const endorsements = useMemo(() => specEndorsements(sections), [sections]);
   const asking = useMemo(() => new Set(asks.flatMap(({ unitIds }) => unitIds)), [asks]);
-  const review = useMemo(() => buildReview({ units, set, endorsements, sections, pictures, toPlain: plainText, asking }, choices), [units, set, endorsements, sections, pictures, asking, choices]);
+  const reviewWith = useCallback((made: ReviewChoices) => buildReview({ units, set, endorsements, sections, pictures, toPlain: plainText, asking }, made), [units, set, endorsements, sections, pictures, asking]);
+  const review = useMemo(() => reviewWith(choices), [reviewWith, choices]);
   // Only new results change the order, and not an action of the person.
   if (state.rankedFor !== units) {
     state = { ...state, first: promoted(state.first, review.items), rankedFor: units };
@@ -80,13 +81,15 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
   }
   const { first } = state;
 
-  const latest = useRef({ review, suggested });
-  latest.current = { review, suggested };
-  // The review of the moment of the click. An updater must not read latest: React can call it again (StrictMode does), and latest then has
+  // reviewOf calculates the review again only when an earlier action of the same step changed the choices.
+  const reviewOf = useCallback((made: ReviewChoices) => (made === choices ? review : reviewWith(made)), [choices, review, reviewWith]);
+  const latest = useRef({ review, reviewOf, suggested });
+  latest.current = { review, reviewOf, suggested };
+  // The input of the review at the moment of the click, with the choices of the updater. An updater must not read latest: React can call it again (StrictMode does), and latest then has
   // the review with the answer, so the action finds nothing to change.
   const act = useCallback((action: ReviewAction) => {
-    const { review } = latest.current;
-    setState((old) => ({ ...old, choices: decide(old.choices, review, action) }));
+    const { reviewOf } = latest.current;
+    setState((old) => ({ ...old, choices: decide(old.choices, reviewOf(old.choices), action) }));
   }, []);
 
   const addQuestion = useCallback((itemIds: string | readonly string[], suggestionId: string) => {
@@ -100,8 +103,8 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
 
   const chooseGroup = useCallback(
     (group: DecisionGroup, choice: GroupChoice) => {
-      const { review } = latest.current;
-      if (choice !== "add-question") return setState((old) => ({ ...old, choices: decideGroup(old.choices, review, group, choice) }));
+      const { review, reviewOf } = latest.current;
+      if (choice !== "add-question") return setState((old) => ({ ...old, choices: decideGroup(old.choices, reviewOf(old.choices), group, choice) }));
       if (group.suggestionId !== null) addQuestion(stillSame(review, group, choice).map(({ id }) => id), group.suggestionId);
     },
     [addQuestion],
