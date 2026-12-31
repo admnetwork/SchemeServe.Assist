@@ -827,6 +827,16 @@
   border-top: 1px solid var(--border-soft);
 }
 
+/* A short line has the words of the model on one line with their label. */
+.rule-lines .assist-says {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  margin-top: 2px;
+  padding: 2px 8px;
+}
+
 .rule-lines__name {
   color: var(--text-strong);
   font-weight: 700;
@@ -859,7 +869,7 @@
   margin: 0 0 4px;
 }
 
-.rule-pair__keep {
+.small-button.rule-pair__keep {
   max-width: 100%;
   height: auto;
   text-align: left;

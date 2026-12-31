@@ -20,7 +20,7 @@ const over = (n: number) => given(`Refer over ${n}`, { anyOf: [[test("Dogs", "mo
 const FOUR = listSpec("Refer over 20", "Refer over 30", "Refer over 40", "Decline no vet");
 const REVIEW = reviewOf(FOUR, unitsOf(FOUR, { "- Refer over 20": [over(20)], "- Refer over 30": [over(30)], "- Refer over 40": [over(40)], "- Decline": [decline("Decline no vet", "VetYN")] }));
 const [A, B, C, D] = REVIEW.rows as [Row, Row, Row, Row];
-const pair = (a: Row, b: Row, more: Partial<ReviewPair> = {}): ReviewPair => ({ id: `${a.id}/${b.id}`, kind: "limits", itemIds: [a.id, b.id], chosen: null, isOpen: true, ...more });
+const pair = (a: Row, b: Row, more: Partial<ReviewPair> = {}): ReviewPair => ({ id: `${a.id}/${b.id}`, kind: "limits", isClosedInside: false, itemIds: [a.id, b.id], chosen: null, isOpen: true, ...more });
 // A and C are not a pair, but B links them.
 const CHAIN = [pair(A, B), pair(B, C)];
 
