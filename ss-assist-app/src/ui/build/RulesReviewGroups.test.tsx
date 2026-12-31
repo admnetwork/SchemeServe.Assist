@@ -190,9 +190,10 @@ it("reads the texts of several rules again with one question that the person cho
   const none = (quote: string) => decline(quote, "VetYN", { anyOf: [], ...lacks(`The fact of ${quote}`, "missing-fact") });
   const texts = ["Decline A", "Decline B", "Decline C"];
   const { bodies } = await open(listSpec(...texts), Object.fromEntries(texts.map((one) => [`- ${one}`, [none(one)]])), { set: without("VetYN"), suggestions: [VET] });
-  expect(status()).toContain("3 decisions are open");
+  // They are also one group, with one choice to leave them out.
+  expect(status()).toContain("1 decision is open");
   press(/^Select rules for one question/);
-  const form = group(/^3 rules need a fact/);
+  const form = group(/^3 rules need a fact that no question asks for$/);
   const add = () => form.getByRole<HTMLButtonElement>("button", { name: /^Add the question/ });
   expect(add().disabled).toBe(true);
   fireEvent.click(form.getByRole("checkbox", { name: /Decline A/ }));

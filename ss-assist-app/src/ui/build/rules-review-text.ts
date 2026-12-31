@@ -96,6 +96,8 @@ export const RULES_TEXT = {
   warningText: (text: string) => `Text of the warning: ${text}`,
   notTested: "No question of the build tests this:",
   remark: "A remark about this text, and not a part of the rule:",
+  // A text that gives no action, at a rule of another text that gives one.
+  actionElsewhere: "Another text of this rule gives the action. About this text:",
   // A narrower rule inside the rule of the item.
   covered: "This narrower rule is inside the rule above, so Assist does not build it:",
   // A text that says only "endorsement", at the trigger that Assist put it at.
@@ -128,6 +130,9 @@ export const RULES_TEXT = {
     waiting: "Assist did not read this text again yet.",
     failed: "The call for this text failed.",
   } satisfies Record<OpenReason, string>,
+  noAction: "The text does not say what to do. Do you refer or decline such a case?",
+  // The conditions do not test all of the text.
+  declineTooMany: "No question tests a part of this text. A decline can then apply to too many cases.",
   // The rule has no other condition, so Assist cannot build it without that part.
   untestedOnly: "Do you add a question, or leave the rule out? No question of the build tests it.",
   notBuilt: {
@@ -175,6 +180,9 @@ export const RULES_TEXT = {
   acceptNotBuilt: "Continue without this rule",
   acceptRead: "I read this text, go on",
   accepted: "You accepted this.",
+  actions: { refer: "Refer it", decline: "Decline it" },
+  numberActions: { refer: "Accept the number, and refer it", decline: "Accept the number, and decline it" },
+  chose: { refer: "You chose to refer. The text gives no action.", decline: "You chose to decline. The text gives no action." },
   wasRead: "You read this text. Assist makes nothing more from it.",
   lostPair: "You kept the other rule.",
   leaveOut: "Leave out",
@@ -223,6 +231,7 @@ export const RULES_TEXT = {
 
   done: {
     accept: (name: string) => `Accepted: ${name}.`,
+    action: { refer: (name: string) => `You chose to refer: ${name}.`, decline: (name: string) => `You chose to decline: ${name}.` },
     leaveOut: (name: string) => `Left out: ${name}.`,
     setBack: (name: string) => `You took back your answer: ${name}.`,
     level: (level: number, name: string) => `Authority level ${level}: ${name}.`,

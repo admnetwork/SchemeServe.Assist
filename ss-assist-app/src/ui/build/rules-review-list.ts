@@ -118,6 +118,15 @@ export function quotedOf(row: Row, { quote, unit }: ReviewSource): string | null
   return words === nameOf(row) ? null : words;
 }
 
+// The untested texts of the sources that are not covered, each one time, with the words that say what the text is.
+export function untestedOf({ sources, question }: Row): Map<string, string> {
+  return new Map(sources.flatMap(({ untested, untestedKinds, isCovered, lacksAction }) => {
+    if (untested === null || isCovered) return [];
+    const only = (...names: string[]) => untestedKinds.length > 0 && untestedKinds.every((kind) => names.includes(kind));
+    return [[untested, only("remark") ? RULES_TEXT.remark : lacksAction && question !== "no-action" && only("doubt", "remark") ? RULES_TEXT.actionElsewhere : RULES_TEXT.notTested] as const];
+  }));
+}
+
 // What the person must read at a covered text: it names no endorsement, or it is a narrower rule. The conditions can be narrower too.
 export function coveredText({ rule }: Row, { id, isUnnamed }: ReviewSource): string {
   if (!isUnnamed) return RULES_TEXT.covered;

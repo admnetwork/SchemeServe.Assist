@@ -1,9 +1,10 @@
-import { memo, useId, useState, type ReactNode } from "react";
+import { Fragment, memo, useId, useState, type ReactNode } from "react";
+import { testsAll } from "../../domain/build/rules/decision-groups";
 import type { ReviewSource, ShownSource } from "../../domain/build/rules/review";
 import { wordsText, type QuestionTexts } from "../../domain/rules/words";
 import { markedText } from "../ingest/SubmissionSource";
 import { AssistSays } from "../SchemeEditParts";
-import { cellsOf, coveredText, isOnAllRows, nameOf, placeOf, quotedOf, sameRow, type Row } from "./rules-review-list";
+import { cellsOf, coveredText, isOnAllRows, nameOf, placeOf, quotedOf, sameRow, untestedOf, type Row } from "./rules-review-list";
 import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
 import { PICTURE_TEXT } from "./SpecPictures";
@@ -23,7 +24,7 @@ export type SuggestedText = { id: string; text: string; rules: readonly { sectio
 // - groupOf has the group of calls of each text, for "Read this text again".
 // - suggestions has all the suggested questions. notAdded has the accepted ones that do not fit the build.
 // - canAsk: a question can go in the build now. canRead: a call can start now.
-export type ItemContext = Pick<RulesReview, "accept" | "leaveOut" | "setBack" | "setLevel" | "setInsurer" | "setEndorsement" | "choosePair" | "divide" | "join"> & {
+export type ItemContext = Pick<RulesReview, "accept" | "setAction" | "leaveOut" | "setBack" | "setLevel" | "setInsurer" | "setEndorsement" | "choosePair" | "divide" | "join"> & {
   run: (row: Row, words: string, action: () => void) => void;
   // Reads the group of calls of the item again.
   readAgain: (row: Row, groupId: string) => void;
@@ -54,7 +55,7 @@ export const RulesReviewItem = memo(
     const tone = { built: "matched", decision: "choice", "left-out": "", "not-built": "unresolved", broken: "unresolved" }[shown];
     // A text with no result has no rule in words, so the person must read all of it.
     const isText = kind === "unit";
-    const untested = new Map(sources.flatMap(({ untested, untestedKinds, isCovered }) => (untested === null || isCovered ? [] : [[untested, untestedKinds.length > 0 && untestedKinds.every((one) => one === "remark")] as const])));
+    const untested = untestedOf(row);
     // The level that each text gives, also when the texts do not agree.
     const levels = new Map((rule?.result.kind === "refer" ? rule.sources : []).map((source) => [source.id, source.result.authorityLevel]));
     const points = Number(hidden.length > 0) + Number(formulas.length > 0) + Number(sources.some(({ openLines }) => openLines.length > 0)) + Number(!isText && sources.some(({ pages }) => pages.length > 0)) + (endorsement?.warnings.length ?? 0);
@@ -79,15 +80,16 @@ export const RulesReviewItem = memo(
           .filter((one) => one !== reason && one !== "pair")
           .map((one) => (
             <p key={one} className="rule-question">
-              {one === "levels" ? RULES_TEXT.levels(rule?.levels ?? []) : one === "untested" && !row.can.accept ? RULES_TEXT.untestedOnly : RULES_TEXT.why[one]}
+              {one === "levels" ? RULES_TEXT.levels(rule?.levels ?? []) : one === "untested" && row.can.action ? RULES_TEXT.noAction : one === "untested" && !row.can.accept ? RULES_TEXT.untestedOnly : RULES_TEXT.why[one]}
             </p>
           ))}
+        {row.can.action && open.includes("untested") && !testsAll(row) && <Note>{RULES_TEXT.declineTooMany}</Note>}
         {row.isDefault && <Note>{GROUP_TEXT.isDefault}</Note>}
         {isOnAllRows(row) && <p className="rule-question">{RULES_TEXT.allRows}</p>}
-        {[...untested].map(([text, isRemark]) => (
+        {[...untested].map(([text, about]) => (
           <div key={text}>
             {/* The question above says the same. */}
-            {!open.includes("untested") && !row.isDefault && <Note>{isRemark ? RULES_TEXT.remark : RULES_TEXT.notTested}</Note>}
+            {!open.includes("untested") && !row.isDefault && <Note>{about}</Note>}
             <AssistSays text={text} />
           </div>
         ))}
@@ -113,7 +115,7 @@ export const RulesReviewItem = memo(
         )}
         {points > 0 && !isOpen && <Note>{RULES_TEXT.toCheck(points)}</Note>}
         {state === "left-out" && !choice.isLeftOut && <Note>{isText ? RULES_TEXT.wasRead : RULES_TEXT.lostPair}</Note>}
-        {state !== "left-out" && choice.isAccepted && <Note>{RULES_TEXT.accepted}</Note>}
+        {state !== "left-out" && choice.isAccepted && <Note>{choice.action === undefined ? RULES_TEXT.accepted : RULES_TEXT.chose[choice.action]}</Note>}
         <Actions row={row} label={label} context={context}>
           {!isText && (
             <button type="button" className="small-button" aria-expanded={isOpen} aria-controls={isOpen ? detailsId : undefined} aria-label={`${RULES_TEXT.details(isOpen)}: ${label}`} onClick={() => setOpen(!isOpen)}>
@@ -235,7 +237,8 @@ export function UnitText({ unit, quote = null, from = 0, to = unit.text.length, 
 
 // The words of the accept, or null when an accept changes nothing that the person sees.
 function acceptText({ can, kind, state, open, choice, reason }: Row): string | null {
-  if (!can.accept) return null;
+  // Such a text gets an action in place of an accept.
+  if (!can.accept || can.action) return null;
   if (kind === "unit" && reason === null) return RULES_TEXT.acceptRead;
   if (kind !== "rule" && kind !== "endorsement") return RULES_TEXT.acceptNotBuilt;
   if (state === "left-out") return RULES_TEXT.acceptAfterAll;
@@ -248,7 +251,7 @@ function acceptText({ can, kind, state, open, choice, reason }: Row): string | n
 // children: the button of the details.
 function Actions({ row, label, context, children }: { row: Row; label: string; context: ItemContext; children: ReactNode }) {
   const { run, insurers, titles, canRead, groupOf } = context;
-  const { id, can, choice, rule, kind, reason } = row;
+  const { id, can, choice, rule, kind, reason, open } = row;
   const [isAdding, setAdding] = useState(false);
   const addId = useId();
   const accept = acceptText(row);
@@ -312,6 +315,10 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
           </label>
         )}
         {accept !== null && button(accept, done.accept(label), () => context.accept([id]))}
+        {can.action &&
+          (["refer", "decline"] as const)
+            .filter((one) => one !== choice.action || open.includes("changed"))
+            .map((one) => <Fragment key={one}>{button((open.includes("number") ? RULES_TEXT.numberActions : RULES_TEXT.actions)[one], done.action[one](label), () => context.setAction([id], one))}</Fragment>)}
         {can.question && (
           <button type="button" className="small-button" aria-expanded={isAdding} aria-controls={isAdding ? addId : undefined} aria-label={`${RULES_TEXT.addQuestion}: ${label}`} onClick={() => setAdding(!isAdding)}>
             {RULES_TEXT.addQuestion}

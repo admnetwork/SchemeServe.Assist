@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, configure, screen, within } from "@testing-library/react";
+import { cleanup, configure, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it } from "vitest";
 import { decline, listSpec, refer } from "../../../test/rules-review";
 import { open, press, pressIn, row, status, suggestionFor, without } from "../../../test/rules-review-view";
@@ -16,7 +16,7 @@ afterEach(() => {
 
 const group = (name: RegExp) => within(screen.getByRole("group", { name }));
 const lines = (name: RegExp) => group(name).getAllByRole("listitem").filter((one) => one.dataset.member !== undefined).map(({ textContent }) => textContent);
-const pressOf = (name: RegExp, action: RegExp) => group(name).getByRole("button", { name: action }).click();
+const pressOf = (name: RegExp, action: RegExp) => fireEvent.click(group(name).getByRole("button", { name: action }));
 const unclear = (quote: string, question: string, ...kinds: UntestedKind[]) => refer(quote, question, { authorityLevel: null, untested: `No action: ${quote}`, untestedKinds: ["doubt", ...kinds] });
 const NO_ACTION = /^3 texts name a risk and do not say what to do\. What must Assist do with them\?/;
 const THREE = () => open(listSpec("Risk A", "Risk B", "Risk C"), { "- Risk A": [unclear("Risk A", "VetYN")], "- Risk B": [unclear("Risk B", "FenceYN")], "- Risk C": [unclear("Risk C", "AlarmYN", "missing-fact")] });
@@ -25,6 +25,7 @@ it("asks one time what to do with the texts that give no action, and says what e
   await THREE();
   expect(group(NO_ACTION).getAllByRole("button").map(({ textContent }) => textContent)).toEqual(["Refer all", "Decline 2 of the 3", "Leave all out", "Decide each rule"]);
   expect(group(NO_ACTION).getByText("“Decline” does not change 1 rule, because no question tests a part of its text. Assist would then decline too many cases. It stays open, and you can decide about it alone.")).toBeTruthy();
+  expect(group(NO_ACTION).getByText("“Refer” also builds 1 rule where no question tests a part of the text. Assist can then refer too many cases. Compare the text with the rule.")).toBeTruthy();
   expect(lines(NO_ACTION)).toHaveLength(3);
   pressOf(NO_ACTION, /^Decline 2 of the 3/);
   expect(lines(NO_ACTION)[0]).toMatch(/^Declines when the answer to “The VetYN” is Yes Ready to build\./);

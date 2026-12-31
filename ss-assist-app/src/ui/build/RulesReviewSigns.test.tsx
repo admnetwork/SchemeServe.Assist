@@ -139,6 +139,7 @@ it("shows each rule that one question is for, where the person chooses the quest
   const places = ['From the section "1. Rules": “Decline A with no vet”', OTHER_PLACE];
   const list = () => within(screen.getByRole("list", { name: "One question for 2 rules:" })).getAllByRole("listitem").map(({ textContent }) => textContent);
   const rule = /^If a vet visits|^Decline C/;
+  press("Decide each rule: rules that need a fact");
   pressIn(rule, RULES_TEXT.addQuestion);
   expect(list()).toEqual(places);
   pressIn(rule, RULES_TEXT.addQuestion);

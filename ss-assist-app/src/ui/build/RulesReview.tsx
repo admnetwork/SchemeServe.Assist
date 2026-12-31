@@ -173,7 +173,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
   const broken = rows.filter((row) => row.state !== "left-out" && isBroken(row, now)).length;
   const notAdded = useMemo(() => suggested.accepted.filter((one) => !suggested.added.some((item) => item.id === one)), [suggested.accepted, suggested.added]);
   const groupOf = useMemo(() => new Map(units.map(({ unit, groupId }) => [unit.id, groupId])), [units]);
-  const { accept, leaveOut, setBack, setLevel: setLevels, setInsurer, setEndorsement, choosePair, divide, join, addQuestion, titles } = review;
+  const { accept, setAction, leaveOut, setBack, setLevel: setLevels, setInsurer, setEndorsement, choosePair, divide, join, addQuestion, titles } = review;
   const { runAgain } = match;
   const suggestions = useMemo(() => suggestedTexts(suggested.suggestions, sections), [suggested.suggestions, sections]);
   // Reads the texts of the rules again with the question. The focus goes to the new result of the first text.
@@ -200,6 +200,10 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
       accept: (ids) => {
         make("build", ids);
         accept(ids);
+      },
+      setAction: (ids, action) => {
+        make("build", ids);
+        setAction(ids, action);
       },
       leaveOut: (ids) => {
         make("build", ids);
@@ -241,7 +245,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
       canAsk: isReady,
       canRead: isReady && !running,
     }),
-    [make, accept, leaveOut, setBack, setLevels, setInsurer, setEndorsement, choosePair, divide, join, run, runAgain, addQuestion, askFor, groupOf, names, insurers, titles, suggestions, notAdded, isReady, running],
+    [make, accept, setAction, leaveOut, setBack, setLevels, setInsurer, setEndorsement, choosePair, divide, join, run, runAgain, addQuestion, askFor, groupOf, names, insurers, titles, suggestions, notAdded, isReady, running],
   );
   const goToFirst = () => {
     const next: Filters = { ...NO_FILTERS, state: "decision" };
@@ -270,6 +274,8 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
   });
   // A rule that a change of the questions broke has its own list.
   const lacking = rows.filter((row) => needsFact(row) && !isBroken(row, now));
+  // With no suggestion, the group of these rules says so.
+  const inFact = new Set(suggestions.length > 0 ? [] : groups.filter(({ kind }) => kind === "missing-fact").flatMap(({ members }) => members.map(({ id: itemId }) => itemId)));
   const lost = added !== undefined && notAdded.includes(added.id) ? RULES_TEXT.done.notAdded(added.text) : undefined;
   const statusWords = [lost ?? said, ...stateWords].filter((text) => text !== "").join(" ");
 
@@ -387,7 +393,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
             />
           ))}
           <SelectForQuestion
-            rows={lacking}
+            rows={lacking.filter((row) => !inFact.has(row.id))}
             labels={labels}
             suggestions={suggestions}
             notAdded={notAdded}
