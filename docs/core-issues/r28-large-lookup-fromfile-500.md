@@ -75,7 +75,7 @@ A test creates a lookup of 2.5 million rows and reads its row count.
 
 Assist does not send the rows of a lookup whose create body is over 25 MB (slice 19 Task 28).
 It creates the lookup empty, with its columns, and runs the rest of the import. The result names each such lookup, and the person uploads its rows in SchemeServe.
-Assist gives one CSV file for each lookup. Nobody tested the upload of these files yet.
+Assist gives one CSV file for each lookup. On 2026-12-31 Nic uploaded the file of 2,548,474 rows on dev, and SchemeServe showed that row count. Nobody compared the values.
 
 ## Related
 

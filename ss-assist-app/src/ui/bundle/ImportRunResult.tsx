@@ -13,6 +13,7 @@ import type { ImportRunView } from "../../jobs/import/useImportChoices";
 import type { LookupFilesState } from "../../jobs/import/useLookupFiles";
 import { createdList, importMapOriginText, importMapText, missingText, newMapQuestion, NOT_FINISHED_TEXT, NOT_MOVED_TEXT, progressText, PROPOSAL_RESULT_TEXT, readBackText, runStateText } from "../../jobs/import/words";
 import { liveNote } from "../parts/ConfirmBox";
+import { CopyButton } from "../parts/CopyButton";
 import { ViewButton } from "../parts/FileViewer";
 import { WorkingLine } from "../parts/WorkingLine";
 
@@ -264,6 +265,8 @@ function LookupUploads({ id, upload, environment }: { id: string; upload: Lookup
         {lookups.map((lookup) => (
           <li key={lookup.key}>
             <strong>{`${lookup.name} (id ${lookup.targetId} on ${environment})`}</strong>
+            {" "}
+            <CopyButton text={lookup.name} what="the lookup name" />
             {` ${lookupLine(lookup, environment, SHOWN_USES)}`}
           </li>
         ))}
@@ -289,7 +292,7 @@ function LookupUploads({ id, upload, environment }: { id: string; upload: Lookup
           {LOOKUP_FILES_TEXT.failed}
         </p>
       )}
-      <p className="compare__note">{LOOKUP_FILES_TEXT.notProved}</p>
+      <p className="compare__note">{LOOKUP_FILES_TEXT.valuesNote}</p>
     </>
   );
 }
