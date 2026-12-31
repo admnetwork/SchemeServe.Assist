@@ -59,6 +59,7 @@ Catalog of all pages in this wiki. Read this first when answering a query, then 
 * [Slice 18: Rules, warnings, and endorsements from a specification](specs/doing/slice-18-rules-from-specification.md) - Approved spec. It builds the referral rules, decline rules, warnings, and endorsements of a specification, and records how the SchemeServe rule engine runs a rule.
 * [Plan: Slice 18](specs/doing/slice-18-rules-from-specification-plan.md) - Approved plan. 16 tasks in five phases, with a check of the rule engine on dev first.
 * [Spec: Build the documents of a scheme from a specification](specs/idea/build-documents-from-specification.md) - Draft spec. Build the Statement of Fact and the Policy Schedule of a written specification as HTML templates, with the rules that produce them. Code writes the file from the question set, and the import writes it when the person approves.
+* [Plan: Build the documents of a scheme](specs/idea/build-documents-from-specification-plan.md) - Draft plan. Eight tasks for the Statement of Fact and the Policy Schedule, from a token test on dev to the import and the test by Nic.
 * [Unit Test Review](reviews/unit-test-review.md) - Findings of the review of the unit tests of ss-assist-app on 2026-12-24. The review stopped early. This page says what is proven, what is judged, and where to continue.
 * [Unit Test Review Ledger](reviews/unit-test-review-ledger.md) - One row for each test file of ss-assist-app. Each row has the verdict of the review and how the reviewer read the file.
 

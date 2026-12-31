@@ -8,7 +8,7 @@ timestamp: 2026-12-30T00:00:00Z
 
 # Spec: Build the documents of a scheme from a specification
 
-Status: draft for Nic, 2026-12-30. It has no slice number and no plan yet.
+Status: draft for Nic, 2026-12-30. It has no slice number yet. [The plan](build-documents-from-specification-plan.md) has the tasks and their state.
 Depends on: [Slice 11](../doing/slice-11-build-from-specification.md) for the question set. [Slice 18](../doing/slice-18-rules-from-specification.md), Task 9, for rules in the built bundle. [Slice 7](../doing/slice-7-scheme-export-import.md) for the import of templates.
 
 - [Objective](#objective)
@@ -20,7 +20,8 @@ Depends on: [Slice 11](../doing/slice-11-build-from-specification.md) for the qu
 - [Success criteria](#success-criteria)
 - [Risks](#risks)
 - [Tasks](#tasks)
-- [Open questions](#open-questions)
+- [Decisions](#decisions)
+- [Open question](#open-question)
 
 ## Objective
 
@@ -86,8 +87,9 @@ In this table, `MP` is the system id of the property question, and `X` is anothe
 
 | Need | Syntax |
 |---|---|
-| An answer | `[X]`, or `##[X_Value]##` in a formula |
-| Money | `##[Policy_X_Cover].ToString("C0")##`. `Policy_` gives the value of the whole policy, also after an adjustment. |
+| A choice or a number | `##[X_Value]##` |
+| Free text | `[X]`. A formula loses each word in brackets of the answer, because the engine reads its result again. |
+| Money | `##[Policy_X_Cover].ToString("C2")##`. "C0" rounds the pence. `Policy_` gives the value of the whole policy, also after an adjustment. |
 | A part of an address | `##[X_Postcode_Value]##`, and the same for `AddressLine1`, `AddressLine2`, `TownCity`, and `County` |
 | A block for each property | `[GroupBy Field="MP"]` ... `[/GroupBy]`, with `##[MP_RowNumber]##` and `[MP_X]` inside |
 | A normal table, such as the claims | `[X]` writes the full table with its headings. `GroupBy` also works. |
@@ -104,6 +106,8 @@ Limits that the writer must obey:
 - In a block, the engine finds a column name with one underscore in it, and not with two. Code refuses such a column.
 - The endorsements of one property need a multi-page question with a key column. Slice 11 gives it one.
 - Text from the specification can hold `[` or `##`. Code writes these characters as HTML entities, so that the engine does not read them.
+- In a block, the engine reads the result again in each case. So an answer such as "Keys at [front desk]" loses the words in brackets.
+- A name that starts with `Policy_`, `Case_`, `MtaDiff_`, `PreviousAnswer_`, or `RiskGroup_` has another meaning in a formula. Code refuses it.
 - `DisplayIf` exists in the engine, but no real template uses it. The engine runs it before the property blocks. Do not use it.
 - `[Net_<risk group id>_Result]` needs an id that Publish creates after the template step. Do not use it.
 
@@ -229,9 +233,15 @@ The size is S (less than one session), M (one session), or L (more than one sess
 The total is six M and two S, about half of slice 18 by the number of tasks. Tasks 2 to 6 do not need slice 18 Task 9.
 Task 5 can come last, because code can build both documents without it.
 
-## Open questions
+## Decisions
 
-1. **May a document with "Wording needed" go in the import?** Recommended: yes. The scheme is new, and the mark prints in the document. The other choice is to block the import until a person writes each notice.
-2. **Does the Statement of Fact show one row or one block for each property?** The specification asks for one row with 13 fields. Recommended: one block, because 13 columns are too narrow on a page and the house rule asks for a complete table.
-3. **Does the Statement of Fact show the referral notes?** The token `[RecordReferralsHtml]` prints them. Recommended: no, because the client gets this document and the notes are internal. Assist then lists the item as not built, with this reason.
-4. **Does a document rule send an email?** Recommended: no, not in this work. The broker sees the document on the case. Emails need the correct recipient and an email template.
+Each of these is decided by the manager (2026-12-30), and Nic can change it.
+
+1. A document with "Wording needed" can go in the import. The mark prints in the document, and the import proposal names each notice with no wording.
+2. The Statement of Fact shows one block for each property, not one row. The specification asks for a row, but 13 columns are too narrow on a page.
+3. A document rule sends no email.
+
+## Open question
+
+**Does the Statement of Fact show the referral notes?** The token `[RecordReferralsHtml]` prints them. The specification asks for them "where applicable".
+Recommended, and the default until Nic answers: no, because the client gets this document and the notes are internal. Assist then lists the item as not built, with this reason.
