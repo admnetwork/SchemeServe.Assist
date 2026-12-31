@@ -1,5 +1,5 @@
 import { useId, type ReactNode, type Ref } from "react";
-import type { Issue, Operation, Proposal, ReadBackRow, Step, StepResult } from "../domain/proposal";
+import type { Issue, Operation, Proposal, ReadBackRow, Step, StepResult, StepState } from "../domain/proposal";
 import { validateProposal } from "../domain/validate-proposal";
 import { CheckList, checkSummary } from "./CheckList";
 import { useDebug } from "./debug";
@@ -65,6 +65,8 @@ type ProposalViewProps = {
   getQuote?: GetQuote;
   // A reason that blocks Confirm for now, such as another run that is going. It applies after the issue checks.
   waitReason?: string;
+  // The count of the sources in Context, when Context is not that of the proposal, such as an open case.
+  sourceCount?: number;
   // The plain words of a scheme edit. With them and Debug off, the view shows the change in plain words, as design
   // A02 does, and keeps the model reply, the raw diff, and the targets for Debug.
   plain?: PlainEdit;
@@ -444,6 +446,13 @@ export function LoopStrip({ stages }: { stages: Stage[] }) {
   );
 }
 
+// How a finished run ended, for the strip. A result alone does not mean that each step is done.
+const STOPPED: readonly StepState[] = ["failed", "outcome unknown", "held"];
+function stoppedText(steps: readonly StepResult[]): string | undefined {
+  const step = steps.find(({ state }) => STOPPED.includes(state));
+  return step && `${step.state} at step ${step.n}`;
+}
+
 // The proposal header and parts 2 to 4. Part 1 is ContextPart, in the Context panel.
 export function ProposalView({
   proposal,
@@ -458,6 +467,7 @@ export function ProposalView({
   onReadPublished,
   getQuote,
   waitReason,
+  sourceCount,
   plain,
   coverage,
   planned,
@@ -506,19 +516,20 @@ export function ProposalView({
             ? { kind: "blocked", reason: waitReason }
             : { kind: "enabled", onConfirm };
 
+  const stopped = result ? stoppedText(result.steps) : undefined;
   const applyStatus = readOnly
     ? "not available on live"
     : progress?.kind === "running"
       ? "running"
       : result
-        ? "done"
+        ? (stopped ?? "done")
         : included === 0
           ? "nothing to confirm"
           : issues.length > 0
             ? "blocked"
             : "waiting for Confirm";
 
-  const applyState: Stage["state"] = readOnly || included === 0 ? "none" : progress?.kind === "running" ? "busy" : issues.length > 0 ? "blocked" : undefined;
+  const applyState: Stage["state"] = stopped ? "stopped" : readOnly || included === 0 ? "none" : progress?.kind === "running" ? "busy" : issues.length > 0 ? "blocked" : undefined;
 
   // A scheme edit keeps the model reply, the change as JSON, for Debug.
   const evidence = plain && !debug ? proposal.action.evidence.filter((item) => item.kind !== "model-reply") : proposal.action.evidence;
@@ -561,10 +572,10 @@ export function ProposalView({
     });
 
   const stages: Stage[] = [
-    { name: "Load", status: `${plural(proposal.context.sources.length, "source")} read`, done: true, current: false },
+    { name: "Load", status: `${plural(sourceCount ?? proposal.context.sources.length, "source")} read`, done: true, current: false },
     // A scheme edit counts business changes. Save and Publish are its steps.
     { name: "Act", status: `${plural(plain ? changeCount(plain.change) : steps.length, "change")} drafted`, done: true, current: false },
-    { name: "Apply", status: applyStatus, done: result !== null, current: result === null, state: applyState },
+    { name: "Apply", status: applyStatus, done: result !== null && !stopped, current: result === null, state: applyState },
   ];
 
   return (

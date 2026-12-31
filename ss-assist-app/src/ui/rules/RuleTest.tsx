@@ -86,11 +86,11 @@ export function onSaveQuestionsNote(statuses: readonly string[]): string {
 function Switch({ text, checked, onToggle }: { text: string; checked: boolean; onToggle: () => void }) {
   const id = useId();
   return (
-    <span className="switch">
-      <button id={id} type="button" role="switch" aria-checked={checked} className="switch__control" onClick={onToggle}>
-        <span className="switch__knob" />
+    <span className="rule-switch">
+      <button id={id} type="button" role="switch" aria-checked={checked} className="rule-switch__control" onClick={onToggle}>
+        <span className="rule-switch__knob" />
       </button>
-      <label htmlFor={id} className="switch__text">
+      <label htmlFor={id} className="rule-switch__text">
         {text}
       </label>
     </span>
