@@ -19,6 +19,8 @@ import { doneLineOf, groupCounts, isMarked, lookupOf, openSummary, pickActions, 
 // line with counts as links, the decisions D1 to Dn, the facts with an issue, the mapped facts folded by page, then
 // not relevant and replaced. IngestColumn adds the validation status after it.
 
+const ISSUE_NOTE = "Mark each fact as not needed. You can give its value to a question under All questions. Confirm stays blocked until each fact is resolved.";
+
 export const REVIEW_TEXT = {
   summary: "Summary",
   decisions: "Decisions",
@@ -27,9 +29,9 @@ export const REVIEW_TEXT = {
   readingList: (count: number) => `The model reads the full list for ${plural(count, "value", "values")}`,
   mapped: "Mapped facts",
   withIssue: "Facts with an issue",
-  issueNote: "Resolve this fact before Confirm. Mark it as not needed. You can give its value to a question under All questions.",
+  issueNote: ISSUE_NOTE,
   notMapped: "No question in this scheme takes these facts",
-  notMappedNote: "Mark each fact as not needed. You can give its value to a question under All questions. Confirm stays blocked until each fact is resolved.",
+  notMappedNote: ISSUE_NOTE,
   markAll: "Mark all as not needed",
   mark: "Mark as not needed",
   notNeededLine: "not needed",
@@ -339,10 +341,11 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
           counts={groupCounts(review.withIssue.length, markedIn(review.withIssue))}
           startOpen={markedIn(review.withIssue) < review.withIssue.length}
         >
+          <p className="proposal-part__text">{REVIEW_TEXT.issueNote}</p>
           <ul className="manual-form__rows">
             {review.withIssue.map((item) => (
               <li key={item.id} data-issue-fact-id={item.id}>
-                <OpenFactRow item={item} ingest={ingest} actions={rowActions} note={REVIEW_TEXT.issueNote} />
+                <OpenFactRow item={item} ingest={ingest} actions={rowActions} />
               </li>
             ))}
           </ul>
@@ -519,7 +522,7 @@ function ReviewDecisionRow({ item, ingest, onKeyDown, setAnnouncement, onChangeA
 // fixed message, the model's question in its own field as plain text, and the person's resolution. A fact marked as not
 // needed shows so, with an action to take the mark back. Confirm stays blocked until each such fact is resolved.
 // A mark counts only for the issues that it resolved (review R4 of Task 9n). A marked fact gives no value (review R3).
-function OpenFactRow({ item, ingest, actions, note }: { item: IssueFact; ingest: Ingest; actions: { mark: (id: string) => void; undo: (id: string) => void }; note?: string }) {
+function OpenFactRow({ item, ingest, actions }: { item: IssueFact; ingest: Ingest; actions: { mark: (id: string) => void; undo: (id: string) => void } }) {
   const done = isMarked(item, ingest.notNeeded);
   // Task 9ac: a marked fact is one line: "<label> <value>: not needed · Undo · Show in the submission". "not needed"
   // says that the fact gives no value to the quote (review R3).
@@ -560,7 +563,6 @@ function OpenFactRow({ item, ingest, actions, note }: { item: IssueFact; ingest:
           {REVIEW_TEXT.modelReason} <q>{item.reason}</q>
         </p>
       )}
-      {note !== undefined && <p className="decision-row__note">{note}</p>}
       <div className="review-decisions__bar">
         <button type="button" className="small-button" onClick={() => actions.mark(item.id)}>
           {REVIEW_TEXT.mark}

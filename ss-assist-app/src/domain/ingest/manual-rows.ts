@@ -48,6 +48,11 @@ const PART_LABELS: Readonly<Record<string, string>> = {
   Password: "Password",
 };
 
+// The label of the part that an answer name ends with, such as "Postcode" for "Home_Postcode_Row#0", or null.
+export function partLabelOf(name: string): string | null {
+  return PART_LABELS[/_([A-Za-z0-9]+)(?:_Row#?\d+)?$/.exec(name)?.[1] ?? ""] ?? null;
+}
+
 const TEXT: RowControl = { kind: "text", multiline: false };
 
 // The control of a composite part. Only the Title part of a contact name has options: Core gives the question the

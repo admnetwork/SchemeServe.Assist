@@ -6,7 +6,7 @@ import { page, q, rule, setOf, show, yesNo } from "../../../test/property-owners
 import { checkMapping } from "./check-mapping";
 import type { Mapping } from "./facts";
 import { resolveDecisions, type Decision } from "./resolve";
-import { buildReview, closedIn, factLocation, findQuote, findQuoteParts, issueKeyOf, keepDecisions, lineText, openFactIds, optionLabels, withoutMarked } from "./review";
+import { buildReview, closedIn, closedValue, factLocation, findQuote, findQuoteParts, issueKeyOf, keepDecisions, lineText, openFactIds, optionLabels, withoutMarked } from "./review";
 
 // Slice 5 Task 10: the model of the facts review. Synthetic data only.
 
@@ -229,6 +229,11 @@ describe("keepDecisions", () => {
       expect(keepDecisions(next.registry, closedNow, draft).decisions.find((item) => item.name === "YearBuilt")!.closed).not.toBeNull();
     });
   });
+});
+
+it("shows each part of a closed composite decision with its label", () => {
+  const answers = [{ name: "Home_AddressLine1_Row#0", value: "1 Test Lane" }, { name: "Home_Postcode_Row#0", value: "ZZ1 1ZZ" }];
+  expect(closedValue({ source: "person", answers }, undefined)).toBe("Address line 1: 1 Test Lane, Postcode: ZZ1 1ZZ");
 });
 
 describe("closedIn", () => {

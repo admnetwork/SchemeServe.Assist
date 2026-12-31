@@ -2,7 +2,7 @@ import type { QuestionSet } from "../question-set/types";
 import type { QuoteDraft } from "../quote/quote-answers";
 import { GATE_YES_CONVERSION, isNumberControl, type CheckedMapping } from "./check-mapping";
 import { COVER_FIELD_LABELS, foldWhiteSpace, QUOTE_PIECE_SEPARATOR, quotePieces, submissionFinder, submissionLocator, type Destination, type Disposition, type Fact, type MappedValue, type PieceSpan } from "./facts";
-import { hasFormProblem, type RowPart } from "./manual-rows";
+import { hasFormProblem, partLabelOf, type RowPart } from "./manual-rows";
 import { visionMarkOf, type VisionMark, type VisionPage } from "./page-vision";
 import { closedOf, type Closed, type Decision } from "./resolve";
 import { upper } from "./rule-match";
@@ -221,7 +221,7 @@ export const UNPLACED_MESSAGE = "No question took this fact, but a unit failed. 
 
 const COVER_PAGE = { pageId: "cover", title: "Cover dates" };
 
-const NOT_IN_PLAY = "The question is not in play for these answers, so Core's check does not ask it.";
+const NOT_IN_PLAY = "The question is not in play for these answers, so SchemeServe does not ask it.";
 
 // The question of a destination: its own name, the table of a cell, the question of a client type, or the question of
 // the control type of a cover date. checkMapping sends a cover date to such a question when the set has one (Task 9ad).
@@ -263,11 +263,11 @@ export function closedText({ value, emptied }: Closed["answers"][number]): strin
 }
 
 // The value of a closed decision as a person reads it: an option shows its label. A decision of more than one part
-// shows each part with its name (Task 9z). labels holds the option labels of the question.
+// shows each part with its label (Task 9z, P30 of slice 19). labels holds the option labels of the question.
 export function closedValue(closed: Closed, labels: ReadonlyMap<string, string> | undefined): string {
   const shown = (answer: Closed["answers"][number]) => labels?.get(answer.value) ?? closedText(answer);
   if (closed.answers.length === 1) return shown(closed.answers[0]!);
-  return closed.answers.map((answer) => `${answer.name} = ${shown(answer)}`).join(", ");
+  return closed.answers.map((answer) => `${partLabelOf(answer.name) ?? answer.name}: ${shown(answer)}`).join(", ");
 }
 
 // The value of a closed "answers" decision (Task 9aa): each accepted answer with its name, and an option with its label.

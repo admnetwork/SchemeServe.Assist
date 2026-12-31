@@ -73,6 +73,17 @@ export function questionOf(questions: ReadonlyMap<string, QuestionRow>, name: st
   return name === null ? undefined : questions.get(name.toLowerCase());
 }
 
+// The question text of an answer name, with the label of its part, or null when the question is not in the list. The check can
+// name a question, a part, or the copy of a part (N8 of slice 19).
+export function titleOfName(pages: readonly QuestionPageRows[], name: string): string | null {
+  for (const row of pages.flatMap((page) => page.rows)) {
+    if (same(row.name, name)) return titleOf(row);
+    const part = row.parts.find((item) => [item.name, ...(item.copies ?? [])].some((own) => same(own, name)));
+    if (part !== undefined) return part.label === null ? titleOf(row) : `${titleOf(row)}, ${part.label}`;
+  }
+  return null;
+}
+
 // The answer of the person that replaced the value of a fact, or undefined.
 export function changedAnswer(row: QuestionRow, labels: Labels): string | undefined {
   return row.byPerson ? shownValue(row, labels) : undefined;

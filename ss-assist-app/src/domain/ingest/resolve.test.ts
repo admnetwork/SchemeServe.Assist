@@ -374,6 +374,15 @@ describe("resolveDecisions: conflict, required, and invalid", () => {
     expect(decision.control).toEqual({ kind: "number" });
   });
 
+  // P30 of slice 19.
+  it("names a part of a composite question with the question text and the label of the part", () => {
+    const set = testSet();
+    set.questionPages[0]!.questions.push(q("Home", "Address", { text: "Address of the insured" }));
+    const decisions = resolveDecisions(check([], [], { answers: BASE }), set, "FirstPremium", { dryRun: { status: "Invalid", questions: [{ name: "Home_Postcode", message: "A Core message." }], pages: [] } });
+    expect(one(decisions, "invalid")).toMatchObject({ name: "Home_Postcode", formName: "Home", text: "Address of the insured, Postcode" });
+    expect(one(decisions, "invalid").parts.map((part) => part.name)).toEqual(["Home_Postcode"]);
+  });
+
   it("gives one decision for a name that the check and Core both name", () => {
     const checked = check([], [], { answers: NAME });
     const decisions = resolveDecisions(checked, testSet(), "FirstPremium", {

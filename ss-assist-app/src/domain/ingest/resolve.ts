@@ -208,7 +208,7 @@ function messageOf(detail: DecisionDetail, control: DecisionControl): string {
     case "required":
       return detail.inPlay === true ? "The question is required, is in play, and has no answer." : "The question is required, may be in play, and has no answer.";
     case "invalid":
-      return "Core's check says that the answer to this question is not valid.";
+      return "SchemeServe says that the answer to this question is not valid.";
     case "of-which":
       return 'The submission states an "of which" part right after this amount, and code could not prove the value of the question. Accept a value or enter one.';
     case "answers":
@@ -216,7 +216,7 @@ function messageOf(detail: DecisionDetail, control: DecisionControl): string {
     case "conversion":
       if (detail.notRestored) return NOT_RESTORED_MESSAGE;
       if (detail.formFailed !== undefined) return FORM_OFFER_MESSAGE;
-      return "Code cannot prove the conversion of the model. Accept the value, or enter another.";
+      return "The submission does not give the value in this form. Accept the value of the model, or enter another.";
   }
 }
 
@@ -327,12 +327,30 @@ function shapeOf(name: string, behaviours: ReadonlyMap<string, QuestionBehaviour
   const row = rowOf(name) || null;
   if (behaviour === undefined) {
     const control: RowControl = { kind: "text", multiline: false };
+    // A part of an address or a name shows the text of its question and its own label (P30 of slice 19).
+    const whole = partOf(formName, behaviours.values());
+    if (whole !== null) {
+      const { question, part } = whole;
+      const plain = rowParts({ formName, name, row, type: null, required: false, isColumn: false }, partControl ?? part.control);
+      return { formName: question.name, text: `${question.text ?? question.name}, ${part.label}`, controlType: null, control: partControl ?? part.control, parts: plain };
+    }
     return { formName: null, text: null, controlType: null, control, parts: rowParts({ formName, name, row, type: null, required: false, isColumn: false }, partControl ?? control) };
   }
   const type = parseControlType(behaviour.controlType);
   const control = controlOf(type, behaviour);
   const source = { formName: behaviour.name, name, row, type: composite ? type : null, required: behaviour.required, isColumn: behaviour.parent !== null };
   return { formName: behaviour.name, text: behaviour.text, controlType: behaviour.controlType, control, parts: rowParts(source, partControl ?? control) };
+}
+
+// The question that has a part with this answer name, and the part, or null. An address of "Home" has the part "Home_Postcode".
+function partOf(name: string, questions: Iterable<QuestionBehaviour>): { question: QuestionBehaviour; part: RowPart } | null {
+  for (const question of questions) {
+    if (!fold(name).startsWith(`${fold(question.name)}_`)) continue;
+    const type = parseControlType(question.controlType);
+    const part = rowParts({ formName: question.name, name: question.name, row: null, type, required: question.required, isColumn: question.parent !== null }, controlOf(type, question)).find((item) => item.part !== null && fold(item.name) === fold(name));
+    if (part !== undefined) return { question, part };
+  }
+  return null;
 }
 
 type Pending = { key: string; name: string; shape: Omit<Shape, "control"> & { control: DecisionControl }; factIds: string[]; detail: DecisionDetail; clefAllowed: boolean };
@@ -492,7 +510,9 @@ export function resolveDecisions(
         const picks = issue.picks.map((pick): DecisionPick => {
           const { options: offered, ...rest } = pick;
           const formName = pick.formName === null ? null : (behaviours.get(fold(pick.formName))?.name ?? pick.formName);
-          const text = formName === null ? null : (behaviours.get(fold(formName))?.text ?? null);
+          const label = partOf(withoutRow(pick.name), behaviours.values())?.part.label;
+          const own = formName === null ? null : (behaviours.get(fold(formName))?.text ?? null);
+          const text = own === null || !label ? own : `${own}, ${label}`;
           let parts: RowPart[] = [];
           if (pick.state === "choose") parts = shapeOf(pick.name, behaviours, offered === undefined, offered === undefined ? undefined : { kind: "options", options: offered }).parts;
           return { ...rest, formName, key: pickKey(factId, pick), text, parts, done: null, given: [] };

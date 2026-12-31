@@ -176,7 +176,8 @@ export function decisionView(
     parts,
     noOptions: decision.control.kind === "no-options",
     message,
-    notes,
+    // Two causes can give the same note. The row shows it one time (P30 of slice 19).
+    notes: [...new Set(notes)],
     status,
     open: closed === null,
     quotes,

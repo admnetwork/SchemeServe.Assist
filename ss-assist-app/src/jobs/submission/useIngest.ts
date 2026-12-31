@@ -56,6 +56,7 @@ import {
   type Loaded,
   type ReviewSource,
   type StartMode,
+  type CasePurpose,
 } from "./submission-state";
 import { withoutPersonAnswers, withPersonAnswers } from "../../domain/ingest/all-questions";
 import { useDecisionActions } from "./useDecisionActions";
@@ -937,7 +938,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
   }, [sources, conventionRead, conventions, environment]);
 
   // The kind of the proposal, also before the reads end. start sets it before each change of the state.
-  const purpose = (loaded === undefined ? lastAdjust.current : loaded.adjust)?.purpose ?? "new-business";
+  const purpose: CasePurpose | "new-business" = (loaded === undefined ? lastAdjust.current : loaded.adjust)?.purpose ?? "new-business";
 
   return {
     state,
