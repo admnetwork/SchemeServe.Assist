@@ -11,7 +11,8 @@ import { FileAccessProvider } from "./file-access";
 import { markdownDocument } from "../../domain/office/file-document";
 import { FILE_VIEWER_TEXT, ViewButton } from "./FileViewer";
 import { SourceReaderProvider } from "./source-reader";
-import { TEMPLATE_VIEW_TEXT, templateDocument, TemplateView } from "./TemplateView";
+import { TEMPLATE_VIEW_TEXT, templateDocument } from "../../jobs/template-file";
+import { TemplateView } from "./TemplateView";
 
 // The View of a document template (slice 19 Task 27). All names and texts are made up.
 

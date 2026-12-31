@@ -11,7 +11,7 @@ import { FILE_VIEWER_TEXT } from "../parts/FileViewer";
 import { DebugProvider } from "../debug";
 import { SourceReaderProvider } from "../parts/source-reader";
 import { SourceRow } from "../parts/SourceRow";
-import { TEMPLATE_VIEW_TEXT } from "../parts/TemplateView";
+import { TEMPLATE_VIEW_TEXT } from "../../jobs/template-file";
 import { EXPORT_PANEL_TEXT, ExportPanel, FIRST_BATCHES, historicOrder, itemLabel, uniqueLabels } from "./ExportPanel";
 import { MANY_BATCHES } from "../../jobs/export/words";
 import { EXPORT_TEXT, type ExportState } from "../../jobs/export/useExport";
