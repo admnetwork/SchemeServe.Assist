@@ -210,9 +210,9 @@ describe("two questions with nearly the same words", () => {
     const { groups } = askedTwice({ ...input, choices: new Map() });
     const textsOf = groups.map(({ questions }) => questions[0]!.copies.map(({ sectionId, text }) => `${sectionId} ${texts.indexOf(text as never) + 1}`).join(", ")).sort();
     // keep: the section to keep, for each line.
-    const choose = (keep: (line: string) => string) => {
+    const choose = (keep: (line: string) => string, more: [string, { keep: string }][] = []) => {
       const lines = groups.map((group) => [group.id, { keep: keep(group.questions[0]!.copies.map(({ sectionId }) => sectionId).join()) }] as const);
-      const made = askedTwice({ ...input, choices: new Map(lines) });
+      const made = askedTwice({ ...input, choices: new Map([...lines, ...more]) });
       return { ...made, left: made.set.questionPages.flatMap(({ questions }) => questions).filter(({ formName }) => ["FarmYN", "FarmYN2", "Farm2YN", "OtherYN", "OutsideYN"].includes(formName ?? "")).map(({ formName, required }) => `${formName} ${required}`) };
     };
     return { textsOf, choose };
@@ -228,6 +228,24 @@ describe("two questions with nearly the same words", () => {
     const made = choose((line) => (line.includes("section-3") ? "section-3" : "section-2"));
     expect(made.left).toEqual(["OutsideYN true"]);
     expect(new Set(made.names.values())).toEqual(new Set(["OutsideYN"]));
+  });
+
+  it("shows a line for the two questions that stay after two choices about one question", () => {
+    const { choose } = three([["FarmYN", texts[0]]], [["FarmYN", texts[1]]], [["OutsideYN", texts[0]]]);
+    const each = (line: string) => (line.includes("section-3") ? "section-3" : "section-2");
+    const made = choose(each);
+    expect(made.left).toHaveLength(2);
+    const line = made.groups.at(-1)!;
+    expect(made.groups).toHaveLength(3);
+    expect([line.state, line.questions[0]!.copies.map(({ sectionId }) => sectionId)]).toEqual(["open", ["section-2", "section-3"]]);
+    for (const [keep, name] of [["section-2", "Farm2YN"], ["section-3", "OutsideYN"]] as const) {
+      const last = choose(each, [[line.id, { keep }]]);
+      expect([last.groups.length, last.groups.at(-1)!.state, last.left]).toEqual([3, "kept", [`${name} true`]]);
+      expect(new Set(last.names.values())).toEqual(new Set([name]));
+    }
+    expect(choose(each, [[line.id, { keep: "both" }]]).groups.at(-1)!.state).toBe("both");
+    // With the first question in the two lines, nothing is left.
+    expect(choose(() => "section-1").groups).toHaveLength(2);
   });
 
   it("has no line for another name, another type, or other words", () => {

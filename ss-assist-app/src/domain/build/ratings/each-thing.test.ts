@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { list } from "../../../../test/rating-fixed";
 import { answers, anyAnswer, givenCell, givenItem, type UnitId } from "../../../../test/rating-read";
 import { caseOf, cover, COVERS, netsOf, review, school, set as schoolSet } from "../../../../test/rating-school";
+import { question } from "../../../../test/question-set-builder";
 import type { QuestionSet } from "../../question-set/types";
 import type { GivenItem } from "./reply";
 import { withTax, reviewRating } from "./review";
@@ -34,6 +35,29 @@ describe("An amount for each thing", () => {
     expect(own.open.filter(({ label }) => label === "Vets")).toEqual([expect.objectContaining({ kind: "check", does: "Use this number", reason: "The specification gives this premium for each one. The rating multiplies it by the answer of Horses." })]);
   });
 
+  const unnamed = (id: UnitId) => vets(id, { factors: [{ question: "VetLimit", fact: "The limit" }], cells: vets(id).cells.map((cell) => ({ ...cell, when: cell.when.slice(0, 1) })) });
+  it("finds the only question that counts the things when the model names none, and asks", () => {
+    const own = read(unnamed);
+    expect([own.aside, own.wrong]).toEqual([[], []]);
+    expect(nets(own.spec, { VetLimit: "High" })).toEqual(["560.00"]);
+    const found = reviewRating({ read: withTax(own.spec), set, edits: [], settings: RATING_SETTINGS, cases: [], rules: { levels: [7] } });
+    expect(found.open.filter(({ label }) => label === "Vets")).toEqual([expect.objectContaining({ blocks: true, reason: 'The specification says: "for each horse". The rating multiplies the premium by the answer of Horses. Say if it is the same number.' })]);
+  });
+
+  it("does not choose between two questions that count the things", () => {
+    const two = { ...set, questionPages: set.questionPages.map((page, index) => (index === 0 ? { ...page, questions: [...page.questions, { ...question("Old", "Number"), text: "How many horses are older than 20?" }] } : page)) };
+    const own = school((items, id) => [...items.filter(({ label }) => label !== "Tickets"), unnamed(id)], TABLE, [...COVERS.slice(0, 2), cover("Vets", null, "TicketsYN")], two);
+    expect(own.aside.map(({ reasons }) => reasons)).toEqual([["The specification gives this premium for each horse, and Assist can build a fixed premium for the policy only."]]);
+  });
+
+  it("uses a row for a client who does not want the cover, when it has no price", () => {
+    const withNo = (result: "not-decided" | "refer") => read((id) => { const item = vets(id); return { ...item, factors: [...item.factors, { question: "TicketsYN", fact: "Vets wanted" }], cells: [...item.cells.map((cell) => ({ ...cell, when: [...cell.when, answers("Yes")] })), givenCell(id("| High"), "No", null, [anyAnswer, anyAnswer, answers("No")], { result })] }; });
+    const own = withNo("not-decided");
+    expect([own.aside, own.wrong]).toEqual([[], []]);
+    expect(nets(own.spec, { VetLimit: "Low" }, { VetLimit: "Low", TicketsYN: "No" })).toEqual(["450.00", "400.00"]);
+    expect(withNo("refer").aside.map(({ reasons }) => reasons)).toEqual([["It gives a price for an answer that does not choose the cover."]]);
+  });
+
   it("works with no limit", () => {
     const own = read((id) => givenItem("Vets", "flat-premium", [givenCell(id("The vet"), "Vets", "15", [anyAnswer])], { target: "cover", cover: "Vets", factors: [{ question: "Horses", fact: "The number of horses" }] }), "\nThe vet cover costs £15 for each horse.");
     expect(own.aside).toEqual([]);
@@ -42,7 +66,6 @@ describe("An amount for each thing", () => {
 
   it.each([
     ["the number question is about another thing", vets, TABLE.replace("each horse", "each rider"), "rider"],
-    ["the model named no number question", (id: UnitId) => vets(id, { factors: [{ question: "VetLimit", fact: "The limit" }], cells: vets(id).cells.map((cell) => ({ ...cell, when: cell.when.slice(0, 1) })) }), TABLE, "horse"],
   ])("does not build it when %s", (_, item, text, thing) => {
     expect(read(item, text).aside.map(({ reasons }) => reasons)).toEqual([[`The specification gives this premium for each ${thing}, and Assist can build a fixed premium for the policy only.`]]);
   });

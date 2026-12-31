@@ -41,6 +41,8 @@ const LIMITS = {
 // The limiting words of a text with no price of its own, such as the sentence after a price.
 export const limitWords = (text: string): string[] => Object.values(LIMITS).flatMap((pattern) => text.match(pattern) ?? []);
 
+export const hasCompare = (text: string): boolean => (text.match(LIMITS.compare) ?? []).length > 0;
+
 // A limit or a tax changes a price most often, so its text comes first in the list.
 const TAXES = /\b(?:ipt|vat|tax(?:es|ed|able|ation)?)\b/i;
 export const limitOf = (words: readonly string[]): { isLimit?: true } => (words.some((word) => limitWords(word).length > 0 || TAXES.test(word) || /^up$/i.test(word)) ? { isLimit: true } : {});
@@ -57,11 +59,13 @@ const WHOLE = String.raw`(?!(?:policy|policies|year|years|annum|case|quote|clien
 const THING = String.raw`${WHOLE}(£[\d,]+|[a-z][a-z-]*)`;
 // A premium "for each claim" is not a limit, so here a claim counts.
 const PART = String.raw`(?!(?:policy|policies|year|years|annum|case|quote|client|cover|premium)\b)(£[\d,]+|[a-z][a-z-]*)`;
-const EACH_TEXT = String.raw`\b(?:per|for (?:each|every)|each|every)\s+${THING}`;
+// "for each of the vehicles" is about the vehicles.
+const OF_THE = String.raw`(?:of\s+(?:the|its|their|these|those|our|your)\s+)?`;
+const EACH_TEXT = String.raw`\b(?:per|for (?:each|every)|each|every)\s+${OF_THE}${THING}`;
 const EACH = [EACH_TEXT, String.raw`[\d%]\s+an?\s+${THING}`, String.raw`(?:\b(?:times|multiplied by|number of)|[×x*])\s+(?:the\s+)?(?:number\s+of\s+)?${THING}`].map((one) => new RegExp(one, "i"));
 // "for each claim" with its thing, in the full text. "each £1,000" is the unit of a rate.
 export const eachParts = (text: string): { words: string; thing: string }[] =>
-  [new RegExp(String.raw`\b(?:per|for (?:each|every)|each|every)\s+${PART}`, "gi"), new RegExp(String.raw`(?<=[\d%]\s+)an?\s+${PART}`, "gi")].flatMap((one) => [...text.matchAll(one)].flatMap(([words, thing]) => (/^£|^(?:gbp|cent|mille|thousand|hundred|new)$/i.test(thing!) ? [] : [{ words, thing: thing! }])));
+  [new RegExp(String.raw`\b(?:per|for (?:each|every)|each|every)\s+${OF_THE}${PART}`, "gi"), new RegExp(String.raw`(?<=[\d%]\s+)an?\s+${PART}`, "gi")].flatMap((one) => [...text.matchAll(one)].flatMap(([words, thing]) => (/^£|^(?:gbp|cent|mille|thousand|hundred|new)$/i.test(thing!) ? [] : [{ words, thing: thing! }])));
 // "£70 for one insured" says nothing about the price for two of them.
 const ONE = /\b(?:one|additional)\s+(?!(?:policy|policies|year|years|annum|case|quote|client|cover|covers|premium|premiums|charge|cost|price|fee|amount|time|payment|or|of|for|and|to|is|in|on|at|with)\b)([a-z][a-z-]*)/gi;
 // In a row, "One claim" can be the answer that chooses the row, so there only "for one claim" counts.

@@ -487,7 +487,7 @@ The join in the app:
   - Something else can read the sum and not test the cover: a rule, an endorsement rule, a warning, a total, or another condition. Code then gives no condition. If not, the condition would stop that rule for a client without the cover. The page names what reads the sum.
   - A condition of the build is sufficient only when each client who takes the cover sees the question. A second test, a Hide trigger, or a condition of the page or of the table is not. `cover-shown.ts` has this check. The referral for an empty sum can use the same check.
   - A condition of a page or a table that also has the question of the cover does not count. A client who can take the cover there sees the sum too.
-  - When the person makes a sum with no such condition required, the page and the hand-over say that each client must answer it.
+  - When the person makes a sum with no such condition required, the page and the hand-over say that each client must answer it. If the question, its table, or its page has a condition, they say it of each client who sees the question.
   - A rule can test the cover and the total of the sum. The total then counts only the items with the cover, and a note says so.
   - When the question has another condition, it stays optional. The page says why, and the person can still make it required.
   - When the specification says that the question is optional, it stays optional. The person has the same switch as for a suggested question.
