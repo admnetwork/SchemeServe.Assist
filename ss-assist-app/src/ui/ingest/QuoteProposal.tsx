@@ -197,7 +197,7 @@ function ResultHead({ step, label, chips = [] }: { step: StepResult; label: stri
 }
 
 function recordChips(record: RecordView): string[] {
-  return [`Case ${record.caseId}`, `Record ${record.caseRecordId}`, record.status, record.mark, record.premium];
+  return [record.status, record.mark, record.premium];
 }
 
 // The answers that Assist sent, beside those that the new record holds.
@@ -235,14 +235,21 @@ function QuoteResultView({ write, onOpenCase }: { write: QuoteWrite; onOpenCase:
   return (
     <div role="group" aria-label={view.label} className="quote-result" data-clarity-mask="true">
       <Banner kind={banner.tone} message={banner.text} />
-      <div className="quote-result__sign-off">
-        {signOff !== null && <p className="proposal-part__text">{RESULT_VIEW_TEXT.signOff(signOff.by, formatTime(signOff.at), proposal.environment, changeCount(write), proposal.change.steps.length)}</p>}
-        {record !== null && onOpenCase !== undefined && (
-          <button type="button" className="small-button" onClick={() => onOpenCase(record.caseId)}>
-            {RESULT_VIEW_TEXT.openCase(record.caseId)}
-          </button>
-        )}
-      </div>
+      {/* The case id is the main thing, because a person can search for it. A record id finds no case. */}
+      {record !== null && (
+        <div role="group" aria-label={RESULT_VIEW_TEXT.place} className="quote-result__card quote-result__case">
+          <div className="quote-result__head">
+            <strong className="quote-result__case-id">{RESULT_VIEW_TEXT.caseName(record.caseId)}</strong>
+            {onOpenCase !== undefined && (
+              <button type="button" className="small-button" onClick={() => onOpenCase(record.caseId)}>
+                {RESULT_VIEW_TEXT.openCase(record.caseId)}
+              </button>
+            )}
+          </div>
+          <p className="proposal-part__text">{RESULT_VIEW_TEXT.recordId(record.caseRecordId)}</p>
+        </div>
+      )}
+      {signOff !== null && <p className="proposal-part__text">{RESULT_VIEW_TEXT.signOff(signOff.by, formatTime(signOff.at), proposal.environment, changeCount(write), proposal.change.steps.length)}</p>}
       <div className="quote-result__card">
         <ResultHead step={step} label={purposeText(write).label} chips={record === null ? [] : recordChips(record)} />
         {platform.length > 0 && (

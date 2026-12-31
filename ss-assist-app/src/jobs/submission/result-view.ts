@@ -23,6 +23,9 @@ export const RESULT_VIEW_TEXT = {
   declined: "Declined",
   signOff: (by: string | undefined, time: string, environment: string, included: number, of: number) =>
     `Confirmed ${by === undefined ? "" : `by ${by} `}at ${time} on ${environment}. ${included} of ${of} ${of === 1 ? "change was" : "changes were"} included.`,
+  place: "Where the quote is",
+  caseName: (caseId: number) => `Case ${caseId}`,
+  recordId: (caseRecordId: number) => `Its new record has the record id ${caseRecordId}. To find the case, use the case id.`,
   openCase: (caseId: number) => `Open case ${caseId}`,
   platform: (n: number, of: number) => (of === 1 ? "Message from the platform" : `Message ${n} of ${of} from the platform`),
   notCompared: (count: number) => `Assist sent ${count === 1 ? "1 other answer" : `${count} other answers`} at the scheme default. A rule can change a default, so Assist does not compare ${count === 1 ? "it" : "them"}.`,

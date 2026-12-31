@@ -548,7 +548,8 @@ describe("Confirm", () => {
     await resultShows("Done");
     const result = within(proposalPanel().getByRole("group", { name: "Adjustment result" }));
     expect(result.getByText(`The new record of case ${CASE_ID} is ${NEW_RECORD_ID}.`)).toBeTruthy();
-    for (const chip of [`Case ${CASE_ID}`, `Record ${NEW_RECORD_ID}`, "Quotation", "Not referred"]) expect(result.getByText(chip)).toBeTruthy();
+    expect(result.getByText(`Its new record has the record id ${NEW_RECORD_ID}. To find the case, use the case id.`)).toBeTruthy();
+    for (const chip of [`Case ${CASE_ID}`, "Quotation", "Not referred"]) expect(result.getByText(chip)).toBeTruthy();
     expect(result.getByText("Read-back: the record holds the 2 answers of the change with the same values.")).toBeTruthy();
     const reads = api.calls.filter((call) => call.url === `${DEV}/cases/caserecords/${NEW_RECORD_ID}/answers`);
     expect(reads).toHaveLength(1);

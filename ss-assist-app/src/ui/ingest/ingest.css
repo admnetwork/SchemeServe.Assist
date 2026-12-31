@@ -1121,7 +1121,6 @@
 }
 
 .quote-result__head,
-.quote-result__sign-off,
 .work-fold {
   display: flex;
   flex-wrap: wrap;
@@ -1129,7 +1128,16 @@
   gap: 6px 8px;
 }
 
-.quote-result__sign-off .small-button {
+.quote-result__case {
+  gap: 4px;
+}
+
+.quote-result__case-id {
+  font-size: 16px;
+  color: var(--text-strong);
+}
+
+.quote-result__case .small-button {
   margin-left: auto;
 }
 

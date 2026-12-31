@@ -397,7 +397,12 @@ describe("the new business proposal", () => {
     const banner = result().getByRole("status");
     expect(banner.className).toContain("banner--all-done");
     expect(banner.textContent).toBe(`2 of 2 changes done on dev. The new case is ${CASE_ID}.`);
-    for (const chip of [`Case ${CASE_ID}`, `Record ${RECORD_ID}`, "Quotation", "Not referred"]) expect(result().getByText(chip)).toBeTruthy();
+    // Nic searched for the record id as a case id. So the case is the main thing, and a line says what the record id is.
+    const ids = within(result().getByRole("group", { name: "Where the quote is" }));
+    expect(ids.getByText(`Case ${CASE_ID}`).tagName).toBe("STRONG");
+    expect(ids.getByRole("button", { name: `Open case ${CASE_ID}` })).toBeTruthy();
+    expect(ids.getByText(`Its new record has the record id ${RECORD_ID}. To find the case, use the case id.`)).toBeTruthy();
+    for (const chip of ["Quotation", "Not referred"]) expect(result().getByText(chip)).toBeTruthy();
     expect(result().getByText("Total premium 512.50 GBP")).toBeTruthy();
     // The broker name came back changed by a rule. It is a default, not a draft answer, so it is not a difference.
     expect(result().getByText("Read-back: the record holds the 3 answers of the draft with the same values.")).toBeTruthy();

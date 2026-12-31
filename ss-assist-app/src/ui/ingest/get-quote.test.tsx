@@ -259,7 +259,7 @@ describe("Get quote after a Publish", { timeout: TIME_LIMIT }, () => {
     fireEvent.click(panel().getByRole("button", { name: "Confirm 1 change on dev" }));
     const result = within(await panel().findByRole("group", { name: "Quote result" }));
     await result.findByText(`The new case is ${CASE_ID}.`);
-    expect(result.getByText(`Record ${RECORD_ID}`)).toBeTruthy();
+    expect(result.getByText(new RegExp(`the record id ${RECORD_ID}\\.`))).toBeTruthy();
     expect(callsTo(api, "/quote/")).toHaveLength(1);
     expect(panel().queryByRole("group", { name: "Attach result" })).toBeNull();
     expect(screen.queryByText(/The attach/)).toBeNull();
