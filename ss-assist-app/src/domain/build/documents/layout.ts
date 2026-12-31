@@ -21,10 +21,21 @@ export type Block =
   | { kind: "each"; table: string; heading: string; rows: Row[]; withEndorsements?: boolean }
   | { kind: "table"; name: string; heading: string }
   | { kind: "case"; item: CaseItem }
-  | { kind: "text"; text: string; needsWording: boolean; subject?: string; onAdjustment?: boolean };
+  | { kind: "text"; text: string; needsWording: boolean; subject?: string; isOff?: boolean; onAdjustment?: boolean };
 
 export type Section = { heading: string; blocks: Block[]; isOff?: boolean };
 export type DocumentLayout = { title: string; sections: Section[] };
+
+// The parts that are on. A section with nothing in it, or only a note for an adjustment, is out too. The file and the preview both use this.
+export function shownLayout({ title, sections }: DocumentLayout): DocumentLayout {
+  const shown = (block: Block): Block[] => {
+    if (block.kind === "text") return block.isOff ? [] : [block];
+    if (block.kind !== "rows" && block.kind !== "each") return [block];
+    const rows = block.rows.filter(({ isOff }) => !isOff);
+    return rows.length > 0 || (block.kind === "each" && block.withEndorsements) ? [{ ...block, rows }] : [];
+  };
+  return { title, sections: sections.filter(({ isOff }) => !isOff).map((section) => ({ ...section, blocks: section.blocks.flatMap(shown) })).filter(({ blocks }) => blocks.some((block) => block.kind !== "text" || !block.onAdjustment)) };
+}
 
 // A notice with no wording yet.
 export const toWrite = (subject: string): Block => ({ kind: "text", text: subject, needsWording: true, subject });

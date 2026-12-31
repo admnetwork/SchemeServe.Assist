@@ -41,9 +41,9 @@ const type = (box: HTMLElement, value: string) => {
 const openCount = () => screen.getByRole("status").textContent;
 
 it("shows the decisions and the matches to check first, and keeps the rest closed", () => {
-  expect(screen.getAllByRole("heading").map(({ textContent }) => textContent)).toEqual(["Documents", "9 decisions", "15 matches to check", "Statement of Fact", "Policy Schedule"]);
+  expect(screen.getAllByRole("heading").map(({ textContent }) => textContent)).toEqual(["Documents", "9 decisions", "16 matches to check", "Statement of Fact", "Policy Schedule"]);
   expect(screen.queryByText("Net premium")).toBeNull();
-  expect(screen.getByText(/63 items: 34 built, 15 built with a match to check, 10 with a decision, 4 not built/)).toBeTruthy();
+  expect(screen.getByText(/63 items: 33 built, 16 built with a match to check, 10 with a decision, 4 not built/)).toBeTruthy();
 });
 
 it("shows no token and no id", () => {
@@ -96,12 +96,12 @@ it("picks a question, with the likely ones first", () => {
 });
 
 it("shows what a match that is not certain matched, and the person says that it is correct", () => {
-  expect(row("contact details").getByText(/Contact name, Contact email, and Contact telephone/)).toBeTruthy();
+  expect(row("contact details").getByText(/Contact name, Contact email and Contact telephone/)).toBeTruthy();
   const button = click(/^Correct/, row("contact details"));
   expect(row("contact details").getByText("Correct")).toBeTruthy();
   expect(document.activeElement).toBe(button);
   expect(button.textContent).toBe("Undo");
-  expect(screen.getByRole("heading", { name: "14 matches to check" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "15 matches to check" })).toBeTruthy();
 });
 
 it("changes a match", () => {
@@ -129,7 +129,7 @@ it("changes the name, a label, and the covers of a document", () => {
   type(card("Policy Schedule").getByRole("textbox", { name: "Name of the document" }), "Your cover");
   click("Open the parts of Policy Schedule");
   type(card("Policy Schedule").getByRole("textbox", { name: "Label of Net premium" }), "Before tax");
-  fireEvent.click(card("Policy Schedule").getByRole("checkbox", { name: "Terrorism cover" }));
+  fireEvent.click(card("Policy Schedule").getByRole("checkbox", { name: /^Terrorism cover/ }));
   click("Open the preview of Policy Schedule");
   const page = document.querySelector(".document-preview__page")!;
   expect(page.textContent).toMatch(/^Your cover/);
@@ -148,11 +148,11 @@ it("adds a question to a section", () => {
 
 it("gives the file as a download, and no file for a document that is out", () => {
   click("Download Policy Schedule");
-  expect(download).toHaveBeenCalledWith("Policy Schedule.qsd", expect.any(Uint8Array), "text/html");
+  expect(download).toHaveBeenCalledWith("Policy Schedule.qsd", expect.anything(), "text/html");
   expect(new TextDecoder().decode(download.mock.calls[0]![1])).toContain("<h1");
   fireEvent.click(card("Policy Schedule").getByRole("checkbox", { name: "Make this document" }));
   expect(card("Policy Schedule").queryByRole("button", { name: "Download Policy Schedule" })).toBeNull();
-  expect(openCount()).toMatch(/3 decisions/);
+  expect(openCount()).toMatch(/4 decisions/);
 });
 
 it("asks before it drops the changes of the person", () => {

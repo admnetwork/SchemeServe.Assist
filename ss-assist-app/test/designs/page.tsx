@@ -56,10 +56,10 @@ export async function showBoard(root: HTMLElement, id: string): Promise<Shown> {
   const react = createRoot(root);
   react.render(
     <StrictMode>
-      <App fetch={api.fetch} page={{ cookie: `ss_access=${token}`, hostname: HOSTS[board.environment] }} />
+      {board.view ? <main className="app--workspace design-view">{board.view()}</main> : <App fetch={api.fetch} page={{ cookie: `ss_access=${token}`, hostname: HOSTS[board.environment] }} />}
     </StrictMode>,
   );
-  await screen.findByText("Priya Nair");
+  if (!board.view) await screen.findByText("Priya Nair");
   for (const step of board.steps) await step();
   return { unanswered, close: () => react.unmount() };
 }

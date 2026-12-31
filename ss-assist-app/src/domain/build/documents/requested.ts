@@ -12,9 +12,8 @@ import { hasWords, wordsOf } from "./words";
 // The person decides each item that code cannot match. No model call helps, because few items have no match (the manager, 2026-12-31).
 //
 // Each unit of the sections of a document gives at least one item, or it is an introduction. Limit: code finds the sections by the name of
-// the document in their titles. mentions has each other text that names a document, and each row of
-// another table of excesses. The text of a PDF has no columns, so an item there can hold
-// more than one thing, and it needs a decision.
+// the document in their titles. mentions has each other text that names a document, and each row of another table of excesses. The text of
+// a PDF has no columns, so an item there can hold more than one thing, and it needs a decision.
 
 export type DocumentKind = "statement" | "schedule";
 // - part: a part of the document, or a thing in it.
@@ -34,8 +33,9 @@ export type DocumentRequests = { items: DocumentRequest[]; intros: SpecUnit[]; m
 // - not-used: a text that code does not read, such as a note.
 // - wording: a person must write the text.
 // - off: the document has the item, and it is off.
+// - left-out: the person does not want the item, or the document (review.ts).
 // - rules: the rules that make the document come with the bundle (Task 7 of the plan).
-export type RequestReason = "no-match" | "part-only" | "not-used" | "wording" | "off" | "rules";
+export type RequestReason = "no-match" | "part-only" | "not-used" | "wording" | "off" | "left-out" | "rules";
 export type RequestState = "built" | "needs-decision" | "not-built";
 // by has the labels in the document that answer the item. isCertain is false when only some words of a label are the same, so the
 // person must look at by.
@@ -169,7 +169,7 @@ const plain = (text: string) => wordsOf(text).join(" ");
 const CASE_BY_PHRASE = new Map(CASE_WORDS.flatMap(({ items, phrases }) => phrases.map((phrase) => [plain(phrase), items] as const)));
 
 // The words that say nothing about the question. "Claims history" asks for the claims.
-const WEAK = new Set(wordsOf("details status history schedule summary declared disclosures selections selected section information each all the of a"));
+export const WEAK: ReadonlySet<string> = new Set(wordsOf("details status history schedule summary declared disclosures selections selected section information each all the of a"));
 // The words of a group that is about this policy. "Previous insurance" is not, so its policy number is another number.
 const OWN_GROUP = new Set(wordsOf("policy heading header footer document insurance insurer scheme insured proposer client broker agent premium property cover certificate"));
 const CONDITION = /\s+(?:if shown|if applicable|where applicable|where shown)\s*$/i;
@@ -229,7 +229,7 @@ function writtenOutcome(subject: string, { sections }: DocumentLayout): Outcome 
   for (const { heading, isOff, blocks } of sections) {
     const block = blocks.find((one) => one.kind === "text" && one.subject === subject);
     if (block?.kind !== "text") continue;
-    if (isOff) return { state: "not-built", reason: "off", by: [heading], isCertain: true };
+    if (isOff || block.isOff) return { state: "not-built", reason: "off", by: [heading], isCertain: true };
     return block.needsWording ? { state: "needs-decision", reason: "wording", by: [heading], isCertain: true } : built([heading]);
   }
   return NO_MATCH;
@@ -247,9 +247,12 @@ function matchedOutcome(item: DocumentRequest, layout: DocumentLayout, printed: 
   return outcomeOf({ by, isOff: on.length === 0, isCertain: found.every(({ isCertain }) => isCertain) });
 }
 
+// The words that say which standard excesses.
+const excessWords = (text: string) => wordsOf(text).filter((word) => !WEAK.has(word) && !["standard", "excesse", "excess", "for", "any"].includes(word));
+
 // The standard excesses, or those of the covers that the text names.
 function excessOutcome({ text }: DocumentRequest, layout: DocumentLayout): Outcome {
-  const words = wordsOf(text).filter((word) => !WEAK.has(word) && !["standard", "excesse", "excess", "for", "any"].includes(word));
+  const words = excessWords(text);
   const written = writtenOutcome(STANDARD_EXCESSES, layout);
   if (words.length > 0) return outcomeOf(foundIn(excessRows(layout).filter(({ label }) => hasWords(label, words)), false));
   return written === NO_MATCH ? outcomeOf(foundIn(excessRows(layout))) : written;
@@ -272,6 +275,24 @@ function endorsementOutcome({ text }: DocumentRequest, { sections }: DocumentLay
   return outcomeOf(first === null ? null : { ...first, isCertain: words.every((word) => ENDORSEMENT_WORDS.has(word)) });
 }
 
+// The subject of the text that a person must write for the item, or null when it asks for no such text.
+export function subjectOf({ kind, text }: DocumentRequest): string | null {
+  switch (kind) {
+    case "reliance":
+      return RELIANCE_SUBJECT;
+    case "limit":
+      return LIMITS;
+    case "special-excess":
+      return SPECIAL_EXCESSES;
+    case "standard-excess":
+      return excessWords(text).length === 0 ? STANDARD_EXCESSES : null;
+    case "notice":
+      return text;
+    default:
+      return null;
+  }
+}
+
 function stateOf(item: DocumentRequest, layout: DocumentLayout): Outcome {
   switch (item.kind) {
     case "production":
@@ -279,13 +300,10 @@ function stateOf(item: DocumentRequest, layout: DocumentLayout): Outcome {
     case "detail":
       return { state: "needs-decision", reason: "not-used", by: [], isCertain: true };
     case "reliance":
-      return writtenOutcome(RELIANCE_SUBJECT, layout);
     case "limit":
-      return writtenOutcome(LIMITS, layout);
     case "special-excess":
-      return writtenOutcome(SPECIAL_EXCESSES, layout);
     case "notice":
-      return writtenOutcome(item.text, layout);
+      return writtenOutcome(subjectOf(item) ?? item.text, layout);
     case "standard-excess":
       return excessOutcome(item, layout);
     case "excess": {

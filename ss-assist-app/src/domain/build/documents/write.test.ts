@@ -47,7 +47,7 @@ describe("writeDocument", () => {
 
   it("hides the heading of a block and a notice from the token engine and from HTML", () => {
     const evil = '<b>[SchemeName]</b> ## "x"';
-    const html = writeDocument({ title: evil, sections: [{ heading: evil, blocks: [{ kind: "each", table: "Kennels", heading: evil, rows: [] }, { kind: "table", name: "Claims", heading: evil }, { kind: "text", text: evil, needsWording: true }, { kind: "text", text: evil, needsWording: false }] }] });
+    const html = writeDocument({ title: evil, sections: [{ heading: evil, blocks: [{ kind: "each", table: "Kennels", heading: evil, rows: [{ label: "Row", value: { kind: "text", text: "a" } }] }, { kind: "table", name: "Claims", heading: evil }, { kind: "text", text: evil, needsWording: true }, { kind: "text", text: evil, needsWording: false }] }] });
     expect(html.split("&lt;b&gt;&#91;SchemeName&#93;&lt;/b&gt; &#35;&#35; &quot;x&quot;")).toHaveLength(7);
     expect(html).not.toContain("<b>");
     expect(checkFile(html, set)).toEqual([]);

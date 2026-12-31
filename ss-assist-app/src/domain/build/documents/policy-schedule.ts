@@ -39,6 +39,9 @@ const BROKER_ROWS: readonly Row[] = [
   { label: "Broker reference", value: { kind: "case", item: "broker-reference" } },
 ];
 
+// The sections in their order.
+export const SCHEDULE_SECTIONS: readonly string[] = ["Policy", "Insured", "Broker", "Property schedule", "Cover summary", "Limits", "Excesses", "Premium", "Endorsements", "Important notices"];
+
 const CHOICES: readonly ControlType[] = ["YesNo", "YesNoDropDown", "Radio", "DropDown", "CheckBox"];
 const ADDRESSES: readonly ControlType[] = ["Address", "AddressNoPostCode"];
 const AMOUNT_OF_COVER = /\b(?:sums? insured|indemnity)\b/i;

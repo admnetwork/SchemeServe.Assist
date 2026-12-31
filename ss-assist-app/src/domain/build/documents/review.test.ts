@@ -26,7 +26,7 @@ const questionOf = (label: string) => defaults.questions.find((question) => ques
 describe("reviewDocuments", () => {
   it("gives the defaults of Assist when the person changed nothing", () => {
     const own = review();
-    expect(own.counts).toEqual({ total: 63, built: 49, uncertain: 15, needsDecision: 10, notBuilt: 4 });
+    expect(own.counts).toEqual({ total: 63, built: 49, uncertain: 16, needsDecision: 10, notBuilt: 4 });
     expect(choiceCount(NO_CHOICES)).toBe(0);
     for (const kind of ["statement", "schedule"] as const) expect(checkFile(fileOf(own, kind), set)).toEqual([]);
   });
@@ -106,7 +106,7 @@ describe("reviewDocuments", () => {
     expect(fileOf(own, "schedule").match(/GroupBy Field="Prop"/g)).toHaveLength(2);
   });
 
-  it("switches a picked part on when it is off, and a later switch of the person wins", () => {
+  it("says that a picked question is off when the person switches its row off", () => {
     const { id } = itemOf("Net premium");
     const question = questionOf("Buildings sum insured");
     const items = { [id]: { use: "pick" as const, questions: [question.key] } };
@@ -134,7 +134,7 @@ describe("reviewDocuments", () => {
     const { id } = itemOf("contact details");
     const own = review({ items: { [id]: { use: "accept" } } });
     expect(itemOf("contact details", own)).toMatchObject({ state: "built", isCertain: true });
-    expect(own.counts.uncertain).toBe(14);
+    expect(own.counts.uncertain).toBe(15);
   });
 
   it("leaves out an item", () => {
@@ -158,6 +158,18 @@ describe("reviewDocuments", () => {
     expect(own.documents.schedule.parts.map(({ heading }) => heading).slice(0, 3)).toEqual(["Policy", "Insured", "Broker"]);
   });
 
+  it("adds a question to a section one time", () => {
+    const { key } = questionOf("Terrorism cover required?");
+    const own = review({ schedule: { added: [{ section: "Cover summary", question: key }] } });
+    expect(fileOf(own, "schedule")).toBe(fileOf(review(), "schedule"));
+  });
+
+  it("adds the key column to the endorsements, although the block of the endorsements has it", () => {
+    const { key } = questionOf("Property address");
+    const own = review({ schedule: { added: [{ section: "Endorsements", question: key }] } });
+    expect(own.documents.schedule.parts.find(({ heading }) => heading === "Endorsements")!.rows.map(({ label }) => label)).toEqual(["Property address"]);
+  });
+
   it("ignores a choice for a question or an item that the build no longer has", () => {
     const own = review({ items: { gone: { use: "accept" }, [itemOf("contact details").id]: { use: "pick", questions: ["gone"] } }, schedule: { added: [{ section: "Insured", question: "gone" }] } });
     expect(own.counts).toEqual(review().counts);
@@ -174,5 +186,10 @@ describe("likelyQuestions", () => {
     expect(labels.length).toBeGreaterThan(0);
     expect(labels.length).toBeLessThanOrEqual(5);
     expect(labels.every((label) => /occup/i.test(label))).toBe(true);
+  });
+
+  it("gives the question with the most words of the item first", () => {
+    const ask = { ...itemOf("Unoccupancy status"), kind: "part" as const, text: "Terrorism cover" };
+    expect(likelyQuestions(ask, defaults.questions)[0]?.label).toBe("Terrorism cover required?");
   });
 });

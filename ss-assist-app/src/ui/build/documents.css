@@ -1,0 +1,194 @@
+/* The review of the documents of a build (docs/specs/idea/build-documents-from-specification.md). */
+.documents-review {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.documents-review .compare__note {
+  margin: 0;
+}
+
+.documents-review .build-input {
+  height: 30px;
+  font-size: 13px;
+}
+
+.documents-review .export-row {
+  gap: 6px 8px;
+}
+
+/* A match to check: the note and the buttons are on one line when the width permits. */
+.document-row--short {
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.document-row--short > .mapping-row__head,
+.document-row--short > .document-pick {
+  flex: 1 0 100%;
+}
+
+.document-row--short > .compare__note {
+  flex: 1 1 260px;
+}
+
+.document-text {
+  box-sizing: border-box;
+  width: 100%;
+  height: auto;
+  padding: 8px 10px;
+  font-size: 13px;
+  resize: vertical;
+}
+
+.document-pick {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  min-width: 0;
+}
+
+.document-pick__one {
+  display: inline-flex;
+  flex: 1 0 100%;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-strong);
+}
+
+.document-pick__select {
+  flex: 0 1 320px;
+  min-width: 0;
+  height: 30px;
+  font-size: 13px;
+}
+
+.document-parts {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.document-part {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-soft);
+}
+
+.document-part__head {
+  font-weight: 700;
+  color: var(--text-strong);
+}
+
+.document-part__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.document-part__check {
+  display: inline-flex;
+  flex: 1 1 200px;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.export-row > .document-part__check,
+.export-card__head > .document-part__check {
+  flex: none;
+}
+
+.export-card__head > .document-part__check {
+  margin-left: auto;
+}
+
+.document-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 320px;
+  margin: 0;
+  padding-left: 18px;
+  overflow-y: auto;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* The paper is white in each theme, because the PDF is. */
+.document-preview {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
+.document-preview__mark {
+  margin: 0;
+  padding: 6px 12px;
+  background: var(--warning-surface);
+  color: var(--warning-text);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.document-preview__page {
+  max-height: 480px;
+  padding: 16px 20px;
+  overflow: auto;
+  background: #ffffff;
+  color: #1a1a1a;
+  font-family: Arial, sans-serif;
+  font-size: 12px;
+}
+
+.document-preview__page :is(h4, h5, h6) {
+  margin: 12px 0 6px;
+  color: inherit;
+}
+
+.document-preview__page h4 {
+  margin-top: 0;
+  font-size: 18px;
+}
+
+.document-preview__page h5 {
+  font-size: 14px;
+}
+
+.document-preview__page h6 {
+  font-size: 12px;
+}
+
+.document-preview__page table {
+  width: 100%;
+  margin-bottom: 8px;
+  border-collapse: collapse;
+}
+
+.document-preview__page :is(th, td) {
+  padding: 4px;
+  border: 1px solid #cccccc;
+  font-weight: 400;
+  text-align: left;
+  vertical-align: top;
+  white-space: pre-line;
+}
+
+.document-preview__page tbody th {
+  width: 45%;
+}
+
+.document-preview__page thead th {
+  font-weight: 700;
+}

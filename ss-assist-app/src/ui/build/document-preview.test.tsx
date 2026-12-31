@@ -35,7 +35,7 @@ const everyType = () => {
   const first = set.questionPages[0]!;
   first.questions = [
     ...CONTROL_TYPES.filter((type) => type !== "MultiPage" && type !== "TableControl").map((type, index) => question(`Every${index}`, type)),
-    { ...question("Tab", "TableControl"), columns: [column("One", "One", "Text"), { ...column("Two", "Two", "Text"), excludeOnDocuments: true }] },
+    question("Tab", "TableControl", [column("One"), { ...column("Two"), excludeOnDocuments: true }]),
   ];
   return set;
 };

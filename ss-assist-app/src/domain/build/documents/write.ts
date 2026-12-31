@@ -1,4 +1,4 @@
-import type { Block, DocumentLayout, Row, RowValue } from "./layout";
+import { shownLayout, type Block, type DocumentLayout, type Row, type RowValue } from "./layout";
 import { answerToken, caseToken, eachRow, escapeText, ONLY_ON_ADJUSTMENT, rowEndorsements, rowNumber, showUnless, wholeTable } from "./tokens";
 
 // The file of a document template: a QSD file, which is HTML text with tokens. It is a part of a page. SchemeServe adds the page and its
@@ -25,7 +25,7 @@ function rowHtml({ label, value, onAdjustment }: Row): string {
   return `<tr style="page-break-inside:avoid${hide}"><td style="${CELL};width:45%">${escapeText(label)}</td><td style="${CELL}">${print}</td></tr>`;
 }
 
-const tableHtml = (rows: readonly Row[]) => ['<table style="width:100%;border-collapse:collapse">', ...rows.filter(({ isOff }) => !isOff).map(rowHtml), "</table>"].join("\n");
+const tableHtml = (rows: readonly Row[]) => ['<table style="width:100%;border-collapse:collapse">', ...rows.map(rowHtml), "</table>"].join("\n");
 
 const headingHtml = (html: string) => `<h3 style="font-size:10pt">${html}</h3>`;
 
@@ -44,7 +44,8 @@ function blockHtml(block: Block): string {
   }
 }
 
-export function writeDocument({ title, sections }: DocumentLayout): string {
-  const parts = sections.filter(({ isOff }) => !isOff).flatMap(({ heading, blocks }) => [`<h2 style="font-size:12pt">${escapeText(heading)}</h2>`, ...blocks.map(blockHtml)]);
+export function writeDocument(layout: DocumentLayout): string {
+  const { title, sections } = shownLayout(layout);
+  const parts = sections.flatMap(({ heading, blocks }) => [`<h2 style="font-size:12pt">${escapeText(heading)}</h2>`, ...blocks.map(blockHtml)]);
   return [`<div style="${FONT}">`, `<h1 style="font-size:16pt">${escapeText(title)}</h1>`, ...parts, "</div>", ""].join("\n");
 }

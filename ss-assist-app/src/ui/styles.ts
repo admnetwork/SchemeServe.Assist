@@ -14,4 +14,5 @@ import "./case/case.css";
 import "./ingest/ingest.css";
 import "./bundle/export.css";
 import "./bundle/import.css";
+import "./build/documents.css";
 import "./usage/usage.css";
