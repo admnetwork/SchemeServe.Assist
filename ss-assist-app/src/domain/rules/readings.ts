@@ -313,13 +313,13 @@ export const EMPTY_TEST_VALUE: Reading = {
   id: "empty-test-value",
   topic: "An empty test value",
   reading:
-    'An empty test value compares as text with a number or a text. The rule covers the test value only. In a condition, an empty case value against a test value that reads as a number keeps the rule of reading FORMULA_TWO_READINGS and is not evaluated. A formula comparison with the empty text "" on either side compares as text. Each text that is not empty is after the empty text. So each value is >= the empty text, and each value that is not empty is > it. No value is < the empty text, and only an empty value is <= it. = and <> compare as text. The case readings cannot differ. The alternative reading is that the platform reads an empty text as 0. Assist does not use that reading.',
+    'An empty test value compares as text with a number or a text. The rule covers the test value only. Reading CONDITION_EMPTY_ANSWER covers an empty answer in a condition. A formula comparison with the empty text "" on either side compares as text. Each text that is not empty is after the empty text. So each value is >= the empty text, and each value that is not empty is > it. No value is < the empty text, and only an empty value is <= it. = and <> compare as text. The case readings cannot differ. The alternative reading is that the platform reads an empty text as 0. Assist does not use that reading.',
   basis: "assumption",
   source:
     'Nic decided the rule for an empty test value on 2026-11-26: the platform compares it as text. On scheme 71616, 95 of 191 conditions with <, >, <=, or >= and all 16 Table Row Count conditions have an empty test value. docs/specs/done/slice-3-rules-view.md, "Two readings, one outcome".',
 };
 
-// Assumption. See formula/evaluate.ts textNumber and asText.
+// Assumption. For a formula only. See formula/evaluate.ts textNumber and asText. A condition uses reading CONDITION_NUMBERS.
 export const FORMULA_TEXT_AS_NUMBER: Reading = {
   id: "formula-text-as-number",
   topic: "A text as a number",
@@ -421,7 +421,7 @@ export const CONDITION_OPERATORS: Reading = {
   id: "condition-operators",
   topic: "Operators of a condition",
   reading:
-    "The value of the condition is on the left and the test value is on the right. Equal_To is =, Not_Equal_To is <>, Greater_Than is >, Greater_Than_Or_EqualTo is >=, Less_Than is <, and Less_Than_Or_Equal_To is <=. They use the rule of reading FORMULA_TWO_READINGS. Contains is true when the value holds the test value, and Not_Contains is its opposite. Contains and Not_Contains read a number as its decimal text, and use the two readings of case. A test value with no value reads as an empty text. An operator that is not one of the 13 is not evaluated. Open question 23 also asks in which direction a validator fires. That half is open too: no source confirms that the condition value is on the left.",
+    "The value of the condition is on the left and the test value is on the right. Equal_To is =, Not_Equal_To is <>, Greater_Than is >, Greater_Than_Or_EqualTo is >=, Less_Than is <, and Less_Than_Or_Equal_To is <=. They use the rule of reading FORMULA_TWO_READINGS, with the numbers of reading CONDITION_NUMBERS. Contains is true when the value holds the test value, and Not_Contains is its opposite. Contains and Not_Contains read a number as its decimal text, and use the two readings of case. A test value with no value reads as an empty text. An operator that is not one of the 13 is not evaluated. Open question 23 also asks in which direction a validator fires. That half is open too: no source confirms that the condition value is on the left.",
   basis: "assumption",
   source:
     "RA/Models/RuleCondition.cs:15-30 gives the names of the 13 operators only. The rule engine is in the legacy library, and Core has no source for it. Question 23 in docs/core-contract-questions.md, on case, is open.",
@@ -469,15 +469,48 @@ export const GET_ANSWER: Reading = {
     'Query D1 on dev, scheme 71616: QuestionName on 257 uses, TestValueHidden on 16. No source gives the purpose of TestValueHidden. In one saved bundle of a real scheme, read on 2026-12-31, the two texts are the same in 62 of 62 uses: 55 on Get Answer and 7 on Get Multipage Child (by name). docs/specs/done/slice-3-rules-view.md, "Assist\'s reading of the rules".',
 };
 
-// Assumption. See rule-test/conditions.ts.
+// Source: the package of the rule engine. See rule-test/conditions.ts answerText and compareAnswer.
 export const CONDITION_EMPTY_ANSWER: Reading = {
   id: "condition-empty-answer",
   topic: "A condition on an answer with no value",
   reading:
-    "A Get Answer condition on an answer that the case does not hold, or on an answer with no value, compares the answer as an empty text. A cell of a multi-row question that the case holds with no value also compares as an empty text. A cell that the case does not hold is left out (reading MULTI_ROW_READINGS). Assist does not read an empty answer as 0. So an ordered operator between it and a test value that reads as a number is not evaluated (reading EMPTY_TEST_VALUE). The rule does not cover a reference in a formula. Reading FORMULA_EMPTY_ANSWER covers it.",
-  basis: "assumption",
+    "A Get Answer condition on an answer that the case does not hold, or on an answer with no value, compares the answer as an empty text. A cell of a multi-row question that the case holds with no value also compares as an empty text. A cell that the case does not hold is left out (reading MULTI_ROW_READINGS). An empty answer is no number and no date, so the rule engine compares it as text. It is then less than each number and each date, also a number below 0. So <, <=, and <> are true, and >, >=, and = are false. With an empty test value, reading EMPTY_TEST_VALUE applies. An answer of spaces only is not an empty answer. An ordered operator between it and another value is not evaluated, because no test confirms how the engine orders the spaces. The rule does not cover a reference in a formula. Reading FORMULA_EMPTY_ANSWER covers it.",
+  basis: "source",
   source:
-    "Nic decided on 2026-11-26. Core can return an answer with a null value (CA/Models/Answer.cs:8-44). The package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, read as a decompiled copy on 2026-12-26: RuleCondition.EvaluateString reads no value as an empty text, and Endorsement.GetTableChildValues leaves out a cell with no stored answer. No test on dev confirms it. docs/rule-engine.md.",
+    "Nic decided this rule on 2026-12-31: Assist does as the rule engine does. This replaces the part of his decision of 2026-11-26 that did not evaluate an ordered operator between an empty answer and a number. Core can return an answer with a null value (CA/Models/Answer.cs:8-44). The package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, read as a decompiled copy on 2026-12-26: RuleCondition.EvaluateRawValue compares two values as numbers, then as dates, then as text. RuleCondition.EvaluateString reads no value as an empty text. Endorsement.GetTableChildValues leaves out a cell with no stored answer. No test on dev confirms it. docs/rule-engine.md.",
+};
+
+// Source: the package of the rule engine. See rule-test/operators.ts isFormulaText.
+export const CONDITION_TEST_VALUE: Reading = {
+  id: "condition-test-value",
+  topic: "A test value that is a formula",
+  reading:
+    "For =, <>, <, <=, >, and >=, a test value is a formula when it has a reference in [ ] with two or more characters. The rule engine works it out before it compares. Assist does not work it out, so the condition is not evaluated. The one exception is an empty answer with the limit of an age or a period: the limit is always a date, and the empty answer is less than it. A test value with no such reference is a plain text, also 50*2. The rule engine changes that text before it compares: a single quote becomes a double quote, a backslash with a single quote becomes a single quote, a long dash becomes a hyphen, the bold tags go, and five HTML codes become their characters. So the test value O'Brien does not match the answer O'Brien, and the trace says why. The other operators read the test value as it is. For each operator that compares texts, a long dash in the answer is a hyphen also.",
+  basis: "source",
+  source:
+    "The package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, read as a decompiled copy on 2026-12-31: RuleCondition.Evaluate, RuleCondition.EvaluateString, the constructor of AdmScript, and AdmScript.GetResultFromFormula, which gives the text back when it finds no reference. docs/rule-engine.md.",
+};
+
+// Source: the package of the rule engine. See rule-test/test-value.ts engineNumber.
+export const CONDITION_NUMBERS: Reading = {
+  id: "condition-numbers",
+  topic: "A number in a condition",
+  reading:
+    "For =, <>, <, <=, >, and >=, a condition reads more forms of a number than a formula does. A comma after the first digit has no effect, so 1,000 is 1000 and 10,20 is 1020. An exponent, a sign after the number, and brackets for a number below 0 are also permitted. A currency sign and a percent sign give a text. Two numbers compare as numbers, before Assist looks for dates. When both values are numbers, and one has more than 15 digits or is very large, the condition is not evaluated: the rule engine can round the test value.",
+  basis: "source",
+  source:
+    "The package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, read as a decompiled copy on 2026-12-31: RuleCondition.EvaluateRawValue uses decimal.TryParse with NumberStyles.Any and the invariant culture, and AdmScript.GetResultFromFormula reads the test value as a double first. The forms: a run of decimal.TryParse on 2026-12-31. No test on dev confirms it. docs/rule-engine.md.",
+};
+
+// Source: the package of the rule engine. See rule-test/dates.ts.
+export const CONDITION_DATES: Reading = {
+  id: "condition-dates",
+  topic: "Two dates in a condition",
+  reading:
+    "When the answer and the test value are dates with the year first, <, <=, >, >=, =, and <> compare them by day and time. A date with no time is the start of the day. For another form, such as 05/01/2026 or 5 Jan 2026, the settings of the server decide, so the condition is not evaluated. Two bands of numbers, such as 1-5 and 6-10, can read as dates too: they are different, and they have no order. When a date has an offset, the condition is not evaluated if the zone of the server can change the result. A date and a text that is no date compare as text. Two texts that are the same are equal.",
+  basis: "source",
+  source:
+    "The package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, read as a decompiled copy on 2026-12-31: RuleCondition.EvaluateRawValue and RuleCondition.EvaluateDateTime. The forms that .NET reads as dates: a run of DateTime.TryParse with three cultures on 2026-12-31. No test on dev confirms it. docs/rule-engine.md.",
 };
 
 // Assumption. See rule-test/conditions.ts parametersOf.
@@ -650,7 +683,7 @@ export const REFERRED_EMAIL: Reading = {
   id: "referred-email",
   topic: "Email actions on a referred case",
   reading:
-    'An action type whose name holds Email is an email action. An email action without "(Even if Referred)" may not send when the case is referred, when a rule of the test refers it, or when a rule that is not evaluated may refer it. The result says "may not send". A document action that sends to the agent or the client is not an email action in this reading.',
+    'An action type whose name holds Email is an email action. An email action without "(Even if Referred)" may not send when the case is referred, when a rule of the test refers it, or when a rule that is not evaluated may refer it. The result says "may not send". A document action is not an email action in this reading. The combined result also shows the email that a document sends, in the group of the emails, with no "may not send".',
   basis: "assumption",
   source:
     'The action names in query B: Send Email, Send Email (Even if Referred), Send Email Template, Send Email Template (Even if Referred), and Send Welcome Email (username and password). docs/specs/done/slice-3-rules-view.md, "Assist\'s reading of the rules", "Referred cases". The referral of the case: CA/Models/CaseRecord.cs:64-66, :79. Nic stated on 2026-11-27 that an email action with "(Even if Referred)" still sends on a referred case.',
@@ -711,6 +744,9 @@ export const READINGS: readonly Reading[] = [
   ALWAYS_RUN,
   GET_ANSWER,
   CONDITION_EMPTY_ANSWER,
+  CONDITION_TEST_VALUE,
+  CONDITION_NUMBERS,
+  CONDITION_DATES,
   CONDITION_PARAMETERS,
   ROW_COLUMN_BY_NAME,
   COLUMN_INDEX,

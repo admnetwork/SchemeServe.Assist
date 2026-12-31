@@ -15,6 +15,13 @@ export const DOCUMENT_ACTION_TYPES: ReadonlyMap<string, string> = new Map([
 // The parameter that names the document. Reading DOCUMENT_NAME_PARAMETER.
 export const DOCUMENT_NAME = "DocumentName";
 
+export const SEND_EMAIL = "SendEmail";
+
+// A flag of a document action, as the engine reads it: only the text "True" is true, and no value is true also. An empty text and "true"
+// are false. Source: the package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, GenerateDocumentWrapper.SendEmail and .Visible. The classes of
+// the other three document actions inherit them, and change the recipients only. docs/rule-engine.md, "Actions".
+export const documentFlag = (value: string | undefined): boolean => value === undefined || value === "True";
+
 export function isDocumentAction(action: RuleAction): action is RuleAction & { actionTypeName: string } {
   return action.actionTypeName !== null && DOCUMENT_ACTION_TYPES.has(action.actionTypeName);
 }

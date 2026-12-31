@@ -60,7 +60,7 @@ describe("conditionWords for a Formula condition", () => {
 
   it("gives words for each reference", () => {
     expect(words("[SynthStart_DateValue]>#2026-01-01#")).toBe("The date answer to “Start date” is after 2026-01-01");
-    expect(words("[SynthBuildingSI_Cover]>500000")).toBe("The cover of “Buildings sum insured” is over 500000");
+    expect(words("[SynthBuildingSI_Cover]>500000")).toBe("The cover of “Buildings sum insured” is over 500,000");
     expect(words("[SynthNet_Result]>=100")).toBe("The result of SynthNet is 100 or over");
     expect(words("[SynthDiscount_Rate]<10")).toBe("The rate of SynthDiscount is under 10");
     expect(words("[SynthPremises_Row#0_SynthSum]<=100")).toBe("The row cell SynthSum in row index 0 of “Premises” is 100 or under");
@@ -107,7 +107,7 @@ describe("conditionWords for a Formula condition", () => {
   });
 
   it("gives words for arithmetic, with parentheses where the order needs them", () => {
-    expect(words("[SynthA_Result]+[SynthB_Result]>25000")).toBe("The result of SynthA plus the result of SynthB is over 25000");
+    expect(words("[SynthA_Result]+[SynthB_Result]>25000")).toBe("The result of SynthA plus the result of SynthB is over 25,000");
     expect(words("([SynthA_Result]+[SynthB_Result])*2>100")).toBe("(the result of SynthA plus the result of SynthB) times 2 is over 100");
     expect(words("[SynthA_Result]-([SynthB_Result]-1)/4<0")).toBe("The result of SynthA minus (the result of SynthB minus 1) divided by 4 is under 0");
   });

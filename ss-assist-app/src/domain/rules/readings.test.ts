@@ -20,6 +20,7 @@ import {
   NULL_RECORD_TYPE,
   NULL_STATUS,
   DOCUMENT_NAME_PARAMETER,
+  CONDITION_EMPTY_ANSWER,
   EMPTY_TEST_VALUE,
   INSURER_ADD,
   INSURER_RUN_OFF,
@@ -140,6 +141,15 @@ describe("READINGS", () => {
     expect(EMPTY_TEST_VALUE.reading).toMatch(/compares as text/);
     expect(EMPTY_TEST_VALUE.reading).toMatch(/reads an empty text as 0/);
     expect(EMPTY_TEST_VALUE.reading).toMatch(/test value only/);
+  });
+
+  it("records Nic's decision that an empty answer compares as the rule engine compares it", () => {
+    expect(READINGS).toContain(CONDITION_EMPTY_ANSWER);
+    expect(CONDITION_EMPTY_ANSWER.basis).toBe("source");
+    expect(CONDITION_EMPTY_ANSWER.source).toMatch(/Nic decided .* on 2026-12-31/);
+    expect(CONDITION_EMPTY_ANSWER.source).toMatch(/RuleCondition\.EvaluateString/);
+    expect(CONDITION_EMPTY_ANSWER.reading).toMatch(/less than each number and each date/);
+    expect(EMPTY_TEST_VALUE.reading).toMatch(/CONDITION_EMPTY_ANSWER/);
   });
 
   it("lists the readings of the formula evaluator", () => {

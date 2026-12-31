@@ -3,14 +3,15 @@
 // See "Assist's reading of the rules" in docs/specs/done/slice-3-rules-view.md. Each assumption is a reading in
 // src/domain/rules/readings.ts. The evaluators read the case only through Facts. They never throw.
 // A reason names questions and parameters of the rule. It never holds a case value.
-import { evaluate, type AgentAnswers, type FormulaValue } from "../formula/evaluate";
+import { evaluate, readValues, valueText, type AgentAnswers, type FormulaRead, type FormulaValue } from "../formula/evaluate";
 import { parseFormula } from "../formula/parse";
 import { readDateLimit } from "../rules/date-limit";
 import { meaningParameters } from "../rules/hidden-test-value";
 import type { RuleCondition } from "../rules/types";
 import { rowAnswerName, type Fact, type Facts } from "./facts";
-import { compare, operatorReason, type Comparison } from "./operators";
+import { compare, isFormulaText, operatorReason, type Comparison } from "./operators";
 import { anyRow, type HasKeyColumn, type ReadRows, type RowCell, type UnreadRows } from "./rows";
+import { COMPARE_OPERATORS } from "./test-value";
 
 export type ConditionOutcome = Comparison | { kind: "question"; fields: string[] };
 
@@ -22,7 +23,8 @@ export type ConditionOutcome = Comparison | { kind: "question"; fields: string[]
 export type ConditionRead =
   | { kind: "answer"; value: string }
   | { kind: "row count"; value: number }
-  | { kind: "formula"; value: string }
+  // reads has each value that the formula read (row RT4 of slice 19).
+  | { kind: "formula"; value: string; reads: FormulaRead[] }
   | { kind: "rows"; rows: { row: number; value: string }[]; total: number; leftOut?: number; deleted?: number };
 
 // What an evaluator tells beside its outcome: the value that it read, and the cells of a multi-row condition.
@@ -69,8 +71,7 @@ function required(parameters: Parameters, name: string): string | NotEvaluated {
   return parameters.get(name)?.trim() || notEvaluated(`The condition has no ${name}.`);
 }
 
-// Reading CONDITION_EMPTY_ANSWER: a missing answer and an answer with no value compare as an empty text.
-// Nic decided on 2026-11-26. A conflict, or a fact that Assist did not read, gives "not evaluated".
+// Reading CONDITION_EMPTY_ANSWER: a missing answer and an answer with no value compare as an empty text. A conflict, or a fact that Assist did not read, gives "not evaluated".
 function answerText(fact: Fact<string | null>, what: string): string | NotEvaluated {
   switch (fact.kind) {
     case "known":
@@ -86,9 +87,16 @@ function answerText(fact: Fact<string | null>, what: string): string | NotEvalua
 
 const testValue = (condition: RuleCondition): FormulaValue => text(condition.testValue ?? "");
 
-// The rule engine works out this test value before it compares, so a compare with its text gives a wrong outcome.
-const compareAnswer = (condition: RuleCondition, value: string): Comparison =>
-  readDateLimit(condition.testValue) === null ? compare(condition.operator, text(value), testValue(condition)) : notEvaluated("The condition tests an age or a period from a date. Assist does not work it out here. Test it on a quote in SchemeServe.");
+// The test of an age has its own reason. Reading CONDITION_TEST_VALUE covers each other formula. An empty answer needs no work:
+// it is less than each date. Reading CONDITION_EMPTY_ANSWER.
+function compareAnswer(condition: RuleCondition, value: string): Comparison {
+  const { operator } = condition;
+  const isEmpty = value === "" && operator.known && COMPARE_OPERATORS.has(operator.name);
+  if (readDateLimit(condition.testValue) !== null && !isEmpty) {
+    return notEvaluated("The condition tests an age or a period from a date. Assist does not work it out here. Test it on a quote in SchemeServe.");
+  }
+  return compare(operator, text(value), testValue(condition), isEmpty ? "either" : "right");
+}
 
 // Reading GET_ANSWER.
 function getAnswer(condition: RuleCondition, facts: Facts, parameters: Parameters, _context: ConditionContext, seen: Seen): ConditionOutcome {
@@ -300,20 +308,6 @@ function tableRowCount(condition: RuleCondition, facts: Facts, parameters: Param
 }
 
 // Reading FORMULA_RESULT, and FORMULA_BOOLEAN_TEST_VALUE for a result of true or false.
-// A formula result as text: a date as YYYY-MM-DD, true or false in lower case.
-function valueText(value: FormulaValue): string {
-  switch (value.kind) {
-    case "number":
-      return String(value.value);
-    case "text":
-      return value.value;
-    case "date":
-      return new Date(value.value).toISOString().slice(0, 10);
-    case "boolean":
-      return value.value ? "true" : "false";
-  }
-}
-
 function formula(condition: RuleCondition, facts: Facts, parameters: Parameters, context: ConditionContext, seen: Seen): ConditionOutcome {
   const source = required(parameters, "FormulaOne");
   if (isNotEvaluated(source)) return source;
@@ -321,8 +315,10 @@ function formula(condition: RuleCondition, facts: Facts, parameters: Parameters,
   if (!parsed.ok) return notEvaluated(`Assist cannot read the formula: ${parsed.refusal.message}`);
   const value = evaluate(parsed.tree, facts, context.answers);
   if (value.kind === "not evaluated" || value.kind === "question") return value;
-  seen({ kind: "formula", value: valueText(value) });
+  seen({ kind: "formula", value: valueText(value), reads: readValues(parsed.tree, facts, context.answers) });
   if (value.kind !== "boolean") return compare(condition.operator, value, testValue(condition));
+  const isCompared = condition.operator.known && COMPARE_OPERATORS.has(condition.operator.name);
+  if (isCompared && isFormulaText(condition.testValue ?? "")) return compare(condition.operator, value, testValue(condition));
   const test = (condition.testValue ?? "").trim().toLowerCase();
   if (test !== "true" && test !== "false") {
     return notEvaluated("The formula gives true or false, and the test value is not true or false.");

@@ -3,7 +3,7 @@
 // "other" line, which the UI shows as "would run" with its type name. Each value comes from the rule record.
 // See "domain/rule-test" in docs/specs/done/slice-3-rules-view.md, and the readings SET_ANSWER_VALUE,
 // NOT_EVALUATED_ACTIONS, COMBINED_RESULT, and REFERRED_EMAIL in src/domain/rules/readings.ts.
-import { DOCUMENT_ACTION_TYPES } from "../rules/document-actions";
+import { DOCUMENT_ACTION_TYPES, isDocumentAction, SEND_EMAIL } from "../rules/document-actions";
 import type { Rule, RuleAction } from "../rules/types";
 import type { WorkingFacts } from "./facts";
 
@@ -62,10 +62,11 @@ export function actionKind(action: RuleAction): ActionKind {
 export type ActionParameter = { name: string; value: string };
 
 // The parameters with a name and a value, in the order of the record. A type stores empty rows for the parameters
-// that it does not use (query D1), so an empty value is left out.
+// that it does not use (query D1), so an empty value is left out. An empty SendEmail of a document stays: with it the engine sends no
+// email, and with no value it sends one (documentFlag).
 export function actionParameters(action: RuleAction): ActionParameter[] {
   return action.parameters.flatMap(({ name, value }) =>
-    name !== null && value !== null && value.trim() !== "" ? [{ name, value }] : [],
+    name !== null && value !== null && (value.trim() !== "" || (name === SEND_EMAIL && isDocumentAction(action))) ? [{ name, value }] : [],
   );
 }
 
@@ -119,6 +120,12 @@ function setAnswersByName(rule: Rule): Map<string, (string | undefined)[]> {
     else byName.set(name, [value]);
   }
   return byName;
+}
+
+// The names of the answers that a rule sets, also from a lookup, one time each.
+export function answersSetBy(rule: Rule): string[] {
+  const fromLookup = rule.actions.flatMap((action) => (action.actionTypeName === SET_ANSWER_FROM_LOOKUP ? [parameter(action, "QuestionName")] : []));
+  return [...new Set([...setAnswersByName(rule).keys(), ...fromLookup.filter((name) => name !== undefined)])];
 }
 
 // The identifiers that one rule both includes and removes. Reading COMBINED_RESULT.

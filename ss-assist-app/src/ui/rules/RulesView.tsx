@@ -106,7 +106,8 @@ function ScopeGroupSection({
       <div id={bodyId} className="scope-group__body" hidden={!open}>
         {open && shown.length > 0 && <Rows rules={shown} rows={rows} />}
         {open && rest > 0 && (
-          <button type="button" className="small-button" onClick={() => setAll(true)}>
+          <button type="button" className="export-link" onClick={() => setAll(true)}>
+            <Chevron open />
             {rest === 1 ? "1 more rule in this group" : `${rest} more rules in this group`}
           </button>
         )}
@@ -171,7 +172,7 @@ function GroupFrame({
         </button>
         <span className="status-group__name">{name}</span>
         <span className="status-group__counts">{counts}</span>
-        <span className="status-group__badge">In run order</span>
+        <span className="mapping-pill mapping-pill--quiet">In run order</span>
       </div>
       <div id={bodyId} className="status-group__body" hidden={!open}>
         {children}
@@ -215,7 +216,8 @@ function ListGroup({
     <GroupFrame label={label} title={title} name={name} counts={counts} open={open} onToggle={() => setOpen((value) => !value)} bodyId={bodyId}>
       {open && shown.length > 0 && <Rows rules={shown} rows={rows} />}
       {open && rest > 0 && (
-        <button type="button" className="small-button" onClick={() => setAll(true)}>
+        <button type="button" className="export-link" onClick={() => setAll(true)}>
+          <Chevron open />
           {`${plural(rest, "more rule", "more rules")} ${moreText}`}
         </button>
       )}

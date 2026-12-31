@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { plainState, STATE_LABEL, type PlainState } from "../domain/checks/check-words";
 import type { CheckResult, Finding } from "../domain/checks/types";
 import { useDebug } from "./debug";
@@ -16,29 +15,17 @@ const STATE_CLASS: Readonly<Record<PlainState, string>> = {
   "not run": "check-row--not-evaluated",
 };
 
-// Options of a check list. With no options, the list shows the source only in Debug, and each finding as its message.
-type CheckListOptions = {
-  // True to show the source of each check outside Debug too. The Warnings tab of the rules view sets it.
-  showSource?: boolean;
-  // Content to show after the message of a finding, such as a control for each rule that the finding names.
-  findingExtra?: (finding: Finding) => ReactNode;
-  // The id of a check to expand: its row takes tabIndex -1, so a caller can focus it, and its closed lists open.
-  // The Warnings tab sets it for a request in words that names a check.
-  openCheckId?: string;
-  // A new number for each request for openCheckId. A closed list then opens again.
-  openSeq?: number;
-};
+// With no option, the list shows the source only in Debug. The open rule of the rules view sets showSource.
+type CheckListOptions = { showSource?: boolean };
 
 function FindingList({
   findings,
   label,
   debug,
-  findingExtra,
 }: {
   findings: readonly Finding[];
   label: string;
   debug: boolean;
-  findingExtra?: CheckListOptions["findingExtra"];
 }) {
   return (
     <ul className="check-row__findings" aria-label={label}>
@@ -46,7 +33,6 @@ function FindingList({
         <li key={index} className="check-row__finding">
           {debug && <code className="mono">{finding.target}</code>}
           <span>{debug && finding.debug !== undefined ? finding.debug : finding.message}</span>
-          {findingExtra?.(finding)}
         </li>
       ))}
     </ul>
@@ -56,12 +42,11 @@ function FindingList({
 // One check in part 2, and one warning in the open rule of the rules view. The check id and the finding targets show only in Debug. The source shows only in Debug,
 // unless showSource is true.
 // from says in plain words where the check comes from, at the end of its head.
-export function CheckRow({ result, from, showSource = false, findingExtra, openCheckId, openSeq }: { result: CheckResult; from?: string } & CheckListOptions) {
+export function CheckRow({ result, from, showSource = false }: { result: CheckResult; from?: string } & CheckListOptions) {
   const { debug } = useDebug();
   const state = plainState(result);
-  const expand = openCheckId === result.id;
   return (
-    <li className={`check-row ${STATE_CLASS[state]}`} data-check-id={result.id} tabIndex={expand ? -1 : undefined}>
+    <li className={`check-row ${STATE_CLASS[state]}`} data-check-id={result.id}>
       <div className="check-row__head">
         <span className="check-row__state">{STATE_LABEL[state]}</span>
         <span className="check-row__title">{result.title}</span>
@@ -82,17 +67,15 @@ export function CheckRow({ result, from, showSource = false, findingExtra, openC
           findings={result.findings.slice(0, SHOWN_FINDINGS)}
           label={`Findings of ${result.title}`}
           debug={debug}
-          findingExtra={findingExtra}
         />
       )}
       {result.state === "failed" && result.findings.length > SHOWN_FINDINGS && (
-        <details key={expand ? `open-${openSeq ?? 0}` : "more"} className="check-row__more" open={expand || undefined}>
+        <details className="check-row__more">
           <summary>Show {result.findings.length - SHOWN_FINDINGS} more</summary>
           <FindingList
             findings={result.findings.slice(SHOWN_FINDINGS)}
             label={`More findings of ${result.title}`}
             debug={debug}
-            findingExtra={findingExtra}
           />
         </details>
       )}
@@ -123,11 +106,7 @@ export function CheckList({
         </ul>
       )}
       {passed.length > 0 && (
-        <details
-          key={passed.some((result) => result.id === options.openCheckId) ? `open-${options.openSeq ?? 0}` : "all"}
-          className="check-list__all"
-          open={passed.some((result) => result.id === options.openCheckId) || undefined}
-        >
+        <details className="check-list__all">
           <summary className="check-list__toggle">
             Show the {passed.length} {passed.length === 1 ? "check" : "checks"} that passed
           </summary>

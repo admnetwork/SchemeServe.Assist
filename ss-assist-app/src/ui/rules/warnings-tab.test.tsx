@@ -97,9 +97,12 @@ afterEach(cleanup);
 describe("the warnings of the rules view", () => {
   it("says what each count counts in the summary, and names the warnings on the tab", () => {
     show();
-    expect(screen.getByText("9 rules on the scheme: 9 switched on, 0 switched off. They use 1 insurer scope, 3 record types, and 2 statuses.")).toBeTruthy();
-    const line = screen.getByText(/^The checks read the 9 switched-on rules and give/);
-    expect(line.textContent).toBe("The checks read the 9 switched-on rules and give 4 warnings.");
+    expect(screen.getByText("9 rules on the scheme: 9 switched on, 0 switched off.")).toBeTruthy();
+    // Row RU5 of slice 19: one line of counts with the link, and the rest behind a control.
+    const more = screen.getByText("More about the counts").closest("details")!;
+    expect(more.open).toBe(false);
+    expect(within(more).getByText("The rules use 1 insurer scope, 3 record types, and 2 statuses.")).toBeTruthy();
+    expect(within(more).getByText("The checks read the 9 switched-on rules.")).toBeTruthy();
     const tab = screen.getByRole("tab", { name: "Warnings, 4 warnings" });
     // The visible text of the tab is in its accessible name.
     expect(tab.textContent).toBe("Warnings, 4");
@@ -119,7 +122,7 @@ describe("the warnings of the rules view", () => {
 
   it("says on the Warnings tab which rules the checks read", () => {
     show([...warningRules(), rule(40, { enabled: false }), rule(41, { enabled: false })]);
-    expect(screen.getByText("11 rules on the scheme: 9 switched on, 2 switched off. They use 1 insurer scope, 3 record types, and 2 statuses.")).toBeTruthy();
+    expect(screen.getByText("11 rules on the scheme: 9 switched on, 2 switched off.")).toBeTruthy();
     const panel = openWarnings(4);
     expect(
       panel.getByText(
@@ -136,14 +139,15 @@ describe("the warnings of the rules view", () => {
     const same = check("The same rule under two record types");
     expect(same.getByText("Note")).toBeTruthy();
     expect(same.getByText(/^Underwriter convention: one rule under All, with a formula on the record type\./)).toBeTruthy();
-    expect(same.getByText(/^Rule 11 under First Premium has the same insurer, status, conditions, and actions as rule 12 under Renewal\./)).toBeTruthy();
-    expect(same.getByText(/^Rule 12 under Renewal has the same/)).toBeTruthy();
+    expect(same.getByText("2 warnings")).toBeTruthy();
+    expect(same.getByText(/^2 rules have the same insurer, status, conditions, and actions as a rule under another record type\./)).toBeTruthy();
+    // The full text of a warning is in the open rule.
+    expect(panel.queryByText(/^Rule 11 under First Premium has the same/)).toBeNull();
 
     const include = check("An Include Endorsement with no earlier remove");
     expect(include.getByText("Note")).toBeTruthy();
     expect(include.getByText(/^Underwriter convention, bespoke schemes\./)).toBeTruthy();
-    expect(include.getByText(/^Rule 7 includes endorsement SYN84A at Quotation\./)).toBeTruthy();
-    expect(include.getByText(/^Rule 30 includes endorsement SYN09 at Pending\./)).toBeTruthy();
+    expect(include.getByText(/^2 rules include an endorsement that no earlier rule of the same or a wider scope removes/)).toBeTruthy();
 
     expect(screen.queryByText("Blocks sign-off")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Confirm/ })).toBeNull();
@@ -165,12 +169,12 @@ describe("the warnings of the rules view", () => {
     expect(panel.getByText(/^4 warnings\. 6 checks:/)).toBeTruthy();
   });
 
-  it("gives each rule that a finding names a control that opens the rule", () => {
+  it("numbers the cards, and shows a pair of rules one time", () => {
     show();
     openWarnings(4);
     const same = check("The same rule under two record types");
-    expect(same.getAllByRole("button", { name: "Open rule 11" })).toHaveLength(2);
-    expect(same.getAllByRole("button", { name: "Open rule 12" })).toHaveLength(2);
+    expect(same.getByText(/^Check 1:/)).toBeTruthy();
+    expect(same.getAllByRole("button", { name: /^Open rule/ }).map((item) => item.textContent)).toEqual(["11", "12"]);
   });
 
   it("opens a rule on the Rules tab, in a closed status group, and past the first rows of a group", () => {
@@ -190,6 +194,15 @@ describe("the warnings of the rules view", () => {
     openWarnings(4);
     fireEvent.click(screen.getAllByRole("button", { name: "Open rule 12" })[0]);
     expect(screen.getByRole("listitem", { name: "Rule 12" }).getAttribute("aria-current")).toBe("true");
+  });
+
+  it("shows the first rules of a long list, and the rest on a press", () => {
+    show(Array.from({ length: 14 }, (_, index) => rule(index + 1, { actions: [include(`SYN${index}`)] })));
+    openWarnings(14);
+    const include14 = check("An Include Endorsement with no earlier remove");
+    expect(include14.getAllByRole("button", { name: /^Open rule/ })).toHaveLength(12);
+    fireEvent.click(include14.getByRole("button", { name: "Show 2 more rules" }));
+    expect(include14.getAllByRole("button", { name: /^Open rule/ })).toHaveLength(14);
   });
 
   it("shows the count of its warnings on each rule row", () => {
@@ -231,8 +244,8 @@ describe("the warnings of the rules view", () => {
     const documents = check("Two document rules that can both fire at one status");
     expect(documents.getByText("Note")).toBeTruthy();
     expect(documents.getByText(/^Underwriter need\. Session of 2026-11-23\./)).toBeTruthy();
-    expect(documents.getByText(/^Rule 101 and rule 102 can both fire at Quotation, in overlapping scopes\./)).toBeTruthy();
-    expect(documents.getAllByRole("button", { name: "Open rule 102" })).toHaveLength(2);
+    expect(documents.getByText(/^2 rules have the same document action, for the same document and status,/)).toBeTruthy();
+    expect(documents.getAllByRole("button", { name: "Open rule 102" })).toHaveLength(1);
 
     const insurers = check("An insurer with far fewer rules than the others");
     expect(insurers.getByText("Note")).toBeTruthy();

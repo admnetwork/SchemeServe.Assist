@@ -57,4 +57,13 @@ describe("actionParameters", () => {
       { name: "AuthLevel", value: "2" },
     ]);
   });
+
+  it("keeps an empty SendEmail of a document, because the engine then sends no email", () => {
+    expect(actionParameters(action("Generate document and send to agent", { DocumentName: "A", SendEmail: "", Visible: "" }))).toEqual([
+      { name: "DocumentName", value: "A" },
+      { name: "SendEmail", value: "" },
+    ]);
+    expect(actionParameters(action("Generate Document", { DocumentName: "A", SendEmail: null }))).toEqual([{ name: "DocumentName", value: "A" }]);
+    expect(actionParameters(action("Refer", { SendEmail: "" }))).toEqual([]);
+  });
 });

@@ -1,6 +1,6 @@
 import { ruleTestOpen } from "../../domain/checks/case/rule-test-open";
 import type { CheckResult } from "../../domain/checks/types";
-import { rulesText } from "./consequence-words";
+import { ruleList, ruleListAtStart } from "../../domain/rules/rule-list";
 import type { ConsequencesView } from "./useConsequences";
 
 // The notes of a status change, beside Confirm (CA6 of slice 19, artboards C04 and C05). They are the status checks that did not
@@ -10,8 +10,8 @@ export const STATUS_NOTES_TEXT = {
   title: "Notes on this change",
   neverBlock: "A note never blocks Confirm.",
   inChange: (count: number) => `${count === 1 ? "1 note is" : `${count} notes are`} below, in Change.`,
-  notDecided: (ids: readonly number[]) => `Assist cannot say if ${rulesText(ids).replace("Rule", "rule")} ${ids.length === 1 ? "fires" : "fire"}. The consequences may run.`,
-  question: (ids: readonly number[]) => `${rulesText(ids)} ${ids.length === 1 ? "waits" : "wait"} for your answer. Assist cannot say the consequences before it.`,
+  notDecided: (ids: readonly number[]) => `Assist cannot say if ${ruleList(ids)} ${ids.length === 1 ? "fires" : "fire"}. The consequences may run.`,
+  question: (ids: readonly number[]) => `${ruleListAtStart(ids)} ${ids.length === 1 ? "waits" : "wait"} for your answer. Assist cannot say the consequences before it.`,
   reading: "Assist reads the rules now, so it cannot say the consequences yet.",
   platform: "Fact from the platform",
   assumption: "An assumption of Assist",

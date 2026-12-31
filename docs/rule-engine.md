@@ -19,7 +19,7 @@ timestamp: 2026-12-26T00:00:00Z
 
 ## The source
 
-SchemeServe.Core has no source for the rule engine. The engine is in the package `admSchemeServeDBLib`. An agent read a decompiled copy of version `4.0.0-ci-2026-08-07.1` on 2026-12-26. The full version text ends with `-new-quote-endoints-2`.
+SchemeServe.Core has no source for the rule engine. The engine is in the package `admSchemeServeDBLib`. An agent read a decompiled copy of version `4.0.0-ci-2026-08-07.1` on 2026-12-26, and again on 2026-12-31. The full version text ends with `-new-quote-endoints-2`.
 
 - Core uses the build of 2026-11-02, which nobody read. The rule classes are the same in the builds of 2026-06-24, 2026-07-13, and 2026-08-07.
 - The stored procedures are not in the package. Nobody read them.
@@ -84,7 +84,11 @@ Core's quote API writes an answer for each column of each row (`QuoteApi/BLL/Cas
 | An empty answer is less than any number, because the engine compares them as text. For a row, this needs a stored answer. | `RuleCondition.EvaluateString` |
 | With two numbers, `Contains`, `Not_Contains`, and `Regular_Expression` compare texts with two decimals. So "25" does not contain "2", because "25.00" does not contain "2.00". | `RuleCondition.EvaluateDecimal` |
 | A text comparison ignores case. `Contained_In_List` does not. | `RuleCondition.EvaluateString` |
-| The engine works out the test value as a formula first. | `RuleCondition.Evaluate` |
+| The engine works out the test value first. The test value is a formula only when it has a reference in `[ ]` with two or more characters. With no reference, the test value stays a plain text, also `50*2`. | `RuleCondition.Evaluate`, `AdmScript.GetResultFromFormula` |
+| Before that, the engine changes some characters of the test value. A single quote becomes a double quote, and a long dash becomes a hyphen. So "O'Brien" is not equal to the answer "O'Brien". A test value of `O\'Brien`, with a backslash, is equal to it. The engine also deletes bold tags, and it changes `&gt;`, `&lt;`, `&apos;`, `&quot;`, and `&nbsp;` to their characters. | `AdmScript` |
+| A comma after the first digit has no effect in a number, so 1,000 is 1000. An exponent, a sign after the number, and brackets for a number below 0 are also permitted. A currency sign gives a text. | `RuleCondition.EvaluateRawValue` |
+| The engine reads a test value as a double first, so it can round a number with more than 15 digits. | `AdmScript.GetResultFromFormula` |
+| Two texts compare with each long dash as a hyphen. | `RuleCondition.EvaluateString` |
 | It does not do so for an empty test value, or for the operators about contents, lists, files, patterns, and sanctions. | `RuleCondition.Evaluate` |
 | Two dates compare by day and time. So a condition on a date question, or on a date column for each row, can test an age or a period. The test value is a formula, such as `[Policy.InceptionDate].AddYears(-18).AddDays(1).ToString("yyyy-MM-dd")`. "Greater_Than_Or_EqualTo" is then true for a person under 18, also when the stored date has a time. | `RuleCondition.Evaluate`, `RuleCondition.EvaluateDateTime` |
 | When one of the two values does not parse as a date, the engine compares them as text. It gives no error, so the result can be wrong with no sign. | `RuleCondition.EvaluateRawValue` |
@@ -111,8 +115,13 @@ Core's quote API writes an answer for each column of each row (`QuoteApi/BLL/Cas
 | The rules run in the order that a stored procedure gives. There is one procedure for each value of the scheme setting that rates the main risk group first. | `Rules.GetForRunningOnCase`, `Rules.RunRules` |
 | The list of one insurer, record type, and status is in the order of the priority, then the rule id. This is not the list that runs on a case. | `Rules` |
 | `Table Column Total` with a key column marks only the first row. So the referral names the first row. | `EndorsementGetTableColumnTotalWrapper` |
+| A document action also sends an email when `SendEmail` is `True`, or when the rule has no `SendEmail` value. The four document actions do the same. Each other text, also `true` in lower case and an empty text, sends no email. `Visible` has the same rule. With no `EmailTemplateSystemName`, the email uses the template of policy documents. | `GenerateDocumentWrapper` |
 | A cleared referral with the same policy and the same full reason stops a new one, when the scheme setting is on. There is one setting each for new business, renewal, and adjustment. | `Endorsement.Refer` |
 | A decline does not stop the later rules. | `Rules.RunRules` |
+
+## What the pages say about the email of a document
+
+The rule test and the case page use the same code, `documentEmail` in `ss-assist-app/src/domain/rules/document-email.ts`. It follows the row on `SendEmail` above, for the four document actions. For a value such as `true`, the pages say that the document sends no email, and why. Such a document is not in the count of the emails.
 
 ## What the rule test does
 
@@ -131,6 +140,17 @@ It shows "not evaluated" when:
 - The conditions give too many rows and orders to try. The limit keeps the page fast. It does not apply when there is only one order and one list of rows, so a very large table still gets an outcome.
 - The table has answers and no count answer, and Assist did not read its columns.
 - The rule has no condition.
+
+A condition on an empty answer compares as the engine does, since 2026-12-31. The answer is less than each number and each date. The reading is `CONDITION_EMPTY_ANSWER`. The rule test does not order an answer of spaces only with another value.
+
+For the six operators that compare, the rule test also does this, since 2026-12-31:
+
+- **A test value that is a formula.** The rule test does not work it out, so it shows "not evaluated". The reading is `CONDITION_TEST_VALUE`.
+- **Two dates.** It compares two dates with the year first by day and time. For another form, such as 05/01/2026, it shows "not evaluated", because the server decides which number is the day. The reading is `CONDITION_DATES`.
+- **A band.** The engine can read a band such as 6-10 as a date of the current year. The rule test tells two different bands apart, and does not order them.
+- **The text of a test value.** It changes the quotes, the dashes, and the codes as the engine does. When a single quote is the reason that the same answer does not match, the trace says so. The reading is `CONDITION_TEST_VALUE`.
+- **Number forms.** It reads the forms of a number that the engine reads. For two numbers, when one has more than 15 digits or is very large, it shows "not evaluated". The reading is `CONDITION_NUMBERS`.
+- **An offset.** The engine moves a date with an offset to the time zone of the server. The rule test shows "not evaluated" when that zone can change the result.
 
 ### Where the rule test differs from the engine
 

@@ -1,10 +1,11 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { ConsequenceKind, ConsequenceLine } from "../../domain/rule-test/consequences";
+import { ruleListAtStart } from "../../domain/rules/rule-list";
 import { QuestionCard } from "../parts/QuestionCard";
 import { useDebug } from "../debug";
 import { CaseSourceIcon, JobIcon, MailIcon, StageIcon, WarningIcon } from "../icons";
 import { ReadingLabel } from "../rules/ReadingLabel";
-import { canSendEmail, consequenceWords, rulesText, shareReasons } from "../../jobs/case/consequence-words";
+import { canSendEmail, consequenceWords, shareReasons } from "../../jobs/case/consequence-words";
 import { numberedQuestions } from "../../jobs/case/consequence-questions";
 import type { ConsequencesView } from "../../jobs/case/useConsequences";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -291,7 +292,7 @@ function ReadyBlock({
           )}
           {shared.map(({ text, ruleIds }) => (
             <p key={text} className="consequences__note">
-              {rulesText(ruleIds)}: {text}
+              {ruleListAtStart(ruleIds)}: {text}
             </p>
           ))}
           {summary !== null && lines.length > 0 && <p className="consequences__summary">{summary}</p>}

@@ -80,7 +80,7 @@ describe("compare: ordered operators", () => {
 
   it("does not evaluate an order of a number and a text that is not a number", () => {
     expectNotEvaluated(compare(op("Greater_Than"), num(500), text("many")), /cannot order/);
-    expectNotEvaluated(compare(op("Less_Than_Or_Equal_To"), num(500), text("1,000")), /cannot order/);
+    expectNotEvaluated(compare(op("Less_Than_Or_Equal_To"), num(500), text("1,000 or more")), /cannot order/);
   });
 
   it("does not evaluate an order of two texts when one reads as a number and the other is a text that is not empty", () => {
@@ -122,7 +122,7 @@ describe("compare: an empty test value", () => {
     expect(compare(op("Not_Equal_To"), text(""), text(""))).toEqual(FALSE);
   });
 
-  // The decision covers the test value only. An empty case value against a number keeps the refusal.
+  // The reading covers the test value only. A condition on an empty answer has its own reading, CONDITION_EMPTY_ANSWER.
   it("does not order an empty case value with a test value that reads as a number", () => {
     expectNotEvaluated(compare(op("Less_Than"), text(""), num(5)), /cannot order/);
     expectNotEvaluated(compare(op("Greater_Than_Or_EqualTo"), text(""), text("5")), /cannot order/);
@@ -274,5 +274,62 @@ describe("operator readings", () => {
     expect(CONDITION_OPERATORS.reading).toMatch(/question 23/);
     expect(CONDITION_OPERATORS.reading).toMatch(/cannot be ordered|not evaluated/);
     expect(FILE_AND_LIST_OPERATORS.reading).toMatch(/In_Sanctions_Data/);
+  });
+});
+
+// The rule engine compares two dates by day and time (docs/rule-engine.md, "Values and comparisons").
+describe("compare: dates", () => {
+  const all = (left: string, right: string) =>
+    (["Equal_To", "Not_Equal_To", "Greater_Than", "Greater_Than_Or_EqualTo", "Less_Than", "Less_Than_Or_Equal_To"] as const).map((name) => compare(op(name), text(left), text(right)));
+  const SAME = [TRUE, FALSE, FALSE, TRUE, FALSE, TRUE];
+  const LATER = [FALSE, TRUE, TRUE, TRUE, FALSE, FALSE];
+  const EARLIER = [FALSE, TRUE, FALSE, FALSE, TRUE, TRUE];
+
+  it.each([
+    ["2026-01-05T00:00:00", "2026-01-05", SAME],
+    ["2026-01-05 00:00", "2026-01-05T00:00:00.000", SAME],
+    ["2026-01-05T10:30:00", "2026-01-05", LATER],
+    ["2026-01-05", "2026-01-05T00:00:01", EARLIER],
+    ["2025-12-31T23:59:59", "2026-01-01", EARLIER],
+    // The two have an offset, so they are times that the server moves to one zone.
+    ["2026-07-01T00:00:00+01:00", "2026-06-30T23:00:00Z", SAME],
+    // No zone of a server moves a date by a full day.
+    ["2026-07-03T00:00:00Z", "2026-07-01", LATER],
+  ])("compares %s with %s by time", (left, right, expected) => {
+    expect(all(left, right)).toEqual(expected);
+  });
+
+  it.each([
+    ["2026-01-05", "05/01/2026"],
+    ["05/01/2026", "2026-01-05"],
+    ["05/01/2026", "06/01/2026"],
+    ["2026-01-05", "5 Jan 2026"],
+    ["2026-01-05T00:00:00", "2026/01/05"],
+    ["9:30", "10:30"],
+    ["0001-01-01T00:00:00", "2026-01-05"],
+  ])("does not evaluate %s with %s, because the server decides how it reads the date", (left, right) => {
+    for (const outcome of all(left, right)) expectNotEvaluated(outcome, /form of a date/);
+  });
+
+  it("does not evaluate a date with an offset and a near date with no offset", () => {
+    for (const outcome of all("2026-07-01T00:00:00+01:00", "2026-07-01")) expectNotEvaluated(outcome, /time zone/);
+  });
+
+  it("compares two texts that are the same, in each form", () => {
+    for (const value of ["05/01/2026", "10-20", "2026-07-01T00:00:00+01:00"]) expect(all(value, value)).toEqual(SAME);
+  });
+
+  // A band such as 6-10 can parse as a date. Two different bands are different days too.
+  it("tells two different bands apart, and does not order them", () => {
+    expect(compare(op("Equal_To"), text("1-5"), text("6-10"))).toEqual(FALSE);
+    expect(compare(op("Not_Equal_To"), text("1-5"), text("6-10"))).toEqual(TRUE);
+    expectNotEvaluated(compare(op("Greater_Than"), text("6-10"), text("1-5")), /form of a date/);
+    expectNotEvaluated(compare(op("Equal_To"), text("1-5"), text("01-05")), /form of a date/);
+    expect(compare(op("Equal_To"), text("50-100"), text("100-250"))).toEqual(FALSE);
+  });
+
+  it.each(["Bakery", "020 7946 0958", "POL-2026/118", "12-34-56", "Semi-detached", "1 May Street", "May", "N/A", "50*2"])("compares a date with %s as text", (other) => {
+    expect(compare(op("Equal_To"), text("2026-01-05"), text(other))).toEqual(FALSE);
+    expect(compare(op("Not_Equal_To"), text(other), text("2026-01-05"))).toEqual(TRUE);
   });
 });

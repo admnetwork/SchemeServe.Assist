@@ -67,11 +67,12 @@ describe("the rule counts of the rules view", () => {
     render(<RulesColumn data={data()} />);
     const panel = within(screen.getByRole("tabpanel"));
     expect(
-      panel.getByText("6 rules on the scheme, 1 not read. Of the 5 rules read: 4 switched on, 1 switched off. They use 1 insurer scope, 1 record type, and 1 status."),
+      panel.getByText("6 rules on the scheme, 1 not read. Of the 5 rules read: 4 switched on, 1 switched off."),
     ).toBeTruthy();
     // The rule list shows the switched-on rules by default. Its count agrees with the summary.
     expect(panel.getByText(/^Showing 4 rules that are switched on,/)).toBeTruthy();
-    expect(panel.getByText(/^The checks read the 4 switched-on rules and give/).textContent).toBe("The checks read the 4 switched-on rules and give 1 warning.");
+    expect(panel.getByText("The rules use 1 insurer scope, 1 record type, and 1 status.")).toBeTruthy();
+    expect(panel.getByText("The checks read the 4 switched-on rules.")).toBeTruthy();
   });
 
   it("says on the Warnings tab which rules the checks read, and which rules they do not read", () => {
@@ -92,7 +93,7 @@ describe("the rule counts of the rules view", () => {
     expect(panel.getByText("0 rules on the scheme.")).toBeTruthy();
     expect(panel.getByText("No check ran, because no switched-on rule was read.")).toBeTruthy();
     expect(panel.queryByText(/switched on, 0 switched off/)).toBeNull();
-    expect(panel.queryByText(/They use/)).toBeNull();
+    expect(panel.queryByText(/^The rules use/)).toBeNull();
     expect(panel.queryByRole("button", { name: /open the Warnings tab$/ })).toBeNull();
   });
 
@@ -102,6 +103,6 @@ describe("the rule counts of the rules view", () => {
     expect(panel.getByText("2 rules on the scheme, 2 not read.")).toBeTruthy();
     expect(panel.getByText("No check ran, because no switched-on rule was read.")).toBeTruthy();
     expect(panel.queryByText(/Of the 0 rules read/)).toBeNull();
-    expect(panel.queryByText(/They use/)).toBeNull();
+    expect(panel.queryByText(/^The rules use/)).toBeNull();
   });
 });

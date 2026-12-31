@@ -39,8 +39,3 @@ export function testReply(result: RuleTestResult): string {
   const last = parts.pop();
   return `${head} ${applies}: ${parts.join(", ")}, and ${last}.`;
 }
-
-// "rule 201", "rule 201, rule 205".
-export function ruleList(ids: readonly number[]): string {
-  return `rule ${ids.join(", rule ")}`;
-}

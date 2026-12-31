@@ -409,7 +409,7 @@ The checklist on Sch-9288 has no part for these panels. Add parts 16 to 18, each
 
 Move `useRules` and `useRuleTest` to `src/jobs/rules/`. Then match the views to `R01` to `R10b` and `A05`.
 
-- [ ] The split and the match are separate commits.
+- [x] The split and the match are separate commits.
 - [ ] The pictures agree with the marked list.
 
 **Dependencies:** Task 3, Task 4, Task 17. **Size:** M.
