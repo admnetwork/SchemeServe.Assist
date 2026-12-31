@@ -7,9 +7,10 @@ import { ratedQuestions, stepOf, type RatedQuestion } from "./questions";
 import type { GivenCell, GivenCover, GivenItem, GivenMatch } from "./reply";
 import { defaultOf, factOf } from "./choice";
 import { eachThing } from "./left-over";
-import { referUnnamed } from "./no-rate";
+import { isFree } from "./price-words";
+import { referUnnamed, type SpecText } from "./no-rate";
 import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
-import { coverPhrase, hasWords, isFree, wordsOf } from "./source-words";
+import { coverPhrase, hasWords, wordsOf } from "./source-words";
 
 // One item of a reply as a rating item, with its checks (slice 12 Part B Task 19).
 //
@@ -24,8 +25,9 @@ export type ReadItem =
 
 // above and before are the texts above the unit. A unit of a rate, such as "for each 1,000", can be there.
 export type PlacedUnit = SpecUnit & { above?: string[]; before?: string };
+// texts: each text of the specification outside the rules.
 // fixedCovers: the covers with a fixed price and no rate, in lower case (fixedCoversOf).
-export type ItemContext = { set: QuestionSet; units: ReadonlyMap<string, PlacedUnit>; covers: readonly GivenCover[]; fixedCovers?: ReadonlySet<string> };
+export type ItemContext = { set: QuestionSet; units: ReadonlyMap<string, PlacedUnit>; covers: readonly GivenCover[]; fixedCovers?: ReadonlySet<string>; texts?: readonly SpecText[] };
 
 export const unitsOf = ({ cells, alsoFrom }: GivenItem): string[] => [...new Set([...cells.map(({ unitId }) => unitId), ...alsoFrom])];
 
@@ -70,7 +72,7 @@ function cellFaults(cell: GivenCell, given: GivenItem, { units }: ItemContext): 
   if (cell.result !== "number") return cell.value === null ? [] : [`${at} has a number, and its result is ${cell.result}.`];
   if (cell.value === null || !PLAIN_NUMBER.test(cell.value)) return [`${at} has no plain number in "value".`];
   if (cell.isDiscount && given.basis !== "loading") return [`${at} is a discount, and the basis of the item is not loading.`];
-  if (Number(cell.value) === 0 && given.basis === "flat-premium" && isFree(unit.text)) return [];
+  if (Number(cell.value) === 0 && given.basis === "flat-premium" && isFree(unit.text, given.cover ?? "")) return [];
   return numbersIn(unit.text).has(Number(cell.value)) ? [] : [`The unit of the cell ${cell.label} does not give the number ${cell.value}.`];
 }
 
@@ -148,12 +150,12 @@ function matchOf({ answers, from, to }: GivenMatch): Match {
   return { kind: "range", ...(from === null ? {} : { from }), ...(to === null ? {} : { to }) };
 }
 
-function cellOf({ label, when, result, value, isDiscount, alsoRefers, reason }: GivenCell, source: string | undefined, basis: Basis): Cell {
+function cellOf({ label, when, result, value, isDiscount, alsoRefers, reason }: GivenCell, source: string | undefined, basis: Basis, cover: string | null): Cell {
   const base = { label, when: when.map(matchOf), ...(source === undefined ? {} : { source }) };
   if (result === "number") return { ...base, state: "built", value: value ?? "", ...(isDiscount ? { discount: true } : {}), ...(alsoRefers ? { alsoRefers: true } : {}) };
   if (result === "refer") return { ...base, state: "refer" };
   // A limit that is included costs nothing more. Without such a word, the person decides.
-  if (basis === "fixed" && result === "no-change") return isFree(source ?? "") ? { ...base, state: "built", value: "0" } : { ...base, state: "decision", reason: reason ?? NO_PRICE };
+  if (basis === "fixed" && result === "no-change") return isFree(source ?? "", cover ?? "") ? { ...base, state: "built", value: "0" } : { ...base, state: "decision", reason: reason ?? NO_PRICE };
   return result === "no-change" ? { ...base, state: "not-built", reason: reason ?? NO_CHANGE } : { ...base, state: "decision", reason: reason ?? NOT_DECIDED };
 }
 
@@ -184,7 +186,7 @@ function itemOf(given: GivenItem, basis: Basis, context: ItemContext, questions:
     ...(given.appliesTo === "new-business" ? {} : { appliesTo: given.appliesTo }),
     ...(basis === "loading" ? { ...wholePremium(given, context), ...loadingCoversOf(given, own, context) } : {}),
     factors: given.factors.flatMap(({ question }) => (question === null ? [] : [{ question, kind: stepOf(questions.get(question)!) === undefined ? ("answers" as const) : ("range" as const) }])),
-    cells: given.cells.map((cell) => cellOf(cell, context.units.get(cell.unitId)?.text, basis)),
+    cells: given.cells.map((cell) => cellOf(cell, context.units.get(cell.unitId)?.text, basis, given.cover)),
     source: { section: own[0]?.sectionTitle ?? "", text: own.map(({ text }) => text).join("\n"), context: [...new Set(own.flatMap(({ sectionTitle, above = [], before = "", header }) => [sectionTitle, ...above, before, header.join(" | ")]))].filter((text) => text !== "").join("\n"), ...(headers.length === 0 ? {} : { header: headers }) },
   };
 }
@@ -251,7 +253,9 @@ export function readItem(given: GivenItem, all: ItemContext, id: string): ReadIt
   // The other rows of its table too, because the model can give one of them as a rule.
   const own = unitsOf(given).flatMap((unitId) => context.units.get(unitId) ?? []);
   const isOfTable = (unit: PlacedUnit) => own.some((one) => one.source === "row" && unit.source === "row" && one.sectionId === unit.sectionId && one.header.join("|") === unit.header.join("|"));
-  const item = referUnnamed(made, [...new Set([...own, ...[...context.units.values()].filter(isOfTable)])], context.set);
+  const table = [...new Set([...own, ...[...context.units.values()].filter(isOfTable)])];
+  const isOfOther = ({ covers }: SpecText) => covers.length > 0 && covers.every((name) => name !== null && given.cover !== null && !sameName(name, given.cover));
+  const item = referUnnamed(made, table, context.set, (context.texts ?? []).filter((text) => !table.some(({ id: unit }) => unit === text.id) && !isOfOther(text)));
   const covers = context.covers.flatMap((cover) => pricedCover(cover, context) ?? []);
   const found = checkItems({ covers, items: [item] }, context.set).faults.filter((fault) => fault.item === id && fault.kind !== "no-rate");
   return found.length > 0 ? { state: "wrong", given, faults: found.map(({ message }) => message) } : { state: "built", given, item };

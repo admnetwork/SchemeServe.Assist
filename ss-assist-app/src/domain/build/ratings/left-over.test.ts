@@ -98,7 +98,7 @@ describe("The default of the specification", () => {
   it.each(["The standard limit is £2m.", "The limit is £2m unless we agree another one."])("takes: %s", (text) => {
     expect(defaultOf(labels, [text], about)).toEqual({ used: "£2 million", source: text });
   });
-  it.each([["The standard limit is £2m.", false], ["Default limit should be £2m unless the insurer confirms otherwise.", false], ["The standard limit is £2m for a garage in Wales.", true]])("asks about another word of the sentence: %s", (text, asks) => {
+  it.each([["The standard limit is £2m.", false], ["The standard limit should be £2m unless the insurer confirms otherwise.", false], ["The standard limit is £2m for a garage in Wales.", true]])("asks about another word of the sentence: %s", (text, asks) => {
     const { spec } = garage(set, null, { "The standard limit": text });
     const [open] = review(spec).open.filter(({ label }) => label === "Road liability");
     expect(open!.reason).toContain(text.replace(/\.$/, ""));

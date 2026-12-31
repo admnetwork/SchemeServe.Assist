@@ -4,11 +4,12 @@ import type { QuestionSet } from "../../question-set/types";
 import { conflict, holes } from "./coverage";
 import { choiceText } from "./choice";
 import { clashOf } from "./item-clash";
+import { leftTexts } from "./left-texts";
 import type { Basis, Cover, Match, RatingItem, RatingSpec } from "./items";
 import { itemsFor, QUOTE_TYPE_LIST } from "./quote-types";
 import { ratedQuestions, stepOf, type RatedQuestion } from "./questions";
 import { coverQuestions, rowChecks } from "./row-checks";
-import { isFree } from "./source-words";
+import { isFree } from "./price-words";
 import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
 import { isBeside, unitCheck } from "./source-units";
 
@@ -40,7 +41,8 @@ export type FaultKind =
 export type ItemFault = { item: string; kind: FaultKind; message: string };
 // does: what the rating does when the person agrees, as the words of a button. Undefined: the rating uses the value.
 // blocks: the rating has no safe default, so the import waits for the answer.
-export type OpenDecision = { item: string; label: string; reason: string; does?: string; blocks?: true };
+// texts: the list of a question about more than one price (left-texts.ts).
+export type OpenDecision = { item: string; label: string; reason: string; does?: string; blocks?: true; texts?: { item: string; label: string; section: string; text: string }[] };
 export type ItemCheck = { faults: ItemFault[]; decisions: OpenDecision[] };
 
 type Questions = ReadonlyMap<string, RatedQuestion>;
@@ -127,7 +129,7 @@ function cellFaults(item: RatingItem, asked: readonly RatedQuestion[]): { kind: 
     if (cell.state !== "built") return faults;
     if (cell.discount && item.basis !== "loading") return [...faults, { kind: "wrong-cell" as const, message: `The cell ${cell.label} is a discount, and the item is not a loading.` }];
     if (!PLAIN_NUMBER.test(cell.value)) return [...faults, { kind: "bad-number" as const, message: `${cell.value} is not a plain number.` }];
-    if (Number(cell.value) === 0 && item.basis === "fixed" && isFree(cell.source ?? item.source.text)) return faults;
+    if (Number(cell.value) === 0 && item.basis === "fixed" && isFree(cell.source ?? item.source.text, item.target.kind === "cover" ? item.target.cover : "")) return faults;
     return own.has(Number(cell.value)) || source.has(Number(cell.value)) ? faults : [...faults, { kind: "not-in-source" as const, message: `The source text does not give ${cell.value}.` }];
   });
 }
@@ -246,6 +248,11 @@ function cannotChange({ covers, items }: RatingSpec, questions: Questions): Open
 // The rating of each type of quote has its own items, so the checks run for each one. Most of the items are in the three of them, so each
 // message comes one time.
 export function checkItems(spec: RatingSpec, set: QuestionSet): ItemCheck {
+  const { faults, decisions } = checkTypes(spec, set);
+  return { faults, decisions: [...decisions, ...leftTexts(spec)] };
+}
+
+function checkTypes(spec: RatingSpec, set: QuestionSet): ItemCheck {
   if (spec.items.every(({ appliesTo }) => appliesTo === undefined)) return checkType(spec, set);
   const checks = QUOTE_TYPE_LIST.map((type) => checkType(itemsFor(spec, type), set));
   const once = <One,>(all: One[]) => [...new Map(all.map((one) => [JSON.stringify(one), one])).values()];
