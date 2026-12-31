@@ -244,6 +244,13 @@ export function compositeSuffixes(value: string | null): readonly string[] {
   return suffixes !== undefined && suffixes.length > 1 ? suffixes : [];
 }
 
+// The parts that Core stores for a question of a case. The question set gives no parts for Client.EmailAndPassword, so
+// compositeSuffixes has none. The quote API adds these four before it stores the answers
+// (SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs:537-600, :2752-2761).
+export function storedParts(value: string | null): readonly string[] {
+  return parseControlType(value) === "Client.EmailAndPassword" ? ["Email", "ConfirmEmail", "Password", "ConfirmPassword"] : compositeSuffixes(value);
+}
+
 // The load or discount type that the value names, as Core spells it, or null. IsLoadOrDiscount: QCT:150-156.
 // The match ignores case, as QuestionControlType.Parse does for TotalLoad and TotalDiscount (QCT:628-637).
 // TableLoad and TableDiscount are not in All, so Core's converter refuses them at save before a publish can occur.

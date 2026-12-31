@@ -1,7 +1,7 @@
 import { isNumberControl } from "../ingest/check-mapping";
 import { matchAnswer, upper } from "../ingest/rule-match";
 import { isPlaceholder } from "../ingest/set-behaviour";
-import { compositeSuffixes, DATE_QUESTION_TYPES, isMultiRow, parseControlType, TEXT_COMPOSITES } from "../question-set/control-types";
+import { compositeSuffixes, DATE_QUESTION_TYPES, isMultiRow, parseControlType, storedParts, TEXT_COMPOSITES } from "../question-set/control-types";
 import type { QuestionSet, Rule as SetRule } from "../question-set/types";
 import type { QuoteAnswer } from "../quote/quote-answers";
 import { caseFacts, type WorkingFacts } from "../rule-test/facts";
@@ -10,6 +10,7 @@ import type { Rule, RuleCondition } from "../rules/types";
 import { syntheticCase } from "./case";
 import { heldParts } from "./held-values";
 import { formulaOf, literalsOf, readsOneName, walk } from "./literals";
+import { PASSWORD_PARTS } from "./passwords";
 import { pick, seededRandom, shuffled, type Random, type Scenario } from "./scenario";
 import { addDays, isDate, LOOKUP_TYPES } from "./values";
 
@@ -87,7 +88,8 @@ export class Steer {
         for (const { item, name, table } of sources) {
           const options = (item.options ?? []).flatMap(({ value }) => (value === null || value === "" || isPlaceholder(value) ? [] : [value]));
           add({ name, required: item.required, controlType: item.controlType, options, lookup: item.fileLookup ?? null, table });
-          for (const suffix of compositeSuffixes(item.controlType)) add({ name: `${name}_${suffix}`, required: false, controlType: null, options: [], lookup: null, table });
+          // The rule test does not read a password, so a change of one does not help.
+          for (const suffix of storedParts(item.controlType).filter((part) => !PASSWORD_PARTS.some((other) => other === part))) add({ name: `${name}_${suffix}`, required: false, controlType: null, options: [], lookup: null, table });
         }
       }
     }

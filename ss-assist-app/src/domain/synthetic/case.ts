@@ -1,10 +1,11 @@
 import { isNumberControl } from "../ingest/check-mapping";
 import type { QuoteType } from "../ingest/set-behaviour";
 import { upper } from "../ingest/rule-match";
-import { compositeSuffixes, isMultiRow, parseControlType } from "../question-set/control-types";
+import { isMultiRow, parseControlType, storedParts } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import type { QuoteAnswer } from "../quote/quote-answers";
 import type { CaseAnswer, CaseRead } from "../rule-test/case";
+import { PASSWORD_PARTS } from "./passwords";
 import type { Scenario } from "./scenario";
 
 // The case that Core makes from a quote request, for the rule test. No case exists, so the parts that only Core can
@@ -12,6 +13,9 @@ import type { Scenario } from "./scenario";
 // Source: ../SchemeServe.Core at 8274e3ec7, SchemeServe.QuoteApi/BLL/CaseRecordCreationService.cs (CRS).
 
 export const RECORD_TYPE: Readonly<Record<QuoteType, string>> = { FirstPremium: "First Premium", Adjustment: "Adjustment", Renewal: "Renewal" };
+
+const PASSWORD_REASON = "The answer is a password, so the rule test does not read it.";
+const isPasswordPart = (part: string): boolean => PASSWORD_PARTS.some((item) => item === part);
 
 // Core stores the answer of the request, or else the default of the question set, also for a question that is not in play
 // (CRS:498-545, CRS:1345-1371). It also stores the counts of the rows of each table (CRS:1523-1550).
@@ -22,6 +26,7 @@ export function syntheticCase(set: QuestionSet, answers: readonly QuoteAnswer[],
   const sent = new Map(answers.map(({ questionName, value }) => [upper(questionName), value]));
   const names = [...sent.keys()];
   const stored: CaseAnswer[] = [];
+  const unread = new Map<string, string>();
   let inception = scenario.today;
   // Core makes an answer for each cell of each row (CRS:1345-1433, CRS:2063-2126). It saves the answers before the rating
   // (CRS:709), and the save turns a null value into an empty text (Answer.IsOkToSave, docs/rule-engine.md).
@@ -32,11 +37,15 @@ export function syntheticCase(set: QuestionSet, answers: readonly QuoteAnswer[],
     const value = sent.get(upper(questionName)) ?? fallback;
     if (value !== null && value !== undefined) stored.push({ questionName, value });
   };
+  const storePart = (questionName: string, part: string) => {
+    if (isPasswordPart(part)) unread.set(questionName, PASSWORD_REASON);
+    else store(questionName, null);
+  };
   for (const question of set.questionPages.flatMap((page) => page.questions)) {
     const name = question.formName;
     if (name === null) continue;
     store(name, question.defaultValue);
-    for (const suffix of compositeSuffixes(question.controlType)) store(`${name}_${suffix}`, null);
+    for (const suffix of storedParts(question.controlType)) storePart(`${name}_${suffix}`, suffix);
     if (parseControlType(question.controlType) === "InceptionDate") inception = sent.get(upper(name)) || inception;
     if (!isMultiRow(question.controlType)) continue;
     const prefix = upper(`${name}_`);
@@ -45,7 +54,7 @@ export function syntheticCase(set: QuestionSet, answers: readonly QuoteAnswer[],
       for (const column of question.columns) {
         if (column.formName === null) continue;
         storeCell(`${name}_${column.formName}_Row#${row}`, column.defaultValue);
-        for (const suffix of compositeSuffixes(column.controlType)) store(`${name}_${column.formName}_${suffix}_Row#${row}`, null);
+        for (const suffix of storedParts(column.controlType)) storePart(`${name}_${column.formName}_${suffix}_Row#${row}`, suffix);
       }
     }
     for (const column of question.columns) {
@@ -71,6 +80,7 @@ export function syntheticCase(set: QuestionSet, answers: readonly QuoteAnswer[],
       },
     },
     answers: stored,
+    unread,
     matrix: null,
     // A new case has no endorsement before the rules run. An adjustment and a renewal keep those of the earlier record.
     endorsements: scenario.quoteType === "FirstPremium" ? [] : null,

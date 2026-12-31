@@ -4,7 +4,7 @@ import { foldedAnswers, questionsInPlay, type InPlayQuestion } from "../ingest/i
 import { controlOf, rowParts } from "../ingest/manual-rows";
 import { upper } from "../ingest/rule-match";
 import { isPlaceholder, quoteScope, setBehaviour, type QuestionBehaviour, type QuoteScope, type ScopedQuestion } from "../ingest/set-behaviour";
-import { compositeSuffixes, DATE_QUESTION_TYPES, isMultiRow, parseControlType, TEXT_COMPOSITES } from "../question-set/control-types";
+import { compositeSuffixes, DATE_QUESTION_TYPES, isMultiRow, parseControlType, storedParts, TEXT_COMPOSITES } from "../question-set/control-types";
 import type { Question, QuestionSet } from "../question-set/types";
 import { choiceOptionsOf, quoteAnswers, ratingFigureNames, rowName, type QuoteAnswer } from "../quote/quote-answers";
 import { coreFaults, type CoreFault } from "./core-check";
@@ -333,7 +333,7 @@ class Generator {
     const names = new Set(
       this.scope.questions
         .filter((scoped) => !isMultiRow(scoped.controlType))
-        .flatMap((scoped) => [scoped.name, ...compositeSuffixes(scoped.controlType).map((suffix) => `${scoped.name}_${suffix}`)].map((name) => `${upper(name)}${scoped.parent === null ? "" : "_ROW"}`)),
+        .flatMap((scoped) => [scoped.name, ...storedParts(scoped.controlType).map((suffix) => `${scoped.name}_${suffix}`)].map((name) => `${upper(name)}${scoped.parent === null ? "" : "_ROW"}`)),
     );
     const counts = this.unknownCounts.map((name): FixedIssue => ({ name, problem: "unknown-question", detail: "The count of rows names no table." }));
     const issues = [...this.fixed].flatMap(([key, { name }]): FixedIssue[] => {
