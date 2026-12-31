@@ -1,3 +1,4 @@
+import type { ComponentType } from "react";
 import type { EnvironmentName } from "../../src/domain/environments";
 import type { FetchHandler } from "../fake-fetch";
 
@@ -15,6 +16,8 @@ export type BoardState = {
   // A SchemeServe that stores what the import writes. It answers each call that `answers` does not have. Each show of the
   // board makes a new one.
   target?: () => FetchHandler;
+  // A part of the app that no screen shows yet. The board then shows this part alone, and not the whole App.
+  part?: ComponentType;
   // True for a board that runs the import of the large bundle. jsdom needs up to a minute for it, so only
   // `pnpm designs` opens it. That command makes the same checks in a browser.
   isLargeRun?: boolean;

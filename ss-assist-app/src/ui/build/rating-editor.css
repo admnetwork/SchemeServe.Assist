@@ -1,0 +1,107 @@
+/* The editor of the rating items (RatingEditor.tsx). */
+
+.rating-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 16px 20px;
+}
+
+/* The prices stay in view while the person edits. In a low window they take less than half of it, and scroll. */
+.rating-prices {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  max-height: 45vh;
+  overflow-y: auto;
+}
+
+.rating-prices tbody th {
+  border-bottom: 0;
+  border-top: 1px solid var(--border-soft);
+  color: var(--text);
+  white-space: normal;
+}
+
+.rating-prices .export-table td:last-child {
+  min-width: 90px;
+}
+
+.rating-prices__detail {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: normal;
+}
+
+.rating-decisions {
+  background: var(--warning-surface);
+}
+
+.rating-decisions__list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+}
+
+.rating-decisions__list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.rating-decisions .rating-decisions__list,
+.rating-decisions .export-card__title {
+  color: var(--warning-text);
+}
+
+.rating-switches {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.rating-switch {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  font-size: 12px;
+}
+
+.rating-switch--row {
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.rating-switch__option {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.rating-switch__buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.rating-editor .compare__note {
+  margin: 0;
+}
+
+/* The arrow keys move the focus under the fixed prices without this space. */
+.rating-editor td[data-column] {
+  scroll-margin-top: 48vh;
+}

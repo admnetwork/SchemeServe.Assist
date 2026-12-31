@@ -66,6 +66,21 @@ describe("The tables", () => {
     expect(screen.getByText("3 changes")).toBeTruthy();
   });
 
+  it("take a discount that the person makes a loading, with no question about the words of the source", () => {
+    open();
+    fireEvent.doubleClick(cellOf("Alarm", "Monitored alarm", "effect"));
+    fireEvent.change(screen.getByRole("combobox", { name: "Loading or discount of Monitored alarm" }), { target: { value: "loading" } });
+    type("Alarm", "Monitored alarm", "value", "6");
+    expect(screen.queryByRole("alert")).toBeNull();
+    // Each column has its own way back, and it keeps the change of the other column.
+    fireEvent.click(screen.getByRole("button", { name: "Go back to 5 for Monitored alarm" }));
+    expect(cellOf("Alarm", "Monitored alarm", "value").textContent).toBe("5");
+    expect(cellOf("Alarm", "Monitored alarm", "effect").textContent).toContain("was Discount");
+    fireEvent.click(screen.getByRole("button", { name: "Go back to Discount for Monitored alarm" }));
+    expect(cellOf("Alarm", "Monitored alarm", "effect").textContent).toBe("Discount");
+    expect(screen.queryByText(/^\d+ changes?$/)).toBeNull();
+  });
+
   it("leave out an item, and put it back", () => {
     open();
     fireEvent.click(screen.getByRole("button", { name: "Leave out Alarm" }));
@@ -176,7 +191,7 @@ describe("Work in progress", () => {
   it("tells the page, also of a text that is not kept yet", () => {
     const onUnsent = vi.fn();
     open({ onUnsent });
-    expect(onUnsent).toHaveBeenLastCalledWith(false, 0);
+    expect(onUnsent).toHaveBeenLastCalledWith(false);
     fireEvent.doubleClick(cellOf("Kennel buildings", "Brick", "value"));
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "1.3" } });
     expect(onUnsent).toHaveBeenLastCalledWith(true, 1);

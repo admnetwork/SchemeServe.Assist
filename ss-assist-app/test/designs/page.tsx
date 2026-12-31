@@ -56,12 +56,21 @@ export async function showBoard(root: HTMLElement, id: string): Promise<Shown> {
   });
   const token = fakeAccessToken({ MasterAccountId: String(ACCOUNT_ID), AccessGroup: ACCESS_GROUP });
   const react = createRoot(root);
+  const Part = board.part;
   react.render(
     <StrictMode>
-      <App fetch={api.fetch} page={{ cookie: `ss_access=${token}`, hostname: HOSTS[board.environment] }} />
+      {Part ? (
+        <div className="app app--workspace">
+          <main className="panel__scroll">
+            <Part />
+          </main>
+        </div>
+      ) : (
+        <App fetch={api.fetch} page={{ cookie: `ss_access=${token}`, hostname: HOSTS[board.environment] }} />
+      )}
     </StrictMode>,
   );
-  await screen.findByText("Priya Nair");
+  if (!Part) await screen.findByText("Priya Nair");
   for (const step of board.steps) await step();
   return { unanswered, close: () => react.unmount() };
 }

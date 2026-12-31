@@ -536,33 +536,37 @@ A person sees these only in the comparison with the source row (Task 20b). `eval
 **Description:** Keep the changes of the person apart from the read items, as a list. Apply them to the items, run the checks, and build the rating. Put the state in a job, so that both designs of the UI can use it.
 
 **Acceptance criteria:**
-- [ ] The person can change a value, a band end, a discount, or the covers of a loading. The person can also answer an open decision, or leave out an item.
-- [ ] Each change holds the value of the specification, and the person can go back to it.
-- [ ] A value of the person needs no number in the source text. Each other check still runs.
-- [ ] A new read of an item does not drop a change with no word.
-- [ ] The state gives the example prices before and after the change.
+- [x] The person can change a value, a band end, a discount, or the covers of a loading. The person can also answer an open decision, or leave out an item.
+- [x] Each change holds the value of the specification, and the person can go back to it.
+- [x] A value of the person needs no number in the source text. Each other check still runs.
+- [x] A new read of an item does not drop a change with no word.
+- [x] The state gives the example prices before and after the change.
 
 **Dependencies:** Tasks 18 and 19.
 **Files likely touched:** `src/domain/build/ratings/edits.ts` (new), a job module, tests.
 **Estimated scope:** M.
+
+Status: built (2026-12-31). `src/domain/build/ratings/edits.ts` and `review.ts` have the functions, and `src/jobs/build/useRatingEdits.ts` has the state.
 
 #### Task 20b: The editor of the rating items
 
 **Description:** Show each rating item as its table, beside its source text, and edit it in place. This is the first version that a person can use.
 
 **Acceptance criteria:**
-- [ ] A change in a cell changes the example prices, and the screen shows the effect in pounds.
-- [ ] A changed value has a mark, the value of the specification beside it, and a way back.
-- [ ] Each rate is beside its source cell. No check can find two rates that changed places, such as House and Flat, so the person must see it.
-- [ ] The editor shows the open decisions, each number with no row (`noRow`), and what the rating does not have (`notBuilt`).
-- [ ] Each default that the specification does not decide shows its effect in pounds, and it has a switch. It does not stop the person.
-- [ ] A "Refer" cell shows the rule of slice 18 that covers it, or says that no rule does.
-- [ ] The price has the label "calculated by Assist". A case with no price shows "Refers, no price." and no amount.
-- [ ] A click that drops work asks first.
+- [x] A change in a cell changes the example prices, and the screen shows the effect in pounds.
+- [x] A changed value has a mark, the value of the specification beside it, and a way back.
+- [x] Each rate is beside its source cell. No check can find two rates that changed places, such as House and Flat, so the person must see it.
+- [x] The editor shows the open decisions, each number with no row (`noRow`), and what the rating does not have (`notBuilt`).
+- [x] Each default that the specification does not decide shows its effect in pounds, and it has a switch. It does not stop the person.
+- [x] A "Refer" cell shows the rule of slice 18 that covers it, or says that no rule does.
+- [x] The price has the label "calculated by Assist". A case with no price shows "Refers, no price." and no amount.
+- [x] A click that drops work asks first.
 
 **Dependencies:** Task 20. The link to a rule needs slice 18 Task 15.
 **Files likely touched:** `src/ui/build/RatingEditor.tsx` (new), `src/ui/build/SpecBuild.tsx`, tests.
 **Estimated scope:** L.
+
+Status: the editor is built (2026-12-31), but no screen shows it yet. It takes the name of the rule through `ruleOf`. The join with slice 18 must supply that function, start `runRead`, and show the editor in `SpecBuild.tsx`. `pnpm designs Rating RatingEdit` makes a picture of it. The table is `src/ui/parts/EditTable.tsx`. It knows no rating, so slice 19 Task 26 can use it.
 
 #### Task 20c: Rows, factors, and new items
 
