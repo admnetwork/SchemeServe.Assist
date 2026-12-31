@@ -284,6 +284,7 @@ Result of the view of Task 8c:
 - A covered text with no endorsement says why Assist put it there. When its conditions are narrower, it says that, and not that they are the same.
 - `resultWords` gives no words for a trigger with no endorsement. `rules-unnamed-words.ts` makes them for the view, so that the person sees the conditions.
 - A rule with the kind `all-rows` says that it also applies when only some of the properties match.
+- Where the person chooses a suggested question, the review shows "One question for N rules", with the section and the words of each one. A group shows only the texts that are not in its own lines. Two suggestions with the same words have their answers in the name.
 - The notes for a full section are in one open list above the rules. The list of the texts with no rule does not have them again.
 
 An updater of the state must be pure. It calculates the review from the choices that it gets, with the input of the moment of the click. It must not read `latest`, because React can call it again after the review changed. The tests of the review run under StrictMode for this reason.
