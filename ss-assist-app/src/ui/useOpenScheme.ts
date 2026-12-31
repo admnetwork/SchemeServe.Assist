@@ -1,22 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createApiClient, type ApiClient, type ApiFailureKind } from "../client/api";
+import { createApiClient, type ApiClient } from "../client/api";
 import type { FetchLike } from "../client/auth";
-import { listDataLookups } from "../client/data-lookups";
-import { listAccountInsurers, listSchemeInsurers, type SchemeInsurersResult } from "../client/insurers";
+import { listAccountInsurers, listSchemeInsurers } from "../client/insurers";
 import { getQuestionSet, getScheme, isId, type QuestionSetVersion } from "../client/schemes";
 import { StaleSessionError, type Session, type SessionIdentity } from "../client/session";
 import { openSetChecks } from "../domain/checks/open-set-checks";
 import { checkIssues } from "../domain/checks/run-checks";
 import type { Check, CheckResult } from "../domain/checks/types";
 import { sameJson } from "../domain/change/diff";
-import { offeredLookups } from "../domain/change/lookups";
 import type { Issue, Proposal, Source } from "../domain/proposal";
 import { findUnknownFields, parseQuestionSet } from "../domain/question-set/parse";
 import { summarizeQuestionSet } from "../domain/question-set/summary";
 import type { QuestionSet } from "../domain/question-set/types";
 import { VERSION_TEXT } from "../domain/scheme-version";
 import type { SchemeChoice } from "../jobs/find/scheme-choice";
-import type { InsurersRead, LookupsRead, OpenBase } from "./scheme-edit-proposal";
+import type { InsurersRead, OpenBase } from "./scheme-edit-proposal";
+import { ended, readInsurers, readLookups } from "./scheme-lists";
 import { failureReason } from "./text";
 import { compareSets } from "./useCompareVersions";
 import { fieldNames, loopIssue, type Loop, type OpenSchemeRef, type OtherProposal } from "./useLoop";
@@ -220,10 +219,6 @@ type Outcome =
   | { kind: "session-ended" }
   | { kind: "dropped" };
 
-function ended(kind: ApiFailureKind): boolean {
-  return kind === "session-ended" || kind === "signed-out";
-}
-
 // Load, then Act. Each SchemeServe call is a GET. An open that is no longer current sends no further read.
 async function runOpen(
   api: ApiClient,
@@ -259,35 +254,6 @@ async function runOpen(
   }
   const opened = buildSchemeProposal({ id, identity, choice, scheme: scheme.data, questionSet: set.data, readAt: new Date() });
   return { kind: "opened", opened, raw: set.data, choice };
-}
-
-// Read every page of the data lookups. A session that ended gives "session-ended". Any other failure, also an
-// error, gives a result that is not ok, so a scheme edit never waits for ever.
-// When isCurrent is false, the read sends no further page. The open is then not current, so nothing uses the result.
-async function readLookups(api: ApiClient, isCurrent: () => boolean): Promise<LookupsRead | "session-ended"> {
-  try {
-    const read = await listDataLookups(api, isCurrent);
-    if (read.ok) return { ok: true, list: offeredLookups(read.data), readAt: new Date().toISOString() };
-    if (read.kind !== "incomplete" && read.kind !== "stopped" && ended(read.kind)) return "session-ended";
-    return { ok: false };
-  } catch {
-    return { ok: false };
-  }
-}
-
-// Read every insurer of the scheme, or of the account: read is the list read. A session that ended gives
-// "session-ended". A list that is not whole gives "incomplete". Any other failure, also an error, gives "failed", so a
-// later wait never lasts for ever. When the read is no longer current, it sends no further page and gives "failed".
-async function readInsurers(read: () => Promise<SchemeInsurersResult>): Promise<InsurersRead | "session-ended"> {
-  try {
-    const result = await read();
-    if (result.ok) return { status: "loaded", list: result.data, readAt: new Date().toISOString() };
-    if (result.kind === "incomplete") return { status: "incomplete" };
-    if (result.kind !== "stopped" && ended(result.kind)) return "session-ended";
-    return { status: "failed" };
-  } catch {
-    return { status: "failed" };
-  }
 }
 
 type OpenSchemeOptions = {

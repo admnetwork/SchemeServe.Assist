@@ -347,6 +347,30 @@ describe("Compare versions", () => {
     expect(diffSets).toHaveBeenCalledTimes(1);
   });
 
+  // Slice 19 Task 30: Published is the default, and only an open of Saved reads the two lists for a change.
+  it.each(["Saved", "Published"])("names each lookup and each insurer, with %s open", async (version) => {
+    const saved = savedSame();
+    (saved.questionPages as { questions: Record<string, unknown>[] }[])[0].questions[1].fileLookup = "41";
+    (saved.riskGroups as Record<string, unknown>[])[0].defaultInsurer = 12;
+    const api = await start(
+      routes({
+        [`${DEV}/questionsets/scheme/${SCHEME_ID}/saved`]: () => json(200, saved),
+        [`${DEV}/datalookups/`]: () => json(200, { ...page([{ dataLookupId: 41, displayName: "Synthetic trades" }]), size: 100 }),
+        [`${DEV}/insurers/`]: () => json(200, { ...page([{ insurerId: 12, masterAccountId: 7, name: "Synthetic insurer A", prefix: "SA", fullname: "Synthetic A Limited" }]), size: 100 }),
+      }),
+    );
+    if (version === "Published") {
+      fireEvent.click(within(screen.getByRole("group", { name: "Question set version" })).getByRole("button", { name: "Published" }));
+      await screen.findByRole("heading", { name: `Proposal 2: Open ${SCHEME_NAME}` });
+    }
+    await openCompare();
+    await compare();
+    const list = within(proposalPanel().getByRole("list", { name: "Changes in plain words" }));
+    expect(list.getAllByText(/Synthetic trades/).length).toBeGreaterThan(0);
+    expect(list.getAllByText(/Synthetic insurer A/).length).toBeGreaterThan(0);
+    expect(api.calls.every((call) => call.url.startsWith("/") || (call.init.method ?? "GET") === "GET")).toBe(true);
+  });
+
   it("does not change the open scheme or the base of a scheme edit", async () => {
     const api = await start();
     await openCompare();

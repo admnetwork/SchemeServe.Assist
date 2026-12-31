@@ -994,9 +994,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     return added ? oldNoteWarnings(loadedNotes, added.names, added.set) : [];
   }, [proposalOfShown, loadedNotes, newQuestions]);
 
-  // Slice 7 Task 19: with a scheme open, a rules card of Context opens the rules view of that scheme. The control is off
+  // Slice 7 Task 19: with a scheme open, a rules card of Context opens the rules view of that scheme, at Saved or Published. The control is off
   // while a loop or a Confirm runs. While the rules view shows, the cards have no Rules control.
-  const openRef = view.kind === "rules" ? undefined : scheme.editBase?.scheme;
+  const openRef = view.kind === "rules" ? undefined : subjectRef;
   const rulesOff = isRulesOff(runFacts);
   const askNow = useRef(askLeaveTo);
   askNow.current = askLeaveTo;
