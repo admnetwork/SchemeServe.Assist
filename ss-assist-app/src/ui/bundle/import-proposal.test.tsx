@@ -603,7 +603,7 @@ describe("The read of the scheme insurers of a later batch", () => {
     expect(screen.getByRole("alert").textContent).toBe("Assist could not read scheme 70002 on the target.");
     fireEvent.click(screen.getByRole("button", { name: "Read again" }));
     expect(readLater).toHaveBeenCalledTimes(2);
-    expect(readLater).toHaveBeenLastCalledWith(70002);
+    expect(readLater).toHaveBeenLastCalledWith(70002, false);
   });
 
   it("offers a new import map, not Read again, when the scheme of the map is gone from the target", () => {

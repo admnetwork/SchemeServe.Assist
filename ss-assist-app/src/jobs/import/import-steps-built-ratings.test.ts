@@ -11,7 +11,7 @@ import type { QuestionSet } from "../../domain/question-set/types";
 import type { ApiResult } from "../../client/api";
 import { newSchemeSet } from "../../domain/build/new-scheme-set";
 import { planBatches, DEFAULT_BATCH_LIMITS } from "../../domain/bundle/batch";
-import { buildImportPlan, importProposal, NO_EDITS, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
+import { buildImportPlan, importProposal, NO_EDITS, PLAN_TEXT, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
 import { emptyImportMap, entryOf, type ImportMap } from "../../domain/bundle/import-map";
 import { buildManifest } from "../../domain/bundle/manifest";
 import { buildMappings, bundleRecords, mappingKey, reviewMappings, type MappingChoice } from "../../domain/bundle/mapping";
@@ -30,9 +30,12 @@ import { RATING_SETTINGS } from "../../domain/build/ratings/settings";
 import { NO_RATINGS_TEXT } from "../../domain/bundle/origin";
 import { ratingCsv } from "../../domain/bundle/rating-csv";
 import type { RatingBody } from "../../domain/change/rating-names";
-import { runSteps } from "../useConfirm";
+import { NO_RATING_TEXT } from "../../domain/bundle/rating-plan";
+import { runSteps, type ConfirmRun } from "../useConfirm";
 import { importRuns } from "./import-steps";
-import type { RatingFiles } from "./rating-files-step";
+import { publishWarning } from "./publish-warning";
+import { RATING_FILES_TEXT, type RatingFiles } from "./rating-files-step";
+import { readLiveRatings } from "./target-read";
 
 // Slice 12 Task 16, the proof that comes before the code. A built set has no risk group id from SchemeServe. This test
 // gives each risk group an id that Assist makes up, as a source id. It then runs the real import into a new scheme:
@@ -115,15 +118,21 @@ async function builtBundle({ set, groupIds, rating }: Source) {
   return { manifest: result.manifest, records: bundleRecords(new Map(result.files), result.manifest) };
 }
 
-function coreWithRatings() {
+// writes: false when the post fails before the write of the rating.
+function coreWithRatings(failFirst?: { writes: boolean }) {
+  let tries = 0;
   const live = new Map<number, Row>();
   const posted: Row[] = [];
   const core = fakeCore((method, path, body) => {
     if (method === "POST" && path === "/ratings/" && body) {
-      const id = 60_001 + live.size;
+      tries += 1;
+      if (tries === 1 && failFirst?.writes === false) return json(500, {});
+      const id = 60_001 + posted.length;
+      live.clear();
       const tables = (body.tables as { rows: unknown[] }[]).map((table, runIndex) => ({ runIndex, rows: table.rows }));
       posted.push(body);
       live.set(id, { ...body, tables, ratingId: id, isMainRiskGroup: body.riskGroupId === 0 });
+      if (tries === 1 && failFirst) return json(500, {});
       return json(200, live.get(id));
     }
     if (method !== "GET" || !path.startsWith("/ratings/")) return undefined;
@@ -148,16 +157,18 @@ const runImport = async (source: Source = handMade()) => runBundle(await builtBu
 
 const CHOSEN: [string, MappingChoice][] = [[mappingKey("insurer", INSURER), { kind: "use", target: { id: TARGET_INSURER, name: "Other Re" } }]];
 
-function planOf({ manifest, records }: Awaited<ReturnType<typeof builtBundle>>, chosen = CHOSEN, edits: Partial<ImportEdits> = {}) {
+type Earlier = { map?: ImportMap; laterRatings?: Parameters<typeof buildImportPlan>[0]["laterRatings"]; world?: ReturnType<typeof coreWithRatings> };
+
+function planOf({ manifest, records }: Awaited<ReturnType<typeof builtBundle>>, chosen = CHOSEN, edits: Partial<ImportEdits> = {}, { map, laterRatings }: Earlier = {}) {
   const review = reviewMappings(buildMappings(manifest, records, TARGET), new Map(chosen), TARGET);
-  return { review, plan: buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, publish: true, ...edits } }) };
+  return { review, plan: buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, publish: true, ...edits }, ...(map ? { map, schemeInsurers: [TARGET_INSURER] } : {}), ...(laterRatings ? { laterRatings } : {}) }) };
 }
 
-async function runBundle({ manifest, records }: Awaited<ReturnType<typeof builtBundle>>, chosen = CHOSEN, edits: Partial<ImportEdits> = {}) {
-  const { review, plan } = planOf({ manifest, records }, chosen, edits);
+async function runBundle({ manifest, records }: Awaited<ReturnType<typeof builtBundle>>, chosen = CHOSEN, edits: Partial<ImportEdits> = {}, earlier: Earlier = {}) {
+  const { review, plan } = planOf({ manifest, records }, chosen, edits, earlier);
   const proposal = importProposal(plan, { manifest, accountId: 4471, sources: [], notRead: [] });
-  const { core, reads, posted } = coreWithRatings();
-  let map: ImportMap = emptyImportMap(manifest.bundleId, "dev");
+  const { core, reads, posted } = earlier.world ?? coreWithRatings();
+  let map: ImportMap = earlier.map ?? emptyImportMap(manifest.bundleId, "dev");
   let ratingFiles: RatingFiles | undefined;
   const runs = importRuns({
     readOnly: false,
@@ -269,6 +280,55 @@ describe("the rating that the person edited, into a new scheme", () => {
     expect(byHand.ratingFiles?.files).toBe(1);
     const own = ratingCsv(posted[0] as unknown as RatingBody);
     expect(own.ok && own.csv).toBe(new TextDecoder().decode(byHand.ratingFiles!.parts[0]!.bytes));
+  });
+
+  // Review R-2. The post got a 500, and the person builds the proposal again from the import map.
+  it.each([
+    { name: "takes the live rating of the lost answer, and does not post it again", failFirst: { writes: true }, posts: 1 },
+    { name: "posts the rating again when SchemeServe did not write it", failFirst: { writes: false }, posts: 1 },
+  ])("$name", async ({ failFirst, posts }) => {
+    const { bundle } = await edited();
+    const world = coreWithRatings(failFirst);
+    const first = await runBundle(bundle, ALL, {}, { world });
+    expect(first.result.steps.at(-1)?.state).toBe("outcome unknown");
+    const live = await readLiveRatings(world.reads, first.map.entries.find(({ idKind }) => idKind === "scheme")!.targetId, 4471, new Map());
+    if (!live.ok) throw new Error(live.reason);
+    const second = await runBundle(bundle, ALL, {}, { world, map: first.map, laterRatings: { live: live.list } });
+    expect(second.plan.ratings?.map(({ post }) => post)).toEqual([{ post: true }]);
+    expect(second.result.steps.at(-1)?.state).toBe("done");
+    expect(world.posted).toHaveLength(posts);
+    expect(second.map.postedRatings).toHaveLength(1);
+    expect(second.ratingFiles).toBeUndefined();
+  });
+
+  it("tells the person to check SchemeServe before the upload, when Assist could not read the live ratings", async () => {
+    const { bundle } = await edited();
+    const world = coreWithRatings({ writes: true });
+    const first = await runBundle(bundle, ALL, {}, { world });
+    const second = await runBundle(bundle, ALL, {}, { world, map: first.map, laterRatings: { unread: "The read failed." } });
+    expect(world.posted).toHaveLength(1);
+    expect(second.ratingFiles?.parts[0]!.entry.check).toBe(RATING_FILES_TEXT.unsure);
+  });
+
+  // Review R-3.
+  it("says that a scheme with the rating as a file has no price until the upload", async () => {
+    const { bundle } = await edited();
+    const notesOf = (edits: Partial<ImportEdits>) => planOf(bundle, ALL, edits).plan.steps.find(({ kind }) => kind === "ratings")?.notes ?? [];
+    expect(notesOf({ fileRatings: [unitKey] })).toContain(NO_RATING_TEXT);
+    expect(notesOf({})).not.toContain(NO_RATING_TEXT);
+    const { plan, result, map } = await runBundle(bundle, ALL, { fileRatings: [unitKey] });
+    const run = { result, loadAgain: false } as unknown as ConfirmRun;
+    expect(publishWarning({ plan, run, map, missing: [], hasRatingFiles: true })).toBe(NO_RATING_TEXT);
+    const posted = await runBundle(bundle, ALL);
+    expect(publishWarning({ plan: posted.plan, run: { result: posted.result } as unknown as ConfirmRun, map: posted.map, missing: [], hasRatingFiles: false })).toBeUndefined();
+  });
+
+  it("names the rating with no made-up id, and names an insurer of the scheme with no rating", async () => {
+    const { bundle } = await edited();
+    const { plan } = planOf(bundle, ALL, { addedInsurers: [TARGET.insurers.find(({ id }) => id !== TARGET_INSURER)!] });
+    expect(plan.ratings?.map(({ label }) => label)).toEqual(["The First Premium rating"]);
+    const other = TARGET.insurers.find(({ id }) => id !== TARGET_INSURER)!.name;
+    expect(plan.steps.find(({ kind }) => kind === "ratings")?.notes).toContain(PLAN_TEXT.noInsurerRating([other]));
   });
 
   it("blocks the proposal until the person chooses the insurer", async () => {

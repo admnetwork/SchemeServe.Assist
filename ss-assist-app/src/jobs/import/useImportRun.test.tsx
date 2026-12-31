@@ -73,4 +73,11 @@ describe("useImportRun: the import map file and a later batch", () => {
     });
     expect(result.current.later).toEqual({ status: "ready", schemeId: 70002, insurers: [1007, 70001] });
   });
+
+  it("also reads the live ratings of that scheme for a bundle with ratings, and says why it could not", async () => {
+    const storage = { getItem: () => null, setItem: () => {} };
+    const { result } = hook(storage, (url: string) => (new URL(url).pathname === "/schemes/70002" ? json(200, { schemeId: 70002, name: "Synth Home", insurers: [1007] }) : json(404, {})));
+    await act(async () => void (await result.current.readLater(70002, true)));
+    expect(result.current.later).toMatchObject({ status: "ready", insurers: [1007], ratings: { unread: expect.stringContaining("70002") } });
+  });
 });
