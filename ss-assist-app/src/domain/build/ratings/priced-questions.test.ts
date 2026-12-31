@@ -19,7 +19,7 @@ const RATE = item({ id: "care", basis: "per-1000", target: { kind: "cover", cove
 const ask = (question: string) => ({ factors: [{ question, kind: "answers" as const }], cells: [cell([yes])] });
 
 function priced(spec: RatingSpec, { without = [], rules = { levels: [5] } }: { without?: string[]; rules?: SpecReferrals } = {}) {
-  const referCells = emptyNumbers({ spec, set: SET, rules, noPrice: [], without, level: undefined });
+  const referCells = emptyNumbers({ needs: new Map(), referrals: [], spec, set: SET, rules, noPrice: [], without, level: undefined });
   return [...pricedQuestions({ spec, referCells, settings: RATING_SETTINGS })].sort();
 }
 
@@ -34,7 +34,7 @@ describe("pricedQuestions", () => {
     const spec = { covers: [CARE], items: [{ ...RATE, ...ask("Fee") }] };
     expect(priced(spec)).toEqual([["LicenceYN", "cover"]]);
     expect(priced(spec, { rules: {} })).toEqual([["LicenceYN", "cover"]]);
-    const [referral] = emptyNumbers({ spec, set: SET, rules: { levels: [5] }, noPrice: [], without: [], level: undefined });
+    const [referral] = emptyNumbers({ needs: new Map(), referrals: [], spec, set: SET, rules: { levels: [5] }, noPrice: [], without: [], level: undefined });
     for (const more of [{ without: [referral!.key] }, { rules: { withoutRules: true } }]) expect(priced(spec, more)).toEqual([["Fee", "price"], ["LicenceYN", "cover"]]);
   });
 

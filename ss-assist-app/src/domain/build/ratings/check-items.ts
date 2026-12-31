@@ -9,6 +9,7 @@ import { leftTexts } from "./left-texts";
 import type { Basis, Cover, LeftText, Match, RatingItem, RatingSpec } from "./items";
 import { itemsFor, QUOTE_TYPE_LIST } from "./quote-types";
 import { ratedQuestions, stepOf, type RatedQuestion } from "./questions";
+import { closedText } from "./band-gaps";
 import { coverQuestions, rowChecks } from "./row-checks";
 import { isFree } from "./price-words";
 import { countAsk } from "./row-count";
@@ -46,8 +47,9 @@ export type ItemFault = { item: string; kind: FaultKind; message: string };
 // blocks: the rating has no safe default, so the import waits for the answer.
 // texts: the list of a question about more than one price (left-texts.ts).
 // bands: the question about the rates of bands (slices.ts). It has two answers, and "does" is the first one.
+// idle: the texts that change no price, for a closed list with nothing to answer (no-price-texts.ts).
 // sums: the items of the question about the limits of slices (slice-sums.ts). It has two answers too.
-export type OpenDecision = { item: string; label: string; reason: string; does?: string; blocks?: true; bands?: true; sums?: string[]; texts?: ({ item: string; label: string } & LeftText)[] };
+export type OpenDecision = { item: string; label: string; reason: string; does?: string; blocks?: true; bands?: true; sums?: string[]; texts?: ({ item: string; label: string } & LeftText)[]; idle?: string[] };
 export type ItemCheck = { faults: ItemFault[]; decisions: OpenDecision[] };
 
 type Questions = ReadonlyMap<string, RatedQuestion>;
@@ -121,7 +123,7 @@ function cellFaults(item: RatingItem, asked: readonly RatedQuestion[]): { kind: 
   // The person gave these numbers in the editor, so the source text does not need to have them.
   const given = new Set((item.given ?? []).map(Number));
   // The band of a slice can start or end at a number that only the other slices give.
-  const own = new Set([...given, ...(item.bands?.used === "slices" ? (item.bands.ends ?? []).flatMap((end) => [end, Math.round((end + 0.01) * 100) / 100]) : [])]);
+  const own = new Set([...given, ...(item.closedGaps ?? []).map(({ from }) => Number(from)), ...(item.bands?.used === "slices" ? (item.bands.ends ?? []).flatMap((end) => [end, Math.round((end + 0.01) * 100) / 100]) : [])]);
   return item.cells.flatMap((cell) => {
     const range = cell.when.findIndex((match, index) => match.kind === "range" && item.factors[index]?.kind === "answers");
     if (range !== -1) return [{ kind: "wrong-cell" as const, message: `The cell ${cell.label} gives a range for ${asked[range].name}. Its answers are: ${asked[range].answers.join(", ")}.` }];
@@ -217,7 +219,8 @@ function itemCheck(item: RatingItem, all: readonly Cover[], table: string | unde
     faults: missing.map((text) => ({ item: item.id, kind: "no-cell", message: `No cell covers ${text}.` })),
     decisions: [
       ...item.cells.flatMap((cell) => (cell.state === "decision" ? [{ item: item.id, label: cell.label, reason: cell.reason }] : [])),
-      ...gaps.map((text) => ({ item: item.id, label: item.label, reason: gapText(item, text), does: item.basis === "loading" ? "Give no loading" : "Give no rate" })),
+      ...gaps.map((text) => ({ item: item.id, label: item.label, reason: gapText(item, text), does: item.basis === "loading" ? "Give no loading" : "Give no rate", blocks: true as const })),
+      ...[closedText(item)].flatMap((reason) => (reason === undefined ? [] : [{ item: item.id, label: item.label, reason, does: "Use the next band" }])),
       ...[choiceText(item, cover?.name ?? "")].flatMap((one) => (one === undefined ? [] : [{ item: item.id, label: item.label, ...one }])),
       ...[bandsAsk(item, sum, sentenceOf(item.source.text))].flatMap((one) => (one === undefined ? [] : [{ item: item.id, label: item.label, ...one }])),
       ...(item.bands?.used === "slices" && !item.bands.byPerson ? [{ item: item.id, label: item.label, reason: "Each rate is for its own slice of the sum insured. The premium adds the slices.", does: "Add the slices" }] : []),
@@ -225,12 +228,20 @@ function itemCheck(item: RatingItem, all: readonly Cover[], table: string | unde
       // The commission changes no price of the client, so its other case does not stop the import. The other items are in the list of left-texts.ts.
       ...(item.basis === "commission" && item.otherCases !== undefined && item.cells.some(({ state }) => state === "built") ? [{ item: item.id, label: item.label, reason: `The specification says: "${sentenceOf(item.source.text)}". ${otherCasesText(item)}`, does: "Use one rate for each case" }] : []),
       // An item that only refers has no price that the words can change.
-      ...(item.cells.some(({ state }) => state === "built") ? (item.openWords ?? []) : []).map((one) => ({ item: item.id, label: item.label, ...one, blocks: true as const })),
+      ...(item.cells.some(({ state }) => state === "built") ? [...(item.asks ?? []), ...(item.openWords ?? [])] : []).map(({ said: _, ...one }) => ({ item: item.id, label: item.label, ...one, blocks: true as const })),
       ...tickGaps(item, asked).map((reason) => ({ item: item.id, label: item.label, reason, does: "Give no rate" })),
       ...rows.asked.map((one) => ({ item: item.id, ...one })),
-      ...(unit === "silent" ? [{ item: item.id, label: item.label, reason: `The source text does not say that the numbers are ${unitText}.` }] : []),
+      ...(unit === "silent" ? [{ item: item.id, label: item.label, ...silentText(item, numbers, unitText) }] : []),
     ],
   };
+}
+
+// 1.15 as a percentage changes the premium by almost nothing, and as a factor it adds 15%.
+function silentText({ basis, share }: RatingItem, numbers: readonly string[], unitText: string): Pick<OpenDecision, "reason" | "does" | "blocks"> {
+  const reason = `The source text does not say that the numbers are ${unitText}.`;
+  if (basis !== "loading" || share !== undefined) return { reason };
+  const used = new Intl.ListFormat("en-GB").format([...new Set(numbers)].map((value) => `${value}%`));
+  return { reason: `${reason} The rating uses ${used} of the premium. If ${numbers.length === 1 ? "it is a factor" : "they are factors"}, the price is wrong. Say if this is correct, or change the numbers.`, does: "Use percentages of the premium", blocks: true };
 }
 
 const sentenceOf = (text: string) => text.split("\n").map((line) => line.trim().replace(/^[-*•]\s+|^\|\s*|\s*\|$|\.$/g, "")).join("; ");

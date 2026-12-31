@@ -62,6 +62,8 @@ export const RATING_TEXT = {
   noDefault: "No question asks this, and the specification gives no default.",
   leftTexts: "The rating does not use a part of each text. Read the list. One answer is for all of them.",
   noRating: "SchemeServe gives no price for this scheme before it has a rating. The specification has prices, and Assist built no rate from them. One answer is for all of them.",
+  idleTexts: (count: number) => `Texts that change no price (${count})`,
+  idleLead: "The rating does not use a part of these texts. Each one has the reason. You have nothing to answer.",
   plainTexts: "Other sentences of this section",
   noItemText: "The rating does not use this sentence.",
   noRate: "Options and numbers that the table does not give",

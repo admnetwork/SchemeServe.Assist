@@ -15,8 +15,8 @@ export type NoPriceCover = { name: string; chosenBy: { question: string; answer:
 
 // What the rules of the specification give (specReferrals).
 // - withoutRules: the person imports with no rules, so the bundle cannot have the referral.
-// - accepted: the rules that go in the bundle. leftOut: the ones that the person left out. levels: the different authority levels that the person chose for its referrals.
-export type SpecReferrals = { withoutRules?: boolean; accepted?: readonly RuleSource[]; leftOut?: readonly RuleSource[]; levels?: readonly number[] };
+// - accepted, warnings: the rules and the warnings that go in the bundle. leftOut: the ones that the person left out. levels: the different authority levels that the person chose for its referrals.
+export type SpecReferrals = { withoutRules?: boolean; accepted?: readonly RuleSource[]; warnings?: readonly RuleSource[]; leftOut?: readonly RuleSource[]; levels?: readonly number[] };
 
 // - refers: the bundle gets the rule of source.
 // - refers-already: a rule of the specification refers the same answer. references has the codes of these rules.
@@ -122,5 +122,5 @@ export const noPriceReferrals = (views: readonly NoPriceView[]): RuleSource[] =>
 export function specReferrals({ items, accepted }: Pick<Review, "items" | "accepted">, withoutRules = false): SpecReferrals {
   const levels = items.flatMap(({ state, rule, choice }) => (state === "built" && rule?.result.kind === "refer" && choice.level !== undefined ? [choice.level] : []));
   const leftOut = items.flatMap(({ state, rule }) => (state === "left-out" && rule?.result.kind === "refer" ? [rule] : []));
-  return { withoutRules, accepted: accepted.rules, leftOut, levels: [...new Set(levels)] };
+  return { withoutRules, accepted: accepted.rules, warnings: accepted.warnings.map(({ result }) => ({ result, reference: null })), leftOut, levels: [...new Set(levels)] };
 }
