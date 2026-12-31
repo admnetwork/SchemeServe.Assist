@@ -3,7 +3,7 @@ import { emptyListsOf } from "../../domain/build/spec-compare";
 import { isToDecide, openFaults } from "../../domain/build/spec-correct-loop";
 import { isOpenSection } from "../../domain/build/spec-result";
 import { openPartsOf, faultsOf, type NotCoveredSection } from "./spec-not-covered";
-import type { ComparedCounts } from "./spec-compared";
+import type { PointKinds } from "./spec-compared";
 import type { RuleCheck } from "./spec-open-facts";
 import type { PageView } from "./spec-page-list";
 import { countsOf, openSuggestions, sectionMarks, sectionsOf } from "./spec-progress";
@@ -15,8 +15,8 @@ import { isBuilding, type SpecBuildState } from "./useSpecBuild";
 // reasons: what blocks the import. notCovered: the parts of the specification that the build does not have, or not in full.
 // openPoints: all that waits for the person, with the reasons and the parts that are not covered.
 // ruleCheck: why the rules are not all compared with the whole specification. Absent when they are, and before the reading of the rules.
-// compared: the points that the person compared with the specification, and those that still wait for it. openPoints does not have the first ones.
-export type SpecOutcome = { canGo: boolean; reasons: number; notCovered: number; openPoints: number; ruleCheck?: RuleCheck; compared?: ComparedCounts };
+// settled: the points that the person compared with the specification. openPoints does not have them.
+export type SpecOutcome = { canGo: boolean; reasons: number; notCovered: number; openPoints: number; ruleCheck?: RuleCheck; settled?: PointKinds };
 
 // looking: the build ended, and Assist looks for missing questions. not-complete: a run stopped, or a section has no result.
 // open: nothing blocks the import, and a part is missing, a point waits for the person, or a check of the rules is not complete. complete: code knows of no open point.

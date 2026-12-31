@@ -274,6 +274,41 @@ it("is green after the person compared each page, and amber again without the ti
   expect(openPoints()).toBe(1);
 });
 
+// The page about the kennel names a question of the page about the fences. "Run again" changes that question.
+it("removes the tick of a page when its points change with a question of another page", async () => {
+  const text = `1. Kennel\n${rows("K1 | Kennel name | Text | Yes | ", "K2 | Vet name | Text | Yes | ")}2. Fence\n${rows("K3 | Fence height | Text | Yes | ")}`;
+  let calls = 0;
+  const section = ({ section: { title: of } }: ActBody) => {
+    if (of.includes("Kennel")) return sectionReply({ operations: [addQuestion("Page1", "KennelName", { text: "Kennel name", required: true })], notBuilt: null });
+    calls += 1;
+    const isFirst = calls === 1;
+    const vet = isFirst ? { text: "Vet name", controlType: "TextArea", required: true } : { text: "Vet name", controlType: "Text", required: false };
+    // Assist does not use the question with the wrong type, so the section can run again.
+    const wrong = isFirst ? [addQuestion("PageFences", "FenceKind", { text: "Which fence?", controlType: "NoSuchType" })] : [];
+    return sectionReply({ operations: [addPage("PageFences", "Fences"), addQuestion("PageFences", "FenceHeight", { text: "Fence height", required: true }), ...wrong, addQuestion("PageFences", "VetName", vet)], notBuilt: null });
+  };
+  await start(specAct({ plan: onTwoPages, section }), text);
+  importWithNoRules();
+  await ended();
+  leaveOutTexts();
+  openPage("Client Details");
+  expect(screen.getByRole("button", { name: /^Go to the part to decide/ })).toBeTruthy();
+  fireEvent.click(tick(pageTick("Client Details")));
+  expect(pillOf("Client Details").textContent).toBe("Compared by you");
+  // The status asks for no part that the person closed.
+  expect(screen.queryByRole("button", { name: /to decide$/ })).toBeNull();
+  expect(status().textContent).not.toContain("to decide");
+  openPage("Fences");
+  press(`${SPEC_BUILD_TEXT.runAgain}: 2. Fence`);
+  await waitFor(() => expect(calls).toBe(2));
+  await ended();
+  leaveOutTexts();
+  expect(pillOf("Client Details").textContent).toBe("2 open points");
+  expect(tick(pageTick("Client Details")).checked).toBe(false);
+  expect(screen.getByText(new RegExp(COMPARED_TEXT.changed))).toBeTruthy();
+  expect(toneOf()).toBe("open");
+});
+
 it("keeps a part that is not covered open after the tick", async () => {
   await start(specAct({ plan: kennelPlan, section: kennel }), KENNEL);
   importWithNoRules();

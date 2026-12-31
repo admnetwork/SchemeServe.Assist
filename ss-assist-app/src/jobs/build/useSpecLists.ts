@@ -3,7 +3,7 @@ import type { HandOverBuild } from "../../domain/build/hand-over";
 import type { ConditionRecord } from "../../domain/build/spec-conditions";
 import { isBuilding, type SpecSource, type SpecBuildState } from "./useSpecBuild";
 import { NO_CHECKS, specChecks } from "./spec-checks";
-import { comparedCounts, restToCompare } from "./spec-compared";
+import { restToCompare, settledOf } from "./spec-compared";
 import { notCovered } from "./spec-not-covered";
 import { pageList, totalsOf } from "./spec-page-list";
 
@@ -29,7 +29,7 @@ export function useSpecLists({ spec, source, set, conditions = NO_CONDITIONS }: 
       pages,
       // The points of the compare that no page has.
       rest,
-      compared: comparedCounts([...pages.flatMap(({ toCompare }) => toCompare ?? []), rest]),
+      settled: settledOf([...pages.flatMap(({ toCompare }) => toCompare ?? []), rest]),
       totals: set === undefined ? undefined : totalsOf(set, conditions),
     };
     // spec is a new object at each render. These are the fields that the lists read.

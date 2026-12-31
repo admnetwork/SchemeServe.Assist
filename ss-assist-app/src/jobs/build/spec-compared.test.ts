@@ -1,7 +1,7 @@
 import { expect, it } from "vitest";
 import { checklistOf, kennel, q, rows } from "../../../test/spec-kennel";
 import { startCorrections } from "../../domain/build/spec-correct-loop";
-import { comparedCounts, pageToCompare, restToCompare, stillToCheck, type ToCompare } from "./spec-compared";
+import { pageToCompare, restToCompare, settledCount, settledOf, type ToCompare } from "./spec-compared";
 import type { SpecChecks } from "./spec-checks";
 import type { SpecBuildState } from "./useSpecBuild";
 
@@ -12,7 +12,7 @@ const sections = [{ id: "section-1", title: "Kennel", text: "Ask the name." }];
 const checks: SpecChecks = { total: 3, bySection: new Map([["section-1", 2]]) };
 const specOf = (over: object = {}) =>
   ({ work: undefined, corrections, compared: {}, sections, build: corrections.build, decideSections: new Map(), notCheckedCounts: { decide: 0, compare: 0 }, askedTwice: { groups: [], names: new Map() }, ...over }) as unknown as SpecBuildState;
-const page = { key: "plan:Kennel", sections: [{ sectionId: "section-1", state: "built", items: [], notBuilt: null }], page: corrections.build.set.questionPages[0] } as Parameters<typeof pageToCompare>[1];
+const page = { key: "plan:Kennel", sections: [{ sectionId: "section-1", state: "built", items: [], notBuilt: null }], page: corrections.build.set.questionPages[0] } as unknown as Parameters<typeof pageToCompare>[1];
 const signed = (item: ToCompare) => ({ compared: { [item.key]: item.sign } });
 
 it("takes the answer of the person for the same page only", () => {
@@ -39,8 +39,20 @@ it("gives each point that no page has to the last tick, without the questions th
   const rest = restToCompare(spec, [{ toCompare: own }], checks);
   // 3 checks, 1 to decide, and 1 to compare, without the 2 of the page.
   expect(rest.count).toBe(3);
-  const done = comparedCounts([own, rest].map((item) => ({ ...item, compared: "yes" as const })));
-  expect(done).toEqual({ settled: 5, left: 0 });
-  expect(stillToCheck(spec, done, 0)).toEqual({ decide: 1, compare: 0, faults: 0 });
-  expect(stillToCheck(spec, { settled: 2, left: 3 }, 4)).toEqual({ decide: 2, compare: 1, faults: 4 });
+  expect(rest.kinds).toEqual({ decide: 1, compare: 1, faults: 0, checks: 1 });
+  const settled = settledOf([{ ...own, compared: "yes" }, rest]);
+  expect(settled).toEqual(own.kinds);
+  expect(settledCount(settledOf([own, rest].map((item) => ({ ...item, compared: "yes" as const }))))).toBe(5);
+});
+
+const SUBJECTS = Array.from({ length: 44 }, (_one, index) => index + 1);
+
+it("compares a build of 44 pages one time, and not one time for each page", () => {
+  // openFaults compares the build and reads the answers of the model.
+  let reads = 0;
+  const own = Object.defineProperty({ ...corrections }, "answers", { get: () => ((reads += 1), corrections.answers) });
+  const pages = SUBJECTS.map((n) => pageToCompare(specOf({ corrections: own }), { ...page, key: `plan:${n}` }, checks));
+  restToCompare(specOf({ corrections: own }), pages.slice(0, 1).map((toCompare) => ({ toCompare })), checks);
+  expect(pages).toHaveLength(44);
+  expect(reads).toBeLessThan(6);
 });
