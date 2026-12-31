@@ -1,0 +1,133 @@
+import { describe, expect, it } from "vitest";
+import { BUILDINGS, givenCell, givenItem, goodReply, rateItem, shedSections, unitIdIn, unitsIn } from "../../../../test/rating-read";
+import { caseOf, house } from "../../../../test/rating-case";
+import { specSet } from "../../../../test/rating-items";
+import { buildRating } from "./build-rating";
+import { prepareSet } from "./prepare-set";
+import { priceRating } from "./price";
+import { openReadGroups, ratingSpecOf, readInput, readUnits, READ_PROBLEM, recordRead, runReadAgain, startRead, type RatingRead } from "./read";
+import type { RatingsReply } from "./reply";
+
+// Slice 12 Task 19: the state of the read of the rate tables, with one correction.
+
+const set = specSet();
+const start = startRead(shedSections());
+const GROUP = "group-1";
+const id = unitIdIn(unitsIn(start));
+const GOOD = goodReply(id);
+const record = (read: RatingRead, reply: RatingsReply) => recordRead(read, GROUP, { reply }, set);
+const stateOf = (read: RatingRead, startOfText: string) => readUnits(read, set).find(({ unit }) => unit.text.startsWith(startOfText))!;
+// The rate of a house as a converted rate, and no entry for the last unit.
+const wrongRate = { ...rateItem(id), cells: rateItem(id).cells.map((cell, index) => (index === 0 ? { ...cell, value: "0.085" } : cell)) };
+const FAULTY: RatingsReply = { ...GOOD, items: [wrongRate, ...GOOD.items.slice(1)], noRate: [] };
+
+describe("the first call", () => {
+  it("has each unit of the group with the text above it, and no earlier items", () => {
+    const input = readInput(start, GROUP, set)!;
+    expect(input.units.map(({ id: unitId }) => unitId)).toEqual(start.groups[0].unitIds);
+    expect(input.units.find(({ text }) => text.startsWith("| House"))).toMatchObject({ sectionTitle: "2. Prices", header: ["Kind", "Rate"], before: expect.stringContaining("for each £1,000") });
+    expect(input).not.toHaveProperty("earlier");
+    expect(input.pages.length).toBeGreaterThan(0);
+  });
+
+  it("ends the group when each unit has an item or a reason", () => {
+    const read = record(start, GOOD);
+    expect(read.groups[0]).toMatchObject({ pass: "ended", failure: null });
+    expect(readInput(read, GROUP, set)).toBeNull();
+    expect(openReadGroups(read, set)).toEqual([]);
+    expect(new Set(readUnits(read, set).map(({ state }) => state))).toEqual(new Set(["item", "no-rate", "not-sent"]));
+    expect(stateOf(read, "- Print")).toMatchObject({ state: "no-rate", reason: "document" });
+  });
+});
+
+describe("the correction", () => {
+  const read = record(start, FAULTY);
+
+  it("sends only the units with a fault or with no item, with the faults", () => {
+    const input = readInput(read, GROUP, set)!;
+    expect(input.units.map(({ text }) => text.slice(0, 9))).toEqual(["The rate ", "| House |", "| Flat | ", "| Each ot", "| Other |", "- Print t"].map((text) => text.slice(0, 9)));
+    expect(input.earlier).toEqual({ covers: [BUILDINGS], done: ["Listed building", "Smallest premium", "Policy fee", "Renewal fee"], wrong: [{ item: wrongRate, faults: ["The unit of the cell House does not give the number 0.085."] }] });
+  });
+
+  it("takes the new item, keeps the good ones, and does not add a good one two times", () => {
+    const ended = record(read, { covers: [BUILDINGS], items: [rateItem(id), GOOD.items[3]], noRate: GOOD.noRate });
+    expect(ended.groups[0].pass).toBe("ended");
+    expect(ended.groups[0].items.map(({ label }) => label)).toEqual(["Listed building", "Smallest premium", "Policy fee", "Renewal fee", "Buildings rate"]);
+    expect(readUnits(ended, set).every(({ state }) => state !== "not-built")).toBe(true);
+  });
+
+  it("happens one time only, and then says what is not built", () => {
+    const ended = record(read, { covers: [], items: [wrongRate], noRate: [] });
+    expect(ended.groups[0].pass).toBe("ended");
+    expect(readInput(ended, GROUP, set)).toBeNull();
+    expect(stateOf(ended, "| House")).toMatchObject({ state: "not-built", problem: READ_PROBLEM.wrong });
+    expect(stateOf(ended, "- Print")).toMatchObject({ state: "not-built", problem: READ_PROBLEM.missing });
+    expect(ratingSpecOf(ended, set).wrong).toHaveLength(1);
+  });
+
+  it("keeps a wrong item that the second reply does not answer", () => {
+    const ended = record(read, { covers: [], items: [], noRate: GOOD.noRate });
+    expect(ended.groups[0].items).toContainEqual(wrongRate);
+  });
+
+  it("calls again for an item that code could not read, with its units", () => {
+    const again = record(start, { ...GOOD, items: [null, ...GOOD.items.slice(1)] });
+    expect(readInput(again, GROUP, set)!.units.map(({ text }) => text.slice(0, 7))).toContain("| House");
+  });
+
+  it("can run again after its end", () => {
+    const ended = record(read, { covers: [], items: [], noRate: [] });
+    const again = runReadAgain(ended, GROUP, set);
+    expect(readInput(again, GROUP, set)).not.toBeNull();
+    const done = record(start, GOOD);
+    expect(runReadAgain(done, GROUP, set)).toBe(done);
+  });
+});
+
+describe("a failed call", () => {
+  it("names its units, keeps the good items, and can go on", () => {
+    const failure = { kind: "call-failed" as const, message: "The model call failed." };
+    const failed = recordRead(start, GROUP, { failure }, set);
+    expect(readUnits(failed, set).filter(({ state }) => state === "failed").map(({ unit }) => unit.id)).toEqual(start.groups[0].unitIds);
+    expect(openReadGroups(failed, set)).toEqual([GROUP]);
+    const later = recordRead(record(start, FAULTY), GROUP, { failure }, set);
+    expect(stateOf(later, "- A new").state).toBe("item");
+    expect(stateOf(later, "| House")).toMatchObject({ state: "failed", failure });
+    expect(record(later, { covers: [], items: [rateItem(id)], noRate: GOOD.noRate }).groups[0]).toMatchObject({ pass: "ended", failure: null });
+  });
+
+  it("does not go on by itself with a group that is too large", () => {
+    expect(openReadGroups(recordRead(start, GROUP, { failure: { kind: "too-large" } }, set), set)).toEqual([]);
+  });
+});
+
+describe("the amounts that no item uses", () => {
+  it("names an amount of a unit that the model left out", () => {
+    const text = "- The smallest premium of a policy is £250";
+    const read = record(start, { ...GOOD, items: [...GOOD.items.slice(0, 2), givenItem("Smallest premium", "minimum", [givenCell(id(text), "Smallest", null, [], { result: "not-decided" })]), ...GOOD.items.slice(3)] });
+    expect(stateOf(read, text).openAmounts).toEqual(["£250"]);
+    expect(stateOf(record(start, GOOD), text).openAmounts).toEqual([]);
+  });
+});
+
+describe("ratingSpecOf", () => {
+  it("gives items that build a rating with the right price", () => {
+    const { spec, aside, wrong } = ratingSpecOf(record(start, GOOD), set);
+    expect(wrong).toEqual([]);
+    expect(aside.map(({ given, reasons }) => [given.label, reasons])).toEqual([["Renewal fee", ["It is for a renewal."]]]);
+    expect(spec.covers).toEqual([{ name: "Buildings", sumInsured: "MP_BuildingsSI", selectedBy: { question: "MP_BuildingsCover", answer: "Yes" } }]);
+    const prepared = prepareSet(set, spec);
+    if (!prepared.ok) throw new Error(prepared.reason);
+    const built = buildRating(spec, prepared.prepared, { iptRate: "12" });
+    if (!built.ok) throw new Error(built.reasons.join(" "));
+    // 400 x 0.85 x 1.10 = 374.00. IPT 44.88. Fee 50.00.
+    expect(priceRating(built.built.body, prepared.prepared.set, caseOf([house({ Listed: "Grade II" })]))).toMatchObject({ ok: true, price: { net: "374.00", total: "468.88" } });
+  });
+
+  it("puts a second fee aside, so that the last one does not win with no word", () => {
+    const second = givenItem("Admin charge", "fee", [givenCell(id("- A new"), "Admin charge", "50")]);
+    const { spec, aside } = ratingSpecOf(record(start, { ...GOOD, items: [...GOOD.items, second] }), set);
+    expect(spec.items.filter(({ basis }) => basis === "fee")).toHaveLength(1);
+    expect(aside.at(-1)).toMatchObject({ given: { label: "Admin charge" }, reasons: ["Policy fee gives this already. Compare the two."] });
+  });
+});
