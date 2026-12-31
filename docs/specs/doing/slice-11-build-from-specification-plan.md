@@ -995,7 +995,7 @@ Nic asked for this on 2026-12-24, and agreed that the gate runs of Task 23 on th
         - A condition of a question on itself is not built, and the question then becomes optional. It always shows, so it can stay required.
         - A question can move with its cover when its row has a condition that code cannot read. The condition can need another question.
         - "Run again" starts the corrections from zero. The view says it beside the button, but the earlier corrections do not stay.
-        - Two sections can build the same question from two places of the text. Assist shows a doubt and does not join them.
+        - Two sections can build the same question from two places of the text. Assist showed a doubt and did not join them. Since 2026-12-31, "One question from two sections" below has the rule.
         - `isTableInRow` can read a sentence such as "the rating table cannot include these rows" as a table inside a row.
     - The adapter stops a call when the model repeats itself (`src/worker/repeat-watch.ts`). The page makes that call one more time.
         - The rule needs the same block of at least 200 characters, 20 times in a row, or 10,000 blank characters. It has no limit of length or time.
@@ -1235,6 +1235,36 @@ The build of E4 takes 10 to 11 minutes, and the suggestions take 4 to 6 more. Th
 ### Checkpoint: Complete
 - [ ] Every success criterion of the spec is met, or Nic has recorded why not. Criterion 9, the build by James, is a follow-up and does not hold the slice (Nic, 2026-12-24).
 - [ ] Each phase ended with a feature that Nic used on dev.
+
+#### One question from two sections (built on 2026-12-31)
+
+The page calls do not see each other. When a later sentence of the specification adds a new question, each call gets that sentence. So two sections can build the question, and the broker answers it two times.
+
+`spec-asked-twice.ts` works on the set after the correction, and before the rules, the rates, the documents, and the bundle. The build itself keeps both questions, so each choice can change later.
+
+- Code compares questions with the same text, type, and options. Both must be in the policy or in the same table. A question and its follow-up question are one group.
+- The same words do not prove that two questions are one. "Full name" can be the name of the owner and of the driver. The owner can also be the driver. So code never takes a question out by itself.
+- Code keeps both and asks: "These two questions have the same words. Do they ask for the same thing?" All these questions are in one list. The page shows the words of the specification for each question. The question is in the open decisions, and the import can continue.
+- Sometimes a later sentence is the only text that asks for the question. The page then shows that sentence. The first button keeps the question of the section that holds the sentence. If that section built none, the first button keeps the first question.
+- Tick boxes that are answers of one question get no line. All other pairs get one, also "Full name" of the owner and of the driver. No simple rule separates that pair from "of the proposer" and "of the client", which can be one person.
+- "Keep both for all" answers each open line with "Keep both". It changes no choice that the person made.
+- A choice is for the pair that the person saw. When a section runs again, its question can get another text, type, option, page, or condition. The pair is then open again.
+- The person can keep one of them, or both. The page gives no button for a question that would then wait for its own answer. It names the earlier questions and pages that would wait for a later answer.
+- The one that stays is required when one of the two was required. A page that then has only titles goes.
+- When Assist already read the rules or the rates, the page asks first and says what Assist must read again. A button reads the rates with the old question again. It asks first when a change or a typed text of the person can go.
+- A condition or a note about the question that goes is then about the one that stays. Code changes only the fields of the set that hold the name of a question. `mapSetReferences` has the list.
+- Limits:
+    - Only a specification with no heading has later sentences.
+    - Code joins no questions with other words or other options, and no question of the policy with a column.
+    - One section that builds a question two times stays as it is.
+    - Code does not change a form name in the wording of an endorsement, such as "[VetYN_Value]". Only the specification or a person can write it there. The hand-over has a line with the identifier of the endorsement and the name to change.
+    - Code finds no other request in very different words, such as "Who owns it?" for the name of the owner.
+
+Not built: stop the second question in the page call. A call can build a question whose words are only in the later sentences, and not in its own section.
+
+- Code can leave out that question when the section that holds the sentence builds it. The prompt does not change.
+- If that section does not build it, the question must stay. So code must wait for the end of all the page calls.
+- The second call of the last section can use the question of another section. Without that question, the last section needs a new run.
 
 ## Follow-ups after this slice
 

@@ -4,6 +4,7 @@ import { newSchemeSet } from "../../domain/build/new-scheme-set";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
 import { canCall, draftBuild, endedWell, pendingAgain, sectionsToRun, startDraft, startRun, withOutcome, withStart, type AgainCall, type SpecDraft } from "../../domain/build/spec-assemble";
 import { findSection, startBuild, type SectionFailure, type SectionState, type SpecBuild } from "../../domain/build/spec-build";
+import { askedTwice, TWICE_NONE, type AskedTwice, type TwiceChoice, type TwiceChoices } from "../../domain/build/spec-asked-twice";
 import { compareBuild, leftOutConditions, type LeftOutCondition } from "../../domain/build/spec-compare";
 import { specChecklist, type Checklist } from "../../domain/build/spec-checklist";
 import { listInput, sectionsToRead, withTextReads, type TextReads } from "../../domain/build/spec-checklist-text";
@@ -100,6 +101,8 @@ type State = {
   // The last call for the questions of the rules that need a fact failed, or the person stopped it.
   factsFailed?: true;
   leftOut: LeftOut;
+  // The choices of the person about the questions that two sections built, by group. A new run of a section keeps them.
+  twice?: TwiceChoices;
   work?: SpecWork;
   // The calls in progress that Assist makes one more time, because the model gave no sign (again-if-silent.ts).
   tryingAgain?: number;
@@ -109,7 +112,7 @@ type State = {
   optionsAdded?: { question: string; count: number };
 };
 
-export type SpecBuildState = Omit<State, "source" | "reference" | "draft" | "replies" | "reads"> & {
+export type SpecBuildState = Omit<State, "source" | "reference" | "draft" | "replies" | "reads" | "twice"> & {
   // The model calls in progress, with the stop of each one.
   openCalls: OpenCalls;
   base: QuestionSet;
@@ -136,6 +139,9 @@ export type SpecBuildState = Omit<State, "source" | "reference" | "draft" | "rep
   // The count of the calls that read a text and that start after the Confirm.
   readsLeft: number;
   result: SpecResult | undefined;
+  // The questions that two sections built, from the end of the correction. The set of result has only one of them.
+  askedTwice: Pick<AskedTwice, "groups" | "names">;
+  keepOne: (group: string, choice: TwiceChoice) => void;
   makePlan: () => void;
   confirm: () => void;
   // Builds each section that has no result and no reason of the person, then corrects the faults that are left.
@@ -168,6 +174,7 @@ export type SpecBuildState = Omit<State, "source" | "reference" | "draft" | "rep
   leaveOut: (sectionIds: readonly string[], reason: string | undefined) => void;
 };
 
+const NO_TWICE: TwiceChoices = new Map();
 const NO_SECTIONS: readonly SpecSection[] = [];
 const NO_ASKS: readonly LeftOutAsks[] = [];
 const NO_AGAINST: readonly AskedAgainst[] = [];
@@ -620,7 +627,9 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
     });
   }, []);
 
-  const { draft, replies, reads, ...shown } = state;
+  const keepOne = useCallback((group: string, choice: TwiceChoice) => setState((old) => ({ ...old, twice: new Map(old.twice).set(group, choice) })), []);
+
+  const { draft, replies, reads, twice: twiceChoices = NO_TWICE, ...shown } = state;
   const { plan, build, leftOut, suggest: suggested, corrections, work, division } = shown;
   const asks = useMemo(() => (division === undefined || plan === undefined || checklist === undefined ? NO_ASKS : leftOutAsks(checklist, sections, plan, reads ?? {}, division.changes)), [division, plan, checklist, sections, reads]);
   const against = useMemo(() => (division === undefined || checklist === undefined ? NO_AGAINST : withUsable(reads ?? {}, (usable) => askedAgainst(checklist, sections, usable, division.changes))), [division, checklist, sections, reads]);
@@ -647,11 +656,27 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
   const buildsAgain = useMemo(() => againOf({ draft, leftOut, work }), [draft, leftOut, work]);
   // The form for the options is on the page only for a list that the compare found.
   const canGiveOptions = useMemo(() => corrections !== undefined && compareBuild(corrections.checklist, corrections.build).some(({ faults }) => faults.some(({ kind }) => kind === "no-options")), [corrections]);
-  const result = useMemo(() => (source === undefined || plan === undefined || build === undefined ? undefined : specResult({ sections, plan, build, leftOut, accepted: acceptedOf(suggested), canGiveOptions })), [source, sections, plan, build, leftOut, suggested, canGiveOptions]);
+  // A later call can still build or change one of the two, so this waits for the end of the correction. The calls that suggest questions change no question.
+  const isWhole = corrections !== undefined && corrections.next === null && corrections.build === build && !isBuilding(work);
+  const twice = useMemo<Partial<AskedTwice>>(() => {
+    if (!isWhole || build === undefined || corrections === undefined) return {};
+    try {
+      return askedTwice({ build, checklist: corrections.checklist, sections, changes: state.division?.changes, choices: twiceChoices });
+    } catch {
+      // A fault of this step must not lose the build. Both questions then stay.
+      return {};
+    }
+  }, [isWhole, build, corrections, sections, state.division, twiceChoices]);
+  const { groups = TWICE_NONE.groups, names = TWICE_NONE.names } = twice;
+  const askedTwo = useMemo(() => ({ groups: [...groups], names }), [groups, names]);
+  // An open group is a decision of the person. It does not block the import.
+  const openTwice = groups.filter((one) => one.state === "open").length;
+  const partCounts = useMemo(() => ({ ...parts.counts, decide: parts.counts.decide + openTwice }), [parts, openTwice]);
+  const result = useMemo(() => (source === undefined || plan === undefined || build === undefined ? undefined : specResult({ sections, plan, build, leftOut, accepted: acceptedOf(suggested), set: twice.set, canGiveOptions })), [source, sections, plan, build, leftOut, suggested, twice.set, canGiveOptions]);
   const canSuggestAgain = useMemo(() => build !== undefined && hasBuilt(build) && needsSuggestions(suggested, build.set), [build, suggested]);
   const canCorrectAgain = useMemo(() => corrections !== undefined && canCorrect(corrections), [corrections]);
   const canReadAgain = useMemo(() => corrections !== undefined && corrections.next === null && checklist !== undefined && unread(textsToRead(checklist, plan, leftOut, sections, state.division), reads ?? {}).length > 0, [corrections, checklist, plan, leftOut, sections, reads, state.division]);
-  return { ...shown, base, sections, buildsAgain, leftOutAsks: asks, askedAgainst: against, noAsks: withoutAsk, asked, leftOutConditions: conditionsLeft.conditions, conditionsNotChecked: conditionsLeft.hasFault, notCheckedCounts: parts.counts, partsNotChecked: parts.hasFault, openCalls, readsLeft, result, makePlan, confirm, goOn, canGoOn: work === undefined && isOpen(state), correctAgain, canCorrectAgain: work === undefined && canCorrectAgain, readAgain, canReadAgain: work === undefined && canReadAgain, addOptions: giveOptions, suggestAgain, canSuggestAgain: work === undefined && canSuggestAgain, accept, undo, write, suggestFor, runAgain, canBuildAgain: work === undefined && replies !== undefined && draft === undefined, stop, leaveOut };
+  return { ...shown, base, sections, buildsAgain, leftOutAsks: asks, askedAgainst: against, noAsks: withoutAsk, asked, leftOutConditions: conditionsLeft.conditions, conditionsNotChecked: conditionsLeft.hasFault, notCheckedCounts: partCounts, askedTwice: askedTwo, keepOne, partsNotChecked: parts.hasFault, openCalls, readsLeft, result, makePlan, confirm, goOn, canGoOn: work === undefined && isOpen(state), correctAgain, canCorrectAgain: work === undefined && canCorrectAgain, readAgain, canReadAgain: work === undefined && canReadAgain, addOptions: giveOptions, suggestAgain, canSuggestAgain: work === undefined && canSuggestAgain, accept, undo, write, suggestFor, runAgain, canBuildAgain: work === undefined && replies !== undefined && draft === undefined, stop, leaveOut };
 }
 
 // The sections whose text a model must read, without the ones that the person left out.

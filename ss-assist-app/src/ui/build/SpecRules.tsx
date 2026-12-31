@@ -40,7 +40,7 @@ const NO_REVIEW: ReviewForHandOver = { toMake: 0, items: [], open: [], units: []
 export type SpecRulesState = ReturnType<typeof useSpecRules>;
 
 export function useSpecRules({ spec, result, pictures = NO_PICTURES, reference, off, calls }: Options) {
-  const { build, corrections, canGoOn, accept, write, suggestFor, factsFailed } = spec;
+  const { build, corrections, canGoOn, accept, write, suggestFor, factsFailed, askedTwice } = spec;
   // The review goes away with the build, for example when the person changes the reference scheme. The text does not change then, so a new
   // list of the same sections starts the review again.
   const isBuild = result !== undefined;
@@ -64,7 +64,7 @@ export function useSpecRules({ spec, result, pictures = NO_PICTURES, reference, 
   const hasBuilt = build?.pages.some((page) => page.sections.some(({ state }) => state === "built")) ?? false;
   const chooseWithoutRules = (chosen: boolean) => setHeld((old) => ({ ...old, withoutRules: chosen }));
   const chooseRequired = (id: string, choice: RequiredChoice) => setHeld((old) => ({ ...old, required: new Map(old.required).set(id, choice) }));
-  return { review, required, sections, set, suggested, insurers, chooseRequired, isReady: !off && !canGoOn && corrections !== undefined && hasBuilt, withoutRules, chooseWithoutRules };
+  return { review, required, gone: askedTwice.names, sections, set, suggested, insurers, chooseRequired, isReady: !off && !canGoOn && corrections !== undefined && hasBuilt, withoutRules, chooseWithoutRules };
 }
 
 const NO_REASONS: readonly string[] = [];
@@ -74,7 +74,7 @@ type Handed = { build: (SpecResult["build"] & { added: Added }) | undefined; doc
 // The build with the parts that go in its bundle, and the review of its ratings and its documents. The review of the rules reads the set of
 // the result, and never this one. The rates can use each question of the warnings, and the documents print the charges of the rating too. So
 // each review gets the set after the parts before it, from the same function and the same parts as the build of the bundle.
-export function useHandedOver(result: SpecResult | undefined, base: QuestionSet, { review, required, sections, set: callSet, suggested, withoutRules }: SpecRulesState, calls: RatingCalls): Handed {
+export function useHandedOver(result: SpecResult | undefined, base: QuestionSet, { review, required, gone, sections, set: callSet, suggested, withoutRules }: SpecRulesState, calls: RatingCalls): Handed {
   // With no rules, a change of the review changes nothing in the bundle.
   const { items, open, units, accepted, toMake } = withoutRules ? NO_REVIEW : { ...review, toMake: review.decisions.toMake };
   const { added } = suggested;
@@ -88,7 +88,7 @@ export function useHandedOver(result: SpecResult | undefined, base: QuestionSet,
   const priced = useSameContent(useMemo(() => (hasRating ? [...pricedQuestions({ spec, referCells, settings: job.settings })] : NOTHING), [hasRating, spec, referCells, job.settings]));
   const prices = useMemo<PricedQuestions>(() => new Map(priced), [priced]);
   // The rating gives a rule for each cover with no price. Such a rule changes no question, so the set of the rating stays the same.
-  const parts = useMemo(() => ({ ...rulesParts({ items, open, units, accepted, toMake }, { withoutRules, referrals, suggested: added, required }), ratings: settledPart(ratings.part, { rules: [...accepted.rules, ...referrals], priced: prices, added, choices: required }) }), [items, open, units, accepted, toMake, withoutRules, referrals, added, required, ratings.part, prices]);
+  const parts = useMemo(() => ({ ...rulesParts({ items, open, units, accepted, toMake }, { withoutRules, referrals, suggested: added, required, gone }), ratings: settledPart(ratings.part, { rules: [...accepted.rules, ...referrals], priced: prices, added, choices: required }) }), [items, open, units, accepted, toMake, withoutRules, referrals, added, required, gone, ratings.part, prices]);
   const { set, reasons: allReasons } = useAfter(result, base, parts);
   // The list of the questions of the warnings in this set. A question of the specification can have a name that looks the same.
   const { added: ofWarnings } = review.withWarnings;
