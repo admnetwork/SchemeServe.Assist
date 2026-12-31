@@ -23,7 +23,7 @@ import {
 } from "../../domain/quote/quote-proposal";
 import { useClientSearch, type ClientSearchResult } from "../case/useClientSearch";
 import { failureReason } from "../text";
-import type { StepFn, useConfirm } from "../useConfirm";
+import type { ConfirmProgress, StepFn, useConfirm } from "../useConfirm";
 import { attachStep, submissionFile } from "./attach-step";
 import { QUOTE_STEP_TEXT, quoteStep, type QuoteRunDetail, type QuoteWriteRequest } from "./quote-step";
 import type { Ingest } from "./useIngest";
@@ -635,7 +635,7 @@ export type QuoteWrite = ReturnType<typeof useQuoteWrite>;
 // True when the confirmed quote is finished. The submission is then no work in progress. A quote is finished when its step is
 // done or held by SchemeServe, and its file step is done or not there. A done quote is also finished when the person left the
 // file out. A held quote whose file is not attached is not finished.
-export function isQuoteWritten(write: Pick<QuoteWrite, "confirmed" | "progress"> | undefined): boolean {
+export function isQuoteWritten(write: { confirmed: boolean; progress: ConfirmProgress | undefined } | undefined): boolean {
   if (write?.confirmed !== true || write.progress?.kind !== "finished") return false;
   const [quote, file] = write.progress.run.result.steps;
   const isFileDone = file === undefined || file.state === "done";
