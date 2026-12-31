@@ -31,6 +31,12 @@ export const SPEC_BUILD_TEXT = {
   blocked: (count: number) => `${plural(count, "problem blocks", "problems block")} the import.`,
   ready: "Nothing blocks the import.",
   openPoints: (count: number) => `${plural(count, "open point waits", "open points wait")} for you.`,
+  // The check of the rules against the whole specification, while it is not complete.
+  ruleCheck: {
+    running: "Assist still compares the rules with the whole specification.",
+    failed: "Assist did not compare the rules with the whole specification, because the call failed.",
+    missing: "Assist did not compare each rule with the whole specification.",
+  },
   againLater: (count: number) => `${plural(count, "section needs", "sections need")} one more call. Go on with the build to make ${count === 1 ? "it" : "them"}.`,
   can: (actions: readonly string[]) => `You can ${actions.join(", and ")}.`,
   documents: (count: number) => `${plural(count, "decision about the documents is", "decisions about the documents are")} open. ${count === 1 ? "It does" : "They do"} not block the import.`,

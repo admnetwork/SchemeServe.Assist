@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { amountLines } from "../../../../test/rating-amounts";
 import { question } from "../../../../test/question-set-builder";
 import { list, readOf } from "../../../../test/rating-fixed";
 import { answers, anyAnswer, givenCell, givenItem, type UnitId } from "../../../../test/rating-read";
@@ -59,7 +60,7 @@ describe("A line above that names the thing", () => {
 
   it("asks when a later sentence speaks of the policy", () => {
     const { got, found } = read(`${LINE}- Low limit: £15\n- High limit: £40\n\nThe premium of the high limit is for the policy.`, LIST);
-    expect(asideOf(got).length === 1 || blocksOf(found, "Vets").some((reason) => reason.includes("The premium of the high limit is for the policy"))).toBe(true);
+    expect(asideOf(got).length === 1 || amountLines(found).some((line) => line.includes("The premium of the high limit is for the policy"))).toBe(true);
   });
 
   it.each([

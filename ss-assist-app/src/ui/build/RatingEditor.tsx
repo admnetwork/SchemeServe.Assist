@@ -10,6 +10,7 @@ import { useLeave, type Leaving } from "../../jobs/useLeave";
 import { EDIT_TABLE_TEXT, EditTable, type EditTableCell, type EditTableColumn, type EditTableRow } from "../parts/EditTable";
 import { LeaveBox } from "../parts/LeaveBox";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
+import { More } from "./RatingMore";
 import { NoRateRows } from "./NoRateRows";
 import { BLOCKS, RatingDecisions } from "./RatingDecisions";
 import { bandText, changesText, directionText, matchText, pounds, RATING_TEXT, REFER_EACH, sourceText, startText, unitNote, valueHead, valueText, editValue } from "./rating-editor-words";
@@ -308,6 +309,7 @@ function Others({ job, items, drafts, onDraft, leaving }: Omit<TableProps, "rule
     <section className="export-card" aria-label={RATING_TEXT.others}>
       <h3 className="export-card__title">{RATING_TEXT.others}</h3>
       <p className="compare__note">{RATING_TEXT.othersNote}</p>
+      <More label={RATING_TEXT.aboutOthers}>{RATING_TEXT.othersMore}</More>
       <Faults job={job} items={items} />
       {rows.length > 0 && <EditTable label={RATING_TEXT.others} columns={columns} rows={rows} onRow={(id) => job.showRow(rowFrom(id))} onDraft={(...rows) => onDraft(RATING_TEXT.others, ...rows)} />}
       <div className="rating-switch__buttons">
@@ -332,7 +334,7 @@ export function Absent({ job }: { job: RatingEdits }) {
   const { notSent = [] } = job.review.spec;
   if (lines.length + notSent.length === 0) return null;
   return (
-    <section className="export-card" aria-label={RATING_TEXT.absent}>
+    <section className="export-card rating-absent" aria-label={RATING_TEXT.absent}>
       <h3 className="export-card__title">{RATING_TEXT.absent}</h3>
       <p className="compare__note">{RATING_TEXT.absentNote}</p>
       <ul className="rating-decisions__list">

@@ -1204,6 +1204,14 @@ it("agrees to the texts that change no price, and names each one with its reason
   document.body.innerHTML = "";
 });
 
+it("agrees to the amounts of the prices, names each one, and changes none", () => {
+  const rows = ['<li><span>Hay: 0.50% of "Hay in the open". A rule has a limit on this amount.</span><label>Amount<select><option>Hay in the open</option><option>Hay at the yard</option></select></label></li>', '<li><span>Tack: 0.50% of "Old" plus 0.80% of "New". These add up.</span><button>Use only "Old"</button><button>Use only "New"</button></li>'];
+  document.body.innerHTML = `<div class="rating-editor"><section class="rating-decisions"><ul><li><span><strong>The amount of each price</strong>: Is each price worked out on the correct amount?</span><ul>${rows.join("")}</ul><button>These amounts are correct</button></li></ul></section></div>`;
+  for (const policy of ["careful", "first"] as const) expect(nextMove(readPage().ratings, policy)?.words).toBe("These amounts are correct");
+  expect(readPage().ratings[0]!.entries).toEqual(['Hay: 0.50% of "Hay in the open". A rule has a limit on this amount.', 'Tack: 0.50% of "Old" plus 0.80% of "New". These add up.']);
+  document.body.innerHTML = "";
+});
+
 it("lists the choice above the last band, and keeps the default", () => {
   const select = (label: string, options: string) => `<label class="rating-switch__option"><span>${label}: The specification gives no rate above 12.</span> <select>${options}</select></label>`;
   document.body.innerHTML = `<div class="rating-editor"><section><fieldset class="rating-switch"><legend>${RATING_TEXT.noRate}</legend>${select("Claims", '<option value="none">No discount above 12</option><option value="refer" selected>Refer above 12 (default)</option>')}${select("Height", '<option value="none" selected>No loading above 12 (default)</option><option value="refer">Refer above 12</option>')}</fieldset></section></div>`;

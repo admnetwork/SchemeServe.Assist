@@ -5,7 +5,7 @@ import { withAmounts, type ChosenAmounts } from "./which-amount";
 import type { MeasuredAt } from "../../rules/date-limit";
 import { controlsOf, findControl, listAnswers } from "../spec-conditions";
 import type { MatchedResult, MatchedUnit, ProposedNumber } from "./match";
-import type { DoubtfulNumber } from "./quote-numbers";
+import { numbersIn, type DoubtfulNumber } from "./quote-numbers";
 import { referenceOf, type RuleSource } from "./record";
 import { isDateMeasure, isForEach, isOnRow, MAX_REASON_CHARS, type CheckedResult, type RuleTest } from "./result";
 import { shownWhen, type ShownWhen } from "./shown-when";
@@ -69,12 +69,13 @@ export type ItemSource = { id: string; unitId: string; result: CheckedResult; re
 // One item of the review. ruleItems (record.ts) takes the items as they are.
 // - id: the id of the first source.
 // - result, reference: those of the first source that gives an authority level, or else of the first source. The reason has the reasons of all
-//   the texts with the same rule, while the field has room. noRoom has the other ones.
+//   the texts with the same rule, while the field has room. noRoom has the other ones. hasOtherNames: two of the reasons name different
+//   levels, insurers, or amounts, so the texts are possibly two rules.
 // - levels: the different authority levels of the sources. More than one needs a decision.
 // - untested: the different texts of the sources and of covers about what no condition tests. Each one needs a decision.
 // - covers: the sources of the narrower rules that are inside this one. They have no rule of their own.
 // - needsDecision: true for more than one level, for an untested text, and for an item of a pair.
-export type ComparedItem = RuleSource & { id: string; insurerId: number; sources: ItemSource[]; covers: ItemSource[]; noRoom?: string[]; levels: number[]; untested: string[]; isCompared: boolean; needsDecision: boolean };
+export type ComparedItem = RuleSource & { id: string; insurerId: number; sources: ItemSource[]; covers: ItemSource[]; noRoom?: string[]; hasOtherNames?: true; levels: number[]; untested: string[]; isCompared: boolean; needsDecision: boolean };
 // isClosedInside: true for "limits" when each other limit is a closed range inside the wider rule, such as "31 to 90" and "over 30".
 export type ItemPair = { kind: "conflict" | "limits" | "wider" | "maybe-same"; itemIds: [string, string]; isClosedInside: boolean };
 
@@ -274,15 +275,37 @@ const plain = (text: string | null) => (text ?? "").trim().toLowerCase().replace
 type Read = { source: ItemSource; insurerId: number; rules: Parts[] };
 type Group = { item: ComparedItem; rules: Parts[] };
 
+// "No fence." and "No fence" are the same reason.
+const reasonKey = (reason: string | null) => plain(reason).replace(/[.;,:\s]+$/, "");
+
+// The numbers and the names in a reason, such as a level or an insurer. A name is a word with a capital that is not the first word. Code knows
+// no name, so a reason where each long word has a capital gives none. One letter gives no name, so "group A" and "group B" are not found.
+function namesIn(reason: string): Set<string> {
+  const [, ...words] = reason.match(/[\p{L}\p{N}'’&-]+/gu) ?? [];
+  const isTitle = words.filter((word) => word.length > 3).every((word) => /^\p{Lu}/u.test(word));
+  const capitals = isTitle && words.some((word) => word.length > 3) && words.length > 1 ? [] : words.filter((word) => /^\p{Lu}[^\s]/u.test(word));
+  return new Set([...capitals, ...numbersIn(reason).flatMap(({ values }) => values.map(String))]);
+}
+
+// True when each of two reasons names something that the other one does not. A name at the start of a reason is not found, because each reason
+// starts with a capital.
+function hasOtherNames(reasons: readonly string[]): boolean {
+  return reasons.some((one, index) => reasons.slice(index + 1).some((other) => {
+    const [a, b] = [namesIn(one), namesIn(other)];
+    return [...a].some((name) => !b.has(name)) && [...b].some((name) => !a.has(name));
+  }));
+}
+
 // One reason for the underwriter from the reasons of the same rule. The first one always stays.
-function reasonsOf(main: ItemSource, all: readonly ItemSource[]): { reason: string | null; noRoom: string[] } {
+function reasonsOf(main: ItemSource, all: readonly ItemSource[]): { reason: string | null; noRoom?: string[]; hasOtherNames?: true } {
   const { kind, reason } = main.result;
-  if (reason === null || (kind !== "refer" && kind !== "decline")) return { reason, noRoom: [] };
-  const others = [...new Map(all.flatMap(({ result }) => (result.reason === null ? [] : [[plain(result.reason), result.reason] as const]))).entries()].filter(([key]) => key !== plain(reason)).map(([, text]) => text);
-  return others.reduce<{ reason: string; noRoom: string[] }>((sofar, text) => {
-    const joined = `${sofar.reason.replace(/[.;\s]+$/, "")}; ${text}`;
-    return joined.length > MAX_REASON_CHARS ? { ...sofar, noRoom: [...sofar.noRoom, text] } : { ...sofar, reason: joined };
+  if (reason === null || (kind !== "refer" && kind !== "decline")) return { reason };
+  const others = [...new Map(all.flatMap(({ result }) => (result.reason === null ? [] : [[reasonKey(result.reason), result.reason] as const]))).entries()].filter(([key]) => key !== reasonKey(reason)).map(([, text]) => text);
+  const joined = others.reduce<{ reason: string; noRoom: string[] }>((sofar, text) => {
+    const both = `${sofar.reason.replace(/[.;\s]+$/, "")}; ${text}`;
+    return both.length > MAX_REASON_CHARS ? { ...sofar, noRoom: [...sofar.noRoom, text] } : { ...sofar, reason: both };
   }, { reason, noRoom: [] });
+  return { reason: joined.reason, ...(joined.noRoom.length === 0 ? {} : { noRoom: joined.noRoom }), ...(hasOtherNames([reason, ...others]) ? { hasOtherNames: true } : {}) };
 }
 
 // The item of these sources. The review also makes the parts of a divided item with it. needsDecision does not know the pairs.
@@ -291,7 +314,7 @@ export function itemOf(sources: ItemSource[], insurerId: number): ComparedItem {
   const levels = unique(results.flatMap(({ authorityLevel }) => authorityLevel ?? []));
   const untested = unique(results.flatMap((result) => result.untested ?? []));
   const main = sources.find(({ result }) => result.authorityLevel !== null) ?? sources[0]!;
-  const { reason, noRoom } = reasonsOf(main, sources);
+  const { reason, ...reasons } = reasonsOf(main, sources);
   return {
     id: sources[0]!.id,
     result: { ...main.result, reason, untested: main.result.untested ?? untested[0] ?? null },
@@ -299,7 +322,7 @@ export function itemOf(sources: ItemSource[], insurerId: number): ComparedItem {
     insurerId,
     sources,
     covers: [],
-    ...(noRoom.length === 0 ? {} : { noRoom }),
+    ...reasons,
     levels,
     untested,
     isCompared: main.result.rules.length > 0,
@@ -315,7 +338,7 @@ function joinResults(results: ComparedUnit["results"]): ComparedUnit["results"] 
   const joined = new Map<string, ComparedUnit["results"][number]>();
   for (const [index, one] of results.entries()) {
     const { rules, reason, ...rest } = one.result;
-    const key = rules.length === 0 ? String(index) : JSON.stringify([rest.kind, rest.authorityLevel, rest.endorsement, rest.untested, rest.untestedKinds, plain(reason), one.quote.start, one.quote.end, one.proposed, one.doubtful]);
+    const key = rules.length === 0 ? String(index) : JSON.stringify([rest.kind, rest.authorityLevel, rest.endorsement, rest.untested, rest.untestedKinds, reasonKey(reason), one.quote.start, one.quote.end, one.proposed, one.doubtful]);
     const same = joined.get(key);
     joined.set(key, same === undefined ? one : { ...same, result: { ...same.result, rules: [...same.result.rules, ...rules] } });
   }
@@ -386,7 +409,7 @@ const isWhole = ({ item }: Group) => item.sources.every(hasNoOpenText);
 function isCovered({ item: narrow, rules }: Group, { item: wide, rules: wideRules }: Group): boolean {
   if (narrow.result.kind !== wide.result.kind || narrow.result.kind === "warning" || narrow.result.endorsement !== wide.result.endorsement || narrow.insurerId !== wide.insurerId) return false;
   if (![...narrow.sources, ...wide.sources].every(hasNoOpenText)) return false;
-  const reasonsOf = ({ sources }: ComparedItem) => sources.map(({ result }) => plain(result.reason));
+  const reasonsOf = ({ sources }: ComparedItem) => sources.map(({ result }) => reasonKey(result.reason));
   if (narrow.result.kind === "refer" && wide.levels.length === 0 && !reasonsOf(narrow).every((reason) => reasonsOf(wide).includes(reason))) return false;
   const hasSameLevel = narrow.levels.length === 0 || (narrow.levels.length === 1 && wide.levels.length === 1 && narrow.levels[0] === wide.levels[0]);
   return hasSameLevel && rules.length > 0 && rules.every((one) => wideRules.some((other) => isInsideRule(one, other)));
@@ -568,9 +591,9 @@ export function compareUnits(units: readonly ComparedUnit[], { set, insurers, ac
     if (wider.has(item.id)) return [];
     const covers = coversOf(item.id);
     const main = item.sources.find(({ result }) => result.authorityLevel !== null) ?? item.sources[0]!;
-    const { reason, noRoom } = reasonsOf(main, [...item.sources, ...repeatsOf(group)]);
+    const { reason, ...reasons } = reasonsOf(main, [...item.sources, ...repeatsOf(group)]);
     const untested = unique([...item.untested, ...covers.flatMap(({ result }) => (isUnnamed(result) ? [] : (result.untested ?? [])))]);
-    return [{ ...item, result: { ...item.result, reason }, ...(noRoom.length === 0 ? {} : { noRoom }), covers, untested, needsDecision: item.needsDecision || isUnnamed(item.result) || item.sources.every(({ proposed }) => proposed !== undefined) || item.sources.some(({ doubtful }) => doubtful !== undefined) || untested.length > 0 || inPair.has(item.id) }];
+    return [{ ...item, result: { ...item.result, reason }, ...reasons, covers, untested, needsDecision: item.needsDecision || isUnnamed(item.result) || item.sources.every(({ proposed }) => proposed !== undefined) || item.sources.some(({ doubtful }) => doubtful !== undefined) || untested.length > 0 || inPair.has(item.id) }];
   });
   // An endorsement that the person chose does not change what is near.
   const near = new Map(groups.filter(({ item }) => isUnnamed(item.result) || item.sources.every(({ isNamedByPerson }) => isNamedByPerson)).map((group) => {

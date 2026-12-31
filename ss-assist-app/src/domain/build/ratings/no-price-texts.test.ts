@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isOtherBlock } from "../../../../test/rating-amounts";
 import { garage, garageSet, list } from "../../../../test/rating-fixed";
 import type { QuestionSet } from "../../question-set/types";
 import type { SpecReferrals } from "../rules/no-price-rules";
@@ -96,7 +97,7 @@ describe("The question about the texts that change no price", () => {
   const one = { "- Breakdown": "- Breakdown costs £48 for the policy. The limit is £8,000 for any one tow" };
   const two = { "- Breakdown": "- Breakdown costs £48 for the policy. The limit is £8,000 for any one tow. The first two are the same" };
   const asked = ({ open }: ReturnType<typeof review>) => open.filter(({ label }) => label === NO_PRICE_TEXTS);
-  const blocking = ({ open }: ReturnType<typeof review>) => open.filter(({ blocks }) => blocks);
+  const blocking = ({ open }: ReturnType<typeof review>) => open.filter(isOtherBlock);
   const yes = (found: ReturnType<typeof review>, edits: RatingEdit[] = []) => { const [own] = asked(found); return agree(edits, own!.item, own!.agreeTo!, own!.label); };
   const LINE = 'Breakdown: "The limit is £8,000 for any one tow". It is a limit of the cover.';
 

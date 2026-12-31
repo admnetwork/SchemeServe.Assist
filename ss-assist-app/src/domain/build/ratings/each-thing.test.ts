@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { amountLines } from "../../../../test/rating-amounts";
 import { list } from "../../../../test/rating-fixed";
 import { answers, anyAnswer, givenCell, givenItem, type UnitId } from "../../../../test/rating-read";
 import { caseOf, cover, COVERS, netsOf, review, school, set as schoolSet } from "../../../../test/rating-school";
@@ -32,7 +33,7 @@ describe("An amount for each thing", () => {
     const own = reviewRating({ read: withTax(spec), set, edits: [], settings: RATING_SETTINGS, cases: [], rules: { levels: [7] } });
     expect(own.faults).toEqual([]);
     expect(own.notEqual).toEqual([]);
-    expect(own.open.filter(({ label }) => label === "Vets")).toEqual([expect.objectContaining({ kind: "check", does: "Use this number", reason: "The specification gives this premium for each one. The rating multiplies it by the answer of Horses." })]);
+    expect(amountLines(own)).toContain('Vets: the table "Vets", for each "Number of horses".');
   });
 
   const unnamed = (id: UnitId) => vets(id, { factors: [{ question: "VetLimit", fact: "The limit" }], cells: vets(id).cells.map((cell) => ({ ...cell, when: cell.when.slice(0, 1) })) });
@@ -41,7 +42,7 @@ describe("An amount for each thing", () => {
     expect([own.aside, own.wrong]).toEqual([[], []]);
     expect(nets(own.spec, { VetLimit: "High" })).toEqual(["560.00"]);
     const found = reviewRating({ read: withTax(own.spec), set, edits: [], settings: RATING_SETTINGS, cases: [], rules: { levels: [7] } });
-    expect(found.open.filter(({ label }) => label === "Vets")).toEqual([expect.objectContaining({ blocks: true, reason: 'The specification says: "for each horse". The rating multiplies the premium by the answer of Horses. Say if it is the same number.' })]);
+    expect(amountLines(found)).toContain('Vets: the table "Vets", for each "Number of horses". The specification says "for each horse".');
   });
 
   it("does not choose between two questions that count the things", () => {

@@ -1,5 +1,6 @@
-import type { FetchHandler } from "./fake-fetch";
-import { given } from "./rule-match";
+import { json, type FetchHandler } from "./fake-fetch";
+import { fakeCore, type Row } from "./fake-core";
+import { given, noOpposites } from "./rule-match";
 import { test } from "./rule-result";
 import { answers, givenCell, givenItem, unitIdIn } from "./rating-read";
 import { addPage, addQuestion, addTable, item, planReply, questionsReply, sectionReply, type ActBody } from "./spec-build";
@@ -150,6 +151,8 @@ export const pathModel: FetchHandler = (_url, init) => {
       return questionsReply([]);
     case "build-suggest":
       return sectionReply({ suggestions: [], notes: [] });
+    case "build-opposites":
+      return sectionReply(noOpposites(body));
     case "build-rules":
       return sectionReply({ units: (body.units ?? []).map(({ id, text }) => ({ unitId: id, results: RESULTS.flatMap(([start, result]) => (text.startsWith(start) ? [result] : [])) })) });
     case "build-ratings":

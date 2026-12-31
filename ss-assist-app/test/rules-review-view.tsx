@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { useMemo, useState } from "react";
 import { expect, vi } from "vitest";
+import type { OppositeInput } from "../src/domain/build/rules/opposite-reply";
 import type { RulesInput } from "../src/domain/build/rules/match-reply";
 import { specSections } from "../src/domain/build/spec-sections";
 import { writeQuestion, type MissingFact, type PlaceInSpec, type Suggestion, type WrittenQuestion } from "../src/domain/build/spec-suggest";
@@ -9,7 +10,7 @@ import { RulesReview, type RulesActivity } from "../src/ui/build/RulesReview";
 import { useRulesReview } from "../src/ui/build/useRulesReview";
 import { RULES_TEXT } from "../src/ui/build/rules-review-text";
 import { fakeFetch, json } from "./fake-fetch";
-import { replyFor } from "./rule-match";
+import { isOppositesCall, noOpposites, replyFor } from "./rule-match";
 import { reviewSet, type Replies } from "./rules-review";
 
 // The view of the review of the rules with a fake model, for its tests (slice 18 Tasks 8b and 8c). Synthetic values only.
@@ -24,13 +25,14 @@ export function suggestionFor(text: string, [first = "", ...others]: readonly st
 export const VET: Suggestion = { ...suggestionFor("", [""]), at: 0 };
 
 export type Answer = (body: RulesInput, call: number) => Replies | Response | Promise<Replies | Response>;
-export type Options = { answer?: Answer; set?: QuestionSet; insurers?: { id: number; name: string }[]; suggestions?: Suggestion[]; isReady?: boolean; fits?: boolean; gives?: readonly string[]; failsFacts?: number; onFacts?: (facts: readonly MissingFact[]) => void; pictures?: { page: number; start: number; end: number }[] };
+export type Options = { answer?: Answer; opposites?: (body: OppositeInput) => Response | Promise<Response>; set?: QuestionSet; insurers?: { id: number; name: string }[]; suggestions?: Suggestion[]; isReady?: boolean; fits?: boolean; gives?: readonly string[]; failsFacts?: number; onFacts?: (facts: readonly MissingFact[]) => void; pictures?: { page: number; start: number; end: number }[] };
 
 // The build has the question VetYN only after the person accepts the suggestion, when the set has no such question.
-export async function open(text: string, replies: Replies = {}, { answer = () => replies, set = FULL, insurers = [], suggestions: known = [], gives, onFacts, failsFacts = 0, isReady = true, fits = true, pictures = [] }: Options = {}, start = true) {
+export async function open(text: string, replies: Replies = {}, { answer = () => replies, opposites = (body) => json(200, { reply: noOpposites(body) }), set = FULL, insurers = [], suggestions: known = [], gives, onFacts, failsFacts = 0, isReady = true, fits = true, pictures = [] }: Options = {}, start = true) {
   const bodies: RulesInput[] = [];
   const api = fakeFetch(async (_url, init) => {
     const body = JSON.parse(String(init.body)) as RulesInput;
+    if (isOppositesCall(body)) return opposites(body as unknown as OppositeInput);
     bodies.push(body);
     const change = await answer(body, bodies.length);
     return change instanceof Response ? change : json(200, { reply: replyFor(body.units, change), model: "synth-model", durationMs: 1, issues: [] });

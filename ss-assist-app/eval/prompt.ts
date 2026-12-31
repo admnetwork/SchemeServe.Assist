@@ -52,6 +52,7 @@ import { buildPlanRequest } from "../src/worker/prompts/build-plan";
 import { startMatch } from "../src/domain/build/rules/match";
 import { buildRulesRequest } from "../src/worker/prompts/build-rules";
 import { startRead } from "../src/domain/build/ratings/read";
+import { buildOppositesRequest } from "../src/worker/prompts/build-opposites";
 import { buildRatingsRequest } from "../src/worker/prompts/build-ratings";
 import { GATE_INSTRUCTIONS, MISFIT_INSTRUCTIONS, chooseOptionDecision, type ChooseOptionInput } from "../src/worker/prompts/choose-option";
 
@@ -220,7 +221,7 @@ export async function e3InputHash(
 // src/worker/prompts/build-plan.ts and build-page.ts, as the build-plan and build-page act tasks build them. The runner
 // sends the input of each call in the body, because the input of a section call depends on the sections before it.
 
-async function sha256Hex(text: string): Promise<string> {
+export async function sha256Hex(text: string): Promise<string> {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
   return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
@@ -309,6 +310,12 @@ export async function e4RulesPromptHash(): Promise<string> {
 // changes the calls too, so the hash has the units of each group.
 export async function e4RulesInputHash(sections: readonly SpecSection[], set: QuestionSet, effort: ReasoningEffort): Promise<string> {
   return sha256Hex(`${await e4RulesPromptHash()}\n${JSON.stringify([sections, set, startMatch(sections).groups.map(({ unitIds }) => unitIds)])}\neffort ${effort}`);
+}
+
+// The SHA-256, as hex, of the request that compares the rules with the whole specification (slice 18). It covers the fixed part, the form of the
+// user message, and the form of the schema.
+export async function e4OppositesPromptHash(): Promise<string> {
+  return sha256Hex(JSON.stringify(buildOppositesRequest({ rules: [{ id: "rule-1", action: "decline", sections: ["Title"], quotes: ["Text"] }], sections: [{ id: "section-1", title: "Title", text: "Text" }] })));
 }
 
 // The SHA-256, as hex, of the request that reads the rate tables (slice 12 Part B Task 19). It covers the fixed part, the form of the user

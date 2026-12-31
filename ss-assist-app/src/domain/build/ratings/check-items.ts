@@ -1,3 +1,4 @@
+import type { AmountRow } from "./rate-base";
 import { shownWhen } from "../rules/shown-when";
 import { parseControlType } from "../../question-set/control-types";
 import type { QuestionSet } from "../../question-set/types";
@@ -48,10 +49,11 @@ export type ItemFault = { item: string; kind: FaultKind; message: string };
 // texts: the list of a question about more than one price (left-texts.ts).
 // bands: the question about the rates of bands (slices.ts). It has two answers, and "does" is the first one.
 // idle: the texts that seem to change no price (no-price-texts.ts). One answer is for all of them.
+// amounts: the amount of each price (rate-base.ts). One answer is for all of them.
 // agreeTo: what the agreement holds, when it is more than the reason.
 // sums: the items of the question about the limits of slices (slice-sums.ts). It has two answers too.
 export type IdleText = { key: string; label: string; text: string; reason: string };
-export type OpenDecision = { item: string; label: string; reason: string; does?: string; blocks?: true; bands?: true; sums?: string[]; texts?: ({ item: string; label: string } & LeftText)[]; idle?: IdleText[]; agreeTo?: string };
+export type OpenDecision = { item: string; label: string; reason: string; does?: string; blocks?: true; bands?: true; sums?: string[]; texts?: ({ item: string; label: string } & LeftText)[]; idle?: IdleText[]; amounts?: AmountRow[]; agreeTo?: string };
 export type ItemCheck = { faults: ItemFault[]; decisions: OpenDecision[] };
 
 type Questions = ReadonlyMap<string, RatedQuestion>;
@@ -226,11 +228,10 @@ function itemCheck(item: RatingItem, all: readonly Cover[], table: string | unde
       ...[choiceText(item, cover?.name ?? "")].flatMap((one) => (one === undefined ? [] : [{ item: item.id, label: item.label, ...one }])),
       ...[bandsAsk(item, sum, sentenceOf(item.source.text))].flatMap((one) => (one === undefined ? [] : [{ item: item.id, label: item.label, ...one }])),
       ...(item.bands?.used === "slices" && !item.bands.byPerson ? [{ item: item.id, label: item.label, reason: "Each rate is for its own slice of the sum insured. The premium adds the slices.", does: "Add the slices" }] : []),
-      ...(item.each === undefined ? [] : [{ item: item.id, label: item.label, reason: item.eachAsk === undefined ? `The specification gives this premium for each one. The rating multiplies it by the answer of ${item.each}.` : `The specification says: "${item.eachAsk}". The rating multiplies the premium by the answer of ${item.each}. Say if it is the same number.`, does: "Use this number", ...(item.eachAsk === undefined ? {} : { blocks: true as const }) }]),
       // The commission changes no price of the client, so its other case does not stop the import. The other items are in the list of left-texts.ts.
       ...(item.basis === "commission" && item.otherCases !== undefined && item.cells.some(({ state }) => state === "built") ? [{ item: item.id, label: item.label, reason: `The specification says: "${sentenceOf(item.source.text)}". ${otherCasesText(item)}`, does: "Use one rate for each case" }] : []),
       // An item that only refers has no price that the words can change.
-      ...(item.cells.some(({ state }) => state === "built") ? [...(item.asks ?? []), ...(item.openWords ?? [])] : []).map(({ said: _, ...one }) => ({ item: item.id, label: item.label, ...one, blocks: true as const })),
+      ...(item.cells.some(({ state }) => state === "built") ? [...(item.asks ?? []).filter(({ isAmount }) => !isAmount), ...(item.openWords ?? [])] : []).map(({ said: _, ...one }) => ({ item: item.id, label: item.label, ...one, blocks: true as const })),
       ...tickGaps(item, asked).map((reason) => ({ item: item.id, label: item.label, reason, does: "Give no rate" })),
       ...rows.asked.map((one) => ({ item: item.id, ...one })),
       ...(unit === "silent" ? [{ item: item.id, label: item.label, ...silentText(item, numbers, unitText) }] : []),

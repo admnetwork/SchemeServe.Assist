@@ -9,7 +9,7 @@ import { amountOf, eachCaseRefers, hasCover, unpricedViews, type UnpricedCover }
 import { referCells, type ReferCellView } from "../rules/refer-cells";
 import { emptyNumbers } from "./empty-number";
 import { buildRating, type BuildRatingResult } from "./build-rating";
-import { absentCharges } from "./absent-charges";
+import { absentCharges, chargeNames, chargesThatRefer } from "./absent-charges";
 import { inUse } from "./choice";
 import { checkItems, type ItemFault, type OpenDecision } from "./check-items";
 import { priceDifferences } from "./compare-prices";
@@ -24,8 +24,10 @@ import { afterRenewalView, otherViews, type OtherView } from "./other-prices";
 import { prepareSet, type PreparedSet } from "./prepare-set";
 import { priceState } from "./price-state";
 import { coverNeeds } from "./priced-questions";
+import { ratedQuestions } from "./questions";
 import { isUplift, itemsFor, QUOTE_TYPE_LIST, RECORD_TYPE, type QuoteType } from "./quote-types";
 import { priceRating } from "./price";
+import { amountRows, amountsToAsk } from "./rate-base";
 import { HIGH_VALUE, LOW_VALUE, RATING_SETTINGS, type CoverChoice, type RatingSettings } from "./settings";
 
 // What the editor shows of a rating, slice 12 Part B Task 20: the items with the changes in them, the checks, the open
@@ -227,16 +229,18 @@ const sharesToAsk = ({ items }: RatingSpec, { shareOn }: RatingSettings): OpenDe
       : [{ item: id, label, reason: `The specification does not say if the percentage of ${share.cover} is on the premium with its loadings or without them. The rating puts the amount in the premiums of ${new Intl.ListFormat("en-GB").format(covers)}.${beside}`, does: `Use the premium ${shareOn === "base" ? "without" : "with"} its loadings` }];
   });
 
-function openQuestions(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, edits: readonly RatingEdit[], noPrice: readonly NoPriceView[], cells: readonly ReferCellView[], { accepted, warnings = [] }: SpecReferrals): Pick<RatingReview, "open" | "agreed"> {
+function openQuestions(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, edits: readonly RatingEdit[], noPrice: readonly NoPriceView[], cells: readonly ReferCellView[], rules: SpecReferrals, places: readonly EditPlace[], charges: ReadonlyMap<NotBuilt, string>): Pick<RatingReview, "open" | "agreed"> {
   const undecided = spec.items.flatMap((item) =>
     item.cells.flatMap((cell, index): OpenQuestion[] => (cell.state === "decision" ? [{ kind: item.basis === "tax" ? "ipt" : "cell", item: item.id, label: cell.label, reason: cell.reason, cell: index }] : [])),
   );
+  const { accepted, warnings = [] } = rules;
+  const undoOf = (item: string) => places.flatMap(({ key, edit }) => ((edit.kind === "amount" || edit.kind === "count" || edit.kind === "one-part") && edit.item === item ? [key] : []));
   // The person agreed with a list. A shorter list needs no new answer.
-  const agreementOf = ({ item, label, reason, texts, agreeTo = reason }: OpenDecision) =>
-    edits.find((edit) => edit.kind === "agree" && edit.item === item && (edit.reason === agreeTo || (texts !== undefined && texts.every((text) => edit.reason.includes(leftLine(text))))) && (edit.label ?? label) === label);
+  const agreementOf = ({ item, label, reason, texts, amounts, agreeTo = reason }: OpenDecision) =>
+    edits.find((edit) => edit.kind === "agree" && edit.item === item && (edit.reason === agreeTo || (texts !== undefined && texts.every((text) => edit.reason.includes(leftLine(text)))) || (amounts !== undefined && amounts.every(({ key }) => edit.reason.includes(key)))) && (edit.label ?? label) === label);
   const isCell = (one: OpenDecision) => undecided.some(({ item, label, reason }) => item === one.item && label === one.label && reason === one.reason);
   const { spec: shown, idle } = withoutIdleWords(withoutTested(spec, set, accepted), set, [...(accepted ?? []), ...warnings], settings.textsWithPrice);
-  const asked = [...checkItems(shown, set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...sumsToAsk(spec), ...sharesToAsk(spec, settings), ...addedToAsk(spec, settings), ...optionsWithNoRate(spec), ...ratesToCome(spec), ...eachCaseRefers(noPrice, inEachCase(spec)), ...noBasePrice(noPrice, openCharges(spec, set)), ...leftOutOfPrice(noPrice), ...cellsWithNoRule(cells), ...absentCharges(spec), ...idle];
+  const asked = [...checkItems(shown, set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...sumsToAsk(spec), ...sharesToAsk(spec, settings), ...addedToAsk(spec, settings), ...optionsWithNoRate(spec), ...ratesToCome(spec), ...eachCaseRefers(noPrice, inEachCase(spec)), ...noBasePrice(noPrice, openCharges(spec, set)), ...leftOutOfPrice(noPrice.filter(({ cover }) => ![...charges].some(([{ shownBy }, name]) => name === cover && shownBy !== undefined))), ...cellsWithNoRule(cells), ...absentCharges(spec, charges, noPrice), ...amountsToAsk(amountRows(spec, set, rules, undoOf)), ...idle];
   const checks = asked.filter((one) => agreementOf(one) === undefined).map((one): OpenQuestion => ({ ...one, kind: "check" }));
   const order = { ipt: 0, cell: 1, check: 2 } as const;
   return {
@@ -294,15 +298,34 @@ export function notEqualOf({ read, set, edits, settings }: Omit<ReviewInput, "ca
 }
 const isNotEqual = (price: PriceView) => price.kind === "unknown" && price.reasons.includes(NOT_EQUAL);
 
+// An example has an answer for the amount of the specification only. After a change of the amount, it has the same number there.
+function withNewAmounts(cases: readonly ExampleCase[], edits: readonly RatingEdit[], set: QuestionSet): readonly ExampleCase[] {
+  const questions = ratedQuestions(set);
+  return edits.reduce((all, edit) => {
+    if (edit.kind !== "amount" && edit.kind !== "count") return all;
+    const { was, to } = edit;
+    return all.map((one) => {
+      const { answers, properties } = one.priced;
+      const value = answers[was] ?? properties[0]?.[was];
+      if (value === undefined || [answers, ...properties].some((own) => Object.hasOwn(own, to))) return one;
+      return { ...one, priced: questions.get(to)?.table === undefined ? { answers: { ...answers, [to]: value }, properties } : { answers, properties: properties.map((own) => ({ ...own, [to]: own[was] ?? value })) } };
+    });
+  }, cases);
+}
+
 // before gives the prices of the specification with each default, and notEqual the result of notEqualOf. A caller that has them saves the work.
-export function reviewRating({ read: source, set, edits, settings, cases, rules }: ReviewInput, before = specPrices(source, set, cases), notEqual = notEqualOf({ read: source, set, edits, settings })): RatingReview {
+export function reviewRating({ read: source, set, edits, settings, cases: given, rules }: ReviewInput, before = specPrices(source, set, given), notEqual = notEqualOf({ read: source, set, edits, settings })): RatingReview {
   const read = withTax(source);
   const { spec: applied, places } = applyEdits(read, edits);
   const spec = inUse(applied);
+  const cases = withNewAmounts(given, edits, set);
   const iptRate = iptRateOf(spec);
   const { rating, prepared } = ratingOf(spec, set, settings, iptRate);
   const known = [...coversWithNoPrice(spec, set), ...inEachCase(spec)];
-  const unpriced = [...known, ...chargesWithNoPrice(spec, set, known)];
+  const noBase = [...known, ...chargesWithNoPrice(spec, set, known)];
+  const names = chargeNames(spec, [...noBase, ...spec.covers].map(({ name }) => name));
+  const charges = chargesThatRefer(names);
+  const unpriced = [...noBase, ...charges];
   const noPrice = unpricedViews(unpriced, { set, rules, pricedWithout: settings.pricedWithout, level: settings.noPriceLevel });
   // A cover of the rating has its own text from its cells.
   const refersFor = unpriced.filter(({ name }) => !spec.covers.some((cover) => cover.name === name) && noPrice.some(({ cover, state }) => cover === name && state !== "without" && state !== "no-rule"));
@@ -319,7 +342,7 @@ export function reviewRating({ read: source, set, edits, settings, cases, rules 
     rating,
     prepared,
     faults: checkItems(spec, set).faults,
-    ...openQuestions(spec, set, settings, edits, noPrice, cells, rules ?? {}),
+    ...openQuestions(spec, set, settings, edits, noPrice, cells, rules ?? {}, places, names),
     noPrice,
     referCells: cells,
     noRow: noRowsOf(spec, set, settings, iptRate),

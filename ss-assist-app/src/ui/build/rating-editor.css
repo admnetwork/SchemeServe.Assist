@@ -34,8 +34,42 @@
   white-space: normal;
 }
 
-.rating-decisions {
-  background: var(--warning-surface);
+/* Each row has one colour for its state: its line and its pill (BU14 of slice 19). */
+.rating-editor .mapping-row--choice,
+.rating-decisions .mapping-row--choice {
+  border-left-color: var(--state-warning);
+}
+
+.rating-decisions__head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px 12px;
+}
+
+.rating-decisions__head > span:first-child {
+  flex: 1;
+  min-width: 0;
+}
+
+.rating-decisions__head > .mapping-pill {
+  flex-shrink: 0;
+}
+
+/* A part that the price does not have is open, so it has the colour of an open point. */
+.rating-absent {
+  border-left: 3px solid var(--state-warning);
+}
+
+.rating-more > summary {
+  width: fit-content;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent-ink);
+  cursor: pointer;
+}
+
+.rating-more > .compare__note {
+  padding-top: 4px;
 }
 
 .rating-decisions__list {
@@ -48,21 +82,20 @@
   font-size: 12px;
 }
 
-.rating-decisions__list li {
+.rating-decisions__list li:not(.mapping-row) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 6px 10px;
 }
 
-/* The full width, so that the button for all texts is below the list and not beside one of them. */
 .rating-decisions__texts {
-  flex-basis: 100%;
   display: flex;
   flex-direction: column;
   gap: 6px;
   margin: 0;
-  padding-left: 16px;
+  padding: 0 0 0 12px;
+  border-left: 1px solid var(--border-soft);
   list-style: none;
 }
 
@@ -75,10 +108,10 @@
 .rating-decisions__notes {
   flex-basis: 100%;
   margin: 0;
+  padding-left: 16px;
 }
 
 .rating-decisions__plain {
-  flex-basis: 100%;
   font-size: 12px;
   color: var(--muted);
 }
@@ -91,11 +124,6 @@
 .rating-decisions__source {
   flex-basis: 100%;
   color: var(--muted);
-}
-
-.rating-decisions .rating-decisions__list,
-.rating-decisions .export-card__title {
-  color: var(--warning-text);
 }
 
 .rating-switches {
@@ -128,6 +156,23 @@
   gap: 4px 6px;
 }
 
+/* The options with no rate: each text and its choice in two columns. */
+.rating-switch__rates {
+  display: grid;
+  grid-template-columns: fit-content(60%) minmax(0, max-content);
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.rating-switch__rates > .rating-switch__option {
+  display: contents;
+}
+
+/* The text of a question can be long. */
+.rating-decisions__texts select {
+  max-width: min(100%, 420px);
+}
+
 .rating-switch__buttons {
   display: flex;
   flex-wrap: wrap;
@@ -141,4 +186,8 @@
 /* The focus can go under the fixed prices without this space. */
 .rating-editor :is([data-column], button, input, select, .rating-switch) {
   scroll-margin-top: 48vh;
+}
+
+.rating-switch__buttons:empty {
+  display: none;
 }

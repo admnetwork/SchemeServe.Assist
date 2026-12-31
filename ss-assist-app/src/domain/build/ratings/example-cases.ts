@@ -67,11 +67,16 @@ type Wish = { wants: Wants; covers: readonly string[]; fixed?: Answers; sum?: st
 function makeCase(spec: RatingSpec, set: QuestionSet, { wants, covers, fixed = {}, sum }: Wish): PriceCase {
   const questions = ratedQuestions(set);
   const answers: Answers = {};
+  const used = new Set<string>();
   const withSum = spec.covers.filter(({ sumInsured }) => sumInsured !== undefined);
   [...withSum, ...spec.covers.filter((cover) => !withSum.includes(cover))].forEach(({ name, sumInsured, selectedBy }, index) => {
     const isOn = covers.includes(name);
     if (selectedBy) answers[selectedBy.question] = isOn ? selectedBy.answer : (questions.get(selectedBy.question)?.answers.find((answer) => answer !== selectedBy.answer) ?? "");
-    if (sumInsured !== undefined) answers[sumInsured] = isOn || selectedBy === undefined ? (sum ?? (index === 0 ? FIRST_SUM : OTHER_SUM)) : "";
+    if (sumInsured === undefined) return;
+    const isUsed = isOn || selectedBy === undefined;
+    // Two covers can have one sum. A cover that the case does not have must not clear the sum of the other one.
+    if (isUsed) used.add(sumInsured);
+    if (isUsed || !used.has(sumInsured)) answers[sumInsured] = isUsed ? (sum ?? (index === 0 ? FIRST_SUM : OTHER_SUM)) : "";
   });
   for (const { each } of spec.items) if (each !== undefined) answers[each] = COUNT;
   Object.assign(answers, fixed);
