@@ -107,9 +107,14 @@ describe("evaluateCondition: Get Answer", () => {
     expect(run(condition("Get Answer", "Equal_To", "Florist", { QuestionName: "SynthTrade" }), data)).toEqual(FALSE);
   });
 
-  it("does not evaluate a condition with a TestValueHidden value", () => {
-    const item = condition("Get Answer", "Equal_To", "Bakery", { QuestionName: "SynthTrade", TestValueHidden: "Bakery" });
-    expectNotEvaluated(run(item, data), /TestValueHidden/);
+  it("evaluates a condition whose TestValueHidden is the same as its test value", () => {
+    const item = (test: string) => condition("Get Answer", "Equal_To", test, { QuestionName: "SynthTrade", TestValueHidden: test });
+    expect(run(item("Bakery"), data)).toEqual(TRUE);
+    expect(run(item("Florist"), data)).toEqual(FALSE);
+  });
+
+  it.each(["Florist", "bakery", "Bakery "])("does not evaluate a condition whose TestValueHidden is %j and not the test value", (hidden) => {
+    expectNotEvaluated(run(condition("Get Answer", "Equal_To", "Bakery", { QuestionName: "SynthTrade", TestValueHidden: hidden }), data), /TestValueHidden/);
   });
 
   // Reading CONDITION_EMPTY_ANSWER: Nic decided on 2026-11-26 that a missing answer compares as an empty text.
