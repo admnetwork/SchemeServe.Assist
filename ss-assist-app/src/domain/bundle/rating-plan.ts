@@ -182,7 +182,7 @@ export const RATING_POST_RULE_TEXT = {
   unread: "Assist did not read the live ratings of this group, so it does not post the rating.",
   newestOther: (id: number, recordType: string) =>
     `The newest live rating of this group is rating ${id} (${recordType}). A post would delete it, so Assist does not post this rating.`,
-  notOfImport: (id: number) => `Rating ${id} is on the scheme already, and this import did not post it. Assist does not replace it.`,
+  notOfImport: (id: number) => `Rating ${id} is on the scheme already, and the import map does not name it. Assist does not replace it.`,
 } as const;
 
 // Slice 12 Task 10b: the one route of a rating.

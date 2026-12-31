@@ -961,7 +961,7 @@ describe("the First Premium post of a continued import", () => {
   it.each(["First Premium", "Renewal"])("does not post over a live %s rating that the import map does not name, and gives the reason with the file", async (recordType) => {
     const other = liveRating(700, GROUP, recordType);
     const { built, map } = continued(readOf([other]));
-    const reason = "Rating 700 is on the scheme already, and this import did not post it. Assist does not replace it.";
+    const reason = "Rating 700 is on the scheme already, and the import map does not name it. Assist does not replace it.";
     expect(built.plan.ratings?.[0].post).toEqual({ post: false, reason });
     const core = fakeCore({ live: [other] });
     const { step, files } = await run(built, core, { map });
