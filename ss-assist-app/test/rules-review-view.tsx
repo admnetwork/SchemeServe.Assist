@@ -15,7 +15,12 @@ import { reviewSet, type Replies } from "./rules-review";
 
 export const FULL = reviewSet();
 export const without = (name: string): QuestionSet => ({ ...FULL, questionPages: FULL.questionPages.map((page) => ({ ...page, questions: page.questions.filter(({ formName }) => formName !== name) })) });
-export const VET: Suggestion = { id: "vet", at: 0, text: "Does a vet visit?" } as Suggestion;
+const placeIn = (text: string, words: string) => ({ quote: words, mark: { start: 0, end: words.length }, whole: { text: words, mark: { start: 0, end: words.length } }, sectionId: specSections(text).find((one) => one.text.includes(words))?.id ?? "", at: text.indexOf(words) });
+// A suggested question for the rules with these words.
+export function suggestionFor(text: string, [first = "", ...others]: readonly string[], more: Partial<Suggestion> = {}): Suggestion {
+  return { ...placeIn(text, first), id: "vet", text: "Does a vet visit?", type: "YesNo", options: [], table: null, page: null, reason: "A rule needs it.", near: [], ...(others.length === 0 ? {} : { more: others.map((words) => placeIn(text, words)) }), ...more };
+}
+export const VET: Suggestion = { ...suggestionFor("", [""]), at: 0 };
 
 export type Answer = (body: RulesInput, call: number) => Replies | Response | Promise<Replies | Response>;
 export type Options = { answer?: Answer; set?: QuestionSet; insurers?: { id: number; name: string }[]; suggestions?: Suggestion[]; isReady?: boolean; fits?: boolean; pictures?: { page: number; start: number; end: number }[] };

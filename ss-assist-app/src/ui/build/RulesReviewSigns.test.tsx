@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { given } from "../../../test/rule-match";
 import { test } from "../../../test/rule-result";
 import { adds, decline, listSpec, refer } from "../../../test/rules-review";
-import { open, press, pressIn, row, sourceLines, status } from "../../../test/rules-review-view";
+import { open, press, pressIn, row, sourceLines, status, suggestionFor, without } from "../../../test/rules-review-view";
 import { RULES_TEXT } from "./rules-review-text";
 
 // What Assist took from a text by itself, and must show (slice 18 Task 8d): a number, an endorsement that the text does not name, a rule on
@@ -120,4 +120,37 @@ it("shows each note for a full section one time, above the rules and with no cli
   expect(screen.getAllByText(note)).toHaveLength(1);
   press("Close the list: Notes for a full section");
   expect(screen.queryByText(note)).toBeNull();
+});
+
+const lacksVet = (quote: string) => decline(quote, "VetYN", { anyOf: [], untested: "If a vet visits", untestedKinds: ["missing-fact"] });
+const THREE = `${listSpec("Decline A with no vet", "Decline B with no vet", "Decline C on an island")}\n## 2. Notes\n\nA vet must visit each dog.\n`;
+const MISSING = { "- Decline A": [lacksVet("Decline A with no vet")], "- Decline B": [lacksVet("Decline B with no vet")], "- Decline C": [lacksVet("Decline C on an island")] };
+const OTHER_PLACE = 'From the section "2. Notes": “A vet must visit each dog”';
+
+it("shows the other rules that need the question of a group, and does not repeat the ones of the group", async () => {
+  await open(THREE, MISSING, { set: without("VetYN"), suggestions: [suggestionFor(THREE, ["Decline A with no vet", "Decline B with no vet", "A vet must visit each dog"])] });
+  const group = within(screen.getByRole("group", { name: "Do you add the question “Does a vet visit?” for 2 rules?" }));
+  const others = group.getByRole("list", { name: "1 other text of the specification needs this answer. Assist does not read it again:" });
+  expect(within(others).getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual([OTHER_PLACE]);
+});
+
+it("shows each rule that one question is for, where the person chooses the question", async () => {
+  await open(THREE, MISSING, { set: without("VetYN"), suggestions: [suggestionFor(THREE, ["Decline A with no vet", "A vet must visit each dog"])] });
+  const places = ['From the section "1. Rules": “Decline A with no vet”', OTHER_PLACE];
+  const list = () => within(screen.getByRole("list", { name: "One question for 2 rules:" })).getAllByRole("listitem").map(({ textContent }) => textContent);
+  const rule = /^If a vet visits|^Decline C/;
+  pressIn(rule, RULES_TEXT.addQuestion);
+  expect(list()).toEqual(places);
+  pressIn(rule, RULES_TEXT.addQuestion);
+  press("Select rules for one question");
+  expect(list()).toEqual(places);
+});
+
+it("tells two questions with the same words apart by their answers", async () => {
+  const [one, two] = [suggestionFor(THREE, ["Decline A with no vet"]), suggestionFor(THREE, ["Decline A with no vet"], { id: "vet-list", type: "DropDown", options: ["Never", "Each month"] })];
+  await open(THREE, MISSING, { set: without("VetYN"), suggestions: [one, two] });
+  press("Select rules for one question");
+  const options = [...screen.getByRole<HTMLSelectElement>("combobox", { name: /^Question for the selected rules/ }).options].slice(1).map(({ text }) => text);
+  expect(new Set(options).size).toBe(2);
+  expect(options[1]).toMatch(/^Does a vet visit\? \(.*Never, Each month\)$/);
 });
