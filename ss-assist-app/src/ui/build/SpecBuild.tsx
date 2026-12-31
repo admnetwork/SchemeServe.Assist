@@ -11,6 +11,7 @@ import { isOpenSection, itemsOf, specReview, type SpecReview } from "../../domai
 import { skippedParts, type SkippedParts } from "../../domain/build/spec-rerun";
 import { nowInBuild, type NowInBuild } from "../../domain/build/spec-old-note";
 import { specRuleNotes, type RuleNote } from "../../domain/build/spec-rule-notes";
+import { countOnPage as countOfWarnings } from "../../domain/build/rules/warning-questions";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import { acceptedOf, isLastRun, progressOf } from "../../domain/build/spec-suggest";
 import type { TableSetting } from "../../domain/build/spec-table";
@@ -330,7 +331,7 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
           )}
           <SpecRules rules={ruled} calls={handed.calls} progress={progress} />
           <Review review={review} notes={notes} sections={sections} inPart={skippedParts(build)} onSection={(sectionId) => goTo([...(top.current?.querySelectorAll<HTMLElement>("[data-section]") ?? [])].find((one) => one.dataset.section === sectionId))} />
-          <BuiltSetView build={handedOver} lead={SPEC_BUILD_TEXT.setLead} noteOf={(pageId) => SPEC_BUILD_TEXT.onPage(countOnPage(spec, pageId)) + SPEC_BUILD_TEXT.acceptedOnPage(result.suggested.added.filter(({ table, page }) => table === null && page === pageId).length) + SPEC_BUILD_TEXT.warningsOnPage(ruled.withoutRules ? 0 : ruled.review.withWarnings.added.filter(({ page }) => page !== null && page === pageId).length)} />
+          <BuiltSetView build={handedOver} lead={SPEC_BUILD_TEXT.setLead} noteOf={(pageId) => SPEC_BUILD_TEXT.onPage(countOnPage(spec, pageId)) + SPEC_BUILD_TEXT.acceptedOnPage(result.suggested.added.filter(({ table, page }) => table === null && page === pageId).length) + SPEC_BUILD_TEXT.warningsOnPage(ruled.withoutRules ? 0 : countOfWarnings(handedOver.set, ruled.review.withWarnings.added, pageId))} />
           <DocumentsReview review={documents} download={actions.download} />
           <HandOverStep build={handedOver} withoutRules={{ chosen: ruled.withoutRules, onChange: ruled.chooseWithoutRules }} reference={reference} file={source.file} fileKind="specification" name={name} suggested={suggested} onName={onName} state={state} actions={handedActions} importButton={importButton} />
         </>

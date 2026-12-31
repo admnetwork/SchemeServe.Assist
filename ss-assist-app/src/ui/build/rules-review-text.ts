@@ -15,6 +15,7 @@ export const RULES_TEXT = {
   statusLabel: "State of the rules",
   lead: "Assist reads the specification again, and lists each rule that it finds. Compare each one with its text.",
   today: "This review writes nothing to SchemeServe. The import creates the rules, declines, warnings, and endorsements that are ready to build.",
+  withoutRules: "You chose to import with no rules, so the import creates nothing from this list. Your decisions stay on this page.",
   enabled: "The import creates the rules enabled. They work immediately after you press Confirm.",
   start: "Read the rules",
   startNote: "The model gets the text of the whole specification in parts, with the questions of the build.",

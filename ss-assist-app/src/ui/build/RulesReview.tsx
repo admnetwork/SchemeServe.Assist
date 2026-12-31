@@ -35,13 +35,15 @@ type Props = {
   insurers: readonly Insurer[];
   // The build is complete, and no call of it runs.
   isReady: boolean;
+  // The person chose to import with no rules.
+  withoutRules?: boolean;
   calls: RulesCalls;
   progress?: ModelProgress;
 };
 
 const sourceIdsOf = (row: Row | undefined) => row?.sources.map((source) => source.id) ?? [];
 
-export function RulesReview({ review, sections, set, suggested, insurers, isReady, calls, progress }: Props) {
+export function RulesReview({ review, sections, set, suggested, insurers, isReady, withoutRules = false, calls, progress }: Props) {
   const id = useId();
   const { items, pairs, units, match, decisions } = review;
   const counts = useMemo(() => countsOf(review), [review.items, review.counts]);
@@ -261,8 +263,11 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
         {RULES_TEXT.title}
       </h2>
       <p className="compare__note">{RULES_TEXT.lead}</p>
-      <p className="compare__note">{RULES_TEXT.today}</p>
-      <p className="compare__note">{RULES_TEXT.enabled}</p>
+      {(withoutRules ? [RULES_TEXT.withoutRules] : [RULES_TEXT.today, RULES_TEXT.enabled]).map((text) => (
+        <p key={text} className="compare__note">
+          {text}
+        </p>
+      ))}
       <p ref={status} role="status" aria-label={RULES_TEXT.statusLabel} tabIndex={-1} className="mapping-row__name">
         {statusWords}
       </p>

@@ -14,7 +14,7 @@ import { isNotesLookupName } from "../notes/table";
 import { isOwnSlot, mappingKey, namedByRule, NOTES_LOOKUP_TEXT, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
 import { isSchemeField, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
 import { mapResolver } from "./remap";
-import { includedIdentifiers, NO_INCLUDE_TEXT, REMOVED_TEXT, removedIdentifiers, STAYS_TEXT } from "./removed-endorsements";
+import { includedIdentifiers, NO_INCLUDE_TEXT, REMOVED_TEXT, removedIdentifiers, stayingIdentifiers, STAYS_TEXT } from "./removed-endorsements";
 import { needsWordingMark, WORDING_NEEDED } from "./wording-needed";
 import { planRuleMatch, RULE_MATCH_TEXT, type RuleChoice, type RuleMatchRow } from "./rule-match";
 import { keptSchemeSettings, leaveOutSettings, leftOutSettingNote, type LeftOutSetting } from "./settings-access";
@@ -1194,8 +1194,8 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           // Slice 18 Task 11. An export has the rules of its own scheme, so only a built bundle gets the note.
           const removed = manifest.origin ? removedIdentifiers(records.filter(({ unit }) => keptKeys.has(planUnitKey(unit)))) : [];
           if (removed.length > 0) notes.push(REMOVED_TEXT(removed));
-          const added = new Set(ruleRecords.filter(({ key }) => keptKeys.has(key)).flatMap(({ adds }) => adds));
-          const stays = [...new Set(ruleRecords.filter(({ key }) => left.has(key) && left.get(key)!.by !== "match").flatMap(({ removes }) => removes))].filter((identifier) => added.has(identifier));
+          const isOut = (key: string) => left.has(key) && left.get(key)!.by !== "match";
+          const stays = manifest.origin ? stayingIdentifiers(records.filter(({ unit }) => keptKeys.has(planUnitKey(unit))), records.filter(({ unit }) => isOut(planUnitKey(unit)))) : [];
           if (stays.length > 0) notes.push(STAYS_TEXT(stays));
           if (notes.length > 0) step.notes = notes;
         }

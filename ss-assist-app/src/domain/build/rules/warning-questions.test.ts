@@ -44,7 +44,7 @@ describe("withWarnings", () => {
   it("adds a required tick at the end of the page of the answer, with the text of the warning", () => {
     const { set, added, notAdded } = withWarnings(SET, [warning([[test("Dogs", "more-than", "5")]])]);
     expect(notAdded).toEqual([]);
-    expect(added).toEqual([{ id: "w1", name: "WarningConfirmKennelGoodRepair", table: null, page: SET.questionPages[0]!.questionPageId, controlType: "CheckBox" }]);
+    expect(added).toEqual([{ id: "w1", name: "WarningConfirmKennelGoodRepair", table: null, page: SET.questionPages[0]!.questionPageId, controlType: "CheckBox", isRequired: true }]);
     expect(set.questionPages[0]!.questions.at(-1)).toMatchObject({ formName: added[0]!.name, text: TEXT, controlType: "CheckBox", required: true });
     for (const [dogs, shows] of [["", []], ["5", []], ["6", [added[0]!.name]]] as const) expect(shownIn(set, { Dogs: dogs }, [added[0]!.name])).toEqual(shows);
   });

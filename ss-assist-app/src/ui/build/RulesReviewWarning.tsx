@@ -5,8 +5,9 @@ import type { Row } from "./rules-review-list";
 // The question that Assist makes from a warning (slice 18 Task 13): its place, its kind of answer, and the reason when it has no place.
 
 export const WARNING_TEXT = {
-  onPage: (title: string) => `The broker sees the text of the warning as a question on the page "${title}", and must answer it.`,
-  inTable: (table: string) => `The broker sees the text of the warning as a question in the rows of "${table}", and must answer it.`,
+  onPage: (title: string, isRequired = true) => `The broker sees the text of the warning as a question on the page "${title}"${isRequired ? ", and must answer it" : ""}.`,
+  inTable: (table: string, isRequired = true) => `The broker sees the text of the warning as a question in the rows of "${table}"${isRequired ? ", and must answer it" : ""}.`,
+  optional: "The broker can go on with no answer. SchemeServe would ask for a required answer also when the table has no row.",
   notWith: (texts: readonly string[]) => `The other warning: ${texts.map((text) => `"${text}"`).join(", ")}.`,
   kind: "Kind of answer",
   kinds: { details: "A text box", confirm: "A tick" } satisfies Record<WarningAnswer, string>,
@@ -19,7 +20,7 @@ export function WarningQuestionLine({ row, label, context: { run, setAnswer, nam
   if (warning === undefined) return null;
   if (warning.reason !== null) return <p className="compare__note">{warning.reason}</p>;
   if (state === "left-out") return null;
-  const places = [...new Set(warning.added.map(({ table, page }) => (table === null ? WARNING_TEXT.onPage(pages.get(page ?? "") ?? "") : WARNING_TEXT.inTable(names.get(table) ?? table))))];
+  const places = [...new Set(warning.added.map(({ table, page, isRequired }) => (table === null ? WARNING_TEXT.onPage(pages.get(page ?? "") ?? "", isRequired) : WARNING_TEXT.inTable(names.get(table) ?? table, isRequired))))];
   return (
     <>
       {places.map((text) => (
@@ -27,6 +28,7 @@ export function WarningQuestionLine({ row, label, context: { run, setAnswer, nam
           {text}
         </p>
       ))}
+      {warning.added.some(({ isRequired }) => !isRequired) && <p className="compare__note">{WARNING_TEXT.optional}</p>}
       {warning.notWith !== undefined && warning.notWith.length > 0 && <p className="compare__note">{WARNING_TEXT.notWith(warning.notWith)}</p>}
       {can.answer && (
         <label>

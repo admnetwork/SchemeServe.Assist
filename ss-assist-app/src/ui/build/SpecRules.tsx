@@ -120,6 +120,6 @@ export function useDocumentsActivity({ review, count }: DocumentsState, withoutR
   return actions;
 }
 
-export function SpecRules({ rules: { review, sections, set, suggested, insurers, isReady }, calls, progress }: { rules: SpecRulesState; calls: RulesCalls; progress?: ModelProgress }) {
-  return <RulesReview review={review} sections={sections} set={set} suggested={suggested} insurers={insurers} isReady={isReady} calls={calls} progress={progress} />;
+export function SpecRules({ rules: { review, sections, set, suggested, insurers, isReady, withoutRules }, calls, progress }: { rules: SpecRulesState; calls: RulesCalls; progress?: ModelProgress }) {
+  return <RulesReview review={review} sections={sections} set={set} suggested={suggested} insurers={insurers} isReady={isReady} withoutRules={withoutRules} calls={calls} progress={progress} />;
 }

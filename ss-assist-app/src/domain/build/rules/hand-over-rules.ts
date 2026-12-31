@@ -22,12 +22,16 @@ export const RULES_HAND_OVER_TEXT = {
   notRead: "Assist did not read the rules yet. Read the rules, or choose to import with no rules.",
   // count is the one that the review shows. One decision can be about more than one text, so the sections have no count.
   decisions: (count: number, titles: readonly string[]) => `${many(count, "decision about the rules is", "decisions about the rules are")} open. ${count === 1 ? "It is" : "They are"} in: ${titles.map(titleText).join(", ")}. Answer each one in the list of the rules.`,
-  waiting: (count: number, places: readonly Place[]) => `Assist did not read the rules of ${many(count, "part", "parts")} of the specification yet: ${placesText(places)}. ${count === 1 ? "It waits" : "They wait"} for a call. Go on with the rules.`,
+  waiting: (count: number, places: readonly Place[]) => `Assist did not read the rules of ${many(count, "part", "parts")} of the specification yet: ${placesText(places)}. ${count === 1 ? "It waits" : "They wait"} for a call. Press "Go on with the reading".`,
   failed: (count: number, places: readonly Place[]) => `The call for the rules failed for ${many(count, "part", "parts")} of the specification: ${placesText(places)}. Run ${count === 1 ? "it" : "them"} again, or leave ${count === 1 ? "it" : "them"} out.`,
   notBuilt: (count: number, places: readonly Place[]) => `${many(count, "item of the rules is", "items of the rules are")} not in the bundle, because Assist cannot build ${count === 1 ? "it" : "them"}: ${placesText(places)}. The list of the rules gives the reason. Add ${count === 1 ? "it" : "them"} in SchemeServe after the import.`,
   warningOut: (warning: string, reason: string) => `Assist cannot add the question of the warning "${warning}". ${reason} Leave out the warning to go on.`,
   warnings: (count: number) => `The bundle has ${many(count, "question", "questions")} for the warnings of the specification.`,
-  built: (rules: number, endorsements: number) => `The bundle has ${many(rules, "rule", "rules")} and ${many(endorsements, "endorsement", "endorsements")} from the specification.`,
+  // removals: the rules that Assist adds, so they do not come from the specification.
+  built: (rules: number, removals: number, endorsements: number) => {
+    const own = [...(rules === 0 ? [] : [many(rules, "rule", "rules")]), ...(endorsements === 0 ? [] : [many(endorsements, "endorsement", "endorsements")])].join(" and ");
+    return `The bundle has ${own} from the specification${removals === 0 ? "" : `, and ${many(removals, "rule that removes", "rules that remove")} an endorsement before a trigger adds it again`}.`;
+  },
 } as const;
 
 // toMake is the count of the choices to make (decision-groups.ts).
@@ -43,7 +47,7 @@ export function rulesParts(review: ReviewForHandOver, { withoutRules = false }: 
 function warningsOf({ accepted }: ReviewForHandOver, source: Parameters<AddPart>[0]["set"]): ReturnType<AddPart> {
   const { set, added, notAdded } = withWarnings(source, accepted.warnings);
   const words = new Map(accepted.warnings.map(({ id, result }) => [id, result.reason ?? ""]));
-  return { set, notes: [RULES_HAND_OVER_TEXT.warnings(added.length)], reasons: notAdded.map(({ id, reason }) => RULES_HAND_OVER_TEXT.warningOut(words.get(id) ?? "", reason)) };
+  return { set, notes: added.length === 0 ? [] : [RULES_HAND_OVER_TEXT.warnings(added.length)], reasons: notAdded.map(({ id, reason }) => RULES_HAND_OVER_TEXT.warningOut(words.get(id) ?? "", reason)) };
 }
 
 // set has the questions of the warnings.
@@ -67,6 +71,7 @@ function rulesOf({ items, open, units, accepted, toMake }: ReviewForHandOver, se
   const isWaiting = ({ why }: Review["open"][number]) => why.includes("waiting");
   const isFailed = ({ why }: Review["open"][number]) => why.includes("failed");
   const toDecide = open.filter((item) => !isWaiting(item) && !isFailed(item));
+  const removals = rules.filter(({ record }) => removedIdentifiers([record]).length > 0).length;
   const removed = removedIdentifiers(rules.map(({ record }) => record));
   return {
     parts: { endorsements, rules },
@@ -78,7 +83,7 @@ function rulesOf({ items, open, units, accepted, toMake }: ReviewForHandOver, se
       ...textOf(RULES_HAND_OVER_TEXT.failed, open.filter((item) => isFailed(item) && !isWaiting(item))),
     ],
     notes: [
-      RULES_HAND_OVER_TEXT.built(rules.length, endorsements.length),
+      ...(rules.length + endorsements.length === 0 ? [] : [RULES_HAND_OVER_TEXT.built(rules.length - removals, removals, endorsements.length)]),
       ...(removed.length === 0 ? [] : [REMOVED_TEXT(removed)]),
       // An item that waits or failed is also in this state. It has its own reason above.
       ...textOf(RULES_HAND_OVER_TEXT.notBuilt, items.filter((item) => item.state === "not-built" && item.open.length === 0)),
