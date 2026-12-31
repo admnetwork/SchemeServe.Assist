@@ -1,6 +1,7 @@
 import { useId } from "react";
 import { coversOf, otherCovers, type CoverSetting, type SettingEffect } from "../../domain/build/ratings/review";
 import type { RatingEdits } from "../../jobs/build/useRatingEdits";
+import { More } from "./RatingMore";
 import { effectText, RATING_TEXT, signedPounds } from "./rating-editor-words";
 
 // The choices that the specification leaves open, each with its default (questions 7 to 9 of the spec).
@@ -93,7 +94,7 @@ export function RatingSwitches({ job }: { job: RatingEdits }) {
           <div className="rating-switch">
             <span className="export-card__label">Renewal uplift</span>
             <span>{RATING_TEXT.uplift}</span>
-            <span className="compare__note">{RATING_TEXT.upliftNote}</span>
+            <More label={RATING_TEXT.aboutUplift}>{RATING_TEXT.upliftNote}</More>
           </div>
         )}
         {loadings.some(({ theftExposedOnly }) => !theftExposedOnly) && <CoverChoice job={job} setting="loadingCovers" legend="Covers of a loading" />}

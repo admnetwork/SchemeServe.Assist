@@ -25,7 +25,7 @@ import type { OpenCalls } from "../../jobs/build/open-calls";
 import { useLongCall } from "../../jobs/build/useLongCall";
 import { completeOf, countOnPage, countsOf, openSuggestions, sectionMarks, sectionsOf, stepProgress, type Counts } from "../../jobs/build/spec-progress";
 import { buildState, faultsToCheck, openPointsOf, toneOf, type BuildState, type SpecOutcome, type Tone } from "../../jobs/build/spec-outcome";
-import { openDocumentItems, openPlanPoints, openRates, openRules, openSuggestPoints } from "../../jobs/build/spec-open-facts";
+import { openDocumentItems, openPlanPoints, openRates, openRules, openSuggestPoints, ruleCheckOf } from "../../jobs/build/spec-open-facts";
 import { usePageFolds } from "../../jobs/build/usePageFolds";
 import { useSpecHandOver } from "../../jobs/build/useSpecHandOver";
 import { useSpecLists } from "../../jobs/build/useSpecLists";
@@ -80,7 +80,8 @@ function actText(spec: SpecBuildState, state: BuildState): string {
 const ofParts = (count: number) => (count === 0 ? "" : `, ${plural(count, "part", "parts")} not covered`);
 
 // What is still open of a build that ended. The parts that are not covered come first, because they are the worst.
-const openText = (state: BuildState, outcome: SpecOutcome | undefined) =>
+const openText = (state: BuildState, outcome: SpecOutcome | undefined) => `${openWords(state, outcome)}${state === "open" && outcome?.ruleCheck === "running" ? ", comparing the rules" : ""}`;
+const openWords = (state: BuildState, outcome: SpecOutcome | undefined) =>
   outcome === undefined || (state !== "open" && state !== "blocked") ? "" : outcome.notCovered > 0 ? ofParts(outcome.notCovered) : state === "open" && outcome.openPoints > 0 ? `, ${plural(outcome.openPoints, "open point", "open points")}` : "";
 
 // The import can take the build only when nothing blocks. outcome is absent before the build.
@@ -216,6 +217,7 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   const [canGo, reasonCount] = [state?.canGo ?? false, state?.reasons.length];
   const documentsOpen = openWork(documents.review);
   const notRead = notReadOf(spec);
+  const ruleCheck = ruled.withoutRules ? undefined : ruleCheckOf(ruled.review.opposites);
   const facts = {
     unread: source.read.unread.length,
     notRead,
@@ -223,11 +225,12 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
     plan: openPlanPoints(spec),
     suggestions: openSuggestPoints(spec, notRead),
     rules: ruled.withoutRules ? 0 : openRules(ruled.review),
+    ruleCheck: Number(ruleCheck === "failed" || ruleCheck === "missing"),
     rates: ratings.withoutRatings ? 0 : openRates(ratings, state?.notes ?? []),
     documents: documentsOpen.decisions.length + documentsOpen.texts.length + openDocumentItems(documents.review, documents.base.items),
   };
   const openPoints = openPointsOf(spec, { reasons: reasonCount ?? 0, missing: lists.missing.sections, pages: lists.pages, checks: lists.checks.total, facts });
-  const outcome = useMemo((): SpecOutcome | undefined => (reasonCount === undefined ? undefined : { canGo, reasons: reasonCount, notCovered: lists.count, openPoints }), [canGo, reasonCount, lists.count, openPoints]);
+  const outcome = useMemo((): SpecOutcome | undefined => (reasonCount === undefined ? undefined : { canGo, reasons: reasonCount, notCovered: lists.count, openPoints, ruleCheck }), [canGo, reasonCount, lists.count, openPoints, ruleCheck]);
   // Before the paint, so the title and the status never disagree.
   useLayoutEffect(() => onOutcome?.(outcome), [outcome, onOutcome]);
   const readFold = useStepFold({
@@ -527,7 +530,7 @@ const notReadOf = ({ build, suggest, work }: SpecBuildState) => (work === undefi
 // also one of the faults to check.
 function statusText(spec: SpecBuildState, counts: Counts, outcome: SpecOutcome | undefined): string {
   const { plan, planProblems, build } = spec;
-  const { reasons = 0, notCovered = 0, openPoints = 0 } = outcome ?? {};
+  const { reasons = 0, notCovered = 0, openPoints = 0, ruleCheck } = outcome ?? {};
   if (build === undefined) return plan !== undefined ? SPEC_BUILD_TEXT.planReady : planProblems.length > 0 ? SPEC_BUILD_TEXT.noUsablePlan : SPEC_BUILD_TEXT.noPlan;
   const open = openSuggestions(spec);
   const faults = faultsToCheck(spec);
@@ -539,7 +542,7 @@ function statusText(spec: SpecBuildState, counts: Counts, outcome: SpecOutcome |
   const importWords = `${notCovered === 0 ? "" : ` ${SPEC_BUILD_TEXT.notCovered(notCovered)}`} ${reasons === 0 ? SPEC_BUILD_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}`;
   // What the person must decide comes before the fact that nothing blocks the import.
   const isFirst = reasons === 0 && parts.decide > 0;
-  return `${added}${leadText(spec, counts)}${isFirst ? `${toCheck}${importWords}` : importWords}${actions.length === 0 ? "" : ` ${SPEC_BUILD_TEXT.can(actions)}`}${isFirst ? "" : toCheck}${notRead === 0 ? "" : ` ${SUGGEST_TEXT.notRead(notRead)}`}${reasons === 0 && openPoints > 0 ? ` ${SPEC_BUILD_TEXT.openPoints(openPoints)}` : ""}`;
+  return `${added}${leadText(spec, counts)}${isFirst ? `${toCheck}${importWords}` : importWords}${actions.length === 0 ? "" : ` ${SPEC_BUILD_TEXT.can(actions)}`}${isFirst ? "" : toCheck}${notRead === 0 ? "" : ` ${SUGGEST_TEXT.notRead(notRead)}`}${ruleCheck === undefined ? "" : ` ${SPEC_BUILD_TEXT.ruleCheck[ruleCheck]}`}${reasons === 0 && openPoints > 0 ? ` ${SPEC_BUILD_TEXT.openPoints(openPoints)}` : ""}`;
 }
 
 // How far the build is, for the compare view (Task 17).

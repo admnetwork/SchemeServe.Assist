@@ -88,6 +88,13 @@ async function readRules() {
   await waitFor(() => expect(panel().queryByRole("button", { name: RULES_TEXT.stop })).toBeNull());
 }
 
+// The referral of a flat roof reads the roof of a property by itself, and the list of properties can be empty. So the person decides if a blank
+// roof is correct. The choice blocks the import.
+function chooseRoof() {
+  expect(reasons()).toContain('Choose if a client must answer "Roof of the property"');
+  fireEvent.click(within(panel().getByRole("group", { name: /^Roof of the property/ })).getByRole("radio", { name: DECISION_QUESTIONS_TEXT.setOptional }));
+}
+
 // One choice for the two referrals with no level, one for the thatch roof, and one for the warning with no place.
 async function decide() {
   const level = panel().getByRole("combobox", { name: /^Authority level: .*no level/ });
@@ -101,7 +108,7 @@ async function decide() {
   expect(reasons()).toMatch(/1 decision about the rules is open/);
   expect(button(STEP_TEXT.import).disabled).toBe(true);
   fireEvent.change(item(/A tiled roof needs/).getByRole("combobox", { name: /^Endorsement/ }), { target: { value: "0001" } });
-  await waitFor(() => expect(button(STEP_TEXT.import).disabled).toBe(false));
+  await waitFor(() => expect(button(STEP_TEXT.import).disabled, reasons()).toBe(false));
   // With the endorsement again, the number alone blocks too.
   pressIn(/15 cats/, RULES_TEXT.setBack);
   expect(button(STEP_TEXT.import).disabled).toBe(true);
@@ -413,6 +420,7 @@ it("refers a case with a cover that has no price, with the level of the other re
   await readRules();
   // A column of the properties has the same name as the question of this warning.
   pressIn(/^Shows a warning when .*material of the roof/, RULES_TEXT.leaveOut);
+  chooseRoof();
   await decide();
   await press(RATING_READ_TEXT.start);
   await panel().findByRole("grid", { name: "Buildings rate" });
@@ -428,6 +436,8 @@ it("refers a case with a cover that has no price, with the level of the other re
   expect(await textOfBundle()).not.toContain(REASON);
   fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
   agreeAmounts();
+  // The rating reads the roof too now, so the person chooses again.
+  chooseRoof();
   // The text about the vet comes after the text of IPT, so the person looks at it one time.
   fireEvent.click(panel().getByRole("button", { name: "Use the prices without these words" }));
   const covers = within(panel().getByRole("region", { name: RATING_TEXT.referrals }));
@@ -674,6 +684,7 @@ it("takes a question that the person writes to the set, the documents, and the r
   expect(reasons()).not.toMatch(slip);
 
   pressIn(/^Shows a warning when .*material of the roof/, RULES_TEXT.leaveOut);
+  chooseRoof();
   await decide();
   await proposeRates();
   await confirmSteps();
@@ -804,6 +815,7 @@ it("has no name of a question that went in any part of the bundle", async () => 
   // The decisions of the rules alone then open the import.
   fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
   await readRules();
+  chooseRoof();
   await decide();
   await press(RATING_READ_TEXT.start);
   await ratesRead();
@@ -814,6 +826,8 @@ it("has no name of a question that went in any part of the bundle", async () => 
     if (button !== null) fireEvent.click(button);
   };
   noWords();
+  // The rating reads the roof too now, so the person chooses again.
+  chooseRoof();
   expect(isGone(await partsOfBundle(), first, second)).toMatchObject(partsWith(second));
   keepAll("Kennel");
   await press(RATING_READ_TEXT.readGone);

@@ -40,6 +40,19 @@ function readersOf(set: QuestionSet, name: string, covers: CoverNeed["covers"], 
   return [...new Set([...ofRules, ...ofConditions])];
 }
 
+// True when the question is the other one, or shows only for an answer that depends on it.
+export function waitsFor(set: QuestionSet, question: string, other: string): boolean {
+  const seen = new Set<string>();
+  const open = [question];
+  for (let one = open.pop(); one !== undefined; one = open.pop()) {
+    if (one === other) return true;
+    if (seen.has(one)) continue;
+    seen.add(one);
+    open.push(...conditionsOf(set, one).flatMap(({ anyOf }) => anyOf.flat().map((test) => test.question)));
+  }
+  return false;
+}
+
 export function coverGate(set: QuestionSet, name: string, { covers, isSum }: Pick<CoverNeed, "covers" | "isSum">, rules: readonly RuleSource["result"][] = []): CoverGate {
   const own = conditionsOf(set, name);
   const isForEach = covers.every((cover) => showsForCover(set, name, cover));
@@ -50,14 +63,7 @@ export function coverGate(set: QuestionSet, name: string, { covers, isSum }: Pic
   const pageOf = (question: string) => set.questionPages.findIndex(({ questionPageId }) => questionPageId !== null && holdersOf(set, question).includes(questionPageId));
   if (covers.some(({ question }) => pageOf(question) === -1 || pageOf(question) > pageOf(name))) return { kind: "none", why: "everyone" };
   // The question of the cover must not wait for the sum.
-  const seen = new Set<string>();
-  const open = covers.map(({ question }) => question);
-  for (let question = open.pop(); question !== undefined; question = open.pop()) {
-    if (question === name) return { kind: "none", why: "everyone" };
-    if (seen.has(question)) continue;
-    seen.add(question);
-    open.push(...conditionsOf(set, question).flatMap(({ anyOf }) => anyOf.flat().map((one) => one.question)));
-  }
+  if (covers.some(({ question }) => waitsFor(set, question, name))) return { kind: "none", why: "everyone" };
   const readBy = readersOf(set, name, covers, rules);
   if (readBy.length > 0) return { kind: "none", why: "rule", readBy };
   const section: ConditionsOfSection = { sectionId: "cover", conditions: covers.map(({ question, answer }) => ({ target: name, hasTarget: true, required: true, question, test: "is", answers: [answer] })) };

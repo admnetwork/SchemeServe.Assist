@@ -6,19 +6,20 @@ import type { SpecSection } from "../../domain/build/spec-sections";
 import { nearFinder, pagesOf, placesOf, type NearQuestion, type Suggestion } from "../../domain/build/spec-suggest";
 import { isMultiRow } from "../../domain/question-set/control-types";
 import type { QuestionSet } from "../../domain/question-set/types";
+import type { Opposites } from "../../jobs/build/useOpposites";
 import { useLeave } from "../../jobs/useLeave";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { LeaveBox } from "../parts/LeaveBox";
 import { plainText } from "../plain-text";
 import { repeatQuestion } from "./repeat-question";
 import { DecisionGroupView, SelectForQuestion } from "./RulesReviewGroups";
-import { besideGroups, entriesIn, groupsSeenNow, needsFact, NO_GROUPS_SEEN, openIn, shownGroups } from "./rules-review-groups";
+import { besideGroups, entriesIn, groupsSeenNow, needsFact, NO_GROUPS_SEEN, openIn, shownGroups, weakerDeclines } from "./rules-review-groups";
 import { GROUP_TEXT, QUESTION_TEXT } from "./rules-groups-text";
-import { untestedOf, agreesWith, countsOf, decidedCount, entriesOf, filtered, groupsOf, isBroken, isJoined, isFiltered, isNotRead, KINDS, namesOf, NO_FILTERS, NOT_SEEN, PAGE_ROWS, seenNow, STATE_FILTERS, withMade, type Filters, type GroupId, type ListState, type Made, type Row, type RowKind, type StateFilter } from "./rules-review-list";
+import { untestedOf, agreesWith, countsOf, decidedCount, entriesOf, filtered, groupsOf, isBroken, isJoined, isFiltered, isNotRead, KINDS, namesOf, NO_FILTERS, NOT_SEEN, PAGE_ROWS, seenNow, STATE_FILTERS, withMade, type Entry, type Filters, type GroupId, type ListState, type Made, type Row, type RowKind, type StateFilter } from "./rules-review-list";
 import { RULES_TEXT } from "./rules-review-text";
 import { RulesReviewCalls } from "./RulesReviewCalls";
 import type { QuestionPlace } from "./RulesQuestionForm";
-import { type Insurer, type ItemContext, type SuggestedText } from "./RulesReviewItem";
+import { type ImportedRules, type Insurer, type ItemContext, type SuggestedText } from "./RulesReviewItem";
 import { NoRuleLists, RulesReviewGroup, SectionNotes } from "./RulesReviewList";
 import { typeWords } from "./SpecCorrection";
 import type { RulesReview as Review, SuggestedQuestions } from "./useRulesReview";
@@ -31,7 +32,7 @@ import type { RulesReview as Review, SuggestedQuestions } from "./useRulesReview
 // drafts: the wordings that the person typed and did not use. questions: the questions that the person typed and did not add. Each is absent when there is none.
 // bundleId: the bundle with these decisions that went to the import panel last.
 export type RulesActivity = { running: boolean; decisions?: number; drafts?: number; questions?: number; bundleId?: string };
-export type RulesCalls = { send: FetchLike; onCall?: (failed: boolean) => void; onSessionEnded: () => void; onActivity?: (activity: RulesActivity | undefined) => void };
+export type RulesCalls = { send: FetchLike; onCall?: (failed: boolean) => void; onSessionEnded: () => void; onActivity?: (activity: RulesActivity | undefined) => void; imported?: readonly ImportedRules[] };
 
 type Props = {
   review: Review;
@@ -65,15 +66,39 @@ function suggestedTexts(suggestions: readonly Suggestion[], sections: readonly S
 const NO_TEXTS: ReadonlySet<string> = new Set();
 const sourceIdsOf = (row: Row | undefined) => row?.sources.map((source) => source.id) ?? [];
 
+// The state of the check against the whole specification (jobs/build/useOpposites.ts). It blocks nothing.
+export function OppositesLine({ opposites }: { opposites: Omit<Opposites, "found"> | undefined }) {
+  if (opposites?.check === undefined) return null;
+  const { check, missing, runAgain } = opposites;
+  const text = check === "done" && missing > 0 ? RULES_TEXT.opposites.missing(missing) : RULES_TEXT.opposites[check];
+  return (
+    <div className="export-row">
+      <span className="compare__note">{text}</span>
+      {(check === "failed" || missing > 0) && check !== "running" && (
+        <button type="button" className="small-button" onClick={runAgain}>
+          {RULES_TEXT.opposites.again}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function RulesReview({ review, sections, set, suggested, insurers, isReady, withoutRules = false, calls, progress }: Props) {
   const id = useId();
   const { items, pairs, units, match, decisions, drafts, typedQuestions, questionDrafts, setQuestionDraft, factsFailed, askFactsAgain } = review;
   const counts = useMemo(() => countsOf(review), [review.items, review.counts]);
   const [seen, setSeen] = useState(NOT_SEEN);
   let now = seen;
-  if (seen.units !== units) {
+  const [lists, setLists] = useState<Partial<Record<GroupId, ListState>>>({});
+  // A text that disagrees with a rule moves the rule to the decisions, also when its list is closed.
+  const found = review.opposites.found;
+  const [foundBefore, setFoundBefore] = useState(found);
+  // Its list opens, also when the person closed it.
+  if (foundBefore !== found && items.some(({ open, opposite }) => open.includes("opposite") && opposite.some((one) => !foundBefore.some((old) => old.id === one.id)))) setLists(({ decisions: list, broken, ...rest }) => ({ ...rest, ...(list && { decisions: { limit: list.limit } }), ...(broken && { broken: { limit: broken.limit } }) }));
+  if (seen.units !== units || foundBefore !== found) {
     now = seenNow(seen, units, items);
     setSeen(now);
+    setFoundBefore(found);
   }
   // A text that waits for its call has only a count.
   const rows = useMemo(() => items.filter(({ reason }) => reason !== "waiting"), [items]);
@@ -103,7 +128,6 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
 
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
-  const [lists, setLists] = useState<Partial<Record<GroupId, ListState>>>({});
   const filter = (next: Filters) => {
     // Another state or kind starts each list again, with its first part. The items stay, with their open details.
     if (next.state !== filters.state || next.kind !== filters.kind) setLists({});
@@ -163,6 +187,24 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
     setMoves((old) => old + 1);
   };
 
+  // Opens the list or the group that has a rule, and gives the rule the focus.
+  const goToRule = (rowId: string) => {
+    const row = byId.get(rowId);
+    if (row === undefined) return;
+    const isHidden = !agreesWith(filters, kept)(row);
+    if (isHidden) filter(NO_FILTERS);
+    const has = (own: readonly Entry[]) => own.findIndex((entry) => entry.items.some(({ id: itemId }) => itemId === rowId));
+    const list = (isHidden ? groupsOf(single, now, asked) : shown).find((one) => has(one.entries) >= 0);
+    if (list !== undefined) setLists((old) => ({ ...old, [list.id]: { isOpen: true, limit: Math.max(old[list.id]?.limit ?? PAGE_ROWS, has(list.entries) + 1) } }));
+    else {
+      const own = groups.filter((group) => has(entriesIn(entries, group)) >= 0);
+      if (own[0] !== undefined && !own.some((group) => oneByOne.has(group.id))) setOneByOne((old) => new Set([...old, own[0]!.id]));
+    }
+    goTo(row);
+  };
+  const latestGoToRule = useRef(goToRule);
+  useLayoutEffect(() => void (latestGoToRule.current = goToRule));
+
   const { toMake } = decisions;
   const openInEntry = useMemo(() => openIn(decisions, groups), [decisions, groups]);
   // The choices of the person, for their count. One choice for a group is one decision.
@@ -188,7 +230,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
     const { activeElement } = document;
     if (activeElement === document.body || (isParked.current && activeElement === status.current)) focusItem(own.find(({ kind }) => kind !== "unit") ?? own[0]);
   }, [running, items, match.stopped]);
-  const { onActivity } = calls;
+  const { onActivity, imported } = calls;
   useEffect(() => onActivity?.({ running, ...(hasResult ? { decisions: decided } : {}), ...(drafts > 0 ? { drafts } : {}), ...(typedQuestions > 0 ? { questions: typedQuestions } : {}) }), [onActivity, running, hasResult, decided, drafts, typedQuestions]);
   useEffect(() => () => onActivity?.(undefined), [onActivity]);
 
@@ -286,6 +328,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
         leaveOut(ids);
       },
       setBack,
+      goToRule: (rowId) => latestGoToRule.current(rowId),
       setLevel: (ids, level) => {
         make("level", ids);
         setLevels(ids, level);
@@ -349,10 +392,11 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
       titles,
       suggestions,
       notAdded,
+      imported,
       canAsk: isReady,
       canRead: isReady && !running,
     }),
-    [make, accept, setAction, leaveOut, setBack, setLevels, setMeasuredAt, setAmount, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, run, runAgain, addQuestion, writeQuestion, askFor, askFirst, near, readWith, named, questionDrafts, setQuestionDraft, factsFailed, askFactsAgain, places, setAnswer, groupOf, names, pages, insurers, titles, suggestions, notAdded, isReady, running],
+    [make, accept, setAction, leaveOut, setBack, setLevels, setMeasuredAt, setAmount, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, run, runAgain, addQuestion, writeQuestion, askFor, askFirst, near, readWith, named, questionDrafts, setQuestionDraft, factsFailed, askFactsAgain, places, setAnswer, groupOf, names, pages, insurers, titles, suggestions, notAdded, imported, isReady, running],
   );
   const goToFirst = () => {
     const next: Filters = { ...NO_FILTERS, state: "decision" };
@@ -379,6 +423,8 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
     for (const row of own.flatMap((entry) => entry.items)) taken.add(row.id);
     return { group, own, isOneByOne };
   });
+  // The group of these declines says it, while it is there.
+  const weaker = weakerDeclines(groups.some(({ kind }) => kind === "one-cover") ? [] : rows);
   // A rule that a change of the questions broke has its own list.
   const lacking = rows.filter((row) => needsFact(row) && !isBroken(row, now));
   // With no suggestion, the group of these rules says so.
@@ -411,6 +457,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
         onStop={() => run(undefined, "", match.stop)}
         onGoOn={() => run(undefined, "", match.goOn)}
       />
+      <OppositesLine opposites={review.opposites} />
       {units.length > 0 && (
         <>
           {broken > 0 && (
@@ -514,6 +561,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
             askFacts={context.askFacts}
             onAsk={(own, question, onAnswer) => askFor(own, question, () => addQuestion(own.map((row) => row.id), question.id), undefined, onAnswer)}
           />
+          {weaker.count > 0 && <p className="rule-question">{GROUP_TEXT.weaker(weaker.count, weaker.joined)}</p>}
           {placed.length > 0 && shown.length > 0 && <p className="compare__note">{GROUP_TEXT.notInLists}</p>}
           {shown.map((group) => (
             <RulesReviewGroup key={group.id} group={group} list={lists[group.id] ?? { limit: PAGE_ROWS }} onList={(next) => setLists((old) => ({ ...old, [group.id]: next }))} startsOpen={group.id === "broken" || group.id === "decisions" || group.entries.some(({ items }) => items.some(isNotRead)) || isFiltered(filters)} openIn={openInEntry} seen={now} labels={labels} context={context} onMore={goTo} />

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { given } from "../../../../test/rule-match";
+import { given, replyFor } from "../../../../test/rule-match";
 import { adds, listSpec, refer, reviewSet, runMatch, type Replies } from "../../../../test/rules-review";
 import { test } from "../../../../test/rule-result";
 import { wordsText } from "../../rules/words";
@@ -7,7 +7,7 @@ import { specSections } from "../spec-sections";
 import { decisionGroups } from "./decision-groups";
 import { specEndorsements } from "./endorsement-record";
 import type { GivenResult } from "./match-reply";
-import { matchedUnits } from "./match";
+import { matchedUnits, matchInput, recordMatch, startMatch } from "./match";
 import { bundleRules } from "./record";
 import { RULE_FAULT } from "./result";
 import { buildReview } from "./review";
@@ -69,14 +69,20 @@ describe("an endorsement for every policy", () => {
     expect(bundleRules(now().accepted.rules, { set, authorityLevel: 1 }).map(({ rule }) => [rule.conditions[0]!.conditionTypeName, rule.actions[0]!.actionTypeName])).toEqual([["Always Run", "Remove Endorsement"], ["Always Run", "Include Endorsement"]]);
   });
 
-  it("asks for a correction when a question of the build can test the exception, and never builds it for every case", () => {
+  it("asks for a correction when a question of the build can test the exception, and asks the person when the model gives the same again", () => {
     const text = "Each kennel gets E1, unless it has an alarm";
     const reply = adds(text, "E1", { anyOf: [[]], untested: "The kennel has an alarm.", untestedKinds: ["exception"] });
-    const { item, now, units } = open([text], { [`- ${text}`]: [reply] });
-    expect(units[0]!.wrong[0]!.faults.map((fault) => fault.text)).toEqual([RULE_FAULT.canTest("AlarmYN")]);
-    expect(item(text)).toMatchObject({ kind: "fault" });
-    expect(decisionGroups(now(), () => []).groups).toEqual([]);
+    const first = startMatch(specSections(listSpec(text) + ROWS));
+    const input = matchInput(first, first.groups[0]!.id, set)!;
+    const once = recordMatch(first, first.groups[0]!.id, { reply: replyFor(input.units, { [`- ${text}`]: [reply] }) }, set);
+    expect(matchInput(once, first.groups[0]!.id, set)!.units[0]!.earlier!.wrong[0]!.faults).toEqual([RULE_FAULT.canTest("AlarmYN")]);
+    expect(matchedUnits(once, set)[0]).toMatchObject({ state: "waiting", results: [] });
+    const { item, now, units, act } = open([text], { [`- ${text}`]: [reply] });
+    expect(units[0]).toMatchObject({ state: "done", wrong: [] });
+    expect(item(text)).toMatchObject({ kind: "rule", state: "decision", open: ["untested"], question: "exception", can: { accept: true, question: true } });
     expect(now().accepted.rules).toEqual([]);
+    act({ do: "accept", ids: [item(text).id] });
+    expect(now().accepted.rules).toHaveLength(1);
   });
 
   it.each([

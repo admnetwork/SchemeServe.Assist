@@ -27,7 +27,8 @@ export type RiskAction = "refer" | "decline";
 
 // beside has the keys of the sources of the same unit at the time of the choice. A source that was there is not a new result.
 // at goes up with each decision: an accept, a leave-out, or a choice for a pair. It is 0 for an entry with no decision.
-// seen has the untested texts of the rules that the item covered at that time. A later text asks again.
+// seen has the untested texts of the rules that the item covered at that time, and the ids of the texts that disagree with it (opposite.ts). A
+// later text asks again. Only an accept or a leave-out answers a text that disagrees.
 type Entry = { unitId: string; beside: readonly string[]; at: number; seen: readonly string[]; choice: Choice };
 // keep is the side that stays. lost has the keys of the sources of the other side, and kept has those of each side that stays. A later
 // decision to build a source takes it out of lost. The choice then no longer applies to the pair, so the person decides again.
@@ -89,7 +90,10 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
     }
   };
   const deciding = (item: ReviewItem) => item.sources.filter(({ decides }) => decides);
-  const settle = (item: ReviewItem, change: (old: Choice) => Choice) => edit(deciding(item), change, last + 1, coveredTexts(item));
+  const settle = (item: ReviewItem, change: (old: Choice) => Choice, isWhole = false) => {
+    const isKnown = (id: string) => deciding(item).every(({ key }) => items.get(key)?.seen.includes(id));
+    edit(deciding(item), change, last + 1, [...coveredTexts(item), ...item.opposite.map(({ id }) => id).filter((id) => isWhole || isKnown(id))]);
+  };
   // The person wants these sources built. So an earlier choice for a pair cannot leave them out later.
   const keepSources = (keys: readonly string[], isIncluded: (pairId: string) => boolean) => {
     for (const [id, entry] of pairs) {
@@ -108,10 +112,10 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
     case "leave-out":
       for (const item of action.ids.flatMap((id) => byId(id) ?? [])) {
         if (action.do === "accept" && item.can.accept) {
-          settle(item, (old) => ({ ...without(old, "isLeftOut", ...stale(item)), isAccepted: true }));
+          settle(item, (old) => ({ ...without(old, "isLeftOut", ...stale(item)), isAccepted: true }), true);
           keepSources(decidingKeys(item), () => true);
         }
-        if (action.do === "leave-out" && item.can.leaveOut) settle(item, (old) => ({ ...without(old, "isAccepted", "action", ...stale(item)), isLeftOut: true }));
+        if (action.do === "leave-out" && item.can.leaveOut) settle(item, (old) => ({ ...without(old, "isAccepted", "action", ...stale(item)), isLeftOut: true }), true);
       }
       break;
     case "action":

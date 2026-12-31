@@ -142,7 +142,9 @@ export const GROUP_TEXT = {
     return parts.length === 0 ? "" : `Your answer: ${parts.join(", ")}.`;
   },
   // The specification declines these, and the list below has each one.
-  weaker: (count: number) => `You made ${plural(count, "decline", "declines")} of the specification weaker. Each such case now goes to an underwriter. The rules below that refer are these ones.`,
+  // joined: the ones that Assist put at a referral of another text.
+  weaker: (count: number, joined: number) =>
+    `You made ${plural(count, "decline", "declines")} of the specification weaker. Each such case now goes to an underwriter.${count > joined ? " The rules below that refer are these ones." : ""}${joined === 0 ? "" : ` ${joined} of them ${joined === 1 ? "is" : "are"} now part of a rule of another text that refers the same cases.`}`,
   // The members that a choice of an action does not change.
   noCondition: (count: number) => `Assist cannot build ${rules(count)}, because ${count === 1 ? "it has" : "they have"} no condition. ${count === 1 ? "It stays open until you leave it" : "They stay open until you leave them"} out.`,
   notAll: (count: number) => `“Refer” and “Decline” do not change ${rules(count)}, because no question tests a part of ${count === 1 ? "its text" : "their texts"}. The rule would then apply to too many cases. To build ${count === 1 ? "it" : "one"}, use “Decide each rule”.`,
