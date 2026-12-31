@@ -100,6 +100,7 @@ describe("A percentage that goes on the rate", () => {
 
   it("still asks when the words about the premium are for another number", () => {
     expect(asked(reviewOf(read("Saddles used at shows cost 0.15% more, and never less than 10% of the premium.", "0.15")))).toHaveLength(1);
+    expect(asked(reviewOf(read("Saddles used at shows: a loading of 0.15% of the premium rate.", "0.15")))).toHaveLength(1);
   });
 
   it.each([["Saddles used at shows cost an extra 2%.", "2"]])("asks nothing for a percentage that is larger than each rate: %s", (words, value) => {

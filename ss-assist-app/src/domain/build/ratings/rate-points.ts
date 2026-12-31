@@ -23,7 +23,7 @@ const placesOf = (text: string, value: string) =>
   [...text.matchAll(/\d[\d,]*(?:\.\d+)?/g)].filter(([number]) => Number(number.replaceAll(",", "")) === Number(value)).map((match) => ({ before: text.slice(0, match.index), after: text.slice(match.index + match[0].length) }));
 
 // "0.5% to the premium", directly after the number, or in the header of a table.
-const ON_PREMIUM = String.raw`(?:%|per ?cent(?:age)?\b)\s*(?:(?!rates?\b)[a-z]+\s+){0,2}(?:to|of|off)\s+the\s+premium\b`;
+const ON_PREMIUM = String.raw`(?:%|per ?cent(?:age)?\b)\s*(?:(?!rates?\b)[a-z]+\s+){0,2}(?:to|of|off)\s+the\s+premium\b(?!\s+rates?\b)`;
 const AFTER_IS_PREMIUM = new RegExp(String.raw`^\s*${ON_PREMIUM}`, "i");
 const HEADER_IS_PREMIUM = new RegExp(ON_PREMIUM, "i");
 const isOnPremium = ({ source }: RatingItem, cell: Cell, value: string) =>
