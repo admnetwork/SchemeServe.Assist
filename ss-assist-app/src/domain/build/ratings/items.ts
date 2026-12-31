@@ -28,7 +28,8 @@ export type CellState =
   | { state: "not-built"; reason: string };
 
 // when has one match for each factor of the item, in the same order.
-export type Cell = { label: string; when: Match[] } & CellState;
+// source: the row or the sentence of the specification that gives the cell. The editor shows it beside the value.
+export type Cell = { label: string; when: Match[]; source?: string } & CellState;
 
 export type RatingItem = {
   // A short id of lower case words with "-" between them. Code makes the names of the loadings from it.
@@ -40,10 +41,13 @@ export type RatingItem = {
   covers?: string[];
   // For a loading only: the specification says that it changes the theft-exposed covers.
   theftExposedOnly?: true;
+  // For a loading only: other words of the specification for its covers. Nobody said yet which covers they are.
+  coverWords?: string;
   factors: Factor[];
   cells: Cell[];
-  // context: the title, the line above, and the header of the text. A unit such as "per GBP 1,000" can be there.
-  source: { section: string; text: string; context?: string };
+  // context: the title, the line above, and the header of the text. A unit such as "per GBP 1,000" can be there. header: the header of
+  // each table, with "|" between its columns.
+  source: { section: string; text: string; context?: string; header?: string[] };
 };
 
 // notBuilt: what the specification asks and no item gives, such as a cover with no rate. Each price names it.

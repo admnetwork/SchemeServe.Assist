@@ -8,7 +8,13 @@ import type { RatingPrice } from "./price";
 
 const pennies = (text: string) => Math.round(Number(text) * 100);
 
+// A premium of less than one penny can be on each side of 0.00, so one of the two prices of the items must agree.
 export function priceDifferences(calculated: RatingPrice, expected: ExpectedPrice): string[] {
+  const found = differencesOf(calculated, expected);
+  return found.length > 0 && expected.otherSide !== undefined && differencesOf(calculated, { ...expected, ...expected.otherSide }).length === 0 ? [] : found;
+}
+
+function differencesOf(calculated: RatingPrice, expected: ExpectedPrice): string[] {
   const covers = Object.entries(expected.covers);
   const each = covers.length;
   // SchemeServe finds a risk group by its name with no case (prepare-set.ts).

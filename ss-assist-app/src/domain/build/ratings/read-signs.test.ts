@@ -143,7 +143,7 @@ describe("Two loadings from one unit", () => {
   it("give a question, because both can count", () => {
     const told = tell(TEXT, (id) => [claim("ClaimCount", range("2", "2"), "Two claims")(id), claim("TotalClaims", range("10000", "25000"), "Total claims")(id)]);
     expect(told.faults).toEqual([]);
-    expect(told.asked).toEqual(["Two claims and Total claims can both change the same case. Say if both apply."]);
+    expect(told.asked).toContain("Two claims and Total claims can both change the same case. Say if both apply.");
   });
 });
 
@@ -163,6 +163,14 @@ describe("The first cell of a row", () => {
     expect(tell(TABLE, use([...OPTIONS.slice(0, 3), "Other", "HMO"])).faults).toHaveLength(2);
   });
 
+  // The first model run has this form: two questions with the option Other, and a row with the name Other.
+  it("names an option of one question only, when two questions have an option with that name", () => {
+    const rows = "### 1.2 Prices\n\nRate for each £1,000:\n\n| Kind | Brick | Wood |\n| --- | --- | --- |\n| House | £0.85 | Refer |\n| Other | Refer | Refer |";
+    const wood = answers("Timber frame", "Flat roof", "Non-standard", "Other");
+    const rate = (id: Id) => [givenItem("Rate", "rate-per-1000", [givenCell(id("| House"), "House", "0.85", [answers("House"), answers(STANDARD)]), givenCell(id("| House"), "House, wood", null, [answers("House"), wood]), givenCell(id("| Other"), "Other", null, [answers("Other"), answers(STANDARD)]), givenCell(id("| Other"), "Other, wood", null, [answers("Other"), wood]), givenCell(id("| Other"), "Rest", null, [answers("Flat", "Block of flats", "Mixed use", "Shop with flat", "Office", "Warehouse"), anyAnswer], { result: "not-decided", reason: "Not in the text." })], { target: "cover", cover: "Buildings", factors: [{ question: "MP_PropertyType", fact: "Kind" }, { question: "MP_Construction", fact: "Walls" }], alsoFrom: [id("Rate for")] })];
+    expect(tell(rows, rate)).toMatchObject({ faults: [], asked: ["Not in the text."] });
+  });
+
   it("gives a question for an option that the row does not name", () => {
     expect(tell(TABLE, use(OPTIONS, ["Owner occupied"])).asked).toContain("The row of the cell Residential names Let residential, and the cell also selects Owner occupied.");
   });
@@ -171,8 +179,16 @@ describe("The first cell of a row", () => {
     const alarms = "### 1.2 Discounts\n\n| Fact | Change |\n| --- | --- |\n| Monitored alarm | 5% discount |\n| Police response alarm | 7.5% discount |";
     const alarm = (first: string, second: string) => (id: Id) => [givenItem("Alarm", "loading", [givenCell(id("| Monitored"), "Monitored", "5", [answers(first)], { isDiscount: true }), givenCell(id("| Police"), "Police", "7.5", [answers(second)], { isDiscount: true }), givenCell(id("| Police"), "Rest", null, [answers("Bells only", "Not applicable")], { result: "no-change" })], { factors: [{ question: "MP_Alarm", fact: "Alarm" }] })];
     expect(tell(alarms, alarm("Monitored", "Police response")).faults).toEqual([]);
-    expect(tell(alarms, alarm("Police response", "Monitored")).faults).toHaveLength(2);
+    // A part of the first cell can mean another thing, so this is a question.
+    expect(tell(alarms, alarm("Police response", "Monitored")).asked).toHaveLength(2);
     expect(tell(EMPTY, empty(range("91", "180"), range("31", "90"))).asked).toContain("The text of 31 to 90 gives 31 to 90, and no cell of it has the two numbers.");
+  });
+
+  it("gives a question when the loading of a band is on the cell with no loading", () => {
+    const swapped = (id: Id) => [
+      givenItem("Empty", "loading", [givenCell(id("| Empty for 31"), "31 to 90", "25", [answers("No"), anyAnswer]), givenCell(id("| Empty for 91"), "91 to 180", "50", [answers("Yes"), range("91", "180")]), givenCell(id("| Empty for 31"), "In use", null, [answers("Yes"), range("31", "90")], { result: "no-change" })], { factors: [{ question: "MP_Empty", fact: "Empty" }, { question: "MP_EmptyDays", fact: "Days" }] }),
+    ];
+    expect(tell(EMPTY, swapped).asked).toEqual(["The text of 31 to 90 gives 31 to 90, and no cell of it has the two numbers."]);
   });
 
   it("gives a question when a rate and a referral match the same answers", () => {

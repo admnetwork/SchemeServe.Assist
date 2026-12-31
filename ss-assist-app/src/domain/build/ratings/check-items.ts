@@ -4,6 +4,7 @@ import { conflict, holes } from "./coverage";
 import { clashOf } from "./item-clash";
 import type { Basis, Cover, Match, RatingItem, RatingSpec } from "./items";
 import { ratedQuestions, stepOf, type RatedQuestion } from "./questions";
+import { coverQuestions, rowChecks } from "./row-checks";
 import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
 import { isBeside, unitCheck } from "./source-units";
 
@@ -28,7 +29,8 @@ export type FaultKind =
   | "same-target"
   | "wrong-target"
   | "wrong-unit"
-  | "other-table";
+  | "other-table"
+  | "not-as-text";
 
 // item: the id of the rating item, or the name of the cover.
 export type ItemFault = { item: string; kind: FaultKind; message: string };
@@ -155,6 +157,9 @@ function itemCheck(item: RatingItem, all: readonly Cover[], table: string | unde
   const pair = conflict(item, asked);
   if (pair) return stop({ kind: "overlap", message: `${pair[0].label} and ${pair[1].label} match the same answers, but they give different results.` });
 
+  const rows = rowChecks(item, asked);
+  if (rows.faults.length > 0) return stop(...rows.faults.map((message) => ({ kind: "not-as-text" as const, message })));
+
   const numbers = item.cells.flatMap((cell) => (cell.state === "built" ? [cell.value] : []));
   const unit = numbers.length === 0 ? "agrees" : unitCheck(item.basis, item.source, numbers);
   const unitText = UNIT_TEXT[item.basis] ?? "percentages";
@@ -167,6 +172,7 @@ function itemCheck(item: RatingItem, all: readonly Cover[], table: string | unde
       ...item.cells.flatMap((cell) => (cell.state === "decision" ? [{ item: item.id, label: cell.label, reason: cell.reason }] : [])),
       ...gaps.map((text) => ({ item: item.id, label: item.label, reason: `No cell covers ${text}.` })),
       ...tickGaps(item, asked).map((reason) => ({ item: item.id, label: item.label, reason })),
+      ...rows.asked.map((one) => ({ item: item.id, ...one })),
       ...(unit === "silent" ? [{ item: item.id, label: item.label, reason: `The source text does not say that the numbers are ${unitText}.` }] : []),
     ],
   };
@@ -186,6 +192,7 @@ export function checkItems(spec: RatingSpec, set: QuestionSet): ItemCheck {
       ...checks.flatMap(({ faults }) => faults),
     ],
     decisions: [
+      ...coverQuestions(spec.covers),
       ...checks.flatMap(({ decisions }) => decisions),
       ...pairs.flatMap(({ first, second, clash }) => (clash === "ask" ? [{ item: second.id, label: second.label, reason: `${first.label} and ${second.label} can both change the same case. Say if both apply.` }] : [])),
     ],

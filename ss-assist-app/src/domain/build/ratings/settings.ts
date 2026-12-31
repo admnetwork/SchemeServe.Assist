@@ -3,8 +3,8 @@
 // a default in pounds, and it does not stop. Question 11 is still open.
 
 export type RatingSettings = {
-  // Question 7: the covers that a loading changes when the specification names none.
-  loadingCovers: readonly string[];
+  // Question 7: the covers that a loading changes when the specification names none. "all": each cover with a rate.
+  loadingCovers: readonly string[] | "all";
   // Question 7: the "theft-exposed covers".
   theftExposedCovers: readonly string[];
   // Question 8: multiply: 25% and then 10% give 37.5%, which is what SchemeServe does with rates. add: they give 35%, and
@@ -19,7 +19,7 @@ export type RatingSettings = {
 };
 
 export const RATING_SETTINGS: RatingSettings = {
-  loadingCovers: ["Buildings", "Contents"],
+  loadingCovers: "all",
   theftExposedCovers: ["Contents"],
   loadings: "multiply",
   iptOnFee: false,
