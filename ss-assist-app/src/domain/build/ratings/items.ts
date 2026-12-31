@@ -1,4 +1,4 @@
-import type { NoPriceCover } from "../rules/no-price-rules";
+import type { UnpricedCover } from "./unpriced";
 
 // The rating items of a specification, slice 12 Part B Task 15. Spec: docs/specs/doing/slice-12-ratings.md, "The
 // division of work". A rating item is one table or one sentence that gives a rate. It holds the numbers as the
@@ -96,4 +96,4 @@ export type NotBuilt = { label: string; reason: string; source?: string; item?: 
 // noPrice: the covers of the specification that the rating has no price for.
 // noItemTexts: the sentences of the sections with prices, and the tables with amounts, that no item uses (sentences.ts, unused-tables.ts).
 // notSent: the titles of the sections with an amount that the model did not get.
-export type RatingSpec = { covers: Cover[]; items: RatingItem[]; notBuilt?: NotBuilt[]; noPrice?: NoPriceCover[]; noItemTexts?: LeftText[]; notSent?: string[] };
+export type RatingSpec = { covers: Cover[]; items: RatingItem[]; notBuilt?: NotBuilt[]; noPrice?: UnpricedCover[]; noItemTexts?: LeftText[]; notSent?: string[] };

@@ -183,7 +183,6 @@ describe("The covers with no price", () => {
   });
 
   it.each([
-    ["a cover with no question", { read: { ...READ, noPrice: [{ name: "Liability", chosenBy: [] }] } }],
     ["a question that no rule can test", { read: { ...READ, noPrice: [{ name: "Liability", chosenBy: [{ question: "Gone", answer: "Yes" }] }] } }],
   ])("blocks for %s, until the person imports without the price", (_, own) => {
     const { reasons, parts } = joined(own);
@@ -246,7 +245,7 @@ describe("The covers with no price", () => {
     const views = (from: typeof spec) => reviewRating({ read: from, set: SET, edits: [], settings: RATING_SETTINGS, cases: [], rules: NO_CELLS }).noPrice;
     expect(views(spec)).toMatchObject([{ cover: "Contents", state: "refers" }]);
     delete spec.covers[1]!.selectedBy;
-    expect(views(spec)).toMatchObject([{ cover: "Contents", state: "no-rule" }]);
+    expect(views(spec)).toMatchObject([{ cover: "Contents", state: "refers" }]);
   });
 
   it("makes the rule for a cover that the person can choose and that only refers, and a new price takes it away", () => {

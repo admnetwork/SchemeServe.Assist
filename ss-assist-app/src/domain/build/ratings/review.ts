@@ -1,6 +1,7 @@
 import type { QuestionSet } from "../../question-set/types";
 import { inEachCase, ratesToCome } from "./to-come";
-import { noPriceRules, type NoPriceCover, type NoPriceView, type SpecReferrals } from "../rules/no-price-rules";
+import type { NoPriceView, SpecReferrals } from "../rules/no-price-rules";
+import { amountOf, eachCaseRefers, unpricedViews, type UnpricedCover } from "./unpriced";
 import { referCells, type ReferCellView } from "../rules/refer-cells";
 import { buildRating, type BuildRatingResult } from "./build-rating";
 import { inUse } from "./choice";
@@ -160,13 +161,13 @@ const strangeValues = ({ items }: RatingSpec): OpenDecision[] =>
 // The covers of the rating with no price: no cell gives a number, and no cell is an open decision, because that one blocks by itself. A
 // number in one of the cells takes the cover out of the list. With no question for the cover, a table that only refers has the rules of its
 // cells (refer-cells.ts).
-export function coversWithNoPrice({ covers, items, noPrice = [] }: RatingSpec): NoPriceCover[] {
+export function coversWithNoPrice({ covers, items, noPrice = [] }: RatingSpec, set: QuestionSet): UnpricedCover[] {
   if (items.length === 0) return [];
-  const own = covers.flatMap(({ name, selectedBy }): NoPriceCover[] => {
+  const own = covers.flatMap(({ name, selectedBy }): UnpricedCover[] => {
     const cells = items.filter(({ target, appliesTo }) => appliesTo === undefined && target.kind === "cover" && target.cover === name).flatMap((item) => item.cells);
     if (cells.length === 0 || cells.some(({ state }) => state === "built" || state === "decision")) return [];
     if (selectedBy !== undefined) return [{ name, chosenBy: [selectedBy] }];
-    return cells.every(({ state }) => state === "refer") ? [] : [{ name, chosenBy: [] }];
+    return cells.every(({ state }) => state === "refer") ? [] : [{ name, chosenBy: [], ...amountOf(name, covers, set) }];
   });
   return [...noPrice, ...own];
 }
@@ -220,7 +221,7 @@ function openQuestions(spec: RatingSpec, set: QuestionSet, settings: RatingSetti
   const agreementOf = ({ item, label, reason, texts }: OpenDecision) =>
     edits.find((edit) => edit.kind === "agree" && edit.item === item && (edit.reason === reason || (texts !== undefined && texts.every((text) => edit.reason.includes(leftLine(text))))) && (edit.label ?? label) === label);
   const isCell = (one: OpenDecision) => undecided.some(({ item, label, reason }) => item === one.item && label === one.label && reason === one.reason);
-  const asked = [...checkItems(withoutTested(spec, set, accepted), set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...sharesToAsk(spec, settings), ...optionsWithNoRate(spec), ...ratesToCome(spec), ...leftOutOfPrice(noPrice), ...cellsWithNoRule(cells)];
+  const asked = [...checkItems(withoutTested(spec, set, accepted), set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...sharesToAsk(spec, settings), ...optionsWithNoRate(spec), ...ratesToCome(spec), ...eachCaseRefers(noPrice, inEachCase(spec)), ...leftOutOfPrice(noPrice), ...cellsWithNoRule(cells)];
   const checks = asked.filter((one) => agreementOf(one) === undefined).map((one): OpenQuestion => ({ ...one, kind: "check" }));
   const order = { ipt: 0, cell: 1, check: 2 } as const;
   return {
@@ -286,7 +287,7 @@ export function reviewRating({ read: source, set, edits, settings, cases, rules 
   const iptRate = iptRateOf(spec);
   const { rating, prepared } = ratingOf(spec, set, settings, iptRate);
   const now = pricesOf(spec, set, settings, cases);
-  const noPrice = noPriceRules({ covers: [...coversWithNoPrice(spec), ...inEachCase(spec)], set, rules, pricedWithout: settings.pricedWithout, level: settings.noPriceLevel });
+  const noPrice = unpricedViews([...coversWithNoPrice(spec, set), ...inEachCase(spec)], { set, rules, pricedWithout: settings.pricedWithout, level: settings.noPriceLevel });
   const cells = referCells({ read, spec, set, rules, noPrice, without: settings.cellsWithoutRule, level: settings.noPriceLevel });
   return {
     read,

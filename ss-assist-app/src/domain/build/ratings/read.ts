@@ -17,6 +17,7 @@ import type { GivenCover, GivenItem, NoRate, RatingsInput, RatingsReply } from "
 import { quoteOf } from "./sentences";
 import { notSentTitles, unusedTables, refusalOf } from "./unused-tables";
 import { rateUnits } from "./units";
+import { amountOf } from "./unpriced";
 
 // The read of the rate tables of a specification (slice 12 Part B Task 19). Each call takes a group of units. Code checks each
 // item, and it sends the items with a fault and the units with no item one more time. The module makes no network call.
@@ -305,7 +306,7 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
     const all = read.groups.flatMap(({ covers }) => covers).flatMap((cover) => (nameKey(cover.name) === nameKey(name) ? (cover.chosenBy ?? []) : []));
     return [...new Map(all.map((one) => [JSON.stringify([one.question, one.answer]), one])).values()];
   };
-  const noPrice = [...new Set(allCovers(read).map(({ name }) => name))].filter((name) => !priced.has(name)).map((name) => ({ name, chosenBy: chosenBy(name) }));
+  const noPrice = [...new Set(allCovers(read).map(({ name }) => name))].filter((name) => !priced.has(name)).map((name) => ({ name, chosenBy: chosenBy(name), ...(chosenBy(name).length > 0 ? {} : amountOf(name, allCovers(read), set)) }));
   if (noPrice.length > 0) found.spec.noPrice = noPrice;
   // A loading of a cover with no price has no charge to change. buildRating says so when it then changes no cover.
   found.spec.items = found.spec.items.map((item) => (item.covers === undefined ? item : { ...item, covers: item.covers.filter((name) => priced.has(name)) }));
