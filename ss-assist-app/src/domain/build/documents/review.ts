@@ -1,7 +1,9 @@
 import type { QuestionSet } from "../../question-set/types";
 import type { SpecSection } from "../spec-sections";
+import type { TargetStatus } from "../../case/statuses";
 import type { SpecUnit } from "../rules/units";
 import { answerKey, blockKey, rowKey, sectionKeys, type Block, type DocumentLayout, type Row, type Section } from "./layout";
+import { DEFAULT_STATUSES, readTimes, sortedStatuses, type DocumentTimes, type RuleCaseType } from "./production";
 import { policySchedule, SCHEDULE_SECTIONS } from "./policy-schedule";
 import { readRequests, requestCounts, requestStates, scheduleNeeds, subjectOf, WEAK, type DocumentKind, type DocumentRequest, type RequestCounts, type RequestedItem } from "./requested";
 import { statementOfFact, type LeftOutQuestion } from "./statement-of-fact";
@@ -11,10 +13,13 @@ import { hasWords, wordsOf } from "./words";
 // The choices hold keys and texts only, so the defaults can change below them. A choice for a part that is gone has no effect.
 
 // off, labels: by the key of a part. off has false for a part that the person switches on.
+// statuses, recordType: when SchemeServe makes the document.
 // texts: the wording of a notice, by its subject. added: the questions that the person adds to a section, by the key of the question.
 export type DocumentChoices = {
   title?: string;
   isOut?: boolean;
+  statuses?: readonly TargetStatus[];
+  recordType?: RuleCaseType;
   off: Readonly<Record<string, boolean>>;
   labels: Readonly<Record<string, string>>;
   texts: Readonly<Record<string, string>>;
@@ -29,7 +34,7 @@ const NO_CHANGE: DocumentChoices = { off: {}, labels: {}, texts: {}, added: [] }
 export const NO_CHOICES: ReviewChoices = { documents: { statement: NO_CHANGE, schedule: NO_CHANGE }, items: {} };
 
 export function choiceCount({ documents, items }: ReviewChoices): number {
-  const own = Object.values(documents).map(({ title, isOut, off, labels, texts, added }) => (title === undefined ? 0 : 1) + (isOut ? 1 : 0) + [off, labels, texts, added].reduce((sum, one) => sum + Object.keys(one).length, 0));
+  const own = Object.values(documents).map(({ title, isOut, statuses, recordType, off, labels, texts, added }) => [title, statuses, recordType].filter((one) => one !== undefined).length + (isOut ? 1 : 0) + [off, labels, texts, added].reduce((sum, one) => sum + Object.keys(one).length, 0));
   return own.reduce((sum, one) => sum + one, 0) + Object.values(items).filter(({ use, text, isOut }) => use !== undefined || text !== undefined || isOut === true).length;
 }
 
@@ -46,7 +51,14 @@ export type DocumentDefaults = {
   mentions: readonly SpecUnit[];
   intros: readonly SpecUnit[];
   questions: readonly DocumentQuestion[];
+  times: Readonly<Record<DocumentKind, DocumentTimes>>;
 };
+
+// The times that the specification gives, or the default of Assist.
+function timesOf(kind: DocumentKind, requests: readonly DocumentRequest[]): DocumentTimes {
+  const read = requests.filter((item) => item.document === kind && item.kind === "production").flatMap(({ text }) => readTimes(text).statuses);
+  return { statuses: read.length === 0 ? DEFAULT_STATUSES[kind] : sortedStatuses(read), recordType: "All" };
+}
 
 function questionsOf({ sections }: DocumentLayout): DocumentQuestion[] {
   return sections.flatMap(({ heading: page, blocks }) => blocks.flatMap((block): DocumentQuestion[] => {
@@ -61,7 +73,7 @@ export function documentDefaults(set: QuestionSet, sections: readonly SpecSectio
   const { items: requests, mentions, intros } = readRequests(sections);
   const { layout: statement, leftOut } = statementOfFact(set);
   const { layout: schedule, empty } = policySchedule(set, scheduleNeeds(requests));
-  return { statement, schedule, empty, leftOut, requests, mentions, intros, questions: questionsOf(statement) };
+  return { statement, schedule, empty, leftOut, requests, mentions, intros, questions: questionsOf(statement), times: { statement: timesOf("statement", requests), schedule: timesOf("schedule", requests) } };
 }
 
 // A part of a document that the person can change. label is the text of Assist, and shown is the text in the document.
@@ -70,7 +82,7 @@ export function documentDefaults(set: QuestionSet, sections: readonly SpecSectio
 type PartState = { key: string; shown: string; isOff: boolean; isOffByDefault: boolean; isAutoOff: boolean };
 export type DocumentRow = PartState & { kind: "row" | "table" | "endorsements" | "sentence"; label: string; onAdjustment: boolean };
 export type DocumentPart = PartState & { heading: string; rows: DocumentRow[] };
-export type ReviewedDocument = { layout: DocumentLayout; isOut: boolean; parts: DocumentPart[]; empty: string[] };
+export type ReviewedDocument = { layout: DocumentLayout; isOut: boolean; times: DocumentTimes; parts: DocumentPart[]; empty: string[] };
 // A text that a person must write. asks has the items of the specification that ask for it. text is null while there is none.
 export type Wording = { document: DocumentKind; key: string; subject: string; section: string; text: string | null; isOff: boolean; asks: RequestedItem[] };
 export type DocumentsReview = { documents: Record<DocumentKind, ReviewedDocument>; items: RequestedItem[]; counts: RequestCounts; wordings: Wording[]; questions: readonly DocumentQuestion[]; leftOut: readonly LeftOutQuestion[]; mentions: readonly SpecUnit[]; intros: readonly SpecUnit[] };
@@ -213,6 +225,18 @@ function leftParts(items: readonly RequestedItem[], choices: ReviewChoices["item
   return new Set(own.filter(isLeft).flatMap(({ parts }) => parts).filter((key) => !needed.some((other) => other === key || other.startsWith(`${key}/`))));
 }
 
+const chosenTimes = (kind: DocumentKind, { times }: DocumentDefaults, { documents }: ReviewChoices): DocumentTimes => ({ statuses: documents[kind].statuses ?? times[kind].statuses, recordType: documents[kind].recordType ?? times[kind].recordType });
+
+// The item that says when SchemeServe makes the document. A rule for one type of case only is less than the specification asks for. The
+// person checks a text that is not clear, or chooses the times.
+function producedState(item: RequestedItem, defaults: DocumentDefaults, choices: ReviewChoices): RequestedItem {
+  const { statuses, recordType } = chosenTimes(item.document, defaults, choices);
+  const read = readTimes(item.text);
+  const isMade = statuses.length > 0 && recordType === "All" && read.statuses.every((status) => statuses.includes(status));
+  const isChosen = choices.documents[item.document].statuses !== undefined || choices.items[item.id]?.use === "accept";
+  return { ...item, by: [...statuses], ...(isMade ? { state: "built", reason: null } : { state: "not-built", reason: "rules" }), isCertain: !isMade || read.isClear || isChosen };
+}
+
 function itemsOf(defaults: DocumentDefaults, choices: ReviewChoices, shapes: Readonly<Record<DocumentKind, Section[]>>): RequestedItem[] {
   const parts = { statement: partsOf(shapes.statement, defaults.statement, choices.documents.statement.labels, new Set()), schedule: partsOf(shapes.schedule, defaults.schedule, choices.documents.schedule.labels, new Set()) };
   const questions = new Set(defaults.questions.map(({ key }) => key));
@@ -229,6 +253,7 @@ function itemsOf(defaults: DocumentDefaults, choices: ReviewChoices, shapes: Rea
       return { ...item, parts: [...keys], by, isCertain: true, missing: [], ...(on.length === 0 ? { state: "not-built", reason: "off" } : { state: "built", reason: null }) };
     };
     if (choices.documents[item.document].isOut) return { ...item, state: "not-built", reason: "left-out", isCertain: true, by: [], missing: [] };
+    if (item.kind === "production") return producedState(item, defaults, choices);
     if (choice.isOut) return { ...item, state: "not-built", reason: "left-out", isCertain: true, missing: [], by: named(own.filter(({ key, isOff }) => !isOff && item.parts.includes(key)).map(({ key }) => key)) };
     const text = writtenOf(choice);
     if (text !== undefined) return answered(own.filter(({ key }) => key.endsWith(rowKey("", writtenRow(item, text)))).map(({ key }) => key), ["Your text"]);
@@ -262,7 +287,7 @@ export function reviewDocuments(defaults: DocumentDefaults, choices: ReviewChoic
   const documentOf = (kind: DocumentKind): ReviewedDocument => {
     const { title, isOut = false, labels } = choices.documents[kind];
     const headings = new Set(shapes[kind].map(({ heading }) => heading));
-    return { layout: renamed(given(title) ?? defaults[kind].title, shapes[kind], labels), isOut, parts: partsOf(shapes[kind], defaults[kind], labels, autoOff[kind]), empty: kind === "statement" ? [] : defaults.empty.filter((heading) => !headings.has(heading)) };
+    return { layout: renamed(given(title) ?? defaults[kind].title, shapes[kind], labels), isOut, times: chosenTimes(kind, defaults, choices), parts: partsOf(shapes[kind], defaults[kind], labels, autoOff[kind]), empty: kind === "statement" ? [] : defaults.empty.filter((heading) => !headings.has(heading)) };
   };
   const wordings = (["statement", "schedule"] as const).filter((kind) => !choices.documents[kind].isOut).flatMap((document) =>
     shapes[document].filter(({ isOff }) => !isOff).flatMap(({ heading, blocks }) => blocks.flatMap((block): Wording[] => {

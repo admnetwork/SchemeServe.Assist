@@ -22,7 +22,7 @@ describe("templateWordings", () => {
 
 describe("renamedInTemplate", () => {
   it("names each question that gets another name and that the file prints", () => {
-    const file = template("[Name_Value] ##GroupBy(Prop)## [Prop_Sum_Value] [Surname_Value]");
+    const file = template("[Name_Value] [GroupBy Field=\"Prop\"] x [/GroupBy] [Surname_Value]");
     expect(renamedInTemplate(file, { Name: "Name2", Prop: "Prop2", Other: "Other2", Sur: "Sur2" })).toEqual(["Name", "Prop"]);
   });
 });

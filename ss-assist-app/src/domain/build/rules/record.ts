@@ -4,6 +4,7 @@ import type { BundleRecord, SourceId } from "../../bundle/types";
 import { parseControlType } from "../../question-set/control-types";
 import type { QuestionSet } from "../../question-set/types";
 import type { Rule } from "../../rules/types";
+import { DOCUMENT_NAME } from "../../rules/document-actions";
 import type { CheckedResult, RuleTest } from "./result";
 import type { SpecUnit } from "./units";
 
@@ -58,16 +59,18 @@ function actionOf({ kind, endorsement }: CheckedResult, reason: string, level: n
 }
 
 const REMOVE = "Remove Endorsement";
+const ALWAYS = { conditionTypeId: typeOf("condition-type", "Always Run"), conditionTypeName: "Always Run", operator: "Equal_To" as const, testValue: "true", parameters: [] };
 
 const isRuleKind = ({ kind }: CheckedResult) => kind === "refer" || kind === "decline" || kind === "endorsement-trigger";
 
-type RuleParts = { insurerId: number; conditions: readonly ReturnType<typeof conditionOf>[]; actions: readonly ReturnType<typeof actionOf>[] };
+type RuleParts = { insurerId: number; recordType?: string; status?: string; conditions: readonly ReturnType<typeof conditionOf>[]; actions: readonly ReturnType<typeof actionOf>[] };
 
-// Makes the rules of one list. The id and the priority of a rule are its place in the list, from 1.
-function ruleMaker() {
-  let [ruleId, childId, parameterId] = [0, 0, 0];
+// Makes the rules of one list. The id and the priority of a rule are its place in the list, from 1. earlier has the rules before this list.
+function ruleMaker(earlier: readonly BundleRecord[] = []) {
+  const last = (...kinds: string[]) => earlier.flatMap(({ sourceIds }) => sourceIds).reduce((most, { idKind, sourceId }) => (kinds.includes(idKind) ? Math.max(most, Number(sourceId)) : most), 0);
+  let [ruleId, childId, parameterId] = [last("rule"), last("condition", "action"), last("parameter")];
   const withIds = (parameters: Parameters) => parameters.map(([name, value]) => ({ parameterValueId: ++parameterId, name, value }));
-  return ({ insurerId, conditions, actions }: RuleParts): BuiltRule => {
+  return ({ insurerId, recordType = "All", status = "Quotation", conditions, actions }: RuleParts): BuiltRule => {
     ruleId += 1;
     const read = ruleRecord({
       ruleId,
@@ -77,8 +80,8 @@ function ruleMaker() {
       insurerId,
       enabled: true,
       priority: ruleId,
-      caseRecordType: "All",
-      caseRecordStatus: "Quotation",
+      caseRecordType: recordType,
+      caseRecordStatus: status,
       conditions: conditions.map((condition) => ({ ...condition, conditionId: ++childId, parameters: withIds(condition.parameters) })),
       actions: actions.map((action) => ({ ...action, actionId: ++childId, parameters: withIds(action.parameters) })),
     });
@@ -98,7 +101,6 @@ function removeParts(sources: readonly RuleSource[], set: QuestionSet): RulePart
   const removes = (results: readonly CheckedResult[]) =>
     [...new Set(results.map(({ endorsement }) => endorsement ?? ""))].map((identifier) => ({ actionTypeId: typeOf("action-type", REMOVE), actionTypeName: REMOVE, parameters: [["EndorsementValue", identifier]] as Parameters }));
   if (triggers.length === 0) return [];
-  const always = { conditionTypeId: typeOf("condition-type", "Always Run"), conditionTypeName: "Always Run", operator: "Equal_To" as const, testValue: "true", parameters: [] };
   const ofRows = set.questionPages
     .flatMap(({ questions }) => questions)
     .flatMap(({ formName, controlType, columns }): RuleParts[] => {
@@ -109,7 +111,7 @@ function removeParts(sources: readonly RuleSource[], set: QuestionSet): RulePart
       const eachRow = { conditionTypeId: typeOf("condition-type", name), conditionTypeName: name, operator: "Greater_Than_Or_EqualTo" as const, testValue: "", parameters: [["QuestionName", formName], ["ColumnName", key]] as Parameters };
       return [{ insurerId: 0, conditions: [eachRow], actions: removes(adding) }];
     });
-  return [{ insurerId: 0, conditions: [always], actions: removes(triggers) }, ...ofRows];
+  return [{ insurerId: 0, conditions: [ALWAYS], actions: removes(triggers) }, ...ofRows];
 }
 
 // The rules of a bundle: the rules that remove the endorsements, then the rules of the items.
@@ -117,6 +119,16 @@ export function bundleRules(sources: readonly RuleSource[], options: RuleOptions
   const make = ruleMaker();
   const removing = removeParts(sources, options.set).map(make);
   return [...removing, ...ruleItems(sources, options, make).flatMap(({ rules }) => rules)];
+}
+
+// The rules that make the documents, after the other rules of the bundle. SchemeServe sends an email when a rule has no SendEmail value, so
+// each one says "False" (docs/specs/idea/build-documents-from-specification.md, "When SchemeServe makes a document").
+export function documentRules(documents: readonly { name: string; status: string; recordType: string }[], earlier: readonly BundleRecord[]): BuiltRule[] {
+  const type = "Generate Document";
+  const make = ruleMaker(earlier);
+  return documents.map(({ name, status, recordType }) =>
+    make({ insurerId: 0, status, recordType, conditions: [ALWAYS], actions: [{ actionTypeId: typeOf("action-type", type), actionTypeName: type, parameters: [[DOCUMENT_NAME, name], ["SendEmail", "False"], ["Visible", "True"]] }] }),
+  );
 }
 
 // The items in the order of the units. The priority of a rule is its place in the list, from 1. The order has no effect on a referral or

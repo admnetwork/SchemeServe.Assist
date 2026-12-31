@@ -1,5 +1,4 @@
 import { useId, useRef } from "react";
-import type { SpecUnit } from "../../domain/build/rules/units";
 import { subjectOf, type RequestedItem } from "../../domain/build/documents/requested";
 import { downloadFile, type Download } from "../../jobs/download";
 import { dropQuestion } from "../../jobs/leave";
@@ -9,13 +8,12 @@ import { plural } from "../text";
 import { Disclosure } from "./choice-parts";
 import { DocumentCard } from "./DocumentCard";
 import { ItemRow, WordingRow } from "./DocumentDecisions";
-import { DOCUMENT_NAMES, listOf, REASON_TEXT, sentence } from "./documents-text";
+import { DOCUMENT_NAMES, listOf, REASON_TEXT, sentence, textOf } from "./documents-text";
 import type { DocumentsState } from "./useDocumentsReview";
 
 // The review of the Statement of Fact and the Policy Schedule of a build. The decisions come first, then the matches to check. The rest is
 // closed. Assist gives a default for each part, and the person can change it.
 
-const textOf = (unit: SpecUnit) => `${unit.sectionTitle}: ${unit.cells.length > 0 ? unit.cells.map((cell, index) => (cell === "" ? "" : unit.header[index] ? `${unit.header[index]}: ${cell}` : cell)).filter((cell) => cell !== "").join("; ") : unit.text}`;
 const lineOf = ({ document, group, text }: RequestedItem) => `${DOCUMENT_NAMES[document]}${group === null || group === text ? "" : `, ${group}`}: ${text}`;
 
 export function DocumentsReview({ review: state, download = downloadFile }: { review: DocumentsState; download?: Download }) {
@@ -98,7 +96,7 @@ export function DocumentsReview({ review: state, download = downloadFile }: { re
           {() => (
             <ul className="document-list">
               {built.map((item) => (
-                <li key={item.id}>{`${sentence(lineOf(item))} In the document: ${sentence(listOf(item.by))}`}</li>
+                <li key={item.id}>{`${sentence(lineOf(item))} ${item.kind === "production" ? "SchemeServe makes the document at" : "In the document"}: ${sentence(listOf(item.by))}`}</li>
               ))}
             </ul>
           )}

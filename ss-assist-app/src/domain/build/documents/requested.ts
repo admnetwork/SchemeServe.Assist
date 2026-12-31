@@ -34,7 +34,7 @@ export type DocumentRequests = { items: DocumentRequest[]; intros: SpecUnit[]; m
 // - wording: a person must write the text.
 // - off: the document has the item, and it is off.
 // - left-out: the person does not want the item, or the document (review.ts).
-// - rules: the rules that make the document come with the bundle (Task 7 of the plan).
+// - rules: no rule makes the document at each time that the item gives (review.ts reads the times).
 export type RequestReason = "no-match" | "part-only" | "not-used" | "wording" | "off" | "left-out" | "rules";
 export type RequestState = "built" | "needs-decision" | "not-built";
 // by has the labels in the document that answer the item. isCertain is false when only some words of a label are the same, so the

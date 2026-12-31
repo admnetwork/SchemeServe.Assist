@@ -1,6 +1,7 @@
 import { useId, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { DocumentKind } from "../../domain/build/documents/requested";
+import { RULE_CASE_TYPES, sortedStatuses, STATUS_CHOICES, type RuleCaseType } from "../../domain/build/documents/production";
 import type { DocumentChoices, DocumentPart, DocumentQuestion, DocumentRow } from "../../domain/build/documents/review";
 import { writeDocument } from "../../domain/build/documents/write";
 import type { QuestionSet } from "../../domain/question-set/types";
@@ -9,7 +10,7 @@ import { plural } from "../text";
 import { Disclosure } from "./choice-parts";
 import { QuestionOptions, TextLine } from "./DocumentFields";
 import { DocumentPreview } from "./DocumentPreview";
-import { DOCUMENT_NAMES, LEFT_OUT_TEXT, listOf, sentence } from "./documents-text";
+import { DOCUMENT_NAMES, LEFT_OUT_TEXT, listOf, sentence, textOf } from "./documents-text";
 import { withEntry, type DocumentsState } from "./useDocumentsReview";
 
 // One document of the build: its name, its switches, its preview, and its parts.
@@ -73,6 +74,62 @@ function PartEditor({ kind, part, questions, changeDocument, onAdd }: PartProps)
   );
 }
 
+// When SchemeServe makes the document. The words of the specification are beside the choice, with who receives the document and why.
+function TimesField({ kind, state: { review, base, changeDocument } }: { kind: DocumentKind; state: DocumentsState }) {
+  const id = useId();
+  const { statuses, recordType } = review.documents[kind].times;
+  const defaults = base.documents[kind].times;
+  const says = review.items.filter((item) => item.document === kind && item.kind === "production");
+  const choose = (status: (typeof STATUS_CHOICES)[number]) =>
+    changeDocument(kind, (before) => {
+      const now = before.statuses ?? defaults.statuses;
+      const next = sortedStatuses(now.includes(status) ? now.filter((one) => one !== status) : [...now, status]);
+      return { ...before, statuses: next.join() === defaults.statuses.join() ? undefined : next };
+    });
+  return (
+    <fieldset className="document-times">
+      <legend className="field__label">When SchemeServe makes this document</legend>
+      <div className="export-row">
+        {STATUS_CHOICES.map((status) => (
+          <label key={status} className="document-part__check">
+            <input type="checkbox" checked={statuses.includes(status)} onChange={() => choose(status)} />
+            <span>{status}</span>
+          </label>
+        ))}
+      </div>
+      <div className="document-pick">
+        <label className="field__label" htmlFor={id}>
+          Type of case
+        </label>
+        <select
+          id={id}
+          className="input document-pick__select"
+          value={recordType}
+          onChange={(event) => {
+            const next = event.target.value as RuleCaseType;
+            changeDocument(kind, (before) => ({ ...before, recordType: next === defaults.recordType ? undefined : next }));
+          }}
+        >
+          {RULE_CASE_TYPES.map((type) => (
+            <option key={type} value={type}>
+              {type}
+            </option>
+          ))}
+        </select>
+      </div>
+      {says.length === 0 && <p className="compare__note">The specification does not say when. These are the defaults of Assist.</p>}
+      {says.map((item) => (
+        <p key={item.id} className="compare__note">{`The specification says: ${sentence(textOf(item.unit))}`}</p>
+      ))}
+      <p className="compare__note">
+        {statuses.length === 0
+          ? "SchemeServe does not make this document by itself. A person can add it to a case."
+          : "A rule makes the document. It sends no email. SchemeServe makes no document while a case has a referral or no insurer."}
+      </p>
+    </fieldset>
+  );
+}
+
 export function DocumentCard({ kind, state, download }: { kind: DocumentKind; state: DocumentsState; download: Download }) {
   const id = useId();
   const { set, review, base, changeDocument } = state;
@@ -109,6 +166,7 @@ export function DocumentCard({ kind, state, download }: { kind: DocumentKind; st
             </label>
             <TextLine id={`${id}-name`} value={layout.title} onText={(text) => changeDocument(kind, (before) => ({ ...before, title: text.trim() === "" || text === base.documents[kind].layout.title ? undefined : text }))} />
           </div>
+          <TimesField kind={kind} state={state} />
           <div className="export-row">
             {switches.map(({ part, label, note }) => (
               <span key={part.key}>

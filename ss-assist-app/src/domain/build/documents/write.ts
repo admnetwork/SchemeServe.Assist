@@ -1,11 +1,13 @@
+import { WORDING_NEEDED } from "../../bundle/wording-needed";
 import { shownLayout, type Block, type DocumentLayout, type Row, type RowValue } from "./layout";
 import { answerToken, caseToken, eachRow, escapeText, ONLY_ON_ADJUSTMENT, rowEndorsements, rowNumber, showUnless, wholeTable } from "./tokens";
 
 // The file of a document template: a QSD file, which is HTML text with tokens. It is a part of a page. SchemeServe adds the page and its
 // style sheet (HtmlWrapper.cs in SchemeServe.HtmlToPdfApi). Each style is on its element, as in the templates of real schemes.
 
-// The mark of a notice that has no wording. It prints in the document, so that nobody sends the document by mistake.
-export const WORDING_NEEDED = "Wording needed";
+// The mark of a notice that has no wording. It prints in the document, so that nobody sends the document by mistake. The import finds each
+// place by it (bundle/template-text.ts).
+export { WORDING_NEEDED };
 
 const FONT = "font-family:Arial,sans-serif";
 const CELL = "border:1px solid #cccccc;padding:4px;vertical-align:top;font-size:9pt";

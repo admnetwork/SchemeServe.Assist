@@ -1,4 +1,5 @@
 import type { DocumentKind, RequestReason } from "../../domain/build/documents/requested";
+import type { SpecUnit } from "../../domain/build/rules/units";
 import type { LeftOutReason } from "../../domain/build/documents/statement-of-fact";
 
 // The words of the review of the documents.
@@ -12,7 +13,7 @@ export const REASON_TEXT: Readonly<Record<RequestReason, string>> = {
   wording: "The specification asks for this text, but does not give the words.",
   off: "This part is off.",
   "left-out": "You left this out.",
-  rules: "Assist does not set when SchemeServe makes the document. Set it in SchemeServe.",
+  rules: "SchemeServe does not make the document at each of these times. You can change the times of the document.",
 };
 
 export const LEFT_OUT_TEXT: Readonly<Record<LeftOutReason, string>> = {
@@ -24,6 +25,9 @@ export const LEFT_OUT_TEXT: Readonly<Record<LeftOutReason, string>> = {
   excluded: "the question set keeps it out of documents",
   "no-columns": "the table has no columns",
 };
+
+// A text of the specification with its section, and each cell with the name of its column.
+export const textOf = (unit: SpecUnit) => `${unit.sectionTitle}: ${unit.cells.length > 0 ? unit.cells.map((cell, index) => (cell === "" ? "" : unit.header[index] ? `${unit.header[index]}: ${cell}` : cell)).filter((cell) => cell !== "").join("; ") : unit.text}`;
 
 const list = new Intl.ListFormat("en-GB");
 export const wholeList = (texts: readonly string[]): string => list.format(texts);

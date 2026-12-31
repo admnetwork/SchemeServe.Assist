@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { loadE4 } from "../../../eval/e4/build";
 import { perfectBuild } from "../../../eval/e4/perfect-build";
+import { specSections } from "../../domain/build/spec-sections";
 import type { ReportUnsent } from "../useUnsent";
 import { DocumentsReview } from "./DocumentsReview";
 import { useDocumentsReview } from "./useDocumentsReview";
@@ -254,4 +255,17 @@ it("shows when SchemeServe makes the document, with the words of the specificati
   for (const name of ["Quotation", "On Cover"]) fireEvent.click(at(name));
   fireEvent.change(times.getByRole("combobox", { name: "Type of case" }), { target: { value: "All" } });
   expect(report).toHaveBeenLastCalledWith(false);
+});
+
+it("asks the person to check a time that is not clear, and offers no question for it", () => {
+  cleanup();
+  const other = specSections("# 9. Outputs\n\n- Policy Schedule on request\n");
+  const Other = () => <DocumentsReview review={useDocumentsReview({ set, sections: other })} />;
+  render(<Other />);
+  const own = row("Policy Schedule on request");
+  expect(own.getByText(/did not understand all of this text.*at: On Cover/)).toBeTruthy();
+  expect(own.getAllByRole("button").map(({ textContent }) => textContent)).toEqual(["Correct"]);
+  click(/^Correct/, own);
+  expect(openCount()).toMatch(/0 matches/);
+  expect(card("Statement of Fact").getByText(/The specification does not say when/)).toBeTruthy();
 });
