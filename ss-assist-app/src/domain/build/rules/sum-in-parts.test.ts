@@ -41,16 +41,15 @@ describe("a limit for two answers together", () => {
     expect(item().state).toBe("built");
   });
 
-  it.each(["together", "combined", "added up"])("is found in the text when the model says nothing about it: %s", (word) => {
-    const quote = `Refer a fee and dogs of more than 40 ${word}`;
+  it.each(["together", "combined", "added up"].flatMap((word) => [["and", word], ["or", word]]))("is found in the text when the model says nothing about it: %s, %s", (join, word) => {
+    const quote = `Refer a fee ${join} dogs of more than 40 ${word}`;
     const { item } = open(quote, { anyOf: [[test("Fee", "more-than", "40")], [test("Dogs", "more-than", "40")]] });
-    expect(item()).toMatchObject({ question: "sum", state: "decision" });
+    expect(item()).toMatchObject({ question: "sum", sum: { isClear: true }, state: "decision" });
     expect(item().can.question).toBe(true);
   });
 
   it.each<[string, string, Partial<GivenResult>]>([
     ["the text has a limit for each one", "Refer a fee or dogs of more than 40", { anyOf: [[test("Fee", "more-than", "40")], [test("Dogs", "more-than", "40")]] }],
-    ["the text joins two facts", "Refer a fee or dogs of more than 40, together with no vet", { anyOf: [[test("VetYN", "is", "No"), test("Fee", "more-than", "40")], [test("VetYN", "is", "No"), test("Dogs", "more-than", "40")]] }],
     ["the limits are not the same", TOGETHER, { anyOf: [[test("Fee", "more-than", "40")], [test("Dogs", "more-than", "30")]] }],
     ["the rule tests one total", TOGETHER, { anyOf: [[total("Claims_Value")]] }],
     ["the answers are no numbers", "Refer a vet and a fence together", { anyOf: [[test("VetYN", "is", "Yes")], [test("FenceYN", "is", "Yes")]] }],
@@ -79,7 +78,26 @@ describe("a limit for two answers together", () => {
     ["A fee and dogs of more than 40, where 40 is still good", EACH],
     ["A fee and dogs of more than forty", EACH],
     ["Income and animals of more than 40", EACH],
-    ["A fee or dogs of more than 40 combined", EACH],
+    ["Fee or dogs over 40 in total", EACH],
+    ["Fee or dogs over 40 between them", EACH],
+    ["Fee or dogs over 40 altogether", EACH],
+    ["Fee or dogs over 40 overall", EACH],
+    ["Fee or dogs totalling over 40", EACH],
+    ["Total of fee or dogs over 40", EACH],
+    ["Joint fee or dogs over 40", EACH],
+    ["Fee or dogs over 40, and a second kennel", EACH],
+    ["Fee or dogs of more than 40, together with no vet", EACH],
+    ["Any of these over 40: fee and dogs in total", EACH],
+    ["Fee and dogs over 40 for both", EACH],
+    ["Fee and dogs of more than 40 across both", EACH],
+    ["Fee and dogs across both over 40", EACH],
+    ["Fee and dogs over 40 if the owner lives alone", EACH],
+    ["Fee and dogs over 40, kept separately", EACH],
+    ["Fee and dogs over 40 in each of 2 rooms", EACH],
+    ["Income and animals over 40 (40 is the limit)", EACH],
+    ["Fee and dogs over 40 (40 is the limit)", EACH],
+    ["Fee over 40 and dogs, 40 is the limit", EACH],
+    ["Over 40 in income and over 40 in animals", EACH],
   ])("asks if one limit is for each answer or for their total: %s", (quote, anyOf) => {
     const { item, now, accept } = open(quote, { anyOf, kind: "decline", authorityLevel: null });
     expect(item()).toMatchObject({ state: "decision", open: ["untested"], question: "sum", sum: { isClear: false }, can: { accept: true, question: true } });
@@ -96,7 +114,9 @@ describe("a limit for two answers together", () => {
     ["A fee and dogs that are both over 40", [[FEE, DOGS]]],
     ["Any of these over 40: fee, dogs", EACH],
     ["A fee over 40 and dogs over 40", [[FEE, DOGS]]],
-    ["Over 40 in income and over 40 in animals", EACH],
+    ["Refer over 40 for the fee and over 40 for the dogs", EACH],
+    ["A fee of 41 or more, or dogs of 41 or more", [[test("Fee", "at-least", "41")], [test("Dogs", "at-least", "41")]]],
+    ["Refer to an underwriter when either the fee or the dogs exceed 40", EACH],
     ["A fee and dogs", [[test("Fee", "more-than", "0")], [test("Dogs", "more-than", "0")]]],
     ["A fee over 40 and dogs over 30", [[FEE], [test("Dogs", "more-than", "30")]]],
   ])("does not ask when the text gives each answer its own limit: %s", (quote, anyOf) => {
