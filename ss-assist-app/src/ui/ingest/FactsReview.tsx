@@ -3,6 +3,7 @@ import type { DecisionKind } from "../../domain/ingest/resolve";
 import { issueText, lineText, type IssueFact } from "../../domain/ingest/review";
 import { plural } from "../text";
 import { WorkingLine } from "../parts/WorkingLine";
+import { addValueOf } from "./AddLookupValue";
 import { DecisionRow } from "./DecisionRow";
 import { FactRow } from "./FactRow";
 import { showFactRow } from "./show-fact";
@@ -497,6 +498,7 @@ function ReviewDecisionRow({ item, ingest, onKeyDown, setAnnouncement }: { item:
         showFactRow(factId, setAnnouncement);
       }}
       selected={sameIds(decision.factIds, ingest.selected)}
+      addValue={addValueOf(ingest.lookupWrite, decision, decision.kind === "misfit" || decision.kind === "conversion" ? decision.value : "")}
       onPicks={
         decision.kind === "answers"
           ? {
