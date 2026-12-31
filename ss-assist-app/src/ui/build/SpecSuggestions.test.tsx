@@ -96,23 +96,22 @@ it("shows each suggestion with its rule, its section, and its reason, and puts n
 
 it("shows each rule that needs the answer, and the words of the model that it did not use", async () => {
   const { quote, ...age } = AGE;
-  const text = `${TEXT}5. Declines\nDecline a property with no known age.\n`;
-  const shared = { ...age, quotes: ["Decline a property with no known age", quote, "Refer each zebra"] };
-  await build(() => sectionReply({ suggestions: [shared], notes: [] }), undefined, vi.fn(), vi.fn(), text);
+  const shared = { ...age, quotes: [CRIME.quote, quote, "Refer each zebra"] };
+  await build(() => sectionReply({ suggestions: [shared], notes: [] }));
   await finished();
   const one = row(AGE.question);
-  expect(one.getAllByRole("blockquote").map((item) => item.querySelector("mark")!.textContent)).toEqual([quote, "Decline a property with no known age"]);
+  expect(one.getAllByRole("blockquote").map((item) => item.querySelector("mark")!.textContent)).toEqual([quote, CRIME.quote]);
   expect(one.getByText(SUGGEST_TEXT.count(2))).toBeTruthy();
-  for (const title of ["2. Premises", "5. Declines"]) {
+  for (const [index, title] of ["2. Premises", "4. Notes for the team"].entries()) {
     expect(one.getByText(SUGGEST_TEXT.from(title))).toBeTruthy();
-    fireEvent.click(one.getByRole("button", { name: `Read ${SUGGEST_TEXT.whole} of ${AGE.question}, section "${title}"` }));
+    fireEvent.click(one.getByRole("button", { name: `Read ${SUGGEST_TEXT.whole} of ${AGE.question}, rule ${index + 1}, section "${title}"` }));
   }
-  expect([...document.querySelectorAll(".spec-text mark")].map((item) => item.textContent)).toEqual([quote, "Decline a property with no known age"]);
+  expect([...document.querySelectorAll(".spec-text mark")].map((item) => item.textContent)).toEqual([quote, CRIME.quote]);
   expect(one.getByText(SUGGEST_TEXT.unused("Refer each zebra"))).toBeTruthy();
   // The line of the accepted question names each rule too.
   fireEvent.click(accept(AGE.question));
   const line = screen.getByRole("list", { name: SPEC_BUILD_TEXT.accepted }).textContent!;
-  for (const words of [quote, "Decline a property with no known age", "5. Declines"]) expect(line).toContain(words);
+  for (const words of [quote, CRIME.quote, "4. Notes for the team"]) expect(line).toContain(words);
 });
 
 it("does not say that the build asks an accepted question a second time, when another suggestion has the same words", async () => {

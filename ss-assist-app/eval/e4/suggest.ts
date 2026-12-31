@@ -27,7 +27,7 @@ export const suggestFileOf = (resultsFile: string): string => resultsFile.replac
 // - others: the suggestions for no case. A person judges them.
 // A match needs only the words of the case, so a person must read each found question too.
 export type SuggestScore = {
-  found: { about: string; question: string; quote: string }[];
+  found: { about: string; question: string; quote: string; more?: string[]; unused?: string[] }[];
   missed: string[];
   inBuild: string[];
   others: Suggestion[];
@@ -70,7 +70,7 @@ export function scoreSuggestions({ suggestions, dropped, notes }: CheckedSuggest
   const cases = wanted.map((one) => ({ about: one.about, hits: asks.filter(({ words }) => hasWords(words, one)).map(({ suggestion }) => suggestion), isBuilt: built.some((words) => hasWords(words, one)) }));
   const used = new Set(cases.flatMap(({ hits }) => hits));
   return {
-    found: cases.flatMap(({ about, hits: [first] }) => (first === undefined ? [] : [{ about, question: first.text, quote: first.quote }])),
+    found: cases.flatMap(({ about, hits: [first] }) => (first === undefined ? [] : [{ about, question: first.text, quote: first.quote, ...(first.more === undefined ? {} : { more: first.more.map(({ quote }) => quote) }), ...(first.unused === undefined ? {} : { unused: first.unused }) }])),
     missed: cases.filter(({ hits, isBuilt }) => hits.length === 0 && !isBuilt).map(({ about }) => about),
     inBuild: cases.filter(({ hits, isBuilt }) => hits.length === 0 && isBuilt).map(({ about }) => about),
     others: suggestions.filter((suggestion) => !used.has(suggestion)),
@@ -175,6 +175,10 @@ export function suggestionsProblem({ state, error, parts }: Pick<E4Suggestions, 
   return `The suggestions are incomplete${why}. ${parts.filter((part) => part.state === "ok").length} of ${parts.length} parts gave a reply, and the cases count only these. The time is not the time of a full run.`;
 }
 
+// The text of each rule of a suggestion, and the words of the model that name no rule.
+const rulesText = (quotes: readonly string[], unused: readonly string[] = []) =>
+  `From the specification: ${quotes.map((quote) => `"${quote}"`).join(" And: ")}${unused.length === 0 ? "" : ` Not used: ${unused.map((quote) => `"${quote}"`).join(", ")}.`}`;
+
 const minutesOf = (ms: number) => Math.ceil(ms / 6000) / 10;
 
 export function suggestionsText({ state, error, durationMs, callsMs, promptTokens, completionTokens, parts, calls, score }: E4Suggestions): string[] {
@@ -190,10 +194,10 @@ export function suggestionsText({ state, error, durationMs, callsMs, promptToken
     ...(score === undefined
       ? []
       : [
-          ...list("Found cases", score.found.map(({ about, question, quote }) => `${about}: "${question}" From the specification: "${quote}"`)),
+          ...list("Found cases", score.found.map(({ about, question, quote, more = [], unused }) => `${about}: "${question}" ${rulesText([quote, ...more], unused)}`)),
           ...list("Missed cases", score.missed),
           ...list("Cases that the build asks already", score.inBuild),
-          ...list("Other suggestions, for a person to judge", score.others.map(({ text, quote, reason, near }) => `"${text}" From the specification: "${quote}" The model says: ${reason}${near.length === 0 ? "" : ` It can be the same as ${near.map((other) => `"${other}"`).join(", ")}.`}`)),
+          ...list("Other suggestions, for a person to judge", score.others.map(({ text, quote, more = [], unused, reason, near }) => `"${text}" ${rulesText([quote, ...more.map((place) => place.quote)], unused)} The model says: ${reason}${near.length === 0 ? "" : ` It can be the same as ${near.map((other) => `"${other}"`).join(", ")}.`}`)),
           ...list("Suggestions that code dropped", score.dropped.map(({ text, why, same, quote }) => `"${text}": ${why}${same === undefined ? "" : `: "${same}"`}${quote === undefined ? "" : `. Not in the specification: "${quote}"`}`)),
           ...list("Notes about questions of the build", score.notes.map(({ text, note }) => `"${text}": ${note}`)),
         ]),

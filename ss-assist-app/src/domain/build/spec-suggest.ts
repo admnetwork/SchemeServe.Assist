@@ -77,8 +77,9 @@ export function suggestInput(set: QuestionSet, sections: readonly SpecSection[],
 // because SchemeServe has one place for each of them.
 export const SUGGEST_TYPES = ["YesNo", "DropDown", "Number", "Money", "Percentage", "DatePicker", "Postcode", "Text", "TextArea"] as const;
 
-// table is the form name of the table, or null for a question of the policy. page is then the id of its page.
-export type SuggestedQuestion = { quote: string; question: string; controlType: string; options: string[]; table: string | null; page: string | null; reason: string };
+// quotes has the words of each rule that needs the answer. table is the form name of the table, or null for a question of the
+// policy. page is then the id of its page.
+export type SuggestedQuestion = { quotes: string[]; question: string; controlType: string; options: string[]; table: string | null; page: string | null; reason: string };
 // question is the form name of a question of the set.
 export type SuggestedNote = { question: string; note: string };
 export type SuggestReply = { suggestions: SuggestedQuestion[]; notes: SuggestedNote[] };
@@ -93,7 +94,7 @@ export const SUGGEST_REPLY_SCHEMA = object(
       description: "The questions that a rule of the specification needs and that the set does not ask.",
       items: object(
         {
-          quote: { ...text, description: "The exact words of the rule that needs the answer." },
+          quotes: { type: "array", description: "The exact words of each rule that needs the answer, with one item for each rule.", items: text },
           question: { ...text, description: "The text of the new question." },
           controlType: { type: "string", enum: SUGGEST_TYPES },
           options: { type: "array", description: "The answers of a DropDown, or an empty list.", items: text },
@@ -118,13 +119,24 @@ const hasExactly = (value: unknown, keys: readonly string[]): value is Record<st
 const isFull = (value: unknown): value is string => typeof value === "string" && value.trim() !== "";
 const isName = (value: unknown): value is string | null => value === null || typeof value === "string";
 
+const SUGGESTION_KEYS = ["question", "controlType", "options", "table", "page", "reason"];
+
+// The quotes of a suggestion, or null. A reply from before 2026-12-31 has one text in "quote".
+function quotesOf(value: unknown): string[] | null {
+  if (hasExactly(value, ["quote", ...SUGGESTION_KEYS])) return isFull(value.quote) ? [value.quote.trim()] : null;
+  if (!hasExactly(value, ["quotes", ...SUGGESTION_KEYS]) || !Array.isArray(value.quotes)) return null;
+  const quotes: unknown[] = value.quotes;
+  return quotes.every((quote) => typeof quote === "string") ? quotes.map((quote) => quote.trim()).filter((quote) => quote !== "") : null;
+}
+
 function readSuggestion(value: unknown): SuggestedQuestion | null {
-  if (!hasExactly(value, ["quote", "question", "controlType", "options", "table", "page", "reason"])) return null;
-  const { quote, question, controlType, options, table, page, reason } = value;
-  if (!isFull(quote) || !isFull(question) || !isFull(controlType) || !isFull(reason) || !isName(table) || !isName(page)) return null;
+  const quotes = quotesOf(value);
+  if (quotes === null || !isRecord(value)) return null;
+  const { question, controlType, options, table, page, reason } = value;
+  if (!isFull(question) || !isFull(controlType) || !isFull(reason) || !isName(table) || !isName(page)) return null;
   if (!Array.isArray(options) || !options.every((option): option is string => typeof option === "string")) return null;
   // An empty name says the same as null.
-  return { quote: quote.trim(), question: question.trim(), controlType, options: [...options], table: table?.trim() || null, page: page?.trim() || null, reason: reason.trim() };
+  return { quotes, question: question.trim(), controlType, options: [...options], table: table?.trim() || null, page: page?.trim() || null, reason: reason.trim() };
 }
 
 function readNote(value: unknown): SuggestedNote | null {
@@ -150,21 +162,31 @@ export function parseSuggestReply(value: unknown): { ok: true; reply: SuggestRep
   }
 }
 
-// A suggestion that code accepted. quote is the text of the specification around the words that the model quoted
+// A rule that needs the answer of a suggestion. quote is the text of the specification around the words that the model quoted
 // (spec-rule-text.ts), and mark is the place of these words in it. whole has all the text of the section and of what it is
-// under, and sectionId is the section. at is the place of these words in the specification. near has the text of each
-// other suggestion that can ask for the same fact.
-export type Suggestion = { id: string; quote: string; mark: { start: number; end: number }; whole: Marked; sectionId: string; text: string; type: string; options: string[]; table: string | null; page: string | null; reason: string; at: number; near: string[] };
+// under, and sectionId is the section. at is the place of these words in the specification.
+export type RulePlace = { quote: string; mark: { start: number; end: number }; whole: Marked; sectionId: string; at: number };
+
+// A suggestion that code accepted. It has the first rule itself, and more has the other rules in the order of the
+// specification. near has the text of each other suggestion that can ask for the same fact. unused has the words of the model
+// that name no rule. more and unused are not there when they are empty.
+export type Suggestion = RulePlace & { id: string; text: string; type: string; options: string[]; table: string | null; page: string | null; reason: string; near: string[]; more?: RulePlace[]; unused?: string[] };
+
+// Each rule that needs the answer, in the order of the specification.
+export function placesOf({ quote, mark, whole, sectionId, at, more = [] }: RulePlace & Pick<Suggestion, "more">): RulePlace[] {
+  return [{ quote, mark, whole, sectionId, at }, ...more];
+}
 
 // Why code does not use a suggestion.
-// - quote: the specification does not have the words. short-quote: one word does not name a rule.
+// - quote: the specification does not have the words. short-quote: one word does not name a rule. no-quote: the model gave none.
+//   One good quote is sufficient.
 // - type, options, long-option: SchemeServe or this module does not permit them.
 // - table: the set has no such table.
-// - asked: the set has a question with the same words in the same place. repeated: an earlier suggestion has them.
+// - asked: the set has a question with the same words in the same place.
 // - refused: the apply or a check of the set refuses the question.
-export type WhyNot = "quote" | "short-quote" | "type" | "options" | "long-option" | "table" | "asked" | "repeated" | "refused";
-// - quote: the words of the model that the specification does not have.
-// - same: the text of the question or of the suggestion that has the same words.
+export type WhyNot = "quote" | "short-quote" | "no-quote" | "type" | "options" | "long-option" | "table" | "asked" | "refused";
+// - quote: the words of the model that the specification does not have. The sign between two quotes is '", "'.
+// - same: the text of the question that has the same words.
 export type DroppedSuggestion = { text: string; why: WhyNot; quote?: string; same?: string };
 export type SuggestionNote = { name: string; text: string; note: string };
 export type CheckedSuggestions = { suggestions: Suggestion[]; dropped: DroppedSuggestion[]; notes: SuggestionNote[]; droppedNotes: number };
@@ -216,12 +238,21 @@ export function likeFinder(set: QuestionSet): (suggestion: Pick<Suggestion, "tex
   };
 }
 
-type FoundQuote = Pick<Suggestion, "quote" | "mark" | "whole" | "sectionId" | "at"> & { words: string };
+type FoundQuote = RulePlace & { words: string };
 type Place = { start: number; end: number };
 
+const spanOf = ({ at, mark }: RulePlace): Place => ({ start: at, end: at + mark.end - mark.start });
+const isShared = (a: Place, b: Place) => a.start < b.end && b.start < a.end;
+
+// The places in order, without one that shares words with an earlier one.
+function apart<T extends RulePlace>(places: readonly T[]): T[] {
+  return places.reduce<T[]>((kept, place) => (kept.some((other) => isShared(spanOf(other), spanOf(place))) ? kept : [...kept, place]), []).sort((a, b) => a.at - b.at);
+}
+
 // The first place of the quote in the part that the model read, or else in the specification, with its section, or null. The
-// model also sees a header of a table or a list that is in another part.
-function quoteReader(sections: readonly SpecSection[]): (quote: string, part?: Place) => FoundQuote | null {
+// model also sees a header of a table or a list that is in another part. With after, the first place in the part that starts
+// there or later: the model can quote the same words again for another rule.
+function quoteReader(sections: readonly SpecSection[]): (quote: string, part?: Place, after?: number) => FoundQuote | null {
   // The sections hold each character of the specification in order.
   const all = sections.map((section) => section.text).join("");
   const outline = specOutline(sections);
@@ -233,12 +264,13 @@ function quoteReader(sections: readonly SpecSection[]): (quote: string, part?: P
     const place = find(quote);
     return place === null ? null : { start: from + place.start, end: from + place.end };
   };
-  return (quote, part) => {
-    const place = (part === undefined ? null : findIn(part.start, part.end, quote)) ?? findIn(0, all.length, quote);
+  const next = (quote: string, from: number, to: number) => (from < to ? findIn(from, to, quote) : null);
+  return (quote, part, after) => {
+    const place = after === undefined ? ((part === undefined ? null : findIn(part.start, part.end, quote)) ?? findIn(0, all.length, quote)) : next(quote, after, part?.end ?? all.length);
     if (place === null) return null;
     const { start, end } = place;
-    let after = 0;
-    const section = sections.find(({ text: words }) => (after += words.length) > start)!;
+    let last = 0;
+    const section = sections.find(({ text: words }) => (last += words.length) > start)!;
     const { text: around, mark } = outline.around(place);
     return { quote: around, mark, whole: outline.whole(place), sectionId: section.id, at: start, words: all.slice(start, end) };
   };
@@ -260,9 +292,9 @@ function factWords({ text: words, options }: Pick<Suggestion, "text" | "options"
 
 // Puts the suggestions in the order of the specification. The ones that can ask for the same fact go beside the first of them.
 function inOrder(suggestions: readonly Suggestion[]): Suggestion[] {
-  const all = [...suggestions].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)).map((one) => ({ one, ...factWords(one), start: one.at, end: one.at + one.mark.end - one.mark.start, rule: plainWords(one.quote.slice(one.mark.start, one.mark.end)) }));
+  const all = [...suggestions].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)).map((one) => ({ one, ...factWords(one), rules: placesOf(one).map((place) => ({ span: spanOf(place), words: plainWords(place.quote.slice(place.mark.start, place.mark.end)) })) }));
   // Two questions about the same words of the specification can ask for the same fact in other words.
-  const isSameRule = (a: (typeof all)[number], b: (typeof all)[number]) => a.rule === b.rule || (a.start < b.end && b.start < a.end);
+  const isSameRule = (a: (typeof all)[number], b: (typeof all)[number]) => a.rules.some((rule) => b.rules.some((other) => rule.words === other.words || isShared(rule.span, other.span)));
   const isNear = (a: (typeof all)[number], b: (typeof all)[number]) => a !== b && (isSameRule(a, b) || canBeSameWords(a.content, b.content) || hasAllOf(a.count, b.count));
   const placed = new Set<(typeof all)[number]>();
   for (const item of all) {
@@ -276,17 +308,45 @@ function inOrder(suggestions: readonly Suggestion[]): Suggestion[] {
 // The reply of one call, with the place of its part. With no place, the call read the whole specification.
 export type PartReply = { reply: SuggestReply; part?: Place };
 
+// The place of each good quote of a suggestion, and the words that name no rule. The same words again are for the next rule that
+// has them. With no such rule, the model gave one quote two times.
+function readQuotes({ quotes }: SuggestedQuestion, part: Place | undefined, read: ReturnType<typeof quoteReader>) {
+  const found: FoundQuote[] = [];
+  const unknown: string[] = [];
+  const short: string[] = [];
+  for (const quote of quotes) {
+    let one = read(quote, part);
+    if (one === null) unknown.push(quote);
+    else if (plainWords(one.words).split(" ").length < 2) short.push(quote);
+    else {
+      while (one !== null && found.some((other) => other.at === one!.at && other.words === one!.words)) one = read(quote, part, spanOf(one).end);
+      if (one !== null) found.push(one);
+    }
+  }
+  return { places: apart(found.map(({ words: _words, ...place }) => place)), unknown, short };
+}
+
+// Two suggestions are the same question only when the text, the table, the type, and the answers agree.
+const answerKey = ({ type, options }: Pick<Suggestion, "type" | "options">) => JSON.stringify([type, ...options.map(optionKey).sort()]);
+const isSameQuestion = (a: Suggestion, b: Suggestion) => a.table === b.table && isSameText(a.text, b.text) && answerKey(a) === answerKey(b);
+
+// The first suggestion with the rules of the two. It keeps its id and its reason.
+function joined(first: Suggestion, other: Suggestion): Suggestion {
+  const { more: _more, unused: _unused, ...one } = first;
+  const [place, ...more] = apart([...placesOf(first), ...placesOf(other)]);
+  const unused = [...new Set([...(first.unused ?? []), ...(other.unused ?? [])])];
+  return { ...one, ...place!, ...(more.length === 0 ? {} : { more }), ...(unused.length === 0 ? {} : { unused }) };
+}
+
 // Checks the replies of all the calls together. The result does not depend on the order of the replies: code reads the
-// suggestions in the order of the specification. kept has the suggestions that the person accepted, and set has them too.
+// suggestions in the order of the specification. The same question of two calls is one suggestion with the rules of the two.
+// kept has the suggestions that the person accepted, and set has them too.
 export function checkReplies(replies: readonly PartReply[], set: QuestionSet, sections: readonly SpecSection[], kept: readonly Suggestion[] = []): CheckedSuggestions {
   const read = quoteReader(sections);
-  const suggestions: Suggestion[] = [];
+  const suggestions: Suggestion[] = [...kept];
   const dropped: DroppedSuggestion[] = [];
-  const keptIds = new Set(kept.map(({ id }) => id));
-  const idOf = ({ question: words, table }: SuggestedQuestion) => `${table ?? ""}:${sameKey(words)}`;
-  const check = (one: SuggestedQuestion, found: FoundQuote | null): Suggestion | Omit<DroppedSuggestion, "text"> => {
-    if (found === null) return { why: "quote", quote: one.quote };
-    if (plainWords(found.words).split(" ").length < 2) return { why: "short-quote" };
+  const check = (one: SuggestedQuestion, { places: [first, ...more], unknown, short }: ReturnType<typeof readQuotes>): Suggestion | Omit<DroppedSuggestion, "text"> => {
+    if (first === undefined) return unknown.length > 0 ? { why: "quote", quote: unknown.join('", "') } : { why: short.length > 0 ? "short-quote" : "no-quote" };
     if (!(SUGGEST_TYPES as readonly string[]).includes(one.controlType)) return { why: "type" };
     // A type with no list has no use for answers.
     const options = one.controlType === "DropDown" ? answersOf(one.options) : [];
@@ -295,29 +355,36 @@ export function checkReplies(replies: readonly PartReply[], set: QuestionSet, se
     const { question: words, table, controlType: type, reason } = one;
     if (table !== null && tableOf(set, table) === undefined) return { why: "table" };
     const place = { text: words, table };
-    const same = askedAs(set, place);
+    // The set has the accepted questions. One of them with another type or other answers does not remove this suggestion.
+    const same = kept.some((other) => other.table === table && isSameText(other.text, words)) ? undefined : askedAs(set, place);
     if (same !== undefined) return { why: "asked", same };
-    const earlier = suggestions.find((other) => other.table === table && isSameText(other.text, words));
-    if (earlier !== undefined) return { why: "repeated", same: earlier.text };
-    const { words: _words, ...rule } = found;
-    const suggestion = { ...rule, id: idOf(one), ...place, type, options, page: table === null ? one.page : null, reason, near: [] };
+    const unused = [...unknown, ...short];
+    const id = `${table ?? ""}:${sameKey(words)}:${answerKey({ type, options })}`;
+    const suggestion: Suggestion = { ...first, id, ...place, type, options, page: table === null ? one.page : null, reason, near: [], ...(more.length === 0 ? {} : { more }), ...(unused.length === 0 ? {} : { unused }) };
+    if (suggestions.some((other) => isSameQuestion(other, suggestion))) return suggestion;
     return addSuggestion(set, suggestion) === null ? { why: "refused" } : suggestion;
   };
   const ordered = [...replies].sort((a, b) => (a.part?.start ?? 0) - (b.part?.start ?? 0));
-  const given = ordered.flatMap(({ reply, part }) => reply.suggestions.map((one) => ({ one, found: read(one.quote, part), at: part?.start ?? 0 })));
-  for (const { one, found } of given.sort((a, b) => (a.found?.at ?? a.at) - (b.found?.at ?? b.at))) {
-    // The person accepted this question already.
-    if (keptIds.has(idOf(one))) continue;
+  const given = ordered.flatMap(({ reply, part }) => reply.suggestions.map((one) => {
+    const found = readQuotes(one, part, read);
+    return { one, found, at: found.places[0]?.at ?? part?.start ?? 0 };
+  }));
+  for (const { one, found } of given.sort((a, b) => a.at - b.at)) {
     const result = check(one, found);
-    if ("why" in result) dropped.push({ text: one.question, ...result });
-    else suggestions.push(result);
+    if ("why" in result) {
+      dropped.push({ text: one.question, ...result });
+      continue;
+    }
+    const index = suggestions.findIndex((other) => isSameQuestion(other, result));
+    if (index === -1) suggestions.push(result);
+    else suggestions[index] = joined(suggestions[index]!, result);
   }
   const textIn = new Map(askedIn(set).map(({ name, text: words }) => [name, words]));
   const givenNotes = ordered.flatMap(({ reply }) => reply.notes);
   const known = givenNotes.flatMap(({ question: name, note }) => (textIn.has(name) ? [{ name, text: textIn.get(name)!, note }] : []));
   // Two calls can give the same note, because each one gets all the questions.
   const notes = known.filter(({ name, note }, index) => known.findIndex((other) => other.name === name && isSameText(other.note, note)) === index);
-  return { suggestions: inOrder([...kept, ...suggestions]), dropped, notes, droppedNotes: givenNotes.length - known.length };
+  return { suggestions: inOrder(suggestions), dropped, notes, droppedNotes: givenNotes.length - known.length };
 }
 
 export const checkSuggestions = (reply: SuggestReply, set: QuestionSet, sections: readonly SpecSection[]): CheckedSuggestions => checkReplies([{ reply }], set, sections);
@@ -384,8 +451,9 @@ function addSuggestion(set: QuestionSet, suggestion: Suggestion): Added | null {
   return null;
 }
 
-// An accepted suggestion in the set, with its name and its place.
-export type AcceptedQuestion = { id: string; sectionId: string; quote: string; text: string; name: string; table: string | null; page: string | null };
+// An accepted suggestion in the set, with its name and its place. sectionId and quote are of the first rule, and more has the
+// other rules, if any.
+export type AcceptedQuestion = { id: string; sectionId: string; quote: string; more?: Pick<RulePlace, "sectionId" | "quote">[]; text: string; name: string; table: string | null; page: string | null };
 export type WithAccepted = { set: QuestionSet; added: AcceptedQuestion[]; notAdded: { id: string; why: WhyNot; same?: string }[] };
 
 // The set of the build with the accepted suggestions. The set can change after the person accepted one, because a section can
@@ -394,7 +462,7 @@ export type WithAccepted = { set: QuestionSet; added: AcceptedQuestion[]; notAdd
 export function withAccepted(set: QuestionSet, accepted: readonly Suggestion[]): WithAccepted {
   return accepted.reduce<WithAccepted>(
     (result, suggestion) => {
-      const { id, sectionId, quote, text: words, table } = suggestion;
+      const { id, sectionId, quote, more, text: words, table } = suggestion;
       const without = (why: WhyNot, same?: string) => ({ ...result, notAdded: [...result.notAdded, { id, why, ...(same === undefined ? {} : { same }) }] });
       if (table !== null && tableOf(result.set, table) === undefined) return without("table");
       const same = askedAs(result.set, suggestion);
@@ -402,7 +470,7 @@ export function withAccepted(set: QuestionSet, accepted: readonly Suggestion[]):
       if (isSelect(suggestion.type) && answersOf(suggestion.options).length === 0) return without("options");
       const added = addSuggestion(result.set, suggestion);
       if (added === null) return without("refused");
-      return { ...result, set: added.set, added: [...result.added, { id, sectionId, quote, text: words, name: added.name, table, page: added.page }] };
+      return { ...result, set: added.set, added: [...result.added, { id, sectionId, quote, ...(more === undefined ? {} : { more: more.map((place) => ({ sectionId: place.sectionId, quote: place.quote })) }), text: words, name: added.name, table, page: added.page }] };
     },
     { set, added: [], notAdded: [] },
   );

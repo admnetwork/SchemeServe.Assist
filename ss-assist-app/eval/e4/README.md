@@ -159,8 +159,9 @@ The report gives these lists:
 - The found cases. A match needs only the main words of the case in the question or in the text of its table. So read each found question too.
 - The missed cases, and the cases that the build asks already. The line of the found cases also gives the number of the second ones.
 - The text of the specification for each found case and for each other suggestion. It has the whole paragraph, the row with its header, or the item with its parents. It has all of a short section, or the title of a long one, its first paragraph, and the paragraph before the quote. Above it are the titles of the sections that it is in, with their text. The sign […] shows each place where the report leaves out text. Code does not judge if another line changes the rule, so read the section too.
+- Each rule that needs a suggestion. One suggestion can have the words of many rules. "Not used" gives the words of the model that name no rule. A saved run from before 2026-12-31 has one rule for each suggestion.
 - The other suggestions, for a person to judge. Code cannot say if one is useful.
-- The suggestions that code dropped, each with its reason. The list also gives the words of the model that are not in the specification, or the question that has the same words.
+- The suggestions that code dropped, each with its reason. The list also gives the words of the model that are not in the specification. For a repeat, it gives the question of the build that has the same words.
 - The notes about questions of the build.
 
 The report gives the time of each call, their sum, and the time that the person waits. The saved score adds the time that the person waits to the time of the build for the 15-minute mark. The person can use the build before these calls end.
