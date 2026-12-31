@@ -483,6 +483,33 @@ describe("the adjustment step", () => {
     expect(body.inceptionDate).toBe("2026-12-15");
   });
 
+  // Q8 of slice 19. The dates come from the latest record of the case.
+  it("says if the effective date is in the period of the latest record, and a date outside it does not stop Confirm", async () => {
+    await toValid();
+    const period = () => proposalPanel().getByRole("status", { name: "Policy period" }).textContent;
+    expect(period()).toBe("Policy period on the latest record: 2026-10-01 to 2027-09-30. The effective date is in this period.");
+    const date = proposalPanel().getByLabelText("Effective date");
+    fireEvent.change(date, { target: { value: "2027-10-01" } });
+    expect(period()).toBe("Policy period on the latest record: 2026-10-01 to 2027-09-30. The effective date is not in this period.");
+    expect((confirmButton() as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.change(date, { target: { value: "" } });
+    expect(period()).toBe("Policy period on the latest record: 2026-10-01 to 2027-09-30.");
+  });
+
+  // Q6, Q7, and Q8 of slice 19.
+  it("shows the record before and after, the count of the answers that stay, and the question and the quote of each change", async () => {
+    await toValid();
+    const step = within(proposalPanel().getByRole("listitem", { name: "Step 1: Create the adjustment" }));
+    expect(within(step.getByRole("group", { name: "Before" })).getByText(`Latest record: ${RECORD_ID}`)).toBeTruthy();
+    const after = within(step.getByRole("group", { name: "After" }));
+    expect(after.getByText("New record: adjustment, effective 2026-12-01")).toBeTruthy();
+    expect(after.getByText("Answers that change: 2")).toBeTruthy();
+    expect(after.getByText(/^Answers that stay as they are on the case: [1-9]/)).toBeTruthy();
+    const table = step.getByRole("table", { name: "Answers that change" });
+    expect(table.querySelectorAll("tbody .answer-cell__title")).toHaveLength(2);
+    expect(table.querySelectorAll("tbody q")).toHaveLength(2);
+  });
+
   it("leaves the date empty with no fact, and sends no inceptionDate", async () => {
     const api = await toValid(routes({ withDate: false }));
     const date = proposalPanel().getByLabelText("Effective date") as HTMLInputElement;
@@ -520,7 +547,8 @@ describe("Confirm", () => {
     fireEvent.click(confirmButton()!);
     await resultShows("Done");
     const result = within(proposalPanel().getByRole("group", { name: "Adjustment result" }));
-    expect(result.getByText(`Case ${CASE_ID}, record ${NEW_RECORD_ID}, at Quotation.`)).toBeTruthy();
+    expect(result.getByText(`The new record of case ${CASE_ID} is ${NEW_RECORD_ID}.`)).toBeTruthy();
+    for (const chip of [`Case ${CASE_ID}`, `Record ${NEW_RECORD_ID}`, "Quotation", "Not referred"]) expect(result.getByText(chip)).toBeTruthy();
     expect(result.getByText("Read-back: the record holds the 2 answers of the change with the same values.")).toBeTruthy();
     const reads = api.calls.filter((call) => call.url === `${DEV}/cases/caserecords/${NEW_RECORD_ID}/answers`);
     expect(reads).toHaveLength(1);
@@ -540,7 +568,9 @@ describe("Confirm", () => {
     await toValid(routes({ adjust: () => json(400, { title: "Case must be on cover.", status: 400 }) }));
     fireEvent.click(confirmButton()!);
     await resultShows("Failed");
-    expect(proposalPanel().getByText("SchemeServe said: Case must be on cover.")).toBeTruthy();
+    const errors = within(proposalPanel().getByRole("list", { name: "Errors from the platform" }));
+    expect(errors.getByText("Message from the platform")).toBeTruthy();
+    expect(errors.getByText("Case must be on cover.")).toBeTruthy();
   });
 
   it("sends one POST for a double click on Confirm", async () => {

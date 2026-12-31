@@ -346,7 +346,7 @@ describe("the AgentId of a quote request", () => {
     await (await checkStatus()).findByText("Valid");
     await who().findByText(`${AGENT_NAME}, agent ${AGENT_ID}`);
     fireEvent.click(who().getByRole("button", { name: "Remove the agent" }));
-    expect(who().getByText("None picked. The platform uses your account as the agent.")).toBeTruthy();
+    expect(who().getByText("The platform uses your account as the agent.")).toBeTruthy();
     const body = await confirmBody(api);
     expect("agentId" in body).toBe(false);
   });

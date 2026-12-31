@@ -247,7 +247,7 @@ describe.each(PURPOSES)("a tick box of a submission, %s", (purpose) => {
     const result = await confirm(purpose);
     await result.findByText("Done");
     expect(Object.fromEntries(valuesOf(api, `${DEV}${WRITE_PATH[purpose]}`))).toMatchObject(expected);
-    expect(panel().queryByRole("table", { name: "Read-back differences" })).toBeNull();
+    expect(panel().queryByText("Differs")).toBeNull();
   });
 });
 
@@ -255,10 +255,10 @@ describe("the review of a tick box", () => {
   it("shows the value of the model with its quote", async () => {
     await drop("New business");
     await valid();
-    const quote = panel().getByText("Cladding on the building: Yes");
+    const quote = panel().getAllByText("Cladding on the building: Yes")[0]!;
     const fact = quote.closest("li") as HTMLElement;
     expect(within(fact).getByText("Yes")).toBeTruthy();
-    const no = panel().getByText("Paperless documents: No").closest("li") as HTMLElement;
+    const no = panel().getAllByText("Paperless documents: No")[0]!.closest("li") as HTMLElement;
     expect(within(no).getByText("No")).toBeTruthy();
   });
 
