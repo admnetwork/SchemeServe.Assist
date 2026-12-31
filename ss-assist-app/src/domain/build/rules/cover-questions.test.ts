@@ -167,10 +167,11 @@ describe("a sum insured from the specification", () => {
         return { ...made, questionPages: made.questionPages.map((page) => ({ ...page, questionTriggers: page.questionTriggers.map((one, index) => (index === 1 ? { ...one, action: "Hide" as const } : one)) })) };
       },
       page: (set) => {
-        const made = tests([["SaddlesYN", "Yes"]])(set);
-        const [first] = tests([["ClaimsYN", "Yes"]])(set).questionPages;
-        const { targetQuestion: _target, ...trigger } = first!.questionTriggers[0]!;
-        return { ...made, pageTriggers: [...made.pageTriggers, { ...trigger, pageName: first!.questionPageId } as never] };
+        const [first, ...rest] = tests([["SaddlesYN", "Yes"]])(set).questionPages;
+        const own = first!.questions.filter(({ formName }) => formName === "SaddleValue");
+        const { targetQuestion: _target, ...trigger } = tests([["ClaimsYN", "Yes"]])(set).questionPages[0]!.questionTriggers[0]!;
+        const pages = [{ ...first!, questionTriggers: [], questions: first!.questions.filter((one) => !own.includes(one)) }, { ...first!, questionPageId: "PageValue", questions: own }, ...rest];
+        return { ...set, questionPages: pages, pageTriggers: [...set.pageTriggers, { ...trigger, pageName: "PageValue" } as never] };
       },
     };
     for (const [name, change] of Object.entries(cases)) expect([name, run({ change }).line("SaddleValue")]).toMatchObject([name, { state: "optional", why: "condition", empty: ["refer"] }]);
@@ -189,6 +190,41 @@ describe("a sum insured from the specification", () => {
     expect(followed(new Map([...chosen, [ofBuild("SaddleValue"), "optional" as const]]), new Map([["OldValue", "SaddleValue"]])).get(ofBuild("SaddleValue"))).toBe("optional");
     const made = run({ choices: { [ofBuild("OldValue")]: "required" } });
     expect([made.lost, made.notes[0]]).toEqual([["OldValue"], decisionQuestionsText.lost(["OldValue"])]);
+  });
+
+  it("ignores the condition of a page that also has the question of the cover", () => {
+    const made = run({ change: (set) => {
+      const { targetQuestion: _target, ...trigger } = condition("SaddleValue", "ClaimsYN")(set).questionPages[0]!.questionTriggers[0]!;
+      return { ...set, pageTriggers: [...set.pageTriggers, { ...trigger, pageName: set.questionPages[0]!.questionPageId } as never] };
+    } });
+    expect(made.line("SaddleValue")).toMatchObject({ state: "required", isWithCover: true });
+    expect(made.line(STABLES)).toMatchObject({ state: "required", isWithCover: true });
+  });
+
+  it("keeps each choice when the names go round", () => {
+    const names = new Map([["A", "B"], ["B", "A"], ["X", "Y"]]);
+    const kept = followed(new Map([[ofBuild("A"), "required"], [ofBuild("X"), "optional"]]), names);
+    expect([...kept].sort()).toEqual([[ofBuild("A"), "required"], [ofBuild("Y"), "optional"]]);
+  });
+
+  it("says that each client must answer a sum that the person made required and that has no condition", () => {
+    const choices = { [ofBuild("SaddleValue")]: "required" as const };
+    const each = run({ choices, rules: [ruleOf("decline", [[high]])] });
+    expect(each.line("SaddleValue")).toMatchObject({ state: "required", mustAnswer: "each" });
+    expect(each.notes).toContain(decisionQuestionsText.requiredOfEach(['"SaddleValue"']));
+    expect(each.notes.find((note) => note === decisionQuestionsText.requiredForCover(['"SaddleValue"']))).toBeUndefined();
+    const seen = run({ choices, change: condition("SaddleValue", "ClaimsYN") });
+    expect(seen.notes).toContain(decisionQuestionsText.requiredOfSeen(['"SaddleValue"']));
+  });
+
+  it("says that a total counts only the items with the cover, when the rule tests the cover too", () => {
+    const inRow = { measure: "answer" as const, question: "Yard", column: "StableYN", operator: "Equal_To" as const, testValue: "Yes" };
+    const total = { measure: "total" as const, question: "Yard", column: "StableSI", operator: "Greater_Than" as const, testValue: "900000" };
+    const made = run({ rules: [ruleOf("refer", [[inRow, total]], { reason: "The stables have a high total." })] });
+    expect(made.shows(STABLES)).toEqual(["Yard_StableYN Yes"]);
+    expect(made.line(STABLES)).toMatchObject({ state: "required", totals: ["The stables have a high total."] });
+    expect(made.notes).toContain(decisionQuestionsText.totalWithCover(['"The stables have a high total"']));
+    expect(run().line(STABLES)?.totals).toBeUndefined();
   });
 
   it("does not hide a sum that another price reads", () => {

@@ -28,6 +28,9 @@ export const testsCover = ({ question, test, answer }: Test, cover: CoverChoice)
   question === cover.question && test === "is" && answer.toLowerCase() === (cover.answer === "checked" ? "ticked" : cover.answer).toLowerCase();
 
 // True only when the client sees the question in each case with the cover: nothing hides it, and each condition of the question, its table, and
-// its page has a way with no other test than the one for the cover.
+// its page has a way with no other test than the one for the cover. A table or a page that also holds the question of the cover does not count:
+// a client who can take the cover there sees the question too.
 export const showsForCover = (set: QuestionSet, name: string, cover: CoverChoice): boolean =>
-  conditionsOf(set, name).every(({ action, anyOf }) => action === "show" && anyOf.some((tests) => tests.every((one) => testsCover(one, cover))));
+  conditionsOf(set, name)
+    .filter((one) => one.name === name || !holdersOf(set, cover.question).includes(one.name))
+    .every(({ action, anyOf }) => action === "show" && anyOf.some((tests) => tests.every((one) => testsCover(one, cover))));

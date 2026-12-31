@@ -1,5 +1,5 @@
 import { useId } from "react";
-import { decisionQuestionsText, EMPTY_TEXT, type DecisionQuestion, type DecisionUse, type EmptyEffect, type RequiredChoice } from "../../domain/build/rules/decision-questions";
+import { decisionQuestionsText, EACH_TEXT, EMPTY_TEXT, TOTAL_TEXT, type DecisionQuestion, type DecisionUse, type EmptyEffect, type RequiredChoice } from "../../domain/build/rules/decision-questions";
 
 // The suggested questions that a decline, a referral, or a price uses, and the questions of the specification that the price of a cover needs
 // (slice 18), each with a switch. decision-questions.ts has the rule.
@@ -9,7 +9,7 @@ const usesText = (uses: readonly DecisionUse[]) => uses.map((use) => WORDS[use])
 const effect = (empty: readonly EmptyEffect[]) => empty.map((one) => ` ${EMPTY_TEXT[one]}`).join("");
 const NO_USE = "No decline, referral, or price needs it now.";
 
-type Reason = Pick<DecisionQuestion, "uses" | "empty" | "why" | "readBy" | "isWithCover">;
+type Reason = Pick<DecisionQuestion, "uses" | "empty" | "why" | "readBy" | "isWithCover" | "mustAnswer" | "totals">;
 const namesOf = (texts: readonly string[]) => texts.map((one) => `"${one.replace(/\.$/, "")}"`).join(", ");
 const whyText = ({ why, readBy = [] }: Pick<Reason, "why" | "readBy">) =>
   ({
@@ -22,7 +22,7 @@ const whyText = ({ why, readBy = [] }: Pick<Reason, "why" | "readBy">) =>
 export const DECISION_QUESTIONS_TEXT = {
   title: "Questions that a decline, a referral, or a price uses",
   isRequired: (text: string) => `Required: ${text}`,
-  required: ({ uses, isWithCover }: Reason) => (uses.length === 0 ? `Required, because you chose it. ${NO_USE}` : `Required, because ${usesText(uses)}.${isWithCover ? " Only a client who takes the cover sees it." : ""}`),
+  required: ({ uses, isWithCover, mustAnswer, totals }: Reason) => (uses.length === 0 ? `Required, because you chose it. ${NO_USE}` : `Required, because ${usesText(uses)}.${isWithCover ? " Only a client who takes the cover sees it." : ""}${mustAnswer === undefined ? "" : ` ${EACH_TEXT[mustAnswer]}`}${totals === undefined ? "" : ` ${TOTAL_TEXT} ${namesOf(totals)}.`}`),
   optional: ({ uses, empty, why, readBy }: Reason) => (uses.length === 0 ? `Optional, because you chose it. ${NO_USE}` : `Optional, ${whyText({ why, readBy })}, but ${usesText(uses)}.${effect(empty)}`),
   table: ({ uses, empty }: Reason) => `Optional, but ${usesText(uses)}.${effect(empty)} Assist cannot make it required, because SchemeServe then refuses each quote whose table has no row.`,
   "can-be-empty": ({ uses, empty, readBy }: Reason) => `Optional, but ${usesText(uses)}.${effect(empty)} Assist cannot make it required, because the table needs no item now, and SchemeServe then refuses each quote with no item.${readBy === undefined ? "" : ` This also reads it when the client does not take the cover: ${namesOf(readBy)}.`}`,
@@ -39,7 +39,7 @@ export function DecisionQuestions({ lines, lost = [], onChoose }: Props) {
       <h4 id={title}>{DECISION_QUESTIONS_TEXT.title}</h4>
       {lost.length > 0 && <p className="compare__note">{decisionQuestionsText.lost(lost)}</p>}
       <ul className="build-limits">
-        {lines.map(({ id, text, uses, empty, state, why, readBy, isWithCover }) => (
+        {lines.map(({ id, text, uses, empty, state, why, readBy, isWithCover, mustAnswer, totals }) => (
           <li key={id}>
             {state === "required" || state === "optional" ? (
               <label className="document-part__check">
@@ -49,7 +49,7 @@ export function DecisionQuestions({ lines, lost = [], onChoose }: Props) {
             ) : (
               <span>{text}</span>
             )}
-            <p className="compare__note">{DECISION_QUESTIONS_TEXT[state]({ uses, empty, why, readBy, isWithCover })}</p>
+            <p className="compare__note">{DECISION_QUESTIONS_TEXT[state]({ uses, empty, why, readBy, isWithCover, mustAnswer, totals })}</p>
           </li>
         ))}
       </ul>
