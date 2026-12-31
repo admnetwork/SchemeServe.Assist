@@ -233,6 +233,16 @@ describe("the controls that close the build view", () => {
     expect(isBuildThere()).toBe(false);
   });
 
+  it("asks before a control drops a page plan with no build", async () => {
+    await toPlan({ first: true });
+    await panel().findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
+    await waitFor(() => expect(button("Start").disabled).toBe(false));
+    press("Start");
+    const box = screen.getByRole("alertdialog", { name: "You have a page plan that you did not build. Leave it?" });
+    fireEvent.click(within(box).getByRole("button", { name: "Stay here" }));
+    expect(panel().getByRole("button", { name: SPEC_PLAN_TEXT.confirm })).toBeTruthy();
+  });
+
   // Slice 18 Task 8b: the reading of the rules holds no control, and the question protects it, as for the calls that suggest questions.
   it("stay on while Assist reads the rules, and ask before the reading goes", async () => {
     const wait = deferred<Response>();

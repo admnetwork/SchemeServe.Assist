@@ -465,7 +465,7 @@ it("has the number of open decisions in the heading of a closed list", async () 
   press(RULES_TEXT.openGroup(RULES_TEXT.groups.endorsement, false));
   pressIn(/0001.+Kennel fire/, RULES_TEXT.leaveOut);
   expect(screen.getByRole("heading", { name: RULES_TEXT.heading(RULES_TEXT.groups.trigger, 1, 1) })).toBeTruthy();
-  expect(RULES_TEXT.heading("X", 3, 1)).toBe("X (3), 1 open");
+  expect(RULES_TEXT.heading("X", 3, 1)).toBe("X (3), 1 decision open");
 });
 
 it("has a compact decision: the rule, the question, the place, and the actions", async () => {
@@ -499,4 +499,14 @@ it("adds no question while the build is not ready", async () => {
   expect(button(new RegExp(`^${RULES_TEXT.askAgain}`)).disabled).toBe(false);
   ready(false);
   expect(button(new RegExp(`^${RULES_TEXT.askAgain}`)).disabled).toBe(true);
+});
+
+it("has one number for the decisions that the person must make, and names the other counts as texts", async () => {
+  await open(listSpec("Refer no vet", "Decline no vet"), { "- Refer": [refer("Refer no vet", "VetYN")], "- Decline": [decline("Decline no vet", "VetYN")] });
+  // Two rules and two texts, but one choice.
+  expect(status()).toContain("1 decision is open.");
+  expect(screen.getByRole("heading", { name: "Rules to decide (2), 1 decision open" })).toBeTruthy();
+  expect(screen.getByText(RULES_TEXT.countsNote).textContent).toMatch(/^Count of the texts\./);
+  expect(count("Texts with an open decision")).toBe("2");
+  expect(document.body.textContent).not.toMatch(/Needs? a decision:? ?\(?\d/);
 });

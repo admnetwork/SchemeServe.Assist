@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { buildJobs } from "../../../test/build-hand-over";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { buildJobs, noHandOver } from "../../../test/build-hand-over";
 import { deferred, json } from "../../../test/fake-fetch";
 import { referenceBundle, zipOf } from "../../../test/reference-bundle";
 import { SPEC, specAct } from "../../../test/spec-build";
@@ -119,4 +119,47 @@ it("does not ask about a review when Assist read nothing", async () => {
   await waitFor(() => expect(onActivity.mock.lastCall![0]).toEqual({ running: false }));
   drop();
   expect(screen.queryByRole("alertdialog")).toBeNull();
+});
+
+describe("a page plan with no build", () => {
+  const PLAN_WORDS = "You have a page plan that you did not build.";
+  async function plan(answers: Parameters<typeof specAct>[0] = {}) {
+    const onActivity = vi.fn<(activity: BuildActivity) => void>();
+    render(<BuildPanel handOver={noHandOver()} jobs={buildJobs(specAct(answers).fetch)} onSessionEnded={vi.fn()} onActivity={onActivity} />);
+    const drop = (name = "synth.txt") => fireEvent.change(screen.getByLabelText("Source specification"), { target: { files: [new File([SPEC], name)] } });
+    drop();
+    fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.make }));
+    return { drop, onActivity };
+  }
+  const words = () => screen.getByRole("alertdialog").textContent;
+
+  it("does not go with no question for a new file or another reference scheme", async () => {
+    const { drop, onActivity } = await plan();
+    await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
+    await waitFor(() => expect(onActivity.mock.lastCall![0]).toEqual({ running: false, plan: true }));
+    drop();
+    expect(words()).toContain(`${PLAN_WORDS} Replace it?`);
+    answer(/^Stay here/);
+    await chooseReference();
+    expect(words()).toContain(`${PLAN_WORDS} Change the reference scheme?`);
+    answer(/^Stay here/);
+    expect(screen.getByRole("button", { name: SPEC_PLAN_TEXT.confirm })).toBeTruthy();
+    await chooseReference();
+    answer(/^Yes/);
+    await screen.findByText(LOADED);
+    expect(screen.queryByRole("button", { name: SPEC_PLAN_TEXT.confirm })).toBeNull();
+    // Nothing is left to lose.
+    fireEvent.click(screen.getByRole("button", { name: REFERENCE_TEXT.remove }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("asks also while the plan call runs", async () => {
+    const { drop, onActivity } = await plan({ plan: () => deferred<Response>().promise });
+    await waitFor(() => expect(onActivity.mock.lastCall![0].running).toBe(true));
+    drop();
+    expect(words()).toContain("You have a build that runs now. Replace it?");
+    answer(/^Stay here/);
+    await chooseReference();
+    expect(words()).toContain("You have a build that runs now. Change the reference scheme?");
+  });
 });

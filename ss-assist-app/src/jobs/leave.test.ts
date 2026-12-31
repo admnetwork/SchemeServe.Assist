@@ -21,6 +21,8 @@ const WORK: [keyof InProgress, InProgress, Exit, string][] = [
   ["specification", { specification: true }, "panel", "a product specification that you did not download"],
   ["tables", { tables: true }, "panel", "export tables that you did not download"],
   ["build", { build: { sections: 3, changes: 0 } }, "view", "a build with 3 sections"],
+  ["build", { build: { sections: 0, changes: 0, plan: true } }, "view", "a page plan that you did not build"],
+  ["build", { build: { sections: 0, changes: 0, plan: true, running: true } }, "view", "a build that runs now"],
   ["build", { build: { sections: 0, changes: 0, running: true } }, "view", "a build that runs now"],
   ["build", { build: { sections: 0, changes: 0, running: true, reading: true } }, "view", "a document that Assist reads now"],
   ["rules", { rules: { decisions: 2 } }, "view", "a review of the rules with 2 decisions"],
