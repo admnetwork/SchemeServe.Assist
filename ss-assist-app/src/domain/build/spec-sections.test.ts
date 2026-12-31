@@ -141,8 +141,13 @@ describe("specSections", () => {
       expect(titles(`${BOATS}## Part 2. Crew\n\n## Part 3. Sails\n\nText.`)).toEqual(["Start", "1.1 Hull", "Part 3. Sails"]);
     });
 
+    it("stays with its subject at the level of the numbered heading before it", () => {
+      expect(titles("## 1. Boats\n\n### 1.1 Hull\n\nText.\n\n### Hull answers\n\n- Steel\n- Timber\n\n### 1.2 Engine\n\nText.")).toEqual(["1. Boats", "1.1 Hull", "1.2 Engine"]);
+      expect(titles("## 1. Boats\n\nText.\n\n## Table 1: classes of hull\n\n| a | b |\n| --- | --- |\n| x | y |\n\n## 2. Crew\n\nText.")).toEqual(["1. Boats", "2. Crew"]);
+    });
+
     it("stays in its section when it is a lower heading of that section, or before the first number", () => {
-      expect(titles(`${BOATS}#### Note\n\nA note about the hull.\n\n### Mast\n\nMast text.`)).toEqual(["Start", "1.1 Hull", "Mast"]);
+      expect(titles(`${BOATS}#### Note\n\nA note about the hull.\n\n### Mast\n\nMast text.`)).toEqual(["Start", "1.1 Hull"]);
       // Part 2 is another heading, so what is under it is not under 1.1.
       expect(titles(`${BOATS}## Part 2. Crew\n\n### Overview\n\nCrew text.\n\n### 2.1 Skipper\n\nText.`)).toEqual(["Start", "1.1 Hull", "Overview", "2.1 Skipper"]);
       expect(titles("## Welcome\n\nText.\n\n## 1. Boats\n\nText.")).toEqual(["Start", "1. Boats"]);

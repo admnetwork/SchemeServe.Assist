@@ -36,13 +36,17 @@ import { convertMarks, withoutImages } from "../ingest/convert-marks";
 //    3 stays in section 3. This is the form of a PDF.
 // 8. When no rule gives a heading, each "#" heading is a heading, with or without a number. Word can number its
 //    headings itself, and the convert route can then give the headings with no number.
-// 9. With rule 5, a "#" heading that is no candidate also starts a section when text is directly under it, no lower heading follows that text,
-//    and it is not a lower heading of the section before it. An example is "## Boats we refuse" after "### 1.1 Hull". Without this
-//    rule, its text has the title of a section with another subject. A heading before the first numbered one stays in Start.
+// 9. With rule 5, a "#" heading that is no candidate also starts a section when it has fewer "#" marks than the numbered heading before it, because it
+//    then cannot belong to that heading. Text must be directly under it, with no lower heading after that text. An example is "## Boats we
+//    refuse" after "### 1.1 Hull". At the same level or lower, it stays with its subject, such as "### Hull answers". After such
+//    a heading, each heading before the next numbered one needs only the text, because it is not under 1.1. Without this rule, the text has the
+//    title of a section with another subject. A heading before the first numbered one stays in Start.
 // The title of a section is the number and the title of rule 3, or the text of the "#" heading of rule 8 or 9, with each
 // run of spaces, tabs, and no-break spaces made one space.
 //
 // Limits:
+// - A "#" heading with no number at the level of the numbered heading before it can have another subject, such as "# Notes" after "# 1. Boats".
+//   Its text stays in the section before it.
 // - A "#" heading with no number that has text and also a lower heading does not start a section. Its text stays in the section before it. The
 //   same is true for each heading with no number in the bold form and in the plain form.
 // - In the plain form, a numbered list item at the first column whose number continues the outline is a heading. An
@@ -166,18 +170,20 @@ function withUnnumbered(lines: readonly Line[], starts: readonly Start[]): Start
   const headings = lines.flatMap((line, index) => (line.mark || !ATX_OPEN.test(line.text) || headingText(line.text) === "" ? [] : [{ index, at: line.at, level: levelOf(line.text), title: headingText(line.text) }]));
   const numbered = new Map(starts.map((start) => [start.at, start]));
   const all: Start[] = [];
-  let open: number | null = null;
+  // The level of the last numbered heading, and if a higher heading came after it.
+  let subject: number | null = null;
+  let isLeft = false;
   headings.forEach(({ index, at, level, title }, place) => {
-    const next = headings[place + 1];
     const known = numbered.get(at);
-    const isOwn = open !== null && level <= open && title.length <= MAX_HEADING_LENGTH && (next === undefined || next.level <= level) && hasContent(lines.slice(index + 1, next?.index));
-    if (known === undefined && !isOwn) {
-      // The section before this heading ends in sense, so a lower heading after it is not under that section.
-      if (open !== null && level <= open) open = Number.POSITIVE_INFINITY;
+    if (known !== undefined) {
+      all.push(known);
+      subject = level;
+      isLeft = false;
       return;
     }
-    all.push(known ?? { at, title });
-    open = level;
+    isLeft ||= subject !== null && level < subject;
+    const next = headings[place + 1];
+    if (isLeft && title.length <= MAX_HEADING_LENGTH && (next === undefined || next.level <= level) && hasContent(lines.slice(index + 1, next?.index))) all.push({ at, title });
   });
   return all;
 }
