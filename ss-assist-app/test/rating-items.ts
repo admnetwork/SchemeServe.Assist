@@ -123,7 +123,7 @@ const LOADINGS: RatingItem[] = [
     [{ question: "ClaimCount", kind: "range" }, { question: "TotalClaims", kind: "range" }],
     [
       built("No claims in last 5 years", [range("0", "0"), ANY], "10", { discount: true }),
-      none("One claim under GBP 10,000", [range("1", "1"), range("0", "9999.99")]),
+      { ...none("One claim under GBP 10,000", [range("1", "1"), range("0", "9999.99")]), reason: "The specification says: No loading." } as Cell,
       built("Two claims", [range("2", "2"), ANY], "15", { alsoRefers: true }),
       built("Total claims GBP 10,000 to GBP 25,000", [range("1", "2"), range("10000", "25000")], "15", { alsoRefers: true }),
       refer("Three or more claims", [range("3"), ANY]),

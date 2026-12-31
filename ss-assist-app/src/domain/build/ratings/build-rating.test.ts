@@ -162,3 +162,34 @@ describe("buildRating", () => {
     expect(run(fixed).result).toEqual({ ok: false, reasons: ["Contents base rate: Assist cannot build a fixed premium yet."] });
   });
 });
+
+describe("what the rating does not have", () => {
+  const made = (change: (spec: ReturnType<typeof specItems>) => void, options: Parameters<typeof buildRating>[2] = { iptRate: "12" }) => {
+    const spec = specItems();
+    change(spec);
+    const prepared = prepareSet(specSet(), spec);
+    if (!prepared.ok) throw new Error(prepared.reason);
+    const result = buildRating(spec, prepared.prepared, options);
+    if (!result.ok) throw new Error(result.reasons.join(" "));
+    return result;
+  };
+  const itemWith = (spec: ReturnType<typeof specItems>, id: string) => spec.items.find((one) => one.id === id)!;
+
+  it("gives the open decisions", () => {
+    expect(made(() => {}).decisions.map(({ item }) => item)).toEqual(["contents-rate", "tax"]);
+    expect(made(() => {}).noRow).toEqual([]);
+  });
+
+  it("names each built cell with no row, and why", () => {
+    const tax = (spec: ReturnType<typeof specItems>) => void Object.assign(itemWith(spec, "tax"), { cells: [{ label: "IPT", when: [], state: "built", value: "12" }], source: { section: "6.8", text: "IPT 12%" } });
+    expect(made(tax).noRow).toEqual([]);
+    expect(made(tax, {}).noRow).toEqual([{ item: "tax", label: "IPT", reason: "The rating does not set IPT. Give the IPT rate." }]);
+    expect(made(tax, { iptRate: "10" }).noRow).toEqual([{ item: "tax", label: "IPT", reason: "The rating sets IPT of 10%, and the specification gives 12%." }]);
+    expect(made((spec) => void (itemWith(spec, "listed").covers = [])).noRow).toEqual([{ item: "listed", label: "Grade II", reason: "The loading changes no cover of the rating." }]);
+    const noContents = made((spec) => {
+      spec.covers.pop();
+      spec.items = spec.items.filter(({ id }) => id !== "contents-rate");
+    });
+    expect(noContents.noRow.map(({ item, label }) => [item, label])).toEqual([["alarm", "Monitored alarm"], ["alarm", "Police response alarm"]]);
+  });
+});

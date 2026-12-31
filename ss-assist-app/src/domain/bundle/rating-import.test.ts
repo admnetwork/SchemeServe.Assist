@@ -370,3 +370,8 @@ describe("mappedRating: the risk group ids with no slot", () => {
     expect(warningsOf(raw, { targetNames: [...TARGET_NAMES, "Total"] })).toEqual([]);
   });
 });
+
+it("refuses a record with no body and with no id slot", () => {
+  const record = { ...recordOf(rawRating()), sourceIds: [], body: null } as unknown as Parameters<typeof mappedRating>[0];
+  expect(mappedRating(record, input())).toEqual({ ok: false, reasons: [RATING_IMPORT_TEXT.unreadable] });
+});

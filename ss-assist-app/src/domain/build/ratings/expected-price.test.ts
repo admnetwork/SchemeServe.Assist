@@ -57,4 +57,20 @@ describe("expectedPrice", () => {
     delete priced.properties[0].MP_PropertyType;
     expect(expectedPrice(specItems(), priced)).toEqual({ ok: false, reason: "The case has no answer for MP_PropertyType." });
   });
+
+  it("refuses a sum that is not a plain number, and reads a blank one as zero", () => {
+    expect(expectedPrice(specItems(), caseOf([house({ BuildingsSI: "400,000" })]))).toEqual({ ok: false, reason: "MP_BuildingsSI has the answer 400,000, and it is not a plain number." });
+    expect(expected(caseOf([house({ BuildingsSI: "" })])).net).toBe("0.00");
+  });
+
+  it("names a cover with no rate, and refuses two rates or two fees for one case", () => {
+    const none = specItems();
+    none.items = none.items.filter(({ id }) => id !== "contents-rate");
+    expect(expected(caseOf([house({ ContentsCover: "Yes", ContentsSI: "100000" })]), {}, none).open).toEqual(["Contents has no rate."]);
+    for (const id of ["buildings-rate", "fee"]) {
+      const two = specItems();
+      two.items.push({ ...structuredClone(itemOf(two, id)), id: "copy" });
+      expect(expectedPrice(two, caseOf([house()]))).toMatchObject({ ok: false });
+    }
+  });
 });

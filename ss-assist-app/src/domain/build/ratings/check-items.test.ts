@@ -102,4 +102,106 @@ describe("checkItems", () => {
     expect(kinds((spec) => void item(spec, "flat-roof").cells[0].when.push({ kind: "any" }))).toEqual(["flat-roof: wrong-cell"]);
     expect(kinds((spec) => void (item(spec, "listed").id = "security"))).toEqual(["security: same-id"]);
   });
+
+  it("refuses two rate items for one cover, and a copy of a loading", () => {
+    const copy = (id: string, change: (found: RatingItem) => void = () => {}) => (spec: RatingSpec) => {
+      const made = { ...structuredClone(item(spec, id)), id: "copy", label: "Copy" };
+      change(made);
+      spec.items.push(made);
+    };
+    expect(kinds(copy("buildings-rate"))).toEqual(["copy: same-target"]);
+    expect(kinds(copy("listed"))).toEqual(["copy: same-target"]);
+    expect(kinds(copy("fee"))).toEqual(["copy: same-target"]);
+    expect(kinds(copy("policy-minimum"))).toEqual(["copy: same-target"]);
+    expect(checked(copy("listed")).faults[0].message).toBe("Listed building and Copy can change the same case. Keep one of them.");
+    // The two never match the same case, or they change other covers.
+    expect(kinds(copy("listed", (made) => void (made.cells = made.cells.map((cell) => ({ label: cell.label, when: cell.when, state: "refer" })))))).toEqual([]);
+    expect(kinds((spec) => { item(spec, "listed").covers = ["Buildings"]; copy("listed", (made) => void (made.covers = ["Contents"]))(spec); })).toEqual([]);
+  });
+
+  it("asks the person about two loadings that share one of their questions", () => {
+    const { faults, decisions } = checked((spec) => {
+      const made = structuredClone(item(spec, "unoccupied"));
+      Object.assign(made, { id: "empty", label: "Empty", factors: [made.factors[0]], cells: [{ label: "Empty", when: [{ kind: "answers", answers: ["Yes"] }], state: "built", value: "25" }, { label: "Not empty", when: [{ kind: "answers", answers: ["No"] }], state: "not-built", reason: "No loading." }] });
+      spec.items.push(made);
+    });
+    expect(faults).toEqual([]);
+    expect(decisions.filter(({ item: id }) => id === "empty")).toEqual([{ item: "empty", label: "Empty", reason: "Unoccupied property and Empty can both change the same case. Say if both apply." }]);
+  });
+
+  it("refuses a cover with no rate, and a rate that is not for a cover", () => {
+    expect(kinds((spec) => void (spec.items = spec.items.filter(({ id }) => id !== "contents-rate")))).toEqual(["Contents: no-rate"]);
+    expect(kinds((spec) => void (item(spec, "contents-rate").target = { kind: "policy" }))).toEqual(["Contents: no-rate", "contents-rate: wrong-target"]);
+    expect(kinds((spec) => void spec.covers.push({ ...spec.covers[0], name: "buildings" }))).toEqual(["buildings: same-cover", "buildings: no-rate"]);
+  });
+
+  it("refuses a number of the policy that has a cover or a factor, and a loading with a target cover", () => {
+    expect(kinds((spec) => void (item(spec, "policy-minimum").target = { kind: "cover", cover: "Contents" }))).toEqual(["policy-minimum: wrong-target"]);
+    expect(kinds((spec) => void (item(spec, "listed").target = { kind: "cover", cover: "Buildings" }))).toEqual(["listed: wrong-target"]);
+    expect(kinds((spec) => {
+      Object.assign(item(spec, "fee"), { factors: [{ question: "ClaimCount", kind: "range" }], source: { section: "6.8", text: "No claims GBP 50. One or more GBP 75" } });
+      item(spec, "fee").cells = [{ label: "a", when: [{ kind: "range", from: "0", to: "0" }], state: "built", value: "50" }, { label: "b", when: [{ kind: "range", from: "1" }], state: "built", value: "75" }];
+    })).toEqual(["fee: wrong-factor"]);
+  });
+
+  it.each([
+    [0, { from: "32", to: "90" }, "32"],
+    [1, { from: "91", to: "179" }, "179"],
+  ])("refuses a band that is one step short of its text", (index, match, text) => {
+    const { faults } = checked((spec) => void (item(spec, "unoccupied").cells[index + 1].when[1] = { kind: "range", ...match }));
+    expect(faults.map(({ message }) => message)).toEqual([`The source text does not give ${text}.`]);
+  });
+
+  it("accepts one step for over and under in the text or its header, and not for not more than", () => {
+    const roof = (text: string, context?: string) => kinds((spec) => {
+      item(spec, "flat-roof").cells.splice(0, 1);
+      item(spec, "flat-roof").source = { section: "6.7", text, ...(context === undefined ? {} : { context }) };
+      Object.assign(item(spec, "flat-roof").cells[0], { state: "built", value: "10" });
+    });
+    expect(roof("Flat roof more than 50%: 10%")).toEqual([]);
+    expect(roof("| 50 | 10% |", "Over | Loading")).toEqual([]);
+    expect(roof("Flat roof 50% or more: 10%")).toEqual(["flat-roof: not-in-source"]);
+    expect(roof("Flat roof not more than 50%: 10%")).toEqual(["flat-roof: not-in-source"]);
+  });
+
+  it("refuses a band that ends before it starts", () => {
+    expect(kinds((spec) => void (item(spec, "unoccupied").cells[1].when[1] = { kind: "range", from: "90", to: "31" }))).toEqual(["unoccupied: wrong-cell"]);
+  });
+
+  it("refuses a cover question with the stored answers 1 and 0", () => {
+    const set = specSet();
+    const cover = set.questionPages[0].questions[0].columns.find(({ formName }) => formName === "ContentsCover")!;
+    cover.options = [{ key: "Yes", value: "1" }, { key: "No", value: "0" }];
+    const spec = specItems();
+    spec.covers[1].selectedBy!.answer = "1";
+    expect(checkItems(spec, set).faults.map(({ item: name, kind }) => `${name}: ${kind}`)).toEqual(["Contents: zero-answer"]);
+  });
+
+  it.each<[string, string, Partial<RatingItem>, (text: string) => string]>([
+    ["a rate for each 100 as one for each 1,000", "buildings-rate", {}, (text) => text.replace("GBP 1,000", "GBP 100")],
+    ["a rate for each 1,000 as a percentage", "buildings-rate", { basis: "percent" }, (text) => text],
+    ["a multiplier as a percentage", "listed", {}, () => "Listed Grade II: x 10. Listed Grade II* or Grade I: Referral"],
+    ["a percentage as a fee", "fee", {}, () => "New business policy fee: 50%"],
+  ])("refuses %s", (_name, id, change, text) => {
+    expect(kinds((spec) => { const found = item(spec, id); Object.assign(found, change); found.source.text = text(found.source.text); })).toEqual([`${id}: wrong-unit`]);
+  });
+
+  it("reads the unit from the header too, and asks the person when no text gives it", () => {
+    const listed = (context?: string) => checked((spec) => void (item(spec, "listed").source = { section: "6.7", text: "| Grade II | 10 |", ...(context === undefined ? {} : { context }) }));
+    expect(listed("Loading %").decisions.some(({ item: id }) => id === "listed")).toBe(false);
+    expect(listed()).toMatchObject({ faults: [], decisions: expect.arrayContaining([{ item: "listed", label: "Listed building", reason: "The source text does not say that the numbers are percentages." }]) });
+  });
+
+  it("refuses a factor and a cover on another table than the properties", () => {
+    const set = specSet();
+    const other = structuredClone(set.questionPages[0].questions[0]);
+    other.formName = "CLM";
+    set.questionPages[0].questions.push(other);
+    const spec = specItems();
+    item(spec, "listed").factors[0].question = "CLM_Listed";
+    expect(checkItems(spec, set).faults.map(({ item: id, kind }) => `${id}: ${kind}`)).toEqual(["listed: other-table"]);
+    const two = specItems();
+    two.covers[1].sumInsured = "CLM_ContentsSI";
+    expect(checkItems(two, set).faults.map(({ item: id, kind }) => `${id}: ${kind}`)).toContain("Contents: other-table");
+  });
 });

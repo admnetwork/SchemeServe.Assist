@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { caseOf, house } from "../../../../test/rating-case";
+import { AROUND_MINIMUM, COVER_OFF, itemCases, OLD_QUOTES, TEN_PROPERTIES } from "../../../../test/rating-compare";
 import { specItems, specSet } from "../../../../test/rating-items";
 import type { QuestionSet } from "../../question-set/types";
 import type { RatingBody } from "../../change/rating-names";
@@ -7,10 +7,8 @@ import { buildRating } from "./build-rating";
 import type { PriceCase } from "./case";
 import { priceDifferences } from "./compare-prices";
 import { expectedPrice } from "./expected-price";
-import type { RatingItem } from "./items";
 import { prepareSet } from "./prepare-set";
 import { priceRating } from "./price";
-import { ratedQuestions } from "./questions";
 import { RATING_SETTINGS, type RatingSettings } from "./settings";
 
 // Slice 12 Task 18: the two calculations agree for each cell, at each end of each band, and around the minimum. A fault in
@@ -26,41 +24,16 @@ function setup(change: Partial<RatingSettings>): Setup {
   if (!built.ok) throw new Error(built.reasons.join(" "));
   return { set: prepared.prepared.set, body: built.built.body, settings };
 }
-const questions = ratedQuestions(specSet());
+const CASES = itemCases(spec, specSet());
 
-// The answers that a factor can need: each option, and each end of each band with the number on each side of it.
-function answersOf(item: RatingItem, index: number): string[] {
-  const { question, kind } = item.factors[index];
-  if (kind === "answers") return questions.get(question)?.answers ?? [];
-  const step = questions.get(question)?.controlType === "Number" ? 1 : 0.01;
-  const ends = item.cells.flatMap(({ when }) => (when[index].kind === "range" ? [when[index].from, when[index].to] : [])).flatMap((end) => (end === undefined ? [] : [Number(end)]));
-  const near = ends.flatMap((end) => [end - step, end, end + step]).filter((value) => value >= 0);
-  return [...new Set(near.map((value) => String(Math.round(value * 100) / 100)))];
-}
-
-function casesOf(item: RatingItem): PriceCase[] {
-  const all = item.factors.reduce<Record<string, string>[]>((sets, { question }, index) => sets.flatMap((one) => answersOf(item, index).map((value) => ({ ...one, [question]: value }))), [{}]);
-  return ["90000", "294117.65", "731313.13"].flatMap((sum) =>
-    all.map((answers) => {
-      const priced = caseOf([house({ BuildingsSI: sum, ContentsCover: "Yes", ContentsSI: "12345.67" }), house({ PropertyType: "Flat" })]);
-      for (const [name, value] of Object.entries(answers)) {
-        if (name.startsWith("MP_")) priced.properties[0][name] = value;
-        else priced.answers[name] = value;
-      }
-      return priced;
-    }),
-  );
-}
-const CASES = spec.items.filter(({ factors }) => factors.length > 0).map((item) => [item.id, casesOf(item)] as const);
-
-// 250 / 0.9 / 0.00085 = 326,797.39: the sum that gives the policy minimum, with the discount for no claims.
-const AROUND_MINIMUM = ["0", "1", "100000", "326790", "326797.39", "326800", "326830"].map((sum) => caseOf([house({ BuildingsSI: sum })]));
-
+// Each case runs as a new case and as a second quote, because SchemeServe keeps the values of the quote before (F26).
 function differences({ set, body, settings }: Setup, priced: PriceCase): string[] {
-  const calculated = priceRating(body, set, priced);
   const expected = expectedPrice(spec, priced, { iptRate: "12", settings });
-  if (!calculated.ok || !expected.ok) throw new Error("no price");
-  return priceDifferences(calculated.price, expected.price);
+  return OLD_QUOTES.flatMap((old) => {
+    const calculated = priceRating(body, set, priced, { old });
+    if (!calculated.ok || !expected.ok) throw new Error("no price");
+    return priceDifferences(calculated.price, expected.price);
+  });
 }
 
 // Nic, 2026-12-31: the person can switch each choice that SchemeServe can do.
@@ -85,9 +58,22 @@ describe.each(SWITCHES)("the two calculations with %s", (_name, change) => {
   });
 
   it("agree for ten properties", () => {
-    const ten = Array.from({ length: 10 }, (_, n) => house({ BuildingsSI: String(123456.78 + n * 7777.77), Listed: n % 2 === 0 ? "Grade II" : "Not listed", Security: n % 3 === 0 ? "No" : "Yes" }));
-    expect(differences(setup(change), caseOf(ten, { ClaimCount: "2", TotalClaims: "8000" }))).toEqual([]);
+    expect(differences(setup(change), TEN_PROPERTIES)).toEqual([]);
   });
+
+  it("agree for a cover that is off and still has a sum", () => {
+    const made = setup(change);
+    for (const priced of COVER_OFF) expect(differences(made, priced), JSON.stringify(priced)).toEqual([]);
+  });
+});
+
+it("a group that differs from its cover in capitals only is the same group", () => {
+  const { set, body } = setup({});
+  const calculated = priceRating(body, set, COVER_OFF[0]);
+  const expected = expectedPrice(spec, COVER_OFF[0], { iptRate: "12" });
+  if (!calculated.ok || !expected.ok) throw new Error("no price");
+  const groups = Object.fromEntries(Object.entries(calculated.price.groups).map(([name, amount]) => [name.toLowerCase(), amount]));
+  expect(priceDifferences({ ...calculated.price, groups }, expected.price)).toEqual([]);
 });
 
 describe("a fault in the rating", () => {
@@ -109,9 +95,12 @@ describe("a fault in the rating", () => {
     ["a minimum that also raises a premium of zero", (rating) => rating.tables.forEach(({ rows }) => rows.forEach((row) => void (row.actions[0].name === "SetMinNet" && (row.conditions = []))))],
     ["no cover table", (rating) => void rating.tables.splice(1, 1)],
     ["the minimum before the loadings", (rating) => void rating.tables.splice(1, 0, ...rating.tables.splice(rating.tables.findIndex(({ rows }) => rows[0].actions[0].name === "SetMinNet"), 1))],
+    ["a cover with no condition on its answer", (rating) => void (rating.tables.find(({ rows }) => rows[0].actions[0].name === "SetCover" && rows[0].conditions.length === 1 && rows[0].actions[0].parameter === "MP_ContentsSICalc")!.rows[0].conditions = [])],
+    ["an alarm discount with an error of 1%", (rating) => void (actionOf(rating, "SetRate", "MP_AlarmContents", "-5").value = "-5.05")],
+    ...base.body.tables[0].rows[0].actions.map((action, index): [string, (rating: RatingBody) => void] => [`no reset ${action.name} of ${String(action.parameter)}`, (rating) => void rating.tables[0].rows[0].actions.splice(index, 1)]),
   ])("makes them differ: %s", (_, fault) => {
     const wrong = structuredClone(base);
     fault(wrong.body);
-    expect([...AROUND_MINIMUM, ...CASES.flatMap(([, cases]) => cases)].some((priced) => differences(wrong, priced).length > 0)).toBe(true);
+    expect([...AROUND_MINIMUM, ...COVER_OFF, ...CASES.flatMap(([, cases]) => cases)].some((priced) => differences(wrong, priced).length > 0)).toBe(true);
   });
 });

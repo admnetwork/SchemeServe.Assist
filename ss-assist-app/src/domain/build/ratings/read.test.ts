@@ -3,6 +3,7 @@ import { BUILDINGS, givenCell, givenItem, goodReply, rateItem, shedSections, uni
 import { caseOf, house } from "../../../../test/rating-case";
 import { specSet } from "../../../../test/rating-items";
 import { buildRating } from "./build-rating";
+import { expectedPrice } from "./expected-price";
 import { prepareSet } from "./prepare-set";
 import { priceRating } from "./price";
 import { openReadGroups, ratingSpecOf, readInput, readUnits, READ_PROBLEM, recordRead, runReadAgain, startRead, type RatingRead } from "./read";
@@ -129,5 +130,29 @@ describe("ratingSpecOf", () => {
     const { spec, aside } = ratingSpecOf(record(start, { ...GOOD, items: [...GOOD.items, second] }), set);
     expect(spec.items.filter(({ basis }) => basis === "fee")).toHaveLength(1);
     expect(aside.at(-1)).toMatchObject({ given: { label: "Admin charge" }, reasons: ["Policy fee gives this already. Compare the two."] });
+  });
+
+  it("puts a copy of a loading aside", () => {
+    const { spec, aside } = ratingSpecOf(record(start, { ...GOOD, items: [...GOOD.items, { ...GOOD.items[1]!, label: "Grade" }] }), set);
+    expect(spec.items.filter(({ basis }) => basis === "loading")).toHaveLength(1);
+    expect(aside.at(-1)).toMatchObject({ given: { label: "Grade" } });
+  });
+
+  it("keeps the name of a cover with no rate, and of a minimum that it cannot build, for the price", () => {
+    const each = givenItem("Smallest for one building", "minimum", [givenCell(id("- The smallest"), "Smallest", "250")], { target: "property" });
+    const contents = { name: "Contents", sumInsured: "MP_ContentsSI", chosenBy: null };
+    const { spec } = ratingSpecOf(record(start, { ...GOOD, covers: [BUILDINGS, contents], items: [...GOOD.items, each] }), set);
+    expect(spec.notBuilt).toEqual([
+      { label: "Contents", reason: "No rate item gives its price." },
+      { label: "Smallest for one building", reason: "SchemeServe has no action for a minimum for each property." },
+    ]);
+    const price = expectedPrice(spec, caseOf([house()]));
+    expect(price.ok && price.price.notBuilt).toEqual(["Contents: No rate item gives its price.", "Smallest for one building: SchemeServe has no action for a minimum for each property."]);
+  });
+
+  it("puts a fee that depends on an answer aside", () => {
+    const fee = { ...GOOD.items[3]!, factors: [{ question: "MP_Listed", fact: "The grade" }], cells: [{ ...GOOD.items[3]!.cells[0], when: [{ answers: null, from: null, to: null }] }] };
+    const { aside } = ratingSpecOf(record(start, { ...GOOD, items: [...GOOD.items.slice(0, 3), fee, GOOD.items[4]] }), set);
+    expect(aside.map(({ reasons }) => reasons)).toContainEqual(["Assist cannot build a fee that depends on an answer yet."]);
   });
 });
