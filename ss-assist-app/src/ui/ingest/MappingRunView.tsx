@@ -1,9 +1,9 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { MethodBadge } from "../parts/MethodBadge";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
+import { ProgressBar, UnitRows, type UnitTone } from "../parts/UnitProgress";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
-import { StageIcon } from "../icons";
 import type { DroppedFact, MappingCall, MappingProgress, MappingResult, RepairedFact, UnitState } from "../../jobs/submission/mapping-run";
 import { callsSummary, canRetryUnit, coverageGroups, coveredText, droppedText, failedUnits, firstFailureText, notCoveredText, RUN_TEXT, progressBar, progressText, runNotes, titlesOf, UNIT_STATE_TEXT, unitFailureText, unitLine } from "../../jobs/submission/run-words";
 
@@ -130,13 +130,7 @@ function CallItem({ call, titles, onRetry, retrying }: { call: MappingCall; titl
   );
 }
 
-const UNIT_ICONS: Record<UnitState, ReactNode> = {
-  waiting: <StageIcon state="waiting" />,
-  running: <StageIcon state="busy" />,
-  retrying: <StageIcon state="busy" />,
-  done: <StageIcon state="done" />,
-  failed: <StageIcon state="stopped" />,
-};
+const UNIT_TONES: Record<UnitState, UnitTone> = { waiting: "waiting", running: "running", retrying: "running", done: "done", failed: "failed" };
 
 // The wait for the model (N2 of slice 19, artboard S02): the working line with the percentage, a bar, and one row for each unit. A
 // unit is a part of the question set, so a row names its pages.
@@ -144,28 +138,8 @@ export function MappingProgressView({ state, progress }: { state: MappingProgres
   const bar = state === null ? null : progressBar(state);
   return (
     <div className="export-progress">
-      <div className="export-progress__line">
-        <WorkingLine text={(atWork) => (state === null ? RUN_TEXT.reading : progressText(state, atWork))} progress={progress} />
-        {bar !== null && bar.percent !== null && <span>{`${bar.percent}%`}</span>}
-      </div>
-      {bar !== null && (
-        <>
-          {bar.percent !== null && (
-            <div className="export-progress__bar" role="progressbar" aria-label={RUN_TEXT.unitsBar} aria-valuemin={0} aria-valuemax={100} aria-valuenow={bar.percent}>
-              <div className="export-progress__fill" style={{ width: `${bar.percent}%` }} />
-            </div>
-          )}
-          <ul className="mapping-run__units" aria-label={RUN_TEXT.unitList}>
-            {bar.units.map((unit) => (
-              <li key={unit.number} className={`mapping-run__unit mapping-run__unit--${unit.state}`}>
-                {UNIT_ICONS[unit.state]}
-                <span className="mapping-run__unit-pages">{unitLine(unit)}</span>
-                <span className="mapping-run__unit-state">{UNIT_STATE_TEXT[unit.state]}</span>
-              </li>
-            ))}
-          </ul>
-        </>
-      )}
+      <ProgressBar label={RUN_TEXT.unitsBar} percent={bar?.percent ?? null} line={<WorkingLine text={(atWork) => (state === null ? RUN_TEXT.reading : progressText(state, atWork))} progress={progress} />} />
+      {bar !== null && <UnitRows label={RUN_TEXT.unitList} rows={bar.units.map((unit) => ({ key: String(unit.number), name: unitLine(unit), tone: UNIT_TONES[unit.state], stateText: UNIT_STATE_TEXT[unit.state] }))} />}
     </div>
   );
 }

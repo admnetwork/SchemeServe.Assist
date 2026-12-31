@@ -355,7 +355,7 @@ function Status({ progress, spec, sections, reasons, focus, off, onStop, onGoOn,
   const isStop = build === undefined ? planProblems.length > 0 : reasons !== 0;
   return (
     <div ref={focus} tabIndex={-1} className="build-status">
-      <div className={`banner spec-status ${work !== undefined || (plan === undefined && planProblems.length === 0) ? "spec-status--working" : isStop ? "banner--stop" : hasToDecide ? "banner--unknown-outcome" : "banner--all-done"}`}>
+      <div className={`banner spec-status ${work !== undefined ? "spec-status--working" : build === undefined && planProblems.length === 0 ? "spec-status--waiting" : isStop ? "banner--stop" : hasToDecide ? "banner--unknown-outcome" : "banner--all-done"}`}>
         <div role="status" aria-label={SPEC_BUILD_TEXT.statusLabel}>
           {work !== undefined ? (
             <WorkingLine
