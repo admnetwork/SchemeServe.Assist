@@ -551,10 +551,10 @@ export const COLUMN_TOTAL_REFERENCE: Reading = {
   id: "column-total-reference",
   topic: "The total of a column in a formula",
   reading:
-    "A formula reference such as [SynthTable_SynthSum_Total] gives the total of a numeric column over the rows that are not deleted. A cell with no number counts as 0. A made-up case gets this total. A real case gives it only when its answers hold it.",
+    "A formula reference such as [SynthTable_SynthSum_Total] gives the total of a numeric column over the rows that are not deleted. An empty cell counts as 0. When a cell of a made-up case is not a plain number, the total is not evaluated. A made-up case gets this total. A real case gives it only when its answers hold it.",
   basis: "assumption",
   source:
-    "Core adds the cells of each numeric column and stores the total as the cover of <Table>_<Column>_Total (QuoteApi/BLL/CaseRecordCreationService.cs:1475-1521, :2128-2135, read on 2026-12-31). The assumption is that a reference with no suffix reads that amount (reading BARE_QUESTION_REFERENCE).",
+    "Core adds the cells of each numeric column and stores the total as the cover of <Table>_<Column>_Total (QuoteApi/BLL/CaseRecordCreationService.cs:1475-1521, :1985-2031, :2128-2135, read on 2026-12-31). The assumption is that a reference with no suffix reads that amount (reading BARE_QUESTION_REFERENCE).",
 };
 
 // Assumption. See rule-test/conditions.ts, Formula.
