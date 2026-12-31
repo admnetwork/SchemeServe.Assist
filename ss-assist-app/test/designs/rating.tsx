@@ -5,8 +5,7 @@ import { RatingEditor } from "../../src/ui/build/RatingEditor";
 import { kennelSet, kennelSpec } from "../rating-kennel";
 import type { BoardState } from "./board";
 
-// The editor of the rating items (slice 12 Part B Task 20b). No screen shows it before the join with slice 18, so the board
-// shows it alone. The scheme, the names, and the rates are made up.
+// The editor of the rating items (slice 12 Part B Task 20b). The board shows it alone. RatesInBuild in rules.ts shows it in a build. The scheme, the names, and the rates are made up.
 
 function Editor() {
   const [read] = useState(kennelSpec);
@@ -21,7 +20,7 @@ function cellOf(table: string, row: string, column: string): HTMLElement {
   return cell;
 }
 
-async function change(table: string, row: string, column: string, text: string) {
+export async function change(table: string, row: string, column: string, text: string) {
   fireEvent.doubleClick(cellOf(table, row, column));
   const box = await within(cellOf(table, row, column)).findByRole("textbox");
   fireEvent.change(box, { target: { value: text } });

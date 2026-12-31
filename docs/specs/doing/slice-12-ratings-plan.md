@@ -568,7 +568,7 @@ Status: built (2026-12-31). `src/domain/build/ratings/edits.ts` and `review.ts` 
 **Files likely touched:** `src/ui/build/RatingEditor.tsx` (new), `src/ui/build/SpecBuild.tsx`, tests.
 **Estimated scope:** L.
 
-Status: the editor is built (2026-12-31), but no screen shows it yet. It takes the name of the rule through `ruleOf`. The join with slice 18 must supply that function, start `runRead`, and show the editor in `SpecBuild.tsx`. `pnpm designs Rating RatingEdit` makes a picture of it. The table is `src/ui/parts/EditTable.tsx`. It knows no rating, so slice 19 Task 26 can use it. The fixes for the seven faults of its review are in (2026-12-31). The editor now names each part of the specification that is not in the rating, with its source text.
+Status: the editor is built (2026-12-31), and the build of a specification shows it (`SpecRatings.tsx`). It takes the name of the rule through `ruleOf`. `pnpm designs Rating RatingEdit RatesInBuild` makes a picture of it. The table is `src/ui/parts/EditTable.tsx`. It knows no rating, so slice 19 Task 26 can use it. The fixes for the seven faults of its review are in (2026-12-31). The editor now names each part of the specification that is not in the rating, with its source text.
 
 #### Task 20c: Rows, factors, and new items
 
@@ -616,7 +616,7 @@ Status: the editor is built (2026-12-31), but no screen shows it yet. It takes t
 **Files likely touched:** `src/domain/build/built-bundle.ts`, `src/domain/build/hand-over.ts`, `src/domain/bundle/import-plan.ts`, `src/domain/bundle/rating-plan.ts`, tests.
 **Estimated scope:** L.
 
-Status (2026-12-31): the domain part works in the tests. `ratingsPart` in `hand-over-ratings.ts` gives the rating to `withParts`. The join of slice 18 must call it, and must show the editor and the choice "Import with no ratings". Until then, no screen gives a rating to a built bundle.
+Status (2026-12-31): it works in the tests. `ratingsPart` in `hand-over-ratings.ts` gives the rating to `withParts`. The join of slice 18 calls it, and shows the editor and the choice "Import with no ratings".
 The proof is `import-steps-built-ratings.test.ts`, with a fake Core. The posted rating has the target ids. The calculator gives the prices of the screen for it. Nobody posted a built rating to SchemeServe.
 In the import proposal, the person can take the rating as a file. The files are then in the result of the import, after Publish.
 A value of 0, a very high or very low value, and a cover with no price block the hand over until the person answers. Two calculations that do not agree block it too.
