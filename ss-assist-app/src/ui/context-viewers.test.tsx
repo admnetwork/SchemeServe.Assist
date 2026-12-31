@@ -117,7 +117,7 @@ describe("viewerOf finds each kind from the path of each loop", () => {
     // The compare: src/ui/useCompareVersions.ts.
     ["compare", "/questionsets/scheme/12/published", undefined, { kind: "question-set", schemeId: 12, version: "published" }],
     ["compare", "/questionsets/88", undefined, { kind: "question-set", questionSetId: 88 }],
-    // The case: src/ui/case/useCaseQuestions.ts.
+    // The case: src/jobs/case/useCaseQuestions.ts.
     ["case", "/questionsets/scheme/12/published", undefined, { kind: "question-set", schemeId: 12, version: "published" }],
     // The ingestion: src/jobs/submission/useIngest.ts.
     ["ingestion", "/datalookups/12", undefined, { kind: "lookup", id: 12 }],
