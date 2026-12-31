@@ -158,7 +158,7 @@ export function readPage(): PageState {
       return notes.length > 0 ? notes : [line];
     });
     const lost = out !== undefined && isPrice ? { losesPriceOf: nameOf(out).slice("Leave out ".length) } : {};
-    return { kind: "item" as const, key: text, text, buttons: out !== undefined && !isPrice ? [...own, buttonOf(out)] : own, question: null, list: null, ...lost, ...(entries.length > 0 ? { entries } : {}) };
+    return { kind: "item" as const, key: text, text, buttons: out !== undefined ? [...own, buttonOf(out)] : own, question: null, list: null, ...lost, ...(entries.length > 0 ? { entries } : {}) };
   });
   const referralBox = shown("section h3").find((one) => clean(one.textContent) === "Referrals of the rating")?.closest("section");
   const partsOfReferrals = [...(referralBox?.children ?? [])].filter((one) => one.querySelector(".export-card__label") !== null);

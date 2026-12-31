@@ -10,7 +10,7 @@ import type { PageButton, PageDecision, PageMapping, PageRule, PageSuggestion } 
 // - An item with a number is built when the page permits it. An item that the page cannot build is left out.
 // - An age or a period with no date in the text counts at the start of the policy.
 // - A decision of the rating gets the answer of its button. A rate with no value and no such button is left out with its item. A table that
-//   gives the price of a cover is never left out, so the run then stops at the rating (steps.ts).
+//   gives the price of a cover goes out too, because the cover then refers. When the page shows no referral for it, the run stops (steps.ts).
 // - Words of the specification that a price does not use get the answer to use the price without them. run.json and overview.txt have each
 //   quote, so a person can check them.
 // - The page asks what the rate of a band is on, or what the limits of slices are for, only when the text does not say it. Each answer gives
@@ -88,7 +88,7 @@ const EACH_ALONE = /^(Each one alone|Accept the number, for each answer alone)/;
 const SUM = /\b(total(s|led|ling)?|together(?!\s+with\b)|altogether|combined|aggregated?|cumulative|added|adds?\s+up|sum\s+of)\b/i;
 
 // The answer to a question about bands that chooses no price.
-const REFER_COVER = "Refer each case with this cover";
+export const REFER_COVER = "Refer each case with this cover";
 
 const answersOf = (buttons: readonly PageButton[]) => buttons.filter(({ name, isToggle }) => !isToggle && !NO_ANSWER.test(name));
 const pressOf = (decision: PageDecision, button: PageButton | undefined): Move | undefined => button && { decision, words: button.name, press: { index: button.index, name: button.name } };

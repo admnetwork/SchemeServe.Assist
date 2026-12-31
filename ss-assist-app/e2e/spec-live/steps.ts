@@ -1,6 +1,6 @@
 import type { SpecCore } from "./core";
 import type { PageState, PageSwitch } from "./page-state";
-import { memoryKey, nextMapping, nextMove, nextSuggestion, TEST_WORDING, type Memory, type Move, type PolicyName, unknownButtons } from "./policy";
+import { memoryKey, nextMapping, nextMove, nextSuggestion, TEST_WORDING, type Memory, type Move, type PolicyName, unknownButtons, REFER_COVER } from "./policy";
 import { recordCounts, ruleLines } from "./records";
 
 // The steps of the start-to-end run of "Build from a specification". Each step uses only the page, so a unit test runs the same steps on
@@ -243,9 +243,14 @@ async function makeMove(context: StepContext, { decision, choose, wording, write
 }
 
 // entries: each text that the choice is for, when one question has a list of them.
-export type Choice = { kind: string; decision: string; choice: string; losesPart?: true; entries?: string[] };
+// covers: the covers that the page then shows with no price, when the choice removes a price of a cover.
+export type Choice = { kind: string; decision: string; choice: string; losesPart?: true; entries?: string[]; covers?: string[] };
 const leavesOut = ({ choice, losesPart }: Choice) => losesPart === true || (!choice.startsWith("Use “") && /^Leave |without/i.test(choice.split(":")[0]!));
 const choicePoints = (place: string, moves: readonly Choice[]) => pointsOf(place, moves.filter(leavesOut).flatMap(({ decision, choice, entries = [decision] }) => entries.map((one) => `${one} (${choice.split(":")[0]})`)));
+
+// A line about a cover with no price starts with its name.
+const coverOf = (line: string) => line.split(": ")[0]!;
+const REFERS = /\brefers (to an underwriter|a case)/;
 
 // Makes each choice of the policy until no open decision is left. more puts other decisions on the page, and gives false when there are none.
 async function makeAll(context: StepContext, decisionsOf: (state: PageState) => PageState["decisions"], more: (state: PageState) => Promise<boolean>): Promise<Choice[]> {
@@ -273,6 +278,10 @@ async function makeAll(context: StepContext, decisionsOf: (state: PageState) => 
     else moves.push({ kind, decision: text, choice: move.words, ...(move.losesPart === true ? { losesPart: true } : {}), ...(entries === undefined ? {} : { entries }) });
     if (times > MOVES_EACH || moves.length > MOST_MOVES) throw new Error(`The same choice has no effect: "${move.words}" for "${text}".`);
     await makeMove(context, move);
+    if (move.words === REFER_COVER || move.decision.losesPriceOf !== undefined) {
+      const before = new Set(state.noPrice.map(coverOf));
+      moves.at(-1)!.covers = (await context.screen.read()).noPrice.map(coverOf).filter((name) => !before.has(name));
+    }
     // A reading can close the forms again, and a new question is no repeat.
     if (move.adds === true || move.write !== undefined) for (const one of opened.splice(0)) seen.delete(one);
   }
@@ -355,7 +364,7 @@ export function exampleLines(examples: PageState["examples"], noPrice: readonly 
   const [normal] = examples;
   // The page gives such a cover no price, and its example does not say that the case refers.
   const cover = /^One property, (.+) only$/.exec(normal?.name ?? "")?.[1];
-  const always = noPrice.filter((line) => line.includes("Each case of this scheme refers") || (line.startsWith(`${cover}: `) && /\brefers (to an underwriter|a case)/.test(line)));
+  const always = noPrice.filter((line) => line.includes("Each case of this scheme refers") || (line.startsWith(`${cover}: `) && REFERS.test(line)));
   // With no cover that has a price, the page makes no example.
   if (normal === undefined) return [`${always.length > 0 ? "A normal case refers." : "It is not known if a normal case refers."} The page has no example case.`, ...noPrice];
   const refers = always.length > 0 || [normal.price, ...normal.notes].some((text) => text.startsWith("Refers"));
@@ -387,7 +396,8 @@ const makeRatings: Step = {
     context.note(LEFT_OUT, [...choicePoints("Rating", moves), ...pointsOf("Not in the rating", notInRating)]);
     // A run with no rating looks complete, but it proves nothing about the price.
     const advice = "The run stops here, because a run with no rating proves nothing about the price. To test the other parts, use --no-ratings.";
-    const lost = ratings.flatMap(({ text, losesPriceOf }) => (losesPriceOf === undefined ? [] : [`"${text}" The only other answer removes the table "${losesPriceOf}", which gives the price of a cover.`]));
+    const refers = (cover: string) => noPrice.some((line) => coverOf(line) === cover && REFERS.test(line));
+    const lost = moves.flatMap(({ decision, choice, covers }) => (covers === undefined || (covers.length > 0 && covers.every(refers)) ? [] : [`"${decision}" The answer "${choice}" removes a price, and the page shows no referral for the cover.`]));
     if (lost.length > 0) throw new Error(`The rating needs a person: ${lost.join(" ")} ${advice}`);
     const unknown = unknownButtons(ratings, context.policy, context.memory);
     if (problems.length > 0) throw new Error(`The rating blocks the import: ${problems.join(" / ")}. ${unknown === undefined ? "" : `${unknown} `}${advice}`);

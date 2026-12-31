@@ -493,7 +493,7 @@ it("asks the suggested question of a rule that declines before its group goes ou
   expect(nextMove([group(false)], "first", memory)?.words).toBe("Leave all out: rules");
 });
 
-it("stops at the rating when its only answer removes the table that gives the price of a cover", async () => {
+it("leaves out the table that gives the price of a cover when a decision has no other answer, because the cover then refers", async () => {
   const core = specCore();
   // The reply asks a person for one rate of the only cover.
   const model: typeof pathModel = async (url, init) => {
@@ -503,18 +503,34 @@ it("stops at the rating when its only answer removes the table that gives the pr
     for (const { cells } of given.reply.items) for (const cell of cells) if (cell.label === "Thatch") Object.assign(cell, { result: "not-decided", value: null, reason: "The table does not name this answer." });
     return json(200, given);
   };
-  const { own } = deps(core, appScreen(core, model, RATED_SPEC));
+  const { own, saved } = deps(core, appScreen(core, model, RATED_SPEC));
   const report = await runSteps(STEPS, own);
-  expect(report).toMatchObject({ ok: false, failedStep: "make the rating" });
-  const { error } = report.steps.at(-1)!;
-  expect(error).toMatch(/^The rating needs a person: "Buildings rate, Thatch: .+" The only other answer removes the table "Buildings rate", which gives the price of a cover\./);
-  expect(error).toContain("--no-ratings");
-  // The table is still there, and nothing was imported.
-  expect((notesOf(report).choices as { choice: string }[]).filter(({ choice }) => choice.startsWith("Leave out Buildings"))).toEqual([]);
-  expect(readPage().buttons.some(({ name }) => name === "Leave out Buildings rate")).toBe(true);
-  expect(readPage().switches.find(({ name }) => name === "Import with no ratings")).toMatchObject({ isOn: false });
-  expect(core.posts.filter(({ path }) => path !== "/logs/sink")).toEqual([]);
+  expect(report.steps.find(({ ok }) => !ok)).toBeUndefined();
+  const making = report.steps.find((one) => one.step === "make the rating")!.notes;
+  expect((making.choices as { choice: string }[]).filter(({ choice }) => choice.startsWith("Leave out Buildings"))).toEqual([expect.objectContaining({ choice: "Leave out Buildings rate", decision: expect.stringMatching(/^Buildings rate, Thatch: /), covers: ["Buildings"] })]);
+  expect(making["covers with no price"]).toEqual([expect.stringMatching(/^Buildings: A case with this cover refers to an underwriter/)]);
+  const overview = saved.get("overview.txt")!;
+  expect(overview.slice(overview.indexOf("WHAT WAS LEFT OUT"), overview.indexOf("WHAT IS OPEN"))).toMatch(/Rating: Buildings rate, Thatch: .+ \(Leave out Buildings rate\)/);
 }, 90_000);
+
+it.each([
+  ["Go to Canoe", "Leave out Boats", "", false],
+  ["Go to Canoe", "Leave out Boats", "Boats cover: A case with this cover gets a price that is too low, and no rule refers it.", false],
+  ["Go to Canoe", "Leave out Boats", "Boats cover: A case with this cover refers to an underwriter with the authority level 1.", true],
+  ["Refer each case with this cover", "Refer each case with this cover", "", false],
+] as const)("stops at the rating when the cover has no referral after the price goes: %s, %s, %s", async (button, choice, line, isOk) => {
+  const [cover, says] = line.split(": ");
+  const draw = (rows: string, more = "") => {
+    document.body.innerHTML = `<section><h2>Rating</h2><p>Assist read 3 texts about rates.</p><button>Read the rates</button><div class="rating-editor"><section class="rating-decisions"><ul>${rows}</ul></section>${more}</div></section>`;
+  };
+  draw(`<li><span><strong>Boats, Canoe</strong>: no value</span><button>${button}</button></li>`, `<section aria-label="Boats"><button>Leave out Boats</button><table><thead><tr><th>${VALUE_HEAD.fixed}</th></tr></thead></table></section>`);
+  const referrals = line === "" ? "" : `<section><h3>Referrals of the rating</h3><div><span class="export-card__label">${cover}</span><p class="compare__note">${says}</p></div></section>`;
+  const screen = { read: async () => readPage(), press: async ({ name }: { name: string }) => void (name === choice && draw("", referrals)) } as unknown as Screen;
+  const report = await runSteps(STEPS.filter(({ name }) => name === "make the rating"), deps(specCore(), screen).own);
+  document.body.innerHTML = "";
+  expect(report.ok).toBe(isOk);
+  if (!isOk) expect(report.steps[0]!.error).toMatch(new RegExp(`^The rating needs a person: "Boats, Canoe: no value" The answer "${choice}" removes a price, and the page shows no referral for the cover\\. .+--no-ratings`));
+});
 
 it("agrees to the words that a price leaves over, and refers an option that the table does not name", async () => {
   const core = specCore();
@@ -823,14 +839,15 @@ it("answers each kind of decision of the rating", () => {
   expect(show("<li><span><strong>Plant hire, Cranes</strong>: no value</span><button>Go to Cranes</button></li>")?.words).toBe("Leave out Plant hire");
   expect(show("<li><span><strong>Another case</strong>: not equal</span><button>Go to Cranes</button></li>")).toBeUndefined();
   expect(show("<li><span>You chose: Use the rate.</span><button>Ask again</button></li>")).toBeUndefined();
-  // A table that gives the price of a cover stays, for each way to give a price. A table of percentages on the premium can go out.
+  // A table that gives the price of a cover can go out too, and the run then looks for the referral of the cover.
   const stuck = "<li><span><strong>Boats, Canoe</strong>: no value</span><button>Go to Canoe</button></li>";
   const table = (head: string) => `<section aria-label="Boats"><button>Leave out Boats</button><table><thead><tr><th>Name</th><th>${head}</th></tr></thead></table></section>`;
   for (const basis of ["per-1000", "percent", "fixed"] as const) {
-    expect(show(stuck, table(VALUE_HEAD[basis]))).toBeUndefined();
+    expect(show(stuck, table(VALUE_HEAD[basis]))?.words).toBe("Leave out Boats");
     expect(readPage().ratings).toMatchObject([{ losesPriceOf: "Boats" }]);
   }
   expect(show(stuck, table(VALUE_HEAD.loading))?.words).toBe("Leave out Boats");
+  expect(readPage().ratings[0]?.losesPriceOf).toBeUndefined();
   const level = (value: string) => show("", `<section><h3>Referrals of the rating</h3><label>Authority level of these referrals<select><option value="">Choose a level</option><option value="1" ${value}>1</option></select></label><h4 class="export-card__label">Covers with no price</h4><div><span class="export-card__label">Tools</span><p class="compare__note">Give the authority level first.</p></div></section>`);
   expect(level("")).toMatchObject({ words: "Authority level of these referrals: 1", choose: { at: 0, value: "1" } });
   expect(readPage().noPrice).toEqual(["Tools: Give the authority level first."]);
