@@ -506,6 +506,15 @@ it("names the number of each amount when a rule asks for two of them alone", asy
   expect(status()).toContain("No decision is open");
 });
 
+it("shows the other sentences with a period at the question of the group", async () => {
+  const text = `## 1. Guide\n\nThe wages are of last year.\n\n${listSpec("Refer wages over £500", "Refer wages over £900").replace("1. Rules", "2. Rules")}`;
+  await open(text, { "- Refer wages over £500": [wages("500")], "- Refer wages over £900": [wages("900", 3)] }, { set: wageSet() });
+  const said = within(group(WAGES).getByRole("list", { name: "The specification also says" }));
+  expect(said.getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual(["“The wages are of last year.” (1. Guide)"]);
+  expect(group(WAGES).queryByText(/do not say which question/)).toBeNull();
+  expect(group(WAGES).getByText(/^Other text of the specification gives a period/)).toBeTruthy();
+});
+
 it("shows the words with a period beside the question for an amount", async () => {
   await open("## 3. Last year's figures\n\n- Refer wages over £500\n", { "- Refer": [wages("500")] }, { set: wageSet() });
   const words = "A title above gives a period: “3. Last year's figures”.";

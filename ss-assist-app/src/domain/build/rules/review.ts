@@ -16,7 +16,7 @@ import { tooWideFinder } from "./too-wide";
 import { wordingKey } from "./typed-wording";
 import type { SpecUnit } from "./units";
 import { answerFor, withWarnings, type AcceptedWarning, type WarningAnswer, type WarningQuestion } from "./warning-questions";
-import { withAmounts, type ChosenAmounts } from "./which-amount";
+import { withAmounts, type ChosenAmounts, type TimedSentence } from "./which-amount";
 import { isSettled, orSum, untestedQuestion, type UntestedQuestion } from "./untested-question";
 import { formulaOptions, hiddenFinder, resultWords, ruleTexts } from "./review-signs";
 
@@ -125,6 +125,8 @@ export type Review = {
   units: readonly MatchedUnit[];
   noRule: MatchedUnit[];
   notes: { unitId: string; sectionId: string; sectionTitle: string; text: string; isAboutRules: boolean; isMissedRow: boolean }[];
+  // The sentences outside the rules that give a period. The question for an amount shows the ones about it.
+  timed: TimedSentence[];
   counts: ReviewCounts;
   open: OpenItem[];
   accepted: { rules: ComparedItem[]; endorsements: BuiltEndorsement[]; warnings: AcceptedWarning[] };
@@ -293,7 +295,7 @@ const warningsOf = (items: readonly ReviewItem[]): AcceptedWarning[] => items.fl
 
 export function buildReview(input: ReviewInput, choices: ReviewChoices): Review {
   const { units, set, toPlain } = input;
-  const { drafts, pairs: found } = draftsOf(input, choices);
+  const { drafts, pairs: found, timed } = draftsOf(input, choices);
   const lostFor = lostChoices(input, drafts, choices);
   const chosen = drafts.map((draft) => withChoice(draft, choices, lostFor));
   const byId = new Map(chosen.map((item) => [item.id, item]));
@@ -474,6 +476,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     units,
     noRule,
     notes,
+    timed,
     counts: { built: count("built"), needsDecision: count("decision"), leftOut: count("left-out"), notBuilt: count("not-built"), noRule: noRule.length, total: units.length },
     open: items.filter(({ open }) => open.length > 0).map(({ id, unitIds, open }) => ({ itemId: id, unitIds, why: open })),
     accepted: {

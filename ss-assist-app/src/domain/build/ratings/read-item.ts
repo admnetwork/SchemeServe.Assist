@@ -164,14 +164,17 @@ export function slicedSum(given: GivenItem, units: ItemContext["units"], questio
 }
 
 // The bands of a rate on its own sum that no answer about the bands can make right.
-const OF_ALL = /\b(?:total|all|together|combined)\b/i;
+const OF_ALL = /\b(?:total|all|together|combined|aggregate)\b/i;
+// A title or a line above can be about other things too, such as "Rates for all covers". So these words must be about the sum there.
+const SUM = String.raw`(?:sums?|values?|amounts?)`;
+const SUM_OF_ALL = new RegExp(String.raw`\b(?:total|combined|aggregate|together)\b[^.;|]{0,30}\b${SUM}\b|\b${SUM}\b[^.;|]{0,40}\b(?:all|together|combined|total|aggregate)\b`, "i");
 function bandReasons(given: GivenItem, cover: GivenCover | undefined, { units }: ItemContext, questions: ReadonlyMap<string, RatedQuestion>): string[] {
   const place = given.factors.findIndex(({ question }) => question !== null && question === cover?.sumInsured);
   if (!NEEDS_SUM.includes(given.basis) || place === -1 || !given.cells.some(({ when }) => when[place]?.from != null || when[place]?.to != null)) return [];
-  const prices = given.cells.flatMap(({ unitId, value }) => { const unit = units.get(unitId); return unit === undefined || value === null || Number(value) === 0 ? [] : [{ row: unit.text, header: unit.header, value: Number(value) }]; });
+  const prices = given.cells.flatMap(({ unitId, value }) => { const unit = units.get(unitId); return unit === undefined || value === null || Number(value) === 0 ? [] : [{ row: unit.text, header: unit.header, value: Number(value), above: [unit.sectionTitle, ...(unit.before ?? "").split("\n").filter((line) => !line.includes("|"))] }]; });
   return [
     ...(hasMixedUnits(prices) ? ["One of its numbers has a unit, and another one has none. The second one can be a fixed amount for a part of the sum, and Assist can use only rates here."] : []),
-    ...(questions.get(cover?.sumInsured ?? "")?.table !== undefined && prices.some(({ row, header }) => [row, ...header].some((text) => OF_ALL.test(text))) ? ["Its bands are for the sum of all the properties together, and Assist can use the sum of each property only."] : []),
+    ...(questions.get(cover?.sumInsured ?? "")?.table !== undefined && prices.some(({ row, header, above }) => [row, ...header].some((text) => OF_ALL.test(text)) || above.some((text) => SUM_OF_ALL.test(text))) ? ["Its bands are for the sum of all the properties together, and Assist can use the sum of each property only."] : []),
   ];
 }
 

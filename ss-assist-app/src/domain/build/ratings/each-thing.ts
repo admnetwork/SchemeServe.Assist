@@ -14,7 +14,7 @@ import { numbersIn } from "./source-numbers";
 // The text of a price. row: its row or sentence. around: the header of its column, and the lines above that are about the prices of the list.
 // later: the sentences of the section with no amount that are about a price of the policy.
 export type PriceText = { value: string; row: string; around: readonly string[]; later: readonly string[] };
-export const OF_WHOLE = /\b(?:policy|policies|whole|entire|all|total|single|one (?:premium|price|charge|cost|amount))\b/i;
+export const OF_WHOLE = /\b(?:policy|policies|whole|entire|all|total|single|flat|fixed|any number of|one (?:premium|price|charge|cost|amount))\b/i;
 
 const THING = String.raw`(?:for\s+)?(?:each|every)\s+|per\s+`;
 const END = String.raw`(?=\s*(?:[.,;:|()]|$)|\s+(?:with|and|or|on|in|of|when|if|at|to|for|that|which|who)\b)`;

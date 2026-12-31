@@ -54,7 +54,9 @@ export type OpenWords = { reason: string; does: string };
 // isPlain: a sentence that no price uses, and that has no number and no word of a price.
 export type LeftText = { section: string; text: string; words: string[]; cells: number[]; isLimit?: true; note?: string; isOther?: true; isPlain?: true; table?: { unitIds: string[]; hasPriceWord?: true }; notes?: { row: string; note: string; cells: number[] }[] };
 
-export type ChargeText = { section: string; text: string };
+// table: the row of a table whose price column has no amount in any row. All the rows of one table have the same key.
+// isLabel: a price label or a price column with no amount.
+export type ChargeText = { section: string; text: string; isLabel?: true; table?: string };
 
 // label: the case that has the number. texts: what the specification says about the other cases.
 export type OtherCases = { label?: string; texts: string[] };

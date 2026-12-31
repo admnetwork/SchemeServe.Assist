@@ -363,6 +363,77 @@ describe("a period in an earlier text of the section", () => {
   });
 });
 
+describe("a period in the text of a section above", () => {
+  const TURNOVER = setWith("Turnover for the last completed year", "Estimated turnover for the coming year");
+  const ALL = "All figures are for the last financial year.";
+  const LIST = "- turnover over £500\n";
+  it.each([
+    ["a list", LIST, "- turnover", "turnover over £500"],
+    ["a list with a sentence above it", `Refer if:\n\n${LIST}`, "- turnover", "turnover over £500"],
+    ["a table", "| Item | Limit |\n| --- | --- |\n| Turnover | over £500 |\n", "| Turnover", "| Turnover | over £500 |"],
+    ["a paragraph", "Refer turnover over £500.\n", "Refer turnover", "Refer turnover over £500"],
+    ["a second subsection", `- Fee over £900\n\n### 3.2 Refer\n\n${LIST}`, "- turnover", "turnover over £500"],
+  ])("makes the rule ask alone: %s", (_name, body, key, quote) => {
+    const now = open([over(quote)], TURNOVER, `## 3. Limits\n\n${ALL}\n\n### 3.1 Refer\n\n${body}`, key);
+    expect([now.groups(), now.periods()]).toEqual([[], [[`sentence: ${ALL}`]]]);
+  });
+
+  it("does not count when it is in a subsection beside the one of the rule", () => {
+    const now = open([over("turnover over £500")], TURNOVER, `## 3. Limits\n\n### 3.1 Guide\n\n${ALL}\n\n### 3.2 Refer\n\n${LIST}`, "- turnover");
+    expect(now.groups()).toMatchObject([{ said: [{ sectionTitle: "3.1 Guide", text: ALL }], saidCount: 1 }]);
+  });
+});
+
+describe("the other sentences with a period", () => {
+  const TURNOVER = setWith("Turnover for the last completed year", "Estimated turnover for the coming year");
+  const saidIn = (before: string, after = "") => {
+    const now = open([over("Refer turnover over £500")], TURNOVER, `## 1. Guide\n\n${before}\n\n## 2. Refer\n\n- Refer turnover over £500\n${after}`, "- Refer");
+    return now.groups().map(({ said, saidCount }) => [said!.map(({ sectionTitle, text }) => `${sectionTitle}: ${text}`), saidCount]);
+  };
+
+  it("are beside the question of the group, with their section, before and after the rule", () => {
+    expect(saidIn("Welcome. The **turnover** is of last year. See each limit.", "\nThe limits are for the coming year.\n")).toEqual([[["2. Refer: The limits are for the coming year.", "1. Guide: The turnover is of last year."], 2]]);
+  });
+
+  it("have a word for the time that decides, and a word for the amount", () => {
+    expect(saidIn("The last survey was good.\n\nThe turnover is yearly.\n\nThe wages are of last year.")).toEqual([[[], 0]]);
+  });
+
+  it("are not the questions of the build", () => {
+    expect(saidIn("- Turnover for the last completed year\n\n| Question | Type |\n| --- | --- |\n| Estimated turnover for the coming year | Money |")).toEqual([[[], 0]]);
+  });
+
+  it("are five at most, with the count of all, and the sentences come before the rows", () => {
+    const row = "| Item | Note |\n| --- | --- |\n| Figures | of last year |\n\n";
+    const [[said, count]] = saidIn(row + [1, 2, 3, 4, 5].map((n) => `Turnover ${n} is of last year.`).join("\n\n")) as [[string[], number]];
+    expect([said.length, said[0], said[4], count]).toEqual([5, "1. Guide: Turnover 1 is of last year.", "1. Guide: Turnover 5 is of last year.", 6]);
+    expect(saidIn(row)).toEqual([[["1. Guide: Figures, of last year"], 1]]);
+  });
+
+  it("shows a sentence about all the limits first, also after five sentences about the amount", () => {
+    const five = [1, 2, 3, 4, 5].map((n) => `Turnover ${n} is of last year.`).join("\n\n");
+    const [[said, count]] = saidIn(`${five}\n\nAll limits are for the last financial year.`) as [[string[], number]];
+    expect([said.length, said[0], said[1], count]).toEqual([5, "1. Guide: All limits are for the last financial year.", "1. Guide: Turnover 1 is of last year.", 6]);
+  });
+
+  it.each([
+    "All values are for the last financial year.",
+    "The basis is the last financial year.",
+    "Unless stated, use the last financial year.",
+    "All thresholds use last year's accounts.",
+    "Each limit is for the last financial year.",
+    "Use the figure of last year.",
+  ])("shows %s", (sentence) => {
+    expect(saidIn(sentence)).toEqual([[[`1. Guide: ${sentence}`], 1]]);
+  });
+
+  it("are not the words of another rule", () => {
+    const quote = "Refer estimated turnover over £900";
+    const now = open([over("Refer turnover over £500"), over(quote, "900", "Amount2")], TURNOVER);
+    expect(now.groups()).toMatchObject([{ said: [], saidCount: 0 }]);
+  });
+});
+
 describe("a text that names two periods for one amount", () => {
   const TURNOVER = setWith("Turnover for the last completed year", "Estimated turnover for the coming year");
   const TEXTS = ["Refer if actual or estimated turnover is over £500", "Refer last year's or estimated turnover over £500", "Refer previous and projected turnover over £500", "Refer historic or estimated turnover over £500", "Refer turnover over £500 last year or next year", "Refer last year's turnover or estimated turnover over £500", "Refer actual/estimated turnover over £500"];
