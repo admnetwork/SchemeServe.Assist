@@ -302,7 +302,7 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
       {build === undefined && plan !== undefined && <PlanStep plan={plan} sections={sections} base={base} asks={spec.leftOutAsks} against={spec.askedAgainst} noAsk={spec.noAsks} readsLeft={spec.readsLeft} placed={spec.placed} unclearItems={spec.unclearItems} off={off} onConfirm={then(spec.confirm)} />}
       {build !== undefined && plan !== undefined && result !== undefined && state !== undefined && review !== undefined && (
         <>
-          <SectionList spec={spec} conditions={review.conditions} sections={sections} off={off} onRunAgain={(id) => then(() => spec.runAgain(id))()} />
+          <SectionList spec={spec} conditions={review.conditions} sections={sections} off={off} onRunAgain={(id) => then(() => spec.runAgain(id))()} onRules={() => goTo("[data-rules]")} />
           {spec.corrections !== undefined && <SpecCorrection corrections={spec.corrections} sections={sections} off={off} canCorrectAgain={spec.canCorrectAgain} onCorrectAgain={then(spec.correctAgain)} canReadAgain={spec.canReadAgain} onReadAgain={then(spec.readAgain)} onAddOptions={addOptions} />}
           {(spec.suggest !== undefined || spec.canSuggestAgain) && (
             <SpecSuggestions
@@ -473,7 +473,7 @@ function leadText({ work, stopped, canGoOn, buildsAgain }: SpecBuildState, count
   return `${lead} ${SPEC_BUILD_TEXT.counts(counts)}${lost}${again}`;
 }
 
-function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: SpecBuildState; conditions: readonly ConditionRecord[]; sections: readonly SpecSection[]; off: boolean; onRunAgain: (sectionId: string) => void }) {
+function SectionList({ spec, conditions, sections, off, onRunAgain, onRules }: { spec: SpecBuildState; conditions: readonly ConditionRecord[]; sections: readonly SpecSection[]; off: boolean; onRunAgain: (sectionId: string) => void; onRules: () => void }) {
   const id = useId();
   const { build, plan, leftOut, leaveOut, work, result } = spec;
   if (build === undefined || plan === undefined) return null;
@@ -533,7 +533,7 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
           );
         })}
       </ul>
-      <NotUsed plan={plan} sections={sections} asks={spec.leftOutAsks} against={spec.askedAgainst} noAsk={spec.noAsks} placed={spec.placed} unclearItems={spec.unclearItems} built={builtIds} closed />
+      <NotUsed plan={plan} sections={sections} asks={spec.leftOutAsks} against={spec.askedAgainst} noAsk={spec.noAsks} placed={spec.placed} unclearItems={spec.unclearItems} built={builtIds} closed onRules={onRules} />
       <TextList title={SPEC_BUILD_TEXT.accepted} texts={(result?.suggested.added ?? []).map(({ text, sectionId, quote }) => SPEC_BUILD_TEXT.acceptedFor(text, byId.get(sectionId)?.title ?? "", quote))} />
     </section>
   );
