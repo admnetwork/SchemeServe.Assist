@@ -346,7 +346,7 @@ Make only the fixes that Nic marks for V1.
 
 The checklist on Sch-9288 has no part for these panels. Add parts 16 to 18, each with a few steps. Nic makes no new recording (Nic, 2026-12-30). Use pictures of our panels with made-up data, and put the rows in `design/DIFFERENCES.md`.
 
-- [ ] Each part uses a dev test scheme or a dev test case for its writes.
+- [x] Each part uses a dev test scheme or a dev test case for its writes.
 - [ ] Nic marks each row.
 
 **Dependencies:** Task 1. **Size:** S.
