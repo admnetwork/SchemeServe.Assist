@@ -10,7 +10,8 @@ import { hasWords, rowCells, wordsOf } from "./source-words";
 // Two forms of a price that the reply cannot say as one rate of one cover (slice 12 Part B Task 24):
 //
 // - A rate for each kind of a thing, when the build asks one amount for each kind, such as the income of each kind of lesson. SchemeServe
-//   multiplies one amount for each cover. So each row becomes a part of the cover, with its own amount.
+//   multiplies one amount for each cover. So each row becomes a part of the cover, with its own amount. The model can also give a rate for each
+//   row, each with the question of its amount.
 // - A cover with the rate of another cover, such as "The rate is the stables rate". The cover gets a copy of that rate on its own amount, and
 //   the person answers for it.
 //
@@ -50,6 +51,30 @@ function partsOf(item: GivenItem, chosen: GivenCover["chosenBy"], { units }: Rat
 
 const list = new Intl.ListFormat("en-GB");
 
+type OwnAmount = { item: GivenItem; name: string; sum: string; at: number };
+
+// The rates of one cover, each with a money question of its own that takes each answer. Such a question chooses no row, so it is the amount of
+// the rate. isOneTable: the rates are rows of one table. isClear: as for partsOf.
+function amountsOf(rates: readonly GivenItem[], { units }: RatingRead, set: QuestionSet): { parts: OwnAmount[]; isClear: boolean; isOneTable: boolean } | undefined {
+  const questions = ratedQuestions(set);
+  const { textOf } = questionWords(set);
+  const found = rates.flatMap((item) => {
+    const own = item.factors.flatMap(({ question }, at) => (question !== null && questions.get(question)?.controlType === "Money" && item.cells.every(({ when }) => { const match = when[at]; return match !== undefined && match.answers === null && match.from === null && match.to === null; }) ? [{ sum: question, at }] : []));
+    const unit = units.get(item.cells.find(({ result }) => result === "number")?.unitId ?? "")?.unit;
+    if (own.length !== 1 || unit === undefined) return [];
+    const row = unit.source === "row" ? (rowCells(unit.text)[0] ?? item.label) : item.label;
+    const words = stems(row);
+    const asked = stems(textOf(own[0]!.sum));
+    const table = unit.source === "row" ? JSON.stringify([unit.sectionId, unit.header]) : undefined;
+    return [{ item, name: row, ...own[0]!, place: questions.get(own[0]!.sum)?.table, table, hasRow: words.every((word) => asked.includes(word)), rest: JSON.stringify(asked.filter((word) => !words.includes(word)).sort()) }];
+  });
+  const count = (values: readonly unknown[]) => new Set(values).size;
+  if (found.length < 2 || found.length < rates.length || count(found.map(({ sum }) => sum)) < found.length || count(found.map(({ place }) => place)) > 1) return undefined;
+  const parts = count(found.map(({ name }) => key(name))) === found.length ? found : found.map((one) => ({ ...one, name: one.item.label }));
+  if (count(parts.map(({ name }) => key(name))) < parts.length) return undefined;
+  return { parts, isClear: found.every(({ hasRow }) => hasRow) && count(found.map(({ rest }) => rest)) === 1, isOneTable: found[0]!.table !== undefined && count(found.map(({ table }) => table)) === 1 };
+}
+
 // The rate of the only other cover that a sentence about this cover names, such as "the stables rate".
 function sameRate(cover: GivenCover, items: readonly GivenItem[], covers: readonly GivenCover[], { units }: RatingRead): { rate: GivenItem; quote: string; other: string } | undefined {
   const sections = new Set(items.filter((item) => isOf(item, cover.name) || (item.covers?.length === 1 && key(item.covers[0]!) === key(cover.name))).flatMap(({ cells }) => cells).flatMap(({ unitId }) => units.get(unitId)?.unit.sectionId ?? []));
@@ -77,16 +102,33 @@ export function withParts(read: RatingRead, set: QuestionSet): RatingRead & { ma
   for (const item of items) {
     if (!RATES.includes(item.basis) || item.appliesTo !== "new-business" || item.cover === null || names.has(key(item.cover))) continue;
     const { cover } = item;
-    // With two rates, nobody knows which one is for the parts.
-    if (items.some((other) => other !== item && PRICES.includes(other.basis) && other.appliesTo === "new-business" && isOf(other, cover))) continue;
     const chosenBy = covers.find((one) => key(one.name) === key(cover) && one.chosenBy !== null)?.chosenBy ?? null;
+    const text = (question: string) => `"${questionWords(set).textOf(question)}"`;
+    const askAmount = (name: string, sum: string): OpenWords => ({ reason: `The specification gives a rate for "${name}". The rating multiplies it by the answer of ${text(sum)}. Say if it is the same amount.`, does: "Use this amount" });
+    const prices = items.filter((other) => PRICES.includes(other.basis) && other.appliesTo === "new-business" && isOf(other, cover));
+    if (prices.length > 1) {
+      // With two rates and one amount, nobody knows which one is for the parts.
+      const amounts = prices.every(({ basis }) => RATES.includes(basis)) ? amountsOf(prices, read, set) : undefined;
+      if (amounts === undefined) continue;
+      const labels = amounts.parts.map(({ name }) => name);
+      amounts.parts.forEach(({ item: rate, name, sum, at }, index) => {
+        const own = `${cover}: ${name}`;
+        const made: GivenItem = { ...rate, label: name, cover: own, factors: rate.factors.filter((_, place) => place !== at), cells: rate.cells.map((cell) => ({ ...cell, when: cell.when.filter((_, place) => place !== at) })) };
+        // Rates in different places can have different loadings.
+        if (!amounts.isOneTable && index === 0) asks.set(made, { reason: `The rating adds these rates of ${cover}: ${labels.map((label, place) => `"${label}" on the answer of ${text(amounts.parts[place]!.sum)}`).join(", and ")}. Each loading of ${cover} changes each of them. Say if this is correct.`, does: "Add them" });
+        else if (amounts.isOneTable && !amounts.isClear) asks.set(made, askAmount(name, sum));
+        partOf.set(own, cover);
+        splits.set(rate, { items: [made], covers: [{ name: own, sumInsured: sum, chosenBy }] });
+      });
+      names.set(key(cover), labels.map((name) => `${cover}: ${name}`));
+      continue;
+    }
     const found = partsOf(item, chosenBy, read, set);
     if (found === undefined) continue;
     const own = found.parts.map(({ cell, name, sum }) => ({ name: `${cover}: ${name}`, sum, cell }));
     const made = own.map(({ name, cell }): GivenItem => ({ ...item, label: name, cover: name, factors: [], cells: [{ ...cell, when: [] }] }));
     own.forEach(({ name }) => partOf.set(name, cover));
-    const text = (question: string) => `"${questionWords(set).textOf(question)}"`;
-    if (!found.isClear) made.forEach((one, index) => asks.set(one, { reason: `The specification gives a rate for "${found.parts[index]!.name}". The rating multiplies it by the answer of ${text(own[index]!.sum)}. Say if it is the same amount.`, does: "Use this amount" }));
+    if (!found.isClear) made.forEach((one, index) => asks.set(one, askAmount(found.parts[index]!.name, own[index]!.sum)));
     names.set(key(cover), own.map(({ name }) => name));
     splits.set(item, { items: made, covers: own.map(({ name, sum }) => ({ name, sumInsured: sum, chosenBy })) });
   }

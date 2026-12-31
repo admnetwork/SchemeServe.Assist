@@ -23,6 +23,7 @@ import { rateUnits } from "./units";
 import { amountOf } from "./unpriced";
 import { changedCovers } from "./absent-charges";
 import { withParts, type MadeParts } from "./cover-parts";
+import { askBases } from "./rate-base";
 import { coverInPlace, requiredInPlace, swapAsks } from "./same-question";
 
 // The read of the rate tables of a specification (slice 12 Part B Task 19). Each call takes a group of units. Code checks each
@@ -385,8 +386,9 @@ export function ratingSpecOf(state: RatingRead, set: QuestionSet): RatingsRead {
     return own === undefined ? item : { ...item, ...(own.openWords.length === 0 ? {} : { openWords: own.openWords }), ...(own.leftTexts.length === 0 ? {} : { leftTexts: own.leftTexts }), ...(own.around.length === 0 ? {} : { around: own.around }) };
   });
   const sectionOf = (id: string) => read.units.get(id)?.unit.sectionId ?? [];
+  const withPrice = ratedCovers(read, set).flatMap((cover) => pricedCover(cover, { fixedCovers }) ?? []);
   found.spec.items = markAdded(
-    addPoints(found.spec.items, ratedCovers(read, set).flatMap((cover) => pricedCover(cover, { fixedCovers }) ?? []), set),
+    addPoints(askBases(found.spec.items, withPrice, set), withPrice, set),
     ({ id }) => [...givenOf].flatMap(([own, given]) => (own.id === id ? unitsOf(given).flatMap(sectionOf) : [])),
     (section) => states.flatMap(({ unit }) => (unit.sectionId === section ? [unit.text] : [])),
   );
