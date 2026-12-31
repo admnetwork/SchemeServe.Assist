@@ -11,7 +11,7 @@ import { BuildOutcome, BuildStatus, FailedRows, OUTCOME_TEXT } from "./BuildOutc
 import { HandOverReasons } from "./HandOverStep";
 import { CHOICES_TEXT, ChoicesView } from "./ChoicesView";
 import { MULTI_PAGE_TEXT, MultiPageStep } from "./MultiPageStep";
-import { useActurisBuild } from "./useActurisBuild";
+import { useActurisBuild } from "../../jobs/build/useActurisBuild";
 
 // The choices view, the MultiPage step, and the result of a build (slice 11 Task 25). Most tests use the approved
 // Property Owners workbook. The others use synthetic units.

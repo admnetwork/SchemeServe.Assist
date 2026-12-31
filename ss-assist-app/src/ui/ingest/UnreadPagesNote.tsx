@@ -4,9 +4,6 @@ import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { WorkingLine } from "../parts/WorkingLine";
 import { pageName, pageReadCounts, pageReadLine, UNREAD_PAGES_TEXT, VISION_NOTE_TEXT } from "../../jobs/submission/vision-words";
 
-// The build panel takes the line from here until its own split (slice 19 Task 15).
-export { pageReadLine };
-
 // The note of the pages of a PDF that Assist could not read (slice 5 Task 18b), before the decisions. The text has no
 // facts from those pages, so they are not covered, as a page of a failed model call is not covered. Each line has the
 // page number and a fixed reason. A reason can name a code point and a font name from the file, cut to 40 letters,

@@ -16,7 +16,7 @@ import type { Question, QuestionSet } from "../../domain/question-set/types";
 import { BuildPanel } from "./BuildPanel";
 import { COMPARE_TEXT, CompareView, type CurrentBuild } from "./CompareView";
 import { STEP_TEXT } from "./HandOverStep";
-import type * as ReadModule from "./read-view";
+import type * as ReadModule from "../../jobs/build/read-view";
 import { REFERENCE_TEXT } from "./ReferenceStep";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
 import { SPEC_PLAN_TEXT } from "./SpecPlan";
@@ -24,7 +24,7 @@ import { SPEC_PLAN_TEXT } from "./SpecPlan";
 // The compare view (slice 11 Task 17). Synthetic sets only.
 
 const mocks = vi.hoisted(() => ({ source: undefined as unknown }));
-vi.mock("./read-view", async (load) => ({ ...(await load<typeof ReadModule>()), readSourceBytes: () => ({ ok: true, source: mocks.source }) }));
+vi.mock("../../jobs/build/read-view", async (load) => ({ ...(await load<typeof ReadModule>()), readSourceBytes: () => ({ ok: true, source: mocks.source }) }));
 
 // The default wait is 1 s, and a bundle takes longer at a high machine load. The test timeout is 5 s.
 configure({ asyncUtilTimeout: 4000 });

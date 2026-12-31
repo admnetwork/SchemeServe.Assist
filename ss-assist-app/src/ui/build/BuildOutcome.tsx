@@ -6,7 +6,7 @@ import type { BuildChoices } from "../../domain/build/choices";
 import { UNIT_STATES, type UnitState } from "../../domain/build/coverage";
 import { SHEET_NAMES, type ActurisSource, type FailedUnit } from "../../domain/build/units";
 import { plural } from "../text";
-import { setQuestion, setRefusedRow } from "./choice-edits";
+import { setQuestion, setRefusedRow } from "../../jobs/build/choice-edits";
 import { Disclosure, ReasonForm } from "./choice-parts";
 import type { Change } from "./ChoicesView";
 

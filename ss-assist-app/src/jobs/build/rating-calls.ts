@@ -1,7 +1,7 @@
 import type { FetchLike } from "../../client/auth";
 import type { ReadOutcome } from "../../domain/build/ratings/read";
 import { parseRatingsReply, type RatingsInput } from "../../domain/build/ratings/reply";
-import { sendAct } from "../ingest/mapping-run";
+import { sendAct } from "../submission/mapping-run";
 import { callFailure, callFailureText } from "./spec-calls";
 
 // The call that reads the rate tables in one group of units (slice 12 Part B Task 19), through the act route of the Worker. ended is

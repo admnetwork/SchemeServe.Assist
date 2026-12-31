@@ -177,7 +177,7 @@ All paths start at `ss-assist-app/src/`.
 | `domain/build/built-bundle.ts` | Change. Rules and endorsements in the bundle. |
 | `domain/build/rules/match.ts`, `match-reply.ts`, `shown-when.ts` | New. The groups of units, the input and the reply of the match call, and the results of each unit. |
 | `worker/prompts/build-rules.ts` | New. The prompt of the match call. |
-| `ui/build/useRuleMatch.ts` | New. The match calls, with stop and "Run again". |
+| `jobs/build/useRuleMatch.ts` | New. The match calls, with stop and "Run again". |
 | `ui/build/RulesReview.tsx` | New. The review list. |
 
 These parts stay as they are: `createRule` in `client/rules.ts`, `domain/bundle/import-rules.ts`, and `domain/build/endorsements/`. `domain/rules/words.ts` only gets words for `Table Column Total`.

@@ -17,8 +17,8 @@ import { SPEC_PLAN_TEXT } from "./SpecPlan";
 // A PDF specification with pages that are pictures (slice 11 Task 35, Part D): the reader of slice 5 reads them, and only after the person
 // starts it. Synthetic values only.
 
-vi.mock("../ingest/pdf-js", () => ({ loadPdfJs: () => import("pdfjs-dist/legacy/build/pdf.mjs") }));
-vi.mock("../ingest/page-render", () => ({
+vi.mock("../../jobs/submission/pdf-js", () => ({ loadPdfJs: () => import("pdfjs-dist/legacy/build/pdf.mjs") }));
+vi.mock("../../jobs/submission/page-render", () => ({
   openPageImages: async () => ({ read: async (page: number) => ({ image: `data:image/jpeg;base64,${btoa(`page-${page}`)}`, options: [], complete: false }), close: async () => {} }),
 }));
 

@@ -12,7 +12,7 @@ import { Disclosure } from "./choice-parts";
 import { QuestionOptions, TextLine } from "./DocumentFields";
 import { DocumentPreview } from "./DocumentPreview";
 import { DOCUMENT_NAMES, LEFT_OUT_TEXT, listOf, sentence, textOf } from "./documents-text";
-import { withEntry, type DocumentsState } from "./useDocumentsReview";
+import { withEntry, type DocumentsState } from "../../jobs/build/useDocumentsReview";
 
 // One document of the build: its name, its switches, its preview, and its parts.
 
@@ -201,39 +201,41 @@ export function DocumentCard({ kind, state, withoutRules, download }: { kind: Do
           {rowIntro !== undefined && <p className="compare__note">{`The specification says: "${rowIntro.text}" Assist makes one table for each property, because the fields are too many for one row.`}</p>}
           {covers.length > 0 && <p className="compare__note">{`Assist chose these for the properties and the covers: ${sentence(covers.join(", "))} To add or remove one, open the parts.`}</p>}
           {empty.length > 0 && <p className="compare__note">{`Assist found no question for ${listOf(empty)}, so the document does not have ${empty.length === 1 ? "this section" : "these sections"}. To add a question, open the parts.`}</p>}
-          <Disclosure label="the preview" of={name}>
-            {() => <DocumentPreview layout={layout} set={set} />}
-          </Disclosure>
-          <Disclosure label="the parts" of={name}>
-            {() => (
-              <div className="document-parts">
-                {parts.map((part) => (
-                  <PartEditor key={part.key} kind={kind} part={part} questions={review.questions} changeDocument={changeDocument} onAdd={(own, question) => add(own.heading, question, own)} />
-                ))}
-                {empty.map((heading) => (
-                  <div key={heading} className="document-part">
-                    <p className="compare__note">{`${heading}: no question.`}</p>
-                    <AddQuestion section={heading} questions={review.questions} onAdd={(question) => add(heading, question)} />
-                  </div>
-                ))}
-              </div>
-            )}
-          </Disclosure>
-          {leftOut.length > 0 && (
-            <Disclosure label={`the list of ${plural(leftOut.length, "question", "questions")} that the document does not have`}>
+          <div className="build-actions">
+            <Disclosure label="the preview" of={name}>
+              {() => <DocumentPreview layout={layout} set={set} />}
+            </Disclosure>
+            <Disclosure label="the parts" of={name}>
               {() => (
-                <ul className="document-list">
-                  {leftOut.map((one) => (
-                    <li key={one.name}>{`${texts.get(one.name)?.trim() || "A question with no text"} (${one.page}): ${LEFT_OUT_TEXT[one.reason]}.`}</li>
+                <div className="document-parts">
+                  {parts.map((part) => (
+                    <PartEditor key={part.key} kind={kind} part={part} questions={review.questions} changeDocument={changeDocument} onAdd={(own, question) => add(own.heading, question, own)} />
                   ))}
-                </ul>
+                  {empty.map((heading) => (
+                    <div key={heading} className="document-part">
+                      <p className="compare__note">{`${heading}: no question.`}</p>
+                      <AddQuestion section={heading} questions={review.questions} onAdd={(question) => add(heading, question)} />
+                    </div>
+                  ))}
+                </div>
               )}
             </Disclosure>
-          )}
-          <div className="export-row">
-            <button type="button" className="small-button" aria-label={`Download ${name}`} onClick={() => download(`${layout.title.replace(/[^\p{L}\p{N} ._-]/gu, " ").replace(/\s+/g, " ").trim() || name}.qsd`, new TextEncoder().encode(writeDocument(layout)), "text/html")}>
-              Download
-            </button>
+            {leftOut.length > 0 && (
+              <Disclosure label={`the list of ${plural(leftOut.length, "question", "questions")} that the document does not have`}>
+                {() => (
+                  <ul className="document-list">
+                    {leftOut.map((one) => (
+                      <li key={one.name}>{`${texts.get(one.name)?.trim() || "A question with no text"} (${one.page}): ${LEFT_OUT_TEXT[one.reason]}.`}</li>
+                    ))}
+                  </ul>
+                )}
+              </Disclosure>
+            )}
+            <div className="export-row">
+              <button type="button" className="small-button" aria-label={`Download ${name}`} onClick={() => download(`${layout.title.replace(/[^\p{L}\p{N} ._-]/gu, " ").replace(/\s+/g, " ").trim() || name}.qsd`, new TextEncoder().encode(writeDocument(layout)), "text/html")}>
+                Download
+              </button>
+            </div>
           </div>
         </>
       )}

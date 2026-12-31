@@ -2664,7 +2664,7 @@
  },
  "task:slice-19-v1-design-match-plan.md#15": {
   "cardId": "74385ec844475beeaede2895",
-  "column": null,
+  "column": "done",
   "deps": [
    "task:slice-19-v1-design-match-plan.md#4"
   ],
@@ -2675,7 +2675,7 @@
  },
  "task:slice-19-v1-design-match-plan.md#16": {
   "cardId": "358ea7f536d9a494d91a181f",
-  "column": null,
+  "column": "doing",
   "deps": [
    "task:slice-19-v1-design-match-plan.md#3",
    "task:slice-19-v1-design-match-plan.md#14",
@@ -2699,7 +2699,7 @@
  },
  "task:slice-19-v1-design-match-plan.md#18": {
   "cardId": "bf0c5245e8b5e84b2306ddaa",
-  "column": null,
+  "column": "doing",
   "deps": [
    "task:slice-19-v1-design-match-plan.md#3",
    "task:slice-19-v1-design-match-plan.md#4",
