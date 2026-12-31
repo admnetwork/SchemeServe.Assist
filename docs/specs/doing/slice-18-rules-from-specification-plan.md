@@ -277,7 +277,12 @@ Result of the view of Task 8c:
 - When rules need a fact and the build has no suggestion, the view says what the person can do. A person cannot add a question to a build by hand. So the text names the import and a new load of the specification.
 - The question before leaving counts one decision for each choice of the person, for a group or for one rule (`decidedCount`).
 
-- The decision "Which endorsement does this text mean?" is not built. A comment in `RulesReviewItem.tsx` marks its place at the item.
+- The item shows the number that Assist took from the text, beside the quote. "Accept the number" closes the question.
+- The question "Which endorsement does this text mean?" has a list with the identifier and the title of each endorsement. An accept does not close it.
+- A covered text with no endorsement says why Assist put it there. When its conditions are narrower, it says that, and not that they are the same.
+- `resultWords` gives no words for a trigger with no endorsement. `rules-unnamed-words.ts` makes them for the view, so that the person sees the conditions.
+- A rule with the kind `all-rows` says that it also applies when only some of the properties match.
+- The notes for a full section are in one open list above the rules. The list of the texts with no rule does not have them again.
 
 An updater of the state must be pure. It calculates the review from the choices that it gets, with the input of the moment of the click. It must not read `latest`, because React can call it again after the review changed. The tests of the review run under StrictMode for this reason.
 
