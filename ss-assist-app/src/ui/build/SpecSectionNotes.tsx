@@ -1,6 +1,7 @@
 import type { SectionState } from "../../domain/build/spec-build";
 import { questionsBesideList, waitsFor } from "../../domain/build/spec-assemble";
 import { CALLS_IN_FLIGHT, planNeeds } from "../../domain/build/spec-schedule";
+import { blocksAgain } from "../../jobs/build/spec-progress";
 import type { SpecBuildState } from "../../jobs/build/useSpecBuild";
 
 // What the row of a section says about the other sections (slice 11 Task 39): the sections that it waits for, and what code
@@ -25,22 +26,6 @@ export const SECTION_NOTE_TEXT = {
   questionsNotSeen: (name: string, texts: readonly string[]) => `This section also asks ${quoted(texts)} for the table ${name}. The section did not see the table ${name}, so Assist did not add them. Compare the build with the specification.`,
   same: (text: string, title: string) => `The section "${title}" also asks "${text}". The build has both questions. Keep one of them if they ask for the same thing.`,
 } as const;
-
-// The sections of the build that are complete, and all of them, without the ones that the person left out. A
-// section that Assist builds again is not complete.
-export function completeOf({ build, leftOut, buildsAgain, work }: Pick<SpecBuildState, "build" | "leftOut" | "buildsAgain" | "work">): { done: number; of: number } {
-  const sections = (build?.pages ?? []).flatMap((page) => page.sections).filter(({ sectionId, state }) => state === "built" || state === "not-built" || leftOut[sectionId] === undefined);
-  const again = new Set([...buildsAgain.map(({ sectionId }) => sectionId), ...(work?.step === "sections" ? [...work.running, ...work.waiting] : [])]);
-  return { done: sections.filter(({ sectionId, state }) => (state === "built" || state === "not-built") && !again.has(sectionId)).length, of: sections.length };
-}
-
-// The sections that must build before "Run again" of this section can make a call. With none, it can.
-export function blocksAgain({ build, plan, leftOut, work, buildsAgain }: SpecBuildState, { sectionId, state }: SectionState): string[] {
-  if (work !== undefined || build === undefined || plan === undefined || leftOut[sectionId] !== undefined || (state !== "failed" && state !== "not-built")) return [];
-  // "Run again" also makes each second call that waits.
-  const again = new Set(buildsAgain.map((one) => one.sectionId));
-  return waitsFor(build, planNeeds(plan), leftOut, sectionId).map((need) => need.sectionId).filter((id) => !again.has(id));
-}
 
 function textsOf(spec: SpecBuildState, state: SectionState, running: boolean, titleOf: (sectionId: string) => string): string[] {
   const { build, plan, leftOut, work, buildsAgain } = spec;
