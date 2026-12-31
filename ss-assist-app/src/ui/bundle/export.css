@@ -870,6 +870,10 @@
   margin: 0 0 4px;
 }
 
+.rule-pair__choice > div {
+  margin-bottom: 6px;
+}
+
 .small-button.rule-pair__keep {
   max-width: 100%;
   height: auto;

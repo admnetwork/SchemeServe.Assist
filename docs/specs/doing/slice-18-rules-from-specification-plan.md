@@ -32,11 +32,12 @@ Merged in this branch:
 Open:
 
 - `feat/slice-12-fixed-premiums` is not merged. Its review found wrong prices at `bcb78477`. Merge it only when the review accepts a later commit.
-- No session ran the typecheck after the merge of `main`. The tests of the changed import files passed.
-- Nobody looked at the pictures of the new screens. Nobody ran the full suite, the build, or e2e on this branch.
+- Nobody ran the full suite, the build, or e2e on this branch. The typecheck and the tests of the changed files passed after the merge of `main`.
+- In a pair where one rule refers and the other one declines, the decline is first. Each button has the words and the section of its rule (`465fd11e`).
+- A person can accept two suggested questions that ask for the same fact in other words. The page only warns.
 - Nobody tried these rules and ratings in SchemeServe.
 
-Next step: run the typecheck. Then merge `feat/slice-12-fixed-premiums`, and use `key` for each view in `review.referCells`. Then run the full gate one time.
+Next step: merge `feat/slice-12-fixed-premiums`, and use `key` for each view in `review.referCells`. Then run the full gate one time.
 
 ## Phase 1: Facts and an honest page
 
