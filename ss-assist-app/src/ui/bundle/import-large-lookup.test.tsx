@@ -78,7 +78,7 @@ it("says before Confirm that the lookup is created empty, then names the manual 
   expect(manual.getByText(`Synth Towns (id ${id} on dev)`)).toBeTruthy();
   expect(manual.getByText(/Expected row count: 2\./)).toBeTruthy();
   expect(manual.getByText("Upload one file at a time.")).toBeTruthy();
-  expect(manual.getByText(/^The SchemeServe page can time out on a large file\./)).toBeTruthy();
+  expect(manual.getByText(/the SchemeServe page can time out or show an error page, such as 520\. .* Do not upload the file again because of that page\./)).toBeTruthy();
   expect(manual.getByText(/can be wrong, with no error/)).toBeTruthy();
   // The run is complete: Confirm is off and the scheme has its rules.
   expect(core.rules.size).toBeGreaterThan(0);

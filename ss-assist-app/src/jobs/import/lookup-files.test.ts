@@ -39,7 +39,7 @@ describe("lookupFilesZip", () => {
     expect(list).toContain("  Id on dev: 2005\r\n  Rows on dev: 0. Expected row count: 3.\r\n  Used by Rule 42, question Town.\r\n");
     expect(list).toContain("The lookups are on dev already. Add the rows to them. Do not add new lookups.");
     expect(list).toContain("Upload one file at a time.");
-    expect(list).toContain("The SchemeServe page can time out on a large file. That does not mean that the upload failed. Wait, then reload the page. Check the row count before you upload the file again.");
+    expect(list).toContain("For a large file, the SchemeServe page can time out or show an error page, such as 520. The upload can still be in progress. Do not upload the file again because of that page. Wait some minutes, then reload the lookup. Use the row count to see if the upload worked.");
     expect(list).toContain("Nobody tested the upload of the files of Assist in SchemeServe yet.");
     const [towns, bands] = [list.slice(list.indexOf("lookup-2005"), list.indexOf("lookup-2008")), list.slice(list.indexOf("lookup-2008"))];
     expect(towns).not.toContain("Check:");

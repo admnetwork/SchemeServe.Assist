@@ -32,7 +32,7 @@ export const LOOKUP_FILES_TEXT = {
     ...(lookups.some(({ rowsNow }) => rowsNow !== undefined && rowsNow > 0) ? ["When a lookup has some of its rows, look at it in SchemeServe before you upload its file. An earlier upload can still be in progress, or the rows can be from another file."] : []),
     lookups.length === 1 ? "In SchemeServe, find the lookup by its name and id, and upload its file." : "In SchemeServe, find each lookup by its name and id, and upload its file.",
     "Upload one file at a time.",
-    "The SchemeServe page can time out on a large file. That does not mean that the upload failed. Wait, then reload the page. Check the row count before you upload the file again.",
+    "For a large file, the SchemeServe page can time out or show an error page, such as 520. The upload can still be in progress. Do not upload the file again because of that page. Wait some minutes, then reload the lookup. Use the row count to see if the upload worked.",
     "Compare the row count in SchemeServe with the expected row count.",
   ],
   download: "Download the lookup files",

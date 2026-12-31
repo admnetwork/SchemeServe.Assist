@@ -50,7 +50,7 @@ describe("importResultMarkdown", () => {
     const text = importResultMarkdown(plan(), run, undefined, undefined, [manual]);
     expect(text).toContain("## This lookup needs a manual upload");
     expect(text).toContain("- Synth Towns (id 2005 on dev; 2,500,000 rows, 122.0 MB). Rows on dev: 0. Expected row count: 2,500,000. Used by Rule 42.");
-    expect(text).toContain("The SchemeServe page can time out on a large file.");
+    expect(text).toContain("the SchemeServe page can time out or show an error page, such as 520.");
     expect(importResultMarkdown(plan(), run, undefined)).not.toContain("manual upload");
   });
 });
