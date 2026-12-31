@@ -46,7 +46,7 @@ function cellIndex(item: RatingItem, { label, when }: CellRef): number {
   return named.length === 1 ? named[0] : (named.find((index) => same(item.cells[index].when, when)) ?? -1);
 }
 
-export function stateOf({ label: _label, when: _when, source: _source, edited: _edited, noRate: _noRate, ...state }: Cell): CellState {
+export function stateOf({ label: _label, when: _when, source: _source, edited: _edited, noRate: _noRate, toCome: _toCome, ...state }: Cell): CellState {
   return state;
 }
 

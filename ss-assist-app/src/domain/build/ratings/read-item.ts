@@ -11,6 +11,7 @@ import { isFree } from "./price-words";
 import { givenRates, hasOneNumber, normalRate } from "./normal-rate";
 import { referUnnamed, type SpecText } from "./no-rate";
 import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
+import { toCome } from "./to-come";
 import { coverPhrase, hasWords, wordsOf } from "./source-words";
 
 // One item of a reply as a rating item, with its checks (slice 12 Part B Task 19).
@@ -256,7 +257,7 @@ export function readItem(given: GivenItem, all: ItemContext, id: string): ReadIt
   const isOfTable = (unit: PlacedUnit) => own.some((one) => one.source === "row" && unit.source === "row" && one.sectionId === unit.sectionId && one.header.join("|") === unit.header.join("|"));
   const table = [...new Set([...own, ...[...context.units.values()].filter(isOfTable)])];
   const isOfOther = ({ covers }: SpecText) => covers.length > 0 && covers.every((name) => name !== null && given.cover !== null && !sameName(name, given.cover));
-  const item = referUnnamed(made, table, context.set, (context.texts ?? []).filter((text) => !table.some(({ id: unit }) => unit === text.id) && !isOfOther(text)));
+  const item = toCome(referUnnamed(made, table, context.set, (context.texts ?? []).filter((text) => !table.some(({ id: unit }) => unit === text.id) && !isOfOther(text))), own.map(({ text }) => text));
   const covers = context.covers.flatMap((cover) => pricedCover(cover, context) ?? []);
   const found = checkItems({ covers, items: [item] }, context.set).faults.filter((fault) => fault.item === id && fault.kind !== "no-rate");
   return found.length > 0 ? { state: "wrong", given, faults: found.map(({ message }) => message) } : { state: "built", given, item };

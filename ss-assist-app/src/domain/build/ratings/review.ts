@@ -1,4 +1,5 @@
 import type { QuestionSet } from "../../question-set/types";
+import { inEachCase, ratesToCome } from "./to-come";
 import { noPriceRules, type NoPriceCover, type NoPriceView, type SpecReferrals } from "../rules/no-price-rules";
 import { referCells, type ReferCellView } from "../rules/refer-cells";
 import { buildRating, type BuildRatingResult } from "./build-rating";
@@ -219,7 +220,7 @@ function openQuestions(spec: RatingSpec, set: QuestionSet, settings: RatingSetti
   const agreementOf = ({ item, label, reason, texts }: OpenDecision) =>
     edits.find((edit) => edit.kind === "agree" && edit.item === item && (edit.reason === reason || (texts !== undefined && texts.every((text) => edit.reason.includes(leftLine(text))))) && (edit.label ?? label) === label);
   const isCell = (one: OpenDecision) => undecided.some(({ item, label, reason }) => item === one.item && label === one.label && reason === one.reason);
-  const asked = [...checkItems(withoutTested(spec, set, accepted), set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...sharesToAsk(spec, settings), ...optionsWithNoRate(spec), ...leftOutOfPrice(noPrice), ...cellsWithNoRule(cells)];
+  const asked = [...checkItems(withoutTested(spec, set, accepted), set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...sharesToAsk(spec, settings), ...optionsWithNoRate(spec), ...ratesToCome(spec), ...leftOutOfPrice(noPrice), ...cellsWithNoRule(cells)];
   const checks = asked.filter((one) => agreementOf(one) === undefined).map((one): OpenQuestion => ({ ...one, kind: "check" }));
   const order = { ipt: 0, cell: 1, check: 2 } as const;
   return {
@@ -285,7 +286,7 @@ export function reviewRating({ read: source, set, edits, settings, cases, rules 
   const iptRate = iptRateOf(spec);
   const { rating, prepared } = ratingOf(spec, set, settings, iptRate);
   const now = pricesOf(spec, set, settings, cases);
-  const noPrice = noPriceRules({ covers: coversWithNoPrice(spec), set, rules, pricedWithout: settings.pricedWithout, level: settings.noPriceLevel });
+  const noPrice = noPriceRules({ covers: [...coversWithNoPrice(spec), ...inEachCase(spec, set)], set, rules, pricedWithout: settings.pricedWithout, level: settings.noPriceLevel });
   const cells = referCells({ read, spec, set, rules, noPrice, without: settings.cellsWithoutRule, level: settings.noPriceLevel });
   return {
     read,

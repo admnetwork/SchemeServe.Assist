@@ -9,7 +9,7 @@ import { answers, anyAnswer, givenCell, givenItem, unitIdIn, unitsIn, type UnitI
 // Two made-up schemes with covers that have a fixed price for the policy (slice 12 Part B Task 24): a garage and a guest house. Each name,
 // limit, and amount is made up. The schemes have other covers and other words on purpose, so that no code can know them.
 
-const list = (formName: string, ...values: string[]): Question => ({ ...question(formName, "DropDown"), text: formName, options: values.map((value) => ({ key: value, value })) });
+export const list = (formName: string, ...values: string[]): Question => ({ ...question(formName, "DropDown"), text: formName, options: values.map((value) => ({ key: value, value })) });
 export const yesNo = (formName: string, text = formName): Question => ({ ...question(formName, "YesNo"), text, options: [] });
 
 function setOf(sum: string, ...own: Question[]): QuestionSet {

@@ -37,7 +37,8 @@ export type CellState =
 // source: the row or the sentence of the specification that gives the cell. The editor shows it beside the value.
 // edited: a person changed the cell, so it does not need to agree with the source.
 // noRate: the cell refers because no row of the table names its option (no-rate.ts). It is the reason in plain words.
-export type Cell = { label: string; when: Match[]; source?: string; edited?: true; noRate?: string } & CellState;
+// toCome: the cell refers because the specification gives no number for the item yet (to-come.ts).
+export type Cell = { label: string; when: Match[]; source?: string; edited?: true; noRate?: string; toCome?: true } & CellState;
 
 export type OpenWords = { reason: string; does: string };
 // A text whose words are not all in the rating (left-texts.ts). notes: the notes of the rows of a table, in place of a sentence.
