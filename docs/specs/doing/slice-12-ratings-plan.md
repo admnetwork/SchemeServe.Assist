@@ -621,8 +621,9 @@ The proof is `import-steps-built-ratings.test.ts`, with a fake Core. The posted 
 In the import proposal, the person can take the rating as a file. The files are then in the result of the import, after Publish.
 A value of 0, a very high or very low value, and a cover with no price block the hand over until the person answers. Two calculations that do not agree block it too.
 A run after a post with no clear answer reads the live ratings of the scheme first. It takes the live rating with the same content, and it does not post again. When Assist cannot read them, the file says that the person must check SchemeServe first.
+When the live rating has other content, somebody can have changed it by hand. The rating is then a file by default, and the person can still choose the post.
 The proposal and the result say when the scheme is published with no rating.
-Not built: the choice between two insurers. The proposal names each insurer with no rating. A built bundle has First Premium only, so it gives no file for an adjustment or a renewal before Task 26.
+Not built: the choice between two insurers. The proposal names each insurer with no rating. Task 26 adds the files for an adjustment and a renewal.
 
 ### Checkpoint: The first price
 - [ ] Nic builds the test specification and imports it on dev with one insurer.
@@ -721,15 +722,20 @@ The rating has all its loadings already, so the six cases need no other build. W
 **Description:** Build the two ratings from the same rating items, with their own policy fee and, for renewal, the 5% loading of question 10. They go in the bundle, and the import gives them as rating files.
 
 **Acceptance criteria:**
-- [ ] The Adjustment rating has the same tables as First Premium, with a fee of 25.
-- [ ] The Renewal rating has a fee of 50. It uses the current rates and then 5%, with a switch if SchemeServe can use the expiring premium (question 10).
-- [ ] The import does not post them while R21 is open. The result tells the person to upload them after the First Premium post.
-- [ ] Each file reads back to the same rating with the CSV reader of Part A.
-- [ ] The person can edit each of the two ratings in the editor. A change of a First Premium item changes the three ratings, and the editor says so.
+- [x] The Adjustment rating has the same tables as First Premium, with a fee of 25.
+- [x] The Renewal rating has a fee of 50. It uses the current rates and then 5%, with a switch if SchemeServe can use the expiring premium (question 10).
+- [x] The import does not post them while R21 is open. The result tells the person to upload them after the First Premium post.
+- [x] Each file reads back to the same rating with the CSV reader of Part A.
+- [x] The person can edit each of the two ratings in the editor. A change of a First Premium item changes the three ratings, and the editor says so.
 
 **Dependencies:** Task 21 for the files. Task 24 for all covers.
 **Files likely touched:** `src/domain/build/ratings/build-rating.ts`, `src/domain/build/built-bundle.ts`, tests.
 **Estimated scope:** M.
+
+Status (2026-12-31): built, and nobody uploaded a file to SchemeServe. `quote-types.ts` selects the items of each type. An item for one type replaces the item of a new policy that gives the same thing.
+SchemeServe does the calculation for the days that remain, so the Adjustment rating gives the price of the full term (F28 in `engine-facts.ts`). The Adjustment rating always sets IPT as a rate (F29), and it does not set the renewal uplift (F30).
+Assist does not offer the uplift on the expiring premium. The package of the engine has a form for the result before, but no export and no case proves that a rating can read it.
+Nic checks on dev: an adjustment that adds contents in the middle of the term, and an adjustment after a renewal.
 
 #### Task 27: The docs of Part B
 

@@ -115,7 +115,8 @@ describe("ratingSpecOf", () => {
   it("gives items that build a rating with the right price", () => {
     const { spec, aside, wrong } = ratingSpecOf(record(start, GOOD), set);
     expect(wrong).toEqual([]);
-    expect(aside.map(({ given, reasons }) => [given.label, reasons])).toEqual([["Renewal fee", ["It is for a renewal."]]]);
+    expect(aside).toEqual([]);
+    expect(spec.items.map(({ label, appliesTo }) => [label, appliesTo]).slice(-2)).toEqual([["Policy fee", undefined], ["Renewal fee", "renewal"]]);
     expect(spec.covers).toEqual([{ name: "Buildings", sumInsured: "MP_BuildingsSI", selectedBy: { question: "MP_BuildingsCover", answer: "Yes" } }]);
     const prepared = prepareSet(set, spec);
     if (!prepared.ok) throw new Error(prepared.reason);
@@ -128,14 +129,21 @@ describe("ratingSpecOf", () => {
   it("puts a second fee aside, so that the last one does not win with no word", () => {
     const second = givenItem("Admin charge", "fee", [givenCell(id("- A new"), "Admin charge", "50")]);
     const { spec, aside } = ratingSpecOf(record(start, { ...GOOD, items: [...GOOD.items, second] }), set);
-    expect(spec.items.filter(({ basis }) => basis === "fee")).toHaveLength(1);
+    expect(spec.items.filter(({ basis, appliesTo }) => basis === "fee" && appliesTo === undefined)).toHaveLength(1);
     expect(aside.at(-1)).toMatchObject({ given: { label: "Admin charge" }, reasons: ["Policy fee gives this already. Compare the two."] });
   });
 
-  it("names what only an adjustment or a renewal uses, the covers with no price, and an open point with an amount", () => {
+  it("gives an uplift of a renewal each cover, and names an item of a renewal that it cannot build", () => {
+    const uplift = givenItem("Uplift", "loading", [givenCell(id("- Grade II"), "Uplift", "10")], { appliesTo: "renewal" });
+    const second = givenItem("Second fee", "fee", [givenCell(id("- A new"), "Second fee", "50")], { appliesTo: "renewal" });
+    const { spec } = ratingSpecOf(record(start, { ...GOOD, items: [...GOOD.items, uplift, second] }), set);
+    expect(spec.items.at(-1)).toMatchObject({ label: "Uplift", appliesTo: "renewal", covers: ["Buildings"] });
+    expect(spec.notBuilt).toContainEqual(expect.objectContaining({ label: "Second fee", reason: "It is for a renewal. Renewal fee gives this already. Compare the two." }));
+  });
+
+  it("names the covers with no price, and an open point with an amount", () => {
     const liability = { name: "Liability", sumInsured: null, chosenBy: null };
     const { spec } = ratingSpecOf(record(start, { ...GOOD, covers: [...GOOD.covers, liability], items: GOOD.items.filter((item) => item?.label !== "Smallest premium"), noRate: [...GOOD.noRate, { unitId: id("- The smallest"), reason: "open-point" }] }), set);
-    expect(spec.notBuilt).toContainEqual(expect.objectContaining({ label: "Renewal fee", reason: "It is for a renewal." }));
     expect(spec.notBuilt).toContainEqual(expect.objectContaining({ reason: "The specification leaves this open, and it gives £250.", source: expect.stringContaining("The smallest") }));
     expect(spec.noPrice).toEqual(["Liability"]);
   });
@@ -152,7 +160,6 @@ describe("ratingSpecOf", () => {
     const { spec } = ratingSpecOf(record(start, { ...GOOD, covers: [BUILDINGS, contents], items: [...GOOD.items, each] }), set);
     expect(spec.notBuilt).toMatchObject([
       { label: "Contents", reason: "No rate item gives its price." },
-      { label: "Renewal fee", reason: "It is for a renewal." },
       { label: "Smallest for one building", reason: "SchemeServe has no action for a minimum for each property.", source: expect.stringContaining("£250") },
     ]);
     const price = expectedPrice(spec, caseOf([house()]));
@@ -194,6 +201,6 @@ describe("A second item, and a row that the item does not have", () => {
     const rate = rateItem(id);
     const reply: RatingsReply = { ...GOOD, items: [{ ...rate, cells: rate.cells.slice(0, 3).map((cell, index) => (index === 2 ? { ...cell, when: [{ answers: [...cell.when[0]!.answers!, "Other"], from: null, to: null }] } : cell)) }, ...GOOD.items.slice(1)], noRate: [...GOOD.noRate, { unitId: id("| Other"), reason: "rule" }] };
     const { spec } = ratingSpecOf(record(start, reply), set);
-    expect(spec.notBuilt?.filter(({ label }) => label !== "Renewal fee")).toEqual([{ label: "Buildings rate", reason: "No cell of the item has this row of its table.", source: "| Other | Ask us |" }]);
+    expect(spec.notBuilt).toEqual([{ label: "Buildings rate", reason: "No cell of the item has this row of its table.", source: "| Other | Ask us |" }]);
   });
 });

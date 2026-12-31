@@ -20,7 +20,7 @@ import { needsWordingMark, WORDING_NEEDED } from "./wording-needed";
 import { planRuleMatch, RULE_MATCH_TEXT, type RuleChoice, type RuleMatchRow } from "./rule-match";
 import { keptSchemeSettings, leaveOutSettings, leftOutSettingNote, type LeftOutSetting } from "./settings-access";
 import { questionReview, questionTargetsOf, QUESTION_MAP_TEXT, type QuestionNameRow } from "./question-map";
-import { hasNoLiveRating, NO_RATING_TEXT, planRatings, RATING_PLAN_TEXT, ratingTargets, type PlannedRating, type RatingPlanInput } from "./rating-plan";
+import { hasNoLiveRating, NO_RATING_TEXT, planRatings, postOverKey, RATING_PLAN_TEXT, ratingTargets, type PlannedRating, type RatingPlanInput } from "./rating-plan";
 import { bundleRatingNames, indexStripKey } from "./rating-strip";
 import { RATING_IMPORT_TEXT } from "./rating-import";
 import { chosenQuestionNames, clearedQuestionNames, savedQuestionNames } from "./question-name-choices";
@@ -98,6 +98,8 @@ export type ImportEdits = {
   indexStrips?: readonly string[];
   // Slice 12 Part B Task 21: the keys of the rating units (planUnitKey) that the person takes as a file, in place of the post.
   fileRatings?: readonly string[];
+  // The live ratings that the person lets Assist replace, although somebody can have changed them (postOverKey of rating-plan.ts).
+  postRatings?: readonly string[];
 };
 
 export const NO_EDITS: ImportEdits = { removedInsurers: [], addedInsurers: [], leftOutSteps: [], leftOutUnits: [], publish: false };
@@ -216,6 +218,8 @@ export type ImportPlan = {
   // Slice 12 Task 5: each kept rating, with its targets, its group, and its mapping (rating-plan.ts). Absent when the
   // loaded batches hold no rating.
   ratings?: PlannedRating[];
+  // True when the target scheme has no live rating at the time of the proposal.
+  isUnrated?: true;
   // Slice 10 Task 18, existing mode only: the pages that the import adds to the target. `basis` is the saved set of the
   // target that the proposal read. The step saves only when the saved set still equals it. `pending` holds the pages that
   // an earlier run saved and did not publish. `renames` holds the valid new names, by bundle question name, and
@@ -1453,6 +1457,8 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     return creator !== undefined && units.has(creator) ? mapping : undefined;
   };
   const bundleNames = ratingRecords.length > 0 ? bundleRatingNames(records, knownTarget) : undefined;
+  const targets = ratingTargets(existing ? { existing: existing.read ? withAddedRatingNames(targetScheme, addPlan?.addedRatingNames) : undefined } : later ? { later: schemeInsurers, ...(laterRatings ? { ratings: laterRatings } : {}) } : { insurers: targetIds });
+  const isUnrated = hasNoLiveRating(targets.targetRatings);
   const ratings =
     ratingRecords.length > 0
       ? planRatings({
@@ -1468,7 +1474,8 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
             const mapping = existing && idKind === "insurer" ? createdBy(idKind, sourceId) : undefined;
             return mapping ? RATING_PLAN_TEXT.newInsurer(mapping.name || String(mapping.sourceId)) : undefined;
           },
-          ...ratingTargets(existing ? { existing: existing.read ? withAddedRatingNames(targetScheme, addPlan?.addedRatingNames) : undefined } : later ? { later: schemeInsurers, ...(laterRatings ? { ratings: laterRatings } : {}) } : { insurers: targetIds }),
+          ...targets,
+          postsOver: (ratingKey, ratingId) => edits.postRatings?.includes(postOverKey(ratingKey, ratingId)) ?? false,
           // Slice 12 Task 10b: a name warning names the set of the existing target scheme.
           ...(existing ? { namesSet: RATING_IMPORT_TEXT.savedSet(existing.schemeId) } : {}),
           questionNames: questionTargets,
@@ -1490,7 +1497,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     const unread = ratings.flatMap((rating) => (rating.target.state === "unread" ? [{ target: rating.key, message: RATING_PLAN_TEXT.unreadNote(rating.target.reason) }] : []));
     const step = steps.find(({ kind }) => kind === "ratings");
     const publishes = steps.some(({ kind, included }) => kind === "publish" && included);
-    const isUnpriced = publishes && step?.included === true && ratings.every(({ post }) => !post.post) && hasNoLiveRating(ratings);
+    const isUnpriced = publishes && step?.included === true && ratings.every(({ post }) => !post.post) && isUnrated;
     // Only a built bundle: a scheme of SchemeServe can have an insurer with no rating on purpose.
     const rated = new Set(ratings.flatMap(({ insurer }) => ("id" in insurer ? [insurer.id] : [])));
     const unrated = manifest.origin && !later && !existing ? insurers.flatMap(({ name, target }) => (target && !rated.has(target.id) ? [name] : [])) : [];
@@ -1550,6 +1557,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     ...(questions ? { questions: { rows: questions.rows, map: questionTargets, cleared: clearedQuestionNames(edits.questionNames) } } : {}),
     ...(endorsementMatches.length > 0 ? { endorsementMatches: endorsementMatches.filter(({ key }) => !left.has(key)) } : {}),
     ...(ratings ? { ratings } : {}),
+    ...(ratings && isUnrated ? { isUnrated: true as const } : {}),
     ...(addPlan && existing ? { addedPages: addedPagesOf(addPlan, existing.schemeId, targetScheme?.sets?.saved, pageRecords, (key) => !left.has(key), units) } : {}),
     ...(ruleMatch ? { ruleMatch: { rows: ruleMatch.rows, unverified: ruleMatch.unverified, targetRuleIds: ruleMatch.targetRuleIds, priorities: ruleMatch.priorities, setByYou: ruleMatch.setByYou } } : {}),
   };

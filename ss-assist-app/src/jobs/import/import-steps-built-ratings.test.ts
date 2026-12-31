@@ -18,7 +18,7 @@ import { buildMappings, bundleRecords, mappingKey, reviewMappings, type MappingC
 import { questionSetRecords, questionSetReferences } from "../../domain/bundle/question-set";
 import { ratingRecord } from "../../domain/bundle/ratings";
 import type { BundleRecord, BundleScheme, ManifestRating } from "../../domain/bundle/types";
-import { kennelSet, kennelSpec } from "../../../test/rating-kennel";
+import { kennelSet, kennelSpecOthers } from "../../../test/rating-kennel";
 import { builtBundle as bundleOf, builtContent } from "../../domain/build/built-bundle";
 import { withParts } from "../../domain/build/built-parts";
 import { changeResult, leaveOut } from "../../domain/build/ratings/edits";
@@ -29,8 +29,8 @@ import { reviewRating, withTax } from "../../domain/build/ratings/review";
 import { RATING_SETTINGS } from "../../domain/build/ratings/settings";
 import { NO_RATINGS_TEXT } from "../../domain/bundle/origin";
 import { ratingCsv } from "../../domain/bundle/rating-csv";
+import { NO_RATING_TEXT, postOverKey, RATING_POST_RULE_TEXT } from "../../domain/bundle/rating-plan";
 import type { RatingBody } from "../../domain/change/rating-names";
-import { NO_RATING_TEXT } from "../../domain/bundle/rating-plan";
 import { runSteps, type ConfirmRun } from "../useConfirm";
 import { importRuns } from "./import-steps";
 import { publishWarning } from "./publish-warning";
@@ -150,7 +150,7 @@ function coreWithRatings(failFirst?: { writes: boolean }) {
       return result.ok && /^\/(questionsets|schemes)\/[^?]/.test(path) ? { ...result, data: { masterAccountId: 4471, ...result.data } } : result;
     },
   };
-  return { core, reads, posted };
+  return { core, reads, posted, live };
 }
 
 const runImport = async (source: Source = handMade()) => runBundle(await builtBundle(source));
@@ -239,7 +239,7 @@ describe("a built bundle with ratings, into a new scheme", () => {
 // and a rate for the open cell, and puts IPT on the fee. The price on the screen must be the price of the rating that Assist posts.
 describe("the rating that the person edited, into a new scheme", () => {
   const set = kennelSet();
-  const read = withTax(kennelSpec());
+  const read = withTax(kennelSpecOthers());
   const settings = { ...RATING_SETTINGS, iptOnFee: true };
   let edits = changeResult(read, [], "kennel-contents", 2, { state: "built", value: "4.00" });
   edits = changeResult(read, edits, "kennel-buildings", 0, { state: "built", value: "1.30" });
@@ -277,9 +277,25 @@ describe("the rating that the person edited, into a new scheme", () => {
     const byHand = await runBundle(bundle, ALL, { fileRatings: [unitKey] });
     expect(byHand.posted).toEqual([]);
     expect(byHand.result.steps.filter(({ state }) => state !== "done")).toEqual([]);
-    expect(byHand.ratingFiles?.files).toBe(1);
+    expect(byHand.ratingFiles?.files).toBe(3);
     const own = ratingCsv(posted[0] as unknown as RatingBody);
     expect(own.ok && own.csv).toBe(new TextDecoder().decode(byHand.ratingFiles!.parts[0]!.bytes));
+  });
+
+  // Task 26. Core request R21: a post of these two would delete the First Premium rating.
+  it("posts the First Premium rating only, and gives the other two as files that a person uploads", async () => {
+    const { bundle } = await edited();
+    const { posted, result, plan, ratingFiles } = await runBundle(bundle, ALL);
+    expect(posted.map(({ recordType }) => recordType)).toEqual(["First Premium"]);
+    expect(plan.ratings?.map((one) => [one.recordType, one.post.post])).toEqual([["First Premium", true], ["Adjustment", false], ["Renewal", false]]);
+    expect(ratingFiles?.parts.map(({ entry }) => entry.recordType)).toEqual(["Adjustment", "Renewal"]);
+    const words = result.steps.map((step) => ("message" in step ? step.message : "")).join(" ");
+    expect(words).toContain("Assist built 2 rating files.");
+    expect(words).toContain("Upload each file in the admin site of dev");
+    // No made-up id is in a file. The fee is 25 in the first one and 50 in the second one.
+    const texts = ratingFiles!.parts.map(({ bytes }) => new TextDecoder().decode(bytes));
+    for (const text of texts) expect(text).not.toMatch(MADE_UP);
+    expect(texts.map((text) => /SetFee:PolicyFee[^\n]*\n"?([0-9]+)/.exec(text)?.[1])).toEqual(["25", "50"]);
   });
 
   // Review R-2. The post got a 500, and the person builds the proposal again from the import map.
@@ -294,11 +310,63 @@ describe("the rating that the person edited, into a new scheme", () => {
     const live = await readLiveRatings(world.reads, first.map.entries.find(({ idKind }) => idKind === "scheme")!.targetId, 4471, new Map());
     if (!live.ok) throw new Error(live.reason);
     const second = await runBundle(bundle, ALL, {}, { world, map: first.map, laterRatings: { live: live.list } });
-    expect(second.plan.ratings?.map(({ post }) => post)).toEqual([{ post: true }]);
+    expect(second.plan.ratings?.map(({ post }) => post.post)).toEqual([true, false, false]);
     expect(second.result.steps.at(-1)?.state).toBe("done");
     expect(world.posted).toHaveLength(posts);
     expect(second.map.postedRatings).toHaveLength(1);
-    expect(second.ratingFiles).toBeUndefined();
+    expect(second.ratingFiles?.parts.map(({ entry }) => entry.recordType)).toEqual(["Adjustment", "Renewal"]);
+  });
+
+  // Somebody can change the rating by hand after the post that got no clear answer.
+  describe("a run again after somebody changed the live rating", () => {
+    async function changed(change: (raw: Row) => Row) {
+      const { bundle } = await edited();
+      const world = coreWithRatings({ writes: true });
+      const first = await runBundle(bundle, ALL, {}, { world });
+      world.live.set(60_001, change(structuredClone(world.live.get(60_001)!)));
+      const read = await readLiveRatings(world.reads, first.map.entries.find(({ idKind }) => idKind === "scheme")!.targetId, 4471, new Map());
+      if (!read.ok) throw new Error(read.reason);
+      const again = (edits: Partial<ImportEdits> = {}) => runBundle(bundle, ALL, edits, { world, map: first.map, laterRatings: { live: read.list } });
+      return { world, list: read.list, again };
+    }
+    const byHand = (raw: Row): Row => {
+      const text = JSON.stringify(raw);
+      const changed = text.replace(/("name":"SetRate","parameter":"[^"]+","value":")[0-9.]+"/, '$10.99"');
+      if (changed === text) throw new Error("no rate to change");
+      return JSON.parse(changed) as Row;
+    };
+
+    it("gives the file, and keeps the rating of that person", async () => {
+      const { world, again } = await changed(byHand);
+      const { plan, result, ratingFiles } = await again();
+      expect(plan.ratings?.[0]).toMatchObject({ otherContent: true, post: { post: false, reason: RATING_POST_RULE_TEXT.otherContent } });
+      expect(world.posted).toHaveLength(1);
+      expect(result.steps.at(-1)?.message).toContain(RATING_POST_RULE_TEXT.otherContent);
+      expect(ratingFiles?.parts.map(({ entry }) => entry.recordType)).toContain("First Premium");
+      expect(plan.steps.find(({ kind }) => kind === "ratings")?.notes ?? []).not.toContain(NO_RATING_TEXT);
+    });
+
+    it("posts when the person chooses it for that live rating, and not for another one", async () => {
+      const { world, again } = await changed(byHand);
+      expect((await again({ postRatings: [postOverKey(unitKey, 59_999)] })).plan.ratings?.[0]?.post.post).toBe(false);
+      await again({ postRatings: [postOverKey(unitKey, 60_001)] });
+      expect(world.posted).toHaveLength(2);
+    });
+
+    it("counts another main flag as other content, and a deleted rating as not live", async () => {
+      const { again } = await changed((raw) => ({ ...raw, isMainRiskGroup: false }));
+      expect((await again()).plan.ratings?.[0]?.post.post).toBe(false);
+      expect((await changed((raw) => ({ ...raw, deletedById: 5 }))).list).toEqual([]);
+    });
+  });
+
+  it("does not say that the scheme has no rating when another insurer has one", async () => {
+    const { bundle } = await edited();
+    const { map } = await runBundle(bundle, ALL, { fileRatings: [unitKey] });
+    const other = { id: 5, insurerId: 1007, riskGroupId: 0, recordType: "First Premium" };
+    const notesOf = (live: (typeof other)[]) => planOf(bundle, ALL, { fileRatings: [unitKey] }, { map, laterRatings: { live } }).plan;
+    expect(notesOf([]).isUnrated).toBe(true);
+    expect(notesOf([other]).isUnrated).toBeUndefined();
   });
 
   it("tells the person to check SchemeServe before the upload, when Assist could not read the live ratings", async () => {
@@ -326,7 +394,7 @@ describe("the rating that the person edited, into a new scheme", () => {
   it("names the rating with no made-up id, and names an insurer of the scheme with no rating", async () => {
     const { bundle } = await edited();
     const { plan } = planOf(bundle, ALL, { addedInsurers: [TARGET.insurers.find(({ id }) => id !== TARGET_INSURER)!] });
-    expect(plan.ratings?.map(({ label }) => label)).toEqual(["The First Premium rating"]);
+    expect(plan.ratings?.map(({ label }) => label)).toEqual(["The First Premium rating", "The Adjustment rating", "The Renewal rating"]);
     const other = TARGET.insurers.find(({ id }) => id !== TARGET_INSURER)!.name;
     expect(plan.steps.find(({ kind }) => kind === "ratings")?.notes).toContain(PLAN_TEXT.noInsurerRating([other]));
   });

@@ -4,6 +4,16 @@
   border-left: 1px solid var(--border-soft);
 }
 
+/* A long head and a long last cell go on the next line, so that each column is in view in a narrow window. */
+.edit-table.export-table thead th {
+  white-space: normal;
+  vertical-align: bottom;
+}
+
+.edit-table.export-table td:last-child {
+  min-width: 110px;
+}
+
 /* The name of a row is a head for a screen reader, and it looks like a cell. */
 .edit-table tbody th {
   border-bottom: 0;

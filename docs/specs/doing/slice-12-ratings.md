@@ -360,7 +360,7 @@ Nic wants each default to have a switch, if SchemeServe can do the other answer 
 The two price calculations and the hand prices agree for each switch. An agent also ran the forms of the formulas in the formula library of the engine (2026-12-31). Nobody tested them on dev.
 The formula library reads 0.1 as a binary number, which is not exact. So code writes a rate as whole numbers: 7.5% is `75/1000`.
 
-The renewal switch of question 10 waits for Task 26. Nobody proved that a rating can read the expiring premium.
+Task 26 uses the current rates and then the uplift, and it offers no switch. Nobody proved that a rating can read the expiring premium.
 
 ### A case with no price
 

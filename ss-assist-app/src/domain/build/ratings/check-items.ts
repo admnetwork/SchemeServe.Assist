@@ -4,6 +4,7 @@ import type { QuestionSet } from "../../question-set/types";
 import { conflict, holes } from "./coverage";
 import { clashOf } from "./item-clash";
 import type { Basis, Cover, Match, RatingItem, RatingSpec } from "./items";
+import { itemsFor, QUOTE_TYPE_LIST } from "./quote-types";
 import { ratedQuestions, stepOf, type RatedQuestion } from "./questions";
 import { coverQuestions, rowChecks } from "./row-checks";
 import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
@@ -214,7 +215,16 @@ function hiddenQuestions({ items, covers }: RatingSpec, set: QuestionSet): OpenD
   });
 }
 
+// The rating of each type of quote has its own items, so the checks run for each one. Most of the items are in the three of them, so each
+// message comes one time.
 export function checkItems(spec: RatingSpec, set: QuestionSet): ItemCheck {
+  if (spec.items.every(({ appliesTo }) => appliesTo === undefined)) return checkType(spec, set);
+  const checks = QUOTE_TYPE_LIST.map((type) => checkType(itemsFor(spec, type), set));
+  const once = <One,>(all: One[]) => [...new Map(all.map((one) => [JSON.stringify(one), one])).values()];
+  return { faults: once(checks.flatMap(({ faults }) => faults)), decisions: once(checks.flatMap(({ decisions }) => decisions)) };
+}
+
+function checkType(spec: RatingSpec, set: QuestionSet): ItemCheck {
   const questions = ratedQuestions(set);
   const checks = spec.items.map((item) => itemCheck(item, spec.covers, questions.get(spec.covers[0]?.sumInsured)?.table, questions));
   const pairs = spec.items.flatMap((second, index) => spec.items.slice(0, index).flatMap((first) => ({ first, second, clash: clashOf(first, second) })));

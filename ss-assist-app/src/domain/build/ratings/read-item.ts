@@ -11,7 +11,7 @@ import { coverPhrase, hasWords, wordsOf } from "./source-words";
 // One item of a reply as a rating item, with its checks (slice 12 Part B Task 19).
 //
 // - built: the rating can use it.
-// - aside: the item is read, and the First Premium rating cannot use it yet. reasons says why. The person sees it.
+// - aside: the item is read, and no rating can use it yet. reasons says why. The person sees it.
 // - wrong: it has a fault. The model gets the faults one time.
 
 export type ReadItem =
@@ -84,7 +84,7 @@ function asideReasons(given: GivenItem, context: ItemContext): string[] {
   const changes = given.covers?.flatMap((name) => coverOf(context, name) ?? []);
   const unbuilt = UNBUILT_TEXT[given.basis];
   return [
-    ...(given.appliesTo === "new-business" ? [] : [QUOTE_TEXT[given.appliesTo]]),
+    ...(given.basis === "tax" && given.appliesTo !== "new-business" ? ["Assist uses one IPT rate for each type of quote."] : []),
     ...(unbuilt === undefined ? [] : [unbuilt]),
     ...(given.basis === "minimum" && given.target !== "policy" ? [`SchemeServe has no action for a minimum for each ${given.target}.`] : []),
     ...(ONE_NUMBER.includes(given.basis) && given.factors.length > 0 ? [`Assist cannot build a ${given.basis} that depends on an answer yet.`] : []),
@@ -123,6 +123,10 @@ function loadingCoversOf(given: GivenItem, units: readonly PlacedUnit[], context
   return /\btheft\b/i.test(words) ? { theftExposedOnly: true } : { coverWords: words };
 }
 
+// An uplift with no question is on the premium of the policy, so it changes each cover. The switch of the covers is for the other loadings.
+const wholePremium = (given: GivenItem, { covers }: ItemContext): Pick<RatingItem, "covers"> =>
+  given.appliesTo === "new-business" || given.factors.length > 0 ? {} : { covers: covers.flatMap((cover) => pricedCover(cover)?.name ?? []) };
+
 function itemOf(given: GivenItem, basis: Basis, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>, id: string): RatingItem {
   const own = unitsOf(given).flatMap((unitId) => context.units.get(unitId) ?? []);
   const headers = [...new Set(own.map(({ header }) => header.join(" | ")))].filter((header) => header !== "");
@@ -131,7 +135,8 @@ function itemOf(given: GivenItem, basis: Basis, context: ItemContext, questions:
     label: given.label,
     basis,
     target: given.cover === null || basis === "loading" ? { kind: "policy" } : { kind: "cover", cover: coverOf(context, given.cover)!.name },
-    ...(basis === "loading" ? loadingCoversOf(given, own, context) : {}),
+    ...(given.appliesTo === "new-business" ? {} : { appliesTo: given.appliesTo }),
+    ...(basis === "loading" ? { ...wholePremium(given, context), ...loadingCoversOf(given, own, context) } : {}),
     factors: given.factors.flatMap(({ question }) => (question === null ? [] : [{ question, kind: stepOf(questions.get(question)!) === undefined ? ("answers" as const) : ("range" as const) }])),
     cells: given.cells.map((cell) => cellOf(cell, context.units.get(cell.unitId)?.text)),
     source: { section: own[0]?.sectionTitle ?? "", text: own.map(({ text }) => text).join("\n"), context: [...new Set(own.flatMap(({ sectionTitle, above = [], before = "", header }) => [sectionTitle, ...above, before, header.join(" | ")]))].filter((text) => text !== "").join("\n"), ...(headers.length === 0 ? {} : { header: headers }) },

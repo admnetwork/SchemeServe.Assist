@@ -119,3 +119,15 @@ export const kennelSpec = (): RatingSpec =>
     ],
     notBuilt: [{ label: "Smallest premium of a site", reason: "SchemeServe has no action for a minimum for each property." }],
   } satisfies RatingSpec);
+
+// The same specification with the values that only an adjustment or a renewal uses (Task 26). The uplift names no cover, so the read gives
+// it each cover.
+export function kennelSpecOthers(): RatingSpec {
+  const spec = kennelSpec();
+  spec.items.push(
+    item("adjustment-fee", "Adjustment fee", "fee", "4.5 Changes and renewal", [], [built("Adjustment fee", [], "25", "A change has a fee of £25")], { appliesTo: "adjustment" }),
+    item("renewal-fee", "Renewal fee", "fee", "4.5 Changes and renewal", [], [built("Renewal fee", [], "50", "A renewal has a fee of £50")], { appliesTo: "renewal" }),
+    item("renewal-uplift", "Renewal uplift", "loading", "4.5 Changes and renewal", [], [built("Renewal uplift", [], "5", "A renewal has an uplift of 5%")], { appliesTo: "renewal", covers: ["Buildings", "Contents"] }),
+  );
+  return spec;
+}

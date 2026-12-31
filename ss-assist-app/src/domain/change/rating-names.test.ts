@@ -11,6 +11,7 @@ import {
   RATING_LIMIT_TEXT,
   ratingChangeKey,
   ratingLimits,
+  readsAsPosted,
   sameRatingContent,
   type RatingBody,
   type RatingRead,
@@ -185,16 +186,32 @@ describe("ratingLimits", () => {
 describe("sameRatingContent", () => {
   const body = (actions: RawItem[]) => read(rawRating(801, oneTable([{ name: "Answer", parameter: "Shop", value: "Yes", columnIndex: 0 }], actions))).body;
 
-  it("ignores the order of the items of a row with the same column index, and a range of 0", () => {
+  it("ignores the order of the items of a row with the same column index that set another name, and a range of 0", () => {
     const a = body([
       { name: "SetRate", parameter: "Bravo", value: "1", columnIndex: 1 },
-      { name: "SetFee", parameter: "Bravo", value: "2", columnIndex: 1 },
+      { name: "SetFee", parameter: "Alpha", value: "2", columnIndex: 1 },
     ]);
     const b = body([
-      { name: "SetFee", parameter: "Bravo", value: "2", columnIndex: 1 },
+      { name: "SetFee", parameter: "Alpha", value: "2", columnIndex: 1 },
       { name: "SetRate", parameter: "Bravo", value: "1", columnIndex: 1, rangeMin: 0 } as RawItem,
     ]);
     expect(sameRatingContent(a, b)).toBe(true);
+  });
+
+  // The last action gives the value (F19 in engine-facts.ts), so the order is content.
+  it("finds another order of two actions with the same column index that set the same name", () => {
+    const rate = { name: "SetRate", parameter: "Bravo", value: "1", columnIndex: 1 };
+    const fee = { name: "SetFee", parameter: "bravo|1", value: "2", columnIndex: 1 };
+    const lookup = { name: "SetFeeFromLookup", parameter: "Table", value: "Bravo|x", columnIndex: 1 };
+    expect(sameRatingContent(body([rate, fee]), body([fee, rate]))).toBe(false);
+    expect(sameRatingContent(body([rate, lookup]), body([lookup, rate]))).toBe(false);
+  });
+
+  it("finds a main flag that a post of the content cannot give", () => {
+    const raw = rawRating(801, oneTable([], [{ name: "SetFee", parameter: "Bravo", value: "1", columnIndex: 1 }]));
+    const live = read(raw);
+    expect(readsAsPosted(live, live.body)).toBe(true);
+    expect(readsAsPosted({ ...live, isMainRiskGroup: !live.isMainRiskGroup }, live.body)).toBe(false);
   });
 
   it("finds a different value, and a different order of the rows", () => {

@@ -117,7 +117,7 @@ describe("the kept choices of an import", () => {
 
   it("keeps the ratings that the person takes as a file", () => {
     const storage = fakeStorage();
-    const given = kept([], { ...NO_EDITS, fileRatings: [planUnitKey({ kind: "rating", sourceId: 6101 })] });
+    const given = kept([], { ...NO_EDITS, fileRatings: [planUnitKey({ kind: "rating", sourceId: 6101 })], postRatings: ["[\"6101\",77]"] });
     saveImportChoices(storage, "b-1", "dev", given);
     expect(loadImportChoices(storage, "b-1", "dev")).toEqual(given);
   });

@@ -5,13 +5,14 @@ import { builtRatingRecord } from "./bundle-rating";
 import { editPlaceText, editValue } from "./edit-words";
 import type { RatingSpec } from "./items";
 import { loadingCovers, SOURCE_INSURER_ID } from "./prepare-set";
+import { OTHER_TYPES, QUOTE_TYPE_LIST, type QuoteType } from "./quote-types";
 import { questionWords } from "./questions";
 import type { RateUnitState } from "./read";
-import { EXAMPLE_IPT_RATE, NOT_EQUAL, ratingOf, type RatingReview } from "./review";
+import { EXAMPLE_IPT_RATE, NOT_EQUAL, noRowsOf, ratingOf, type RatingReview } from "./review";
 import type { RatingSettings } from "./settings";
 
-// What the rating gives to the hand over (slice 12 Part B Task 21): the question set with its groups and charges, one First Premium
-// record, and each reason that blocks. The set starts from the set of the parts before it, so the rating is built again on that set.
+// What the rating gives to the hand over (slice 12 Part B Task 21): the question set with its groups and charges, one record for
+// each type of quote, and each reason that blocks. The set starts from the set of the parts before it, so the rating is built again on that set.
 //
 // A decision with no default blocks. So does a value that can be a slip, until the person says that it is correct. A decision with a default
 // is a note, so that the person sees what the rating does: the IPT rate of the scheme, the switches, and each other question of the checks.
@@ -31,8 +32,14 @@ export const RATINGS_HAND_OVER_TEXT = {
   // The name of the insurer in the mapping review. SchemeServe never gets it, because the person chooses the insurer there.
   insurer: "Insurer of the new rating",
   built: (tables: number, rows: number) => `The bundle has one First Premium rating with ${many(tables, "table", "tables")} and ${many(rows, "row", "rows")}. Choose its insurer in the mapping review.`,
-  route: "Assist posts the rating after Publish, because SchemeServe gives the ids only then. In the import proposal, you can take the rating as a file in place of the post, and upload it yourself.",
-  firstPremiumOnly: "The bundle has no rating for an adjustment or a renewal. Assist does not build them yet.",
+  route: "Assist posts the First Premium rating after Publish, because SchemeServe gives the ids only then. In the import proposal, you can take the rating as a file in place of the post, and upload it yourself.",
+  others:
+    "The bundle also has an Adjustment and a Renewal rating with the same rates. Assist does not post them, because a post would delete the First Premium rating. After Publish, the result of the import gives them as files. The scheme is not complete until a person uploads the two files in the admin site of SchemeServe. Without them, an adjustment does not change the premium, and a renewal does not use the rates.",
+  sameFee: (type: (typeof OTHER_TYPES)[number]) => `The specification gives no fee for ${type === "adjustment" ? "an adjustment" : "a renewal"}. Its rating uses the fee of a new policy.`,
+  uplift: "The renewal uses the current rates and then the uplift, and not the expiring premium.",
+  afterRenewal: "The Adjustment rating does not set the renewal uplift. Check the price of an adjustment after a renewal in SchemeServe.",
+  noIptOthers: "SchemeServe gives the IPT rate of the scheme to a new case only. Give the IPT rate, or check IPT on an adjustment and a renewal in SchemeServe.",
+  iptAdjustment: "On an adjustment, IPT is on the premium only, because SchemeServe calculates it from the difference of the premium.",
   noRate: "Assist found no rate in the specification, so the bundle has no rating.",
   noItem: (places: readonly string[]) => `Assist gives no rate for these parts of the specification: ${list.format(places)}. Compare them with the rating.`,
   noIpt: `The specification gives no IPT rate. The example prices use ${EXAMPLE_IPT_RATE}%, but the posted rating sets no IPT. A new case takes the IPT rate of the scheme.`,
@@ -100,20 +107,28 @@ function partOf({ review, settings, units }: RatingsHandOver, set: Parameters<Ad
   const { rating, prepared } = ratingOf(spec, set, settings, iptRate);
   if (!rating.ok || prepared === undefined) return { reasons: [...blocking, ...(rating.ok ? [] : rating.reasons).map(TEXT.fault)], notes: missing };
   const { body, rows } = rating.built;
-  const record = builtRatingRecord(body, prepared, NO_ID);
-  if (!record.ok) return { reasons: [...blocking, TEXT.fault(record.reason)], notes: missing };
+  // checkItems runs for the three types at one time, so the other two have no fault of their own.
+  const bodies = QUOTE_TYPE_LIST.flatMap((type: QuoteType) => {
+    const made = ratingOf(spec, set, settings, iptRate, type).rating;
+    return made.ok ? [made.built.body] : [];
+  });
+  const faults = bodies.flatMap((one) => {
+    const record = builtRatingRecord(one, prepared, NO_ID);
+    return record.ok ? [] : [TEXT.fault(record.reason)];
+  });
+  if (faults.length > 0) return { reasons: [...blocking, ...faults], notes: missing };
 
+  const hasFee = (type: (typeof OTHER_TYPES)[number] | undefined) => spec.items.some(({ basis, appliesTo }) => basis === "fee" && appliesTo === type);
+  const hasUplift = spec.items.some(({ basis, appliesTo }) => basis === "loading" && appliesTo === "renewal");
   const loadings = spec.items.filter(({ basis }) => basis === "loading");
   return {
     set: prepared.set,
     parts: {
-      ratings: [
-        (id) => {
-          const made = builtRatingRecord(body, prepared, id);
-          if (!made.ok) throw new Error(made.reason);
-          return made;
-        },
-      ],
+      ratings: bodies.map((one) => (id) => {
+        const made = builtRatingRecord(one, prepared, id);
+        if (!made.ok) throw new Error(made.reason);
+        return made;
+      }),
       // A set of a reference scheme can have its own insurer, and the bundle then holds it already.
       insurers: prepared.insurerId === SOURCE_INSURER_ID ? [{ sourceId: SOURCE_INSURER_ID, name: TEXT.insurer, ...NO_INSURER }] : [],
     },
@@ -121,10 +136,13 @@ function partOf({ review, settings, units }: RatingsHandOver, set: Parameters<Ad
     notes: [
       TEXT.built(body.tables.length, rows.length),
       TEXT.route,
-      TEXT.firstPremiumOnly,
+      TEXT.others,
+      ...OTHER_TYPES.filter((type) => hasFee(undefined) && !hasFee(type)).map(TEXT.sameFee),
+      ...(hasUplift ? [TEXT.uplift, TEXT.afterRenewal] : []),
       ...missing,
-      ...(iptRate === undefined ? [TEXT.noIpt] : []),
+      ...(iptRate === undefined ? [TEXT.noIpt, TEXT.noIptOthers] : []),
       TEXT.ipt(settings.iptOnFee),
+      ...(settings.iptOnFee ? [TEXT.iptAdjustment] : []),
       ...(settings.iptOnFee ? [] : feeWords(spec).map(TEXT.iptFees)),
       ...(loadings.length > 1 ? [TEXT.loadings(settings.loadings)] : []),
       ...loadings.filter(({ covers }) => covers === undefined).map((item) => TEXT.covers(item.label, loadingCovers(item, spec, settings))),
@@ -134,7 +152,7 @@ function partOf({ review, settings, units }: RatingsHandOver, set: Parameters<Ad
         const isOpen = edit.kind === "result" && edit.was.state === "decision";
         return [TEXT.changed(editPlaceText(edit, itemOf(edit.item)), editValue(edit, edit.to), isOpen ? null : editValue(edit, edit.was))];
       }),
-      ...[...notBuilt, ...rating.noRow].map(({ label, reason }) => TEXT.absent(label, reason)),
+      ...[...notBuilt, ...noRowsOf(spec, set, settings, iptRate)].map(({ label, reason }) => TEXT.absent(label, reason)),
     ],
   };
 }

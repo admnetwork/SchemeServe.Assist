@@ -2,13 +2,13 @@ import { fireEvent, screen, within } from "@testing-library/dom";
 import { useState } from "react";
 import { useRatingEdits } from "../../src/jobs/build/useRatingEdits";
 import { RatingEditor } from "../../src/ui/build/RatingEditor";
-import { kennelSet, kennelSpec } from "../rating-kennel";
+import { kennelSet, kennelSpecOthers } from "../rating-kennel";
 import type { BoardState } from "./board";
 
 // The editor of the rating items (slice 12 Part B Task 20b). The board shows it alone. RatesInBuild in rules.ts shows it in a build. The scheme, the names, and the rates are made up.
 
 function Editor() {
-  const [read] = useState(kennelSpec);
+  const [read] = useState(kennelSpecOthers);
   const [set] = useState(kennelSet);
   return <RatingEditor job={useRatingEdits({ read, set })} ruleOf={({ item }) => (item.id === "dogs" ? "Refer more than 50 dogs" : undefined)} />;
 }

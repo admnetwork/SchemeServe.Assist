@@ -1,4 +1,4 @@
-import { EXAMPLE_IPT_RATE, NOT_EQUAL, type ExampleView, type PriceView } from "../../domain/build/ratings/review";
+import { EXAMPLE_IPT_RATE, type ExampleView, type PriceView } from "../../domain/build/ratings/review";
 import { ROW_CASE } from "../../jobs/build/useRatingEdits";
 import { absentText, priceText, pounds, RATING_TEXT, signedPounds } from "./rating-editor-words";
 
@@ -25,6 +25,43 @@ function Now({ price, say }: { price: PriceView; say: Say }) {
   );
 }
 
+type PriceRow = { id: string; name: string; before: PriceView; now: PriceView; change: string | null };
+
+export function PriceTable({ rows, say }: { rows: readonly PriceRow[]; say: Say }) {
+  return (
+    <div className="export-table">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Case</th>
+            <th scope="col" className="export-table__number">
+              Specification
+            </th>
+            <th scope="col" className="export-table__number">
+              Now
+            </th>
+            <th scope="col" className="export-table__number">
+              Change
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ id, name, before, now, change }) => (
+            <tr key={id}>
+              <th scope="row">{name}</th>
+              <td className="export-table__number">{priceText(before)}</td>
+              <td data-column="now" className="export-table__number">
+                <Now price={now} say={say} />
+              </td>
+              <td className="export-table__number">{change === null ? "" : signedPounds(change)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 type Props = { examples: readonly ExampleView[]; usesDefaultIpt: boolean; hasChanges: boolean; absent: number; say: Say };
 
 const nameOf = ({ id, label }: ExampleView) => (id === ROW_CASE ? `The row ${label}` : label);
@@ -40,36 +77,7 @@ export function RatingPrices({ examples, usesDefaultIpt, hasChanges, absent, say
         <span className="mapping-pill mapping-pill--quiet">{RATING_TEXT.calculated}</span>
         {usesDefaultIpt && <span className="compare__note">With IPT of {EXAMPLE_IPT_RATE}%</span>}
       </div>
-      <div className="export-table">
-        <table>
-          <thead>
-            <tr>
-              <th scope="col">Case</th>
-              <th scope="col" className="export-table__number">
-                Specification
-              </th>
-              <th scope="col" className="export-table__number">
-                Now
-              </th>
-              <th scope="col" className="export-table__number">
-                Change
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {examples.map((one) => (
-              <tr key={one.id} {...(one.now.kind === "unknown" && one.now.reasons.includes(NOT_EQUAL) ? { "data-rating-problem": "", tabIndex: -1 } : {})}>
-                <th scope="row">{nameOf(one)}</th>
-                <td className="export-table__number">{priceText(one.before)}</td>
-                <td data-column="now" className="export-table__number">
-                  <Now price={one.now} say={say} />
-                </td>
-                <td className="export-table__number">{one.change === null ? "" : signedPounds(one.change)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <PriceTable rows={examples.map((one) => ({ ...one, name: nameOf(one) }))} say={say} />
       <p role="status" className="visually-hidden">
         {told === undefined ? "" : `${nameOf(told)}: ${priceText(told.now)}${told.change === null ? "" : `, ${signedPounds(told.change)}`}`}
       </p>

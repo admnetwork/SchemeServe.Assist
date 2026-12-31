@@ -73,7 +73,7 @@ describe("readItem", () => {
   });
 
   it.each<[string, GivenItem, string]>([
-    ["a renewal", givenItem("Fee", "fee", [givenCell(id("- A renewal"), "Fee", "30")], { appliesTo: "renewal" }), "It is for a renewal."],
+    ["a tax of a renewal", givenItem("Tax", "tax", [givenCell(id("- Grade II"), "Tax", "10")], { appliesTo: "renewal" }), "Assist uses one IPT rate for each type of quote."],
     ["a fixed premium", givenItem("Flat", "flat-premium", [givenCell(id("- A new"), "Flat", "50")], { target: "cover", cover: "Liability" }), "Assist cannot build a fixed premium yet."],
     ["a minimum for each property", givenItem("Low", "minimum", [givenCell(id("- The smallest"), "Low", "250")], { target: "property" }), "SchemeServe has no action for a minimum for each property."],
     ["a cover with no sum insured", { ...rate, cover: "Liability" }, "No question gives the sum insured of Liability."],

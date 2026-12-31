@@ -88,7 +88,7 @@ describe("priceRating", () => {
     expect(refusal((body) => void (body.tables[1].rows[0].conditions[0].name = "CLR"))).toBe("Assist cannot calculate the condition CLR.");
     expect(refusal((body) => void (body.tables[1].rows[0].conditions[0].parameter = "MP_Nothing"))).toBe("The case has no answer for MP_Nothing.");
     expect(refusal((body) => void (body.tables[1].rows[0].conditions[0] = { name: "Result", parameter: "PolicyFee", value: "1", columnIndex: 0 }))).toBe("Assist cannot calculate the condition Result of PolicyFee.");
-    expect(refusal((body) => void (body.recordType = "Renewal"))).toBe("Assist cannot calculate a Renewal rating.");
+    expect(refusal((body) => void (body.recordType = "Claim"))).toBe("Assist cannot calculate a Claim rating.");
     expect(refusal((body) => void body.tables.at(-3)?.rows[0].conditions.push({ name: "Answer", parameter: "MP_PropertyType", value: "House", columnIndex: 9 }))).toBe("Assist cannot calculate SetFee of PolicyFee for one property.");
   });
 

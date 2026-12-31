@@ -10,6 +10,7 @@ import {
   schemeRecordOf,
   setNamesOf,
   targetEndorsementsOf,
+  isDeletedRating,
   targetRatingOf,
   targetRulesOf,
   targetTemplatesOf,
@@ -17,7 +18,7 @@ import {
   type TargetRatingsRead,
   type TargetScheme,
 } from "../../domain/bundle/target-scheme";
-import { parseRatingRead, type RatingBody } from "../../domain/change/rating-names";
+import { parseRatingRead, type RatingRead } from "../../domain/change/rating-names";
 import { failureReason } from "../text";
 
 // The read of an existing target scheme, slice 10 Task 4. Spec: docs/specs/doing/slice-10-copy-gaps.md, Part A,
@@ -79,6 +80,7 @@ async function ratingsOf(reads: ApiClient, schemeId: number): Promise<TargetRati
       if (read.kind === "http" && read.status === 404) continue;
       return reason(read);
     }
+    if (isDeletedRating(read.data)) continue;
     const rating = targetRatingOf(read.data, id, schemeId);
     if (!rating) return reason(undefined);
     ratings.push(rating);
@@ -87,7 +89,7 @@ async function ratingsOf(reads: ApiClient, schemeId: number): Promise<TargetRati
 }
 
 // Slice 12 Task 10: a live rating of the target scheme, with its post body when the read parses (parseRatingRead).
-export type LiveRating = TargetRating & { body?: RatingBody };
+export type LiveRating = TargetRating & { read?: RatingRead };
 
 // The live ratings again, or the reason that Assist cannot use them. `account` is true when the owner check refuses the
 // scheme (ratingsAccountReason): Assist then reads no rating.
@@ -120,10 +122,11 @@ export async function readLiveRatings(reads: ApiClient, schemeId: number, accoun
       if (read.kind === "http" && read.status === 404) continue;
       return failure("the ratings", read);
     }
+    if (isDeletedRating(read.data)) continue;
     const rating = targetRatingOf(read.data, id, schemeId);
     if (!rating) return failure("the ratings", undefined);
-    const body = parseRatingRead(read.data)?.body;
-    const live: LiveRating = body ? { ...rating, body } : rating;
+    const parsed = parseRatingRead(read.data);
+    const live: LiveRating = parsed ? { ...rating, read: parsed } : rating;
     known.set(id, live);
     ratings.push(live);
   }

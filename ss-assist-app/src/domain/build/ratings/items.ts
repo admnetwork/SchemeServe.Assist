@@ -38,6 +38,8 @@ export type RatingItem = {
   label: string;
   basis: Basis;
   target: { kind: "cover"; cover: string } | { kind: "policy" };
+  // Undefined: a new policy, and also the other types when they have no item of their own (quote-types.ts).
+  appliesTo?: "adjustment" | "renewal";
   // For a loading only: the covers that it changes. Undefined: the covers of the settings (settings.ts, question 7).
   covers?: string[];
   // For a loading only: the specification says that it changes the theft-exposed covers.

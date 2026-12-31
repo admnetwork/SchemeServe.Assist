@@ -1,6 +1,7 @@
 import { useCallback, useRef, useState } from "react";
 import type { RatingEdit } from "../../domain/build/ratings/edits";
 import type { Cell, RatingItem } from "../../domain/build/ratings/items";
+import { RECORD_TYPE } from "../../domain/build/ratings/quote-types";
 import { coversOf } from "../../domain/build/ratings/review";
 import type { RatingEdits, RatingRow } from "../../jobs/build/useRatingEdits";
 import { dropQuestion, leaveOutQuestion } from "../../jobs/leave";
@@ -10,7 +11,7 @@ import { LeaveBox } from "../parts/LeaveBox";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import { RatingDecisions } from "./RatingDecisions";
 import { bandText, changesText, directionText, matchText, RATING_TEXT, sourceText, startText, unitNote, VALUE_HEAD, valueText } from "./rating-editor-words";
-import { RatingPrices } from "./RatingPrices";
+import { PriceTable, RatingPrices } from "./RatingPrices";
 import { RatingSwitches } from "./RatingSwitches";
 
 // The editor of the rating items (slice 12 Part B Task 20b). A person edits each value in its cell, beside the row of the specification.
@@ -21,6 +22,9 @@ export type RuleOfCell = (cell: { item: RatingItem; label: string; cell: number 
 type Props = { job: RatingEdits; onUnsent?: ReportUnsent; ruleOf?: RuleOfCell };
 
 const isOfPolicy = ({ basis }: RatingItem) => basis === "minimum" || basis === "fee" || basis === "commission" || basis === "tax";
+// An item of an adjustment or a renewal with one value. One with a question has its own table.
+const isOther = ({ appliesTo, factors }: RatingItem) => appliesTo !== undefined && factors.length === 0;
+const typeText = ({ appliesTo }: RatingItem) => RECORD_TYPE[appliesTo ?? "new-business"];
 const rowId = ({ item, cell }: RatingRow) => `${item}/${cell}`;
 const rowFrom = (id: string): RatingRow => ({ item: id.slice(0, id.lastIndexOf("/")), cell: Number(id.slice(id.lastIndexOf("/") + 1)) });
 
@@ -39,7 +43,7 @@ function valueCell(job: RatingEdits, item: RatingItem, index: number): EditTable
   const isChanged = was !== undefined && valueText(was) !== valueText(cell);
   return {
     text: valueText(cell),
-    note: isOfPolicy(item) && cell.state === "built" ? unitNote(item.basis) : undefined,
+    note: (isOfPolicy(item) || isOther(item)) && cell.state === "built" ? (cell.discount ? "% off the premium" : unitNote(item.basis)) : undefined,
     isQuiet: cell.state !== "built",
     edit: { label: `${isOfPolicy(item) ? "Value" : VALUE_HEAD[item.basis]} of ${cell.label}`, start: startText(cell), onCommit: (text) => job.typeResult(item.id, index, text) },
     ...(isChanged ? { change: { was: valueText(was), backLabel: `Go back to ${valueText(was)} for ${cell.label}`, onBack: () => job.undoPart(item.id, index, "value") } } : {}),
@@ -132,7 +136,7 @@ function Faults({ job, items }: { job: RatingEdits; items: readonly RatingItem[]
 function LeaveOut({ job, item, drafts, leaving }: Pick<TableProps, "job" | "drafts" | "leaving"> & { item: RatingItem }) {
   const has = Object.values(drafts).some((rows) => rows.some((row) => rowFrom(row).item === item.id));
   return (
-    <button type="button" className={isOfPolicy(item) ? "small-button" : "small-button export-card__toggle"} onClick={() => leaving.ask(has ? leaveOutQuestion(item.label) : undefined, () => job.leaveOut(item.id))}>
+    <button type="button" className={isOfPolicy(item) || isOther(item) ? "small-button" : "small-button export-card__toggle"} onClick={() => leaving.ask(has ? leaveOutQuestion(item.label) : undefined, () => job.leaveOut(item.id))}>
       Leave out {item.label}
     </button>
   );
@@ -165,6 +169,7 @@ function ItemTable({ job, item, ruleOf, drafts, onDraft, leaving }: TableProps &
     <section className="export-card" aria-label={item.label}>
       <div className="export-card__head">
         <h3 className="export-card__title">{item.label}</h3>
+        {item.appliesTo !== undefined && <span className="mapping-pill mapping-pill--quiet">{typeText(item)}</span>}
         {item.source.section !== "" && <span className="export-card__subtitle">{item.source.section}</span>}
         <LeaveOut job={job} item={item} drafts={drafts} leaving={leaving} />
       </div>
@@ -193,6 +198,30 @@ function PolicyTable({ job, items, drafts, onDraft, leaving }: Omit<TableProps, 
           <LeaveOut key={item.id} job={job} item={item} drafts={drafts} leaving={leaving} />
         ))}
       </div>
+    </section>
+  );
+}
+
+// The values that only the other two ratings use, and an example price of each one.
+function Others({ job, items, drafts, onDraft, leaving }: Omit<TableProps, "ruleOf"> & { items: readonly RatingItem[] }) {
+  const { others } = job.review;
+  if (items.length === 0 && others.length === 0) return null;
+  const columns: EditTableColumn[] = [{ id: "name", head: "Name", isHead: true }, { id: "type", head: "Used for" }, ...POLICY_COLUMNS.slice(1)];
+  const rows = items.flatMap((item) => item.cells.map((cell, index): EditTableRow => ({ id: rowId({ item: item.id, cell: index }), cells: [{ text: cell.label }, { text: typeText(item) }, valueCell(job, item, index), sourceCell(cell)] })));
+  return (
+    <section className="export-card" aria-label={RATING_TEXT.others}>
+      <h3 className="export-card__title">{RATING_TEXT.others}</h3>
+      <p className="compare__note">{RATING_TEXT.othersNote}</p>
+      <Faults job={job} items={items} />
+      {rows.length > 0 && <EditTable label={RATING_TEXT.others} columns={columns} rows={rows} onRow={(id) => job.showRow(rowFrom(id))} onDraft={(open) => onDraft(RATING_TEXT.others, open)} />}
+      <div className="rating-switch__buttons">
+        {items.map((item) => (
+          <LeaveOut key={item.id} job={job} item={item} drafts={drafts} leaving={leaving} />
+        ))}
+      </div>
+      <h4 className="export-card__label">{RATING_TEXT.othersPrices}</h4>
+      <PriceTable rows={others.map((one) => ({ ...one, id: one.type, name: one.label }))} say={job.say} />
+      <p className="compare__note">{RATING_TEXT.proRata}</p>
     </section>
   );
 }
@@ -237,7 +266,7 @@ export function RatingEditor({ job, onUnsent, ruleOf }: Props) {
   const onDraft = useCallback((table: string, rows: readonly string[]) => setDrafts((old) => ({ ...old, [table]: rows })), []);
   const { review, changes } = job;
   const shown = review.shown.items.filter(({ id }) => review.spec.items.some((item) => item.id === id));
-  const policy = shown.filter(isOfPolicy);
+  const policy = shown.filter((item) => isOfPolicy(item) && !isOther(item));
   const open = Object.values(drafts).flat().length;
   useUnsent(changes + open > 0, onUnsent, changes + open);
 
@@ -265,10 +294,11 @@ export function RatingEditor({ job, onUnsent, ruleOf }: Props) {
       <RatingPrices examples={review.examples} usesDefaultIpt={review.iptRate === undefined} hasChanges={changes > 0} absent={review.notBuilt.filter(({ isOtherType }) => !isOtherType).length + review.noRow.length} say={job.say} />
       <RatingSwitches job={job} />
       <p className="compare__note">{EDIT_TABLE_TEXT.hint}</p>
-      {shown.filter((item) => !isOfPolicy(item)).map((item) => (
+      {shown.filter((item) => !isOfPolicy(item) && !isOther(item)).map((item) => (
         <ItemTable key={item.id} job={job} item={item} ruleOf={ruleOf} drafts={drafts} onDraft={onDraft} leaving={leaving} />
       ))}
       {policy.length > 0 && <PolicyTable job={job} items={policy} drafts={drafts} onDraft={onDraft} leaving={leaving} />}
+      <Others job={job} items={shown.filter(isOther)} drafts={drafts} onDraft={onDraft} leaving={leaving} />
       <Absent job={job} />
       <LeaveBox leaving={leaving} onNoOpener={() => box.current?.querySelector<HTMLElement>('[data-column][tabindex="0"]')?.focus()} />
     </div>
