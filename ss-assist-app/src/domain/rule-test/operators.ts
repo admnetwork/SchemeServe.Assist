@@ -2,7 +2,7 @@
 // left is the value of the condition. right is the test value. See "Assist's reading of the rules" in
 // docs/specs/done/slice-3-rules-view.md. Each assumption is a reading in src/domain/rules/readings.ts.
 // The function never throws. A reason never holds a case value.
-import { asText, compareValues, type FormulaValue } from "../formula/evaluate";
+import { asText, compareValues, type EmptySide, type FormulaValue } from "../formula/evaluate";
 import type { CompareOperator } from "../formula/parse";
 import type { ConditionOperator, RuleOperator } from "../rules/types";
 
@@ -261,13 +261,14 @@ function fromEvaluation(evaluation: ReturnType<typeof compareValues>): Compariso
 }
 
 // The result of one operator. left is the value of the condition, right is the test value.
-export function compare(operator: ConditionOperator, left: FormulaValue, right: FormulaValue): Comparison {
+// emptySide is "either" only for an empty answer of the case. Reading CONDITION_EMPTY_ANSWER.
+export function compare(operator: ConditionOperator, left: FormulaValue, right: FormulaValue, emptySide: EmptySide = "right"): Comparison {
   try {
     const reason = operatorReason(operator);
     if (reason !== null || !operator.known) return notEvaluated(reason ?? "Assist does not know the operator.");
     const ordered = ORDERED[operator.name];
-    // Reading EMPTY_TEST_VALUE: only an empty test value, on the right, compares as text.
-    if (ordered) return fromEvaluation(compareValues(ordered, left, right, "right"));
+    // Reading EMPTY_TEST_VALUE: an empty test value, on the right, compares as text.
+    if (ordered) return fromEvaluation(compareValues(ordered, left, right, emptySide));
     switch (operator.name) {
       case "Contains":
       case "Not_Contains":

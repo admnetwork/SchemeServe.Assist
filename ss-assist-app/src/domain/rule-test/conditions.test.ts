@@ -11,6 +11,7 @@ import {
   ROW_COUNT_MISSING,
   ROW_COLUMN_BY_NAME,
 } from "../rules/readings";
+import { dateLimitFormula } from "../rules/date-limit";
 import type { RuleCondition, RuleOperator } from "../rules/types";
 import { evaluateCondition, evaluateConditionRead, SUPPORTED_CONDITION_TYPES, type ConditionContext, type ConditionOutcome } from "./conditions";
 import type { Fact, Facts } from "./facts";
@@ -128,8 +129,35 @@ describe("evaluateCondition: Get Answer", () => {
     expect(read.read).toEqual({ kind: "answer", value: "" });
   });
 
-  it("does not evaluate an ordered operator between a missing answer and a number", () => {
-    expectNotEvaluated(run(condition("Get Answer", "Greater_Than", "5", { QuestionName: "SynthNone" }), data));
+  // Nic decided on 2026-12-31: Assist does as the rule engine does (docs/rule-engine.md, "Values and comparisons").
+  // An empty answer compares as text, so it is less than each number and each date.
+  const LIMIT = dateLimitFormula({ unit: "Years", count: 18, at: "start", isNextDay: true });
+  it.each([
+    ["a number", "5"],
+    ["zero", "0"],
+    ["a negative number", "-5"],
+    ["a date", "2026-01-01"],
+    ["an age", LIMIT],
+    ["a text", "Bakery"],
+  ])("reads an answer with no value as less than %s", (_, test) => {
+    const answers = { answers: { SynthNull: null, SynthText: "" } };
+    for (const name of ["SynthNone", "SynthNull", "SynthText"]) {
+      const outcome = (operator: RuleOperator) => run(condition("Get Answer", operator, test, { QuestionName: name }), answers);
+      expect(outcome("Less_Than")).toEqual(TRUE);
+      expect(outcome("Less_Than_Or_Equal_To")).toEqual(TRUE);
+      expect(outcome("Greater_Than")).toEqual(FALSE);
+      expect(outcome("Greater_Than_Or_EqualTo")).toEqual(FALSE);
+      expect(outcome("Equal_To")).toEqual(FALSE);
+      expect(outcome("Not_Equal_To")).toEqual(TRUE);
+    }
+  });
+
+  it("does not order an answer of spaces with a number, because no source says how the engine reads it", () => {
+    expectNotEvaluated(run(condition("Get Answer", "Less_Than", "5", { QuestionName: "SynthSpaces" }), { answers: { SynthSpaces: "  " } }), /cannot order/);
+  });
+
+  it("does not evaluate an age for an answer that has a value", () => {
+    expectNotEvaluated(run(condition("Get Answer", "Less_Than", LIMIT, { QuestionName: "SynthBorn" }), { answers: { SynthBorn: "2000-01-01" } }), /an age or a period/);
   });
 
   it("does not evaluate a conflict or an answer that Assist did not read, with no case value in the reason", () => {

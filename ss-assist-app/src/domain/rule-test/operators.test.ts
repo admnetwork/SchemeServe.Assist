@@ -122,7 +122,7 @@ describe("compare: an empty test value", () => {
     expect(compare(op("Not_Equal_To"), text(""), text(""))).toEqual(FALSE);
   });
 
-  // The decision covers the test value only. An empty case value against a number keeps the refusal.
+  // The reading covers the test value only. A condition on an empty answer has its own reading, CONDITION_EMPTY_ANSWER.
   it("does not order an empty case value with a test value that reads as a number", () => {
     expectNotEvaluated(compare(op("Less_Than"), text(""), num(5)), /cannot order/);
     expectNotEvaluated(compare(op("Greater_Than_Or_EqualTo"), text(""), text("5")), /cannot order/);

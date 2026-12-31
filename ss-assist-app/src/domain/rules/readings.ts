@@ -313,7 +313,7 @@ export const EMPTY_TEST_VALUE: Reading = {
   id: "empty-test-value",
   topic: "An empty test value",
   reading:
-    'An empty test value compares as text with a number or a text. The rule covers the test value only. In a condition, an empty case value against a test value that reads as a number keeps the rule of reading FORMULA_TWO_READINGS and is not evaluated. A formula comparison with the empty text "" on either side compares as text. Each text that is not empty is after the empty text. So each value is >= the empty text, and each value that is not empty is > it. No value is < the empty text, and only an empty value is <= it. = and <> compare as text. The case readings cannot differ. The alternative reading is that the platform reads an empty text as 0. Assist does not use that reading.',
+    'An empty test value compares as text with a number or a text. The rule covers the test value only. Reading CONDITION_EMPTY_ANSWER covers an empty answer in a condition. A formula comparison with the empty text "" on either side compares as text. Each text that is not empty is after the empty text. So each value is >= the empty text, and each value that is not empty is > it. No value is < the empty text, and only an empty value is <= it. = and <> compare as text. The case readings cannot differ. The alternative reading is that the platform reads an empty text as 0. Assist does not use that reading.',
   basis: "assumption",
   source:
     'Nic decided the rule for an empty test value on 2026-11-26: the platform compares it as text. On scheme 71616, 95 of 191 conditions with <, >, <=, or >= and all 16 Table Row Count conditions have an empty test value. docs/specs/done/slice-3-rules-view.md, "Two readings, one outcome".',
@@ -469,15 +469,15 @@ export const GET_ANSWER: Reading = {
     'Query D1 on dev, scheme 71616: QuestionName on 257 uses, TestValueHidden on 16. No source gives the purpose of TestValueHidden. In one saved bundle of a real scheme, read on 2026-12-31, the two texts are the same in 62 of 62 uses: 55 on Get Answer and 7 on Get Multipage Child (by name). docs/specs/done/slice-3-rules-view.md, "Assist\'s reading of the rules".',
 };
 
-// Assumption. See rule-test/conditions.ts.
+// Source: the package of the rule engine. See rule-test/conditions.ts answerText and compareAnswer.
 export const CONDITION_EMPTY_ANSWER: Reading = {
   id: "condition-empty-answer",
   topic: "A condition on an answer with no value",
   reading:
-    "A Get Answer condition on an answer that the case does not hold, or on an answer with no value, compares the answer as an empty text. A cell of a multi-row question that the case holds with no value also compares as an empty text. A cell that the case does not hold is left out (reading MULTI_ROW_READINGS). Assist does not read an empty answer as 0. So an ordered operator between it and a test value that reads as a number is not evaluated (reading EMPTY_TEST_VALUE). The rule does not cover a reference in a formula. Reading FORMULA_EMPTY_ANSWER covers it.",
-  basis: "assumption",
+    "A Get Answer condition on an answer that the case does not hold, or on an answer with no value, compares the answer as an empty text. A cell of a multi-row question that the case holds with no value also compares as an empty text. A cell that the case does not hold is left out (reading MULTI_ROW_READINGS). An empty answer is no number and no date, so the rule engine compares it as text. It is then less than each number and each date, also a number below 0. So <, <=, and <> are true, and >, >=, and = are false. With an empty test value, reading EMPTY_TEST_VALUE applies. An answer of spaces only is not an empty answer. An ordered operator between it and a number is not evaluated, because no source says how the engine reads the spaces. The rule does not cover a reference in a formula. Reading FORMULA_EMPTY_ANSWER covers it.",
+  basis: "source",
   source:
-    "Nic decided on 2026-11-26. Core can return an answer with a null value (CA/Models/Answer.cs:8-44). The package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, read as a decompiled copy on 2026-12-26: RuleCondition.EvaluateString reads no value as an empty text, and Endorsement.GetTableChildValues leaves out a cell with no stored answer. No test on dev confirms it. docs/rule-engine.md.",
+    "Nic decided this rule on 2026-12-31: Assist does as the rule engine does. This replaces the part of his decision of 2026-11-26 that did not evaluate an ordered operator between an empty answer and a number. Core can return an answer with a null value (CA/Models/Answer.cs:8-44). The package admSchemeServeDBLib 4.0.0-ci-2026-08-07.1, read as a decompiled copy on 2026-12-26: RuleCondition.EvaluateRawValue compares two values as numbers, then as dates, then as text. RuleCondition.EvaluateString reads no value as an empty text. Endorsement.GetTableChildValues leaves out a cell with no stored answer. No test on dev confirms it. docs/rule-engine.md.",
 };
 
 // Assumption. See rule-test/conditions.ts parametersOf.

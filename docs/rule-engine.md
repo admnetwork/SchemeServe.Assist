@@ -132,6 +132,8 @@ It shows "not evaluated" when:
 - The table has answers and no count answer, and Assist did not read its columns.
 - The rule has no condition.
 
+A condition on an empty answer compares as the engine does, since 2026-12-31. The answer is less than each number and each date. The reading is `CONDITION_EMPTY_ANSWER`. The package shows no rule for an answer of spaces only. The rule test does not order such an answer with a number.
+
 ### Where the rule test differs from the engine
 
 - **Two decimals.** The rule test compares the texts of two numbers as they are. The engine uses two decimals for `Contains`, `Not_Contains`, and `Regular_Expression`.

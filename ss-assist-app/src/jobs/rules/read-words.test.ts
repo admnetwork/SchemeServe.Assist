@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { dateLimitFormula } from "../../domain/rules/date-limit";
 import type { RuleCondition, RuleOperator } from "../../domain/rules/types";
 import { wordsText } from "../../domain/rules/words";
 import { readWords, ROWS_LISTED } from "./read-words";
@@ -41,6 +42,24 @@ describe("readWords", () => {
     expect(wordsText(readWords(item, "false", { kind: "answer", value: "" }, NAMES))).toBe(
       "The answer to “Buildings sum insured” is empty, which is not x.",
     );
+  });
+
+  it("says that the rule engine reads an empty answer as less than the test value", () => {
+    const words = (operator: RuleOperator, outcome: "true" | "false", test: string) =>
+      wordsText(readWords(condition("Get Answer", operator, test, { QuestionName: "SynthSI" }), outcome, { kind: "answer", value: "" }, NAMES));
+    const why = "SchemeServe reads an empty answer as less than any value.";
+    expect(words("Less_Than", "true", "5")).toBe(`The answer to “Buildings sum insured” is empty, which is under 5. ${why}`);
+    expect(words("Greater_Than_Or_EqualTo", "false", "5")).toBe(`The answer to “Buildings sum insured” is empty, which is under 5. ${why}`);
+    // A formula of an age is not for a person, so the words leave it out.
+    expect(words("Greater_Than", "false", dateLimitFormula({ unit: "Years", count: 18, at: "start", isNextDay: true }))).toBe(`The answer to “Buildings sum insured” is empty. ${why}`);
+  });
+
+  it("says that rows are empty, also when it gives only a count", () => {
+    const item = condition("Get Table Column (by name)", "Less_Than", "5", { QuestionName: "SynthStock", ColumnName: "Count" });
+    const why = "SchemeServe reads an empty answer as less than any value.";
+    expect(wordsText(readWords(item, "true", { kind: "rows", total: 2, rows: [{ row: 1, value: "" }] }, new Map()))).toBe(`In 1 of 2 rows, the value is under 5: row 1 is empty. ${why}`);
+    const rows = Array.from({ length: ROWS_LISTED + 1 }, (_, row) => ({ row, value: row < 2 ? "" : "3" }));
+    expect(wordsText(readWords(item, "true", { kind: "rows", total: 9, rows }, new Map()))).toBe(`In 6 of 9 rows, the value is under 5. In 2 of these rows, the answer is empty. ${why}`);
   });
 
   it("gives the row count", () => {

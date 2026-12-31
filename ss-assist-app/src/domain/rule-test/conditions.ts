@@ -7,7 +7,7 @@ import { evaluate, type AgentAnswers, type FormulaValue } from "../formula/evalu
 import { parseFormula } from "../formula/parse";
 import { readDateLimit } from "../rules/date-limit";
 import { meaningParameters } from "../rules/hidden-test-value";
-import type { RuleCondition } from "../rules/types";
+import type { RuleCondition, RuleOperator } from "../rules/types";
 import { rowAnswerName, type Fact, type Facts } from "./facts";
 import { compare, operatorReason, type Comparison } from "./operators";
 import { anyRow, type HasKeyColumn, type ReadRows, type RowCell, type UnreadRows } from "./rows";
@@ -69,8 +69,7 @@ function required(parameters: Parameters, name: string): string | NotEvaluated {
   return parameters.get(name)?.trim() || notEvaluated(`The condition has no ${name}.`);
 }
 
-// Reading CONDITION_EMPTY_ANSWER: a missing answer and an answer with no value compare as an empty text.
-// Nic decided on 2026-11-26. A conflict, or a fact that Assist did not read, gives "not evaluated".
+// Reading CONDITION_EMPTY_ANSWER: a missing answer and an answer with no value compare as an empty text. A conflict, or a fact that Assist did not read, gives "not evaluated".
 function answerText(fact: Fact<string | null>, what: string): string | NotEvaluated {
   switch (fact.kind) {
     case "known":
@@ -86,9 +85,18 @@ function answerText(fact: Fact<string | null>, what: string): string | NotEvalua
 
 const testValue = (condition: RuleCondition): FormulaValue => text(condition.testValue ?? "");
 
-// The rule engine works out this test value before it compares, so a compare with its text gives a wrong outcome.
-const compareAnswer = (condition: RuleCondition, value: string): Comparison =>
-  readDateLimit(condition.testValue) === null ? compare(condition.operator, text(value), testValue(condition)) : notEvaluated("The condition tests an age or a period from a date. Assist does not work it out here. Test it on a quote in SchemeServe.");
+const COMPARED: readonly string[] = ["Equal_To", "Not_Equal_To", "Greater_Than", "Greater_Than_Or_EqualTo", "Less_Than", "Less_Than_Or_Equal_To"] satisfies RuleOperator[];
+
+// The rule engine works out the test value of an age before it compares, so a compare with its text gives a wrong outcome. An
+// empty answer needs no work: it is less than each date. Reading CONDITION_EMPTY_ANSWER.
+function compareAnswer(condition: RuleCondition, value: string): Comparison {
+  const { operator } = condition;
+  const isEmpty = value === "" && operator.known && COMPARED.includes(operator.name);
+  if (readDateLimit(condition.testValue) !== null && !isEmpty) {
+    return notEvaluated("The condition tests an age or a period from a date. Assist does not work it out here. Test it on a quote in SchemeServe.");
+  }
+  return compare(operator, text(value), testValue(condition), isEmpty ? "either" : "right");
+}
 
 // Reading GET_ANSWER.
 function getAnswer(condition: RuleCondition, facts: Facts, parameters: Parameters, _context: ConditionContext, seen: Seen): ConditionOutcome {

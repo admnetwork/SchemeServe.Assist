@@ -293,7 +293,7 @@ const numberWords = (value: FormulaValue, number: number | undefined) =>
 // compare as text, with two readings of case. When exact case and case ignored give two outcomes, the comparison is
 // not evaluated, and the reason names open question 23. Assist never chooses one reading.
 // emptySide: "either" for a formula, where "" can be on each side. "right" for a condition, where only the test
-// value on the right is in the decision. An empty case value on the left keeps the number rule.
+// value on the right is in the decision. A condition on an empty answer also uses "either" (reading CONDITION_EMPTY_ANSWER).
 export type EmptySide = "either" | "right";
 
 export function compareValues(op: CompareOperator, left: FormulaValue, right: FormulaValue, emptySide: EmptySide = "either"): Evaluation {

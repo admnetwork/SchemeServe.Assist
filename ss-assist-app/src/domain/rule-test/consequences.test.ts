@@ -122,6 +122,12 @@ describe("consequencesOf", () => {
     expect(result.counts).toEqual({ mayRun: 1, unanswered: 0 });
   });
 
+  it("runs a rule on an empty answer as the rule engine does", () => {
+    const limit = (operator: "Less_Than" | "Greater_Than"): RuleCondition => ({ ...condition("Get Answer", { QuestionName: "StaffCount" }, "5"), operator: { known: true, name: operator } });
+    const list = consequencesOf([rule(1, { conditions: [limit("Less_Than")], actions: [document()] }), rule(2, { conditions: [limit("Greater_Than")], actions: [document()] })], read(), INPUTS);
+    expect(list.lines.map(({ ruleId, state }) => [ruleId, state])).toEqual([[1, "would run"]]);
+  });
+
   it("stops at a question with no answer, gives no line after it, and counts the question", () => {
     const list = [rule(310, { priority: 0, conditions: [agentGroup()], actions: [document()] }), ...rules()];
     const result = consequencesOf(list, read(), INPUTS);
