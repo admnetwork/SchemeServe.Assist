@@ -1,5 +1,7 @@
 import type { QuestionSet, RiskGroup, RiskGroupModifier, TableCharge, TableDiscount } from "../../question-set/types";
+import { nameWords } from "./item-id";
 import type { RatingItem, RatingSpec } from "./items";
+import { isUplift } from "./quote-types";
 import { ratedQuestions, type RatedQuestion } from "./questions";
 import { RATING_SETTINGS, type RatingSettings } from "./settings";
 
@@ -99,22 +101,24 @@ export function prepareSet(source: QuestionSet, spec: RatingSpec, settings: Rati
   }
 
   const loads: PreparedLoad[] = [];
-  for (const item of spec.items.filter(({ basis }) => basis === "loading")) {
+  const loadings = spec.items.filter(({ basis }) => basis === "loading");
+  // An uplift is on the premium with its other loadings, so it is on the group and comes last (F8, F17).
+  for (const item of [...loadings.filter((one) => !isUplift(one)), ...loadings.filter(isUplift)]) {
     // Loadings that add are amounts on the charge of a property, so each one is on the property.
-    const onProperty = settings.loadings === "add" || hasPropertyFactor(item, questions);
+    const onProperty = (settings.loadings === "add" && !isUplift(item)) || hasPropertyFactor(item, questions);
     for (const cover of loadingCovers(item, spec, settings)) {
       const group = groups.find((found) => found.cover === cover);
       const table = tables.get(cover);
       if (group === undefined || table === undefined) continue;
       if (onProperty) {
-        const base = `${pascal(item.id)}${pascal(cover)}`;
+        const base = `${pascal(nameWords(item.id))}${pascal(cover)}`;
         const formName = `${base}${free((n) => `${table}_${base}${n}`)}`;
         const load: TableDiscount = { discountOrLoad: "Load", rateOrFixedAmount: "Rate", defaultValue: 0, cancellationAction: "ProRata", riskGroup: group.name, name: item.label, formName };
         tableOf(table)?.modifiers.push(load);
         loads.push({ item: item.id, cover, name: `${table}_${formName}`, level: "property" });
       } else {
         // The save adds "_<group>" to a name that does not end with it (QS/BLL/QuestionSetSerializerService.cs:1320-1385).
-        const base = pascal(item.id);
+        const base = pascal(nameWords(item.id));
         const formName = `${base}${free((n) => `${base}${n}_${group.name}`)}_${group.name}`;
         const load: RiskGroupModifier = { text: item.label, formName, isRate: true, isFee: false, insurerValues: null, cancellationCalculation: "ProRata", type: "Load" };
         set.riskGroups.find(({ id }) => id === group.id)?.modifiers.push(load);

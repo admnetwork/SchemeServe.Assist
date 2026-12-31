@@ -759,6 +759,24 @@ Nic checks on dev: an adjustment that adds contents in the middle of the term, a
 Status (2026-12-31): the domain part works in the tests. `noPriceRules` in `src/domain/build/rules/no-price-rules.ts` gives the state of each cover, and `noPriceReferrals` gives the rules for `rulesParts`. `useRatingEdits` holds the choices in its settings: `pricedWithout` and `noPriceLevel`. `RatingNoPrice.tsx` shows them. With "Import with no ratings", the bundle has none of these rules. Nobody ran such a rule in SchemeServe.
 Not built: a new price for a cover that has no rate item, because the editor cannot add an item before Task 20c. The rule comes from the prices of the rating, so an item of Task 20c will take it away with no more code.
 
+#### Task 26c: The referral of a cell that refers
+
+**Description:** A cell of a rate table can say Refer. When no rule refers its case, SchemeServe gives a premium of zero, or a price that leaves out the property. Nic's decision of Task 26b applies here too: Assist makes the rule by default, and the person can take it out.
+
+**Acceptance criteria:**
+- [x] Each cell that refers gets a rule with the conditions of the cell and of its cover. The reason has the names of the item and the cell.
+- [x] Bands that touch share one rule. Two answers of a list need two rules, because no source proves the form of a list in a rule.
+- [x] Assist makes no second rule when a rule of the specification refers each case of the cell.
+- [x] The hand over blocks when the person left out that rule, or imports with no rules. "Import without these referrals" opens it again.
+- [x] The id of an item comes from its unit and its content. So a later read cannot move a change of the person to another item.
+- [ ] The screen shows the state and the switch of each cell. The join of slice 18 adds this.
+
+**Dependencies:** Task 26b.
+**Estimated scope:** M.
+
+Status (2026-12-31): the domain part works in the tests. `referCells` in `src/domain/build/rules/refer-cells.ts` gives the state of each cell, in `review.referCells`. `ratingReferrals` gives the rules of the covers and the cells for `rulesParts`. The setting `cellsWithoutRule` holds the switches. Nobody ran such a rule in SchemeServe.
+A table with no key column cannot tie two conditions to one property. The rule then tests only the cell, and the notes say that it refers more cases.
+
 #### Task 27: The docs of Part B
 
 **Acceptance criteria:**

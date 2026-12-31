@@ -1,4 +1,4 @@
-import { parseRatingRead, readsAsPosted, type RatingBody, type RatingRead } from "../change/rating-names";
+import { parseRatingRead, ratingContentHash, readsAsPosted, type RatingBody, type RatingRead } from "../change/rating-names";
 import type { QuestionTargets } from "./question-map";
 import { answerTextOf, ratingCsv } from "./rating-csv";
 import { emptyItemWarning, isPostRefused, mappedRating, unmappedRiskGroupWarnings } from "./rating-import";
@@ -111,6 +111,8 @@ export type PlannedRating = {
   asFile?: true;
   // True when the scheme of an earlier run has a rating with other content for the group.
   otherContent?: true;
+  // The choice to post over that rating, for ImportEdits.postRatings.
+  postOver?: string;
 };
 
 export type RatingPlanInput = {
@@ -137,7 +139,7 @@ export type RatingPlanInput = {
   // True for the scheme of an earlier run. A live rating with other content then stays by default, because somebody can have changed it.
   isEarlierRun?: boolean;
   // True when the person chose the post over that live rating (postOverKey).
-  postsOver?: (key: string, ratingId: number) => boolean;
+  postsOver?: (choice: string) => boolean;
   questionNames: QuestionTargets;
   // Slice 12 Task 10: true for a rating of the bundle that the person left out. The post rule counts the First Premium
   // ratings of a group in each batch of the bundle, from the manifest, apart from these.
@@ -193,8 +195,8 @@ export const NO_RATING_TEXT = "The scheme is published with no rating. A case ha
 // True when the target scheme has no live rating of any insurer or risk group. Unread ratings are not known, so they give false.
 export const hasNoLiveRating = (ratings: RatingPlanInput["targetRatings"]): boolean => "live" in ratings && ratings.live.length === 0;
 
-// The choice of the person holds the id of the live rating. A later change of that rating has a new id, so Assist then asks again.
-export const postOverKey = (key: string, ratingId: number): string => JSON.stringify([key, ratingId]);
+// The choice of the person holds the id and the content of the live rating. After a later change of either one, Assist asks again.
+export const postOverKey = (key: string, ratingId: number, content: string): string => JSON.stringify([key, ratingId, content]);
 
 // Slice 12 Task 10b: the one route of a rating.
 // - post: Assist posts the rating when the import runs.
@@ -284,7 +286,7 @@ function firstPremiumPost(rating: Omit<PlannedRating, "post">, planned: readonly
   if (target.state === "read" && target.replaces && !isFirstPremium(target.replaces.recordType)) {
     return { post: false, reason: RATING_POST_RULE_TEXT.newestOther(target.replaces.id, target.replaces.recordType) };
   }
-  if (rating.otherContent && !(input.postsOver?.(rating.key, target.state === "read" ? (target.replaces?.id ?? 0) : 0) ?? false)) return { post: false, reason: RATING_POST_RULE_TEXT.otherContent };
+  if (rating.otherContent && !(rating.postOver !== undefined && input.postsOver?.(rating.postOver) === true)) return { post: false, reason: RATING_POST_RULE_TEXT.otherContent };
   if (rating.asFile) return { post: false, reason: RATING_POST_RULE_TEXT.asFile };
   // Task 10d, review item 3: after the group rule, the person keeps the historic tables, or Core's check refuses the post
   // body.
@@ -485,6 +487,12 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
     return read === undefined || body === undefined || !readsAsPosted(read, body);
   };
 
+  const overOf = (key: string, target: TargetGroupRatings): string => {
+    const id = target.state === "read" ? target.replaces?.id : undefined;
+    const read = "live" in input.targetRatings ? input.targetRatings.live.find((rating) => rating.id === id)?.read : undefined;
+    return postOverKey(key, id ?? 0, read === undefined ? "not read" : `${read.isMainRiskGroup} ${ratingContentHash(read.body)}`);
+  };
+
   const planned = input.records.map(({ key, label, record }) => {
     const scheme = targetAt(record, "schemeId");
     const insurer = targetAt(record, "insurerId");
@@ -506,7 +514,7 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
       target,
       ...(kept ? { kept } : {}),
       ...(input.asFile?.(key) ? { asFile: true as const } : {}),
-      ...(isFirstPremium(size.recordType) && isChanged(target, postBody) ? { otherContent: true as const } : {}),
+      ...(isFirstPremium(size.recordType) && isChanged(target, postBody) ? { otherContent: true as const, postOver: overOf(key, target) } : {}),
     };
   });
   const sizes = new Map<string, number>();

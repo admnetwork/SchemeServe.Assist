@@ -78,6 +78,21 @@ describe("The rating of each type", () => {
   });
 });
 
+describe("The uplift when two loadings add", () => {
+  const settings: RatingSettings = { ...RATING_SETTINGS, loadings: "add" };
+
+  it("is a rate on the premium with its loadings, and it comes last", () => {
+    const priced = { ...ONE!.priced, properties: ONE!.priced.properties.map((row) => ({ ...row, MP_NumberOfDogs: "30" })) };
+    const { body, set } = rated("renewal", { settings });
+    // 480.00 x 1.15 x 1.05 = 579.60. IPT 69.55, fee 50.
+    expect(priceRating(body, set, priced)).toMatchObject({ ok: true, price: { net: "579.60", total: "699.15" } });
+    expect(expectedPrice(READ, priced, { iptRate: "12", type: "renewal", settings })).toMatchObject({ ok: true, price: { net: "579.60", total: "699.15" } });
+    expect(actionsOf(body).filter(isUplift).map(({ name, value }) => [name, value]).slice(-2)).toEqual([["SetRate", "5"], ["SetRate", "5"]]);
+    const names = set.riskGroups.find(({ name }) => name === "Buildings")!.modifiers.map(({ formName }) => formName);
+    expect(names.at(-1)).toMatch(/^RenewalUplift/);
+  });
+});
+
 describe("The Adjustment rating", () => {
   it("does not touch the uplift, because the case of a renewed policy has it", () => {
     expect(actionsOf(rated("adjustment").body).some(isUplift)).toBe(false);

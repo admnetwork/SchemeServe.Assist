@@ -12,7 +12,8 @@ import type { SpecUnit } from "./units";
 // record of an export (bundle/rules.ts) read it. The type ids are those of dev, and the import finds the ids of the target by name.
 
 // reference is the code of the unit in the specification, such as "R8" (referenceOf). insurerId is absent for any insurer.
-export type RuleSource = { result: CheckedResult; reference: string | null; insurerId?: number };
+// recordType: the type of quote, such as "Renewal". Absent for all of them.
+export type RuleSource = { result: CheckedResult; reference: string | null; insurerId?: number; recordType?: string };
 
 // set must be the set that the bundle holds, because the total of a column names the place of the column.
 // authorityLevel is the choice of the person for a referral with no level in the specification.
@@ -148,10 +149,10 @@ export function ruleItems(sources: readonly RuleSource[], { set, authorityLevel 
     usedReasons.add(own.toLowerCase());
     return own;
   };
-  return sources.map(({ result, reference, insurerId = 0 }) => {
+  return sources.map(({ result, reference, insurerId = 0, recordType }) => {
     const rules = (isRuleKind(result) ? result.rules : []).map((tests, index, all): BuiltRule => {
       const reason = result.kind === "refer" ? ownReason(result.reason ?? "", reference, index + 1, all.length) : (result.reason ?? "");
-      return make({ insurerId, conditions: tests.map((test) => conditionOf(test, set)), actions: [actionOf(result, reason, result.authorityLevel ?? authorityLevel)] });
+      return make({ insurerId, recordType, conditions: tests.map((test) => conditionOf(test, set)), actions: [actionOf(result, reason, result.authorityLevel ?? authorityLevel)] });
     });
     return { unitId: result.unitId, rules };
   });

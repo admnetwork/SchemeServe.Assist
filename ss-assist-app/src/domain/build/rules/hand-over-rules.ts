@@ -38,7 +38,7 @@ export const RULES_HAND_OVER_TEXT = {
 export type ReviewForHandOver = Pick<Review, "items" | "open" | "units" | "accepted"> & { toMake: number };
 
 // The two parts of the rules for withParts. withoutRules is the choice of the person to import with no rules. It drops the warnings too, and
-// it needs no decision. referrals: the rules for the covers with no price (noPriceReferrals in no-price-rules.ts).
+// it needs no decision. referrals: the rules for the covers with no price and for the cells that refer (ratingReferrals in hand-over-ratings.ts).
 export function rulesParts(review: ReviewForHandOver, { withoutRules = false, referrals = [] }: { withoutRules?: boolean; referrals?: readonly RuleSource[] } = {}): { warnings: AddPart; rules: AddPart } {
   if (withoutRules) return { warnings: () => ({}), rules: () => ({ withoutRules: true, notes: [NO_RULES_TEXT] }) };
   return { warnings: ({ set }) => warningsOf(review, set), rules: ({ set }) => rulesOf(review, set, referrals) };

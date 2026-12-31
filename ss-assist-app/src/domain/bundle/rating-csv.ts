@@ -190,7 +190,8 @@ export function ratingCsv(body: RatingBody): RatingCsvResult {
   const range = rangeReason(body);
   const reasons = [...csvReasons(body), ...(range === undefined ? [] : [range]), ...tables.flatMap((table) => table.reasons)];
   if (reasons.length > 0) return { ok: false, reasons: [...new Set(reasons)] };
-  const lines = tables.flatMap((table, index) => (index > 0 ? [TABLE_SEPARATOR, ...table.lines] : table.lines));
+  // Core's writer puts an empty line after each table (RatingsService.cs:413), and each reader drops it.
+  const lines = tables.flatMap((table, index) => [...(index > 0 ? [TABLE_SEPARATOR] : []), ...table.lines, ""]);
   return { ok: true, csv: lines.map((line) => line + LINE_END).join("") };
 }
 

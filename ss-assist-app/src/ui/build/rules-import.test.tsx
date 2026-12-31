@@ -240,6 +240,9 @@ async function openRates() {
   await press(RATING_READ_TEXT.start);
   await panel().findByRole("grid", { name: "Buildings rate" });
   await waitFor(() => expect(panel().queryByRole("button", { name: RATING_READ_TEXT.stop })).toBeNull());
+  // With no rules, nothing refers a property with a flat roof, so the person must say that it is correct.
+  expect(reasons()).toMatch(/The rating refers these cases.*Buildings rate: Flat/);
+  await press("Import without these referrals");
   await waitFor(() => expect(button(STEP_TEXT.import).disabled).toBe(false));
   return core;
 }
@@ -352,7 +355,7 @@ it("imports with no ratings when the person chooses it, asks before the changes 
   await editRate("Tile", "0.95");
   fireEvent.change(panel().getByLabelText("Source specification"), { target: { files: [new File([PATH_SPEC], "Other.md")] } });
   const question = within(screen.getByRole("alertdialog"));
-  expect(question.getByRole("heading").textContent).toContain("a rating with 1 change");
+  expect(question.getByRole("heading").textContent).toContain("a rating with 2 changes");
   fireEvent.click(question.getByRole("button", { name: "Stay here" }));
   await openImport();
   expect(id()).not.toBe(first);
