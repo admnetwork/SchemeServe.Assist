@@ -1,12 +1,12 @@
 import { useId, useState } from "react";
 import type { ImportMap } from "../../domain/bundle/import-map";
 import type { ImportPlan } from "../../domain/bundle/import-plan";
-import { usedByText, type ManualLookup } from "../../domain/bundle/large-lookups";
+import type { ManualLookup } from "../../domain/bundle/large-lookups";
 import type { EnvironmentName } from "../../domain/environments";
 import { markdownDocument } from "../../domain/office/file-document";
 import type { ReadBackRow, StepResult } from "../../domain/proposal";
 import type { MissingItem } from "../../jobs/import/import-steps";
-import { LOOKUP_FILES_TEXT } from "../../jobs/import/lookup-files";
+import { hasFile, LOOKUP_FILES_TEXT, lookupLine, uploadSteps } from "../../jobs/import/lookup-files";
 import { publishWarning } from "../../jobs/import/publish-warning";
 import { resultStep, runPercent, type RunStep, type RunStepState } from "../../jobs/import/run-progress";
 import type { ImportRunView } from "../../jobs/import/useImportChoices";
@@ -257,24 +257,24 @@ function LookupUploads({ id, upload, environment }: { id: string; upload: Lookup
   return (
     <>
       <h4 id={id} className="not-finished__title">
-        {LOOKUP_FILES_TEXT.title(lookups.length)}
+        {LOOKUP_FILES_TEXT.title(lookups)}
       </h4>
       <p className="map-row__text">{LOOKUP_FILES_TEXT.why(lookups.length)}</p>
       <ul className="map-row__units" aria-label="Lookups to upload">
         {lookups.map((lookup) => (
           <li key={lookup.key}>
             <strong>{`${lookup.name} (id ${lookup.targetId} on ${environment})`}</strong>
-            {` ${[LOOKUP_FILES_TEXT.expected(lookup), LOOKUP_FILES_TEXT.now(lookup), usedByText(lookup.uses, SHOWN_USES)].filter(Boolean).join(" ")}`}
+            {` ${lookupLine(lookup, environment, SHOWN_USES)}`}
           </li>
         ))}
       </ul>
       <ol className="not-finished__steps">
-        {[LOOKUP_FILES_TEXT.downloadStep, ...LOOKUP_FILES_TEXT.steps(lookups.length, environment)].map((step) => (
+        {uploadSteps(lookups, environment).map((step) => (
           <li key={step}>{step}</li>
         ))}
       </ol>
       {notLoaded && <p className="map-row__text">{LOOKUP_FILES_TEXT.notLoaded(notLoaded.schemeName, notLoaded.id)}</p>}
-      {onDownload && (
+      {onDownload && lookups.some(hasFile) && (
         <button type="button" className="primary-button primary-button--small" disabled={state === "making"} onClick={onDownload}>
           {LOOKUP_FILES_TEXT.download}
         </button>

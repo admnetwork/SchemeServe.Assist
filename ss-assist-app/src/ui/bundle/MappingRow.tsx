@@ -161,7 +161,7 @@ function optionsOf(mapping: ReviewedMapping, candidates: readonly TargetItem[], 
   if (idKind === "lookup") {
     if (referenceOnly) options.push({ value: "empty", label: "Create it empty, with its columns", choice: { kind: "create" } });
     else if (held) {
-      options.push({ value: "create", label: "Create it from the bundle", choice: { kind: "create" } });
+      options.push({ value: "create", label: !mapping.tooLarge ? "Create it from the bundle" : byName === "create" ? "Create it empty, and upload its rows later" : "Create a second lookup, empty", choice: { kind: "create" } });
       if (columns && rowCount !== 0) options.push({ value: "empty", label: "Create it empty instead (no rows)", choice: { kind: "create", empty: true } });
     }
   }
@@ -307,7 +307,7 @@ function textsOf(mapping: ReviewedMapping, environment: EnvironmentName, inMap: 
   if (reason && !hidesReason && (!chosen || (choice?.kind === "use" && state !== "matched"))) texts.push({ text: reason });
   if (create?.kind === "insurer" && mapping.sameName && mapping.sameName.length > 0) texts.push({ text: MAPPING_RESULT_TEXT.sameName(environment, mapping.sameName), isWarning: true });
   if (mapping.held && chosen && create?.kind === "lookup") texts.push({ text: heldCreateText(mapping.rowCount) });
-  if (isReusedLookup(mapping, inMap)) texts.push({ text: reusedLookupText(environment), isWarning: true });
+  if (isReusedLookup(mapping, inMap)) texts.push({ text: reusedLookupText(environment, mapping.tooLarge !== undefined), isWarning: true });
   if (create?.kind === "empty-lookup") texts.push({ text: create.manual ? LARGE_LOOKUP_TEXT.plan({ rows: mapping.rowCount ?? 0, bytes: mapping.tooLarge?.bytes ?? 0 }) : MAPPING_RESULT_TEXT.emptyLookup, isWarning: true });
   return texts;
 }

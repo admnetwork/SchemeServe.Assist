@@ -15,7 +15,8 @@ export function zipBundle(files: BundleFiles): Uint8Array {
 // The part of a file that zipStream compresses in one step. The page gets time after each part.
 export const ZIP_SLICE_BYTES = 1024 * 1024;
 
-export type ZipEntry = { name: string; bytes: Uint8Array };
+// pieces: a file that code makes piece by piece, such as the CSV file of a lookup (jobs/import/lookup-files.ts).
+export type ZipEntry = { name: string } & ({ bytes: Uint8Array } | { pieces: Iterable<Uint8Array> });
 
 // A new task, so that the page can draw and answer a click. A message has no minimum wait. A timer has one, and the browser
 // makes it longer for a tab in the background.
@@ -31,26 +32,27 @@ function nextTask(): Promise<void> {
 }
 
 // A zip of a bundle of any size. It takes one file at a time, compresses it, and drops it before it asks for the next one. So
-// only the bytes of one file and the compressed parts are in memory. fflate can also compress in a Web Worker, but it starts
+// only the bytes of one file, or of one piece of it, and the compressed parts are in memory. fflate can also compress in a Web Worker, but it starts
 // the Worker from a blob: URL, and the Content-Security-Policy of the app refuses that (src/worker/headers.ts).
-export async function zipStream(entries: AsyncIterable<ZipEntry>): Promise<Blob> {
+export async function zipStream(entries: AsyncIterable<ZipEntry> | Iterable<ZipEntry>): Promise<Blob> {
   const parts: Uint8Array<ArrayBuffer>[] = [];
   let failure: Error | undefined;
   const zip = new Zip((error, part) => {
     if (error) failure = error;
     else parts.push(part as Uint8Array<ArrayBuffer>);
   });
-  for await (const { name, bytes } of entries) {
-    const file = new ZipDeflate(name, { level: 6 });
+  for await (const entry of entries) {
+    const file = new ZipDeflate(entry.name, { level: 6 });
     zip.add(file);
-    let end = 0;
-    do {
-      const start = end;
-      end = Math.min(start + ZIP_SLICE_BYTES, bytes.byteLength);
-      file.push(bytes.subarray(start, end), end === bytes.byteLength);
-      if (failure) throw failure;
-      await nextTask();
-    } while (end < bytes.byteLength);
+    for (const piece of "pieces" in entry ? entry.pieces : [entry.bytes]) {
+      for (let at = 0; at < piece.byteLength; at += ZIP_SLICE_BYTES) {
+        file.push(piece.subarray(at, at + ZIP_SLICE_BYTES));
+        if (failure) throw failure;
+        await nextTask();
+      }
+    }
+    file.push(new Uint8Array(0), true);
+    if (failure) throw failure;
   }
   zip.end();
   if (failure) throw failure;

@@ -4,7 +4,7 @@ import { joinLookupParts } from "./batch";
 import { buildImportPlan, NO_EDITS, planUnitKey, type ImportEdits } from "./import-plan";
 import { addEntry, emptyImportMap } from "./import-map";
 import { LARGE_LOOKUP_TEXT, LOOKUP_POST_MAX_BYTES, LOOKUP_ROWS_STEP, lookupCreateBytes, manualLookupsOf } from "./large-lookups";
-import { buildMappings, reviewMappings, type MappingChoice } from "./mapping";
+import { buildMappings, columnReadsNeeded, reviewMappings, type MappingChoice, type MappingTarget } from "./mapping";
 import type { BundleRecord } from "./types";
 
 // Slice 19 Task 28: a lookup that is too large to send. The tests set a small limit. Synthetic data only.
@@ -109,10 +109,63 @@ describe("manualLookupsOf", () => {
     expect(list(undefined, 2)).toEqual([]);
   });
 
-  it("does not list a lookup below the limit, a matched one, one that no import created, and one that the person emptied", () => {
+  it("does not list a lookup below the limit, one that is not on the target, and one that the person emptied", () => {
     expect(list(undefined, 0, [], TOWNS_BYTES)).toEqual([]);
-    expect(list(mapWith("matched"))).toEqual([]);
     expect(list(emptyImportMap(MANIFEST.bundleId, "dev"))).toEqual([]);
     expect(list(undefined, 0, [[TOWNS, { kind: "create", empty: true }]])).toEqual([]);
+  });
+
+  // The review found this: the create gave a 500, the lookup was there later, and the next mapping matched it by name.
+  describe("with a lookup of the same name on the target", () => {
+    const on = (id: number, name = "Synth Towns"): MappingTarget => ({ ...TARGET, lookupPostMaxBytes: TOWNS_BYTES - 1, lookups: [...TARGET.lookups, { id, name }], lookupColumns: new Map([...TARGET.lookupColumns, [id, COLUMNS], [1099, COLUMNS]]) });
+    const listOn = (target: MappingTarget, map: ReturnType<typeof mapWith> | undefined, now?: number, choices: [string, MappingChoice][] = []) =>
+      manualLookupsOf(reviewMappings(buildMappings(MANIFEST, RECORDS, target), new Map(choices), target).mappings, map, () => now);
+
+    it("lists a matched lookup when its row count differs from the bundle, with a map and with a lost map", () => {
+      for (const map of [mapWith("matched"), undefined]) {
+        expect(listOn(on(2005), map, 0)).toMatchObject([{ targetId: 2005, rows: 2, rowsNow: 0 }]);
+        expect(listOn(on(2005), map, 2)).toEqual([]);
+      }
+    });
+
+    it("lists it with no count when Assist does not know the count", () => {
+      const [found] = listOn(on(2005), mapWith("matched"));
+      expect(found).toMatchObject({ targetId: 2005, rows: 2 });
+      expect(found).not.toHaveProperty("rowsNow");
+    });
+
+    it("does not list a lookup that the person mapped to another one", () => {
+      const other = { id: 1099, name: "Synth Other" };
+      expect(listOn(on(2005), undefined, 0, [[TOWNS, { kind: "use", target: other }]])).toEqual([]);
+      // A later session has the choice in the import map only.
+      const map = addEntry(emptyImportMap(MANIFEST.bundleId, "dev"), { ...entry, targetId: 1099, how: "matched" });
+      expect(listOn(on(2005), map, 0)).toEqual([]);
+      expect(listOn({ ...TARGET, lookupPostMaxBytes: TOWNS_BYTES - 1 }, map, 0)).toEqual([]);
+    });
+  });
+
+  describe("when the batches of the lookup are not loaded", () => {
+    const FILES = ["lookups-1.json", "lookups-2.json"];
+    const records = RECORDS.filter(({ unit }) => unit.kind !== "lookup");
+    const manifest = { ...MANIFEST, batches: MANIFEST.batches.map((batch) => ({ ...batch, bytes: 100 })) };
+    const target = (limit: number): MappingTarget => ({ ...TARGET, lookupPostMaxBytes: limit, lookups: [...TARGET.lookups, { id: 2005, name: "Synth Towns" }], lookupColumns: new Map([[2005, COLUMNS]]) });
+    const listOf = (now: number | undefined, limit = 150, map = mapWith("created")) => manualLookupsOf(reviewMappings(buildMappings(manifest, records, target(limit)), new Map(), target(limit)).mappings, map, () => now);
+
+    it("lists a lookup with no row on the target, and names the batches to load", () => {
+      expect(listOf(0)).toMatchObject([{ name: "Synth Towns", targetId: 2005, rowsNow: 0, notLoaded: FILES }]);
+      expect(listOf(0)[0]).not.toHaveProperty("rows");
+      expect(listOf(undefined)).toMatchObject([{ notLoaded: FILES }]);
+    });
+
+    it("does not list one with rows, one that is not in the import map, and one whose batches are below the limit", () => {
+      expect(listOf(2)).toEqual([]);
+      expect(listOf(0, 150, emptyImportMap(MANIFEST.bundleId, "dev"))).toEqual([]);
+      expect(listOf(0, 200)).toEqual([]);
+    });
+
+    it("reads the row count of such a lookup", () => {
+      expect(columnReadsNeeded(manifest, target(150).lookups, records, 150)).toContain(2005);
+      expect(columnReadsNeeded(manifest, target(200).lookups, records, 200)).not.toContain(2005);
+    });
   });
 });

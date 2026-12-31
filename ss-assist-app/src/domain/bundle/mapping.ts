@@ -1,7 +1,7 @@
 import type { EnvironmentName } from "../environments";
 import { isNotesLookupName } from "../notes/table";
 import { byDocumentName, DOCUMENT_ACTION_TYPES, DOCUMENT_NAME } from "../rules/document-actions";
-import { LOOKUP_POST_MAX_BYTES, lookupCreateBytes } from "./large-lookups";
+import { largeLookupsNotLoaded, LOOKUP_POST_MAX_BYTES, lookupCreateBytes } from "./large-lookups";
 import { endorsementRecordTitle } from "./endorsement-label";
 import { ENDORSEMENT_ACTIONS } from "./rules";
 import { pickedRiskGroup, riskGroupByName } from "./risk-group-map";
@@ -126,6 +126,8 @@ export type Mapping = {
   rowCount?: number;
   // The create body of a held lookup is over the limit, so the import creates it empty (large-lookups.ts).
   tooLarge?: { bytes: number };
+  // The batches of a held lookup that is not loaded and can be too large to send (large-lookups.ts).
+  notLoaded?: readonly string[];
   // The target lookups among the candidates whose columns Assist read and found to differ. The panel offers no "Use"
   // for them.
   otherColumns?: number[];
@@ -306,12 +308,14 @@ const heldCreate = ({ tooLarge, columns }: Mapping): MappingCreate => (tooLarge 
 
 // The target lookups whose columns the review needs: each one that is the single exact name match of a held lookup with
 // columns, or of a reference-only lookup. Once each, in the order of the references.
-export function columnReadsNeeded(manifest: Manifest, lookups: readonly TargetItem[], records: readonly BundleRecord[] = []): number[] {
+export function columnReadsNeeded(manifest: Manifest, lookups: readonly TargetItem[], records: readonly BundleRecord[] = [], maxBytes = LOOKUP_POST_MAX_BYTES): number[] {
   const ids: number[] = [];
   const held = heldLookupColumns(records);
+  // Assist needs the row count of a large lookup whose batches are not loaded.
+  const away = largeLookupsNotLoaded(manifest, records, maxBytes);
   for (const reference of manifest.references) {
     if (reference.kind !== "lookup" || reference.name === "" || reference.sourceId === null) continue;
-    if (!reference.lookup && !(reference.held && held.has(mappingKey("lookup", reference.sourceId)))) continue;
+    if (!reference.lookup && !(reference.held && (held.has(mappingKey("lookup", reference.sourceId)) || away.has(reference.sourceId)))) continue;
     const { exact } = matchName(reference.name, lookups);
     if (exact.length === 1 && !ids.includes(exact[0].id)) ids.push(exact[0].id);
   }
@@ -505,7 +509,9 @@ export function buildMappings(manifest: Manifest, records: readonly BundleRecord
 
   const heldColumns = heldLookupColumns(records);
   const heldRows = heldLookupRows(records);
-  const largeBytes = largeLookupBytes(records, target.lookupPostMaxBytes ?? LOOKUP_POST_MAX_BYTES);
+  const maxBytes = target.lookupPostMaxBytes ?? LOOKUP_POST_MAX_BYTES;
+  const largeBytes = largeLookupBytes(records, maxBytes);
+  const awayLookups = largeLookupsNotLoaded(manifest, records, maxBytes);
   const titles = new Map(records.flatMap((record) => {
     const title = endorsementRecordTitle(record);
     return title === undefined ? [] : [[mappingKey("endorsement", record.unit.sourceId), title] as const];
@@ -542,7 +548,9 @@ export function buildMappings(manifest: Manifest, records: readonly BundleRecord
       const rowCount = item.held ? heldRows.get(key) : undefined;
       if (rowCount !== undefined) base.rowCount = rowCount;
       const bytes = item.held ? largeBytes.get(key) : undefined;
-      if (bytes !== undefined) base.tooLarge = { bytes };
+      const away = item.held ? awayLookups.get(item.sourceId) : undefined;
+      if (away) base.notLoaded = away;
+      else if (bytes !== undefined) base.tooLarge = { bytes };
     }
     // A bundle of an older Assist can hold the notes lookup. It is not held here, and it has no columns, so no choice creates
     // it. The person can pick an ordinary lookup for a unit that names it.
@@ -650,7 +658,7 @@ function mapOne(base: Mapping, item: Found, target: MappingTarget, env: string):
       if (match.exact.length === 1 && (base.referenceOnly || base.held)) {
         // A held or a reference-only lookup is used again only with the same columns (Nic, 2026-11-29). A mismatch of a
         // held lookup needs a choice: pick another lookup, or create it from the bundle.
-        const other = base.referenceOnly ? "create it empty with its columns" : "create it from the bundle";
+        const other = base.referenceOnly || base.tooLarge ? "create it empty with its columns" : "create it from the bundle";
         const failed: MappingState = base.referenceOnly ? "unresolved" : "choice";
         if (!base.columns) {
           return { ...base, state: "choice", candidates: match.exact, reason: `The bundle holds no columns of this lookup, so Assist cannot check them. Pick a lookup of ${env}, or ${other}.` };
@@ -836,7 +844,7 @@ export function reviewMapping(given: Mapping, choice: MappingChoice | undefined,
     if (!used) return plain;
     if (mapping.idKind === "lookup" && mapping.columns) {
       // A lookup that the person picks for a held or a reference-only lookup needs the same columns too.
-      const other = mapping.referenceOnly ? "create it empty with its columns" : "create it from the bundle";
+      const other = mapping.referenceOnly || mapping.tooLarge ? "create it empty with its columns" : "create it from the bundle";
       const columns = target.lookupColumns.get(used.id);
       const { target: _matched, ...rest } = mapping;
       const held = { ...rest, byName: mapping.state, choice, problems: [], chosen: true as const, candidates: [used] };

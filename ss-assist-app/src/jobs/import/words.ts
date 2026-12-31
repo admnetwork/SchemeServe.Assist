@@ -137,7 +137,9 @@ export const MAPPING_STATE_TEXT: Readonly<Record<MappingState, string>> = {
 };
 
 // Slice 11 Task 15: the import does not compare the rows of a target lookup that it uses again.
-export function reusedLookupText(environment: EnvironmentName): string {
+// tooLarge: Assist cannot send the rows, so a create from the bundle gives a second lookup with no rows (slice 19 Task 28).
+export function reusedLookupText(environment: EnvironmentName, tooLarge = false): string {
+  if (tooLarge) return `Assist uses this lookup of ${environment} again. It compared the name and the columns, and it did not compare the rows. The lookup can hold other answers than the bundle. It is too large for Assist to send its rows. To use the rows of the bundle, upload them in SchemeServe.`;
   return `Assist uses this lookup of ${environment} again. It compared the name and the columns, and it did not compare the rows. The lookup can hold other answers than the bundle. To use the rows of the bundle, press "Create it from the bundle".`;
 }
 

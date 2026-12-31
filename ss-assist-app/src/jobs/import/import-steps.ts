@@ -785,7 +785,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       const read = await readBack(known.targetId);
       if (!read.ok) return read.kind === "http" && read.status === 404 ? missing(step, item.key, label, known.targetId) : { state: "failed", reason: `Assist could not read ${label} (id ${known.targetId}). ${failureText(read.kind, "status" in read ? read.status : undefined)}` };
       tally.kept.push(`${item.name} (id ${known.targetId})`);
-      return counted(read.data.rowCount);
+      return item.manual ? undefined : counted(read.data.rowCount);
     }
     const body = item.body;
     if (!body) return { state: "failed", reason: `The import map has no id for ${label}, which the step of its first part creates.` };

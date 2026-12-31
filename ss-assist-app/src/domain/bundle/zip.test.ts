@@ -55,6 +55,14 @@ describe("zipStream", () => {
     for (const { name, bytes } of made) expect(Buffer.compare(unzipped[name]!, bytes)).toBe(0);
   });
 
+  // Slice 19 Task 28: the lookup files.
+  it("takes a file in pieces, from a list with no wait", async () => {
+    const encoder = new TextEncoder();
+    const unzipped = await unzip(await zipStream([{ name: "synth.csv", pieces: ["a,b\r\n", "", "1,2\r\n"].map((text) => encoder.encode(text)) }, { name: "none.csv", pieces: [] }]));
+    expect(new TextDecoder().decode(unzipped["synth.csv"])).toBe("a,b\r\n1,2\r\n");
+    expect(unzipped["none.csv"]).toHaveLength(0);
+  });
+
   it("asks for the next file only after it compressed the last one, and gives the page a turn after each slice", async () => {
     let turns = 0;
     let isDone = false;

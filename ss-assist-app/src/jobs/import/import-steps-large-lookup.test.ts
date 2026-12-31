@@ -6,7 +6,7 @@ import { addEntry, emptyImportMap, entryOf, type ImportMap } from "../../domain/
 import { buildImportPlan, importProposal, NO_EDITS } from "../../domain/bundle/import-plan";
 import { lookupCreateBytes, manualLookupsOf } from "../../domain/bundle/large-lookups";
 import { buildMappings, mappingKey, reviewMappings, type MappingTarget } from "../../domain/bundle/mapping";
-import type { BundleRecord } from "../../domain/bundle/types";
+import type { BundleRecord, Manifest, ManifestUnit } from "../../domain/bundle/types";
 import { runSteps } from "../useConfirm";
 import { importRuns, STEP_TEXT, type MissingItem } from "./import-steps";
 
@@ -24,12 +24,11 @@ const targetOf = (core: Core, change: Partial<MappingTarget>): MappingTarget => 
 };
 
 // One Confirm, with a new mapping of the bundle to the present target. `skip` leaves out steps.
-async function confirm(core: Core, { map = emptyImportMap(MANIFEST.bundleId, "dev"), change = SMALL, records = RECORDS, skip = () => false }: { map?: ImportMap; change?: Partial<MappingTarget>; records?: BundleRecord[]; skip?: (key: string) => boolean } = {}) {
-  const target = targetOf(core, change);
-  const review = reviewMappings(buildMappings(MANIFEST, records, target), new Map(RESOLVING), target);
+async function confirm(core: Core, { map = emptyImportMap(MANIFEST.bundleId, "dev"), planMap = map, change = SMALL, target = targetOf(core, change), records = RECORDS, manifest = MANIFEST, skip = () => false }: { map?: ImportMap; planMap?: ImportMap; change?: Partial<MappingTarget>; target?: MappingTarget; records?: BundleRecord[]; manifest?: Manifest; skip?: (key: string) => boolean } = {}) {
+  const review = reviewMappings(buildMappings(manifest, records, target), new Map(RESOLVING), target);
   const schemeInsurers = map.entries.some(({ idKind }) => idKind === "scheme") ? [...core.insurers.keys()] : undefined;
-  const plan = buildImportPlan({ manifest: MANIFEST, records, review, environment: "dev", targetInsurers: target.insurers, settingsReadable: true, edits: { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS }, map, ...(schemeInsurers ? { schemeInsurers } : {}) });
-  const proposal = importProposal(plan, { manifest: MANIFEST, accountId: 4471, sources: [], notRead: [] });
+  const plan = buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: target.insurers, settingsReadable: true, edits: { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS }, map: planMap, ...(schemeInsurers ? { schemeInsurers } : {}) });
+  const proposal = importProposal(plan, { manifest, accountId: 4471, sources: [], notRead: [] });
   const missing: MissingItem[] = [];
   const rows = new Map<number, number>();
   const before = core.posts.length;
@@ -38,7 +37,7 @@ async function confirm(core: Core, { map = emptyImportMap(MANIFEST.bundleId, "de
     writes: core.api,
     reads: core.api,
     plan,
-    manifest: MANIFEST,
+    manifest,
     records,
     review,
     target,
@@ -123,6 +122,36 @@ describe("An import with a lookup that is too large to send", () => {
   });
 });
 
+describe("An empty lookup in the import map", () => {
+  // The person presses Confirm again on the same review, after a later step failed.
+  it("keeps the rows that the person uploaded, and does not compare them with 0", async () => {
+    const core = fakeCore();
+    const target = targetOf(core, SMALL);
+    const first = await confirm(core, { target });
+    const id = entryOf(first.map, TOWNS)!.targetId;
+    core.lookups.set(id, { ...core.lookups.get(id), rows: [{ rowNumber: 1, items: ["A"] }, { rowNumber: 2, items: ["B"] }] });
+    const again = await confirm(core, { target, map: first.map, planMap: emptyImportMap(MANIFEST.bundleId, "dev") });
+    const step = again.result.steps.find(({ n }) => again.plan.steps.find((item) => item.n === n)?.key === "empty-lookups");
+    expect(step?.state).toBe("done");
+    expect(step?.message).not.toMatch(/the bundle has 0/);
+    expect(again.rows.get(id)).toBe(2);
+    expect(again.manual).toEqual([]);
+  });
+
+  it("is in the list when the create gave a 500 and the next mapping found the lookup by name", async () => {
+    let fails = true;
+    const core = fakeCore((method, path, body) => (fails && method === "POST" && path === "/datalookups/" && body?.displayName === "Synth Towns" ? json(500, {}) : undefined));
+    const first = await confirm(core);
+    expect(entryOf(first.map, TOWNS)).toBeUndefined();
+    fails = false;
+    core.lookups.set(80012, { dataLookupId: 80012, displayName: "Synth Towns", columns: COLUMNS, rows: [] });
+    const second = await confirm(core, { map: first.map });
+    expect(states(second)).toEqual(["done"]);
+    expect(entryOf(second.map, TOWNS)).toMatchObject({ how: "matched", targetId: 80012 });
+    expect(second.manual).toMatchObject([{ targetId: 80012 }]);
+  });
+});
+
 // A row with fewer items than columns. Core drops such a row and gives no error (DataLookupsApi/DAL/DataLookupDb.cs:352-361).
 describe("A lookup below the limit", () => {
   it("fails the step and names both counts when SchemeServe drops a row, and the map keeps the lookup", async () => {
@@ -138,5 +167,29 @@ describe("A lookup below the limit", () => {
     expect(step?.message).toContain(STEP_TEXT.rowCount("Synth Towns", 2, 1));
     expect(entryOf(run.map, TOWNS)?.targetId).toBe(80009);
     expect(run.posts.filter(({ body }) => body.displayName === "Synth Towns").map(({ body }) => (body.rows as unknown[]).length)).toEqual([2]);
+  });
+
+  it("creates the lookups after a lookup with a dropped row", async () => {
+    const second: BundleRecord = { unit: { kind: "lookup", sourceId: 8 }, sourceIds: [{ path: "dataLookupId", idKind: "lookup", sourceId: 8 }], body: { displayName: "Synth Bands", organiseDirectory: null, columns: COLUMNS, rows: [["C"]] } };
+    const manifest: Manifest = {
+      ...MANIFEST,
+      units: [...MANIFEST.units, { kind: "lookup", sourceId: 8, batch: "lookups-1.json" } as ManifestUnit],
+      references: [...MANIFEST.references, { kind: "lookup", sourceId: 8, name: "Synth Bands", held: true }],
+    };
+    const core = fakeCore((method, path, body) => {
+      if (method !== "POST" || path !== "/datalookups/" || body?.displayName !== "Synth Towns") return undefined;
+      const record = { ...body, dataLookupId: 80009, rows: (body.rows as unknown[]).slice(1) };
+      core.lookups.set(80009, record);
+      return json(200, record);
+    });
+    const at = RECORDS.findIndex(({ unit }) => unit.kind !== "lookup");
+    const run = await confirm(core, { change: {}, manifest, records: [...RECORDS.slice(0, at), second, ...RECORDS.slice(at)] });
+    const order = run.posts.filter(({ path }) => path === "/datalookups/").map(({ body }) => String(body.displayName));
+    expect(order.indexOf("Synth Bands")).toBeGreaterThan(order.indexOf("Synth Towns"));
+    expect(order.indexOf("Synth Towns")).toBeGreaterThanOrEqual(0);
+    expect(entryOf(run.map, mappingKey("lookup", 8))).toMatchObject({ how: "created" });
+    const step = run.result.steps.find(({ state }) => state === "failed");
+    expect(step?.message).toContain(STEP_TEXT.rowCount("Synth Towns", 2, 1));
+    expect(step?.message).not.toContain(STEP_TEXT.rowCount("Synth Bands", 1, 1));
   });
 });

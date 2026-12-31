@@ -219,7 +219,7 @@ describe("The result (I9, P17)", () => {
 });
 
 describe("The lookups that need a manual upload (Task 28)", () => {
-  const lookup = { key: "lookup:5", sourceId: 5, name: "Synth Towns", targetId: 2005, rows: 2_500_000, bytes: 122 * 1024 * 1024, uses: ["Rule 42"], columns: [] };
+  const lookup = { key: "lookup:5", sourceId: 5, name: "Synth Towns", targetId: 2005, rows: 2_500_000, bytes: 122 * 1024 * 1024, uses: ["Rule 42"], columns: [], rowsNow: 0 };
   const both = "These 2 lookups need a manual upload";
 
   it("are in one place with the rating files, each kind with its own download", () => {
@@ -235,9 +235,17 @@ describe("The lookups that need a manual upload (Task 28)", () => {
     expect(place.getByRole("button", { name: "Download the rating files" })).toBeTruthy();
     expect(place.getByText("Synth Towns (id 2005 on dev)")).toBeTruthy();
     expect(place.getAllByText(/Expected row count: 2,500,000\./)).toHaveLength(2);
-    expect(place.getByText(/Assist found 12 rows in SchemeServe\./)).toBeTruthy();
+    expect(place.getByText(/Rows on dev: 12\. Expected row count/)).toBeTruthy();
     fireEvent.click(place.getByRole("button", { name: "Download the lookup files" }));
     expect(onDownload).toHaveBeenCalledOnce();
+  });
+
+  it("have no download when no batch of them is loaded, and name the batches", () => {
+    const { rows: _rows, ...rest } = lookup;
+    show(ready(), { run: { ...finished([]), lookupFiles: { lookups: [{ ...rest, notLoaded: ["lookups-1.json"] }], state: "idle", onDownload: vi.fn() } } });
+    expect(screen.getByText(/To get its CSV file, load lookups-1\.json too, and map the bundle again\./)).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Download the lookup files" })).toBeNull();
+    expect(screen.queryByText(/^Download the lookup files\./)).toBeNull();
   });
 
   it("stay in the result when another bundle is loaded, and say to load the bundle again", () => {

@@ -66,7 +66,7 @@ export async function* bundleDownloads(files: BundleFiles, manifest: Manifest, {
   const manifestBytes = files.get(MANIFEST_FILE);
   if (!manifestBytes) throw new BundleChangedError(MANIFEST_FILE);
   const summaryBytes = summary === undefined ? undefined : new TextEncoder().encode(summary);
-  async function* batches(): AsyncGenerator<ZipEntry> {
+  async function* batches(): AsyncGenerator<{ name: string; bytes: Uint8Array }> {
     const total = manifest.batches.length;
     for (const [index, batch] of manifest.batches.entries()) {
       if (!isCurrent()) return;

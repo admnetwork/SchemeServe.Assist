@@ -8,8 +8,8 @@ import type { BundleRecord } from "./types";
 
 const LINE_END = "\r\n";
 
-// quoted: the values with quotes. short: the rows with fewer values than columns.
-export type LookupCsvCount = { rows: number; quoted: number; short: number };
+// quoted: the values that need quotes. blank: the rows that would be a blank line, with quotes. short: the rows with fewer values than columns.
+export type LookupCsvCount = { rows: number; quoted: number; blank: number; short: number };
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
 
@@ -37,7 +37,11 @@ export function* lookupCsvPieces(columns: readonly unknown[], records: readonly 
       const items: readonly unknown[] = isObject(row) && Array.isArray(row.items) ? row.items : [];
       if (items.length < names.length) count.short += 1;
       count.rows += 1;
-      text += items.map(cell).join(",") + LINE_END;
+      const line = items.map(cell).join(",");
+      // An upload can skip a blank line, and the row then goes with no error.
+      const isBlank = line === "" && names.length === 1;
+      if (isBlank) count.blank += 1;
+      text += (isBlank ? '""' : line) + LINE_END;
     }
     yield encoder.encode(text);
   }

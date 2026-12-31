@@ -210,6 +210,16 @@ describe("A held lookup that the target already has", () => {
     expect(text).toContain('press "Create it from the bundle"');
   });
 
+  it("does not offer a second lookup as the way to the rows of a lookup that is too large to send (slice 19 Task 28)", () => {
+    const shown = show(row({ tooLarge: { bytes: 122 * 1024 * 1024 }, rowCount: 2_500_000 }));
+    const text = shown.getByText(/^Assist uses this lookup of dev again\./).textContent;
+    expect(text).toContain("did not compare the rows");
+    expect(text).toContain("upload them in SchemeServe");
+    expect(text).not.toContain("Create it from the bundle");
+    expect(shown.queryByRole("radio", { name: "Create it from the bundle" })).toBeNull();
+    expect(shown.getByRole("radio", { name: "Create a second lookup, empty" })).toBeTruthy();
+  });
+
   it("does not say so for a lookup that the import map of the bundle holds", () => {
     expect(show(row({}), new Set(["lookup-40"])).queryByText(reusedLookupText("dev"))).toBeNull();
   });
