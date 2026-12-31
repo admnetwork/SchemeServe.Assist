@@ -621,6 +621,7 @@ The proof is `import-steps-built-ratings.test.ts`, with a fake Core. The posted 
 In the import proposal, the person can take the rating as a file. The files are then in the result of the import, after Publish.
 A value of 0, a very high or very low value, and a cover with no price block the hand over until the person answers. Two calculations that do not agree block it too.
 A run after a post with no clear answer reads the live ratings of the scheme first. It takes the live rating with the same content, and it does not post again. When Assist cannot read them, the file says that the person must check SchemeServe first.
+When the live rating has other content, somebody can have changed it by hand. The rating is then a file by default, and the person can still choose the post.
 The proposal and the result say when the scheme is published with no rating.
 Not built: the choice between two insurers. The proposal names each insurer with no rating. Task 26 adds the files for an adjustment and a renewal.
 

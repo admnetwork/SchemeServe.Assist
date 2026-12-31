@@ -1,7 +1,7 @@
 import type { ImportEdits } from "../../domain/bundle/import-plan";
 import type { TargetItem } from "../../domain/bundle/mapping";
 import { answerTextOf, RATING_CSV_TEXT } from "../../domain/bundle/rating-csv";
-import { fileReasonsOf, RATING_PLAN_TEXT, stripApplies, type PlannedRating } from "../../domain/bundle/rating-plan";
+import { fileReasonsOf, RATING_PLAN_TEXT, RATING_POST_RULE_TEXT, stripApplies, type PlannedRating } from "../../domain/bundle/rating-plan";
 import type { EnvironmentName } from "../../domain/environments";
 import { withRatingAsFile, withRatingKept, withTableStripped, withUnitsLeftOut } from "../../jobs/import/edits";
 import { canStripToPost, expectedRoute, expectedRouteCounts, isRefusalExpected, ratingFactsText, RATINGS_RESULT_TEXT, ratingWarningText, strippedTables } from "../../jobs/import/ratings-words";
@@ -192,11 +192,12 @@ function StripFacts({ rating, onKeep, onIndex }: { rating: PlannedRating } & Str
   );
 }
 
-type RowProps = { rating: PlannedRating; onAsFile: (key: string, asFile: boolean) => void; environment: string; targetInsurers: readonly TargetItem[]; posted: number; onLeaveOut: (keys: readonly string[]) => void } & StripChoices;
+type RowProps = { rating: PlannedRating; onAsFile: (rating: PlannedRating, asFile: boolean) => void; environment: string; targetInsurers: readonly TargetItem[]; posted: number; onLeaveOut: (keys: readonly string[]) => void } & StripChoices;
 
 function RatingRow({ rating, environment, targetInsurers, posted, onLeaveOut, onAsFile, onKeep, onIndex }: RowProps) {
   const { mapping } = rating;
   const notMoved = expectedRoute(rating) === "not moved";
+  const isFile = rating.asFile === true || (!rating.post.post && rating.post.reason === RATING_POST_RULE_TEXT.otherContent);
   // Task 10d: when the strip applies, the warnings are of the post body (strip.warnings).
   const warnings = mapping.state === "blocked" ? [] : mapping.strip && stripApplies(rating) && !rating.kept ? mapping.strip.warnings : (mapping.warnings ?? []);
   const rowClass = notMoved ? "unresolved" : ROW_CLASS[mapping.state];
@@ -241,9 +242,9 @@ function RatingRow({ rating, environment, targetInsurers, posted, onLeaveOut, on
       )}
       <TargetFacts rating={rating} environment={environment} posted={posted} />
       <div className="export-row">
-        {(rating.asFile || expectedRoute(rating) === "post") && (
-          <button type="button" className="small-button" onClick={() => onAsFile(rating.key, !rating.asFile)}>
-            {rating.asFile ? RATINGS_REVIEW_TEXT.asPost(rating.label) : RATINGS_REVIEW_TEXT.asFile(rating.label)}
+        {(isFile || expectedRoute(rating) === "post") && (
+          <button type="button" className="small-button" onClick={() => onAsFile(rating, !isFile)}>
+            {isFile ? RATINGS_REVIEW_TEXT.asPost(rating.label) : RATINGS_REVIEW_TEXT.asFile(rating.label)}
           </button>
         )}
         <button type="button" className="small-button" onClick={() => onLeaveOut([rating.key])}>
@@ -265,7 +266,7 @@ export function RatingsReview({ ratings, environment, targetInsurers, edits, onE
   const expired = ratings.filter((rating) => rating.expired).map(({ key }) => key);
   const leaveOut = (keys: readonly string[]) => onEdit(withUnitsLeftOut(edits, keys));
   const onKeep = (key: string, keep: boolean) => onEdit(withRatingKept(edits, key, keep));
-  const onAsFile = (key: string, asFile: boolean) => onEdit(withRatingAsFile(edits, key, asFile));
+  const onAsFile = (rating: PlannedRating, asFile: boolean) => onEdit(withRatingAsFile(edits, rating, asFile));
   const onIndex = (key: string, table: number, strip: boolean) => onEdit(withTableStripped(edits, key, table, strip));
   return (
     <>

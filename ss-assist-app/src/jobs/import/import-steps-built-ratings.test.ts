@@ -329,7 +329,12 @@ describe("the rating that the person edited, into a new scheme", () => {
       const again = (edits: Partial<ImportEdits> = {}) => runBundle(bundle, ALL, edits, { world, map: first.map, laterRatings: { live: read.list } });
       return { world, list: read.list, again };
     }
-    const byHand = (raw: Row): Row => JSON.parse(JSON.stringify(raw).replace('"value":"1.30"', '"value":"0.99"')) as Row;
+    const byHand = (raw: Row): Row => {
+      const text = JSON.stringify(raw);
+      const changed = text.replace(/("name":"SetRate","parameter":"[^"]+","value":")[0-9.]+"/, '$10.99"');
+      if (changed === text) throw new Error("no rate to change");
+      return JSON.parse(changed) as Row;
+    };
 
     it("gives the file, and keeps the rating of that person", async () => {
       const { world, again } = await changed(byHand);

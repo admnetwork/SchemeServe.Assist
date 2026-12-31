@@ -1,6 +1,6 @@
 import { postedRatingOf, type ImportMap } from "../../domain/bundle/import-map";
 import { and, type ImportPlan } from "../../domain/bundle/import-plan";
-import { hasNoLiveRating, NO_RATING_TEXT } from "../../domain/bundle/rating-plan";
+import { NO_RATING_TEXT } from "../../domain/bundle/rating-plan";
 import type { SourceId } from "../../domain/bundle/types";
 import type { ConfirmRun } from "../useConfirm";
 import { plural } from "../text";
@@ -65,7 +65,7 @@ export function publishWarning({ plan, run, map, missing, hasRatingFiles }: Inpu
   });
   // Each rating went in a file, by the choice of the person or by a refusal of SchemeServe.
   const hasPost = map !== undefined && (map.postedRatings ?? []).length > 0;
-  const noRating = published && hasRatingFiles && !hasPost && hasNoLiveRating(plan.ratings ?? []) ? [NO_RATING_TEXT] : [];
+  const noRating = published && hasRatingFiles && !hasPost && plan.isUnrated ? [NO_RATING_TEXT] : [];
   if (short.length === 0) return noRating.at(0);
 
   const name = plan.later?.schemeName ?? plan.schemeName;
