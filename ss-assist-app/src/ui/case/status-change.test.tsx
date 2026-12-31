@@ -407,6 +407,32 @@ describe("Confirm and the read-back", () => {
     expect(strip(0)).toBe(`1 Load${sourceCount()} sources read`);
   });
 
+  it("opens only the latest record in Context while a proposal is open, and keeps a source that the person opened", async () => {
+    const api = server();
+    await caseOnScheme(api);
+    const heads = () =>
+      within(screen.getAllByRole("list", { name: "Sources" })[0])
+        .getAllByRole("button")
+        .filter((button) => button.classList.contains("scheme-source__head"));
+    const open = () => heads().filter((button) => button.getAttribute("aria-expanded") === "true").map((button) => button.querySelector(".source-row__name")?.textContent);
+    expect(open()).toEqual(["Latest record", "History", "Answers"]);
+    await pick("User Saved");
+    expect(open()).toEqual(["Latest record"]);
+    fireEvent.click(heads()[1]);
+    expect(open()).toEqual(["Latest record", "History"]);
+    // The new read of the case after the run keeps the choice.
+    fireEvent.click(confirmButton());
+    await result();
+    await waitFor(() => expect(open()).toEqual(["Latest record", "History"]));
+  });
+
+  it("shows no box below Referrals for a record that is not referred", async () => {
+    await caseOnScheme(server());
+    const row = within(screen.getAllByRole("list", { name: "Sources" })[0]).getByRole("listitem", { name: "Referrals" });
+    expect(row.querySelector(".scheme-source__body")).toBeNull();
+    expect(within(row).queryByRole("button")).toBeNull();
+  });
+
   it("shows first how the change ended, then who confirmed it, when, and where", async () => {
     const api = server();
     await caseOnScheme(api);

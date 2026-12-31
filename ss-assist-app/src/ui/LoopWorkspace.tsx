@@ -1579,7 +1579,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   } else if (view.kind === "case") {
     // The case view has no proposal, artboard C03. Context lists the record, the client, the history, the answers, and the
     // referrals of the open case.
-    context = <CaseContext state={cases.state} questions={caseQuestions} />;
+    context = <CaseContext key="case" state={cases.state} questions={caseQuestions} />;
     proposal = (
       <CaseColumn
         state={cases.state}
@@ -1839,7 +1839,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     const checkInput = statusChange.checkInput(proposalId);
     const counts = consequencesView?.kind === "ready" ? consequencesView.consequences.counts : null;
     const shownProposal = checkInput ? withConsequenceChecks(shown.proposal, checkInput, counts) : shown.proposal;
-    context = <CaseContext state={cases.state} questions={caseQuestions} />;
+    context = <CaseContext key={proposalId} state={cases.state} questions={caseQuestions} proposalOpen />;
     // A later pick, or a new read of the case, blocks Confirm with its reason.
     const blockReason = statusChange.blockReason(proposalId);
     const statusDetail = statusChange.details.get(proposalId);

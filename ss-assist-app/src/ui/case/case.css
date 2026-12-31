@@ -742,10 +742,13 @@
   gap: 10px;
 }
 
+.status-result__side {
+  flex: 1 1 200px;
+}
+
 .status-result__side,
 .status-result__reasons {
   display: flex;
-  flex: 1 1 200px;
   flex-direction: column;
   gap: 4px;
   min-width: 0;
