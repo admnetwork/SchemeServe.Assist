@@ -142,6 +142,7 @@ it("takes the decisions of the review to the records that the import creates", a
   expect(left()).toBeNull();
   fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
   leaveOutSchedule();
+  expect(documentCard("Statement of Fact").getByRole<HTMLInputElement>("checkbox", { name: "Show the 1 question that asks the broker to check something" }).checked).toBe(false);
   expect(core.posts).toEqual([]);
 
   await openImport();
@@ -154,14 +155,15 @@ it("takes the decisions of the review to the records that the import creates", a
   const all = core.posts.filter(({ path }) => path === "/rules/").map(({ body }) => body as { schemeId: number; enabled: boolean; actions: { actionTypeId: number }[] });
   const isDocument = (rule: (typeof all)[number]) => JSON.stringify(rule.actions).includes("Statement of Fact");
   const rules = all.filter((rule) => !isDocument(rule));
-  // The person left out the schedule. The statement has a rule for each time, and the question of the warning is in its file.
+  // The person left out the schedule. The statement has a rule for each time, and the question of the warning is not in its file.
   const templates = core.posts.filter(({ path }) => path === "/documenttemplates/").map(({ body }) => body as { name: string; attachToEmail: boolean });
   expect(templates).toMatchObject([{ name: "Statement of Fact", attachToEmail: false }]);
   expect(paths.indexOf("/documenttemplates/")).toBeLessThan(paths.indexOf("/rules/"));
   expect(all.filter(isDocument)).toHaveLength(2);
   const [template] = [...core.templates.values()] as unknown as { file: Uint8Array }[];
   const html = new TextDecoder().decode(template!.file);
-  expect(html).toContain(FLAT);
+  // The question of the warning is for the broker, so the client does not see it.
+  expect(html).not.toContain(FLAT);
   expect(html).toContain("Wording needed");
   // The rule that removes the endorsement, the four referrals, and the two rules that add it.
   expect(rules).toHaveLength(7);

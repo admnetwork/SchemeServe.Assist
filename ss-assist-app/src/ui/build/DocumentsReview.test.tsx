@@ -303,7 +303,8 @@ it("has one switch for the questions that ask the broker to check something, and
   const TEXTS = ["Please check the alarm.", "Please check the claims."];
   const withPrompts = rewordedBuild();
   withPrompts.questionPages[0]!.questions.push(...TEXTS.map((text) => ({ ...withPrompts.questionPages[0]!.questions[1]!, formName: warningName(text), text, controlType: "CheckBox" })));
-  const Prompts = () => <DocumentsReview review={useDocumentsReview({ set: withPrompts, sections, report })} />;
+  const prompts = TEXTS.map(warningName);
+  const Prompts = () => <DocumentsReview review={useDocumentsReview({ set: withPrompts, sections, prompts, report })} />;
   render(<Prompts />);
   const box = card("Statement of Fact").getByRole<HTMLInputElement>("checkbox", { name: "Show the 2 questions that ask the broker to check something" });
   expect(card("Statement of Fact").getByText(/When Assist adds such a question to a table question, it is in no document of the scheme, and it has no switch here/)).toBeTruthy();
@@ -331,7 +332,9 @@ it("says which table prints a question that asks the broker to check something, 
     return own;
   };
   const show = (own: ReturnType<typeof withPrompt>) => {
-    const Prompts = () => <DocumentsReview review={useDocumentsReview({ set: own, sections })} />;
+    const table = own.questionPages.flatMap(({ questions }) => questions).find(({ text }) => text === "Claims table")!;
+    const prompts = [`${table.formName}_${warningName(PROMPT)}`];
+    const Prompts = () => <DocumentsReview review={useDocumentsReview({ set: own, sections, prompts })} />;
     render(<Prompts />);
   };
   show(withPrompt());

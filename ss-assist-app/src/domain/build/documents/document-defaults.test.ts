@@ -17,11 +17,13 @@ import { writeDocument } from "./write";
 
 type Own = { statement?: Partial<ReviewChoices["documents"]["statement"]>; schedule?: Partial<ReviewChoices["documents"]["schedule"]>; items?: ReviewChoices["items"] };
 const choices = ({ statement, schedule, items = {} }: Own): ReviewChoices => ({ documents: { statement: { ...NO_CHOICES.documents.statement, ...statement }, schedule: { ...NO_CHOICES.documents.schedule, ...schedule } }, items });
+// The names in the list of withWarnings.
+const PROMPT = "Please check the contents cover required by the client.";
+const PROMPTS = new Set([`${warningName(PROMPT)}2`, `Site_${warningName(PROMPT)}`]);
 const setOf = (...questions: Question[]): QuestionSet => ({ ...validSet(), pageTriggers: [], questionPages: [{ ...validSet().questionPages[0]!, pageTitle: "Page", questionPageId: "P", questionTriggers: [], isCalculationPage: false, isUnwritingPage: false, questions }] });
-const reviewOf = (set: QuestionSet, spec: string, own: Own = {}) => reviewDocuments(documentDefaults(set, specSections(spec)), choices(own));
+const reviewOf = (set: QuestionSet, spec: string, own: Own = {}) => reviewDocuments(documentDefaults(set, specSections(spec), PROMPTS), choices(own));
 
 describe("a prompt for the broker", () => {
-  const PROMPT = "Please check the contents cover required by the client.";
   const ASKED = "Please describe the kennel.";
   const set = setOf(q("Desc", "TextArea", { text: ASKED }), q(`${warningName(PROMPT)}2`, "CheckBox", { text: PROMPT }), q("Site", "MultiPage", { text: "Sites", columns: [col("Place", "Address", { text: "Place" }), col(warningName(PROMPT), "CheckBox", { text: PROMPT })] }));
   const SPEC = "# 10. Statement of Fact\n\n- Contents status\n\n# 11. Policy Schedule\n\n| Section | Required content |\n| --- | --- |\n| Cover summary | Contents |\n";
@@ -32,6 +34,15 @@ describe("a prompt for the broker", () => {
     expect(file()).not.toContain("Please check");
     expect(file()).toContain(ASKED);
     expect(rowsOf().filter(({ isPrompt }) => isPrompt).map(({ isOff, isOffByDefault }) => [isOff, isOffByDefault])).toEqual([[true, true], [true, true]]);
+  });
+
+  it("comes from the list of the warnings, and not from the name of the question", () => {
+    const named = (prompts?: ReadonlySet<string>) => reviewDocuments(documentDefaults(set, specSections(SPEC), prompts), NO_CHOICES).documents.statement;
+    expect(named().parts.flatMap(({ rows }) => rows).filter(({ isPrompt }) => isPrompt)).toEqual([]);
+    expect(writeDocument(named().layout).split(PROMPT)).toHaveLength(3);
+    const own = named(new Set(["Desc"]));
+    expect(own.parts.flatMap(({ rows }) => rows).filter(({ isPrompt }) => isPrompt).map(({ label }) => label)).toEqual([ASKED]);
+    expect(writeDocument(own.layout)).not.toContain(ASKED);
   });
 
   it("prints when the person switches it on", () => {
