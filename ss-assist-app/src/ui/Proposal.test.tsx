@@ -341,6 +341,15 @@ describe("ProposalView Confirm and part 4", () => {
     expect(document.querySelector(".banner--all-done") !== null).toBe(mark === "done");
   });
 
+  it("does not say done in the strip when a read-back differs", () => {
+    const differs: ConfirmProgress = { kind: "finished", run: { loadAgain: false, result: { steps: [{ n: 1, state: "done", message: "Synthetic.", check: "differs" }], readBack: [], sideEffects: [] } } };
+    render(<ProposalView proposal={makeProposal({ change: { steps: steps.slice(0, 1) } })} number={1} session={session} readOnly={false} onConfirm={vi.fn()} progress={differs} />);
+    const stage = within(screen.getByRole("list", { name: "The loop" })).getAllByRole("listitem")[2];
+    expect(stage.textContent).toBe("3 Applydone, but the read-back of step 1 differs");
+    expect(stage.querySelector(".loop-strip__icon")?.getAttribute("data-state")).toBe("differs");
+    expect(document.querySelector(".banner--warning")).not.toBeNull();
+  });
+
   it("names the status where a held case stays", () => {
     const held: ConfirmProgress = { kind: "finished", run: { loadAgain: false, result: { steps: [{ n: 1, state: "held", message: "Synthetic hold.", check: "differs" }], readBack: [], sideEffects: [] } } };
     render(<ProposalView proposal={makeProposal({ change: { steps: steps.slice(0, 1) } })} number={1} session={session} readOnly={false} onConfirm={vi.fn()} progress={held} landed="Quotation" />);

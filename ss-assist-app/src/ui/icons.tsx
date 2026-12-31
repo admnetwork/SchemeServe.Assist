@@ -57,7 +57,8 @@ export function PanelIcon({ size = 16 }: { size?: number }) {
   );
 }
 
-// The state of a stage in the strip of the loop, artboards A02 to E16: a tick, a clock, an arc, a lock, a cross, and a dash.
+// The state of a stage in the strip of the loop, artboards A02 to E16: a tick, a clock, an arc, a lock, a cross, a dash, and
+// a mark for a read-back that differs.
 const STAGE_PATHS = {
   done: "M5 12.5l4.5 4.5L19 7.5",
   waiting: "M12 3.5a8.5 8.5 0 110 17 8.5 8.5 0 010-17zM12 7.5V12l3 2",
@@ -65,6 +66,7 @@ const STAGE_PATHS = {
   blocked: "M7 11h10a2 2 0 012 2v5a2 2 0 01-2 2H7a2 2 0 01-2-2v-5a2 2 0 012-2zM8 11V8a4 4 0 018 0v3",
   stopped: "M6 6l12 12M18 6L6 18",
   none: "M5 12h14",
+  differs: "M12 5v9M12 18.5v.5",
 } as const;
 
 export type StageState = keyof typeof STAGE_PATHS;

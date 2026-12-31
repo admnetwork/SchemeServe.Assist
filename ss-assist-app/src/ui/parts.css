@@ -156,6 +156,11 @@ button.session-chip:focus-visible {
   color: var(--state-danger);
 }
 
+.loop-strip__stage--differs > .loop-strip__icon,
+.loop-strip__stage--differs > .loop-strip__status {
+  color: var(--warning-text);
+}
+
 /* The arrow to the next stage. */
 .loop-strip__stage > .chevron {
   margin-left: 3px;

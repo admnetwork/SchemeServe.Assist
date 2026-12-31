@@ -15,6 +15,12 @@ function stoppedText(steps: readonly Pick<StepResult, "n" | "state">[], landed: 
   return step.state === "held" && landed !== undefined ? `held at ${landed}` : `${step.state} at step ${step.n}`;
 }
 
+// A step that is done but whose read-back differs is not a plain success, so the strip agrees with the banner.
+function differsText(steps: readonly Pick<StepResult, "n" | "check">[]): string | undefined {
+  const ns = steps.filter(({ check }) => check === "differs").map(({ n }) => n);
+  return ns.length === 0 ? undefined : `done, but the read-back of ${ns.length === 1 ? "step" : "steps"} ${ns.join(" and ")} ${ns.length === 1 ? "differs" : "differ"}`;
+}
+
 type ViewInput = {
   proposal: Proposal;
   // The issues of validateProposal. The proposal has the shape of the contract.
@@ -38,13 +44,10 @@ export function proposalView({ proposal, issues, leftOut, plain, progress, lande
   // A publish step that the change requires stays included, whatever the include control holds.
   const isIncluded = (step: Step) => isStepIncluded(step, leftOut, plain);
   const result = progress?.kind === "finished" ? progress.run.result : proposal.result;
-  const stopped = result
-    ? stoppedText(
-        // An included step with no result did not run.
-        steps.filter(isIncluded).map(({ n }) => result.steps.find((item) => item.n === n) ?? { n, state: "not run" as const }),
-        landed,
-      )
-    : undefined;
+  // An included step with no result did not run.
+  const ended = result ? steps.filter(isIncluded).map(({ n }): StepResult => result.steps.find((item) => item.n === n) ?? { n, state: "not run" }) : [];
+  const stopped = stoppedText(ended, landed);
+  const differs = stopped === undefined ? differsText(ended) : undefined;
   const banner = result
     ? runBanner({
         steps,
@@ -69,5 +72,5 @@ export function proposalView({ proposal, issues, leftOut, plain, progress, lande
       const other = stepByN.get(n);
       return other !== undefined && !isIncluded(other);
     });
-  return { shownIssues, blocked: issues.some((issue) => issue.blocking), isIncluded, included: steps.filter(isIncluded).length, result, stopped, banner, publishToCheck, publishPassed, dependsOnLeftOut };
+  return { shownIssues, blocked: issues.some((issue) => issue.blocking), isIncluded, included: steps.filter(isIncluded).length, result, stopped, differs, banner, publishToCheck, publishPassed, dependsOnLeftOut };
 }

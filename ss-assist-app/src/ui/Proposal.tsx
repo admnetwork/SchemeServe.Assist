@@ -488,7 +488,7 @@ export function ProposalView({
   const malformed = issues.some((issue) => issue.id === "validate:shape");
   if (malformed) return <MalformedProposal number={number} issues={issues} readOnly={readOnly} />;
 
-  const { shownIssues, blocked, isIncluded, included, result, stopped, banner, publishToCheck, publishPassed, dependsOnLeftOut } = proposalView({ proposal, issues, leftOut, plain, progress, landed });
+  const { shownIssues, blocked, isIncluded, included, result, stopped, differs, banner, publishToCheck, publishPassed, dependsOnLeftOut } = proposalView({ proposal, issues, leftOut, plain, progress, landed });
   const checks = proposal.action.checks;
   const steps = proposal.change.steps;
   const include = (n: number, value: boolean) => onInclude?.(n, value);
@@ -508,7 +508,7 @@ export function ProposalView({
     : progress?.kind === "running"
       ? "running"
       : result
-        ? (stopped ?? "done")
+        ? (stopped ?? differs ?? "done")
         : included === 0
           ? "nothing to confirm"
           : issues.length > 0
@@ -517,7 +517,7 @@ export function ProposalView({
 
   const load = sourceCount ?? proposal.context.sources.length;
 
-  const applyState: Stage["state"] = stopped ? "stopped" : readOnly || included === 0 ? "none" : progress?.kind === "running" ? "busy" : issues.length > 0 ? "blocked" : undefined;
+  const applyState: Stage["state"] = stopped ? "stopped" : differs ? "differs" : readOnly || included === 0 ? "none" : progress?.kind === "running" ? "busy" : issues.length > 0 ? "blocked" : undefined;
 
   // A scheme edit keeps the model reply, the change as JSON, for Debug.
   const evidence = plain && !debug ? proposal.action.evidence.filter((item) => item.kind !== "model-reply") : proposal.action.evidence;
@@ -551,7 +551,7 @@ export function ProposalView({
         : { name: "Load", status: `${plural(load, "source")} read`, done: true, current: false },
     // A scheme edit counts business changes. Save and Publish are its steps.
     { name: "Act", status: `${plural(plain ? changeCount(plain.change) : steps.length, "change")} drafted`, done: true, current: false },
-    { name: "Apply", status: applyStatus, done: result !== null && !stopped, current: result === null, state: applyState },
+    { name: "Apply", status: applyStatus, done: result !== null && !stopped && !differs, current: result === null, state: applyState },
   ];
 
   return (
