@@ -58,7 +58,8 @@ export type ItemSource = { id: string; unitId: string; result: CheckedResult; re
 // - covers: the sources of the narrower rules that are inside this one. They have no rule of their own.
 // - needsDecision: true for more than one level, for an untested text, and for an item of a pair.
 export type ComparedItem = RuleSource & { id: string; insurerId: number; sources: ItemSource[]; covers: ItemSource[]; levels: number[]; untested: string[]; isCompared: boolean; needsDecision: boolean };
-export type ItemPair = { kind: "conflict" | "limits" | "maybe-same"; itemIds: [string, string] };
+// isClosedInside: true for "limits" when each other limit is a closed range inside the wider rule, such as "31 to 90" and "over 30".
+export type ItemPair = { kind: "conflict" | "limits" | "maybe-same"; itemIds: [string, string]; isClosedInside: boolean };
 
 // units has each unit one time, also a unit with no result, so that the counts of the review add up.
 export type Comparison = { items: ComparedItem[]; pairs: ItemPair[]; units: { unitId: string; itemIds: string[] }[] };
@@ -296,6 +297,18 @@ function isCovered({ item: narrow, rules }: Group, { item: wide, rules: wideRule
   return hasSameLevel && rules.length > 0 && rules.every((one) => wideRules.some((other) => isInsideRule(one, other)));
 }
 
+// True when each limit of the narrow item that differs from the wide one has two ends and is inside it. Another level stays a question.
+function isClosedInside(narrow: Group, wide: Group): boolean {
+  const { levels } = narrow.item;
+  if (levels.length > 1 || (levels.length === 1 && (wide.item.levels.length !== 1 || levels[0] !== wide.item.levels[0]))) return false;
+  const both = narrow.rules.flatMap((a) => wide.rules.filter((b) => hasOtherLimit(a, b)).map((b) => [a, b] as const));
+  const isClosed = (answers: Answers) => isRange(answers) && Number.isFinite(answers.low) && Number.isFinite(answers.high);
+  return both.length > 0 && both.every(([a, b]) => [...a].every(([subject, { answers }]) => {
+    const other = b.get(subject)!.answers;
+    return isSame(answers, other) || (isClosed(answers) && isInside(answers, other));
+  }));
+}
+
 // The wider item of each item that is inside one, by id. inPair has the items that the person has a question about.
 function widerItems(groups: readonly Group[], inPair: ReadonlySet<string>, { notWide, notCovered }: Pick<CompareOptions, "notWide" | "notCovered">): Map<string, string> {
   const hasOne = ({ item }: Group, ids: ReadonlySet<string> | undefined) => item.sources.some(({ id }) => ids?.has(id));
@@ -357,7 +370,7 @@ export function compareUnits(units: readonly ComparedUnit[], { set, insurers, ..
   const pairs = groups.flatMap((a, index) =>
     groups.slice(index + 1).flatMap((b): ItemPair[] => {
       const kind = pairKind(a, b);
-      return kind === null ? [] : [{ kind, itemIds: [a.item.id, b.item.id] }];
+      return kind === null ? [] : [{ kind, itemIds: [a.item.id, b.item.id], isClosedInside: kind === "limits" && (isClosedInside(a, b) || isClosedInside(b, a)) }];
     }),
   );
   const inPair = new Set(pairs.flatMap(({ itemIds }) => itemIds));

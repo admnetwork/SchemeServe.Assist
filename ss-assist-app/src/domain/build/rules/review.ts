@@ -4,6 +4,7 @@ import type { BuiltEndorsement } from "./endorsement-record";
 import type { MatchedUnit } from "./match";
 import { decidingKeys, type Choice, type ReviewChoices } from "./review-choice";
 import { draftsOf, sameIdentifier, type Draft, type ReviewInput, type ReviewSource } from "./review-items";
+import { untestedQuestion, type UntestedQuestion } from "./untested-question";
 import { formulaOptions, hiddenFinder, resultWords, ruleTexts } from "./review-signs";
 
 export type { ItemKind, NotBuiltReason, ReviewInput, ReviewSource } from "./review-items";
@@ -34,12 +35,16 @@ export type OpenReason = "changed" | "pair" | "untested" | "level" | "levels" | 
 
 // - rule: the compared item of a result, with the level and the identifier that the hand over gets. words has one text for each rule.
 // - endorsement, refused, wrong: the record, the refused row, or the result with a fault.
+// - question: what the untested texts ask (untested-question.ts), also after the person answered. isDefault: built with the default of such a
+//   text, because the person made no choice.
 // - hidden: the questions that SchemeServe can hide while the rule still applies. formulas: the options that read as a formula or a date.
 // - can: the actions that change the item now. question is for "Add a question".
 // - parts: the keys of the sources of the whole item, for a part of a divided one.
 export type ReviewItem = Omit<Draft, "isMissing"> & {
   state: ItemState;
   open: OpenReason[];
+  question: UntestedQuestion | null;
+  isDefault: boolean;
   unitIds: string[];
   words: (Words | null)[];
   hidden: { name: string; text: string }[];
@@ -178,6 +183,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     const canLevel = needsLevel(one);
     const isChanged = hasChanged(one);
     const untested = sources.some((source) => source.decides && source.untested !== null);
+    const question = isBuildable ? untestedQuestion(sources, { isTrigger: rule?.result.kind === "endorsement-trigger", hasRules: hasRules || !isRule }) : null;
     const isDone = isOut(one) || (isMissing && choice.isAccepted === true);
     const open = isDone
       ? []
@@ -185,7 +191,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
           [isChanged, "changed"],
           [pairs.hasOpen(id), "pair"],
           // With no condition there is no rule, so an accept cannot settle it.
-          [isBuildable && untested && !(choice.isAccepted && (hasRules || !isRule)), "untested"],
+          [question !== null && question !== "default" && !(choice.isAccepted && (hasRules || !isRule)), "untested"],
           [canLevel && choice.level === undefined, rule?.levels.length === 0 ? "level" : "levels"],
           [rule?.result.kind === "endorsement-trigger" && record === undefined, "record"],
           [isMissing, "missing"],
@@ -202,6 +208,8 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
       ...(result === undefined ? {} : { rule: { ...rule!, result } }),
       state,
       open,
+      question,
+      isDefault: question === "default" && state === "built" && !choice.isAccepted,
       unitIds: unique(sources.map(({ unitId }) => unitId)),
       words: hasRuleWords ? resultWords(rule!, set, names) : [],
       hidden: hasRuleWords ? hiddenIn(rule!.result) : [],

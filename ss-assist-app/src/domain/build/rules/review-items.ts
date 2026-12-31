@@ -6,6 +6,7 @@ import type { BuiltEndorsement, RefusedEndorsement, SpecEndorsements } from "./e
 import type { MatchedUnit, WrongResult } from "./match";
 import { pagesOfSection, type PicturePage } from "./review-signs";
 import type { ReviewChoices } from "./review-choice";
+import type { UntestedKind } from "./result";
 import type { SpecUnit } from "./units";
 
 // The items of the review before their states (slice 18 Task 8a): the compared results, the endorsement records, the faults, and the units
@@ -39,6 +40,7 @@ export type ReviewSource = {
   quote: { start: number; end: number } | null;
   reference: string | null;
   untested: string | null;
+  untestedKinds: UntestedKind[];
   openLines: string[];
   pages: number[];
 };
@@ -86,13 +88,14 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
     quote: null,
     reference: null,
     untested: null,
+    untestedKinds: [],
     openLines: byId.get(unit.id)?.openLines ?? [],
     pages: pages.get(unit.sectionId) ?? [],
     ...more,
   });
   const keyOfResult = ({ id, result }: ItemSource) => keyOf(id, result);
   const resultSource = (source: ItemSource, more: Partial<ReviewSource> = {}) =>
-    sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { quote: source.quote, reference: source.reference, untested: source.result.untested, ...more });
+    sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { quote: source.quote, reference: source.reference, untested: source.result.untested, untestedKinds: source.result.untestedKinds, ...more });
   const draft = (id: string, kind: ItemKind, reason: NotBuiltReason | null, sources: ReviewSource[], more: Partial<Draft> = {}): Draft => ({ id, kind, reason, isMissing: false, sources, parts: [], ...more });
 
   // The results, with the choices of the person that change what is the same.
@@ -126,7 +129,7 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
   // An endorsement and a warning have no pair here, because neither of them gives a rule.
   const byItem = new Map(compared.items.map((item) => [item.id, item]));
   const pairs = compared.pairs.filter(({ itemIds }) => itemIds.every((id) => isRule(byItem.get(id)!)));
-  const split = pairs.flatMap(({ kind, itemIds: [a, b] }) => divided.get(a)!.flatMap((one) => divided.get(b)!.map((other): ItemPair => ({ kind, itemIds: [one.id, other.id] }))));
+  const split = pairs.flatMap(({ itemIds: [a, b], ...pair }) => divided.get(a)!.flatMap((one) => divided.get(b)!.map((other): ItemPair => ({ ...pair, itemIds: [one.id, other.id] }))));
 
   const drafts = results.flatMap(({ item, parts }) => {
     if (item.result.kind === "endorsement") return [];

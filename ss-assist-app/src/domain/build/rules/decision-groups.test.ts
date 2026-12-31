@@ -133,7 +133,7 @@ describe("a group", () => {
   });
 
   it("asks again about a rule that the person did not see", () => {
-    const own = open([exception, (quote, question) => refer(quote, question, without("Not known"))]);
+    const own = open([exception, (quote, question) => decline(quote, question, without("Not known"))]);
     const seen = own.group("exception");
     own.again("B", exception("B rule", "FenceYN"));
     expect(own.names()).toEqual(["exception?: A B"]);

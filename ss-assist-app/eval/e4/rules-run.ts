@@ -18,6 +18,9 @@ import type { ResultKind, RuleResultCondition } from "../../src/domain/build/rul
 import type { SpecUnit } from "../../src/domain/build/rules/units";
 import type { SpecSection } from "../../src/domain/build/spec-sections";
 import type { QuestionSet } from "../../src/domain/question-set/types";
+import { decisionGroups, type GroupKind } from "../../src/domain/build/rules/decision-groups";
+import { buildReview, type OpenReason } from "../../src/domain/build/rules/review";
+import { NO_CHOICES } from "../../src/domain/build/rules/review-choice";
 import { ruleTexts } from "../../src/domain/build/rules/review-signs";
 import { ruleSummary, wordsText } from "../../src/domain/rules/words";
 import { recordOutcome, runMatch } from "../../src/ui/build/match-run";
@@ -148,6 +151,10 @@ export type TableReport = { name: string; withResult: number; withUntested: numb
 export type ItemReport = { id: string; kind: ResultKind; reason: string | null; endorsement: string | null; levels: number[]; untested: string[]; needsDecision: boolean; isCompared: boolean; words: string[]; sources: { unitId: string; label: string; section: string; quote: string }[]; covers: { unitId: string; label: string; section: string }[] };
 export type PairReport = { kind: ItemPair["kind"]; items: { id: string; labels: string[]; words: string[] }[] };
 
+// The choices of the person at the start of the review (decision-groups.ts). There are no suggested questions here, so each rule with a
+// missing question counts by itself. remarks has the texts that the model called a remark. A wrong one hides a question, so read them.
+export type ChoicesReport = { toMake: number; groups: { kind: GroupKind; isOpen: boolean; members: string[] }[]; singles: { label: string; why: OpenReason[]; untested: string[] }[]; pairs: number; remarks: { label: string; text: string }[] };
+
 export type RulesReport = {
   promptHash: string;
   // False when the prompt, the specification, the groups, or the set changed after the run. The replies are then read with the code of today.
@@ -173,6 +180,7 @@ export type RulesReport = {
   openLines: { label: string; section: string; lines: string[] }[];
   items: ItemReport[];
   pairs: PairReport[];
+  choices: ChoicesReport;
   endorsements: { built: Omit<SpecEndorsements["built"][number], "unit">[]; refused: Omit<SpecEndorsements["refused"][number], "unit">[]; unread: string[] };
 };
 
@@ -221,6 +229,20 @@ function itemReports(items: readonly ComparedItem[], units: readonly MatchedUnit
   });
 }
 
+function choicesReport(units: readonly MatchedUnit[], sections: readonly SpecSection[], set: QuestionSet): ChoicesReport {
+  const review = buildReview({ units, set, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (text) => text }, NO_CHOICES);
+  const { groups, singles, pairs, toMake } = decisionGroups(review, () => []);
+  const itemOf = new Map(review.items.map((item) => [item.id, item]));
+  const nameOf = (id: string) => unique(itemOf.get(id)!.sources.filter(({ decides }) => decides).map(({ unit }) => labelOf(unit))).join(" + ");
+  return {
+    toMake,
+    groups: groups.map(({ kind, isOpen, members }) => ({ kind, isOpen, members: members.map(({ itemIds }) => itemIds.map(nameOf).join(" / ")) })),
+    singles: singles.map(({ itemId, why }) => ({ label: nameOf(itemId), why, untested: itemOf.get(itemId)!.sources.flatMap(({ untested }) => untested ?? []) })),
+    pairs: pairs.length,
+    remarks: units.flatMap(({ unit, results }) => results.flatMap(({ result }) => (result.untested !== null && result.untestedKinds.includes("remark") ? [{ label: labelOf(unit), text: result.untested }] : []))),
+  };
+}
+
 async function reportOf(lines: readonly RulesLine[], { set, ...build }: RulesBuild, state?: { match: RuleMatch; notUsed: number }): Promise<RulesReport> {
   const { sections } = loadE4();
   const [{ effort, promptHash }] = lines as [RulesLine];
@@ -258,13 +280,14 @@ async function reportOf(lines: readonly RulesLine[], { set, ...build }: RulesBui
     openLines: units.filter(({ openLines }) => openLines.length > 0).map(({ unit, openLines }) => ({ label: labelOf(unit), section: unit.sectionTitle, lines: openLines })),
     items,
     pairs: compared.pairs.map(({ kind, itemIds }) => ({ kind, items: itemIds.map(itemOf) })),
+    choices: choicesReport(units, sections, set),
     endorsements: { built: built.map(({ unit: _unit, ...one }) => one), refused: refused.map(({ unit: _unit, ...one }) => one), unread: unread.map(({ text }) => text) },
   };
 }
 
 // The report as text for a person.
 export function rulesText(report: RulesReport): string {
-  const { promptHash, isSameInputs, effort, build, isComplete, counts, unknown, notUsed, measures, tables, failures, notDone, openLines, items, pairs, endorsements } = report;
+  const { promptHash, isSameInputs, effort, build, isComplete, counts, unknown, notUsed, measures, tables, failures, notDone, openLines, items, pairs, choices, endorsements } = report;
   const inTables = new Set(tables.flatMap(({ rows }) => rows.map(({ unitId }) => unitId)));
   const others = items.filter(({ sources }) => sources.every(({ unitId }) => !inTables.has(unitId)));
   const kinds = unique(others.map(({ kind }) => kind)).map((kind) => `${others.filter((item) => item.kind === kind).length} ${kind}`);
@@ -297,6 +320,11 @@ export function rulesText(report: RulesReport): string {
     ...items.filter(({ covers }) => covers.length > 0).map(({ sources, covers }) => `  ${sources.map(({ label }) => label).join(" + ")} covers ${covers.map(({ label }) => label).join(", ")}`),
     `Pairs: ${pairs.length}`,
     ...pairs.flatMap(({ kind, items: two }) => [`  ${kind}: ${two.map(({ labels }) => labels.join(" + ")).join(" and ")}`, ...two.flatMap(({ words }) => words.map((text) => `    - ${text}`))]),
+    `Choices to make: ${choices.toMake}. Groups ${choices.groups.filter(({ isOpen }) => isOpen).length}, single items ${choices.singles.length}, pairs ${choices.pairs}.`,
+    ...choices.groups.map(({ kind, isOpen, members }) => `  ${kind}${isOpen ? "" : " (no question)"}: ${members.join(", ")}`),
+    ...choices.singles.map(({ label, why, untested }) => `  one item, ${why.join(" and ")}: ${label}${untested.length === 0 ? "" : `. ${untested.join(" ")}`}`),
+    `Remarks, which make no question: ${choices.remarks.length}`,
+    ...choices.remarks.map(({ label, text }) => `  ${label}: ${text}`),
     `Endorsement records: ${endorsements.built.length} built, ${endorsements.built.filter(({ needsWording }) => needsWording).length} of them need the wording, ${endorsements.refused.length} refused`,
     ...endorsements.refused.map(({ identifier, title, reasons }) => `  ${identifier} ${title}: ${reasons.join(" ")}`),
   ].join("\n");

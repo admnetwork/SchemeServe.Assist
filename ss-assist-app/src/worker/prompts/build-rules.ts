@@ -39,6 +39,14 @@ const RULES = [
   '9. "authorityLevel" is the number of the level when the specification gives one for this referral. Otherwise it is null. Never guess it.',
   '10. "endorsement" is the identifier of the endorsement, as the specification writes it. Use the title when there is no identifier. It is null for each other kind. Never write the wording of an endorsement.',
   '11. "untested" says in one or two short sentences what the conditions do not test: an agreement, an exception, a decision of a person, or a fact that no question gives. It is null when the conditions test the whole rule. An "endorsement-trigger" can depend on a decision of the underwriter. When the text also names a fact of the case, such as a declared answer that the underwriter then accepts, test that fact, and name the decision here. When the text names only a decision, such as a cover that the underwriter refuses or limits, give an empty "anyOf", and name the decision here. A question that asks for the cover does not give that decision.',
+  '    "untestedKinds" has the kind of each part of "untested", one time each. It is an empty list when "untested" is null, and it has at least one kind when it is not:',
+  '    - "exception": the rule does not apply when there is an agreement, a permission, or an arrangement, and no question gives it.',
+  '    - "missing-fact": the rule needs another fact of the case, and no condition can test it.',
+  '    - "acceptance": the endorsement applies after the underwriter accepts a declared answer, and the text adds no other term.',
+  '    - "underwriter-decision": another decision of the underwriter, such as to refuse a cover, to limit it, or to accept a risk with a special term.',
+  '    - "process": a step in the life of the policy, such as a change or a renewal, that no answer can show.',
+  '    - "doubt": the text is possibly not a rule, or it does not give the action.',
+  '    - "remark": a note that changes nothing about when the rule applies, such as an endorsement with no identifier, or a sentence that lets somebody change the specification later. When you are not sure if a note changes the rule, do not use "remark".',
   "",
   "The conditions:",
   '12. "anyOf" is a list of entries, and an entry is a list of conditions. The rule applies when one entry is true. An entry is true when all of its conditions are true. So "A or B" for two questions gives two entries, and "A and B" gives one entry with two conditions. A rule about any one of six answers gives six entries. An "endorsement" has an empty list.',
@@ -62,7 +70,7 @@ const RULES = [
   "28. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");
 
-const none = { reason: null, authorityLevel: null, endorsement: null, untested: null };
+const none = { reason: null, authorityLevel: null, endorsement: null, untested: null, untestedKinds: [] };
 const EXAMPLE_UNITS = [
   { id: "unit-00000001", sectionTitle: "Racing", text: "Refer a boat that is raced. Decline it when the crew has no racing certificate." },
   { id: "unit-00000002", sectionTitle: "Moorings", text: "Refer a mooring that is not in a marina or a boatyard, unless the harbour master agreed to it." },
@@ -93,6 +101,7 @@ const EXAMPLE = {
           anyOf: [[{ question: "Boats_MooringType", measure: "answer", test: "is-not", answers: ["Marina", "Boatyard"] }]],
           reason: "A mooring is outside a marina or a boatyard",
           untested: "No question asks if the harbour master agreed.",
+          untestedKinds: ["exception"],
         },
       ],
     },

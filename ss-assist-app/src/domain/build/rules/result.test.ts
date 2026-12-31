@@ -246,7 +246,7 @@ describe("the other fields of a result", () => {
   });
 
   it("keeps only the fields of the kind", () => {
-    expect(check(ruleResult([[test("Cats", "is", "Yes")]], { kind: "none" }))).toEqual({ ok: true, result: { unitId: "unit-1", kind: "none", rules: [], reason: null, authorityLevel: null, endorsement: null, untested: null } });
+    expect(check(ruleResult([[test("Cats", "is", "Yes")]], { kind: "none" }))).toEqual({ ok: true, result: { unitId: "unit-1", kind: "none", rules: [], reason: null, authorityLevel: null, endorsement: null, untested: null, untestedKinds: [] } });
     expect(check(ruleResult([[test("Region", "is", "North")]], { kind: "decline", endorsement: "K-01" }))).toMatchObject({ ok: true, result: { authorityLevel: null, endorsement: null } });
   });
 });
@@ -255,7 +255,7 @@ describe("the form of a reply", () => {
   it("reads a result, and refuses a field that the shape does not have, such as an id", () => {
     const result = ruleResult([[test("Region", "is", "North")]]);
     expect(readRuleResult(structuredClone(result), "$")).toEqual({ ok: true, result });
-    expect(readRuleResult({ ...result, insurerId: 5 }, "$[0]")).toEqual({ ok: false, issues: [{ path: "$[0]", message: "expected an object with only unitId, kind, anyOf, reason, authorityLevel, endorsement, untested" }] });
+    expect(readRuleResult({ ...result, insurerId: 5 }, "$[0]")).toEqual({ ok: false, issues: [{ path: "$[0]", message: "expected an object with only unitId, kind, anyOf, reason, authorityLevel, endorsement, untested, untestedKinds" }] });
     expect(readRuleResult({ ...result, anyOf: [[{ ...test("Region", "is", "North"), conditionTypeId: 4 }]] }, "$")).toEqual({ ok: false, issues: [{ path: "$.anyOf[0][0]", message: "expected an object with only question, measure, test, answers" }] });
   });
 
