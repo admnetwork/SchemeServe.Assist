@@ -5,6 +5,7 @@ import { openRow } from "../../test/review-rows";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
 import { fakeCore } from "../../test/fake-core";
 import { fakeAccessToken, fakeFetch, json } from "../../test/fake-fetch";
+import { foundRecord } from "../../test/find-answers";
 import { planFiles } from "../../test/import-plan";
 import { App } from "./App";
 
@@ -55,6 +56,7 @@ async function start() {
     if (pathname === "/schemes/") return json(200, page(SCHEMES));
     const scheme = SCHEMES.find(({ schemeId }) => pathname === `/schemes/${schemeId}`);
     if (scheme) return json(200, scheme);
+    if (pathname === "/cases/caserecords/") return json(200, page([foundRecord(9001, 501, { schemeId: 55 }), foundRecord(9002, 502, { schemeId: 56 })].filter(({ caseId }) => url.includes(`Cases=${caseId}&`))));
     const read = /^\/questionsets\/scheme\/(\d+)\//.exec(pathname);
     if (read) return json(200, { ...set, schemeId: Number(read[1]) });
     return core.fake.fetch(url, init);
@@ -81,9 +83,6 @@ function chooseTwo() {
 
 async function pickScheme(name: string, id: number) {
   if (button("Open or find").getAttribute("aria-expanded") !== "true") press("Open or find");
-  // With a scheme open, the find panel shows first.
-  const change = screen.queryByRole("button", { name: "Change scheme" });
-  if (change) press("Change scheme");
   fireEvent.change(await screen.findByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
   press("Find");
   await screen.findByRole("button", { name: `Open ${name}, id ${id}` });
@@ -114,7 +113,6 @@ describe("an import with choices", () => {
   it.each([
     ["Start", () => press("Start"), () => screen.findByRole("heading", { name: FIRST_PAGE })],
     ["the product name", () => press("SchemeServe Assist"), () => screen.findByRole("heading", { name: FIRST_PAGE })],
-    ["Open or find", () => press("Open or find"), () => screen.findByLabelText("Scheme name or id")],
     ["Sanitise data", () => press("Sanitise data"), () => panel().findByRole("heading", { name: "Sanitise data" })],
     ["Usage", () => press("Usage"), () => panel().findByRole("heading", { level: 1, name: "Usage" })],
   ])("%s asks, stays with each choice, and leaves only on the second button", async (_name, use, shown) => {
@@ -207,7 +205,7 @@ describe("the question", () => {
 });
 
 describe("an open scheme", () => {
-  it.each(["Compare versions", "Export", "Make answer sets", "Product specification", "Export tables", "Load endorsements", "Open or find", "Start", "Published", "Sanitise data"])("%s asks before it drops a typed text", async (name) => {
+  it.each(["Compare versions", "Export", "Make answer sets", "Product specification", "Export tables", "Load endorsements", "Start", "Published", "Sanitise data"])("%s asks before it drops a typed text", async (name) => {
     await start();
     await openScheme();
     await typeSubmission();
@@ -318,5 +316,76 @@ describe("an open scheme", () => {
     press("Yes, leave them");
     expect(question()).toBeNull();
     expect(await act(() => screen.findByRole("heading", { name: FIRST_PAGE }))).toBeTruthy();
+  });
+});
+
+// Slice 19 Task 30: the search covers the page. So the open and the close of it lose nothing, and only a pick asks.
+describe("the search over the page", () => {
+  const search = () => screen.queryByRole("dialog", { name: "Open or find" });
+  const inertPart = () => document.querySelector("[inert]");
+
+  async function findCaseRow(caseId: number) {
+    fireEvent.change(screen.getByLabelText("Case id"), { target: { value: String(caseId) } });
+    press("Find");
+    await screen.findByRole("button", { name: new RegExp(`\\bcase ${caseId}\\b`) });
+  }
+
+  it("keeps the panel and the conversation below as they were, and gives the focus back", async () => {
+    await start();
+    await openScheme();
+    await typeSubmission();
+    const control = press("Open or find");
+    expect(question()).toBeNull();
+    expect(document.activeElement).toBe(screen.getByLabelText("Client name"));
+    expect(inertPart()?.contains(typed())).toBe(true);
+    expect(inertPart()?.contains(screen.getByRole("log", { name: "Messages" }))).toBe(true);
+    expect(inertPart()?.contains(search())).toBe(false);
+    fireEvent.keyDown(screen.getByLabelText("Client name"), { key: "Escape" });
+    expect(search()).toBeNull();
+    expect(inertPart()).toBeNull();
+    expect(typed()).toBeTruthy();
+    expect(document.activeElement).toBe(control);
+  });
+
+  it.each([
+    ["a scheme", async () => pickScheme("Synthetic cafe", 56), /^Open Synthetic cafe/],
+    ["a case", async () => findCaseRow(501).then(() => press(/\bcase 501\b/)), /\bcase 501\b/],
+    ["a case of another scheme", async () => findCaseRow(502).then(() => press(/\bcase 502\b/)), /\bcase 502\b/],
+    ["the case list", async () => press("List the cases of this scheme"), "List the cases of this scheme"],
+  ])("asks one time before %s drops a typed text, and goes back to the result", async (_name, pick, control) => {
+    await start();
+    await openScheme();
+    await typeSubmission();
+    press("Open or find");
+    await pick();
+    expect(title()).toBe("You have a text that you did not submit. Leave it?");
+    press(STAY);
+    expect(search()).toBeTruthy();
+    expect(document.activeElement).toBe(button(control));
+    expect(typed()).toBeTruthy();
+    press(control);
+    press("Yes, leave it");
+    await waitFor(() => expect(typed()).toBeNull());
+    expect(search()).toBeNull();
+    expect(question()).toBeNull();
+  });
+
+  it("closes when a button of the subject bar shows another panel", async () => {
+    await start();
+    await openScheme();
+    press("Open or find");
+    press("Compare versions");
+    expect(search()).toBeNull();
+    expect(inertPart()).toBeNull();
+  });
+
+  it("shows the results again after a close", async () => {
+    await start();
+    press("Open or find");
+    await findCaseRow(501);
+    press("Close");
+    press("Open or find");
+    expect(button(/\bcase 501\b/)).toBeTruthy();
+    expect(screen.getByLabelText<HTMLInputElement>("Case id").value).toBe("501");
   });
 });

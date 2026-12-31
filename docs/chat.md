@@ -138,7 +138,7 @@ Each tool has one class:
 | `show_insurer_change` | view | Scheme | | The list of rules for an insurer that leaves or joins |
 | `compare_schemes` | view | Scheme | Yes | The rules of the open scheme and of another one |
 | `list_cases` | view | Scheme | Yes | A list of cases. The model gets the counts only |
-| `search_clients` | view | Scheme | Yes | A list of clients. The model gets the counts only |
+| `find_case` | view | Scheme | Yes | The search over the page: a case by its id, its record id, a client name, or an agent name. The model gets the counts only |
 | `open_case` | view | Scheme | Yes | A case by its id. The person must still share it |
 | `open_panel` | view | Scheme | | Export, import, build, submission, endorsements, case, or answer sets |
 | `open_specification` | view | Scheme | | The panel "Product specification" |

@@ -156,6 +156,11 @@ export type VersionsShown = Readonly<{
 // The counts of a list. The rows stay in the page. total is the count that SchemeServe reported.
 export type ListShown = Readonly<{ shown: number; total: number; notReadable: number }>;
 
+// The counts of the search over the page, for each kind of result (slice 19 Task 30). more is true when SchemeServe has more
+// matches than the page read. "failed" is a search that failed, which is not the same as no match.
+export const FOUND_KINDS = ["scheme", "case", "record", "client", "agent"] as const;
+export type FoundCounts = Readonly<Partial<Record<(typeof FOUND_KINDS)[number], Readonly<{ found: number; more: boolean }> | "failed">>>;
+
 // The panels that a tool can open. Each one is a control of the page.
 export const PANELS = ["export", "import", "build", "submission", "endorsements", "case", "answer-sets"] as const;
 export type Panel = (typeof PANELS)[number];
@@ -177,7 +182,8 @@ export type ChatViews = Readonly<{
   testRules(choices: Omit<TestRequest, "kind" | "caseId">): Promise<Shown<RuleTestShown>>;
   compareVersions(from: VersionRef, to: VersionRef): Promise<Shown<VersionsShown>>;
   listCases(request: ListSchemeCasesRequest): Promise<Shown<ListShown>>;
-  searchClients(text: string): Promise<Shown<ListShown>>;
+  // The search opens over the page, and the person picks a result.
+  findCases(text: string): Promise<Shown<FoundCounts>>;
   // The case and its scheme open in the page. The person must still share the case.
   openCase(caseId: number): Promise<Shown<{ schemeId: number }>>;
   openPanel(panel: PagePanel): Promise<Shown<{ panel: PagePanel }>>;

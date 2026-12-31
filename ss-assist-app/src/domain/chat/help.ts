@@ -27,7 +27,7 @@ const TEXTS = {
   },
   scheme: {
     what: "Find a scheme, open it, and read its questions, endorsements, lookups, and ratings.",
-    where: '"Open or find" at the top finds and opens a scheme. The name of the open scheme is at the top, with the buttons "Saved" and "Published" for its version.',
+    where: '"Open or find" at the top finds and opens a scheme by its name or its id. The name of the open scheme is at the top, with the buttons "Saved" and "Published" for its version.',
     tools: ["find_scheme", "open_scheme", "read_open_scheme", "read_question_set", "search_scheme", "read_endorsements", "read_lookups", "read_ratings", "read_checks"],
     views: [],
   },
@@ -72,10 +72,10 @@ const TEXTS = {
   },
   case: {
     what: "Find a case, read it, and propose a change of its status.",
-    // case/FindCase.tsx: TABS. case/CaseContext.tsx: readOnly and onTestRules.
-    where: '"Open or find" at the top has the tabs "Cases of this scheme", "Client name", and "Case id" when a scheme is open. The case view has the status picker in a session that can write. It has "Test the rules on this case", which works only while the scheme of the case is open.',
+    // find/FindDialog.tsx. case/FindCase.tsx: TABS. case/CaseContext.tsx: readOnly and onTestRules.
+    where: '"Open or find" at the top finds a case by its case id, its case record id, a client name, or an agent name. A pick opens the case and its scheme. With a scheme open, "List the cases of this scheme" there shows its cases, with filters for the status, the type, and the date. The case view has the status picker in a session that can write. It has "Test the rules on this case", which works only while the scheme of the case is open.',
     person: `${CONFIRM} The chat reads a case only while the person has "Open case" on in the "Can see" panel below the message box.`,
-    tools: ["read_case", "read_case_answers", "open_case", "list_cases", "search_clients", "propose_status_change"],
+    tools: ["read_case", "read_case_answers", "open_case", "list_cases", "find_case", "propose_status_change"],
     views: ["case", "find"],
   },
   submission: {

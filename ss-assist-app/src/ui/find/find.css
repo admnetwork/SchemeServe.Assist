@@ -1,0 +1,151 @@
+/* "Open or find" over the page, below the subject bar (slice 19 Task 30). There is no artboard for it (Nic, 2026-12-31). The
+   rows reuse the record rows of the find panel, artboard C01, in case.css. */
+.find-layer {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.find-layer__page {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.find-page {
+  position: absolute;
+  inset: 0;
+  z-index: 10;
+  box-sizing: border-box;
+  overflow-y: auto;
+  padding: 32px 20px 40px;
+  background: var(--surface-page);
+}
+
+.find-page:focus {
+  outline: none;
+}
+
+.find-page__body {
+  max-width: 880px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.find-page__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.find-page__title {
+  flex: 1;
+  margin: 0;
+  font: 700 16px/1.3 var(--font-sans);
+  color: var(--text-strong);
+}
+
+.find-page__form {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.find-page__question {
+  font: 700 22px/1.3 var(--font-sans);
+  color: var(--text-strong);
+  text-align: center;
+}
+
+.find-page__fields {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.find-page__fields li {
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12px;
+}
+
+.find-page__box {
+  align-self: stretch;
+  display: flex;
+  gap: 10px;
+}
+
+.find-page__input {
+  flex: 1;
+  min-width: 0;
+  height: 46px;
+  font-size: 16px;
+}
+
+.find-page__submit {
+  height: 46px;
+  padding: 0 24px;
+}
+
+.find-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.find-group__title {
+  margin: 0;
+  font: 700 14px/1.3 var(--font-sans);
+  color: var(--text-strong);
+}
+
+.find-group__note {
+  margin: 0;
+}
+
+.find-group__failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.find-group__more {
+  align-self: flex-start;
+}
+
+.find-page__scheme {
+  flex-direction: row;
+  align-items: baseline;
+}
+
+.find-page__scheme .find-case__name {
+  flex: 1;
+}
+
+.find-page .find-case__pick:disabled {
+  cursor: default;
+  opacity: 0.7;
+}
+
+@media (max-width: 1000px) {
+  .find-page {
+    padding: 20px 14px 32px;
+  }
+}

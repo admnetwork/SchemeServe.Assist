@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { findCase, listCases } from "../../../test/find";
 import answersRaw from "../../../test/fixtures/case/answers.json?raw";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
@@ -89,7 +90,7 @@ function caseRecord(state: CaseState) {
 }
 
 function listItem(caseRecordId: number) {
-  return { caseRecordId, caseId: CASE_ID, schemeId: SCHEME_ID, status: "Quotation", type: "First Premium", masterAccountId: 7 };
+  return { ...historyRow(caseRecordId, "Quotation"), masterAccountId: 7 };
 }
 
 function historyRow(caseRecordId: number, status: string) {
@@ -213,10 +214,7 @@ async function openScheme() {
 }
 
 async function openCase() {
-  fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-  fireEvent.click(screen.getByRole("button", { name: "Case id" }));
-  fireEvent.change(screen.getByLabelText("Case id"), { target: { value: String(CASE_ID) } });
-  fireEvent.click(screen.getByRole("button", { name: "Open case" }));
+  await findCase(CASE_ID);
   await proposalPanel().findByRole("heading", { name: `Case ${CASE_ID}: no proposal open` });
 }
 
@@ -1011,7 +1009,7 @@ describe("a click that drops a status proposal", () => {
   };
 
   function findCase(caseId: number) {
-    press("Open or find");
+    listCases();
     press("Case id");
     fireEvent.change(screen.getByLabelText("Case id"), { target: { value: String(caseId) } });
     press("Open case");

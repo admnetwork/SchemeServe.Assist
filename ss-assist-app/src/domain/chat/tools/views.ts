@@ -7,7 +7,7 @@ import { GROUP_BY_VALUES, SHOW_VALUES, type Show } from "../../rules/filter";
 import { parseViewRequest, RULE_CHECK_IDS, type FilterRequest, type RuleCheckId } from "../../rules/view-request";
 import { pageFrom } from "../index-text";
 import { sourceText } from "../source-text";
-import { PANELS, readArgs, wholeNumber, type ChatPorts, type ChatState, type ChatTool, type ComparisonCounts, type ListShown, type Panel, type ParsedArgs, type RulesActionRequest, type RulesShown, type Shown, type ToolResult } from "../tool";
+import { FOUND_KINDS, PANELS, readArgs, wholeNumber, type ChatPorts, type ChatState, type ChatTool, type ComparisonCounts, type FoundCounts, type ListShown, type Panel, type ParsedArgs, type RulesActionRequest, type RulesShown, type Shown, type ToolResult } from "../tool";
 import { CHECK_AFTER_ADD, failed, FROM_SCHEMA, idSchema, MAX_ID, needsScheme, onOpenScheme, optionalNumber, pastEnd, readLine, refused } from "./common";
 import { ANY_INSURER_NOTE, NO_RULES } from "./rules";
 
@@ -346,20 +346,39 @@ export const listCases: ChatTool<ListSchemeCasesRequest> = {
   }),
 };
 
-const SEARCH_BY_HAND = 'First tell the person to use the tab "Client name" of "Open or find". That search needs no source of the chat.';
-const NO_SEARCH = 'The name of a client goes into the address of a request, which SchemeServe keeps in its log. "Hide personal data" is on, so the chat does not search for a client. The person can use the tab "Client name" of "Open or find".';
+const FIND_BY_HAND = 'First tell the person to use "Open or find" at the top. That search needs no source of the chat.';
+const NO_NAMES = 'A name goes into the address of a request, which SchemeServe keeps in its log. "Hide personal data" is on, so the chat searches for a number only. The person can search for a name with "Open or find".';
 
-export const searchClients: ChatTool<{ text: string }> = {
-  name: "search_clients",
+const FOUND_WORDS = {
+  scheme: "schemes",
+  case: "cases with this case id",
+  record: "cases with this case record id",
+  client: "cases by client name",
+  agent: "cases by agent name",
+} as const;
+
+// One line for the person and for the model. It has counts only.
+function foundLine(counts: FoundCounts): string {
+  return FOUND_KINDS.flatMap((kind) => {
+    const count = counts[kind];
+    if (count === undefined) return [];
+    return [count === "failed" ? `${FOUND_WORDS[kind]}: the search failed` : `${FOUND_WORDS[kind]}: ${count.found}${count.more ? " or more" : ""}`];
+  }).join(", ");
+}
+
+export const findCase: ChatTool<{ text: string }> = {
+  name: "find_case",
   class: "view",
   source: "scheme",
-  byHand: SEARCH_BY_HAND,
+  byHand: FIND_BY_HAND,
   inAddress: true,
-  description: "Search the clients by name in the page for the person. You get the number of clients only. The person sees the names, picks a client, and opens a case.",
-  help: "Searches the clients by name in the page. The name goes into the address of a SchemeServe request. The chat gets the number of clients only.",
-  schema: { type: "object", properties: { text: { type: "string", description: "The name, or a part of it, as the person gave it." } }, required: ["text"], additionalProperties: false },
+  description:
+    "Search for a case over the page for the person, by its case id, its case record id, a client name, or an agent name. You get the number of results only. The person sees the results, and picks one to open it. When the person gives a case id and wants the case open, use open_case.",
+  help: "Searches the cases by case id, case record id, client name, or agent name, in \"Open or find\". A name goes into the address of a SchemeServe request. The chat gets the number of results only.",
+  schema: { type: "object", properties: { text: { type: "string", description: "The id, the name, or a part of the name, as the person gave it." } }, required: ["text"], additionalProperties: false },
   parse(value): ParsedArgs<{ text: string }> {
-    const read = readArgs(value, ["text"]);
+    const id = wholeNumber((value as { text?: unknown } | null)?.text);
+    const read = readArgs(id === undefined ? value : { ...(value as object), text: String(id) }, ["text"]);
     if (!read.ok) return read;
     // The URL encoder throws on half of a surrogate pair.
     if (typeof read.fields.text === "string" && /\p{Surrogate}/u.test(read.fields.text)) return { ok: false, issues: [{ path: "$.text", message: "expected a text of valid characters" }] };
@@ -367,13 +386,19 @@ export const searchClients: ChatTool<{ text: string }> = {
     if (!parsed.ok) return parsed;
     return { ok: true, args: { text: parsed.request.kind === "search-clients" ? parsed.request.text.trim() : "" } };
   },
-  // Code cannot know if a name is that of a person, so no search goes out with hidden data.
-  blocked: (state) => (state.hide ? NO_SEARCH : viewBlocked(state)),
-  async run({ text }, { environment }, { views }) {
-    return shownResult(await views.searchClients(text), (list) => ({
+  blocked: viewBlocked,
+  async run({ text }, { environment, hide }, { views }) {
+    // Code cannot know if a name is that of a person, so no name goes out with hidden data.
+    if (hide && !/^[0-9]+$/.test(text)) return refused(NO_NAMES);
+    return shownResult(await views.findCases(text), (counts) => ({
       state: "done",
-      text: sourceText({ source: "the client search of the page", environment, note: countNote(list, "clients"), data: { shown: list.shown, total: list.total } }),
-      line: `Searched the clients for “${text}”: the page shows ${list.shown} of ${list.total}`,
+      text: sourceText({
+        source: "the search of the page",
+        environment,
+        note: `The search is open over the page, and it shows the results to the person. ${LIST_NOTE} A failed search is not a search with no result: the person can press "Try again" there.`,
+        data: counts,
+      }),
+      line: `Searched for “${text}”: ${foundLine(counts)}`,
     }));
   },
 };

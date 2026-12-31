@@ -28,7 +28,7 @@ const LABELS: Readonly<Record<string, string>> = {
   show_insurer_change: "List the rules of an insurer change",
   compare_schemes: "Compare the rules of two schemes",
   list_cases: "List the cases of the scheme",
-  search_clients: "Search the clients",
+  find_case: "Find a case",
   open_case: "Open a case",
   open_panel: "Open a panel",
   open_specification: "Open the product specification",

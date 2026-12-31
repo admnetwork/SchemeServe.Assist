@@ -165,7 +165,7 @@ const CALLS: Record<string, unknown> = {
   show_insurer_change: { mode: "run-off", insurer: 41 },
   compare_schemes: { schemeId: 12 },
   list_cases: {},
-  search_clients: { text: "Synthetic" },
+  find_case: { text: "Synthetic" },
   open_case: { caseId: 620011 },
   open_panel: { panel: "export" },
   test_rules: {},

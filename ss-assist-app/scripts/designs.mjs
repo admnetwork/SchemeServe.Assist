@@ -149,7 +149,7 @@ async function growToContent(page, width, height) {
   for (let turn = 0; turn < 8 && now < MAX_HEIGHT; turn += 1) {
     // The page sets the height of a panel after the window changes. A measure before that finds nothing hidden.
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    const hidden = await page.evaluate(() => Math.max(...[document.scrollingElement, ...document.querySelectorAll(".panel__scroll, .panel__body")].map((box) => box.scrollHeight - box.clientHeight)));
+    const hidden = await page.evaluate(() => Math.max(...[document.scrollingElement, ...document.querySelectorAll(".panel__scroll, .panel__body, .find-page")].map((box) => box.scrollHeight - box.clientHeight)));
     if (hidden <= 0) return now;
     now = Math.min(MAX_HEIGHT, now + hidden);
     await page.setViewportSize({ width, height: now });

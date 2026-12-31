@@ -14,7 +14,7 @@ import type { Issue, Proposal, Source } from "../domain/proposal";
 import { findUnknownFields, parseQuestionSet } from "../domain/question-set/parse";
 import { summarizeQuestionSet } from "../domain/question-set/summary";
 import type { QuestionSet } from "../domain/question-set/types";
-import type { SchemeChoice } from "./FindScheme";
+import type { SchemeChoice } from "../jobs/find/scheme-choice";
 import type { InsurersRead, LookupsRead, OpenBase } from "./scheme-edit-proposal";
 import { failureReason } from "./text";
 import { fieldNames, loopIssue, type Loop, type OpenSchemeRef, type OtherProposal } from "./useLoop";

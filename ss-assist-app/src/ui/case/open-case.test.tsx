@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { findCase, findText, listCases } from "../../../test/find";
 import answersRaw from "../../../test/fixtures/case/answers.json?raw";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
@@ -78,7 +79,7 @@ function caseRecord(fields: Record<string, unknown> = {}) {
 }
 
 function listItem(caseRecordId: number) {
-  return { caseRecordId, caseId: CASE_ID, schemeId: SCHEME_ID, status: "Quotation", type: "First Premium", masterAccountId: 7 };
+  return { ...historyRow(caseRecordId, "Quotation"), masterAccountId: 7 };
 }
 
 function recordList(items: unknown[] = [listItem(OLDER_RECORD_ID), listItem(RECORD_ID)]) {
@@ -190,7 +191,7 @@ async function openScheme() {
 
 // The Case id tab of the find panel (slice 4 Task 4).
 function openCase(text: string) {
-  fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  listCases();
   fireEvent.click(screen.getByRole("button", { name: "Case id" }));
   fireEvent.change(screen.getByLabelText("Case id"), { target: { value: text } });
   fireEvent.click(screen.getByRole("button", { name: "Open case" }));
@@ -539,10 +540,20 @@ describe("open a case by its case id", () => {
 
   it("opens the scheme of the case when no scheme is open", async () => {
     await start();
-    openCase(String(CASE_ID));
+    await findCase(CASE_ID);
     await caseOpen();
     await waitFor(() => expect(within(screen.getByRole("group", { name: "Open scheme" })).getByText(SCHEME_NAME)).toBeTruthy());
     expect(within(screen.getByRole("group", { name: "Open case" })).getByText(String(CASE_ID))).toBeTruthy();
+  });
+
+  // Slice 19 Task 30. A change of status works on the latest record, so the case opens at that one.
+  it("opens the case of an earlier case record at its latest record, and says so", async () => {
+    await start(routes({ [LIST_URL]: (url) => json(200, recordList(url.includes("CaseRecords=") ? [listItem(OLDER_RECORD_ID)] : url.includes("Cases=790") || url.includes("Cases=789") ? [] : undefined)) }));
+    findText(String(OLDER_RECORD_ID));
+    expect(await screen.findByText("No case has this id.")).toBeTruthy();
+    fireEvent.click(await within(screen.getByRole("region", { name: "Case with this case record id" })).findByRole("button", { name: new RegExp(`case ${CASE_ID} record ${OLDER_RECORD_ID}`) }));
+    await caseOpen();
+    expect(await screen.findByText(`Case record ${OLDER_RECORD_ID} is not the latest record of its case. The case is open at its latest record, ${RECORD_ID}.`)).toBeTruthy();
   });
 
   it("does not open the scheme again when the case is on the open scheme", async () => {
@@ -555,7 +566,8 @@ describe("open a case by its case id", () => {
 
   it("sends no call for a case id that is not a whole number", async () => {
     const api = await start();
-    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    await openScheme();
+    listCases();
     fireEvent.click(screen.getByRole("button", { name: "Case id" }));
     for (const text of ["abc", "1.5", "-4", "0"]) {
       fireEvent.change(screen.getByLabelText("Case id"), { target: { value: text } });
@@ -828,7 +840,7 @@ describe("answers with question text", () => {
 
   it("uses the Published question set that the case's scheme opened with, when no scheme was open", async () => {
     const api = await start();
-    openCase(String(CASE_ID));
+    await findCase(CASE_ID);
     await caseOpen();
     await waitFor(() => expect(contextPanel().getByRole("table", { name: "Answers of the latest record" })).toBeTruthy());
     await waitFor(() => expect(answersTable().getByText("Shop name")).toBeTruthy());
@@ -867,7 +879,7 @@ describe("answers with question text", () => {
 
   it("does not read the Published question set again after the open of the case's scheme got 403 for it", async () => {
     const api = await start(routes({ [`${DEV}${PUBLISHED_PATH}`]: () => json(403, {}) }));
-    openCase(String(CASE_ID));
+    await findCase(CASE_ID);
     await caseOpen();
     const text = `Published question set of scheme ${SCHEME_ID} not read. SchemeServe returned status 403. The answers show form names, not question text.`;
     expect(await contextPanel().findByText(text)).toBeTruthy();
@@ -1149,7 +1161,7 @@ describe("the client of the case", () => {
 describe("the case on live", () => {
   async function openOnLive(mode: LiveSession = "own") {
     await startOnLive(mode, routes());
-    openCase(String(CASE_ID));
+    await findCase(CASE_ID);
     await caseOpen();
   }
 
@@ -1368,7 +1380,7 @@ describe("the documents on the case", () => {
 
   it("lists the documents on live, because the list is a GET", async () => {
     const urls = await startOnLive("own", routes({ [`${DEV}/documents/`]: documentList(2) }));
-    openCase(String(CASE_ID));
+    await findCase(CASE_ID);
     await caseOpen();
     expect(documentsCard().getByText("Read only")).toBeTruthy();
     fireEvent.click(documentsCard().getByRole("button", { name: `Show ${DOCUMENTS}` }));

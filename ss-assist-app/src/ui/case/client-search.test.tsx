@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { listCases } from "../../../test/find";
 import pageRaw from "../../../test/fixtures/case/record-page.json?raw";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
@@ -129,7 +130,7 @@ function contextPanel() {
 
 async function openScheme() {
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-  fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: String(SCHEME_ID) } });
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
@@ -138,7 +139,7 @@ async function openScheme() {
 // "Open or find" with a scheme open, then the Client name tab.
 async function openClientTab() {
   await openScheme();
-  fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  listCases();
   fireEvent.click(proposalPanel().getByRole("button", { name: "Client name" }));
 }
 
@@ -290,15 +291,6 @@ describe("the Client name tab", () => {
       await held.promise;
     });
     await waitFor(() => expect(clientRows()).toHaveLength(2));
-  });
-
-  it("works with no scheme open", async () => {
-    const api = await start();
-    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-    fireEvent.click(proposalPanel().getByRole("button", { name: "Client name" }));
-    search("Pemb");
-    await waitFor(() => expect(clientRows()).toHaveLength(2));
-    expect(clientCalls(api)).toHaveLength(1);
   });
 
   it("sends no call for blank text, and asks for a name", async () => {

@@ -1,4 +1,4 @@
-import type { SchemeChoice } from "./FindScheme";
+import type { SchemeChoice } from "../jobs/find/scheme-choice";
 import { isTypedConfirm } from "./case/case-request-text";
 import { SAVE_TEXT } from "./save-step";
 import type { OpenBase } from "./scheme-edit-proposal";

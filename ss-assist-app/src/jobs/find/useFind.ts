@@ -45,8 +45,6 @@ export function useFind({ session, fetch, onSessionEnded }: { session: Session; 
   const mounted = useRef(false);
   const ended = useRef(onSessionEnded);
   ended.current = onSessionEnded;
-  // The search that already told the page about the end of the session. The other searches of it say nothing.
-  const toldAt = useRef(0);
 
   useEffect(() => {
     mounted.current = true;
@@ -69,8 +67,10 @@ export function useFind({ session, fetch, onSessionEnded }: { session: Session; 
       }
       if (!mounted.current || search !== searches.current) return undefined;
       if (outcome.kind === "session-ended") {
-        if (toldAt.current !== search) ended.current();
-        toldAt.current = search;
+        // The page of an ended session shows no search. The number of the search changes, so the others tell the page nothing.
+        searches.current += 1;
+        change(emptyState(session.identity.revision));
+        ended.current();
         return undefined;
       }
       if (session.current() !== identity) return undefined;

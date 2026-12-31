@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { findCase, listCases } from "../../../test/find";
 import { openAct } from "../../../test/act-stream";
 import answersRaw from "../../../test/fixtures/case/answers.json?raw";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
@@ -66,7 +67,7 @@ function caseRecord(state: CaseState) {
 }
 
 function listItem(caseRecordId: number) {
-  return { caseRecordId, caseId: CASE_ID, schemeId: SCHEME_ID, clientId: CLIENT_ID, status: "Quotation", type: "First Premium", masterAccountId: 7 };
+  return { ...historyRow(caseRecordId, "Quotation"), masterAccountId: 7 };
 }
 
 function historyRow(caseRecordId: number, status: string) {
@@ -174,8 +175,15 @@ async function openScheme() {
 
 // The find panel of the open scheme.
 async function showFind() {
-  fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+  listCases();
   await proposalPanel().findByRole("heading", { name: `Find a case on ${SCHEME_NAME}: no proposal open` });
+}
+
+// The case view with no scheme and no case: the read of the found case failed.
+async function caseNotRead(api: Server) {
+  api.table[`${api.base}${CASE_PATH}`] = () => json(400, {});
+  await findCase(CASE_ID);
+  await messages().findByText(/Assist could not read/);
 }
 
 async function openCaseByHand() {
@@ -436,8 +444,7 @@ describe("the act body", () => {
   it("sends null ids when no scheme and no case are open", async () => {
     const api = server();
     await start(api);
-    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-    await proposalPanel().findByRole("heading", { name: "Find a case: no proposal open" });
+    await caseNotRead(api);
     await ask(api, "Quote case 1", { request: { kind: "none", reason: "Quotes come in slice 5." } });
     const body = JSON.parse(String(actCalls(api)[0]!.init.body)) as Record<string, unknown>;
     expect(body.context).toEqual({ today: today(), schemeId: null, caseId: null });
@@ -474,8 +481,7 @@ describe("the other replies", () => {
   it("refuses a list request with no scheme open, with the fixed reason", async () => {
     const api = server();
     await start(api);
-    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-    await proposalPanel().findByRole("heading", { name: "Find a case: no proposal open" });
+    await caseNotRead(api);
     await ask(api, "Show the draft cases", { request: { kind: "list-scheme-cases", statuses: ["Draft"] } });
     expect(lastReplyText()).toBe("I did not run the request. No scheme is open. Open a scheme first. Nothing changed.");
   });
