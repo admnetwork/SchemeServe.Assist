@@ -193,7 +193,7 @@ it("reads the texts of several rules again with one question that the person cho
   // They are also one group, with one choice to leave them out.
   expect(status()).toContain("1 decision is open");
   press(/^Select rules for one question/);
-  const form = group(/^3 rules need a fact that no question asks for$/);
+  const form = group(/^Can one suggested question give the fact for some of these 3 rules/);
   const add = () => form.getByRole<HTMLButtonElement>("button", { name: /^Add the question/ });
   expect(add().disabled).toBe(true);
   fireEvent.click(form.getByRole("checkbox", { name: /Decline A/ }));

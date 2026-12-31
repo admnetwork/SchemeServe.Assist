@@ -18,14 +18,13 @@ const group = (name: RegExp) => within(screen.getByRole("group", { name }));
 const lines = (name: RegExp) => group(name).getAllByRole("listitem").filter((one) => one.dataset.member !== undefined).map(({ textContent }) => textContent);
 const pressOf = (name: RegExp, action: RegExp) => fireEvent.click(group(name).getByRole("button", { name: action }));
 const unclear = (quote: string, question: string, ...kinds: UntestedKind[]) => refer(quote, question, { authorityLevel: null, untested: `No action: ${quote}`, untestedKinds: ["doubt", ...kinds] });
-const NO_ACTION = /^3 texts name a risk and do not say what to do\. What must Assist do with them\?/;
+const NO_ACTION = /^3 texts do not say what to do\. Is each one a rule\?/;
 const THREE = () => open(listSpec("Risk A", "Risk B", "Risk C"), { "- Risk A": [unclear("Risk A", "VetYN")], "- Risk B": [unclear("Risk B", "FenceYN")], "- Risk C": [unclear("Risk C", "AlarmYN", "missing-fact")] });
 
 it("asks one time what to do with the texts that give no action, and says what each choice builds", async () => {
   await THREE();
-  expect(group(NO_ACTION).getAllByRole("button").map(({ textContent }) => textContent)).toEqual(["Refer all", "Decline 2 of the 3", "Leave all out", "Decide each rule"]);
-  expect(group(NO_ACTION).getByText("“Decline” does not change 1 rule, because no question tests a part of its text. Assist would then decline too many cases. It stays open, and you can decide about it alone.")).toBeTruthy();
-  expect(group(NO_ACTION).getByText("“Refer” also builds 1 rule where no question tests a part of the text. Assist can then refer too many cases. Compare the text with the rule.")).toBeTruthy();
+  expect(group(NO_ACTION).getAllByRole("button").map(({ textContent }) => textContent)).toEqual(["Leave all out", "Refer 2 of the 3", "Decline 2 of the 3", "Decide each rule"]);
+  expect(group(NO_ACTION).getByText("“Refer” and “Decline” do not change 1 rule, because no question tests a part of its text. The rule would then apply to too many cases. To build it, use “Decide each rule”.")).toBeTruthy();
   expect(lines(NO_ACTION)).toHaveLength(3);
   pressOf(NO_ACTION, /^Decline 2 of the 3/);
   expect(lines(NO_ACTION)[0]).toMatch(/^Declines when the answer to “The VetYN” is Yes Ready to build\./);
@@ -54,11 +53,35 @@ it("lets the person choose the action of one rule, and marks it as a choice of t
 
 it("has a text with no condition open after “Refer all”, and says so before the choice", async () => {
   await open(listSpec("Risk A", "Risk B"), { "- Risk A": [unclear("Risk A", "VetYN")], "- Risk B": [{ ...unclear("Risk B", "FenceYN"), anyOf: [] }] });
-  const two = /^2 texts name a risk/;
+  const two = /^2 texts do not say/;
   expect(group(two).getByText("Assist cannot build 1 rule, because it has no condition. It stays open until you leave it out.")).toBeTruthy();
   pressOf(two, /^Refer 1 of the 2/);
   expect(lines(two)[1]).toContain("Risk B");
   expect(status()).toContain("2 decisions are open");
+});
+
+it("offers no action for all of them when no question tests a part of each text", async () => {
+  await open(listSpec("Risk A", "Risk B"), { "- Risk A": [unclear("Risk A", "VetYN", "missing-fact")], "- Risk B": [unclear("Risk B", "FenceYN", "missing-fact")] });
+  const two = group(/^2 texts do not say/);
+  expect(two.getAllByRole("button").map(({ textContent }) => textContent)).toEqual(["Leave all out", "Decide each rule"]);
+  expect(two.queryByText(/“Refer”|“Decline”/)).toBeNull();
+  expect(two.getByText("No question tests a part of each text. To build one of these rules, use “Decide each rule”.")).toBeTruthy();
+});
+
+it("says at which rule a text is after the choice of its action", async () => {
+  await open(listSpec("Risk A", "Decline B"), { "- Risk A": [unclear("Risk A", "VetYN")], "- Decline B": [decline("Decline B", "VetYN", { reason: "No vet" })] });
+  pressIn(/^Refers when/, "Decline it");
+  const joined = row(/^Declines when/);
+  expect(joined.getByText("You chose to decline for this text. Assist put it at this rule, because the answers are the same.")).toBeTruthy();
+  expect(status()).toMatch(/You chose to decline: Refers when .*\. It is now one rule with another text: Declines when /);
+});
+
+it("shows a long text with no rule one time, and does not cut it", async () => {
+  const long = `Decline a kennel that is ${"very ".repeat(30)}old`;
+  await open(listSpec(long, "Decline B"), { "- Decline a": [missing(decline, long)], "- Decline B": [missing(decline, "Decline B")] });
+  const [line] = lines(/^2 rules need a fact/);
+  expect(line!.split("Decline a kennel that is")).toHaveLength(2);
+  expect(line).toContain(long);
 });
 
 const FACT = /^3 rules need a fact that no question asks for\. Do you leave them out\?/;
@@ -78,13 +101,21 @@ it("asks one time about the rules that need a fact, says what happens then, and 
   expect(status()).toContain("No decision is open");
   expect(lines(FACT)).toHaveLength(3);
   for (const line of lines(FACT)) expect(line).toContain("Left out.");
+  expect(group(FACT).getByText("You left out 2 declines. SchemeServe can now give a price for such a case.")).toBeTruthy();
 });
 
 it("still offers one question for these rules when the build has a suggestion", async () => {
   await open(FACTS[0], FACTS[1], { set: without("VetYN"), suggestions: [suggestionFor(FACTS[0], [""], { at: -1 })] });
   expect(group(FACT).queryByText(/Assist has no suggested question/)).toBeNull();
+  expect(screen.getByRole("group", { name: "Can one suggested question give the fact for some of these 3 rules?" })).toBeTruthy();
   press("Select rules for one question");
   expect(screen.getAllByRole("checkbox")).toHaveLength(3);
+});
+
+it("tells the rules that test a part apart from the ones that Assist cannot build", async () => {
+  await open(`${FACTS[0].trimEnd()}\n- Refer a part\n`, { ...FACTS[1], "- Refer a part": [refer("Refer a part", "FenceYN", { untested: "A part", untestedKinds: ["missing-fact"] })] });
+  expect(group(FACT)).toBeTruthy();
+  expect(screen.getByRole("group", { name: "1 rule tests only a part of its text, and no question asks for the other part" })).toBeTruthy();
 });
 
 it("keeps a decline that goes out with its group on the page", async () => {

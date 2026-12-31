@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { test } from "../../../../test/rule-result";
 import { adds, decline, listSpec, refer, reviewSet, runMatch, wording, type Replies } from "../../../../test/rules-review";
 import { specSections } from "../spec-sections";
-import { actsOn, decideGroup, decisionGroups, type DecisionGroup, type GroupChoice } from "./decision-groups";
+import { actsOn, decideGroup, decisionGroups, leftOutDeclines, type DecisionGroup, type GroupChoice } from "./decision-groups";
 import { specEndorsements } from "./endorsement-record";
 import { askUnitsAgain, matchedUnits } from "./match";
 import type { GivenResult } from "./match-reply";
@@ -47,6 +47,8 @@ function open(results: Make[], links: Record<string, string[]> = {}) {
     act: (starts: string, action: "accept" | "leave-out") => void (choices = decide(choices, review(), { do: action, ids: [rules().find((item) => letterOf(item).startsWith(starts))!.id] })),
     action: (starts: string, action: "refer" | "decline") => void (choices = decide(choices, review(), { do: "action", ids: [rules().find((item) => letterOf(item).startsWith(starts))!.id], action })),
     back: (starts: string) => void (choices = decide(choices, review(), { do: "set-back", id: rules().find((item) => letterOf(item).startsWith(starts))!.id })),
+    keep: (starts: string) => void (choices = decide(choices, review(), { do: "pair", pairId: review().pairs[0]!.id, keep: rules().find((item) => letterOf(item).startsWith(starts))!.id })),
+    fault: (starts: string) => void (choices = decide(choices, review(), { do: "leave-out", ids: [review().items.find((item) => item.kind === "fault" && letterOf(item).startsWith(starts))!.id] })),
     // A new call gives this result for the text.
     again: (starts: string, result: GivenResult) => {
       const unitIds = review().units.filter(({ unit }) => unit.text.startsWith(`- ${starts}`)).map(({ unit }) => unit.id);
@@ -266,15 +268,18 @@ describe("texts that give no action", () => {
   const unclear = (...kinds: UntestedKind[]): Make => (quote, question) => refer(quote, question, { authorityLevel: null, ...without(`${quote}: no action`, "doubt", ...kinds) });
   const kindsOf = (own: ReturnType<typeof open>) => own.review().accepted.rules.map(({ result }) => result.kind);
 
-  it("are one choice, and refer builds each one that has a condition", () => {
+  it("are one choice, and it builds only the ones whose conditions test all of the text", () => {
     const own = open([unclear(), unclear("missing-fact"), (quote, question) => refer(quote, question, { ...none, ...without("Not clear", "doubt") }), unclear("process")]);
     expect(own.names()).toEqual(["no-action?: A B C", "level?: A B D"]);
-    expect(own.group("no-action")).toMatchObject({ choices: ["refer-all", "decline-all", "leave-out-all"], members: [{ canRefer: true, canDecline: true }, { canRefer: true, canDecline: false }, { canRefer: false, canDecline: false }] });
+    expect(own.group("no-action")).toMatchObject({ choices: ["leave-out-all", "refer-all", "decline-all"], members: [{ testsAll: true }, { testsAll: false }, { testsAll: false }] });
     own.choose(own.group("no-action"), "refer-all");
     // A referral still needs its level, and the text with no condition stays open.
     expect(own.names()).toEqual(["no-action?: A B C", "level?: A B D"]);
-    expect(own.group("no-action").members.map(({ isOpen }) => isOpen)).toEqual([false, false, true]);
+    expect(own.group("no-action").members.map(({ isOpen }) => isOpen)).toEqual([false, true, true]);
     own.choose(own.group("level"), { level: 4 });
+    expect(own.states()).toMatchObject({ A: "built", B: "decision", C: "decision" });
+    // The person can refer the other one after a look at it.
+    own.action("B", "refer");
     expect(own.states()).toMatchObject({ A: "built", B: "built", C: "decision" });
     expect(kindsOf(own)).toEqual(["refer", "refer"]);
   });
@@ -336,12 +341,48 @@ describe("texts that give no action", () => {
     expect(own.states()).toEqual({ A: "decision", B: "decision" });
   });
 
+  it("can go back after a choice that joins a rule that the person left out", () => {
+    const own = open([(quote) => unclear()(quote, "VetYN"), (quote) => decline(quote, "VetYN")]);
+    own.act("B", "leave-out");
+    own.action("A", "decline");
+    expect(own.states()).toEqual({ "A+B": "decision" });
+    expect(own.rule()).toMatchObject({ open: ["changed"], can: { setBack: true } });
+    own.back("A");
+    expect(own.states()).toEqual({ A: "decision", B: "left-out" });
+    expect(own.rule()).toMatchObject({ open: ["untested", "level"], rule: { result: { kind: "refer" } } });
+  });
+
+  it("say that the action of a joined text is the choice of the person", () => {
+    const own = open([(quote) => unclear()(quote, "VetYN"), (quote) => decline(quote, "VetYN")]);
+    own.action("A", "decline");
+    expect(own.rule().sources.map(({ chosen }) => chosen)).toEqual(["decline", null]);
+  });
+
   it("ask again when a new call gives another result", () => {
     const own = open([unclear()]);
     own.choose(own.group("no-action"), "decline-all");
     own.again("A", unclear()("A rule", "AlarmYN"));
     expect(own.states()).toEqual({ A: "decision" });
     expect(own.rule().rule!.result.kind).toBe("refer");
+  });
+});
+
+describe("the declines that the person left out", () => {
+  it("have the words of each text, and are not the ones of a referral or of a rule that Assist builds", () => {
+    const own = open([exception, (quote, question) => decline(quote, question), (quote, question) => refer(quote, question), (quote, question) => decline(quote, question, { ...none, ...without("A fact", "missing-fact") })]);
+    expect(leftOutDeclines(own.review())).toEqual([]);
+    for (const one of ["A", "C", "D"]) own.act(one, "leave-out");
+    expect(leftOutDeclines(own.review())).toEqual([
+      { itemId: expect.any(String), words: [expect.any(Array)], isLostPair: false, texts: [{ quote: "A rule", sectionTitle: "1. Rules", reference: null }] },
+      { itemId: expect.any(String), words: [], isLostPair: false, texts: [{ quote: "D rule", sectionTitle: "1. Rules", reference: null }] },
+    ]);
+  });
+
+  it("have a decline that lost a pair, and one that Assist could not build", () => {
+    const own = open([(quote) => refer(quote, "VetYN"), (quote) => decline(quote, "VetYN"), (quote) => decline(quote, "Ghost")]);
+    own.keep("A");
+    own.fault("C");
+    expect(leftOutDeclines(own.review()).map(({ isLostPair, texts }) => [isLostPair, texts[0]!.quote])).toEqual([[true, "B rule"], [false, "C rule"]]);
   });
 });
 
