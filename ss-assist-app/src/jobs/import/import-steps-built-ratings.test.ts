@@ -268,6 +268,28 @@ describe("a fixed premium after Publish", () => {
     const stopped = result.steps.find(({ state }) => state === "failed");
     expect(stopped && "message" in stopped ? stopped.message : "").toContain("BreakdownCalc");
   });
+
+  // A later run can load the file of the ratings only. The pages of the question set are then not in the records.
+  it.each([["each file", false], ["the file of the ratings only", true]])("stops a continued import with %s, and posts when each question has its group", async (_, isRatingOnly) => {
+    const bundle = await builtBundle(source());
+    let isLost = false;
+    const world = worldWith((path, data) => {
+      if (isLost && path.endsWith("/published")) for (const question of (data as Read).questionPages.flatMap(({ questions }) => questions)) if (question.formName === "BreakdownCalc") question.riskGroup = null;
+      return data;
+    });
+    const first = await runBundle(bundle, CHOSEN, {}, { world });
+    const later = { ...bundle, records: isRatingOnly ? bundle.records.filter(({ unit }) => unit.kind === "rating") : bundle.records };
+    const again = () => runBundle(later, CHOSEN, { onlyLoaded: true }, { world, map: { ...first.map, postedRatings: [] }, schemeRatings: { ok: true, list: [] } });
+    world.live.clear();
+    isLost = true;
+    const { result } = await again();
+    expect(world.posted).toHaveLength(1);
+    const stopped = result.steps.find(({ state }) => state === "failed");
+    expect(stopped && "message" in stopped ? stopped.message : "").toContain("BreakdownCalc");
+    isLost = false;
+    await again();
+    expect(world.posted).toHaveLength(2);
+  });
 });
 
 // Slice 12 Task 21: from the editor to SchemeServe, through each part of the hand over. The person changes the rates, gives the IPT rate
