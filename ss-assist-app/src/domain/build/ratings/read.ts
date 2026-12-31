@@ -55,9 +55,9 @@ const nameKey = (name: string) => name.trim().toLowerCase();
 
 // The covers of all groups. The first one with a sum insured gives the cover, and another sum insured for the same name stays in
 // the list, so that readItem can find it.
-function allCovers({ groups }: RatingRead): GivenCover[] {
+function allCovers({ groups }: Pick<RatingRead, "groups">, covers = groups.flatMap((group) => group.covers)): GivenCover[] {
   const found: GivenCover[] = [];
-  for (const cover of groups.flatMap(({ covers }) => covers)) {
+  for (const cover of covers) {
     const at = found.findIndex(({ name }) => nameKey(name) === nameKey(cover.name));
     if (at === -1) found.push(cover);
     else if (found[at]!.sumInsured === null) found[at] = { ...cover, name: found[at]!.name };
@@ -66,15 +66,22 @@ function allCovers({ groups }: RatingRead): GivenCover[] {
   return found;
 }
 
-// The covers with the sum that the slices of their rate name, when the model gives no sum insured (slices.ts).
+// True when the question gives no amount, such as a list of limits. A rate cannot multiply it.
+const isNoAmount = (question: string | null, questions: ReturnType<typeof ratedQuestions>) => question !== null && questions.has(question) && questions.get(question)?.controlType !== "Money";
+
+// The covers with the sum that the slices of their rate name, when the model gives no sum insured, or a question with no amount (slices.ts).
 function ratedCovers(read: RatingRead, set: QuestionSet): GivenCover[] {
   const questions = ratedQuestions(set);
   const inPlace = requiredInPlace(set);
   const units = new Map([...read.units].map(([id, { unit }]) => [id, unit]));
   const items = read.groups.flatMap((group) => group.items);
-  return allCovers(read).map((given) => {
-    const cover = coverInPlace(given, inPlace);
-    if (cover.sumInsured !== null) return cover;
+  const given = read.groups.flatMap(({ covers }) => covers);
+  // Another call can name the amount.
+  const hasAmount = (name: string) => given.some((cover) => nameKey(cover.name) === nameKey(name) && cover.sumInsured !== null && !isNoAmount(cover.sumInsured, questions));
+  const all = given.map((cover) => (isNoAmount(cover.sumInsured, questions) && hasAmount(cover.name) ? { ...cover, sumInsured: null } : cover));
+  return allCovers(read, all).map((one) => {
+    const cover = coverInPlace(one, inPlace);
+    if (cover.sumInsured !== null && !isNoAmount(cover.sumInsured, questions)) return cover;
     const sums = [...new Set(items.flatMap((item) => (item.cover !== null && nameKey(item.cover) === nameKey(cover.name) ? (slicedSum(item, units, questions) ?? []) : [])))];
     return sums.length === 1 ? { ...cover, sumInsured: sums[0]! } : cover;
   });
@@ -161,11 +168,14 @@ export function recordRead(read: RatingRead, groupId: string, outcome: ReadOutco
   // The second reply has only the open units, so it can name no sum insured for a cover of a good item. The good item keeps its own.
   const rated = new Set(good.flatMap(({ basis, cover }) => (NEEDS_SUM.includes(basis) && cover !== null ? [nameKey(cover)] : [])));
   const sumOf = (name: string) => (rated.has(nameKey(name)) ? (group.covers.find((one) => nameKey(one.name) === nameKey(name))?.sumInsured ?? null) : null);
+  // The second reply can name the limit of the cover, when the first one had the amount of the rate.
+  const questions = ratedQuestions(set);
+  const amountBefore = (name: string) => group.covers.find((one) => nameKey(one.name) === nameKey(name) && one.sumInsured !== null && questions.has(one.sumInsured) && !isNoAmount(one.sumInsured, questions))?.sumInsured;
   const names = new Set(reply.covers.map(({ name }) => nameKey(name)));
   const noRate = new Map([...group.noRate, ...reply.noRate].filter(({ unitId }) => group.unitIds.includes(unitId)).map((one) => [one.unitId, one]));
   const recorded = withGroup(read, groupId, {
     hasReply: true,
-    covers: [...group.covers.filter(({ name }) => !names.has(nameKey(name))), ...reply.covers.map((cover) => ({ ...cover, sumInsured: cover.sumInsured ?? sumOf(cover.name) }))],
+    covers: [...group.covers.filter(({ name }) => !names.has(nameKey(name))), ...reply.covers.map((cover) => ({ ...cover, sumInsured: isNoAmount(cover.sumInsured, questions) ? (amountBefore(cover.name) ?? cover.sumInsured) : (cover.sumInsured ?? sumOf(cover.name)) }))],
     items: [...good, ...fresh, ...still],
     noRate: [...noRate.values()],
     unread: reply.items.length - added.length,
