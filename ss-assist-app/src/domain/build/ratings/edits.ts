@@ -153,10 +153,19 @@ export function changeBands(read: RatingSpec, edits: readonly RatingEdit[], item
   return bands === undefined ? [...edits] : place(read, edits, { kind: "bands", ...nameOf(read, itemId), was: bands.used, to }, bands.used === to);
 }
 
-// One answer can be for more than one item.
+// The case with this cover refers. An item for one type of quote comes in place of the item of a new policy, so with no such item the rate of a
+// new policy gives the price. Its cells refer then, and each rule is for that type of quote only (rules/refer-cells.ts).
+export function referCover(read: RatingSpec, edits: readonly RatingEdit[], itemId: string): RatingEdit[] {
+  const item = read.items.find(({ id }) => id === itemId);
+  if (item?.appliesTo === undefined) return leaveOut(read, edits, itemId);
+  return item.cells.reduce<RatingEdit[]>((all, _, index) => changeResult(read, all, itemId, index, { state: "refer" }), [...edits]);
+}
+
+// One answer can be for more than one item. Assist cannot use the total, so the cover refers.
 export function changeSumOf(read: RatingSpec, edits: readonly RatingEdit[], itemIds: readonly string[], to: SumOf): RatingEdit[] {
   return itemIds.reduce<RatingEdit[]>((all, id) => {
-    const sum = read.items.find((item) => item.id === id)?.bands?.sum;
+    const { appliesTo, bands: { sum } = {} } = read.items.find((item) => item.id === id) ?? {};
+    if (sum !== undefined && to === "total" && appliesTo !== undefined) return referCover(read, all, id);
     return sum === undefined ? all : place(read, all, { kind: "sum-of", ...nameOf(read, id), was: sum.of, to }, sum.of === to);
   }, [...edits]);
 }

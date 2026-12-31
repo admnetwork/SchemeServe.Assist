@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { givenCell, givenItem, type UnitId } from "../../../../test/rating-read";
 import { readOf } from "../../../../test/rating-fixed";
 import { caseOf, COVERS, netsOf, rate, school, set } from "../../../../test/rating-school";
-import { changeResult, changeSumOf, leaveOut, type RatingEdit } from "./edits";
+import { changeResult, changeSumOf, leaveOut, referCover, type RatingEdit } from "./edits";
 import { ratingReferrals } from "./hand-over-ratings";
 import type { GivenMatch } from "./reply";
 import { reviewRating, withTax } from "./review";
@@ -214,4 +214,44 @@ describe("The bands of a rate on the full sum of each property", () => {
     const got = readOf(`# Riding School Scheme\n\n## 1. Rates\n\n${rows(" of the full sales")}${FOOT}`, set, (id) => ({ covers: [COVERS[2]!], items: [slices(id, "Tickets", "TicketSales", FULL), ...others(id)] }));
     expect([got.spec.items[0]?.bands?.used, noteOf(review(got)), asked(review(got))]).toEqual(["full", [], []]);
   });
+});
+
+// The item of a renewal or an adjustment comes in place of the item of a new policy. So its referral is for that type of quote only.
+describe.each([["renewal", "Renewal"], ["adjustment", "Adjustment"]] as const)("Slices for one type of quote only: %s", (type, recordType) => {
+  const text = `${LEAD}\n\n- First £20,000 of each stable: £3.00 for each £1,000\n- Above that for each stable: £1.00 for each £1,000\n- ${recordType} first £20,000: £2.00 for each £1,000\n- ${recordType} above that: £0.50 for each £1,000`;
+  const typed = (id: UnitId) => {
+    const item = slices(id, "Stables", "Yard_StableSI", [`- ${recordType} first`, `- ${recordType} above`]);
+    return { ...item, appliesTo: type, cells: item.cells.map((cell, index) => ({ ...cell, value: ["2.00", "0.50"][index]! })) };
+  };
+  const got = readOf(`# Riding School Scheme\n\n## 1. Rates\n\n${text}${FOOT}`, set, (id) => ({ covers: COVERS.slice(0, 1), items: [slices(id), typed(id), ...others(id)] }));
+  const own = got.spec.items.find(({ appliesTo }) => appliesTo === type)!;
+
+  it("ask with a block", () => {
+    expect([got.aside, got.wrong, asked(review(got)).map(({ sums, blocks }) => [sums, blocks])]).toEqual([[], [], [[[own.id], true]]]);
+  });
+
+  it.each([["the refer button", referCover(got.spec, [], own.id)], ["the total", changeSumOf(got.spec, [], [own.id], "total")]] as const)("refer each of these quotes, and no other one, for %s", (_, edits) => {
+    const found = review(got, [...edits]);
+    expect([asked(found), found.faults, found.notEqual, found.noPrice, netsOf(found)]).toEqual([[], [], [], [], ["120.00"]]);
+    const rules = ratingReferrals(found);
+    expect(rules.map((rule) => rule.recordType)).toEqual([recordType, recordType]);
+    expect(rules.flatMap(({ result }) => result.rules.map(([first]) => [first!.column, first!.operator, first!.testValue]))).toEqual([["StableSI", "Less_Than_Or_Equal_To", "20000"], ["StableSI", "Greater_Than_Or_EqualTo", "20000.01"]]);
+  });
+
+  it("refer nothing for each property", () => {
+    const found = review(got, changeSumOf(got.spec, [], [own.id], "each"));
+    expect([asked(found), ratingReferrals(found)]).toEqual([[], []]);
+  });
+});
+
+it("asks about the slices of a renewal apart from the slices of a new policy", () => {
+  const { spec } = readOf(`# Riding School Scheme\n\n## 1. Rates\n\n${LEAD}\n\n${LINES}\n- Renewal first £20,000: £3.00 for each £1,000\n- Renewal above that: £1.00 for each £1,000${FOOT}`, set, (id) => ({
+    covers: COVERS.slice(0, 1),
+    items: [slices(id), { ...slices(id, "Stables", "Yard_StableSI", ["- Renewal first", "- Renewal above"]), appliesTo: "renewal" as const }, ...others(id)],
+  }));
+  const [first, second] = spec.items;
+  const about = (edits: RatingEdit[]) => asked(review({ spec } as ReturnType<typeof read>, edits)).map(({ sums }) => sums);
+  expect(about([])).toEqual([[first!.id], [second!.id]]);
+  // With no price for a new policy, each type of quote refers.
+  expect(about(referCover(spec, [], first!.id))).toEqual([]);
 });
