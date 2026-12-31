@@ -166,6 +166,8 @@ export function timedSentences(texts: readonly { unit: Pick<SpecUnit, "sectionTi
 }
 
 const MAX_SAID = 5;
+// Words for the limits of the specification in general. Such a sentence can decide each rule, so it comes first.
+const IN_GENERAL = /\b(?:figures?|amounts?|limits?|values?|thresholds?|basis|unless (?:otherwise )?(?:stated|shown))\b/i;
 // The sentences that can say which of the questions a rule means, and the count of all. The text of a question itself says nothing.
 export function saidAbout(questions: readonly AmountQuestion[], timed: readonly TimedSentence[]): { said: TimedSentence[]; saidCount: number } {
   const subjects = questions.map(({ text }) => [...subjectOf(text)]);
@@ -174,9 +176,10 @@ export function saidAbout(questions: readonly AmountQuestion[], timed: readonly 
   const wordsOf = (text: string) => wordsIn(text).map(({ word }) => word).join(" ");
   const own = questions.map(({ text }) => wordsOf(text));
   const isQuestion = (text: string) => [text, ...text.split(", ")].some((part) => own.includes(wordsOf(part)));
-  const about = timed.filter(({ text }) => (/\b(figures|amounts|limits)\b/i.test(text) || wordsIn(text).some(({ word }) => subject.includes(word))) && !isQuestion(text));
+  const about = timed.filter(({ text }) => (IN_GENERAL.test(text) || wordsIn(text).some(({ word }) => subject.includes(word))) && !isQuestion(text));
   const unique = about.filter((one, at) => about.findIndex(({ text }) => text === one.text) === at);
-  return { said: [...unique.filter(({ isRow }) => !isRow), ...unique.filter(({ isRow }) => isRow)].slice(0, MAX_SAID), saidCount: unique.length };
+  const rank = ({ isRow, text }: TimedSentence) => (isRow ? 2 : IN_GENERAL.test(text) ? 0 : 1);
+  return { said: [...unique].sort((a, b) => rank(a) - rank(b)).slice(0, MAX_SAID), saidCount: unique.length };
 }
 
 const isSame = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((word) => b.includes(word));
