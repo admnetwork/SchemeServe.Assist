@@ -262,6 +262,8 @@ Match these views to `S01` to `S05` and `S12`.
 
 - [ ] The pictures of these artboards, `S13a` to `S14a`, and `S15a` agree with the marked list.
 
+Status: built on 2026-12-31. The merge to `main` is open. The pictures of `S01` to `S05`, `S14a`, and `S15a` agree with the marked list. `S12`, `S13a`, and `S13b` have no picture, so the box stays open. `S12` needs a made-up PDF with scanned pages. `S13a` and `S13b` need the read-only login on live.
+
 **Dependencies:** Task 3, Task 10, Task 11. **Size:** M.
 
 #### Task 13: Match the quote, adjustment, and renewal
