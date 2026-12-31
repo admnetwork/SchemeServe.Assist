@@ -556,3 +556,38 @@ export function provenConversion(kind: ProofKind, texts: readonly string[], valu
       return provenText(texts, value);
   }
 }
+
+// Every number of a text, read loosely: digits with thousands commas or spaces, a decimal part, and a k, m, thousand, or
+// million after it. A comma after four digits, as in "03/02/2024,410.50", separates two values. A unit such as "yrs" or a percent sign does not hide the number.
+const LOOSE_NUMBER = /(?<![\d.])(?<!(?<!\d)\d{1,3}(?:,\d{3})*,)(\d{1,3}(?:[ ,]\d{3})+(?!\d)|\d+)(\.\d+)?(?:\s?(k|thousand|mn?|million)(?![\p{L}]))?/giu;
+const SMALL_NUMBERS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
+const NOTHING = /\b(?:no|none|nil|never|not|n\/a)\b/iu;
+
+function looseNumbers(text: string): number[] {
+  return [...text.matchAll(LOOSE_NUMBER)].flatMap((match) => {
+    const unit = match[3]?.toLowerCase()[0];
+    const plain = hundredths(match[1]!, match[2], undefined);
+    // "12 m" can be metres, so the number counts with and without its unit.
+    return unit === undefined ? [plain] : [plain, hundredths(match[1]!, match[2], unit === "t" ? "k" : unit)];
+  });
+}
+
+// Null when the quote can hold the value, or when the quote says nothing that code can compare. Else the quote states
+// other numbers or dates only, so the model read the value wrong, for example 120000 for "1200000". stated is the value
+// of the quote when it states exactly one, for the person's accept.
+export function misreadValue(kind: ProofKind, quotes: readonly string[], value: string): { stated: string | null } | null {
+  if (kind === "text") return null;
+  if (kind === "date") {
+    const dates = [...new Set(quotes.flatMap((quote) => datesOf(quote).map((date) => date.iso)))];
+    if (!/^\d{4}-\d{2}-\d{2}$/u.test(value) || dates.length === 0 || dates.includes(value)) return null;
+    return { stated: dates.length === 1 ? dates[0]! : null };
+  }
+  if (!PLAIN_VALUE.test(value)) return null;
+  const wanted = Math.round(Number(value) * 100);
+  const numbers = [...new Set(quotes.flatMap(looseNumbers))];
+  if (numbers.length === 0 || numbers.includes(wanted) || provenNumber(quotes, value, kind === "percent") !== null) return null;
+  if (wanted === 0 && quotes.some((quote) => NOTHING.test(quote))) return null;
+  const word = SMALL_NUMBERS[Number(value)];
+  if (word !== undefined && quotes.some((quote) => new RegExp(`\\b${word}\\b`, "iu").test(quote))) return null;
+  return { stated: numbers.length === 1 ? String(numbers[0]! / 100) : null };
+}

@@ -1,6 +1,6 @@
 import { compositeSuffixes, DATE_QUESTION_TYPES, DATE_TYPES, NUMBER_QUESTION_TYPES, parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
-import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, provenConversion, provenSplit, areTokensInOrder, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, type ProofKind, type SubLimit } from "./conversions";
+import { hasAmount, hasMoneyAmount, isAmountOf, isSplitValue, isTokenOf, namesPart, needsSubLimit, ofWhichFollows, ofWhichRemainder, misreadValue, provenConversion, provenSplit, areTokensInOrder, splitPart, subLimitAcross, subLimitOf, wholeAmountAt, type ProofKind, type SubLimit } from "./conversions";
 import type { Derivation } from "./derived";
 import { isPlainTick, tickAnswer, unsureYesNo, type UnsureYesNo } from "./tick-box";
 import { isTickMarks, needsTickProof, proveTickReading } from "./tick-column";
@@ -92,7 +92,7 @@ export type IssueDetail =
     // model's value, and proof is the conversion text of code, or null when value is the fact value itself.
     // notRestored: code could not put the real value back in an answer from a clean copy (slice 13 Task 44). value is "".
     // yesNo is the reason of unsureYesNo, for a yes or no that the fact does not clearly say (tick-box.ts).
-    | { kind: "unproven-conversion"; name: string; value: string; conversion: string; yesNo?: UnsureYesNo; notRestored?: true; cover?: CoverField; parts?: { name: string; value: string }[]; formFailed?: FormFailed }
+    | { kind: "unproven-conversion"; name: string; value: string; conversion: string; yesNo?: UnsureYesNo; notRestored?: true; cover?: CoverField; parts?: { name: string; value: string }[]; formFailed?: FormFailed; misread?: Misread }
     // The value of a part of a split is not the part that its conversion names (review of T9e).
     | { kind: "split-value"; name: string }
     // A number value of a fact with "of which" that is no amount of the fact, and that code cannot prove as an amount
@@ -127,6 +127,10 @@ export type IssueDetail =
 
 // The model's value that failed the number or date form check of a whole question (Task 9ai).
 export type FormFailed = { value: string; form: "number" | "date"; proof: string | null };
+
+// A number or a date of the model that the quote of its fact does not state. value is what the model read. The issue then
+// offers the value that the quote states, when it states exactly one.
+export type Misread = { value: string; offered: boolean };
 
 // The message of a value of the fact that code offers in place of a model's value that failed a form check (Task 9ai).
 export const FORM_OFFER_MESSAGE = "The model's value does not have the form that the question needs. Accept the value of the fact, or enter another.";
@@ -632,6 +636,12 @@ function checkMapped(
     }
   }
 
+  // The fact value is model text too. So a number or a date must be in the quote, also when it is equal to the fact value.
+  // A value that already waits for the person's accept (unproven) keeps its own decision.
+  const only = parts.length === 1 && parts[0]![0] === null ? parts[0]![1] : null;
+  const wholeKind = only === null || codeFilled || remainder !== null || unproven !== null ? null : proofKind(target);
+  const wrong = wholeKind === null || only === null ? null : misreadValue(wholeKind, [...quotePieces(fact)], foldWhiteSpace(only));
+
   const answers: MappedAnswer[] = [];
   for (const [part, partValue] of parts) {
     const name = partName(target, part);
@@ -655,6 +665,12 @@ function checkMapped(
     }
     if (issue !== null) return { answers: [], disposition: filled, issue };
     answers.push({ factId: fact.id, name, value: choice.value });
+  }
+  if (wrong !== null && answers.length === 1) {
+    const { name, value: read } = answers[0]!;
+    const offered = wrong.stated !== null && formIssue(fact.id, target, null, name, wrong.stated, context.options) === null;
+    const issue: Draft = { kind: "unproven-conversion", factId: fact.id, blocking: true, name, value: offered ? wrong.stated! : read, conversion: disposition.conversion ?? "", misread: { value: read, offered } };
+    return { answers: [], disposition: filled, issue };
   }
   // Task 9l: a value that code cannot prove waits for the person's accept. It passed its form check. A composite value
   // is one decision for its question, with each part.

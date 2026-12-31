@@ -2,7 +2,7 @@ import { parseControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import type { DryRun } from "../quote/dry-run";
 import type { QuoteDraft } from "../quote/quote-answers";
-import { FORM_OFFER_MESSAGE, isNumberControl, isTickMarks, NOT_RESTORED_MESSAGE, TICK_READING_NOTE, UNCLEAR_TICK_NOTE, type AnswerPick, type CheckedMapping, type FormFailed, type OfWhichBlock } from "./check-mapping";
+import { FORM_OFFER_MESSAGE, isNumberControl, isTickMarks, NOT_RESTORED_MESSAGE, TICK_READING_NOTE, UNCLEAR_TICK_NOTE, type AnswerPick, type CheckedMapping, type FormFailed, type Misread, type OfWhichBlock } from "./check-mapping";
 import { COVER_FIELD_LABELS, type CoverField } from "./facts";
 import { conventionFor, type Convention, type ConventionView } from "./conventions";
 import { asksYearCount, derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, previousAddressYears, todayIso, type DeriveRefusal, type Derivation, type ReferenceDate, type YearFact } from "./derived";
@@ -109,7 +109,7 @@ export type DecisionDetail =
   // notRestored: the real value of an answer from a clean copy is not back, so there is no value (slice 13 Task 44).
   // formFailed is present when value is a value of the fact that code offers, because the model's value failed the form
   // check of the question (Task 9ai).
-  | { kind: "conversion"; value: string; conversion: string; cover?: CoverField; modelParts?: { name: string; value: string }[]; formFailed?: FormFailed; notRestored?: true };
+  | { kind: "conversion"; value: string; conversion: string; cover?: CoverField; modelParts?: { name: string; value: string }[]; formFailed?: FormFailed; misread?: Misread; notRestored?: true };
 
 export type Decision = {
   // A stable id of the decision, for Clef's proposals and for the UI.
@@ -355,7 +355,7 @@ function partOf(name: string, questions: Iterable<QuestionBehaviour>): { questio
 
 // True for a value of the model for one whole question: no parts, no cover date, no failed form, and no lost value.
 function isPlainConversion(issue: Extract<CheckedMapping["issues"][number], { kind: "unproven-conversion" }>): boolean {
-  return issue.parts === undefined && issue.cover === undefined && issue.formFailed === undefined && !issue.notRestored;
+  return issue.parts === undefined && issue.cover === undefined && issue.formFailed === undefined && issue.misread === undefined && !issue.notRestored;
 }
 
 type Pending = { key: string; name: string; shape: Omit<Shape, "control"> & { control: DecisionControl }; factIds: string[]; detail: DecisionDetail; clefAllowed: boolean };
@@ -504,6 +504,7 @@ export function resolveDecisions(
           ...(issue.parts === undefined || issue.notRestored ? {} : { modelParts: issue.parts }),
           ...(issue.notRestored ? { notRestored: true as const } : {}),
           ...(issue.formFailed === undefined ? {} : { formFailed: issue.formFailed }),
+          ...(issue.misread === undefined ? {} : { misread: issue.misread }),
         };
         add({ key: `conversion:${fold(issue.name)}`, name: issue.name, shape: own, factIds, detail, clefAllowed: false });
         break;
@@ -758,6 +759,12 @@ function derivedOf(
     return { derived: { value, computed: null, note: formOfferNote(formFailed, conversion), preselected: true }, derivedRefused: null };
   }
   if (item.detail.kind === "conversion" && item.detail.notRestored) return { derived: null, derivedRefused: null };
+  // The quote does not state the model's number or date.
+  if (item.detail.kind === "conversion" && item.detail.misread !== undefined) {
+    const { value, misread } = item.detail;
+    const note = misread.offered ? `The submission says ${value}, but the model read ${misread.value}. Check the submission.` : `The model read ${misread.value}, but the submission does not say that. Check the submission.`;
+    return { derived: { value, computed: null, note, preselected: true, by: "model" }, derivedRefused: null };
+  }
   if (item.detail.kind === "conversion") {
     const { value, conversion, modelParts: parts } = item.detail;
     return { derived: { value, computed: null, note: conversion === "" ? "The submission limits this answer." : `The model's conversion: ${conversion}`, preselected: true, by: "model", ...(parts === undefined ? {} : { parts }) }, derivedRefused: null };
