@@ -41,6 +41,8 @@ export type InProgress = Readonly<{
   // The review of the rules of a specification build has results, or Assist reads the rules now (running). decisions counts the
   // decisions of the person.
   rules?: Readonly<{ decisions: number; running?: boolean }>;
+  // The changes of the person to the documents of a build.
+  documents?: number;
   // A read, or a choice of the insurer, in the endorsement file part of the export.
   endorsementExport?: boolean;
   // The changed endorsements of a loaded file.
@@ -153,6 +155,7 @@ function itemsOf(work: InProgress, exit: Exit): readonly { from: Exit; item: Ite
       from: "view",
       item: work.rules && rulesItem(work.rules),
     },
+    { from: "view", item: work.documents !== undefined && work.documents > 0 && { name: `${plural(work.documents, "change", "changes")} to the documents`, line: "The texts and the choices for the documents go.", many: work.documents > 1 } },
     { from: "panel", item: work.endorsementExport && { name: "an endorsement file that you did not download", line: "The read of the endorsements and your choice of the insurer go." } },
     { from: "panel", item: work.endorsementLoad !== undefined && work.endorsementLoad > 0 && { name: `an endorsement load with ${plural(work.endorsementLoad, "changed endorsement", "changed endorsements")}`, line: "The file closes, and your changes go." } },
     // A sign-out names the write itself.

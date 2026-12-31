@@ -25,6 +25,7 @@ import { RATING_IMPORT_TEXT } from "./rating-import";
 import { chosenQuestionNames, clearedQuestionNames, savedQuestionNames } from "./question-name-choices";
 import { existingNeedsOf, isExistingTarget, TARGET_TEXT, targetMode, testedQuestionNames, type TargetScheme } from "./target-scheme";
 import { templateInsurerCreates, templateInsurerKeys, templateInsurerNote } from "./template-insurers";
+import { renamedInTemplate, TEMPLATE_TEXT, templateWordings } from "./template-text";
 import { templateFileOf } from "./templates";
 import { fileTypeChange, TEMPLATE_TYPE_TEXT, withFileType } from "./template-type";
 import { bundleRiskGroupIds, planTemplateIds, templateIdNotes, type TemplateIdResult } from "./template-ids";
@@ -1137,7 +1138,13 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           const keptKeys = new Set(members.filter(({ key }) => !left.has(key)).map(({ key }) => key));
           const typeNotes = templateTypes.filter(({ key, set }) => set && keptKeys.has(key)).map((offer) => TEMPLATE_TYPE_TEXT.plan(offer.name, offer));
           const idNotes = templateIds.filter(({ key }) => keptKeys.has(key)).flatMap(({ result }) => templateIdNotes(result, "plan"));
-          if (typeNotes.length + idNotes.length > 0) step.notes = [...typeNotes, ...idNotes];
+          const textNotes = records.filter((record) => record.unit.kind === "template" && keptKeys.has(planUnitKey(record.unit))).flatMap((record) => {
+            const name = (isObject(record.body) ? textOf(record.body.name) : undefined) ?? String(record.unit.sourceId);
+            const [places, renamed] = [templateWordings(record), renamedInTemplate(record, existing && addPlan ? addPlan.renames : {})];
+            return [...(places.length > 0 ? [TEMPLATE_TEXT.wording(name, places)] : []), ...(renamed.length > 0 ? [TEMPLATE_TEXT.renamed(name, renamed)] : [])];
+          });
+          const notes = [...typeNotes, ...idNotes, ...textNotes];
+          if (notes.length > 0) step.notes = notes;
         }
         break;
       case "question-set": {

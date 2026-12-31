@@ -29,6 +29,7 @@ const WORK: [keyof InProgress, InProgress, Exit, string][] = [
   ["rules", { rules: { decisions: 0 } }, "view", "a review of the rules"],
   ["rules", { rules: { decisions: 0, running: true } }, "view", "rules that Assist reads now"],
   ["rules", { rules: { decisions: 2, running: true } }, "view", "a review of the rules with 2 decisions"],
+  ["documents", { documents: 2 }, "view", "2 changes to the documents"],
   ["answerSets", { answerSets: 3 }, "version", "3 answer sets"],
   ["proposal", { proposal: 2 }, "version", "proposal 2 that you did not confirm"],
   ["submission", { submission: { form: false, answers: 2 } }, "scheme", "a submission with 2 answers"],
