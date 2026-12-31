@@ -234,6 +234,31 @@ A lookup is too large when its create body is over 25 MB (`LOOKUP_POST_MAX_BYTES
 
 **Dependencies:** Task 9. **Size:** M.
 
+#### Task 29: Make a clean answer set for a real scheme
+
+Nic tried this on an imported scheme on 2026-12-31. The answer maker gave "Not valid" and "Outcome not reached".
+
+- [ ] A question with an email and a password gets a made-up email and a made-up password. The page, the document, and the model never get the password.
+- [ ] A rule that one plain answer stops, such as `Yes` to building works, does not stop a clean set.
+- [ ] A condition with a `TestValueHidden` value that is the same as its test value is evaluated. A different value is still not evaluated. Evidence: 62 of 62 uses in one real bundle have the same value.
+- [ ] The set avoids an answer that makes a rule impossible to evaluate, when another valid answer exists.
+- [ ] "What stopped it" groups the rules by reason, names each rule in words, and starts with what the person can do.
+- [ ] Nic makes one clean set for the imported scheme on dev.
+
+**Dependencies:** none. **Size:** L.
+
+#### Task 30: Find a scheme or a case in one place
+
+Nic asked for this on 2026-12-31. No new design is necessary.
+
+- [ ] "Open or find" fills the area below the subject bar, with the search at the front and centre. The other columns come back with their state after a close.
+- [ ] One search finds a scheme by name or id, and a case by case id, case record id, client name, or agent name. A search that SchemeServe has no route for is not offered, and the report says so.
+- [ ] A result opens the right place. The chat finds the same things.
+- [ ] A person who can open only a part sees only that part. For now that is each administrator.
+- [ ] Nic finds one scheme and one case.
+
+**Dependencies:** none. **Size:** M.
+
 ## Phase 3: Submission and quote
 
 #### Task 10: List the differences of the submission and the quote
