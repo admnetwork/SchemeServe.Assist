@@ -26,6 +26,12 @@ export const RATING_TEXT = {
   multiply: "25% and then 10% give 37.5%.",
   add: "25% and 10% give 35%.",
   policy: "The policy",
+  others: "Adjustment and renewal",
+  othersNote: "These two ratings use the rates above and the values here. A change of a rate above changes the three ratings. Assist gives them as files after the import, and a person uploads the files in SchemeServe.",
+  othersPrices: "Example prices of an adjustment and a renewal",
+  proRata: "For an adjustment, SchemeServe takes the difference of the premium for the days that remain. It can round by a penny in another way.",
+  uplift: "On the current rates (default)",
+  upliftNote: "Assist does not offer an uplift on the expiring premium, because nobody proved that a rating can read that premium.",
   source: "In the specification",
   absent: "Not in the rating",
   absentNote: "A price without these can be wrong.",
@@ -45,7 +51,7 @@ export const VALUE_HEAD: Record<Basis, string> = {
   commission: "Percentage",
   tax: "Percentage",
 };
-const UNIT_NOTE: Partial<Record<Basis, string>> = { minimum: "pounds", fee: "pounds", commission: "% of the premium", tax: "%" };
+const UNIT_NOTE: Partial<Record<Basis, string>> = { loading: "% on the premium", minimum: "pounds", fee: "pounds", commission: "% of the premium", tax: "%" };
 export const unitNote = (basis: Basis): string | undefined => UNIT_NOTE[basis];
 
 const withCommas = (amount: string) => amount.replace(/\B(?=(\d{3})+(?!\d)(?=\.|$))/g, ",");

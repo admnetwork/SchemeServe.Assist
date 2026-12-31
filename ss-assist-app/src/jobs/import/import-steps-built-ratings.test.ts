@@ -29,7 +29,7 @@ import { reviewRating, withTax } from "../../domain/build/ratings/review";
 import { RATING_SETTINGS } from "../../domain/build/ratings/settings";
 import { NO_RATINGS_TEXT } from "../../domain/bundle/origin";
 import { ratingCsv } from "../../domain/bundle/rating-csv";
-import { NO_RATING_TEXT, ratingRoute } from "../../domain/bundle/rating-plan";
+import { NO_RATING_TEXT } from "../../domain/bundle/rating-plan";
 import type { RatingBody } from "../../domain/change/rating-names";
 import { runSteps, type ConfirmRun } from "../useConfirm";
 import { importRuns } from "./import-steps";
@@ -287,7 +287,7 @@ describe("the rating that the person edited, into a new scheme", () => {
     const { bundle } = await edited();
     const { posted, result, plan, ratingFiles } = await runBundle(bundle, ALL);
     expect(posted.map(({ recordType }) => recordType)).toEqual(["First Premium"]);
-    expect(plan.ratings?.map((one) => [one.recordType, ratingRoute(one).route])).toEqual([["First Premium", "post"], ["Adjustment", "files"], ["Renewal", "files"]]);
+    expect(plan.ratings?.map((one) => [one.recordType, one.post.post])).toEqual([["First Premium", true], ["Adjustment", false], ["Renewal", false]]);
     expect(ratingFiles?.parts.map(({ entry }) => entry.recordType)).toEqual(["Adjustment", "Renewal"]);
     const words = result.steps.map((step) => ("message" in step ? step.message : "")).join(" ");
     expect(words).toContain("Assist built 2 rating files.");

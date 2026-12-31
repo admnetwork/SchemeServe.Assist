@@ -67,6 +67,13 @@ export function RatingSwitches({ job }: { job: RatingEdits }) {
             { label: "Add", isOn: settings.loadings === "add", onPick: () => setSettings({ loadings: "add" }) },
           ]}
         />
+        {review.spec.items.some(({ basis, appliesTo }) => basis === "loading" && appliesTo === "renewal") && (
+          <div className="rating-switch">
+            <span className="export-card__label">Renewal uplift</span>
+            <span>{RATING_TEXT.uplift}</span>
+            <span className="compare__note">{RATING_TEXT.upliftNote}</span>
+          </div>
+        )}
         {loadings.some(({ theftExposedOnly }) => !theftExposedOnly) && <CoverChoice job={job} setting="loadingCovers" legend="Covers of a loading" />}
         {loadings.some(({ theftExposedOnly }) => theftExposedOnly) && <CoverChoice job={job} setting="theftExposedCovers" legend="Covers of an alarm discount" />}
       </div>

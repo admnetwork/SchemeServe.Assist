@@ -26,7 +26,7 @@ export type ExpectedPrice = Amounts & {
   notBuilt: string[];
 };
 export type ExpectedResult = { ok: true; price: ExpectedPrice } | { ok: false; reason: string };
-export type ExpectedOptions = { iptRate?: string; settings?: RatingSettings };
+export type ExpectedOptions = { iptRate?: string; settings?: RatingSettings; type?: "new-business" | "adjustment" | "renewal" };
 
 type Fraction = readonly [top: bigint, bottom: bigint];
 const ZERO: Fraction = [0n, 1n];
@@ -79,9 +79,20 @@ function changes(item: RatingItem, cover: Cover, settings: RatingSettings): bool
   return wanted === "all" || wanted.includes(cover.name);
 }
 
-export function expectedPrice(spec: RatingSpec, priced: PriceCase, { iptRate, settings = RATING_SETTINGS }: ExpectedOptions = {}): ExpectedResult {
+// The items that a person uses for one type of quote. The build has its own selection (quote-types.ts), and this one checks it.
+// A loading of a type with the same questions as another loading takes its place.
+function forType({ items }: RatingSpec, type: "new-business" | "adjustment" | "renewal"): RatingItem[] {
+  const subject = ({ basis, target, factors, label }: RatingItem) => {
+    if (basis === "loading") return `loading ${factors.length === 0 ? label : factors.map(({ question }) => question).sort().join()}`;
+    return target.kind === "cover" ? `rate ${target.cover}` : basis;
+  };
+  const special = new Set(items.filter(({ appliesTo }) => appliesTo === type).map(subject));
+  return items.filter((item) => item.appliesTo === type || (item.appliesTo === undefined && !special.has(subject(item))));
+}
+
+export function expectedPrice(spec: RatingSpec, priced: PriceCase, { iptRate, settings = RATING_SETTINGS, type = "new-business" }: ExpectedOptions = {}): ExpectedResult {
   try {
-    return { ok: true, price: calculate(spec, priced, iptRate, settings) };
+    return { ok: true, price: calculate({ ...spec, items: forType(spec, type) }, priced, iptRate, type === "adjustment" ? { ...settings, iptOnFee: false } : settings) };
   } catch (error) {
     if (error instanceof Unanswered) return { ok: false, reason: error.message };
     throw error;

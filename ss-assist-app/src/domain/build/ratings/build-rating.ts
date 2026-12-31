@@ -2,10 +2,11 @@ import type { RatingBody, RatingItemBody, RatingRowBody, RatingTableBody } from 
 import { checkItems, type OpenDecision } from "./check-items";
 import type { Cell, Cover, Match, RatingItem, RatingSpec } from "./items";
 import { MINIMUM_LOAD, type PreparedGroup, type PreparedSet } from "./prepare-set";
+import { itemsFor, RECORD_TYPE, type QuoteType } from "./quote-types";
 import { RATING_SETTINGS, type RatingSettings } from "./settings";
 import { PLAIN_NUMBER } from "./source-numbers";
 
-// The First Premium rating of a built scheme, slice 12 Part B Task 17. Spec: "The steps", step 6. The facts of the engine
+// The rating of a built scheme for one type of quote, slice 12 Part B Task 17. Spec: "The steps", step 6. The facts of the engine
 // that this file relies on are in engine-facts.ts.
 //
 // The order of the tables is fixed: reset, cover and rate, loadings, minimum, fee, IPT, commission. Each row that matches
@@ -14,12 +15,13 @@ import { PLAIN_NUMBER } from "./source-numbers";
 
 // The end of an open band. A range needs two ends, because a missing end is stored as 0.
 export const OPEN_END = 9_999_999_999;
-export const FIRST_PREMIUM = "First Premium";
 
 export type BuildRatingOptions = {
   // The IPT rate that the person gave, as a percentage. Undefined: the rating does not set IPT.
   iptRate?: string;
   settings?: RatingSettings;
+  // The rating to build. Undefined: the First Premium rating.
+  type?: QuoteType;
 };
 
 // The source of one row: the item and the index of its cell. A row with no item comes from code, such as the reset.
@@ -82,15 +84,21 @@ const sumTable = (cover: Cover, group: PreparedGroup): Table => ({
 // a premium of zero.
 const HAS_PREMIUM: Row["when"][number] = { name: "Result", parameter: "TotalPremiumNet", value: `0.01-${OPEN_END}`, rangeMin: 0.01, rangeMax: OPEN_END };
 
-function tablesOf(spec: RatingSpec, prepared: PreparedSet, iptRate: string | undefined, settings: RatingSettings): Table[] {
+function tablesOf(spec: RatingSpec, prepared: PreparedSet, iptRate: string | undefined, settings: RatingSettings, type: QuoteType): Table[] {
   const { groups, loads } = prepared;
+  // An adjustment starts from the answers of the policy. A policy that had a renewal has its uplift in them. So the Adjustment rating does
+  // not reset it: the difference of the premium would then give the uplift back.
+  const resets = type === "adjustment" ? loads.filter((load) => spec.items.some(({ id }) => id === load.item)) : loads;
+  // For an adjustment, Core calculates IPT again from the difference of the premium only when IPT has a rate. An amount stays the IPT of the
+  // full term (Endorsement.SetDiffValuesForTotalAnswers of the engine). So the Adjustment rating always sets the rate.
+  const isIptAmount = settings.iptOnFee && type !== "adjustment";
   const of = (basis: RatingItem["basis"]) => spec.items.filter((item) => item.basis === basis);
   const minimums = of("minimum").map((item) => cellTable(item, ({ value }) => [{ name: "SetMinNet", parameter: null, value }]));
   // The loading of the minimum starts at 0, because the minimum does not run for a premium of zero.
   const noMinimum = minimums.some(({ rows }) => rows.length > 0) ? [set("SetFee", MINIMUM_LOAD.formName, "0")] : [];
   const reset: Table = {
     label: "Reset",
-    rows: [{ when: [], actions: [...groups.flatMap(({ charge }) => [set("SetCover", charge, "0"), set("SetRate", charge, "0")]), ...loads.map(({ name }) => set("SetRate", name, "0")), ...noMinimum] }],
+    rows: [{ when: [], actions: [...groups.flatMap(({ charge }) => [set("SetCover", charge, "0"), set("SetRate", charge, "0")]), ...resets.map(({ name }) => set("SetRate", name, "0")), ...noMinimum] }],
   };
   const covers = spec.covers.flatMap((cover) => {
     const group = groups.find((found) => found.cover === cover.name);
@@ -114,7 +122,7 @@ function tablesOf(spec: RatingSpec, prepared: PreparedSet, iptRate: string | und
     ...loadings,
     ...minimums.map(({ label, rows }) => ({ label, rows: rows.map((row) => ({ ...row, when: [HAS_PREMIUM, ...row.when] })) })),
     ...of("fee").map((item) => cellTable(item, ({ value }) => [set("SetFee", "PolicyFee", value)])),
-    ...(iptRate === undefined ? [] : [{ label: "IPT", rows: [{ when: [], actions: [settings.iptOnFee ? set("SetFee", "IPT", `RoundUp(([TotalPremiumNet_Result]+[PolicyFee_Result])*${asFraction(iptRate)}, 2)`) : set("SetRate", "IPT", iptRate)] }] }]),
+    ...(iptRate === undefined ? [] : [{ label: "IPT", rows: [{ when: [], actions: [isIptAmount ? set("SetFee", "IPT", `RoundUp(([TotalPremiumNet_Result]+[PolicyFee_Result])*${asFraction(iptRate)}, 2)`) : set("SetRate", "IPT", iptRate)] }] }]),
     ...of("commission").map((item) => cellTable(item, ({ value }) => groupIds.map((id) => set("SetRate", `CommissionFromInsurer_${id}`, value)))),
     // A loading that changes no cover of the specification has rows with no action. SchemeServe cannot store such a row.
   ].flatMap(({ label, rows }) => {
@@ -149,10 +157,11 @@ function withoutRow(spec: RatingSpec, rows: readonly BuiltRow[], iptRate: string
 }
 
 // prepared must come from prepareSet with the same items and settings.
-export function buildRating(spec: RatingSpec, prepared: PreparedSet, { iptRate, settings = RATING_SETTINGS }: BuildRatingOptions = {}): BuildRatingResult {
-  const reasons = refusals(spec, prepared, iptRate, settings);
+export function buildRating(all: RatingSpec, prepared: PreparedSet, { iptRate, settings = RATING_SETTINGS, type = "new-business" }: BuildRatingOptions = {}): BuildRatingResult {
+  const reasons = refusals(all, prepared, iptRate, settings);
   if (reasons.length > 0) return { ok: false, reasons };
-  const tables = tablesOf(spec, prepared, iptRate, settings);
+  const spec = itemsFor(all, type);
+  const tables = tablesOf(spec, prepared, iptRate, settings, type);
   const bodyRow = ({ when, actions }: Row): RatingRowBody => ({
     conditions: when.map((item, columnIndex) => ({ ...item, columnIndex })),
     actions: actions.map((item, index) => ({ ...item, columnIndex: when.length + index })),
@@ -161,7 +170,7 @@ export function buildRating(spec: RatingSpec, prepared: PreparedSet, { iptRate, 
     schemeId: 0,
     insurerId: prepared.insurerId,
     riskGroupId: 0,
-    recordType: FIRST_PREMIUM,
+    recordType: RECORD_TYPE[type],
     tables: tables.map(({ rows }): RatingTableBody => ({ rows: rows.map(bodyRow) })),
   };
   const rows = tables.flatMap((table, t) => table.rows.map(({ item, cell }, r): BuiltRow => ({ table: t, row: r, ...(item === undefined ? {} : { item }), ...(cell === undefined ? {} : { cell }) })));

@@ -129,7 +129,7 @@ describe("ratingSpecOf", () => {
   it("puts a second fee aside, so that the last one does not win with no word", () => {
     const second = givenItem("Admin charge", "fee", [givenCell(id("- A new"), "Admin charge", "50")]);
     const { spec, aside } = ratingSpecOf(record(start, { ...GOOD, items: [...GOOD.items, second] }), set);
-    expect(spec.items.filter(({ basis }) => basis === "fee")).toHaveLength(1);
+    expect(spec.items.filter(({ basis, appliesTo }) => basis === "fee" && appliesTo === undefined)).toHaveLength(1);
     expect(aside.at(-1)).toMatchObject({ given: { label: "Admin charge" }, reasons: ["Policy fee gives this already. Compare the two."] });
   });
 

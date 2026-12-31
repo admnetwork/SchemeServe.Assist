@@ -186,8 +186,8 @@ export function readUnits(read: RatingRead, set: QuestionSet): RateUnitState[] {
   return [...sent, ...read.notSent.map((unit): RateUnitState => ({ unit, groupId: null, state: "not-sent", items: [], reason: null, problem: null, failure: null, openAmounts: [] }))];
 }
 
-// What the rating of a policy can have one time only.
-const oneTimeKey = ({ basis, target }: RatingItem): string | null => (basis === "loading" ? null : basis === "per-1000" || basis === "percent" ? `rate ${target.kind === "cover" ? target.cover : ""}` : basis);
+// What the rating of one type of quote can have one time only.
+const oneTimeKey = ({ basis, target, appliesTo = "new-business" }: RatingItem): string | null => (basis === "loading" ? null : `${appliesTo} ${basis === "per-1000" || basis === "percent" ? `rate ${target.kind === "cover" ? target.cover : ""}` : basis}`);
 
 export type RatingsRead = { spec: RatingSpec; aside: Extract<ReadItem, { state: "aside" }>[]; wrong: Extract<ReadItem, { state: "wrong" }>[] };
 
@@ -205,7 +205,7 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
     else if (one.state === "aside") found.aside.push(one);
     else {
       const key = oneTimeKey(one.item);
-      const first = key === null ? found.spec.items.find((item) => clashOf(item, one.item) === "same") : taken.get(key);
+      const first = key === null ? found.spec.items.find((item) => item.appliesTo === one.item.appliesTo && clashOf(item, one.item) === "same") : taken.get(key);
       if (first !== undefined) {
         found.aside.push({ state: "aside", given: one.given, reasons: [`${first.label} gives this already. Compare the two.`] });
         if (numbers(one.item.cells).every((number) => numbers(first.cells).includes(number))) repeats.add(one.given);
@@ -216,19 +216,19 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
       }
     }
   }
-  // Each part of a new policy that the rating does not have: a cover with no price, an item that Assist cannot build yet, an item with a
+  // Each part that the ratings do not have: a cover with no price, an item that Assist cannot build yet, an item with a
   // fault, and a text with no item. A price without them can be wrong, so the editor and the hand over name each one.
   const textsOf = (given: GivenItem) => unitsOf(given).flatMap((id) => read.units.get(id)?.unit.text ?? []).join("\n");
   const OTHER_TYPE = { adjustment: "It is for an adjustment.", renewal: "It is for a renewal." } as const;
   const named = (given: GivenItem, reasons: readonly string[]): NotBuilt[] => [
-    { label: given.label, source: textsOf(given), ...(given.appliesTo === "new-business" ? { reason: reasons.join(" ") } : { reason: OTHER_TYPE[given.appliesTo], isOtherType: true as const }) },
+    { label: given.label, source: textsOf(given), ...(given.appliesTo === "new-business" ? { reason: reasons.join(" ") } : { reason: [OTHER_TYPE[given.appliesTo], ...reasons].join(" "), isOtherType: true as const }) },
   ];
   const states = readUnits(read, set);
   const titleOf = ({ unit }: RateUnitState) => (unit.sectionTitle.trim() === "" ? "A part with no title" : unit.sectionTitle);
   // Such as a default limit that the insurer must confirm.
   const openPoints = states.filter((one) => one.state === "no-rate" && one.reason === "open-point" && one.openAmounts.length > 0);
   const lost = states.filter(({ state, items }) => state === "not-built" && items.length === 0);
-  const priced = new Set(found.spec.items.flatMap(({ target }) => (target.kind === "cover" ? [target.cover] : [])));
+  const priced = new Set(found.spec.items.filter(({ appliesTo }) => appliesTo === undefined).flatMap(({ target }) => (target.kind === "cover" ? [target.cover] : [])));
   // The model can give a row of a rate table as a rule, because it refers. The item then has no cell for the case of that row.
   const tableOf = ({ unit }: RateUnitState) => (unit.source === "row" && unit.header.length > 0 ? JSON.stringify([unit.sectionId, unit.header]) : undefined);
   const rows = states.filter((one) => one.state === "no-rate" && one.reason === "rule").flatMap((one) => {

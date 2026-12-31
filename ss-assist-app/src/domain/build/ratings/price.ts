@@ -254,8 +254,11 @@ class Calculator {
   }
 }
 
+// The price of the full term. For an adjustment, SchemeServe then takes the difference for the days that remain (other-prices.ts).
+const RECORD_TYPES: readonly string[] = ["First Premium", "Adjustment", "Renewal"];
+
 export function priceRating(body: RatingBody, set: QuestionSet, priced: PriceCase, scheme: SchemeRates = {}): PriceResult {
-  if (body.recordType !== "First Premium" || body.riskGroupId !== 0) return { ok: false, reason: `Assist cannot calculate a ${body.recordType} rating${body.riskGroupId === 0 ? "" : " of one risk group"}.` };
+  if (!RECORD_TYPES.includes(body.recordType) || body.riskGroupId !== 0) return { ok: false, reason: `Assist cannot calculate a ${body.recordType} rating${body.riskGroupId === 0 ? "" : " of one risk group"}.` };
   try {
     const calculator = new Calculator(set, priced, scheme);
     for (const { rows } of body.tables) calculator.runTable(rows);

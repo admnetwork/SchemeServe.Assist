@@ -17,7 +17,8 @@ export type RatingSettings = {
   loadings: "multiply" | "add";
   // Question 9: true: IPT is also on the policy fee. The rating then sets IPT as an amount, so it needs the IPT rate.
   iptOnFee: boolean;
-  // Question 10: the price that the renewal percentage changes. The First Premium rating does not use it.
+  // Question 10: the price that the renewal percentage changes. Assist offers only the current rates, because nobody proved that a rating can
+  // read the expiring premium.
   renewalLoadingOn: "current-rates" | "expiring-premium";
   // Question 11: the person who approved the prices of the key. Undefined: nobody, so the key is a draft.
   keyApprovedBy: string | undefined;

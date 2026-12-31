@@ -7,8 +7,10 @@ import type { ExampleCase } from "./example-cases";
 import { expectedPrice } from "./expected-price";
 import { itemId } from "./read-item";
 import type { NotBuilt, RatingItem, RatingSpec } from "./items";
+import { otherViews, type OtherView } from "./other-prices";
 import { prepareSet, type PreparedSet } from "./prepare-set";
 import { priceState } from "./price-state";
+import { itemsFor, QUOTE_TYPE_LIST, type QuoteType } from "./quote-types";
 import { priceRating } from "./price";
 import { HIGH_VALUE, LOW_VALUE, RATING_SETTINGS, type CoverChoice, type RatingSettings } from "./settings";
 
@@ -53,6 +55,8 @@ export type RatingReview = {
   notBuilt: NotBuilt[];
   iptRate: string | undefined;
   examples: ExampleView[];
+  // An example price of an adjustment and of a renewal.
+  others: OtherView[];
 };
 export type ReviewInput = { read: RatingSpec; set: QuestionSet; edits: readonly RatingEdit[]; settings: RatingSettings; cases: readonly ExampleCase[] };
 
@@ -78,26 +82,26 @@ function iptRateOf({ items }: RatingSpec): string | undefined {
 
 type Built = { rating: BuildRatingResult; prepared: PreparedSet | undefined };
 
-// The rating and the question set that it needs. The set of the hand over has the questions of the parts before it.
-export function ratingOf(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, iptRate: string | undefined): Built {
+// The rating of one type of quote, and the question set that the three ratings need. The set of the hand over has the questions of the parts before it.
+export function ratingOf(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, iptRate: string | undefined, type: QuoteType = "new-business"): Built {
   const labels = new Map(spec.items.map(({ id, label }) => [id, label]));
   // checkItems comes first, because prepareSet and buildRating name an item by its id.
   const faults = checkItems(spec, set).faults.map(({ item, message }) => `${labels.get(item) ?? item}: ${message}`);
   if (faults.length > 0) return { rating: { ok: false, reasons: faults }, prepared: undefined };
   const made = prepareSet(set, spec, settings);
   if (!made.ok) return { rating: { ok: false, reasons: [made.reason] }, prepared: undefined };
-  const rating = buildRating(spec, made.prepared, { iptRate, settings });
+  const rating = buildRating(spec, made.prepared, { iptRate, settings, type });
   return { rating, prepared: rating.ok ? made.prepared : undefined };
 }
 
 // The prices of the cases, from both calculations.
-function pricesOf(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, cases: readonly ExampleCase[]): PriceView[] {
+function pricesOf(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, cases: readonly ExampleCase[], type: QuoteType = "new-business"): PriceView[] {
   const iptRate = iptRateOf(spec) ?? EXAMPLE_IPT_RATE;
-  const { rating, prepared } = ratingOf(spec, set, settings, iptRate);
+  const { rating, prepared } = ratingOf(spec, set, settings, iptRate, type);
   const none = (...reasons: string[]): PriceView => ({ kind: "unknown", text: NO_PRICE_TEXT, reasons });
   return cases.map(({ priced }): PriceView => {
     if (!rating.ok || prepared === undefined) return none(...(rating.ok ? [] : rating.reasons));
-    const expected = expectedPrice(spec, priced, { iptRate, settings });
+    const expected = expectedPrice(spec, priced, { iptRate, settings, type });
     if (!expected.ok) return none(expected.reason);
     const calculated = priceRating(rating.built.body, prepared.set, priced);
     if (!calculated.ok) return none(calculated.reason);
@@ -160,6 +164,26 @@ function openQuestions(spec: RatingSpec, set: QuestionSet, edits: readonly Ratin
   };
 }
 
+// The example of an adjustment uses the full prices of two cases, and the example of a renewal uses the second one.
+function othersOf(read: RatingSpec, now: RatingSpec, set: QuestionSet, settings: RatingSettings, cases: readonly ExampleCase[]): OtherView[] {
+  const pair = cases.slice(0, 2);
+  const prices = (spec: RatingSpec, own: RatingSettings) => ({
+    iptRate: iptRateOf(spec) ?? EXAMPLE_IPT_RATE,
+    adjustment: pricesOf(spec, set, own, pair, "adjustment"),
+    renewal: pricesOf(spec, set, own, pair, "renewal"),
+  });
+  return otherViews(read, prices(read, RATING_SETTINGS), prices(now, settings));
+}
+
+// The numbers with no row in one of the three ratings.
+export function noRowsOf(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, iptRate: string | undefined): OpenDecision[] {
+  const all = QUOTE_TYPE_LIST.flatMap((type) => {
+    const { rating } = ratingOf(spec, set, settings, iptRate, type);
+    return rating.ok ? rating.noRow : [];
+  });
+  return [...new Map(all.map((one) => [JSON.stringify(one), one])).values()];
+}
+
 // before gives the prices of the specification with each default. A caller that has them saves the work.
 export function reviewRating({ read: source, set, edits, settings, cases }: ReviewInput, before = specPrices(source, set, cases)): RatingReview {
   const read = withTax(source);
@@ -176,13 +200,14 @@ export function reviewRating({ read: source, set, edits, settings, cases }: Revi
     prepared,
     faults: checkItems(spec, set).faults,
     ...openQuestions(spec, set, edits),
-    noRow: rating.ok ? rating.noRow : [],
+    noRow: noRowsOf(spec, set, settings, iptRate),
     notBuilt: [
       ...(spec.notBuilt ?? []),
       ...spec.items.filter(({ basis }) => basis === "minimum").flatMap(({ cells }) => cells.flatMap((cell) => (cell.state === "not-built" ? [{ label: cell.label, reason: cell.reason, source: cell.source }] : []))),
     ],
     iptRate,
     examples: cases.map((one, index) => ({ ...one, before: before[index], now: now[index], change: totalChange(before[index], now[index]) })),
+    others: othersOf(read, spec, set, settings, cases),
   };
 }
 
