@@ -1,17 +1,20 @@
 import { headingText, linesOf, ownTitle, type SpecSection } from "./spec-sections";
 
-// The other parts of a specification that the text of a section names by number, such as "one of the hulls in 1.1" or "as part 3 gives". The call
+// The other parts of a specification that the text of a section names by number, such as "the list of hulls in 1.1" or "as part 3 gives". The call
 // of a section gets only its own section, so it cannot see the answers of such a list. Code finds the number and gives the text of that
 // section to the calls that build and correct the section. The text is for reference only: the call of the other section builds its questions.
 //
-// A number is a reference only when a section of the specification has it, and when the words around it name a place:
-// - "section 3", "part 3", "sections 1.1 and 1.2".
-// - A number with a dot after "in", "at", "see", "from", "under", "table", or "list", as in "the hulls at 1.1". A word such as "metres" or a
-//   percent sign after it makes it an amount.
+// A missed reference only leaves the call as it was, and a false one gives it the wrong text. So a number is a reference only when a section of the
+// specification has it, and when the words around it clearly name a place:
+// - "section 3", "part 3", "sections 1.1 and 1.2". A part of another document, such as "section 3 of the Act", is no reference.
+// - A number with a dot directly after a word for a place in a text, or after that word and "in" or "at": "table 1.1", "the list in 1.1", "the
+//   list (1.1)". Also after "see" at the start of a clause, "as per", and the section sign.
+// A number with a dot after only "in", "at", "from", "under", or "to" can be an amount or a date, so it is no reference.
 // "Part 3" is the text under the heading "Part 3", when the specification has such headings. In each other case it is section 3 with the
 // sections under it.
 //
 // Limits:
+// - "Hulls are in 1.1" and "the excess from 1.1" have no word for a place, so they are no reference.
 // - A name with no number, such as "see the list of hulls", is no reference.
 // - A specification with no heading has no numbers, so it has no reference.
 // - A part that is too long has no text here. The call gets its title, so it can say what it needs.
@@ -30,10 +33,25 @@ const NUMBER = String.raw`\d{1,3}(?:\.\d{1,3})*`;
 const DOTTED = String.raw`\d{1,3}(?:\.\d{1,3})+`;
 const JOIN = String.raw`\s*(?:(?:,|&|-|–|\band\b|\bor\b|\bto\b)\s*)+`;
 const END = String.raw`(?![\d%]|\.\d)`;
-const WORDED = new RegExp(String.raw`\b(section|part|chapter|clause)s?\s+(${NUMBER}(?:${JOIN}${NUMBER})*)${END}`, "gi");
-// After a number with no word such as "section", only the end of a clause or a joining word can come.
-const AFTER = String.raw`(?=[ \t]*(?:$|[\n|)\]*_"'”’;:!?]|[.,](?!\d)|(?:and|or|if|when|where|but|is|are|has|have|gives?|says?|shows?|lists?|with|as|which|that|for|above|below|unless|because)\b))`;
-const BARE = new RegExp(String.raw`\b(?:in|at|see|from|under|table|list)[ \t]+(${DOTTED}(?:${JOIN}${DOTTED})*)${END}${AFTER}`, "gi");
+const WORDED = new RegExp(String.raw`\b(section|part|chapter|clause)(s?)\s+(${NUMBER}(?:${JOIN}${NUMBER})*)${END}`, "gi");
+const PLACE = String.raw`\b(?:lists?|tables?|sections?|parts?|chapters?|clauses?|paragraphs?|paras?|headings?|appendix|annex)`;
+// "The list of hulls in 1.1", and not "the list of boats rated at 1.2".
+const LINK = String.raw`(?:[ \t]+(?:(?:of[ \t]+(?:(?:the|our|all)[ \t]+)?[a-z]+[ \t]+)?in|at)[ \t]+|[ \t]*\([ \t]*|[ \t]+)`;
+// "We often see 1.5" is no reference, so "see" must start a clause.
+const SEE = String.raw`(?<=(?:^|[([.;:,|*_–—-])[ \t]*|\b(?:please|and|or)[ \t]+)see(?:[ \t]+also)?[ \t]+`;
+const BARE = new RegExp(String.raw`(?:${PLACE}${LINK}|${SEE}|\bas per[ \t]+|§{1,2}[ \t]*)(${DOTTED}(?:${JOIN}${DOTTED})*)${END}`, "gim");
+// After a number that can be an amount, only the end of a clause, a joining word, or the title of the section can come.
+const AFTER = /^[ \t]*(?:$|[\n|)\]*_"'”’;:!?]|[.,](?!\d)|(?:and|or|if|when|where|but|is|are|has|have|gives?|says?|shows?|lists?|apply|applies|with|as|which|that|for|above|below|unless|because)\b)/i;
+
+// The number is of a part of another document, or it is a count such as "part 1 of 3".
+const DOCUMENT = String.raw`(?:acts?|regulations?|orders?|directive|polic(?:y|ies)|wording|certificate|agreement|contract|treaty|code|standard|guide|handbook|manual)`;
+const OF_ANOTHER = [
+  /^[\s,(]*of\b(?!\s+(?:this|the|our)\s+(?:specification|spec|document|brief)\b)/i,
+  /^(?:[ \t]+\d|\((?:\d{1,2}|[a-z])\))/i,
+  new RegExp(String.raw`^[\s,(]*(?:in|from|under|to)\s+(?:[\p{L}\d'’-]+\s+){0,6}${DOCUMENT}\b`, "iu"),
+  /^[\s,(]*(?:\p{L}[\p{L}'’-]*\s+){1,6}(?:Act|Regulations|Order|Directive)\b/u,
+];
+const AFTER_ANOTHER = new RegExp(String.raw`\b${DOCUMENT}(?:['’]s)?(?:\s+\d{4})?[\s,(]*$`, "i");
 const TITLE_NUMBER = new RegExp(String.raw`^(${NUMBER})\.?\s`);
 const NAMED_HEADING = /^(section|part|chapter|clause)\s+(\d{1,3})\b/i;
 const HEADING_MARK = /^ {0,3}(?:#{1,6}[ \t]|\*\*|__)/;
@@ -94,14 +112,38 @@ function namedBy(word: string | null, list: string, sections: readonly SpecSecti
   });
 }
 
+type Mention = { at: number; word: string | null; list: string };
+
+// The lists of numbers in the text that name a place.
+function mentionsIn(text: string, sections: readonly SpecSection[]): Mention[] {
+  const titles = sections.map(ownTitle);
+  const endsWell = (list: string, end: number) => {
+    const number = list.slice(list.search(new RegExp(String.raw`${NUMBER}$`)));
+    const rest = text.slice(end);
+    return AFTER.test(rest) || titles.some((title) => TITLE_NUMBER.exec(title)?.[1] === number && rest.trimStart().startsWith(title.replace(TITLE_NUMBER, "").trim()));
+  };
+  const isOther = (at: number, end: number) => OF_ANOTHER.some((words) => words.test(text.slice(end, end + 200))) || AFTER_ANOTHER.test(text.slice(Math.max(0, at - 60), at));
+  const worded = [...text.matchAll(WORDED)].flatMap((found): Mention[] => {
+    const [whole, word, plural, list] = found as unknown as [string, string, string, string];
+    const end = found.index + whole.length;
+    if (isOther(found.index, end)) return [];
+    // "As section 1, 2 boats at most" names section 1 only.
+    return [{ at: found.index, word: word.toLowerCase(), list: plural !== "" || endsWell(list, end) ? list : new RegExp(`^${NUMBER}`).exec(list)![0] }];
+  });
+  const bare = [...text.matchAll(BARE)].flatMap((found): Mention[] => {
+    const end = found.index + found[0].length;
+    return isOther(found.index, end) || !endsWell(found[1]!, end) ? [] : [{ at: found.index, word: null, list: found[1]! }];
+  });
+  // "Section 1.1" has both forms.
+  return [...worded, ...bare].sort((a, b) => a.at - b.at);
+}
+
 // The part of the body of a call. It is empty when the section names no other part, so the request then has no such key.
 export function referencesOf(sections: readonly SpecSection[], section: SpecSection): { references?: SectionReference[] } {
   if (ownTitle(section) === "") return {};
   const text = withoutContents(withoutHeadings(section.text));
   const headings = namedHeadings(sections);
-  const named = [...[...text.matchAll(WORDED)].map((found) => ({ at: found.index, word: found[1]!.toLowerCase(), list: found[2]! })), ...[...text.matchAll(BARE)].map((found) => ({ at: found.index, word: null, list: found[1]! }))]
-    .sort((a, b) => a.at - b.at)
-    .flatMap(({ word, list }) => namedBy(word, list, sections, headings));
+  const named = mentionsIn(text, sections).flatMap(({ word, list }) => namedBy(word, list, sections, headings));
   const references: SectionReference[] = [];
   const given = new Set([section.id]);
   let size = 0;

@@ -15,26 +15,64 @@ const named = (text: string, sails?: string) => {
 
 describe("referencesOf", () => {
   it("gives the text of the section that the words name", () => {
-    const sections = spec("1. Hull of the boat, one of those in 1.1.\n2. Its engine.");
+    const sections = spec("1. Hull of the boat, see the list in 1.1.\n2. Its engine.");
     expect(referencesOf(sections, own(sections))).toEqual({ references: [{ title: "1.1 Hulls", text: sections.find(({ title }) => title === "1.1 Hulls")!.text }] });
   });
 
   it.each([
-    ["The classes of hull are at 1.1", ["1.1 Hulls"]],
     ["Hull (see 1.1), and engine (see section 1.2).", ["1.1 Hulls", "1.2 Engines"]],
     ["The answers are in sections 1.1 and 1.2.", ["1.1 Hulls", "1.2 Engines"]],
-    ["The answers are in 1.1, 1.2 or 2.2 for each boat.", ["1.1 Hulls", "1.2 Engines", "2.2 Sails"]],
+    ["Use the lists in 1.1, 1.2 or 2.2 for each boat.", ["1.1 Hulls", "1.2 Engines", "2.2 Sails"]],
     ["The answers are in sections 1.2 to 2.2.", ["1.2 Engines", "2.2 Sails"]],
     ["| Hull | One of table 1.1 |", ["1.1 Hulls"]],
-    ["Masts are in 2.10.", ["2.10 Masts"]],
+    ["The table at 1.1 has them.", ["1.1 Hulls"]],
+    ["The list of hulls in 1.1.", ["1.1 Hulls"]],
+    ["The hull, from our list (1.1).", ["1.1 Hulls"]],
+    ["For masts, see 2.10.", ["2.10 Masts"]],
+    ["See 1.1 Hulls.", ["1.1 Hulls"]],
+    ["The hull, as per 1.1", ["1.1 Hulls"]],
+    ["The hull (\u00a71.1)", ["1.1 Hulls"]],
     ["Part 3 says which boats we refuse.", ["Part 3. Boats we refuse"]],
     ["The lists are in Part 1.", ["1.1 Hulls", "1.2 Engines"]],
+    ["Section 1.1 of this specification has the hulls.", ["1.1 Hulls"]],
   ])("reads: %s", (text, titles) => {
     expect(named(text)).toEqual(titles);
   });
 
-  it.each(["Multiply the price by 1.1.", "The rate is 1.1% of the value.", "A mast at 2.2 metres or more.", "Boats in 1.15 and 9.9.", "Charge £1.1 for each boat.", "This is in 2.1.", "It has 1.1 engines.", "Part 9 is not here.", "In 1 of the boats."])("finds nothing in: %s", (text) => {
+  it.each(["Multiply the price by 1.1.", "The rate is 1.1% of the value.", "A mast at 2.2 metres or more.", "Boats in 1.15 and 9.9.", "Charge £1.1 for each boat.", "See the list in 2.1.", "It has 1.1 engines.", "Part 9 is not here.", "In 1 of the boats.", "Masts are in 2.10.", "The factor in the table is 1.1.", "We often see 1.1 or 1.2.", "See 1.1 metres.", "A list of boats rated at 1.2."])("finds nothing in: %s", (text) => {
     expect(named(text)).toEqual([]);
+  });
+
+  // An amount, a date, and a part of another document are no reference. The numbers here are also numbers of sections.
+  describe("with sections whose numbers can be amounts", () => {
+    const titlesOf = (text: string) => {
+      const sections = specSections(`# Boat scheme\n\n${["1. Boats", "1.1 Hulls", "1.2 Engines", "1.5 Sails", "1.15 Rigging", "2. Rating", "2.5 Loads", "3. Crew"].map((title) => `## ${title}\n\nText.\n\n`).join("")}## 4. Form\n\n${text}\n`);
+      return referencesOf(sections, sections.at(-1)!).references?.map(({ title }) => title) ?? [];
+    };
+
+    it.each([
+      "The loading is at 1.2 for timber hulls.",
+      "A ratio under 1.2 is refused.",
+      "Rates go from 1.1 to 1.5 for each boat.",
+      "The rate is set at 1.15 and the discount at 1.1.",
+      "The season runs from 1.1 to 31.12.",
+      "Engine (litres): under 1.2, 1.5 or 2.5",
+      "Section 3 of the Road Traffic Act applies.",
+      "In clause 3 of the policy the crew is defined",
+      "Has the client a conviction under sections 2 and 3 of the Boats Act 1988?",
+      "The Boats Act 1988, section 3, applies.",
+      "Section 3 in the policy wording applies.",
+      "A conviction under section 3(2).",
+      "The form is part 1 of 3.",
+    ])("finds nothing in: %s", (text) => {
+      expect(titlesOf(text)).toEqual([]);
+    });
+
+    it("reads only the first number when the next one is an amount", () => {
+      const first = ["1. Boats", "1.1 Hulls", "1.2 Engines", "1.5 Sails", "1.15 Rigging"];
+      expect(titlesOf("As section 1, 2 boats at most.")).toEqual(first);
+      expect(titlesOf("As section 1 and 3 say.")).toEqual([...first, "3. Crew"]);
+    });
   });
 
   it("does not take a list of contents for a reference", () => {
@@ -51,14 +89,14 @@ describe("referencesOf", () => {
   });
 
   it("names a part that is too long, with no text", () => {
-    const sections = spec("The sails are in 2.2.", "a".repeat(MAX_REFERENCE_CHARS));
+    const sections = spec("The sails are in the list in 2.2.", "a".repeat(MAX_REFERENCE_CHARS));
     expect(referencesOf(sections, own(sections))).toEqual({ references: [{ title: "2.2 Sails", text: null }] });
   });
 
   it("gives no key with no reference, and none for the titles that a model made", () => {
     const sections = spec("The colour of the boat.");
     expect(referencesOf(sections, own(sections))).toEqual({});
-    const made = spec("In 1.1.").map((section): SpecSection => ({ ...section, isMadeTitle: true }));
+    const made = spec("See 1.1.").map((section): SpecSection => ({ ...section, isMadeTitle: true }));
     expect(referencesOf(made, own(made))).toEqual({});
   });
 });
