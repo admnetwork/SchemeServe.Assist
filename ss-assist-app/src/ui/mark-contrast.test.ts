@@ -41,17 +41,25 @@ it("gives a banner with no kind an icon, and not a full square", () => {
   expect(valueOf(blockOf(css("./parts.css"), ".banner::before"), "clip-path")).toMatch(/^path\(/);
 });
 
-// Slice 19: a button that is off has the grey look of Send. Its words stay readable, and its edge shows on a card.
+// Slice 19: a button that is off is quieter than one that is on, and its words stay readable. WCAG 1.4.11 does not cover the
+// frame of a control that is off.
 it.each([
   ["./shell.css", '.small-button:is(:disabled, [aria-disabled="true"]):not([aria-current="true"], [aria-pressed="true"])'],
   ["./shell.css", '.primary-button:is(:disabled, [aria-disabled="true"])'],
-])("%s: the button that is off in %s is readable, and does not look active", (path, selector) => {
-  const rule = blockOf(css(path), selector);
-  const nameOf = (property: string) => /var\((--[\w-]+)\)/.exec(valueOf(rule, property)!)![1]!;
-  expect(nameOf("background")).toBe("--blocked-surface");
+  ["./parts.css", ".confirm-button--blocked"],
+])("%s: the button that is off in %s is readable, and quieter than a button that is on", (path, selector) => {
+  const text = css(path);
+  const at = text.lastIndexOf(`\n${selector} {`);
+  const off = blockOf(text.slice(at), selector);
+  const on = blockOf(css("./shell.css"), ".small-button");
+  const nameOf = (rule: string, property: string) => /var\((--[\w-]+)\)/.exec(valueOf(rule, property)!)![1]!;
+  const frameOf = (rule: string) => nameOf(rule, valueOf(rule, "border-color") === undefined ? "border" : "border-color");
   for (const theme of [":root", ':root[data-theme="dark"]', ':root:not([data-theme="light"])']) {
     const colour = (name: string) => valueOf(blockOf(tokens, theme), name)!;
-    expect(contrast(colour("--blocked-surface"), colour(nameOf("color")))).toBeGreaterThanOrEqual(4.5);
-    expect(contrast(colour("--surface"), colour(nameOf("border-color")))).toBeGreaterThanOrEqual(3);
+    const words = (rule: string) => contrast(colour(nameOf(rule, "background")), colour(nameOf(rule, "color")));
+    const frame = (rule: string) => contrast(colour("--surface"), colour(frameOf(rule)));
+    expect(words(off)).toBeGreaterThanOrEqual(4.5);
+    expect(words(off)).toBeLessThanOrEqual(words(on) * 0.6);
+    expect(frame(off)).toBeLessThanOrEqual(frame(on));
   }
 });

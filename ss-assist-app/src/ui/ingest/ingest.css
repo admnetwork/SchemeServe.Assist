@@ -236,6 +236,11 @@
   font-weight: 400;
 }
 
+/* The reason of a purpose that is off is as quiet as its name. */
+.submission-drop__purpose:disabled > .submission-drop__reason {
+  color: inherit;
+}
+
 .submission-drop__note {
   margin: 0;
   padding: 10px 12px;

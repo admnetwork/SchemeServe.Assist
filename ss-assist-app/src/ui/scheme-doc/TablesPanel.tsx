@@ -131,9 +131,13 @@ export function TablesPanel({ session, fetch, onSessionEnded, scheme, off, onUns
     setPicked((old) => TABLE_SHEETS.filter((one) => (one === sheet ? !old.includes(one) : old.includes(one))));
   };
   const leaving = useLeave();
+  const offNow = useRef(off);
+  offNow.current = off;
   const question = document && readSchemeAgainQuestion({ decisions: hasInsurerDecisions(version.choices) });
   const askRead = () =>
     leaving.ask(question, () => {
+      // Other work can start while the question is open.
+      if (offNow.current !== undefined) return;
       // "Read again" is off during the read, so it cannot keep the focus.
       if (question) focusTitle(heading.current);
       setPending(undefined);

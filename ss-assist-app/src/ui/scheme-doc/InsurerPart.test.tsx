@@ -805,6 +805,14 @@ describe("the use of the page", () => {
     expect(screen.getByRole("alertdialog").textContent).toContain("You have decisions for one insurer. Read the scheme again?");
     press("Stay here");
     expect((screen.getByRole("radio", { name: INSURER_TEXT.values.no }) as HTMLInputElement).checked).toBe(true);
+    // A download has the document, and not the decisions.
+    choose("Keep rule 5101");
+    tick();
+    press(SPEC_TEXT.markdown);
+    await waitFor(() => expect(files).toHaveLength(1));
+    press(SPEC_TEXT.again);
+    expect(screen.getByRole("alertdialog").textContent).toContain("You have decisions for one insurer. Read the scheme again?");
+    press("Stay here");
   });
 
   it("gives the focus back after the question of a new read", async () => {

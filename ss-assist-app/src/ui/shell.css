@@ -463,9 +463,9 @@ button.top-bar__product:focus-visible {
 
 /* The picked one of a group keeps its mark, also when it is off. */
 .small-button:is(:disabled, [aria-disabled="true"]):not([aria-current="true"], [aria-pressed="true"]) {
-  border-color: var(--blocked-border);
+  border-color: var(--off-border);
   background: var(--blocked-surface);
-  color: var(--muted);
+  color: var(--off-text);
 }
 
 /* A button with an icon only, such as those of the message box. */
@@ -737,9 +737,9 @@ select.input {
 }
 
 .primary-button:is(:disabled, [aria-disabled="true"]) {
-  border-color: var(--blocked-border);
+  border-color: var(--off-border);
   background: var(--blocked-surface);
-  color: var(--muted);
+  color: var(--off-text);
   cursor: not-allowed;
 }
 

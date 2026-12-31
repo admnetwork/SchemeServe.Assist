@@ -165,9 +165,15 @@ export function SpecificationPanel({ session, fetch, onSessionEnded, scheme, off
     void read();
   };
   const leaving = useLeave();
-  const readQuestion = readSchemeAgainQuestion({ summary: hasSummary ? { edits, running: isWriting } : undefined, decisions: hasInsurerDecisions(version.choices) });
+  const offNow = useRef(off);
+  offNow.current = off;
+  // A download has the summary with its edits. No download has the decisions for one insurer.
+  const isDownloaded = !isWriting && !isUnsent(summary.summary, insurerFile?.document ?? build?.document);
+  const readQuestion = readSchemeAgainQuestion({ summary: hasSummary && !isDownloaded ? { edits, running: isWriting } : undefined, decisions: hasInsurerDecisions(version.choices) });
   const askRead = () =>
     leaving.ask(internal && readQuestion, () => {
+      // Other work can start while the question is open.
+      if (offNow.current !== undefined) return;
       // "Read again" is off during the read, so it cannot keep the focus.
       if (internal && readQuestion) focusTitle(heading.current);
       readScheme();
