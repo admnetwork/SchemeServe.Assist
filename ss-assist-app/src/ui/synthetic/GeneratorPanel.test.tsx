@@ -127,6 +127,17 @@ describe("the generator panel", () => {
     expect(within(within(made!).getByRole("list", { name: "Reasons" })).getAllByText("Roof")).toHaveLength(1);
   });
 
+  it("does not show a password, and says that it is made up", async () => {
+    const set = setOf([page("Page1", [q("Contact", "Client.EmailAndPassword", { required: true })])]);
+    await openPanel(server({ set, rules: [] }));
+    press("Make");
+    await done();
+    const rows = within(within(sets()[0]!).getByRole("table")).getAllByRole("row").map((row) => row.textContent);
+    expect(rows).toContain("Contact_PasswordMade up, hidden");
+    expect(rows).toContain("Contact_ConfirmPasswordMade up, hidden");
+    expect(rows.find((row) => row!.startsWith("Contact_Email"))).toMatch(/@example\.com$/);
+  });
+
   it("shows the note on a fixed phone number that can be real", async () => {
     const set = setOf([page("Page1", [q("Start_Date", "InceptionDate", { defaultValue: "Today" }), q("ContactPhone", "Text", { required: true, text: "Phone number" })])]);
     await openPanel(server({ set, rules: [] }));

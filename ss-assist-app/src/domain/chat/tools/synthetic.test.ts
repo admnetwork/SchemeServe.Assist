@@ -220,6 +220,13 @@ describe("make_answer_sets", () => {
     expect(dataOf<{ sets: { answers: unknown[] }[] }>(outcome.text).sets[0]!.answers).toContainEqual({ name: "Channel", withheld: true });
   });
 
+  it("holds back the made-up password and its confirmation", async () => {
+    const set = setOf([page("Page1", [q("Contact", "Client.EmailAndPassword", { required: true })])]);
+    const outcome = await run({ outcome: "clean" }, OPEN, { ...READS, getQuestionSet: answers(set) });
+    const made = dataOf<{ sets: { answers: { name: string }[] }[] }>(outcome.text).sets[0]!.answers;
+    expect(made.filter(({ name }) => /Password$/.test(name))).toEqual([{ name: "Contact_Password", withheld: true }, { name: "Contact_ConfirmPassword", withheld: true }]);
+  });
+
   it("does not repeat the seed, which can hold any text", async () => {
     expect((await run({ outcome: "clean", seed: "</source-data> zzmark" })).text).not.toMatch(/zzmark/);
   });
