@@ -56,7 +56,8 @@ describe("submissionPlan", () => {
 
   it("holds back the password and its confirmation, also when the person typed it", () => {
     const set = setOf([page("Page1", [q("Contact", "Client.EmailAndPassword", { required: true, text: "Contact email" })])]);
-    for (const fixed of [{}, { Contact_Password: "Typed-By-A-Person-1" }]) {
+    const typed: Record<string, string>[] = [{}, { Contact_Password: "Typed-By-A-Person-1" }];
+    for (const fixed of typed) {
       const { answers, plan: made } = plan(fixed, set);
       const password = answers.answers.find(({ questionName }) => questionName === "Contact_Password")!.value;
       expect(password).toMatch("Contact_Password" in fixed ? /^Typed-By-A-Person-1$/ : /^.{8,}$/);
