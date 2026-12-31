@@ -4,7 +4,7 @@ import { eachParts, limitOf, limitWords, numberWords, oneParts, periodWords, sen
 import { contentWords, HEADING_STEMS, isFree, minimumWords, namesIt, stemsOf } from "./price-words";
 import { isUplift } from "./quote-types";
 import type { GivenItem } from "./reply";
-import { canChangePrice, hasOtherNumber, isProse, ownersOf } from "./sentences";
+import { isProse, otherNumbers, ownersOf, priceSigns, saysNothing } from "./sentences";
 import { questionWords, ratedQuestions } from "./questions";
 import { canRefer, coverPhrase, rowCells } from "./source-words";
 
@@ -239,6 +239,8 @@ export function openWords({ units, built, aside, absent, named, told, covers, de
   }));
   const isOf = (unit: TextUnit, sentence: string, held: HeldItem) => owners.get(unit.id)?.get(sentence)?.includes(held) ?? true;
   const seen = new Set<string>();
+  // The sentences that a price read in full.
+  const read = new Set<string>();
   const found = new Map<string, PriceWords>();
   const skipped = new Set<string>();
   const frames = framesOf(units, built, uses, covers, ({ id }) => skipped.add(id));
@@ -309,6 +311,7 @@ export function openWords({ units, built, aside, absent, named, told, covers, de
         // The words of another item with the same text are not open.
         const known = new Set([...mine.stems, ...beside.flatMap(({ stems }) => [...stems])]);
         const isPriceText = own.includes(unit) || PRICE.test(plain) || AMOUNT.test(plain) || isAdded(unit);
+        if (isPriceText || limitWords(plain).length > 0) read.add(key);
         const added = isAdded(unit) ? (plain.match(new RegExp(ADDS.source, "gi")) ?? []) : [];
         const left = isPriceText ? [...new Set([...leftOf(plain, item, known, mine.values), ...added])] : limitWords(plain);
         if (strong.length + left.length === 0) continue;
@@ -329,13 +332,25 @@ export function openWords({ units, built, aside, absent, named, told, covers, de
     words.openWords.push(...thingOf(item, own.map((unit) => (owners.has(unit.id) ? { ...unit, text: sentencesOf(unit.text).filter((text) => isOf(unit, text, held)).join("\n") } : unit)), set));
     if (words.openWords.length + words.leftTexts.length + words.around.length > 0) found.set(item.id, words);
   }
-  // A sentence with no item in the rating or beside it. It has the name of its section, because it is about no price that the rating has.
-  const noItem = units.flatMap((unit) => [...(owners.get(unit.id) ?? [])].flatMap(([sentence, own]): LeftText[] => {
-    const isHeld = own.some((one) => "item" in one) || (own.length > 0 && !hasOtherNumber(sentence, own.map(({ given }) => given)));
-    if (isHeld || defaults.includes(sentence) || !canChangePrice(sentence, covers)) return [];
-    const words = [...numberWords(sentence).map(({ text }) => text), ...timesWords(sentence), ...eachParts(sentence).map(({ words: each }) => each)];
-    const marked = [...new Set(words.length > 0 ? words : contentWords(sentence))];
-    return [{ section: unit.sectionTitle, text: cleanOf(sentence), words: marked, cells: [], ...limitOf([...marked, ...limitWords(sentence)]) }];
-  }));
+  // Each sentence of a section with prices that no price uses. It has the name of its section, because it is about no price that the rating has.
+  const isPriced = (one: object) => "item" in one && (one as HeldItem).item.cells.some(({ state }) => state === "built");
+  const absentOf = (id: string) => absent.filter(({ unitIds }) => unitIds.includes(id));
+  const priceSections = new Set(units.filter(({ id }) => holders(id).length + absentOf(id).length > 0).map(({ sectionId }) => sectionId));
+  const isLeft = (unit: TextUnit) => priceSections.has(unit.sectionId) && rowCells(unit.text).length === 0 && !unit.isRule && !told.has(unit.id) && !named.has(unit.id) && !skipped.has(unit.id);
+  const noItem = units.flatMap((unit): LeftText[] => {
+    if (rowCells(unit.text).length > 0) return [];
+    const byOwner = owners.get(unit.id);
+    const isHeld = holders(unit.id).length > 0;
+    const all = absentOf(unit.id);
+    if (byOwner === undefined && (isHeld || (all.length === 0 && !isLeft(unit)))) return [];
+    return sentencesOf(unit.text).flatMap((sentence): LeftText[] => {
+      const own = byOwner === undefined ? all : (byOwner.get(sentence) ?? []);
+      if (own.some(isPriced) || defaults.includes(sentence) || read.has(`${unit.id}\n${sentence}`)) return [];
+      const words = own.length === 0 ? priceSigns(sentence) : otherNumbers(sentence, own.map(({ given }) => given));
+      if (own.length === 0 ? saysNothing(sentence) : words.length === 0) return [];
+      const marked = [...new Set(words)];
+      return [{ section: unit.sectionTitle, text: cleanOf(sentence), words: marked, cells: [], ...(marked.length === 0 ? { isPlain: true as const } : limitOf([...marked, ...limitWords(sentence)])) }];
+    });
+  });
   return { found, noItem };
 }

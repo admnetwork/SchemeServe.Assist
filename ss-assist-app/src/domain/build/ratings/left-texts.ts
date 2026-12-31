@@ -15,11 +15,14 @@ type Line = NonNullable<OpenDecision["texts"]>[number];
 
 export const leftLine = ({ label, section, text, note }: Line): string => `${label}: "${text}"${section === "" ? "" : ` (${section})`}${note === undefined ? "" : `. ${note.replace(/\.$/, "")}`}`;
 
+// The sentences with no number and no word of a price are the second part of the list.
+const placeOf = ({ isLimit, isPlain }: LeftText) => (isPlain ? 2 : isLimit ? 0 : 1);
+
 // The label of a sentence with no item is its section.
 const NO_SECTION = "A part with no title";
 export function leftTexts({ items, noItemTexts = [] }: RatingSpec): OpenDecision[] {
   const withNote = (item: RatingItem, one: LeftText): LeftText => (one.isOther ? { ...one, note: [otherCasesText(item), one.note].filter((text) => text !== undefined).join(" ") } : one);
-  const texts = items.flatMap((item) => (item.cells.some(({ state }) => state === "built") ? (item.leftTexts ?? []).map((one): Line => ({ item: item.id, label: item.label, ...withNote(item, one) })) : [])).concat(noItemTexts.map((one): Line => ({ item: "", label: one.section.trim() || NO_SECTION, ...one, section: "" }))).sort((a, b) => Number(b.isLimit === true) - Number(a.isLimit === true));
+  const texts = items.flatMap((item) => (item.cells.some(({ state }) => state === "built") ? (item.leftTexts ?? []).map((one): Line => ({ item: item.id, label: item.label, ...withNote(item, one) })) : [])).concat(noItemTexts.map((one): Line => ({ item: "", label: one.section.trim() || NO_SECTION, ...one, section: "" }))).sort((a, b) => placeOf(a) - placeOf(b));
   if (texts.length === 0) return [];
   return [{ item: LEFT_TEXTS, label: LEFT_TEXTS, reason: `The rating does not use a part of these texts. ${texts.map(leftLine).join("; ")}.`, does: "Use the prices without these words", blocks: true, texts }];
 }

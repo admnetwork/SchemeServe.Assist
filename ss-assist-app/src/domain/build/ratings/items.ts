@@ -44,7 +44,8 @@ export type OpenWords = { reason: string; does: string };
 // A text whose words are not all in the rating (left-texts.ts). notes: the notes of the rows of a table, in place of a sentence.
 // words: the words that the rating does not use. cells: the rows of the item with the price of the text. isLimit: a limit or a tax is one of the
 // words. note: what the rating does. isOther: the note also has the text about the other cases (normal-rate.ts).
-export type LeftText = { section: string; text: string; words: string[]; cells: number[]; isLimit?: true; note?: string; isOther?: true; notes?: { row: string; note: string; cells: number[] }[] };
+// isPlain: a sentence that no price uses, and that has no number and no word of a price.
+export type LeftText = { section: string; text: string; words: string[]; cells: number[]; isLimit?: true; note?: string; isOther?: true; isPlain?: true; notes?: { row: string; note: string; cells: number[] }[] };
 
 // label: the case that has the number. texts: what the specification says about the other cases.
 export type OtherCases = { label?: string; texts: string[] };
@@ -92,5 +93,5 @@ export type RatingItem = {
 export type NotBuilt = { label: string; reason: string; source?: string; item?: string; isOtherType?: true };
 // Each price names what notBuilt has, apart from the parts of another type.
 // noPrice: the covers of the specification that the rating has no price for.
-// noItemTexts: the sentences that can change a price and that no item uses (sentences.ts).
+// noItemTexts: the sentences of the sections with prices that no item uses (sentences.ts).
 export type RatingSpec = { covers: Cover[]; items: RatingItem[]; notBuilt?: NotBuilt[]; noPrice?: NoPriceCover[]; noItemTexts?: LeftText[] };

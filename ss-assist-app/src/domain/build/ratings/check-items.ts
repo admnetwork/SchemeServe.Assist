@@ -265,7 +265,7 @@ function applyTogether(spec: RatingSpec): OpenDecision[] {
   }
   if (groups.length === 0) return [];
   const names = groups.map((group) => new Intl.ListFormat("en-GB").format(spec.items.flatMap(({ id, label }) => (group.some((one) => one.id === id) ? [label] : []))));
-  return [{ item: TOGETHER, label: TOGETHER, reason: `All of these can apply together: ${names.join("; ")}. If two of them never do, leave one of them out.`, does: "Use all of them" }];
+  return [{ item: TOGETHER, label: TOGETHER, reason: `Some of these can apply together: ${names.join("; ")}. If two of them never do, leave one of them out.`, does: "Use all of them" }];
 }
 
 // The rating of each type of quote has its own items, so the checks run for each one. Most of the items are in the three of them, so each

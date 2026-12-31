@@ -406,6 +406,19 @@ describe("The words that are not in the rating", () => {
     const [river] = within(screen.getByRole("list", { name: "These words are not in the rating" })).getAllByRole("listitem");
     expect(river!.textContent).toBe('1. Charges: "We add 12% for a kennel near a river". The rating does not use this sentence. ');
     expect(within(river!).queryByRole("button")).toBeNull();
+    // The sentences with no number and no word of a price are a second list, with nothing in bold.
+    const others = screen.getByRole("list", { name: "Other sentences of this section" });
+    expect(within(others).getAllByRole("listitem").map(({ textContent }) => textContent)).toContain('1. Charges: "Here is the money part"');
+    expect(others.querySelector("mark, strong, button")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Use the prices without these words" }));
+    expect(screen.queryByRole("list", { name: "Other sentences of this section" })).toBeNull();
+  });
+
+  it("say that each case refers when no question chooses a cover with no rates", () => {
+    const { spec } = kennel();
+    const Prose = () => <RatingEditor job={useRatingEdits({ read: spec, set: proseSet(), rules: { levels: [7] } })} />;
+    render(<Prose />);
+    expect(screen.getByText("Each case of this scheme refers to an underwriter with the authority level 7.")).toBeTruthy();
   });
 
   it("are bold, and each entry has the price of the rating", () => {

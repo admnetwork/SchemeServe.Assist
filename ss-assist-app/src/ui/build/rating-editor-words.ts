@@ -56,6 +56,7 @@ export const RATING_TEXT = {
   default: "The default of the specification:",
   noDefault: "No question asks this, and the specification gives no default.",
   leftTexts: "The rating does not use a part of each text. Read the list. One answer is for all of them.",
+  plainTexts: "Other sentences of this section",
   noItemText: "The rating does not use this sentence.",
   noRate: "Options that the table does not name",
   noRateNote: "A case with such an option refers to an underwriter. You can use the rate of another row, or type a rate in the table.",
@@ -120,11 +121,11 @@ export function usesText(item: RatingItem | undefined, cells: readonly number[])
 export const noPriceLine = (view: NoPriceView): string => {
   switch (view.state) {
     case "refers":
-      return `A case with this cover refers to an underwriter with the authority level ${view.level}.`;
+      return `${view.always ? "Each case of this scheme" : "A case with this cover"} refers to an underwriter with the authority level ${view.level}.`;
     case "refers-already":
       return `A rule of the specification${view.references.length === 0 ? "" : ` (${view.references.join(", ")})`} already refers a case with this cover.`;
     case "without":
-      return "A case with this cover gets a price that is too low, and no rule refers it.";
+      return `${view.always ? "Each case of this scheme" : "A case with this cover"} gets a price that is too low, and no rule refers it.`;
     case "needs-level":
       return "Give the authority level first. The rules have no level for this, or more than one.";
     case "no-rule":

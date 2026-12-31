@@ -10,7 +10,8 @@ import type { Review } from "./review";
 // have agents who pay in bulk and in arrears, and they can need another behaviour.
 
 // chosenBy: each answer that chooses the cover. Empty when the specification names no question for it.
-export type NoPriceCover = { name: string; chosenBy: { question: string; answer: string }[] };
+// always: each case has the cover, so its rule has no test and always applies.
+export type NoPriceCover = { name: string; chosenBy: { question: string; answer: string }[]; always?: true };
 
 // What the rules of the specification give (specReferrals).
 // - withoutRules: the person imports with no rules, so the bundle cannot have the referral.
@@ -22,7 +23,7 @@ export type SpecReferrals = { withoutRules?: boolean; accepted?: readonly RuleSo
 // - without: the person gives a price without the cover.
 // - needs-level: the person must give an authority level, because Assist does not make one up.
 // - no-rule: no rule can refer the case. reason says why.
-export type NoPriceView = { cover: string; chosenBy: NoPriceCover["chosenBy"] } & (
+export type NoPriceView = { cover: string; chosenBy: NoPriceCover["chosenBy"]; always?: true } & (
   | { state: "refers"; level: number; source: RuleSource }
   | { state: "refers-already"; references: string[] }
   | { state: "without" }
@@ -85,9 +86,9 @@ export function noPriceRules({ covers, set, rules = {}, pricedWithout, level: gi
   const levels = rules.levels ?? [];
   const level = given ?? (levels.length === 1 ? levels[0] : undefined);
   const without = new Set(pricedWithout.map(nameKey));
-  return covers.map(({ name, chosenBy }): NoPriceView => {
-    const base = { cover: name, chosenBy };
-    const checked = checkResult(
+  return covers.map(({ name, chosenBy, always }): NoPriceView => {
+    const base = { cover: name, chosenBy, ...(always ? { always } : {}) };
+    const tested = checkResult(
       {
         unitId: `no-price:${name}`,
         kind: "refer",
@@ -95,16 +96,18 @@ export function noPriceRules({ covers, set, rules = {}, pricedWithout, level: gi
         reason: noPriceText(name),
         authorityLevel: isLevel(level) ? level : null,
         endorsement: null,
-        untested: null,
+        // A result with no condition needs a text here. The rule does not keep it.
+        untested: always ? "each case" : null,
         untestedKinds: [],
       },
       { set, endorsements: [] },
     );
+    const checked = tested.ok && always ? { ok: true as const, result: { ...tested.result, untested: null, rules: [[]] } } : tested;
     const same = (sources: readonly RuleSource[] | undefined) => (checked.ok && !rules.withoutRules ? refersEachCase(sources ?? [], checked.result) : undefined);
     const already = same(rules.accepted);
     if (already !== undefined) return { ...base, state: "refers-already", references: already };
     if (without.has(nameKey(name))) return { ...base, state: "without" };
-    if (chosenBy.length === 0) return { ...base, state: "no-rule", reason: NO_PRICE_RULE_TEXT.noQuestion };
+    if (chosenBy.length === 0 && !always) return { ...base, state: "no-rule", reason: NO_PRICE_RULE_TEXT.noQuestion };
     if (rules.withoutRules) return { ...base, state: "no-rule", reason: NO_PRICE_RULE_TEXT.noRules };
     if (same(rules.leftOut) !== undefined) return { ...base, state: "no-rule", reason: NO_PRICE_RULE_TEXT.leftOut };
     if (!checked.ok) return { ...base, state: "no-rule", reason: checked.faults.map(({ text }) => text).join(" ") };

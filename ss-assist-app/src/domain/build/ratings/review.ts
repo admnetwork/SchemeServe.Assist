@@ -286,7 +286,7 @@ export function reviewRating({ read: source, set, edits, settings, cases, rules 
   const iptRate = iptRateOf(spec);
   const { rating, prepared } = ratingOf(spec, set, settings, iptRate);
   const now = pricesOf(spec, set, settings, cases);
-  const noPrice = noPriceRules({ covers: [...coversWithNoPrice(spec), ...inEachCase(spec, set)], set, rules, pricedWithout: settings.pricedWithout, level: settings.noPriceLevel });
+  const noPrice = noPriceRules({ covers: [...coversWithNoPrice(spec), ...inEachCase(spec)], set, rules, pricedWithout: settings.pricedWithout, level: settings.noPriceLevel });
   const cells = referCells({ read, spec, set, rules, noPrice, without: settings.cellsWithoutRule, level: settings.noPriceLevel });
   return {
     read,

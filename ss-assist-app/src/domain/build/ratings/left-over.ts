@@ -24,6 +24,11 @@ export function numberWords(text: string): NumberWord[] {
   return [...digits, ...counts].sort((a, b) => a.start - b.start);
 }
 
+// Each number in words, also one that numberWords gives no value for. "One" is not here, because "one of them" is no number.
+const IN_WORDS = new RegExp(String.raw`\b(?:${COUNTS.join("|")}|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty|hundreds?|thousands?|millions?|billions?|thirds?(?![- ]part(?:y|ies)\b)|quarters?|fifths?|tenths?)\b`, "gi");
+export const wordNumbers = (text: string): string[] => text.match(IN_WORDS) ?? [];
+export const hasAnyNumber = (text: string): boolean => /\d/.test(text) || wordNumbers(text).length > 0;
+
 export const sentencesOf = (text: string): string[] => text.split(/(?<=[.;])\s+|\n/).map((one) => one.replace(/^\s*(?:[-*+•]|\(?\d{1,3}[.)])\s+/, "").trim()).filter((one) => one !== "");
 
 const LIMITS = {

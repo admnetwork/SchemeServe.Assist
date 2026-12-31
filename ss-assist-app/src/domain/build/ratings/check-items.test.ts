@@ -127,7 +127,7 @@ describe("checkItems", () => {
       spec.items.push(made);
     });
     expect(faults).toEqual([]);
-    expect(decisions.filter(({ reason }) => reason.includes("apply together"))).toEqual([{ item: "Loadings and discounts that apply together", label: "Loadings and discounts that apply together", reason: "All of these can apply together: Unoccupied property and Empty. If two of them never do, leave one of them out.", does: "Use all of them" }]);
+    expect(decisions.filter(({ reason }) => reason.includes("apply together"))).toEqual([{ item: "Loadings and discounts that apply together", label: "Loadings and discounts that apply together", reason: "Some of these can apply together: Unoccupied property and Empty. If two of them never do, leave one of them out.", does: "Use all of them" }]);
   });
 
   it("refuses a cover with no rate, and a rate that is not for a cover", () => {

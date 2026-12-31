@@ -1,15 +1,15 @@
 import type { GivenItem } from "./reply";
-import { eachParts, limitWords, numberWords, periodWords, sentencesOf, timesWords } from "./left-over";
-import { contentWords, namesIt, stemsOf } from "./price-words";
+import { eachParts, hasAnyNumber, numberWords, oneParts, periodWords, sentencesOf, timesWords, wordNumbers } from "./left-over";
+import { contentWords, HEADING_STEMS, stemsOf } from "./price-words";
 import { rowCells } from "./source-words";
 
 // Which item uses each sentence of a paragraph (slice 12 Part B Task 24). A specification in prose can give all its prices in one paragraph, and
 // each item then has the same unit. An item gives its unit and no quote, so code looks for the sentence of each item: its number, and the words
 // of its name.
 //
-// A sentence with no item is not lost. When it can change a price, the person sees it with the name of its section.
+// A sentence with no item is not lost. The person sees it with the name of its section, unless it has general words only. No list of words can
+// have each way to change a price, so the list of words only gives the order.
 
-const PRICE = /\b(?:premiums?|prices?|costs?|charges?|rates?|loadings?|discounts?)\b/i;
 // "It is for small dogs" goes on with the sentence before.
 const GOES_ON = /^(?:it|its|this|that|they|them|these|those|both|but|and|or|then|plus|also|otherwise|except|unless|only|in that case|for (?:this|that))\b/i;
 // "These prices are for Wales" is about each price, and not about the sentence before.
@@ -59,12 +59,26 @@ export function sentencesFor(text: string, given: GivenItem): string | undefined
   return own.some((sentence) => numberWords(sentence).some(({ value }) => values.some((one) => near(one, value)))) ? own.join("\n") : undefined;
 }
 
-// True when a sentence with no item can change a price: a number, a multiplier, a price for each thing, a cover, or a limit of the prices.
-export const canChangePrice = (sentence: string, covers: readonly string[]): boolean =>
-  numberWords(sentence).length > 0 || timesWords(sentence).length > 0 || eachParts(sentence).length > 0 || covers.some((name) => namesIt(sentence, name)) || (PRICE.test(sentence) && [...limitWords(sentence), ...periodWords(sentence)].length > 0);
+// The words of a sentence that change a price in a known way. They only put the sentence in the first part of the list and make it bold, so a
+// word that is not here loses nothing: the sentence is then in the second part.
+const PRICE_WORDS = /\b(?:premiums?|pric(?:e|es|ed|ing)|costs?|charg(?:e|es|ed)|rat(?:e|es|ed)|loadings?|discounts?|surcharges?|uplifts?|fees?|commissions?|tax(?:es)?|pay(?:s|able|ments?)?|paid)\b/gi;
+export function priceSigns(sentence: string): string[] {
+  const strong = [...numberWords(sentence).map(({ text }) => text), ...wordNumbers(sentence), ...timesWords(sentence), ...eachParts(sentence).map(({ words }) => words), ...oneParts(sentence, false).map(({ words }) => words), ...periodWords(sentence)];
+  const found = strong.length > 0 ? strong : (sentence.match(PRICE_WORDS) ?? []);
+  return found.filter((word, index) => !found.some((other, at) => at !== index && other.toLowerCase().includes(word.toLowerCase()) && (other.length > word.length || at < index)));
+}
 
-// The numbers of a sentence that no owner uses. The words of an item that is not in the rating do not explain another number.
-export const hasOtherNumber = (sentence: string, owners: readonly GivenItem[]): boolean => {
-  const numbers = numberWords(sentence);
-  return numbers.length > 0 && !owners.some((given) => namesOf(given).values.some((value) => numbers.some((number) => near(value, number.value))));
-};
+// True when a sentence says nothing: it has no number, and each word is a general one. "Default rules:" is a heading.
+export const saysNothing = (sentence: string): boolean => !hasAnyNumber(sentence) && timesWords(sentence).length === 0 && periodWords(sentence).length === 0 && oneParts(sentence, false).length === 0 && contentWords(sentence, new Set(sentence.endsWith(":") ? HEADING_STEMS : [])).length === 0;
+
+// "for every £100 of the feed" is the unit of a rate.
+const UNIT = /\b(?:each|every|per)\s+(?:£|€|\$|(?:GBP|EUR|USD)\s?)\s?[\d,]+/gi;
+// The numbers and the multipliers of a sentence that no owner has. The line of an item that is not in the rating names only its own price, so
+// another price in its sentence needs a line too.
+export function otherNumbers(sentence: string, owners: readonly GivenItem[]): string[] {
+  const texts = owners.flatMap(({ label, cells }) => [label, ...cells.flatMap(({ label: name, when }) => [name, ...when.flatMap(({ answers, from, to }) => [...(answers ?? []), from ?? "", to ?? ""])])]);
+  const own = [...owners.flatMap((given) => namesOf(given).values), ...texts.flatMap((text) => numberWords(text).map(({ value }) => value))];
+  const plain = sentence.replace(UNIT, " ");
+  const counts = new Set([...numberWords(plain).map(({ text }) => text), ...texts.flatMap(wordNumbers)].map((text) => text.toLowerCase()));
+  return [...numberWords(plain).filter(({ value }) => !own.some((one) => near(one, value))).map(({ text }) => text), ...wordNumbers(plain.replace(/\d[\d,.]*\s*(?:thousand|million|billion)/gi, " ")).filter((word) => !counts.has(word.toLowerCase())), ...timesWords(plain)];
+}

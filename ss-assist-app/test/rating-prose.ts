@@ -2,7 +2,7 @@ import { newSchemeSet } from "../src/domain/build/new-scheme-set";
 import type { GivenCover, GivenItem } from "../src/domain/build/ratings/reply";
 import type { QuestionSet } from "../src/domain/question-set/types";
 import { column, question } from "./question-set-builder";
-import { list, readOf, yesNo } from "./rating-fixed";
+import { list, readOf, workshopSet, yesNo } from "./rating-fixed";
 import { answers, anyAnswer, givenCell, givenItem, type UnitId } from "./rating-read";
 
 // A made-up scheme for kennels, with all its prices in two paragraphs, and with its rate table in another file (slice 12 Part B Task 24).
@@ -59,3 +59,44 @@ type Reply = ReturnType<typeof kennelReply>;
 // first and second: other sentences for the two paragraphs. change: another reply.
 export const kennel = ({ first = KENNEL_FIRST, second = KENNEL_SECOND, change = (reply) => reply }: { first?: readonly string[]; second?: readonly string[]; change?: (reply: Reply) => Reply } = {}, set = kennelSet()) =>
   readOf(textOf(first, second), set, (id) => change(kennelReply(id, first[0]!)));
+
+// A made-up scheme for weddings in one paragraph. The hand price of the full case is 10 x 10.00 + 5 x 20.00 = 200, plus 25% = 250, plus 70 + 15 = 335.00.
+const WEDDING = {
+  marquee: "The marquee is £10.00 for each £1,000 of its value.",
+  gifts: "The gifts are £20.00 for each £1,000 of their value.",
+  guest: "Guest injury is a flat £70.",
+  keys: "Key loss is a flat £15.",
+  losses: "Previous claims add a 25% loading.",
+  minimum: "The minimum premium is £50.",
+  fee: "The fee is £20.",
+  commission: "Commission is 30% of the premium.",
+};
+export const WEDDING_CASE = { answers: { GuestYN: "Yes", KeysYN: "Yes", ClaimsYN: "Yes" }, properties: [{ MP_BuildingSI: "10000", MP_ToolsSI: "5000", MP_GlassYN: "No", MP_TransitYN: "No" }] };
+
+export function weddingSet(): QuestionSet {
+  const set = workshopSet();
+  const [page, ...rest] = set.questionPages;
+  return { ...set, questionPages: [{ ...page!, questions: [...page!.questions, yesNo("GuestYN"), yesNo("KeysYN")] }, ...rest] };
+}
+
+// extra: more sentences at the end of the paragraph. apart: a paragraph of its own for each of them.
+export function wedding({ lines = {}, extra = [], apart = [] }: { lines?: Partial<typeof WEDDING>; extra?: readonly string[]; apart?: readonly string[] } = {}) {
+  const all = [...Object.values({ ...WEDDING, ...lines }), ...extra];
+  return readOf(`# Wedding Scheme\n\n## 1. Premiums\n\n${all.join(" ")}\n${apart.map((one) => `\n${one}\n`).join("")}`, weddingSet(), (id) => {
+    const unit = id(all[0]!);
+    const priced = (name: string, basis: GivenItem["basis"], value: string) => givenItem(name, basis, [givenCell(unit, name, value)], { target: "cover", cover: name });
+    return {
+      covers: [{ ...cover("Marquee", null), sumInsured: "MP_BuildingSI" }, { ...cover("Gifts", null), sumInsured: "MP_ToolsSI" }, cover("Guest injury", "GuestYN"), cover("Key loss", "KeysYN")],
+      items: [
+        priced("Marquee", "rate-per-1000", "10.00"),
+        priced("Gifts", "rate-per-1000", "20.00"),
+        priced("Guest injury", "flat-premium", "70"),
+        priced("Key loss", "flat-premium", "15"),
+        givenItem("Previous claims", "loading", [givenCell(unit, "Claims", "25", [answers("Yes")]), givenCell(unit, "None", null, [answers("No")], { result: "no-change" })], { factors: [{ question: "ClaimsYN", fact: "Claims" }] }),
+        givenItem("Minimum", "minimum", [givenCell(unit, "Minimum", "50")]),
+        givenItem("Fee", "fee", [givenCell(unit, "Fee", "20")]),
+        givenItem("Commission", "commission", [givenCell(unit, "Commission", "30")]),
+      ],
+    };
+  });
+}

@@ -761,14 +761,16 @@ Words that wait. A word list never becomes complete, so the text beside each pri
 
 A specification can give all its prices in one paragraph (`sentences.ts`).
 - A sentence belongs to the item with its number and a word of its name. Without a number, the words of the name decide.
-- A sentence of an item that is "not built" gives no entry, because the item has its own line. Another number in that sentence gives an entry.
-- A sentence with no item gives one entry with the name of its section, when it can change a price. It has a number, a multiplier, a cover, or a limit of the prices.
-- A sentence with none of these gives no entry, so an unusual condition in words only can pass.
+- A sentence of an item that is "not built" gives no entry for its own price, because the item has its own line. Each other number or multiplier in that sentence gives an entry.
+- In a section with prices, each sentence that no item uses gives an entry with the name of the section. This is also true for a paragraph of its own. Only a sentence with general words alone gives none.
+- The list has two parts and one answer. The sentences with a number, a multiplier, a period, or a price word come first. The others come under "Other sentences of this section".
+- A row of a table that no item uses has its own check, so it is not in this list.
 
 A cover with no number in the specification refers by default (`to-come.ts`).
 - A question that does not block says that the rate table is still to come. The person can type one price in place.
-- With no question that chooses the cover, the referral rule tests each answer of a required question, because each case has the cover.
-- With an amount in its text, the cover still stops the import, because the person must say what the amount is for.
+- With no question that chooses the cover, the rule has the condition `Always Run`, so it also refers a case with an empty answer.
+- Core permits such a case. It checks a required question only on a page that shows for the type of quote (`SchemeServe.QuoteApi/DAL/ValidationData.cs:75-112`). A cancellation runs the rules with no check (`BLL/CaseRecordCreationService.cs:343-355`).
+- With a number in its text, also in words, the cover stops the import, and its question quotes the text.
 
 An item can have a number for the normal case, and another case with no number (`normal-rate.ts`). An example is a commission of 25%, unless an agreement with the broker applies.
 - The commission, a fee, and a minimum keep the normal number for each case. A renewal uplift and a fixed price do the same when no question asks for the fact.
