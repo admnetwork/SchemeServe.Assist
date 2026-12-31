@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { boats, boatSet, garage, garageReply, garageSet } from "../../../../test/rating-fixed";
+import { boats, boatSet, garage, garageReply, garageSet, guestHouse, guestSet, staffQuestion } from "../../../../test/rating-fixed";
 import { checkResult } from "../rules/result";
 import type { SpecReferrals } from "../rules/no-price-rules";
 import { agree } from "./edits";
@@ -205,6 +205,26 @@ describe("The last cases of the review", () => {
   );
 });
 
+describe("The word \"required\"", () => {
+  const staffSet = guestSet(staffQuestion());
+  const ofStaff = (lines: Record<string, string>, staff: string | null = "StaffKind") =>
+    review(guestHouse({ staff, lines }, staffSet).spec, staffSet).open.flatMap(({ label, reason, texts = [] }) => (label === GROUP ? texts.filter((one) => one.label === "Staff injury").map(({ words }) => words) : label === "Staff injury" ? [[reason]] : []));
+
+  it("asks nothing in the first cell of a row that an answer chooses", () => {
+    expect(ofStaff({ "| No staff": "| Not required | £0 |", "| Office": "| Required for office staff | £64 |", "| Kitchen": "| Required for kitchen staff | Refer |" })).toEqual([]);
+  });
+
+  it("asks with another word in the same cell, and in the cell of the price", () => {
+    expect(ofStaff({ "| Office": "| Required for office staff in Wales | £64 |" })).toEqual([["Wales"]]);
+    expect(ofStaff({ "| Office": "| Office staff, required by the insurer | £64 |" })).toEqual([["required"]]);
+    expect(ofStaff({ "| Office": "| Office staff | £64 with an alarm required |" })).toEqual([expect.arrayContaining(["required"])]);
+  });
+
+  it("asks in the sentence of a price", () => {
+    expect(blocking({ "- Breakdown": "- Breakdown costs £48 for the policy, required for taxis" })[0]!.texts![0]!.words).toEqual(expect.arrayContaining(["required", "taxis"]));
+  });
+});
+
 describe("The notes of a rate table", () => {
   const notes = (text: string) => text.replace("| Steel hull |", "| Steel hull | Notes |").replace("| --- | --- | --- |", "| --- | --- | --- | --- |").replace("£1.00 |", "£1.00 | Lakes and rivers |").replace("£1.50 |", "£1.50 | Up to 5 cabins without referral |").replace("£1.20 |", "£1.20 | - |");
   const own = (rules?: SpecReferrals) => review(boats(undefined, notes).spec, boatSet(), rules).open.find(({ label }) => label === GROUP)?.texts;
@@ -216,6 +236,11 @@ describe("The notes of a rate table", () => {
 
   it("are one entry for the table, with each row", () => {
     expect(own()).toMatchObject([{ label: "Boat rate", text: "Sail: Lakes and rivers; Motor: Up to 5 cabins without referral" }]);
+  });
+
+  it("keep the word \"required\"", () => {
+    const required = boats(undefined, (text) => notes(text).replace("Lakes and rivers", "Alarm required")).spec;
+    expect(review(required, boatSet()).open.find(({ label }) => label === GROUP)?.texts?.[0]?.words).toContain("required");
   });
 
   it("leave out a note only when an accepted rule tests the same number of the same thing", () => {

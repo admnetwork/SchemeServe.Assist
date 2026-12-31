@@ -8,6 +8,7 @@ import type { GivenCell, GivenCover, GivenItem, GivenMatch } from "./reply";
 import { defaultOf, factOf } from "./choice";
 import { eachThing } from "./left-over";
 import { isFree } from "./price-words";
+import { givenRates, hasOneNumber, normalRate } from "./normal-rate";
 import { referUnnamed, type SpecText } from "./no-rate";
 import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
 import { coverPhrase, hasWords, wordsOf } from "./source-words";
@@ -33,7 +34,6 @@ export const unitsOf = ({ cells, alsoFrom }: GivenItem): string[] => [...new Set
 
 const BASES: Partial<Record<GivenItem["basis"], Basis>> = { "rate-per-1000": "per-1000", "percent-of-sum-insured": "percent", "flat-premium": "fixed", loading: "loading", minimum: "minimum", fee: "fee", commission: "commission", tax: "tax" };
 const NEEDS_SUM: readonly GivenItem["basis"][] = ["rate-per-1000", "percent-of-sum-insured"];
-const ONE_NUMBER: readonly GivenItem["basis"][] = ["minimum", "fee", "commission", "tax"];
 const ON_COVER: readonly GivenItem["basis"][] = [...NEEDS_SUM, "percent-of-premium", "flat-premium"];
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -131,8 +131,8 @@ function asideReasons(given: GivenItem, context: ItemContext, questions: Readonl
     ...(given.basis === "tax" && given.appliesTo !== "new-business" ? ["Assist uses one IPT rate for each type of quote."] : []),
     ...(given.basis === "minimum" && given.appliesTo === "adjustment" ? ["On an adjustment, the rating of SchemeServe has the premium of the full term, so it cannot give a minimum for the charge. The Adjustment rating keeps the minimum of the policy."] : []),
     ...(given.basis === "minimum" && given.target !== "policy" ? [`SchemeServe has no action for a minimum for each ${given.target}.`] : []),
-    ...(ONE_NUMBER.includes(given.basis) && given.factors.length > 0 ? [`Assist cannot build a ${given.basis} that depends on an answer yet.`] : []),
-    ...(ONE_NUMBER.includes(given.basis) && given.basis !== "minimum" && given.target !== "policy" ? [`Assist cannot build a ${given.basis} for each ${given.target} yet.`] : []),
+    ...(hasOneNumber(given) && given.factors.length > 0 ? [`Assist cannot build a ${given.basis} that depends on an answer yet.${givenRates(given, (id) => context.units.get(id)?.text ?? "")}`] : []),
+    ...(hasOneNumber(given) && given.basis !== "minimum" && given.target !== "policy" ? [`Assist cannot build a ${given.basis} for each ${given.target} yet.`] : []),
     ...(NEEDS_SUM.includes(given.basis) && cover?.sumInsured === null ? [`No question gives the sum insured of ${cover.name}.`] : []),
     ...(given.basis === "loading" && changes !== undefined && changes.length > 0 && changes.every((one) => pricedCover(one, context) === undefined) ? ["It changes only covers that Assist cannot price yet."] : []),
     ...fixedReasons(given, cover, context, questions),
@@ -242,14 +242,15 @@ export function readItem(given: GivenItem, all: ItemContext, id: string): ReadIt
   const questions = ratedQuestions(context.set);
   const faults = formFaults(given, context, questions);
   if (faults.length > 0) return { state: "wrong", given, faults };
-  const plain = given.basis === "flat-premium" ? plainFixed(given, coverOf(context, given.cover ?? "")) : { given, isUnasked: false };
+  const normal = normalRate(given, unitsOf(given).map((unitId) => context.units.get(unitId)?.text ?? ""));
+  const plain = normal !== undefined ? { given: normal.given, isUnasked: false } : given.basis === "flat-premium" ? plainFixed(given, coverOf(context, given.cover ?? "")) : { given, isUnasked: false };
   if (plain === undefined) return { state: "aside", given, reasons: ["It gives a price for an answer that does not choose the cover."] };
   const reasons = asideReasons(plain.given, context, questions);
   const share = given.basis === "percent-of-premium" && reasons.length === 0 ? shareOf(given, context, questions, id) : undefined;
   if (share !== undefined && "reason" in share) return { state: "aside", given, reasons: [share.reason] };
   const basis = BASES[given.basis];
   if (reasons.length > 0 || (basis === undefined && share === undefined)) return { state: "aside", given, reasons };
-  const made: RatingItem = share !== undefined || basis === undefined ? share!.item : { ...itemOf(plain.given, basis, context, questions, id), ...(plain.isUnasked ? choiceOf(given, plain.given, context) : {}) };
+  const made: RatingItem = share !== undefined || basis === undefined ? share!.item : { ...itemOf(plain.given, basis, context, questions, id), ...(plain.isUnasked ? choiceOf(given, plain.given, context) : {}), ...(normal === undefined ? {} : { otherCases: normal.others }) };
   // The other rows of its table too, because the model can give one of them as a rule.
   const own = unitsOf(given).flatMap((unitId) => context.units.get(unitId) ?? []);
   const isOfTable = (unit: PlacedUnit) => own.some((one) => one.source === "row" && unit.source === "row" && one.sectionId === unit.sectionId && one.header.join("|") === unit.header.join("|"));

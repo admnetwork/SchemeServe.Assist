@@ -3,8 +3,8 @@ import { NO_VIEWS, rawRule } from "../../../test/chat-reads";
 import type { ApiClient } from "../../client/api";
 import { parseRules } from "../../domain/rules/parse";
 import type { FindResults } from "../../jobs/find/useFind";
-import { insurerChangeComparison, insurerComparison, schemeComparison, type RulesComparison } from "../rules/request-text";
-import type { RulesData } from "../rules/useRules";
+import { insurerChangeComparison, insurerComparison, schemeComparison, type RulesComparison } from "../../jobs/rules/request-text";
+import type { RulesData } from "../../jobs/rules/useRules";
 import { chatViews, comparedRules, guardViews, VIEW_TEXT, type ChatPage } from "./tool-handlers";
 
 // The parts of the view actions that the test of the whole app does not reach (chat-views.test.tsx). All names are made up.

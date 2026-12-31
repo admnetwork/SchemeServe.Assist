@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, describe, expect, it } from "vitest";
 import type { Rule, RuleAction } from "../../domain/rules/types";
 import { RulesColumn } from "./RulesColumn";
-import type { RulesData } from "./useRules";
+import type { RulesData } from "../../jobs/rules/useRules";
 
 // Synthetic rules. No value comes from inputs/.
 function refer(reason: string): RuleAction {

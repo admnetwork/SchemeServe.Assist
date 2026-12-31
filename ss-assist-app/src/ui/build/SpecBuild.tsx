@@ -268,8 +268,9 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   const documentActions = useEditsActivity({ content: documents.review, count: documents.count, isWhole: !ruled.withoutRules || !documents.hasTimes }, handed.actions, onDocuments);
   const [unsentRatings, setUnsentRatings] = useState(0);
   const onUnsentRatings = useCallback((has: boolean, count = 1) => setUnsentRatings(has ? count : 0), []);
-  const { content, changes } = ratings.job;
-  const handedActions = useEditsActivity({ content, count: changes, isWhole: !ratings.withoutRatings, unused: Math.max(0, unsentRatings - changes) }, documentActions, onRatings);
+  const { content, changes, hasReferralChoice } = ratings.job;
+  // With no rules, the bundle has the rating, but not the choices about its referrals.
+  const handedActions = useEditsActivity({ content, count: changes, isWhole: !ratings.withoutRatings && (!ruled.withoutRules || !hasReferralChoice), unused: Math.max(0, unsentRatings - changes) }, documentActions, onRatings);
   const state = useMemo(
     () => (result === undefined || handedOver === undefined ? undefined : handOver({ result: { ...result, build: handedOver }, stopped: false, running: building, reading, schemeName: name, reference, fileKind: "specification", lost: lostOf(build) })),
     [result, handedOver, build, building, reading, name, reference],

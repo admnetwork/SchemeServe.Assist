@@ -100,6 +100,7 @@ function Cells({ job: { review, settings, setSettings, say } }: { job: RatingEdi
                   onChange={() => setSettings({ cellsWithoutRule: view.state === "without" ? cellsWithoutRule.filter((key) => key !== view.key) : [...cellsWithoutRule, view.key] })}
                 />{" "}
                 {view.label}
+                {view.state === "without" && view.stillBy !== undefined && <span className="compare__note">{RATING_TEXT.stillBy(view.stillBy)}</span>}
                 {view.isWider && <span className="compare__note">{RATING_TEXT.wider}</span>}
               </label>
             ) : (

@@ -94,6 +94,13 @@ function hasMadeRule({ noPrice, referCells }: RatingEdits["review"], { id, targe
   return (own.length > 0 ? own : noPrice.filter(({ cover }) => target.kind === "cover" && cover === target.cover)).some(({ state }) => state === "refers" || state === "needs-level");
 }
 
+// The other tables that still refer each case of a cell that the person cleared.
+function stillByText({ referCells }: RatingEdits["review"], { id }: RatingItem, index: number): string | undefined {
+  const own = referCells.filter(({ item, cell }) => item === id && cell === index);
+  const tables = own.flatMap((view) => (view.state === "without" ? [view.stillBy ?? []] : []));
+  return tables.length > 0 && tables.length === own.length && tables.every((labels) => labels.length > 0) ? RATING_TEXT.stillBy([...new Set(tables.flat())]) : undefined;
+}
+
 function referralCell(job: RatingEdits, item: RatingItem, index: number, ruleOf: RuleOfCell | undefined): EditTableCell {
   const cell = item.cells[index];
   // A price of the person in place of Refer. Only a rule of the specification can still refer the case.
@@ -103,7 +110,7 @@ function referralCell(job: RatingEdits, item: RatingItem, index: number, ruleOf:
     return { text: RATING_TEXT.refers, note: names.join(" ") };
   }
   if (cell.state !== "refer" && !(cell.state === "built" && cell.alsoRefers)) return { text: "" };
-  return { text: RATING_TEXT.refers, note: ruleOf === undefined ? undefined : (ruleOf({ item, label: cell.label, cell: index }) ?? (hasMadeRule(job.review, item, index) ? RATING_TEXT.madeRule : RATING_TEXT.noRule)) };
+  return { text: RATING_TEXT.refers, note: ruleOf === undefined ? undefined : (ruleOf({ item, label: cell.label, cell: index }) ?? (hasMadeRule(job.review, item, index) ? RATING_TEXT.madeRule : (stillByText(job.review, item, index) ?? RATING_TEXT.noRule))) };
 }
 
 // The words around the price can change it too, so they stay beside it.

@@ -16,11 +16,12 @@ import { checkResult, MAX_REASON_CHARS, type CheckedResult, type RuleFault, type
 // - state: see NoPriceView. source is the rule. Cells that share one rule have the same source.
 // - isWider: the rule does not test the cover, because the table has no key column. It then refers a property without the cover too.
 // - isPriced: the person gave a price in place of Refer. The state is then refers-already.
+// - stillBy: the other tables whose rules refer each case of a cell that the person cleared.
 // - key: the switch of the cell (cellsWithoutRule in ratings/settings.ts).
 export type ReferCellView = { key: string; item: string; itemLabel: string; cell: number; label: string; isWider?: true; isPriced?: true } & (
   | { state: "refers"; level: number; source: RuleSource }
   | { state: "refers-already"; references: string[] }
-  | { state: "without" }
+  | { state: "without"; stillBy?: string[] }
   | { state: "needs-level" }
   | { state: "no-rule"; reason: string }
 );
@@ -118,6 +119,8 @@ export function referCells({ read, spec, set, rules = {}, noPrice, without, leve
   const levels = rules.levels ?? [];
   const level = given ?? (levels.length === 1 ? levels[0] : undefined);
   const questions = ratedQuestions(set);
+  // The rule that each cleared cell would have.
+  const cleared = new Map<ReferCellView, RuleSource>();
   // The decision about a cover is for each of its cells. With no rule for the cover, its cells still need theirs.
   const decided = new Set(noPrice.flatMap(({ cover, state }) => (state === "no-rule" ? [] : [cover])));
   const all = spec.items.flatMap((item) => {
@@ -159,6 +162,7 @@ export function referCells({ read, spec, set, rules = {}, noPrice, without, leve
         if (!isLevel(level)) return { ...base, state: "needs-level" };
         return { ...base, ...(own.isWider ? { isWider: true as const } : {}), state: "refers", level, source: { result: own.result, reference: null, ...recordType } };
       })();
+      if (view.state === "without" && !("faults" in own)) cleared.set(view, { result: own.result, reference: null, ...recordType });
       return [{ one, view }];
     });
 
@@ -181,13 +185,21 @@ export function referCells({ read, spec, set, rules = {}, noPrice, without, leve
     return views.map(({ view }) => view);
   });
   shareRules(all);
+  for (const [view, own] of cleared) if (view.state === "without") Object.assign(view, stillBy(own, all));
   return all;
+}
+
+const covers = (wide: RuleSource, one: RuleSource) => refersEachCase([wide.recordType === one.recordType ? { ...wide, recordType: undefined } : wide], one.result) !== undefined;
+
+// Each case can have the rule of another table, so the check looks at each part of the rule by itself.
+function stillBy({ result, ...own }: RuleSource, views: readonly ReferCellView[]): { stillBy?: string[] } {
+  const found = result.rules.map((tests) => views.flatMap((view) => (view.state === "refers" && covers(view.source, { ...own, result: { ...result, rules: [tests] } }) ? [view.itemLabel] : [])));
+  return found.length > 0 && found.every((labels) => labels.length > 0) ? { stillBy: [...new Set(found.flat())] } : {};
 }
 
 // Two tables can refer the same cases, such as an option that no table names. One rule then refers them. A wider rule stays for a narrower one.
 function shareRules(views: readonly ReferCellView[]): void {
   const sources = cellReferrals(views);
-  const covers = (wide: RuleSource, one: RuleSource) => refersEachCase([wide.recordType === one.recordType ? { ...wide, recordType: undefined } : wide], one.result) !== undefined;
   const kept = sources.filter((one, at) => !sources.some((other, index) => index !== at && covers(other, one) && (index < at || !covers(one, other))));
   for (const view of views) if (view.state === "refers") view.source = kept.find((one) => one === view.source) ?? kept.find((one) => covers(one, view.source)) ?? view.source;
 }

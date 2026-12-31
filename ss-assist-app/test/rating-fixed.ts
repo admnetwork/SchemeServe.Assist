@@ -10,7 +10,7 @@ import { answers, anyAnswer, givenCell, givenItem, unitIdIn, unitsIn, type UnitI
 // limit, and amount is made up. The schemes have other covers and other words on purpose, so that no code can know them.
 
 const list = (formName: string, ...values: string[]): Question => ({ ...question(formName, "DropDown"), text: formName, options: values.map((value) => ({ key: value, value })) });
-const yesNo = (formName: string, text = formName): Question => ({ ...question(formName, "YesNo"), text, options: [] });
+export const yesNo = (formName: string, text = formName): Question => ({ ...question(formName, "YesNo"), text, options: [] });
 
 function setOf(sum: string, ...own: Question[]): QuestionSet {
   const set = newSchemeSet();
@@ -98,8 +98,8 @@ export function garageReply(id: UnitId, limit: string | null = null): Reply {
 }
 // lines: other words for a line of the text, by the start of the line. A text with more lines adds units that the reply does not have.
 const withLines = (text: string, lines: Record<string, string>) => text.split("\n").map((line) => Object.entries(lines).find(([start]) => line.startsWith(start))?.[1] ?? line).join("\n");
-export const garage = (set = garageSet(), limit: string | null = null, lines: Record<string, string> = {}, change = (reply: Reply): Reply => reply) =>
-  readOf(withLines(GARAGE_TEXT, lines), set, (id) => change(garageReply(id, limit)));
+export const garage = (set = garageSet(), limit: string | null = null, lines: Record<string, string> = {}, change = (reply: Reply, _id: UnitId): Reply => reply) =>
+  readOf(withLines(GARAGE_TEXT, lines), set, (id) => change(garageReply(id, limit), id));
 
 // The guest house: the limit has no default in the text, and a row of the staff table can be lost.
 export const GUEST_TEXT = [
@@ -155,7 +155,9 @@ export function guestReply(id: UnitId, { staff = null, isLost = false }: { staff
     noRate: isLost ? [{ unitId: id("| Kitchen"), reason: "rule" }] : [],
   };
 }
-export const guestHouse = (options: { staff?: string | null; isLost?: boolean } = {}, set = guestSet()) => readOf(GUEST_TEXT, set, (id) => guestReply(id, options));
+// lines: other words for a line, by the start that guestReply uses.
+export const guestHouse = ({ lines = {}, ...options }: { staff?: string | null; isLost?: boolean; lines?: Record<string, string> } = {}, set = guestSet()) =>
+  readOf(withLines(GUEST_TEXT, lines), set, (id) => guestReply((start) => id(lines[start] ?? start), options));
 
 // The workshop: glass is a percentage of the premium of two other covers, for each property. order: words of the specification for the
 // place of the percentage among the loadings.

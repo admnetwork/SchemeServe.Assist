@@ -42,8 +42,11 @@ export type Cell = { label: string; when: Match[]; source?: string; edited?: tru
 export type OpenWords = { reason: string; does: string };
 // A text whose words are not all in the rating (left-texts.ts). notes: the notes of the rows of a table, in place of a sentence.
 // words: the words that the rating does not use. cells: the rows of the item with the price of the text. isLimit: a limit or a tax is one of the
-// words. note: what the rating does.
-export type LeftText = { section: string; text: string; words: string[]; cells: number[]; isLimit?: true; note?: string; notes?: { row: string; note: string; cells: number[] }[] };
+// words. note: what the rating does. isOther: the note also has the text about the other cases (normal-rate.ts).
+export type LeftText = { section: string; text: string; words: string[]; cells: number[]; isLimit?: true; note?: string; isOther?: true; notes?: { row: string; note: string; cells: number[] }[] };
+
+// label: the case that has the number. texts: what the specification says about the other cases.
+export type OtherCases = { label?: string; texts: string[] };
 
 export type RatingItem = {
   // A short id of lower case words with "-" between them. Code makes the names of the loadings from it.
@@ -71,6 +74,8 @@ export type RatingItem = {
   leftTexts?: LeftText[];
   // The title, the line above, and the header of the price, when they have words that the rating does not use. The editor shows them beside it.
   around?: string[];
+  // The text about the other cases of an item with one normal number (normal-rate.ts).
+  otherCases?: OtherCases;
   factors: Factor[];
   cells: Cell[];
   // context: the title, the line above, and the header of the text. A unit such as "per GBP 1,000" can be there. header: the header of

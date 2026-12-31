@@ -3,7 +3,7 @@
 import { filterChoices } from "../../domain/rules/filter";
 import type { RulesRequestContext } from "../../domain/rules/request-context";
 import type { TestRequest, ViewRequestContext } from "../../domain/rules/view-request";
-import { insurerLabel } from "./insurer-label";
+import { insurerLabel } from "../../domain/rules/insurer-label";
 import type { RulesData } from "./useRules";
 import type { TestChoices } from "./useRuleTest";
 

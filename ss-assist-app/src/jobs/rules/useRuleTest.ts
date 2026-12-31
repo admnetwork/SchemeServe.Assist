@@ -8,9 +8,9 @@ import type { Source } from "../../domain/proposal";
 import { caseRiskGroupIds, matrixInsurerIds, recordText, type CaseRead } from "../../domain/rule-test/case";
 import type { AgentAnswers } from "../../domain/formula/evaluate";
 import { runRuleTest, type RuleTestResult } from "../../domain/rule-test/run";
-import { OPEN_CASE_TEXT, recordFailure, type OpenCase, type OpenCaseResult, type OpenOptions } from "../case/useOpenCase";
+import { OPEN_CASE_TEXT, recordFailure, type OpenCase, type OpenCaseResult, type OpenOptions } from "../case/open-case";
 import { plural } from "../text";
-import type { OpenSchemeRef } from "../useLoop";
+import type { OpenSchemeRef } from "../loop";
 import type { RulesData } from "./useRules";
 
 // The Load of the rule test. The test reads the one open case of the workspace (useOpenCase).

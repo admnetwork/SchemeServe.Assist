@@ -223,24 +223,20 @@ export function itemNameHead(name: string): string {
   return name.split(":")[0].trim();
 }
 
-// The name that an action sets, with no case. A lookup action has it in the value (RS:502-516).
-function nameSetBy({ name, parameter, value }: RatingItemBody): string {
-  return ratingNameKey(((VALUE_QUESTION_PART_0.has(itemNameHead(name)) ? value : parameter) ?? "").split("|")[0]);
-}
-
 // The content of a rating in a fixed form: a range of 0 is left out, because the read leaves it out. The items of a row
 // with the same column index are sorted, because the read orders the items by column index only
-// (RA/Models/Rating.cs:117, :120). Two actions that set the same name keep their order, because the last one gives the value.
+// (RA/Models/Rating.cs:117, :120). So two actions with the same index have no order, also when they set the same name. With another
+// index, the order is content, because the last action gives the value.
 // The tables and the rows keep their order.
 function normal(body: RatingBody): string {
   const item = (value: RatingItemBody) => {
     const { rangeMin, rangeMax, ...rest } = value;
     return { ...rest, ...(rangeMin ? { rangeMin } : {}), ...(rangeMax ? { rangeMax } : {}) };
   };
-  const items = (list: readonly RatingItemBody[], keyOf: (value: RatingItemBody) => string = JSON.stringify) =>
+  const items = (list: readonly RatingItemBody[]) =>
     list
       .map(item)
-      .map((value) => ({ value, key: keyOf(value) }))
+      .map((value) => ({ value, key: JSON.stringify(value) }))
       .sort((a, b) => a.value.columnIndex - b.value.columnIndex || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
       .map(({ value }) => value);
   return JSON.stringify({
@@ -250,7 +246,7 @@ function normal(body: RatingBody): string {
     recordType: body.recordType,
     effectiveFromDate: body.effectiveFromDate ?? null,
     effectiveToDate: body.effectiveToDate ?? null,
-    tables: body.tables.map((table) => table.rows.map((row) => ({ conditions: items(row.conditions), actions: items(row.actions, nameSetBy) }))),
+    tables: body.tables.map((table) => table.rows.map((row) => ({ conditions: items(row.conditions), actions: items(row.actions) }))),
   });
 }
 

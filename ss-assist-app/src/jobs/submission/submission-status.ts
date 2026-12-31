@@ -125,10 +125,16 @@ function applyStage(ingest: StageInput, quote: QuoteWrite | undefined, act: Pick
   if (quote === undefined || ingest.state.kind === "empty") return { status: "nothing to apply", done: false };
   if (!quote.writable) return { status: "not available on live", done: false, state: "none" };
   if (quote.progress?.kind === "running") return { status: "running", done: false, state: "busy" };
-  // After the run, the state of step 1: done, held, failed, not run, or outcome unknown (artboards S08 and S09).
+  // After the run, the state of step 1: done, held, failed, not run, or outcome unknown (artboards S08 and S09). It is done only when
+  // the file of step 2 is on the case too, and each read-back agrees.
   if (quote.progress?.kind === "finished") {
-    const status = quote.progress.run.result.steps[0]?.state ?? "not run";
-    return status === "done" ? { status, done: true } : { status, done: false, state: "stopped" };
+    const { steps } = quote.progress.run.result;
+    const status = steps[0]?.state ?? "not run";
+    if (status !== "done") return { status, done: false, state: "stopped" };
+    const attach = quote.attachIncluded ? steps.find(({ n }) => n === 2) : undefined;
+    if (attach !== undefined && attach.state !== "done") return { status: `quote done, file ${attach.state}`, done: false, state: "stopped" };
+    if (steps[0]?.check === "differs" || attach?.check === "differs") return { status: "done, with differences", done: false, state: "stopped" };
+    return { status, done: true };
   }
   if (ingest.state.kind !== "ready") return { status: "opens when Valid", done: false };
   if (quote.outdated || act.state === "blocked" || (quote.proposal !== null && quote.issues.some((issue) => issue.blocking))) return { status: "blocked", done: false, state: "blocked" };

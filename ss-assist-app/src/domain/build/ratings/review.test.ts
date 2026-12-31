@@ -107,7 +107,8 @@ describe("The example cases", () => {
 
   // "Two claims or total claims GBP 10,000 to GBP 25,000" is one sentence with one number, and it gives two rows that meet.
   // With two numbers the checks find an overlap, so the person must change both rows.
-  it("have a case that uses each cell, so each change of a rate shows", () => {
+  // It makes a review for each cell, which is about 4 s of work. The limit has room for a machine with other work.
+  it("have a case that uses each cell, so each change of a rate shows", { timeout: 60_000 }, () => {
     const read = specItems();
     const missed = read.items.filter(({ basis }) => basis !== "tax" && basis !== "commission").flatMap((item) =>
       item.cells.flatMap((cell, index) => {

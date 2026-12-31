@@ -60,6 +60,7 @@ export const RATING_TEXT = {
   noRateNote: "A case with such an option refers to an underwriter. You can use the rate of another row, or type a rate in the table.",
   referDefault: "Refer (default)",
   noRule: "No rule refers this case.",
+  stillBy: (tables: readonly string[]) => `${new Intl.ListFormat("en-GB").format(tables)} still ${tables.length === 1 ? "refers" : "refer"} this case.`,
   stillRefers: (references: readonly string[], part: string) =>
     `${references.length === 0 ? "A rule of the specification" : `The ${references.length === 1 ? "rule" : "rules"} ${references.join(" and ")}`} still ${references.length > 1 ? "refer" : "refers"} this case${part}. Your price does not stop the referral.`,
   loading: LOADING,

@@ -112,6 +112,8 @@ export function useRatingEdits({ read, set, owner, rules }: Options) {
     effects,
     // The switches that are not at their default.
     switched,
+    // The person chose a level for the referrals, or cleared one. A bundle with no rules does not have this choice.
+    hasReferralChoice: settings.noPriceLevel !== undefined || settings.cellsWithoutRule.length + settings.pricedWithout.length > 0,
     // The number of the changes that a leave drops.
     changes: review.places.filter(({ edit }) => edit.kind !== "agree").length + review.agreed.length + switched.length,
     // True for a column of the properties.

@@ -47,7 +47,7 @@ Two parts of Assist read rules by id:
 2. **The two document rules check.** The rules view finds the candidate pairs of the check "Two document rules that can both fire at one status".
    It reads each rule of a candidate pair by id, with at most 4 reads at one time.
    A pair passes only when the read by id shows that the deciding conditions are live.
-   See `rulesToConfirm` in `ss-assist-app/src/domain/checks/rules/two-document-rules.ts:127` and `readRulesById` in `ss-assist-app/src/ui/rules/useRules.ts:147-167`.
+   See `rulesToConfirm` in `ss-assist-app/src/domain/checks/rules/two-document-rules.ts:127` and `readRulesById` in `ss-assist-app/src/jobs/rules/useRules.ts:147-167`.
 
 SchemeServe returns 429 on a burst of reads, so Assist cannot make all the reads at the same time.
 

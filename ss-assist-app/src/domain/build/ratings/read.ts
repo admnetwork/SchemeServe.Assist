@@ -9,8 +9,10 @@ import type { Cell, NotBuilt, RatingItem, RatingSpec } from "./items";
 import { ratedQuestions } from "./questions";
 import { factOf } from "./choice";
 import { itemIds } from "./item-id";
+import { hasNumber, hasOneNumber, otherText } from "./normal-rate";
 import { openWords } from "./price-text";
 import { fixedCoversOf, pricedCover, readItem, unitsOf, type ItemContext, type ReadItem } from "./read-item";
+import { isUplift } from "./quote-types";
 import type { GivenCover, GivenItem, NoRate, RatingsInput, RatingsReply } from "./reply";
 import { rateUnits } from "./units";
 
@@ -195,6 +197,8 @@ const oneTimeKey = ({ basis, target, appliesTo }: RatingItem): string | null => 
 
 export type RatingsRead = { spec: RatingSpec; aside: Extract<ReadItem, { state: "aside" }>[]; wrong: Extract<ReadItem, { state: "wrong" }>[] };
 
+type BuiltRead = Extract<ReadItem, { state: "built" }>;
+
 // The rating items for prepareSet and buildRating. Two items that give the same thing cannot both be in a rating, because the last one
 // would win with no word. So the first one stays, and the other one goes aside with the reason.
 export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
@@ -205,8 +209,16 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
   const repeats = new Set<GivenItem>();
   const givenOf = new Map<RatingItem, GivenItem>();
   const numbers = (cells: readonly Cell[]) => cells.flatMap((cell) => (cell.state === "built" ? [`${Number(cell.value)} ${cell.discount === true}`] : []));
+  // Another part of the specification can name the commission and give no number, or refer it. The item with the number then speaks for both,
+  // and it takes the text of the other one. A loading is about its own fact, so only the uplifts are about one thing.
+  const isOneThing = ({ item }: BuiltRead) => item.basis !== "loading" || isUplift(item);
+  const isSame = (one: BuiltRead, other: ReadItem) => other !== one && other.state !== "wrong" && subjectOf(other.given) === subjectOf(one.given) && hasNumber(other.given) && (other.state === "built" ? isOneThing(other) : hasOneNumber(one.given));
+  const isEmpty = (one: BuiltRead) => isOneThing(one) && one.item.cells.every(({ state }) => state === "decision" || state === "refer") && all.some((other) => isSame(one, other));
+  const empty: BuiltRead[] = [];
   for (const one of all) {
-    if (one.state === "wrong") found.wrong.push(one);
+    if (one.state === "built" && isEmpty(one)) {
+      empty.push(one);
+    } else if (one.state === "wrong") found.wrong.push(one);
     else if (one.state === "aside") found.aside.push(one);
     else {
       const key = oneTimeKey(one.item);
@@ -229,6 +241,14 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
   const named = (given: GivenItem, reasons: readonly string[]): NotBuilt[] => [
     { label: given.label, source: textsOf(given), ...(given.appliesTo === "new-business" ? { reason: reasons.join(" ") } : { reason: [OTHER_TYPE[given.appliesTo], ...reasons].join(" "), isOtherType: true as const }) },
   ];
+  for (const one of empty) {
+    const text = otherText(one.given, textsOf(one.given), one.given.cover);
+    const host = found.spec.items.find((item) => { const given = givenOf.get(item); return given !== undefined && isSame(one, { state: "built", given, item }); });
+    found.aside.push({ state: "aside", given: one.given, reasons: ["Another item gives the number, and this text gives none."] });
+    // With no such item in the rating, the text has a line of its own.
+    if (host !== undefined || text === undefined) repeats.add(one.given);
+    if (host !== undefined && text !== undefined) host.otherCases = { ...host.otherCases, texts: [...(host.otherCases?.texts ?? []), text] };
+  }
   const states = readUnits(read, set);
   // The sentences that gave a default (choice.ts). They are not open any more.
   const defaults = found.spec.items.flatMap(({ choice }) => choice?.source ?? []);
@@ -257,7 +277,8 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
     const table = tableOf(one);
     // A table with one subject in each row, such as a list of limits and fees, has items with no factor.
     const inTable = table === undefined ? [] : states.filter((other) => other.state === "item" && tableOf(other) === table).flatMap(({ items }) => items);
-    const item = inTable.find(({ given }) => given.factors.length > 0 && given.appliesTo === "new-business");
+    // A fee or a commission has one number, so the other rows are not its cases.
+    const item = inTable.find(({ given }) => given.factors.length > 0 && !hasOneNumber(given) && given.appliesTo === "new-business");
     return item === undefined ? [] : [{ label: item.given.label, reason: "No cell of the item has this row of its table.", source: one.unit.text }];
   });
   // An item that gives the price of a cover and is not in the rating has its own line.
@@ -286,6 +307,7 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
     built: [...givenOf].flatMap(([own, given]) => found.spec.items.filter(({ id }) => id === own.id).map((item) => ({ item, given, unitIds: unitsOf(given) }))),
     aside: found.aside.filter(({ given }) => !repeats.has(given)).map(({ given }) => ({ given, unitIds: unitsOf(given) })),
     named: new Set([...repeats, ...found.wrong.map(({ given }) => given)].flatMap(unitsOf)),
+    told: new Set(empty.flatMap(({ given }) => unitsOf(given))),
     covers: allCovers(read).map(({ name }) => name),
     defaults,
     set,

@@ -174,7 +174,7 @@ describe("ratingSpecOf", () => {
   it("puts a fee that depends on an answer aside", () => {
     const fee = { ...GOOD.items[3]!, factors: [{ question: "MP_Listed", fact: "The grade" }], cells: [{ ...GOOD.items[3]!.cells[0], when: [{ answers: null, from: null, to: null }] }] };
     const { aside } = ratingSpecOf(record(start, { ...GOOD, items: [...GOOD.items.slice(0, 3), fee, GOOD.items[4]] }), set);
-    expect(aside.map(({ reasons }) => reasons)).toContainEqual(["Assist cannot build a fee that depends on an answer yet."]);
+    expect(aside.map(({ reasons }) => reasons)).toContainEqual([expect.stringMatching(/^Assist cannot build a fee that depends on an answer yet\. The specification gives £/)]);
   });
 });
 
