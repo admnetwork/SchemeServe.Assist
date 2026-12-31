@@ -443,8 +443,10 @@ Tasks 15 to 18 need no model call and no write. They can start while slice 18 is
 - [ ] A gap between two bands is an open decision, not a silent zero.
 
 **Dependencies:** None.
-**Files likely touched:** `src/domain/rating/items.ts`, `src/domain/rating/check-items.ts` (new), tests.
+**Files likely touched:** `src/domain/build/ratings/items.ts`, `src/domain/build/ratings/check-items.ts` (new), tests.
 **Estimated scope:** M.
+
+Status: built (2026-12-31). The loadings of section 6.7 are in the fixture too, because T1, T4, and T8 need them.
 
 #### Task 16: Risk groups and charges in the built set
 
@@ -457,8 +459,12 @@ Tasks 15 to 18 need no model call and no write. They can start while slice 18 is
 - [ ] The import plan accepts the set, and it maps each `Basic_<id>` name.
 
 **Dependencies:** Task 15.
-**Files likely touched:** `src/domain/rating/prepare-set.ts` (new), `src/domain/build/spec-assemble.ts`, tests.
+**Files likely touched:** `src/domain/build/ratings/prepare-set.ts` (new), `src/domain/build/spec-assemble.ts`, tests.
 **Estimated scope:** M.
+
+Status: built (2026-12-31), but not joined to the build. Task 21 does that.
+The proof is `src/jobs/import/import-steps-built-ratings.test.ts`. It runs the import against a fake Core: the made-up ids of the risk groups and the insurer map to the target ids after Publish. The proof found one fault. The scheme id of a built bundle is text, so the import refused the rating. `rating-import.ts` now makes it a number.
+The set has the names `BuildingsSICalc` and `ContentsSICalc`, and the loadings of section 6.7.
 
 #### Task 17: Build the First Premium rating
 
@@ -471,8 +477,11 @@ Tasks 15 to 18 need no model call and no write. They can start while slice 18 is
 - [ ] The body passes the rating checks of Part A against the set of Task 16, and it has no empty value.
 
 **Dependencies:** Tasks 15 and 16.
-**Files likely touched:** `src/domain/rating/build-rating.ts` (new), tests.
+**Files likely touched:** `src/domain/build/ratings/build-rating.ts` (new), tests.
 **Estimated scope:** M.
+
+Status: built (2026-12-31). It also builds the loadings on a property and on the policy, which were a part of Task 22.
+It refuses a fixed premium, loadings that add, and IPT on the fee. `settings.ts` has one value for each open question.
 
 #### Task 18: The price calculator
 
@@ -486,8 +495,11 @@ Tasks 15 to 18 need no model call and no write. They can start while slice 18 is
 - [ ] A fault put in the builder on purpose makes the comparison fail.
 
 **Dependencies:** Task 17.
-**Files likely touched:** `src/domain/rating/price.ts`, `src/domain/rating/expected-price.ts` (new), tests.
+**Files likely touched:** `src/domain/build/ratings/price.ts`, `src/domain/build/ratings/expected-price.ts` (new), tests.
 **Estimated scope:** M.
+
+Status: built (2026-12-31). `engine-facts.ts` has each engine fact with its source, and nobody tested one on dev.
+`test/rating-key.ts` has the hand prices of T1, T2, T4, and T8. They are a draft, and nobody approved them.
 
 #### Task 19: Read the rating items with the model
 
@@ -500,7 +512,7 @@ Tasks 15 to 18 need no model call and no write. They can start while slice 18 is
 - [ ] The tests use a fake AI binding.
 
 **Dependencies:** Task 15.
-**Files likely touched:** `src/worker/prompts/build-ratings.ts`, `src/domain/rating/units.ts` (new), the build route, `src/ui/build/spec-calls.ts`, tests.
+**Files likely touched:** `src/worker/prompts/build-ratings.ts`, `src/domain/build/ratings/units.ts` (new), the build route, `src/ui/build/spec-calls.ts`, tests.
 **Estimated scope:** L.
 
 #### Task 20: The review of the ratings
@@ -554,7 +566,7 @@ Tasks 15 to 18 need no model call and no write. They can start while slice 18 is
 - [ ] The two calculations agree for each loading and for two loadings together.
 
 **Dependencies:** Checkpoint "The first price".
-**Files likely touched:** `src/domain/rating/prepare-set.ts`, `build-rating.ts`, `price.ts`, `expected-price.ts`, tests.
+**Files likely touched:** `src/domain/build/ratings/prepare-set.ts`, `build-rating.ts`, `price.ts`, `expected-price.ts`, tests.
 **Estimated scope:** M.
 
 #### Task 23: The rating part of E4
@@ -588,7 +600,7 @@ Tasks 15 to 18 need no model call and no write. They can start while slice 18 is
 - [ ] The two calculations agree with and without each cover.
 
 **Dependencies:** Task 22.
-**Files likely touched:** `src/domain/rating/prepare-set.ts`, `build-rating.ts`, `price.ts`, `expected-price.ts`, tests.
+**Files likely touched:** `src/domain/build/ratings/prepare-set.ts`, `build-rating.ts`, `price.ts`, `expected-price.ts`, tests.
 **Estimated scope:** L.
 
 #### Task 25: The minimum for each property
@@ -620,7 +632,7 @@ Tasks 15 to 18 need no model call and no write. They can start while slice 18 is
 - [ ] Each file reads back to the same rating with the CSV reader of Part A.
 
 **Dependencies:** Task 21 for the files. Task 24 for all covers.
-**Files likely touched:** `src/domain/rating/build-rating.ts`, `src/domain/build/built-bundle.ts`, tests.
+**Files likely touched:** `src/domain/build/ratings/build-rating.ts`, `src/domain/build/built-bundle.ts`, tests.
 **Estimated scope:** M.
 
 #### Task 27: The docs of Part B

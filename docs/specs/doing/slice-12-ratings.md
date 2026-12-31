@@ -408,7 +408,7 @@ pnpm dev           # http://localhost:5174/apps/assist/
 | `src/ui/bundle/export-ratings.ts` | Keep each rating read for the bundle. |
 | `src/ui/bundle/import-steps.ts` | The `ratings` step: the files now, the post later. |
 | `src/ui/bundle/ImportProposal.tsx` | The ratings list, the marks, and the download. |
-| `src/domain/rating/` | New, Part B. The rating items, their checks, the builder, and the price calculator. |
+| `src/domain/build/ratings/` | New, Part B. The rating items, their checks, the builder, and the price calculator. |
 | `src/domain/build/` | Part B. The risk groups, charges, and loadings of the built set, and the ratings in `built-bundle.ts`. |
 | `src/worker/prompts/build-ratings.ts` | New, Part B. The prompt that reads rating items. |
 | `src/ui/build/` | Part B. The review of the ratings. |
