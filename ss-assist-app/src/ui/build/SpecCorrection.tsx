@@ -595,17 +595,34 @@ export function LineItem({ line }: { line: string | Line }) {
   );
 }
 
-export function TextList({ title, lead, texts }: { title: string; lead?: string; texts: readonly (string | Line)[] }) {
-  if (texts.length === 0) return null;
+// The most lines of a list that starts open. A longer list is one line with its count, so that it does not push the next parts away.
+const MAX_OPEN_LINES = 8;
+
+export function TextList(props: { title: string; lead?: string; texts: readonly (string | Line)[] }) {
+  return props.texts.length === 0 ? null : <ListOfTexts {...props} />;
+}
+
+function ListOfTexts({ title, lead, texts }: Parameters<typeof TextList>[0]) {
+  // From the first show only. A new line never closes a list that the person reads.
+  const [isLong] = useState(texts.length > MAX_OPEN_LINES);
+  const list = (
+    <ul className="build-limits" aria-label={title}>
+      {texts.map((line, index) => (
+        <LineItem key={index} line={line} />
+      ))}
+    </ul>
+  );
   return (
     <>
       <h3 className="export-card__label">{title}</h3>
       {lead !== undefined && <p className="compare__note">{lead}</p>}
-      <ul className="build-limits" aria-label={title}>
-        {texts.map((line, index) => (
-          <LineItem key={index} line={line} />
-        ))}
-      </ul>
+      {isLong ? (
+        <Disclosure label={`the ${texts.length} lines`} of={title}>
+          {() => list}
+        </Disclosure>
+      ) : (
+        list
+      )}
     </>
   );
 }

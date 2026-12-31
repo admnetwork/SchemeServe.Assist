@@ -70,7 +70,7 @@ export function SectionRow({ section, state, asked, leftOut, set, withOptions, c
   };
   const { title } = section;
   const isInPart = state.state === "built" && state.skipped !== undefined;
-  const shown = running ? "running" : given !== undefined ? "not-built" : isInPart ? "built-in-part" : state.state;
+  const shown = running ? "running" : given !== undefined ? "not-built" : isInPart || (state.state === "built" && state.notBuilt !== null) ? "built-in-part" : state.state;
   const tone = shown === "built" ? "matched" : shown === "not-built" || shown === "built-in-part" ? "choice" : shown === "failed" ? "unresolved" : "";
   const items = itemsOf(state);
   const isProblem = !running && given === undefined && isOpenSection(state);
@@ -116,21 +116,23 @@ export function SectionRow({ section, state, asked, leftOut, set, withOptions, c
         </p>
       ))}
       {!running && leftOut.length > 0 && <NoteList lead={SPEC_BUILD_TEXT.leftOutConditions} texts={leftOut.map(({ itemId, text, words }) => ({ text: SPEC_BUILD_TEXT.leftOutCondition(text, words), words: { sectionId: section.id, about: [itemId], quotes: [words] }, of: text }))} />}
-      {items.length > 0 && (
-        <Disclosure label={`the ${plural(items.length, "built item", "built items")}`} of={title}>
-          {() => (
-            <ul className="build-limits">
-              {items.map((item, index) => (
-                <li key={index}>
-                  {itemText(item, set, withOptions)}
-                  {item.kind !== "page" && <SpecWords target={{ sectionId: item.sectionId, about: [item.kind === "column" ? `${item.formName}_${item.column}` : item.formName] }} of={itemText(item, set, withOptions)} />}
-                </li>
-              ))}
-            </ul>
-          )}
-        </Disclosure>
-      )}
-      <SectionText section={section} />
+      <div className="build-actions">
+        {items.length > 0 && (
+          <Disclosure label={`the ${plural(items.length, "built item", "built items")}`} of={title}>
+            {() => (
+              <ul className="build-limits">
+                {items.map((item, index) => (
+                  <li key={index}>
+                    {itemText(item, set, withOptions)}
+                    {item.kind !== "page" && <SpecWords target={{ sectionId: item.sectionId, about: [item.kind === "column" ? `${item.formName}_${item.column}` : item.formName] }} of={itemText(item, set, withOptions)} />}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Disclosure>
+        )}
+        <SectionText section={section} />
+      </div>
       {given === undefined && isOpenSection(state) && <ReasonStep of={title} disabled={off} onReason={give} button={leave} actions={canRunAgain && runButton} />}
       {given === undefined && !isOpenSection(state) && canRunAgain && <div className="export-row">{runButton}</div>}
       {given === undefined && canRunAgain && <p className="compare__note">{SPEC_BUILD_TEXT.runAgainNote}</p>}

@@ -27,7 +27,7 @@ export const NOT_COVERED_TEXT = {
 function partText(part: MissingPart): string {
   switch (part.kind) {
     case "failed":
-      return "The call for this section failed, so the build has nothing from it.";
+      return "Assist could not build this section, so the build has nothing from it.";
     case "not-run":
       return "Assist did not start this section, so the build has nothing from it.";
     case "asks":

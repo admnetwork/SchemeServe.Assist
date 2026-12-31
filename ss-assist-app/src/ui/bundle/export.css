@@ -824,9 +824,9 @@
   border-radius: 8px;
 }
 
-/* The accent has too little contrast on the dark surface (tokens.css). */
+/* A question that is open has the colour of its mark (BU14 of slice 19). */
 .rule-group--open {
-  border-left-color: var(--selected);
+  border-left-color: var(--state-warning);
 }
 
 .rule-group__title {
@@ -1099,18 +1099,18 @@
 }
 
 /* The working line has an icon that moves, so the message has none of its own (BU7 of slice 19). */
-.spec-status--working {
+.banner.spec-status--working {
   padding-left: 12px;
   border-color: var(--accent);
   background: var(--accent-soft);
 }
 
-.spec-status--working::before {
+.banner.spec-status--working::before {
   content: none;
 }
 
 /* Nothing runs, and the next step is the person's: a clock. */
-.spec-status--waiting::before {
+.banner.spec-status--waiting::before {
   background: var(--muted);
   clip-path: path(evenodd, "M7.5 1a6.5 6.5 0 110 13 6.5 6.5 0 010-13zM7.5 2.2a5.3 5.3 0 100 10.600 5.3 5.3 0 000-10.600zM6.900 4h1.200v3.200l2.200 1.500-.7 1-2.700-1.800z");
 }
@@ -1131,11 +1131,35 @@
 }
 
 /* Each section in a small box. Many sections scroll in their own box, so the rest of the page keeps its place. */
-.section-units {
+.mapping-run__units.section-units {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
   max-height: 220px;
   overflow-y: auto;
+}
+
+/* Buttons that open something, side by side. The content of an open one takes the whole width below. */
+.build-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 0;
+}
+
+.build-actions > .build-open {
+  flex: 1 0 100%;
+}
+
+.build-more > summary {
+  color: var(--text-strong);
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.build-more > ul {
+  margin-top: 6px;
 }
 
 /* The parts that the build does not cover: the state, the text, and the pill. */

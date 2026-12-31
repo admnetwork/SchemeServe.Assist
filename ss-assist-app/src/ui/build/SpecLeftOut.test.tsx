@@ -78,7 +78,7 @@ it("counts the parts that are not in the build in the status, the review, and th
   await finished();
   expect(status()).toContain(SPEC_BUILD_TEXT.lostParts(1, 1));
   expect(section(OWNER).getByText(SPEC_BUILD_TEXT.states["built-in-part"])).toBeTruthy();
-  expect(section("2. Premises").getByText(SPEC_BUILD_TEXT.states.built)).toBeTruthy();
+  expect(section("2. Premises").getByText(SPEC_BUILD_TEXT.states["built-in-part"])).toBeTruthy();
   fireEvent.click(button(SPEC_BUILD_TEXT.toSection(OWNER)));
   expect(document.activeElement?.textContent).toBe(OWNER);
   expect(items(STEP_TEXT.notes).join()).toMatch(/1 part of the reply/);

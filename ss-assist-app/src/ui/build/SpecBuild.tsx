@@ -205,7 +205,9 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
     goTo([...(top.current?.querySelectorAll<HTMLElement>("[data-section]") ?? [])].find((one) => one.dataset.section === sectionId));
   };
   // The sections that block are in closed pages, so they do not come from a search in the page.
-  const blockingSection = sectionsOf(spec).find((section) => isOpenSection(section) && spec.leftOut[section.sectionId] === undefined)?.sectionId;
+  const blocking = sectionsOf(spec).filter((section) => isOpenSection(section) && spec.leftOut[section.sectionId] === undefined);
+  const blockingSection = blocking[0]?.sectionId;
+  const blockingTitles = blocking.map(({ sectionId }) => ({ sectionId, title: sections.find(({ id }) => id === sectionId)?.title ?? sectionId }));
   const goToProblem = () => (blockingSection === undefined ? goTo(problemOf(state?.reasons ?? [], partReasons)) : goToSection(blockingSection));
   // From its values, because the state can be a new object at each render. A new outcome for the same values makes the panel render again and again.
   const [canGo, reasonCount] = [state?.canGo ?? false, state?.reasons.length];
@@ -336,6 +338,8 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
             <HandOverStep
               lastLook={!ruled.withoutRules && <RulesLastLook review={ruled.review} insurers={ruled.insurers} />}
               partOf={(reason) => {
+                const failed = blockingTitles.find(({ title }) => reason.includes(`"${title}"`));
+                if (failed !== undefined) return { title: failed.title, go: () => goToSection(failed.sectionId) };
                 const place = placeOfReason(reason, partReasons);
                 return place && { title: place.title, go: () => goTo(place.selector) };
               }}

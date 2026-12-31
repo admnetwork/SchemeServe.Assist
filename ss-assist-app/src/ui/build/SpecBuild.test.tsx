@@ -211,7 +211,7 @@ describe("the section calls", () => {
   it("keep a built section, with its open question and no Run again", async () => {
     await toBuild();
     await finished();
-    expect(section("2. Premises").getByText(SPEC_BUILD_TEXT.states.built)).toBeTruthy();
+    expect(section("2. Premises").getByText(SPEC_BUILD_TEXT.states["built-in-part"])).toBeTruthy();
     expect(section("2. Premises").getByText("The referral is a rule.")).toBeTruthy();
     noButton(new RegExp(`^${SPEC_BUILD_TEXT.runAgain}`));
     press(`Open ${SPEC_PLAN_TEXT.notUsedLabel(1)}`);
@@ -231,7 +231,7 @@ describe("the section calls", () => {
     expect(reasons().join()).toContain("2. Premises");
     good = true;
     press(runAgain("2. Premises"));
-    await waitFor(() => expect(section("2. Premises").getByText(SPEC_BUILD_TEXT.states.built)).toBeTruthy());
+    await waitFor(() => expect(section("2. Premises").getByText(SPEC_BUILD_TEXT.states["built-in-part"])).toBeTruthy());
     expect(section("3. Heating").getByText(SPEC_BUILD_TEXT.states.failed)).toBeTruthy();
     press(runAgain("3. Heating"));
     await waitFor(() => expect(button(STEP_TEXT.import).disabled).toBe(false));
