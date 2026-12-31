@@ -206,7 +206,7 @@ export type CheckState =
   // answerCount is the count of answers sent.
   | { kind: "checking"; answerCount: number }
   | { kind: "valid"; at: string; answerCount: number }
-  | { kind: "invalid"; at: string; answerCount: number; questions: InvalidQuestion[] }
+  | { kind: "invalid"; at: string; answerCount: number; questions: InvalidQuestion[]; notChecked?: InvalidQuestion[] }
   // held is true when the chat started the load, so the first check waits for the person.
   | { kind: "not-checked"; anyway: boolean; open: number; text: string | null; before: string | null; held: boolean }
   | { kind: "stale"; at: string; text: string | null };

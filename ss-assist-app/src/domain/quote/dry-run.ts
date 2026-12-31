@@ -1,7 +1,8 @@
 import type { QuestionSet } from "../question-set/types";
+import { compositeSuffixes } from "../question-set/control-types";
 import { foldedAnswers, questionsInPlay } from "../ingest/in-play";
 import { upper as fold } from "../ingest/rule-match";
-import type { QuoteType } from "../ingest/set-behaviour";
+import { quoteScope, type QuoteType, type ScopedQuestion } from "../ingest/set-behaviour";
 
 // The result of the validation check, POST /quote/{requestId}:validate-all.
 // The reply is a QuoteResponse (QA/Models/Validation/QuoteResponse.cs:20-38). Its questions and pages are objects
@@ -13,8 +14,8 @@ import type { QuoteType } from "../ingest/set-behaviour";
 export type InvalidQuestion = { name: string; message: string };
 
 // Valid, or the visible invalid questions and pages. An Invalid result can name no question, for example when only a
-// _Row<n> cell failed. It is still not Valid.
-export type DryRun = { status: "Valid" } | { status: "Invalid"; questions: InvalidQuestion[]; pages: string[] };
+// _Row<n> cell failed. It is still not Valid. notChecked holds the messages that no answer can correct (withTableRows).
+export type DryRun = { status: "Valid" } | { status: "Invalid"; questions: InvalidQuestion[]; pages: string[]; notChecked?: InvalidQuestion[] };
 
 // A Core before 892c59cc9 (2026-11-30) saves _Row<n> cells at :initialise, and the answers add _Row#<n> cells. So the
 // reply names each multi-page cell in both forms. Only the # form gives a true check (dev, 2026-11-27, requests 3 and 6).
@@ -65,6 +66,37 @@ export function readDryRun(reply: unknown): DryRun | null {
 }
 
 type SentAnswer = { questionName: string; value: string };
+
+// Core skips "_Row#0" of a table (docs/core-issues/r24-empty-table-lookup-column-fails.md). With no later row, it checks each
+// column by its name with no row, which no answer of a quote can fill. A message with such a name is one of two things:
+// - The first row needs an answer: the column is required, its cell is in play, and it has no answer. The message takes the
+//   name of that cell, so the person answers it.
+// - Any other case. No answer in the first row corrects the message, so it goes to notChecked. The result stays Invalid.
+export function withTableRows(result: DryRun, set: QuestionSet, quoteType: QuoteType, sent: readonly SentAnswer[], now?: Date): DryRun {
+  if (result.status === "Valid") return result;
+  const scope = quoteScope(set, quoteType);
+  const namesOf = (scoped: ScopedQuestion) => [scoped.name, ...compositeSuffixes(scoped.controlType).map((suffix) => `${scoped.name}_${suffix}`)].map(fold);
+  const own = new Set(scope.questions.filter(({ parent }) => parent === null).flatMap(namesOf));
+  const columns = new Map<string, ScopedQuestion>();
+  for (const scoped of scope.questions) {
+    if (scoped.parent === null || scope.multiRow.get(scoped.parent) === "MultiPage") continue;
+    for (const name of namesOf(scoped)) if (!own.has(name) && !columns.has(name)) columns.set(name, scoped);
+  }
+  if (!result.questions.some(({ name }) => columns.has(fold(name)))) return result;
+  const inPlay = questionsInPlay(set, foldedAnswers(sent.map(({ questionName, value }) => [questionName, value] as const)), quoteType, { now });
+  const playing = new Set([...inPlay.questions, ...inPlay.unknown].map(({ name }) => fold(name)));
+  const answered = new Set(sent.filter(({ value }) => value.trim() !== "").map(({ questionName }) => fold(questionName)));
+  const questions: InvalidQuestion[] = [];
+  const notChecked: InvalidQuestion[] = [];
+  for (const question of result.questions) {
+    const column = columns.get(fold(question.name));
+    const cell = `${question.name}_Row#0`;
+    if (column === undefined) questions.push(question);
+    else if (column.required && !answered.has(fold(cell)) && playing.has(fold(`${column.name}_Row#0`))) questions.push({ ...question, name: cell });
+    else notChecked.push(question);
+  }
+  return notChecked.length === 0 ? { ...result, questions } : { ...result, questions, notChecked };
+}
 
 // The result without the messages that an answer of the person made stale (Task 9y). A message is for the answers of
 // its check. When the person gives a question an answer that differs from the answer that the check sent, or gives an
