@@ -40,9 +40,10 @@ export type CellState =
 export type Cell = { label: string; when: Match[]; source?: string; edited?: true; noRate?: string } & CellState;
 
 export type OpenWords = { reason: string; does: string };
-// A text whose words are not all in the rating (left-texts.ts). notes: the notes of the rows of a table, in place of a sentence. does: what the
-// rating does with the price, in the words of Assist.
-export type LeftText = { section: string; text: string; does?: string; notes?: { row: string; note: string }[] };
+// A text whose words are not all in the rating (left-texts.ts). notes: the notes of the rows of a table, in place of a sentence.
+// words: the words that the rating does not use. cells: the rows of the item with the price of the text. isLimit: a limit or a tax is one of the
+// words. note: what the rating does.
+export type LeftText = { section: string; text: string; words: string[]; cells: number[]; isLimit?: true; note?: string; notes?: { row: string; note: string; cells: number[] }[] };
 
 export type RatingItem = {
   // A short id of lower case words with "-" between them. Code makes the names of the loadings from it.
@@ -68,6 +69,8 @@ export type RatingItem = {
   openWords?: OpenWords[];
   // The other texts with words that the item does not use. They are in one question for the scheme.
   leftTexts?: LeftText[];
+  // The title, the line above, and the header of the price, when they have words that the rating does not use. The editor shows them beside it.
+  around?: string[];
   factors: Factor[];
   cells: Cell[];
   // context: the title, the line above, and the header of the text. A unit such as "per GBP 1,000" can be there. header: the header of

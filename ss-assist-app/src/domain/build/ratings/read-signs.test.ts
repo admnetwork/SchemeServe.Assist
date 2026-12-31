@@ -26,7 +26,7 @@ function tell(text: string, make: (id: Id) => GivenItem[], covers: GivenCover[] 
   return { faults: wrong.flatMap(({ faults }) => faults), asked: checkItems(spec, set).decisions.map(({ reason }) => reason), covers: spec.items.map((item) => item.covers), theft: spec.items.map(({ theftExposedOnly }) => theftExposedOnly), open: readUnits(read, set).flatMap(({ openAmounts }) => openAmounts) };
 }
 
-const EMPTY = "### 1.2 Loadings\n\n| Fact | Change |\n| --- | --- |\n| Empty for 31 to 90 days | 25% loading |\n| Empty for 91 to 180 days | 50% loading |";
+const EMPTY = "### 1.2 Loadings\n\n| Fact | Rate |\n| --- | --- |\n| Empty for 31 to 90 days | 25% loading |\n| Empty for 91 to 180 days | 50% loading |";
 const empty = (first: GivenMatch, second: GivenMatch, yes = answers("Yes")) => (id: Id) => [
   givenItem("Empty", "loading", [givenCell(id("| Empty for 31"), "31 to 90", "25", [yes, first]), givenCell(id("| Empty for 91"), "91 to 180", "50", [answers("Yes"), second]), givenCell(id("| Empty for 31"), "In use", null, [answers("No"), anyAnswer], { result: "no-change" })], { factors: [{ question: "MP_Empty", fact: "Empty" }, { question: "MP_EmptyDays", fact: "Days" }] }),
 ];
@@ -90,12 +90,12 @@ describe("The referral of a cell with a number", () => {
   });
 
   it("is not wrong for a referral in another column of the row, and a cell that drops a number gives a question", () => {
-    const rows = "### 1.2 Prices\n\nRate for each £1,000:\n\n| Kind | Brick | Wood |\n| --- | --- | --- |\n| House | £0.85 | Refer |";
+    const rows = "### 1.2 Prices\n\nRate for each £1,000:\n\n| Kind | Brick | Timber frame |\n| --- | --- | --- |\n| House | £0.85 | Refer |";
     const others = answers("Flat", "Block of flats", "Mixed use", "Shop with flat", "Office", "Warehouse", "Other");
     const wood = answers("Timber frame", "Flat roof", "Non-standard", "Other");
     const rate = (id: Id) => [givenItem("Rate", "rate-per-1000", [givenCell(id("| House"), "House", "0.85", [answers("House"), answers(STANDARD)]), givenCell(id("| House"), "Wood", null, [answers("House"), wood]), givenCell(id("| House"), "Rest", null, [others, anyAnswer], { result: "not-decided", reason: "Not in the text." })], { target: "cover", cover: "Buildings", factors: [{ question: "MP_PropertyType", fact: "Kind" }, { question: "MP_Construction", fact: "Walls" }], alsoFrom: [id("Rate for")] })];
     expect(tell(rows, rate)).toMatchObject({ faults: [], asked: [] });
-    const lost = "### 1.2 Loadings\n\n| Fact | Change |\n| --- | --- |\n| Grade II | 10% loading and referral |";
+    const lost = "### 1.2 Loadings\n\n| Fact | Rate |\n| --- | --- |\n| Grade II | 10% loading and referral |";
     expect(tell(lost, (id) => [givenItem("Grade", "loading", [givenCell(id("| Grade II"), "Grade II", null, [answers("Grade II")]), givenCell(id("| Grade II"), "Rest", null, [answers("Not listed", "Grade II*", "Grade I")], { result: "no-change" })], { factors: [{ question: "MP_Listed", fact: "Grade" }] })]).asked).toEqual(["The text of Grade II gives a number and refers, and the cell has no number."]);
   });
 });
@@ -165,7 +165,7 @@ describe("The first cell of a row", () => {
 
   // The first model run has this form: two questions with the option Other, and a row with the name Other.
   it("names an option of one question only, when two questions have an option with that name", () => {
-    const rows = "### 1.2 Prices\n\nRate for each £1,000:\n\n| Kind | Brick | Wood |\n| --- | --- | --- |\n| House | £0.85 | Refer |\n| Other | Refer | Refer |";
+    const rows = "### 1.2 Prices\n\nRate for each £1,000:\n\n| Kind | Brick | Timber frame |\n| --- | --- | --- |\n| House | £0.85 | Refer |\n| Other | Refer | Refer |";
     const wood = answers("Timber frame", "Flat roof", "Non-standard", "Other");
     const rate = (id: Id) => [givenItem("Rate", "rate-per-1000", [givenCell(id("| House"), "House", "0.85", [answers("House"), answers(STANDARD)]), givenCell(id("| House"), "House, wood", null, [answers("House"), wood]), givenCell(id("| Other"), "Other", null, [answers("Other"), answers(STANDARD)]), givenCell(id("| Other"), "Other, wood", null, [answers("Other"), wood]), givenCell(id("| Other"), "Rest", null, [answers("Flat", "Block of flats", "Mixed use", "Shop with flat", "Office", "Warehouse"), anyAnswer], { result: "not-decided", reason: "Not in the text." })], { target: "cover", cover: "Buildings", factors: [{ question: "MP_PropertyType", fact: "Kind" }, { question: "MP_Construction", fact: "Walls" }], alsoFrom: [id("Rate for")] })];
     expect(tell(rows, rate)).toMatchObject({ faults: [], asked: [] });
@@ -176,7 +176,7 @@ describe("The first cell of a row", () => {
   });
 
   it("finds a loading in another row, by its answer or by its numbers", () => {
-    const alarms = "### 1.2 Discounts\n\n| Fact | Change |\n| --- | --- |\n| Monitored alarm | 5% discount |\n| Police response alarm | 7.5% discount |";
+    const alarms = "### 1.2 Discounts\n\n| Fact | Rate |\n| --- | --- |\n| Monitored alarm | 5% discount |\n| Police response alarm | 7.5% discount |";
     const alarm = (first: string, second: string) => (id: Id) => [givenItem("Alarm", "loading", [givenCell(id("| Monitored"), "Monitored", "5", [answers(first)], { isDiscount: true }), givenCell(id("| Police"), "Police", "7.5", [answers(second)], { isDiscount: true }), givenCell(id("| Police"), "Rest", null, [answers("Bells only", "Not applicable")], { result: "no-change" })], { factors: [{ question: "MP_Alarm", fact: "Alarm" }] })];
     expect(tell(alarms, alarm("Monitored", "Police response")).faults).toEqual([]);
     // A part of the first cell can mean another thing, so this is a question.
@@ -192,7 +192,7 @@ describe("The first cell of a row", () => {
   });
 
   it("gives a question when a rate and a referral match the same answers", () => {
-    const rows = "### 1.2 Prices\n\nRate for each £1,000:\n\n| Kind | Brick | Wood |\n| --- | --- | --- |\n| HMO | £0.85 | Refer |";
+    const rows = "### 1.2 Prices\n\nRate for each £1,000:\n\n| Kind | Brick | Timber frame |\n| --- | --- | --- |\n| HMO | £0.85 | Refer |";
     const rate = (id: Id) => [givenItem("Rate", "rate-per-1000", [givenCell(id("| HMO"), "HMO", "0.85", [answers("HMO"), anyAnswer]), givenCell(id("| HMO"), "HMO, wood", null, [answers("HMO"), answers("Timber frame")]), givenCell(id("| HMO"), "Rest", null, [answers("Owner occupied", "Let residential", "Let commercial", "Mixed occupancy", "Unoccupied", "Other"), anyAnswer], { result: "not-decided", reason: "Not in the text." })], { target: "cover", cover: "Contents", factors: [{ question: "MP_Occupancy", fact: "Use" }, { question: "MP_Construction", fact: "Walls" }], alsoFrom: [id("Rate for")] })];
     expect(tell(rows, rate).asked).toContain("HMO gives a rate and HMO, wood refers for the same answers. Say which one applies.");
   });

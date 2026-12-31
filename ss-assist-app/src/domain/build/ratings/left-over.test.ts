@@ -57,7 +57,7 @@ describe("The words that the reading did not use", () => {
     expect(open).toHaveLength(1);
     expect(open[0]!.reason).toContain("It doesn't count road liability");
     // The words of Assist are not in the quote of the specification.
-    expect(open[0]!.reason).toContain(`It doesn't count road liability" (3. Other premiums). The minimum of the rating is on the premium of all covers together`);
+    expect(open[0]!.reason).toContain(`It doesn't count road liability" (3. Premiums). The minimum of the rating is on the premium of all covers together`);
   });
 
   it("asks when a cover can belong to the things of a table, and the text does not say that the price is for the policy", () => {
@@ -74,7 +74,7 @@ describe("A price for each thing", () => {
   it.each([
     ["£48 a vehicle", { "- Breakdown": "- Breakdown costs £48 a vehicle" }, "vehicle"],
     ["£48 times the number of vehicles", { "- Breakdown": "- Breakdown costs £48 times the number of vehicles" }, "vehicles"],
-    ["the line above", { "## 3.": "## 3. Other premiums\n\nThe premium is for each vehicle:" }, "vehicle"],
+    ["the line above", { "## 3.": "## 3. Premiums\n\nThe premium is for each vehicle:" }, "vehicle"],
     ["a month", { "- Breakdown": "- Breakdown costs £48 a month" }, "month"],
   ])("goes aside with %s", (_, lines, thing) => {
     const { spec, aside } = garage(set, null, lines as Record<string, string>);

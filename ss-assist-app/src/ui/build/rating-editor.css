@@ -66,6 +66,17 @@
   list-style: none;
 }
 
+.rating-decisions__list mark {
+  background: none;
+  color: inherit;
+  font-weight: 700;
+}
+
+.rating-decisions__notes {
+  flex-basis: 100%;
+  margin: 0;
+}
+
 .rating-decisions__source {
   flex-basis: 100%;
   color: var(--muted);

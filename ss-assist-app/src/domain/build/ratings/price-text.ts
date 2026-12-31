@@ -1,7 +1,7 @@
 import type { QuestionSet } from "../../question-set/types";
 import type { Cell, LeftText, OpenWords, RatingItem } from "./items";
-import { eachParts, limitWords, numberWords, periodWords, sentencesOf, timesWords } from "./left-over";
-import { contentWords, isFree, namesIt, stemsOf } from "./price-words";
+import { eachParts, limitOf, limitWords, numberWords, oneParts, periodWords, sentencesOf, timesWords } from "./left-over";
+import { contentWords, isFree, minimumWords, namesIt, stemsOf } from "./price-words";
 import { isUplift } from "./quote-types";
 import type { GivenItem } from "./reply";
 import { questionWords, ratedQuestions } from "./questions";
@@ -47,7 +47,10 @@ const UNIT = /\b(?:(?:for )?(?:each|every)|per)\s+(?:(?:gbp|£)\s?1,?000|thousan
 const FLOOR = /\b(?:never|not|no)\s+(?:be\s+|go\s+|fall\s+)?(?:less than|lower than|below|under)\b/gi;
 // "31 to 90 days" is a band of a question.
 const BAND = /(?<=\d\s?)\b(?:day|week|month|hour)s?\b/gi;
-const plainText = (text: string, { basis, factors }: RatingItem) => [WANTS, BEFORE_TAX, UNIT, ...(basis === "minimum" ? [FLOOR] : []), ...(factors.some(({ kind }) => kind === "range") ? [BAND] : [])].reduce((now, one) => now.replace(one, (_, middle) => (typeof middle === "string" ? middle : " ")), text);
+// The insurer is not the client: "when the insurer requires it" is a condition that the rating does not test.
+const NOT_CLIENT = /\b(?:insurers?|underwriters?|we)\b/i;
+// The switch decides if the fee has IPT, so the text of a fee keeps its words about a tax.
+const plainText = (text: string, { basis, factors }: RatingItem) => [WANTS, ...(basis === "fee" ? [] : [BEFORE_TAX]), UNIT, ...(basis === "minimum" ? [FLOOR] : []), ...(factors.some(({ kind }) => kind === "range") ? [BAND] : [])].reduce((now, one) => now.replace(one, (all, middle) => (typeof middle !== "string" ? " " : NOT_CLIENT.test(middle) ? all : middle)), text);
 
 // The words of each kind of item. The checks of the rows compare a loading, a discount, and a referral with the text (row-checks.ts).
 const RANGE = "from to over under above below up more less than between and at least most exceed exceeds exceeding no";
@@ -58,8 +61,19 @@ const TYPE = { "new-business": "new business", adjustment: "mta mid-term adjustm
 const MONEY = /(?:£|\bGBP\s?|€|\$)\s?\d/i;
 const AMOUNT = new RegExp(`${MONEY.source}|\\d\\s?%`, "i");
 const PRICE = /\b(?:premiums?|prices?|costs?|charges?|rates?|loadings?|discounts?)\b/i;
-const LIMIT = /\b(?:limits?|sums? insured|excess(?:es)?|indemnity|value|maximum|over|above|under|below|up to|more than|less than|exceed\w*|between)\b/i;
+const LIMIT = /\b(?:limits?|sums? insured|excess(?:es)?|indemnity|maximum|up to|more than|less than|exceed\w*)\b/i;
 const EXPIRING = /\b(?:expiring|existing|previous|last year['’]s)\s+(?:premium|price|rate)s?\b/i;
+
+const ADDS = /\b(?:add(?:s|ed)?|then)\b/i;
+const OR_MORE = /(?:£|\bGBP\s?)?(\d[\d,.]*)\s?%?\s+(or more)\b/gi;
+
+// The words that are left for the list. "or more" after a price of the item is not the end of a band.
+function leftOf(text: string, item: RatingItem, known: ReadonlySet<string>, values: readonly number[]): string[] {
+  const more = [...text.matchAll(OR_MORE)].flatMap(([, amount, words]) => (values.includes(Number(amount!.replace(/,/g, ""))) ? [words!] : []));
+  return [...new Set([...contentWords(text, known), ...(item.basis === "minimum" ? minimumWords(text) : []), ...more])];
+}
+const FEE_TAX = 'The switch "IPT" says if the fee has IPT.';
+const noteOf = ({ basis }: RatingItem, text: string) => (basis === "minimum" ? { note: ALL_COVERS.trim() } : basis === "fee" && /\b(?:ipt|insurance premium tax)\b/i.test(text) ? { note: FEE_TAX } : {});
 
 const coverOf = ({ target, share }: RatingItem) => (target.kind === "cover" ? target.cover : share?.cover);
 
@@ -78,11 +92,14 @@ function usesOf({ item, given }: HeldItem, set: QuestionSet, units: ReadonlyMap<
   const phrase = item.theftExposedOnly || item.coverWords !== undefined ? unitIds.flatMap((id) => coverPhrase(units.get(id)?.text ?? "") ?? []) : [];
   const words = [...answers, ...(item.source.header ?? []), coverOf(item) ?? "", ...(item.covers ?? []), ...refers, ...kind, ...tables, ...phrase];
   const known = [...answers, ...(item.source.header ?? []), coverOf(item) ?? "", ...(item.covers ?? []), ...keys, ...(item.choice === undefined ? [] : item.cells.map(({ label }) => label))].join("\n");
+  // The same without the header, for the check of the header itself.
+  const bareStems = new Set(stemsOf([...answers, ...(coverOf(item) ?? "").split("\n"), ...(item.covers ?? []), ...refers, ...kind, ...tables, ...phrase].join("\n")));
+  const bareNumbers = amountsOf([...answers, ...keys].join("\n"));
   const ends = item.cells.flatMap(({ when }) => when.flatMap((match) => (match.kind === "range" ? [match.from, match.to] : []))).flatMap((end) => (end === undefined ? [] : [Number(end)]));
   const whole = item.basis === "per-1000" ? [1000] : item.basis === "percent" ? [100] : [];
   // The build takes out a row for a client who does not want the cover.
   const read = given.cells.flatMap(({ value }) => (value === null ? [] : [Number(value)]));
-  return { answers, keys, values, ends, numbers: [...values, ...read, ...whole, ...amountsOf(known)], stems: new Set(stemsOf(words.join("\n"))), tables: new Set(stemsOf(tables.join("\n"))) };
+  return { bare: { stems: bareStems, numbers: [...values, ...given.cells.flatMap(({ value }) => (value === null ? [] : [Number(value)])), ...whole, ...bareNumbers] }, answers, keys, values, ends, numbers: [...values, ...read, ...whole, ...amountsOf(known)], stems: new Set(stemsOf(words.join("\n"))), tables: new Set(stemsOf(tables.join("\n"))) };
 }
 type Uses = ReturnType<typeof usesOf>;
 
@@ -93,7 +110,7 @@ function strongIn(sentence: string, { basis, share, factors }: RatingItem, uses:
   const isKnown = (word: string) => stemsOf(word).every((one) => uses.stems.has(one));
   const isRow = factors.length > 0 || basis === "loading";
   // A rate and a loading work on each property.
-  const each = eachParts(sentence).filter(({ thing }) => share === undefined && !(basis === "per-1000" || basis === "percent" || (isRow && uses.tables.has(stemsOf(thing)[0] ?? ""))));
+  const each = [...eachParts(sentence), ...oneParts(sentence, isRow)].filter(({ thing }) => share === undefined && !(basis === "per-1000" || basis === "percent" || (isRow && uses.tables.has(stemsOf(thing)[0] ?? ""))));
   const numbers = numberWords(sentence).filter(({ value }) => !usesNumber(uses, value) && !others.some((one) => usesNumber(one, value)));
   return [...new Set([...numbers.map(({ text }) => text), ...each.map(({ words }) => words), ...[...timesWords(sentence), ...periodWords(sentence)].filter((word) => !isKnown(word) && !each.some(({ words }) => words.includes(word)))])];
 }
@@ -142,7 +159,62 @@ function noteColumns(rows: readonly TextUnit[], held: HeldItem, uses: Uses): num
   return Array.from({ length: Math.max(0, width - 1) }, (_, at) => at + 1).filter((at) => cells.some((one) => !isEmpty(one[at] ?? "")) && !cells.some((one) => isPrice(one[at] ?? "") || isAnswer(one[at] ?? "")));
 }
 
-export type PriceWords = { openWords: OpenWords[]; leftTexts: LeftText[] };
+export type PriceWords = { openWords: OpenWords[]; leftTexts: LeftText[]; around: string[] };
+
+const builtCells = ({ cells }: RatingItem, source?: string) => cells.flatMap((cell, index) => (cell.state === "built" && (source === undefined || cell.source === source) ? [index] : []));
+// The rows with the price of a text. A text with no price of its own is about each price of the item.
+const cellsOf = (item: RatingItem, source: string) => { const own = builtCells(item, source); return own.length > 0 ? own : builtCells(item); };
+
+// The title of the section and the line above the unit. The number of a title is not a price.
+const titleWords = (title: string) => title.replace(/^\s*\d+(?:\.\d+)*[.)]?\s+/, "");
+const introOf = ({ before, sectionTitle }: TextUnit) => before.split("\n").map((line) => line.trim()).filter((line) => line !== "" && !line.includes("|") && !line.startsWith("#") && line !== sectionTitle.trim()).at(-1);
+
+// The words around the prices of a table or a section: its title, the line above, and the header. Each table and each section has one entry, at
+// its first item with a price. skip gets each unit that is a line above, so that nobody sees it two times.
+function framesOf(units: readonly TextUnit[], built: readonly HeldItem[], uses: ReadonlyMap<HeldItem, Uses>, covers: readonly string[], skip: (unit: TextUnit) => void): Map<HeldItem, PriceWords> {
+  const found = new Map<HeldItem, PriceWords>(built.map((held) => [held, { openWords: [], leftTexts: [], around: [] }]));
+  const taken = new Set(built.flatMap(({ unitIds }) => unitIds));
+  const places = new Map<string, TextUnit[]>();
+  for (const unit of units) {
+    const key = tableKey(unit) ?? unit.sectionId;
+    if (built.some(({ item, unitIds }) => unitIds.includes(unit.id) && builtCells(item, unit.text).length > 0)) places.set(key, [...(places.get(key) ?? []), unit]);
+  }
+  const seen = new Set<string>();
+  for (const own of places.values()) {
+    const held = built.filter(({ unitIds }) => own.some(({ id }) => unitIds.includes(id)));
+    const priced = held.filter(({ item }) => item.cells.some(({ state }) => state === "built"));
+    const [first] = priced;
+    const [unit] = own;
+    if (first === undefined || unit === undefined) continue;
+    const all = held.map((one) => uses.get(one)!);
+    const stems = new Set([...all.flatMap(({ bare }) => [...bare.stems]), ...stemsOf(covers.join("\n"))]);
+    const mine: Uses = { ...uses.get(first)!, stems, numbers: all.flatMap(({ bare }) => bare.numbers), ends: all.flatMap(({ ends }) => ends) };
+    const notes = new Set(tableKey(unit) === undefined ? [] : noteColumns(units.filter((one) => tableKey(one) === tableKey(unit)), first, mine));
+    const intros = [...new Set(own.flatMap((one) => introOf(one) ?? []))].filter((line) => !units.some(({ id, text }) => taken.has(id) && text.includes(line)));
+    // The first column has the names of the rows, such as "Limit". So only a limit or a number of its header counts.
+    const header = unit.header.flatMap((cell, at) => (isEmpty(cell) || notes.has(at) ? [] : [{ cell: cell.trim(), isName: at === 0 }]));
+    const parts = [
+      { text: unit.sectionTitle.trim(), words: [{ cell: titleWords(unit.sectionTitle), isName: false }] },
+      ...intros.map((text) => ({ text, words: [{ cell: text, isName: false }] })),
+      ...(tableKey(unit) === undefined ? [] : [{ text: header.map(({ cell }) => cell).join(" | "), words: header }]),
+    ].map(({ text, words }) => {
+      const strong = words.flatMap(({ cell }) => strongIn(plainText(cell, first.item), first.item, mine, []));
+      // A table can have a cover, a minimum, and a fee, and each one reads the words in its own way.
+      const left = [...new Set(priced.flatMap(({ item }) => words.flatMap(({ cell, isName }) => { const plain = plainText(cell, item); return isName ? limitWords(plain) : leftOf(plain, item, stems, []); })))];
+      return { text, strong, left };
+    }).filter(({ strong, left }) => strong.length + left.length > 0);
+    for (const { item } of priced) found.get(priced.find((one) => one.item === item)!)!.around.push(...parts.map(({ text }) => text));
+    for (const { id, text, sectionId, sectionTitle, ...rest } of units) if (sectionId === unit.sectionId && parts.some((part) => part.text === text.trim())) skip({ id, text, sectionId, sectionTitle, ...rest });
+    const fresh = parts.filter(({ text }) => !seen.has(`${unit.sectionId} ${text}`));
+    fresh.forEach(({ text }) => seen.add(`${unit.sectionId} ${text}`));
+    const target = found.get(first)!;
+    target.openWords.push(...fresh.filter(({ strong }) => strong.length > 0).map(({ text, strong }) => question(text, strong, first.item)));
+    const rest = fresh.filter(({ strong }) => strong.length === 0);
+    const words = [...new Set(rest.flatMap(({ left }) => left))];
+    if (rest.length > 0) target.leftTexts.push({ section: unit.sectionTitle, text: rest.map(({ text }) => text).join(" / "), words, cells: builtCells(first.item), ...limitOf(words) });
+  }
+  return found;
+}
 
 // The open words of each item, by the id of the item. A sentence comes one time only, also when two items have it.
 export function openWords({ units, built, aside, named, covers, defaults, set }: PriceTexts): Map<string, PriceWords> {
@@ -151,6 +223,8 @@ export function openWords({ units, built, aside, named, covers, defaults, set }:
   const holders = (id: string) => built.filter(({ unitIds }) => unitIds.includes(id));
   const seen = new Set<string>();
   const found = new Map<string, PriceWords>();
+  const skipped = new Set<string>();
+  const frames = framesOf(units, built, uses, covers, ({ id }) => skipped.add(id));
   for (const held of built) {
     const { item, given, unitIds } = held;
     // An item with no number has no price that can be wrong.
@@ -164,12 +238,14 @@ export function openWords({ units, built, aside, named, covers, defaults, set }:
     // An item that the rating does not have, for another cover or for another type of quote, has its own line in the hand over.
     const isElsewhere = (id: string) => aside.some((one) => one.unitIds.includes(id) && (one.given.appliesTo !== given.appliesTo || !same(one.given.cover, given.cover) || (given.cover === null && one.given.basis !== given.basis)));
     const isTaken = (unit: TextUnit) => holders(unit.id).length > 0 || isElsewhere(unit.id) || (unit.isRule && canRefer(unit.text));
+    // "Then add the optional covers" after a minimum.
+    const isAdded = ({ text }: TextUnit) => item.basis === "minimum" && ADDS.test(text) && [...covers, "cover"].some((name) => namesIt(text, name));
     const last = units.findIndex(({ id }) => id === own.at(-1)?.id);
     const section = own.at(-1)?.sectionId;
-    const near = units.filter((unit, index) => unit.sectionId === section && !isTaken(unit) && (isNamed(unit.text) || (index === last + 1 && tableKey(unit) === undefined && !isOfOther(unit.text))));
+    const near = units.filter((unit, index) => unit.sectionId === section && !isTaken(unit) && (isNamed(unit.text) || (index === last + 1 && tableKey(unit) === undefined && (isAdded(unit) || !isOfOther(unit.text)))));
     // A price of the cover in another section.
-    const far = cover === undefined ? [] : units.filter((unit) => unit.sectionId !== section && !unit.isRule && !isTaken(unit) && namesIt(unit.text, cover) && MONEY.test(unit.text) && !LIMIT.test([unit.sectionTitle, ...unit.header, unit.text].join("\n")) && !canRefer(unit.text));
-    const words: PriceWords = { openWords: [], leftTexts: [] };
+    const far = cover === undefined ? [] : units.filter((unit) => unit.sectionId !== section && !unit.isRule && !isTaken(unit) && namesIt(unit.text, cover) && AMOUNT.test(unit.text) && !LIMIT.test([unit.sectionTitle, ...unit.header, unit.text].join("\n")) && !canRefer(unit.text));
+    const words = frames.get(held)!;
     // Each row of its table must be in an item, also when its numbers are the numbers of another row.
     for (const table of new Set(own.flatMap((unit) => tableKey(unit) ?? []))) {
       const lost = units.filter((unit) => tableKey(unit) === table && holders(unit.id).length === 0 && !named.has(unit.id) && !aside.some(({ unitIds: ids }) => ids.includes(unit.id)) && (rowCells(unit.text).slice(1).some((cell) => (item.factors.length > 0 ? /\d/ : AMOUNT).test(cell) || isFree(cell)) || (item.factors.length > 0 && !unit.isRule)));
@@ -180,7 +256,7 @@ export function openWords({ units, built, aside, named, covers, defaults, set }:
       }
     }
     const noted = new Set<string>();
-    for (const unit of [...own, ...near, ...far]) {
+    for (const unit of [...own, ...near, ...far].filter(({ id }) => !skipped.has(id))) {
       const others = holders(unit.id).filter((one) => one !== held).map((one) => uses.get(one)!);
       const elsewhere = aside.filter((one) => one.unitIds.includes(unit.id) && isElsewhere(unit.id)).flatMap((one) => one.given.cells.flatMap(({ value }) => (value === null ? [] : [Number(value)])));
       const isSkipped = (cell: string) => amountsOf(cell).length > 0 && amountsOf(cell).every((value) => elsewhere.includes(value));
@@ -190,8 +266,9 @@ export function openWords({ units, built, aside, named, covers, defaults, set }:
       if (table !== undefined && notes.length > 0 && !noted.has(table) && !seen.has(table)) {
         noted.add(table);
         seen.add(table);
-        const list = rows.flatMap(({ text }) => { const cells = columnsOf(text); const note = notes.flatMap((at) => (isEmpty(cells[at] ?? "") ? [] : [cells[at]!])).join(", "); return note === "" ? [] : [{ row: cells[0] ?? "", note }]; });
-        words.leftTexts.push({ section: unit.sectionTitle, text: list.map(({ row, note }) => `${row}: ${note}`).join("; "), notes: list });
+        const list = rows.flatMap(({ text }) => { const cells = columnsOf(text); const note = notes.flatMap((at) => (isEmpty(cells[at] ?? "") ? [] : [cells[at]!])).join(", "); return note === "" ? [] : [{ row: cells[0] ?? "", note, cells: builtCells(item, text) }]; });
+        const open = [...new Set(list.flatMap(({ note }) => contentWords(note, mine.stems)))];
+        words.leftTexts.push({ section: unit.sectionTitle, text: list.map(({ row, note }) => `${row}: ${note}`).join("; "), words: open, cells: builtCells(item), ...limitOf(open), notes: list });
       }
       const isRow = rowCells(unit.text).length > 0;
       // A cell with no number that already has its own question, such as "to be agreed".
@@ -209,17 +286,18 @@ export function openWords({ units, built, aside, named, covers, defaults, set }:
         const strong = strongIn(plain, item, mine, others);
         // The words of another item with the same text are not open.
         const known = new Set([...mine.stems, ...others.flatMap(({ stems }) => [...stems])]);
-        const isPriceText = own.includes(unit) || PRICE.test(plain) || MONEY.test(plain);
-        const left = isPriceText ? contentWords(plain, known) : limitWords(plain);
+        const isPriceText = own.includes(unit) || PRICE.test(plain) || AMOUNT.test(plain) || isAdded(unit);
+        const added = isAdded(unit) ? (plain.match(new RegExp(ADDS.source, "gi")) ?? []) : [];
+        const left = isPriceText ? [...new Set([...leftOf(plain, item, known, mine.values), ...added])] : limitWords(plain);
         if (strong.length + left.length === 0) continue;
         seen.add(key);
         if (isUplift(item) && own.includes(unit)) words.openWords.push(upliftQuestion(text, [...strong, ...(EXPIRING.exec(text) ?? [])]));
         else if (strong.length > 0) words.openWords.push(question(text, strong, item));
-        else words.leftTexts.push({ section: unit.sectionTitle, text: cleanOf(text), ...(item.basis === "minimum" ? { does: ALL_COVERS.slice(0, -1) } : {}) });
+        else words.leftTexts.push({ section: unit.sectionTitle, text: cleanOf(text), words: [...new Set(left)], cells: cellsOf(item, unit.text), ...limitOf(left), ...noteOf(item, text) });
       }
     }
     words.openWords.push(...thingOf(item, own, set));
-    if (words.openWords.length + words.leftTexts.length > 0) found.set(item.id, words);
+    if (words.openWords.length + words.leftTexts.length + words.around.length > 0) found.set(item.id, words);
   }
   return found;
 }
