@@ -24,6 +24,7 @@ import {
 import { useClientSearch, type ClientSearchResult } from "../case/useClientSearch";
 import { failureReason } from "../text";
 import type { ConfirmProgress, StepFn, useConfirm } from "../useConfirm";
+import type { SignOff } from "../run-result";
 import { attachStep, submissionFile } from "./attach-step";
 import { QUOTE_STEP_TEXT, quoteStep, type QuoteRunDetail, type QuoteWriteRequest } from "./quote-step";
 import type { Ingest } from "./useIngest";
@@ -150,9 +151,6 @@ function build(input: WriteInput, session: Session["identity"]) {
       return buildQuoteProposal(input.input, session);
   }
 }
-
-// The person and the time of Confirm. by is absent when the page did not read the name of the user.
-export type SignOff = { by?: string; at: string };
 
 // The proposal that the person confirmed, with the input that its steps send and the choice of step 2.
 type Confirmed = { proposal: Proposal; input: WriteInput; attachIncluded: boolean; facts: ProposalFacts; signOff: SignOff };

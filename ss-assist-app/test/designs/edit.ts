@@ -62,5 +62,12 @@ export const EDIT_BOARDS: Record<string, BoardState> = {
   A02: { ...board, answers: answers(CHANGES), steps: [open, request] },
   A09: { ...board, answers: answers(CHANGES, refuse), steps: [open, request, confirm] },
   A10: { ...board, answers: answers(CHANGES.slice(0, 1)), steps: [open, request, confirm] },
+  // V1 can change a live scheme (SE15). The artboard is read only.
+  A11: { ...board, environment: "live", answers: answers(CHANGES), steps: [open, request] },
+  // The dark theme, which has no artboard of these states (slice 19 Task 20).
+  A02Dark: { ...board, like: "A02", theme: "dark", answers: answers(CHANGES), steps: [open, request] },
+  A09Dark: { ...board, like: "A09", theme: "dark", answers: answers(CHANGES, refuse), steps: [open, request, confirm] },
+  A10Dark: { ...board, like: "A10", theme: "dark", answers: answers(CHANGES.slice(0, 1)), steps: [open, request, confirm] },
+  A11Dark: { ...board, like: "A11", theme: "dark", environment: "live", answers: answers(CHANGES), steps: [open, request] },
   A12a: { ...board, answers: answers(CHANGES), steps: [open, request] },
 };

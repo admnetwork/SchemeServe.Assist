@@ -264,6 +264,18 @@ async function result() {
   return within(part("Result").getByRole("listitem", { name: "Step 1: Set the case status" }));
 }
 
+// The banner of the result, with the look that it has.
+function banner() {
+  const element = proposalPanel().getByRole("region", { name: "Result" }).querySelector<HTMLElement>(".banner");
+  return { look: element?.className.replace("banner banner--", ""), text: element?.textContent };
+}
+
+function strip(index: number) {
+  return proposalPanel().getByRole("list", { name: "The loop" }).children[index]?.textContent;
+}
+
+const sourceCount = () => screen.getAllByRole("list", { name: "Sources" })[0]?.querySelectorAll(":scope > li time").length;
+
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
@@ -331,7 +343,11 @@ describe("the status picker", () => {
     const api = server({ state: { referred: true } });
     await caseOnScheme(api);
     await pick("On Cover");
-    expect(part("Action").getByText("This case is referred. Core lets an Administrator set it On Cover anyway.")).toBeTruthy();
+    const notes = within(part("Change").getByRole("region", { name: "Notes on this change" }));
+    expect(notes.getByText("This case is referred. Core lets an Administrator set it On Cover anyway.")).toBeTruthy();
+    expect(notes.getAllByText("Fact from the platform").length).toBeGreaterThan(0);
+    expect(part("Action").queryByText("This case is referred. Core lets an Administrator set it On Cover anyway.")).toBeNull();
+    expect(part("Action").getByText(/^\d+ notes? (is|are) below, in Change\.$/)).toBeTruthy();
     expect(confirmButton().disabled).toBe(false);
   });
 
@@ -370,13 +386,66 @@ describe("Confirm and the read-back", () => {
     fireEvent.click(confirmButton());
     const row = await result();
     expect(row.getByText("done")).toBeTruthy();
-    expect(row.getByText("The record read again has the status User Saved.")).toBeTruthy();
+    expect(banner()).toEqual({ look: "all-done", text: expect.stringMatching(/^1 of 1 change done on (dev|live)\. The record read again has the status User Saved\.$/) as string });
     const after = callsAfter(api, count);
     expect(after.slice(0, 2)).toEqual([`GET ${CASE_PATH}`, `POST ${SET_STATUS_PATH}`]);
     expect(after.slice(2, 4).sort()).toEqual([`GET ${CASE_PATH}`, `GET ${HISTORY_PATH}`].sort());
     expect(setStatusCalls(api)).toHaveLength(1);
     expect(JSON.parse(String(setStatusCalls(api)[0].init.body))).toEqual({ status: "User Saved" });
     expect(within(screen.getByRole("log")).getByText("Done. I read the record again and it is at User Saved. I cannot see which documents went out, so check the case screen.")).toBeTruthy();
+  });
+
+  it("counts in the strip the sources that Context lists, before the run, during the new read of the case, and after it", async () => {
+    let hold: ReturnType<typeof deferred<Response>> | undefined;
+    const api = server({ extra: { [`${BASES.dev}${ANSWERS_PATH}`]: () => (hold ? hold.promise : json(200, JSON.parse(answersRaw))) } });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    expect(sourceCount()).toBeGreaterThan(3);
+    await waitFor(() => expect(strip(0)).toBe(`1 Load${sourceCount()} sources read`));
+    hold = deferred<Response>();
+    fireEvent.click(confirmButton());
+    await result();
+    await waitFor(() => expect(strip(0)).toBe("1 Loadreading the case again"));
+    hold.resolve(json(200, JSON.parse(answersRaw)));
+    await waitFor(() => expect(sourceCount()).toBeGreaterThan(3));
+    expect(strip(0)).toBe(`1 Load${sourceCount()} sources read`);
+  });
+
+  it("opens only the latest record in Context while a proposal is open, and keeps a source that the person opened", async () => {
+    const api = server();
+    await caseOnScheme(api);
+    const heads = () =>
+      within(screen.getAllByRole("list", { name: "Sources" })[0])
+        .getAllByRole("button")
+        .filter((button) => button.classList.contains("scheme-source__head"));
+    const open = () => heads().filter((button) => button.getAttribute("aria-expanded") === "true").map((button) => button.querySelector(".source-row__name")?.textContent);
+    expect(open()).toEqual(["Latest record", "History", "Answers"]);
+    await pick("User Saved");
+    expect(open()).toEqual(["Latest record"]);
+    fireEvent.click(heads()[1]);
+    expect(open()).toEqual(["Latest record", "History"]);
+    // The new read of the case after the run keeps the choice.
+    fireEvent.click(confirmButton());
+    await result();
+    await waitFor(() => expect(open()).toEqual(["Latest record", "History"]));
+  });
+
+  it("shows no box below Referrals for a record that is not referred", async () => {
+    await caseOnScheme(server());
+    const row = within(screen.getAllByRole("list", { name: "Sources" })[0]).getByRole("listitem", { name: "Referrals" });
+    expect(row.querySelector(".scheme-source__body")).toBeNull();
+    expect(within(row).queryByRole("button")).toBeNull();
+  });
+
+  it("shows first how the change ended, then who confirmed it, when, and where", async () => {
+    const api = server();
+    await caseOnScheme(api);
+    await pick("User Saved");
+    fireEvent.click(confirmButton());
+    await result();
+    const body = proposalPanel().getByRole("region", { name: "Result" }).querySelector(".proposal-part__body");
+    expect(body?.children[0]?.className).toContain("banner--all-done");
+    expect(body?.children[1]?.textContent).toMatch(/^Confirmed by Test Person at \d\d:\d\d:\d\d on dev\. 1 of 1 change was included\.$/);
   });
 
   it("shows done for a referred record that changed and stayed referred, as on dev", async () => {
@@ -400,7 +469,8 @@ describe("Confirm and the read-back", () => {
     fireEvent.click(confirmButton());
     const row = await result();
     expect(row.getByText("held")).toBeTruthy();
-    expect(row.getByText("SchemeServe accepted the change, but the record read again has the status Quotation, not User Saved.")).toBeTruthy();
+    expect(banner()).toEqual({ look: "warning", text: "Held. SchemeServe accepted the change, but the record read again has the status Quotation, not User Saved." });
+    expect(strip(2)).toBe("3 Applyheld at Quotation");
   });
 
   it("shows failed with the reply status when SchemeServe refuses and the record keeps the status before", async () => {
@@ -410,7 +480,8 @@ describe("Confirm and the read-back", () => {
     fireEvent.click(confirmButton());
     const row = await result();
     expect(row.getByText("failed")).toBeTruthy();
-    expect(row.getByText(READ_BACK_TEXT.refusedNoChange(400))).toBeTruthy();
+    expect(banner()).toEqual({ look: "stop", text: `Failed. ${READ_BACK_TEXT.refusedNoChange(400)}` });
+    expect(strip(2)).toBe("3 Applyfailed at step 1");
     // Core's message shows after the status sentence. The outcome still comes from the read.
     expect(row.getByText("SchemeServe said: Synthetic refusal")).toBeTruthy();
   });
@@ -422,7 +493,8 @@ describe("Confirm and the read-back", () => {
     fireEvent.click(confirmButton());
     const row = await result();
     expect(row.getByText("outcome unknown")).toBeTruthy();
-    expect(row.getByText(READ_BACK_TEXT.errorNoChange(500))).toBeTruthy();
+    expect(banner()).toEqual({ look: "unknown-outcome", text: `Outcome unknown. ${READ_BACK_TEXT.errorNoChange(500)}` });
+    expect(strip(2)).toBe("3 Applyoutcome unknown at step 1");
   });
 
   it("lists a new record in the history as a side effect", async () => {
@@ -547,7 +619,7 @@ describe("the case on live with a cookie session", () => {
     fireEvent.click(confirmButton());
     const row = await result();
     expect(row.getByText("done")).toBeTruthy();
-    expect(row.getByText("The record read again has the status User Saved.")).toBeTruthy();
+    expect(banner()).toEqual({ look: "all-done", text: expect.stringMatching(/^1 of 1 change done on (dev|live)\. The record read again has the status User Saved\.$/) as string });
     expect(setStatusCalls(api).map((call) => [call.init.method, call.url])).toEqual([["POST", `https://api.schemeserve.com${SET_STATUS_PATH}`]]);
     expect(JSON.parse(String(setStatusCalls(api)[0].init.body))).toEqual({ status: "User Saved" });
   });
@@ -801,7 +873,13 @@ function blockLine(block: ReturnType<typeof within>, name: string) {
 }
 
 function ruleTestOpenShows() {
-  return part("Action").queryByText("Some consequences may run. Assist cannot say.") !== null;
+  return ruleNote() !== undefined;
+}
+
+// The text of the note that names the rules that Assist did not decide.
+function ruleNote(): string | undefined {
+  const row = proposalPanel().queryByRole("region", { name: "Notes on this change" })?.querySelector('[data-check-id="rule-test-open"].check-row--note');
+  return row?.querySelector(".check-row__findings")?.textContent ?? undefined;
 }
 
 describe("the consequences block", () => {
@@ -814,7 +892,7 @@ describe("the consequences block", () => {
     expect(block.getByRole("heading").textContent).toBe("Consequences: what the rules would give when the status change to User Saved is written");
     // The run stops at rule 401. The question has no answer, so the warning shows.
     const card = within(block.getByRole("group", { name: "Assist asks, question 1" }));
-    expect(ruleTestOpenShows()).toBe(true);
+    expect(ruleNote()).toBe("Rule 401 waits for your answer. Assist cannot say the consequences before it.");
     fireEvent.change(card.getByLabelText("Value of Agent.Group"), { target: { value: "A" } });
     fireEvent.click(card.getByRole("button", { name: "Use this answer" }));
 
@@ -825,7 +903,10 @@ describe("the consequences block", () => {
     expect(blockLine(block, "Document, from rule 402, at User Saved").getByText("Synthetic schedule")).toBeTruthy();
     // Rule 404 may refer the case, so the document and the email may not send.
     expect(blockLine(block, "Document, from rule 402, at User Saved").getByText("May not send")).toBeTruthy();
-    expect(blockLine(block, "Document, from rule 402, at User Saved").getByText(/Rule 404 may refer the case, and Assist did not decide it\./)).toBeTruthy();
+    // The document and the email have the same reason, so it shows one time and names both rules.
+    expect(block.getAllByText(/Rule 404 may refer the case, and Assist did not decide it\./).map((item) => item.textContent)).toEqual([expect.stringMatching(/^Rules 402 and 403: /)]);
+    // The raw action type is for Debug only.
+    expect(block.queryByText("Generate Document")).toBeNull();
     expect(blockLine(block, "Email, from rule 403, at User Saved").getByText("Synthetic quote email")).toBeTruthy();
     const mayRun = blockLine(block, "Referral, from rule 404, at User Saved");
     expect(mayRun.getByText("May run")).toBeTruthy();
@@ -834,8 +915,34 @@ describe("the consequences block", () => {
     expect(block.queryByRole("listitem", { name: /from rule 405/ })).toBeNull();
     expect(block.queryByRole("listitem", { name: /from rule 406/ })).toBeNull();
     // Rule 404 may run, so the warning still shows. A warning never blocks Confirm.
-    expect(ruleTestOpenShows()).toBe(true);
+    expect(ruleNote()).toBe("Assist cannot say if rule 404 fires. The consequences may run.");
     expect(confirmButton().disabled).toBe(false);
+  });
+
+  it("shows before Confirm that a document also goes out by email, and each parameter that has no words", async () => {
+    const rules = [
+      rawRule(402, { priority: 2, actions: [rawAction("Generate Document", { DocumentName: "Synthetic schedule", SendEmail: "True", EmailTemplateSystemName: "SynthMail", Visible: "False", Synthetic: "x" })] }),
+    ];
+    const api = server({ extra: blockRoutes(rules) });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    const block = await consequences();
+    expect(blockLine(block, "Document, from rule 402, at User Saved").getByText("also sends an email with template SynthMail")).toBeTruthy();
+    expect(blockLine(block, "Document, from rule 402, at User Saved").getByText("not visible")).toBeTruthy();
+    expect(blockLine(block, "Document, from rule 402, at User Saved").getByText("Synthetic").parentElement?.textContent).toBe("Synthetic x");
+    // The document sends an email, so the block does not say that it read none.
+    expect(block.queryByText(/Emails: none read/)).toBeNull();
+    expect(block.getByText(/Referrals: none read\./)).toBeTruthy();
+  });
+
+  it("says that it read no email for a document that sends none", async () => {
+    const rules = [rawRule(402, { priority: 2, actions: [rawAction("Generate Document", { DocumentName: "Synthetic schedule", SendEmail: "False", Visible: "True" })] })];
+    const api = server({ extra: blockRoutes(rules) });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    const block = await consequences();
+    expect(blockLine(block, "Document, from rule 402, at User Saved").getByText("sends no email")).toBeTruthy();
+    expect(block.getByText(/Emails: none read\./)).toBeTruthy();
   });
 
   it("does not show the rule-test-open warning when every line is evaluated and no question is open", async () => {
@@ -860,10 +967,10 @@ describe("the consequences block", () => {
     for (const name of ["Document, from rule 402, at User Saved", "Email, from rule 403, at User Saved"]) {
       const row = blockLine(block, name);
       expect(row.getByText("May not send")).toBeTruthy();
-      expect(row.getByText(/^The record is referred\. .*may not send/)).toBeTruthy();
       expect(row.queryByText("Would run")).toBeNull();
       expect(row.queryByText(/SchemeServe sends no/)).toBeNull();
     }
+    expect(block.getAllByText(/The record is referred\. .*may not send/).map((item) => item.textContent)).toEqual([expect.stringMatching(/^Rules 402 and 403: The record is referred\./)]);
     expect(blockLine(block, "Email, from rule 407, at User Saved").getByText("Would run")).toBeTruthy();
   });
 
@@ -876,7 +983,7 @@ describe("the consequences block", () => {
     await pick("Declined");
     const block = await consequences();
     expect(blockLine(block, "Document, from rule 402, at Declined").getByText("May not send")).toBeTruthy();
-    expect(blockLine(block, "Document, from rule 402, at Declined").getByText(/^The target status is Declined, so the record is declined\./)).toBeTruthy();
+    expect(block.getByText(/^Rules 402 and 403: The target status is Declined, so the record is declined\./)).toBeTruthy();
   });
 
   it("moves focus to the answered question after an answer, and to the reopened input after Change answer", async () => {
@@ -1005,7 +1112,7 @@ describe("the consequences block", () => {
     expect(blockLine(block, "Referral, from rule 410, on save questions").getByText("on save questions")).toBeTruthy();
     expect(blockLine(block, "Email, from rule 411, on save questions").getByText("on save questions")).toBeTruthy();
     expect(blockLine(block, "Document, from rule 402, at User Saved").getByText("May not send")).toBeTruthy();
-    expect(blockLine(block, "Document, from rule 402, at User Saved").getByText(/Rule 410 of this test refers the case\./)).toBeTruthy();
+    expect(block.getByText(/Rule 410 of this test refers the case\./)).toBeTruthy();
     expect(block.queryByRole("listitem", { name: /from rule 405/ })).toBeNull();
     expect(block.getByText("Assist's reading of the rules, not a platform run.")).toBeTruthy();
     expect(stepRow().textContent).toBe(stepText);

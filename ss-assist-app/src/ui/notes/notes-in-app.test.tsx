@@ -253,7 +253,7 @@ describe("the notes and the other work of the page", () => {
     await proposeRoofType();
     confirmEdit();
     await waitFor(() => expect(screen.queryByText(NOT_FOUND)).toBeNull(), { timeout: 3000 });
-    openTree();
+    // The page where the change lands is open already.
     expect(context().getByRole("button", { name: "Open the note on the question RoofType" })).toBeTruthy();
   });
 

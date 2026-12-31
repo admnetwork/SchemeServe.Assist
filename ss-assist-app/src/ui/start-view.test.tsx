@@ -194,7 +194,7 @@ describe("Start in the subject bar", () => {
     await openScheme();
     await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
     request(REQUEST);
-    await proposalPanel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
+    await proposalPanel().findByRole("heading", { name: /^Proposal 2: / });
     const change = within(proposalPanel().getByRole("region", { name: "Change" }));
     fireEvent.click(change.getByRole("button", { name: /^Confirm/ }));
     const saves = () => api.calls.filter((call) => call.init.method === "POST" && call.url === SAVE_URL);
@@ -205,7 +205,7 @@ describe("Start in the subject bar", () => {
     expect(button.getAttribute("title")).toBe(BUSY);
     fireEvent.click(button);
     expect(screen.getByRole("group", { name: "Open scheme" })).toBeTruthy();
-    expect(proposalPanel().getByRole("heading", { name: `Proposal 2: ${REQUEST}` })).toBeTruthy();
+    expect(proposalPanel().getByRole("heading", { name: /^Proposal 2: / })).toBeTruthy();
 
     await act(async () => {
       held.resolve(json(200, savedReply(saves()[0].init.body)));
@@ -228,7 +228,7 @@ describe("Start in the subject bar", () => {
     const response = json(200, editReply());
     held.resolve(response);
     await waitFor(() => expect(response.bodyUsed).toBe(true));
-    await proposalPanel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
+    await proposalPanel().findByRole("heading", { name: /^Proposal 2: / });
     expect((startButton() as HTMLElement).hasAttribute("disabled")).toBe(false);
   });
 

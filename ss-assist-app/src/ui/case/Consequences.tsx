@@ -1,7 +1,10 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { ConsequenceKind, ConsequenceLine } from "../../domain/rule-test/consequences";
 import { QuestionCard } from "../parts/QuestionCard";
+import { useDebug } from "../debug";
+import { CaseSourceIcon, JobIcon, MailIcon, StageIcon, WarningIcon } from "../icons";
 import { ReadingLabel } from "../rules/ReadingLabel";
+import { canSendEmail, consequenceWords, rulesText, shareReasons } from "../../jobs/case/consequence-words";
 import { numberedQuestions } from "../../jobs/case/consequence-questions";
 import type { ConsequencesView } from "../../jobs/case/useConsequences";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -30,43 +33,72 @@ const KIND_LABEL: Readonly<Record<ConsequenceKind, string>> = {
   email: "Email",
 };
 
+const KIND_ICON: Readonly<Record<ConsequenceKind, ReactNode>> = {
+  referral: <WarningIcon />,
+  decline: <StageIcon state="stopped" />,
+  "endorsement-add": <JobIcon name="shield" />,
+  "endorsement-remove": <JobIcon name="shield" />,
+  document: <CaseSourceIcon name="record" />,
+  email: <MailIcon />,
+};
+
 const STATE_LABEL = { "would run": "Would run", "may run": "May run", "may not send": "May not send" } as const;
 
 // The groups of the summary line, with the words of C04: a group with no line says "none read".
-const SUMMARY: readonly { label: string; kinds: readonly ConsequenceKind[]; none: string }[] = [
-  { label: "Referrals", kinds: ["referral"], none: "none read" },
-  { label: "Declines", kinds: ["decline"], none: "none read" },
-  { label: "Endorsements", kinds: ["endorsement-add", "endorsement-remove"], none: "none added or removed" },
-  { label: "Documents", kinds: ["document"], none: "none read" },
-  { label: "Emails", kinds: ["email"], none: "none read" },
+// A document that can send an email counts as an email.
+const SUMMARY: readonly { label: string; has: (line: ConsequenceLine) => boolean; none: string }[] = [
+  { label: "Referrals", has: ({ kind }) => kind === "referral", none: "none read" },
+  { label: "Declines", has: ({ kind }) => kind === "decline", none: "none read" },
+  { label: "Endorsements", has: ({ kind }) => kind === "endorsement-add" || kind === "endorsement-remove", none: "none added or removed" },
+  { label: "Documents", has: ({ kind }) => kind === "document", none: "none read" },
+  { label: "Emails", has: canSendEmail, none: "none read" },
 ];
 
 function summaryLine(lines: readonly ConsequenceLine[]): string | null {
-  const empty = SUMMARY.filter((group) => !lines.some((line) => group.kinds.includes(line.kind)));
+  const empty = SUMMARY.filter((group) => !lines.some(group.has));
   return empty.length === 0 ? null : empty.map((group) => `${group.label}: ${group.none}.`).join(" ");
 }
 
-function Line({ line }: { line: ConsequenceLine }) {
+function Parameters({ parameters }: { parameters: ConsequenceLine["parameters"] }) {
+  return parameters.map(({ name, value }, index) => (
+    <span key={index} className="consequence__parameter">
+      <span className="consequence__muted">{name}</span> <code>{value}</code>
+    </span>
+  ));
+}
+
+// One consequence in plain words. reasons holds the reasons that no other line has. A parameter that the words do not
+// cover shows as it is stored. Debug adds the raw type and all parameters.
+function Line({ line, templates, reasons }: { line: ConsequenceLine; templates: ReadonlyMap<number, string>; reasons: readonly string[] }) {
+  const { debug } = useDebug();
   const label = KIND_LABEL[line.kind];
+  const { name, details, stored } = consequenceWords(line, templates);
   return (
     <li className="consequence" aria-label={`${label}, from rule ${line.ruleId}, ${line.mark}`}>
+      <span className="consequence__icon">{KIND_ICON[line.kind]}</span>
       <div className="consequence__body">
         <div className="consequence__head">
           <span className="consequence__kind">{label}</span>
-          <code className="rule-type">{line.actionType}</code>
-          {line.parameters.map(({ name, value }, index) => (
-            <span key={index} className="consequence__parameter">
-              <span className="consequence__muted">{name}</span> <code>{value}</code>
+          <span>{name}</span>
+          {details.map((text) => (
+            <span key={text} className="consequence__detail">
+              {text}
             </span>
           ))}
+          {!debug && <Parameters parameters={stored} />}
           <span className="consequence__muted">from rule</span>
           <code>{line.ruleId}</code>
           <span className="consequence__group">{line.mark}</span>
         </div>
-        {line.reason !== undefined && <p className="consequence__reason">{line.reason}</p>}
-        {line.notes.map((note, index) => (
+        {debug && (
+          <div className="consequence__head">
+            <code className="rule-type">{line.actionType}</code>
+            <Parameters parameters={line.parameters} />
+          </div>
+        )}
+        {reasons.map((text, index) => (
           <p key={index} className="consequence__reason">
-            {note}
+            {text}
           </p>
         ))}
       </div>
@@ -182,6 +214,7 @@ function ReadyBlock({
   const { lines, questions, refused } = view.consequences;
   const { number, answered } = numberedQuestions(view);
   const summary = summaryLine(lines);
+  const { shared, own } = shareReasons(lines);
   // Where focus goes after the next render: the answered question, or the input of a reopened question.
   const [focus, setFocus] = useState<{ kind: "answered" | "question"; field: string } | null>(null);
   const answeredRefs = useRef(new Map<string, HTMLDivElement>());
@@ -250,12 +283,17 @@ function ReadyBlock({
           {lines.length > 0 ? (
             <ul className="consequences__lines" aria-label="Consequences of the status change">
               {lines.map((line) => (
-                <Line key={`${line.ruleId}-${line.actionId}`} line={line} />
+                <Line key={`${line.ruleId}-${line.actionId}`} line={line} templates={view.templates} reasons={own(line)} />
               ))}
             </ul>
           ) : (
             <p className="consequences__note">{CONSEQUENCES_UI_TEXT.noLines}</p>
           )}
+          {shared.map(({ text, ruleIds }) => (
+            <p key={text} className="consequences__note">
+              {rulesText(ruleIds)}: {text}
+            </p>
+          ))}
           {summary !== null && lines.length > 0 && <p className="consequences__summary">{summary}</p>}
         </>
       )}

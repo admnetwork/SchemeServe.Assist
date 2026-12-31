@@ -1,12 +1,12 @@
-import { useId, useState, type ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import type { Source } from "../../domain/proposal";
 import { useDebug } from "../debug";
 import { EnvTag } from "../EnvTag";
 import { CaseSourceIcon, Chevron, type CaseSourceIconName } from "../icons";
-import { formatTime, SourceShow } from "../parts/SourceRow";
+import { formatTime } from "../parts/SourceRow";
 import { useReadOnly } from "../read-only";
 
-// One source of the open case in Context, artboard C03. It starts open, as in C03, and the head opens and closes it.
+// One source of the open case in Context, artboard C03. A press on the head opens and closes it. CaseContext holds the open state.
 // The head shows the title, the environment, the code, the time read, and the summary. Debug adds the API path.
 // A source with no body has a head that does not open.
 // The title, the code, and the summary come from the caller. The Source record holds no case value and no client name.
@@ -18,11 +18,12 @@ export type CaseSourceRowProps = {
   // The ids of the source, such as "620001 / 790001". Absent when the source has no id to show.
   code?: string;
   summary: string;
+  open: boolean;
+  onToggle: () => void;
   children?: ReactNode;
 };
 
-export function CaseSourceRow({ title, icon, source, code, summary, children }: CaseSourceRowProps) {
-  const [open, setOpen] = useState(true);
+export function CaseSourceRow({ title, icon, source, code, summary, open, onToggle, children }: CaseSourceRowProps) {
   const bodyId = useId();
   const { debug } = useDebug();
   const readOnly = useReadOnly();
@@ -63,15 +64,13 @@ export function CaseSourceRow({ title, icon, source, code, summary, children }: 
           className="scheme-source__head"
           aria-expanded={open}
           aria-controls={bodyId}
-          onClick={() => setOpen((value) => !value)}
+          onClick={onToggle}
         >
           {head}
         </button>
       ) : (
         <div className="scheme-source__head case-source__head--fixed">{head}</div>
       )}
-      {/* Slice 7 Task 19: a source with a viewer, such as the question set, has Show. */}
-      <SourceShow source={source} />
       {opens && (
         <div id={bodyId} className="scheme-source__body" hidden={!open}>
           {children}

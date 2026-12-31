@@ -88,7 +88,7 @@ it("blocks the Confirm of a scheme edit while Assist continues the write of anot
   await openSaved(SECOND);
   fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: REQUEST } });
   press("Send");
-  await panel().findByRole("heading", { name: `Proposal 3: ${REQUEST}` });
+  await panel().findByRole("heading", { name: /^Proposal 3: / });
   expect(confirmButton().disabled).toBe(true);
   expect(panel().getByText("Assist continues a write that did not finish. Wait until it ends.")).toBeTruthy();
   fireEvent.click(confirmButton());

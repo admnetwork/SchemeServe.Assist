@@ -24,6 +24,12 @@ import { questionCount } from "../jobs/scheme/question-counts";
 import { matchSummary, searchQuestionSet, type ColumnFilter, type PageMatch } from "../jobs/scheme/question-search";
 import { rowFactsFor, searchIndexFor, shownQuestions } from "../jobs/scheme/question-tree";
 
+// The pages where the change of the open proposal lands (SE7 of slice 19, artboard A02). Each one starts open. The mark goes after the
+// run, because the change is then no longer to come.
+export type Landing = { pageIds: ReadonlySet<string>; isWaiting: boolean };
+const LandingContext = createContext<Landing | undefined>(undefined);
+const LANDS_HERE = "change lands here";
+
 // The note on the tag of a page that SchemeServe generates.
 const CORE_PAGE_NOTE = "SchemeServe generates this page. The admin screen does not show it.";
 
@@ -198,7 +204,9 @@ function pageTag(page: QuestionPage): string | null {
 type PageRowProps = { page: QuestionPage; pageIndex: number; facts: RowFactsIndex; match?: PageMatch; hidden: boolean };
 
 function PageRow({ page, pageIndex, facts, match, hidden }: PageRowProps) {
-  const [openBefore, setOpenBefore] = useState(false);
+  const landing = useContext(LandingContext);
+  const lands = landing !== undefined && page.questionPageId !== null && landing.pageIds.has(page.questionPageId);
+  const [openBefore, setOpenBefore] = useState(lands);
   // The search result at which the person closed the page. Each new search text gives a new result.
   const [closedAt, setClosedAt] = useState<PageMatch | null>(null);
   const open = match ? closedAt !== match : openBefore;
@@ -211,7 +219,7 @@ function PageRow({ page, pageIndex, facts, match, hidden }: PageRowProps) {
   const tag = pageTag(page);
   return (
     <li className="qs-tree__page" hidden={hidden}>
-      <div className="qs-tree__page-head">
+      <div className={lands && landing.isWaiting ? "qs-tree__page-head qs-tree__page-head--lands" : "qs-tree__page-head"}>
         <button
           type="button"
           className="qs-tree__toggle"
@@ -241,6 +249,7 @@ function PageRow({ page, pageIndex, facts, match, hidden }: PageRowProps) {
               {tag}
             </span>
           )}
+          {lands && landing.isWaiting && <span className="qs-tree__tag qs-tree__tag--lands">{LANDS_HERE}</span>}
           <span className="qs-tree__spacer" />
           <span className="qs-tree__count">{questionCount(page.questions.length)}</span>
         </button>
@@ -383,9 +392,9 @@ function QuestionSearch({ text, onText, summary }: { text: string; onText: (text
 // The copy button of a row copies the form name. The tree says the result in a polite live region.
 // A note of a copy is for screen readers only, because the tick on the button shows the result. It goes after a short time.
 // A note of a failed copy shows, and stays until the next copy or a new set.
-type QuestionSetTreeProps = { set: QuestionSet; clipboard?: ClipboardWriter | null };
+type QuestionSetTreeProps = { set: QuestionSet; clipboard?: ClipboardWriter | null; landing?: Landing | undefined };
 
-export const QuestionSetTree = memo(function QuestionSetTree({ set, clipboard }: QuestionSetTreeProps) {
+export const QuestionSetTree = memo(function QuestionSetTree({ set, clipboard, landing }: QuestionSetTreeProps) {
   const { debug } = useDebug();
   const facts = rowFactsFor(set);
   const [copyNote, setCopyNote] = useState<CopyNote | null>(null);
@@ -457,18 +466,20 @@ export const QuestionSetTree = memo(function QuestionSetTree({ set, clipboard }:
         <p className={copyNote?.failed ? "qs-tree__copy-status qs-tree__copy-status--failed" : "qs-tree__copy-status visually-hidden"} aria-live="polite">
           {copyNote?.text ?? ""}
         </p>
-        <div className="qs-tree" role="group" aria-label="Question-set pages">
-          {before.length > 0 && <PageList label="Pages before the quotation" pages={before} matches={matches} facts={facts} />}
-          {after.length > 0 && (
-            <>
-              <h3 className="qs-tree__group" hidden={!anyShown(after, matches)}>
-                Post quotation
-              </h3>
-              <PageList label="Post quotation pages" pages={after} matches={matches} facts={facts} />
-            </>
-          )}
-          {core.length > 0 && <PageList label="Pages that SchemeServe generates" pages={core} matches={matches} facts={facts} />}
-        </div>
+        <LandingContext.Provider value={landing}>
+          <div className="qs-tree" role="group" aria-label="Question-set pages">
+            {before.length > 0 && <PageList label="Pages before the quotation" pages={before} matches={matches} facts={facts} />}
+            {after.length > 0 && (
+              <>
+                <h3 className="qs-tree__group" hidden={!anyShown(after, matches)}>
+                  Post quotation
+                </h3>
+                <PageList label="Post quotation pages" pages={after} matches={matches} facts={facts} />
+              </>
+            )}
+            {core.length > 0 && <PageList label="Pages that SchemeServe generates" pages={core} matches={matches} facts={facts} />}
+          </div>
+        </LandingContext.Provider>
       </div>
     </CopyContext.Provider>
   );

@@ -1,4 +1,5 @@
 import type { StepResult } from "../../domain/proposal";
+import type { ResultBanner } from "../run-result";
 import { PROPOSED_CLIENT_TEXT } from "../../domain/quote/proposed-client";
 import { changeCount, messageLines, purposeText, quoteResultOf, QUOTE_PROPOSAL_VIEW_TEXT } from "./quote-words";
 import { readBackText } from "./quote-step";
@@ -21,8 +22,6 @@ export const RESULT_VIEW_TEXT = {
   referred: "Referred",
   notReferred: "Not referred",
   declined: "Declined",
-  signOff: (by: string | undefined, time: string, environment: string, included: number, of: number) =>
-    `Confirmed ${by === undefined ? "" : `by ${by} `}at ${time} on ${environment}. ${included} of ${of} ${of === 1 ? "change was" : "changes were"} included.`,
   place: "Where the quote is",
   caseName: (caseId: number) => `Case ${caseId}`,
   recordId: (caseRecordId: number) => `Its new record has the record id ${caseRecordId}. To find the case, use the case id.`,
@@ -33,15 +32,12 @@ export const RESULT_VIEW_TEXT = {
 
 const NOUN = { "new-business": "quote", adjustment: "adjustment", renewal: "renewal" } as const;
 
-// The look of the banner. "warning" is for a held quote, and for a done quote with a part that is not done or not checked.
-export type ResultTone = "all-done" | "warning" | "stop" | "unknown-outcome";
-
 export type RecordView = { caseId: number; caseRecordId: number; status: string; premium: string; mark: string };
 
 export type ResultView = {
   step: StepResult;
   label: string;
-  banner: { tone: ResultTone; text: string };
+  banner: ResultBanner;
   record: RecordView | null;
   lines: string[];
   // The messages of the platform for a refusal, as plain text.
