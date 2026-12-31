@@ -174,12 +174,12 @@ describe("itemLabel", () => {
   });
 });
 
-// Slice 10 Task 10: import creates a lookup above the request size limit from an uploaded file, so the size of a lookup
+// Slice 19 Task 28: import creates a lookup above the request size limit empty, so the size of a lookup
 // alone is no reason to export it as a reference only. The person can still clear it.
 describe("ExportPanel lookup note", () => {
   it("says that a held lookup of any size moves with its rows, and still offers the reference only", () => {
     expect(EXPORT_PANEL_TEXT.itemsMore).toContain("A held lookup moves with its rows, whatever its size.");
-    expect(EXPORT_PANEL_TEXT.itemsMore).toContain("from an uploaded file");
+    expect(EXPORT_PANEL_TEXT.itemsMore).toContain("empty, and you upload its rows in SchemeServe");
     expect(EXPORT_PANEL_TEXT.itemsMore).toContain("Clear a lookup to export it as a reference only");
   });
 });

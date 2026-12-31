@@ -1,13 +1,16 @@
 import { useId, useState } from "react";
 import type { ImportMap } from "../../domain/bundle/import-map";
 import type { ImportPlan } from "../../domain/bundle/import-plan";
+import { usedByText, type ManualLookup } from "../../domain/bundle/large-lookups";
 import type { EnvironmentName } from "../../domain/environments";
 import { markdownDocument } from "../../domain/office/file-document";
 import type { ReadBackRow, StepResult } from "../../domain/proposal";
 import type { MissingItem } from "../../jobs/import/import-steps";
+import { LOOKUP_FILES_TEXT } from "../../jobs/import/lookup-files";
 import { publishWarning } from "../../jobs/import/publish-warning";
 import { resultStep, runPercent, type RunStep, type RunStepState } from "../../jobs/import/run-progress";
 import type { ImportRunView } from "../../jobs/import/useImportChoices";
+import type { LookupFilesState } from "../../jobs/import/useLookupFiles";
 import { createdList, importMapOriginText, importMapText, missingText, NOT_FINISHED_TEXT, NOT_MOVED_TEXT, progressText, PROPOSAL_RESULT_TEXT, readBackText, runStateText } from "../../jobs/import/words";
 import { liveNote } from "../parts/ConfirmBox";
 import { ViewButton } from "../parts/FileViewer";
@@ -241,12 +244,59 @@ function NotMoved({ labels, environment }: { labels: readonly string[]; environm
   );
 }
 
-// The end of the result, when the person must still upload the rating files. bundle: the bundle of the files, when the proposal
-// has another one.
-function NotFinished({ files, bundle, environment, onDownload }: { files: number; bundle: { id: string; schemeName: string } | undefined; environment: EnvironmentName; onDownload: () => void }) {
-  const id = useId();
+// What the person must still upload: the lookups that were too large to send, then the rating files. One place shows both.
+// bundle: the bundle of the files, when the proposal has another one.
+type RatingUpload = { files: number; bundle: { id: string; schemeName: string } | undefined; onDownload: () => void };
+// notLoaded: the bundle of the lookups, when it is no longer loaded. Assist then cannot make the files.
+type LookupUpload = { lookups: readonly ManualLookup[]; state?: LookupFilesState; notLoaded?: { id: string; schemeName: string }; onDownload?: () => void };
+
+const SHOWN_USES = 10;
+
+function LookupUploads({ id, upload, environment }: { id: string; upload: LookupUpload; environment: EnvironmentName }) {
+  const { lookups, state = "idle", notLoaded, onDownload } = upload;
   return (
-    <section className="not-finished" aria-labelledby={id}>
+    <>
+      <h4 id={id} className="not-finished__title">
+        {LOOKUP_FILES_TEXT.title(lookups.length)}
+      </h4>
+      <p className="map-row__text">{LOOKUP_FILES_TEXT.why(lookups.length)}</p>
+      <ul className="map-row__units" aria-label="Lookups to upload">
+        {lookups.map((lookup) => (
+          <li key={lookup.key}>
+            <strong>{`${lookup.name} (id ${lookup.targetId} on ${environment})`}</strong>
+            {` ${[LOOKUP_FILES_TEXT.expected(lookup), LOOKUP_FILES_TEXT.now(lookup), usedByText(lookup.uses, SHOWN_USES)].filter(Boolean).join(" ")}`}
+          </li>
+        ))}
+      </ul>
+      <ol className="not-finished__steps">
+        {[LOOKUP_FILES_TEXT.downloadStep, ...LOOKUP_FILES_TEXT.steps(lookups.length, environment)].map((step) => (
+          <li key={step}>{step}</li>
+        ))}
+      </ol>
+      {notLoaded && <p className="map-row__text">{LOOKUP_FILES_TEXT.notLoaded(notLoaded.schemeName, notLoaded.id)}</p>}
+      {onDownload && (
+        <button type="button" className="primary-button primary-button--small" disabled={state === "making"} onClick={onDownload}>
+          {LOOKUP_FILES_TEXT.download}
+        </button>
+      )}
+      {state === "making" && (
+        <p className="compare__note" role="status">
+          {LOOKUP_FILES_TEXT.making}
+        </p>
+      )}
+      {state === "failed" && (
+        <p className="error" role="alert">
+          {LOOKUP_FILES_TEXT.failed}
+        </p>
+      )}
+      <p className="compare__note">{LOOKUP_FILES_TEXT.notProved}</p>
+    </>
+  );
+}
+
+function RatingUploads({ id, upload: { files, bundle, onDownload }, environment }: { id: string; upload: RatingUpload; environment: EnvironmentName }) {
+  return (
+    <>
       <h4 id={id} className="not-finished__title">
         {NOT_FINISHED_TEXT.title(files)}
       </h4>
@@ -260,8 +310,27 @@ function NotFinished({ files, bundle, environment, onDownload }: { files: number
         {RATING_FILES_LABEL}
       </button>
       <p className="compare__note">{PROPOSAL_RESULT_TEXT.ratingFilesNote(files, environment)}</p>
+    </>
+  );
+}
+
+function NotFinished({ ratings, lookups, environment }: { ratings: RatingUpload | undefined; lookups: LookupUpload | undefined; environment: EnvironmentName }) {
+  const lookupsId = useId();
+  const ratingsId = useId();
+  if (!ratings && !lookups) return null;
+  return (
+    <section className="not-finished" aria-labelledby={[...(lookups ? [lookupsId] : []), ...(ratings ? [ratingsId] : [])].join(" ")}>
+      {lookups && <LookupUploads id={lookupsId} upload={lookups} environment={environment} />}
+      {ratings && <RatingUploads id={ratingsId} upload={ratings} environment={environment} />}
     </section>
   );
+}
+
+// The lookups to upload: those of the loaded bundle, else those of the last run when it was of another bundle.
+function lookupUploadOf({ state, lookupFiles }: ImportRunView, ran: ImportPlan, plan: ImportPlan): LookupUpload | undefined {
+  if (lookupFiles) return lookupFiles;
+  if (state.status !== "finished" || !state.manualLookups || ran.bundleId === plan.bundleId) return undefined;
+  return { lookups: state.manualLookups, notLoaded: { id: ran.bundleId, schemeName: ran.schemeName } };
 }
 
 export function ImportRunResult({ plan, isSamePlan, run, environment, mapApart }: { plan: ImportPlan; isSamePlan: boolean; run: ImportRunView; environment: EnvironmentName; mapApart: boolean }) {
@@ -332,7 +401,13 @@ export function ImportRunResult({ plan, isSamePlan, run, environment, mapApart }
         </>
       )}
       {notMoved.length > 0 && <NotMoved labels={notMoved} environment={environment} />}
-      {state.status !== "running" && ratingFiles && run.onDownloadRatingFiles && <NotFinished files={ratingFiles.files} bundle={ratingFiles.bundle?.id === plan.bundleId ? undefined : ratingFiles.bundle} environment={environment} onDownload={run.onDownloadRatingFiles} />}
+      {state.status !== "running" && (
+        <NotFinished
+          ratings={ratingFiles && run.onDownloadRatingFiles && { files: ratingFiles.files, bundle: ratingFiles.bundle?.id === plan.bundleId ? undefined : ratingFiles.bundle, onDownload: run.onDownloadRatingFiles }}
+          lookups={lookupUploadOf(run, ran, plan)}
+          environment={environment}
+        />
+      )}
     </>
   );
 }
