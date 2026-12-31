@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { FetchLike } from "../../client/auth";
-import type { PicturePage } from "../../domain/build/rules/review-signs";
 import { ruleTexts } from "../../domain/build/rules/review-signs";
 import { actsOn } from "../../domain/build/rules/decision-groups";
 import type { SpecSection } from "../../domain/build/spec-sections";
@@ -15,21 +14,22 @@ import { RULES_TEXT } from "./rules-review-text";
 import { RulesReviewCalls } from "./RulesReviewCalls";
 import { type Insurer, type ItemContext, type SuggestedText } from "./RulesReviewItem";
 import { NoRuleLists, RulesReviewGroup } from "./RulesReviewList";
-import { useRulesReview, type SuggestedQuestions } from "./useRulesReview";
+import type { RulesReview as Review, SuggestedQuestions } from "./useRulesReview";
 
-// The review of the rules, declines, warnings, and endorsements of a specification (slice 18 Task 8b). useRulesReview has the state, and
-// this view draws it. The groups of decisions come first (Task 8c), and then the single ones. Nothing here writes to SchemeServe, and the bundle of the build does not
-// have the rules yet (Task 9).
+// The review of the rules, declines, warnings, and endorsements of a specification (slice 18 Task 8b). The state is outside this view (useRulesReview.ts), because the
+// hand over needs it too. The groups of decisions come first (Task 8c), and then the single ones. Nothing here writes to SchemeServe. The hand over gives the rules to the bundle
+// (SpecRules.tsx).
 
 // running: a call is in progress. decisions: the items that the person decided. It is absent before the first result.
-export type RulesActivity = { running: boolean; decisions?: number };
+// bundleId: the bundle with these decisions that went to the import panel last.
+export type RulesActivity = { running: boolean; decisions?: number; bundleId?: string };
 export type RulesCalls = { send: FetchLike; onCall?: (failed: boolean) => void; onSessionEnded: () => void; onActivity?: (activity: RulesActivity | undefined) => void };
 
 type Props = {
+  review: Review;
   sections: readonly SpecSection[];
   // The set with the accepted suggestions.
   set: QuestionSet;
-  pictures: readonly PicturePage[];
   suggested: Omit<SuggestedQuestions, "suggestions"> & { suggestions: readonly (SuggestedText & SuggestedQuestions["suggestions"][number])[] };
   // The insurers of the reference scheme.
   insurers: readonly Insurer[];
@@ -41,9 +41,8 @@ type Props = {
 
 const sourceIdsOf = (row: Row | undefined) => row?.sources.map((source) => source.id) ?? [];
 
-export function RulesReview({ sections, set, pictures, suggested, insurers, isReady, calls, progress }: Props) {
+export function RulesReview({ review, sections, set, suggested, insurers, isReady, calls, progress }: Props) {
   const id = useId();
-  const review = useRulesReview({ send: calls.send, onCall: calls.onCall, onSessionEnded: calls.onSessionEnded, sections, set, pictures, suggested });
   const { items, pairs, units, match, decisions } = review;
   const counts = useMemo(() => countsOf(review), [review.items, review.counts]);
   const [seen, setSeen] = useState(NOT_SEEN);
@@ -72,6 +71,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
   // The groups that the person opened one by one.
   const [oneByOne, setOneByOne] = useState<ReadonlySet<string>>(new Set());
   const names = useMemo(() => ruleTexts(set, plainText), [set]);
+  const pages = useMemo(() => new Map(set.questionPages.map(({ questionPageId, pageTitle }) => [questionPageId ?? "", pageTitle ?? questionPageId ?? ""])), [set]);
 
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
@@ -158,7 +158,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
   const broken = rows.filter((row) => row.state !== "left-out" && isBroken(row, now)).length;
   const notAdded = useMemo(() => suggested.accepted.filter((one) => !suggested.added.some((item) => item.id === one)), [suggested.accepted, suggested.added]);
   const groupOf = useMemo(() => new Map(units.map(({ unit, groupId }) => [unit.id, groupId])), [units]);
-  const { accept, leaveOut, setBack, setLevel: setLevels, setInsurer, choosePair, divide, join, addQuestion } = review;
+  const { accept, leaveOut, setBack, setLevel: setLevels, setInsurer, choosePair, divide, join, addQuestion, setAnswer } = review;
   const { runAgain } = match;
   const { suggestions } = suggested;
   // Reads the texts of the rules again with the question. The focus goes to the new result of the first text.
@@ -203,6 +203,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
         make("pair", [pairId]);
         choosePair(pairId, keep);
       },
+      setAnswer,
       divide,
       join,
       run,
@@ -215,13 +216,14 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
       ask: (row, question) => askFor([row], question, () => addQuestion(row.id, question.id)),
       groupOf,
       names,
+      pages,
       insurers,
       suggestions,
       notAdded,
       canAsk: isReady,
       canRead: isReady && !running,
     }),
-    [make, accept, leaveOut, setBack, setLevels, setInsurer, choosePair, divide, join, run, runAgain, addQuestion, askFor, groupOf, names, insurers, suggestions, notAdded, isReady, running],
+    [make, accept, leaveOut, setBack, setLevels, setInsurer, choosePair, divide, join, run, runAgain, addQuestion, askFor, setAnswer, groupOf, names, pages, insurers, suggestions, notAdded, isReady, running],
   );
   const goToFirst = () => {
     const next: Filters = { ...NO_FILTERS, state: "decision" };

@@ -6,6 +6,7 @@ import { specSections } from "../src/domain/build/spec-sections";
 import type { Suggestion } from "../src/domain/build/spec-suggest";
 import type { QuestionSet } from "../src/domain/question-set/types";
 import { RulesReview, type RulesActivity } from "../src/ui/build/RulesReview";
+import { useRulesReview } from "../src/ui/build/useRulesReview";
 import { RULES_TEXT } from "../src/ui/build/rules-review-text";
 import { fakeFetch, json } from "./fake-fetch";
 import { replyFor } from "./rule-match";
@@ -38,7 +39,9 @@ export async function open(text: string, replies: Replies = {}, { answer = () =>
       () => ({ suggestions, accepted, added: fits ? accepted.map((id) => ({ id, name: "VetYN" })) : [], canAccept: true, accept: (id: string) => setAccepted((old) => [...old, id]) }),
       [accepted],
     );
-    return <RulesReview sections={sections} set={fits && accepted.length > 0 ? FULL : given} pictures={pictures} suggested={suggested} insurers={insurers} isReady={isReady} calls={calls} />;
+    const now = fits && accepted.length > 0 ? FULL : given;
+    const review = useRulesReview({ send: calls.send, onCall: calls.onCall, onSessionEnded: calls.onSessionEnded, sections, set: now, pictures, suggested });
+    return <RulesReview review={review} sections={sections} set={now} suggested={suggested} insurers={insurers} isReady={isReady} calls={calls} />;
   }
   const view = render(<Page given={set} isReady={isReady} />);
   if (start) {

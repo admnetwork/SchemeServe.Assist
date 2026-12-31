@@ -75,6 +75,7 @@ export const BUILD_TEXT = {
   firstOnly: "Assist read only the first file.",
   unreadable: "The browser could not read the file.",
   kept: "The build in this view did not change.",
+  staleBundle: "The build changed after you opened this import, so Assist closed the old bundle. Go back to the build, and import it again.",
   notRead: "Assist reads the source file only. It reads no environment.",
 } as const;
 
@@ -97,9 +98,10 @@ type Loaded = { status: "empty" } | { status: "spec"; n: number; source: SpecSou
 // - changes: the changes of the person to a workbook build that they did not download, with its last bundle too.
 // - plan: the page plan is complete, and no section is built from it.
 // - rules: the review of the rules has results, or Assist reads the rules now. running does not count this reading: it changes nothing in
-//   the build, so it holds no control outside the panel, and the question before a click protects it. The bundle does not have them, so a download or an import does not keep them.
+//   the build, so it holds no control outside the panel, and the question before a click protects it. A download with the rules ends this work.
+//   bundleId is the last bundle with them that went to the import panel.
 // reading: Assist reads the pages of a document now. running is then true too.
-export type BuildActivity = { running: boolean; reading?: boolean; plan?: boolean; results?: { bundleId?: string; sections: number }; changes?: { bundleId?: string; count: number }; rules?: { decisions: number; running?: boolean } };
+export type BuildActivity = { running: boolean; reading?: boolean; plan?: boolean; results?: { bundleId?: string; sections: number }; changes?: { bundleId?: string; count: number }; rules?: { bundleId?: string; decisions: number; running?: boolean } };
 export const NO_ACTIVITY: BuildActivity = { running: false };
 
 export type BuildHandOver = HandOverActions;
@@ -146,7 +148,7 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
   function choose(list: FileList | null) {
     const files = [...(list ?? [])];
     const work = { sections: held(now.results)?.sections ?? 0, changes: held(now.changes)?.count ?? 0, plan: now.plan, running: now.running, reading: now.reading };
-    if (files.length > 0) leaving.ask(dropQuestion("replace", { build: work, rules: now.rules }), () => void take(files));
+    if (files.length > 0) leaving.ask(dropQuestion("replace", { build: work, rules: held(now.rules) }), () => void take(files));
   }
 
   async function take(files: readonly File[]) {
@@ -202,7 +204,7 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
   // Another reference scheme, or none, starts a specification build again. A workbook build keeps the changes of the person.
   function askReference(verb: "change" | "remove", go: () => void) {
     const { results, plan, running } = activity.now;
-    leaving.ask(state.status === "spec" ? referenceQuestion(verb, { build: { sections: held(results)?.sections ?? 0, changes: 0, plan, running }, rules: now.rules }) : undefined, go);
+    leaving.ask(state.status === "spec" ? referenceQuestion(verb, { build: { sections: held(results)?.sections ?? 0, changes: 0, plan, running }, rules: held(now.rules) }) : undefined, go);
   }
 
   async function takeReference(files: File[]) {
@@ -234,7 +236,7 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
   const status = useRef<HTMLParagraphElement>(null);
   const changed = countChoices(choices);
   const workbook = useWorkbookActivity(choices, source === undefined ? 0 : changed, actions);
-  const now = useMemo<BuildActivity>(() => ({ ...activity.now, ...workbook.now, running: activity.now.running || readsPages, ...(readsPages ? { reading: true } : {}), ...(rules === undefined || (!rules.running && rules.decisions === undefined) ? {} : { rules: { decisions: rules.decisions ?? 0, ...(rules.running ? { running: true } : {}) } }) }), [activity.now, workbook.now, readsPages, rules]);
+  const now = useMemo<BuildActivity>(() => ({ ...activity.now, ...workbook.now, running: activity.now.running || readsPages, ...(readsPages ? { reading: true } : {}), ...(rules === undefined || (!rules.running && rules.decisions === undefined) ? {} : { rules: { decisions: rules.decisions ?? 0, ...(rules.running ? { running: true } : {}), ...(rules.bundleId === undefined ? {} : { bundleId: rules.bundleId }) } }) }), [activity.now, workbook.now, readsPages, rules]);
   useEffect(() => onActivity?.(now), [onActivity, now]);
   // A build that starts or ends closes the question, because the question was about the work of that moment.
   const { stay } = leaving;

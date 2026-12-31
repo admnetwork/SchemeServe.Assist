@@ -14,8 +14,8 @@ export const RULES_TEXT = {
   title: "Rules, declines, warnings, and endorsements",
   statusLabel: "State of the rules",
   lead: "Assist reads the specification again, and lists each rule that it finds. Compare each one with its text.",
-  today: "This review writes nothing to SchemeServe. The import has the question set only. It does not have these rules, declines, warnings, and endorsements yet.",
-  enabled: "When the import can take the rules, Assist creates them enabled. They then work immediately after you press Confirm.",
+  today: "This review writes nothing to SchemeServe. The import creates the rules, declines, warnings, and endorsements that are ready to build.",
+  enabled: "The import creates the rules enabled. They work immediately after you press Confirm.",
   start: "Read the rules",
   startNote: "The model gets the text of the whole specification in parts, with the questions of the build.",
   notReady: "Assist can read the rules when the build is complete and no other model call runs.",
@@ -116,6 +116,7 @@ export const RULES_TEXT = {
     level: "Which authority level? The specification gives none.",
     levels: "Which authority level?",
     record: "Do you leave out this rule? Its endorsement is not ready to build. You can also set back the endorsement.",
+    place: "Do you leave out this warning? Its question has no place in the build. You can also change the questions of the build.",
     missing: "Does this text have a rule? The model gave no result that Assist can use.",
     waiting: "Assist did not read this text again yet.",
     failed: "The call for this text failed.",
@@ -123,7 +124,6 @@ export const RULES_TEXT = {
   // The rule has no other condition, so Assist cannot build it without that part.
   untestedOnly: "Do you add a question, or leave the rule out? No question of the build tests it.",
   notBuilt: {
-    warning: "Assist does not build warnings yet. Add it in SchemeServe after the import.",
     refused: "Assist cannot build this endorsement:",
     "no-record": "The specification names this endorsement, but no row of a table gives its text.",
     fault: "Assist cannot build this rule:",

@@ -2,7 +2,8 @@ import { specOutline } from "../spec-rule-text";
 import { headingText, ownTitle, START_TITLE, type SpecSection } from "../spec-sections";
 import { specUnits, type SpecUnit } from "./units";
 
-// What a specification build does not build yet (slice 18 Task 2). Code finds the referral rules, the decline rules, the warnings,
+// The parts of a specification that ask no question (slice 18 Task 2). The review of the rules reads them after the build, and the bundle
+// has their rules, warnings, and endorsements. Code finds the referral rules, the decline rules, the warnings,
 // and the endorsements by the headings of the specification, so the plan page can name them with their counts. A heading that code
 // cannot place is in no part, and the page then shows its section in the normal list.
 

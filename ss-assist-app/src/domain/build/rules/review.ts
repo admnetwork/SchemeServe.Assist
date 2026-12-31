@@ -33,8 +33,9 @@ export type ItemState = "built" | "decision" | "left-out" | "not-built";
 // - pair: a pair with the item has no choice, or the side that the person kept is not there now.
 // - untested: a text that no condition tests. level, levels: no authority level, or more than one.
 // - record: the endorsement of a trigger has no record in the hand over.
+// - place: the question of a warning has no place in the question set. warning.reason says why.
 // - missing: the model gave no result that code can read.
-export type OpenReason = "changed" | "pair" | "untested" | "level" | "levels" | "record" | "missing" | "waiting" | "failed";
+export type OpenReason = "changed" | "pair" | "untested" | "level" | "levels" | "record" | "place" | "missing" | "waiting" | "failed";
 
 // words of a source: one text for each of its rules. A covered rule has its own ones, and the other sources have those of the item.
 export type ShownSource = ReviewSource & { words: (Words | null)[] };
@@ -237,6 +238,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
           [!isSettled(question) && !(choice.isAccepted && (hasRules || !needsRules) && hasSeen(one)), "untested"],
           [canLevel && choice.level === undefined, rule?.levels.length === 0 ? "level" : "levels"],
           [rule?.result.kind === "endorsement-trigger" && record === undefined, "record"],
+          [warning !== undefined && !isBuildable, "place"],
           [isMissing, "missing"],
           [reason === "waiting" || reason === "failed", reason],
         ] as [boolean, OpenReason][]).flatMap(([is, why]) => (is ? [why] : []));
@@ -253,7 +255,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     });
     return {
       ...item,
-      ...(warning === undefined ? {} : { warning, reason: warning.reason === null ? null : ("warning" as const) }),
+      ...(warning === undefined ? {} : { warning }),
       ...(result === undefined ? {} : { rule: { ...rule!, result } }),
       state,
       open,

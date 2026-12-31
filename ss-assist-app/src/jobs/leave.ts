@@ -132,7 +132,7 @@ function buildItem({ sections, changes, plan, running, reading }: NonNullable<In
 }
 
 function rulesItem({ decisions, running }: NonNullable<InProgress["rules"]>): Item {
-  const line = `${running ? "The reading stops. " : ""}The rules that Assist read and your decisions go. Assist keeps no copy, and the bundle of the build does not have them.`;
+  const line = `${running ? "The reading stops. " : ""}The rules that Assist read and your decisions go. Assist keeps no copy. To keep the rules that are ready to build, finish the import of the build, or download its bundle. A bundle with no rules does not keep them.`;
   if (running && decisions === 0) return { name: "rules that Assist reads now", line, many: true };
   return { name: `a review of the rules${decisions > 0 ? ` with ${plural(decisions, "decision", "decisions")}` : ""}`, line };
 }

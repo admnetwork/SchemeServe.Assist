@@ -21,7 +21,7 @@ export type ItemKind = "rule" | "warning" | "endorsement" | "refused" | "no-reco
 // Why an item is not built. warning: a question cannot have the condition of the warning. For a unit:
 // - waiting: a call is necessary or in progress. failed: its call failed.
 // - unread: a text about the endorsements that gave no record and no result.
-export type NotBuiltReason = "warning" | "refused" | "no-record" | "fault" | "waiting" | "failed" | "unread";
+export type NotBuiltReason = "refused" | "no-record" | "fault" | "waiting" | "failed" | "unread";
 
 // One text of the specification that an item comes from.
 // - key: the id with the content. A choice of the person belongs to it (review-choice.ts).

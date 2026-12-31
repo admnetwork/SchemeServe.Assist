@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, expect, it, vi } from "vitest";
+import { importWithNoRules } from "../../../test/no-rules";
 import { choicesReply } from "../../../test/fake-ai";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { correction } from "../../../test/spec-kennel";
@@ -84,6 +85,7 @@ it.skipIf(!inAssistRepo)("builds the E4 specification from the start card to the
   expect(names.filter((name) => name !== "build_plan")).toEqual([]);
 
   fireEvent.click(confirm);
+  importWithNoRules();
   await waitFor(() => expect(panel().getByRole("status", { name: SPEC_BUILD_TEXT.statusLabel }).textContent).toContain(SPEC_BUILD_TEXT.done), { timeout: 10000 });
   expect(names.at(-1)).toBe("build_suggest");
   expect(names.filter((name) => name === "build_plan" || name === "build_page")).toHaveLength(7);

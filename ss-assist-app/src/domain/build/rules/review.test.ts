@@ -672,6 +672,20 @@ describe("the endorsements", () => {
   });
 });
 
+// The open criterion of Task 11: each trigger that says "accepted" or "restricted" asks the person or shows as a default.
+describe("a trigger that depends on an underwriter", () => {
+  const LIBRARY = "\n## 2. Endorsements\n\n| Ref | Title | Wording |\n| --- | --- | --- |\n| K-01 | Turf | Turf is not covered. |\n";
+  it.each<[string, UntestedKind[], object]>([
+    ["shows an acceptance as a default", ["acceptance"], { state: "built", isDefault: true, open: [] }],
+    ["asks about a decision", ["underwriter-decision"], { state: "decision", isDefault: false, open: ["untested"] }],
+    ["asks about a remark", ["remark"], { state: "decision", isDefault: false, open: ["untested"] }],
+    ["asks when the model gave no kind", [], { state: "decision", isDefault: false, open: ["untested"] }],
+  ])("%s", (_name, untestedKinds, expected) => {
+    const review = open(`${listSpec("Add K-01 when accepted")}${LIBRARY}`, { "- Add": [adds("Add K-01 when accepted", "K-01", { untested: "The underwriter accepted it", untestedKinds })] });
+    expect(review.item("when accepted")).toMatchObject(expected);
+  });
+});
+
 describe("a warning", () => {
   const warns = (quote: string, name: string, more: Partial<GivenResult> = {}) => refer(quote, name, { kind: "warning", authorityLevel: null, reason: `Please confirm the ${name} is right.`, ...more });
   const ONE = listSpec("Warn with no alarm");

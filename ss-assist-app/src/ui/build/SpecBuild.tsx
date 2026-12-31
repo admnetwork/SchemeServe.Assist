@@ -33,7 +33,7 @@ import { LONG_CALL_MS, type OpenCalls } from "./open-calls";
 import { blocksAgain, completeOf, SectionNotes } from "./SpecSectionNotes";
 import { failedParts, sectionCount, SpecSuggestions, SUGGEST_TEXT } from "./SpecSuggestions";
 import type { RulesCalls } from "./RulesReview";
-import { SpecRules } from "./SpecRules";
+import { SpecRules, useHandedOver, useRulesActivity, useSpecRules } from "./SpecRules";
 import { NotUsed, PlanStep, SectionText, SPEC_PLAN_TEXT, SpecReadView } from "./SpecPlan";
 import { isBuilding, type SpecBuildState, type SpecSource, type Reading, type SpecWork } from "./useSpecBuild";
 
@@ -127,6 +127,7 @@ export const SPEC_BUILD_TEXT = {
   setLead: "These are all the pages of the new question set: the pages that the build started from, and the pages that Assist built.",
   onPage: (count: number) => (count === 0 ? "The specification gave no question to this page." : `The specification gave ${plural(count, "question", "questions")} to this page.`),
   acceptedOnPage: (count: number) => (count === 0 ? "" : ` You accepted ${plural(count, "suggested question", "suggested questions")} for this page.`),
+  warningsOnPage: (count: number) => (count === 0 ? "" : ` The warnings of the specification gave ${plural(count, "question", "questions")} to this page.`),
   accepted: "Questions that you accepted",
   acceptedFor: (text: string, title: string, rule: string) => `"${text}" is in the build because you accepted it. The section "${title}" needs the answer. From the specification: "${rule}"`,
   baseFails: "The reference scheme does not pass these checks. They block the import of the build. Correct the scheme and export it again, or remove the reference.",
@@ -244,9 +245,14 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
     if (notKept === null) status.current?.focus();
     return notKept;
   };
+  const off = work !== undefined || reading;
+  const ruled = useSpecRules({ spec, result, pictures: source.read.pictures, reference, off, calls: rules });
+  const handed = useRulesActivity(ruled.review, ruled.withoutRules, actions, rules);
+  // The build as it goes to the bundle, with the rules. The status, the last step, and the view of the set use it.
+  const handedOver = useHandedOver(result, ruled);
   const state = useMemo(
-    () => (result === undefined ? undefined : handOver({ result, stopped: false, running: building, reading, schemeName: name, reference, fileKind: "specification", lost: lostOf(build) })),
-    [result, build, building, reading, name, reference],
+    () => (result === undefined || handedOver === undefined ? undefined : handOver({ result: { ...result, build: handedOver }, stopped: false, running: building, reading, schemeName: name, reference, fileKind: "specification", lost: lostOf(build) })),
+    [result, handedOver, build, building, reading, name, reference],
   );
   const baseFails = useMemo(() => (reference === undefined ? [] : failReasons(base).reasons), [reference, base]);
   const missing = useMemo(() => (reference === undefined ? [] : notInBase(reference)), [reference]);
@@ -254,7 +260,6 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   const set = result?.build.set;
   const review = useMemo(() => (build === undefined ? undefined : specReview(set === undefined ? build : { ...build, set }, base)), [build, set, base]);
   const notes = useMemo(() => (build === undefined ? [] : specRuleNotes(build)), [build]);
-  const off = work !== undefined || reading;
   return (
     <div ref={top} className="build-steps">
       <Status progress={progress} spec={spec} sections={sections} reasons={state?.reasons.length} focus={status} off={off} onStop={then(spec.stop)} onGoOn={then(spec.goOn)} onProblem={() => goTo("[data-problem]")} onDecide={() => goTo("[data-to-decide]")} onSuggestions={() => goTo("[data-suggestions]")} onCallAgain={() => status.current?.focus()} />
@@ -301,7 +306,7 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
         </section>
       )}
       {build === undefined && plan !== undefined && <PlanStep plan={plan} sections={sections} base={base} asks={spec.leftOutAsks} against={spec.askedAgainst} noAsk={spec.noAsks} readsLeft={spec.readsLeft} placed={spec.placed} unclearItems={spec.unclearItems} off={off} onConfirm={then(spec.confirm)} />}
-      {build !== undefined && plan !== undefined && result !== undefined && state !== undefined && review !== undefined && (
+      {build !== undefined && plan !== undefined && result !== undefined && state !== undefined && handedOver !== undefined && review !== undefined && (
         <>
           <SectionList spec={spec} conditions={review.conditions} sections={sections} off={off} onRunAgain={(id) => then(() => spec.runAgain(id))()} onRules={() => goTo("[data-rules]")} />
           {spec.corrections !== undefined && <SpecCorrection corrections={spec.corrections} sections={sections} off={off} canCorrectAgain={spec.canCorrectAgain} onCorrectAgain={then(spec.correctAgain)} canReadAgain={spec.canReadAgain} onReadAgain={then(spec.readAgain)} onAddOptions={addOptions} />}
@@ -320,10 +325,10 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
               onLook={then(spec.suggestAgain)}
             />
           )}
-          <SpecRules spec={spec} result={result} pictures={source.read.pictures} reference={reference} off={off} calls={rules} progress={progress} />
+          <SpecRules rules={ruled} calls={handed.calls} progress={progress} />
           <Review review={review} notes={notes} sections={sections} inPart={skippedParts(build)} onSection={(sectionId) => goTo([...(top.current?.querySelectorAll<HTMLElement>("[data-section]") ?? [])].find((one) => one.dataset.section === sectionId))} />
-          <BuiltSetView build={result.build} lead={SPEC_BUILD_TEXT.setLead} noteOf={(pageId) => SPEC_BUILD_TEXT.onPage(countOnPage(spec, pageId)) + SPEC_BUILD_TEXT.acceptedOnPage(result.suggested.added.filter(({ table, page }) => table === null && page === pageId).length)} />
-          <HandOverStep build={result.build} reference={reference} file={source.file} fileKind="specification" name={name} suggested={suggested} onName={onName} state={state} actions={actions} importButton={importButton} />
+          <BuiltSetView build={handedOver} lead={SPEC_BUILD_TEXT.setLead} noteOf={(pageId) => SPEC_BUILD_TEXT.onPage(countOnPage(spec, pageId)) + SPEC_BUILD_TEXT.acceptedOnPage(result.suggested.added.filter(({ table, page }) => table === null && page === pageId).length) + SPEC_BUILD_TEXT.warningsOnPage(ruled.withoutRules ? 0 : ruled.review.withWarnings.added.filter(({ page }) => page !== null && page === pageId).length)} />
+          <HandOverStep build={handedOver} withoutRules={{ chosen: ruled.withoutRules, onChange: ruled.chooseWithoutRules }} reference={reference} file={source.file} fileKind="specification" name={name} suggested={suggested} onName={onName} state={state} actions={handed.actions} importButton={importButton} />
         </>
       )}
     </div>

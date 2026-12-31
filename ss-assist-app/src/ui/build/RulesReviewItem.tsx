@@ -8,6 +8,7 @@ import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
 import { PICTURE_TEXT } from "./SpecPictures";
 import { SpecWords } from "./SpecWords";
+import { WarningQuestionLine } from "./RulesReviewWarning";
 import type { RulesReview } from "./useRulesReview";
 
 // One item of the review of the rules (slice 18 Task 8b). It is compact, because a specification can give 45 decisions: the rule in words,
@@ -22,13 +23,15 @@ export type SuggestedText = { id: string; text: string };
 // - groupOf has the group of calls of each text, for "Read this text again".
 // - suggestions has all the suggested questions. notAdded has the accepted ones that do not fit the build.
 // - canAsk: a question can go in the build now. canRead: a call can start now.
-export type ItemContext = Pick<RulesReview, "accept" | "leaveOut" | "setBack" | "setLevel" | "setInsurer" | "choosePair" | "divide" | "join"> & {
+export type ItemContext = Pick<RulesReview, "accept" | "leaveOut" | "setBack" | "setLevel" | "setInsurer" | "choosePair" | "divide" | "join" | "setAnswer"> & {
   run: (row: Row, words: string, action: () => void) => void;
   // Reads the group of calls of the item again.
   readAgain: (row: Row, groupId: string) => void;
   ask: (row: Row, question: SuggestedText) => void;
   groupOf: ReadonlyMap<string, string>;
   names: QuestionTexts;
+  // The titles of the pages, by id.
+  pages: ReadonlyMap<string, string>;
   insurers: readonly Insurer[];
   suggestions: readonly SuggestedText[];
   notAdded: readonly string[];
@@ -79,6 +82,7 @@ export const RulesReviewItem = memo(
               {one === "levels" ? RULES_TEXT.levels(rule?.levels ?? []) : one === "untested" && !row.can.accept ? RULES_TEXT.untestedOnly : RULES_TEXT.why[one]}
             </p>
           ))}
+        <WarningQuestionLine row={row} label={label} context={context} />
         {row.isDefault && <Note>{GROUP_TEXT.isDefault}</Note>}
         {[...untested].map(([text, isRemark]) => (
           <div key={text}>
@@ -232,7 +236,7 @@ export function UnitText({ unit, quote = null, from = 0, to = unit.text.length, 
 function acceptText({ can, kind, state, open, choice, reason }: Row): string | null {
   if (!can.accept) return null;
   if (kind === "unit" && reason === null) return RULES_TEXT.acceptRead;
-  if (kind !== "rule" && kind !== "endorsement") return RULES_TEXT.acceptNotBuilt;
+  if (kind !== "rule" && kind !== "warning" && kind !== "endorsement") return RULES_TEXT.acceptNotBuilt;
   if (state === "left-out") return RULES_TEXT.acceptAfterAll;
   if (open.includes("untested")) return RULES_TEXT.acceptWithout;
   // An accept does not choose for a pair, a level, or a record.

@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FetchLike } from "../../client/auth";
 import { isAdmSuperUser } from "../../client/claims";
 import type { Session } from "../../client/session";
@@ -45,19 +45,28 @@ export function useImportJob({ session, fetch, confirmer, storage, onSessionEnde
   const clearMapping = mapper.clear;
   const clearRun = runner.clear;
   const clearTarget = target.clear;
+  // The built bundle in the panel. isStale: the build changed, so the panel no longer has it.
+  const builtId = useRef<string>();
+  const [isStale, setStale] = useState(false);
+  const clearAll = useCallback(() => {
+    builtId.current = undefined;
+    clearImport();
+    clearMapping();
+    clearRun();
+    clearTarget();
+  }, [clearImport, clearMapping, clearRun, clearTarget]);
   useEffect(() => {
-    if (!shown) {
-      clearImport();
-      clearMapping();
-      clearRun();
-      clearTarget();
-    }
-  }, [shown, clearImport, clearMapping, clearRun, clearTarget]);
+    if (shown) return;
+    clearAll();
+    setStale(false);
+  }, [shown, clearAll]);
   // Slice 2a Task 13: a run that completes the import removes the kept choices.
   useImportEnd(runner.state, runner.map, mapper.forgetKept);
 
   // A new bundle drops the mappings and the target scheme of the last one.
-  const take = (load: () => Promise<ImportState | undefined>) => {
+  const take = (load: () => Promise<ImportState | undefined>, bundleId?: string) => {
+    builtId.current = bundleId;
+    setStale(false);
     mapper.clear();
     target.clear();
     void load().then((next) => {
@@ -75,7 +84,14 @@ export function useImportJob({ session, fetch, confirmer, storage, onSessionEnde
     // Task 12: the stored import map of the bundle on this environment names the batches that are done.
     onLoad: (files: readonly LoadedFile[]) => take(() => importer.load(files, (bundleId) => runner.mapFor(bundleId, environment))),
     // A built bundle is always whole, so its load needs no import map.
-    loadBuilt: (files: Map<string, Uint8Array>) => take(() => importer.loadBuilt(files)),
+    loadBuilt: (files: Map<string, Uint8Array>, bundleId: string) => take(() => importer.loadBuilt(files), bundleId),
+    // The build no longer gives this bundle. A run that started goes on, because the person confirmed its bundle.
+    dropBuilt: (bundleId: string) => {
+      if (builtId.current !== bundleId || confirmer.running || runner.running || runner.state.status !== "idle") return;
+      clearAll();
+      setStale(true);
+    },
+    isStale,
     mapping: mapper.read,
     review: mapper.review,
     choices: mapper.choices,

@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testi
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { importWithNoRules } from "../../../test/no-rules";
 import { deferred, fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { PLAN, REPLIES, SPEC, planReply, questionsReply, sectionReply, type ActBody } from "../../../test/spec-build";
 import { addDoneBatch, addEntry, emptyImportMap, saveImportMap, withTotal, type ImportMap } from "../../domain/bundle/import-map";
@@ -104,6 +105,7 @@ async function toPlan(options?: Parameters<typeof openBuild>[0]) {
 async function toBuild(options?: Parameters<typeof openBuild>[0]) {
   const api = await toPlan(options);
   fireEvent.click(await panel().findByRole("button", { name: SPEC_PLAN_TEXT.confirm }));
+  importWithNoRules();
   return api;
 }
 

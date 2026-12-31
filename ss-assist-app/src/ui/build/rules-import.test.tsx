@@ -2,7 +2,7 @@
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
-import { openRow } from "../../../test/review-rows";
+import { openLines } from "../../../test/review-rows";
 import { FLAT, PATH_SPEC, pathCore, pathModel } from "../../../test/rules-path";
 import { RULES_HAND_OVER_TEXT } from "../../domain/build/rules/hand-over-rules";
 import { WARNING_REASON } from "../../domain/build/rules/warning-questions";
@@ -86,7 +86,8 @@ const openImport = async () => {
 async function confirmImport() {
   await press("Map to dev");
   await panel().findByRole("heading", { name: /^Mapping review/ });
-  fireEvent.change(openRow("Category", panel()).getByRole("textbox"), { target: { value: "4" } });
+  openLines(panel());
+  fireEvent.change(panel().getByLabelText("Category id on dev"), { target: { value: "4" } });
   await press("Build the proposal");
   await waitFor(() => expect(button(/^Confirm \d+ steps? on dev$/).disabled).toBe(false));
   fireEvent.click(button(/^Confirm \d+ steps? on dev$/));

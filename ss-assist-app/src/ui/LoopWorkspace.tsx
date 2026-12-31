@@ -535,7 +535,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     return {
       import: importWork.current && { ...importWork.current, kept: importJob.areChoicesKept() },
       build: { sections: built(results) ? (results?.sections ?? 0) : 0, changes: built(changes) ? (changes?.count ?? 0) : 0, plan: buildOpen && activity.plan, running: buildOpen && activity.running, reading: buildOpen && activity.reading },
-      rules: buildOpen ? rules : undefined,
+      rules: built(rules) ? rules : undefined,
       endorsementExport: isOpen(endorsements),
       endorsementLoad: endorsementLoad.has ? (endorsementLoad.count ?? 1) : 0,
       endorsementRun: endorsementRun(),
@@ -1374,12 +1374,13 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
       const made = map && entryOf(map, mappingKey("scheme", bundleId));
       return made?.how === "created" ? { id: made.targetId, name: made.name } : undefined;
     },
-    onImport: ({ files }) => {
+    onImport: ({ files, manifest }) => {
       // The build view gives the bundle some time after the click. When the person left the view in that time, the bundle is
       // dropped, so that it does not replace a bundle that the person loaded since.
       if (importOff || !buildShown || !loop.showImport()) return;
-      importJob.loadBuilt(files);
+      importJob.loadBuilt(files, manifest.bundleId);
     },
+    ...(importShown ? { onStale: importJob.dropBuilt } : {}),
   };
   // Each fact of this render, for the other rules of src/jobs/off.ts.
   const offFacts: OffFacts = {
@@ -1762,6 +1763,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
               {BUILD_TEXT.back}
             </button>
             <span className="compare__note">{BUILD_TEXT.backNote}</span>
+            {importJob.isStale && <p role="alert">{BUILD_TEXT.staleBundle}</p>}
           </div>
         )}
         <ImportPanel

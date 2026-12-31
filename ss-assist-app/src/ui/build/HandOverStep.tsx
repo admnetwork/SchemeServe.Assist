@@ -68,6 +68,8 @@ export type HandOverActions = {
   // The scheme that an import of the bundle made on the environment.
   schemeOf: (bundleId: string) => { id: number; name: string } | undefined;
   onImport: (bundle: BuiltBundle) => void;
+  // The build no longer gives the bundle that the import panel has. It is only there while that panel shows.
+  onStale?: (bundleId: string) => void;
   download?: Download;
 };
 
@@ -102,6 +104,25 @@ export function HandOverStep({ build, reference, file, fileKind = "acturis", nam
       mounted.current = false;
     };
   }, []);
+
+  // The bundle that went to the import panel last. The build stays behind that panel, and a call can still change it there.
+  const sent = useRef<string>();
+  const { canGo: canMake } = state;
+  const isImportShown = actions.onStale !== undefined;
+  useEffect(() => {
+    const bundleId = sent.current;
+    if (bundleId === undefined || !isImportShown) return;
+    let isOld = false;
+    void (async () => {
+      const now = canMake ? latest.current.actions.ids.idFor(await contentKey(builtContent({ build, reference, file, fileKind, schemeName: name }))).bundleId : undefined;
+      if (isOld || now === bundleId) return;
+      sent.current = undefined;
+      latest.current.actions.onStale?.(bundleId);
+    })();
+    return () => {
+      isOld = true;
+    };
+  }, [build, reference, file, fileKind, name, canMake, isImportShown]);
 
   // Makes the bundle of the build that the person sees now, and gives it to one action.
   // isCurrent is false when the build or the name changed since the click. The result is then dropped, and the view says so.
@@ -150,6 +171,7 @@ export function HandOverStep({ build, reference, file, fileKind = "acturis", nam
   const onImport = () =>
     make(async (bundle) => {
       // The actions of the last render, because the click can be older than the view that shows now.
+      sent.current = bundle.manifest.bundleId;
       latest.current.actions.onImport(bundle);
       return undefined;
     });
