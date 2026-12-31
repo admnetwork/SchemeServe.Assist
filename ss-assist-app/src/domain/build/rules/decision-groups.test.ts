@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { test } from "../../../../test/rule-result";
 import { adds, decline, listSpec, refer, reviewSet, runMatch, wording, type Replies } from "../../../../test/rules-review";
 import { specSections } from "../spec-sections";
-import { actsOn, decideGroup, decisionGroups, endorsementsByHand, leftOutDeclines, leftOutRules, type DecisionGroup, type GroupChoice } from "./decision-groups";
+import { actsOn, decideGroup, decisionGroups, endorsementsByHand, leftOutDeclines, leftOutRules, unbuiltDeclines, type DecisionGroup, type GroupChoice } from "./decision-groups";
 import { specEndorsements } from "./endorsement-record";
 import { askUnitsAgain, matchedUnits } from "./match";
 import type { GivenResult } from "./match-reply";
@@ -495,6 +495,14 @@ describe("the last look before the hand over", () => {
     const own = open([(quote) => refer(quote, "VetYN"), (quote) => decline(quote, "FenceYN")]);
     for (const one of ["A", "B"]) own.act(one, "leave-out");
     expect(leftOutRules(own.review()).map(({ kind, texts }) => [kind, texts[0]!.quote])).toEqual([["refer", "A rule"], ["decline", "B rule"]]);
+  });
+
+  it("has each decline that Assist cannot build, until the person leaves it out", () => {
+    const own = open([() => decline("Words that are not there", "VetYN"), () => refer("Not there", "FenceYN"), (quote) => decline(quote, "TruthYN")]);
+    expect(unbuiltDeclines(own.review()).map(({ texts }) => texts)).toEqual([[{ quote: "- A rule", sectionTitle: expect.any(String), reference: null }]]);
+    own.act("A", "leave-out");
+    expect(unbuiltDeclines(own.review())).toEqual([]);
+    expect(leftOutRules(own.review()).map(({ kind }) => kind)).toEqual(["decline"]);
   });
 
   it("has each endorsement that no rule adds, and says if the person left out its rule", () => {

@@ -18,6 +18,7 @@ import { downloadFile } from "../../jobs/download";
 import { App } from "../App";
 import { BUILD_TEXT } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
+import { LAST_LOOK_TEXT } from "./LastLook";
 import { RATING_READ_TEXT } from "./rating-read-text";
 import { RATING_TEXT } from "./rating-editor-words";
 import { RULES_TEXT } from "./rules-review-text";
@@ -133,6 +134,13 @@ it("takes the decisions of the review to the records that the import creates", a
   // The warning with no place says why, and the person solves it there.
   expect(item(/ask again about the vet/).getByText(WARNING_REASON.asked("Does a vet visit each month?"))).toBeTruthy();
   await decide();
+  // The last look is beside the import.
+  const step = within(panel().getByRole("region", { name: STEP_TEXT.title }));
+  const left = () => step.queryByRole("list", { name: LAST_LOOK_TEXT.leftOut(1) });
+  expect(left()?.textContent).toMatch(/^Warning: “Warn the broker to ask again about the vet”/);
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
+  expect(left()).toBeNull();
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
   leaveOutSchedule();
   expect(core.posts).toEqual([]);
 
