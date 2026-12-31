@@ -182,7 +182,8 @@ export type ReviewRow = { decision: Decision; view: DecisionView };
 export type IngestState =
   | { kind: "empty" }
   // The person makes a clean copy, because the data choice asks for one (slice 13 Task 44). Nothing is sent and nothing is read.
-  | { kind: "cleaning"; submission: Submission; adjust: AdjustTarget | null; byChat: boolean }
+  // startNumber: a new number for each start. The step for the clean copy works on one text, so a new start needs a new step.
+  | { kind: "cleaning"; submission: Submission; adjust: AdjustTarget | null; byChat: boolean; startNumber: number }
   | { kind: "loading"; submission: Submission | null }
   // The model job runs. The review opens when it ends.
   | { kind: "mapping"; submission: Submission; progress: MappingProgress }

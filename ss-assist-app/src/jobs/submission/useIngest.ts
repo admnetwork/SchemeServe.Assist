@@ -468,7 +468,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
       if (mode === "model" && submission !== null && submission.request === undefined && clean === undefined && mustClean(byChat)) {
         setSources(submissionSources(submission, environment, new Date().toISOString()));
         const hasNoText = noPageRead(submission);
-        setState(hasNoText ? { kind: "failed", submission, text: CLEAN_TEXT.noText, byHand: true } : { kind: "cleaning", submission, adjust, byChat });
+        setState(hasNoText ? { kind: "failed", submission, text: CLEAN_TEXT.noText, byHand: true } : { kind: "cleaning", submission, adjust, byChat, startNumber: token.current });
         if (hasNoText) setNotRead([CLEAN_TEXT.noText]);
         return;
       }

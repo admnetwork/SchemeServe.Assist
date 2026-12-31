@@ -1662,7 +1662,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         onOpenCase={(caseId) => void openCaseById(caseId, { focus: true })}
         onUnsent={reportUnsent.submission}
         score={ingestScore.score && <IngestScore score={ingestScore.score} />}
-        clean={ingest.state.kind === "cleaning" && <CleanSubmission submission={ingest.state.submission} session={session} fetch={fetch} onSessionEnded={onSessionEnded} onUnsent={reportUnsent.submission} onUse={ingest.mapClean} onWork={ingest.onCleanWork} />}
+        clean={ingest.state.kind === "cleaning" && <CleanSubmission key={ingest.state.startNumber} submission={ingest.state.submission} session={session} fetch={fetch} onSessionEnded={onSessionEnded} onUnsent={reportUnsent.submission} onUse={ingest.mapClean} onWork={ingest.onCleanWork} />}
       />
     );
   } else if (view.kind === "export" && scheme.subject) {
