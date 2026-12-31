@@ -163,14 +163,14 @@ describe("gate.sh --passed", () => {
   };
   // The key of the pass is in the record that the gate writes. The test takes it from the same commands.
   const record = () => {
-    const key = execFileSync("bash", ["-c", "{ git rev-parse HEAD:./; git ls-tree -r HEAD :/docs | grep -vE 'docs/(specs/|favro-map)'; } | git hash-object --stdin"], { cwd: join(repo, "app"), encoding: "utf8" }).trim();
+    const key = execFileSync("bash", ["-c", "{ git rev-parse HEAD:./; git ls-tree -r HEAD :/docs/rewrite-brief.md :/docs/acturis-conventions.md :/docs/schemeserve-rules.md :/docs/schemeserve-rules :/design/handoff; } | git hash-object --stdin"], { cwd: join(repo, "app"), encoding: "utf8" }).trim();
     writeFileSync(join(repo, ".git/assist-gate-passed"), `${key} ${git("rev-parse", "HEAD")} 2026-12-24 19:00\n`);
   };
 
   beforeEach(() => {
     repo = mkdtempSync(join(tmpdir(), "gate-"));
     execFileSync("git", ["init", "-q"], { cwd: repo });
-    commit("docs/guide.md", "one");
+    commit("docs/acturis-conventions.md", "one");
     commit("app/scripts/gate.sh", readFileSync(join(scriptDir, "gate.sh"), "utf8"));
   });
   afterEach(() => rmSync(repo, { recursive: true, force: true }));
@@ -179,14 +179,19 @@ describe("gate.sh --passed", () => {
     expect(passed().status).toBe(1);
   });
 
-  it("exits 0 for the content that passed, and after a commit that changes only a spec", () => {
+  it("exits 0 for the content that passed", () => {
     record();
-    expect(passed().status).toBe(0);
-    commit("docs/specs/idea/x.md", "a spec");
     expect(passed().status).toBe(0);
   });
 
-  it.each(["app/src/a.ts", "docs/guide.md"])("exits 1 after a change of %s", (path) => {
+  // No test reads these files.
+  it.each(["docs/specs/idea/x.md", "docs/guide.md", ".agent/skills/x/SKILL.md", "CLAUDE.md", "design/DIFFERENCES.md"])("exits 0 after a commit that changes only %s", (path) => {
+    record();
+    commit(path, "two");
+    expect(passed().status).toBe(0);
+  });
+
+  it.each(["app/src/a.ts", "docs/acturis-conventions.md", "docs/schemeserve-rules/a.md", "design/handoff/a.html"])("exits 1 after a change of %s", (path) => {
     record();
     commit(path, "two");
     expect(passed().status).toBe(1);

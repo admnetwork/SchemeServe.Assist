@@ -74,6 +74,7 @@ If the file is missing, stop and ask Nic. Do not guess a host. The file holds no
 ## Rules
 
 - One full gate at a time, for all Assist sessions on both machines. Ask the other sessions before you start one, and put their finished work in the same run.
+- A change of only the harness, `CLAUDE.md`, a spec, or a doc that no test reads runs no tests. `land` finds the earlier pass for the same app content, and moves `main` in about 30 s.
 - Put a typecheck or a suite in the queue there: `'../.agent/tools/run-heavy.sh -- pnpm typecheck'`. `pnpm gate` joins the queue by itself.
 - A gate pass there is not in the gate record of this machine. Say which commit passed, and merge that content only.
 - Copy no case data, and nothing from `inputs/`, before Nic says yes to that data.

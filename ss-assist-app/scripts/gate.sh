@@ -16,8 +16,10 @@ if [[ -n "$(git status --porcelain --untracked-files=all -- .)" ]]; then
 fi
 record="$(git rev-parse --path-format=absolute --git-common-dir)/assist-gate-passed"
 commit="$(git rev-parse HEAD)"
-# The key covers the package and the docs that tests read, so a commit that changes only a spec needs no new run.
-tree="$({ git rev-parse HEAD:./; git ls-tree -r HEAD :/docs | grep -vE 'docs/(specs/|favro-map)'; } | git hash-object --stdin)"
+# The key covers the package and the files outside it that tests read. So a commit that changes only the harness, CLAUDE.md, a
+# spec, or another doc needs no new run. scripts/gate.test.mjs fails when a test reads a file that is not in the list.
+READ_BY_TESTS=(docs/rewrite-brief.md docs/acturis-conventions.md docs/schemeserve-rules.md docs/schemeserve-rules design/handoff)
+tree="$({ git rev-parse HEAD:./; git ls-tree -r HEAD "${READ_BY_TESTS[@]/#/:/}"; } | git hash-object --stdin)"
 if [[ -f "$record" ]] && grep -q "^$tree " "$record"; then
   echo "gate: this content passed before: $(grep "^$tree " "$record" | tail -n 1)"
   exit 0
