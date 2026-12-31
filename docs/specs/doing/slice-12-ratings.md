@@ -375,6 +375,19 @@ SchemeServe can still show the policy fee, and IPT on it, for such a case. So th
 
 Each price names what the rating does not have (`notBuilt`), such as the minimum of 75 for each property. A price can then be too low.
 
+### A cover with no price
+
+A cover can have no rate in the specification. SchemeServe adds nothing for it, so a case with this cover gets a price that is too low, with no message. By default, Assist makes a rule that refers a case with this cover (Nic, 2026-12-31). The person can take the rule out in Assist, and an underwriter can take it out later in SchemeServe. Task 26b of the plan has the details.
+
+The scheme setting `AllowZeroPremium` does not replace these rules. It is about the total of the case, and not about one cover:
+
+- It is true or false, and only an `AdmSuperUsers` user can set it (`SchemeServe.SchemesApi/BLL/SchemeSettingsValidator.cs:68`, `:182`).
+- When it is off, SchemeServe refers a case with a net premium of zero, with the authority level 10. It also makes no documents for the case. An adjustment is an exception.
+- When it is on, SchemeServe does neither of these.
+- One cover with a price makes the total more than zero. SchemeServe then does not refer the case, also when another cover has no price.
+
+The behaviour comes from the code of the admin site, and nobody tested it on dev. Assist does not change this setting.
+
 ### The editor
 
 The review of the rating is an editor. It has one table for each rating item, and the source cell of the specification is beside each value.

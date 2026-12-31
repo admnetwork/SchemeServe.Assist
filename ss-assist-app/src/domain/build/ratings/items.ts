@@ -1,3 +1,5 @@
+import type { NoPriceCover } from "../rules/no-price-rules";
+
 // The rating items of a specification, slice 12 Part B Task 15. Spec: docs/specs/doing/slice-12-ratings.md, "The
 // division of work". A rating item is one table or one sentence that gives a rate. It holds the numbers as the
 // specification writes them. It names no SchemeServe action, no id, and no converted rate: code makes those.
@@ -61,4 +63,4 @@ export type RatingItem = {
 export type NotBuilt = { label: string; reason: string; source?: string; item?: string; isOtherType?: true };
 // Each price names what notBuilt has, apart from the parts of another type.
 // noPrice: the covers of the specification that the rating has no price for.
-export type RatingSpec = { covers: Cover[]; items: RatingItem[]; notBuilt?: NotBuilt[]; noPrice?: string[] };
+export type RatingSpec = { covers: Cover[]; items: RatingItem[]; notBuilt?: NotBuilt[]; noPrice?: NoPriceCover[] };

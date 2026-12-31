@@ -5,14 +5,15 @@ import type { Basis, CellState, RatingSpec } from "../../domain/build/ratings/it
 import { questionWords } from "../../domain/build/ratings/questions";
 import { coversOf, notEqualOf, reviewRating, settingEffects, specPrices, withoutLeaveOut, withTax } from "../../domain/build/ratings/review";
 import { RATING_SETTINGS, type RatingSettings } from "../../domain/build/ratings/settings";
+import type { SpecReferrals } from "../../domain/build/rules/no-price-rules";
 import type { QuestionSet } from "../../domain/question-set/types";
 
 // The state of the rating editor (slice 12 Part B Task 20): the changes of the person and the switches. The job holds no view,
 // so each design of the UI can use it. It stays in React state only, and no browser storage gets it.
 
 export type RatingRow = { item: string; cell: number };
-export type SwitchKey = "loadings" | "iptOnFee" | "loadingCovers" | "theftExposedCovers";
-const SWITCHES: readonly SwitchKey[] = ["loadings", "iptOnFee", "loadingCovers", "theftExposedCovers"];
+export type SwitchKey = "loadings" | "iptOnFee" | "loadingCovers" | "theftExposedCovers" | "pricedWithout" | "noPriceLevel";
+const SWITCHES: readonly SwitchKey[] = ["loadings", "iptOnFee", "loadingCovers", "theftExposedCovers", "pricedWithout", "noPriceLevel"];
 
 export const ROW_CASE = "row";
 
@@ -22,11 +23,13 @@ type Options = {
   set: QuestionSet;
   // The build of the changes. A new value starts with no change.
   owner?: unknown;
+  // What the review of the rules gives (specReferrals). Keep the same value between renders.
+  rules?: SpecReferrals;
 };
 
 const sorted = (value: unknown) => JSON.stringify(Array.isArray(value) ? [...value].sort() : value);
 
-export function useRatingEdits({ read, set, owner }: Options) {
+export function useRatingEdits({ read, set, owner, rules }: Options) {
   const [edits, setEdits] = useState<readonly RatingEdit[]>([]);
   const [settings, setAll] = useState<RatingSettings>(RATING_SETTINGS);
   // The row that the person is in, and the row of the last change. Enter moves the person to the next row, and the example must still show
@@ -51,11 +54,11 @@ export function useRatingEdits({ read, set, owner }: Options) {
   const notEqual = useMemo(() => notEqualOf({ read: source, set, edits, settings }), [source, set, edits, settings]);
   const review = useMemo(() => {
     const priced = row === null ? undefined : caseForCell(withoutLeaveOut(source, edits), set, row.item, row.cell);
-    if (row === null || priced === undefined) return reviewRating({ read: source, set, edits, settings, cases }, before, notEqual);
+    if (row === null || priced === undefined) return reviewRating({ read: source, set, edits, settings, cases, rules }, before, notEqual);
     const label = source.items.find(({ id }) => id === row.item)?.cells[row.cell]?.label ?? "";
     const own = { id: ROW_CASE, label, priced };
-    return reviewRating({ read: source, set, edits, settings, cases: [...cases, own] }, [...before, ...specPrices(source, set, [own])], notEqual);
-  }, [source, set, edits, settings, cases, before, notEqual, row]);
+    return reviewRating({ read: source, set, edits, settings, cases: [...cases, own], rules }, [...before, ...specPrices(source, set, [own])], notEqual);
+  }, [source, set, edits, settings, cases, before, notEqual, row, rules]);
   const effects = useMemo(() => settingEffects({ read: source, set, edits, settings, cases }), [source, set, edits, settings, cases]);
   const switched = useMemo(() => SWITCHES.filter((key) => sorted(settings[key]) !== sorted(RATING_SETTINGS[key])), [settings]);
 

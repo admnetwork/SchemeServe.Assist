@@ -1,4 +1,5 @@
 import type { QuestionSet } from "../../question-set/types";
+import { noPriceRules, type NoPriceCover, type NoPriceView, type SpecReferrals } from "../rules/no-price-rules";
 import { buildRating, type BuildRatingResult } from "./build-rating";
 import { checkItems, type ItemFault, type OpenDecision } from "./check-items";
 import { priceDifferences } from "./compare-prices";
@@ -56,6 +57,8 @@ export type RatingReview = {
   agreed: (OpenDecision & { key: string })[];
   noRow: OpenDecision[];
   notBuilt: NotBuilt[];
+  // Each cover with no price, and what a case with it does. noPriceReferrals gives the rules.
+  noPrice: NoPriceView[];
   iptRate: string | undefined;
   examples: ExampleView[];
   // The cells and the examples for which the two calculations do not agree. It never changes with the row that the person is in.
@@ -63,7 +66,8 @@ export type RatingReview = {
   // An example price of an adjustment and of a renewal.
   others: OtherView[];
 };
-export type ReviewInput = { read: RatingSpec; set: QuestionSet; edits: readonly RatingEdit[]; settings: RatingSettings; cases: readonly ExampleCase[] };
+// rules: what the review of the rules gives (specReferrals). Undefined before the read of the rules.
+export type ReviewInput = { read: RatingSpec; set: QuestionSet; edits: readonly RatingEdit[]; settings: RatingSettings; cases: readonly ExampleCase[]; rules?: SpecReferrals };
 
 // A specification with no word of IPT still needs the rate, so it gets an item with an open decision.
 export function withTax(read: RatingSpec): RatingSpec {
@@ -144,20 +148,30 @@ const strangeValues = ({ items }: RatingSpec): OpenDecision[] =>
     }),
   );
 
-const NO_PRICE_COVERS = "Covers with no price";
-function coversWithNoPrice({ noPrice = [], items }: RatingSpec): OpenDecision[] {
-  if (noPrice.length === 0 || items.length === 0) return [];
-  const names = new Intl.ListFormat("en-GB").format(noPrice);
-  return [{ item: NO_PRICE_COVERS, label: NO_PRICE_COVERS, reason: `These covers have no price in the rating: ${names}. A case with one of them gets a price that leaves them out.`, does: "Import without their prices", blocks: true }];
+// The covers of the rating with no price. A cover that the person can choose and that only refers is one of them, because the rating has no
+// row for it. A number in one of its cells takes it out of the list. An open cell blocks by itself.
+export function coversWithNoPrice({ covers, items, noPrice = [] }: RatingSpec): NoPriceCover[] {
+  if (items.length === 0) return [];
+  const own = covers.flatMap(({ name, selectedBy }): NoPriceCover[] => {
+    const cells = items.filter(({ target, appliesTo }) => appliesTo === undefined && target.kind === "cover" && target.cover === name).flatMap((item) => item.cells);
+    return selectedBy !== undefined && cells.length > 0 && cells.every(({ state }) => state === "refer") ? [{ name, chosenBy: [selectedBy] }] : [];
+  });
+  return [...noPrice, ...own];
 }
 
-function openQuestions(spec: RatingSpec, set: QuestionSet, edits: readonly RatingEdit[]): Pick<RatingReview, "open" | "agreed"> {
+// A cover with no price and no rule. A person must agree to a price that leaves it out.
+const leftOutOfPrice = (views: readonly NoPriceView[]): OpenDecision[] =>
+  views.flatMap((view) =>
+    view.state === "no-rule" ? [{ item: view.cover, label: view.cover, reason: `It has no price in the rating. ${view.reason} A case with it gets a price that leaves it out.`, does: "Import without the price of this cover", blocks: true }] : [],
+  );
+
+function openQuestions(spec: RatingSpec, set: QuestionSet, edits: readonly RatingEdit[], noPrice: readonly NoPriceView[]): Pick<RatingReview, "open" | "agreed"> {
   const cells = spec.items.flatMap((item) =>
     item.cells.flatMap((cell, index): OpenQuestion[] => (cell.state === "decision" ? [{ kind: item.basis === "tax" ? "ipt" : "cell", item: item.id, label: cell.label, reason: cell.reason, cell: index }] : [])),
   );
   const agreementOf = ({ item, label, reason }: OpenDecision) => edits.find((edit) => edit.kind === "agree" && edit.item === item && edit.reason === reason && (edit.label ?? label) === label);
   const isCell = (one: OpenDecision) => cells.some(({ item, label, reason }) => item === one.item && label === one.label && reason === one.reason);
-  const asked = [...checkItems(spec, set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...coversWithNoPrice(spec)];
+  const asked = [...checkItems(spec, set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...leftOutOfPrice(noPrice)];
   const checks = asked.filter((one) => agreementOf(one) === undefined).map((one): OpenQuestion => ({ ...one, kind: "check" }));
   const order = { ipt: 0, cell: 1, check: 2 } as const;
   return {
@@ -190,7 +204,7 @@ export function noRowsOf(spec: RatingSpec, set: QuestionSet, settings: RatingSet
 }
 
 // Compares the two calculations for one case of each cell, and for the examples, in each of the three ratings.
-export function notEqualOf({ read, set, edits, settings }: Omit<ReviewInput, "cases">): NotEqual[] {
+export function notEqualOf({ read, set, edits, settings }: Omit<ReviewInput, "cases" | "rules">): NotEqual[] {
   const { spec } = applyEdits(withTax(read), edits);
   // One case serves the three ratings. Many cells give the same case, and one price is enough for them.
   const cells = spec.items.flatMap(({ id: item, label, cells }) => cells.flatMap((one, cell) => ({ item, cell, label: one.label === label ? label : `${label}, ${one.label}`, priced: caseForCell(spec, set, item, cell, "all") })));
@@ -206,12 +220,13 @@ export function notEqualOf({ read, set, edits, settings }: Omit<ReviewInput, "ca
 const isNotEqual = (price: PriceView) => price.kind === "unknown" && price.reasons.includes(NOT_EQUAL);
 
 // before gives the prices of the specification with each default, and notEqual the result of notEqualOf. A caller that has them saves the work.
-export function reviewRating({ read: source, set, edits, settings, cases }: ReviewInput, before = specPrices(source, set, cases), notEqual = notEqualOf({ read: source, set, edits, settings })): RatingReview {
+export function reviewRating({ read: source, set, edits, settings, cases, rules }: ReviewInput, before = specPrices(source, set, cases), notEqual = notEqualOf({ read: source, set, edits, settings })): RatingReview {
   const read = withTax(source);
   const { spec, places } = applyEdits(read, edits);
   const iptRate = iptRateOf(spec);
   const { rating, prepared } = ratingOf(spec, set, settings, iptRate);
   const now = pricesOf(spec, set, settings, cases);
+  const noPrice = noPriceRules({ covers: coversWithNoPrice(spec), set, rules, pricedWithout: settings.pricedWithout, level: settings.noPriceLevel });
   return {
     read,
     spec,
@@ -220,7 +235,8 @@ export function reviewRating({ read: source, set, edits, settings, cases }: Revi
     rating,
     prepared,
     faults: checkItems(spec, set).faults,
-    ...openQuestions(spec, set, edits),
+    ...openQuestions(spec, set, edits, noPrice),
+    noPrice,
     noRow: noRowsOf(spec, set, settings, iptRate),
     notBuilt: [
       ...(spec.notBuilt ?? []),

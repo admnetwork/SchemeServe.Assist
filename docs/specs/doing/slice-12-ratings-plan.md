@@ -619,7 +619,7 @@ Status: the editor is built (2026-12-31), and the build of a specification shows
 Status (2026-12-31): it works in the tests. `ratingsPart` in `hand-over-ratings.ts` gives the rating to `withParts`. The join of slice 18 calls it, and shows the editor and the choice "Import with no ratings".
 The proof is `import-steps-built-ratings.test.ts`, with a fake Core. The posted rating has the target ids. The calculator gives the prices of the screen for it. Nobody posted a built rating to SchemeServe.
 In the import proposal, the person can take the rating as a file. The files are then in the result of the import, after Publish.
-A value of 0, a very high or very low value, and a cover with no price block the hand over until the person answers. Two calculations that do not agree block it too.
+A value of 0 and a very high or very low value block the hand over until the person answers. A cover with no price and no referral rule (Task 26b) also blocks it. Two calculations that do not agree block it too.
 A run after a post with no clear answer reads the live ratings of the scheme first. It takes the live rating with the same content, and it does not post again. When Assist cannot read them, the file says that the person must check SchemeServe first.
 When the live rating has other content, somebody can have changed it by hand. The rating is then a file by default, and the person can still choose the post.
 The proposal and the result say when the scheme is published with no rating.
@@ -736,6 +736,27 @@ Status (2026-12-31): built, and nobody uploaded a file to SchemeServe. `quote-ty
 SchemeServe does the calculation for the days that remain, so the Adjustment rating gives the price of the full term (F28 in `engine-facts.ts`). The Adjustment rating always sets IPT as a rate (F29), and it does not set the renewal uplift (F30).
 Assist does not offer the uplift on the expiring premium. The package of the engine has a form for the result before, but no export and no case proves that a rating can read it.
 Nic checks on dev: an adjustment that adds contents in the middle of the term, and an adjustment after a renewal.
+
+#### Task 26b: The referral of a cover with no price
+
+**Description:** A client can choose a cover that has no price in the rating. SchemeServe then gives a price that leaves the cover out, with no message. Assist makes a referral rule for each such cover.
+
+**Decision (Nic, 2026-12-31):** Assist makes the referral rule by default, and an underwriter can take it out again. Some schemes have agents who pay in bulk and in arrears, and they can need another behaviour. So the rule is never fixed.
+
+**Acceptance criteria:**
+- [x] Each cover that the person can choose and that has no price gets one referral rule. The reason of the rule says why. A rule in SchemeServe has no name.
+- [x] A switch for each cover changes the rule to "Give a price without this cover".
+- [x] The rule has the level that the person chose for the referrals of the specification. With none, or with more than one, Assist asks.
+- [x] When a rule of the specification refers the same answer, Assist makes no second rule, and says so.
+- [x] A cover with no question blocks the hand over until the person chooses "Import without the price of this cover". "Import with no rules" does the same for each cover with no price.
+- [x] A new number in the cells of such a cover takes the rule away.
+- [ ] The screen shows the switch, the level, and the state of each cover. The join of slice 18 adds this.
+
+**Dependencies:** Tasks 21 and 26, and the rules of slice 18.
+**Estimated scope:** M.
+
+Status (2026-12-31): the domain part works in the tests. `noPriceRules` in `src/domain/build/rules/no-price-rules.ts` gives the state of each cover, and `noPriceReferrals` gives the rules for `rulesParts`. `useRatingEdits` holds the choices in its settings: `pricedWithout` and `noPriceLevel`. Nobody ran such a rule in SchemeServe.
+Not built: a new price for a cover that has no rate item, because the editor cannot add an item before Task 20c. The rule comes from the prices of the rating, so an item of Task 20c will take it away with no more code.
 
 #### Task 27: The docs of Part B
 

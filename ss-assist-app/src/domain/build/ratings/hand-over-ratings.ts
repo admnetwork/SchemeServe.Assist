@@ -1,6 +1,7 @@
 import { NO_RATINGS_TEXT } from "../../bundle/origin";
 import type { BundleInsurer } from "../../bundle/types";
 import { NO_ID, type AddPart } from "../built-parts";
+import { noPriceText } from "../rules/no-price-rules";
 import { builtRatingRecord } from "./bundle-rating";
 import { editPlaceText, editValue } from "./edit-words";
 import type { RatingSpec } from "./items";
@@ -26,6 +27,11 @@ export const RATINGS_HAND_OVER_TEXT = {
   failed: (places: readonly string[]) => `The call for the rates failed for these parts of the specification: ${list.format(places)}. Run them again.`,
   decision: (place: string, reason: string) => `The rating needs a decision for ${place}. ${reason}`,
   answer: (place: string, reason: string) => `The rating needs your answer for ${place}. ${reason}`,
+  level: (covers: readonly string[]) => `Give the authority level for the referral of ${list.format(covers)}. ${covers.length === 1 ? "This cover has" : "These covers have"} no price in the rating, so a case with ${covers.length === 1 ? "it" : "one of them"} refers to an underwriter.`,
+  noReferral: (covers: readonly string[]) => `The bundle has no referral for ${list.format(covers)}, and the rating has no price for ${covers.length === 1 ? "it" : "them"}. Report this fault of Assist.`,
+  refers: (cover: string, level: number) => `${cover} has no price in the rating. A case with it refers to an underwriter with the authority level ${level}. You can take the rule out here or in SchemeServe.`,
+  refersAlready: (cover: string, references: readonly string[]) => `${cover} has no price in the rating. A rule of the specification${references.length === 0 ? "" : ` (${list.format(references)})`} already refers a case with it.`,
+  without: (cover: string) => `${cover} has no price in the rating. You chose to give a price without it.`,
   notEqual: (cases: readonly string[]) => `The two calculations of Assist do not agree for ${cases.length === 1 ? "this case" : "these cases"}: ${list.format(cases)}. So Assist does not know if the rating is correct. Change the values of the rating, or import with no ratings.`,
   gone: (place: string) => `Your change of ${place} is not in the rating, because the specification no longer has this row. Remove the change, or make it again.`,
   fault: (reason: string) => `The rating: ${reason}`,
@@ -53,7 +59,7 @@ export const RATINGS_HAND_OVER_TEXT = {
 } as const;
 
 export type RatingsHandOver = {
-  review: Pick<RatingReview, "read" | "spec" | "places" | "open" | "notBuilt" | "iptRate" | "notEqual">;
+  review: Pick<RatingReview, "read" | "spec" | "places" | "open" | "notBuilt" | "noPrice" | "iptRate" | "notEqual">;
   settings: RatingSettings;
   // The units of the read (readUnits).
   units: readonly Pick<RateUnitState, "state" | "unit">[];
@@ -72,16 +78,16 @@ const NO_INSURER: Omit<BundleInsurer, "sourceId" | "name"> = { prefix: "", polic
 export function ratingsPart(given: RatingsHandOver | undefined, { withoutRatings = false }: { withoutRatings?: boolean } = {}): AddPart {
   if (withoutRatings) return () => ({ withoutRatings: true, notes: [NO_RATINGS_TEXT] });
   if (given === undefined) return () => ({ reasons: [RATINGS_HAND_OVER_TEXT.notRead] });
-  return ({ set }) => {
+  return ({ set, parts }) => {
     const { say } = questionWords(set);
-    const { reasons = [], notes = [], ...part } = partOf(given, set);
+    const { reasons = [], notes = [], ...part } = partOf(given, set, parts.rules);
     return { ...part, reasons: reasons.map(say), notes: notes.map(say) };
   };
 }
 
-function partOf({ review, settings, units }: RatingsHandOver, set: Parameters<AddPart>[0]["set"]): ReturnType<AddPart> {
+function partOf({ review, settings, units }: RatingsHandOver, set: Parameters<AddPart>[0]["set"], rules: Parameters<AddPart>[0]["parts"]["rules"]): ReturnType<AddPart> {
   const TEXT = RATINGS_HAND_OVER_TEXT;
-  const { read, spec, places, open, notBuilt, iptRate, notEqual } = review;
+  const { read, spec, places, open, notBuilt, noPrice, iptRate, notEqual } = review;
   const titles = (state: RateUnitState["state"]) => [...new Set(units.filter((one) => one.state === state).map(({ unit }) => (unit.sectionTitle.trim() === "" ? "a part with no title" : `"${unit.sectionTitle}"`)))];
   const some = (found: readonly string[], text: (places: readonly string[]) => string) => (found.length === 0 ? [] : [text(found)]);
   const itemOf = (id: string) => read.items.find((item) => item.id === id);
@@ -94,8 +100,13 @@ function partOf({ review, settings, units }: RatingsHandOver, set: Parameters<Ad
   const missing = some(titles("not-built"), TEXT.noItem);
   if (read.items.length === 0) return { reasons: unread, notes: [TEXT.noRate, ...missing, ...notBuilt.map(({ label, reason }) => TEXT.absent(label, reason))] };
 
+  // The part of the rules comes first, so its records show that the caller gave it each referral.
+  const ruleText = JSON.stringify(rules.map(({ record }) => record.body));
+  const noReferral = noPrice.filter((view) => (view.state === "refers" && !ruleText.includes(JSON.stringify(noPriceText(view.cover)))) || (view.state === "refers-already" && rules.length === 0));
   const blocking = [
     ...unread,
+    ...some(noPrice.filter(({ state }) => state === "needs-level").map(({ cover }) => cover), TEXT.level),
+    ...some(noReferral.map(({ cover }) => cover), TEXT.noReferral),
     ...open.filter(({ kind }) => kind === "cell").map((one) => TEXT.decision(placeOf(one), one.reason)),
     ...open.filter(({ blocks }) => blocks).map((one) => TEXT.answer(placeOf(one), one.reason)),
     ...some(shortList(notEqual.map(({ label }) => label)), TEXT.notEqual),
@@ -137,6 +148,7 @@ function partOf({ review, settings, units }: RatingsHandOver, set: Parameters<Ad
       ...OTHER_TYPES.filter((type) => hasFee(undefined) && !hasFee(type)).map(TEXT.sameFee),
       ...(hasUplift ? [TEXT.uplift, TEXT.afterRenewal] : []),
       ...missing,
+      ...noPrice.flatMap((view) => (view.state === "refers" ? [TEXT.refers(view.cover, view.level)] : view.state === "refers-already" ? [TEXT.refersAlready(view.cover, view.references)] : view.state === "without" ? [TEXT.without(view.cover)] : [])),
       ...(iptRate === undefined ? [TEXT.noIpt, TEXT.noIptOthers] : []),
       TEXT.ipt(settings.iptOnFee),
       ...(settings.iptOnFee ? [TEXT.iptAdjustment] : []),
