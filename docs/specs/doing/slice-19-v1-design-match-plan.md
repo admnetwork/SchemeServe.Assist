@@ -420,7 +420,7 @@ Move the case search, the open case, and the status change to `src/jobs/case/`. 
 
 - [ ] The split and the match are separate commits.
 - [ ] The pictures agree with the marked list.
-- [ ] The reasons that block a status change are in `src/jobs/off.ts`, with a test for each one.
+- [x] The reasons that block a status change are in `src/jobs/off.ts`, with a test for each one.
 
 **Dependencies:** Task 3, Task 4, Task 17. **Size:** M.
 
@@ -431,7 +431,7 @@ Move `useSchemeEdit`, `useOpenScheme`, and `useConfirm` to `src/jobs/scheme/`. T
 - [ ] The split and the match are separate commits.
 - [ ] The pictures agree with the marked list.
 - [ ] Nic saves one change on dev.
-- [ ] The reasons that block the `Confirm` button are in `src/jobs/off.ts`, with a test for each one. Today they are `waitReason` in `LoopWorkspace.tsx`.
+- [x] The reasons that block the `Confirm` button are in `src/jobs/off.ts`, with a test for each one. Today they are `waitReason` in `LoopWorkspace.tsx`.
 
 **Dependencies:** Task 3, Task 4, Task 17. **Size:** L.
 
