@@ -518,13 +518,15 @@ it.each([
   ["Go to Canoe", "Leave out Boats", "Boats cover: A case with this cover gets a price that is too low, and no rule refers it.", false],
   ["Go to Canoe", "Leave out Boats", "Boats cover: A case with this cover refers to an underwriter with the authority level 1.", true],
   ["Refer each case with this cover", "Refer each case with this cover", "", false],
+  ["Refer each renewal with this cover", "Refer each renewal with this cover", "", false],
+  ["Refer each renewal with this cover", "Refer each renewal with this cover", "cell", true],
 ] as const)("stops at the rating when the cover has no referral after the price goes: %s, %s, %s", async (button, choice, line, isOk) => {
   const [cover, says] = line.split(": ");
   const draw = (rows: string, more = "") => {
     document.body.innerHTML = `<section><h2>Rating</h2><p>Assist read 3 texts about rates.</p><button>Read the rates</button><div class="rating-editor"><section class="rating-decisions"><ul>${rows}</ul></section>${more}</div></section>`;
   };
   draw(`<li><span><strong>Boats, Canoe</strong>: no value</span><button>${button}</button></li>`, `<section aria-label="Boats"><button>Leave out Boats</button><table><thead><tr><th>${VALUE_HEAD.fixed}</th></tr></thead></table></section>`);
-  const referrals = line === "" ? "" : `<section><h3>Referrals of the rating</h3><div><span class="export-card__label">${cover}</span><p class="compare__note">${says}</p></div></section>`;
+  const referrals = line === "" ? "" : line === "cell" ? `<section><h3>Referrals of the rating</h3><fieldset><legend class="export-card__label">Boats</legend><label><input type="checkbox" checked aria-label="Canoe">Canoe</label></fieldset></section>` : `<section><h3>Referrals of the rating</h3><div><span class="export-card__label">${cover}</span><p class="compare__note">${says}</p></div></section>`;
   const screen = { read: async () => readPage(), press: async ({ name }: { name: string }) => void (name === choice && draw("", referrals)) } as unknown as Screen;
   const report = await runSteps(STEPS.filter(({ name }) => name === "make the rating"), deps(specCore(), screen).own);
   document.body.innerHTML = "";
@@ -588,7 +590,7 @@ it.each([
   expect(report.steps.find(({ ok }) => !ok)).toBeUndefined();
   const making = report.steps.find((one) => one.step === "make the rating")!.notes;
   const asked = (making.choices as { decision: string; choice: string }[]).filter(({ decision }) => question.test(decision));
-  expect(asked).toEqual([expect.objectContaining({ decision: expect.stringContaining(prices), choice: RATING_TEXT.referCover })]);
+  expect(asked).toEqual([expect.objectContaining({ decision: expect.stringContaining(prices), choice: RATING_TEXT.referCover(undefined) })]);
   const overview = saved.get("overview.txt")!;
   const left = overview.slice(overview.indexOf("WHAT WAS LEFT OUT"), overview.indexOf("WHAT IS OPEN"));
   expect(left).toContain(prices);
@@ -911,9 +913,9 @@ const listNames = (path: string) => [...sourceOf(path).matchAll(/<select\b[^>]*?
 
 it("knows each button of the decisions, so a new one needs a look at the policy", () => {
   // The answers have a test of their own above and below. The other ones take back an answer, or start a reading.
-  expect(buttonTexts("ui/build/RatingDecisions.tsx")).toEqual(["Ask again", "Go to {label}", "Go to {label}", "Go to {label}", "Go to {one.label}", "Keep {own}", "Use {now}", "{RATING_TEXT.referCover}", "{RATING_TEXT.removeChange}", "{RATING_TEXT.sumOfTotal}", "{RATING_TEXT.useIpt}", "{RATING_TEXT.usePart}", "{agreeText({ does }, itemOf(item)?.basis)}", "{does}", "{does}"]);
+  expect(buttonTexts("ui/build/RatingDecisions.tsx")).toEqual(["Ask again", "Go to {label}", "Go to {label}", "Go to {label}", "Go to {one.label}", "Keep {own}", "Use {now}", "{RATING_TEXT.referCover(itemOf(sums?.[0] ?? item)?.appliesTo)}", "{RATING_TEXT.removeChange}", "{RATING_TEXT.sumOfTotal}", "{RATING_TEXT.useIpt}", "{RATING_TEXT.usePart}", "{agreeText({ does }, itemOf(item)?.basis)}", "{does}", "{does}"]);
   // The policy knows the two questions about bands by this button.
-  expect(RATING_TEXT.referCover).toBe("Refer each case with this cover");
+  expect(([undefined, "adjustment", "renewal"] as const).map((type) => RATING_TEXT.referCover(type))).toEqual(["Refer each case with this cover", "Refer each adjustment with this cover", "Refer each renewal with this cover"]);
   expect([RATING_TEXT.noRate, RATING_TEXT.prices]).toEqual(["Options and numbers that the table does not give", "Example prices"]);
   // {text} is a choice of GROUP_TEXT.choices, the question for an amount, or the level of all the rules.
   expect(buttonTexts("ui/build/RulesReviewGroups.tsx")).toEqual(["{GROUP_TEXT.askFactsAgain}", '{GROUP_TEXT.choices["add-question"]("missing-question", new Set(own.flatMap(({ unitIds }) => unitIds)).size, rows.length)}', "{text}", "{text}", "{text}"]);

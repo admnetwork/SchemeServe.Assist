@@ -243,7 +243,7 @@ async function makeMove(context: StepContext, { decision, choose, wording, write
 }
 
 // entries: each text that the choice is for, when one question has a list of them.
-// covers: the covers that the page then shows with no price, when the choice removes a price of a cover.
+// covers: what the page then shows as referred, when the choice removes a price of a cover: the cover, or its cells for one type of quote.
 export type Choice = { kind: string; decision: string; choice: string; losesPart?: true; entries?: string[]; covers?: string[] };
 const leavesOut = ({ choice, losesPart }: Choice) => losesPart === true || (!choice.startsWith("Use “") && /^Leave |without/i.test(choice.split(":")[0]!));
 const choicePoints = (place: string, moves: readonly Choice[]) => pointsOf(place, moves.filter(leavesOut).flatMap(({ decision, choice, entries = [decision] }) => entries.map((one) => `${one} (${choice.split(":")[0]})`)));
@@ -278,9 +278,12 @@ async function makeAll(context: StepContext, decisionsOf: (state: PageState) => 
     else moves.push({ kind, decision: text, choice: move.words, ...(move.losesPart === true ? { losesPart: true } : {}), ...(entries === undefined ? {} : { entries }) });
     if (times > MOVES_EACH || moves.length > MOST_MOVES) throw new Error(`The same choice has no effect: "${move.words}" for "${text}".`);
     await makeMove(context, move);
-    if (move.words === REFER_COVER || move.decision.losesPriceOf !== undefined) {
-      const before = new Set(state.noPrice.map(coverOf));
-      moves.at(-1)!.covers = (await context.screen.read()).noPrice.map(coverOf).filter((name) => !before.has(name));
+    const type = REFER_COVER.exec(move.words)?.[1];
+    if (type !== undefined || move.decision.losesPriceOf !== undefined) {
+      // A new policy keeps its price when the choice is for one other type, so only the cells of that type refer.
+      const referredIn = ({ noPrice, referCells }: PageState) => (type === "adjustment" || type === "renewal" ? referCells : noPrice.map(coverOf));
+      const before = new Set(referredIn(state));
+      moves.at(-1)!.covers = referredIn(await context.screen.read()).filter((one) => !before.has(one));
     }
     // A reading can close the forms again, and a new question is no repeat.
     if (move.adds === true || move.write !== undefined) for (const one of opened.splice(0)) seen.delete(one);
@@ -396,7 +399,7 @@ const makeRatings: Step = {
     context.note(LEFT_OUT, [...choicePoints("Rating", moves), ...pointsOf("Not in the rating", notInRating)]);
     // A run with no rating looks complete, but it proves nothing about the price.
     const advice = "The run stops here, because a run with no rating proves nothing about the price. To test the other parts, use --no-ratings.";
-    const refers = (cover: string) => noPrice.some((line) => coverOf(line) === cover && REFERS.test(line));
+    const refers = (one: string) => noPrice.some((line) => coverOf(line) === one && REFERS.test(line)) || (referCells.includes(one) && !one.includes("no rule refers it"));
     const lost = moves.flatMap(({ decision, choice, covers }) => (covers === undefined || (covers.length > 0 && covers.every(refers)) ? [] : [`"${decision}" The answer "${choice}" removes a price, and the page shows no referral for the cover.`]));
     if (lost.length > 0) throw new Error(`The rating needs a person: ${lost.join(" ")} ${advice}`);
     const unknown = unknownButtons(ratings, context.policy, context.memory);
