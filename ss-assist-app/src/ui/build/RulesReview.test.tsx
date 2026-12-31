@@ -43,7 +43,7 @@ it("shows the decisions first and open, and each kind of the other items closed 
   expect(rows(RULES_TEXT.groups.decisions).map((one) => one.getAttribute("aria-label"))).toEqual([expect.stringContaining("The Dogs"), expect.stringContaining("The Roof")]);
   expect(status()).toContain("2 decisions are open");
   const headings = screen.getAllByRole("heading", { level: 3 }).map(({ textContent }) => textContent);
-  expect(headings).toEqual([RULES_TEXT.heading(RULES_TEXT.notes, 1, 0), RULES_TEXT.heading(RULES_TEXT.groups.decisions, 2, 2), RULES_TEXT.heading(RULES_TEXT.groups.decline, 3, 0), RULES_TEXT.heading(RULES_TEXT.noRule, 1, 0)]);
+  expect(headings).toEqual([RULES_TEXT.heading(RULES_TEXT.groups.decisions, 2, 2), RULES_TEXT.heading(RULES_TEXT.groups.decline, 3, 0), RULES_TEXT.heading(RULES_TEXT.noRule, 2, 0)]);
   expect(screen.queryByRole("group", { name: /The Region/ })).toBeNull();
   press(RULES_TEXT.openGroup(RULES_TEXT.groups.decline, false));
   expect(rows(RULES_TEXT.groups.decline)).toHaveLength(3);
@@ -475,7 +475,8 @@ it("shows the quoted words in the closed item, so that the person sees a wrong l
   const text = listSpec("Refer over 30 dogs");
   const wrong = given("Refer over 30 dogs", { anyOf: [[test("Dogs", "more-than", "20")]], reason: "Over 30", authorityLevel: 9 });
   await open(text, { "- Refer": [wrong] }, { pictures: [{ page: 4, start: 0, end: text.length }] });
-  press(RULES_TEXT.openGroup(RULES_TEXT.groups.refer, false));
+  // The number is not in the text, so the rule is a decision.
+  expect(row(/The Dogs.+20/).getByText("The rule has the number 20 for “The Dogs”. The text does not have this number. It has 30.")).toBeTruthy();
   expect(sourceLines(/The Dogs.+20/)).toEqual(['“Refer over 30 dogs”. From the section "1. Rules". Authority level 9.']);
   expect(row(/The Dogs.+20/).getByText(RULES_TEXT.toCheck(1))).toBeTruthy();
 });

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { given } from "../../../../test/rule-match";
 import { adds, listSpec, refer, reviewSet, runMatch, type Replies } from "../../../../test/rules-review";
 import { test } from "../../../../test/rule-result";
+import { wordsText } from "../../rules/words";
 import { specSections } from "../spec-sections";
 import { decisionGroups } from "./decision-groups";
 import { specEndorsements } from "./endorsement-record";
@@ -37,6 +38,8 @@ describe("a trigger with no endorsement", () => {
 
   it("is built with the endorsement that the person chose, and set back opens it again", () => {
     const { item, now, act } = open(["No fence needs an endorsement"], { "- No fence": [given("No fence needs an endorsement", { ...none, anyOf: [[test("FenceYN", "is", "No")]] })] });
+    const words = () => item("No fence").words.map((one) => one && wordsText(one));
+    expect(words()).toEqual(["Adds an endorsement when the answer to “The FenceYN” is No"]);
     act({ do: "accept", ids: [item("No fence").id] });
     expect(item("No fence").open).toEqual(["endorsement"]);
     act({ do: "endorsement", id: item("No fence").id, identifier: "E9" });
@@ -44,6 +47,7 @@ describe("a trigger with no endorsement", () => {
     act({ do: "endorsement", id: item("No fence").id, identifier: "E3" });
     expect(item("No fence")).toMatchObject({ state: "built", rule: { result: { endorsement: "E3" } } });
     expect(now().accepted.rules).toMatchObject([{ result: { endorsement: "E3" } }]);
+    expect(words()).toEqual(["Adds endorsement E3 when the answer to “The FenceYN” is No"]);
     act({ do: "set-back", id: item("No fence").id });
     expect(item("No fence").open).toEqual(["endorsement"]);
   });
@@ -75,12 +79,87 @@ describe("a trigger with no endorsement", () => {
   });
 });
 
+describe("the remark of a trigger with no endorsement", () => {
+  it("is at the item beside the question, also for a trigger that is inside another one", () => {
+    const remark = { untested: "The list comes later.", untestedKinds: ["remark" as const] };
+    const { item, now } = open(["No fence", "Alarm answered No", "No alarm"], { ...E1, "- No fence": [given("No fence", { ...none, anyOf: [[test("FenceYN", "is", "No")]], ...remark })], "- No alarm": [given("No alarm", { ...none, anyOf: [[test("AlarmYN", "is", "No")]], ...remark })] });
+    expect(item("No fence")).toMatchObject({ open: ["endorsement"], sources: [{ untested: "The list comes later.", untestedKinds: ["remark"] }] });
+    expect(item("No fence").remarks).toEqual(["The list comes later."]);
+    expect(item("Alarm answered").remarks).toEqual(["The list comes later."]);
+    expect(now().items.filter(({ open }) => open.includes("untested"))).toEqual([]);
+  });
+});
+
+describe("the insurer of a trigger with no endorsement", () => {
+  const texts = ["Alarm answered No", "No alarm"];
+  const replies = { ...E1, "- No alarm": [given("No alarm", { ...none, anyOf: [[test("AlarmYN", "is", "No")]] })] };
+
+  it("does not go under a trigger for another insurer, and does not name its endorsement first", () => {
+    const { item, act } = open(texts, replies);
+    expect(item("Alarm answered").sources).toHaveLength(2);
+    act({ do: "insurer", id: item("Alarm answered").id, insurerId: 1 });
+    expect(item("No alarm")).toMatchObject({ kind: "rule", open: ["endorsement"], endorsementChoices: ["E1", "E2", "E3"] });
+    act({ do: "insurer", id: item("No alarm").id, insurerId: 2 });
+    expect(item("No alarm").open).toEqual(["endorsement"]);
+  });
+});
+
 describe("the notes of a section", () => {
-  it("has each paragraph with no result of a section with rules, one time", () => {
-    const text = `## 1. Rules\n\nThese apply unless the owner says that they refer.\n\n- No vet\n- No fence\n\n## 3. Purpose\n\nThis is a scheme.\n${ROWS}`;
+  const notesOf = (text: string, replies: Replies) => {
     const sections = specSections(text);
-    const units = matchedUnits(runMatch(sections, { "- No vet": [refer("No vet", "VetYN")] }, set), set);
-    const { notes } = buildReview({ units, set, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (words) => words }, NO_CHOICES);
-    expect(notes.map(({ sectionTitle, text: words }) => [sectionTitle, words])).toEqual([["1. Rules", "These apply unless the owner says that they refer."], ["2. Endorsements", "The texts are examples only."]]);
+    const units = matchedUnits(runMatch(sections, replies, set), set);
+    return buildReview({ units, set, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (words) => words }, NO_CHOICES).notes;
+  };
+
+  it("has each paragraph and each item with no result of a section with rules, one time", () => {
+    const notes = notesOf(`## 1. Rules\n\nThese apply unless the owner says that they refer.\n\n- No vet\n- No fence\n\n## 3. Purpose\n\nThis is a scheme.\n${ROWS}`, { "- No vet": [refer("No vet", "VetYN")] });
+    expect(notes.map(({ sectionTitle, text: words }) => [sectionTitle, words])).toEqual([["1. Rules", "These apply unless the owner says that they refer."], ["1. Rules", "- No fence"], ["2. Endorsements", "The texts are examples only."]]);
+  });
+
+  it("has the texts of each section above the rules, and not those of a section beside them", () => {
+    const notes = notesOf("## 1. Rules\n\nDecline these risks unless the owner agrees to refer them.\n\n### 1.1 Purpose\n\nThis is a scheme.\n\n### 1.2 Declines\n\n- No vet\n\n## 2. Other\n\nThis is a list.\n", { "- No vet": [refer("No vet", "VetYN")] });
+    expect(notes).toMatchObject([{ sectionTitle: "1. Rules", text: "Decline these risks unless the owner agrees to refer them.", isAboutRules: true }]);
+  });
+
+  it("tells a text about when the rules apply apart from a text that gave no rule", () => {
+    const notes = notesOf("## 1. Rules\n\nThe owner can change each rule.\n\nA kennel with a pool is a high risk.\n\n- No vet\n", { "- No vet": [refer("No vet", "VetYN")] });
+    expect(notes.map(({ isAboutRules }) => isAboutRules)).toEqual([true, false]);
+  });
+
+  const missed = (heading: string, header: string, ...rows: string[]) =>
+    notesOf(`## 1. Dogs\n\n- No vet\n\n## 2. ${heading}\n\n| ${header} |\n|${header.split("|").map(() => " --- |").join("")}\n${rows.map((row) => `| ${row} |\n`).join("")}`, { "- No vet": [refer("No vet", "VetYN")], "| R1 ": [refer("Old roof", "VetYN")] })
+      .filter(({ isMissedRow }) => isMissedRow)
+      .map(({ text }) => text);
+
+  it("marks a row with no result in a table of referrals or declines", () => {
+    expect(missed("Dogs and cats", "Ref | Referral trigger", "R1 | Old roof", "R2 | Too many cats")).toEqual(["| R2 | Too many cats |"]);
+    expect(missed("Decline rules", "Ref | Text", "R1 | Old roof", "R2 | Too many cats")).toEqual(["| R2 | Too many cats |"]);
+    // It is the most important when no row gave a result.
+    expect(missed("Dogs and cats", "Ref | Decline when", "D1 | Too many cats")).toEqual(["| D1 | Too many cats |"]);
+  });
+
+  it("does not mark a row of another table, or one with nothing in the column for the referral", () => {
+    expect(missed("Questions", "Ref | Notes", "R1 | Old roof", "R2 | Used for the referral")).toEqual([]);
+    expect(missed("Reference data", "Reference | Notes", "R1 | Old roof", "R2 | A list")).toEqual([]);
+    expect(missed("Limits", "Item | Refer if | Decline if", "R1 | Old roof | |", "Cats | - | None", "Dogs | Over 5 | -")).toEqual(["| Dogs | Over 5 | - |"]);
+  });
+});
+
+describe("the sentence above a list", () => {
+  const leadOf = (text: string, words: string) => {
+    const sections = specSections(text);
+    const units = matchedUnits(runMatch(sections, { [words]: [refer("No vet", "VetYN")] }, set), set);
+    return buildReview({ units, set, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (one) => one }, NO_CHOICES).items[0]!.sources[0]!.lead;
+  };
+
+  it("is at the source of each item, with the item above a list in a list", () => {
+    expect(leadOf("## 1. Rules\n\nThis is a scheme. The scheme is not intended for:\n\n- No fence\n- No vet\n", "- No vet")).toBe("The scheme is not intended for:");
+    expect(leadOf("## 1. Rules\n\nDecline:\n\n- Kennels with:\n  - No vet\n", "- No vet")).toBe("Decline: Kennels with:");
+  });
+
+  it("is absent for a paragraph, for a row, and for a list with no sentence above it", () => {
+    expect(leadOf("## 1. Rules\n\nDecline:\n\nNo vet\n", "No vet")).toBeNull();
+    expect(leadOf("## 1. Rules\n\nDecline:\n\n| Ref | Text |\n| --- | --- |\n| R1 | No vet |\n", "| R1")).toBeNull();
+    expect(leadOf("## 1. Rules\n\n- No vet\n", "- No vet")).toBeNull();
   });
 });

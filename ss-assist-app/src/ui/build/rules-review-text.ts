@@ -97,13 +97,23 @@ export const RULES_TEXT = {
   warningText: (text: string) => `Text of the warning: ${text}`,
   notTested: "No question of the build tests this:",
   remark: "A remark about this text, and not a part of the rule:",
+  // A text that gives no action, at a rule of another text that gives one.
+  actionElsewhere: "Another text of this rule gives the action. About this text:",
   // A narrower rule inside the rule of the item.
+  coveredByLevel: "The rule above, or another rule with an authority level, already refers each case of this text. So Assist does not build it:",
   covered: "This narrower rule is inside the rule above, so Assist does not build it:",
   // A text that says only "endorsement", at the trigger that Assist put it at.
   unnamed: "This text names no endorsement. Assist matched it because the conditions are the same.",
   unnamedInside: "This text names no endorsement. Assist matched it because its conditions are inside the conditions of this rule.",
   takeOut: "Take it out",
   tookNumber: (numbers: readonly string[]) => `Assist took this number from the text: ${numbers.join(", ")}.`,
+  // The number of the model, and the numbers of the text.
+  doubtful: (question: string, number: string, inText: readonly string[]) => `The rule has the number ${number} for “${question}”. The text does not have this number. It has ${inText.length < 2 ? inText.join("") : `${inText.slice(0, -1).join(", ")} and ${inText.at(-1)}`}.`,
+  // Code adds the text about the effect, and this question goes with it.
+  otherSide: (question: string, words: string) => `The rule for “${question}” is on the wrong side of the limit. The text says “${words}”.`,
+  edge: (question: string, words: string) => `The limit of the rule for “${question}” is wrong by one. The text says “${words}”.`,
+  aboveList: (words: string) => `Above the list: “${words}”`,
+  rowsOrAll: "Is this text about one row of the table, or about all the rows together? For all the rows together, this rule applies to too many cases.",
   // The text can be about the full policy, and the rule tests each property alone.
   allRows: "This rule also applies when only some of the properties match.",
   levels: (levels: readonly number[]) => `Which authority level? The texts give ${levels.join(" and ")}.`,
@@ -131,6 +141,13 @@ export const RULES_TEXT = {
     waiting: "Assist did not read this text again yet.",
     failed: "The call for this text failed.",
   } satisfies Record<OpenReason, string>,
+  noAction: "The text does not say what to do. Do you refer or decline such a case?",
+  tooWide: {
+    refer: "This rule refers each case with these answers. The text is about only some of them. Do you add a question for the missing fact?",
+    decline: "This rule declines each case with these answers. The text is about only some of them. Do you add a question for the missing fact?",
+  },
+  // The conditions do not test all of the text.
+  declineTooMany: "No question tests a part of this text. A decline can then apply to too many cases.",
   // The rule has no other condition, so Assist cannot build it without that part.
   untestedOnly: "Do you add a question, or leave the rule out? No question of the build tests it.",
   notBuilt: {
@@ -171,12 +188,18 @@ export const RULES_TEXT = {
 
   accept: "Accept",
   acceptWithout: "Build it without that part",
+  acceptWide: { refer: "Refer each case with these answers", decline: "Decline each case with these answers" },
   acceptNumber: "Accept the number",
   acceptNumberWithout: "Accept the number, and build it without that part",
   acceptAfterAll: "Build it after all",
   acceptNotBuilt: "Continue without this rule",
   acceptRead: "I read this text, go on",
   accepted: "You accepted this.",
+  actions: { refer: "Refer it", decline: "Decline it" },
+  numberActions: { refer: "Accept the number, and refer it", decline: "Accept the number, and decline it" },
+  // The action put the text at a rule of another text.
+  joinedAt: { refer: "You chose to refer for this text. Assist put it at this rule, because the answers are the same.", decline: "You chose to decline for this text. Assist put it at this rule, because the answers are the same." },
+  chose: { refer: "You chose to refer. The text gives no action.", decline: "You chose to decline. The text gives no action." },
   wasRead: "You read this text. Assist makes nothing more from it.",
   lostPair: "You kept the other rule.",
   leaveOut: "Leave out",
@@ -217,14 +240,26 @@ export const RULES_TEXT = {
 
   notes: "Notes for a full section",
   notesNote: "The model found no rule in these texts, but they can change each rule of their section. Read them before you decide. Assist does not add them to a rule.",
+  // The referrals with no level that make no rule of their own.
+  byLevel: (count: number) => (count === 1 ? "1 referral has no authority level. A rule with a level already refers its cases." : `${count} referrals have no authority level. A rule with a level already refers their cases.`),
+  byLevelRule: (rule: string, level: number, texts: readonly string[]) => `${rule}. Authority level ${level}. Its ${texts.length === 1 ? "text" : "texts"} with no level: ${texts.map((text) => `“${text}”`).join(", ")}.`,
+  byHand: (count: number) => `An underwriter must add ${count === 1 ? "this endorsement" : `these ${count} endorsements`} by hand.`,
+  byHandFor: (insurers: readonly string[]) => `Its rule adds it only for ${insurers.join(" and ")}. Add it by hand for each other insurer.`,
+  byHandWhy: { leftOut: "You left out its rule.", none: "The specification gives no rule for it that Assist can build." },
+  missedRows: "Rows with no rule in a table of referrals or declines",
+  missedRowsNote: "The model found no rule in these rows, but each row of such a table is normally a rule. Read each row. If it has a rule, add the rule in SchemeServe after the import.",
   noRule: "Texts with no rule",
   noRuleNote: "The model found no rule in these texts. If one of them has a rule, add the rule in SchemeServe after the import.",
-  noRuleNotes: "The notes for a full section have a list of their own, above the rules.",
+  besideRules: "Assist made no rule from this text, and its section has rules.",
+  noRuleFirst: "The texts in sections with rules come first.",
+  noRuleNotes: "The other texts with no rule are in the open lists above the rules.",
   openLines: "Lines that no rule uses",
   openLinesNote: "Another line of the same text has a rule. If one of these lines also has a rule, add that rule in SchemeServe after the import.",
 
   done: {
     accept: (name: string) => `Accepted: ${name}.`,
+    joined: (names: readonly string[]) => `${names.length === 1 ? "It is now one rule with another text" : `${names.length} texts are now at rules of other texts`}: ${names.join("; ")}.`,
+    action: { refer: (name: string) => `You chose to refer: ${name}.`, decline: (name: string) => `You chose to decline: ${name}.` },
     leaveOut: (name: string) => `Left out: ${name}.`,
     setBack: (name: string) => `You took back your answer: ${name}.`,
     level: (level: number, name: string) => `Authority level ${level}: ${name}.`,

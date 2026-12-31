@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { specEndorsements } from "../../domain/build/rules/endorsement-record";
 import { buildReview, inOrder, promoted, type Review, type ReviewItem } from "../../domain/build/rules/review";
-import { decide, NO_CHOICES, type ReviewAction, type ReviewChoices } from "../../domain/build/rules/review-choice";
+import { decide, NO_CHOICES, type ReviewAction, type ReviewChoices, type RiskAction } from "../../domain/build/rules/review-choice";
 import { withWarnings, type WarningAnswer, type WithWarnings } from "../../domain/build/rules/warning-questions";
 import { decideGroup, decisionGroups, stillSame, type Decisions, type DecisionGroup, type GroupChoice } from "../../domain/build/rules/decision-groups";
-import { ruleTexts, suggestionsFor, type PicturePage } from "../../domain/build/rules/review-signs";
+import { suggestionsFor, type PicturePage } from "../../domain/build/rules/review-signs";
 import type { AcceptedQuestion, Suggestion } from "../../domain/build/spec-suggest";
 import { plainText } from "../plain-text";
-import { withUnnamedWords } from "./rules-unnamed-words";
 import { useRuleMatch, type RuleMatchState } from "./useRuleMatch";
 
 // The review of the rules, the warnings, and the endorsements of a specification (slice 18 Task 8a). It joins the match calls
@@ -42,6 +41,7 @@ export type RulesReview = Omit<Review, "items"> & {
   // The ids of the referrals with no authority level, for one choice for all of them.
   noLevel: string[];
   accept: (ids: readonly string[]) => void;
+  setAction: (ids: readonly string[], action: RiskAction) => void;
   leaveOut: (ids: readonly string[]) => void;
   setBack: (id: string) => void;
   setLevel: (ids: readonly string[], level: number) => void;
@@ -90,7 +90,6 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
 
   const endorsements = useMemo(() => specEndorsements(sections), [sections]);
   const titles = useMemo(() => new Map(endorsements.built.map(({ identifier, title }) => [identifier, title])), [endorsements]);
-  const names = useMemo(() => ruleTexts(set, plainText), [set]);
   const asking = useMemo(() => new Set(asks.flatMap(({ unitIds }) => unitIds)), [asks]);
   const reviewWith = useCallback((made: ReviewChoices) => buildReview({ units, set, endorsements, sections, pictures, toPlain: plainText, asking }, made), [units, set, endorsements, sections, pictures, asking]);
   const review = useMemo(() => reviewWith(choices), [reviewWith, choices]);
@@ -139,7 +138,7 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
   }, [asks, work, added, askAgain]);
 
   const { suggestions } = suggested;
-  const items = useMemo(() => inOrder(review.items, first).map((item) => ({ ...withUnnamedWords(item, set, names), suggestionIds: item.can.question ? suggestionsFor(item, suggestions) : [] })), [review, first, suggestions, set, names]);
+  const items = useMemo(() => inOrder(review.items, first).map((item) => ({ ...item, suggestionIds: item.can.question ? suggestionsFor(item, suggestions) : [] })), [review, first, suggestions]);
   const decisions = useMemo(() => decisionGroups(review, (item) => suggestionsFor(item, suggestions)), [review, suggestions]);
   const noLevel = useMemo(() => review.items.filter(({ open }) => open.includes("level")).map(({ id }) => id), [review]);
   const warnings = useSameContent(review.accepted.warnings);
@@ -148,6 +147,7 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
   const actions = useMemo(
     () => ({
       accept: (ids: readonly string[]) => act({ do: "accept", ids }),
+      setAction: (ids: readonly string[], action: RiskAction) => act({ do: "action", ids, action }),
       leaveOut: (ids: readonly string[]) => act({ do: "leave-out", ids }),
       setBack: (id: string) => act({ do: "set-back", id }),
       setLevel: (ids: readonly string[], level: number) => act({ do: "level", ids, level }),

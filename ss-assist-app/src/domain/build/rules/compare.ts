@@ -3,6 +3,7 @@ import { parseControlType } from "../../question-set/control-types";
 import type { QuestionSet } from "../../question-set/types";
 import { controlsOf, findControl, listAnswers } from "../spec-conditions";
 import type { MatchedResult, MatchedUnit, ProposedNumber } from "./match";
+import type { DoubtfulNumber } from "./quote-numbers";
 import { referenceOf, type RuleSource } from "./record";
 import type { CheckedResult, RuleTest } from "./result";
 import { shownWhen, type ShownWhen } from "./shown-when";
@@ -55,7 +56,7 @@ import { shownWhen, type ShownWhen } from "./shown-when";
 
 // id is the same for the same unit, quote, and kind. So Task 8 can keep a choice of the person when the results of another unit change.
 // quote is the place of the words in the text of the unit.
-export type ItemSource = { id: string; unitId: string; result: CheckedResult; reference: string | null; quote: { start: number; end: number }; proposed?: ProposedNumber };
+export type ItemSource = { id: string; unitId: string; result: CheckedResult; reference: string | null; quote: { start: number; end: number }; proposed?: ProposedNumber; doubtful?: DoubtfulNumber[] };
 
 // One item of the review. ruleItems (record.ts) takes the items as they are.
 // - id: the id of the first source.
@@ -74,18 +75,19 @@ export type ItemPair = { kind: "conflict" | "limits" | "maybe-same"; itemIds: [s
 export type Comparison = { near: ReadonlyMap<string, string[]>; items: ComparedItem[]; pairs: ItemPair[]; units: { unitId: string; itemIds: string[] }[] };
 
 // set is the set that checked the results. insurers has the choice of the person by the id of a source. No choice means any insurer.
+// actions has the action that the person chose for a text that gives none, by the id of a source.
 // notWide and notCovered have the ids of sources. The first ones cover no other rule, and the second ones are always in an item.
-export type CompareOptions = { set: QuestionSet; insurers?: ReadonlyMap<string, number>; notWide?: ReadonlySet<string>; notCovered?: ReadonlySet<string> };
+export type CompareOptions = { set: QuestionSet; insurers?: ReadonlyMap<string, number>; actions?: ReadonlyMap<string, "refer" | "decline">; notWide?: ReadonlySet<string>; notCovered?: ReadonlySet<string> };
 
 // The numbers that make a condition true. not has the numbers between the limits that do not.
 type Range = { low: number; hasLow: boolean; high: number; hasHigh: boolean; not: number[]; isWhole: boolean };
 // The answers that make a condition true: a range, or a sorted list of options.
 type Answers = Range | string[];
 // name is the form name of the question. rowsOf is the table when the test is about the answer in one row, or else null. A case must match each part of a rule.
-type Part = { name: string; rowsOf: string | null; answers: Answers };
+export type Part = { name: string; rowsOf: string | null; answers: Answers };
 type Parts = ReadonlyMap<string, Part>;
 
-const isRange = (answers: Answers): answers is Range => !Array.isArray(answers);
+export const isRange = (answers: Answers): answers is Range => !Array.isArray(answers);
 const nameOf = ({ question, column }: RuleTest) => (column === null ? question : `${question}_${column}`);
 const subjectOf = (test: RuleTest) => `${test.measure} ${nameOf(test)}`;
 const unique = <T>(items: readonly T[]): T[] => [...new Set(items)];
@@ -155,7 +157,7 @@ function joinOptions(rules: readonly Parts[]): Parts[] {
 }
 
 // Reads the rules of the results as answers, with the triggers of the set.
-function readerOf(set: QuestionSet) {
+export function readerOf(set: QuestionSet) {
   const controls = controlsOf(set);
   const shown = shownWhen(set);
   const byName = new Map(controls.map((control) => [control.name, control]));
@@ -284,7 +286,7 @@ function joinResults(results: ComparedUnit["results"]): ComparedUnit["results"] 
   const joined = new Map<string, ComparedUnit["results"][number]>();
   for (const [index, one] of results.entries()) {
     const { rules, reason, ...rest } = one.result;
-    const key = rules.length === 0 ? String(index) : JSON.stringify([rest.kind, rest.authorityLevel, rest.endorsement, rest.untested, rest.untestedKinds, plain(reason), one.quote.start, one.quote.end, one.proposed]);
+    const key = rules.length === 0 ? String(index) : JSON.stringify([rest.kind, rest.authorityLevel, rest.endorsement, rest.untested, rest.untestedKinds, plain(reason), one.quote.start, one.quote.end, one.proposed, one.doubtful]);
     const same = joined.get(key);
     joined.set(key, same === undefined ? one : { ...same, result: { ...same.result, rules: [...same.result.rules, ...rules] } });
   }
@@ -294,17 +296,17 @@ function joinResults(results: ComparedUnit["results"]): ComparedUnit["results"] 
 export function sourcesOf(units: readonly ComparedUnit[]): ItemSource[] {
   const seen = new Map<string, number>();
   return units.flatMap(({ unit, results }) =>
-    joinResults(results).map(({ result, quote, proposed }) => {
+    joinResults(results).map(({ result, quote, proposed, doubtful }) => {
       const id = `${unit.id}:${result.kind}:${quote.start}-${quote.end}`;
       const count = (seen.get(id) ?? 0) + 1;
       seen.set(id, count);
-      return { id: count === 1 ? id : `${id}:${count}`, unitId: unit.id, result, reference: referenceOf(unit), quote, ...(proposed === undefined ? {} : { proposed }) };
+      return { id: count === 1 ? id : `${id}:${count}`, unitId: unit.id, result, reference: referenceOf(unit), quote, ...(proposed === undefined ? {} : { proposed }), ...(doubtful === undefined ? {} : { doubtful }) };
     }),
   );
 }
 
 // A unit of matchedUnits (match.ts). Only its checked results take part in the compare.
-export type ComparedUnit = Pick<MatchedUnit, "unit"> & { results: readonly Pick<MatchedResult, "result" | "quote" | "proposed">[] };
+export type ComparedUnit = Pick<MatchedUnit, "unit"> & { results: readonly Pick<MatchedResult, "result" | "quote" | "proposed" | "doubtful">[] };
 
 const rowsIn = (parts: Parts) => [...parts.values()].flatMap(({ rowsOf }) => rowsOf ?? []);
 
@@ -339,8 +341,9 @@ const canMeet = (a: Parts, b: Parts) => [...a.keys()].some((subject) => b.has(su
 
 // The items with a trigger that names an endorsement, for one that names none. same: each case of the unnamed one also gets the endorsement
 // of the item, also with another limit. meets: only some cases do.
-function namedFor({ rules }: Group, groups: readonly Group[]): { same: Group[]; meets: Group[] } {
-  const named = groups.filter(({ item }) => item.result.kind === "endorsement-trigger" && item.result.endorsement !== null);
+// A trigger for one insurer does nothing for a case of another one. The insurer 0 is any insurer.
+function namedFor({ item: { insurerId }, rules }: Group, groups: readonly Group[]): { same: Group[]; meets: Group[] } {
+  const named = groups.filter(({ item }) => item.result.kind === "endorsement-trigger" && item.result.endorsement !== null && (item.insurerId === 0 || item.insurerId === insurerId));
   const same = named.filter((other) => rules.length > 0 && rules.every((one) => other.rules.some((wide) => isFit(one, wide))));
   return { same, meets: named.filter((other) => !same.includes(other) && rules.some((one) => other.rules.some((wide) => canMeet(one, wide)))) };
 }
@@ -357,6 +360,26 @@ function isCovered({ item: narrow, rules }: Group, { item: wide, rules: wideRule
   return hasSameLevel && rules.length > 0 && rules.every((one) => wideRules.some((other) => isInsideRule(one, other)));
 }
 
+// True when each case of the narrow rule is also a case of the wide one. An answer can have decimals, so "over 5" is not inside "6 or more".
+const isFullyInside = (narrow: Parts, wide: Parts) =>
+  rowsIn(narrow).every((table) => rowsIn(wide).includes(table)) && [...wide].every(([subject, { answers }]) => narrow.has(subject) && isInside(narrow.get(subject)!.answers, answers));
+
+// The rule for a referral with no level, when a rule with a level already refers each of its cases. The limits can differ, because a referral
+// with a lower limit loses no case. The text goes under the rule with the nearest limit. The cases can be in two rules, and the first one
+// then shows the text. An example is a table of rates that
+// says "Referral" for three or more claims, beside a referral rule for two or more. The level of the specification then stays.
+function levelledHome({ item, rules }: Group, groups: readonly Group[], canHave: (other: Group) => boolean): Group | undefined {
+  const isCertain = item.sources.every(({ proposed, doubtful }) => proposed === undefined && doubtful === undefined);
+  if (item.result.kind !== "refer" || item.levels.length > 0 || rules.length === 0 || !isCertain || !isWhole({ item, rules })) return undefined;
+  const wide = groups.filter((other) => other.item.result.kind === "refer" && other.item.levels.length === 1 && other.item.insurerId === item.insurerId && isWhole(other) && canHave(other));
+  const homes = rules.map((one) => {
+    const found = wide.flatMap((group) => group.rules.filter((rule) => isFullyInside(one, rule)).map((rule) => ({ group, rule })));
+    // The nearest one has no other one inside it.
+    return found.find(({ rule }) => !found.some((other) => isFullyInside(other.rule, rule) && !isFullyInside(rule, other.rule)))?.group;
+  });
+  return homes.every((home) => home !== undefined) ? homes[0] : undefined;
+}
+
 // True when each limit of the narrow item that differs from the wide one has two ends and is inside it. Another level stays a question.
 function isClosedInside(narrow: Group, wide: Group): boolean {
   const { levels } = narrow.item;
@@ -369,11 +392,14 @@ function isClosedInside(narrow: Group, wide: Group): boolean {
   }));
 }
 
+const hasOne = ({ item }: Group, ids: ReadonlySet<string> | undefined) => item.sources.some(({ id }) => ids?.has(id));
+
 // The wider item of each item that is inside one, by id. inPair has the items that the person has a question about.
-function widerItems(groups: readonly Group[], inPair: ReadonlySet<string>, { notWide, notCovered }: Pick<CompareOptions, "notWide" | "notCovered">): Map<string, string> {
-  const hasOne = ({ item }: Group, ids: ReadonlySet<string> | undefined) => item.sources.some(({ id }) => ids?.has(id));
-  const wider = new Map<string, string>();
+// levelled has the ones of levelledHome.
+function widerItems(groups: readonly Group[], inPair: ReadonlySet<string>, levelled: ReadonlyMap<string, string>, { notWide, notCovered }: Pick<CompareOptions, "notWide" | "notCovered">): Map<string, string> {
+  const wider = new Map(levelled);
   for (const group of groups) {
+    if (wider.has(group.item.id)) continue;
     if (inPair.has(group.item.id) || hasOne(group, notCovered)) continue;
     // A trigger with no endorsement goes to the one endorsement that has a trigger for each of its cases.
     if (isUnnamed(group.item.result)) {
@@ -392,9 +418,13 @@ function widerItems(groups: readonly Group[], inPair: ReadonlySet<string>, { not
 }
 
 // The items are in the order of their first source.
-export function compareUnits(units: readonly ComparedUnit[], { set, insurers, ...apart }: CompareOptions): Comparison {
+export function compareUnits(units: readonly ComparedUnit[], { set, insurers, actions, ...apart }: CompareOptions): Comparison {
   const reader = readerOf(set);
-  const reads = sourcesOf(units).map((source): Read => ({ source, insurerId: insurers?.get(source.id) ?? 0, rules: reader.rulesOf(source.result) }));
+  const withAction = (source: ItemSource): ItemSource => {
+    const kind = actions?.get(source.id);
+    return kind === undefined ? source : { ...source, result: { ...source.result, kind, ...(kind === "decline" ? { authorityLevel: null } : {}) } };
+  };
+  const reads = sourcesOf(units).map(withAction).map((source): Read => ({ source, insurerId: insurers?.get(source.id) ?? 0, rules: reader.rulesOf(source.result) }));
   const byKey = new Map<string, Read[]>();
   for (const read of reads) {
     const { kind, endorsement, reason } = read.source.result;
@@ -434,20 +464,29 @@ export function compareUnits(units: readonly ComparedUnit[], { set, insurers, ..
     return kinds[0] !== "warning" && !isScale && !isOneUnit && anyRule(hasOtherLimit) ? "limits" : null;
   }
 
-  const pairs = groups.flatMap((a, index) =>
+  const asked = groups.flatMap((a, index) =>
     groups.slice(index + 1).flatMap((b): ItemPair[] => {
       const kind = pairKind(a, b);
       return kind === null ? [] : [{ kind, itemIds: [a.item.id, b.item.id], isClosedInside: kind === "limits" && (isClosedInside(a, b) || isClosedInside(b, a)) }];
     }),
   );
+  const inConflict = new Set(asked.flatMap(({ kind, itemIds }) => (kind === "conflict" ? itemIds : [])));
+  // The answer to a conflict puts the referral in notCovered. It must not open a question about the limits.
+  const withHome = new Map(groups.flatMap((group) => {
+    const home = hasOne(group, apart.notCovered) && !inConflict.has(group.item.id) ? undefined : levelledHome(group, groups, (other) => !hasOne(other, apart.notWide));
+    return home === undefined ? [] : [[group.item.id, home.item.id] as const];
+  }));
+  // Such a referral makes no question about its limits. With a decline for the same answers it stays an item, because the person must choose.
+  const pairs = asked.filter(({ kind, itemIds }) => kind === "conflict" || !itemIds.some((id) => withHome.has(id)));
+  const levelled = new Map([...withHome].filter(([id]) => !inConflict.has(id)));
   const inPair = new Set(pairs.flatMap(({ itemIds }) => itemIds));
-  const wider = widerItems(groups, inPair, apart);
+  const wider = widerItems(groups, inPair, levelled, apart);
   const coversOf = (id: string) => groups.flatMap(({ item }) => (wider.get(item.id) === id ? item.sources : []));
   const items = groups.flatMap(({ item }) => {
     if (wider.has(item.id)) return [];
     const covers = coversOf(item.id);
     const untested = unique([...item.untested, ...covers.flatMap(({ result }) => (isUnnamed(result) ? [] : (result.untested ?? [])))]);
-    return [{ ...item, covers, untested, needsDecision: item.needsDecision || isUnnamed(item.result) || item.sources.every(({ proposed }) => proposed !== undefined) || untested.length > 0 || inPair.has(item.id) }];
+    return [{ ...item, covers, untested, needsDecision: item.needsDecision || isUnnamed(item.result) || item.sources.every(({ proposed }) => proposed !== undefined) || item.sources.some(({ doubtful }) => doubtful !== undefined) || untested.length > 0 || inPair.has(item.id) }];
   });
   const near = new Map(groups.filter(({ item }) => isUnnamed(item.result)).map((group) => {
     const { same, meets } = namedFor(group, groups);

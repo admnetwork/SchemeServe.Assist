@@ -4,7 +4,8 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { given } from "../../../test/rule-match";
 import { test } from "../../../test/rule-result";
 import { adds, decline, listSpec, refer } from "../../../test/rules-review";
-import { open, press, pressIn, row, sourceLines, status, suggestionFor, without } from "../../../test/rules-review-view";
+import { details, open, press, pressIn, row, sourceLines, status, suggestionFor, without } from "../../../test/rules-review-view";
+import { ALL_ROWS_TEXT } from "../../domain/build/rules/result";
 import { RULES_TEXT } from "./rules-review-text";
 
 // What Assist took from a text by itself, and must show (slice 18 Task 8d): a number, an endorsement that the text does not name, a rule on
@@ -139,6 +140,7 @@ it("shows each rule that one question is for, where the person chooses the quest
   const places = ['From the section "1. Rules": “Decline A with no vet”', OTHER_PLACE];
   const list = () => within(screen.getByRole("list", { name: "One question for 2 rules:" })).getAllByRole("listitem").map(({ textContent }) => textContent);
   const rule = /^If a vet visits|^Decline C/;
+  press("Decide each rule: rules that need a fact");
   pressIn(rule, RULES_TEXT.addQuestion);
   expect(list()).toEqual(places);
   pressIn(rule, RULES_TEXT.addQuestion);
@@ -153,4 +155,101 @@ it("tells two questions with the same words apart by their answers", async () =>
   const options = [...screen.getByRole<HTMLSelectElement>("combobox", { name: /^Question for the selected rules/ }).options].slice(1).map(({ text }) => text);
   expect(new Set(options).size).toBe(2);
   expect(options[1]).toMatch(/^Does a vet visit\? \(.*Never, Each month\)$/);
+});
+
+it("shows a number that the text does not have, with the numbers of the text, until the person accepts it", async () => {
+  await open(listSpec("Refer 5 to 9 dogs"), { "- Refer 5": [refer("Refer 5 to 9 dogs", "Dogs", { anyOf: [[test("Dogs", "at-least", "50")]] })] });
+  expect(status()).toContain("1 decision is open");
+  const rule = /^Refers when/;
+  expect(row(rule).getByText("The rule has the number 50 for “The Dogs”. The text does not have this number. It has 5 and 9.")).toBeTruthy();
+  expect(row(rule).getByText(RULES_TEXT.why.number)).toBeTruthy();
+  pressIn(rule, RULES_TEXT.acceptNumber);
+  expect(status()).toContain("No decision is open");
+  // The difference stays on the page.
+  expect(row(rule).getByText(/^The rule has the number 50/)).toBeTruthy();
+});
+
+it("asks when the limit of a rule is wrong by one, with the words of the text", async () => {
+  await open(listSpec("Refer over twenty dogs"), { "- Refer": [dogs("Refer over twenty dogs", { authorityLevel: 5 }, test("Dogs", "at-least", "20"))] });
+  expect(row(/^Refers when .*The Dogs/).getByText("The limit of the rule for “The Dogs” is wrong by one. The text says “over twenty”.")).toBeTruthy();
+});
+
+it("asks when a rule is on the wrong side of the limit", async () => {
+  await open(listSpec("Decline over 20 dogs"), { "- Decline": [dogs("Decline over 20 dogs", { kind: "decline", authorityLevel: null }, test("Dogs", "at-most", "20"))] });
+  expect(row(/^Declines when .*The Dogs/).getByText("The rule for “The Dogs” is on the wrong side of the limit. The text says “over 20”.")).toBeTruthy();
+});
+
+it("asks if a decline is about one row or about all rows, and says it one time", async () => {
+  await open(listSpec("Decline a site with neither heat nor a roof"), { "- Decline": [decline("Decline a site with neither heat nor a roof", "Kennels_HeatedYN")] });
+  const rule = /^Declines when .*, in one or more rows/;
+  expect(row(rule).getByText(RULES_TEXT.rowsOrAll)).toBeTruthy();
+  expect(row(rule).queryByText(RULES_TEXT.allRows)).toBeNull();
+  expect(row(rule).getByText(ALL_ROWS_TEXT)).toBeTruthy();
+});
+
+it("tells a text about the rules of a section apart from a text that gave no rule", async () => {
+  await open("## 0. Purpose\n\nThis is a scheme.\n\n## 1. Rules\n\nThe owner can change each rule.\n\nA kennel with a pool is a high risk.\n\n- Refer A\n", { "- Refer A": [refer("Refer A", "VetYN")] });
+  expect(within(screen.getByRole("list", { name: RULES_TEXT.notes })).getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual([expect.stringContaining("The owner can change each rule.")]);
+  // The other text is the first one of the closed list, with a mark. Its section has a rule, so Assist can have missed one there.
+  expect(screen.queryByText("A kennel with a pool is a high risk.")).toBeNull();
+  press(RULES_TEXT.openGroup(RULES_TEXT.noRule, false));
+  const [first, second] = within(screen.getByRole("list", { name: RULES_TEXT.noRule })).getAllByRole("listitem").map(({ textContent }) => textContent);
+  expect(first).toContain("A kennel with a pool is a high risk.");
+  expect(first).toContain("Assist made no rule from this text, and its section has rules.");
+  expect(second).not.toContain("Assist made no rule from this text");
+});
+
+it("shows a row with no rule of a decline table open above the rules, and not in the closed list", async () => {
+  await open("## 1. Decline rules\n\n| Ref | Text |\n| --- | --- |\n| D1 | No vet |\n| D2 | A pool |\n\nA kennel with a pool is a high risk.\n", { "| D1": [decline("No vet", "VetYN")] });
+  const items = (name: string) => within(screen.getByRole("list", { name })).getAllByRole("listitem").filter((one) => one.parentElement?.getAttribute("aria-label") === name).map(({ textContent }) => textContent);
+  expect(items(RULES_TEXT.missedRows)).toEqual([expect.stringContaining("Text: A pool")]);
+  press(RULES_TEXT.openGroup(RULES_TEXT.groups.decline, false));
+  const [list, rule] = [screen.getByRole("list", { name: RULES_TEXT.missedRows }), screen.getByRole("group", { name: /^Declines when/ })];
+  expect(list.compareDocumentPosition(rule) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(screen.queryByRole("list", { name: RULES_TEXT.notes })).toBeNull();
+  press(RULES_TEXT.openGroup(RULES_TEXT.noRule, false));
+  expect(items(RULES_TEXT.noRule)).toEqual([expect.stringContaining("A kennel with a pool is a high risk.")]);
+  expect(screen.getByText(new RegExp(RULES_TEXT.noRuleNotes))).toBeTruthy();
+});
+
+it("shows the sentence above a list at the rule of each item", async () => {
+  await open("## 1. Rules\n\nThe scheme is not intended for:\n\n- No vet\n", { "- No vet": [decline("No vet", "VetYN")] });
+  press(RULES_TEXT.openGroup(RULES_TEXT.groups.decline, false));
+  expect(sourceLines(/^Declines when/)[0]).toContain("Above the list: “The scheme is not intended for:”");
+});
+
+it("says that a rule applies to each case with an answer, and offers the question first", async () => {
+  const text = listSpec("Limit of 10 million refers");
+  await open(text, { "- Limit": [refer("Limit of 10 million refers", "VetYN", { authorityLevel: 5, untested: "No question asks for the limit.", untestedKinds: ["missing-fact"] })] }, { suggestions: [suggestionFor(text, ["Limit of 10 million refers"], { text: "Which limit?" })] });
+  const rule = /^Refers when .*The VetYN/;
+  expect(screen.queryByRole("button", { name: /^Build all/ })).toBeNull();
+  expect(row(rule).getByText("This rule refers each case with these answers. The text is about only some of them.", { exact: false })).toBeTruthy();
+  const names = row(rule).getAllByRole("button").map(({ textContent }) => textContent);
+  expect(names.slice(0, 3)).toEqual([RULES_TEXT.addQuestion, "Refer each case with these answers", RULES_TEXT.leaveOut]);
+});
+
+it("says above the rules which referrals have no level, with the rule and the level that already refer their cases", async () => {
+  await open(listSpec("Refer over 30 dogs", "Refer over 20 dogs"), {
+    "- Refer over 30": [dogs("Refer over 30 dogs", { authorityLevel: null }, test("Dogs", "more-than", "30"))],
+    "- Refer over 20": [dogs("Refer over 20 dogs", { authorityLevel: 9 }, test("Dogs", "more-than", "20"))],
+  });
+  const list = within(screen.getByRole("list", { name: "1 referral has no authority level. A rule with a level already refers its cases." }));
+  expect(list.getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual([expect.stringMatching(/^Refers when .*Dogs.* over 20.* Authority level 9\. Its text with no level: “Refer over 30 dogs”\.$/)]);
+});
+
+it("says for which insurer a rule adds an endorsement, when an underwriter must add it for the other ones", async () => {
+  await open(`${listSpec("No vet needs E1")}${ROWS}`, { "- No vet": [adds("No vet needs E1", "E1")] }, { insurers: [{ id: 5, name: "Kennel Mutual" }] });
+  press(RULES_TEXT.openGroup(RULES_TEXT.groups.trigger, false));
+  details(/^Adds endorsement E1/);
+  fireEvent.change(row(/^Adds endorsement E1/).getByRole("combobox", { name: /^Insurer/ }), { target: { value: "5" } });
+  expect(within(screen.getByRole("list", { name: RULES_TEXT.byHand(2) })).getAllByRole("listitem")[0]!.textContent).toBe("Endorsement E1: Alarm. Its rule adds it only for Kennel Mutual. Add it by hand for each other insurer.");
+});
+
+it("says which endorsements no rule adds, and why", async () => {
+  await open(`${listSpec("No vet needs E1")}${ROWS}`, { "- No vet": [adds("No vet needs E1", "E1")] });
+  const list = () => within(screen.getByRole("list", { name: RULES_TEXT.byHand(1) })).getAllByRole("listitem").map(({ textContent }) => textContent);
+  expect(list()).toEqual(["Endorsement E2: Fence. The specification gives no rule for it that Assist can build."]);
+  press(RULES_TEXT.openGroup(RULES_TEXT.groups.trigger, false));
+  pressIn(/^Adds endorsement E1/, RULES_TEXT.leaveOut);
+  expect(within(screen.getByRole("list", { name: RULES_TEXT.byHand(2) })).getAllByRole("listitem")[0]!.textContent).toBe("Endorsement E1: Alarm. You left out its rule.");
 });

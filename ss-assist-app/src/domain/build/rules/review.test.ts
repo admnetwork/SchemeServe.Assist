@@ -942,13 +942,20 @@ describe("the counts", () => {
     adds(name, "", { endorsement: null, untested: "An agreement", untestedKinds: ["exception"] }),
     adds(name, "", { endorsement: null, untested: "It has no name.", untestedKinds: ["remark"] }),
   ];
+  // Texts that give no action, and other texts about the same answers. So a choice of the action can make two rules the same, or a pair.
+  const actions = (name: string): GivenResult[] => ["VetYN", "FenceYN"].flatMap((question) => [
+    ...([["doubt"], ["doubt", "missing-fact"], ["doubt", "exception"]] as UntestedKind[][]).map((untestedKinds) => refer(name, question, { untested: untestedKinds.join(), untestedKinds, authorityLevel: null })),
+    refer(name, question),
+    decline(name, question),
+    decline(name, question, { untested: "An agreement", untestedKinds: ["exception"] }),
+  ]);
   const ASKS = `${listSpec(...starts.map((name) => `${name} rule over 5 dogs`))}\n## 2. Endorsements\n\n| Ref | Title | Wording |\n| --- | --- | --- |\n| K-01 | Turf | Turf is not covered. |\n| K-02 | Tin | Tin is not covered. |\n`;
   const seeds = (pick: string, length: number) => Array.from({ length }, (_, index) => [pick, index + 1] as const);
 
-  it.each([...seeds("all", 30), ...seeds("close", 100), ...seeds("inside", 100), ...seeds("grouped", 100), ...seeds("asks", 20)])("add up to the units, and no choice goes away, after each random action, with %s results and seed %i", (kind, seed) => {
+  it.each([...seeds("all", 30), ...seeds("close", 100), ...seeds("inside", 100), ...seeds("grouped", 100), ...seeds("asks", 20), ...seeds("actions", 100)])("add up to the units, and no choice goes away, after each random action, with %s results and seed %i", (kind, seed) => {
     const { next, pick } = randomOf(seed);
-    const isClose = kind === "close" || kind === "inside";
-    const [results, names, text] = isClose ? [kind === "close" ? close : inside, starts.slice(0, 4), listSpec("A rule", "B rule", "C rule", "D rule")] : kind === "asks" ? [asks, starts, ASKS] : [kind === "all" ? pool : grouped, starts, TEXT];
+    const isClose = kind === "close" || kind === "inside" || kind === "actions";
+    const [results, names, text] = isClose ? [kind === "close" ? close : kind === "actions" ? actions : inside, starts.slice(0, 4), listSpec("A rule", "B rule", "C rule", "D rule")] : kind === "asks" ? [asks, starts, ASKS] : [kind === "all" ? pool : grouped, starts, TEXT];
     const replies = (): Replies => Object.fromEntries(names.map((name) => [`- ${name}`, !isClose && next() < 0.1 ? null : Array.from({ length: isClose ? 1 : Math.floor(next() * 4) }, () => pick(results(`${name} rule`)))]));
     const review = open(text, replies());
     const total = review.now().units.length;
@@ -1046,9 +1053,9 @@ describe("the counts", () => {
     checkChoices("start");
     for (let step = 0; step < 25; step += 1) {
       const { items, pairs } = review.now();
-      const action = pick(["accept", "leave-out", "leave-out", "set-back", "level", "insurer", "divide", "join", "pair", "pair", "again", "again", "set", ...(kind === "grouped" ? ["group", "group", "group", "group"] : []), ...(kind === "asks" ? ["endorsement", "endorsement", "endorsement", "number", "number", "group", "set-back"] : [])]);
+      const action = pick([...(kind === "actions" ? ["action", "action", "action", "action", "group", "group"] : []), "accept", "leave-out", "leave-out", "set-back", "level", "insurer", "divide", "join", "pair", "pair", "again", "again", "set", ...(kind === "grouped" ? ["group", "group", "group", "group"] : []), ...(kind === "asks" ? ["endorsement", "endorsement", "endorsement", "number", "number", "group", "set-back"] : [])]);
       // An action that needs a special item gets one, when there is one.
-      const able = items.filter(({ can, open: reasons }) => (action === "divide" ? can.divide : action === "join" ? can.join : action === "level" ? can.level : action === "endorsement" ? can.endorsement : action === "number" ? reasons.includes("number") : true));
+      const able = items.filter(({ can, open: reasons }) => (action === "divide" ? can.divide : action === "join" ? can.join : action === "level" ? can.level : action === "endorsement" ? can.endorsement : action === "action" ? can.action : action === "number" ? reasons.includes("number") : true));
       const item = items.length === 0 ? undefined : pick(able.length > 0 ? able : items);
       const id = item?.id ?? "";
       const pair = pairs.length === 0 ? undefined : pick(pairs);
@@ -1064,6 +1071,18 @@ describe("the counts", () => {
           settle(keysOf(item));
           keysOf(item).forEach((key) => agreed.add(key));
           record(item, items, false);
+        },
+        action: () => {
+          const before = JSON.stringify(review.now().items);
+          const chosen = pick(["refer", "decline"] as const);
+          review.act({ do: "action", ids: [id], action: chosen });
+          if (!item?.can.action) return expect(JSON.stringify(review.now().items) === before).toBe(true);
+          settle(keysOf(item));
+          keysOf(item).forEach((key) => agreed.add(key));
+          record(item, items, false);
+          // Each text of the item is now at a rule with this action.
+          const now = review.now().items.filter((one) => keysOf(one).some((key) => keysOf(item).includes(key)));
+          expect(now.map(({ rule: own }) => own!.result.kind)).toEqual(now.map(() => chosen));
         },
         number: () => {
           run.accept!();

@@ -1,6 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
+import { endorsementsByHand } from "../../domain/build/rules/decision-groups";
 import type { ReviewPair } from "../../domain/build/rules/review";
-import { isBroken, nameOf, PAGE_ROWS, placeOf, quotedOf, type Entry, type Group, type ListState, type Row, type Seen } from "./rules-review-list";
+import { isBroken, levelledRules, PAGE_ROWS, placeOf, quotedOf, titleOf, type Entry, type Group, type ListState, type Row, type Seen } from "./rules-review-list";
 import { RULES_TEXT } from "./rules-review-text";
 import { RulesReviewItem, UnitText, type ItemContext } from "./RulesReviewItem";
 import type { RulesReview } from "./useRulesReview";
@@ -70,7 +71,10 @@ export function EntryItem({ entry: { items, pairs }, seen, labels, context }: Li
   return (
     <li className="rule-pair" aria-label={isOneText ? RULES_TEXT.sameText(items.length) : RULES_TEXT.pairTitle(items.length)}>
       {isOneText && first !== undefined && source !== undefined && (
-        <p className="rule-question">{`“${quotedOf(first, source) ?? nameOf(first)}”. ${placeOf(source, first.rule?.result.kind === "refer" ? source.authorityLevel : null)}`}</p>
+        <>
+          <p className="rule-question">{`“${quotedOf(first, source) ?? titleOf(first)}”. ${placeOf(source, first.rule?.result.kind === "refer" ? source.authorityLevel : null)}`}</p>
+          {source.lead !== null && <p className="compare__note">{RULES_TEXT.aboveList(source.lead)}</p>}
+        </>
       )}
       <div className="rule-pair__sides">{rows}</div>
       {pairs.map((pair) => (
@@ -106,11 +110,12 @@ function PairChoice({ pair: { id, kind, itemIds, chosen }, items, labels, contex
   );
 }
 
-// The texts that can change each rule of their section. They start open, because the person must read them before the rules.
-export function SectionNotes({ review: { notes, units } }: { review: RulesReview }) {
+// The referrals that a rule with a level replaces, the endorsements that no rule adds, the rows that Assist possibly missed, and the texts that can change each rule of their section. They start open, because the person must
+// read them before the rules.
+export function SectionNotes({ review: { notes: all, units, items }, labels, insurers }: { review: RulesReview; labels: ReadonlyMap<string, string>; insurers: ItemContext["insurers"] }) {
   const byId = new Map(units.map(({ unit }) => [unit.id, unit]));
-  return (
-    <TextGroup title={RULES_TEXT.notes} note={RULES_TEXT.notesNote} count={notes.length} startsOpen>
+  const group = (title: string, note: string, notes: RulesReview["notes"]) => (
+    <TextGroup title={title} note={note} count={notes.length} startsOpen>
       {(from, to) => notes.slice(from, to).map(({ unitId, sectionTitle }) => {
         const unit = byId.get(unitId);
         return (
@@ -123,19 +128,57 @@ export function SectionNotes({ review: { notes, units } }: { review: RulesReview
       })}
     </TextGroup>
   );
+  const byLevelId = useId();
+  const byLevel = levelledRules(items);
+  const byHandId = useId();
+  const insurerName = (id: number) => insurers.find((one) => one.id === id)?.name ?? String(id);
+  const byHand = endorsementsByHand({ items });
+  return (
+    <>
+      {byLevel.length > 0 && (
+        <>
+          <p id={byLevelId} className="rule-question">
+            {RULES_TEXT.byLevel(byLevel.reduce((sum, { texts }) => sum + texts.length, 0))}
+          </p>
+          <ul className="build-limits" aria-labelledby={byLevelId}>
+            {byLevel.map(({ id, level, texts }) => (
+              <li key={id}>{RULES_TEXT.byLevelRule(labels.get(id) ?? "", level, texts)}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {byHand.length > 0 && (
+        <>
+          <p id={byHandId} className="rule-question">
+            {RULES_TEXT.byHand(byHand.length)}
+          </p>
+          <ul className="build-limits" aria-labelledby={byHandId}>
+            {byHand.map(({ identifier, title, isRuleLeftOut, onlyFor }) => (
+              <li key={identifier}>{`${RULES_TEXT.endorsement(identifier, title)}. ${onlyFor !== undefined ? RULES_TEXT.byHandFor(onlyFor.map(insurerName)) : RULES_TEXT.byHandWhy[isRuleLeftOut ? "leftOut" : "none"]}`}</li>
+            ))}
+          </ul>
+        </>
+      )}
+      {group(RULES_TEXT.missedRows, RULES_TEXT.missedRowsNote, all.filter(({ isMissedRow }) => isMissedRow))}
+      {group(RULES_TEXT.notes, RULES_TEXT.notesNote, all.filter(({ isAboutRules }) => isAboutRules))}
+    </>
+  );
 }
 
 // The texts with no rule, and the lines that no rule uses. They start closed, and the person can find a rule that the model missed.
 export function NoRuleLists({ review: { noRule: all, notes, units } }: { review: RulesReview }) {
-  const inNotes = new Set(notes.map(({ unitId }) => unitId));
-  const noRule = all.filter(({ unit }) => !inNotes.has(unit.id));
+  const isAbove = new Map(notes.map(({ unitId, isAboutRules, isMissedRow }) => [unitId, isAboutRules || isMissedRow]));
+  // A text in a section with rules comes first, because Assist can have missed a rule there.
+  const beside = all.filter(({ unit }) => isAbove.get(unit.id) === false);
+  const noRule = [...beside, ...all.filter(({ unit }) => !isAbove.has(unit.id))];
   const withLines = units.filter(({ state, openLines }) => state !== "waiting" && openLines.length > 0);
   return (
     <>
-      <TextGroup title={RULES_TEXT.noRule} note={notes.length === 0 ? RULES_TEXT.noRuleNote : `${RULES_TEXT.noRuleNote} ${RULES_TEXT.noRuleNotes}`} count={noRule.length}>
+      <TextGroup title={RULES_TEXT.noRule} note={[RULES_TEXT.noRuleNote, ...(beside.length > 0 ? [RULES_TEXT.noRuleFirst] : []), ...(beside.length < notes.length ? [RULES_TEXT.noRuleNotes] : [])].join(" ")} count={noRule.length}>
         {(from, to) => noRule.slice(from, to).map(({ unit }) => (
             <PlainText key={unit.id} section={unit.sectionTitle}>
               <UnitText unit={unit} of={unit.sectionTitle} />
+              {isAbove.has(unit.id) && <p className="compare__note">{RULES_TEXT.besideRules}</p>}
             </PlainText>
           ))}
       </TextGroup>

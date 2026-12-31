@@ -12,7 +12,11 @@ const ALWAYS: readonly GroupKind[] = ["remark", "remark-referral", "default"];
 
 const NEVER_OPEN: readonly GroupKind[] = ["remark-referral", "default"];
 // These groups show each rule also with no open question. A wrong remark, or a wrong default, hides a decision.
-export const showsRules = (kind: GroupKind) => ALWAYS.includes(kind);
+// A text that goes out here has no rule in SchemeServe, so the person can always see which ones these are.
+export const showsRules = (kind: GroupKind) => ALWAYS.includes(kind) || kind === "no-action" || kind === "missing-fact";
+
+// A decline that the person left out stays on the page in each group.
+export const isLostDecline = ({ itemIds, isOut }: GroupMember, rows: ReadonlyMap<string, Row>) => isOut && itemIds.some((id) => rows.get(id)?.state === "left-out" && rows.get(id)?.rule?.result.kind === "decline");
 
 // What the view remembers of the groups:
 // - grouped: the groups that had more than one member at some time. So a group stays when a choice takes a member out of it.
@@ -82,7 +86,7 @@ export function changedBy(group: DecisionGroup, answer: GroupAnswer): GroupMembe
 // The answers of the members that are not open. A default has no answer of the person.
 export function answerOf({ kind, members }: DecisionGroup, rows: ReadonlyMap<string, Row>, pairs: readonly ReviewPair[]): Answer {
   const levels = new Map<number, number>();
-  const answer = { built: 0, leftOut: 0, keptBoth: 0, keptOne: 0, levels };
+  const answer = { built: 0, referred: 0, declined: 0, leftOut: 0, keptBoth: 0, keptOne: 0, levels };
   for (const member of members) {
     const row = rows.get(member.id);
     if (member.isOpen) continue;
@@ -94,7 +98,8 @@ export function answerOf({ kind, members }: DecisionGroup, rows: ReadonlyMap<str
     } else if (member.isOut) answer.leftOut++;
     else if (kind === "level") {
       if (row?.choice.level !== undefined) levels.set(row.choice.level, (levels.get(row.choice.level) ?? 0) + 1);
-    } else if (row?.choice.isAccepted) answer.built++;
+    } else if (kind === "no-action" && row?.choice.isAccepted) answer[row.rule?.result.kind === "decline" ? "declined" : "referred"]++;
+    else if (row?.choice.isAccepted) answer.built++;
   }
   return answer;
 }

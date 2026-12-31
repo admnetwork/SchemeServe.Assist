@@ -41,8 +41,14 @@ A kennel in Scotland has its own form.
 | R9 | Refer a training school | |
 | R10 | Refer more than 12 cats | 5 |
 | R11 | Refer when the buildings are empty | 5 |
+| R12 | Refer more than 80 cages | 5 |
+| N1 | A kennel with a pool | 5 |
+| L1 | Refer more than 60 pens | |
+| L2 | Refer more than 40 pens | 5 |
 
 ## 3. Unacceptable risks
+
+The scheme is not intended for:
 
 - Decline when no vet visits
 - Decline a thatch roof, unless the underwriter agreed
@@ -57,6 +63,9 @@ A kennel in Scotland has its own form.
 - Decline a kennel when the underwriter does not like the site
 - Decline at renewal when the premium is not paid
 - Decline at renewal when the survey is late
+- Kennels beside a busy road
+- Kennels in an old mill
+- Kennels on a farm with bulls
 
 ## 4. Warnings
 
@@ -103,6 +112,10 @@ const RESULTS: readonly (readonly [string, GivenResult])[] = [
   ["- Decline a kennel that is", never("Decline a kennel that is for sale", "If the kennel is for sale", "missing-fact")],
   ["- Decline a kennel when the underwriter does not like the manager", never("Decline a kennel when the underwriter does not like the manager", "The opinion of the underwriter about the manager", "underwriter-decision")],
   ["- Decline a kennel when the underwriter does not like the site", never("Decline a kennel when the underwriter does not like the site", "The opinion of the underwriter about the site", "underwriter-decision")],
+  // These texts name a risk and give no action.
+  ["- Kennels beside", yes("Kennels beside a busy road", "RoadYN", "Busy road", { authorityLevel: null, ...lacks("The text gives no action.", "doubt") })],
+  ["- Kennels in an old", yes("Kennels in an old mill", "MillYN", "Old mill", { authorityLevel: null, ...lacks("The text gives no action.", "doubt") })],
+  ["- Kennels on a farm", yes("Kennels on a farm with bulls", "FarmYN", "Farm", { authorityLevel: null, ...lacks("No question asks for the bulls, and the text gives no action.", "doubt", "missing-fact") })],
   ["- Decline at renewal when the premium", never("Decline at renewal when the premium is not paid", "The payment at the renewal", "process")],
   ["- Decline at renewal when the survey", never("Decline at renewal when the survey is late", "The survey at the renewal", "process")],
   ["| R5 ", limits("Refer more than 10 runs", test("Runs", "more-than", "10"))],
@@ -113,6 +126,11 @@ const RESULTS: readonly (readonly [string, GivenResult])[] = [
   ["| R7", yes("Refer an outdoor run with a low wall", "RunYN", "Low wall", lacks("The height of the wall", "missing-fact"))],
   ["| R8", yes("Refer a night guard with no radio", "GuardYN", "No radio", { authorityLevel: null, ...lacks("The scheme pays for the radio", "remark") })],
   ["| R9", yes("Refer a training school", "SchoolYN", "Training school", { authorityLevel: null })],
+  // A referral with no level goes under L2.
+  ["| L1", given("Refer more than 60 pens", { anyOf: [[test("Pens", "more-than", "60")]], reason: "Many pens", authorityLevel: null })],
+  ["| L2", given("Refer more than 40 pens", { anyOf: [[test("Pens", "more-than", "40")]], reason: "Many pens", authorityLevel: 5 })],
+  // The model gives a number that the text does not have.
+  ["| R12", given("Refer more than 80 cages", { anyOf: [[test("Cages", "more-than", "8")]], reason: "Many cages", authorityLevel: 5 })],
   // The model gives no number, and two texts name no endorsement.
   ["| R10", given("Refer more than 12 cats", { anyOf: [[test("Cats", "more-than")]], reason: "Many cats", authorityLevel: 5 })],
   ["| R11", yes("Refer when the buildings are empty", "EmptyYN", "Empty buildings", lacks("If all the buildings are empty, or only some of them", "all-rows"))],
@@ -131,6 +149,8 @@ const BUILT = {
     question("VetYN", "Does a vet visit each month?", "YesNo"),
     question("FenceYN", "Does the site have a fence?", "YesNo"),
     question("Cats", "How many cats are there?", "Number"),
+    question("Cages", "How many cages are there?", "Number"),
+    question("Pens", "How many pens are there?", "Number"),
     question("EmptyYN", "Are the buildings empty?", "YesNo"),
     question("Runs", "How many runs are there?", "Number"),
     question("Workers", "How many workers are there?", "Number"),
@@ -143,6 +163,9 @@ const BUILT = {
     question("RunYN", "Is there an outdoor run?", "YesNo"),
     question("GuardYN", "Is there a night guard?", "YesNo"),
     question("SchoolYN", "Is there a training school?", "YesNo"),
+    question("RoadYN", "Is the kennel beside a busy road?", "YesNo"),
+    question("MillYN", "Is the kennel in an old mill?", "YesNo"),
+    question("FarmYN", "Is the kennel on a farm?", "YesNo"),
     question("Roof", "What is the material of the roof?", "DropDown", "Tile", "Thatch", "Flat"),
   ],
   notBuilt: null,

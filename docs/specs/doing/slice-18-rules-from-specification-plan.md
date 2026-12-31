@@ -113,7 +113,13 @@ How it works:
 - When the second call gives the same fault again, small last calls ask only these units. Each one has 5 units at most (`MAX_LAST_UNITS`).
 - **A limit has its own field in the reply.** A condition has `number` or `answers`. With only a list of texts, in 11 replies of the saved runs, no limit had a plain number. No reply mixed good and bad numbers. The schema permitted an empty list. Code changes `number` to one text in `answers`, so old runs still read. No run of the model has proved the new form yet.
 - A fault for a number names the question, the test, and the numbers of the quote. The second call does not show the condition with no number, so that the model cannot copy it.
-- When the calls end and the quote has exactly one number, the result gets `proposed`. The person must accept it. Code never builds it alone.
+- When the calls end and the quote has exactly one number, the result gets `proposed`. The person must accept it. Code never builds it alone. A number that touches a sign, a letter, "thousand", "million", or a second group of digits gives no proposal.
+- **A number that the text does not have.** `rules/quote-numbers.ts` compares each number of a condition with the numbers in the quote. It reads digits, numbers in words, and groups with a space, such as "10 000". When the quote has a number and none fits, the result gets `doubtful`, and the person must accept it. A whole number can differ by the one step that its test explains, such as "over 50" and "at least 51".
+- A replay of the 11 saved rules runs compared 32 to 46 conditions in each run. It gave no question of this kind. In 7 to 13 of these conditions, the words also give the limit. No saved run has a wrong number, so only the unit tests prove that the check finds one.
+- For a question about money, "5m" is 5 million only. For another question, it can also be 5 metres.
+- **The limit of a whole number.** The words beside a number, such as "over" or "or more", say on which side the limit is. When the limit of the condition is different by one, `edge` has these words and the person must accept the number. An example is "at least 20" for "over 20". This check does not look at money and percentages, or at a number with other words beside it.
+- **The wrong side of a limit.** "Decline over 20" with "at most 20" also needs an accept (`isOtherSide`), also for money and percentages. The words must refer or decline, and give a side with a word such as "over" or "under". Code does not ask when words such as "must", "accept", "no", or "unless" are there, because the text can then give the side to accept. A replay of the 11 saved runs gave no question of this kind.
+- **Limits of this check.** It does not compare a quote with no number at all. When a quote has two numbers and the model changes one for the other, code finds no fault. It does not compare a date.
 - One result that code cannot read does not remove the other results of its unit. The unit runs again. It is "not built" until a new result takes the place of each one.
 - Each unit has the full text of `above` and `before`. A short form lost the line that reverses the rule, when a section has two lists.
 - `shownWhen` gives a pattern, an empty answer, or another test as `cannot-write`. The prompt then asks for it in `untested`.
@@ -223,6 +229,8 @@ The reply has a new field, `untestedKinds`. Code cannot see from the structure i
 | Group | Its items | One choice for all |
 |---|---|---|
 | `missing-question` | Rules with no condition that need the same suggested question | Add the question, or leave out |
+| `missing-fact` | Rules with no condition whose fact no suggested question gives | Leave out |
+| `no-action` | Texts that name a risk and do not say to refer or to decline | Refer, decline, or leave out |
 | `exception` | Rules whose conditions do not test an exception | Build with no exception, or leave out |
 | `partly-tested` | Rules whose conditions test a part of the text | Build as they are |
 | `underwriter-decision` | Triggers and rules that depend on a decision of the underwriter | Leave out |
@@ -234,29 +242,55 @@ The reply has a new field, `untestedKinds`. Code cannot see from the structure i
 | `default` | Triggers that need only the acceptance of a declared answer | No question. The person can change it |
 
 - The default uses the row "Endorsements that say accepted" of the slice specification. That row names HMO, listed building, and building works. Code uses the default for each trigger with only the kind `acceptance`.
-- A rule with a missing question joins a group only through `suggestionIds`. With no link, it is a single question. A suggestion has the place of each rule that needs it (`placesOf` in `spec-suggest.ts`), and a rule in any of these places has the link.
+- A rule with a missing question joins a group only through `suggestionIds`. With no link, it is in the group `missing-fact`. A suggestion has the place of each rule that needs it (`placesOf` in `spec-suggest.ts`), and a rule in any of these places has the link.
 - Two parts of the specification can give the same question. Code joins their places when the text, the table, the type, and the answers agree. When they do not agree, code keeps both suggestions, and the person compares them.
 - **The country.** A rule cannot test a postcode. So when a rule needs the country and the set has only a postcode, the build can suggest a question for the country. The person accepts it or not. The report of E4 still does not count the country as a missing question (Nic, 2026-12-24). No run of the model proves yet that it makes this suggestion.
-- A `doubt`, a text with no kind, and an item with `changed`, `missing`, `number`, or `endorsement` are single questions.
+- **No action.** The model gives a referral with the kind `doubt` when a text does not say what to do. These items are in the group `no-action`, and there is no default.
+- The action `action` of `review-choice.ts` sets `refer` or `decline` for such an item only. The compare then uses this action, so two rules can become the same rule or a pair. The key of the choice keeps the result of the model.
+- One choice "Refer" or "Decline" for the group builds only the rules whose conditions test all of the text. A note such as "Low-hazard occupancy" would otherwise refer each office. The person can choose the action of another one at the rule itself. A rule with no condition stays open until the person leaves it out. The group gives the number of each of these before the choice.
+- The undo of an action always opens the question again. This includes an action that put the text at a rule that the person left out. The view says at which rule such a text is.
+- `leftOutDeclines(review)` in `decision-groups.ts` gives the declines that the person left out, with their quotes. It is for the last look before the hand over. It does not have a decline that Assist cannot build and that the person did not leave out.
+- **Limit.** `testsAll` in `decision-groups.ts` depends only on the kinds that the model gives. In the run high9, the text about a house has only the kind `doubt`. But its text also says that other occupancy answers can still be acceptable. So "Decline 2 of the 6" also makes a decline for each house that is not "Let residential". This decline does not go in silently, because it is then in an open conflict with R11.
+- **Limit.** Code adds `all-rows` only to a decline of the model. A decline that the person chose for a text with no action does not get it. Its words still end with "in one or more rows".
+- When another text of the same rule gives the action, the doubt makes no question. The view shows the text, and says that another text gives the action.
+- A `doubt` about a decline or a trigger, a text with no kind, and an item with `changed`, `missing`, `number`, or `endorsement` are single questions.
 - The kind `all-rows` is for a text about all rows of a table. The conditions match one row, so the rule also applies when only some rows match. Core has no condition that counts the rows with an answer. The group is `partly-tested`.
+- Code adds `all-rows` to a decline that tests a column, when the quote has "neither", "no", "none", "not one", "not any", "all", or "every". The person then reads the effect in plain words. The kind stays when the model gives no text for it. This check can ask when it is not necessary.
+- The words of each rule on a column end with "in one or more rows".
 - A trigger can name no endorsement. When each of its cases is inside the trigger of exactly one endorsement, it goes under that item. Otherwise the person chooses the endorsement.
-- A sentence for a full section, such as a permission to change each rule, is not in `untested`. `notes` of the review has these texts.
+- A sentence for a full section, such as a permission to change each rule, is not in `untested`. `notes` of the review has these texts. It also has the paragraphs and the items with no result, of a section with rules and of the sections above it.
+- **A referral with no level.** When rules with a level already refer each of its cases, Assist does not build it. The limits can differ, and the cases can be in two rules. The text goes under the rule with the nearest limit. An example is "three or more claims, or claims over 25,000" beside R18 and R19. The rule with the level shows the text, and "Take it out" makes a rule of it. When the person leaves out the rule with the level, the text is a rule again.
+- The page shows these referrals in one line above the rules, with the name and the level of each rule (`levelledRules`).
+- When such a referral has a conflict with a decline, it stays an item with that question. It makes no question about its limits.
+- An answer to a Number question can have decimals, because Core compares decimals (`SchemeServe.QuoteApi/BLL/RuleEvaluationService.cs`, line 383). So "more than 5" with no level does not go under "at least 6", and the person gets the question.
+- In the first live run, that text made a pair with R18, and the run kept the text. So R18 went out with its level and its message.
+- **Limit.** A text with one case that no such rule has stays one item, and it needs a level for all its cases. An example is "two claims, or claims of 10,000 to 25,000" beside R18.
+- A narrower referral stays when both have no level and their reasons differ, because each one gives its own message.
+  An example is "over 5 storeys", beside the same limit for a block of flats.
+- **A rule that is too wide.** The question `too-wide` is for a referral or a decline with a missing fact in each text. One of its conditions must also have only yes or no answers, tick boxes, or tests that each answer passes (`rules/too-wide.ts`). Such a test is a list with all its options, a number over 0, or at least one row. A rule that also has a narrower answer of a list, such as "yes, in the North", stays in its group. An example is "a limit of 10 million refers", when the rule tests only that the cover is there. No choice for a group builds it. The page says that the rule refers each such case, and it offers the question first.
+- `leftOutRules(review)` gives each item that the person left out, with its kind: a rule, a warning, or an endorsement. The kind `unread` is for a text that the model did not read. `leftOutDeclines` has only the declines.
+- `endorsementsByHand(review)` gives the endorsements that no rule adds for any insurer, and the page shows them above the rules. When a rule adds one only for some insurers, `onlyFor` has them.
+- `isMissedRow` in `notes` marks a row with no result in a table that refers or declines. The header of a column or the title of the section says that. When the header says it, the row must have something in that column. The view shows these rows in an open list above the rules.
+- **Limit.** A row in another table can have the word "Referral" only in a cell. It stays in the closed list, because the specification of E4 has about 20 such rows that are not rules.
+- `lead` of a source has the last sentence of the text above the list of an item, such as "The scheme is not intended for:". The view shows it at the rule and in each group. It is not there when the sentence is at the end of the section before.
+- A trigger with no endorsement does not go under a trigger for another insurer.
 - A `remark` on a referral makes no question, because an underwriter sees each case. A wrong remark can hide a decision, so the report of the rules run names each one.
 - The kind `other-option` is for another option that could mean the same. A narrower rule with only this kind goes under its wider rule. The wider item then has the text and the question. A new text after an accept asks again.
 
 The interface for Task 8b, from `useRulesReview`:
 
 - `decisions.groups` has the open and the answered groups. Each has `id`, `kind`, `members`, `choices`, `isOpen`, and `suggestionId`.
-- A member has `id`, `itemIds`, `isOpen`, `isOut`, `hasOwnLevel`, and `untested`. Each text of `untested` has `unitId`, `text`, and `kinds`. One text can have more than one kind, so mark it as a remark only when `remark` is its only kind. Always show the `untested` texts of `partly-tested`, because these rules can miss cases.
+- A member has `id`, `itemIds`, `isOpen`, `isOut`, `hasOwnLevel`, `action`, `canRefer`, `canDecline`, and `untested`. Each text of `untested` has `unitId`, `text`, and `kinds`. One text can have more than one kind, so mark it as a remark only when `remark` is its only kind. Always show the `untested` texts of `partly-tested`, because these rules can miss cases.
 - `decisions.singles` and `decisions.pairs` have the questions that no group has. `decisions.toMake` is the number of choices.
 - `chooseGroup(group, choice)` takes the group object that the view showed. The choice is one of `group.choices`. For `set-level`, give `{ level }`.
 - `chooseGroup` acts on the open members. When no member is open, a choice to build or to keep does not change a member that is out, unless all are out. A level then changes only the levels that came from the group. `actsOn(group, choice)` gives these members.
 - A pair with a side that has `changed` is in `pairs`, and not in `limits`.
 - `textId` of an item is the same for the items of one text with one action. Show them together. `rowsOf` has the tables whose rows the rule tests. Say that such a rule works for each row, and not for the full policy.
-- The reason `number` of an item: show each entry of `proposed` with its question, test, and number. `accept` takes them.
+- The reason `number` of an item: show each entry of `proposed` with its question, test, and number. Show each entry of `doubtful` with its question, test, number, and `inText`, the numbers of the text. `accept` takes them.
+- `remarks` of an item has the remarks of a trigger that names no endorsement. Show them beside the question for the endorsement.
 - The reason `endorsement`: show `endorsementChoices`, the best first, and call `setEndorsement(id, identifier)`. `accept` does not close this question.
 - A source with `isUnnamed` and `isCovered` names no endorsement in its text. Say that Assist put it there because of its conditions. `divide` takes it out.
-- `notes` has `unitId`, `sectionId`, `sectionTitle`, and `text`. Show each note one time, at the start of its section.
+- `notes` has `unitId`, `sectionId`, `sectionTitle`, `text`, `isAboutRules`, and `isMissedRow`. Show each note one time, at the start of its section. When `isAboutRules` and `isMissedRow` are false, the text is in the closed list of the texts with no rule. It comes before the others, with the words "Assist made no rule from this text". Code sets it from words such as "unless" and "may", so it can be wrong. It changes only the words of the view.
 - "Decide each rule" is no choice. The view opens the group and uses the actions of Task 8a.
 - `addQuestion` also takes a list of item ids. So the person can select rules with no link and give them one question.
 - An item can be in two groups, for example `exception` and `level`.
@@ -270,7 +304,7 @@ Result of the view of Task 8c:
 - The rules of one text (`textId`) are one block, with the quoted text one time. A rule with `rowsOf` says that it works for each row of the table, and not for the full policy.
 - A group with one member shows as an item in the lists. An item with such a question stays in the lists, also when it is in a group that shows. A random test checks that each open decision has a place.
 - A group shows each condition of a rule, the full quote, and the covered rules. The groups `remark`, `remark-referral`, and `default` always show as groups.
-- A group shows each rule, and it is never cut. After the choice, the lines close, except for a remark and a default.
+- A group shows each rule, and it is never cut. After the choice, the lines close, except for a remark, a default, a missing fact, and a text with no action. A decline that the person left out stays on the page in each group.
 - The number of the rules that a choice changes comes from `actsOn(group, choice)`.
 - An open group that had an answer says how many rules are new, or for how many the person took back the answer. A rule with the reason `changed` is a single question.
 - The open groups and the counts of the lists add up to `toMake`.
@@ -282,7 +316,7 @@ Result of the view of Task 8c:
 - The item shows the number that Assist took from the text, beside the quote. "Accept the number" closes the question.
 - The question "Which endorsement does this text mean?" has a list with the identifier and the title of each endorsement. An accept does not close it.
 - A covered text with no endorsement says why Assist put it there. When its conditions are narrower, it says that, and not that they are the same.
-- `resultWords` gives no words for a trigger with no endorsement. `rules-unnamed-words.ts` makes them for the view, so that the person sees the conditions.
+- `resultWords` gives the words "Adds an endorsement when" for a trigger with no endorsement, so that the person sees the conditions. After the choice, the words have the endorsement.
 - A rule with the kind `all-rows` says that it also applies when only some of the properties match.
 - Where the person chooses a suggested question, the review shows "One question for N rules", with the section and the words of each one. A group shows only the texts that are not in its own lines. Two suggestions with the same words have their answers in the name.
 - The notes for a full section are in one open list above the rules. The list of the texts with no rule does not have them again.
