@@ -21,8 +21,8 @@ import { referralReasons, type ParsedReferrals } from "../../domain/case/referra
 import type { Source } from "../../domain/proposal";
 import { isReferred } from "../../domain/rule-test/case";
 import { failureReason, plural } from "../text";
-import { OPEN_CASE_TEXT, recordFailure, type CaseAnswersRead, type CaseClientRead, type CaseReferrals, type OpenCase, type OpenCaseResult, type OpenOptions, type OtherScheme } from "../../jobs/case/open-case";
-import { clientName } from "../../jobs/case/useClientSearch";
+import { OPEN_CASE_TEXT, recordFailure, type CaseAnswersRead, type CaseClientRead, type CaseReferrals, type OpenCase, type OpenCaseResult, type OpenOptions, type OtherScheme } from "./open-case";
+import { clientName } from "./useClientSearch";
 
 // The one open case of the workspace. The Load reads, with GET only:
 // 1. the case records of the case id, to find the latest record (getLatestCaseRecord),
@@ -33,8 +33,8 @@ import { clientName } from "../../jobs/case/useClientSearch";
 // The case and its parts stay in React state only. Nothing here writes to browser storage.
 // A Source record holds counts and field names only, never a case value or a client name.
 
-// The open case and its texts are in src/jobs/case/open-case.ts, because the rule test uses them. The views take them from here.
-export { OPEN_CASE_TEXT, recordFailure, type CaseAnswersRead, type CaseClientRead, type CaseReferrals, type OpenCase, type OpenCaseResult, type OpenOptions, type OtherScheme } from "../../jobs/case/open-case";
+// The open case and its texts are in open-case.ts, because the rule test uses them. The views take them from here.
+export { OPEN_CASE_TEXT, recordFailure, type CaseAnswersRead, type CaseClientRead, type CaseReferrals, type OpenCase, type OpenCaseResult, type OpenOptions, type OtherScheme } from "./open-case";
 
 export const CASE_RECORD_SOURCE_ID = "case-record";
 export const CASE_HISTORY_SOURCE_ID = "case-history";

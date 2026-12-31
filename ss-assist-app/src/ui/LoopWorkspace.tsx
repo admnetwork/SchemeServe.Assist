@@ -26,6 +26,7 @@ import {
   isSubmissionOff,
   isUsageOff,
   specificationOff,
+  statusConfirmOffReason,
   statusOffReason,
   versionOffReason,
   type OffFacts,
@@ -35,23 +36,25 @@ import type { SchemeChoice } from "../jobs/find/scheme-choice";
 import type { FoundCase } from "../jobs/find/search";
 import { useFind } from "../jobs/find/useFind";
 import { FIND_WORDS } from "../jobs/find/words";
-import { CaseColumn, CaseContext, caseSourceCount } from "./case/CaseContext";
-import { caseSchemeSet, useCaseQuestions } from "./case/useCaseQuestions";
-import { FindCase, FindContext, findContextCounts, type FindTab } from "./case/FindCase";
+import { CaseColumn, CaseContext } from "./case/CaseContext";
+import { caseSourceCount } from "../jobs/case/case-view";
+import { caseSchemeSet, useCaseQuestions } from "../jobs/case/useCaseQuestions";
+import { FindCase, FindContext } from "./case/FindCase";
+import { findContextCounts, type FindTab } from "../jobs/case/find-view";
 import { clientSearchContext, useClientSearch } from "../jobs/case/useClientSearch";
-import { caseListContext, listFilters, useCaseList } from "./case/useCaseList";
-import { openCaseReply, useOpenCase, type OpenCaseResult, type OpenOptions, type OtherScheme } from "./case/useOpenCase";
+import { caseListContext, listFilters, useCaseList } from "../jobs/case/useCaseList";
+import { openCaseReply, useOpenCase, type OpenCaseResult, type OpenOptions, type OtherScheme } from "../jobs/case/useOpenCase";
 import { StatusPicker } from "./case/StatusPicker";
 import { StatusResult } from "./case/StatusResult";
-import { confirmTail, STATUS_TEXT } from "./case/status-step";
-import { accessRecordOf, STATUS_CHANGE_TEXT, statusRefusal, useStatusChange } from "./case/useStatusChange";
-import { useCaseRequest } from "./case/useCaseRequest";
-import { CASE_REQUEST_TEXT, proposeReply } from "./case/case-request-text";
-import type { OpenCase } from "./case/useOpenCase";
+import { confirmTail, STATUS_TEXT } from "../jobs/case/status-step";
+import { accessRecordOf, STATUS_CHANGE_TEXT, statusRefusal, useStatusChange } from "../jobs/case/useStatusChange";
+import { useCaseRequest } from "../jobs/case/useCaseRequest";
+import { CASE_REQUEST_TEXT, proposeReply } from "../jobs/case/case-request-text";
+import type { OpenCase } from "../jobs/case/useOpenCase";
 import type { TargetStatus } from "../domain/case/statuses";
 import type { Method } from "../domain/proposal";
 import type { JobOutcome } from "../domain/usage/event";
-import { useConsequences } from "./case/useConsequences";
+import { useConsequences } from "../jobs/case/useConsequences";
 import { ConsequencesBlock } from "./case/Consequences";
 import { withConsequenceChecks } from "../domain/case/status-proposal";
 import { EnvTag } from "./EnvTag";
@@ -506,8 +509,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   // An import run waits for the lock of the browser before its Confirm starts. importRun.running covers that wait.
   // An endorsement load waits for the lock of the browser too (endorsementWriter.running).
   // The rules for "off" are in src/jobs/off.ts. The page gives the facts, in three steps, because the later hooks need the
-  // first answers. These reasons are not in that module yet: what blocks Confirm (waitReason, slice 19 Task 20), what blocks a
-  // status change (Task 19), and what blocks the chat and the microphone (Task 21).
+  // first answers. These reasons are not in that module yet: what blocks the Confirm of a scheme
+  // edit (waitReason, slice 19 Task 20), and what blocks the chat and the microphone (Task 21).
   const runFacts = {
     editBusy: edit.busy,
     confirming: confirmer.running,
@@ -1853,7 +1856,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         readOnly={readOnly}
         onConfirm={onConfirm}
         progress={confirmer.runs.get(proposalId)}
-        waitReason={bulkCheck.running ? BULK_TEXT.wait : confirmer.running ? SAVE_TEXT.wait : blockReason}
+        waitReason={statusConfirmOffReason({ ...offFacts, outdated: blockReason })}
         sourceCount={cases.openCase ? caseSourceCount(cases.openCase, caseQuestions) : undefined}
         resultDetail={statusDetail ? <StatusResult detail={statusDetail} /> : undefined}
         consequences={

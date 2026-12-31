@@ -8,7 +8,7 @@ import type { Find } from "../../jobs/find/useFind";
 import { FIND_WORDS, KIND_FIELD, KIND_GROUP, searchSummary } from "../../jobs/find/words";
 import { plural } from "../../jobs/text";
 import { RecordField } from "../case/RecordRow";
-import { amountText, findDateText } from "../case/find-format";
+import { amountText, findDateText } from "../../jobs/case/find-format";
 import { WarningIcon } from "../icons";
 import { WorkingLine } from "../parts/WorkingLine";
 import "./find.css";

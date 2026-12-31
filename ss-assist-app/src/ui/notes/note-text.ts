@@ -2,7 +2,7 @@ import type { Issue } from "../../domain/proposal";
 import { notesOnNewQuestions } from "../../domain/notes/items";
 import type { Note } from "../../domain/notes/note";
 import type { QuestionSet } from "../../domain/question-set/types";
-import { numberText } from "../case/find-format";
+import { numberText } from "../../jobs/case/find-format";
 
 // The fixed texts of the note editor and of the marks (slice 13 Task 28).
 

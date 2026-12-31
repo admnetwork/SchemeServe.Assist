@@ -14,7 +14,7 @@ import type { ListSchemeCasesRequest } from "../../domain/case/case-request";
 import type { CaseRecordRow } from "../../domain/case/record-list";
 import { CASE_TYPES, type CaseDateType, type CaseType } from "../../domain/case/statuses";
 import type { Source } from "../../domain/proposal";
-import { CASE_LIST_TEXT, caseListFailure } from "../../jobs/case/case-list-words";
+import { CASE_LIST_TEXT, caseListFailure } from "./case-list-words";
 import { plural } from "../text";
 
 // The case records of the open scheme for the find panel, one page of 100 at a time.

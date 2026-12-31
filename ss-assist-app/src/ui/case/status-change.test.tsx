@@ -16,7 +16,7 @@ import { App } from "../App";
 import { LoopWorkspace } from "../LoopWorkspace";
 import { PICKER_TEXT, StatusPicker } from "./StatusPicker";
 import { StatusResult } from "./StatusResult";
-import { STATUS_CHANGE_TEXT } from "./useStatusChange";
+import { STATUS_CHANGE_TEXT } from "../../jobs/case/useStatusChange";
 import { CONSEQUENCES_UI_TEXT } from "./Consequences";
 import { pickProposal } from "../../../test/history";
 

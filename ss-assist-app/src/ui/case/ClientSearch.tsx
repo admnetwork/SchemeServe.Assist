@@ -1,8 +1,10 @@
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useId, type FormEvent } from "react";
 import type { ClientRow } from "../../domain/case/clients";
 import { Chevron, FindTabIcon, TickIcon, WarningIcon } from "../icons";
-import { countText, numberText } from "./find-format";
-import { RecordRow, recordsPerCase } from "./RecordRow";
+import { countText, numberText } from "../../jobs/case/find-format";
+import { RecordRow } from "./RecordRow";
+import { recordsPerCase } from "../../jobs/case/find-view";
+import { useClientBox } from "../../jobs/case/useClientBox";
 import { CLIENT_SEARCH_TEXT, clientName, unreadClientRecords, type ClientRecords, type ClientSearchState } from "../../jobs/case/useClientSearch";
 import { WorkingLine } from "../parts/WorkingLine";
 
@@ -35,16 +37,8 @@ export type ClientSearchProps = {
 
 export function ClientSearch({ state, openSchemeId, onSearch, onPick, onOpenCase }: ClientSearchProps) {
   const { search, picked } = state;
-  // The box starts with the text of the last search, so it stays when the tab shows again.
-  const [text, setText] = useState(search.kind === "none" || search.kind === "blank" ? "" : search.query);
+  const { text, setText } = useClientBox(search);
   const id = useId();
-  // A request in words runs the search with its own text (Task 16). The box then shows that text, as if typed, and
-  // stays editable. The text of the request replaces any text in the box that the person did not send.
-  // A search from the box sets the same text, trimmed.
-  const readingQuery = search.kind === "reading" ? search.query : null;
-  useEffect(() => {
-    if (readingQuery !== null) setText(readingQuery);
-  }, [readingQuery]);
 
   function submit(event: FormEvent) {
     event.preventDefault();

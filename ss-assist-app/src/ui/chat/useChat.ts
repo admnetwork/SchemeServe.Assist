@@ -23,7 +23,7 @@ import { errorCodeOf, type ErrorCode } from "../../domain/session-log/log";
 import type { JobOutcome } from "../../domain/usage/event";
 import type { JobContext } from "../../domain/usage/job-context";
 import type { FromChat, Loop } from "../useLoop";
-import { localToday } from "../case/useCaseRequest";
+import { localToday } from "../../jobs/case/useCaseRequest";
 import { useJobs } from "../../jobs/usage/useJobs";
 import { chatPorts, newReadStore, type ReadStore } from "./chat-ports";
 import { createReply, type ChatReply } from "./chat-reply";

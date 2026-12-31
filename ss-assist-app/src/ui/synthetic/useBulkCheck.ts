@@ -7,6 +7,7 @@ import type { OpenScheme } from "../../domain/chat/tool";
 import type { SetCheck } from "../../domain/synthetic/bulk-check";
 import type { MadeSet } from "../../domain/synthetic/make-sets";
 import { failureReason } from "../text";
+import { OFF_TEXT } from "../../jobs/off";
 import type { useConfirm } from "../../jobs/useConfirm";
 import type { GeneratorState } from "./useGenerator";
 
@@ -41,7 +42,7 @@ export const BULK_TEXT = {
   timeout: "SchemeServe did not answer in time. It can still have done the check.",
   network: "Assist lost the connection to SchemeServe. SchemeServe can still have done the check.",
   chat: "Assist checks answer sets with SchemeServe now. No tool of the chat runs until the check ends.",
-  wait: "Assist checks answer sets with SchemeServe now. Wait until the check ends, or stop it.",
+  wait: OFF_TEXT.bulkRuns,
 } as const;
 
 export type CheckTarget = { schemeId: number; questionSetId: number | undefined; quoteType: QuoteType; sets: readonly MadeSet[] };

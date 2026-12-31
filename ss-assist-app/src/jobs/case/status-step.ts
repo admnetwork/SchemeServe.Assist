@@ -13,8 +13,8 @@ import {
 import { hasLaterQuote, statusAccess, type AccessRecord, type StatusRoute } from "../../domain/case/status-access";
 import type { EnvironmentName } from "../../domain/environments";
 import { isReferred, recordText } from "../../domain/rule-test/case";
-import { emailWarning } from "../parts/ConfirmBox";
-import type { StepOutcome } from "../../jobs/useConfirm";
+import { emailWarning } from "../email-warning";
+import type { StepOutcome } from "../useConfirm";
 
 // The step of a status change. Spec: docs/specs/done/slice-4-case-status.md, "The loop", Apply. Plan Task 10.
 // The step runner in useConfirm calls it after the person's Confirm, and only then.

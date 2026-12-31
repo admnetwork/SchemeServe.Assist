@@ -6,7 +6,7 @@ import { foldKey, itemKey, itemText, NOTE_LIMIT, savedAtText, type Note, type No
 import { noteFit, sameNotes } from "../../domain/notes/table";
 import { fileDocument } from "../../domain/office/file-document";
 import { downloadFile } from "../../jobs/download";
-import { numberText } from "../case/find-format";
+import { numberText } from "../../jobs/case/find-format";
 import { ConfirmBox } from "../parts/ConfirmBox";
 import { ViewButton } from "../parts/FileViewer";
 import { useGrow } from "../useGrow";

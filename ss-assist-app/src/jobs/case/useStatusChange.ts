@@ -5,13 +5,14 @@ import type { StatusCheckInput } from "../../domain/checks/case/types";
 import { hasLaterQuote, statusAccess, type AccessRecord } from "../../domain/case/status-access";
 import { buildStatusProposal } from "../../domain/case/status-proposal";
 import type { TargetStatus } from "../../domain/case/statuses";
-import type { Method } from "../../domain/proposal";
+import type { Method, Proposal, Source } from "../../domain/proposal";
 import { validateProposal } from "../../domain/validate-proposal";
 import { isReferred, recordText } from "../../domain/rule-test/case";
 import type { JobContext } from "../../domain/usage/job-context";
-import { changeMade, type Jobs } from "../../jobs/usage/job";
-import type { ConfirmRun, StepFn } from "../../jobs/useConfirm";
-import type { FromChat, Loop } from "../useLoop";
+import { changeMade, type Jobs } from "../usage/job";
+import type { ConfirmRun, StepFn } from "../useConfirm";
+import type { FromChat, Say } from "../loop";
+import { OFF_TEXT, statusOutdatedReason, statusUnknownReason } from "../off";
 import { statusStep, STATUS_TEXT, type StatusRunDetail } from "./status-step";
 import { CASE_RECORD_SOURCE_ID, type OpenCase } from "./useOpenCase";
 
@@ -24,12 +25,12 @@ import { CASE_RECORD_SOURCE_ID, type OpenCase } from "./useOpenCase";
 // from before the run can be confirmed.
 
 export const STATUS_CHANGE_TEXT = {
-  noStatus: "Assist cannot read the status of the record, so it cannot judge the change.",
+  noStatus: OFF_TEXT.statusUnknown,
   noStatusReason: "The record that the case open read holds no status text.",
   // The conversation line after a pick that replaces a proposal.
   replaces: (number: number) => `The new status replaces proposal ${number}, which you did not confirm. Nothing changed in SchemeServe.`,
-  replaced: "A later pick replaced this proposal. Pick the status again in the case view.",
-  readAgain: "Assist read the case again after this proposal. Pick the status again in the case view.",
+  replaced: OFF_TEXT.statusReplaced,
+  readAgain: OFF_TEXT.statusReadAgain,
 } as const;
 
 // What the open case says about a status change, for statusAccess.
@@ -83,7 +84,11 @@ type StatusChangeOptions = {
   session: Session;
   // The usage jobs of the case requests.
   jobs: Jobs;
-  loop: Pick<Loop, "add" | "say">;
+  loop: {
+    // Adds the proposal to the session and shows it. It gives the number of the proposal, or undefined when it adds nothing.
+    add: (entry: { proposal: Proposal; sources: Source[]; fromChat?: FromChat }, reply?: { text: (ready: boolean) => string; method?: Method }) => number | undefined;
+    say: Say;
+  };
   openCase: OpenCase | undefined;
   // True while the open with this id is the open case.
   isOpen: (openId: string) => boolean;
@@ -127,9 +132,10 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
         session.identity,
       );
       // Without the status text, the read-back has nothing to compare with. So the proposal blocks Confirm.
-      const noStatus = { id: "case-status:no-status", title: STATUS_CHANGE_TEXT.noStatus, reason: STATUS_CHANGE_TEXT.noStatusReason, blocking: true };
+      const noStatus = statusUnknownReason({ status: read });
       const method = via?.method ?? chat?.method;
-      const issues = read === null ? [...built.action.issues, noStatus] : built.action.issues;
+      const issues =
+        noStatus === undefined ? built.action.issues : [...built.action.issues, { id: "case-status:no-status", title: noStatus, reason: STATUS_CHANGE_TEXT.noStatusReason, blocking: true }];
       const proposal = {
         ...built,
         id: `${built.id}:pick-${session.identity.revision}-${nextPick.current++}`,
@@ -189,9 +195,7 @@ export function useStatusChange({ session, jobs, loop, openCase: openCaseNow, is
     (id: string): string | undefined => {
       const item = picks.current.get(id);
       if (!item) return undefined;
-      if (lastPick.current !== id) return STATUS_CHANGE_TEXT.replaced;
-      if (!isOpen(item.openId)) return STATUS_CHANGE_TEXT.readAgain;
-      return undefined;
+      return statusOutdatedReason({ replaced: lastPick.current !== id, readAgain: !isOpen(item.openId) });
     },
     [isOpen],
   );

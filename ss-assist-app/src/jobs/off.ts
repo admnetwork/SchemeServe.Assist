@@ -46,6 +46,10 @@ export const OFF_TEXT = {
   bulkCheck: "The check waits until the other work of the page ends.",
   version: "Assist checks answer sets with SchemeServe. The version cannot change until the check ends.",
   status: "Assist is applying a change. Wait for it to finish.",
+  statusUnknown: "Assist cannot read the status of the record, so it cannot judge the change.",
+  statusReplaced: "A later pick replaced this proposal. Pick the status again in the case view.",
+  statusReadAgain: "Assist read the case again after this proposal. Pick the status again in the case view.",
+  bulkRuns: "Assist checks answer sets with SchemeServe now. Wait until the check ends, or stop it.",
   noApply: "Assist has no way to apply this proposal",
   confirmRuns: "Assist is applying another change. Wait for it to finish.",
   quoteConfirmed: "You confirmed this already.",
@@ -169,6 +173,24 @@ export function versionOffReason(facts: Facts<"bulkChecking">): string | undefin
 // The status picker of a case.
 export function statusOffReason(facts: Facts<"confirming">): string | undefined {
   return facts.confirming ? OFF_TEXT.status : undefined;
+}
+
+// A status proposal with no status text of the record. The read-back then has nothing to compare with.
+export function statusUnknownReason({ status }: Readonly<{ status: string | null }>): string | undefined {
+  return status === null ? OFF_TEXT.statusUnknown : undefined;
+}
+
+// A status proposal that is out of date. replaced: the person picked a status again. readAgain: its case is no longer the
+// open case, for example after a new read. The first reason counts.
+export function statusOutdatedReason({ replaced, readAgain }: Readonly<{ replaced: boolean; readAgain: boolean }>): string | undefined {
+  if (replaced) return OFF_TEXT.statusReplaced;
+  return readAgain ? OFF_TEXT.statusReadAgain : undefined;
+}
+
+// The Confirm of a status change. outdated is the reason of statusOutdatedReason. The first reason counts.
+export function statusConfirmOffReason({ outdated, ...facts }: Readonly<{ outdated: string | undefined }> & Facts<"bulkChecking" | "confirming">): string | undefined {
+  if (facts.bulkChecking) return OFF_TEXT.bulkRuns;
+  return facts.confirming ? OFF_TEXT.confirmRuns : outdated;
 }
 
 // The Confirm of a quote, an adjustment, or a renewal. finished: the run of the confirmed proposal ended. issues are those of validateProposal. The first reason counts.

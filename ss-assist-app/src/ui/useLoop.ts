@@ -3,7 +3,7 @@ import type { Session } from "../client/session";
 import type { Issue, Method, Proposal, Source } from "../domain/proposal";
 import type { QuestionSet } from "../domain/question-set/types";
 import { validateProposal } from "../domain/validate-proposal";
-import type { LoopStage, OpenSchemeRef } from "../jobs/loop";
+import type { FromChat, LoopStage, OpenSchemeRef } from "../jobs/loop";
 import type { PlainCoverage, PlainEdit } from "./scheme-edit-proposal";
 import type { PlannedChanges } from "./planned-changes";
 import type { ChatReply } from "./chat/chat-reply";
@@ -15,7 +15,7 @@ import { clockTime } from "./clock";
 
 export { ACT_ROUTE } from "../domain/act-stream";
 // These parts are in src/jobs/loop.ts, because a job file imports nothing from src/ui. The views take them from here.
-export { fieldNames, loopIssue, type LoopStage, type OpenSchemeRef } from "../jobs/loop";
+export { fieldNames, loopIssue, type FromChat, type LoopStage, type OpenSchemeRef } from "../jobs/loop";
 
 export type Message = {
   id: number;
@@ -60,11 +60,6 @@ export type SessionProposal = {
   // Present when a tool of the chat made the proposal (slice 13 Task 16). In memory only.
   fromChat?: FromChat;
 };
-
-// What the person must see above Confirm: the messages of the person that made the change, and each source with personal data
-// that the chat used in the conversation. answered is the reply of the chat with the question that the last message answers.
-// notNamed has the title of each page that gets a new question, and that these texts do not name. kind is absent for a scheme edit.
-export type FromChat = Readonly<{ words: readonly string[]; answered?: string; notNamed?: readonly string[]; used: readonly ("case" | "submission")[]; kind?: "status" }>;
 
 // A proposal from another loop of this session, such as open a scheme. The session list gives it its number.
 export type OtherProposal = Omit<SessionProposal, "number">;

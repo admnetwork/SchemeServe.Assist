@@ -5,7 +5,7 @@ import { cookieLiveSession, ownLiveSession } from "../../../test/live-sessions";
 import { fakeFetch, json } from "../../../test/fake-fetch";
 import type { Session } from "../../client/session";
 import type { Proposal } from "../../domain/proposal";
-import { useJobs } from "../../jobs/usage/useJobs";
+import { useJobs } from "../usage/useJobs";
 import type { OpenCase } from "./useOpenCase";
 import { useStatusChange } from "./useStatusChange";
 

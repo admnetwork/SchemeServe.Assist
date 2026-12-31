@@ -11,7 +11,7 @@ import { jobIdOf, jobIdsOf, summariesOf } from "../../test/usage-jobs";
 import type { OneChange } from "../domain/change/one-change";
 import type { Proposal, Source } from "../domain/proposal";
 import { App } from "./App";
-import { STATUS_CHANGE_TEXT } from "./case/useStatusChange";
+import { STATUS_CHANGE_TEXT } from "../jobs/case/useStatusChange";
 import { USAGE_ROUTE } from "../jobs/usage/job";
 
 // Slice 14 Task 13: the usage jobs of the scheme edit, the rules requests, and the case requests, in the
