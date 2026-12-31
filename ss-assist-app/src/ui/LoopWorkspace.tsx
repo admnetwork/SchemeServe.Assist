@@ -126,6 +126,7 @@ import { useRules, type RulesData } from "../jobs/rules/useRules";
 import { testChoices } from "../jobs/rules/rules-request";
 import { useRulesRequest } from "../jobs/rules/useRulesRequest";
 import { testReply } from "../jobs/rules/test-text";
+import { useRequestedRun, type RequestedRun } from "../jobs/rules/useRequestedRun";
 import { useRuleTest, type TestChoices } from "../jobs/rules/useRuleTest";
 import { EmptyProposal } from "./StartingPoints";
 import { BUILD_TEXT, BuildPanel, NO_ACTIVITY, type BuildHandOver } from "./build/BuildPanel";
@@ -392,7 +393,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   });
   // A request in words on the rules view. It acts only while the rules view shows.
   // A test request fills the inputs, reads the case, and asks for a run. The run starts when the case is loaded.
-  const pendingRun = useRef<{ openId: string; caseId: number } | null>(null);
+  const pendingRun = useRef<RequestedRun | null>(null);
   const requests = useRulesRequest({
     session,
     fetch,
@@ -1337,27 +1338,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     edit.busy || requests.busy || caseRequest.busy || chat.busy || (subject !== undefined && scheme.status === "opening");
 
   const loadedCase = ruleTest.view.kind === "loaded" ? ruleTest.view : undefined;
-  // The run of a test request starts once its case is loaded. A read that fails or is refused ends the wait, and the
-  // Test tab shows why.
-  const ruleTestView = ruleTest.view;
-  const runRuleTest = ruleTest.run;
-  const sayLine = loop.say;
-  const rulesData = rules.data;
-  const rulesShown = view.kind === "rules";
-  useEffect(() => {
-    const pending = pendingRun.current;
-    if (!pending) return;
-    // The run belongs to the rules view of that open. When the person leaves the view, the run is dropped.
-    if (!rulesShown || !rulesData || rulesData.scheme.openId !== pending.openId) {
-      pendingRun.current = null;
-      return;
-    }
-    if (ruleTestView.kind === "none" || ruleTestView.kind === "reading") return;
-    pendingRun.current = null;
-    if (ruleTestView.kind !== "loaded" || ruleTestView.caseId !== pending.caseId || ruleTestView.result !== null) return;
-    const result = runRuleTest(rulesData);
-    if (result) sayLine("assist", testReply(result));
-  }, [ruleTestView, runRuleTest, sayLine, rulesData, rulesShown]);
+  useRequestedRun({ pending: pendingRun, view: ruleTest.view, run: ruleTest.run, say: loop.say, data: rules.data, shown: view.kind === "rules" });
   // The import entry: only in a session that can write, and only while no scheme is open (artboard E07).
   // It is off while any run is in progress. With no scheme, the open status stays "opening", so compareOff is no guide.
   const canImport = !readOnly;

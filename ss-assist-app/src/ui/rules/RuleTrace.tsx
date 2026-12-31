@@ -1,11 +1,12 @@
 import { useMemo, useState, type ReactNode } from "react";
 import type { ConditionOutcome } from "../../domain/rule-test/conditions";
-import type { RuleOutcome, RuleTestResult, TraceEntry } from "../../domain/rule-test/run";
+import type { RuleTestResult, TraceEntry } from "../../domain/rule-test/run";
 import { conditionRaw, conditionWords, ruleSummary, type QuestionTexts } from "../../domain/rules/words";
 import { plural } from "../text";
 import { useRuleMarks } from "./rule-marks";
 import { ReadingLabel } from "./ReadingLabel";
 import { ruleList } from "../../jobs/rules/test-text";
+import { laterReaders, outcomeCount, traceMatches, type OutcomeKind, type TraceFilter } from "../../jobs/rules/rule-trace";
 import { readWords } from "../../jobs/rules/read-words";
 import { WordsText } from "./WordsText";
 
@@ -15,9 +16,6 @@ import { WordsText } from "./WordsText";
 
 // With the filter "All", the trace shows its first rows. "N more rules" shows the rest. Another filter shows every match.
 export const TRACE_ROWS = 8;
-
-type OutcomeKind = RuleOutcome["kind"];
-type Filter = "all" | OutcomeKind | "included";
 
 const OUTCOME_TEXT: Readonly<Record<OutcomeKind, string>> = {
   fired: "Fired",
@@ -273,53 +271,31 @@ function TraceRow({
   );
 }
 
-// For each rule, the later rules of the trace that read a value that it set or changed.
-function laterReaders(trace: readonly TraceEntry[]): Map<number, number[]> {
-  const readers = new Map<number, number[]>();
-  for (const entry of trace) {
-    const sources = new Set([
-      ...entry.usedSetAnswers.flatMap((item) => item.setBy),
-      ...entry.usedEndorsementChanges.flatMap((item) => item.changedBy),
-    ]);
-    for (const ruleId of sources) {
-      const list = readers.get(ruleId) ?? [];
-      if (!list.includes(entry.rule.ruleId)) list.push(entry.rule.ruleId);
-      readers.set(ruleId, list);
-    }
-  }
-  return readers;
-}
-
-function count(trace: readonly TraceEntry[], kind: OutcomeKind): number {
-  return trace.filter((entry) => entry.outcome.kind === kind).length;
-}
-
 // "36 more rules: 3 fired, 28 did not fire, 5 not evaluated".
 function moreText(rest: readonly TraceEntry[]): string {
-  const parts = [`${count(rest, "fired")} fired`, `${count(rest, "did not fire")} did not fire`, `${count(rest, "not evaluated")} not evaluated`];
-  const questions = count(rest, "question");
+  const parts = [`${outcomeCount(rest, "fired")} fired`, `${outcomeCount(rest, "did not fire")} did not fire`, `${outcomeCount(rest, "not evaluated")} not evaluated`];
+  const questions = outcomeCount(rest, "question");
   if (questions > 0) parts.push(`${questions} ${questions === 1 ? "needs" : "need"} an answer`);
   return `${plural(rest.length, "more rule", "more rules")}: ${parts.join(", ")}`;
 }
 
 export function RuleTrace({ result, names }: { result: RuleTestResult; names: QuestionTexts }) {
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter, setFilter] = useState<TraceFilter>("all");
   // The result for which the person asked for every row. A new result or a filter change shows the first rows again.
   const [allFor, setAllFor] = useState<RuleTestResult | null>(null);
   const all = allFor === result;
   const { trace } = result;
   const readers = useMemo(() => laterReaders(trace), [trace]);
-  const filters: { id: Filter; label: string }[] = [
+  const filters: { id: TraceFilter; label: string }[] = [
     { id: "all", label: `All, ${plural(trace.length, "rule", "rules")}` },
-    { id: "fired", label: `Fired, ${count(trace, "fired")}` },
-    { id: "did not fire", label: `Did not fire, ${count(trace, "did not fire")}` },
-    { id: "not evaluated", label: `Not evaluated, ${count(trace, "not evaluated")}` },
+    { id: "fired", label: `Fired, ${outcomeCount(trace, "fired")}` },
+    { id: "did not fire", label: `Did not fire, ${outcomeCount(trace, "did not fire")}` },
+    { id: "not evaluated", label: `Not evaluated, ${outcomeCount(trace, "not evaluated")}` },
   ];
-  if (count(trace, "question") > 0) filters.push({ id: "question", label: `Needs an answer, ${count(trace, "question")}` });
+  if (outcomeCount(trace, "question") > 0) filters.push({ id: "question", label: `Needs an answer, ${outcomeCount(trace, "question")}` });
   const included = trace.filter((entry) => entry.includedByYou).length;
   if (included > 0) filters.push({ id: "included", label: `Included by you, ${included}` });
-  const matches =
-    filter === "all" ? trace : trace.filter((entry) => (filter === "included" ? entry.includedByYou : entry.outcome.kind === filter));
+  const matches = traceMatches(trace, filter);
   const shown = filter === "all" && !all ? matches.slice(0, TRACE_ROWS) : matches;
   const rest = matches.slice(shown.length);
   return (

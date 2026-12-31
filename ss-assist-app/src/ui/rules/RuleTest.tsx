@@ -3,14 +3,14 @@ import { QuestionCard } from "../parts/QuestionCard";
 import { plural } from "../text";
 import { NO_INSURER_REASON, type RuleTestResult } from "../../domain/rule-test/run";
 import { recordText } from "../../domain/rule-test/case";
-import { compareStatus, isOnSaveQuestionsStatus, isReferralRuleStatus } from "../../domain/rules/status-groups";
+import { isOnSaveQuestionsStatus, isReferralRuleStatus } from "../../domain/rules/status-groups";
 import { CombinedResult } from "./CombinedResult";
 import { insurerLabel } from "./insurer-label";
 import { ReadingLabel } from "./ReadingLabel";
 import { RuleTrace } from "./RuleTrace";
 import { coverageLine, evaluatedCount } from "../../jobs/rules/test-text";
-import type { Rule } from "../../domain/rules/types";
 import type { RulesData } from "../../jobs/rules/useRules";
+import { answerQuestion, answersInOrder, offeredInsurers, parseRuleId, questionNumber, reopenQuestion, statusesInUse, statusOptions, type LoadedView } from "../../jobs/rules/rule-test-choices";
 import { recordLine, RULE_TEST_TEXT, type CaseView, type TestChoices } from "../../jobs/rules/useRuleTest";
 import { WorkingLine } from "../parts/WorkingLine";
 
@@ -65,22 +65,6 @@ function insurerHint(matrixInsurers: readonly number[] | null, chosen: number | 
   return chosen === matrixInsurers[0] ? TEXT.fromMatrix : `The matrix of the case names ${insurerLabel(matrixInsurers[0], data.insurerNames)}.`;
 }
 
-// The statuses of the rules and the status of the case, in the display order of the rules view. On Save Questions is
-// offered (reading ON_SAVE_QUESTIONS_TESTED). Referral is not offered (reading REFERRAL_NOT_TESTED).
-export function statusOptions(data: { rules: readonly Rule[] }, caseStatus: string | null): string[] {
-  const statuses = new Set<string>();
-  for (const rule of data.rules) if (rule.caseRecordStatus !== null && !isReferralRuleStatus(rule.caseRecordStatus)) statuses.add(rule.caseRecordStatus);
-  if (caseStatus !== null) statuses.add(caseStatus);
-  return [...statuses].sort(compareStatus);
-}
-
-// The stored forms of a rule status that the rules use, in the display order of the rules view.
-export function statusesInUse(data: RulesData, matches: (status: string) => boolean): string[] {
-  const statuses = new Set<string>();
-  for (const rule of data.rules) if (rule.caseRecordStatus !== null && matches(rule.caseRecordStatus)) statuses.add(rule.caseRecordStatus);
-  return [...statuses].sort(compareStatus);
-}
-
 // Each stored value in quotes, so that a stored space is visible. Three or more values take commas and a final "and".
 function quotedList(values: readonly string[]): string {
   const quoted = values.map((value) => `"${value}"`);
@@ -97,13 +81,6 @@ export function onSaveQuestionsNote(statuses: readonly string[]): string {
   return `Offered: ${quotedList(statuses)}. The platform runs these rules when a status change is written. At this status, [Record.Status] reads the status of the case record.`;
 }
 
-// The insurers of the scheme record, then any other named insurer of the matrix.
-export function insurerOptions(data: RulesData, matrixInsurers: readonly number[] | null): number[] {
-  return [...new Set([...(data.scheme.insurerIds ?? []), ...(matrixInsurers ?? [])])];
-}
-
-type LoadedView = Extract<CaseView, { kind: "loaded" }>;
-
 // A switch, as in artboard R07. The state is in aria-checked, so colour is never the only signal. The visible text is
 // the label of the switch, so its name holds the visible text, and a click on the text also toggles it.
 function Switch({ text, checked, onToggle }: { text: string; checked: boolean; onToggle: () => void }) {
@@ -118,14 +95,6 @@ function Switch({ text, checked, onToggle }: { text: string; checked: boolean; o
       </label>
     </span>
   );
-}
-
-// A whole number above 0, or null.
-function parseRuleId(text: string): number | null {
-  const trimmed = text.trim();
-  if (!/^\d+$/.test(trimmed)) return null;
-  const id = Number(trimmed);
-  return Number.isSafeInteger(id) && id > 0 ? id : null;
 }
 
 // Also include: the switched-off rules at the status, and one rule that the person chooses. Artboard R07.
@@ -247,9 +216,7 @@ function TestInputs({
   const statuses = statusOptions(data, recordText(record, "Status"));
   const referral = statusesInUse(data, isReferralRuleStatus);
   const onSave = statusesInUse(data, isOnSaveQuestionsStatus);
-  // An insurer that a request in words chose can be on the rules only. It still shows as the choice.
-  const offered = insurerOptions(data, view.matrixInsurers);
-  const insurers = insurerId !== null && !offered.includes(insurerId) ? [...offered, insurerId] : offered;
+  const insurers = offeredInsurers(data, view);
   return (
     <div role="group" aria-label="Test inputs" className="rule-test__inputs">
       <div className="rule-test__input">
@@ -373,11 +340,6 @@ function useAnswerControls(): AnswerControls {
   return controls;
 }
 
-// The number of a question: its place in the order that the runs first asked the fields.
-function questionNumber(view: LoadedView, field: string): number {
-  return view.choices.questionOrder.indexOf(field) + 1;
-}
-
 // One open question: the value of an Agent field. A reopened question starts with the old answer.
 function AgentQuestion({ view, field, stoppedAt }: { view: LoadedView; field: string; stoppedAt: number }) {
   const { answer, focusField, focused } = useAnswerControls();
@@ -444,7 +406,7 @@ function Questions({ view, result }: { view: LoadedView; result: RuleTestResult 
 // answer and runs the test again at once, so the question shows again.
 function Answers({ view }: { view: LoadedView }) {
   const { changeAnswer, answersRef } = useAnswerControls();
-  const answers = [...view.choices.agentAnswers].sort(([a], [b]) => questionNumber(view, a) - questionNumber(view, b));
+  const answers = answersInOrder(view);
   if (answers.length === 0) return null;
   return (
     <div ref={answersRef} role="group" aria-label="Your answers" tabIndex={-1} className="rule-test__answers">
@@ -557,7 +519,6 @@ function LoadedTest({
   const answersRef = useRef<HTMLDivElement>(null);
   // Where focus goes after the next run: the answers, or the input of a reopened question.
   const [focus, setFocus] = useState<{ kind: "answers" } | { kind: "question"; field: string } | null>(null);
-  const { agentAnswers, reopened } = view.choices;
 
   useEffect(() => {
     if (focus?.kind !== "answers" || !answersRef.current) return;
@@ -567,15 +528,11 @@ function LoadedTest({
 
   const controls: AnswerControls = {
     answer: (field, value) => {
-      const stillOpen = new Map(reopened);
-      stillOpen.delete(field);
-      onRun({ agentAnswers: new Map([...agentAnswers, [field, value]]), reopened: stillOpen });
+      onRun(answerQuestion(view.choices, field, value));
       setFocus({ kind: "answers" });
     },
     changeAnswer: (field) => {
-      const answers = new Map(agentAnswers);
-      answers.delete(field);
-      onRun({ agentAnswers: answers, reopened: new Map([...reopened, [field, agentAnswers.get(field) ?? ""]]) });
+      onRun(reopenQuestion(view.choices, field));
       setFocus({ kind: "question", field });
     },
     focusField: focus?.kind === "question" ? focus.field : null,
