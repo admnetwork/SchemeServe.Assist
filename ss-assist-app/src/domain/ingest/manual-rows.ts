@@ -219,7 +219,7 @@ export function rowParts(source: PartSource, control: RowControl): RowPart[] {
 }
 
 // "_Row#0" gives 1. A row suffix in another form gives null.
-function rowNumberOf(row: string | null): number | null {
+export function rowNumberOf(row: string | null): number | null {
   const match = row === null ? null : /^_Row#?(\d+)$/i.exec(row);
   return match === null ? null : Number(match[1]) + 1;
 }
