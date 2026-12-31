@@ -18,7 +18,10 @@ import {
   isSubmissionRemoveOff,
   isUsageOff,
   specificationOff,
+  statusConfirmOffReason,
   statusOffReason,
+  statusOutdatedReason,
+  statusUnknownReason,
   endorsementConfirmOffReason,
   OFF_TEXT,
   quoteConfirmOffReason,
@@ -147,6 +150,41 @@ describe("the rules with a reason", () => {
 it("turns the Confirm of an endorsement load off while a form has text that is not used", () => {
   expect(endorsementConfirmOffReason({ typed: true })).toBe(OFF_TEXT.endorsementTyped);
   expect(endorsementConfirmOffReason({ typed: false })).toBeUndefined();
+});
+
+describe("the Confirm of a status change", () => {
+  const BULK = "Assist checks answer sets with SchemeServe now. Wait until the check ends, or stop it.";
+  const RUNS = "Assist is applying another change. Wait for it to finish.";
+  const REPLACED = "A later pick replaced this proposal. Pick the status again in the case view.";
+  const READ_AGAIN = "Assist read the case again after this proposal. Pick the status again in the case view.";
+
+  it("is off for a record with no status text", () => {
+    expect(statusUnknownReason({ status: null })).toBe("Assist cannot read the status of the record, so it cannot judge the change.");
+    expect(statusUnknownReason({ status: "Quotation" })).toBeUndefined();
+  });
+
+  it("is off after a later pick", () => {
+    expect(statusOutdatedReason({ replaced: false, readAgain: false })).toBeUndefined();
+    expect(statusOutdatedReason({ replaced: true, readAgain: false })).toBe(REPLACED);
+  });
+
+  it("is off after a new read of the case, and names a later pick first", () => {
+    expect(statusOutdatedReason({ replaced: false, readAgain: true })).toBe(READ_AGAIN);
+    expect(statusOutdatedReason({ replaced: true, readAgain: true })).toBe(REPLACED);
+  });
+
+  it("is off while SchemeServe checks answer sets, while another run goes, and for an old proposal", () => {
+    const READY = { bulkChecking: false, confirming: false, outdated: undefined };
+    expect(statusConfirmOffReason(READY)).toBeUndefined();
+    expect(statusConfirmOffReason({ ...READY, bulkChecking: true })).toBe(BULK);
+    expect(statusConfirmOffReason({ ...READY, confirming: true })).toBe(RUNS);
+    expect(statusConfirmOffReason({ ...READY, outdated: REPLACED })).toBe(REPLACED);
+  });
+
+  it("gives the check first, then the other run, then the old proposal", () => {
+    expect(statusConfirmOffReason({ bulkChecking: true, confirming: true, outdated: REPLACED })).toBe(BULK);
+    expect(statusConfirmOffReason({ bulkChecking: false, confirming: true, outdated: REPLACED })).toBe(RUNS);
+  });
 });
 
 describe("the Confirm of a quote", () => {

@@ -26,6 +26,7 @@ import {
   isSubmissionOff,
   isUsageOff,
   specificationOff,
+  statusConfirmOffReason,
   statusOffReason,
   versionOffReason,
   type OffFacts,
@@ -506,8 +507,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   // An import run waits for the lock of the browser before its Confirm starts. importRun.running covers that wait.
   // An endorsement load waits for the lock of the browser too (endorsementWriter.running).
   // The rules for "off" are in src/jobs/off.ts. The page gives the facts, in three steps, because the later hooks need the
-  // first answers. These reasons are not in that module yet: what blocks Confirm (waitReason, slice 19 Task 20), what blocks a
-  // status change (Task 19), and what blocks the chat and the microphone (Task 21).
+  // first answers. These reasons are not in that module yet: what blocks the Confirm of a scheme
+  // edit (waitReason, slice 19 Task 20), and what blocks the chat and the microphone (Task 21).
   const runFacts = {
     editBusy: edit.busy,
     confirming: confirmer.running,
@@ -1853,7 +1854,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         readOnly={readOnly}
         onConfirm={onConfirm}
         progress={confirmer.runs.get(proposalId)}
-        waitReason={bulkCheck.running ? BULK_TEXT.wait : confirmer.running ? SAVE_TEXT.wait : blockReason}
+        waitReason={statusConfirmOffReason({ ...offFacts, outdated: blockReason })}
         sourceCount={cases.openCase ? caseSourceCount(cases.openCase, caseQuestions) : undefined}
         resultDetail={statusDetail ? <StatusResult detail={statusDetail} /> : undefined}
         consequences={
