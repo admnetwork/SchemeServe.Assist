@@ -1,3 +1,4 @@
+import { leftOutText } from "./row-quote";
 import { describe, expect, it } from "vitest";
 import { EAST, KENNEL_SPEC, OVER_20, OVER_50, given, kennelSections, replyFor } from "../../../../test/rule-match";
 import { kennelRuleSet, test } from "../../../../test/rule-result";
@@ -342,5 +343,48 @@ describe("a unit that needs a new question", () => {
   it("changes nothing for a unit that the specification does not have", () => {
     const match = call(start());
     expect(askUnitsAgain(match, [{ unitIds: ["unit-ffffffff"], questions: ["Region"] }])).toEqual({ match, groupIds: [] });
+  });
+});
+
+describe("a quote with no quoted words", () => {
+  // The model can end the text of a cell at a quotation mark, because the mark also ends a text of JSON.
+  const ROW = '| Region is "Far away", first or second | 4 |';
+  const text = `## 3. Limits\n\n| What | Level |\n| --- | --- |\n${ROW}\n| Dogs over 20 | 1 |\n`;
+  const read = (quote: string) => {
+    const match = start(text);
+    return unitOf(record(match, replyFor(input(match)!.units, { "| Region": [given(quote, { anyOf: [[test("Region", "is", "North")]], reason: "Far", authorityLevel: 4 })], "| Dogs": [] })), "| Region");
+  };
+
+  it.each(["| Region is | 4 |", "Region is | 4", "| Region is , first or second | 4 |", "| Region is first or second | 4 |"])("is the row, and its level stays: %s", (quote) => {
+    expect(read(quote)).toMatchObject({ wrong: [], results: [{ result: { authorityLevel: 4 }, quote: { start: 0, end: ROW.length } }] });
+  });
+
+  it.each(["| Region is far | 4 |", "| Region | 4 |", "| Region is | 5 |"])("is still a fault when other words are missing or different: %s", (quote) => {
+    const faults = read(quote).wrong.flatMap((one) => one.faults.map(({ kind }) => kind));
+    expect(faults).toEqual(["quote"]);
+  });
+
+  it("names the words outside the quotation marks that the model left out, and asks about them", () => {
+    const left = (row: string, quote: string) => {
+      const match = start(`## 3. Limits\n\n| What | Level |\n| --- | --- |\n${row}\n`);
+      const { results } = unitOf(record(match, replyFor(input(match)!.units, { [row.slice(0, 8)]: [given(quote, { anyOf: [[test("Region", "is", "North")]], reason: "Far", authorityLevel: 4 })] })), row.slice(0, 8));
+      return results.map(({ result }) => [result.untested, result.untestedKinds]);
+    };
+    expect(left('| Region is "Far away" and not listed | 4 |', "| Region is | 4 |")).toEqual([[leftOutText(["and not listed"]), []]]);
+    expect(left('| Region is "Far away" | 4 |', "| Region is | 4 |")).toEqual([[null, []]]);
+    expect(left('| Region is "Far away", first or second | 4 |', "| Region is first or second | 4 |")).toEqual([[null, []]]);
+  });
+
+  it.each([["remark", []], ["acceptance", ["acceptance"]]] as const)("does not keep the left out words as a remark: %s", (kind, kinds) => {
+    const row = '| Region is "Far away" and not listed | 4 |';
+    const match = start(`## 3. Limits\n\n| What | Level |\n| --- | --- |\n${row}\n`);
+    const { results } = unitOf(record(match, replyFor(input(match)!.units, { "| Region": [given("| Region is | 4 |", { anyOf: [[test("Region", "is", "North")]], reason: "Far", authorityLevel: 4, untested: "Only a note.", untestedKinds: [kind] })] })), "| Region");
+    expect(results.map(({ result }) => [result.untested, result.untestedKinds])).toEqual([[`Only a note. ${leftOutText(["and not listed"])}`, kinds]]);
+  });
+
+  it.each(['"Far away" or "Near"', '"Far away", "Near" and "Mid"', '"Far away", or "Near".'])("does not ask about only a joining word: %s", (cell) => {
+    const match = start(`## 3. Limits\n\n| What | Level |\n| --- | --- |\n| Region is ${cell} | 4 |\n`);
+    const { results } = unitOf(record(match, replyFor(input(match)!.units, { "| Region": [given("| Region is | 4 |", { anyOf: [[test("Region", "is", "North")]], reason: "Far", authorityLevel: 4 })] })), "| Region");
+    expect(results.map(({ result }) => result.untested)).toEqual([null]);
   });
 });

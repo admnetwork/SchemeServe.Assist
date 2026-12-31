@@ -6,7 +6,7 @@ import { given, replyFor } from "../../../test/rule-match";
 import { age, dated, datedSet } from "../../../test/rule-dates";
 import { test } from "../../../test/rule-result";
 import { adds, decline, listSpec, refer, type Replies } from "../../../test/rules-review";
-import { choose, count, open, press, pressIn, row, rows, sourceLines, status, VET, without, type Answer } from "../../../test/rules-review-view";
+import { choose, count, FULL, open, press, pressIn, row, rows, sourceLines, status, VET, without, type Answer } from "../../../test/rules-review-view";
 import type { UntestedKind } from "../../domain/build/rules/result";
 import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
@@ -470,4 +470,61 @@ it("says at each rule on a date what an empty date does, and says it more clearl
   for (const name of screen.getAllByRole("button", { name: /^Open the list: (Declines|Refer)/ })) fireEvent.click(name);
   expect(row(/^Declines when the age from/).getByText("This rule never declines when “Date of birth” is empty. The question is not mandatory, so a person can leave it empty.")).toBeTruthy();
   expect(row(/^Refers/).getByText("When “Last visit of the vet” is empty, this rule does nothing. The question is mandatory in the question set.")).toBeTruthy();
+});
+
+const WAGES = /^Which question gives the amount for \d rules?\?/;
+const [LAST, NEXT] = ["Wages for the last completed year", "Estimated wages for the coming year"];
+const wageSet = () => {
+  const [page, ...others] = FULL.questionPages;
+  const fee = page!.questions.find(({ formName }) => formName === "Fee")!;
+  return { ...FULL, questionPages: [{ ...page!, questions: [...page!.questions, { ...fee, formName: "WagesLast", text: LAST }, { ...fee, formName: "WagesNext", text: NEXT }] }, ...others] };
+};
+const wages = (limit: string, authorityLevel = 2) => given(`Refer wages over £${limit}`, { reason: "High wages", authorityLevel, anyOf: [[test("WagesLast", "more-than", limit)]] });
+
+it("asks one time which question gives an amount, shows both questions, and keeps the answer", async () => {
+  await open(listSpec("Refer wages over £500", "Refer wages over £900"), { "- Refer wages over £500": [wages("500")], "- Refer wages over £900": [wages("900", 3)] }, { set: wageSet() });
+  expect(status()).toContain("1 decision is open");
+  expect(lines(WAGES)[0]!.textContent).toContain(LAST);
+  expect(group(WAGES).getByRole("button", { name: new RegExp(`^Use “${LAST}” for all`) })).toBeTruthy();
+  pressOf(WAGES, new RegExp(`^Use “${NEXT}” for all`));
+  expect(status()).toContain("No decision is open");
+  expect(group(WAGES).getByText(`Your answer: “${NEXT}” for 2.`)).toBeTruthy();
+  expect(document.activeElement?.textContent).toMatch(WAGES);
+  pressOf(WAGES, /^Change/);
+  expect(group(WAGES).queryByRole("button", { name: new RegExp(`^Use “${NEXT}”`) })).toBeNull();
+  pressOf(WAGES, new RegExp(`^Use “${LAST}” for all`));
+  expect(group(WAGES).getByText(`Your answer: “${LAST}” for 2.`)).toBeTruthy();
+});
+
+it("names the number of each amount when a rule asks for two of them alone", async () => {
+  const quote = "Refer wages over £900 or wages under £500 with a claim last year";
+  await open(listSpec(quote), { "- Refer": [given(quote, { reason: "Wages", authorityLevel: 2, anyOf: [[test("WagesLast", "more-than", "900")], [test("WagesLast", "less-than", "500")]] })] }, { set: wageSet() });
+  expect(screen.queryByText(WAGES)).toBeNull();
+  choose(/^Question for the amount 500:/, "WagesNext");
+  expect(status()).toContain("1 decision is open");
+  choose(/^Question for the amount 900:/, "WagesLast");
+  expect(status()).toContain("No decision is open");
+});
+
+it("shows the words with a period beside the question for an amount", async () => {
+  await open("## 3. Last year's figures\n\n- Refer wages over £500\n", { "- Refer": [wages("500")] }, { set: wageSet() });
+  const words = "The title of the section gives a period: “3. Last year's figures”.";
+  expect(screen.getByText(words)).toBeTruthy();
+  const picker = screen.getByRole("combobox", { name: /^Question for the amount/ });
+  expect(document.getElementById(picker.getAttribute("aria-describedby")!)?.textContent).toContain(words);
+});
+
+it("says that a text names both periods", async () => {
+  const quote = "Refer if actual or estimated wages are over £500";
+  await open(listSpec(quote), { "- Refer": [given(quote, { reason: "High wages", authorityLevel: 2, anyOf: [[test("WagesNext", "more-than", "500")]] })] }, { set: wageSet() });
+  expect(screen.getByText("The text names both periods, and the rule tests only one of them.")).toBeTruthy();
+});
+
+it("lets the person choose the question of an amount at one rule", async () => {
+  await open(listSpec("Refer wages over £500"), { "- Refer": [wages("500")] }, { set: wageSet() });
+  expect(screen.getByText(RULES_TEXT.why.amount)).toBeTruthy();
+  choose(/^Question for the amount/, "WagesNext");
+  expect(status()).toContain("No decision is open");
+  expect(status()).toContain(`The amount comes from “${NEXT}”`);
+  expect(count(RULES_TEXT.count.built)).toBe("1");
 });

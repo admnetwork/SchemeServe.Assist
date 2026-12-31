@@ -1,6 +1,7 @@
 import { Fragment, memo, useId, useState, type ReactNode } from "react";
 import { testsAll } from "../../domain/build/rules/decision-groups";
 import type { ReviewSource, ShownSource } from "../../domain/build/rules/review";
+import { amountsOf } from "../../domain/build/rules/which-amount";
 import { wordsText, type QuestionTexts } from "../../domain/rules/words";
 import { markedText } from "../ingest/SubmissionSource";
 import { AssistSays } from "../SchemeEditParts";
@@ -27,7 +28,7 @@ export type SuggestedText = { id: string; text: string; rules: readonly { sectio
 // - groupOf has the group of calls of each text, for "Read this text again".
 // - suggestions has all the suggested questions. notAdded has the accepted ones that do not fit the build.
 // - canAsk: a question can go in the build now. canRead: a call can start now.
-export type ItemContext = Pick<RulesReview, "accept" | "setAction" | "leaveOut" | "setBack" | "setLevel" | "setMeasuredAt" | "setInsurer" | "setEndorsement" | "setWording" | "setDraft" | "removeWording" | "wordingFaults" | "choosePair" | "divide" | "join" | "setAnswer" | "questionDrafts" | "setQuestionDraft"> & {
+export type ItemContext = Pick<RulesReview, "accept" | "setAction" | "leaveOut" | "setBack" | "setLevel" | "setMeasuredAt" | "setAmount" | "setInsurer" | "setEndorsement" | "setWording" | "setDraft" | "removeWording" | "wordingFaults" | "choosePair" | "divide" | "join" | "setAnswer" | "questionDrafts" | "setQuestionDraft"> & {
   // Makes the failed call for the missing questions again. It is absent when no such call failed. row and groupId get the focus.
   askFacts?: (row: Row | undefined, groupId?: string) => void;
   run: (row: Row, words: string, action: () => void) => void;
@@ -289,6 +290,7 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
   const { id, can, choice, rule, kind, reason, open } = row;
   const [isAdding, setAdding] = useState(false);
   const addId = useId();
+  const amountsId = useId();
   const accept = acceptText(row);
   const group = kind === "fault" || (kind === "unit" && reason === null) ? groupOf.get(row.unitIds[0] ?? "") : undefined;
   const { done } = RULES_TEXT;
@@ -367,6 +369,41 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
             </select>
           </label>
         )}
+        {can.amount &&
+          amountsOf(row).map(({ key, among, chosen, isAlone, value, periods, isBoth }, index, all) => {
+            const name = `${RULES_TEXT.amountLabel}${all.length < 2 ? "" : isAlone ? ` ${value}` : ` ${index + 1}`}`;
+            const why = [...periods.map(({ from, text: words }) => RULES_TEXT.amountPeriod[from](words)), ...(isBoth ? [RULES_TEXT.amountBoth] : [])];
+            const whyId = `${amountsId}-${index}`;
+            return (
+              <Fragment key={key}>
+                <label>
+                  {`${name} `}
+                  <select
+                    aria-label={`${name}: ${label}`}
+                    aria-describedby={why.length > 0 ? whyId : undefined}
+                    value={chosen ?? ""}
+                    onChange={({ target }) => run(row, done.amount(among.find((one) => one.name === target.value)?.text ?? "", label), () => context.setAmount([id], key, target.value))}
+                  >
+                    <option value="" disabled>
+                      {RULES_TEXT.chooseAmount}
+                    </option>
+                    {among.map((one) => (
+                      <option key={one.name} value={one.name}>
+                        {one.text}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {why.length > 0 && (
+                  <div id={whyId}>
+                    {why.map((words) => (
+                      <Note key={words}>{words}</Note>
+                    ))}
+                  </div>
+                )}
+              </Fragment>
+            );
+          })}
         {can.insurer && insurers.length > 0 && (
           <label>
             {`${RULES_TEXT.insurerLabel} `}

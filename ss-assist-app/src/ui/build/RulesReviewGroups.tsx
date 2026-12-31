@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import type { DecisionGroup, GroupAnswer, GroupChoice, GroupMember } from "../../domain/build/rules/decision-groups";
+import { actsOn, type DecisionGroup, type GroupAnswer, type GroupChoice, type GroupMember } from "../../domain/build/rules/decision-groups";
 import { wordsText } from "../../domain/rules/words";
 import { AssistSays } from "../SchemeEditParts";
 import { coveredText, allRowsText, isJoined, narrowerTexts, noDateTexts, placeOf, quotedOf, titleOf, untestedOf, type Row } from "./rules-review-list";
@@ -56,7 +56,7 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
   };
   // A rule with no question must not go out as the first answer, so the person can add a question first.
   const lacking = kind === "missing-fact" && canChoose ? members.flatMap((member) => (member.isOpen ? (rows.get(member.id) ?? []) : [])) : [];
-  const textOf = (choice: GroupAnswer, count: number) => (choice === "set-level" ? GROUP_TEXT.setLevel(count, all) : GROUP_TEXT.choices[choice](kind, count, all));
+  const textOf = (choice: GroupAnswer, count: number) => (choice === "set-question" ? "" : choice === "set-level" ? GROUP_TEXT.setLevel(count, all) : GROUP_TEXT.choices[choice](kind, count, all));
   // The rules whose actions are at another place, or all of them while the group is not open one by one.
   const short = isOneByOne ? members.filter(({ itemIds }) => !itemIds.some((itemId) => inOwn.has(itemId))) : canChoose || showsRules(kind) ? members : members.filter((member) => isLostDecline(member, rows));
   const open = members.filter((member) => member.isOpen);
@@ -89,6 +89,17 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
         {canChoose &&
           counts.map(({ choice, own }) => {
             if (own.length === 0) return null;
+            if (choice === "set-question") {
+              return group.questions?.map(({ name, text: asked }) => {
+                const count = actsOn(group, { question: name }).length;
+                const text = GROUP_TEXT.setQuestion(asked, count, all);
+                return count === 0 ? null : (
+                  <button key={name} type="button" className="small-button" aria-label={`${text}: ${words.name}`} onClick={() => choose({ question: name }, text)}>
+                    {text}
+                  </button>
+                );
+              });
+            }
             // Two rules can come from one text.
             const text = textOf(choice, choice === "add-question" ? new Set(own.flatMap((member) => rows.get(member.id)?.unitIds ?? [])).size : own.length);
             if (choice !== "set-level") {

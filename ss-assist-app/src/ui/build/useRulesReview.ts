@@ -66,6 +66,8 @@ export type RulesReview = Omit<Review, "items"> & {
   setBack: (id: string) => void;
   setLevel: (ids: readonly string[], level: number) => void;
   setMeasuredAt: (ids: readonly string[], at: MeasuredAt) => void;
+  // among has the questions to choose from (amountKey in which-amount.ts).
+  setAmount: (ids: readonly string[], among: string, question: string) => void;
   // 0 is any insurer.
   setInsurer: (id: string, insurerId: number) => void;
   // The kind of answer of the question of a warning.
@@ -243,6 +245,7 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
       setBack: (id: string) => act({ do: "set-back", id }),
       setLevel: (ids: readonly string[], level: number) => act({ do: "level", ids, level }),
       setMeasuredAt: (ids: readonly string[], at: MeasuredAt) => act({ do: "measured-at", ids, at }),
+      setAmount: (ids: readonly string[], among: string, question: string) => act({ do: "amount", ids, among, question }),
       setInsurer: (id: string, insurerId: number) => act({ do: "insurer", id, insurerId }),
       setAnswer: (id: string, answer: WarningAnswer) => act({ do: "answer", id, answer }),
       setEndorsement: (id: string, identifier: string) => act({ do: "endorsement", id, identifier }),
