@@ -66,7 +66,7 @@ Nic's answers of 2026-12-16 and 2026-12-18:
 | Part B: IPT | IPT on the premium only is the default, "allow the user to switch" (Nic, 2026-12-31). |
 | Part B: the covers of a loading | The default of question 7 is reasonable, "allow the user to do whatever schemeserve allowd them to do" (Nic, 2026-12-31). |
 | Part B: an unclear price | Assist uses a default, shows the effect in pounds, and does not stop (Nic, 2026-12-31). |
-| Part B: change a rating | The person can change most of a rating (Nic, 2026-12-31). How is still open: question 12. |
+| Part B: change a rating | The person edits the rating in place in Assist. "They can edit it in place in Assist" (Nic, 2026-12-31). Then the person downloads the file and uploads it in the admin screens, or lets Assist upload it. There is no Excel and no file that comes back. See "The editor". |
 
 ## Core facts
 
@@ -373,6 +373,25 @@ SchemeServe can still show the policy fee, and IPT on it, for such a case. So th
 - **A part of the price:** one property refers and another one has a premium. The review names the part that the price leaves out.
 - **A price:** the review also says when a loading refers.
 
+Each price names what the rating does not have (`notBuilt`), such as the minimum of 75 for each property. A price can then be too low.
+
+### The editor
+
+The review of the rating is an editor. It has one table for each rating item, and the source cell of the specification is beside each value.
+
+- **What the person can change:** each rate, band, limit, percentage, cover, and switch, and each row. The limit is what SchemeServe can do.
+- **After each change:** the checks and both price calculations run again. The example prices show the effect in pounds.
+- **A changed value:** it has a mark, the value of the specification beside it, and a way back. The checks do not ask for the number in the source text, because the person gave it.
+
+The editor has two levels:
+
+1. **The rating items.** This is the normal way.
+2. **The built tables,** with the conditions and the actions of SchemeServe. This is for a change that the items cannot express. When the calculator does not know the form, Assist says that it has no price for the rating.
+
+An edit of a built table belongs to one table of one item. When that item changes later, the editor keeps the edit and asks which one to use. It never drops the edit with no word.
+
+The download and the post use the same rating record. A built scheme has no SchemeServe ids before Publish. So the file for the admin screens comes after Publish, from the import.
+
 ### Live post, not a draft
 
 The First Premium rating goes through `POST /ratings`. For a new scheme this is right:
@@ -616,4 +635,4 @@ For Part B, only Nic or an underwriter can answer these. Nic answered 7 to 10 on
 9. Must IPT also apply to the policy fee? Recommendation: no. SchemeServe calculates IPT on the premium only, and the specification does not say which fees are taxable. The person gives the IPT rate. Answered (Nic, 2026-12-31): IPT on the premium only is the default, "allow the user to switch".
 10. Is the 5% at renewal on the expiring premium, or on the new price? Recommendation: price the renewal with the current rates, and then add 5%. SchemeServe can do this with a loading. The same rule applies (2026-12-31): the default is the current rates and then 5%, with a switch if SchemeServe can do the other one. This is the decision of the manager from Nic's rule, not Nic's words.
 11. Who approves the rating key and its pass marks? Recommendation: Ben or James, before the first scored run. Open.
-12. How does the person change a rating: in the review, by a CSV file that the person downloads, edits, and loads back, or both? Open with Nic. Do not build it before he answers.
+12. Answered by Nic on 2026-12-31: the person edits the rating in place in Assist. See "The editor".
