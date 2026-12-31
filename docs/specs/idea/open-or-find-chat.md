@@ -62,7 +62,7 @@ Code decides. It calls no model, so a find stays fast and costs nothing.
 
 Rules:
 
-- A simple request starts with one of these: find, find me, open, show me, get me, look up, search for, go to, take me to.
+- A simple request starts with find, find me, open, show me, get me, look up, or search for. It can also start with go to or take me to.
 - A "please" or "can you" before it changes nothing.
 - A simple request has one thing to find. A second instruction makes it an ask, such as "open 40001 and add a question".
 - "Open" with a number shows the result to pick. It does not open the scheme or the case without a click.
