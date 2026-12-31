@@ -17,7 +17,7 @@ export const FIRST_GROUP_ID = 900_000_001;
 export const SOURCE_INSURER_ID = 900_000_101;
 
 // Endorsement.SetMinimumNetPremium of the engine finds the loading of the policy minimum by this name.
-const MINIMUM_LOAD = { text: "AutoLoad_Total", formName: "AutoLoad_Total_Main" };
+export const MINIMUM_LOAD = { text: "AutoLoad_Total", formName: "AutoLoad_Total_Main" };
 const COLOURS = ["#4234AB", "#3936AB", "#9A7BEA", "#8AA6B8", "#B7C9D6", "#C7B8F5", "#A9DDD7"];
 
 export type PreparedGroup = { cover: string; id: number; name: string; sumInsured: string; charge: string };
@@ -100,7 +100,8 @@ export function prepareSet(source: QuestionSet, spec: RatingSpec, settings: Rati
 
   const loads: PreparedLoad[] = [];
   for (const item of spec.items.filter(({ basis }) => basis === "loading")) {
-    const onProperty = hasPropertyFactor(item, questions);
+    // Loadings that add are amounts on the charge of a property, so each one is on the property.
+    const onProperty = settings.loadings === "add" || hasPropertyFactor(item, questions);
     for (const cover of loadingCovers(item, spec, settings)) {
       const group = groups.find((found) => found.cover === cover);
       const table = tables.get(cover);

@@ -54,7 +54,7 @@ function casesOf(item: RatingItem): PriceCase[] {
 const CASES = spec.items.filter(({ factors }) => factors.length > 0).map((item) => [item.id, casesOf(item)] as const);
 
 // 250 / 0.9 / 0.00085 = 326,797.39: the sum that gives the policy minimum, with the discount for no claims.
-const AROUND_MINIMUM = ["0", "1", "326790", "326797.39", "326800", "326830"].map((sum) => caseOf([house({ BuildingsSI: sum })]));
+const AROUND_MINIMUM = ["0", "1", "100000", "326790", "326797.39", "326800", "326830"].map((sum) => caseOf([house({ BuildingsSI: sum })]));
 
 function differences({ set, body, settings }: Setup, priced: PriceCase): string[] {
   const calculated = priceRating(body, set, priced);

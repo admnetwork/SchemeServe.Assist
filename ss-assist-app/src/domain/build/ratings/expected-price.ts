@@ -17,6 +17,8 @@ export type ExpectedPrice = {
   insurerCommission: string;
   // The cells that refer. A case that refers can still have a price.
   refers: string[];
+  // The cells that refer in place of a rate, so the cover has no price.
+  noPrice: string[];
   // The covers with no price, because the specification gives none.
   open: string[];
 };
@@ -83,6 +85,7 @@ export function expectedPrice(spec: RatingSpec, priced: PriceCase, { iptRate, se
 
 function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefined, settings: RatingSettings): ExpectedPrice {
   const refers = new Set<string>();
+  const noPrice = new Set<string>();
   const open = new Set<string>();
   const loadings = spec.items.filter(({ basis }) => basis === "loading");
   // A cell of a property names it. A cell of the policy is the same for each property, so it has no number.
@@ -102,7 +105,7 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
       const priceCell = found.find(({ state }) => state === "built");
       if (priceCell) rate = over(builtNumber(priceCell), item.basis === "per-1000" ? 1000n : 100n);
       else if (found.length === 0) open.add(`Property ${property + 1}: ${item.label} has no cell for the answers.`);
-      else for (const { state, label } of found) if (state !== "refer") open.add(`Property ${property + 1}: ${label}`);
+      else for (const { state, label } of found) (state === "refer" ? noPrice : open).add(`Property ${property + 1}: ${label}`);
     }
     return rate;
   };
@@ -133,7 +136,8 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
   const policy = (basis: RatingItem["basis"]) => builtNumber(spec.items.filter((item) => item.basis === basis).flatMap(({ cells }) => cells).find(({ state }) => state === "built"));
   const premium = covers.reduce((total, [, amount]) => add(total, amount), ZERO);
   const minimum = policy("minimum");
-  const net = less(premium, minimum) ? minimum : premium;
+  // A case with no premium refers or has no cover. It has no price, so it has no minimum.
+  const net = less(ZERO, premium) && less(premium, minimum) ? minimum : premium;
   const fee = policy("fee");
   const ipt = pence(times(settings.iptOnFee ? add(net, fee) : net, over(toFraction(iptRate ?? "0") ?? ZERO, 100n)));
   return {
@@ -144,6 +148,7 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
     total: money(add(add(net, ipt), fee)),
     insurerCommission: money(times(net, over(policy("commission"), 100n))),
     refers: [...refers],
+    noPrice: [...noPrice],
     open: [...open],
   };
 }

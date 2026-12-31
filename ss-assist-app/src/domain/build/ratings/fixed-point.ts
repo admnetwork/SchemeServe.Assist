@@ -26,6 +26,9 @@ export function roundTo(value: bigint, places: number): bigint {
 // value x rate / 100.
 export const percentOf = (value: bigint, rate: bigint): bigint => divide(value * rate, ONE * 100n);
 
+// value x top / bottom.
+export const partOf = (value: bigint, top: bigint, bottom: bigint): bigint => divide(value * top, bottom);
+
 export function show(value: bigint, places: number): string {
   const digits = String(divide(value < 0n ? -value : value, 10n ** BigInt(PLACES - places))).padStart(places + 1, "0");
   return `${value < 0n ? "-" : ""}${digits.slice(0, -places)}.${digits.slice(-places)}`;

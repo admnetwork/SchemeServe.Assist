@@ -1,0 +1,19 @@
+import type { ExpectedPrice } from "./expected-price";
+
+// What the review says about a price (slice 12 Part B). A case that only refers has no price. SchemeServe can still show the
+// policy fee and its IPT for it, so the review shows no amount when kind is "none".
+//
+// - part: a cover of a property has no rate, so the amounts leave it out.
+// - text: null when there is nothing to say. reasons: the cells that text is about.
+export type PriceState = { kind: "price" | "part" | "none"; text: string | null; reasons: string[] };
+
+export function priceState({ net, refers, noPrice, open }: Pick<ExpectedPrice, "net" | "refers" | "noPrice" | "open">): PriceState {
+  const reasons = [...noPrice, ...open];
+  if (Number(net) === 0) {
+    const text = noPrice.length > 0 ? "Refers, no price." : open.length > 0 ? "No price. The specification does not give a rate." : "No price. The premium is 0.00.";
+    return { kind: "none", text, reasons };
+  }
+  if (noPrice.length > 0) return { kind: "part", text: "Refers. The price leaves out a part of the case.", reasons };
+  if (open.length > 0) return { kind: "part", text: "The price leaves out a part of the case, because the specification does not give a rate.", reasons };
+  return refers.length > 0 ? { kind: "price", text: "Refers.", reasons: refers } : { kind: "price", text: null, reasons: [] };
+}

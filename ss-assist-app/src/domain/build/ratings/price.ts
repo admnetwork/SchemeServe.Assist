@@ -1,7 +1,7 @@
 import type { QuestionSet } from "../../question-set/types";
 import type { RatingBody, RatingItemBody, RatingRowBody } from "../../change/rating-names";
 import type { PriceCase } from "./case";
-import { fixed, percentOf, roundTo, show } from "./fixed-point";
+import { fixed, partOf, percentOf, roundTo, show } from "./fixed-point";
 
 // The price of a case from a built rating, calculated as the SchemeServe engine does (slice 12 Part B Task 18). It is
 // "calculated by Assist", not a SchemeServe price. engine-facts.ts lists each fact of the engine that this file relies on,
@@ -45,6 +45,10 @@ const calculate = (cell: Cell) => {
   if (cell.rate !== undefined) cell.result = percentOf(cell.value, cell.rate);
 };
 const sum = (values: readonly bigint[]) => values.reduce((total, value) => total + value, 0n);
+// The two formulas of the builder that give an amount (F20): a part of the charge of the same property, and IPT on the
+// premium and the policy fee.
+const LOADING_AMOUNT = /^(0-)?\[([^[\]]+)_Result\]\*([0-9]+)\/([0-9]+)$/;
+const IPT_AMOUNT = /^RoundUp\(\(\[TotalPremiumNet_Result\]\+\[PolicyFee_Result\]\)\*([0-9]+)\/([0-9]+), 2\)$/;
 const MINIMUM_LOADS = ["AutoLoad_Total", "AutoLoad_Total_Main", "Z-AutoLoad_Total_Main"];
 
 class Calculator {
@@ -89,6 +93,11 @@ class Calculator {
   }
 
   private matches(condition: RatingItemBody, row: number): boolean {
+    if (condition.name === "Result") {
+      // F21: the net premium after the table before this one.
+      if (condition.parameter !== "TotalPremiumNet") return refuse(`Assist cannot calculate the condition Result of ${String(condition.parameter)}.`);
+      return this.net >= this.bound(condition.rangeMin) && this.net <= this.bound(condition.rangeMax);
+    }
     if (condition.name !== "Answer" || condition.parameter === null) return refuse(`Assist cannot calculate the condition ${condition.name}.`);
     const given = this.answer(condition.parameter, row).trim();
     const wanted = (condition.value ?? "").trim();
@@ -117,11 +126,13 @@ class Calculator {
   private run({ name, parameter, value }: RatingItemBody, place: number): void {
     const target = parameter ?? "";
     const line = this.lines.find((one) => one.name === target);
-    if ((name === "SetCover" || name === "SetRate") && line) {
+    if ((name === "SetCover" || name === "SetRate" || (name === "SetFee" && line?.load)) && line) {
       // F7: with no property condition, the action sets each property.
       line.cells.forEach((cell, index) => {
         if (place !== -1 && place !== index) return;
         if (name === "SetRate") cell.rate = this.number(value);
+        // F19: an amount has no rate, so a later calculation does not change it.
+        else if (name === "SetFee") this.setAmount(cell, this.loadingAmount(value, index));
         else if (line.load) refuse(`Assist cannot calculate SetCover of ${target}.`);
         else cell.value = this.cover(value, index);
         calculate(cell);
@@ -131,10 +142,15 @@ class Calculator {
     if (!["SetCover", "SetRate", "SetFee", "SetMinNet"].includes(name)) refuse(`Assist cannot calculate the action ${name}.`);
     if (place !== -1) refuse(`Assist cannot calculate ${name} of ${target || "the policy"} for one property.`);
     const load = this.groups.flatMap(({ loads }) => loads).find((one) => one.name === target);
+    if (name === "SetFee" && MINIMUM_LOADS.includes(target)) {
+      if (load === undefined) return this.noMinimumLoad();
+      return this.setAmount(load.cell, this.number(value));
+    }
     const commission = this.groups.find(({ id }) => target === `CommissionFromInsurer_${id}`);
     if (name === "SetRate" && load) load.cell.rate = this.number(value);
     else if (name === "SetRate" && commission) commission.commission = this.number(value);
     else if (name === "SetRate" && target === "IPT") this.ipt.rate = this.number(value);
+    else if (name === "SetFee" && target === "IPT") this.setAmount(this.ipt, this.iptAmount(value));
     else if (name === "SetFee" && target === "PolicyFee") this.fee.result = this.number(value);
     else if (name === "SetMinNet" && target === "") this.setMinimum(this.number(value));
     else refuse(`Assist cannot calculate ${name} of ${target}.`);
@@ -148,12 +164,33 @@ class Calculator {
     return given.trim() === "" ? 0n : this.number(given);
   }
 
+  private setAmount(cell: Cell, amount: bigint): void {
+    cell.rate = undefined;
+    cell.result = amount;
+  }
+
+  private noMinimumLoad(): never {
+    return refuse("The question set has no AutoLoad_Total_Main, so SchemeServe cannot set a minimum.");
+  }
+
+  private loadingAmount(value: string | null, row: number): bigint {
+    const [, minus, name, top, bottom] = LOADING_AMOUNT.exec(value ?? "") ?? [];
+    const charge = this.lines.find((line) => !line.load && line.name === name);
+    if (charge === undefined) return this.number(value);
+    const amount = partOf(charge.cells[row].result, BigInt(top), BigInt(bottom));
+    return minus === undefined ? amount : -amount;
+  }
+
+  private iptAmount(value: string | null): bigint {
+    const [, top, bottom] = IPT_AMOUNT.exec(value ?? "") ?? [];
+    return top === undefined ? this.number(value) : roundTo(partOf(this.net + this.fee.result, BigInt(top), BigInt(bottom)), 2);
+  }
+
   // F13: the loading goes to 0, the totals update, and then the loading becomes the amount that is missing.
   private setMinimum(minimum: bigint): void {
     const load = this.groups.flatMap(({ loads }) => loads).find((one) => MINIMUM_LOADS.includes(one.name));
-    if (!load) return refuse("The question set has no AutoLoad_Total_Main, so SchemeServe cannot set a minimum.");
-    load.cell.rate = undefined;
-    load.cell.result = 0n;
+    if (!load) return this.noMinimumLoad();
+    this.setAmount(load.cell, 0n);
     this.updateTotals();
     if (this.net < minimum) load.cell.result = minimum - this.net;
     this.updateTotals();
@@ -173,7 +210,7 @@ class Calculator {
 
   private updateTotals(): void {
     this.net = roundTo(sum(this.groups.map((group) => this.groupNet(group))), 2); // F11
-    this.ipt.result = this.ipt.rate === undefined ? 0n : roundTo(percentOf(this.net, this.ipt.rate), 2); // F12
+    if (this.ipt.rate !== undefined) this.ipt.result = roundTo(percentOf(this.net, this.ipt.rate), 2); // F12, F22
   }
 
   private groupNet({ name, loads }: Group): bigint {

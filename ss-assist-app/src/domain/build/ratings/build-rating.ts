@@ -1,7 +1,7 @@
 import type { RatingBody, RatingItemBody, RatingRowBody, RatingTableBody } from "../../change/rating-names";
 import { checkItems } from "./check-items";
 import type { Cell, Cover, Match, RatingItem, RatingSpec } from "./items";
-import type { PreparedGroup, PreparedSet } from "./prepare-set";
+import { MINIMUM_LOAD, type PreparedGroup, type PreparedSet } from "./prepare-set";
 import { RATING_SETTINGS, type RatingSettings } from "./settings";
 import { PLAIN_NUMBER } from "./source-numbers";
 
@@ -34,6 +34,13 @@ export function per1000ToPercent(rate: string): string {
   const digits = whole.padStart(2, "0");
   const moved = `${digits.slice(0, -1)}.${digits.slice(-1)}${decimals}`;
   return moved.replace(/^0+(?=[0-9])/, "").replace(/\.?0+$/, "") || "0";
+}
+
+// A percentage as a fraction for a formula: "7.5" gives "75/1000". The engine reads a decimal number in a formula as a
+// binary one, so 0.1 is not exact there. A whole number is exact.
+export function asFraction(percent: string): string {
+  const [whole, decimals = ""] = percent.split(".");
+  return `${`${whole}${decimals}`.replace(/^0+(?=[0-9])/, "")}/100${"0".repeat(decimals.length)}`;
 }
 
 type Action = { name: string; parameter: string | null; value: string };
@@ -70,12 +77,19 @@ const sumTable = (cover: Cover, group: PreparedGroup): Table => ({
   rows: [{ when: cover.selectedBy ? [answer(cover.selectedBy.question, cover.selectedBy.answer)] : [], actions: [set("SetCover", group.charge, `[${cover.sumInsured}_Cover]`)] }],
 });
 
-function tablesOf(spec: RatingSpec, prepared: PreparedSet, iptRate: string | undefined): Table[] {
+// Only a policy with a premium has a minimum. SetMinNet also raises a premium of zero (F13), and a case that only refers has
+// a premium of zero.
+const HAS_PREMIUM: Row["when"][number] = { name: "Result", parameter: "TotalPremiumNet", value: `0.01-${OPEN_END}`, rangeMin: 0.01, rangeMax: OPEN_END };
+
+function tablesOf(spec: RatingSpec, prepared: PreparedSet, iptRate: string | undefined, settings: RatingSettings): Table[] {
   const { groups, loads } = prepared;
   const of = (basis: RatingItem["basis"]) => spec.items.filter((item) => item.basis === basis);
+  const minimums = of("minimum").map((item) => cellTable(item, ({ value }) => [{ name: "SetMinNet", parameter: null, value }]));
+  // The loading of the minimum starts at 0, because the minimum does not run for a premium of zero.
+  const noMinimum = minimums.some(({ rows }) => rows.length > 0) ? [set("SetFee", MINIMUM_LOAD.formName, "0")] : [];
   const reset: Table = {
     label: "Reset",
-    rows: [{ when: [], actions: [...groups.flatMap(({ charge }) => [set("SetCover", charge, "0"), set("SetRate", charge, "0")]), ...loads.map(({ name }) => set("SetRate", name, "0"))] }],
+    rows: [{ when: [], actions: [...groups.flatMap(({ charge }) => [set("SetCover", charge, "0"), set("SetRate", charge, "0")]), ...loads.map(({ name }) => set("SetRate", name, "0")), ...noMinimum] }],
   };
   const covers = spec.covers.flatMap((cover) => {
     const group = groups.find((found) => found.cover === cover.name);
@@ -84,16 +98,22 @@ function tablesOf(spec: RatingSpec, prepared: PreparedSet, iptRate: string | und
     return [sumTable(cover, group), ...rates.map((item) => cellTable(item, ({ value }) => [set("SetRate", group.charge, item.basis === "per-1000" ? per1000ToPercent(value) : value)]))];
   });
   const loadings = of("loading").map((item) =>
-    cellTable(item, ({ value, discount }) => loads.filter((load) => load.item === item.id).map(({ name }) => set("SetRate", name, discount === true && Number(value) !== 0 ? `-${value}` : value))),
+    cellTable(item, ({ value, discount }) =>
+      loads.filter((load) => load.item === item.id).map(({ name, cover }) => {
+        if (settings.loadings === "multiply") return set("SetRate", name, discount === true && Number(value) !== 0 ? `-${value}` : value);
+        const charge = groups.find((group) => group.cover === cover)?.charge;
+        return set("SetFee", name, `${discount === true ? "0-" : ""}[${charge}_Result]*${asFraction(value)}`);
+      }),
+    ),
   );
   const groupIds = [prepared.mainId, ...groups.map(({ id }) => id)];
   return [
     reset,
     ...covers,
     ...loadings,
-    ...of("minimum").map((item) => cellTable(item, ({ value }) => [{ name: "SetMinNet", parameter: null, value }])),
+    ...minimums.map(({ label, rows }) => ({ label, rows: rows.map((row) => ({ ...row, when: [HAS_PREMIUM, ...row.when] })) })),
     ...of("fee").map((item) => cellTable(item, ({ value }) => [set("SetFee", "PolicyFee", value)])),
-    ...(iptRate === undefined ? [] : [{ label: "IPT", rows: [{ when: [], actions: [set("SetRate", "IPT", iptRate)] }] }]),
+    ...(iptRate === undefined ? [] : [{ label: "IPT", rows: [{ when: [], actions: [settings.iptOnFee ? set("SetFee", "IPT", `RoundUp(([TotalPremiumNet_Result]+[PolicyFee_Result])*${asFraction(iptRate)}, 2)`) : set("SetRate", "IPT", iptRate)] }] }]),
     ...of("commission").map((item) => cellTable(item, ({ value }) => groupIds.map((id) => set("SetRate", `CommissionFromInsurer_${id}`, value)))),
     // A loading that changes no cover of the specification has rows with no action. SchemeServe cannot store such a row.
   ].flatMap(({ label, rows }) => {
@@ -106,8 +126,7 @@ function refusals(spec: RatingSpec, prepared: PreparedSet, iptRate: string | und
   return [
     ...checkItems(spec, prepared.set).faults.map(({ item, message }) => `${item}: ${message}`),
     ...spec.items.filter(({ basis }) => basis === "fixed").map(({ label }) => `${label}: Assist cannot build a fixed premium yet.`),
-    ...(settings.loadings === "add" && spec.items.some(({ basis }) => basis === "loading") ? ["SchemeServe multiplies the loadings, so Assist cannot build loadings that add."] : []),
-    ...(settings.iptOnFee ? ["SchemeServe calculates IPT on the premium only, so Assist cannot build IPT on the policy fee."] : []),
+    ...(settings.iptOnFee && iptRate === undefined ? ["Give the IPT rate. Without it, Assist cannot put IPT on the policy fee."] : []),
     ...(iptRate !== undefined && !PLAIN_NUMBER.test(iptRate) ? [`The IPT rate ${iptRate} is not a plain number.`] : []),
   ];
 }
@@ -116,7 +135,7 @@ function refusals(spec: RatingSpec, prepared: PreparedSet, iptRate: string | und
 export function buildRating(spec: RatingSpec, prepared: PreparedSet, { iptRate, settings = RATING_SETTINGS }: BuildRatingOptions = {}): BuildRatingResult {
   const reasons = refusals(spec, prepared, iptRate, settings);
   if (reasons.length > 0) return { ok: false, reasons };
-  const tables = tablesOf(spec, prepared, iptRate);
+  const tables = tablesOf(spec, prepared, iptRate, settings);
   const bodyRow = ({ when, actions }: Row): RatingRowBody => ({
     conditions: when.map((item, columnIndex) => ({ ...item, columnIndex })),
     actions: actions.map((item, index) => ({ ...item, columnIndex: when.length + index })),
