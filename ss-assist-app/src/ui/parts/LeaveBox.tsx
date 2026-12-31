@@ -1,13 +1,13 @@
 import { useEffect, useId, useLayoutEffect, useRef, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import type { Leaving } from "../../jobs/useLeave";
 import type { LeaveQuestion } from "../../jobs/leave";
 
 // The one question before a click drops work in progress (slice 19 Task 24). It covers the page, and the rest of the page is
 // inert while it is open. src/jobs/leave.ts has the words, and useLeave holds the question.
 
 type Props = {
-  leaving: Pick<Leaving, "question" | "stay" | "leave" | "close">;
+  // From useLeave, or from a hook that holds its own question.
+  leaving: { question: LeaveQuestion | undefined; stay: () => void; leave: () => void; close: () => void };
   // The control that the person pressed. Without it, the control with the focus gets the focus back.
   opener?: RefObject<HTMLElement | null>;
   // Runs when that control is gone, so that the focus does not go to the page.
