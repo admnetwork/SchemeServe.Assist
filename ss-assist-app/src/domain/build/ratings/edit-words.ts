@@ -11,7 +11,9 @@ export const BANDS_TEXT = { full: "Each rate is on the full sum", slices: "Each 
 export const SUM_TEXT = { each: "The limits are for each property", total: "The limits are for the total of all properties" } as const;
 export const valueText = (state: CellState): string => (state.state === "built" ? state.value : state.state === "refer" ? "Refer" : state.state === "decision" ? "Not decided" : "No change");
 
-export function editValue(edit: RatingEdit, value: CellState | string | string[] | null): string {
+// textOf: the text of a question. An amount has the name of its question.
+export function editValue(edit: RatingEdit, value: CellState | string | string[] | null, textOf: (question: string) => string = (name) => name): string {
+  if (typeof value === "string" && (edit.kind === "amount" || edit.kind === "count")) return `"${textOf(value)}"`;
   if (value === null && edit.kind === "choice") return REFER_EACH;
   if (value === null && edit.kind === "one-part") return "Each amount";
   if (edit.kind === "bands") return value === null ? "Not decided" : BANDS_TEXT[value === "slices" ? "slices" : "full"];

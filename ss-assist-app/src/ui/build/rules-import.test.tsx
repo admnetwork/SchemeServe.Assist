@@ -441,7 +441,7 @@ it("refers a case with a cover that has no price, with the level of the other re
   // The text about the vet comes after the text of IPT, so the person looks at it one time.
   fireEvent.click(panel().getByRole("button", { name: "Use the prices without these words" }));
   const covers = within(panel().getByRole("region", { name: RATING_TEXT.referrals }));
-  expect(covers.getByText(/A case with this cover refers .*authority level 4/)).toBeTruthy();
+  expect(covers.getByText(/A case with this cover or charge refers .*authority level 4/)).toBeTruthy();
   // A rule of the specification refers the flat roof, so its cell needs no other rule.
   expect(covers.getByText(/^Flat: a rule of the specification/)).toBeTruthy();
   const pick = (name: string) => fireEvent.click(covers.getByRole("radio", { name }));

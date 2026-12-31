@@ -37,14 +37,14 @@ export const RATING_TEXT = {
   cellsLevel: (level: number) => `The rules have the authority level ${level}.`,
   wider: "The rule also refers a property without this cover.",
   madeRule: "Assist adds a rule for this case.",
-  noPrice: "Covers with no price",
-  noPriceNote: "The client can choose these covers, and the rating has no price for them. SchemeServe gives a price without the cover, and it does not say so.",
+  noPrice: "Covers and charges with no price",
+  noPriceNote: "The rating has no price for these covers and charges. SchemeServe gives a price without them, and it does not say so.",
   noPriceMore: "By default, Assist adds a rule that refers such a case. An underwriter can also take the rule out in SchemeServe later.",
   aboutRules: "About these rules",
   noPriceLevel: "Authority level of these referrals",
   noLevel: "Choose a level",
   refer: "Refer the case (default)",
-  without: "Give a price without this cover",
+  without: "Give a price without this cover or charge",
   switches: "Switches",
   noChange: "No change",
   noExample: "No example uses this.",
@@ -72,6 +72,12 @@ export const RATING_TEXT = {
   noRating: "SchemeServe gives no price for this scheme before it has a rating. The specification has prices, and Assist built no rate from them. One answer is for all of them.",
   idleLead: (count: number) => (count === 1 ? "Assist thinks that this text changes no price. Is that correct?" : `Assist thinks that these ${count} texts change no price. Is that correct?`),
   hasPrice: "This changes the price",
+  showAmounts: "Show the amounts",
+  amount: "Amount",
+  amountOf: (name: string) => `Amount of ${name}`,
+  useOnly: (text: string) => `Use only "${text}"`,
+  addAgain: "Add the amounts again",
+  backTo: (text: string) => `Go back to "${text}"`,
   plainTexts: "Other sentences of this section",
   noItemText: "The rating does not use this sentence.",
   noRate: "Options and numbers that the table does not give",
@@ -141,11 +147,11 @@ export function usesText(item: RatingItem | undefined, cells: readonly number[])
 export const noPriceLine = (view: NoPriceView): string => {
   switch (view.state) {
     case "refers":
-      return `${view.always ? "Each case of this scheme" : "A case with this cover"} refers to an underwriter with the authority level ${view.level}.`;
+      return `${view.always ? "Each case of this scheme" : "A case with this cover or charge"} refers to an underwriter with the authority level ${view.level}.`;
     case "refers-already":
-      return `A rule of the specification${view.references.length === 0 ? "" : ` (${view.references.join(", ")})`} already refers a case with this cover.`;
+      return `A rule of the specification${view.references.length === 0 ? "" : ` (${view.references.join(", ")})`} already refers a case with this cover or charge.`;
     case "without":
-      return `${view.always ? "Each case of this scheme" : "A case with this cover"} gets a price that is too low, and no rule refers it.`;
+      return `${view.always ? "Each case of this scheme" : "A case with this cover or charge"} gets a price that is too low, and no rule refers it.`;
     case "needs-level":
       return "Give the authority level first. The rules have no level for this, or more than one.";
     case "no-rule":

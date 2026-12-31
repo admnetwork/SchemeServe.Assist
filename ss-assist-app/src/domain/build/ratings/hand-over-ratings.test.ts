@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isOtherBlock, reviewWithAmounts } from "../../../../test/rating-amounts";
+import { amountsSet, amountsSpec, isOtherBlock, reviewWithAmounts } from "../../../../test/rating-amounts";
 import { question } from "../../../../test/question-set-builder";
 import { kennelSet, kennelSpec, kennelSpecOthers } from "../../../../test/rating-kennel";
 import { checkBundle } from "../../bundle/check";
@@ -14,7 +14,7 @@ import { rulesParts } from "../rules/hand-over-rules";
 import type { RuleSource } from "../rules/record";
 import { checkResult, type RuleResultCondition } from "../rules/result";
 import type { SpecUnit } from "../rules/units";
-import { agree, changeBand, changeResult, keepEdit, leaveOut, type RatingEdit } from "./edits";
+import { agree, changeAmount, changeBand, changeResult, keepEdit, leaveOut, type RatingEdit } from "./edits";
 import { RATINGS_HAND_OVER_TEXT as TEXT, ratingReferrals, ratingsPart, withoutNotes } from "./hand-over-ratings";
 import { FIRST_GROUP_ID, SOURCE_INSURER_ID } from "./prepare-set";
 import type { RateUnitState } from "./read";
@@ -335,4 +335,12 @@ describe("Import with no ratings", () => {
   it("also drops the changes of the person", () => {
     expect(added({ edits: [], withoutRatings: true }).added).toMatchObject({ reasons: [], parts: { ratings: [] } });
   });
+});
+
+it("names a changed amount by the text of its question", () => {
+  const [read, own] = [amountsSpec(), amountsSet()];
+  const edits = changeAmount(read, [], { kind: "amount", item: "Hay" }, "AllHay");
+  const found = reviewWithAmounts({ read, set: own, edits, settings: RATING_SETTINGS, cases: [], rules: { levels: [7] } });
+  const { notes } = withParts({ set: own, lookups: [] }, { ratings: ratingsPart({ review: found, settings: RATING_SETTINGS, units: [] }) }).added;
+  expect(notes).toContain(TEXT.changed("Hay", '"Hay at the yard"', '"Hay in the open"'));
 });

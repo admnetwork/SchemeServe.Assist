@@ -1,6 +1,12 @@
+import type { QuestionSet } from "../src/domain/question-set/types";
 import { agree, type RatingEdit } from "../src/domain/build/ratings/edits";
 import { amountLine, PRICE_AMOUNTS } from "../src/domain/build/ratings/rate-base";
+import type { RatingSpec } from "../src/domain/build/ratings/items";
 import { reviewRating, type RatingReview, type ReviewInput } from "../src/domain/build/ratings/review";
+import { question } from "./question-set-builder";
+import { readOf } from "./rating-fixed";
+import { givenCell, givenItem } from "./rating-read";
+import { cover, rate, schoolSet } from "./rating-school";
 
 // Each rating with a rate has one question about its amounts (rate-base.ts). A test about another question leaves it out, or says yes to it.
 
@@ -13,3 +19,24 @@ export function agreeAmounts(input: ReviewInput): RatingEdit[] {
   return one === undefined ? [...input.edits] : agree(input.edits, one.item, one.agreeTo ?? one.reason, one.label);
 }
 export const reviewWithAmounts = (input: ReviewInput): RatingReview => reviewRating({ ...input, edits: agreeAmounts(input) });
+
+// A made-up scheme with a doubtful amount, a sure one, two amounts that can be alternatives, and a count.
+const money = (name: string, text: string) => ({ ...question(name, "Money"), text });
+const OWN = [money("OpenHay", "Hay in the open"), money("AllHay", "Hay at the yard"), money("OldTack", "Market value of the tack"), money("NewTack", "Replacement value of the tack")];
+export function amountsSet(): QuestionSet {
+  const set = schoolSet();
+  return { ...set, questionPages: set.questionPages.map((page, index) => (index === 0 ? { ...page, questions: [...page.questions.map((one) => (one.formName === "SaddleValue" ? { ...one, text: "Value of the saddles" } : one)), ...OWN] } : page)) };
+}
+const ANY = { answers: null, from: null, to: null };
+const TEXT = "# Riding School Scheme\n\n## 1. Premiums\n\n- Hay: 0.50% of the hay\n- Saddles: 0.50% of the saddles\n- Vets: £15 for each horse\n\n| Tack | Rate |\n| --- | --- |\n| Market value | 0.50% |\n| Replacement value | 0.80% |\n";
+export const amountsSpec = (): RatingSpec =>
+  readOf(TEXT, amountsSet(), (id) => ({
+    covers: [cover("Hay", "OpenHay", null), cover("Saddles", "SaddleValue", "SaddlesYN"), cover("Tack", null, null), cover("Vets", null, "TicketsYN")],
+    items: [
+      rate("Hay", "percent-of-sum-insured", id("- Hay"), "0.50"),
+      rate("Saddles", "percent-of-sum-insured", id("- Saddles"), "0.50"),
+      ...([["| Market", "0.50", "OldTack"], ["| Replacement", "0.80", "NewTack"]] as const).map(([start, value, amount]) =>
+        givenItem(`Tack ${amount}`, "percent-of-sum-insured", [givenCell(id(start), amount, value, [ANY])], { target: "cover", cover: "Tack", factors: [{ question: amount, fact: "The value" }] })),
+      rate("Vets", "flat-premium", id("- Vets"), "15", { factors: [{ question: "Horses", fact: "The horses" }], cells: [givenCell(id("- Vets"), "Vets", "15", [ANY])] }),
+    ],
+  })).spec;

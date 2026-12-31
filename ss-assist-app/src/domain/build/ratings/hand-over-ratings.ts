@@ -199,6 +199,7 @@ function partOf({ review, settings, units, refused = [] }: RatingsHandOver, set:
   });
   if (faults.length > 0) return { reasons: [...blocking, ...faults], notes: missing };
 
+  const { textOf } = questionWords(set);
   const hasFee = (type: (typeof OTHER_TYPES)[number] | undefined) => spec.items.some(({ basis, appliesTo }) => basis === "fee" && appliesTo === type);
   const hasUplift = spec.items.some(({ basis, appliesTo }) => basis === "loading" && appliesTo === "renewal");
   const loadings = spec.items.filter(({ basis }) => basis === "loading");
@@ -240,7 +241,7 @@ function partOf({ review, settings, units, refused = [] }: RatingsHandOver, set:
       ...places.flatMap(({ state, edit }) => {
         if (state === "gone" || !("to" in edit)) return [];
         const isOpen = edit.kind === "result" && edit.was.state === "decision";
-        return [TEXT.changed(editPlaceText(edit, itemOf(edit.item)), editValue(edit, edit.to), isOpen ? null : editValue(edit, edit.was))];
+        return [TEXT.changed(editPlaceText(edit, itemOf(edit.item)), editValue(edit, edit.to, textOf), isOpen ? null : editValue(edit, edit.was, textOf))];
       }),
       ...[...notBuilt, ...noRowsOf(spec, set, settings, iptRate).map((one) => ({ ...one, source: undefined }))].map((one) => TEXT.absent(one.label, one.reason, quoted(one.source))),
       ...notSent,

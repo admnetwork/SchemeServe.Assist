@@ -1,8 +1,10 @@
 import { useEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import type { RatingEdits, RatingRow } from "../../jobs/build/useRatingEdits";
 import { NO_RATING } from "../../domain/build/ratings/left-texts";
-import { EXAMPLE_IPT_RATE, NO_RATE } from "../../domain/build/ratings/review";
+import { amountLine, AMOUNTS_QUESTION } from "../../domain/build/ratings/rate-base";
+import { EXAMPLE_IPT_RATE, NO_RATE, type OpenQuestion } from "../../domain/build/ratings/review";
 import { AboveChoices } from "./NoRateRows";
+import { RatingAmounts } from "./RatingAmounts";
 import { More } from "./RatingMore";
 import { agreeText, editPlaceText, editValue, markedParts, RATING_TEXT, usesText, whenText } from "./rating-editor-words";
 
@@ -58,7 +60,8 @@ function useFocusAfterAnswer() {
   return { ref: list, onClickCapture };
 }
 
-const decisionId = ({ item, label, reason }: { item: string; label: string; reason: string }) => `${item} ${label} ${reason}`;
+// The text of the amounts changes with each correction, and its row stays the same one.
+const decisionId = ({ item, label, reason, amounts }: Pick<OpenQuestion, "item" | "label" | "reason" | "amounts">) => (amounts === undefined ? `${item} ${label} ${reason}` : item);
 
 // What only the person can decide. It comes before the prices and the tables: a change that a new read crosses, a missing IPT rate, a cell
 // with no value, and a question of the checks.
@@ -126,7 +129,7 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
         ))}
         {crossed.map((place) => {
           const { key, edit } = place;
-          const own = "to" in edit ? editValue(edit, edit.to) : "";
+          const own = "to" in edit ? editValue(edit, edit.to, job.textOf) : "";
           const name = editPlaceText(edit, itemOf(edit.item));
           if (place.state !== "spec-changed") {
             return (
@@ -143,7 +146,7 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
               />
             );
           }
-          const now = editValue(edit, place.now);
+          const now = editValue(edit, place.now, job.textOf);
           return (
             <Row
               key={key}
@@ -168,16 +171,16 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
             />
           );
         })}
-        {review.open.map(({ kind, item, label, reason, cell, does, blocks, bands, sums, texts, idle, agreeTo = reason }) => {
+        {review.open.map(({ kind, item, label, reason, cell, does, blocks, bands, sums, texts, idle, amounts, agreeTo = reason }) => {
           return (
             <Row
-              key={decisionId({ item, label, reason })}
-              id={decisionId({ item, label, reason })}
+              key={decisionId({ item, label, reason, amounts })}
+              id={decisionId({ item, label, reason, amounts })}
               state={kind === "cell" || blocks ? "blocks" : "open"}
               goesTo={kind === "cell" || blocks === true}
               text={
                 <>
-                  <strong>{nameOf(item, label)}</strong>: {item === NO_RATING ? RATING_TEXT.noRating : idle !== undefined ? RATING_TEXT.idleLead(idle.length) : texts === undefined ? job.say(reason) : RATING_TEXT.leftTexts} {kind === "ipt" && RATING_TEXT.examplesIpt}
+                  <strong>{nameOf(item, label)}</strong>: {item === NO_RATING ? RATING_TEXT.noRating : idle !== undefined ? RATING_TEXT.idleLead(idle.length) : amounts !== undefined ? AMOUNTS_QUESTION : texts === undefined ? job.say(reason) : RATING_TEXT.leftTexts} {kind === "ipt" && RATING_TEXT.examplesIpt}
                 </>
               }
               actions={
@@ -226,6 +229,7 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
               }
             >
               {item === NO_RATE && <AboveChoices job={job} />}
+              {amounts && <RatingAmounts job={job} rows={amounts} label={label} />}
               {idle && (
                 <ul className="rating-decisions__texts" aria-label={label}>
                   {idle.map((one) => (
@@ -282,15 +286,15 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
             </Row>
           );
         })}
-        {review.agreed.map(({ key, item, label, reason, does, idle }) => (
+        {review.agreed.map(({ key, item, label, reason, does, idle, amounts }) => (
           <Row
             key={key}
-            id={decisionId({ item, label, reason })}
+            id={decisionId({ item, label, reason, amounts })}
             state="answered"
             text={
               <>
                 <strong>{nameOf(item, label)}</strong>
-                {idle === undefined ? `: ${job.say(reason)}` : ` (${idle.length}):`} You chose: {agreeText({ does }, itemOf(item)?.basis)}.
+                {idle === undefined && amounts === undefined ? `: ${job.say(reason)}` : ` (${(idle ?? amounts ?? []).length}):`} You chose: {agreeText({ does }, itemOf(item)?.basis)}.
               </>
             }
             actions={
@@ -299,6 +303,15 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
               </button>
             }
           >
+            {amounts !== undefined && (
+              <More label={RATING_TEXT.showAmounts}>
+                <ul className="rating-decisions__notes">
+                  {amounts.map((row) => (
+                    <li key={row.key}>{amountLine(row)}</li>
+                  ))}
+                </ul>
+              </More>
+            )}
             {/* The person read these texts and answered, so the list is closed. */}
             {idle !== undefined && (
               <More label={RATING_TEXT.showTexts}>

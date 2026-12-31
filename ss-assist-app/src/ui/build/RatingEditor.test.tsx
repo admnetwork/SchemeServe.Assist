@@ -4,11 +4,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { kennelSet, kennelSpec, kennelSpecOthers } from "../../../test/rating-kennel";
 import { boats, boatSet, garage, garageSet, workshop, workshopSet } from "../../../test/rating-fixed";
 import { kennel, kennelSet as proseSet } from "../../../test/rating-prose";
+import { amountsSet, amountsSpec } from "../../../test/rating-amounts";
 import { givenCell, givenItem } from "../../../test/rating-read";
 import { school, set as ridingSet } from "../../../test/rating-school";
 import type { RatingSpec } from "../../domain/build/ratings/items";
 import type { SpecReferrals } from "../../domain/build/rules/no-price-rules";
 import { checkResult } from "../../domain/build/rules/result";
+import { AMOUNTS_QUESTION } from "../../domain/build/ratings/rate-base";
 import { useRatingEdits } from "../../jobs/build/useRatingEdits";
 import type { ReportUnsent } from "../useUnsent";
 import { RATING_TEXT } from "./rating-editor-words";
@@ -72,15 +74,15 @@ describe("The covers with no price", () => {
 
   it("say that a case refers with the level of the other referrals, and a switch gives a price without the cover", () => {
     render(<Page read={read} rules={ONE_LEVEL} />);
-    expect(covers().getByText(/^A case with this cover .*authority level 7/)).toBeTruthy();
+    expect(covers().getByText(/^A case with this cover or charge .*authority level 7/)).toBeTruthy();
     expect(level()).toBeNull();
     const group = within(covers().getByRole("group", { name: "Liability" }));
     expect(group.getByRole<HTMLInputElement>("radio", { name: RATING_TEXT.refer }).checked).toBe(true);
     fireEvent.click(group.getByRole("radio", { name: RATING_TEXT.without }));
-    expect(covers().queryByText(/^A case with this cover .*authority level 7/)).toBeNull();
+    expect(covers().queryByText(/^A case with this cover or charge .*authority level 7/)).toBeNull();
     expect(screen.getByText("1 change")).toBeTruthy();
     fireEvent.click(group.getByRole("radio", { name: RATING_TEXT.refer }));
-    expect(covers().getByText(/^A case with this cover .*authority level 7/)).toBeTruthy();
+    expect(covers().getByText(/^A case with this cover or charge .*authority level 7/)).toBeTruthy();
     expect(screen.queryByText("1 change")).toBeNull();
   });
 
@@ -88,7 +90,7 @@ describe("The covers with no price", () => {
     render(<Page read={read} rules={rules} />);
     expect(level()!.closest("[data-rating-problem]")).toBeTruthy();
     fireEvent.change(level()!, { target: { value: "4" } });
-    expect(covers().getByText(/^A case with this cover .*authority level 4/)).toBeTruthy();
+    expect(covers().getByText(/^A case with this cover or charge .*authority level 4/)).toBeTruthy();
     // The person can still change the level.
     expect(level()!.value).toBe("4");
     expect(level()!.closest("[data-rating-problem]")).toBeNull();
@@ -384,6 +386,69 @@ describe("A cover with a fixed price", () => {
     expect(covers.getAllByRole<HTMLInputElement>("checkbox").map(({ checked }) => checked)).toEqual([true, false, false, false, false]);
     fireEvent.click(covers.getByRole("checkbox", { name: "Breakdown" }));
     expect(covers.getByRole<HTMLInputElement>("checkbox", { name: "Breakdown" }).checked).toBe(true);
+  });
+});
+
+describe("The amounts of the prices", () => {
+  const read = amountsSpec();
+  const own = amountsSet();
+  const Amounts = () => <RatingEditor job={useRatingEdits({ read, set: own, rules: { levels: [7] } })} />;
+  const list = () => screen.getByRole("list", { name: "The amount of each price" });
+  const row = (cover: string) => within(list()).getAllByRole("listitem").find(({ textContent }) => textContent?.startsWith(`${cover}: `))!;
+  const press = (name: string, where: HTMLElement = document.body) => fireEvent.click(within(where).getByRole("button", { name }));
+  const pick = (name: string, text: string) => {
+    const select = screen.getByRole<HTMLSelectElement>("combobox", { name });
+    fireEvent.change(select, { target: { value: [...select.options].find((option) => option.text === text)!.value } });
+  };
+  const price = () => example("One property, each cover").textContent;
+
+  it("are one question that blocks, with the doubtful rows first", () => {
+    render(<Amounts />);
+    const question = list().closest<HTMLElement>("[data-decision]")!;
+    expect(question.textContent).toContain(AMOUNTS_QUESTION);
+    expect(question.textContent).toContain(RATING_TEXT.rowStates.blocks);
+    expect(question.hasAttribute("data-rating-problem")).toBe(true);
+    expect(within(list()).getAllByRole("listitem").map(({ textContent }) => textContent!.split(":")[0])).toEqual(["Hay", "Tack", "Saddles", "Vets"]);
+    expect(row("Hay").textContent).toContain('"Hay at the yard" can also be the amount.');
+    expect(within(row("Hay")).queryByRole("button")).toBeNull();
+  });
+
+  it("change with the choice of the person, and each change has a way back", () => {
+    render(<Amounts />);
+    // 400,000 x 0.5% + 50,000 x (0.5% + 0.5% + 0.8%) + 3 x 15 = 2,945.
+    expect(price()).toContain("£2,945.00");
+    const select = screen.getByRole("combobox", { name: "Amount of Hay" });
+    select.focus();
+    pick("Amount of Hay", "Value of the saddles");
+    // The hay is 50,000 x 0.5% = 250 in place of 2,000.
+    expect(price()).toContain("£1,195.00");
+    expect(document.activeElement).toBe(screen.getByRole("combobox", { name: "Amount of Hay" }));
+    press('Use only "Replacement value of the tack"', row("Tack"));
+    // The tack is 400 in place of 650.
+    expect(price()).toContain("£945.00");
+    expect(row("Tack").textContent).not.toContain("These add up.");
+    press("Add the amounts again: Tack");
+    expect(price()).toContain("£1,195.00");
+    press('Go back to "Hay in the open": Hay');
+    expect(price()).toContain("£2,945.00");
+    expect(row("Hay").querySelector("button")).toBeNull();
+  });
+
+  it("are closed after the answer, and open again on request", () => {
+    render(<Amounts />);
+    pick("Amount of Hay", "Hay at the yard");
+    screen.getByRole("button", { name: "These amounts are correct" }).focus();
+    press("These amounts are correct");
+    expect(screen.queryByRole("list", { name: "The amount of each price" })).toBeNull();
+    const again = screen.getByRole("button", { name: "Ask again: The amount of each price" });
+    expect(document.activeElement).toBe(again);
+    const answered = again.closest<HTMLElement>("[data-decision]")!;
+    expect(answered.textContent).toContain("The amount of each price (4): You chose: These amounts are correct.");
+    expect(answered.textContent).toContain(RATING_TEXT.rowStates.answered);
+    expect(answered.querySelector("details")!.open).toBe(false);
+    expect(answered.querySelector("details")!.textContent).toContain('Hay: 0.50% of "Hay at the yard".');
+    fireEvent.click(again);
+    expect(row("Hay").textContent).toContain('Hay: 0.50% of "Hay at the yard".');
   });
 });
 

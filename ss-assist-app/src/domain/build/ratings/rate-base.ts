@@ -56,7 +56,7 @@ const isRate = ({ basis, target }: RatingItem) => (basis === "percent" || basis 
 const builtOf = ({ cells }: RatingItem) => cells.flatMap((cell) => (cell.state === "built" ? [cell] : []));
 
 export const PRICE_AMOUNTS = "The amount of each price";
-const QUESTION = "Is each price worked out on the correct amount?";
+export const AMOUNTS_QUESTION = "Is each price worked out on the correct amount?";
 
 // One amount of a row. kind and item: the change that gives it another question (edits.ts). item is the name of the cover, or the id of the item for a count.
 // rate: the price in words, up to the amount. choices: the other questions that can give the amount, the ones that fit first.
@@ -159,5 +159,5 @@ export function amountRows(spec: RatingSpec, set: QuestionSet, { accepted = [], 
 export const amountLine = ({ cover, parts, reason }: AmountRow): string => `${cover}: ${parts.map(({ rate, text }) => `${rate} "${text}"`).join(" plus ")}.${reason === undefined ? "" : ` ${reason}`}`;
 
 export function amountsToAsk(rows: AmountRow[]): OpenDecision[] {
-  return rows.length === 0 ? [] : [{ item: PRICE_AMOUNTS, label: PRICE_AMOUNTS, reason: `${QUESTION} ${rows.map(amountLine).join(" ")}`, agreeTo: `${QUESTION} ${rows.map(({ key }) => key).join(" ")}`, does: "These amounts are correct", blocks: true, amounts: rows }];
+  return rows.length === 0 ? [] : [{ item: PRICE_AMOUNTS, label: PRICE_AMOUNTS, reason: `${AMOUNTS_QUESTION} ${rows.map(amountLine).join(" ")}`, agreeTo: `${AMOUNTS_QUESTION} ${rows.map(({ key }) => key).join(" ")}`, does: "These amounts are correct", blocks: true, amounts: rows }];
 }

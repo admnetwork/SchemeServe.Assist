@@ -1020,7 +1020,7 @@ Nic checks on dev: an adjustment that adds contents in the middle of the term, a
 
 **Acceptance criteria:**
 - [x] Each cover that the person can choose and that has no price gets one referral rule. The reason of the rule says why. A rule in SchemeServe has no name.
-- [x] A switch for each cover changes the rule to "Give a price without this cover".
+- [x] A switch for each cover changes the rule to "Give a price without this cover or charge".
 - [x] The rule has the level that the person chose for the referrals of the specification. With none, or with more than one, Assist asks.
 - [x] When a rule of the specification refers the same answer, Assist makes no second rule, and says so.
 - [x] A cover with no question blocks the hand over until the person chooses "Import without the price of this cover". "Import with no rules" does the same for each cover with no price.
