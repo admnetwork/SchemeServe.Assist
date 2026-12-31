@@ -215,18 +215,16 @@ describe("planRatings: the First Premium post rule", () => {
     expect(planned.post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.newestOther(50, "Renewal") });
   });
 
-  it("lets the person choose the post over the newest live rating of a continued import only, and only when Assist could compare it", () => {
+  it("never posts over a live rating that the import map does not name, whatever its content", () => {
     const read = parseRatingRead({ ratingId: 50, isMainRiskGroup: false, schemeId: 10101, insurerId: 10005, riskGroupId: 19501, recordType: "First Premium", tables: [] });
     if (read === undefined) throw new Error("Assist cannot read the rating.");
     const newest = { ...live(50, 10005, 19501, "First Premium"), read };
-    const planned = (own: readonly LiveContent[], more: Partial<RatingPlanInput> = {}) => planRatings(input([typed(1, 5, 9501, "First Premium")], { targetRatings: { live: own }, isContinued: true, postsOver: () => true, ...more }))[0];
-    expect(planned([newest], { postsOver: () => false }).post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.otherContent });
-    expect(planned([newest]).post).toEqual({ post: true });
-    expect(planned([newest, live(45, 10005, 19501, "First Premium")]).post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.notOfImport(45) });
+    const planned = (own: readonly LiveContent[], more: Partial<RatingPlanInput> = {}) => planRatings(input([typed(1, 5, 9501, "First Premium")], { targetRatings: { live: own }, isContinued: true, ...more }))[0];
+    // Other content, then content that Assist cannot compare.
+    expect(planned([newest]).post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.notOfImport(50) });
     expect(planned([live(50, 10005, 19501, "First Premium")]).post).toEqual({ post: false, reason: RATING_POST_RULE_TEXT.notOfImport(50) });
-    // A rating that the import map names is on the target already, so there is no choice.
-    expect(planned([newest], { postedId: () => 50, postedFor: () => 1 })).toMatchObject({ posted: 50 });
-    expect(planned([newest], { postedId: () => 50, postedFor: () => 1 }).otherContent).toBeUndefined();
+    expect(planned([newest], { postedId: () => 50, postedFor: () => 1 })).toMatchObject({ posted: 50, post: { post: true } });
+    expect(RATING_POST_RULE_TEXT.notOfImport(50)).toBe("The environment has a live rating that this import did not post (rating 50). Assist does not replace it. If this rating has a file, you can upload that file in SchemeServe.");
   });
 
   it("never posts to an unread group", () => {

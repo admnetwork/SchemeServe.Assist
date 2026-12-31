@@ -7,7 +7,7 @@ import { encodeBatchFile } from "../../domain/bundle/manifest";
 import { buildMappings, reviewMappings, type MappingChoice } from "../../domain/bundle/mapping";
 import type { RatingBody } from "../../domain/change/rating-names";
 import { RATING_IMPORT_TEXT } from "../../domain/bundle/rating-import";
-import { postOverKey, RATING_PLAN_TEXT, RATING_POST_RULE_TEXT, type PlannedRating, type PlannedStrip } from "../../domain/bundle/rating-plan";
+import { RATING_PLAN_TEXT, RATING_POST_RULE_TEXT, type PlannedRating, type PlannedStrip } from "../../domain/bundle/rating-plan";
 import { indexStripKey, RATING_STRIP_TEXT } from "../../domain/bundle/rating-strip";
 import { ratingRecord } from "../../domain/bundle/ratings";
 import { unitKeyText, type BundleRecord, type Manifest, type ManifestRating, type SourceId } from "../../domain/bundle/types";
@@ -485,18 +485,14 @@ describe("The ratings step in the import proposal", () => {
     expect(back).toHaveBeenCalledWith(expect.objectContaining({ fileRatings: [] }));
   });
 
-  const OVER = postOverKey(key(6101), 77, "content");
-
-  it("offers the post over a rating that somebody can have changed, and takes the choice back", () => {
-    const target = { state: "read" as const, live: [{ id: 77, insurerId: 1, riskGroupId: 0, recordType: "First Premium" }], replaces: { id: 77, insurerId: 1, riskGroupId: 0, recordType: "First Premium" } };
-    const onEdit = renderWith([makeRating(6101, { otherContent: true, postOver: OVER, target, post: { post: false, reason: RATING_POST_RULE_TEXT.otherContent } })]);
-    fireEvent.click(rowOf("Rating 6101").getByRole("button", { name: RATINGS_REVIEW_TEXT.asPost("Rating 6101") }));
-    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ postRatings: [OVER] }));
-    cleanup();
-    const edits = { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS, postRatings: [OVER] };
-    const back = renderWith([makeRating(6101, { otherContent: true, postOver: OVER, target, post: { post: true } })], vi.fn(), edits);
-    fireEvent.click(rowOf("Rating 6101").getByRole("button", { name: RATINGS_REVIEW_TEXT.asFile("Rating 6101") }));
-    expect(back).toHaveBeenCalledWith(expect.objectContaining({ postRatings: [] }));
+  // The import map does not name rating 77, so only the person can replace it, with an upload.
+  it.each([{}, { asFile: true as const }])("gives no button for the post over a live rating that the import did not post %j", (more) => {
+    const reason = RATING_POST_RULE_TEXT.notOfImport(77);
+    renderWith([makeRating(6101, { ...more, post: { post: false, reason } })]);
+    const row = rowOf("Rating 6101");
+    expect(row.getByText(RATINGS_REVIEW_TEXT.toFiles(reason))).toBeTruthy();
+    expect(row.queryByRole("button", { name: RATINGS_REVIEW_TEXT.asPost("Rating 6101") })).toBeNull();
+    expect(row.queryByRole("button", { name: RATINGS_REVIEW_TEXT.asFile("Rating 6101") })).toBeNull();
   });
 
   // Review item 1: no table left blocks the post only, so the rating goes in the rating files.

@@ -29,7 +29,7 @@ import { reviewRating, withTax } from "../../domain/build/ratings/review";
 import { RATING_SETTINGS } from "../../domain/build/ratings/settings";
 import { NO_RATINGS_TEXT } from "../../domain/bundle/origin";
 import { ratingCsv } from "../../domain/bundle/rating-csv";
-import { NO_RATING_TEXT, postOverKey, RATING_POST_RULE_TEXT } from "../../domain/bundle/rating-plan";
+import { NO_RATING_TEXT, RATING_POST_RULE_TEXT } from "../../domain/bundle/rating-plan";
 import type { RatingBody } from "../../domain/change/rating-names";
 import { runSteps, type ConfirmRun } from "../useConfirm";
 import { importRuns } from "./import-steps";
@@ -341,19 +341,11 @@ describe("the rating that the person edited, into a new scheme", () => {
     it("gives the file, and keeps the rating of that person", async () => {
       const { world, again } = await changed(byHand);
       const { plan, result, ratingFiles } = await again();
-      expect(plan.ratings?.[0]).toMatchObject({ otherContent: true, post: { post: false, reason: RATING_POST_RULE_TEXT.otherContent } });
+      expect(plan.ratings?.[0]).toMatchObject({ post: { post: false, reason: RATING_POST_RULE_TEXT.notOfImport(60_001) } });
       expect(world.posted).toHaveLength(1);
-      expect(result.steps.at(-1)?.message).toContain(RATING_POST_RULE_TEXT.otherContent);
+      expect(result.steps.at(-1)?.message).toContain(RATING_POST_RULE_TEXT.notOfImport(60_001));
       expect(ratingFiles?.parts.map(({ entry }) => entry.recordType)).toContain("First Premium");
       expect(plan.steps.find(({ kind }) => kind === "ratings")?.notes ?? []).not.toContain(NO_RATING_TEXT);
-    });
-
-    it("posts when the person chooses it for that live rating, and not for another one", async () => {
-      const { world, again } = await changed(byHand);
-      const { postOver } = (await again()).plan.ratings![0]!;
-      expect((await again({ postRatings: [postOverKey(unitKey, 60_001, "other content")] })).plan.ratings?.[0]?.post.post).toBe(false);
-      await again({ postRatings: [postOver!] });
-      expect(world.posted).toHaveLength(2);
     });
 
     it("counts another main flag as other content, and a deleted rating as not live", async () => {
