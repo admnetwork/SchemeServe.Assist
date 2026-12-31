@@ -5,7 +5,7 @@ import type { QuestionSet } from "../../domain/question-set/types";
 import { againIfSilent } from "./again-if-silent";
 import { ratingsCall } from "./rating-calls";
 
-// One run of the calls that read the rate tables (slice 12 Part B Task 19), with no React. The review of Task 20 and the evaluation
+// One run of the calls that read the rate tables (slice 12 Part B Task 19), with no React. The editor of Task 20b and the evaluation
 // (eval/e4/ratings-run.ts) use it, so both make the same calls. The groups run at the same time, with the limits of the section calls. A
 // group makes its second call, with the faults, directly after its first one.
 

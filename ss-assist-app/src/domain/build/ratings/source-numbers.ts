@@ -6,8 +6,17 @@ const WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eig
 
 export const PLAIN_NUMBER = /^[0-9]+(\.[0-9]+)?$/;
 
-export function numbersIn(text: string): Set<number> {
-  const found = new Set([...text.matchAll(NUMBER)].map(([digits]) => Number(digits.replaceAll(",", ""))));
-  for (const word of text.toLowerCase().match(/[a-z]+/g) ?? []) if (WORDS.includes(word)) found.add(WORDS.indexOf(word));
-  return found;
+// Each number of the text with its place.
+function placesIn(text: string): { value: number; start: number; end: number }[] {
+  const at = (match: RegExpMatchArray, value: number) => ({ value, start: match.index ?? 0, end: (match.index ?? 0) + match[0].length });
+  return [
+    ...[...text.matchAll(NUMBER)].map((match) => at(match, Number(match[0].replaceAll(",", "")))),
+    ...[...text.matchAll(/[a-z]+/gi)].flatMap((match) => (WORDS.includes(match[0].toLowerCase()) ? [at(match, WORDS.indexOf(match[0].toLowerCase()))] : [])),
+  ];
 }
+
+export const numbersIn = (text: string): Set<number> => new Set(placesIn(text).map(({ value }) => value));
+
+// The text before and after each place that gives the number.
+export const numberPlaces = (text: string, value: number): { before: string; after: string }[] =>
+  placesIn(text).filter((place) => place.value === value).map(({ start, end }) => ({ before: text.slice(Math.max(0, start - 40), start), after: text.slice(end, end + 12) }));

@@ -156,7 +156,7 @@ export type RatingsReport = {
   items: ItemLine[];
   decisions: OpenDecision[];
   // The rating of the built items, with the default settings and no IPT rate.
-  rating: { ok: true; tables: string[]; rows: number } | { ok: false; reasons: string[] };
+  rating: { ok: true; tables: string[]; rows: number; noRow: OpenDecision[] } | { ok: false; reasons: string[] };
 };
 
 const FAILURE_TEXT = { "too-large": "The group is too large for one call.", unreadable: "Assist cannot read the reply." } as const;
@@ -230,7 +230,7 @@ async function reportOf(lines: readonly RatingsLine[], { set, ...build }: Rating
     openAmounts: units.filter(({ openAmounts }) => openAmounts.length > 0).map(({ unit, openAmounts }) => ({ label: labelOf(unit), section: unit.sectionTitle, amounts: openAmounts })),
     items: [...built, ...aside, ...wrong].map(itemLine),
     decisions: checkItems(spec, set).decisions,
-    rating: rating.ok ? { ok: true, tables: rating.built.tables, rows: rating.built.rows.length } : { ok: false, reasons: rating.reasons },
+    rating: rating.ok ? { ok: true, tables: rating.built.tables, rows: rating.built.rows.length, noRow: rating.noRow } : { ok: false, reasons: rating.reasons },
   };
 }
 
@@ -262,7 +262,9 @@ export function ratingsText(report: RatingsReport): string {
     ...itemsOf("wrong", "Items with a fault"),
     `Open decisions: ${decisions.length}`,
     ...decisions.map(({ item, label, reason }) => `  ${item}, ${label}: ${reason}`),
-    rating.ok ? `The rating builds: ${rating.tables.length} tables, ${rating.rows} rows.` : `The rating does not build: ${rating.reasons.join(" ")}`,
+    ...(rating.ok
+      ? [`The rating builds: ${rating.tables.length} tables, ${rating.rows} rows.`, `Numbers with no row in the rating: ${rating.noRow.length}`, ...rating.noRow.map(({ item, label, reason }) => `  ${item}, ${label}: ${reason}`)]
+      : [`The rating does not build: ${rating.reasons.join(" ")}`]),
   ].join("\n");
 }
 

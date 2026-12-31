@@ -108,3 +108,23 @@ export const DRAFT_KEY: KeyCase[] = [
     ],
   },
 ];
+
+// The price check of Nic on dev (slice 12 Part B, "Checkpoint: The first price"). Each case can show that a fact of engine-facts.ts is
+// wrong. The nets are hand calculations. The IPT rate is 12%, the claims are one claim of 500 unless the case says something else.
+const CLAIM = { ClaimCount: "1", TotalClaims: "500" };
+const withContents = (cover: string) => caseOf([house({ ContentsCover: cover, ContentsSI: "20000" })], CLAIM);
+export const DEV_CHECK: { ref: string; priced: PriceCase; net: string; total: string }[] = [
+  // 100 x 0.85 x 0.90 = 76.50, so the minimum of 250.00. 250.00 + 30.00 + 50.00.
+  { ref: "D1", priced: caseOf([house({ BuildingsSI: "100000" })]), net: "250.00", total: "330.00" },
+  // T2.
+  { ref: "D2", priced: DRAFT_KEY[1].priced, net: "499.50", total: "609.44" },
+  // 340.00 x 1.25 x 1.10 = 467.50, and 340.00 x 1.25 = 425.00. 892.50 + 107.10 + 50.00.
+  { ref: "D3", priced: caseOf([house({ Empty: "Yes", EmptyDays: "31", Listed: "Grade II" }), house({ Empty: "Yes", EmptyDays: "90" })], CLAIM), net: "892.50", total: "1049.60" },
+  // T8 with a total of 12,000: two rows match, and the loading is still 15%. 431.25 + 51.75 + 50.00.
+  { ref: "D4", priced: { ...DRAFT_KEY[3].priced, answers: { ClaimCount: "2", TotalClaims: "12000" } }, net: "431.25", total: "533.00" },
+  // 588.1 x 0.85 = 499.885. 499.89 + 59.99 + 50.00.
+  { ref: "D5", priced: caseOf([house({ BuildingsSI: "588100" })], CLAIM), net: "499.89", total: "609.88" },
+  // 340.00 + 20 x 2.00 = 380.00. Then the same case with no contents cover: 340.00.
+  { ref: "D6, first quote", priced: withContents("Yes"), net: "380.00", total: "475.60" },
+  { ref: "D6, second quote", priced: withContents("No"), net: "340.00", total: "430.80" },
+];

@@ -4,6 +4,7 @@ import type { SpecUnit } from "../rules/units";
 import { specOutline } from "../spec-rule-text";
 import type { SpecSection } from "../spec-sections";
 import { pagesOf } from "../spec-suggest";
+import { clashOf } from "./item-clash";
 import type { RatingItem, RatingSpec } from "./items";
 import { itemId, pricedCover, readItem, unitsOf, type ItemContext, type ReadItem } from "./read-item";
 import type { GivenCover, GivenItem, NoRate, RatingsInput, RatingsReply } from "./reply";
@@ -60,7 +61,10 @@ function checkGroups(read: RatingRead, set: QuestionSet): GroupCheck[] {
   const covers = allCovers(read);
   const taken = new Set<string>();
   return read.groups.map((group) => {
-    const context: ItemContext = { set, covers, units: new Map(group.unitIds.map((id) => [id, read.units.get(id)!.unit])) };
+    const context: ItemContext = { set, covers, units: new Map(group.unitIds.map((id) => {
+      const { unit, above, before } = read.units.get(id)!;
+      return [id, { ...unit, above, before }];
+    })) };
     const items = group.items.map((given) => {
       const id = itemId(given.label, taken);
       taken.add(id);
@@ -187,7 +191,7 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
     else if (one.state === "aside") found.aside.push(one);
     else {
       const key = oneTimeKey(one.item);
-      const first = key === null ? undefined : taken.get(key);
+      const first = key === null ? found.spec.items.find((item) => clashOf(item, one.item) === "same") : taken.get(key);
       if (first !== undefined) found.aside.push({ state: "aside", given: one.given, reasons: [`${first.label} gives this already. Compare the two.`] });
       else {
         if (key !== null) taken.set(key, one.item);
@@ -195,7 +199,16 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
       }
     }
   }
-  const used = new Set(found.spec.items.flatMap(({ target, covers }) => [...(target.kind === "cover" ? [target.cover] : []), ...(covers ?? [])]));
-  found.spec.covers = allCovers(read).flatMap((cover) => (used.has(cover.name) ? (pricedCover(cover) ?? []) : []));
+  // A cover that the reply gives and no item prices, and a minimum that the rating cannot have. A price without them can be too low.
+  const priced = new Set(found.spec.items.flatMap(({ target }) => (target.kind === "cover" ? [target.cover] : [])));
+  const minimums = found.aside.filter(({ given }) => given.basis === "minimum" && given.appliesTo === "new-business");
+  const notBuilt = [
+    ...allCovers(read).filter(({ name }) => !priced.has(name)).map(({ name }) => ({ label: name, reason: "No rate item gives its price." })),
+    ...minimums.map(({ given, reasons }) => ({ label: given.label, reason: reasons.join(" ") })),
+  ];
+  if (notBuilt.length > 0) found.spec.notBuilt = notBuilt;
+  // A loading of a cover with no price has no charge to change. buildRating says so when it then changes no cover.
+  found.spec.items = found.spec.items.map((item) => (item.covers === undefined ? item : { ...item, covers: item.covers.filter((name) => priced.has(name)) }));
+  found.spec.covers = allCovers(read).flatMap((cover) => (priced.has(cover.name) ? (pricedCover(cover) ?? []) : []));
   return found;
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DRAFT_KEY, DRAFT_KEY_IPT, type KeyCase } from "../../../../test/rating-key";
+import { DEV_CHECK, DRAFT_KEY, DRAFT_KEY_IPT, type KeyCase } from "../../../../test/rating-key";
 import { specItems, specSet } from "../../../../test/rating-items";
 import { buildRating } from "./build-rating";
 import { expectedPrice } from "./expected-price";
@@ -27,6 +27,15 @@ describe("the draft price key", () => {
     if (!built.ok) throw new Error(built.reasons.join(" "));
     const calculated = priceRating(built.built.body, prepared.prepared.set, priced);
     expect(calculated.ok && pick(calculated.price)).toEqual(price);
+  });
+
+  it.each(DEV_CHECK.map((one) => [one.ref, one] as const))("%s of the price check on dev: the hand price, the direct price, and the built rating agree", (_, { priced, net, total }) => {
+    expect(expectedPrice(specItems(), priced, { iptRate: DRAFT_KEY_IPT })).toMatchObject({ ok: true, price: { net, total } });
+    const prepared = prepareSet(specSet(), specItems());
+    if (!prepared.ok) throw new Error(prepared.reason);
+    const built = buildRating(specItems(), prepared.prepared, { iptRate: DRAFT_KEY_IPT });
+    if (!built.ok) throw new Error(built.reasons.join(" "));
+    expect(priceRating(built.built.body, prepared.prepared.set, priced)).toMatchObject({ ok: true, price: { net, total } });
   });
 
   it.each(DRAFT_KEY.flatMap(({ ref, priced, otherAnswers }) => otherAnswers.map((other) => [ref, other.question, priced, other] as const)))("%s: another answer to question %s gives the other hand price, also from the built rating", (_, __, priced, { settings, total }) => {

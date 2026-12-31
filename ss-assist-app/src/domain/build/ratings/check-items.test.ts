@@ -28,7 +28,7 @@ describe("checkItems", () => {
   });
 
   it("refuses an unknown cover, sum insured, and cover question", () => {
-    expect(kinds((spec) => void (item(spec, "contents-rate").target = { kind: "cover", cover: "Terrorism" }))).toEqual(["contents-rate: unknown-cover"]);
+    expect(kinds((spec) => void (item(spec, "contents-rate").target = { kind: "cover", cover: "Terrorism" }))).toEqual(["Contents: no-rate", "contents-rate: unknown-cover"]);
     expect(kinds((spec) => void (spec.covers[0].sumInsured = "MP_PropertyType"))).toEqual(["Buildings: bad-sum-insured"]);
     expect(kinds((spec) => void (spec.covers[1].selectedBy = { question: "MP_ContentsCover", answer: "Maybe" }))).toEqual(["Contents: unknown-answer"]);
   });

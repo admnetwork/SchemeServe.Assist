@@ -42,7 +42,9 @@ export type RatingItem = {
   theftExposedOnly?: true;
   factors: Factor[];
   cells: Cell[];
-  source: { section: string; text: string };
+  // context: the title, the line above, and the header of the text. A unit such as "per GBP 1,000" can be there.
+  source: { section: string; text: string; context?: string };
 };
 
-export type RatingSpec = { covers: Cover[]; items: RatingItem[] };
+// notBuilt: what the specification asks and no item gives, such as a cover with no rate. Each price names it.
+export type RatingSpec = { covers: Cover[]; items: RatingItem[]; notBuilt?: { label: string; reason: string }[] };

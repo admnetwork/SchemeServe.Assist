@@ -1,5 +1,5 @@
 import type { RatingBody, RatingItemBody, RatingRowBody, RatingTableBody } from "../../change/rating-names";
-import { checkItems } from "./check-items";
+import { checkItems, type OpenDecision } from "./check-items";
 import type { Cell, Cover, Match, RatingItem, RatingSpec } from "./items";
 import { MINIMUM_LOAD, type PreparedGroup, type PreparedSet } from "./prepare-set";
 import { RATING_SETTINGS, type RatingSettings } from "./settings";
@@ -26,7 +26,8 @@ export type BuildRatingOptions = {
 export type BuiltRow = { table: number; row: number; item?: string; cell?: number };
 // tables: the label of each table, in order. schemeId is 0: the bundle gives the source id of the scheme.
 export type BuiltRating = { body: RatingBody; tables: string[]; rows: BuiltRow[] };
-export type BuildRatingResult = { ok: true; built: BuiltRating } | { ok: false; reasons: string[] };
+// decisions: what the specification leaves open. noRow: each number of an item that the rating does not have, with the reason.
+export type BuildRatingResult = { ok: true; built: BuiltRating; decisions: OpenDecision[]; noRow: OpenDecision[] } | { ok: false; reasons: string[] };
 
 // A rate for each 1,000 as a percentage: the point moves one place to the left. It is text work, so it loses no decimal.
 export function per1000ToPercent(rate: string): string {
@@ -131,6 +132,22 @@ function refusals(spec: RatingSpec, prepared: PreparedSet, iptRate: string | und
   ];
 }
 
+// Each built cell with no row. The IPT comes from the person, so the tax cell must agree with it.
+function withoutRow(spec: RatingSpec, rows: readonly BuiltRow[], iptRate: string | undefined): OpenDecision[] {
+  const reasonOf = (item: RatingItem, value: string): string | undefined => {
+    if (item.basis !== "tax") return item.basis === "loading" ? "The loading changes no cover of the rating." : "The rating has no row for this number.";
+    if (iptRate === undefined) return "The rating does not set IPT. Give the IPT rate.";
+    return Number(iptRate) === Number(value) ? undefined : `The rating sets IPT of ${iptRate}%, and the specification gives ${value}%.`;
+  };
+  return spec.items.flatMap((item) =>
+    item.cells.flatMap((cell, index) => {
+      if (cell.state !== "built" || rows.some((row) => row.item === item.id && row.cell === index)) return [];
+      const reason = reasonOf(item, cell.value);
+      return reason === undefined ? [] : [{ item: item.id, label: cell.label, reason }];
+    }),
+  );
+}
+
 // prepared must come from prepareSet with the same items and settings.
 export function buildRating(spec: RatingSpec, prepared: PreparedSet, { iptRate, settings = RATING_SETTINGS }: BuildRatingOptions = {}): BuildRatingResult {
   const reasons = refusals(spec, prepared, iptRate, settings);
@@ -148,5 +165,5 @@ export function buildRating(spec: RatingSpec, prepared: PreparedSet, { iptRate, 
     tables: tables.map(({ rows }): RatingTableBody => ({ rows: rows.map(bodyRow) })),
   };
   const rows = tables.flatMap((table, t) => table.rows.map(({ item, cell }, r): BuiltRow => ({ table: t, row: r, ...(item === undefined ? {} : { item }), ...(cell === undefined ? {} : { cell }) })));
-  return { ok: true, built: { body, tables: tables.map(({ label }) => label), rows } };
+  return { ok: true, built: { body, tables: tables.map(({ label }) => label), rows }, decisions: checkItems(spec, prepared.set).decisions, noRow: withoutRow(spec, rows, iptRate) };
 }

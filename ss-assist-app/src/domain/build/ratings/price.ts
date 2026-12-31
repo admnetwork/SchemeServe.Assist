@@ -26,7 +26,10 @@ export type RatingPrice = {
 };
 export type PriceResult = { ok: true; price: RatingPrice } | { ok: false; reason: string };
 // The values that a new case takes from its scheme before the rating runs (F16).
-export type SchemeRates = { fee?: string; iptRate?: string };
+// old: the values of the quote before, on a second quote of a case (F26).
+export type SchemeRates = { fee?: string; iptRate?: string; old?: OldQuote };
+// Each charge has the cover and the rate, and each loading has a rate or an amount. minimum is the amount of the policy minimum.
+export type OldQuote = { cover: string; rate: string; loading: { rate: string } | { amount: string }; minimum: string };
 
 class Refusal extends Error {}
 const refuse = (reason: string): never => {
@@ -77,6 +80,14 @@ class Calculator {
     }));
     this.ipt = { ...cellOf(), rate: this.number(scheme.iptRate ?? "0") };
     this.fee = { value: 0n, rate: undefined, result: this.number(scheme.fee ?? "0") };
+    if (scheme.old) this.startFrom(scheme.old);
+  }
+
+  private startFrom({ cover, rate, loading, minimum }: OldQuote): void {
+    const change = (cell: Cell) => ("amount" in loading ? this.setAmount(cell, this.number(loading.amount)) : void (cell.rate = this.number(loading.rate)));
+    for (const { load, cells } of this.lines) for (const cell of cells) load ? change(cell) : calculate(Object.assign(cell, { value: this.number(cover), rate: this.number(rate) }));
+    for (const { name, cell } of this.groups.flatMap(({ loads }) => loads)) MINIMUM_LOADS.includes(name) ? this.setAmount(cell, this.number(minimum)) : change(cell);
+    this.updateTotals();
   }
 
   private number(text: string | null): bigint {

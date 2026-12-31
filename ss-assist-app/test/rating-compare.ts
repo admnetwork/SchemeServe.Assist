@@ -34,8 +34,8 @@ export function casesOf(item: RatingItem, set: QuestionSet): PriceCase[] {
 }
 export const itemCases = (spec: RatingSpec, set: QuestionSet) => spec.items.filter(({ factors }) => factors.length > 0).map((item) => [item.id, casesOf(item, set)] as const);
 
-// 250 / 0.9 / 0.00085 = 326,797.39: the sum that gives the policy minimum, with the discount for no claims.
-export const AROUND_MINIMUM = ["0", "1", "100000", "326790", "326797.39", "326800", "326830"].map((sum) => caseOf([house({ BuildingsSI: sum })]));
+// 250 / 0.9 / 0.00085 = 326,797.39: the sum that gives the policy minimum, with the discount for no claims.  13 gives 0.01, the lowest net with a minimum.
+export const AROUND_MINIMUM = ["0", "1", "13", "100000", "326790", "326797.39", "326800", "326830"].map((sum) => caseOf([house({ BuildingsSI: sum })]));
 // A cover that the client does not want, with a sum that is still in the answers.
 export const COVER_OFF = [
   { BuildingsCover: "Yes", ContentsCover: "No" },

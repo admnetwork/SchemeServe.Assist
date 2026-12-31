@@ -5,15 +5,16 @@ import type { ExpectedPrice } from "./expected-price";
 //
 // - part: a cover of a property has no rate, so the amounts leave it out.
 // - text: null when there is nothing to say. reasons: the cells that text is about.
-export type PriceState = { kind: "price" | "part" | "none"; text: string | null; reasons: string[] };
+// - notBuilt: what the rating does not have. The review shows it beside each price, because the price can be too low.
+export type PriceState = { kind: "price" | "part" | "none"; text: string | null; reasons: string[]; notBuilt: string[] };
 
-export function priceState({ net, refers, noPrice, open }: Pick<ExpectedPrice, "net" | "refers" | "noPrice" | "open">): PriceState {
+export function priceState({ net, refers, noPrice, open, notBuilt }: Pick<ExpectedPrice, "net" | "refers" | "noPrice" | "open" | "notBuilt">): PriceState {
   const reasons = [...noPrice, ...open];
   if (Number(net) === 0) {
     const text = noPrice.length > 0 ? "Refers, no price." : open.length > 0 ? "No price. The specification does not give a rate." : "No price. The premium is 0.00.";
-    return { kind: "none", text, reasons };
+    return { kind: "none", text, reasons, notBuilt };
   }
-  if (noPrice.length > 0) return { kind: "part", text: "Refers. The price leaves out a part of the case.", reasons };
-  if (open.length > 0) return { kind: "part", text: "The price leaves out a part of the case, because the specification does not give a rate.", reasons };
-  return refers.length > 0 ? { kind: "price", text: "Refers.", reasons: refers } : { kind: "price", text: null, reasons: [] };
+  if (noPrice.length > 0) return { kind: "part", text: "Refers. The price leaves out a part of the case.", reasons, notBuilt };
+  if (open.length > 0) return { kind: "part", text: "The price leaves out a part of the case, because the specification does not give a rate.", reasons, notBuilt };
+  return refers.length > 0 ? { kind: "price", text: "Refers.", reasons: refers, notBuilt } : { kind: "price", text: null, reasons: [], notBuilt };
 }

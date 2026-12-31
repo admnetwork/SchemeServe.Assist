@@ -18,12 +18,15 @@ export type ReadItem =
   | { state: "aside"; given: GivenItem; reasons: string[] }
   | { state: "wrong"; given: GivenItem; faults: string[] };
 
-export type ItemContext = { set: QuestionSet; units: ReadonlyMap<string, SpecUnit>; covers: readonly GivenCover[] };
+// above and before are the texts above the unit. A unit of a rate, such as "for each 1,000", can be there.
+export type PlacedUnit = SpecUnit & { above?: string[]; before?: string };
+export type ItemContext = { set: QuestionSet; units: ReadonlyMap<string, PlacedUnit>; covers: readonly GivenCover[] };
 
 export const unitsOf = ({ cells, alsoFrom }: GivenItem): string[] => [...new Set([...cells.map(({ unitId }) => unitId), ...alsoFrom])];
 
 const BASES: Partial<Record<GivenItem["basis"], Basis>> = { "rate-per-1000": "per-1000", "percent-of-sum-insured": "percent", loading: "loading", minimum: "minimum", fee: "fee", commission: "commission", tax: "tax" };
 const NEEDS_SUM: readonly GivenItem["basis"][] = ["rate-per-1000", "percent-of-sum-insured"];
+const ONE_NUMBER: readonly GivenItem["basis"][] = ["minimum", "fee", "commission", "tax"];
 const ON_COVER: readonly GivenItem["basis"][] = [...NEEDS_SUM, "percent-of-premium", "flat-premium"];
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -37,7 +40,7 @@ function coverFaults(cover: GivenCover, { set, covers }: ItemContext): string[] 
   const own = pricedCover(cover);
   const other = covers.find((one) => sameName(one.name, cover.name) && one.sumInsured !== null && cover.sumInsured !== null && one.sumInsured !== cover.sumInsured);
   return [
-    ...(own === undefined ? [] : checkItems({ covers: [own], items: [] }, set).faults.map(({ message }) => `${cover.name}: ${message}`)),
+    ...(own === undefined ? [] : checkItems({ covers: [own], items: [] }, set).faults.filter(({ kind }) => kind !== "no-rate").map(({ message }) => `${cover.name}: ${message}`)),
     ...(other === undefined ? [] : [`${cover.name} has two sums insured: ${cover.sumInsured} and ${other.sumInsured}.`]),
   ];
 }
@@ -83,6 +86,8 @@ function asideReasons(given: GivenItem, context: ItemContext): string[] {
     ...(given.appliesTo === "new-business" ? [] : [QUOTE_TEXT[given.appliesTo]]),
     ...(unbuilt === undefined ? [] : [unbuilt]),
     ...(given.basis === "minimum" && given.target !== "policy" ? [`SchemeServe has no action for a minimum for each ${given.target}.`] : []),
+    ...(ONE_NUMBER.includes(given.basis) && given.factors.length > 0 ? [`Assist cannot build a ${given.basis} that depends on an answer yet.`] : []),
+    ...(ONE_NUMBER.includes(given.basis) && given.basis !== "minimum" && given.target !== "policy" ? [`Assist cannot build a ${given.basis} for each ${given.target} yet.`] : []),
     ...(NEEDS_SUM.includes(given.basis) && cover?.sumInsured === null ? [`No question gives the sum insured of ${cover.name}.`] : []),
     ...(given.basis === "loading" && changes !== undefined && changes.length > 0 && changes.every(({ sumInsured }) => sumInsured === null) ? ["It changes only covers that Assist cannot price yet."] : []),
     ...given.factors.flatMap(({ question, fact }) => (question === null ? [`No question asks this: ${fact}`] : [])),
@@ -117,7 +122,7 @@ function itemOf(given: GivenItem, basis: Basis, context: ItemContext, questions:
     ...(basis === "loading" && /\btheft\b/i.test(given.coverWords ?? "") ? { theftExposedOnly: true as const } : {}),
     factors: given.factors.flatMap(({ question }) => (question === null ? [] : [{ question, kind: stepOf(questions.get(question)!) === undefined ? ("answers" as const) : ("range" as const) }])),
     cells: given.cells.map(cellOf),
-    source: { section: own[0]?.sectionTitle ?? "", text: own.map(({ text }) => text).join("\n") },
+    source: { section: own[0]?.sectionTitle ?? "", text: own.map(({ text }) => text).join("\n"), context: [...new Set(own.flatMap(({ sectionTitle, above = [], before = "", header }) => [sectionTitle, ...above, before, header.join(" | ")]))].filter((text) => text !== "").join("\n") },
   };
 }
 
@@ -131,7 +136,7 @@ export function readItem(given: GivenItem, context: ItemContext, id: string): Re
   if (reasons.length > 0 || basis === undefined) return { state: "aside", given, reasons };
   const item = itemOf(given, basis, context, questions, id);
   const covers = context.covers.flatMap((cover) => pricedCover(cover) ?? []);
-  const own = checkItems({ covers, items: [item] }, context.set).faults.filter((fault) => fault.item === id);
+  const own = checkItems({ covers, items: [item] }, context.set).faults.filter((fault) => fault.item === id && fault.kind !== "no-rate");
   return own.length > 0 ? { state: "wrong", given, faults: own.map(({ message }) => message) } : { state: "built", given, item };
 }
 

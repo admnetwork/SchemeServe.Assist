@@ -21,6 +21,8 @@ export type ExpectedPrice = {
   noPrice: string[];
   // The covers with no price, because the specification gives none.
   open: string[];
+  // What the specification asks and the rating does not have, such as a minimum for each property. It is the same for each case.
+  notBuilt: string[];
 };
 export type ExpectedResult = { ok: true; price: ExpectedPrice } | { ok: false; reason: string };
 export type ExpectedOptions = { iptRate?: string; settings?: RatingSettings };
@@ -45,6 +47,7 @@ const money = (amount: Fraction): string => {
   return `${count / 100n}.${String(count % 100n).padStart(2, "0")}`;
 };
 
+// The case or the items do not give one price.
 class Unanswered extends Error {}
 
 function given(name: string, priced: PriceCase, property: number): string {
@@ -98,16 +101,20 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
   };
 
   const rateOf = (cover: Cover, property: number): Fraction => {
-    let rate = ZERO;
+    let rate: Fraction | undefined;
+    let hasItem = false;
     for (const item of spec.items) {
       if ((item.basis !== "per-1000" && item.basis !== "percent") || item.target.kind !== "cover" || item.target.cover !== cover.name) continue;
+      hasItem = true;
       const found = cellsOf(item, property);
       const priceCell = found.find(({ state }) => state === "built");
+      if (priceCell && rate !== undefined) throw new Unanswered(`${cover.name} has two rates for the same case.`);
       if (priceCell) rate = over(builtNumber(priceCell), item.basis === "per-1000" ? 1000n : 100n);
       else if (found.length === 0) open.add(`Property ${property + 1}: ${item.label} has no cell for the answers.`);
       else for (const { state, label } of found) (state === "refer" ? noPrice : open).add(`Property ${property + 1}: ${label}`);
     }
-    return rate;
+    if (!hasItem) open.add(`${cover.name} has no rate.`);
+    return rate ?? ZERO;
   };
 
   // 1.25 for a loading of 25%, and 0.90 for a discount of 10%.
@@ -127,13 +134,19 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
     let premium = ZERO;
     priced.properties.forEach((_, property) => {
       if (cover.selectedBy && given(cover.selectedBy.question, priced, property) !== cover.selectedBy.answer) return;
-      const insured = toFraction(given(cover.sumInsured, priced, property)) ?? ZERO;
+      const text = given(cover.sumInsured, priced, property);
+      const insured = text.trim() === "" ? ZERO : toFraction(text);
+      if (insured === undefined) throw new Unanswered(`${cover.sumInsured} has the answer ${text}, and it is not a plain number.`);
       premium = add(premium, times(times(insured, rateOf(cover, property)), loadingFactor(cover, property)));
     });
     return [cover.name, pence(premium)];
   });
 
-  const policy = (basis: RatingItem["basis"]) => builtNumber(spec.items.filter((item) => item.basis === basis).flatMap(({ cells }) => cells).find(({ state }) => state === "built"));
+  const policy = (basis: RatingItem["basis"]) => {
+    const [found, other] = spec.items.filter((item) => item.basis === basis).flatMap(({ cells }) => cells).filter(({ state }) => state === "built");
+    if (other !== undefined) throw new Unanswered(`The specification gives two numbers for the ${basis}.`);
+    return builtNumber(found);
+  };
   const premium = covers.reduce((total, [, amount]) => add(total, amount), ZERO);
   const minimum = policy("minimum");
   // A case with no premium refers or has no cover. It has no price, so it has no minimum.
@@ -150,5 +163,9 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
     refers: [...refers],
     noPrice: [...noPrice],
     open: [...open],
+    notBuilt: [
+      ...(spec.notBuilt ?? []).map(({ label, reason }) => `${label}: ${reason}`),
+      ...spec.items.filter(({ basis }) => basis === "minimum").flatMap(({ cells }) => cells.flatMap((cell) => (cell.state === "not-built" || cell.state === "decision" ? [`${cell.label}: ${cell.reason}`] : []))),
+    ],
   };
 }

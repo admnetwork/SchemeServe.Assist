@@ -11,8 +11,10 @@ const pennies = (text: string) => Math.round(Number(text) * 100);
 export function priceDifferences(calculated: RatingPrice, expected: ExpectedPrice): string[] {
   const covers = Object.entries(expected.covers);
   const each = covers.length;
+  // SchemeServe finds a risk group by its name with no case (prepare-set.ts).
+  const groups = new Map(Object.entries(calculated.groups).map(([name, amount]) => [name.toLowerCase(), amount]));
   const lines: [string, string | undefined, string, number][] = [
-    ...covers.map(([name, amount]): [string, string | undefined, string, number] => [name, calculated.groups[name], amount, 1]),
+    ...covers.map(([name, amount]): [string, string | undefined, string, number] => [name, groups.get(name.toLowerCase()), amount, 1]),
     ["Net premium", calculated.net, expected.net, each],
     ["IPT", calculated.ipt, expected.ipt, each],
     ["Policy fee", calculated.fee, expected.fee, 0],

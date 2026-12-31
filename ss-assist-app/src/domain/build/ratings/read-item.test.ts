@@ -30,7 +30,7 @@ describe("readItem", () => {
     if (result.state !== "built") return;
     expect(result.item.cells.map(({ label, state }) => [label, state])).toEqual([["House", "built"], ["Flat", "built"], ["Each other kind", "built"], ["Other", "refer"]]);
     expect(result.item.cells[0]).toMatchObject({ value: "0.85", when: [{ kind: "answers", answers: ["House"] }] });
-    expect(result.item.source).toEqual({ section: "2. Prices", text: ["| House | £0.85 |", "| Flat | £0.75 |", "| Each other kind | £1.25 |", "| Other | Ask us |", "The rate for each £1,000 of the building:"].join("\n") });
+    expect(result.item.source).toEqual({ section: "2. Prices", context: "2. Prices\nKind | Rate", text: ["| House | £0.85 |", "| Flat | £0.75 |", "| Each other kind | £1.25 |", "| Other | Ask us |", "The rate for each £1,000 of the building:"].join("\n") });
   });
 
   it("keeps a loading with a referral, and says when a cell has no loading or no decision", () => {

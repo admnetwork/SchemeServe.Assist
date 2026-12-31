@@ -167,8 +167,8 @@ export function mappedRating(record: BundleRecord, input: MappedRatingInput): Ma
   const remapped = remapRecord(record, input.resolve);
   if (!remapped.ok) return { ok: false, reasons: [...new Set(remapped.blocked.map(blockText))] };
   // The body of a rating record has no rating id (ratings.ts). The parser needs one, and the post body does not use it.
-  const mapped = remapped.body as { schemeId?: unknown };
-  const read = parseRatingRead({ ...mapped, schemeId: schemeNumber(mapped.schemeId), ratingId: 0 });
+  const mapped = remapped.body as { schemeId?: unknown } | null;
+  const read = parseRatingRead({ ...mapped, schemeId: schemeNumber(mapped?.schemeId), ratingId: 0 });
   if (read === undefined) return { ok: false, reasons: [RATING_IMPORT_TEXT.unreadable] };
 
   const targetOf = (name: string) => (Object.hasOwn(input.questionNames, name) ? input.questionNames[name] : undefined);

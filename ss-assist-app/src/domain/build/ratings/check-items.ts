@@ -1,8 +1,10 @@
 import type { QuestionSet } from "../../question-set/types";
 import { conflict, holes } from "./coverage";
-import type { Cover, Match, RatingItem, RatingSpec } from "./items";
+import { clashOf } from "./item-clash";
+import type { Basis, Cover, Match, RatingItem, RatingSpec } from "./items";
 import { ratedQuestions, stepOf, type RatedQuestion } from "./questions";
 import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
+import { isBeside, unitCheck } from "./source-units";
 
 // The checks of the rating items, slice 12 Part B Task 15. Spec: "The steps", steps 3 and 4. A fault stops the build, and
 // it goes back to the reader. An open decision goes to the person. No answer gets a price of zero with no word about it.
@@ -19,7 +21,13 @@ export type FaultKind =
   | "bad-number"
   | "not-in-source"
   | "overlap"
-  | "no-cell";
+  | "no-cell"
+  | "no-rate"
+  | "same-cover"
+  | "same-target"
+  | "wrong-target"
+  | "wrong-unit"
+  | "other-table";
 
 // item: the id of the rating item, or the name of the cover.
 export type ItemFault = { item: string; kind: FaultKind; message: string };
@@ -36,19 +44,52 @@ function coverFaults(cover: Cover, questions: Questions): ItemFault[] {
   const { question, answer } = cover.selectedBy;
   const chosen = questions.get(question);
   if (chosen === undefined) return fault("unknown-question", `The question set has no question ${question}.`);
+  if (hasZero(chosen)) return fault("zero-answer", zeroText(question));
   return chosen.answers.includes(answer) ? [] : fault("unknown-answer", `${question} has no answer ${answer}.`);
 }
 
-// The faults of the numbers of one match. "over 50" gives 50.01, and "under 10,000" gives 9,999.99, so the number one
-// step away can be the number of the text.
-function rangeFaults(match: Extract<Match, { kind: "range" }>, step: number, source: ReadonlySet<number>): { kind: FaultKind; message: string }[] {
-  const near = (value: number, other: number) => source.has(value) || source.has(Math.round(other * 10_000) / 10_000);
+// RateTable.CheckConditionMatch: a condition with no range is stored with the range 0 to 0 (F4 in engine-facts.ts).
+const hasZero = ({ answers }: RatedQuestion) => answers.some((answer) => Number(answer) === 0);
+const zeroText = (question: string) => `${question} has the answer 0, and SchemeServe matches it to each condition.`;
+
+const isRate = (basis: Basis) => basis === "per-1000" || basis === "percent" || basis === "fixed";
+const isPolicyNumber = (basis: Basis) => basis === "minimum" || basis === "fee" || basis === "commission" || basis === "tax";
+
+// The faults of the covers together. A cover with no rate item is free, and both price calculations then agree.
+function coversFaults({ covers, items }: RatingSpec, questions: Questions): ItemFault[] {
+  const names = covers.map(({ name }) => name.toLowerCase());
+  const table = questions.get(covers[0]?.sumInsured)?.table;
+  return covers.flatMap((cover, index): ItemFault[] => {
+    const own = questions.get(cover.sumInsured)?.table;
+    return [
+      ...coverFaults(cover, questions),
+      ...(names.indexOf(names[index]) === index ? [] : [{ item: cover.name, kind: "same-cover" as const, message: `Two covers have the name ${cover.name}.` }]),
+      ...(own === undefined || own === table ? [] : [{ item: cover.name, kind: "other-table" as const, message: `The sum insured of ${cover.name} is in the table ${own}, and the first cover uses the table ${table}. Assist can use one table only.` }]),
+      ...(items.some(({ basis, target }) => isRate(basis) && target.kind === "cover" && target.cover === cover.name) ? [] : [{ item: cover.name, kind: "no-rate" as const, message: `No rate item gives the price of ${cover.name}.` }]),
+    ];
+  });
+}
+
+// The target of an item must be one that the rating can use. A fault here would drop the item with no word, or change the whole policy.
+function targetFault({ basis, target, factors, cells }: RatingItem): { kind: FaultKind; message: string } | undefined {
+  if (isRate(basis) && target.kind !== "cover") return { kind: "wrong-target", message: "A rate needs a cover as its target." };
+  if (basis === "loading" && target.kind === "cover") return { kind: "wrong-target", message: "A loading has the policy as its target, and its covers in the list of covers." };
+  if (!isPolicyNumber(basis) || !cells.some(({ state }) => state === "built")) return undefined;
+  if (target.kind === "cover") return { kind: "wrong-target", message: `Assist cannot build a ${basis} for one cover.` };
+  return factors.length === 0 ? undefined : { kind: "wrong-factor", message: `Assist cannot build a ${basis} that depends on an answer.` };
+}
+
+// The faults of the numbers of one match. "over 50" gives 50.01, and "under 10,000" gives 9,999.99. So the number one step
+// away can be the number of the text, but only when the text has such a word.
+function rangeFaults(match: Extract<Match, { kind: "range" }>, step: number, source: RatingItem["source"]): { kind: FaultKind; message: string }[] {
+  const given = numbersIn(source.text);
+  if (match.from !== undefined && match.to !== undefined && Number(match.from) > Number(match.to)) return [{ kind: "wrong-cell", message: `The band from ${match.from} to ${match.to} ends before it starts.` }];
   return ([["from", -step], ["to", step]] as const).flatMap(([end, shift]): { kind: FaultKind; message: string }[] => {
     const text = match[end];
     if (text === undefined) return [];
     if (!PLAIN_NUMBER.test(text)) return [{ kind: "bad-number", message: `${text} is not a plain number.` }];
     const value = Number(text);
-    return value === 0 || near(value, value + shift) ? [] : [{ kind: "not-in-source", message: `The source text does not give ${text}.` }];
+    return value === 0 || given.has(value) || isBeside(end, Math.round((value + shift) * 10_000) / 10_000, source) ? [] : [{ kind: "not-in-source", message: `The source text does not give ${text}.` }];
   });
 }
 
@@ -60,28 +101,34 @@ function cellFaults(item: RatingItem, asked: readonly RatedQuestion[]): { kind: 
     }
     const faults = cell.when.flatMap((match, index): { kind: FaultKind; message: string }[] => {
       if (match.kind === "any") return [];
-      if (match.kind === "range") return rangeFaults(match, stepOf(asked[index]) ?? 1, source);
+      if (match.kind === "range") return rangeFaults(match, stepOf(asked[index]) ?? 1, item.source);
       return match.answers.filter((answer) => !asked[index].answers.includes(answer)).map((answer) => ({ kind: "unknown-answer", message: `${asked[index].name} has no answer ${answer}.` }));
     });
     if (cell.state !== "built") return faults;
+    if (cell.discount && item.basis !== "loading") return [...faults, { kind: "wrong-cell" as const, message: `The cell ${cell.label} is a discount, and the item is not a loading.` }];
     if (!PLAIN_NUMBER.test(cell.value)) return [...faults, { kind: "bad-number" as const, message: `${cell.value} is not a plain number.` }];
     return source.has(Number(cell.value)) ? faults : [...faults, { kind: "not-in-source" as const, message: `The source text does not give ${cell.value}.` }];
   });
 }
 
-function itemCheck(item: RatingItem, covers: ReadonlySet<string>, questions: Questions): ItemCheck {
+const UNIT_TEXT: Partial<Record<Basis, string>> = { "per-1000": "rates for each 1,000" };
+
+function itemCheck(item: RatingItem, covers: ReadonlySet<string>, table: string | undefined, questions: Questions): ItemCheck {
   const stop = (...faults: { kind: FaultKind; message: string }[]): ItemCheck => ({ faults: faults.map((fault) => ({ item: item.id, ...fault })), decisions: [] });
   const named = [...(item.target.kind === "cover" ? [item.target.cover] : []), ...(item.covers ?? [])];
   const unknown = named.find((name) => !covers.has(name));
   if (unknown !== undefined) return stop({ kind: "unknown-cover", message: `No cover has the name ${unknown}.` });
+
+  const target = targetFault(item);
+  if (target !== undefined) return stop(target);
 
   const asked: RatedQuestion[] = [];
   for (const { question, kind } of item.factors) {
     const found = questions.get(question);
     if (found === undefined) return stop({ kind: "unknown-question", message: `The question set has no question ${question}.` });
     if (kind === "range" ? stepOf(found) === undefined : found.answers.length === 0) return stop({ kind: "wrong-factor", message: `${question} does not have ${kind === "range" ? "a number" : "a list of answers"}.` });
-    // RateTable.CheckConditionMatch: a condition with no range is stored with the range 0 to 0 (engine-facts.ts).
-    if (found.answers.some((answer) => Number(answer) === 0)) return stop({ kind: "zero-answer", message: `${question} has the answer 0, and SchemeServe matches it to each condition.` });
+    if (hasZero(found)) return stop({ kind: "zero-answer", message: zeroText(question) });
+    if (found.table !== undefined && table !== undefined && found.table !== table) return stop({ kind: "other-table", message: `${question} is in the table ${found.table}, and the covers use the table ${table}.` });
     asked.push(found);
   }
 
@@ -90,12 +137,18 @@ function itemCheck(item: RatingItem, covers: ReadonlySet<string>, questions: Que
   const pair = conflict(item, asked);
   if (pair) return stop({ kind: "overlap", message: `${pair[0].label} and ${pair[1].label} match the same answers, but they give different results.` });
 
+  const numbers = item.cells.flatMap((cell) => (cell.state === "built" ? [cell.value] : []));
+  const unit = numbers.length === 0 ? "agrees" : unitCheck(item.basis, item.source, numbers);
+  const unitText = UNIT_TEXT[item.basis] ?? "percentages";
+  if (unit === "conflict") return stop({ kind: "wrong-unit", message: `The source text does not give the numbers as ${isPolicyNumber(item.basis) && item.basis !== "tax" && item.basis !== "commission" ? "amounts" : unitText}.` });
+
   const { missing, gaps } = holes(item, asked);
   return {
     faults: missing.map((text) => ({ item: item.id, kind: "no-cell", message: `No cell covers ${text}.` })),
     decisions: [
       ...item.cells.flatMap((cell) => (cell.state === "decision" ? [{ item: item.id, label: cell.label, reason: cell.reason }] : [])),
       ...gaps.map((text) => ({ item: item.id, label: item.label, reason: `No cell covers ${text}.` })),
+      ...(unit === "silent" ? [{ item: item.id, label: item.label, reason: `The source text does not say that the numbers are ${unitText}.` }] : []),
     ],
   };
 }
@@ -103,15 +156,20 @@ function itemCheck(item: RatingItem, covers: ReadonlySet<string>, questions: Que
 export function checkItems(spec: RatingSpec, set: QuestionSet): ItemCheck {
   const questions = ratedQuestions(set);
   const covers = new Set(spec.covers.map(({ name }) => name));
-  const checks = spec.items.map((item) => itemCheck(item, covers, questions));
+  const checks = spec.items.map((item) => itemCheck(item, covers, questions.get(spec.covers[0]?.sumInsured)?.table, questions));
+  const pairs = spec.items.flatMap((second, index) => spec.items.slice(0, index).flatMap((first) => ({ first, second, clash: clashOf(first, second) })));
   const ids = spec.items.map(({ id }) => id);
   const same = [...new Set(ids.filter((id, index) => ids.indexOf(id) !== index))];
   return {
     faults: [
-      ...spec.covers.flatMap((cover) => coverFaults(cover, questions)),
+      ...coversFaults(spec, questions),
       ...same.map((id): ItemFault => ({ item: id, kind: "same-id", message: `Two rating items have the id ${id}.` })),
+      ...pairs.flatMap(({ first, second, clash }): ItemFault[] => (clash === "same" ? [{ item: second.id, kind: "same-target", message: `${first.label} and ${second.label} can change the same case. Keep one of them.` }] : [])),
       ...checks.flatMap(({ faults }) => faults),
     ],
-    decisions: checks.flatMap(({ decisions }) => decisions),
+    decisions: [
+      ...checks.flatMap(({ decisions }) => decisions),
+      ...pairs.flatMap(({ first, second, clash }) => (clash === "ask" ? [{ item: second.id, label: second.label, reason: `${first.label} and ${second.label} can both change the same case. Say if both apply.` }] : [])),
+    ],
   };
 }

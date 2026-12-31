@@ -1,0 +1,42 @@
+import type { Basis, RatingItem } from "./items";
+import { numberPlaces } from "./source-numbers";
+
+// What the source text says about a number of a rating item: its unit, and words such as "over" and "under" beside it. The checks of
+// check-items.ts use it. A wrong unit gives a price that is 10 or 100 times too large or too small, and both price calculations then agree.
+
+type Source = RatingItem["source"];
+const allText = ({ text, context = "" }: Source) => `${context}\n${text}`;
+
+const THOUSAND = /(?<![\d,.])1[, ]?000(?![\d,]|\.\d)|\bthousand\b|\bmille\b|‰/i;
+const HUNDRED = /\b(?:per|each|every)\s+(?:GBP|£)?\s*100(?![\d,]|\.\d)/i;
+const PERCENT = /%|\bper ?cent\b|\bpercentage\b/i;
+const MULTIPLIER = /(?:(?<![a-z])[x×*]|\btimes|\bmultipl\w+ by|\bfactor(?: of)?)\s*$/i;
+const PERCENT_AFTER = /^\s*(?:%|per ?cent\b)/i;
+
+// "conflict": the text gives another unit. "silent": the text gives no unit, so the person decides.
+export function unitCheck(basis: Basis, source: Source, values: readonly string[]): "agrees" | "conflict" | "silent" {
+  const text = allText(source);
+  const places = values.flatMap((value) => numberPlaces(source.text, Number(value)));
+  const hasPercent = places.some(({ after }) => PERCENT_AFTER.test(after));
+  if (basis === "minimum" || basis === "fee" || basis === "fixed") return hasPercent ? "conflict" : "agrees";
+  if (basis === "per-1000") {
+    if (hasPercent) return "conflict";
+    if (THOUSAND.test(text)) return "agrees";
+    return HUNDRED.test(text) || PERCENT.test(text) ? "conflict" : "silent";
+  }
+  if (places.some(({ before, after }) => MULTIPLIER.test(before) && !PERCENT_AFTER.test(after))) return "conflict";
+  if (PERCENT.test(text) || (basis === "percent" && HUNDRED.test(text))) return "agrees";
+  return THOUSAND.test(text) ? "conflict" : "silent";
+}
+
+const MONEY = String.raw`\s*(?:a |an |the )?(?:GBP|£)?\s*$`;
+const OVER = String.raw`(?<!\b(?:no|not) )\b(?:over|more than|above|exceed(?:s|ing)?|greater than|higher than|beyond|after)\b|>`;
+const UNDER = String.raw`(?<!\b(?:no|not) )\b(?:under|less than|fewer than|lower than|below|before|up to but not including)\b|<`;
+const WORDS = { from: OVER, to: UNDER } as const;
+
+// True when the text says that the band starts after this number ("from"), or ends before it ("to"). A header such as "Over" says it too.
+export function isBeside(end: "from" | "to", value: number, { text, context = "" }: Source): boolean {
+  const words = new RegExp(`(?:${WORDS[end]})${MONEY}`, "i");
+  if (numberPlaces(`${context}\n${text}`, value).some(({ before }) => words.test(before))) return true;
+  return numberPlaces(text, value).length > 0 && new RegExp(WORDS[end], "i").test(context);
+}
