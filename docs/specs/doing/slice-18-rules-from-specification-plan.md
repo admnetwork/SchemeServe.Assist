@@ -27,19 +27,19 @@ Merged in this branch:
 - `feat/slice-12-refer-cells` at `db219449`: the rules for the covers with no price, and for the cells that refer.
 - `feat/slice-18-no-action` at `80a606c7`: the action of a text that gives none, and the left-out rules beside the import.
 - `feat/build-documents-2` at `ba2b01ca`: the documents without the questions for the broker.
-- `feat/slice-12-fixed-premiums` at `45e9fede`: the covers with one price for each policy, the percentages of other premiums, and the options that no rate table names. Its review continues. Later changes come in another commit.
+- `feat/slice-12-fixed-premiums` at `45e9fede`: the covers with one price for each policy, the percentages of other premiums, and the options that no rate table names. A second merge has `a48ff675`: the person sees each word of a price that the rating does not use.
+- `feat/slice-18-age-and-wording` at `fbdaf38f`: the rules on an age or a period, and the wording of an endorsement that the person types.
 - `main` at `4d2a11f3`, in the merge `962da35a`. The live runs start from `47998f54`, which does not have this `main`.
 
 Open:
 
-- `feat/slice-18-age-and-wording` is not merged.
 - Nobody ran the full suite, the build, or e2e on this branch. The typecheck and the tests of the changed files passed after the merge of `main`.
 - In a pair where one rule refers and the other one declines, the decline is first. Each button has the words and the section of its rule (`465fd11e`).
 - A continued import never posts over a live rating that the import map does not name. The rating goes in a file, and the page gives the reason. When the newest live rating has the same content, Assist adds it to the import map.
 - A person can accept two suggested questions that ask for the same fact in other words. The page only warns.
 - Nobody tried these rules and ratings in SchemeServe.
 
-Next step: merge the later commit of `feat/slice-12-fixed-premiums`, then `feat/slice-18-age-and-wording`. Then run the full gate one time.
+Next step: merge `main` at `fa4c0d0d`, which has slice 19. Then run the full gate one time.
 
 ## Phase 1: Facts and an honest page
 
