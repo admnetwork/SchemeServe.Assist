@@ -23,6 +23,7 @@ import { inUse } from "../../domain/build/ratings/choice";
 import { kennelSet, kennelSpecOthers } from "../../../test/rating-kennel";
 import { builtBundle as bundleOf, builtContent } from "../../domain/build/built-bundle";
 import { withParts } from "../../domain/build/built-parts";
+import { agreeAmounts } from "../../../test/rating-amounts";
 import { changeResult, leaveOut } from "../../domain/build/ratings/edits";
 import { exampleCases } from "../../domain/build/ratings/example-cases";
 import { ratingsPart } from "../../domain/build/ratings/hand-over-ratings";
@@ -300,6 +301,7 @@ describe("the rating that the person edited, into a new scheme", () => {
   let edits = changeResult(read, [], "kennel-contents", 2, { state: "built", value: "4.00" });
   edits = changeResult(read, edits, "kennel-buildings", 0, { state: "built", value: "1.30" });
   edits = changeResult(read, edits, "ipt", 0, { state: "built", value: "12" });
+  edits = agreeAmounts({ read, set, edits, settings: RATING_SETTINGS, cases: [] });
   const cases = exampleCases(read, set);
   // The person needs no referral rule for the cells that refer, so the import has no rules.
   const { referCells } = reviewRating({ read, set, edits, settings: RATING_SETTINGS, cases: [] });
