@@ -31,7 +31,7 @@ const twice = (title: string) => {
 const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
 const list = () => within(screen.getByRole("region", { name: ASKED_TWICE_TEXT.title }));
 
-// The same parts with no heading. The call that finds them also gives the later sentence, which is the proof that the two questions are one.
+// The same parts with no heading. The call that finds them also gives the later sentence, which is the only text that asks for the geese.
 const FILLER = "It also says why the fact is needed. ".repeat(30).trim();
 const LATER = "Ask if the site keeps any geese.";
 const PARTS = [["Say who proposes.", "1. Proposer"], ["Ask each property: its address.", "2. Premises"], ["The heating is a type.", "3. Heating"], ["I forgot a thing.", "4. Notes for the team"]] as const;
@@ -54,19 +54,20 @@ async function build(sectionOf: (title: string) => object = twice, text = SPEC) 
   return api;
 }
 
-it("says which question stays, sends only that one to the rules, and does not list the pair again", async () => {
+it("asks with the later sentence, keeps both until the answer, and does not list the pair again", async () => {
   const api = await build(twice, PLAIN);
-  expect(list().getByText(new RegExp(`Assist kept the one on page "Client Details"`))).toBeTruthy();
+  expect(list().getByText(/These two questions have the same words\. Do they ask for the same thing\?/)).toBeTruthy();
+  expect(list().getByText(ASKED_TWICE_TEXT.later(["1. Proposer", "2. Premises"], LATER))).toBeTruthy();
+  expect(list().getAllByRole("button").map(({ textContent }) => textContent)).toEqual(['Keep the one on page "Client Details"', 'Keep the one on page "Premises"', ASKED_TWICE_TEXT.keepBoth]);
   expect(screen.queryByRole("list", { name: CORRECTION_TEXT.unsure })?.textContent ?? "").not.toContain(TEXT);
   fireEvent.click(button(RULES_TEXT.start));
   await waitFor(() => expect(api.bodies("build-rules")).toHaveLength(1));
   const sent = JSON.stringify(api.bodies("build-rules")[0]);
-  expect([sent.includes('"GeeseYN"'), sent.includes('"HasGeeseYN"')]).toEqual([true, false]);
+  expect([sent.includes('"GeeseYN"'), sent.includes('"HasGeeseYN"')]).toEqual([true, true]);
 });
 
 it("changes the question at once before the reading, and asks first after it", async () => {
   await build();
-  // The headings give no later sentence, so nothing proves that the two are one.
   expect(list().getByText(/These two questions have the same words\. Do they ask for the same thing\?/)).toBeTruthy();
   expect(list().getByText(/Section "1\. Proposer": Assist found no words/)).toBeTruthy();
   fireEvent.click(button('Keep the one on page "Premises"'));

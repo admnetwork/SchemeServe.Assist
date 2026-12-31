@@ -75,6 +75,17 @@ describe("the rules in the hand over", () => {
     expect(parts.endorsements.map(needsWordingMark)).toEqual([true, false]);
   });
 
+  it("names the wording that has the name of a question that the person took out", () => {
+    const text = SPEC.replace("Turf is not covered.", "Turf is not covered for [OtherVetYN_Value]. See [OtherVetYN_Old].").replace("Tin is not covered.", "Tin is not covered for [VetYN].");
+    const notesOf = (withoutRules: boolean, ...gone: [string, string][]) => withParts({ set: SET, lookups: [] }, rulesParts(counted(open(text, REPLIES).review()), { withoutRules, gone: new Map(gone) })).added.notes;
+    const line = RULES_HAND_OVER_TEXT.goneInWording(["K-01"], [["OtherVetYN", "VetYN"]]);
+    expect(line).toContain("OtherVetYN to VetYN");
+    expect(notesOf(false, ["OtherVetYN", "VetYN"], ["OtherFenceYN", "FenceYN"])).toContain(line);
+    expect(notesOf(false, ["OtherFenceYN", "FenceYN"]).join(" ")).not.toContain("took out");
+    // The bundle then has no endorsement.
+    expect(notesOf(true, ["OtherVetYN", "VetYN"]).join(" ")).not.toContain("took out");
+  });
+
   // Slice 18 Task 11. No trigger adds K-02, so only a person adds it, and no rule removes it.
   it("removes the endorsement of the trigger first, adds it last, never names an endorsement that only a person adds, and says so", () => {
     const { parts, notes } = open(SPEC, REPLIES).build().added;

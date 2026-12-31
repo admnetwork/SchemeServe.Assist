@@ -1243,23 +1243,19 @@ The page calls do not see each other. When a later sentence of the specification
 `spec-asked-twice.ts` works on the set after the correction, and before the rules, the rates, the documents, and the bundle. The build itself keeps both questions, so each choice can change later.
 
 - Code compares questions with the same text, type, and options. Both must be in the policy or in the same table. A question and its follow-up question are one group.
-- The same words do not prove that two questions are one. "Full name" can be the name of the owner and of the driver. Code keeps one with no question only when it has all of this proof:
-    - Both sections got a later sentence that has all the words of the question and takes nothing back.
-    - No other text of the two sections can ask for the question.
-    - The sentence has no word that only one of the two questions has in its name, its help text, its page, or its section.
-    - The conditions are the same, and no question or page before the one that stays needs its answer.
-- With the proof, code keeps the question of the section that holds the sentence. If that section built none, code keeps the first one.
-- In each other case code keeps both and asks: "These two questions have the same words. Do they ask for the same thing?" The page shows the words of the specification for each one. The question is in the open decisions, and the import can continue.
-- There is no question when the texts of the sections name different things, such as "of the buildings" and "of the contents". Tick boxes that are answers of one question also get none.
+- The same words do not prove that two questions are one. "Full name" can be the name of the owner and of the driver. The owner can also be the driver. So code never takes a question out by itself.
+- Code keeps both and asks: "These two questions have the same words. Do they ask for the same thing?" All these questions are in one list. The page shows the words of the specification for each question. The question is in the open decisions, and the import can continue.
+- Sometimes a later sentence is the only text that asks for the question. The page then shows that sentence. The first button keeps the question of the section that holds the sentence. If that section built none, the first button keeps the first question.
+- Tick boxes that are answers of one question get no line. All other pairs get one, also "Full name" of the owner and of the driver. No simple rule separates that pair from "of the proposer" and "of the client", which can be one person.
 - The person can keep one of them, or both. The page gives no button for a question that would then wait for its own answer. It names the earlier questions and pages that would wait for a later answer.
 - The one that stays is required when one of the two was required. A page that then has only titles goes.
-- When Assist already read the rules or the rates, the page asks first and says what Assist must read again. A button reads the rates with the old question again.
+- When Assist already read the rules or the rates, the page asks first and says what Assist must read again. A button reads the rates with the old question again. It asks first when a change or a typed text of the person can go.
 - A condition or a note about the question that goes is then about the one that stays. Code changes only the fields of the set that hold the name of a question. `mapSetReferences` has the list.
 - Limits:
-    - The proof needs the later sentences, and only a specification with no heading has them. With headings, the person always gets the question.
+    - Only a specification with no heading has later sentences.
     - Code joins no questions with other words or other options, and no question of the policy with a column.
     - One section that builds a question two times stays as it is.
-    - Code does not change a form name in the wording of an endorsement, such as "[VetYN_Value]". Only the specification or a person can write it there.
+    - Code does not change a form name in the wording of an endorsement, such as "[VetYN_Value]". Only the specification or a person can write it there. The hand-over has a line with the identifier of the endorsement and the name to change.
     - Code finds no other request in very different words, such as "Who owns it?" for the name of the owner.
 
 Not built: stop the second question in the page call. A call can build a question whose words are only in the later sentences, and not in its own section.

@@ -37,14 +37,16 @@ function namesIn(html: string): string[] {
   return [...new Set([...fields, ...tokens])].map((name) => name.toLowerCase());
 }
 
-// The old names that the file prints. renames has the new name of each question by its old name. "[Limit_Old]" is another question, and
-// "[Limit_Value]" is not, so the text after the name must be a suffix that SchemeServe knows.
-export function renamedInTemplate(record: BundleRecord, renames: Readonly<Record<string, string>>): string[] {
-  const names = Object.keys(renames);
-  const printed = names.length === 0 ? [] : namesIn(htmlOf(record));
+// The names of questions that a text prints. "[Limit_Old]" is another question, and "[Limit_Value]" is not, so the text after the name must be a
+// suffix that SchemeServe knows.
+export function printedNames(html: string, names: readonly string[]): string[] {
+  const printed = names.length === 0 ? [] : namesIn(html);
   const isOf = (text: string, name: string) => text.startsWith(name) && (text.length === name.length || /^_RowNumber$/i.test(text.slice(name.length)) || SUFFIX_NO_CASE.test(text.slice(name.length)));
   return names.filter((name) => printed.some((text) => isOf(text, name.toLowerCase())));
 }
+
+// The old names that the file prints. renames has the new name of each question by its old name.
+export const renamedInTemplate = (record: BundleRecord, renames: Readonly<Record<string, string>>): string[] => printedNames(htmlOf(record), Object.keys(renames));
 
 const placesText = (places: readonly WordingPlace[]) => places.map(({ section, subject }) => (section === "" || section === subject ? subject : `${section}: ${subject}`)).join("; ");
 

@@ -1,5 +1,6 @@
 import { endorsementIdentifiers } from "../../bundle/rules";
 import { REMOVED_TEXT, removedIdentifiers } from "../../bundle/removed-endorsements";
+import { printedNames } from "../../bundle/template-text";
 import { withWordingMark } from "../../bundle/wording-needed";
 import { NO_RULES_TEXT } from "../../bundle/origin";
 import type { QuestionSet } from "../../question-set/types";
@@ -30,6 +31,8 @@ export const RULES_HAND_OVER_TEXT = {
   notBuilt: (count: number, places: readonly Place[]) => `${many(count, "item of the rules is", "items of the rules are")} not in the bundle, because Assist cannot build ${count === 1 ? "it" : "them"}: ${placesText(places)}. The list of the rules gives the reason. Add ${count === 1 ? "it" : "them"} in SchemeServe after the import.`,
   warningOut: (warning: string, reason: string) => `Assist cannot add the question of the warning "${warning}". ${reason} Leave out the warning to go on.`,
   warnings: (count: number) => `The bundle has ${many(count, "question", "questions")} for the warnings of the specification.`,
+  // names: each question that the person took out, with the one that stays. Assist does not change a wording.
+  goneInWording: (identifiers: readonly string[], names: readonly (readonly [string, string])[]) => `The wording of ${identifiers.join(", ")} has the name of a question that you took out of the build. Change the name in the wording before you use the scheme: ${names.map(([gone, kept]) => `${gone} to ${kept}`).join(", ")}.`,
   // removals: the rules that Assist adds, so they do not come from the specification.
   built: (rules: number, removals: number, endorsements: number) => {
     const own = [...(rules === 0 ? [] : [many(rules, "rule", "rules")]), ...(endorsements === 0 ? [] : [many(endorsements, "endorsement", "endorsements")])].join(" and ");
@@ -42,16 +45,19 @@ export type ReviewForHandOver = Pick<Review, "items" | "open" | "units" | "accep
 
 const NO_REQUIRED: RequiredChoices = new Map();
 
+const NO_GONE: ReadonlyMap<string, string> = new Map();
+
 // The two parts of the rules for withParts. withoutRules is the choice of the person to import with no rules. It drops the warnings too, and
 // it needs no decision. suggested: the suggested questions that the person accepted. required: the choices of the person about them, which also
-// apply with no rules. referrals: the rules for the covers with no price and for the cells that refer (ratingReferrals in hand-over-ratings.ts).
-export function rulesParts(review: ReviewForHandOver, { withoutRules = false, referrals = [], suggested = [], required = NO_REQUIRED }: { withoutRules?: boolean; referrals?: readonly RuleSource[]; suggested?: readonly AcceptedQuestion[]; required?: RequiredChoices } = {}): { warnings: AddPart; rules: AddPart } {
+// apply with no rules. gone: the questions that the person took out, because two sections built them (spec-asked-twice.ts).
+// referrals: the rules for the covers with no price and for the cells that refer (ratingReferrals in hand-over-ratings.ts).
+export function rulesParts(review: ReviewForHandOver, { withoutRules = false, referrals = [], suggested = [], required = NO_REQUIRED, gone = NO_GONE }: { withoutRules?: boolean; referrals?: readonly RuleSource[]; suggested?: readonly AcceptedQuestion[]; required?: RequiredChoices; gone?: ReadonlyMap<string, string> } = {}): { warnings: AddPart; rules: AddPart } {
   // The rating reads the set after this part, so it sees each question that is now required. The rules of the rating do not count here,
   // because they come from that set.
   // The notes about these questions come after the rating (settledPart in decision-questions.ts).
   const settled = (set: QuestionSet) => decisionQuestions({ set, rules: withoutRules ? [] : review.accepted.rules, added: suggested, choices: required }).set;
   if (withoutRules) return { warnings: ({ set }) => ({ set: settled(set) }), rules: () => ({ withoutRules: true, notes: [NO_RULES_TEXT] }) };
-  return { warnings: ({ set }) => warningsOf(review, settled(set)), rules: ({ set }) => rulesOf(review, set, referrals) };
+  return { warnings: ({ set }) => warningsOf(review, settled(set)), rules: ({ set }) => rulesOf(review, set, referrals, gone) };
 }
 
 function warningsOf({ accepted }: ReviewForHandOver, source: QuestionSet): ReturnType<AddPart> {
@@ -61,7 +67,7 @@ function warningsOf({ accepted }: ReviewForHandOver, source: QuestionSet): Retur
 }
 
 // set has the questions of the warnings.
-function rulesOf({ items, open, units, accepted, toMake }: ReviewForHandOver, set: Parameters<AddPart>[0]["set"], referrals: readonly RuleSource[]): ReturnType<AddPart> {
+function rulesOf({ items, open, units, accepted, toMake }: ReviewForHandOver, set: Parameters<AddPart>[0]["set"], referrals: readonly RuleSource[], gone: ReadonlyMap<string, string>): ReturnType<AddPart> {
   const sources = [...accepted.rules, ...referrals];
   if (sources.some(({ result }) => result.kind === "refer" && result.authorityLevel === null)) throw new Error("An accepted referral has no authority level.");
 
@@ -79,6 +85,7 @@ function rulesOf({ items, open, units, accepted, toMake }: ReviewForHandOver, se
     }
     return found.length === 0 ? [] : [text(found.length, [...counts].map(([title, count]) => ({ title, count })))];
   };
+  const goneIn = accepted.endorsements.flatMap(({ identifier, record }) => printedNames(String((record.body as { body?: unknown }).body ?? ""), [...gone.keys()]).map((name) => ({ identifier, name })));
   const isWaiting = ({ why }: Review["open"][number]) => why.includes("waiting");
   const isFailed = ({ why }: Review["open"][number]) => why.includes("failed");
   const toDecide = open.filter((item) => !isWaiting(item) && !isFailed(item));
@@ -96,6 +103,7 @@ function rulesOf({ items, open, units, accepted, toMake }: ReviewForHandOver, se
     notes: [
       ...(rules.length + endorsements.length === 0 ? [] : [RULES_HAND_OVER_TEXT.built(rules.length - removals, removals, endorsements.length)]),
       ...(removed.length === 0 ? [] : [REMOVED_TEXT(removed)]),
+      ...(goneIn.length === 0 ? [] : [RULES_HAND_OVER_TEXT.goneInWording([...new Set(goneIn.map(({ identifier }) => identifier))], [...gone].filter(([name]) => goneIn.some((one) => one.name === name)))]),
       // An item that waits or failed is also in this state. It has its own reason above.
       ...textOf(RULES_HAND_OVER_TEXT.notBuilt, items.filter((item) => item.state === "not-built" && item.open.length === 0)),
     ],

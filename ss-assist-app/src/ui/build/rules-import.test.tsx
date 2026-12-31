@@ -807,6 +807,8 @@ it("has no name of a question that went in any part of the bundle", async () => 
   expect(isGone(await partsOfBundle(), first, second)).toMatchObject(partsWith(second));
   keepAll("Kennel");
   await press(RATING_READ_TEXT.readGone);
+  // The answer about the words is a change of the person.
+  fireEvent.click(screen.getByRole("button", { name: "Yes, read them again" }));
   await ratesRead();
   const again = () => panel().queryAllByRole("button", { name: /^Read this text again: / });
   for (let left = again().length; left > 0 && again().length > 0; left -= 1) {

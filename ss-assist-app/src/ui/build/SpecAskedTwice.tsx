@@ -5,19 +5,19 @@ import type { LeaveQuestion } from "../../jobs/leave";
 import { useLeave } from "../../jobs/useLeave";
 import { LeaveBox } from "../parts/LeaveBox";
 
-// The questions that two sections built (slice 11). Assist keeps one, and the person can change that. spec-asked-twice.ts has the rule.
+// The questions that two sections built (slice 11). The person says if they are one, and can change that. spec-asked-twice.ts has the rule.
 
 const said = (texts: readonly string[]) => texts.map((text) => `"${text}"`).join(", ");
 const COUNTS = ["", "", "two", "three", "four", "five"];
 
 export const ASKED_TWICE_TEXT = {
-  title: "Questions that were built two times",
-  kept: (place: string, count: number) => `${count === 1 ? "This question was" : "These questions were"} built two times. Assist kept the ${count === 1 ? "one" : "ones"} ${place}.`,
-  chosen: (place: string, count: number) => `${count === 1 ? "This question was" : "These questions were"} built two times. You kept the ${count === 1 ? "one" : "ones"} ${place}.`,
-  both: (count: number) => `${count === 1 ? "This question was" : "These questions were"} built two times. You kept both.`,
+  title: "Questions with the same words",
+  kept: (place: string, count: number) => `You kept the ${count === 1 ? "one" : "ones"} ${place}.`,
+  both: "You kept both.",
   // questions: in the group, with the follow-up questions. copies: how many sections built them.
   open: (questions: number, copies: number) => (questions === 1 ? `These ${COUNTS[copies] ?? copies} questions have the same words. Do they ask for the same thing?` : `${COUNTS[copies] === "two" ? "Two" : copies} sections have these questions with the same words. Do they ask for the same things?`),
   words: (section: string, words: string | null) => `Section "${section}": ${words === null ? "Assist found no words for this question here." : `"${words}"`}`,
+  later: (sections: readonly string[], words: string) => `Only this later sentence asks for it: "${words}" ${sections.length === 2 ? "Both" : "All the"} sections have no other words for it: ${said(sections)}.`,
   waits: (place: string, texts: readonly string[], isKept: boolean) => `${said(texts)} ${texts.length === 1 ? "comes" : "come"} before the question ${place} and ${texts.length === 1 ? "needs" : "need"} its answer. ${isKept ? "The broker then goes back to an earlier page." : "If you keep that question, the broker goes back to an earlier page."}`,
   keep: (place: string) => `Keep the one ${place}`,
   keepBoth: "Keep both",
@@ -51,23 +51,24 @@ export function SpecAskedTwice({ groups, sections, off, isRead, onKeep }: Props)
         {T.title}
       </h2>
       <ul className="build-limits">
-        {groups.map(({ id, state, kept, why, byPerson, sides, questions }) => {
+        {groups.map(({ id, state, kept, differs, sides, questions }) => {
           const pages = sides.map(({ page }) => page);
           const placeOf = (sectionId: string) => {
             const page = sides.find((side) => side.sectionId === sectionId)?.page ?? "";
             return page !== "" && pages.filter((one) => one === page).length === 1 ? T.onPage(page) : T.ofSection(sections.find((one) => one.id === sectionId)?.title ?? "");
           };
           const count = questions.length;
-          const line = state === "both" ? T.both(count) : kept === null ? T.open(count, sides.length) : (byPerson ? T.chosen : T.kept)(placeOf(kept), count);
+          const titleOf = (sectionId: string) => sections.find((one) => one.id === sectionId)?.title ?? "";
+          const words = questions.flatMap(({ later, copies }) => (later === null ? copies.map((one) => T.words(titleOf(one.sectionId), one.words)) : [T.later(copies.map((one) => titleOf(one.sectionId)), later)]));
+          const line = state === "both" ? T.both : kept === null ? T.open(count, sides.length) : T.kept(placeOf(kept), count);
           const choose = (keep: string) => leaving.ask(T.ask(isRead), () => onKeep(id, { keep }));
           return (
             <li key={id}>
               {said(questions.map(({ text }) => text))}. {line}
-              {kept === null &&
-                state === "open" &&
-                questions.flatMap(({ copies }) => copies.map(({ sectionId, name, words }) => <p key={name} className="compare__note">{T.words(sections.find((one) => one.id === sectionId)?.title ?? "", words)}</p>))}
+              {/* A question and its follow-up question can come from one sentence. */}
+              {state === "open" && [...new Set(words)].map((one) => <p key={one} className="compare__note">{one}</p>)}
               {sides.filter(({ sectionId, waits }) => waits.length > 0 && (kept === null ? state === "open" : kept === sectionId)).map(({ sectionId, waits }) => <p key={sectionId} className="compare__note">{T.waits(placeOf(sectionId), waits, kept !== null)}</p>)}
-              {why === "conditions" && questions.flatMap(({ text, copies }) => copies.map(({ sectionId, name, shows }) => <p key={name} className="compare__note">{T.shows(placeOf(sectionId), text, shows)}</p>))}
+              {differs && questions.flatMap(({ text, copies }) => copies.map(({ sectionId, name, shows }) => <p key={name} className="compare__note">{T.shows(placeOf(sectionId), text, shows)}</p>))}
               <div className="export-row">
                 {sides.filter(({ sectionId, canKeep }) => canKeep && sectionId !== kept).map(({ sectionId }) => (
                   <button key={sectionId} type="button" className="small-button" disabled={off} onClick={() => choose(sectionId)}>

@@ -5,7 +5,7 @@ import { conditionRecords, type SpecBuild } from "./spec-build";
 import { isChangeOf, laterThan, takesBack, type Change } from "./spec-changes";
 import { SENTENCE_END } from "./spec-checklist-text";
 import type { Checklist } from "./spec-checklist";
-import { boxFieldsOf, builtFields, matchesOf, NO_QUESTION, type BuiltField } from "./spec-compare";
+import { boxFieldsOf, builtFields, NO_QUESTION, type BuiltField } from "./spec-compare";
 import { mapSetReferences } from "../change/remove-effects";
 import { isListType } from "./spec-conditions";
 import { conditionWords } from "./spec-fault-words";
@@ -16,27 +16,27 @@ import { contentWords, plainWords } from "./spec-texts";
 // A question that two sections built (slice 11). The page calls do not see each other. When a later sentence adds a new question, more than one
 // section can build it. The broker then answers it two times.
 //
-// This is a step between the build and all that reads it: the rules, the rates, the documents, and the bundle get the set without the second
-// question. The build itself keeps both, so the person can change the choice at any time and loses nothing.
+// The same words do not prove that two questions are one: "Full name" can be the name of the owner and of the driver, and the owner can also be the
+// driver. So code never takes a question out by itself. It keeps both and asks the person. Only the tick boxes that are answers of one question
+// get no line.
 //
-// The same words prove nothing: "Full name" can be the name of the owner and of the driver. Code keeps one with no question only with proof (proofOf). In
-// each other case it keeps both, and it asks the person if they are one. why has the first reason:
-// - conditions: they show for different answers.
-// - proof: nothing proves that they ask for the same thing.
-// - order: a question or a page would then wait for an answer on a later page.
-// There is no group when the texts of the sections name different things, or for the tick boxes that are answers of one question.
-export type TwiceWhy = "conditions" | "proof" | "order";
+// This is a step between the build and all that reads it: the rules, the rates, the documents, and the bundle get the set without the question that
+// the person took out. The build itself keeps both, so the person can change the choice at any time and loses nothing.
+
 // keep: the id of the section whose question stays.
 export type TwiceChoice = { keep: string | "both" };
 export type TwiceChoices = ReadonlyMap<string, TwiceChoice>;
 
 // shows: the condition in words, or null for a question that always shows. words: the words of the specification for it, or null when code finds none.
-export type TwiceQuestion = { text: string; copies: { sectionId: string; name: string; shows: string | null; words: string | null }[] };
-// A question and its follow-up questions are one group. sides has each section with a part of the group, in the order of the specification.
+// later: the later sentence that asks for the question, when no section with the question has other words for it.
+export type TwiceQuestion = { text: string; later: string | null; copies: { sectionId: string; name: string; shows: string | null; words: string | null }[] };
+// A question and its follow-up questions are one group. sides has each section with a part of the group, in the order of the
+// specification, but the section that holds the later sentence is first.
 // page: the title of its page, also when another side is on the same page. canKeep is false when the question of that side would then wait for its own
 // answer. waits: the texts of the questions and the titles of the pages that come before that question and need its answer.
 export type TwiceSide = { sectionId: string; page: string; canKeep: boolean; waits: string[] };
-export type TwiceGroup = { id: string; state: "kept" | "open" | "both"; kept: string | null; why?: TwiceWhy; byPerson: boolean; sides: TwiceSide[]; questions: TwiceQuestion[] };
+// differs: the questions show for different answers.
+export type TwiceGroup = { id: string; state: "kept" | "open" | "both"; kept: string | null; differs: boolean; sides: TwiceSide[]; questions: TwiceQuestion[] };
 // names: each removed question with the one that has its place.
 export type AskedTwice = { set: QuestionSet; groups: TwiceGroup[]; names: ReadonlyMap<string, string> };
 
@@ -132,20 +132,9 @@ const hasAll = (question: string, sentence: string) => {
   return words.size > 0 && sharedOf(words, sentence) === words.size;
 };
 
-// The things that the sentences name for the question, such as "driver" in "the full name of the driver". "Ask for the date" names no thing.
-const THING = /(?<!\bask\s+)\b(?:of|for|about)\s+(?:the|a|an|each|every|any|your|their)\s+((?:(?!(?:and|or|of|for|about)\b)[\p{L}'\u2019-]+[ \t]*){1,4})/giu;
-function thingsOf(question: string, text: string): ReadonlySet<string> {
-  const words = contentWords(question);
-  return new Set(sentencesOf(text).filter((one) => hasAll(question, one)).flatMap((one) => [...one.matchAll(THING)].flatMap(([, thing]) => [...contentWords(thing!)].filter((word) => !words.has(word)))));
-}
-
 type Texts = { sections: ReadonlyMap<string, SpecSection>; changes: readonly Change[] };
 
-// True when the text of each section names a thing for the question, and no two sections have a word of it in common.
-function areOther({ copies }: Class, { sections }: Texts): boolean {
-  const things = copies.map(({ sectionId, built }) => thingsOf(built.text, sections.get(sectionId)?.text ?? ""));
-  return things.every((one, index) => one.size > 0 && things.slice(index + 1).every((other) => [...one].every((word) => !other.has(word))));
-}
+const shownWords = (words: string) => withoutMarkup(words).replace(/\s+/g, " ").replace(/^\s*(?:[-*\u2022]|\d+[.)])\s+/, "").trim();
 
 // The words of the specification for the question: the best sentence of its section, or else of the later sentences.
 function wordsOf({ sectionId, built }: Copy, { sections, changes }: Texts): string | null {
@@ -154,28 +143,15 @@ function wordsOf({ sectionId, built }: Copy, { sections, changes }: Texts): stri
   const words = contentWords(built.text);
   const best = (list: readonly string[]) => list.filter((one) => isChangeOf(one, built.text)).sort((a, b) => sharedOf(words, b) - sharedOf(words, a))[0];
   const found = best(sentencesOf(section.text)) ?? best(laterThan(changes, section).map(({ text }) => text));
-  return found === undefined ? null : withoutMarkup(found).replace(/\s+/g, " ").replace(/^\s*(?:[-*\u2022]|\d+[.)])\s+/, "").trim();
+  return found === undefined ? null : shownWords(found);
 }
 
-// The later sentence that asks for the question of the class, when it proves that each section built the question from it:
-// - The call of each section got the sentence, and the sentence has all the words of the question and takes nothing back.
-// - No other text of these sections can ask for the question.
-// - The sentence has no word that only one of the questions has, in its name, its help text, its page, or its section. "Ask for the full name of the driver"
-//   is not about the name of the owner.
-function proofOf({ copies }: Class, set: QuestionSet, { sections, changes }: Texts, isListed: (copy: Copy) => boolean): Change | undefined {
-  const own = copies.map(({ sectionId }) => sections.get(sectionId));
-  if (own.some((one) => one === undefined)) return undefined;
+// The later sentence that asks for the question of the class, when no section with the question has other words for it. The first sentence of a
+// section can also have its heading.
+function laterOf({ copies }: Class, { sections, changes }: Texts): Change | undefined {
   const { text } = copies[0]!.built;
-  const question = contentWords(text);
-  const about = copies.map(({ built, page }, index) => contentWords([built.name.replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/_/g, " "), built.field.helpText ?? "", set.questionPages[page]?.pageTitle ?? "", own[index]!.title].join(" ")));
-  return changes.find((change) => {
-    if (!hasAll(text, change.text) || takesBack(change.text) || own.some((section) => laterThan([change], section!).length === 0)) return false;
-    const same = plainWords(change.text);
-    const holds = (section: SpecSection) => section.start <= change.start && change.start < section.end;
-    if (copies.some((copy, index) => !holds(own[index]!) && isListed(copy))) return false;
-    if (own.some((section) => sentencesOf(section!.text).some((one) => isChangeOf(one, text) && !(holds(section!) && plainWords(one) === same)))) return false;
-    return [...contentWords(change.text)].every((word) => question.has(word) || new Set(about.map((words) => words.has(word))).size === 1);
-  });
+  const asking = copies.flatMap(({ sectionId }) => sentencesOf(sections.get(sectionId)?.text ?? "")).filter((one) => isChangeOf(one, text)).map(plainWords);
+  return changes.find((change) => hasAll(text, change.text) && !takesBack(change.text) && asking.every((one) => one.includes(plainWords(change.text))));
 }
 
 // The types that show no question to a person.
@@ -236,11 +212,9 @@ export function askedTwice(input: Input): AskedTwice {
   const { build, checklist, sections, changes = [], choices } = input;
   const { set } = build;
   const from: Texts = { sections: new Map(sections.map((one) => [one.id, one])), changes };
-  const classes = classesOf(input).filter((one) => !areOther(one, from));
+  const classes = classesOf(input);
   if (classes.length === 0) return { set, groups: [], names: NO_NAMES };
   const keyOf = new Map(classes.flatMap(({ key, copies }) => copies.map(({ built }) => [built.name, key] as const)));
-  const listed = new Set(matchesOf(checklist, build).map(({ item, built }) => `${item.sectionId}\n${built.name}`));
-  const isListed = ({ sectionId, built }: Copy) => listed.has(`${sectionId}\n${built.name}`);
   const records = conditionRecords(build).filter(({ state }) => state === "built");
   const texts = new Map(build.pages.flatMap((page) => page.sections).flatMap((state) => builtFields(set, state)).map(({ name, text }) => [name, text]));
   const pages = pagesOf(set);
@@ -274,16 +248,11 @@ export function askedTwice(input: Input): AskedTwice {
       return first === undefined ? [] : [sideOf(id, first.page)];
     });
     const id = JSON.stringify([...inGroup].sort());
-    const sideWith = (sectionId: string | undefined) => sides.find((side) => side.sectionId === sectionId && side.canKeep);
-    const proofs = group.map((one) => proofOf(one, set, from, isListed));
-    // The section that holds the sentence, or else the first one.
-    const holder = proofs.flatMap((one) => (one === undefined ? [] : sections.filter(({ start, end }) => start <= one.start && one.start < end))).find((one) => sideWith(one.id) !== undefined);
-    const keep = sideWith(holder?.id) ?? sides.find(({ canKeep }) => canKeep);
-    const differs = group.some((one) => new Set(one.copies.map((copy) => whenOf(set, copy, (name) => keyOf.get(name) ?? name))).size > 1);
-    const why: TwiceWhy | undefined = differs ? "conditions" : proofs.includes(undefined) ? "proof" : keep === undefined || keep.waits.length > 0 ? "order" : undefined;
+    const canKeep = (sectionId: string | undefined) => sides.some((side) => side.sectionId === sectionId && side.canKeep);
+    const later = group.map((one) => laterOf(one, from));
+    const holder = later.flatMap((one) => (one === undefined ? [] : sections.filter(({ start, end }) => start <= one.start && one.start < end))).find((one) => canKeep(one.id));
     const choice = choices.get(id)?.keep;
-    const chosen = choice === "both" || sideWith(choice) !== undefined ? choice : undefined;
-    const kept = chosen === "both" ? null : (chosen ?? (why === undefined ? keep!.sectionId : null));
+    const kept = choice !== undefined && choice !== "both" && canKeep(choice) ? choice : null;
     if (kept !== null) {
       for (const one of group) {
         const stays = keptOf(one, kept).built.name;
@@ -293,13 +262,13 @@ export function askedTwice(input: Input): AskedTwice {
     }
     return {
       id,
-      state: chosen === "both" ? "both" : kept === null ? "open" : "kept",
+      state: choice === "both" ? "both" : kept === null ? "open" : "kept",
       kept,
-      ...(why === undefined ? {} : { why }),
-      byPerson: chosen !== undefined,
-      sides,
-      questions: group.map((one) => ({
+      differs: group.some((one) => new Set(one.copies.map((copy) => whenOf(set, copy, (name) => keyOf.get(name) ?? name))).size > 1),
+      sides: [...sides.filter(({ sectionId }) => sectionId === holder?.id), ...sides.filter(({ sectionId }) => sectionId !== holder?.id)],
+      questions: group.map((one, index) => ({
         text: one.copies[0]!.built.text,
+        later: later[index] === undefined ? null : shownWords(later[index]!.text),
         copies: one.copies.map((copy) => ({ sectionId: copy.sectionId, name: copy.built.name, shows: conditionWords(records.filter(({ target }) => target === copy.built.name), (name) => texts.get(name) ?? ""), words: wordsOf(copy, from) })),
       })),
     };
