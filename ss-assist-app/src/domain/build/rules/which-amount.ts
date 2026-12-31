@@ -56,7 +56,7 @@ const PERIOD = setOf("year month week day period");
 // Words that also show a time, for which code knows no question. They keep a rule out of the group.
 const OTHER_TIME = setOf("current preceding forthcoming historic historical");
 const OLD = setOf("historic historical");
-const hasTime = (text: string) => wordsIn(text).some(({ word }) => PAST.has(word) || FUTURE.has(word) || PERIOD.has(word) || OTHER_TIME.has(word));
+export const hasTime = (text: string) => wordsIn(text).some(({ word }) => PAST.has(word) || FUTURE.has(word) || PERIOD.has(word) || OTHER_TIME.has(word));
 
 type Word = { word: string; start: number; end: number };
 const wordsIn = (text: string): Word[] => [...text.matchAll(/\p{L}+(?:['’]\p{L}+)?/gu)].map(({ 0: word, index }) => ({ word: plainWord(word), start: index, end: index + word.length }));
@@ -148,8 +148,36 @@ function namesBoth(quote: string, subject: ReadonlySet<string>, limits: readonly
 // A title such as "Policy period" is about the cover, and it gives no period for an amount.
 export const isTimeTitle = (title: string) => hasTime(title.replace(/\b(?:period|week|month)s?\b/gi, " "));
 
+// The words with no sign of a list or of bold text.
+const plainText = (text: string) => text.replace(/^\s*(?:[-*+•]|\d+[.)])\s+/, "").replace(/\*\*/g, "").trim();
+
 // The parts of a text that have a word about the time.
-const timedParts = (text: string) => text.split(/(?<=[.!?;:])\s+|\n|\|/).map((part) => part.replace(/^\s*(?:[-*+•]|\d+[.)])\s+/, "").replace(/\*\*/g, "").trim()).filter(hasTime);
+const timedParts = (text: string) => text.split(/(?<=[.!?;:])\s+|\n|\|/).map(plainText).filter(hasTime);
+
+// A sentence of the specification that has a word for a past or a future period. isRow is true for a row of a table.
+export type TimedSentence = { sectionTitle: string; text: string; isRow: boolean };
+const cellsOf = (row: string) => row.split("|").map(plainText).filter((cell) => cell !== "");
+export function timedSentences(texts: readonly { unit: Pick<SpecUnit, "sectionTitle" | "source" | "text">; text: readonly string[] }[]): TimedSentence[] {
+  return texts.flatMap(({ unit: { sectionTitle, source, text: whole }, text }) => {
+    const isRow = source === "row";
+    const all = isRow && text.length > 0 ? [cellsOf(whole).join(", ")] : text.map(plainText);
+    return all.filter((one) => wordsIn(one).some(({ word }) => PAST.has(word) || FUTURE.has(word))).map((one) => ({ sectionTitle, text: one, isRow }));
+  });
+}
+
+const MAX_SAID = 5;
+// The sentences that can say which of the questions a rule means, and the count of all. The text of a question itself says nothing.
+export function saidAbout(questions: readonly AmountQuestion[], timed: readonly TimedSentence[]): { said: TimedSentence[]; saidCount: number } {
+  const subjects = questions.map(({ text }) => [...subjectOf(text)]);
+  const common = (subjects[0] ?? []).filter((word) => subjects.every((other) => other.includes(word)));
+  const subject = common.length > 0 ? common : subjects.flat();
+  const wordsOf = (text: string) => wordsIn(text).map(({ word }) => word).join(" ");
+  const own = questions.map(({ text }) => wordsOf(text));
+  const isQuestion = (text: string) => [text, ...text.split(", ")].some((part) => own.includes(wordsOf(part)));
+  const about = timed.filter(({ text }) => (/\b(figures|amounts|limits)\b/i.test(text) || wordsIn(text).some(({ word }) => subject.includes(word))) && !isQuestion(text));
+  const unique = about.filter((one, at) => about.findIndex(({ text }) => text === one.text) === at);
+  return { said: [...unique.filter(({ isRow }) => !isRow), ...unique.filter(({ isRow }) => isRow)].slice(0, MAX_SAID), saidCount: unique.length };
+}
 
 const isSame = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((word) => b.includes(word));
 

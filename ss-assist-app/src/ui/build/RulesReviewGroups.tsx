@@ -44,6 +44,7 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
   const answer = GROUP_TEXT.answer(answerOf(group, rows, pairs));
   const again = openedAgain(group, remembered);
   const canChoose = isOpen || isChanging;
+  const { said = [], saidCount = 0 } = group;
   const isLost = suggestionId !== null && notAdded.includes(suggestionId);
   const all = members.length;
   const counts = choices.map((choice) => ({ choice, own: changedBy(group, choice) }));
@@ -70,7 +71,18 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
       <h3 id={titleId} tabIndex={-1} data-group-title="" className="rule-group__title">
         {words.title(all, question?.text ?? "")}
       </h3>
-      {words.note !== "" && canChoose && <p className="compare__note">{words.note}</p>}
+      {words.note !== "" && canChoose && <p className="compare__note">{said.length > 0 ? GROUP_TEXT.saidNote : words.note}</p>}
+      {said.length > 0 && canChoose && (
+        <>
+          <p className="compare__note">{`${GROUP_TEXT.said}:`}</p>
+          <ul aria-label={GROUP_TEXT.said} className="build-limits">
+            {said.map(({ sectionTitle, text }) => (
+              <li key={text}>{GROUP_TEXT.saidOf(text, sectionTitle)}</li>
+            ))}
+          </ul>
+          {saidCount > said.length && <p className="compare__note">{GROUP_TEXT.saidMore(said.length, saidCount)}</p>}
+        </>
+      )}
       {lostDeclines > 0 && <p className="rule-question">{GROUP_TEXT.lostDeclines(lostDeclines)}</p>}
       {declines > lostDeclines && canChoose && <p className="rule-question">{GROUP_TEXT.declines(declines)}</p>}
       {noCondition > 0 && <p className="compare__note">{GROUP_TEXT.noCondition(noCondition)}</p>}

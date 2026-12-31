@@ -5,7 +5,7 @@ import type { OpenReason, Review, ReviewItem, ReviewPair } from "./review";
 import { sameIdentifier } from "./review-items";
 import type { ResultKind, UntestedKind } from "./result";
 import { wordingKey } from "./typed-wording";
-import { amountsOf, type AmountQuestion } from "./which-amount";
+import { amountsOf, saidAbout, type AmountQuestion, type TimedSentence } from "./which-amount";
 import type { UntestedQuestion } from "./untested-question";
 
 // The groups of the decisions of the review (slice 18). Many items ask the same kind of question, so one choice can answer them together.
@@ -37,9 +37,10 @@ export type GroupChoice = Exclude<GroupAnswer, "set-level" | "set-question"> | {
 //   many cases, so the person decides about it alone.
 // - untested: the texts that no condition tests, with their kinds, so that the person knows what a rule does not do.
 export type GroupMember = { id: string; itemIds: string[]; key: string; isOpen: boolean; isOut: boolean; hasOwnLevel: boolean; action?: RiskAction; measuredAt?: MeasuredAt; amount?: string; testsAll: boolean; untested: { unitId: string; text: string; kinds: UntestedKind[] }[] };
-// questions has the questions to choose from. Only the kind "amount" has it.
+// questions has the questions to choose from, said has sentences of the specification that give a period for such an amount, and saidCount
+// counts all of them. Only the kind "amount" has these. said is only for the person to read.
 // choices has what one choice can do. The person can always decide about one member with the actions of the review.
-export type DecisionGroup = { id: string; kind: GroupKind; suggestionId: string | null; members: GroupMember[]; choices: GroupAnswer[]; isOpen: boolean; questions?: AmountQuestion[] };
+export type DecisionGroup = { id: string; kind: GroupKind; suggestionId: string | null; members: GroupMember[]; choices: GroupAnswer[]; isOpen: boolean; questions?: AmountQuestion[]; said?: TimedSentence[]; saidCount?: number };
 
 // - singles: the items with a question that no group has. pairs: the ids of the open pairs that no group has.
 // - toMake: the number of choices that the person must make. An open group counts as one. A unit that waits for a call, or whose call
@@ -65,7 +66,7 @@ const CHOICES: Readonly<Record<GroupKind, GroupAnswer[]>> = {
 };
 const KINDS = Object.keys(CHOICES) as GroupKind[];
 
-type Seen = Pick<Review, "items" | "pairs">;
+type Seen = Pick<Review, "items" | "pairs"> & Partial<Pick<Review, "timed">>;
 
 // Such an item needs a look of its own: the choices do not agree, code could not read a result, or a number, an endorsement, or a limit for
 // two answers needs the person.
@@ -124,7 +125,7 @@ function byQuestion(members: readonly GroupMember[], linksOf: (itemId: string) =
 }
 
 // One group for each list of questions. A rule can be in two of them.
-function byAmount({ items }: Seen, members: readonly GroupMember[]): DecisionGroup[] {
+function byAmount({ items, timed = [] }: Seen, members: readonly GroupMember[]): DecisionGroup[] {
   const groups = new Map<string, { questions: AmountQuestion[]; members: GroupMember[] }>();
   for (const member of members) {
     for (const { key, among, chosen, isOpen, isAlone } of amountsOf(items.find(({ id }) => id === member.id)!)) {
@@ -134,7 +135,7 @@ function byAmount({ items }: Seen, members: readonly GroupMember[]): DecisionGro
       groups.set(key, group);
     }
   }
-  return [...groups].flatMap(([key, { questions, members: own }]) => groupOf("amount", own).map((group) => ({ ...group, id: `amount:${key}`, questions })));
+  return [...groups].flatMap(([key, { questions, members: own }]) => groupOf("amount", own).map((group) => ({ ...group, id: `amount:${key}`, questions, ...saidAbout(questions, timed) })));
 }
 
 // suggestionIds gives the suggested questions whose words are in a unit of the item (suggestionsFor in review-signs.ts).

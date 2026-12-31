@@ -113,6 +113,11 @@ export type Answer = { built: number; referred: number; declined: number; leftOu
 export const GROUP_TEXT = {
   kinds: KINDS,
   choices: CHOICES,
+  // The note of a group for an amount, when other text of the specification gives a period.
+  saidNote: "Other text of the specification gives a period, or a question that you chose is not in the build now. Assist used one of the questions. Read this text and the rules below, and choose the question.",
+  said: "The specification also says",
+  saidOf: (words: string, section: string) => `“${words}” (${section})`,
+  saidMore: (shown: number, all: number) => `This list shows ${shown} of ${all} sentences.`,
   listOf: (name: string) => `Each of the ${name}`,
   // The choice does not change each rule of the group.
   changes: (count: number, all: number, unit: "rules" | "pairs") => `This choice changes ${count} of the ${all} ${unit}. The other ones keep your answer.`,
