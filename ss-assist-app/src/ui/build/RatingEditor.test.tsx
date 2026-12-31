@@ -175,7 +175,7 @@ describe("The decisions", () => {
     view.rerender(<Page read={next} />);
     const decisions = screen.getByRole("region", { name: "Decisions" });
     expect(decisions.textContent).toContain("Kennel buildings, Brick: you have 1.30, and the specification now has 1.25.");
-    expect(decisions.textContent).toContain("Your change of alarm, Monitored alarm goes: 6, Discount. The specification no longer has this row.");
+    expect(decisions.textContent).toContain("Your change of Alarm, Monitored alarm goes: 6, Discount. The specification no longer has this row.");
     fireEvent.click(within(decisions).getByRole("button", { name: "Use 1.25" }));
     expect(cellOf("Kennel buildings", "Brick", "value").textContent).toBe("1.25");
     fireEvent.click(within(decisions).getByRole("button", { name: "Remove the change" }));

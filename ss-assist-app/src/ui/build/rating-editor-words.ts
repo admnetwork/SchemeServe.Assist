@@ -37,6 +37,8 @@ export const RATING_TEXT = {
   absentNote: "A price without these can be wrong.",
   refers: "Refers",
   noRule: "No rule refers this case.",
+  stillRefers: (references: readonly string[], part: string) =>
+    `${references.length === 0 ? "A rule of the specification" : `The ${references.length === 1 ? "rule" : "rules"} ${references.join(" and ")}`} still ${references.length > 1 ? "refer" : "refers"} this case${part}. Your price does not stop the referral.`,
   loading: LOADING,
   discount: DISCOUNT,
 } as const;
@@ -68,6 +70,9 @@ export const startText = (state: CellState): string => (state.state === "built" 
 export const directionText = (state: CellState): string => (state.state !== "built" ? "" : state.discount ? RATING_TEXT.discount : RATING_TEXT.loading);
 
 export const matchText = (match: Match | undefined): string => (match?.kind === "answers" ? match.answers.join(" or ") : "Any answer");
+// The answers of a row in one text.
+export const whenText = (when: readonly Match[]): string =>
+  when.map((match) => (match.kind !== "range" ? matchText(match) : match.from === undefined ? `up to ${match.to}` : match.to === undefined ? `${match.from} or more` : `${match.from} to ${match.to}`)).join(", ") || matchText(undefined);
 export const bandText = (match: Match | undefined, end: "from" | "to"): string => (match?.kind === "range" ? (match[end] ?? "") : "");
 // The row of the specification with no "|" at its ends.
 export const sourceText = (source: string | undefined): string => (source ?? "").trim().replace(/^\|\s*|\s*\|$/g, "");

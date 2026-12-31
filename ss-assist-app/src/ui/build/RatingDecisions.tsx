@@ -1,6 +1,6 @@
 import type { RatingEdits, RatingRow } from "../../jobs/build/useRatingEdits";
 import { EXAMPLE_IPT_RATE } from "../../domain/build/ratings/review";
-import { agreeText, editPlaceText, editValue, RATING_TEXT } from "./rating-editor-words";
+import { agreeText, editPlaceText, editValue, RATING_TEXT, whenText } from "./rating-editor-words";
 
 // What only the person can decide. It comes before the prices and the tables: a change that a new read crosses, a missing IPT rate, a cell
 // with no value, and a question of the checks.
@@ -58,7 +58,11 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
           const now = editValue(edit, place.now);
           return (
             <li key={key}>
-              <span>{`${name}: you have ${own}, and the specification now has ${now}.`}</span>
+              <span>
+                {"cell" in edit && place.whenNow !== undefined
+                  ? `${name}: this row was for ${whenText(edit.cell.when)}, and the specification now has it for ${whenText(place.whenNow)}. You have ${own}, and the specification has ${now}.`
+                  : `${name}: you have ${own}, and the specification now has ${now}.`}
+              </span>
               <button type="button" className="small-button" onClick={() => job.keep(key)}>
                 Keep {own}
               </button>

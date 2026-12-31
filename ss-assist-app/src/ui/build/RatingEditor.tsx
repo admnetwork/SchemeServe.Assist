@@ -85,8 +85,14 @@ function bandCell(job: RatingEdits, item: RatingItem, index: number, factor: num
   };
 }
 
-function referralCell(item: RatingItem, index: number, ruleOf: RuleOfCell | undefined): EditTableCell {
+function referralCell(job: RatingEdits, item: RatingItem, index: number, ruleOf: RuleOfCell | undefined): EditTableCell {
   const cell = item.cells[index];
+  // A price of the person in place of Refer. Only a rule of the specification can still refer the case.
+  const still = job.review.referCells.flatMap((view) => (view.isPriced && view.state === "refers-already" && view.item === item.id && view.cell === index ? [view] : []));
+  if (still.length > 0) {
+    const names = still.map(({ label, references }) => RATING_TEXT.stillRefers(references, label === cell.label ? "" : `: ${label}`));
+    return { text: RATING_TEXT.refers, note: names.join(" ") };
+  }
   if (cell.state !== "refer" && !(cell.state === "built" && cell.alsoRefers)) return { text: "" };
   return { text: RATING_TEXT.refers, note: ruleOf === undefined ? undefined : (ruleOf({ item, label: cell.label, cell: index }) ?? RATING_TEXT.noRule) };
 }
@@ -162,7 +168,7 @@ function ItemTable({ job, item, ruleOf, drafts, onDraft, leaving }: TableProps &
       valueCell(job, item, index),
       sourceCell(cell),
       ...(item.basis === "loading" ? [directionCell(job, item, index)] : []),
-      referralCell(item, index, ruleOf),
+      referralCell(job, item, index, ruleOf),
     ],
   }));
   return (
