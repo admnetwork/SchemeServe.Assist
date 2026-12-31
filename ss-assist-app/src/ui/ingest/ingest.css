@@ -671,7 +671,79 @@
 }
 
 .mapping-run__page--missing {
+  color: var(--state-danger);
   font-weight: 600;
+}
+
+/* P28 of slice 19: the covered pages fold to one line. */
+.mapping-run__covered {
+  color: var(--state-success);
+  cursor: pointer;
+}
+
+.mapping-run__covered + .mapping-run__list {
+  padding: 6px 0 0 16px;
+}
+
+/* N2 of slice 19, artboard S02: one row for each unit, in the colour of its state. */
+.mapping-run__units {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.mapping-run__unit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  color: var(--text-strong);
+  font-size: 12px;
+}
+
+.mapping-run__unit-pages {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mapping-run__unit-state {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+.mapping-run__unit--running,
+.mapping-run__unit--retrying {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.mapping-run__unit--running .mapping-run__unit-state,
+.mapping-run__unit--retrying .mapping-run__unit-state {
+  color: var(--accent-ink);
+}
+
+.mapping-run__unit--done {
+  border-color: var(--success);
+  background: var(--success-surface);
+}
+
+.mapping-run__unit--done .mapping-run__unit-state {
+  color: var(--state-success);
+}
+
+.mapping-run__unit--failed {
+  border-color: var(--danger);
+  background: var(--danger-surface);
+}
+
+.mapping-run__unit--failed .mapping-run__unit-state {
+  color: var(--state-danger);
 }
 
 /* The new business proposal, artboard S06: who the quote is for, the step, and the result (slice 5 Task 14). */

@@ -20,8 +20,8 @@ import { SubmissionDrop } from "./SubmissionDrop";
 import type { Ingest } from "../../jobs/submission/useIngest";
 import type { CheckState } from "../../jobs/submission/submission-state";
 import { CLEAN_TEXT, unreadPagesText } from "../../jobs/submission/clean-rule";
-import { MappingRunDetails, MappingRunNotes } from "./MappingRunView";
-import { progressText } from "../../jobs/submission/run-words";
+import { MappingProgressView, MappingRunDetails, MappingRunNotes } from "./MappingRunView";
+import { RUN_TEXT } from "../../jobs/submission/run-words";
 import { UnreadPagesNote } from "./UnreadPagesNote";
 import { WorkingLine } from "../parts/WorkingLine";
 import { QuoteChange, QuoteResultPart } from "./QuoteProposal";
@@ -43,7 +43,7 @@ export const INGEST_COLUMN_TEXT = {
   // A form with no submission, from "Get quote" (slice 13 Task 47).
   formTitle: "New quote: answer the required questions",
   removeForm: "Remove the form",
-  reading: "Reading the scheme defaults and the question set.",
+  reading: RUN_TEXT.reading,
   byHand: "Answer the required questions by hand",
   decisions: "Decisions",
   // The chat names this button (slice 13 Task 17).
@@ -379,7 +379,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
               // One line for both states, so the time counts from the drop to the end of the mapping. The note of the pages has its
               // own line while the vision model reads, so this one is then hidden, and its time goes on.
               <div hidden={state.kind === "loading" && ingest.pageReads.some(({ status }) => status === "waiting" || status === "reading")}>
-                <WorkingLine text={(atWork) => (state.kind === "loading" ? INGEST_COLUMN_TEXT.reading : progressText(state.progress, atWork))} progress={ingest.jobs.progress} />
+                <MappingProgressView state={state.kind === "mapping" ? state.progress : null} progress={ingest.jobs.progress} />
               </div>
             )}
             {state.kind === "failed" && (
