@@ -168,7 +168,7 @@ The report gives the time of each call, their sum, and the time that the person 
 
 ## The ratings
 
-The ratings run reads the rate tables of the specification with the questions of a finished build (slice 12 Part B Task 19). It makes the calls of the product (`src/ui/build/rating-run.ts`) and saves each reply. It is not a score, because nobody approved the answer key of the ratings.
+The ratings run reads the rate tables of the specification with the questions of a finished build (slice 12 Part B Task 19). It makes the calls of the product (`src/jobs/build/rating-run.ts`) and saves each reply. It is not a score, because nobody approved the answer key of the ratings.
 
 1. Start the eval Worker from the folder of this code: `pnpm eval:worker`.
 2. Stop each other test run. The runner has the guard of E4.
@@ -399,7 +399,7 @@ One folder holds one build. To measure a second build, or to replace a plan that
 
 ## The rules
 
-The rules run matches each unit of the specification with the questions of a finished build (slice 18 Task 6). It makes the calls of the product (`src/ui/build/match-run.ts`) and saves each reply. It is not a score, because no answer key of the rules is approved. `rules-key-draft.md` is a draft of that key for the underwriter.
+The rules run matches each unit of the specification with the questions of a finished build (slice 18 Task 6). It makes the calls of the product (`src/jobs/build/match-run.ts`) and saves each reply. It is not a score, because no answer key of the rules is approved. `rules-key-draft.md` is a draft of that key for the underwriter.
 
 1. Start the eval Worker from the folder of this code: `pnpm eval:worker`.
 2. Stop each other test run. The runner has the guard of E4.

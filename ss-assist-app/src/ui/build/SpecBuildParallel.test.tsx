@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { openPages } from "../../../test/build-pages";
 import { afterEach, expect, it, vi } from "vitest";
 import { deferred, json, type FakeFetch } from "../../../test/fake-fetch";
 import { buildJobs } from "../../../test/build-hand-over";
@@ -46,7 +47,10 @@ const REPLIES: Record<string, object> = {
 const good = (body: ActBody) => sectionReply(REPLIES[body.section.title]);
 
 const press = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
-const section = (title: string) => within(screen.getByRole("listitem", { name: title }));
+const section = (title: string) => {
+  openPages();
+  return within(screen.getByRole("listitem", { name: title }));
+};
 const status = () => screen.getByRole("status", { name: SPEC_BUILD_TEXT.statusLabel }).textContent ?? "";
 const pill = (title: string, state: keyof typeof SPEC_BUILD_TEXT.states) => section(title).getByText(SPEC_BUILD_TEXT.states[state]);
 const titles = (api: ReturnType<typeof specAct>) => api.bodies("build-page").map((body) => body.section.title);
@@ -170,7 +174,7 @@ it("goes on with the second call after Stop, and says before it what is left", a
   const api = specAct({ plan: () => planReply(PLAN), section: (body) => (body.section.title !== OWNER ? good(body) : (ownerCalls += 1) === 1 ? sectionReply({ ...REPLIES[OWNER], needs: ["section-4"] }) : ownerCalls === 2 ? wait.promise : good(body)) });
   (await toBuild(api)).confirm();
   await waitFor(() => expect(status()).toContain("4 of 5 complete"));
-  press(SPEC_BUILD_TEXT.stop);
+  press(SPEC_BUILD_TEXT.stopBuild);
   expect(section(OWNER).getByText(SECTION_NOTE_TEXT.againLater([STAFF]))).toBeTruthy();
   expect(section(OWNER).queryByText(SECTION_NOTE_TEXT.again([STAFF]))).toBeNull();
   expect(status()).toContain(SPEC_BUILD_TEXT.againLater(1));
@@ -214,7 +218,7 @@ it("never has the first and the second call of a section open together after Sto
   await waitFor(() => expect(status()).toContain("4 of 5 complete"));
   await end(0, { ...NOTHING, needs: ["section-4"] });
   await waitFor(() => expect(open).toHaveLength(2));
-  press(SPEC_BUILD_TEXT.stop);
+  press(SPEC_BUILD_TEXT.stopBuild);
   press(`${SPEC_BUILD_TEXT.runAgain}: ${OWNER}`);
   await waitFor(() => expect(open).toHaveLength(3));
   await end(1, { operations: [addQuestion("Page1", "OldSecond")], notBuilt: null });
@@ -294,7 +298,7 @@ it("stops each call at the press of Stop, keeps the results, and goes on with th
   await waitFor(() => expect(titles(api)).toHaveLength(3));
   await end(OWNER);
   await waitFor(() => expect(titles(api)).toHaveLength(4));
-  press(SPEC_BUILD_TEXT.stop);
+  press(SPEC_BUILD_TEXT.stopBuild);
   const calls = api.calls.filter(({ init }) => String(init.body).includes("build-page"));
   expect(calls.slice(1).every(({ init }) => init.signal?.aborted)).toBe(true);
   await end(PENS);
@@ -351,7 +355,7 @@ it("keeps a second call that waits after Run again of another section, and Go on
   await waitFor(() => expect(pill(HEATING, "failed")).toBeTruthy());
   await waitFor(() => expect(pill(FENCES, "built")).toBeTruthy());
   isStopped = true;
-  press(SPEC_BUILD_TEXT.stop);
+  press(SPEC_BUILD_TEXT.stopBuild);
   press(`${SPEC_BUILD_TEXT.runAgain}: ${HEATING}`);
   await waitFor(() => expect(pill(HEATING, "built")).toBeTruthy());
   await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.againLater(1)));
@@ -484,7 +488,7 @@ it("stops during the second try, and the next run does not say that Assist tries
   });
   (await toBuild(api)).confirm();
   await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.tryingAgain(1)));
-  press(SPEC_BUILD_TEXT.stop);
+  press(SPEC_BUILD_TEXT.stopBuild);
   await waitFor(() => expect(status()).toContain(SPEC_BUILD_TEXT.stoppedByPerson));
   expect(status()).not.toContain(SPEC_BUILD_TEXT.tryingAgain(1));
   press(SPEC_BUILD_TEXT.goOn);

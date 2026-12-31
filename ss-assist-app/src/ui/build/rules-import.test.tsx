@@ -387,7 +387,7 @@ it("imports with no ratings when the person chooses it, asks before the changes 
 it("shows the questions, the rules, the rates, the documents, and the hand over in this order, and names the rule of a cell that refers", async () => {
   await openRates();
   const titles = panel().getAllByRole("heading").map(({ textContent }) => textContent);
-  const at = ["Built question set", RULES_TEXT.title, RATING_READ_TEXT.title, "Documents", STEP_TEXT.title].map((title) => titles.indexOf(title));
+  const at = [SPEC_BUILD_TEXT.pages, RULES_TEXT.title, RATING_READ_TEXT.title, "Documents", STEP_TEXT.title].map((title) => titles.indexOf(title));
   expect(at.every((place, index) => place > (at[index - 1] ?? -1))).toBe(true);
   // The read and the editor are one card with one title.
   expect(titles.filter((title) => title === "Rating" || title === "Rates")).toEqual(["Rating"]);

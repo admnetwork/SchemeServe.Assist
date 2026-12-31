@@ -80,6 +80,41 @@ After the split of a panel:
 
 A split changes no behavior. The existing tests of the panel pass with no change to what they check.
 
+### The hooks of the build
+
+This note is the input for the V2 spec. Each file is in `src/jobs/build/`. A second UI uses these hooks and gives only layout and labels. `build-from-spec.test.tsx` shows the full path with no view.
+
+| Hook or file | What it gives |
+|---|---|
+| `useBuild` | The state of the panel: the file, a refused file, the pages of the read, the reference scheme, and the name of the scheme. It also gives the choices of a workbook, the question before work is lost, and the actions for each of them. It holds `useSpecBuild` as `spec`. |
+| `useSpecBuild` | The build from a specification: the plan, the build of each section, the corrections, and the suggested questions. It gives the work in progress, stop, go on, "Run again" for a section, and the options that the person adds. |
+| `useSpecHandOver` | The reasons that block the import, the faults of the reference scheme, and the points to check. |
+| `useSpecLists` | The pages with their counts and one state, the totals, and the one list of what the build does not cover. |
+| `usePageFolds` | The pages that are open. The choice of the person wins, and no page opens by itself while a build runs. |
+| `useSpecContext` | The specification for Context: its sections, their states, and the section with its text open. |
+| `spec-outcome.ts` | The one state of the build, the state of each page, and the number of open points. The status, the title, the strip, and the pages read it, so they agree. |
+| `spec-checks.ts` | What Assist did not check in the compare, by section. `useSpecFaults` and the number of open points use the same lists. |
+| `spec-open-facts.ts` | The points of the plan, the suggestions, the rules, the rates, and the documents that are open and block nothing. |
+| `useSpecFaults` | The open faults after the corrections, the matches that are not certain, and the parts that code cannot check. |
+| `spec-progress.ts` | The counts: sections built, failed, not run, and left out, parts lost from a reply, and questions on a page. |
+| `useLongCall` | The longest model call after 2 minutes, and the action that makes only this call again. |
+| `useRatingRead`, `useSpecRatings` | The read of the rates, its problems, the prices, and the choice to go on without ratings. |
+| `useRuleMatch` | The match of the rules to the questions, with stop and "Run again". |
+| `useDocumentsReview` | The documents and the endorsements of the specification, with the edits and the decisions of the person. |
+| `useHandOver` | The hand over to the import, the download of the zip, and the summary. It writes nothing to SchemeServe. |
+| `useCompare` | The compare of a finished scheme with the build, or with the export of the new scheme. |
+| `useActurisBuild`, `useBuildJob` | The build from an Acturis workbook, and the usage record of the build. |
+| `useEndorsementReview`, `useEndorsementLoad`, `useEndorsementWrite` | The edits of an endorsement file, the reason that `Confirm` is off, the read of the target scheme, and the write after `Confirm`. |
+| `build-words.ts`, `endorsement-load-words.ts` | The words of a refusal, a failure, or a result. |
+
+Some logic is still in `src/ui/build/`:
+
+- `useRulesReview.ts`, `rules-review-list.ts`, `rules-review-groups.ts`, and `repeat-question.ts` hold the review of the rules.
+- `SpecRules.tsx` holds the hooks that put the rules, the rates, and the documents in the build for the hand over.
+- `SpecCorrection.tsx`, `SpecPlan.tsx`, and `SpecSectionNotes.tsx` make the sentences of the corrections and of the plan. V2 needs the same sentences, so its spec must decide where they go.
+
+V2 needs the first two before it can build a scheme with rules. The import takes the bundle from the action `onImport`.
+
 ## The match
 
 A panel matches when these agree with its artboard:

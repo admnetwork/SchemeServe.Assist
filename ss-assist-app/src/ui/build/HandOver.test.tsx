@@ -15,14 +15,14 @@ import { checkBundle } from "../../domain/bundle/check";
 import { readBundleFiles } from "../../domain/bundle/read";
 import { BuildPanel, type BuildHandOver } from "./BuildPanel";
 import { FROM_TEXT, STEP_TEXT } from "./HandOverStep";
-import type * as ReadModule from "./read-view";
+import type * as ReadModule from "../../jobs/build/read-view";
 import { REFERENCE_TEXT } from "./ReferenceStep";
 
 // The last steps of the build panel (slice 11 Task 15): the reference scheme, the built set, the scheme name, the import,
 // and the download. Synthetic sources only.
 
 const mocks = vi.hoisted(() => ({ source: undefined as unknown }));
-vi.mock("./read-view", async (load) => ({ ...(await load<typeof ReadModule>()), readSourceBytes: () => ({ ok: true, source: mocks.source }) }));
+vi.mock("../../jobs/build/read-view", async (load) => ({ ...(await load<typeof ReadModule>()), readSourceBytes: () => ({ ok: true, source: mocks.source }) }));
 
 // The default wait is 1 s, and a bundle takes longer at a high machine load. The test timeout is 5 s.
 configure({ asyncUtilTimeout: 4000 });

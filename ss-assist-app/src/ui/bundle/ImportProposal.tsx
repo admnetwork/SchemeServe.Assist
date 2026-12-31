@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef } from "react";
 import { SCHEME_NAME_MAX, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
 import { LARGE_LOOKUP_TEXT } from "../../domain/bundle/large-lookups";
 import type { MappingChoice, ReviewedMapping, TargetItem } from "../../domain/bundle/mapping";
@@ -10,6 +10,7 @@ import type { EarlierUnits, ImportRunView } from "../../jobs/import/useImportCho
 import { brokenLine, isPlanOfRun, leftOutLine, openNeedsText, proposalLine, PROPOSAL_RESULT_TEXT, readyText } from "../../jobs/import/words";
 import { CheckList } from "../CheckList";
 import { liveNote, TYPED_REPLY_NOTE } from "../parts/ConfirmBox";
+import { NumberedPart } from "../parts/NumberedPart";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { Card } from "./Card";
@@ -103,25 +104,6 @@ function TemplateTypes({ plan, edits, onEdit }: Pick<ImportProposalProps, "plan"
         ))}
       </ul>
     </>
-  );
-}
-
-// One numbered part inside the card.
-function ProposalPart({ n, title, subtitle, children }: { n: number; title: string; subtitle: string; children: ReactNode }) {
-  const id = useId();
-  return (
-    <section className="import-part" aria-labelledby={id}>
-      <div className="import-part__head">
-        <span className="part-number" aria-hidden="true">
-          {n}
-        </span>
-        <h3 id={id} className="import-part__title">
-          {title}
-        </h3>
-        <span className="import-part__subtitle">{subtitle}</span>
-      </div>
-      {children}
-    </section>
   );
 }
 
@@ -315,7 +297,7 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
   const checks = plan.blocked.length > 0 ? plan.checks.filter(({ id }) => id !== MAPPING_CHECK) : plan.checks;
   return (
     <Card title={`Import proposal: ${plan.schemeName || "a new scheme"} to ${environment}`} fold={isRunShown ? undefined : fold}>
-      <ProposalPart n={2} title="Action" subtitle="bundle checks and the mapping">
+      <NumberedPart n={2} title="Action" subtitle="bundle checks and the mapping">
         {ready && run?.readingScheme !== undefined ? (
           <WorkingLine text={IMPORT_PROPOSAL_TEXT.readingScheme(run.readingScheme)} className="compare__note" />
         ) : ready ? (
@@ -326,9 +308,9 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
         {earlier && <EarlierLeftOut {...earlier} />}
         <h4 className="export-card__label">Checks</h4>
         <CheckList results={checks} />
-      </ProposalPart>
+      </NumberedPart>
 
-      <ProposalPart n={3} title="Change" subtitle={isSignedOff ? "what was signed off" : "the exact thing to sign off"}>
+      <NumberedPart n={3} title="Change" subtitle={isSignedOff ? "what was signed off" : "the exact thing to sign off"}>
         {plan.later ? (
           // Task 12: a later batch creates no scheme. It adds to the scheme of the import map.
           <p className="compare__note">{(plan.later.existing ? IMPORT_PROPOSAL_TEXT.existing : IMPORT_PROPOSAL_TEXT.later)(plan.later.schemeName, plan.later.schemeId, environment, plan.steps)}</p>
@@ -351,11 +333,11 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
         {run && run.state.status === "idle" && run.map && run.map.entries.some(({ how }) => how === "created") && <p className="compare__note">{IMPORT_PROPOSAL_TEXT.continues(run.map.entries.length)}</p>}
         {plan.largeLookups && !run?.isComplete && <p className="export-panel__flag export-panel__flag--warning">{LARGE_LOOKUP_TEXT.beforeConfirm(plan.largeLookups)}</p>}
         <ImportConfirm plan={plan} environment={environment} ready={ready} run={run} />
-      </ProposalPart>
+      </NumberedPart>
 
-      <ProposalPart n={4} title="Result" subtitle="what happened">
+      <NumberedPart n={4} title="Result" subtitle="what happened">
         {run ? <ImportRunResult plan={plan} isSamePlan={isSamePlan} run={run} environment={environment} mapApart={mapApart} /> : <p className="compare__note">{IMPORT_PROPOSAL_TEXT.nothingWritten}</p>}
-      </ProposalPart>
+      </NumberedPart>
     </Card>
   );
 }

@@ -4,7 +4,7 @@ import type { RequestedItem } from "../../domain/build/documents/requested";
 import { likelyQuestions, type DocumentQuestion, type Wording } from "../../domain/build/documents/review";
 import { QuestionOptions, TextField } from "./DocumentFields";
 import { DOCUMENT_NAMES, REASON_TEXT, sentence, textOf, wholeList } from "./documents-text";
-import { withEntry, type DocumentsState } from "./useDocumentsReview";
+import { withEntry, type DocumentsState } from "../../jobs/build/useDocumentsReview";
 
 // The rows of the review that need the person: a text to write, an item with no match, and a match that is not certain. A row stays in its
 // place after the decision, and each button keeps its place, so the focus stays.

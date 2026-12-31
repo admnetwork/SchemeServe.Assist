@@ -12,14 +12,14 @@ import type { ActurisSource, FailedUnit } from "../../domain/build/units";
 import { BUILD_TEXT, BuildPanel } from "./BuildPanel";
 import { MULTI_PAGE_TEXT } from "./MultiPageStep";
 import { OUTCOME_TEXT } from "./BuildOutcome";
-import type * as ReadModule from "./read-view";
+import type * as ReadModule from "../../jobs/build/read-view";
 
 // The steps of the build panel with synthetic sources (slice 11 Task 25). The mocks give the source of a file by its name,
 // count the reads of the parts, and make the build stop for a chosen value of the choices.
 
 const mocks = vi.hoisted(() => ({ sources: [] as unknown[], stopsFor: (_: unknown): boolean => false, trees: 0 }));
 
-vi.mock("./read-view", async (load) => {
+vi.mock("../../jobs/build/read-view", async (load) => {
   const real = await load<typeof ReadModule>();
   return {
     ...real,
