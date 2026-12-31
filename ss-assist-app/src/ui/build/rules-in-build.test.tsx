@@ -2,6 +2,7 @@
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { buildJobs } from "../../../test/build-hand-over";
+import { deferred, json } from "../../../test/fake-fetch";
 import { referenceBundle, zipOf } from "../../../test/reference-bundle";
 import { SPEC, specAct } from "../../../test/spec-build";
 import { buildIds, type BuiltBundle } from "../../domain/build/built-bundle";
@@ -95,4 +96,27 @@ it("asks before the removal of the reference scheme drops the build, and keeps t
   expect(screen.queryByText(LOADED)).toBeNull();
   expect(screen.queryByRole("heading", { name: STEP_TEXT.title })).toBeNull();
   expect(document.activeElement).toBe(screen.getByRole("button", { name: REFERENCE_TEXT.choose }));
+});
+
+it("names the reading of the rules in the question, and not the build", async () => {
+  const { onActivity, drop } = await build({ answers: { rules: () => deferred<Response>().promise } });
+  fireEvent.click(screen.getByRole("button", { name: STEP_TEXT.download }));
+  await waitFor(() => expect(onActivity.mock.lastCall![0].results).toBeUndefined());
+  fireEvent.click(screen.getByRole("button", { name: RULES_TEXT.start }));
+  // The reading holds no control outside the panel, because the question protects it.
+  await waitFor(() => expect(onActivity.mock.lastCall![0]).toEqual({ running: false, rules: { running: true, decisions: 0 } }));
+  drop();
+  const words = screen.getByRole("alertdialog").textContent;
+  expect(words).toContain("You have rules that Assist reads now. Replace them?");
+  expect(words).not.toMatch(/build that runs|build stops/);
+});
+
+it("does not ask about a review when Assist read nothing", async () => {
+  const { onActivity, drop } = await build({ answers: { rules: () => json(500, { error: "x", message: "The call failed." }) } });
+  fireEvent.click(screen.getByRole("button", { name: STEP_TEXT.download }));
+  fireEvent.click(screen.getByRole("button", { name: RULES_TEXT.start }));
+  await waitFor(() => expect(screen.getByRole("status", { name: RULES_TEXT.statusLabel }).textContent).toMatch(/did not read/));
+  await waitFor(() => expect(onActivity.mock.lastCall![0]).toEqual({ running: false }));
+  drop();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
 });
