@@ -29,6 +29,10 @@ const PARTS = new Set(stemsOf("plus add added adds addition additional extra opt
 const OF_COVER = /\beach\b(?!\s+(?:policy|year|case|quote|client)\b)|\b(?:for|each)\s+(?:the\s+|each\s+|any\s+)?covers?\b/gi;
 export const minimumWords = (text: string): string[] => [...new Set([...(text.match(/[a-z]+/gi) ?? []).filter((word) => stemsOf(word).some((one) => PARTS.has(one))), ...(text.match(OF_COVER) ?? []).flatMap((words) => words.split(/\s+/))])];
 
+// In a title or a header, these words only say what a part of the specification is, such as "Item | Requirement". In the sentence of a price
+// they can change the price, so they are not in GENERAL.
+export const HEADING_STEMS: readonly string[] = stemsOf("rating basis default rule rules scheme overview requirement requirements item items cover covers");
+
 // A count has a check of its own, as each other number (left-over.ts).
 export const COUNTS = ["two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 

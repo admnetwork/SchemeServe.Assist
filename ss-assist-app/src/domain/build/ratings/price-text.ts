@@ -1,7 +1,7 @@
 import type { QuestionSet } from "../../question-set/types";
 import type { Cell, LeftText, OpenWords, RatingItem } from "./items";
 import { eachParts, limitOf, limitWords, numberWords, oneParts, periodWords, sentencesOf, timesWords } from "./left-over";
-import { contentWords, isFree, minimumWords, namesIt, stemsOf } from "./price-words";
+import { contentWords, HEADING_STEMS, isFree, minimumWords, namesIt, stemsOf } from "./price-words";
 import { isUplift } from "./quote-types";
 import type { GivenItem } from "./reply";
 import { questionWords, ratedQuestions } from "./questions";
@@ -193,14 +193,18 @@ function framesOf(units: readonly TextUnit[], built: readonly HeldItem[], uses: 
     const intros = [...new Set(own.flatMap((one) => introOf(one) ?? []))].filter((line) => !units.some(({ id, text }) => taken.has(id) && text.includes(line)));
     // The first column has the names of the rows, such as "Limit". So only a limit or a number of its header counts.
     const header = unit.header.flatMap((cell, at) => (isEmpty(cell) || notes.has(at) ? [] : [{ cell: cell.trim(), isName: at === 0 }]));
+    const headingStems = new Set([...stems, ...HEADING_STEMS]);
     const parts = [
-      { text: unit.sectionTitle.trim(), words: [{ cell: titleWords(unit.sectionTitle), isName: false }] },
-      ...intros.map((text) => ({ text, words: [{ cell: text, isName: false }] })),
-      ...(tableKey(unit) === undefined ? [] : [{ text: header.map(({ cell }) => cell).join(" | "), words: header }]),
-    ].map(({ text, words }) => {
+      { isIntro: false, text: unit.sectionTitle.trim(), words: [{ cell: titleWords(unit.sectionTitle), isName: false }] },
+      ...intros.map((text) => ({ isIntro: true, text, words: [{ cell: text, isName: false }] })),
+      ...(tableKey(unit) === undefined ? [] : [{ isIntro: false, text: header.map(({ cell }) => cell).join(" | "), words: header }]),
+    ].map(({ isIntro, text, words }) => {
       const strong = words.flatMap(({ cell }) => strongIn(plainText(cell, first.item), first.item, mine, []));
       // A table can have a cover, a minimum, and a fee, and each one reads the words in its own way.
-      const left = [...new Set(priced.flatMap(({ item }) => words.flatMap(({ cell, isName }) => { const plain = plainText(cell, item); return isName ? limitWords(plain) : leftOf(plain, item, stems, []); })))];
+      const leftWith = (known: ReadonlySet<string>) => [...new Set(priced.flatMap(({ item }) => words.flatMap(({ cell, isName }) => { const plain = plainText(cell, item); return isName ? limitWords(plain) : leftOf(plain, item, known, []); })))];
+      // A line above such as "Default renewal rules:" is a heading when it has no other word. With another word, or with no colon, each word counts.
+      const inHeading = leftWith(headingStems);
+      const left = isIntro && !(text.endsWith(":") && inHeading.length === 0) ? leftWith(stems) : inHeading;
       return { text, strong, left };
     }).filter(({ strong, left }) => strong.length + left.length > 0);
     for (const { item } of priced) found.get(priced.find((one) => one.item === item)!)!.around.push(...parts.map(({ text }) => text));
