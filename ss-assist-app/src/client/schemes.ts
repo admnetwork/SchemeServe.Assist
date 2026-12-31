@@ -63,7 +63,7 @@ function toItems(data: unknown): SchemeListItem[] | undefined {
 
 // encodeURIComponent keeps ! ' ( ) *. The URL parser encodes ' in a query, so the client
 // would see a changed route and refuse it. Encode all five here.
-function encodeQuery(text: string): string {
+export function encodeQuery(text: string): string {
   return encodeURIComponent(text).replace(/[!'()*]/g, (mark) => `%${mark.charCodeAt(0).toString(16).toUpperCase()}`);
 }
 

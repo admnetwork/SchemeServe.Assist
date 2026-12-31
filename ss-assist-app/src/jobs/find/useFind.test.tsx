@@ -44,6 +44,14 @@ describe("kindsOf", () => {
 });
 
 describe("useFind", () => {
+  // The client refuses a raw ! ' ( ) * in a query. So the path must have each one encoded, else no request goes out.
+  it.each([["O'Brien", "O%27Brien"], ["Smith (Builders)", "Smith%20%28Builders%29"], ["Harbour* & Co!", "Harbour%2A%20%26%20Co%21"]])("searches the clients and the agents for %s", async (text, encoded) => {
+    const { start, groups, paths } = setup();
+    await start(text);
+    expect(paths().filter((path) => !path.startsWith("/schemes/")).sort()).toEqual([`/agents/?search=${encoded}&Size=100&Skip=0`, `/clients/?search=${encoded}&Size=100&Skip=0`]);
+    expect(groups()).toMatchObject({ client: { kind: "listed", cases: [] }, agent: { kind: "listed", cases: [] } });
+  });
+
   it("searches a number as a scheme, a case, and a case record, each with its own result", async () => {
     const { start, groups, paths } = setup({
       "GET /schemes/501": () => json(200, { schemeId: 501, name: "Harbour" }),

@@ -3,7 +3,7 @@ import { parseClient, parseClientDetail, parseClientPage, parseClientRow, type C
 import { parseCaseRecordPage } from "../domain/case/record-list";
 import type { ApiClient, ApiResult } from "./api";
 import type { CaseRecordListPage } from "./cases";
-import { isId } from "./schemes";
+import { encodeQuery, isId } from "./schemes";
 
 // The client search and the case records of one client, with GET only. Source: ../SchemeServe.Core at e4dafc793.
 // CL is SchemeServe.ClientsApi. CA is SchemeServe.CasesApi.
@@ -34,7 +34,7 @@ export function clientSearchPath(text: string): string | null {
   if (search === "") return null;
   // The trailing slash matters: the gateway redirects /clients?… to /clients/?…, and a browser refuses a redirect on
   // a CORS preflight (Nic's labs run, 2026-11-30). The other list routes, such as /rules/?, have the slash.
-  return `/clients/?search=${encodeURIComponent(escapeLike(search))}&Size=${CLIENT_SEARCH_PAGE_SIZE}&Skip=0`;
+  return `/clients/?search=${encodeQuery(escapeLike(search))}&Size=${CLIENT_SEARCH_PAGE_SIZE}&Skip=0`;
 }
 
 // more is true when more clients match than the page holds.
