@@ -80,7 +80,7 @@ export const RulesReviewItem = memo(
           .filter((one) => one !== reason && one !== "pair")
           .map((one) => (
             <p key={one} className="rule-question">
-              {one === "levels" ? RULES_TEXT.levels(rule?.levels ?? []) : one === "untested" && row.can.action ? RULES_TEXT.noAction : one === "untested" && !row.can.accept ? RULES_TEXT.untestedOnly : RULES_TEXT.why[one]}
+              {one === "levels" ? RULES_TEXT.levels(rule?.levels ?? []) : one === "untested" && row.can.action ? RULES_TEXT.noAction : one === "untested" && !row.can.accept ? RULES_TEXT.untestedOnly : one === "untested" && row.question === "too-wide" ? RULES_TEXT.tooWide[rule?.result.kind === "decline" ? "decline" : "refer"] : RULES_TEXT.why[one]}
             </p>
           ))}
         {row.can.action && open.includes("untested") && !testsAll(row) && <Note>{RULES_TEXT.declineTooMany}</Note>}
@@ -244,12 +244,13 @@ export function UnitText({ unit, quote = null, from = 0, to = unit.text.length, 
 }
 
 // The words of the accept, or null when an accept changes nothing that the person sees.
-function acceptText({ can, kind, state, open, choice, reason }: Row): string | null {
+function acceptText({ can, kind, state, open, choice, reason, rule, question }: Row): string | null {
   // Such a text gets an action in place of an accept.
   if (!can.accept || can.action) return null;
   if (kind === "unit" && reason === null) return RULES_TEXT.acceptRead;
   if (kind !== "rule" && kind !== "endorsement") return RULES_TEXT.acceptNotBuilt;
   if (state === "left-out") return RULES_TEXT.acceptAfterAll;
+  if (open.includes("untested") && question === "too-wide" && !open.includes("number")) return RULES_TEXT.acceptWide[rule?.result.kind === "decline" ? "decline" : "refer"];
   if (open.includes("untested")) return open.includes("number") ? RULES_TEXT.acceptNumberWithout : RULES_TEXT.acceptWithout;
   if (open.includes("number")) return RULES_TEXT.acceptNumber;
   // An accept does not choose for a pair, a level, an endorsement, or a record.
@@ -271,6 +272,13 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
   const button = (text: string, words: string, action: () => void) => (
     <button type="button" className="small-button" aria-label={`${text}: ${label}`} onClick={() => run(row, words, action)}>
       {text}
+    </button>
+  );
+  // Its answer makes such a rule narrow enough, so the button comes first.
+  const isTooWide = row.question === "too-wide" && open.includes("untested");
+  const addQuestion = can.question && (
+    <button type="button" className="small-button" aria-expanded={isAdding} aria-controls={isAdding ? addId : undefined} aria-label={`${RULES_TEXT.addQuestion}: ${label}`} onClick={() => setAdding(!isAdding)}>
+      {RULES_TEXT.addQuestion}
     </button>
   );
   return (
@@ -322,16 +330,13 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
             </select>
           </label>
         )}
+        {isTooWide && addQuestion}
         {accept !== null && button(accept, done.accept(label), () => context.accept([id]))}
         {can.action &&
           (["refer", "decline"] as const)
             .filter((one) => one !== choice.action || open.includes("changed"))
             .map((one) => <Fragment key={one}>{button((open.includes("number") ? RULES_TEXT.numberActions : RULES_TEXT.actions)[one], done.action[one](label), () => context.setAction([id], one))}</Fragment>)}
-        {can.question && (
-          <button type="button" className="small-button" aria-expanded={isAdding} aria-controls={isAdding ? addId : undefined} aria-label={`${RULES_TEXT.addQuestion}: ${label}`} onClick={() => setAdding(!isAdding)}>
-            {RULES_TEXT.addQuestion}
-          </button>
-        )}
+        {!isTooWide && addQuestion}
         {can.leaveOut && button(RULES_TEXT.leaveOut, done.leaveOut(label), () => context.leaveOut([id]))}
         {can.setBack && button(RULES_TEXT.setBack, done.setBack(label), () => context.setBack(id))}
         {can.divide && row.sources.filter(({ isCovered }) => !isCovered).length > 1 && button(RULES_TEXT.divide, done.divide(label), () => context.divide(id))}

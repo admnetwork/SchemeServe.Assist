@@ -349,6 +349,17 @@ function isCovered({ item: narrow, rules }: Group, { item: wide, rules: wideRule
   return hasSameLevel && rules.length > 0 && rules.every((one) => wideRules.some((other) => isInsideRule(one, other)));
 }
 
+// The rule for a referral with no level, when a rule with a level already refers each of its cases. The limits can differ, because a referral
+// with a lower limit loses no case. The cases can be in two rules, and the first one then shows the text. An example is a table of rates that
+// says "Referral" for three or more claims, beside a referral rule for two or more. The level of the specification then stays.
+function levelledHome({ item, rules }: Group, groups: readonly Group[], canHave: (other: Group) => boolean): Group | undefined {
+  const isCertain = item.sources.every(({ proposed, doubtful }) => proposed === undefined && doubtful === undefined);
+  if (item.result.kind !== "refer" || item.levels.length > 0 || rules.length === 0 || !isCertain || !isWhole({ item, rules })) return undefined;
+  const wide = groups.filter((other) => other.item.result.kind === "refer" && other.item.levels.length === 1 && other.item.insurerId === item.insurerId && isWhole(other) && canHave(other));
+  const homes = rules.map((one) => wide.find((other) => other.rules.some((rule) => isFit(one, rule))));
+  return homes.every((home) => home !== undefined) ? homes[0] : undefined;
+}
+
 // True when each limit of the narrow item that differs from the wide one has two ends and is inside it. Another level stays a question.
 function isClosedInside(narrow: Group, wide: Group): boolean {
   const { levels } = narrow.item;
@@ -361,11 +372,14 @@ function isClosedInside(narrow: Group, wide: Group): boolean {
   }));
 }
 
+const hasOne = ({ item }: Group, ids: ReadonlySet<string> | undefined) => item.sources.some(({ id }) => ids?.has(id));
+
 // The wider item of each item that is inside one, by id. inPair has the items that the person has a question about.
-function widerItems(groups: readonly Group[], inPair: ReadonlySet<string>, { notWide, notCovered }: Pick<CompareOptions, "notWide" | "notCovered">): Map<string, string> {
-  const hasOne = ({ item }: Group, ids: ReadonlySet<string> | undefined) => item.sources.some(({ id }) => ids?.has(id));
-  const wider = new Map<string, string>();
+// levelled has the ones of levelledHome.
+function widerItems(groups: readonly Group[], inPair: ReadonlySet<string>, levelled: ReadonlyMap<string, string>, { notWide, notCovered }: Pick<CompareOptions, "notWide" | "notCovered">): Map<string, string> {
+  const wider = new Map(levelled);
   for (const group of groups) {
+    if (wider.has(group.item.id)) continue;
     if (inPair.has(group.item.id) || hasOne(group, notCovered)) continue;
     // A trigger with no endorsement goes to the one endorsement that has a trigger for each of its cases.
     if (isUnnamed(group.item.result)) {
@@ -430,14 +444,20 @@ export function compareUnits(units: readonly ComparedUnit[], { set, insurers, ac
     return kinds[0] !== "warning" && !isScale && !isOneUnit && anyRule(hasOtherLimit) ? "limits" : null;
   }
 
-  const pairs = groups.flatMap((a, index) =>
-    groups.slice(index + 1).flatMap((b): ItemPair[] => {
+  const levelled = new Map(groups.flatMap((group) => {
+    const home = hasOne(group, apart.notCovered) ? undefined : levelledHome(group, groups, (other) => !hasOne(other, apart.notWide));
+    return home === undefined ? [] : [[group.item.id, home.item.id] as const];
+  }));
+  // Such a referral makes no question about its limits.
+  const compared = groups.filter(({ item }) => !levelled.has(item.id));
+  const pairs = compared.flatMap((a, index) =>
+    compared.slice(index + 1).flatMap((b): ItemPair[] => {
       const kind = pairKind(a, b);
       return kind === null ? [] : [{ kind, itemIds: [a.item.id, b.item.id], isClosedInside: kind === "limits" && (isClosedInside(a, b) || isClosedInside(b, a)) }];
     }),
   );
   const inPair = new Set(pairs.flatMap(({ itemIds }) => itemIds));
-  const wider = widerItems(groups, inPair, apart);
+  const wider = widerItems(groups, inPair, levelled, apart);
   const coversOf = (id: string) => groups.flatMap(({ item }) => (wider.get(item.id) === id ? item.sources : []));
   const items = groups.flatMap(({ item }) => {
     if (wider.has(item.id)) return [];

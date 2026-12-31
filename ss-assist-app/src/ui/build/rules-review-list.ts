@@ -139,8 +139,9 @@ export function untestedOf({ sources, question }: Row): Map<string, string> {
 
 // What the person must read at a covered text: it names no endorsement, or it is a narrower rule. The conditions can be narrower too.
 export function coveredText({ rule }: Row, { id, isUnnamed }: ReviewSource): string {
-  if (!isUnnamed) return RULES_TEXT.covered;
-  const own = rule?.covers.find((cover) => cover.id === id)?.result.rules;
+  const result = rule?.covers.find((cover) => cover.id === id)?.result;
+  if (!isUnnamed) return result?.kind === "refer" && result.authorityLevel === null && (rule?.levels.length ?? 0) > 0 ? RULES_TEXT.coveredByLevel : RULES_TEXT.covered;
+  const own = result?.rules;
   return JSON.stringify(own) === JSON.stringify(rule?.result.rules) ? RULES_TEXT.unnamed : RULES_TEXT.unnamedInside;
 }
 

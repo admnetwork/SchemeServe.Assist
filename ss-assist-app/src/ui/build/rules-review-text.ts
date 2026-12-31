@@ -99,6 +99,7 @@ export const RULES_TEXT = {
   // A text that gives no action, at a rule of another text that gives one.
   actionElsewhere: "Another text of this rule gives the action. About this text:",
   // A narrower rule inside the rule of the item.
+  coveredByLevel: "The rule above, or another rule with an authority level, already refers each case of this text. So Assist does not build it:",
   covered: "This narrower rule is inside the rule above, so Assist does not build it:",
   // A text that says only "endorsement", at the trigger that Assist put it at.
   unnamed: "This text names no endorsement. Assist matched it because the conditions are the same.",
@@ -137,6 +138,10 @@ export const RULES_TEXT = {
     failed: "The call for this text failed.",
   } satisfies Record<OpenReason, string>,
   noAction: "The text does not say what to do. Do you refer or decline such a case?",
+  tooWide: {
+    refer: "This rule refers each case with these answers. The text is about only some of them. Do you add a question for the missing fact?",
+    decline: "This rule declines each case with these answers. The text is about only some of them. Do you add a question for the missing fact?",
+  },
   // The conditions do not test all of the text.
   declineTooMany: "No question tests a part of this text. A decline can then apply to too many cases.",
   // The rule has no other condition, so Assist cannot build it without that part.
@@ -180,6 +185,7 @@ export const RULES_TEXT = {
 
   accept: "Accept",
   acceptWithout: "Build it without that part",
+  acceptWide: { refer: "Refer each case with these answers", decline: "Decline each case with these answers" },
   acceptNumber: "Accept the number",
   acceptNumberWithout: "Accept the number, and build it without that part",
   acceptAfterAll: "Build it after all",
@@ -231,6 +237,8 @@ export const RULES_TEXT = {
 
   notes: "Notes for a full section",
   notesNote: "The model found no rule in these texts, but they can change each rule of their section. Read them before you decide. Assist does not add them to a rule.",
+  byHand: (count: number) => `No rule adds ${count === 1 ? "this endorsement. An underwriter must add it by hand" : "these endorsements. An underwriter must add each one by hand"}.`,
+  byHandWhy: { leftOut: "You left out its rule.", none: "The specification gives no rule for it that Assist can build." },
   missedRows: "Rows with no rule in a table of referrals or declines",
   missedRowsNote: "The model found no rule in these rows, but each row of such a table is normally a rule. Read each row. If it has a rule, add the rule in SchemeServe after the import.",
   noRule: "Texts with no rule",

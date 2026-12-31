@@ -11,9 +11,11 @@ import type { ResultKind, UntestedKind } from "./result";
 // - no-action: the text does not say to refer or to decline, or it is possibly no rule. The model then gives a referral with a doubt. The
 //   person chooses the action.
 // - exception, partly-tested: the rule has conditions, and they do not test an exception, or another part of the text.
+// - too-wide: a fact is missing for each text of the rule, and one of its cases tests only yes or no answers. So the rule refers or declines
+//   each case with such an answer, for example each case with a cover. No choice for a group can build it.
 // - underwriter-decision, process: the rule depends only on a decision, or on a step of the policy.
 // - other: no kind, a doubt about a decline or a trigger, or kinds that do not go together. The item has a question of its own.
-export type UntestedQuestion = "default" | "remark-referral" | "remark" | "missing-question" | "no-action" | "exception" | "partly-tested" | "underwriter-decision" | "process" | "other";
+export type UntestedQuestion = "default" | "remark-referral" | "remark" | "missing-question" | "no-action" | "exception" | "partly-tested" | "too-wide" | "underwriter-decision" | "process" | "other";
 
 // These make no question.
 export const isSettled = (question: UntestedQuestion | null) => question === null || question === "default" || question === "remark-referral";
@@ -22,8 +24,9 @@ export const isSettled = (question: UntestedQuestion | null) => question === nul
 type Source = { decides: boolean; isCovered: boolean; isUnnamed?: boolean; lacksAction?: boolean; untested: string | null; untestedKinds: readonly UntestedKind[] };
 
 // kind is null for a record of an endorsement, which is there with no conditions. A covered source can only have the kind other-option.
+// hasYesNoOnly: a case of the rule tests only yes or no answers.
 // For a trigger that names no endorsement (isUnnamed), a remark says only that, and the review asks about it in another way.
-export function untestedQuestion(sources: readonly Source[], { kind, hasRules }: { kind: ResultKind | null; hasRules: boolean }): UntestedQuestion | null {
+export function untestedQuestion(sources: readonly Source[], { kind, hasRules, hasYesNoOnly = false }: { kind: ResultKind | null; hasRules: boolean; hasYesNoOnly?: boolean }): UntestedQuestion | null {
   const open = sources.filter(({ decides, isCovered, isUnnamed, untested, untestedKinds }) => (decides || isCovered) && untested !== null && !(isUnnamed && untestedKinds.length > 0 && untestedKinds.every((one) => one === "remark")));
   if (open.length === 0) return null;
   if (open.some(({ untestedKinds }) => untestedKinds.length === 0)) return "other";
@@ -43,5 +46,7 @@ export function untestedQuestion(sources: readonly Source[], { kind, hasRules }:
   // A question cannot show a step of the policy, so a missing fact beside it changes nothing.
   if (!hasRules) return only("process", "missing-fact") && kinds.has("process") ? "process" : kinds.has("missing-fact") ? "missing-question" : "other";
   if (only("exception")) return "exception";
+  const isTooWide = hasYesNoOnly && (kind === "refer" || kind === "decline") && sources.filter(({ decides }) => decides).every(({ untestedKinds }) => untestedKinds.includes("missing-fact"));
+  if (isTooWide && only("exception", "missing-fact", "process", "other-option", "all-rows")) return "too-wide";
   return only("exception", "missing-fact", "process", "other-option", "all-rows") ? "partly-tested" : "other";
 }

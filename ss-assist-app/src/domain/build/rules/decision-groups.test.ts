@@ -226,7 +226,7 @@ describe("a group", () => {
   });
 
   it("does not permit a choice that the group does not have", () => {
-    const own = open([(quote, question) => refer(quote, question, without("A part", "missing-fact"))]);
+    const own = open([(quote, question) => refer(quote, question, without("A part", "other-option"))]);
     own.choose(own.group("partly-tested"), "leave-out-all");
     expect(own.states()).toEqual({ A: "decision" });
   });

@@ -1,5 +1,7 @@
+import { parseControlType } from "../../question-set/control-types";
 import type { Words } from "../../rules/words";
 import { oncePer } from "../once-per-source";
+import { controlsOf, findControl } from "../spec-conditions";
 import { specOutline } from "../spec-rule-text";
 import type { SpecSection } from "../spec-sections";
 import { isUnnamed, type ComparedItem, type ItemPair } from "./compare";
@@ -8,6 +10,7 @@ import type { MatchedUnit, ProposedNumber } from "./match";
 import { decidingKeys, type Choice, type ReviewChoices, type RiskAction } from "./review-choice";
 import type { DoubtfulNumber } from "./quote-numbers";
 import { draftsOf, sameIdentifier, type Draft, type ReviewInput, type ReviewSource } from "./review-items";
+import type { RuleTest } from "./result";
 import type { SpecUnit } from "./units";
 import { isSettled, untestedQuestion, type UntestedQuestion } from "./untested-question";
 import { formulaOptions, hiddenFinder, resultWords, ruleTexts } from "./review-signs";
@@ -213,6 +216,8 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
   const byId = new Map(chosen.map((item) => [item.id, item]));
   const pairs = pairsOf(found, byId, choices);
   const names = ruleTexts(set, toPlain);
+  const controls = controlsOf(set);
+  const isYesNo = ({ measure, question, column }: RuleTest) => measure === "answer" && ["YesNo", "YesNoDropDown"].includes(parseControlType(findControl(controls, column === null ? question : `${question}_${column}`)?.field.controlType ?? null) ?? "");
   const hiddenIn = hiddenFinder(set, names);
 
   // The match never takes away a result with no new one for it, so a lost choice always has a new result to ask about.
@@ -253,7 +258,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     const canLevel = needsLevel(one);
     const isChanged = hasChanged(one);
     const untested = sources.some((source) => source.decides && source.untested !== null);
-    const question = isBuildable ? untestedQuestion(sources.filter((source) => !joined.has(source.id)), { kind: isRule ? rule!.result.kind : null, hasRules: hasRules || !isRule }) : null;
+    const question = isBuildable ? untestedQuestion(sources.filter((source) => !joined.has(source.id)), { kind: isRule ? rule!.result.kind : null, hasRules: hasRules || !isRule, hasYesNoOnly: rule?.result.rules.some((tests) => tests.every(isYesNo)) }) : null;
     const isDone = isOut(one) || (isMissing && choice.isAccepted === true);
     const open = isDone
       ? []

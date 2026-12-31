@@ -380,7 +380,7 @@ describe("a rule that is fully inside a wider rule", () => {
       expect(covers(rows)).toEqual([["R18", "T1"], ["R19", ""]]);
       expect(compare(rows)).toMatchObject({ links: [], open: [] });
     }
-    expect(covers([count, row("T1", [[test("Dogs", "at-least", "3"), EMPTY]])])).toEqual([["R18", "T1"]]);
+    expect(covers([count, row("T1", [[test("Dogs", "at-least", "3"), LICENCE]])])).toEqual([["R18", "T1"]]);
   });
 
   it("stays an item when one of its cases has no rule with a level, or when the caller took a rule away", () => {
