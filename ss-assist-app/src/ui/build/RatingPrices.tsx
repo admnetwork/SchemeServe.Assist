@@ -75,7 +75,7 @@ export function RatingPrices({ examples, usesDefaultIpt, hasChanges, absent, say
       <div className="export-card__head">
         <h3 className="export-card__title">{RATING_TEXT.prices}</h3>
         <span className="mapping-pill mapping-pill--quiet">{RATING_TEXT.calculated}</span>
-        {usesDefaultIpt && <span className="compare__note">With IPT of {EXAMPLE_IPT_RATE}%</span>}
+        {usesDefaultIpt && <span className="compare__note">{`IPT is open. These prices assume ${EXAMPLE_IPT_RATE}%.`}</span>}
       </div>
       <PriceTable rows={examples.map((one) => ({ ...one, name: nameOf(one) }))} say={say} />
       <p role="status" className="visually-hidden">

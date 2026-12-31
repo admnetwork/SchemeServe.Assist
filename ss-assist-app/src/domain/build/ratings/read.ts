@@ -64,8 +64,12 @@ type GroupCheck = { group: RateGroup; items: ReadItem[]; missing: string[] };
 function checkGroups(read: RatingRead, set: QuestionSet): GroupCheck[] {
   const covers = allCovers(read);
   const fixedCovers = fixedCoversOf(read.groups.flatMap(({ items }) => items));
+  const rules = new Set(read.groups.flatMap(({ noRate }) => noRate.flatMap(({ unitId, reason }) => (reason === "rule" ? [unitId] : []))));
+  // The covers that already have the text. A text of another cover gives no price for this one.
+  const coversOf = (id: string) => read.groups.flatMap(({ items }) => items).flatMap((item) => (unitsOf(item).includes(id) ? [item.cover] : []));
+  const texts = [...[...read.units.values()].map(({ unit }) => unit), ...read.notSent].filter(({ id }) => !rules.has(id)).map(({ id, text }) => ({ id, text, covers: coversOf(id) }));
   return read.groups.map((group) => {
-    const context: ItemContext = { set, covers, fixedCovers, units: new Map(group.unitIds.map((id) => {
+    const context: ItemContext = { set, covers, fixedCovers, texts, units: new Map(group.unitIds.map((id) => {
       const { unit, above, before } = read.units.get(id)!;
       return [id, { ...unit, above, before }];
     })) };
@@ -281,11 +285,15 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
     units: states.map(({ unit, state, reason }) => ({ ...unit, before: read.units.get(unit.id)?.before ?? "", isRule: state === "no-rate" && reason === "rule" })),
     built: [...givenOf].flatMap(([own, given]) => found.spec.items.filter(({ id }) => id === own.id).map((item) => ({ item, given, unitIds: unitsOf(given) }))),
     aside: found.aside.filter(({ given }) => !repeats.has(given)).map(({ given }) => ({ given, unitIds: unitsOf(given) })),
+    named: new Set([...repeats, ...found.wrong.map(({ given }) => given)].flatMap(unitsOf)),
     covers: allCovers(read).map(({ name }) => name),
     defaults,
     set,
   });
-  found.spec.items = found.spec.items.map((item) => (words.has(item.id) ? { ...item, openWords: words.get(item.id)! } : item));
+  found.spec.items = found.spec.items.map((item) => {
+    const own = words.get(item.id);
+    return own === undefined ? item : { ...item, ...(own.openWords.length === 0 ? {} : { openWords: own.openWords }), ...(own.leftTexts.length === 0 ? {} : { leftTexts: own.leftTexts }) };
+  });
   found.spec.covers = allCovers(read).flatMap((cover) => (priced.has(cover.name) ? (pricedCover(cover, { fixedCovers }) ?? []) : []));
   return found;
 }

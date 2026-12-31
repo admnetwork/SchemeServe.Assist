@@ -1534,7 +1534,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       const [published, groups] = [await getQuestionSet(reads, scheme.targetId, "published"), await listSchemeRiskGroups(reads, scheme.targetId)];
       if (!published.ok) return { state: "failed", message: `${FIXED_PREMIUM_TEXT.unread} ${failureText(published.kind, "status" in published ? published.status : undefined)}` };
       if (!groups.ok) return { state: "failed", message: `${FIXED_PREMIUM_TEXT.unread} ${failureText(groups.kind, "status" in groups ? groups.status : undefined)}` };
-      const lost = lostPremiums(premiums, published.data, groups.data);
+      const lost = lostPremiums(premiums, published.data, groups.data, plan.questions?.map);
       if (lost.length > 0) return { state: "failed", message: FIXED_PREMIUM_TEXT.lost(lost) };
     }
     const labels = new Map((plan.ratings ?? []).map(({ key, label }) => [key, label]));

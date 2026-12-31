@@ -97,12 +97,24 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
             </li>
           );
         })}
-        {review.open.map(({ kind, item, label, reason, cell, does, blocks }) => {
+        {review.open.map(({ kind, item, label, reason, cell, does, blocks, texts }) => {
           return (
             <li key={`${kind} ${item} ${label} ${reason}`} {...(kind === "cell" || blocks ? BLOCKS : {})}>
               <span>
-                <strong>{nameOf(item, label)}</strong>: {job.say(reason)} {kind === "ipt" && RATING_TEXT.examplesIpt}
+                <strong>{nameOf(item, label)}</strong>: {texts === undefined ? job.say(reason) : RATING_TEXT.leftTexts} {kind === "ipt" && RATING_TEXT.examplesIpt}
               </span>
+              {texts !== undefined && (
+                <ul aria-label={label}>
+                  {texts.map((one) => (
+                    <li key={`${one.item} ${one.text}`}>
+                      <strong>{one.label}</strong>: "{one.text}"{one.section === "" ? "" : ` (${one.section})`}{" "}
+                      <button type="button" className="small-button" onClick={() => goTo({ item: one.item, cell: 0 })}>
+                        Go to {one.label}
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              )}
               {kind === "ipt" && cell !== undefined && (
                 <button type="button" className="primary-button primary-button--small" onClick={() => void job.typeResult(item, cell, EXAMPLE_IPT_RATE)}>
                   {RATING_TEXT.useIpt}

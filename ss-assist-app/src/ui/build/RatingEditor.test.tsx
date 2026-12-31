@@ -382,6 +382,28 @@ describe("A cover with a fixed price", () => {
   });
 });
 
+describe("The words that are not in the rating", () => {
+  const lost = garage(garageSet(), null, { "- Breakdown": "- Breakdown costs £48 for the policy in Wales", "- A policy": "- A policy has a fee of £30 unless we agree another one" }).spec;
+  const Lost = () => <RatingEditor job={useRatingEdits({ read: lost, set: garageSet() })} />;
+
+  it("are one list, and the person can open one price or agree with all", () => {
+    render(<Lost />);
+    const decisions = within(screen.getByRole("region", { name: "Decisions" }));
+    const list = within(decisions.getByRole("list", { name: "These words are not in the rating" }));
+    expect(list.getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual([expect.stringContaining("Breakdown costs £48 for the policy in Wales"), expect.stringContaining("unless we agree another one")]);
+    expect(list.getAllByRole("listitem")[0]!.textContent).toContain("3. Other premiums");
+    fireEvent.click(list.getByRole("button", { name: "Go to Breakdown" }));
+    expect(document.activeElement?.closest("tr")?.textContent).toContain("Breakdown");
+    fireEvent.click(decisions.getByRole("button", { name: "Use the prices without these words" }));
+    expect(decisions.queryByRole("list", { name: "These words are not in the rating" })).toBeNull();
+  });
+
+  it("come with a line that IPT is open and assumed", () => {
+    render(<Lost />);
+    expect(screen.getByText("IPT is open. These prices assume 12%.")).toBeTruthy();
+  });
+});
+
 describe("An option that the table does not name", () => {
   const boatRead = boats().spec;
   const Boats = () => <RatingEditor job={useRatingEdits({ read: boatRead, set: boatSet() })} />;

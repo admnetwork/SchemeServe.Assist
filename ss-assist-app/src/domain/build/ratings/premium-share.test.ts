@@ -103,7 +103,6 @@ describe("Two percentages of the same premiums", () => {
 describe("The words that the percentage did not use", () => {
   it.each([
     [", or £30, whichever is greater", "£30"],
-    [", but not the tools premium", "not"],
     ["\n- The smallest premium for glass is £15", "£15"],
     [" and £10 on top", "£10"],
   ])("asks about%s, and blocks", (words, left) => {
@@ -112,6 +111,11 @@ describe("The words that the percentage did not use", () => {
     expect(asked).toHaveLength(1);
     expect(asked[0]!.reason).toContain(`"${left}"`);
     expect(asked[0]!.reason).toContain(words.replace(/^\n- /, ""));
+  });
+
+  it("puts words with no number in the one question of the scheme", () => {
+    const { spec } = workshop(", but not the tools premium");
+    expect(review({ spec }).open.filter(({ blocks }) => blocks)).toMatchObject([{ texts: [{ label: "Glass", text: expect.stringContaining("but not the tools premium") }] }]);
   });
 
   it("does not ask about a text that the rating uses", () => {

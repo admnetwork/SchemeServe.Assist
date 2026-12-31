@@ -2,8 +2,9 @@ import type { OpenDecision } from "./check-items";
 import { cellsMeet } from "./item-clash";
 import type { Cell, Cover, RatingItem } from "./items";
 import type { RatedQuestion } from "./questions";
+import { isFree } from "./price-words";
 import { numbersIn } from "./source-numbers";
-import { canRefer, directionOf, hasAmountThatRefers, hasWords, isCommission, isFree, refersBeside, rowCells, wordsOf } from "./source-words";
+import { canRefer, directionOf, hasAmountThatRefers, hasWords, isCommission, refersBeside, rowCells, wordsOf } from "./source-words";
 
 // The cells of a rating item against the row or the sentence that gives them (slice 12 Task 19). A model can give a right number for the
 // wrong answer, and each number is then in the text. A row says more than its number: its first cell names an answer or a band.
@@ -25,6 +26,7 @@ function namedOptions(row: string | undefined, options: readonly string[]): { na
   return { names: inside.filter((one) => !inside.some((other) => other !== one && hasWords(wordsOf(other), wordsOf(one)))), isExact: false };
 }
 
+const coverName = ({ target }: RatingItem) => (target.kind === "cover" ? target.cover : "");
 const textOf = (cell: Cell, item: RatingItem) => cell.source ?? item.source.text;
 
 type Found = { faults: string[]; asked: { label: string; reason: string; does?: string; blocks?: true }[] };
@@ -37,7 +39,7 @@ function numberWords(item: RatingItem, cell: Extract<Cell, { state: "built" }>):
   const text = textOf(cell, item);
   const found: Found = { faults: [], asked: [] };
   const ask = (reason: string) => void found.asked.push({ label: cell.label, reason });
-  if (value === 0 && !(item.basis === "fixed" && isFree(text))) found.asked.push({ label: cell.label, reason: zeroText(cell), blocks: true });
+  if (value === 0 && !(item.basis === "fixed" && isFree(text, coverName(item)))) found.asked.push({ label: cell.label, reason: zeroText(cell), blocks: true });
   if (!numbersIn(text).has(value)) return found;
   if (item.basis === "loading") {
     if (isCommission(text)) return { faults: [`The text gives ${cell.value} as a commission, and the basis of the item is loading.`], asked: [] };
