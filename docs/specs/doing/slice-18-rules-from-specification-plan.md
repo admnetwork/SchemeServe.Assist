@@ -27,18 +27,19 @@ Merged in this branch:
 - `feat/slice-12-refer-cells` at `db219449`: the rules for the covers with no price, and for the cells that refer.
 - `feat/slice-18-no-action` at `80a606c7`: the action of a text that gives none, and the left-out rules beside the import.
 - `feat/build-documents-2` at `ba2b01ca`: the documents without the questions for the broker.
+- `feat/slice-12-fixed-premiums` at `45e9fede`: the fixed premiums, the percentages of other premiums, and the options that no rate table names. Its review continues. Later changes come in another commit.
 - `main` at `4d2a11f3`, in the merge `962da35a`. The live runs start from `47998f54`, which does not have this `main`.
 
 Open:
 
-- `feat/slice-12-fixed-premiums` is not merged. Its review found wrong prices at `bcb78477`. Merge it only when the review accepts a later commit.
+- `feat/slice-18-age-and-wording` is not merged.
 - Nobody ran the full suite, the build, or e2e on this branch. The typecheck and the tests of the changed files passed after the merge of `main`.
 - In a pair where one rule refers and the other one declines, the decline is first. Each button has the words and the section of its rule (`465fd11e`).
 - A continued import never posts over a live rating that the import map does not name. The rating goes in a file, and the page gives the reason. When the newest live rating has the same content, Assist adds it to the import map.
 - A person can accept two suggested questions that ask for the same fact in other words. The page only warns.
 - Nobody tried these rules and ratings in SchemeServe.
 
-Next step: merge `feat/slice-12-fixed-premiums`, and use `key` for each view in `review.referCells`. Then run the full gate one time.
+Next step: merge the later commit of `feat/slice-12-fixed-premiums`, then `feat/slice-18-age-and-wording`. Then run the full gate one time.
 
 ## Phase 1: Facts and an honest page
 
@@ -185,7 +186,7 @@ Notes for Task 8a:
 - Keep each choice of the person by the id of a source. The id of an item changes when a new first source joins it.
 - When the person changes the insurer, set it for each source of the item in `insurers` and compare again.
 - When only R12 has the condition that shows the question, P17 and R12 are two items with the pair `maybe-same`. When both have it, they join. Code does not join two different ones, because another row can match the wider rule. A count or a total of a hidden table can also match a low limit. So a join could lose a rule.
-- For such a pair, show both rules in words. The one with the condition is usually the correct one, but the person decides.
+- For such a pair, show both rules in words. The one with the condition is usually the right one, but the person decides.
 - The suffix of a source id, such as `:2`, depends on the order of the results of the unit. A new match call can change that order. So a choice of the person must not move to another result silently. Compare the result too, and ask again when it is different.
 - `compareUnits` ignores the list `wrong` of a unit. Take that state from `matchedUnits`.
 - One item can join sources with different exceptions, such as "unless agreed" and no exception. Show the text of each source, and let the person divide the item.

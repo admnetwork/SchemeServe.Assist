@@ -13,7 +13,7 @@ export function NoRateRows({ job, item }: { job: RatingEdits; item: RatingItem }
     return cell.state === "built" && !open.some((one) => one.index === index) ? [{ index, cell }] : [];
   });
   return (
-    <fieldset className="rating-switch rating-switch--row">
+    <fieldset className="rating-switch">
       <legend className="export-card__label">{RATING_TEXT.noRate}</legend>
       {open.map(({ noRate, label, index }) => {
         const now = item.cells[index]!;

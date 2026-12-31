@@ -120,7 +120,7 @@ export function referCells({ read, spec, set, rules = {}, noPrice, without, leve
   const questions = ratedQuestions(set);
   // The decision about a cover is for each of its cells. With no rule for the cover, its cells still need theirs.
   const decided = new Set(noPrice.flatMap(({ cover, state }) => (state === "no-rule" ? [] : [cover])));
-  return spec.items.flatMap((item) => {
+  const all = spec.items.flatMap((item) => {
     if (item.target.kind === "cover" && decided.has(item.target.cover)) return [];
     const before = read.items.find(({ id }) => id === item.id)?.cells;
     const found = item.cells.map((cell, index): Found => ({ item, index, cell, label: cell.label, isPriced: isPriced(cell, before?.[index]) })).filter((one) => refers(one.cell) || one.isPriced);
@@ -180,6 +180,16 @@ export function referCells({ read, spec, set, rules = {}, noPrice, without, leve
     }
     return views.map(({ view }) => view);
   });
+  shareRules(all);
+  return all;
+}
+
+// Two tables can refer the same cases, such as an option that no table names. One rule then refers them. A wider rule stays for a narrower one.
+function shareRules(views: readonly ReferCellView[]): void {
+  const sources = cellReferrals(views);
+  const covers = (wide: RuleSource, one: RuleSource) => refersEachCase([wide.recordType === one.recordType ? { ...wide, recordType: undefined } : wide], one.result) !== undefined;
+  const kept = sources.filter((one, at) => !sources.some((other, index) => index !== at && covers(other, one) && (index < at || !covers(one, other))));
+  for (const view of views) if (view.state === "refers") view.source = kept.find((one) => one === view.source) ?? kept.find((one) => covers(one, view.source)) ?? view.source;
 }
 
 export const cellReferrals = (views: readonly ReferCellView[]): RuleSource[] => [...new Set(views.flatMap((view) => (view.state === "refers" ? [view.source] : [])))];

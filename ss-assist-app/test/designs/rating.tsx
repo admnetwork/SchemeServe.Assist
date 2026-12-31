@@ -2,6 +2,7 @@ import { fireEvent, screen, within } from "@testing-library/dom";
 import { useState } from "react";
 import { useRatingEdits } from "../../src/jobs/build/useRatingEdits";
 import { RatingEditor } from "../../src/ui/build/RatingEditor";
+import { boats, boatSet } from "../rating-fixed";
 import { kennelSet, kennelSpecOthers } from "../rating-kennel";
 import type { BoardState } from "./board";
 
@@ -16,6 +17,16 @@ function Editor() {
   return (
     <section className="export-card" aria-label="Rating">
       <RatingEditor job={useRatingEdits({ read, set, rules: RULES })} ruleOf={({ item }) => (item.id === "dogs" ? "Refer more than 50 dogs" : undefined)} />
+    </section>
+  );
+}
+
+function BoatEditor() {
+  const [read] = useState(() => boats().spec);
+  const [set] = useState(boatSet);
+  return (
+    <section className="export-card" aria-label="Rating">
+      <RatingEditor job={useRatingEdits({ read, set, rules: { levels: [7] } })} />
     </section>
   );
 }
@@ -43,6 +54,12 @@ const base = { environment: "dev", like: "E10", at: "2026-12-31T09:00:00Z", answ
 export const RATING_BOARDS: Record<string, BoardState> = {
   // As the read gave it, with its open decisions.
   Rating: { ...base, steps: [open] },
+  // The options that the rate table does not name. Each one refers, and the person gave one of them the rate of another row.
+  RatingNoRate: {
+    ...base,
+    view: () => <BoatEditor />,
+    steps: [open, async () => void fireEvent.change(await screen.findByRole("combobox", { name: "Rate for Houseboat" }), { target: { value: "0" } })],
+  },
   // In a narrow window: one changed rate, and a cell with a text that is not a rate.
   RatingEdit: {
     ...base,

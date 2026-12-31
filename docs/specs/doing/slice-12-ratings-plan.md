@@ -13,7 +13,7 @@ timestamp: 2026-12-18T00:00:00Z
 
 2026-12-31, branch `feat/slice-12-fixed-premiums`. Nobody merged it yet.
 
-- **Done:** fixed premiums, percentages of other premiums, and the questions about words that the rating does not use (Task 24). The check of the risk groups after Publish is also done.
+- **Done:** fixed premiums, percentages of other premiums, and the questions about words that the rating does not use (Task 24). The check of the risk groups after Publish is also done. In a later run with the file of the ratings only, it checks that each fixed premium has a risk group. It cannot tell if that risk group is the one of the cover.
 - **Done:** an option that the rate table does not name refers by default (`no-rate.ts`, Task 24). It does not stop the import.
 - **Done:** the targeted tests of these parts pass. The full suite did not run on this branch.
 - **Open:** a review of `ecd66836` and `90a33ba8`, and the join with the build screen on `feat/build-join-all`.
@@ -829,6 +829,7 @@ Not built: a new price for a cover that has no rate item, because the editor can
 - [x] A price that the person types in place of Refer means that the cell does not refer, and Assist makes no rule. A rule of the specification can still refer the case. The editor and the notes then say so, and the editor names the rule.
 - [x] A rule of the specification can refer some answers of a cell only. Assist then makes rules for the other answers only. When the person left out that rule, the hand over blocks for those answers.
 - [x] When a new read gives a row other answers, the editor asks if the change stays. The import waits for the answer.
+- [x] When two tables refer the same cases, the bundle has one rule for them. Each cell keeps its own switch.
 
 **Dependencies:** Task 26b.
 **Estimated scope:** M.

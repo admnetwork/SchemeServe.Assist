@@ -1529,7 +1529,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     const set = await getQuestionSet(reads, scheme.targetId, "saved");
     if (!set.ok) return { state: "failed", message: `${RATING_FILES_TEXT.setUnreadable} ${failureText(set.kind, "status" in set ? set.status : undefined)}` };
     // Slice 12 Task 24: a fixed premium with no risk group is in no total, and SchemeServe gives no error. So no rating goes to such a set.
-    const premiums = manifest.origin?.kind === "built" ? fixedPremiums(records) : [];
+    const premiums = manifest.origin?.kind === "built" ? fixedPremiums(records, manifest) : [];
     if (premiums.length > 0) {
       const [published, groups] = [await getQuestionSet(reads, scheme.targetId, "published"), await listSchemeRiskGroups(reads, scheme.targetId)];
       if (!published.ok) return { state: "failed", message: `${FIXED_PREMIUM_TEXT.unread} ${failureText(published.kind, "status" in published ? published.status : undefined)}` };
