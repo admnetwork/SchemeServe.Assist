@@ -1,5 +1,5 @@
 import type { OtherCases, RatingItem } from "./items";
-import { contentWords, stemsOf } from "./price-words";
+import { stemsOf } from "./price-words";
 import type { GivenCell, GivenItem } from "./reply";
 
 // An item with one number for the normal case, and another case with no number, such as "25% unless an agreement applies" (slice 12 Part B
@@ -48,13 +48,23 @@ export function otherCasesText({ basis, cells, otherCases }: Pick<RatingItem, "b
   return `${texts.join(" ")} The rating uses ${values.length === 1 ? values[0] : "its numbers"}${label === undefined ? "" : ` (given for "${label}")`} for each case. A person must set another number by hand.`;
 }
 
-// The words of a text that only says that no number is given yet, such as "The fee is to be agreed" and "Flat fee".
-const NOTHING_MORE = new Set(stemsOf("specification number percentage not no yet agree agreed confirm confirmed decide decided tbc tba minimum smallest administration policy commission ipt tax uplift renewal loading new business"));
+// The words of a text that only says that no number is given yet, such as "The fee is to be agreed" and "Flat fee". It is not the list of the
+// general words of a price: "each", "additional", and "optional" name another case. When in doubt, leave a word out, because the person then
+// reads one text more. "No fee" is a price, so only "no number" and "not yet" say nothing more.
+const NOTHING_MORE = new Set(
+  stemsOf("the a of for is are to be been has yet it this specification give policy premium fee minimum smallest uplift commission ipt tax flat percentage number agree agreed confirm confirmed decide decided tbc tba"),
+);
 
-// The text of an item with no number, for the item that has the number. Undefined: it says nothing more. name: the cover.
-export function otherText({ cells }: GivenItem, text: string, name: string | null): string | undefined {
-  const refers = cells.some(({ result }) => result === "refer");
-  if (!refers && contentWords(text, new Set([...NOTHING_MORE, ...stemsOf(name ?? "")])).length === 0) return undefined;
+function saysMore(text: string, { cover, appliesTo }: GivenItem): boolean {
+  const known = new Set([...NOTHING_MORE, ...stemsOf(cover ?? ""), ...(appliesTo === "renewal" ? stemsOf("renewal") : [])]);
+  const rest = text.replace(/\bno number\b|\bnot yet\b/gi, " ");
+  return /[\d£€$%]/.test(rest) || stemsOf(rest).some((word) => !known.has(word));
+}
+
+// The text of an item with no number, for the item that has the number. Undefined: it says nothing more.
+export function otherText(given: GivenItem, text: string): string | undefined {
+  const refers = given.cells.some(({ result }) => result === "refer");
+  if (!refers && !saysMore(text, given)) return undefined;
   const quote = text.split("\n").map((line) => `"${plainOf(line)}"`).join(" and ");
   return `The specification also says: ${quote}.${refers ? " It refers that case, and Assist adds no rule for it." : ""}`;
 }

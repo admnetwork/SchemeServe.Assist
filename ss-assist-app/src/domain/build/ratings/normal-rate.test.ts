@@ -153,7 +153,21 @@ describe("An item for another case with no number", () => {
     }
   });
 
-  it.each(["The policy fee is to be agreed", "The specification gives no number for the policy fee yet"])("goes when it says nothing more: %s", (text) => {
+  const NAMES = { "Policy fee": "fee", Commission: "commission", "Renewal uplift": "uplift", "Smallest premium": "minimum" } as const;
+  const CASES = ["for policies of £1,000,000", "for each additional insured", "with optional cover"];
+  it.each((Object.keys(NAMES) as (keyof typeof NAMES)[]).flatMap((label) => CASES.map((words) => [label, `The ${NAMES[label]} ${words} is to be agreed`] as const)))("keeps a text with a number or a general word: %s, %s", (label, text) => {
+    for (const isFirst of [true, false]) {
+      const read = withOther(label, text, isFirst, "not-decided");
+      expect(valuesOf(read, label)).toHaveLength(1);
+      const lines = linesOf(read, label);
+      expect(lines).toHaveLength(1);
+      expect(lines[0]).toContain(`"${text}"`);
+    }
+  });
+
+  it("keeps a text that says that nothing is due", () => expect(linesOf(withOther("Policy fee", "No policy fee", false, "not-decided"), "Policy fee")).toHaveLength(1));
+
+  it.each(["Flat fee", "The policy fee is to be confirmed", "The policy fee is to be agreed", "The specification gives no number for the policy fee yet"])("goes when it says nothing more: %s", (text) => {
     for (const isFirst of [true, false]) {
       const read = withOther("Policy fee", text, isFirst, "not-decided");
       expect(valuesOf(read, "Policy fee")).toEqual(["30"]);
