@@ -4,6 +4,8 @@ import { afterEach, expect, it, vi } from "vitest";
 import { fakeFetch, json } from "../../../test/fake-fetch";
 import { replyFor } from "../../../test/rule-match";
 import { listSpec, refer, reviewSet } from "../../../test/rules-review";
+import { checklistOf, kennel, q, rows } from "../../../test/spec-kennel";
+import { isOpenChoice } from "../../domain/build/rules/decision-questions";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
 import type { RulesInput } from "../../domain/build/rules/match-reply";
 import type { SpecResult } from "../../domain/build/spec-result";
@@ -112,6 +114,31 @@ it("shows why a suggested question is required, and the choice of the person sta
   kept.focus();
   fireEvent.click(kept);
   expect([box() === kept, document.activeElement === kept, kept.checked, isRequired]).toEqual([true, true, false, false]);
+});
+
+// Slice 18: a question of the pages that the specification makes optional, and that a referral reads.
+it("blocks the import until the person chooses for a question that not each client must answer", async () => {
+  const full = reviewSet();
+  const set = { ...full, questionPages: full.questionPages.map((page) => ({ ...page, questions: page.questions.map((one) => ({ ...one, required: false })) })) };
+  const own = { build: { set, lookups: [] }, suggested: { added: [], notAdded: [] } } as unknown as SpecResult;
+  const corrections = { checklist: checklistOf(rows("K1 | Is there a vet? | Yes/No | No | ")), build: kennel({ operations: [q("VetYN", "Is there a vet?", "YesNo")] }) };
+  let now: { isRequired?: boolean; open: string[]; blocks: boolean } = { open: [], blocks: false };
+  const Whole = (props: Props) => {
+    const rules = useSpecRules(props);
+    const { build, reasons } = useHandedOver(props.result, set, rules, props.calls);
+    const open = reasons.rules.filter(isOpenChoice);
+    now = { isRequired: build!.set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === "VetYN")!.required, open, blocks: open.length > 0 && open.every((one) => build!.added.reasons.includes(one) && !reasons.ratings.includes(one)) };
+    return <SpecRules rules={rules} calls={props.calls} />;
+  };
+  const api = fakeFetch((_url, init) => json(200, { reply: replyFor((JSON.parse(String(init.body)) as RulesInput).units, { "- Refer": [refer("Refer no vet", "VetYN")] }), model: "synth-model", durationMs: 1, issues: [] }));
+  render(<Whole spec={{ ...spec, corrections } as unknown as SpecBuildState} result={own} reference={reference} off={false} calls={{ send: api.fetch, onSessionEnded: vi.fn() }} />);
+  fireEvent.click(screen.getByRole("button", { name: RULES_TEXT.start }));
+  const group = within(await screen.findByRole("group", { name: "The VetYN" }));
+  expect(now).toMatchObject({ isRequired: false, blocks: true });
+  fireEvent.click(group.getByRole("radio", { name: DECISION_QUESTIONS_TEXT.setRequired }));
+  expect(now).toMatchObject({ isRequired: true, open: [] });
+  fireEvent.click(group.getByRole("radio", { name: DECISION_QUESTIONS_TEXT.setOptional }));
+  expect(now).toMatchObject({ isRequired: false, open: [] });
 });
 
 it("counts a choice about a required question as a change after a download", () => {

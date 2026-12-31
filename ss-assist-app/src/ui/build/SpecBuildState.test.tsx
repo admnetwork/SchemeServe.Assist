@@ -14,6 +14,7 @@ import type { EditPlace } from "../../domain/build/ratings/edits";
 import type { RateUnitState } from "../../domain/build/ratings/read";
 import type { RatingReview } from "../../domain/build/ratings/review";
 import type { MatchedUnit } from "../../domain/build/rules/match";
+import type { SettingChoice } from "../../domain/build/rules/decision-questions";
 import type { NoPriceView } from "../../domain/build/rules/no-price-rules";
 import type { ReferCellView } from "../../domain/build/rules/refer-cells";
 import type { Review } from "../../domain/build/rules/review";
@@ -274,6 +275,8 @@ const KINDS = {
   rules: { items: RULES, pairs: BLOCKS, units: RULES, noRule: closed("The model found no rule, and no word shows one"), notes: RULES, timed: INPUT, counts: PARTLY, open: BLOCKS, accepted: DONE } satisfies Kinds<keyof Review>,
   ruleItem: { built: DONE, decision: BLOCKS, "left-out": DONE, "not-built": RULES } satisfies Kinds<Review["items"][number]["state"]>,
   ruleUnit: { done: DONE, "not-built": RULES, failed: BLOCKS, waiting: BLOCKS } satisfies Kinds<MatchedUnit["state"]>,
+  // A question that a rule reads and that not each client must answer. Its reason comes from settledPart.
+  questionChoice: { open: BLOCKS, "when-it-matters": DONE, required: DONE, optional: DONE } satisfies Kinds<SettingChoice | "open">,
   rates: { read: PARTLY, spec: INPUT, shown: INPUT, places: PARTLY, rating: BLOCKS, prepared: INPUT, faults: BLOCKS, open: PARTLY, agreed: DONE, noRow: RATES, notBuilt: RATES, noPrice: PARTLY, referCells: PARTLY, iptRate: RATES, examples: closed("Example prices only"), notEqual: BLOCKS, others: closed("Example prices only"), afterRenewal: closed("Example prices only") } satisfies Kinds<keyof RatingReview>,
   rateQuestion: { ipt: RATES, cell: BLOCKS, check: RATES } satisfies Kinds<RatingReview["open"][number]["kind"]>,
   ratePlace: { applied: DONE, "spec-changed": RATES, gone: BLOCKS } satisfies Kinds<EditPlace["state"]>,

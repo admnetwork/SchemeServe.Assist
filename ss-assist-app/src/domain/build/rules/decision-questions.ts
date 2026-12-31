@@ -93,6 +93,9 @@ export const EACH_TEXT = {
   shown: "Only a client who sees it must answer it.",
 } as const;
 export const TOTAL_TEXT = "The total of these rules counts only the items with the cover:";
+const OPEN = "Choose if a client must answer";
+// True for the reason of an open choice of the group, so that the page can go to its place.
+export const isOpenChoice = (reason: string) => reason.startsWith(`${OPEN} `);
 export const decisionQuestionsText = {
   required: line("suggested question", "required", "because a decline or a referral uses"),
   requiredForPrice: line("suggested question", "required", "because a price uses"),
@@ -109,7 +112,7 @@ export const decisionQuestionsText = {
   optionalForEndorsement: line("question", "optional", "and a rule that adds an endorsement uses", EMPTY_TEXT.rule),
   optionalForTotal: line("question", "optional", "and a total in a decline or a referral uses", EMPTY_TEXT.total),
   optionalForPrice: line("question", "optional", "and a price uses", EMPTY_TEXT.price),
-  open: (text: string, blank: readonly string[]) => `Choose if a client must answer ${text}. ${blank.join(" ")}`,
+  open: (text: string, blank: readonly string[]) => `${OPEN} ${text}. ${blank.join(" ")}`,
 } as const;
 export const BLANK_TEXT = {
   rule: (kind: "decline" | "refer", names: readonly string[]) => `With no answer, ${names.length === 1 ? `this ${KIND[kind]} does` : `these ${KIND[kind]}s do`} not start: ${names.join(", ")}.`,
