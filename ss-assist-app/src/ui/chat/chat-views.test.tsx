@@ -477,7 +477,8 @@ describe("the case lists", () => {
     const api = server([ask("c1", "find_case", { text: "Exampleton" })]);
     await start(api);
     await send("Find that client");
-    expect(resultOf(api, "c1")).toMatch(/[Hh]ide personal data|hidden personal data/);
+    expect(resultOf(api, "c1")).toContain('"Hide personal data" is on');
+    expect(log().textContent).toContain('The chat does not search for a name while "Hide personal data" is on.');
     expect(api.calls.some(({ url }) => url.includes("/clients/"))).toBe(false);
   });
 

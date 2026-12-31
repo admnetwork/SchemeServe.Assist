@@ -389,7 +389,7 @@ export const findCase: ChatTool<{ text: string }> = {
   blocked: viewBlocked,
   async run({ text }, { environment, hide }, { views }) {
     // Code cannot know if a name is that of a person, so no name goes out with hidden data.
-    if (hide && !/^[0-9]+$/.test(text)) return refused(NO_NAMES);
+    if (hide && !/^[0-9]+$/.test(text)) return refused(NO_NAMES, "The chat does not search for a name while \"Hide personal data\" is on.");
     return shownResult(await views.findCases(text), (counts) => ({
       state: "done",
       text: sourceText({
