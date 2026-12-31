@@ -52,11 +52,13 @@ One full suite at a time can run on this machine. When each task ran the full su
 
 ## The start-to-end run of "Build from a specification"
 
-`pnpm e2e:spec-live [<file>] [--ratings] [--first-answers] [--queue-build-only]` builds a scheme from a specification in Chromium, with the real model and a fake SchemeServe. It finds faults before a person tests. It gives no score.
+`pnpm e2e:spec-live [<file> ...] [--no-ratings] [--first-answers] [--queue-build-only]` builds a scheme from a specification in Chromium, with the real model and a fake SchemeServe. It finds faults before a person tests. It gives no score.
 
-- The default file is `inputs/Property Owners Spec - fake.txt` of the primary checkout. The results go to `inputs/eval-runs/spec-live-<date>-<n>` there.
+- With no file, it runs `inputs/Property Owners Spec - fake.txt` of the primary checkout, and then `ss-assist-app/eval/e4/second/specification.txt`. The files that you give replace these two files. Use texts of different kinds of insurance, so that no change fits one text only.
+- The files run one after the other, with one build of the page. A run that fails does not stop the next one. The exit code is 0 when each run is complete.
+- The results of each file go to a new folder `inputs/eval-runs/spec-live-<date>-<n>` of the primary checkout. `overview.txt` there lists what the import wrote, what the run left out, and what is open. The run has no answer key. A person compares this file with the specification.
 - It uses one Vite build in `e2e/.dist`, one Chromium, and the ports 8791 and 8792 of 127.0.0.1. It needs the token in the keychain, and each model call costs money. Only one e2e run can use the ports.
-- Start it in the queue, from `ss-assist-app/`: `../.agent/tools/run-heavy.sh -- fish -c 'nvm use 22 >/dev/null; and pnpm e2e:spec-live'`. The run stops after 30 minutes, and it holds the queue until its end.
+- Start it in the queue, from `ss-assist-app/`: `../.agent/tools/run-heavy.sh -- fish -c 'nvm use 22 >/dev/null; and pnpm e2e:spec-live'`. Each file has a limit of 30 minutes. The command holds the queue until its last run ends.
 - `--queue-build-only` holds the queue only for the build of the page. Start the run with no queue then. Chromium and the Worker run outside the queue, and `playwright test` is a heavy command in the harness config. So use the option only when Nic agreed to it.
 - Each step saves a picture and the text of the page. The preview of each document also has a picture, and its file is saved. `run.json` has the time, the errors, the tokens, the cost, and the counts. It also has one line for each model call, with its task, effort, start, and time. `posts.json` has the records that the import wrote. `rules.txt` has one line for each rule.
 - The run opens each closed list before it saves the text, and closes it again. The details of one rule stay closed.
@@ -65,7 +67,10 @@ One full suite at a time can run on this machine. When each task ran the full su
 - The default policy acts as a careful person. It accepts the suggested questions before the reading of the rules, and decides each rule that tests only a part of its text. `--first-answers` takes the first answer of each group, and adds no question.
 - The import publishes the saved question set, because a rating needs it.
 - The documents keep the defaults of Assist, so their decisions stay open. `stillOpen` in `run.json` lists each open or missing point after the hand over and after the import.
-- `--ratings` adds the step for the rating editor. Keep it off until the build page has that editor. The step uses the default IPT rate, and names each decision with no default.
+- The run reads the rates and makes the rating. It uses the button that the page gives for each decision. It gives the first level to the covers with no price, and keeps the default that refers them. It leaves out a rate that has no value.
+- When the rating still blocks the import, the run uses "Import with no ratings", so that it can test the other parts. The overview then gives the reason. `--no-ratings` leaves the rating out from the start.
+- For a text with no headings, Assist first makes the sections with a call of the model. The run waits for it in the step for the page plan, and `run.json` says how Assist made the sections.
+- A specification with no rate, no endorsement, or no document is no failure.
 - To add a step, add it to `STEPS` in `e2e/spec-live/steps.ts`. The unit test `e2e/spec-live/run.test.ts` runs the same steps in jsdom with a fake model. Run it after a change to the words of the build page.
 - The run uses the watch mode of the e2e Worker, because the record mode reads a full reply before the Worker gets it. The Worker stops a call with no sign for 2 minutes, so a long call fails in the record mode.
 

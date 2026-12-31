@@ -1,6 +1,6 @@
 import type { SpecCore } from "./core";
 import type { PageState, PageSwitch } from "./page-state";
-import { memoryKey, nextMove, nextSuggestion, type Memory, type Move, type PolicyName } from "./policy";
+import { memoryKey, nextMapping, nextMove, nextSuggestion, type Memory, type Move, type PolicyName } from "./policy";
 import { recordCounts, ruleLines } from "./records";
 
 // The steps of the start-to-end run of "Build from a specification". Each step uses only the page, so a unit test runs the same steps on
@@ -77,11 +77,13 @@ async function press(context: StepContext, name: string | RegExp): Promise<void>
 }
 
 // Waits for the end of a job of the page, and goes on with it when some calls failed.
-async function finish(context: StepContext, { stop, goOn, isDone }: { stop: string; goOn: string; isDone: (state: PageState) => boolean }): Promise<PageState> {
+// canBePart: a job that is not complete is no failure of the run.
+async function finish(context: StepContext, { stop, goOn, isDone, canBePart = false }: { stop: string; goOn: string; isDone: (state: PageState) => boolean; canBePart?: boolean }): Promise<PageState> {
   for (let times = 0; ; times += 1) {
     const state = await waitFor(context, `the end of the job with the button "${stop}"`, (page) => buttonOf(page, stop) === undefined && (isDone(page) || canPress(page, goOn)));
     context.note("times that the run pressed go on", times);
     if (!canPress(state, goOn)) return state;
+    if (times === MOST_GO_ON && canBePart) return state;
     if (times === MOST_GO_ON) throw new Error(`The job is not complete after "${goOn}" ${MOST_GO_ON} times.`);
     await press(context, goOn);
     await waitFor(context, "the start of the job", (page) => buttonOf(page, stop) !== undefined || !canPress(page, goOn), SHORT_MS);
@@ -90,6 +92,9 @@ async function finish(context: StepContext, { stop, goOn, isDone }: { stop: stri
 
 // The note of the points that a person still sees as open or missing.
 export const STILL_OPEN = "still open";
+// The note of the parts of the specification that the build does not have.
+export const LEFT_OUT = "left out";
+const pointsOf = (place: string, texts: readonly string[]) => texts.map((text) => ({ place, text }));
 
 const count = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].reduce((sum, match) => sum + Number(match[1]), 0);
 
@@ -122,6 +127,12 @@ const makePlan: Step = {
     await press(context, "Make the page plan");
     const state = await waitFor(context, "the page plan", (page) => buttonOf(page, "Stop") === undefined && (canPress(page, "Confirm the plan and build") || canPress(page, "Make the plan again") || canPress(page, "Make the page plan")));
     if (!canPress(state, "Confirm the plan and build")) throw new Error("Assist has no page plan that it can use. The text of the page gives the reason.");
+    context.note("sections", /[\d,]+ sections?, [\d,]+ characters/.exec(state.text)?.[0] ?? "");
+    // With no heading in the text, the model finds the sections first, in the same job.
+    const byModel = state.text.includes("The model found the places where a new subject starts");
+    const byCode = state.text.includes("the model gave no sections that Assist can use");
+    context.note("how Assist made the sections", byModel ? "The text has no headings, so the model found the sections." : byCode ? "The text has no headings, and the model gave no sections, so Assist cut the text at paragraphs." : "Assist used the text as it is.");
+    context.note(LEFT_OUT, pointsOf("Sections on no page", state.onNoPage));
   },
 };
 
@@ -142,6 +153,7 @@ const buildPages: Step = {
       state = await waitFor(context, `the reason of "${title}"`, (page) => !page.leftSections.some((one) => one.title === title), SHORT_MS);
     }
     context.note("sections that the run left out", titles);
+    context.note(LEFT_OUT, pointsOf("Sections with no question", titles));
     if (!isDone(state)) throw new Error("The build did not end.");
   },
 };
@@ -158,6 +170,7 @@ const acceptQuestions: Step = {
       const next = nextSuggestion(suggestions);
       if (next === undefined) {
         context.note("questions that can repeat another one", suggestions.map(({ text }) => text));
+        context.note(LEFT_OUT, pointsOf("Suggested questions that can repeat another one", suggestions.map(({ text }) => text)));
         return;
       }
       if (accepted.includes(next.text) || accepted.length > MOST_MOVES) throw new Error(`The accept has no effect: "${next.text}".`);
@@ -191,9 +204,13 @@ async function makeMove(context: StepContext, { decision, choose, press: button,
   await finish(context, { ...RULES_JOB, isDone: () => true });
 }
 
+type Choice = { kind: string; decision: string; choice: string };
+const leavesOut = ({ choice }: Choice) => /^Leave |without/i.test(choice);
+const choicePoints = (place: string, moves: readonly Choice[]) => pointsOf(place, moves.filter(leavesOut).map(({ decision, choice }) => `${decision} (${choice.split(":")[0]})`));
+
 // Makes each choice of the policy until no open decision is left. more puts other decisions on the page, and gives false when there are none.
-async function makeAll(context: StepContext, decisionsOf: (state: PageState) => PageState["decisions"], more: (state: PageState) => Promise<boolean>): Promise<void> {
-  const moves: { kind: string; decision: string; choice: string }[] = [];
+async function makeAll(context: StepContext, decisionsOf: (state: PageState) => PageState["decisions"], more: (state: PageState) => Promise<boolean>): Promise<Choice[]> {
+  const moves: Choice[] = [];
   const seen = new Map<string, number>();
   context.note("choices", moves);
   for (;;) {
@@ -201,7 +218,7 @@ async function makeAll(context: StepContext, decisionsOf: (state: PageState) => 
     const state = await context.screen.read();
     const move = nextMove(decisionsOf(state), context.policy, context.memory);
     if (move === undefined) {
-      if (!(await more(state))) return;
+      if (!(await more(state))) return moves;
       const next = decisionsOf(await context.screen.read());
       if (nextMove(next, context.policy, context.memory) !== undefined) continue;
       throw new Error(`The policy has no choice for: ${next.map(({ text }) => text).join(" / ") || "a decision that the page does not show"}`);
@@ -222,7 +239,7 @@ const makeChoices: Step = {
     const start = await context.screen.read();
     context.note("decisions at the start", count(start.text, /(\d+) decisions? (?:is|are) open\./g));
     // The button puts the open decisions in the list again, also from a list that was closed.
-    await makeAll(
+    const moves = await makeAll(
       context,
       ({ decisions }) => decisions,
       async (state) => {
@@ -231,6 +248,7 @@ const makeChoices: Step = {
         return canGo;
       },
     );
+    context.note(LEFT_OUT, choicePoints("Rules and endorsements", moves));
     // A choice can start a call, such as a question that the build then has.
     await waitFor(context, "the end of each call", (page) => buttonOf(page, RULES_JOB.stop) === undefined);
   },
@@ -251,7 +269,6 @@ const readDocuments: Step = {
     const preview = /^Open the preview of /;
     const names = state.buttons.filter(({ name }) => preview.test(name)).map(({ name }) => name);
     context.note("previews", names);
-    if (names.length === 0) throw new Error("The page has no preview of a document.");
     for (const name of names) {
       await press(context, name);
       await waitFor(context, "the preview", (page) => buttonOf(page, name) === undefined, SHORT_MS);
@@ -264,16 +281,43 @@ const readDocuments: Step = {
   },
 };
 
-// The rating editor of slice 12 (Part B Task 20b). The run uses this step only with --ratings, because the build view does not have it yet.
+const RATES_JOB = { stop: "Stop the reading of the rates", goOn: "Go on with the rates" };
+const NO_RATES = /so there is nothing to read\. The import creates no rating\./;
+const RATES_READ = /Assist read \d+ texts? about rates\.|Assist found no rate that it can use|too large for one call of the model/;
+
+// The page can still have a problem of the rating that has no answer of the policy, such as two calculations that do not agree. The run then
+// imports with no ratings, so that it can test the other parts, and it says so.
+async function leaveOutRating(context: StepContext): Promise<string[]> {
+  const { screen } = context;
+  const before = await screen.read();
+  const without = ({ name }: PageSwitch) => name === "Import with no ratings";
+  const choice = before.switches.find(without);
+  if (before.blocks.length === 0 || choice === undefined) return [];
+  await screen.toggle(choice.index);
+  const after = await waitFor(context, "the choice to import with no ratings", ({ switches }) => switches.some((one) => without(one) && one.isOn), SHORT_MS);
+  const own = before.blocks.filter((text) => !after.blocks.includes(text));
+  if (own.length === 0) await screen.toggle(after.switches.find(without)!.index);
+  return own;
+}
+
 const makeRatings: Step = {
   name: "make the rating",
   run: async (context) => {
-    const start = await context.screen.read();
-    if (!start.headings.includes("Rating")) throw new Error("The page has no rating. Run it with no --ratings.");
-    // A value that only a person knows has no button for a default, so it stays open. The step hand over then shows if it blocks the import.
-    await makeAll(context, ({ ratings }) => ratings, async () => false);
-    const end = await context.screen.read();
-    context.note("decisions of the rating that stay open", end.ratings.filter(({ buttons }) => !buttons.some(({ name }) => name.startsWith("Ask again"))).map(({ text }) => text));
+    let state = await waitFor(context, "the part for the rating", ({ headings }) => headings.includes("Rating"), SHORT_MS);
+    if (NO_RATES.test(state.text)) {
+      context.note("rating", "The specification has no rate.");
+      return;
+    }
+    await press(context, "Read the rates");
+    await finish(context, { ...RATES_JOB, isDone: ({ text }) => RATES_READ.test(text), canBePart: true });
+    const moves = await makeAll(context, ({ ratings }) => ratings, async () => false);
+    state = await context.screen.read();
+    const { ratings, noPrice, notInRating } = state;
+    context.note("covers with no price", noPrice);
+    context.note("decisions of the rating that stay open", ratings.filter(({ buttons }) => !buttons.some(({ name }) => name.startsWith("Ask again"))).map(({ text }) => text));
+    const problems = await leaveOutRating(context);
+    context.note("rating", problems.length > 0 ? `The run left out the rating: ${problems.join(" / ")}` : notInRating.length > 0 ? "The rating does not have each rate." : "The rating has each rate that Assist read.");
+    context.note(LEFT_OUT, [...pointsOf("The rating", problems), ...choicePoints("Rating", moves), ...pointsOf("Not in the rating", notInRating)]);
   },
 };
 
@@ -303,9 +347,21 @@ const mapToDev: Step = {
       await press(context, shared);
       state = await context.screen.read();
     }
+    // The fake SchemeServe takes each category.
     if (await context.screen.has("Category id on dev")) await context.screen.fill("Category id on dev", "4");
+    const targets: { item: string; choice: string }[] = [];
+    context.note("mappings", targets);
+    for (;;) {
+      context.check();
+      const next = nextMapping((await context.screen.read()).mappings);
+      if (next === undefined) break;
+      targets.push({ item: next.name, choice: next.words });
+      if (targets.length > MOST_MOVES || targets.filter(({ item, choice }) => item === next.name && choice === next.words).length > MOVES_EACH) throw new Error(`The same choice has no effect: "${next.words}" for "${next.name}".`);
+      if (next.choose !== undefined) await context.screen.choose(next.choose.at, next.choose.value);
+      if (next.toggle !== undefined) await context.screen.toggle(next.toggle);
+    }
     await press(context, "Build the proposal");
-    // A rating needs the published set. Assist leaves this step out until the person turns it on.
+    // A rating needs the published set, and the switch is then on. With no rating, the person turns it on.
     const publish = (await waitFor(context, "the switch to publish", ({ switches }) => switches.some(isPublish))).switches.find(isPublish)!;
     if (!publish.isOn) await context.screen.toggle(publish.index);
     await waitFor(context, "the step to publish", ({ switches }) => switches.some((one) => isPublish(one) && one.isOn), SHORT_MS);
@@ -329,8 +385,15 @@ const confirmImport: Step = {
   },
 };
 
-export const STEPS: readonly Step[] = [signIn, chooseFile, makePlan, buildPages, acceptQuestions, readRules, makeChoices, readDocuments, handOver, mapToDev, confirmImport];
+export const STEPS: readonly Step[] = [signIn, chooseFile, makePlan, buildPages, acceptQuestions, readRules, makeChoices, makeRatings, readDocuments, handOver, mapToDev, confirmImport];
 
-// The step of the rating stays out until the build view has the rating editor.
-export const stepsOf = ({ hasRatings, policy = "careful" }: { hasRatings: boolean; policy?: PolicyName }): readonly Step[] =>
-  STEPS.flatMap((step) => (step === acceptQuestions && policy === "first" ? [] : step === handOver && hasRatings ? [makeRatings, step] : [step]));
+// With no ratings, the page must still get the choice, because rates that Assist did not read block the import.
+const skipRatings: Step = {
+  name: "leave out the rating",
+  run: async (context) => {
+    context.note(LEFT_OUT, pointsOf("The rating", await leaveOutRating(context)));
+  },
+};
+
+export const stepsOf = ({ hasRatings = true, policy = "careful" }: { hasRatings?: boolean; policy?: PolicyName } = {}): readonly Step[] =>
+  STEPS.flatMap((step) => (step === acceptQuestions && policy === "first" ? [] : step === makeRatings && !hasRatings ? [skipRatings] : [step]));

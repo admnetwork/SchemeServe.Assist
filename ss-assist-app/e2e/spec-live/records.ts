@@ -53,6 +53,25 @@ export function ruleLines(posts: readonly Post[]): string[] {
     });
 }
 
+const words = (value: unknown) => String(value ?? "").replace(/\s+/g, " ").trim();
+const optionsText = ({ options }: Row) => (listOf(options).length === 0 ? "" : ` [${listOf(options).map(({ key, value }) => words(value ?? key)).join(" / ")}]`);
+const questionText = (one: Row) => `${words(one.text) || words(one.formName)} (${words(one.formName)}), ${words(one.controlType)}${one.required === true ? ", required" : ""}${optionsText(one)}`;
+
+// The parts of the scheme that the import wrote, for a person who compares them with the specification.
+export function builtParts(posts: readonly Post[], documents: readonly SentDocument[]): { title: string; lines: string[] }[] {
+  const own = (path: string) => posts.filter((one) => one.path === path).map(({ body }) => body);
+  const itemText = ({ name, parameter, value, rangeMin, rangeMax }: Row) => [words(name), words(parameter), value == null && rangeMin != null ? `${words(rangeMin)} to ${words(rangeMax)}` : words(value)].filter(Boolean).join(" ");
+  const parts = [
+    ...listOf(savedSet(posts)?.questionPages).map((page) => ({ title: `Page "${words(page.pageTitle ?? page.questionPageId)}"`, lines: listOf(page.questions).flatMap((one) => [questionText(one), ...listOf(one.columns).map((column) => `  column: ${questionText(column)}`)]) })),
+    { title: "Rules (priority, type of case, status, conditions, action, level, message)", lines: ruleLines(posts) },
+    { title: "Endorsements", lines: own("/endorsements/").map(({ identifier, title, body }) => `${words(identifier)} ${words(title)}${String(body).includes(WORDING_NEEDED) ? " (the wording is missing)" : ""}`) },
+    ...own("/ratings/").map(({ recordType, tables }) => ({ title: `Rating, ${words(recordType)}`, lines: listOf(tables).flatMap(({ rows }, at) => listOf(rows).map(({ conditions, actions }) => `table ${at + 1}: ${listOf(conditions).map(itemText).join(" AND ") || "always"} => ${listOf(actions).map(itemText).join(", ")}`)) })),
+    { title: "Lookups", lines: own("/datalookups/").map(({ displayName }) => words(displayName)) },
+    { title: "Documents", lines: documents.map(({ name, text }) => `${name}: ${text.split(WORDING_NEEDED).length - 1} places with no wording`) },
+  ];
+  return parts.map(({ title, lines }) => ({ title: `${title}: ${lines.length}`, lines }));
+}
+
 export function recordCounts(posts: readonly Post[], documents: readonly SentDocument[] = []): RecordCounts {
   const own = (pattern: RegExp) => posts.filter(({ path }) => pattern.test(path));
   const set = savedSet(posts);

@@ -3,13 +3,16 @@
 
 // isToggle: the button opens or closes a part of the page, so it is no answer. isOpen: that part is open.
 export type PageButton = { index: number; name: string; isOff: boolean; isToggle: boolean; isOpen: boolean };
-export type PageSwitch = { index: number; name: string; isOn: boolean };
+// isOff: the person cannot change it, such as a step that the import needs.
+export type PageSwitch = { index: number; name: string; isOn: boolean; isOff: boolean };
 // A suggested question that the person did not accept. isAsked: the build has a question that can be the same.
 export type PageSuggestion = { text: string; isAsked: boolean; button: PageButton };
 // - group: one question for more than one rule. pair: two rules to compare. item: one rule or one text.
 // - question: the suggested question that comes from the text, when its form is open. It can be in the build already.
 // - list: the first list with no value, such as the authority levels or the endorsements, with its place and its values.
 export type PageDecision = { kind: "group" | "pair" | "item"; key: string; text: string; buttons: PageButton[]; question: string | null; list: { at: number; name: string; values: string[] } | null };
+// An item of the mapping review with no target. radios are its choices, and index is the place of each one in the document.
+export type PageMapping = { name: string; radios: { index: number; name: string; isOn: boolean }[]; list: PageDecision["list"] };
 // What the page shows as open, missing, or limited, by the title of its part.
 export type OpenPoint = { place: string; text: string };
 export type PageState = {
@@ -26,8 +29,15 @@ export type PageState = {
   // The rows of the result of the import, and the reads that differ.
   results: string[];
   differs: string[];
-  // The decisions of the ratings.
+  // The decisions of the rating, and the authority level of the covers with no price.
   ratings: PageDecision[];
+  // Each cover with no price, with what a case with it does.
+  noPrice: string[];
+  // The parts of the specification that the rating does not have.
+  notInRating: string[];
+  // The sections that the page plan puts on no page, each with its reason.
+  onNoPage: string[];
+  mappings: PageMapping[];
   openPoints: OpenPoint[];
 };
 
@@ -58,7 +68,20 @@ export function readPage(): PageState {
   const items = shown("[data-rule]")
     .filter((box) => ["Needs a decision", "Not built"].includes(clean(box.querySelector(".mapping-pill")?.textContent)) && box.closest(".rule-pair")?.querySelector(".rule-pair__choice:not(:has([aria-pressed='true']))") == null)
     .map((box) => ({ kind: "item" as const, key: box.dataset.rule ?? "", text: clean(`${box.querySelector("[data-rule-name]")?.textContent ?? ""} ${[...box.querySelectorAll(".rule-question")].map((one) => one.textContent).join(" ")}`), buttons: buttonsIn(box), question: questionIn(box), list: listIn(box) }));
-  const ratings = shown(".rating-decisions li").map((box) => ({ kind: "item" as const, key: clean(box.querySelector("span")?.textContent), text: clean(box.querySelector("span")?.textContent), buttons: buttonsIn(box), question: null, list: null }));
+  const leaveOuts = shown(".rating-editor button").filter((one) => /^Leave out /.test(nameOf(one))) as HTMLButtonElement[];
+  const ratingDecisions = shown(".rating-decisions li").map((box) => {
+    const own = buttonsIn(box);
+    // A value that only a person knows has no answer here. The page can then only leave out the full item, in the table of the item.
+    const place = clean(box.querySelector("strong")?.textContent);
+    const outs = leaveOuts.filter((one) => place === nameOf(one).slice("Leave out ".length) || place.startsWith(`${nameOf(one).slice("Leave out ".length)}, `)).sort((a, b) => nameOf(b).length - nameOf(a).length);
+    const isStuck = own.length > 0 && own.every(({ name }) => name.startsWith("Go to "));
+    const text = clean(box.querySelector("span")?.textContent);
+    return { kind: "item" as const, key: text, text, buttons: isStuck ? [...own, ...outs.slice(0, 1).map(buttonOf)] : own, question: null, list: null };
+  });
+  const noPriceBox = shown("section h3").find((one) => clean(one.textContent) === "Covers with no price")?.closest("section");
+  const levelList = noPriceBox ? listIn(noPriceBox) : null;
+  const noPriceLevel = levelList === null ? [] : [{ kind: "item" as const, key: "no-price-level", text: "The covers with no price have no authority level", buttons: [], question: null, list: { ...levelList, name: "Authority level of these referrals" } }];
+  const ratings = [...ratingDecisions, ...noPriceLevel];
   const listed = (label: string) => shown(`[aria-label="${label}"] > li`).map((one) => clean(one.textContent));
   const placeOf = (box: Element) => {
     const part = box.closest("section, [role='region']");
@@ -69,17 +92,24 @@ export function readPage(): PageState {
   const rowText = (box: Element) => short([box.querySelector(".mapping-row__name, .map-row__name")?.textContent, box.querySelector(".mapping-pill, .map-row__end")?.textContent, ...[...box.querySelectorAll(".compare__note, .map-row__text")].map((one) => one.textContent)].filter(Boolean).join(". "));
   // The view has the same classes in each part, so a new part of the page needs no change here.
   const openPoints = [
-    ...shown(".build-limits[aria-label] > li").map((one) => ({ place: clean(one.parentElement?.getAttribute("aria-label")), text: short(one.textContent) })),
+    ...shown(".build-limits[aria-label] > li").map((one) => ({ place: clean(one.parentElement?.getAttribute("aria-label")).replace(/:$/, ""), text: short(one.textContent) })),
     ...shown(".document-list > li").map((one) => ({ place: "Items of the documents that Assist did not build", text: short(one.textContent) })),
     ...shown(".mapping-row--choice, .mapping-row--unresolved, .map-row--unresolved").map((one) => ({ place: placeOf(one), text: rowText(one) || short(one.textContent) })),
     ...shown("[role='alert'], .not-finished").map((one) => ({ place: placeOf(one), text: short(one.textContent) })),
   ].filter(({ text }) => text !== "");
+  const labelOf = (one: HTMLInputElement) => clean(one.getAttribute("aria-label") ?? one.labels?.[0]?.textContent);
   return {
     ratings,
+    noPrice: noPriceBox ? [...noPriceBox.children].filter((one) => one.querySelector(".export-card__label") !== null).map((one) => `${clean(one.querySelector(".export-card__label")?.textContent)}: ${clean(one.querySelector(".compare__note")?.textContent)}`) : [],
+    notInRating: shown('[aria-label="Not in the rating"] li').map((one) => clean(one.querySelector("span")?.textContent)),
+    onNoPage: shown('[aria-label="Sections on no page"] > li').map((one) => `${clean(one.querySelector(".build-item__name")?.textContent)}: ${clean(one.querySelector(".build-open")?.textContent).replace(/^Assist says\s*/, "")}`),
+    mappings: shown("li.map-row--unresolved[data-map-key], li.map-row--choice[data-map-key]")
+      .filter((row) => row.querySelector("li[data-map-key]") === null)
+      .map((row) => ({ name: nameOf(row), radios: [...row.querySelectorAll<HTMLInputElement>('input[type="radio"]')].filter(isShown).map((one) => ({ index: allInputs.indexOf(one), name: labelOf(one), isOn: one.checked })), list: listIn(row) })),
     openPoints: openPoints.filter((one, at) => openPoints.findIndex(({ place, text }) => place === one.place && text === one.text) === at),
     text: typeof document.body.innerText === "string" ? document.body.innerText : clean(document.body.textContent),
     buttons: buttonsIn(document),
-    switches: allInputs.flatMap((one, index) => (one.type === "checkbox" && isShown(one) && !one.disabled ? [{ index, name: nameOf(one), isOn: one.checked }] : [])),
+    switches: allInputs.flatMap((one, index) => (one.type === "checkbox" && isShown(one) ? [{ index, name: labelOf(one), isOn: one.checked, isOff: one.disabled }] : [])),
     suggestions: shown("section:has([data-suggestions]) .mapping-list > li").flatMap((row) => {
       const button = buttonsIn(row).find(({ name }) => name.startsWith("Accept: "));
       return button === undefined ? [] : [{ text: nameOf(row), isAsked: clean(row.textContent).includes('The build asks "'), button }];

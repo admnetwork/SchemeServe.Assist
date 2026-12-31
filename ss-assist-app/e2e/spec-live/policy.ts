@@ -1,4 +1,4 @@
-import type { PageButton, PageDecision, PageSuggestion } from "./page-state";
+import type { PageButton, PageDecision, PageMapping, PageSuggestion } from "./page-state";
 
 // The choices of the start-to-end run. Each policy is fixed, so that two runs can be compared. It says nothing about the right answer for a
 // real scheme. It reads the buttons and the lists of the page, so a new kind of decision needs no change here.
@@ -7,6 +7,8 @@ import type { PageButton, PageDecision, PageSuggestion } from "./page-state";
 // - A group and a pair get their first answer. Assist puts its default first, such as "Build all without the exception" or "Leave all out".
 // - A list with no value gets its first value. So each referral has level 1, and a text with no endorsement gets the best match.
 // - An item with a number is built when the page permits it. An item that the page cannot build is left out.
+// - A decision of the rating gets the answer of its button. A rate with no value and no such button is left out with its item.
+// - A cover with no price keeps the default of Assist, which refers the case.
 //
 // careful, the default, acts as a careful person:
 // - It accepts each suggested question before the reading of the rules, but not one that can repeat a question of the build. After the
@@ -85,3 +87,14 @@ export function nextMove(decisions: readonly PageDecision[], policy: PolicyName 
 
 // The next suggested question to accept. After each one, the page says which other ones can now be the same.
 export const nextSuggestion = (suggestions: readonly PageSuggestion[]): PageSuggestion | undefined => suggestions.find(({ isAsked, button }) => !isAsked && !button.isOff);
+
+// The next choice for an item of the mapping review: a value of its list, else a target that Assist found, else the list of the environment.
+export function nextMapping(mappings: readonly PageMapping[]): { name: string; words: string; choose?: { at: number; value: string }; toggle?: number } | undefined {
+  for (const { name, radios, list } of mappings) {
+    const [value] = list?.values ?? [];
+    if (list !== null && value !== undefined) return { name, words: value, choose: { at: list.at, value } };
+    const radio = [/^Use /, /^Pick another /].flatMap((words) => radios.find((one) => words.test(one.name) && !one.isOn) ?? [])[0];
+    if (radio !== undefined) return { name, words: radio.name, toggle: radio.index };
+  }
+  return undefined;
+}

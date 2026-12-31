@@ -1,6 +1,6 @@
-// pnpm e2e:spec-live [<file>]: "Build from a specification" from start to end, with the real model and a fake SchemeServe. See
-// spec-live-tier.mjs. The default file is inputs/Property Owners Spec - fake.txt of the primary checkout. The results go to
-// inputs/eval-runs/spec-live-<date>-<n> there. Run it at low load, after other test runs stop.
+// pnpm e2e:spec-live [<file> ...]: "Build from a specification" from start to end, with the real model and a fake SchemeServe. See
+// spec-live-tier.mjs. The files run one after the other, with one build of the page. The default files are in defaultFiles there. The
+// results of each file go to inputs/eval-runs/spec-live-<date>-<n> of the primary checkout. Run it at low load, after other test runs stop.
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { lookupToken } from "../../scripts/dev-env.mjs";

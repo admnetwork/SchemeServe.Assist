@@ -25,7 +25,7 @@ test("builds and imports a scheme from a specification", async ({ page, context,
   const collector = await collectModelCalls(Number(new URL(recorderUrlOf(process.env)).port));
   try {
     const traffic = await guardTraffic(context, page, new URL(baseURL!).origin, core);
-    const report = await runSteps(stepsOf({ hasRatings: process.env.ASSIST_E2E_SPEC_RATINGS === "1", policy }), {
+    const report = await runSteps(stepsOf({ hasRatings: process.env.ASSIST_E2E_SPEC_RATINGS !== "0", policy }), {
       policy,
       screen: browserScreen(page, "/apps/assist/"),
       file,
