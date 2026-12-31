@@ -165,6 +165,9 @@ it("goes from the sign-in to the records of the import, and saves each step", as
   expect(JSON.parse(saved.get("posts.json")!)).toHaveLength(core.posts.length);
 }, 60_000);
 
+// Assist refers a case with no sum insured, because its price would be 0.
+const NO_SUM = 'Buildings rate: No answer to "Sum insured of the buildings", Assist adds a rule that refers it';
+
 it("reads the rates, refers a cover with no price, and imports the rating", async () => {
   const core = specCore();
   const { own, saved } = deps(core, appScreen(core, pathModel, UNPRICED_SPEC));
@@ -173,7 +176,7 @@ it("reads the rates, refers a cover with no price, and imports the rating", asyn
   const notes = notesOf(report);
   expect(notes["covers with no price"]).toEqual([expect.stringMatching(/^Vet liability: A case with this cover refers to an underwriter with the authority level 1/)]);
   // A rule of the specification refers the flat roof.
-  expect(notes["cells that refer"]).toEqual([expect.stringMatching(/^Buildings rate: Flat: a rule of the specification/)]);
+  expect(notes["cells that refer"]).toEqual([expect.stringMatching(/^Buildings rate: Flat: a rule of the specification/), NO_SUM]);
   expect(notes["decisions of the rating that stay open"]).toEqual([]);
   expect(notes.rating).toMatch(/^The rating /);
   expect(notes.mappings).toEqual([{ item: expect.stringContaining("Insurer of the new rating"), choice: "Pick another insurer" }, { item: expect.stringContaining("Insurer of the new rating"), choice: expect.stringMatching(/^\d+$/) }]);
@@ -189,7 +192,7 @@ it("keeps the switch of a cell that refers, so the import has its rule", async (
   const { own, saved } = deps(core, appScreen(core, pathModel, RATED_SPEC.replace("- Refer a property with a flat roof\n", "")));
   const report = await runSteps(STEPS, own);
   expect(report.steps.find(({ ok }) => !ok)).toBeUndefined();
-  expect(notesOf(report)["cells that refer"]).toEqual(["Buildings rate: Flat, Assist adds a rule that refers it"]);
+  expect(notesOf(report)["cells that refer"]).toEqual(["Buildings rate: Flat, Assist adds a rule that refers it", NO_SUM]);
   expect(saved.get("rules.txt")).toContain("Buildings rate, Flat: the rating refers this case");
   expect(notesOf(report).records).toMatchObject({ ratings: 1 });
 }, 90_000);
@@ -1071,8 +1074,30 @@ it("puts the uplift on the current rates, and names the buttons that it does not
   document.body.innerHTML = "";
 });
 
+// The page says that the price is or can be wrong with these answers.
+const WRONG_PRICE = ["Use a percentage of the premium", "Use percentages of the premium"];
+
+it("agrees to the texts that change no price, and names each one with its reason", () => {
+  const idle = (text: string, reason: string) => `<li><span><strong>Theft</strong>: "${text}". ${reason}</span> <button aria-label="This changes the price: ${text}">This changes the price</button></li>`;
+  document.body.innerHTML = `<div class="rating-editor"><section class="rating-decisions"><ul><li><span><strong>Texts that change no price</strong>: ${RATING_TEXT.idleLead(2)}</span><ul>${idle("The limit is £8,000", "It is a limit of the cover.")}${idle("Paid each year", "The rating is for a year.")}</ul><button>They change no price</button></li></ul></section></div>`;
+  for (const policy of ["careful", "first"] as const) expect(nextMove(readPage().ratings, policy)?.words).toBe("They change no price");
+  expect(readPage().ratings[0]!.entries).toEqual(['Theft: "The limit is £8,000". It is a limit of the cover.', 'Theft: "Paid each year". The rating is for a year.']);
+  // The words of the page for a new answer are the only ones that the error names.
+  document.querySelector(".rating-decisions > ul > li > button")!.textContent = "They are not for a price";
+  expect(nextMove(readPage().ratings)).toBeUndefined();
+  expect(unknownButtons(readPage().ratings, "careful", newMemory())).toMatch(/^The script does not know these buttons: "They are not for a price" for "[^"]+"\.$/);
+  document.body.innerHTML = "";
+});
+
+it("lists the choice above the last band, and keeps the default", () => {
+  const select = (label: string, options: string) => `<label class="rating-switch__option"><span>${label}: The specification gives no rate above 12.</span> <select>${options}</select></label>`;
+  document.body.innerHTML = `<div class="rating-editor"><section><fieldset class="rating-switch"><legend>${RATING_TEXT.noRate}</legend>${select("Claims", '<option value="none">No discount above 12</option><option value="refer" selected>Refer above 12 (default)</option>')}${select("Height", '<option value="none" selected>No loading above 12 (default)</option><option value="refer">Refer above 12</option>')}</fieldset></section></div>`;
+  expect(readPage().noRateOptions).toEqual([expect.stringMatching(/Claims: .+ Refer above 12 \(default\)\.$/), expect.stringMatching(/Height: .+ No loading above 12 \(default\)\.$/)]);
+  document.body.innerHTML = "";
+});
+
 it("takes out a percentage that is for the rate and that Assist cannot add to it", () => {
-  for (const answer of ["Use a percentage of the premium", "Use percentages of the premium"]) {
+  for (const answer of WRONG_PRICE) {
     const row = `<li><span><strong>Alarm</strong>: The price can be wrong.</span><button>${answer}</button></li>`;
     const show = (more: string) => ((document.body.innerHTML = `<div class="rating-editor"><section class="rating-decisions"><ul>${row}</ul></section>${more}</div>`), readPage().ratings);
     expect(nextMove(show("<button>Leave out Alarm</button>"))?.words).toBe("Leave out Alarm");
@@ -1104,11 +1129,12 @@ it("knows each answer of the decisions of the rating", () => {
   const bases = [undefined, "loading", "per-1000", "percent", "fixed", "minimum", "fee", "commission", "tax"] as const;
   const answers = [...new Set([...values.flatMap(literals), ...named, ...bases.map((basis) => agreeText({}, basis)), RATING_TEXT.useIpt])];
   expect(answers).toEqual(expect.arrayContaining(["Put the uplift on the current rates", "Give no loading", "Use the price without these words", "Use one choice for both", "Use the premium X its loadings", "Import without these referrals"]));
-  expect(answers.filter((name) => !canAnswer(name.replace("premium X its", "premium with its"), "item", name === "Use X" ? "Fire: No question asks this: the limit." : "Fire: no rate", true))).toEqual([]);
+  expect(answers).toEqual(expect.arrayContaining(WRONG_PRICE));
+  expect(answers.filter((name) => !WRONG_PRICE.includes(name) && !canAnswer(name.replace("premium X its", "premium with its"), "item", name === "Use X" ? "Fire: No question asks this: the limit." : "Fire: no rate", true))).toEqual([]);
   // The answers of the price fixes that come next. The text of the specification, or its required question, supports each one.
   expect(["Use the required question", "Add it to the rate", "Add them", "Add the percentages to the premium", "Take the percentages off the premium", "Use the next band", "Use this amount", "Use this rate", "Use the price without it"].filter((name) => !canAnswer(name, "item", "Fire: no rate", true))).toEqual([]);
-  // The item of the first one goes out, and no run agrees to it.
-  for (const name of ["Use percentages of the premium", "Double the rate"]) expect(canAnswer(name, "item", "Fire: no rate", true)).toBe(false);
+  // The item of the first two goes out, and no run agrees to it.
+  for (const name of WRONG_PRICE.concat("Double the rate")) expect(canAnswer(name, "item", "Fire: no rate", true)).toBe(false);
 });
 
 // The text in each button of a view, as its source has it. A button that opens a part of the page is no answer, so it is not here.
@@ -1124,7 +1150,7 @@ const listNames = (path: string) => [...sourceOf(path).matchAll(/<select\b[^>]*?
 
 it("knows each button of the decisions, so a new one needs a look at the policy", () => {
   // The answers have a test of their own above and below. The other ones take back an answer, or start a reading.
-  expect(buttonTexts("ui/build/RatingDecisions.tsx")).toEqual(["Ask again", "Go to {label}", "Go to {label}", "Go to {label}", "Go to {one.label}", "Keep {own}", "Use {now}", "{RATING_TEXT.referCover(itemOf(sums?.[0] ?? item)?.appliesTo)}", "{RATING_TEXT.removeChange}", "{RATING_TEXT.sumOfTotal}", "{RATING_TEXT.useIpt}", "{RATING_TEXT.usePart}", "{agreeText({ does }, itemOf(item)?.basis)}", "{does}", "{does}"]);
+  expect(buttonTexts("ui/build/RatingDecisions.tsx")).toEqual(["Ask again", "Go to {label}", "Go to {label}", "Go to {label}", "Go to {one.label}", "Keep {own}", "Use {now}", "{RATING_TEXT.hasPrice}", "{RATING_TEXT.referCover(itemOf(sums?.[0] ?? item)?.appliesTo)}", "{RATING_TEXT.removeChange}", "{RATING_TEXT.sumOfTotal}", "{RATING_TEXT.useIpt}", "{RATING_TEXT.usePart}", "{agreeText({ does }, itemOf(item)?.basis)}", "{does}", "{does}"]);
   // The policy knows the two questions about bands by this button.
   expect(([undefined, "adjustment", "renewal"] as const).map((type) => RATING_TEXT.referCover(type))).toEqual(["Refer each case with this cover", "Refer each adjustment with this cover", "Refer each renewal with this cover"]);
   expect([RATING_TEXT.noRate, RATING_TEXT.prices]).toEqual(["Options and numbers that the table does not give", "Example prices"]);

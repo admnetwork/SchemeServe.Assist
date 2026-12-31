@@ -157,6 +157,39 @@ describe("watchingAi", () => {
     }
   });
 
+  it("gives the saved replies in the order of the earlier run, also when a request does not come", async () => {
+    const root = mkdtempSync(join(tmpdir(), "assist-replies-"));
+    try {
+      mkdirSync(join(root, REPLIES_DIR));
+      const inputs = (content: string) => ({ messages: [{ role: "user", content }], stream: true });
+      const real: AiBinding = { run: async (_model: string, own: Record<string, unknown>) => new Response(`data: ${JSON.stringify({ response: (own.messages as { content: string }[])[0]!.content, usage })}\n\ndata: [DONE]\n\n`).body };
+      const ended: string[] = [];
+      const ask = async (calls: ModelCalls, content: string) => {
+        await new Response((await watchingAi(real, new URL(calls.url)).run(MODEL, inputs(content))) as ReadableStream).text();
+        ended.push(content);
+      };
+      const before = await collectModelCalls(0, { save: (name, text) => writeFileSync(join(root, name), text) });
+      open.push(before);
+      for (const content of ["slow", "fast", "after fast", "gone"]) await ask(before, content);
+      // The slow call ended after the start of the call that needs the fast one.
+      const times = { slow: [0, 60], fast: [0, 20], "after fast": [20, 90], gone: [30, 40] } as const;
+      const lines = callLines(before.calls, 0).map((line, index) => ({ ...line, startedAt: Object.values(times)[index]![0], seconds: Object.values(times)[index]![1] - Object.values(times)[index]![0] }));
+      writeFileSync(join(root, "run.json"), JSON.stringify({ calls: lines }));
+      const replies = await readReplies(root);
+      expect(replies.map(({ time }) => time?.end).sort()).toEqual([20, 40, 60, 90]);
+      const calls = await collectModelCalls(0, { replies, patience: 600, gap: 50 });
+      open.push(calls);
+      ended.length = 0;
+      let slowWasThere = true;
+      await Promise.all([ask(calls, "slow"), ask(calls, "fast").then(() => ((slowWasThere = ended.includes("slow")), ask(calls, "after fast")))]);
+      expect(slowWasThere).toBe(false);
+      expect(ended).toEqual(["fast", "slow", "after fast"]);
+      expect(totalsOf(calls.calls)).toMatchObject({ calls: 3, saved: 3 });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("sends no call to the model when the collector counts the call and then does not say if it has a reply", async () => {
     const real = new FakeAi([{ whole: choicesReply("{}") }]);
     const fetcher = async (url: string) => (url.endsWith("/start") ? { ok: true, status: 200, json: async () => ({ hasReplies: true }) } : { ok: false, status: 500, json: async () => ({}) });

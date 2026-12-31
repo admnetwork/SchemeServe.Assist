@@ -238,7 +238,9 @@ export function readPage(): PageState {
       .filter((one) => clean(one.querySelector("legend")?.textContent) === "Options and numbers that the table does not give")
       .flatMap((box) => [...box.querySelectorAll("label")].map((one) => {
         const rate = one.querySelector("select");
-        const does = rate?.value === "refer" ? "A case with it refers." : rate?.value === "none" ? "A case with it gets no loading." : `The person gave it a rate: ${clean(rate?.selectedOptions[0]?.textContent)}.`;
+        // For the numbers above the last band, the choice has the number in its words.
+        const choice = clean(rate?.selectedOptions[0]?.textContent);
+        const does = / above /.test(choice) ? `${choice}.` : rate?.value === "refer" ? "A case with it refers." : rate?.value === "none" ? "A case with it gets no loading." : `The person gave it a rate: ${choice}.`;
         return `${clean(box.closest("section")?.getAttribute("aria-label"))}: ${clean(one.querySelector("span")?.textContent)} ${does}`;
       })),
     rulesLeftOut: labelledLists.filter(({ place }) => LEFT_OUT_LIST.test(place)),

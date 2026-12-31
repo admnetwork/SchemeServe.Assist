@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import { join } from "node:path";
 import { neuronsOf, usdOf } from "../../src/domain/usage/rates";
@@ -12,6 +12,9 @@ import { readRecordings, RECORDING_VERSION, type RecordingFile } from "../record
 //
 // replies: the saved replies of an earlier run. The same request then gets the saved reply, and any other request goes to the model. When
 // that run has the same request more than one time, each reply comes one time, in its order. So a second reading is not always the first reply.
+//
+// The saved replies come back in the order of the earlier run. The second reading of a group of prices has the covers of each group that is
+// complete at that time. With another order, that request is another one, and the model gets it.
 
 export type Usage = { promptTokens?: number; cachedPromptTokens?: number; completionTokens?: number };
 // task is the name of the output schema. With no effort, the model uses its default.
@@ -60,12 +63,49 @@ export const NOT_COMPLETE_DIR = `${REPLIES_DIR}/not-complete`;
 
 const isRequest = (value: unknown): value is Request => typeof value === "object" && value !== null && typeof (value as Request).model === "string" && typeof (value as Request).inputs === "object" && (value as Request).inputs !== null;
 
-// The replies of an earlier run, from its results folder or from the folder of replies in it.
-export const readReplies = (folder: string): Promise<RecordingFile[]> => readRecordings([existsSync(join(folder, REPLIES_DIR)) ? join(folder, REPLIES_DIR) : folder]);
+// time: the start and the end of the call in the earlier run, in seconds.
+export type SavedReply = RecordingFile & { time?: { start: number; end: number } };
 
-export async function collectModelCalls(port: number, { now = Date.now, save, replies = [] }: { now?: () => number; save?: (name: string, text: string) => void; replies?: readonly RecordingFile[] } = {}): Promise<ModelCalls> {
-  const waiting = new Map<string, unknown[]>();
-  for (const { key, reply } of [...replies].sort((a, b) => a.sequence - b.sequence)) waiting.set(key.id, [...(waiting.get(key.id) ?? []), reply]);
+// The replies of an earlier run, from its results folder or from the folder of replies in it. run.json has the time of each call.
+export async function readReplies(folder: string): Promise<SavedReply[]> {
+  const inRun = existsSync(join(folder, REPLIES_DIR));
+  const files = await readRecordings([inRun ? join(folder, REPLIES_DIR) : folder]);
+  const report = join(folder, inRun ? "." : "..", "run.json");
+  if (!existsSync(report)) return files;
+  const { calls = [] } = JSON.parse(readFileSync(report, "utf8")) as { calls?: CallLine[] };
+  return files.map((file) => {
+    const line = calls.find(({ reply }) => reply?.endsWith(endOfName(file.key.hash, file.sequence)));
+    return line === undefined || line.seconds === null ? file : { ...file, time: { start: line.startedAt, end: line.startedAt + line.seconds } };
+  });
+}
+
+const endOfName = (hash: string, sequence: number) => `-${hash.slice(0, 16)}-${sequence}.json`;
+
+// The times of run.json are in tenths of a second. A request that starts at the end of another call does not come before it.
+const ROUNDING = 0.2;
+// patience: how long a saved reply waits for a request of the earlier run that does not come. gap: the time for the page to use a reply before the next one.
+type Collect = { now?: () => number; save?: (name: string, text: string) => void; replies?: readonly SavedReply[]; patience?: number; gap?: number };
+
+export async function collectModelCalls(port: number, { now = Date.now, save, replies = [], patience = 10_000, gap = 500 }: Collect = {}): Promise<ModelCalls> {
+  type Waiting = SavedReply & { state: "saved" | "asked" | "given" | "missed" };
+  const waiting: Waiting[] = [...replies].sort((a, b) => a.sequence - b.sequence).map((one) => ({ ...one, state: "saved" }));
+  let changedAt = 0;
+  const change = (one: Waiting, state: Waiting["state"]) => {
+    one.state = state;
+    changedAt = Date.now();
+  };
+  // Waits until each reply that came before this one is given, and until each request that started before its end is here.
+  const waitForTurn = async (own: Waiting) => {
+    const end = own.time?.end;
+    if (end === undefined) return;
+    for (;;) {
+      const before = waiting.filter(({ state, time }) => time !== undefined && ((state === "asked" && time.end < end) || (state === "saved" && time.start < end - ROUNDING)));
+      if (before.length === 0 && Date.now() - changedAt >= gap) return;
+      // This run does not send these requests, or not now.
+      if (Date.now() - changedAt >= patience) for (const one of before) if (one.state === "saved") change(one, "missed");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+  };
   const calls: ModelCall[] = [];
   const sequences = new Map<string, number>();
   const keepReply = async (call: ModelCall, { request, reply, isComplete }: Record<string, unknown>): Promise<number> => {
@@ -75,7 +115,7 @@ export async function collectModelCalls(port: number, { now = Date.now, save, re
     const name = `${String(calls.indexOf(call) + 1).padStart(3, "0")}-${(call.task ?? key.kind).replace(/[^\w-]/g, "_")}-${key.hash.slice(0, 16)}`;
     const sequence = isComplete === true ? (sequences.get(key.id) ?? 0) + 1 : 0;
     const file: RecordingFile = { version: RECORDING_VERSION, key, parts, sequence, request, reply };
-    const path = sequence > 0 ? `${REPLIES_DIR}/${name}-${sequence}.json` : `${NOT_COMPLETE_DIR}/${name}.json`;
+    const path = sequence > 0 ? `${REPLIES_DIR}/${name.slice(0, -17)}${endOfName(key.hash, sequence)}` : `${NOT_COMPLETE_DIR}/${name}.json`;
     save(path, `${JSON.stringify(file, null, 2)}\n`);
     if (sequence > 0) sequences.set(key.id, sequence);
     call.reply = path;
@@ -86,10 +126,14 @@ export async function collectModelCalls(port: number, { now = Date.now, save, re
   const savedReply = async ({ id, request }: Record<string, unknown>): Promise<Record<string, unknown> | undefined> => {
     const call = calls.find((one) => one.id === id);
     if (call === undefined || !isRequest(request)) return undefined;
-    const own = waiting.get((await callKey(request)).id) ?? [];
-    if (own.length === 0) return {};
+    const { id: key } = await callKey(request);
+    const own = waiting.find((one) => one.key.id === key && (one.state === "saved" || one.state === "missed"));
+    if (own === undefined) return {};
     call.isSaved = true;
-    return { reply: own.shift() };
+    change(own, "asked");
+    await waitForTurn(own);
+    change(own, "given");
+    return { reply: own.reply };
   };
   const take = async (path: string | undefined, body: Record<string, unknown>): Promise<number> => {
     const { id, model, task, effort, usage, error } = body;

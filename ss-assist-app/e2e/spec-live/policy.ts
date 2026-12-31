@@ -20,6 +20,8 @@ import type { PageButton, PageDecision, PageDialog, PageMapping, PageRule, PageS
 // - A rating can need the answer that the text of the specification supports, such as to add a percentage to the rate. When the page says that
 //   its only answer gives or can give a wrong price, the item goes out. overview.txt has it with its text under "What was left out".
 // - A group of a new kind, and a new button of the rating, get no answer. The run then stops, and names the buttons.
+// - Assist can think that some texts change no price. The run agrees, and overview.txt has each text with the reason of Assist in the choices.
+// - A number above the last band keeps the default too, which is no loading or a referral. overview.txt has each one.
 // - An option that a rate table does not name keeps the default, which refers the case. overview.txt has each one.
 // - A cover with no price and a cell that refers keep the default of Assist, which refers the case.
 // - When two or more questions can give the amount of a rule, the one that asks for an estimate or for the coming period gives it. With no such
@@ -69,9 +71,9 @@ const FACT_GROUP = "missing-fact";
 // A rule that only the underwriter or a step decides gets no question.
 const CAN_WRITE = /^(missing-|partly-tested)/;
 
-const NO_ANSWER = /^(Type or paste|Use this wording|Change the wording|Remove the wording|Add (a|one) question|Add (it|the question) and read|Undo|Divide|Join|Take it out|Read this text again|Go to|Ask again|Ask Assist again|Put .+ back$)/;
+const NO_ANSWER = /^(Type or paste|Use this wording|Change the wording|Remove the wording|Add (a|one) question|Add (it|the question) and read|Undo|Divide|Join|Take it out|Read this text again|Go to|Ask again|Ask Assist again|This changes the price|Put .+ back$)/;
 // A decision with an answer has these buttons too, so an error does not name them.
-const NO_CHOICE = /^(Go to|Ask again|Ask Assist again|Undo|Put .+ back$)/;
+const NO_CHOICE = /^(Go to|This changes the price|Ask again|Ask Assist again|Undo|Put .+ back$)/;
 const BUILD = /^(Accept|Build|Each one alone|I read this text|Continue|Keep)/;
 const ADD = /^Add (the question|it) and read /;
 const IN_PART = /build it (without that part|for each answer alone)|^Accept the number, for each answer alone|^(Refer|Decline) each case with these answers/i;
@@ -104,7 +106,7 @@ export const KNOWN_GROUPS: readonly string[] = ["missing-question", "missing-fac
 // The answers of the rating. A new one gets no answer, because it can change the price. "Use a percentage of the premium" and "Use
 // percentages of the premium" are not here: the page says that the price is or can be wrong, so the item goes out (page-state.ts).
 const RATING_ANSWER = new RegExp(`^(${[
-  "Add it to the rate", "Add the (slices|percentages to the premium)", "Add them", "Take the percentages off the premium", "Charge it one time for each policy", "Count each row", "Each property", "Give no (rate|loading)", "Import with no price",
+  "Add it to the rate", "Add the (slices|percentages to the premium)", "Add them", "Take the percentages off the premium", "They change no price", "Charge it one time for each policy", "Count each row", "Each property", "Give no (rate|loading)", "Import with no price",
   "Import without (the price of this cover|these referrals)", "Keep .+", "Leave the (fixed price|premium) as it is", "Price it in each case", "Put the uplift on the current rates",
   "Refer (each|the) case", "Refer these cases", "Refer the first cases, and .+", "Remove the change", "Use all of them", "Use it", "Use [\\d.]+%", "Use one (rate for each case|sum insured for both|choice for both)",
   "Use the (answer as it is|answer No|band of each property|default covers|full sum|next band|percentage|prices? without (it|these words)|rate|required question|table without this row|value)",
