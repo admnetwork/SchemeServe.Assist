@@ -57,6 +57,7 @@ import {
   type ReviewSource,
   type StartMode,
 } from "./submission-state";
+import { withoutPersonAnswers, withPersonAnswers } from "../../domain/ingest/all-questions";
 import { useDecisionActions } from "./useDecisionActions";
 import { useLateCalls } from "./useLateCalls";
 import { useLookupWrite } from "./useLookupWrite";
@@ -265,7 +266,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
 
   const isCurrent = useCallback((own: number) => mounted.current && own === token.current && session.current() === session.identity, [session]);
 
-  const { loaded, reviewSource, outdated, issuesOfRequest, draft, defaults, conventions, body, answerLists, key, rows, decisions, labels, facts, reviewRows, review, marks, messageAt, openCount, back, madeUp, quote } = useSubmissionReview({ state, publishes, draftState, checked, named, lists, conventionRead, registry, setRegistry, notNeeded, declined, leftOut, selected, rightAnswers });
+  const { loaded, reviewSource, outdated, issuesOfRequest, draft, defaults, conventions, body, questions, answerLists, key, rows, decisions, labels, facts, reviewRows, review, marks, messageAt, openCount, back, madeUp, quote } = useSubmissionReview({ state, publishes, draftState, checked, named, lists, conventionRead, registry, setRegistry, notNeeded, declined, leftOut, selected, rightAnswers });
   // True when the last answer came from a text or number box that the person types in. Then the check waits longer.
   // A date uses the short wait.
   const typed = useRef(false);
@@ -598,6 +599,20 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     });
   }, []);
 
+  // The answers of the person in the list "All questions" (all-questions.ts). An empty value is an answer there.
+  const readQuestionLookup = useCallback((id: number) => void (loaded && readLookup(clientOf(loaded.jobId), id, token.current)), [loaded, clientOf, readLookup]);
+  const changeAnswers = useCallback((answers: Readonly<Record<string, string>>) => {
+    typed.current = false;
+    setDraft((current) => withPersonAnswers(current, answers));
+  }, []);
+  const requestAnswers = state.kind === "ready" ? state.submission?.request?.answers : undefined;
+  const takeBackAnswers = useCallback(
+    (names: readonly string[]) => {
+      typed.current = false;
+      setDraft((current) => withoutPersonAnswers(current, names, requestAnswers));
+    },
+    [requestAnswers],
+  );
   const { lookupWrite, addingValue, clearAdded } = useLookupWrite({ loaded, session, environment, clientOf, token, isCurrent, requested, answer, setLookups, setState, setRegistry, setSources, setSent });
 
   const { acceptClefOf, acceptAllClef, acceptAllDerived, acceptAllConventions, acceptPickOf, acceptAllPicksOf, declinePick, undoPickOf } = useDecisionActions({ decisionsRef, typed, setDraft, setDeclined });
@@ -943,6 +958,11 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     readAgain,
     removedAnswers,
     answer,
+    questions,
+    labels,
+    readQuestionLookup,
+    changeAnswers,
+    takeBackAnswers,
     lookupWrite,
     addingValue,
     checkNow,

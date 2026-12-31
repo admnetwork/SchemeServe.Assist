@@ -1,14 +1,16 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { issueText, lineText, type IssueFact } from "../../domain/ingest/review";
 import { plural } from "../text";
 import { WorkingLine } from "../parts/WorkingLine";
 import { addValueOf } from "./AddLookupValue";
+import { AllQuestions, type QuestionJump } from "./AllQuestions";
 import { DecisionRow } from "./DecisionRow";
 import { FactRow } from "./FactRow";
 import { showFactRow } from "./show-fact";
 import { QuotePlaces } from "./QuotePlaces";
 import { VisionMarks } from "./VisionMarks";
 import type { Ingest } from "../../jobs/submission/useIngest";
+import { changedAnswer, questionOf, questionsByName } from "../../jobs/submission/question-list";
 import type { ReviewRow } from "../../jobs/submission/submission-state";
 import { doneLineOf, groupCounts, isMarked, lookupOf, openSummary, pickActions, reviewCopy, seedOf, unmarkedIds } from "../../jobs/submission/facts-review";
 
@@ -24,9 +26,9 @@ export const REVIEW_TEXT = {
   readingList: (count: number) => `The model reads the full list for ${plural(count, "value", "values")}`,
   mapped: "Mapped facts",
   withIssue: "Facts with an issue",
-  issueNote: "Resolve this fact before Confirm. Mark it as not needed, or comment to get a new mapping.",
+  issueNote: "Resolve this fact before Confirm. Mark it as not needed, or change the answer of its question under All questions.",
   notMapped: "No question in this scheme takes these facts",
-  notMappedNote: "Mark each fact as not needed, or comment to get a new mapping. Confirm stays blocked until each fact is resolved.",
+  notMappedNote: "Mark each fact as not needed. You can give its value to a question under All questions. Confirm stays blocked until each fact is resolved.",
   markAll: "Mark all as not needed",
   mark: "Mark as not needed",
   notNeededLine: "not needed",
@@ -154,7 +156,12 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
       setAnnouncement(REVIEW_TEXT.openAgain(number));
     }
   });
+  // The person goes to a question from a mapped fact or from a "Shown because" line.
+  const [jump, setJump] = useState<QuestionJump | null>(null);
+  const inPlay = useMemo(() => questionsByName(ingest.questions), [ingest.questions]);
   if (review === null) return null;
+  const jumpTo = (name: string) => setJump((current) => ({ name, n: (current?.n ?? 0) + 1 }));
+  const changeOf = (name: string) => (questionOf(inPlay, name) === undefined ? undefined : () => jumpTo(name));
   const rowFocus = (item: ReviewRow) => ({
     onFocus: (event: FocusEvent<HTMLLIElement>) => {
       focused.current = item.decision.key;
@@ -287,7 +294,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
       <ul aria-label={REVIEW_TEXT.openList} className="manual-form__rows">
         {openRows.map((item, index) => (
           <li key={item.decision.key} {...rowFocus(item)}>
-            <ReviewDecisionRow item={item} ingest={ingest} onKeyDown={onKeyDown(item.decision.key, index)} setAnnouncement={setAnnouncement} />
+            <ReviewDecisionRow item={item} ingest={ingest} onKeyDown={onKeyDown(item.decision.key, index)} setAnnouncement={setAnnouncement} onChangeAnswer={changeOf} />
           </li>
         ))}
       </ul>
@@ -299,7 +306,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
               <li key={item.decision.key} {...rowFocus(item)}>
                 <details className="review-done__item">
                   <summary className="review-done__line">{doneLineOf(item)}</summary>
-                  <ReviewDecisionRow item={item} ingest={ingest} setAnnouncement={setAnnouncement} />
+                  <ReviewDecisionRow item={item} ingest={ingest} setAnnouncement={setAnnouncement} onChangeAnswer={changeOf} />
                 </details>
               </li>
             ))}
@@ -382,6 +389,8 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
         {announcement}
       </p>
 
+      <AllQuestions ingest={ingest} jump={jump} />
+
       {/* Nothing in the mapped facts needs the person, so the group starts collapsed. Its pages stay nested. */}
       <ReviewGroup key={groupKey("mapped")} id={ids.mapped} title={REVIEW_TEXT.mapped} counts={groupCounts(counts.mapped)} startOpen={false}>
         {pageCount === 0 ? (
@@ -393,12 +402,21 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
               <details key={page.pageId} className="page-group">
                 <summary className="page-group__summary">{`${page.title}: ${plural(page.facts.length + (page.decided?.length ?? 0), "fact", "facts")} mapped`}</summary>
                 <ul className="manual-form__rows">
-                  {page.facts.map((fact, index) => (
-                    // Each part of a split fact has its own row with the same fact id (T9e).
-                    <li key={`${fact.id} ${index}`} data-fact-id={fact.id}>
-                      <FactRow fact={fact} selected={sameIds([fact.id], selected)} onSelect={() => ingest.select([fact.id])} />
-                    </li>
-                  ))}
+                  {page.facts.map((fact, index) => {
+                    const question = questionOf(inPlay, fact.cellName ?? fact.formName);
+                    return (
+                      // Each part of a split fact has its own row with the same fact id (T9e).
+                      <li key={`${fact.id} ${index}`} data-fact-id={fact.id}>
+                        <FactRow
+                          fact={fact}
+                          selected={sameIds([fact.id], selected)}
+                          onSelect={() => ingest.select([fact.id])}
+                          onChange={question && (() => jumpTo(question.name))}
+                          answer={question && changedAnswer(question)}
+                        />
+                      </li>
+                    );
+                  })}
                   {/* Task 9z: a fact whose value came from a closed decision shows once, as a line that links to it. */}
                   {(page.decided ?? []).map((fact) => (
                     <li key={`decided ${fact.id}`} data-fact-id={fact.id} className="fact-row fact-row--decided">
@@ -450,7 +468,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
 
 // One decision row of the review, in the open list or in the Done group (Task 9z). A row in the Done group gets no
 // onKeyDown: Up and Down move between open decisions only.
-function ReviewDecisionRow({ item, ingest, onKeyDown, setAnnouncement }: { item: ReviewRow; ingest: Ingest; onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void; setAnnouncement: (text: string) => void }) {
+function ReviewDecisionRow({ item, ingest, onKeyDown, setAnnouncement, onChangeAnswer }: { onChangeAnswer: (name: string) => (() => void) | undefined; item: ReviewRow; ingest: Ingest; onKeyDown?: (event: KeyboardEvent<HTMLDivElement>) => void; setAnnouncement: (text: string) => void }) {
   const { decision, view } = item;
   return (
     <DecisionRow
@@ -468,6 +486,7 @@ function ReviewDecisionRow({ item, ingest, onKeyDown, setAnnouncement }: { item:
         showFactRow(factId, setAnnouncement);
       }}
       selected={sameIds(decision.factIds, ingest.selected)}
+      onChangeAnswer={onChangeAnswer}
       addValue={addValueOf(ingest.lookupWrite, decision, seedOf(decision))}
       onPicks={
         decision.kind === "answers"

@@ -8,6 +8,7 @@ import {
   becauseCondition,
   becauseQuestion,
   becauseState,
+  causeNames,
   clefMark,
   DECISION_TEXT,
   factLine,
@@ -44,6 +45,8 @@ export type DecisionRowProps = {
   // The element id, so that the validation status can link to the row.
   id?: string;
   number: number;
+  // Opens a question that puts this one in play, to change its answer. Undefined for a question that no person answers.
+  onChangeAnswer?: (name: string) => (() => void) | undefined;
   // A manual row, or a view. A manual row becomes a view with manualRowView.
   row?: ManualRow;
   view?: DecisionView;
@@ -67,6 +70,33 @@ export type DecisionRowProps = {
   // "Add a value to this list", for a question whose options come from a data lookup. It shows for a row with one control.
   addValue?: (label: string) => ReactNode;
 };
+
+// One link for each question that puts this one in play, so that the person can correct a wrong answer there.
+function ChangeCauses({ because = [], onChange }: { because?: readonly (readonly BecauseCondition[])[]; onChange: (name: string) => (() => void) | undefined }) {
+  const links = causeNames(because).flatMap((name) => {
+    const open = onChange(name);
+    return open === undefined ? [] : [{ name, open }];
+  });
+  if (links.length === 0) return null;
+  return (
+    <div className="review-decisions__bar">
+      {links.map(({ name, open }) => (
+        <button
+          key={name}
+          type="button"
+          className="check-status__link"
+          onClick={(event) => {
+            // The row's own click selects the facts of the decision.
+            event.stopPropagation();
+            open();
+          }}
+        >
+          {DECISION_TEXT.changeCause(name)}
+        </button>
+      ))}
+    </div>
+  );
+}
 
 // The line of one fact with an issue (Task 9ai). The label is a link to the fact row when the review gives onShowFact.
 function IssueFactLine({ fact, onShowFact }: { fact: IssueFactRef; onShowFact?: (factId: string) => void }) {
@@ -208,6 +238,8 @@ function TextControl({ label, name, value, kind, onAnswer, proposal = null, onAc
       className={box}
       aria-label={label}
       type={kind === "date" ? "date" : "text"}
+      // With no max, the browser takes a year of five or six digits.
+      max={kind === "date" ? "9999-12-31" : undefined}
       inputMode={kind === "number" ? "decimal" : undefined}
       value={dashed ? proposal.option : value}
       onChange={(event) => onAnswer(name, event.target.value)}
@@ -282,7 +314,7 @@ type PartProps = {
   answered?: boolean;
 };
 
-function PartControl({ part, label, value, lookup, onAnswer, clef = null, labels, choices, onAcceptClef, derivedInBox = false, anyBox = false, answered }: PartProps) {
+export function PartControl({ part, label, value, lookup, onAnswer, clef = null, labels, choices, onAcceptClef, derivedInBox = false, anyBox = false, answered }: PartProps) {
   const { control } = part;
   if (choices !== undefined) return <OptionControl label={label} name={part.name} value={value} options={choices} onAnswer={onAnswer} />;
   if (control.kind === "tick" && answered !== undefined && !part.required) return <TickChoice label={label} name={part.name} value={answered ? value : null} onAnswer={onAnswer} proposal={clef} />;
@@ -387,7 +419,7 @@ function PickList({ picks, values, actions, onAnswer }: { picks: readonly PickRo
   );
 }
 
-export function DecisionRow({ id, number, row: manual, view, messageAt = null, values, lookup, onAnswer, onSelect, onKeyDown, selected = false, onAcceptClef, onShowFact, onPicks, addValue }: DecisionRowProps) {
+export function DecisionRow({ id, number, row: manual, view, messageAt = null, values, lookup, onAnswer, onSelect, onKeyDown, selected = false, onAcceptClef, onShowFact, onPicks, addValue, onChangeAnswer }: DecisionRowProps) {
   const textId = useId();
   const messageId = useId();
   const row = view ?? (manual ? manualRowView(manual) : null);
@@ -439,6 +471,7 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
         </p>
       )}
       {row.because?.map((branch, index) => <BecauseLine key={index} branch={branch} first={index === 0} onShowFact={onShowFact} />)}
+      {onChangeAnswer !== undefined && <ChangeCauses because={row.because} onChange={onChangeAnswer} />}
       {row.issueFacts?.map((fact) => <IssueFactLine key={fact.factId} fact={fact} onShowFact={onShowFact} />)}
       {row.notes.map((note) => (
         <p key={note} className="decision-row__note">

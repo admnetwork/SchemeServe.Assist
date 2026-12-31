@@ -135,6 +135,8 @@ export type FactView = {
   // True when the row is a gate Yes from a sum insured (the conversion of rule 11) and no disposition of the fact goes
   // to a number question (Task 9r, sub-task 4). The note does not block.
   noAmountQuestion?: true;
+  // The answer name of a cell of a table or a multi-page, with its row. Any other question has formName as its name.
+  cellName?: string;
 };
 
 // The note of a gate Yes whose amount goes to no question (Task 9r, sub-task 4).
@@ -398,6 +400,7 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
         value: shownValue(question !== null && isPlainTick(question) ? part.value : sent, question?.name ?? null, labels),
         conversion: part.conversion ?? null,
         changedByYou: changed.has(fact.id),
+        ...(question !== null && part.destination.kind === "cell" ? { cellName: `${question.name}_Row#${part.destination.row}` } : {}),
         ...(!toNumber && part.conversion !== undefined && foldWhiteSpace(part.conversion) === GATE_YES_CONVERSION ? { noAmountQuestion: true as const } : {}),
       };
       group.facts.push(row);
