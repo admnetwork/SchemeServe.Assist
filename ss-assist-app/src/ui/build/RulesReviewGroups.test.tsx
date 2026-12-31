@@ -7,6 +7,7 @@ import { test } from "../../../test/rule-result";
 import { adds, decline, listSpec, refer, type Replies } from "../../../test/rules-review";
 import { count, open, press, pressIn, row, rows, sourceLines, status, VET, without, type Answer } from "../../../test/rules-review-view";
 import type { UntestedKind } from "../../domain/build/rules/result";
+import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
 
 // The groups of the decisions in the view of the review (slice 18 Task 8c). Synthetic values only. The tests have the words of the page,
@@ -25,7 +26,7 @@ const exceptions = (count: number): [string, Replies] => {
   return [listSpec(...names.map((name) => `Decline ${name}, unless agreed`)), Object.fromEntries(names.map((name) => [`- Decline ${name}`, [decline(`Decline ${name}, unless agreed`, name, lacks(`An agreement about ${name}`, "exception"))]]))];
 };
 const group = (name: string | RegExp) => within(screen.getByRole("group", { name }));
-const EXCEPTION = /^Do you build \d+ rules with no exception/;
+const EXCEPTION = /^\d+ rules? ha(s|ve) an exception that no question tests/;
 const lines = (name: string | RegExp) => group(name).getAllByRole("listitem").filter((one) => one.dataset.member !== undefined);
 const pressOf = (name: string | RegExp, action: string | RegExp) => {
   const target = group(name).getByRole("button", { name: action });
@@ -37,7 +38,7 @@ const headings = () => screen.getAllByRole("heading", { level: 3 }).map(({ textC
 it("asks one question for the rules with an exception, above the single decisions, and shows each rule with its quoted words", async () => {
   const [text, replies] = exceptions(3);
   await open(`${text}- Refer it\n`, { ...replies, "- Refer": [refer("Refer it", "InsuredYN", { authorityLevel: null })] });
-  expect(headings()[0]).toMatch(/^Do you build 3 rules with no exception\?/);
+  expect(headings()[0]).toMatch(/^3 rules have an exception that no question tests\. Do you build them without it\?/);
   expect(headings()[1]).toBe("Rules to decide (1), 1 decision open");
   expect(status()).toContain("2 decisions are open");
   const shown = lines(EXCEPTION).map(({ textContent }) => textContent);
@@ -68,7 +69,7 @@ it("builds all with one choice, keeps the group with the answer, and lets the pe
 
 it("opens the group one by one, with the actions of each rule, and one choice then answers the others", async () => {
   await open(...exceptions(3));
-  pressOf(EXCEPTION, /^One by one/);
+  pressOf(EXCEPTION, /^Decide each rule/);
   pressIn(ruleOf("FenceYN"), RULES_TEXT.leaveOut);
   expect(row(ruleOf("FenceYN")).getByText(RULES_TEXT.states["left-out"])).toBeTruthy();
   expect(status()).toContain("1 decision is open");
@@ -91,7 +92,7 @@ it("shows each part that no question tests of a rule that tests only a part, and
   const PARTLY = /^Do you build 25 rules that test only a part of their text/;
   expect(lines(PARTLY)).toHaveLength(25);
   for (const one of names) expect(group(PARTLY).getByText(`Part of ${one}`)).toBeTruthy();
-  expect(group(PARTLY).getByText(/can miss cases/)).toBeTruthy();
+  expect(group(PARTLY).getByText(/can apply to too many cases, or miss some/)).toBeTruthy();
   expect(group(PARTLY).queryByRole("button", { name: /^Leave all out/ })).toBeNull();
   pressOf(PARTLY, /^Build all as they are/);
   expect(status()).toContain("No decision is open");
@@ -106,7 +107,7 @@ it("leaves out the rules that depend on a decision of the underwriter, and the t
     "- Refer D": [refer("Refer D", "VetYN", { ...none, ...lacks("The renewal of D", "process") })],
   });
   pressOf(/^Do you leave out 2 rules that depend on a decision of the underwriter/, /^Leave all out/);
-  pressOf(/^Do you leave out 2 rules about a step/, /^Leave all out/);
+  pressOf(/^2 rules apply only at a step, such as a renewal\. Do you leave them out/, /^Leave all out/);
   expect(count(RULES_TEXT.count.leftOut)).toBe("4");
   expect(status()).toContain("No decision is open");
 });
@@ -122,7 +123,7 @@ it("keeps the rules of each pair whose one limit is inside the other one", async
   const LIMITS = /^Do you keep both rules in 2 pairs/;
   expect(lines(LIMITS)).toHaveLength(2);
   expect(lines(LIMITS)[0]!.textContent).toMatch(/“Refer over 30”.+“Refer 31 to 90”/);
-  pressOf(LIMITS, /^One by one/);
+  pressOf(LIMITS, /^Decide each rule/);
   expect(group(LIMITS).getAllByRole("group", { name: RULES_TEXT.pair.limits })).toHaveLength(2);
   pressOf(LIMITS, /^Keep all/);
   expect(count(RULES_TEXT.count.built)).toBe("4");
@@ -145,8 +146,8 @@ it("draws the actions of a rule with two questions at one place only", async () 
     "- Refer A": [refer("Refer A", "VetYN", { authorityLevel: null, ...lacks("Exception A", "exception") })],
     "- Refer B": [refer("Refer B", "FenceYN", { authorityLevel: null, ...lacks("Exception B", "exception") })],
   });
-  pressOf(EXCEPTION, /^One by one/);
-  pressOf(/^Which authority level/, /^One by one/);
+  pressOf(EXCEPTION, /^Decide each rule/);
+  pressOf(/^Which authority level/, /^Decide each rule/);
   expect(screen.getAllByRole("group", { name: "Refers when the answer to “The VetYN” is Yes" })).toHaveLength(1);
   expect(group(/^Which authority level/).getAllByText(/Its actions are in a group above/)).toHaveLength(2);
 });
@@ -156,11 +157,11 @@ it("opens an answered group again for a new rule, says why, and asks only about 
   let isWrong = true;
   const answer: Answer = () => (isWrong ? { ...replies, "- Decline AlarmYN": [decline("Decline AlarmYN, unless agreed", "Ghost")] } : replies);
   await open(text, {}, { answer });
-  pressOf(/^Do you build 2 rules with no exception/, /^Build all with no exception/);
+  pressOf(/^2 rules have an exception/, /^Build all with no exception/);
   isWrong = false;
   fireEvent.click(screen.getByRole("button", { name: RULES_TEXT.openGroup(RULES_TEXT.groups.decline, false) }));
   press(new RegExp(`^${RULES_TEXT.readAgain}`));
-  await screen.findByRole("group", { name: /^Do you build 3 rules with no exception/ });
+  await screen.findByRole("group", { name: /^3 rules have an exception/ });
   expect(group(EXCEPTION).getByText(/^This question is open again/).textContent).toMatch(/1 rule is new/);
   expect(group(EXCEPTION).getByText("Your answer: build 2.")).toBeTruthy();
   expect(lines(EXCEPTION).filter(({ textContent }) => /New after your answer/.test(textContent ?? ""))).toHaveLength(1);
@@ -175,13 +176,13 @@ it("shows a default as a default and not as a decision, and the person can chang
   await open(`${listSpec("Add 0001 for an accepted alarm")}${RECORD}`, { "- Add": [adds("Add 0001", "0001", lacks("The underwriter accepted the alarm", "acceptance"))] });
   expect(status()).toContain("No decision is open");
   const DEFAULT = /^1 rule adds an endorsement/;
-  expect(group(DEFAULT).getByText("Added by default from the answer. The underwriter's acceptance is not tested.")).toBeTruthy();
+  expect(group(DEFAULT).getByText("Assist adds the endorsement each time the answer is given. It does not check that the underwriter accepted it.")).toBeTruthy();
   pressOf(DEFAULT, /^Change/);
-  pressOf(DEFAULT, /^One by one/);
-  expect(within(group(DEFAULT).getAllByRole("group", { name: /VetYN|AlarmYN|0001/ })[0]!).getByText(/^Added by default/)).toBeTruthy();
+  pressOf(DEFAULT, /^Decide each rule/);
+  expect(within(group(DEFAULT).getAllByRole("group", { name: /VetYN|AlarmYN|0001/ })[0]!).getByText(/^Assist adds the endorsement each time/)).toBeTruthy();
   pressOf(DEFAULT, /^Leave all out/);
   expect(count(RULES_TEXT.count.leftOut)).toBe("1");
-  expect(group(DEFAULT).queryByText(/^Added by default/)).toBeNull();
+  expect(group(DEFAULT).queryByText(/^Assist adds the endorsement each time/)).toBeNull();
   expect(FENCE.test(document.body.textContent ?? "")).toBe(true);
 });
 
@@ -206,7 +207,7 @@ it("reads the texts of several rules again with one question that the person cho
 it("counts one decision for each choice of the person, for a group and for one rule", async () => {
   const { activity } = await open(...exceptions(4));
   const decided = (count: number) => expect(activity).toHaveBeenLastCalledWith({ running: false, decisions: count });
-  pressOf(EXCEPTION, /^One by one/);
+  pressOf(EXCEPTION, /^Decide each rule/);
   pressIn(ruleOf("VetYN"), RULES_TEXT.leaveOut);
   decided(1);
   pressOf(EXCEPTION, /^Build 3 of the 4 with no exception/);
@@ -242,7 +243,8 @@ it("asks to add the suggested question that several rules need", async () => {
   const { bodies } = await open(text, { "| Decline": [none("Decline A", "A"), none("Decline A and B", "B")] }, { set: without("VetYN"), suggestions: [{ ...VET, at: text.indexOf("Decline A") }] });
   const MISSING = /^Do you add the question “Does a vet visit\?”/;
   expect(lines(MISSING)).toHaveLength(2);
-  pressOf(MISSING, /^Add the question/);
+  // The two rules are in one text.
+  pressOf(MISSING, /^Add the question and read 1 text again/);
   await waitFor(() => expect(bodies).toHaveLength(2));
   expect(bodies[1]!.units.map(({ text }) => text)).toEqual(["| Decline A and B | |"]);
   expect(document.activeElement).not.toBe(document.body);
@@ -306,7 +308,7 @@ it("keeps the level that the person set for one referral when the group gets ano
     fireEvent.change(group(LEVEL).getByRole("combobox", { name: "Authority level: referrals with no level" }), { target: { value } });
     pressOf(LEVEL, /^Set the level/);
   };
-  pressOf(LEVEL, /^One by one/);
+  pressOf(LEVEL, /^Decide each rule/);
   fireEvent.change(row(/The VetYN/).getByRole("combobox"), { target: { value: "2" } });
   setAll("4");
   pressOf(LEVEL, /^Change/);
@@ -354,4 +356,79 @@ it("names the texts that Assist did not read beside no open decision, and never 
   await open(listSpec("Refer no vet"), {}, { answer });
   expect(status()).toContain("No decision is open so far. Assist did not read 1 text.");
   expect(rows(RULES_TEXT.groups.text)).toHaveLength(1);
+});
+
+// The review of c9b76a20.
+
+it("has a place for each open decision, also when its group has one rule only", async () => {
+  // A remark shows as a group, and the level is a question for this one rule.
+  await open(listSpec("Refer A"), { "- Refer": [refer("Refer A", "VetYN", { authorityLevel: null, ...lacks("A fee", "remark") })] });
+  expect(status()).toContain("1 decision is open");
+  const level = () => row(/The VetYN/).getByRole<HTMLSelectElement>("combobox", { name: /^Authority level/ });
+  fireEvent.change(level(), { target: { value: "4" } });
+  expect(status()).toContain("No decision is open");
+  // The rule keeps its place after the answer.
+  expect(level().value).toBe("4");
+});
+
+it("has a place for the level of one rule of an answered group", async () => {
+  await open(listSpec("Refer A", "Refer B"), { "- Refer A": [refer("Refer A", "VetYN", { authorityLevel: null, ...lacks("Exception A", "exception") })], "- Refer B": [refer("Refer B", "FenceYN", lacks("Exception B", "exception"))] });
+  pressOf(EXCEPTION, /^Build all/);
+  expect(status()).toContain("1 decision is open");
+  expect(row(/The VetYN/).getByRole("combobox", { name: /^Authority level/ })).toBeTruthy();
+  pressIn(/The VetYN/, RULES_TEXT.leaveOut);
+  expect(row(/The VetYN/).getByText(RULES_TEXT.states["left-out"])).toBeTruthy();
+});
+
+it("shows each condition of a rule and the full quote in a group, with no cut", async () => {
+  const long = `Decline ${"a very old and wet kennel ".repeat(8)}, unless agreed`;
+  const replies = { "- Decline a very": [decline(long, "VetYN", { anyOf: ["VetYN", "FenceYN", "AlarmYN"].map((name) => [test(name, "is", "Yes")]), ...lacks("One", "exception") })], "- Decline B": [decline("Decline B", "TruthYN", lacks("Two", "exception"))] };
+  await open(listSpec(long, "Decline B"), replies);
+  const [first] = lines(EXCEPTION);
+  for (const name of ["VetYN", "FenceYN", "AlarmYN"]) expect(first!.textContent).toContain(`The ${name}`);
+  expect(first!.textContent).toContain(`“${long}”`);
+  expect(first!.textContent).not.toMatch(/…|\(\+/);
+});
+
+it("shows a covered rule at its wide rule in a group", async () => {
+  const over = (quote: string, more: string[], option: string) => given(quote, { kind: "decline", authorityLevel: null, anyOf: [["VetYN", ...more].map((name) => test(name, "is", "Yes"))], reason: quote, ...lacks(option, "other-option") });
+  await open(listSpec("Decline no vet", "Decline no vet and no fence", "Decline C"), {
+    "- Decline no vet and": [over("Decline no vet and no fence", ["FenceYN"], "Option 1")],
+    "- Decline no vet": [over("Decline no vet", [], "Option 2")],
+    "- Decline C": [decline("Decline C", "TruthYN", lacks("Option 3", "other-option"))],
+  });
+  const [wide] = lines(/^Do you build 2 rules that test only a part/);
+  expect(wide!.textContent).toMatch(/narrower rule.+The FenceYN.+“Decline no vet and no fence”/);
+});
+
+it("shows the rules of a default with no click", async () => {
+  await open(`${listSpec("Add 0001 for an accepted alarm")}${RECORD}`, { "- Add": [adds("Add 0001", "0001", lacks("The underwriter accepted the alarm", "acceptance"))] });
+  expect(lines(/^1 rule adds an endorsement/)[0]!.textContent).toMatch(/“Add 0001”.+The underwriter accepted the alarm/);
+});
+
+it("says so when a change of the group has no choice for all", async () => {
+  await open(listSpec("Refer A", "Refer B"), { "- Refer A": [refer("Refer A", "VetYN", { authorityLevel: null })], "- Refer B": [refer("Refer B", "FenceYN", { authorityLevel: null })] });
+  const LEVEL = /^Which authority level do 2 referrals get/;
+  pressOf(LEVEL, /^Decide each rule/);
+  for (const name of [/The VetYN/, /The FenceYN/]) fireEvent.change(row(name).getByRole("combobox"), { target: { value: "2" } });
+  pressOf(LEVEL, /^Close the single rules/);
+  pressOf(LEVEL, /^Change/);
+  expect(group(LEVEL).getByText("You set the level of each rule yourself. To change one, use “Decide each rule”.")).toBeTruthy();
+  cleanup();
+  await open(...exceptions(2));
+  pressOf(EXCEPTION, /^Leave all out/);
+  pressOf(EXCEPTION, /^Change/);
+  expect(group(EXCEPTION).queryByRole("button", { name: /^Leave/ })).toBeNull();
+  expect(group(EXCEPTION).getByRole("button", { name: /^Build all/ })).toBeTruthy();
+});
+
+it("says what the person must do for a decision of the underwriter, and has good words for one rule", () => {
+  const { kinds } = GROUP_TEXT;
+  expect(kinds["underwriter-decision"].note).toBe("The underwriter decides this on each case, so SchemeServe cannot. If you leave it out, the underwriter must do it by hand.");
+  expect(kinds["partly-tested"].title(1, "")).toBe("Do you build 1 rule that tests only a part of its text?");
+  expect(kinds["underwriter-decision"].title(1, "")).toBe("Do you leave out 1 rule that depends on a decision of the underwriter?");
+  expect(kinds.process.title(1, "")).toBe("1 rule applies only at a step, such as a renewal. Do you leave it out?");
+  expect(kinds.exception.title(1, "")).toBe("1 rule has an exception that no question tests. Do you build it without the exception?");
+  expect(kinds.level.title(1, "")).toBe("Which authority level does 1 referral get?");
+  expect([RULES_TEXT.setBack, RULES_TEXT.acceptNotBuilt]).toEqual(["Undo my answer", "Continue without this rule"]);
 });

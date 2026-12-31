@@ -416,12 +416,12 @@ it("has a compact decision: the rule, the question, the place, and the actions",
   expect(row(DECLINES_VET).getByText(/Has a vet/)).toBeTruthy();
 });
 
-it("offers to go on without a rule that Assist can no longer build", async () => {
+it("offers to continue without a rule that Assist can no longer build", async () => {
   const { use } = await open(listSpec("Refer no vet"), { "- Refer": [refer("Refer no vet", "VetYN", { authorityLevel: null })] });
   choose(`${RULES_TEXT.levelLabel}: ${NO_VET}`, "4");
   use(without("VetYN"));
   press(new RegExp(`^${RULES_TEXT.acceptNotBuilt}`));
-  expect(RULES_TEXT.acceptNotBuilt).toBe("Go on without it");
+  expect(RULES_TEXT.acceptNotBuilt).toBe("Continue without this rule");
   expect(status()).toContain(RULES_TEXT.noDecision);
 });
 

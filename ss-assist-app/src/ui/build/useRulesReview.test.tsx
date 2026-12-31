@@ -23,10 +23,10 @@ const NO_REGION = { ...FULL, questionPages: FULL.questionPages.map((page) => ({ 
 
 const missing = (quote: string) => ({ ...COUNTRY, quote, untestedKinds: ["missing-fact" as const] });
 
-type Options = { suggestions?: Suggestion[]; replies?: (call: number, body: RulesInput) => Replies | Promise<Response>; fits?: boolean; canAccept?: boolean };
+type Options = { suggestions?: Suggestion[]; replies?: (call: number, body: RulesInput) => Replies | Promise<Response>; fits?: boolean; canAccept?: boolean; hasRegion?: boolean };
 
 // A build that has no question Region before the person accepts the suggestion.
-function open({ replies = () => ({}), fits = true, canAccept = true, suggestions = [SUGGESTION] }: Options = {}) {
+function open({ replies = () => ({}), fits = true, canAccept = true, hasRegion = false, suggestions = [SUGGESTION] }: Options = {}) {
   let calls = 0;
   const bodies: RulesInput[] = [];
   const api = fakeFetch(async (_url, init) => {
@@ -53,7 +53,7 @@ function open({ replies = () => ({}), fits = true, canAccept = true, suggestions
         }),
         [accepted, isIn],
       );
-      return useRulesReview({ send: api.fetch, onSessionEnded: vi.fn(), sections, set: isIn ? FULL : NO_REGION, pictures: [], suggested });
+      return useRulesReview({ send: api.fetch, onSessionEnded: vi.fn(), sections, set: isIn || hasRegion ? FULL : NO_REGION, pictures: [], suggested });
     },
     { initialProps: { sections: specSections(KENNEL_SPEC) } },
   );
@@ -138,6 +138,20 @@ it("leaves out a group with one choice", async () => {
   act(() => now().chooseGroup(now().decisions.groups.find(({ kind }) => kind === "missing-question")!, "leave-out-all"));
   expect(item("A kennel").state).toBe("left-out");
   expect(now().decisions.toMake).toBe(before - 1);
+});
+
+it("does two actions in one step, and the second one uses the result of the first one", async () => {
+  // The same rule from two texts, so it is one item.
+  const same = (quote: string) => given(quote, { kind: "decline", reason: "The kennel is in the East", authorityLevel: null });
+  const { now, start, item } = open({ replies: () => ({ "- A kennel": [same("A kennel in the East")], "- An owner": [same("An owner with no licence")] }), suggestions: [], fits: true, hasRegion: true });
+  await start();
+  const { id, sources } = item("A kennel");
+  expect(sources).toHaveLength(2);
+  act(() => {
+    now().divide(id);
+    now().join(id);
+  });
+  expect(item("A kennel").sources).toHaveLength(2);
 });
 
 it("blocks the hand over from the accept to the end of the new call", async () => {
