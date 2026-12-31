@@ -42,7 +42,7 @@ function kennelReply(id: UnitId, start: string) {
     covers: [cover("Boarding", null), cover("Walkers", null), cover("Grooming", "GroomingYN"), cover("Feed", "FeedYN"), cover("Transport", "TransportYN")],
     items: [
       flat("Boarding price", "Boarding", [givenCell(first, "Boarding price", null, [anyAnswer, anyAnswer], OPEN)], { factors: [{ question: "KennelSize", fact: "The size of the kennel" }, { question: "BreedGroup", fact: "The breed group" }] }),
-      flat("Charge for each walker", "Walkers", [givenCell(first, "Charge for each walker", null, [anyAnswer], OPEN)], { factors: [{ question: null, fact: "The age of the walker, which the page finds from the birthday and no question asks" }] }),
+      flat("Charge for each walker", "Walkers", [givenCell(first, "Charge for each walker", null, [anyAnswer, anyAnswer], OPEN)], { factors: [{ question: null, fact: "The age of the walker, which the page finds from the birthday and no question asks" }, { question: "Walkers_SecondJobYN", fact: "A second job" }] }),
       flat("Walker with a second job", "Walkers", [givenCell(first, "Second job", "45", [answers("Yes")])], { factors: [{ question: "Walkers_SecondJobYN", fact: "A second job" }] }),
       flat("Grooming", "Grooming", [givenCell(first, "Grooming", "60")]),
       takesOff("Fence", "FenceYN"),

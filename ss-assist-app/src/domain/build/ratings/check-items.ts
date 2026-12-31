@@ -250,11 +250,29 @@ function cannotChange({ covers, items }: RatingSpec, questions: Questions): Open
   });
 }
 
+const TOGETHER = "Loadings and discounts that apply together";
+// The loadings that can change the same case, in one question. Two groups with no link between them have a list each.
+function applyTogether(spec: RatingSpec): OpenDecision[] {
+  const groups: RatingItem[][] = [];
+  const pairs = QUOTE_TYPE_LIST.flatMap((type) => {
+    const { items } = itemsFor(spec, type);
+    return items.flatMap((second, index) => items.slice(0, index).flatMap((first) => (clashOf(first, second) === "ask" ? [[first, second]] : [])));
+  });
+  for (const pair of pairs) {
+    const linked = groups.filter((group) => group.some(({ id }) => pair.some((one) => one.id === id)));
+    const all = [...new Map([...linked.flat(), ...pair].map((one) => [one.id, one])).values()];
+    groups.splice(0, groups.length, ...groups.filter((group) => !linked.includes(group)), all);
+  }
+  if (groups.length === 0) return [];
+  const names = groups.map((group) => new Intl.ListFormat("en-GB").format(spec.items.flatMap(({ id, label }) => (group.some((one) => one.id === id) ? [label] : []))));
+  return [{ item: TOGETHER, label: TOGETHER, reason: `All of these can apply together: ${names.join("; ")}. If two of them never do, leave one of them out.`, does: "Use all of them" }];
+}
+
 // The rating of each type of quote has its own items, so the checks run for each one. Most of the items are in the three of them, so each
 // message comes one time.
 export function checkItems(spec: RatingSpec, set: QuestionSet): ItemCheck {
   const { faults, decisions } = checkTypes(spec, set);
-  return { faults, decisions: [...decisions, ...leftTexts(spec)] };
+  return { faults, decisions: [...decisions, ...applyTogether(spec), ...leftTexts(spec)] };
 }
 
 function checkTypes(spec: RatingSpec, set: QuestionSet): ItemCheck {
@@ -283,7 +301,6 @@ function checkType(spec: RatingSpec, set: QuestionSet): ItemCheck {
       ...cannotChange(spec, questions),
       ...checks.flatMap(({ decisions }) => decisions),
       ...hiddenQuestions(spec, set),
-      ...pairs.flatMap(({ first, second, clash }) => (clash === "ask" ? [{ item: second.id, label: second.label, reason: `${first.label} and ${second.label} can both change the same case. Say if both apply.`, does: "Use both" }] : [])),
     ],
   };
 }

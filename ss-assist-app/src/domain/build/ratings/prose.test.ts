@@ -49,3 +49,12 @@ describe("A cover with a rate table that is still to come", () => {
     expect(own.open.filter(({ kind }) => kind === "cell").map(({ label }) => label)).toEqual(["Boarding price"]);
   });
 });
+
+describe("Loadings and discounts that can change the same case", () => {
+  it("have one question", () => {
+    const pairs = review(kennel()).open.filter(({ reason }) => reason.includes("apply together"));
+    expect(pairs).toHaveLength(1);
+    expect(pairs[0]).toMatchObject({ reason: "All of these can apply together: Fence, Camera and Excess. If two of them never do, leave one of them out.", does: "Use all of them" });
+    expect(pairs[0]!.blocks).toBeUndefined();
+  });
+});

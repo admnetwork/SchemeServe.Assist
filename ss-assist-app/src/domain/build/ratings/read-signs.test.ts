@@ -143,7 +143,7 @@ describe("Two loadings from one unit", () => {
   it("give a question, because both can count", () => {
     const told = tell(TEXT, (id) => [claim("ClaimCount", range("2", "2"), "Two claims")(id), claim("TotalClaims", range("10000", "25000"), "Total claims")(id)]);
     expect(told.faults).toEqual([]);
-    expect(told.asked).toContain("Two claims and Total claims can both change the same case. Say if both apply.");
+    expect(told.asked).toContain("All of these can apply together: Two claims and Total claims. If two of them never do, leave one of them out.");
   });
 });
 
