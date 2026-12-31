@@ -1242,7 +1242,7 @@ The page calls do not see each other. When a later sentence of the specification
 
 `spec-asked-twice.ts` works on the set after the correction, and before the rules, the rates, the documents, and the bundle. The build itself keeps both questions, so each choice can change later.
 
-- Code compares questions with the same text, type, and options. Both must be in the policy or in the same table. A question and its follow-up question are one group.
+- Code compares questions with the same text, type, and options. Both must be in the policy or in the same table. Two page calls can also give one system name to questions with other words. Code compares these too, when their texts have most words in common. A question and its follow-up question are one group.
 - The same words do not prove that two questions are one. "Full name" can be the name of the owner and of the driver. The owner can also be the driver. So code never takes a question out by itself.
 - Code keeps both and asks: "These two questions have the same words. Do they ask for the same thing?" All these questions are in one list. The page shows the words of the specification for each question. The question is in the open decisions, and the import can continue.
 - Sometimes a later sentence is the only text that asks for the question. The page then shows that sentence. The first button keeps the question of the section that holds the sentence. If that section built none, the first button keeps the first question.
@@ -1255,10 +1255,20 @@ The page calls do not see each other. When a later sentence of the specification
 - A condition or a note about the question that goes is then about the one that stays. Code changes only the fields of the set that hold the name of a question. `mapSetReferences` has the list.
 - Limits:
     - Only a specification with no heading has later sentences.
-    - Code joins no questions with other words or other options, and no question of the policy with a column.
+    - Code joins no questions with other options, and no question of the policy with a column. It joins questions with other words only when the page calls gave them one system name.
     - One section that builds a question two times stays as it is.
     - Code does not change a form name in the wording of an endorsement, such as "[VetYN_Value]". Only the specification or a person can write it there. The hand-over has a line with the identifier of the endorsement and the name to change.
     - Code finds no other request in very different words, such as "Who owns it?" for the name of the owner.
+
+#### A suggested question that repeats a question (built on 2026-12-31)
+
+The call for suggestions gets the questions of the build, but it can suggest one of them again in other words. After the rules, the call gets a list of the facts that no question gives. The reading of the rules also puts a fact in that list when its question is hidden, or when its options stop at a limit. The prompt orders a question for each fact in the list.
+
+- A suggestion is not in the set until the person accepts it. When it is near a question of the build, "Accept" asks first: does the answer of that question give this fact? The person uses the question of the build, or adds the suggestion too. The review of the rules asks the same before it adds a suggested question.
+- Code finds a near question by its words, or by its answers. For the answers, the two lists have three or more equal answers, and one list can have one more. The questions must also share a word. Code has no list of words with one meaning.
+- Two suggestions from different calls can also be near by their answers. After the person accepts one, "Accept" of the other asks first.
+- An empty answer to an optional question starts no rule. The hand-over now also names each optional question that a rule for an endorsement uses.
+- Limit: when two questions share too few words and have no equal answers, code asks nothing.
 
 Not built: stop the second question in the page call. A call can build a question whose words are only in the later sentences, and not in its own section.
 

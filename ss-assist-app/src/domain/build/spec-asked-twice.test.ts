@@ -4,6 +4,9 @@ import { kennel, list, q, rows, sectionsOf, when, type Reply } from "../../../te
 import { askedTwice, notesOfKept, type TwiceChoice } from "./spec-asked-twice";
 import { specChecklist } from "./spec-checklist";
 import type { Change } from "./spec-changes";
+import { newSchemeSet } from "./new-scheme-set";
+import { draftBuild, startDraft, withOutcome } from "./spec-assemble";
+import { parseSectionReply, startBuild } from "./spec-build";
 
 // Two calls can build one question on two pages (slice 11). All values are synthetic.
 
@@ -163,6 +166,37 @@ describe("two questions with the same words", () => {
     const boxes = [{ operations: ticks(q as typeof onYard, "Loss", "Fire", "Theft", "Flood") }, { operations: [YARD, ...ticks(onYard, "Want", "Fire", "Theft", "Glass")] }];
     expect(states(run(boxes, { bodies: [rows("A1 | Which losses did you have? | Tick all that apply: Fire, Theft, Flood | No | "), rows("B1 | Which covers do you want? | Tick all that apply: Fire, Theft, Glass | No | ")] }))).toEqual([]);
     expect(states(run(boxes, { bodies: ["Tick each loss: fire, theft.\n", "Tick each cover: fire, theft.\n"] }))).toEqual([]);
+  });
+});
+
+// The calls do not see each other, but each one chose the same system name.
+describe("two questions with nearly the same words", () => {
+  const texts = ["Does the kennel buy in any food from a farm outside the county and the coast?", "Does the kennel take food from a farm outside the county and the coast?"] as const;
+  const built = (second: string, picked = "FarmFoodYN", type = "YesNo") => {
+    const pages = [{ title: "Kennel", sectionIds: ["section-1"] }, { title: "Yard", sectionIds: ["section-2"] }];
+    const replyOf = (operations: object[]) => {
+      const parsed = parseSectionReply({ operations, conditions: [], notBuilt: null });
+      if (!parsed.ok) throw new Error(JSON.stringify(parsed.issues));
+      return { reply: parsed.reply };
+    };
+    const sections = sectionsOf("Dogs.\n", "Cats.\n");
+    let draft = startDraft(startBuild(newSchemeSet(), pages), new Map());
+    draft = withOutcome(draft, "section-1", replyOf([addPage("PageKennel", "Kennel"), q("FarmFoodYN", texts[0], "YesNo")]));
+    draft = withOutcome(draft, "section-2", replyOf([YARD, onYard(picked, second, type)]));
+    const input = { build: draftBuild(draft), checklist: specChecklist(sections), sections };
+    return { input, groups: askedTwice({ ...input, choices: new Map() }).groups };
+  };
+
+  it("asks when the two calls gave them the same name", () => {
+    const { input, groups } = built(texts[1]);
+    expect(groups).toMatchObject([{ state: "open", questions: [{ copies: [{ name: "FarmFoodYN", text: texts[0] }, { text: texts[1] }] }] }]);
+    const names = groups[0]!.questions[0]!.copies.map(({ name }) => name);
+    const made = askedTwice({ ...input, choices: new Map([[groups[0]!.id, { keep: "section-1" }]]) });
+    expect([...made.names]).toEqual([[names[1], names[0]]]);
+  });
+
+  it("has no line for another name, another type, or other words", () => {
+    for (const other of [built(texts[1], "OutsideFoodYN"), built(texts[1], "FarmFoodYN", "Text"), built("Does a farm dog live in the yard?")]) expect(other.groups).toEqual([]);
   });
 });
 

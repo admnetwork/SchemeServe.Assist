@@ -47,9 +47,17 @@ describe("a suggested question that a decline or a referral uses", () => {
     expect(lines.map(({ uses }) => uses)).toEqual([["decline", "refer"]]);
   });
 
-  it("stays optional for a warning or an endorsement, and when the last rule is out", () => {
+  it("stays optional for a warning, and when the last rule is out", () => {
+    const warning = { ...rule(set, fuel), result: { ...rule(set, fuel).result, kind: "warning" as const } };
+    for (const rules of [[], [warning]]) expect(run(set, rules, [suggested("Dogs")])).toMatchObject({ required: [], lines: [], notes: [] });
+  });
+
+  it("stays optional for an endorsement, and the hand over says that an empty answer adds none", () => {
     const trigger = { ...rule(set, fuel), result: { ...rule(set, fuel).result, kind: "endorsement-trigger" as const } };
-    for (const rules of [[], [trigger]]) expect(run(set, rules, [suggested("Dogs")])).toMatchObject({ required: [], lines: [], notes: [] });
+    for (const added of [[suggested("Dogs")], []]) expect(run(set, [trigger], added)).toMatchObject({ required: [], lines: [], notes: [decisionQuestionsText.optionalForEndorsement(['"The Dogs"'])] });
+    expect(run(setWith("Dogs"), [trigger], []).notes).toEqual([]);
+    // One line for each question.
+    expect(run(set, [trigger, rule(set, fuel)], []).notes).toEqual([decisionQuestionsText.optional(['"The Dogs"'])]);
   });
 
   it("does as the person chose: optional wins over a rule, and required stays with no rule", () => {

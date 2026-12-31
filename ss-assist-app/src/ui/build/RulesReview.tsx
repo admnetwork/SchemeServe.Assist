@@ -3,11 +3,14 @@ import type { FetchLike } from "../../client/auth";
 import { ruleTexts } from "../../domain/build/rules/review-signs";
 import { actsOn } from "../../domain/build/rules/decision-groups";
 import type { SpecSection } from "../../domain/build/spec-sections";
-import { pagesOf, placesOf, type Suggestion } from "../../domain/build/spec-suggest";
+import { likeFinder, pagesOf, placesOf, type Suggestion } from "../../domain/build/spec-suggest";
 import { isMultiRow } from "../../domain/question-set/control-types";
 import type { QuestionSet } from "../../domain/question-set/types";
+import { useLeave } from "../../jobs/useLeave";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
+import { LeaveBox } from "../parts/LeaveBox";
 import { plainText } from "../plain-text";
+import { repeatQuestion } from "./repeat-question";
 import { DecisionGroupView, SelectForQuestion } from "./RulesReviewGroups";
 import { besideGroups, entriesIn, groupsSeenNow, needsFact, NO_GROUPS_SEEN, openIn, shownGroups } from "./rules-review-groups";
 import { GROUP_TEXT, QUESTION_TEXT } from "./rules-groups-text";
@@ -188,8 +191,18 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
   const { accept, setAction, leaveOut, setBack, setLevel: setLevels, setMeasuredAt, setAmount, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, addQuestion, writeQuestion, setAnswer, titles } = review;
   const { runAgain } = match;
   const suggestions = useMemo(() => suggestedTexts(suggested.suggestions, sections), [suggested.suggestions, sections]);
+  const leaving = useLeave();
+  const { ask } = leaving;
+  // The question of the build that a suggestion can repeat. An accepted one is in the build, so the person chose before.
+  const likeOf = useMemo(() => {
+    const like = likeFinder(set);
+    return (questionId: string) => {
+      const own = suggested.accepted.includes(questionId) ? undefined : suggested.suggestions.find((one) => one.id === questionId);
+      return own && like(own);
+    };
+  }, [set, suggested.accepted, suggested.suggestions]);
   // Reads the texts of the rules again with the question. The focus goes to the new result of the first text.
-  const askFor = useCallback(
+  const readWith = useCallback(
     (own: readonly Row[], question: SuggestedText, action: () => void, groupId?: string) => {
       const unitIds = [...new Set(own.flatMap((row) => row.unitIds))];
       run(
@@ -206,6 +219,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
     },
     [run],
   );
+  const askFor = useCallback<typeof readWith>((own, question, ...rest) => ask(repeatQuestion(likeOf(question.id)), () => readWith(own, question, ...rest)), [ask, likeOf, readWith]);
   const places = useMemo(
     (): QuestionPlace[] => pagesOf(set).flatMap(({ id: page, title, questions }) => [
       { value: `page:${page}`, text: QUESTION_TEXT.page(title || page), page, table: null },
@@ -461,6 +475,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
         </>
       )}
       <NoRuleLists review={review} />
+      <LeaveBox leaving={leaving} />
     </section>
   );
 }

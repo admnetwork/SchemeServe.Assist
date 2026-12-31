@@ -43,6 +43,7 @@ export const decisionQuestionsText = {
   required: line("suggested question", "required", "because a decline or a referral uses"),
   requiredForPrice: line("suggested question", "required", "because a price uses"),
   optional: line("question", "optional", "and a decline or a referral uses", EMPTY_TEXT.rule),
+  optionalForEndorsement: line("question", "optional", "and a rule that adds an endorsement uses", EMPTY_TEXT.rule),
   optionalForTotal: line("question", "optional", "and a total in a decline or a referral uses", EMPTY_TEXT.total),
   optionalForPrice: line("question", "optional", "and a price uses", EMPTY_TEXT.price),
 } as const;
@@ -61,22 +62,24 @@ const fieldsOf = (set: QuestionSet): Field[] =>
 // An empty tick box is an answer, and SchemeServe calculates a total.
 const canMissAnswer = ({ field }: Field) => !["CheckBox", "Total"].includes(parseControlType(field.controlType) ?? "");
 
-type Used = { uses: Set<DecisionUse>; empty: Set<EmptyEffect> };
+type Used = { uses: ReadonlySet<DecisionUse>; empty: ReadonlySet<EmptyEffect> };
+const NOT_USED: Used = { uses: new Set(), empty: new Set() };
+
+// The questions that the rule tests, and that can have no answer. The count of the rows is never empty. A referral of the rating for no answer
+// (empty-number.ts) needs the empty answer.
+const testsOf = ({ rules }: RuleSource["result"]) =>
+  rules.flat().flatMap(({ measure, question, column, operator, testValue }) => (measure === "row-count" || (operator === "Equal_To" && testValue === "") ? [] : [{ name: column === null ? question : `${question}_${column}`, effect: measure === "total" ? ("total" as const) : ("rule" as const) }]));
 
 function usesOf(rules: readonly RuleSource[], priced: PricedQuestions): Map<string, Used> {
   const found = new Map<string, Used>();
   const add = (name: string, use: DecisionUse, effect: EmptyEffect) => {
-    const own = found.get(name) ?? { uses: new Set(), empty: new Set() };
-    found.set(name, { uses: own.uses.add(use), empty: own.empty.add(effect) });
+    const own = found.get(name) ?? NOT_USED;
+    found.set(name, { uses: new Set([...own.uses, use]), empty: new Set([...own.empty, effect]) });
   };
   for (const { result } of rules) {
     const { kind } = result;
     if (kind !== "decline" && kind !== "refer") continue;
-    for (const { measure, question, column, operator, testValue } of result.rules.flat()) {
-      // The count of the rows is never empty. A referral of the rating for no answer (empty-number.ts) needs the empty answer.
-      if (measure === "row-count" || (operator === "Equal_To" && testValue === "")) continue;
-      add(column === null ? question : `${question}_${column}`, kind, measure === "total" ? "total" : "rule");
-    }
+    for (const { name, effect } of testsOf(result)) add(name, kind, effect);
   }
   for (const name of priced.keys()) add(name, "price", "price");
   return found;
@@ -105,8 +108,10 @@ export function decisionQuestions({ set, rules, added, choices, priced = NO_PRIC
   const flags = new Map(lines.filter(({ state }) => state === "required").map(({ name }) => [name, true]));
   const textOf = ({ field, table }: Field) => `"${field.text ?? field.formName ?? ""}"${table === null ? "" : ` in "${table.text ?? table.formName ?? ""}"`}`;
   const suggested = new Set(added.map(({ name }) => name));
+  // An endorsement makes no question required, so only the hand over tells the person about the empty answer.
+  const endorsed = new Set(rules.filter(({ result }) => result.kind === "endorsement-trigger").flatMap(({ result }) => testsOf(result)).map(({ name }) => name));
   const noteOf = (text: (texts: string[]) => string, isIn: (one: Field, own: Used) => boolean) => {
-    const own = fields.filter((one) => canMissAnswer(one) && used.has(one.name) && isIn(one, used.get(one.name)!));
+    const own = fields.filter((one) => canMissAnswer(one) && isIn(one, used.get(one.name) ?? NOT_USED));
     return own.length === 0 ? [] : [text(own.map(textOf))];
   };
   const isMade = ({ name }: Field) => flags.has(name);
@@ -120,6 +125,7 @@ export function decisionQuestions({ set, rules, added, choices, priced = NO_PRIC
       ...noteOf(decisionQuestionsText.required, (one, { uses }) => isMade(one) && (uses.has("decline") || uses.has("refer"))),
       ...noteOf(decisionQuestionsText.requiredForPrice, (one) => isMade(one) && isPrice(one)),
       ...noteOf(decisionQuestionsText.optional, (one, { empty }) => isOpen(one) && empty.has("rule")),
+      ...noteOf(decisionQuestionsText.optionalForEndorsement, (one, { empty }) => isOpen(one) && endorsed.has(one.name) && empty.size === 0),
       ...noteOf(decisionQuestionsText.optionalForTotal, (one, { empty }) => isOpen(one) && empty.has("total")),
       ...noteOf(decisionQuestionsText.optionalForPrice, (one) => isOpen(one) && isPrice(one)),
     ],
