@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { syntheticDocx, syntheticPdf, SYNTHETIC_LINE } from "../../../test/convert-fixtures";
 import { expectSteadyMark } from "../../../test/drag";
@@ -40,6 +40,21 @@ describe("SubmissionDrop with PDF and DOCX", () => {
     expect(DROP_TEXT.kinds).toContain("PDF");
     expect(DROP_TEXT.kinds).toContain("DOCX");
     expect(DROP_TEXT.kinds).not.toContain("later phase");
+  });
+
+  it("shows one line about the files, and folds the full text", () => {
+    setup(vi.fn());
+    expect(screen.getByText(DROP_TEXT.kindsShort).closest("details")).toBeNull();
+    expect(screen.getByText(DROP_TEXT.kinds).closest("details")!.open).toBe(false);
+    expect(screen.getByText(DROP_TEXT.kindsMore).tagName).toBe("SUMMARY");
+  });
+
+  it("gives the reason in the button that is off", () => {
+    const reason = "Open an On Cover case first.";
+    render(<SubmissionDrop schemeName="Synthetic scheme" onSubmission={vi.fn()} adjustment={{ offered: false, reason }} />);
+    const button = screen.getByRole("button", { name: "Adjustment" });
+    expect((button as HTMLButtonElement).disabled).toBe(true);
+    expect(button.getAttribute("aria-describedby")).toBe(within(button).getByText(reason).id);
   });
 
   it("converts a PDF and gives the text under the original name", async () => {

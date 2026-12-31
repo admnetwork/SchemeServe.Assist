@@ -38,6 +38,8 @@
   --font-sans: "Graphik", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
   /* A system mono stack. The CSP allows no font host other than frontend.schemeserve.com. */
   --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, "Liberation Mono", monospace;
+  /* The words of a person, such as a quote of a submission. */
+  --font-quote: Georgia, "Times New Roman", serif;
   --tracking-tight: -0.16px;
 
   --surface: #ffffff;
@@ -106,6 +108,10 @@
   --state-danger: #b81c1c;
   --state-warning: #8a5500;
   --state-success: #267d32;
+  /* A quote of the submission: paper, its line, and its ink. */
+  --quote-surface: #fffdf7;
+  --quote-border: #e6dfcf;
+  --quote-text: #1c1b1d;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -153,6 +159,10 @@
     --state-danger: #f3a3a3;
     --state-warning: #fbd69d;
     --state-success: #addcb3;
+    /* A quote of the submission: paper, its line, and its ink. */
+    --quote-surface: #26241f;
+    --quote-border: #4a463c;
+    --quote-text: #f2ecdd;
   }
 }
 
@@ -200,6 +210,10 @@
   --state-danger: #f3a3a3;
   --state-warning: #fbd69d;
   --state-success: #addcb3;
+  /* A quote of the submission: paper, its line, and its ink. */
+  --quote-surface: #26241f;
+  --quote-border: #4a463c;
+  --quote-text: #f2ecdd;
 }
 
 /* The one highlight of the app, in place of the bright yellow of the browser. */

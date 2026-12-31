@@ -33,7 +33,19 @@ import {
 import { QuotePlaces } from "./QuotePlaces";
 import { VisionMarks } from "./VisionMarks";
 import { WorkingLine } from "../parts/WorkingLine";
-import { WarningIcon } from "../icons";
+import { ClefIcon, JobIcon, QuestionIcon, TickIcon, WarningIcon } from "../icons";
+
+// The icon of each status, artboard S04. The words say the same, so the icon has no name.
+const STATUS_ICON: Readonly<Record<DecisionView["status"], ReactNode>> = {
+  "needs-you": <QuestionIcon size={12} className="" />,
+  "clef-chose": <ClefIcon />,
+  "derived-chose": <QuestionIcon size={12} className="" />,
+  "convention-chose": <QuestionIcon size={12} className="" />,
+  answered: <JobIcon name="person" size={12} />,
+  accepted: <TickIcon />,
+  changed: <JobIcon name="person" size={12} />,
+  refused: <WarningIcon />,
+};
 
 // One decision row, artboard S04, for the manual form and for the facts review. Both give a DecisionView, so the two
 // use one row and one set of part controls. In the manual form (S04 D7, with the S05 states): A "Required" row is a required question
@@ -464,17 +476,25 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
         </span>
         {row.formName !== null && <code className="mono decision-row__form-name">{row.formName}</code>}
         {row.rowNumber !== null && <span className="decision-row__row">row {row.rowNumber}</span>}
-        <span className={open ? "decision-row__status" : "decision-row__status decision-row__status--done"}>{statusText(row)}</span>
+        <span className={`decision-row__status decision-row__status--${row.status}`}>
+          {STATUS_ICON[row.status]}
+          {statusText(row)}
+        </span>
       </div>
-      {row.quotes.map((quote) => (
-        <p key={quote.factId} className="decision-row__quote">
-          {/* The quote is the text that code found in the submission. Plain text only. */}
-          <q>{quote.text}</q>
-          {quote.locator !== null && <span className="decision-row__locator">{quote.locator}</span>}
-          <QuotePlaces places={quote.places} />
-          <VisionMarks mark={quote.vision} />
-        </p>
-      ))}
+      {row.quotes.length > 0 && (
+        // The quotes of a conflict are side by side, so that the person can compare them.
+        <div className={row.quotes.length > 1 ? "decision-row__quotes decision-row__quotes--pair" : "decision-row__quotes"}>
+          {row.quotes.map((quote) => (
+            <p key={quote.factId} className="decision-row__quote">
+              {/* The quote is the text that code found in the submission. Plain text only. */}
+              <q>{quote.text}</q>
+              {quote.locator !== null && <span className="decision-row__locator">{quote.locator}</span>}
+              <QuotePlaces places={quote.places} />
+              <VisionMarks mark={quote.vision} />
+            </p>
+          ))}
+        </div>
+      )}
       {row.message !== null && (
         <p id={messageId} className="decision-row__message">
           <span className="decision-row__message-label">{DECISION_TEXT.messageLabel}</span> {row.message}

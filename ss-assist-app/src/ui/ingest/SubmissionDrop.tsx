@@ -1,6 +1,8 @@
 import { useId, useRef, useState } from "react";
 import { CONVERT_MIME, SUBMISSION_MAX_CHARACTERS } from "../../domain/ingest/submission";
+import type { AdjustmentOfferView } from "../../jobs/submission/adjustment-offer";
 import { CLEAN_TEXT } from "../../jobs/submission/clean-rule";
+import { JobIcon } from "../icons";
 import { useDropZone } from "../parts/useDropZone";
 import { WorkingLine } from "../parts/WorkingLine";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
@@ -48,6 +50,9 @@ export const DROP_TEXT = {
   byModelNote: "The model gets the text as it is. Assist hides no personal data in it.",
   byHand: "Answer the required questions by hand",
   byHandNote: "By hand, no model reads the submission. Assist shows each required question that has no answer.",
+  // The line of the kinds. The full text is behind "More about the files" (N9 of slice 19).
+  kindsShort: `Text, Markdown, PDF, DOCX, email, or the JSON body of a quote call. Up to ${LIMIT} characters.`,
+  kindsMore: "More about the files",
   kinds: `Text or Markdown, .txt or .md, a PDF or DOCX file, which Assist converts to text, or an email, .eml or .msg, with its attachments. A PDF does not leave the browser.${VISION} Drop several files of one submission together. Up to ${LIMIT} characters in all. Or drop or paste the JSON body of a quote call, .json, on its own. Code reads it with no model call.`,
   converting: "Converting the file to text.",
   purpose: "What the submission is for",
@@ -70,6 +75,22 @@ export type SubmissionDropProps = Omit<SubmissionDropInput, "resetKey"> & {
   needsClean?: boolean;
 };
 
+// The purpose that changes the open case. The button holds the case that it changes, or the reason that it is off (N10 of slice
+// 19). Its name is the purpose only, and the text describes it.
+function CasePurposeButton({ label, pressed, offered, offer, onPress }: { label: string; pressed: boolean; offered: boolean; offer: AdjustmentOfferView | undefined; onPress: () => void }) {
+  const noteId = useId();
+  return (
+    <button type="button" className="small-button submission-drop__purpose" aria-label={label} aria-pressed={pressed} disabled={!offered} aria-disabled={!offered} aria-describedby={offer && noteId} onClick={onPress}>
+      <span>{label}</span>
+      {offer !== undefined && (
+        <span id={noteId} className="submission-drop__reason">
+          {offer.offered ? offer.text : offer.reason}
+        </span>
+      )}
+    </button>
+  );
+}
+
 export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onSample, convert, adjustment, renewal, jobs, onUnsent, needsClean = false }: SubmissionDropProps) {
   const { converting, refusal, mode, setMode, purpose, setPurpose: setChosen, adjustOffered, renewOffered, takeFiles, takeText } = useSubmissionDrop({ resetKey: schemeName, schemeId, caseId, onSubmission, convert, adjustment, renewal, jobs });
   const { over, zone } = useDropZone((files) => void takeFiles(files));
@@ -78,8 +99,6 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
   // A file is quick to add again, so only a text needs a question before a leave.
   const hasText = pasted.trim() !== "";
   useUnsent(converting || hasText, onUnsent, hasText ? 1 : 0);
-  const adjustNoteId = useId();
-  const renewNoteId = useId();
   const modeName = useId();
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
@@ -89,7 +108,7 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
     if (takeText(pasted)) setPasted("");
   }
 
-  const zoneClass = ["submission-drop__zone", over && "submission-drop__zone--over", refusal && "submission-drop__zone--refused"]
+  const zoneClass = ["submission-drop__zone import-drop", over && "submission-drop__zone--over", refusal && "submission-drop__zone--refused"]
     .filter(Boolean)
     .join(" ");
 
@@ -101,15 +120,18 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
         className={zoneClass}
         {...zone}
       >
+        <span className="import-drop__icon">
+          <JobIcon name="page" size={32} />
+        </span>
         <span className="submission-drop__title">{DROP_TEXT.title}</span>
         <p className="submission-drop__text">{DROP_TEXT.lead(schemeName)}</p>
         <div className="submission-drop__buttons">
-          <button type="button" className="small-button" disabled={converting} onClick={() => input.current?.click()}>
+          <button type="button" className="small-button import-drop__button" disabled={converting} onClick={() => input.current?.click()}>
             Choose a file
           </button>
           <button
             type="button"
-            className="small-button"
+            className="small-button import-drop__button"
             aria-expanded={pasting}
             disabled={converting}
             onClick={() => setPasting((value) => !value)}
@@ -117,7 +139,7 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
             Paste text
           </button>
           {onSample && (
-            <button type="button" className="small-button" onClick={onSample}>
+            <button type="button" className="small-button import-drop__button" onClick={onSample}>
               {DROP_TEXT.sample}
             </button>
           )}
@@ -140,7 +162,11 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
             });
           }}
         />
-        <p className="submission-drop__small">{needsClean ? DROP_TEXT.kinds.replace(VISION, "") : DROP_TEXT.kinds}</p>
+        <p className="submission-drop__small">{DROP_TEXT.kindsShort}</p>
+        <details className="submission-drop__more">
+          <summary>{DROP_TEXT.kindsMore}</summary>
+          <p className="submission-drop__small">{needsClean ? DROP_TEXT.kinds.replace(VISION, "") : DROP_TEXT.kinds}</p>
+        </details>
         {converting && (
           <WorkingLine text={DROP_TEXT.converting} size="small" />
         )}
@@ -186,40 +212,10 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
         >
           {DROP_TEXT.newBusiness}
         </button>
-        <button
-          type="button"
-          className="small-button submission-drop__purpose"
-          aria-pressed={purpose === "adjustment"}
-          disabled={!adjustOffered}
-          aria-disabled={!adjustOffered}
-          aria-describedby={adjustment === undefined ? undefined : adjustNoteId}
-          onClick={() => setChosen("adjustment")}
-        >
-          {DROP_TEXT.adjustment}
-        </button>
-        <button
-          type="button"
-          className="small-button submission-drop__purpose"
-          aria-pressed={purpose === "renewal"}
-          disabled={!renewOffered}
-          aria-disabled={!renewOffered}
-          aria-describedby={renewal === undefined ? undefined : renewNoteId}
-          onClick={() => setChosen("renewal")}
-        >
-          {DROP_TEXT.renewal}
-        </button>
+        <CasePurposeButton label={DROP_TEXT.adjustment} pressed={purpose === "adjustment"} offered={adjustOffered} offer={adjustment} onPress={() => setChosen("adjustment")} />
+        <CasePurposeButton label={DROP_TEXT.renewal} pressed={purpose === "renewal"} offered={renewOffered} offer={renewal} onPress={() => setChosen("renewal")} />
       </div>
-      {adjustment !== undefined && (
-        <p id={adjustNoteId} className="submission-drop__small">
-          {adjustment.offered ? adjustment.text : adjustment.reason}
-        </p>
-      )}
-      {renewal !== undefined && (
-        <p id={renewNoteId} className="submission-drop__small">
-          {renewal.offered ? renewal.text : renewal.reason}
-        </p>
-      )}
-      <p className="submission-drop__text">{DROP_TEXT.purposeNote}</p>
+      <p className="submission-drop__note">{DROP_TEXT.purposeNote}</p>
     </div>
   );
 }

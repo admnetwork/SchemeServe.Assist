@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { EmptyProposal, StartingPoints } from "./StartingPoints";
+import { ShowInSubmission } from "./ingest/ShowInSubmission";
 import { PANEL_SIZES_KEY, Workspace, type PanelStorage } from "./Workspace";
 
 // A storage double. It keeps the values in a map and records each write.
@@ -416,6 +417,19 @@ describe("Workspace with the Context rail", () => {
     inside.focus();
     fireEvent.focusOut(inside, { relatedTarget: screen.getByRole("button", { name: "Under the panel" }) });
     expect(screen.queryByRole("region", { name: "Context" })).toBeNull();
+  });
+
+  it("opens the rail for Show in the submission, and Escape closes it", () => {
+    const onSelect = vi.fn();
+    render(
+      <Workspace width={990} storage={null} conversation={null} composer={null} messageCount={0} context={<p>The text</p>} contextRail={{ sources: 4, notRead: 0 }} proposal={<ShowInSubmission onSelect={onSelect} />} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Show in the submission" }));
+    expect(onSelect).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("The text")).toBeTruthy();
+    expect(document.activeElement).toBe(railButton());
+    fireEvent.keyDown(railButton(), { key: "Escape" });
+    expect(screen.queryByText("The text")).toBeNull();
   });
 
   it("adds the not-read count to the name of the rail button only", () => {

@@ -1,6 +1,7 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Divider } from "./Divider";
 import { PanelIcon } from "./icons";
+import { ShowContext } from "./ingest/ShowInSubmission";
 import { PanelBandContext } from "./parts/PanelHeader";
 
 // The one key for the panel sizes. The value holds two numbers and nothing else.
@@ -241,6 +242,14 @@ export function Workspace(props: WorkspaceProps) {
     writeSizes(storage, next);
   }
 
+  // "Show in the submission" of a fact opens the rail, because the text is in Context. The focus goes to the button of the
+  // rail, so Escape closes it. With Context on the page, there is nothing to open.
+  const showContext = useCallback(() => {
+    if (!railed) return;
+    setRailOpen(true);
+    railButton.current?.focus();
+  }, [railed]);
+
   const className = ["workspace", docked ? "workspace--docked" : "", stacked ? "workspace--stacked" : "", narrow ? "narrow" : ""]
     .filter(Boolean)
     .join(" ");
@@ -331,7 +340,9 @@ export function Workspace(props: WorkspaceProps) {
           <div ref={scroll} className="panel__scroll">
             {!railed && stacked && contextPanel}
             <div className="panel__body panel__body--proposal">
-              <PanelBandContext.Provider value={band}>{props.proposal}</PanelBandContext.Provider>
+              <PanelBandContext.Provider value={band}>
+                <ShowContext.Provider value={showContext}>{props.proposal}</ShowContext.Provider>
+              </PanelBandContext.Provider>
             </div>
           </div>
         </section>

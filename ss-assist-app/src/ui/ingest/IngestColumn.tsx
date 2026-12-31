@@ -1,9 +1,6 @@
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import type { EnvironmentName } from "../../domain/environments";
-import type { Submission } from "../../domain/ingest/submission";
-import { markdownDocument } from "../../domain/office/file-document";
 import { Banner } from "../parts/Banner";
-import { FILE_VIEWER_TEXT, ViewButton } from "../parts/FileViewer";
 import { removeSubmissionQuestion } from "../../jobs/leave";
 import { useLeave } from "../../jobs/useLeave";
 import { LeaveBox } from "../parts/LeaveBox";
@@ -11,6 +8,7 @@ import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { formatTime } from "../parts/SourceRow";
 import { LoopStrip, Part } from "../Proposal";
 import { plural } from "../text";
+import { titleOfName } from "../../jobs/submission/question-list";
 import { MAP_BUTTON } from "../../domain/chat/tools/ingest";
 import { addValueOf } from "./AddLookupValue";
 import { AllQuestions } from "./AllQuestions";
@@ -125,7 +123,7 @@ function checkedText(at: string, answerCount: number): string {
   return `Checked at ${formatTime(at)} with ${plural(answerCount, "answer", "answers")}.`;
 }
 
-function CheckStatus({ check, rows, onCheck }: { check: CheckState; rows: readonly DecisionTarget[]; onCheck: () => void }) {
+function CheckStatus({ check, rows, pages, onCheck }: { check: CheckState; rows: readonly DecisionTarget[]; pages: Ingest["questions"]; onCheck: () => void }) {
   let className = "check-status";
   let body: ReactNode;
   let action: string | null = null;
@@ -161,18 +159,19 @@ function CheckStatus({ check, rows, onCheck }: { check: CheckState; rows: readon
           <ul className="check-status__list" aria-label="Invalid questions">
             {questions.map((question) => {
               const n = decisionOf(rows, question.name);
+              const text = titleOfName(pages, question.name);
               return (
                 <li key={question.name}>
-                  <code className="mono">{question.name}</code>
-                  {n !== null && (
-                    <>
-                      {" "}
+                  <div className="check-status__question">
+                    {text !== null && text !== question.name && <span className="check-status__question-text">{text}</span>}
+                    <code className="mono">{question.name}</code>
+                    {n !== null && (
                       <button type="button" className="check-status__link" onClick={() => focusId(decisionId(n))}>
                         Go to D{n}
                       </button>
-                    </>
-                  )}
-                  <span className="check-status__label"> {INGEST_COLUMN_TEXT.messageLabel}</span>
+                    )}
+                  </div>
+                  <span className="check-status__label">{INGEST_COLUMN_TEXT.messageLabel}</span>
                   {/* Core's message, as plain text only. */}
                   <p className="check-status__message">{question.message}</p>
                 </li>
@@ -281,17 +280,6 @@ export type IngestColumnProps = {
   clean?: ReactNode;
 };
 
-// The Markdown file of the person, also while the model reads it (slice 19 Task 25). "Sanitise data" has its own View.
-function SubmissionView({ submission }: { submission: Submission | null }) {
-  if (submission?.kind !== "markdown") return null;
-  const { name, text } = submission;
-  return (
-    <div className="export-row">
-      <ViewButton label={`${FILE_VIEWER_TEXT.view} ${name}`} file={() => markdownDocument(name, text, "submission")} />
-    </div>
-  );
-}
-
 export function IngestColumn({ ingest, schemeName, environment, quote, adjustment, renewal, caseId, onUnsent, score, clean }: IngestColumnProps) {
   const { state, rows, values, lookups, check, review } = ingest;
   const targets = decisionTargets(ingest);
@@ -338,7 +326,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
           </button>
         </>
       ) : (
-        <CheckStatus check={check} rows={targets} onCheck={ingest.checkNow} />
+        <CheckStatus check={check} rows={targets} pages={ingest.questions} onCheck={ingest.checkNow} />
       )}
     </>
   );
@@ -371,7 +359,6 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
         />
       ) : (
         <>
-          {state.kind !== "cleaning" && "submission" in state && <SubmissionView submission={state.submission} />}
           <Part n={2} title="Action" subtitle={review !== null ? "facts, decisions and the validation check" : "required questions and the validation check"}>
             {state.kind === "cleaning" && clean}
             {state.kind !== "cleaning" && "submission" in state && <UnreadPagesNote pages={state.submission?.unreadPages} reads={ingest.pageReads} progress={ingest.jobs.progress} onSkip={ingest.skipPages} />}

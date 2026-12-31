@@ -7,6 +7,7 @@ import { AllQuestions, type QuestionJump } from "./AllQuestions";
 import { DecisionRow, type RefusedNav } from "./DecisionRow";
 import { FactRow } from "./FactRow";
 import { showFactRow } from "./show-fact";
+import { ShowInSubmission } from "./ShowInSubmission";
 import { QuotePlaces } from "./QuotePlaces";
 import { VisionMarks } from "./VisionMarks";
 import { refusedLinks, refusedRows, type FactGroup } from "../../jobs/submission/submission-status";
@@ -294,17 +295,17 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
         <span className="review-decisions__open">{open.length === 0 ? REVIEW_TEXT.noneOpen : `${open.length} open: ${byKind.join(", ")}`}</span>
         {ingest.listsAsked > 0 && <WorkingLine text={(atWork) => `${REVIEW_TEXT.readingList(ingest.listsAsked)}${atWork}.`} progress={ingest.jobs.progress} size="small" />}
         {clefChoices > 0 && (
-          <button type="button" className="small-button" onClick={ingest.acceptAllClef}>
+          <button type="button" className="small-button review-decisions__accept" onClick={ingest.acceptAllClef}>
             {`Accept the ${clefChoices} ${clefChoices === 1 ? "choice" : "choices"} Clef made`}
           </button>
         )}
         {derivedChoices > 0 && (
-          <button type="button" className="small-button" onClick={ingest.acceptAllDerived}>
+          <button type="button" className="small-button review-decisions__accept" onClick={ingest.acceptAllDerived}>
             {`Accept the ${derivedChoices} ${derivedChoices === 1 ? "value" : "values"} that code worked out`}
           </button>
         )}
         {conventionChoices > 0 && (
-          <button type="button" className="small-button" onClick={ingest.acceptAllConventions}>
+          <button type="button" className="small-button review-decisions__accept" onClick={ingest.acceptAllConventions}>
             {`Accept the ${conventionChoices} ${conventionChoices === 1 ? "convention" : "conventions"}`}
           </button>
         )}
@@ -474,9 +475,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
                   <VisionMarks mark={item.vision} />
                 </p>
                 <p className="decision-row__note">{item.reason}</p>
-                <button type="button" className="check-status__link" onClick={() => ingest.select([item.id])}>
-                  Show in the submission
-                </button>
+                <ShowInSubmission onSelect={() => ingest.select([item.id])} />
               </li>
             ))}
           </ul>
@@ -535,9 +534,7 @@ function OpenFactRow({ item, ingest, actions }: { item: IssueFact; ingest: Inges
           {REVIEW_TEXT.undo}
         </button>
         <span aria-hidden="true">·</span>
-        <button type="button" className="check-status__link" onClick={() => ingest.select([item.id])}>
-          Show in the submission
-        </button>
+        <ShowInSubmission onSelect={() => ingest.select([item.id])} />
       </div>
     );
   }
@@ -567,9 +564,7 @@ function OpenFactRow({ item, ingest, actions }: { item: IssueFact; ingest: Inges
         <button type="button" className="small-button" onClick={() => actions.mark(item.id)}>
           {REVIEW_TEXT.mark}
         </button>
-        <button type="button" className="check-status__link" onClick={() => ingest.select([item.id])}>
-          Show in the submission
-        </button>
+        <ShowInSubmission onSelect={() => ingest.select([item.id])} />
       </div>
     </div>
   );

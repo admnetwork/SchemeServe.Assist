@@ -341,6 +341,13 @@ describe("the facts review", () => {
     expect(both).toEqual(["Target premium: 4200", "Budget for the premium: 4500"]);
   });
 
+  it("the check names a question by its text, then its form name, with the link to its decision", async () => {
+    await openSample();
+    const list = within((await checkStatus()).getByRole("list", { name: "Invalid questions" }));
+    const [item] = list.getAllByRole("listitem");
+    expect(item!.textContent).toMatch(/^In what year was the building built\?YearBuiltGo to D\d+Message from the platform/);
+  });
+
   it("Up and Down move between decisions, and Enter accepts Clef's selected option", async () => {
     await openSample();
     const d1 = proposalPanel().getByRole("group", { name: "D1 PolicyholderType" });
@@ -372,7 +379,9 @@ describe("the facts review", () => {
     const lines = logged.map((item) => (item instanceof Error ? item.message : String(item))).join("\n");
     expect(lines).not.toContain("Larchmont");
     const sources = within(contextPanel().getByRole("list", { name: "Sources" }));
-    expect(sources.queryByText(/Larchmont/)).toBeNull();
+    // The card of the submission shows its text on the page. No Source holds it.
+    const text = sources.getByRole("region", { name: "Submission text" });
+    expect(sources.getAllByText(/Larchmont/).every((element) => text.contains(element))).toBe(true);
     expect(sources.getByText(`${[...SAMPLE_SUBMISSION_TEXT].length} characters`)).toBeTruthy();
   });
 
