@@ -80,7 +80,7 @@ export type OutcomeResult = {
   steered: string[];
 };
 
-// open counts the rules that must not fire: those that fire, and those that are not evaluated.
+// open is there when the wanted action is there. It counts the rules that must not fire: those that fire, and those that are not evaluated.
 type Judged = { state: OutcomeState; blockers: Blocker[]; goals: Goal[][]; open?: { fired: number; notEvaluated: number } };
 type Try = { scenario: Scenario; steering: Steering; answers: GeneratedAnswers; test: RuleTestResult; judged: Judged };
 
@@ -175,9 +175,10 @@ const rowless = (name: string): string => name.replace(/_Row#\d+$/, "");
 const VERDICT_RANK = { valid: 2, unknown: 1, invalid: 0 } as const;
 const STATE_RANK = { reached: 3, "not sure": 2, "not reached": 1, question: 0, refused: 0 } as const;
 
-// The state comes first, then the verdict, and then the set with the fewest rules that stand in the way.
+// The state comes first, then the verdict. Next is a set with the wanted action, which has open. The last is the set with the
+// fewest rules that stand in the way.
 const isAbove = (a: Try, b: Try): boolean => {
-  const marks = ({ judged, answers }: Try) => [STATE_RANK[judged.state], VERDICT_RANK[answers.verdict], -(judged.open?.fired ?? 0), -(judged.open?.notEvaluated ?? 0)];
+  const marks = ({ judged, answers }: Try) => [STATE_RANK[judged.state], VERDICT_RANK[answers.verdict], judged.open === undefined ? 0 : 1, -(judged.open?.fired ?? 0), -(judged.open?.notEvaluated ?? 0)];
   const other = marks(b);
   const difference = marks(a).map((mark, index) => mark - other[index]!).find((item) => item !== 0);
   return difference !== undefined && difference > 0;
