@@ -982,13 +982,22 @@ describe("run the test on the Test tab", () => {
     expect(proposalPanel().getByRole("heading", { level: 1, name: `Rules of ${SCHEME_NAME}: no proposal open` })).toBeTruthy();
   });
 
+  it("keeps the focus when the case box folds after a read", async () => {
+    await readCaseForRun();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Test another case" }));
+    expect(document.activeElement).toBe(proposalPanel().getByLabelText("Case id"));
+    enterCase(String(CASE_ID));
+    await vi.waitFor(() => expect(proposalPanel().queryByLabelText("Case id")).toBeNull());
+    expect(document.activeElement).toBe(proposalPanel().getByRole("button", { name: "Test another case" }));
+  });
+
   // Slice 19, rows RT4 and RT5.
   it("gives one line for each reason, and the old and new value of an answer that a rule sets", async () => {
     await readCaseForRun();
     runTest();
     expect(trace().getByRole("listitem", { name: "Rule 203" }).textContent).not.toContain(": false");
     const setter = trace().getByRole("listitem", { name: "Rule 201" }).textContent;
-    expect(setter).toContain(`Changes “Shop type” from ${ANSWER_VALUE} to ${SET_VALUE}. Rules 202, 203 below read this value.`);
+    expect(setter).toContain(`Changes “Shop type” from ${ANSWER_VALUE} to ${SET_VALUE}. Rules 202 and 203 below read this value.`);
     expect(setter).not.toContain("because");
   });
 
@@ -1016,6 +1025,8 @@ describe("run the test on the Test tab", () => {
     expect(trace().getAllByRole("listitem")).toHaveLength(8);
     fireEvent.click(trace().getByRole("button", { name: /^2 more rules/ }));
     expect(trace().getAllByRole("listitem")).toHaveLength(10);
+    // The control is gone, so the focus goes to the first rule that it showed.
+    expect(document.activeElement).toBe(trace().getByRole("button", { name: "Open rule 309" }));
     runTest();
     expect(trace().getAllByRole("listitem")).toHaveLength(8);
   });

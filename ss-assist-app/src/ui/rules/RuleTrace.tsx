@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ConditionOutcome } from "../../domain/rule-test/conditions";
 import type { RuleTestResult, TraceEntry } from "../../domain/rule-test/run";
 import { conditionRaw, conditionWords, ruleSummary, type QuestionTexts } from "../../domain/rules/words";
@@ -8,7 +8,7 @@ import { useRuleMarks } from "./rule-marks";
 import { ReadingLabel } from "./ReadingLabel";
 import { ruleList } from "../../jobs/rules/test-text";
 import { laterReaders, outcomeCount, traceMatches, type LaterReads, type OutcomeKind, type TraceFilter } from "../../jobs/rules/rule-trace";
-import { changeWords, readWords } from "../../jobs/rules/read-words";
+import { changeWords, readWords, unknownChangeWords } from "../../jobs/rules/read-words";
 import { WordsText } from "./WordsText";
 
 // The trace of the rule test, artboard R06: each rule that applies, in run order, with its outcome and the reason.
@@ -175,20 +175,24 @@ function Reads({ entry, names }: { entry: TraceEntry; names: QuestionTexts }) {
   return <div className="trace-row__links">{lines}</div>;
 }
 
-const below = (readers: readonly number[]) => (readers.length === 1 ? `Rule ${readers[0]} below reads` : `Rules ${readers.join(", ")} below read`);
+const below = (readers: readonly number[]) => `R${ruleList(readers).slice(1)} below ${readers.length === 1 ? "reads" : "read"}`;
 
 // What this rule changed: the old and the new value of each answer, and the later rules that read it (row RT5 of slice 19).
 // The line does not say that a later rule fires because of the change. Code ran no test without the change.
 function Changes({ entry, reads, names }: { entry: TraceEntry; reads: LaterReads | undefined; names: QuestionTexts }) {
   const endorsements = reads?.endorsements ?? [];
-  if (entry.setAnswers.length === 0 && endorsements.length === 0) return null;
+  const changes = [
+    ...entry.setAnswers.map((change) => ({ name: change.questionName, words: changeWords(change, names) })),
+    ...entry.setUnknown.map((name) => ({ name, words: unknownChangeWords(name, names) })),
+  ];
+  if (changes.length === 0 && endorsements.length === 0) return null;
   return (
     <div className="trace-row__links">
-      {entry.setAnswers.map((change) => {
-        const readers = reads?.answers.get(change.questionName) ?? [];
+      {changes.map(({ name, words }) => {
+        const readers = reads?.answers.get(name) ?? [];
         return (
-          <span key={change.questionName}>
-            <WordsText words={changeWords(change, names)} />
+          <span key={name}>
+            <WordsText words={words} />
             {readers.length > 0 && ` ${below(readers)} this value.`}
           </span>
         );
@@ -322,6 +326,11 @@ export function RuleTrace({ result, names }: { result: RuleTestResult; names: Qu
   // The result for which the person asked for every row. A new result or a filter change shows the first rows again.
   const [allFor, setAllFor] = useState<RuleTestResult | null>(null);
   const all = allFor === result;
+  // The button for more rules goes away, so the focus goes to the first rule that it showed.
+  const listRef = useRef<HTMLUListElement>(null);
+  useEffect(() => {
+    if (all) listRef.current?.children[TRACE_ROWS]?.querySelector("button")?.focus();
+  }, [all]);
   const { trace } = result;
   const readers = useMemo(() => laterReaders(trace), [trace]);
   const filters: { id: TraceFilter; label: string }[] = [
@@ -362,7 +371,7 @@ export function RuleTrace({ result, names }: { result: RuleTestResult; names: Qu
       {shown.length === 0 ? (
         <p className="rule-test__note">No rule of the trace has this outcome.</p>
       ) : (
-        <ul className="trace-list">
+        <ul ref={listRef} className="trace-list">
           {shown.map((entry) => {
             const index = trace.indexOf(entry);
             return (

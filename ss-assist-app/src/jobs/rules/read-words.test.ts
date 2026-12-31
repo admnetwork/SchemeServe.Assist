@@ -30,6 +30,12 @@ describe("readWords", () => {
     );
   });
 
+  it("gives only the value for an Equal_To that is true", () => {
+    const words = (test: string, value: string) => wordsText(readWords(condition("Get Answer", "Equal_To", test, { QuestionName: "SynthSI" }), "true", { kind: "answer", value }, NAMES));
+    expect(words("4", "4")).toBe("The answer to “Buildings sum insured” is 4.");
+    expect(words("", "")).toBe("The answer to “Buildings sum insured” is empty.");
+  });
+
   it("says that a table with no rows makes the condition false", () => {
     const item = condition("Get Multipage Child (by name)", "Not_Equal_To", "Flour", { QuestionName: "SynthStock", ColumnName: "Kind" });
     expect(wordsText(readWords(item, "false", { kind: "rows", rows: [], total: 0 }, new Map()))).toBe(

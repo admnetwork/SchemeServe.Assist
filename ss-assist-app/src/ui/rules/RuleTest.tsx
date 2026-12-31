@@ -553,10 +553,20 @@ export function RuleTest({ data, view, onRead, onChoose, onRun, onOpenScheme }: 
   // After the read, the case box folds to one line (row RT2 of slice 19). It opens again for another case.
   const openId = view.kind === "loaded" ? view.openId : null;
   const [another, setAnother] = useState(false);
-  useEffect(() => setAnother(false), [openId]);
+  // The form goes away after its read, so the focus goes to the button that opens it again.
+  const anotherRef = useRef<HTMLButtonElement>(null);
+  const isSubmitted = useRef(false);
+  useEffect(() => {
+    setAnother(false);
+    if (openId === null || !isSubmitted.current) return;
+    isSubmitted.current = false;
+    // A person who moved on keeps the focus.
+    if (document.activeElement === null || document.activeElement === document.body) anotherRef.current?.focus();
+  }, [openId]);
   const showForm = view.kind !== "loaded" || another;
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    isSubmitted.current = true;
     onRead(text);
   };
   const ran = view.kind === "loaded" && view.result !== null && view.result.refused === null;
@@ -573,7 +583,7 @@ export function RuleTest({ data, view, onRead, onChoose, onRun, onOpenScheme }: 
       {view.kind === "loaded" && (
         <p className="rule-test__note rule-test__record">
           {recordLine(view.caseId, view.read.record.caseRecordId, view.records)}
-          <button type="button" className="export-link" aria-expanded={another} onClick={() => setAnother((value) => !value)}>
+          <button ref={anotherRef} type="button" className="export-link" aria-expanded={another} onClick={() => setAnother((value) => !value)}>
             {TEXT.another}
           </button>
         </p>

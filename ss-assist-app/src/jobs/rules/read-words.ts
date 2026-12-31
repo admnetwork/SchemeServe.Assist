@@ -57,6 +57,9 @@ export function changeWords({ questionName, before, after }: SetAnswer, names: Q
   return [text("Changes "), subject, text(" from "), valueOf(before ?? ""), ...to, text(".")];
 }
 
+// A rule that changed an answer to a value that Assist does not know, such as a value from a lookup.
+export const unknownChangeWords = (questionName: string, names: QuestionTexts): Words => [text("Changes "), question(questionName, names), text(". Assist does not know the new value.")];
+
 export function readWords(condition: RuleCondition, outcome: "true" | "false", read: ConditionRead, names: QuestionTexts): Words {
   // For a condition that is false, the phrase says what the value is not.
   // The formula of an age is not for a person, so its phrase stays out.
@@ -96,5 +99,7 @@ export function readWords(condition: RuleCondition, outcome: "true" | "false", r
   const so = text(`, so the condition is ${outcome}`);
   if (subject === null) return [text("The value read is "), shown, so, end];
   if (phrase === null) return [...subject, text(" is "), shown, so, end];
+  // The value of a true Equal_To says all of it.
+  if (outcome === "true" && condition.operator.known && condition.operator.name === "Equal_To") return [...subject, text(" is "), shown, end];
   return [...subject, text(" is "), shown, text(", which"), ...phrase, end];
 }
