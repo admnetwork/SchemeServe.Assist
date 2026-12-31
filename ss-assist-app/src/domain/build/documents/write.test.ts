@@ -135,4 +135,11 @@ describe("checkFile", () => {
   it("names the token in the fault", () => {
     expect(checkFile("<p>##[Rooff_Value]##</p>", set)).toEqual([{ kind: "unknown-name", source: "[Rooff_Value]" }]);
   });
+
+  it("leaves out a text that is off, and a section with nothing in it", () => {
+    const text = { kind: "text", text: "Notice", needsWording: false, isOff: true } as const;
+    const row = { label: "Row", value: { kind: "text", text: "Value" }, isOff: true } as const;
+    const file = writeDocument({ title: "T", sections: [{ heading: "Notices", blocks: [text] }, { heading: "Rows", blocks: [{ kind: "rows", rows: [row] }] }, { heading: "Block", blocks: [{ kind: "each", table: "Prop", heading: "Property", rows: [row] }] }] });
+    expect(file).not.toMatch(/<h[23]|<table|GroupBy/);
+  });
 });
