@@ -602,6 +602,19 @@
   padding: 0 8px 8px;
 }
 
+/* The line in the place of the last answered decision. */
+.review-answered {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+  padding: 5px 12px;
+  border-left: 3px solid var(--state-success);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+  color: var(--text-strong);
+}
+
 .review-done__line {
   padding: 4px 4px;
   font-size: 13px;

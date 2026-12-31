@@ -706,6 +706,45 @@ describe("the facts review: the Done group", () => {
     expect(within(doneGroup("Done: 2 decisions")).getByText("D4 Do you require legal expenses cover? (Legal_Expenses_Required): Yes (Clef)")).toBeTruthy();
   });
 
+  // Nic, 2026-12-31: it was not clear how to go back to a decision that the person just answered.
+  it("leaves one line in the place of the last answered decision, and its Change opens the question with the focus", async () => {
+    await openSample();
+    const line = () => openList().queryByText(/^D\d+ answered: /)?.textContent;
+    expect(line()).toBeUndefined();
+    const option = row("D2 POL_Required").getAllByRole("button")[0]!;
+    act(() => option.focus());
+    fireEvent.click(option);
+    expect(line()).toBe(`D2 answered: ${option.textContent}`);
+    // The focus goes to the next open decision, as before, and the line is directly before it.
+    expect(document.activeElement).toBe(proposalPanel().getByRole("group", { name: "D3 Target_Premium" }));
+    const change = openList().getByRole("button", { name: "Change the answer of D2" });
+    expect(change.closest("li")!.nextElementSibling!.contains(document.activeElement)).toBe(true);
+    // One line only, for the last decision.
+    fireEvent.click(row("D1 PolicyholderType").getByRole("button", { name: "Commercial SME customer" }));
+    expect(openList().getAllByText(/^D\d+ answered: /).map(({ textContent }) => textContent)).toEqual(["D1 answered: Commercial SME customer"]);
+
+    fireEvent.click(openList().getByRole("button", { name: "Change the answer of D1" }));
+    const question = await proposalPanel().findByRole("listitem", { name: "Question PolicyholderType" });
+    await waitFor(() => expect(question.contains(document.activeElement)).toBe(true));
+    const [other] = within(question).getAllByRole("button").filter(({ textContent }) => textContent !== "Commercial SME customer");
+    fireEvent.click(other!);
+    await waitFor(() => expect(line()).toBe(`D1 answered: ${other!.textContent}`));
+  });
+
+  it("shows no line after one press that closes more than one decision", async () => {
+    await openSample();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Accept the 2 choices Clef made" }));
+    expect(openList().queryByText(/^D\d+ answered: /)).toBeNull();
+  });
+
+  it("opens All questions with a link near the summary, and gives it the focus", async () => {
+    await openSample();
+    const all = proposalPanel().getByText(/^All questions \(\d+\)$/);
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Change any answer" }));
+    expect((all.closest("details") as HTMLDetailsElement).open).toBe(true);
+    expect(document.activeElement).toBe(all);
+  });
+
   it("keeps a typed answer in place until the focus leaves the row, and a cleared answer moves back to the open list", async () => {
     await openSample();
     const year = row("D5 YearBuilt").getByLabelText("In what year was the building built?") as HTMLInputElement;
