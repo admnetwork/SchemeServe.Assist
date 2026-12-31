@@ -390,7 +390,7 @@ describe("a late reply", () => {
 
   it("changes nothing after a new reference, and the plan starts again", async () => {
     const { api, resolve, signal } = await inFlight();
-    await loadReference();
+    await loadReference({}, leaveWork);
     await screen.findByRole("button", { name: SPEC_PLAN_TEXT.make });
     expect(signal.aborted).toBe(true);
     await resolve();
@@ -407,9 +407,11 @@ describe("a late reply", () => {
   });
 });
 
-async function loadReference(options?: Parameters<typeof referenceBundle>[0]) {
+// answer gives the answer to the question before the change.
+async function loadReference(options?: Parameters<typeof referenceBundle>[0], answer = () => {}) {
   const bytes = await zipOf(await referenceBundle(options));
   fireEvent.change(screen.getByLabelText(REFERENCE_TEXT.input), { target: { files: [new File([bytes as BlobPart], "reference.zip")] } });
+  answer();
   await screen.findByText(REFERENCE_TEXT.loaded("Synth Reference", "labs"));
 }
 
@@ -560,6 +562,7 @@ describe("the read", () => {
     fireEvent.click(await screen.findByRole("button", { name: SPEC_PLAN_TEXT.confirm }));
     await finished();
     fireEvent.change(screen.getByLabelText(REFERENCE_TEXT.input), { target: { files: [new File(["x"], "bad.zip")] } });
+    leaveWork();
     expect(await screen.findByText(REFERENCE_TEXT.kept("Synth Reference"))).toBeTruthy();
     expect(screen.queryByText(REFERENCE_TEXT.without)).toBeNull();
     expect(section("1. Proposer").getByText(SPEC_BUILD_TEXT.states.built)).toBeTruthy();

@@ -38,7 +38,8 @@
 // (eval/personal/run.ts) sends made-up documents, and scores the list against the key.
 // POST /options is the match-options task of the act route, in the same way (slice 13 Task 49). The runner (eval/options/run.ts)
 // sends made-up lists and values, and scores the matches against the key.
-// POST /rules is the build-rules task of the act route, in the same way (slice 18 Task 6). It has no runner yet.
+// POST /rules is the build-rules task of the act route, in the same way (slice 18 Task 6). The runner is
+// eval/e4/rules-run.ts. A GET gives the hash of the prompt, so that the runner refuses a Worker with old code before the first call.
 // POST /summary is the scheme-summary task of the act route, in the same way (slice 13 Task 33). The runner (eval/summary/run.ts)
 // sends made-up schemes, and counts the sentences that code refused.
 // POST /chat-probe streams one chat call with made-up scheme text (slice 13 Task 5). See eval/chat-probe.ts.
@@ -96,6 +97,7 @@ import {
   e3PromptHash,
   e4BuildWorkerHash,
   e4ListWorkerHash,
+  e4RulesPromptHash,
   e4SectionsPromptHash,
   e4SuggestWorkerHash,
   E5_OUTPUT_NAME,
@@ -611,6 +613,7 @@ const routes = {
       const reply = await chat(request, { ...env, DEPLOYMENT_ENV: "dev" }, "local", effort === undefined ? model : { ...model, chat: (call, listener) => model.chat({ ...call, effort }, listener) });
       return "stream" in reply ? new Response(reply.stream, { headers: { "content-type": "text/event-stream" } }) : json(reply.body, reply.status);
     }
+    if (url.pathname === "/rules" && request.method === "GET") return json({ promptHash: await e4RulesPromptHash() }, 200);
     const actTask = Object.hasOwn(ACT_PATHS, url.pathname) ? ACT_PATHS[url.pathname] : undefined;
     if (actTask !== undefined) {
       const raw = await request.text();

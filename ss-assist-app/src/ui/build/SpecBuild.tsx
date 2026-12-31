@@ -32,6 +32,8 @@ import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { LONG_CALL_MS, type OpenCalls } from "./open-calls";
 import { blocksAgain, completeOf, SectionNotes } from "./SpecSectionNotes";
 import { failedParts, sectionCount, SpecSuggestions, SUGGEST_TEXT } from "./SpecSuggestions";
+import type { RulesCalls } from "./RulesReview";
+import { SpecRules } from "./SpecRules";
 import { NotUsed, PlanStep, SectionText, SPEC_PLAN_TEXT, SpecReadView } from "./SpecPlan";
 import { isBuilding, type SpecBuildState, type SpecSource, type Reading, type SpecWork } from "./useSpecBuild";
 
@@ -187,6 +189,8 @@ type Props = {
   actions: HandOverActions;
   importButton: Ref<HTMLButtonElement>;
   progress?: ModelProgress;
+  // The calls that read the rules (Task 8b of slice 18).
+  rules: RulesCalls;
 };
 
 // The lists use the names of the questions of the build with its corrections.
@@ -201,7 +205,7 @@ export function SpecBuild(props: Props) {
   );
 }
 
-function BuildSteps({ source, spec, reference, reading, name, suggested, onName, actions, importButton, progress }: Props) {
+function BuildSteps({ source, spec, reference, reading, name, suggested, onName, actions, importButton, progress, rules }: Props) {
   const { plan, planProblems, build, work, result, base, sections, division } = spec;
   // The next plan first needs the call that finds the sections.
   const needsSections = source.read.startOnly && (division?.by !== "model" || division.failedParts > 0);
@@ -299,7 +303,7 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
       {build === undefined && plan !== undefined && <PlanStep plan={plan} sections={sections} base={base} asks={spec.leftOutAsks} against={spec.askedAgainst} noAsk={spec.noAsks} readsLeft={spec.readsLeft} placed={spec.placed} unclearItems={spec.unclearItems} off={off} onConfirm={then(spec.confirm)} />}
       {build !== undefined && plan !== undefined && result !== undefined && state !== undefined && review !== undefined && (
         <>
-          <SectionList spec={spec} conditions={review.conditions} sections={sections} off={off} onRunAgain={(id) => then(() => spec.runAgain(id))()} />
+          <SectionList spec={spec} conditions={review.conditions} sections={sections} off={off} onRunAgain={(id) => then(() => spec.runAgain(id))()} onRules={() => goTo("[data-rules]")} />
           {spec.corrections !== undefined && <SpecCorrection corrections={spec.corrections} sections={sections} off={off} canCorrectAgain={spec.canCorrectAgain} onCorrectAgain={then(spec.correctAgain)} canReadAgain={spec.canReadAgain} onReadAgain={then(spec.readAgain)} onAddOptions={addOptions} />}
           {(spec.suggest !== undefined || spec.canSuggestAgain) && (
             <SpecSuggestions
@@ -316,6 +320,7 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
               onLook={then(spec.suggestAgain)}
             />
           )}
+          <SpecRules spec={spec} result={result} pictures={source.read.pictures} reference={reference} off={off} calls={rules} progress={progress} />
           <Review review={review} notes={notes} sections={sections} inPart={skippedParts(build)} onSection={(sectionId) => goTo([...(top.current?.querySelectorAll<HTMLElement>("[data-section]") ?? [])].find((one) => one.dataset.section === sectionId))} />
           <BuiltSetView build={result.build} lead={SPEC_BUILD_TEXT.setLead} noteOf={(pageId) => SPEC_BUILD_TEXT.onPage(countOnPage(spec, pageId)) + SPEC_BUILD_TEXT.acceptedOnPage(result.suggested.added.filter(({ table, page }) => table === null && page === pageId).length)} />
           <HandOverStep build={result.build} reference={reference} file={source.file} fileKind="specification" name={name} suggested={suggested} onName={onName} state={state} actions={actions} importButton={importButton} />
@@ -469,7 +474,7 @@ function leadText({ work, stopped, canGoOn, buildsAgain }: SpecBuildState, count
   return `${lead} ${SPEC_BUILD_TEXT.counts(counts)}${lost}${again}`;
 }
 
-function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: SpecBuildState; conditions: readonly ConditionRecord[]; sections: readonly SpecSection[]; off: boolean; onRunAgain: (sectionId: string) => void }) {
+function SectionList({ spec, conditions, sections, off, onRunAgain, onRules }: { spec: SpecBuildState; conditions: readonly ConditionRecord[]; sections: readonly SpecSection[]; off: boolean; onRunAgain: (sectionId: string) => void; onRules: () => void }) {
   const id = useId();
   const { build, plan, leftOut, leaveOut, work, result } = spec;
   if (build === undefined || plan === undefined) return null;
@@ -529,7 +534,7 @@ function SectionList({ spec, conditions, sections, off, onRunAgain }: { spec: Sp
           );
         })}
       </ul>
-      <NotUsed plan={plan} sections={sections} asks={spec.leftOutAsks} against={spec.askedAgainst} noAsk={spec.noAsks} placed={spec.placed} unclearItems={spec.unclearItems} built={builtIds} closed />
+      <NotUsed plan={plan} sections={sections} asks={spec.leftOutAsks} against={spec.askedAgainst} noAsk={spec.noAsks} placed={spec.placed} unclearItems={spec.unclearItems} built={builtIds} closed onRules={onRules} />
       <TextList title={SPEC_BUILD_TEXT.accepted} texts={(result?.suggested.added ?? []).map(({ text, sectionId, quote }) => SPEC_BUILD_TEXT.acceptedFor(text, byId.get(sectionId)?.title ?? "", quote))} />
     </section>
   );

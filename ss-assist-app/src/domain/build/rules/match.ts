@@ -88,9 +88,11 @@ export type WrongResult = { given: GivenResult; faults: (RuleFault | { kind: "qu
 function checkUnit({ identifierIn }: RuleMatch, { unit, above, before, given }: UnitMatch, set: QuestionSet): { results: MatchedResult[]; wrong: WrongResult[] } {
   const results: MatchedResult[] = [];
   const wrong: WrongResult[] = [];
+  // Most units have no rule, and the two finders below take most of the time of a check.
+  if (given === null || given.length === 0) return { results, wrong };
   const find = specQuoteFinder(unit.text);
   const identifierNear = finderIn([...above, unit.sectionTitle, before, unit.text].join("\n"));
-  for (const one of given ?? []) {
+  for (const one of given) {
     const { quote: words, ...fields } = one;
     const quote = find(words);
     // An endorsement has its identifier in its unit or in the text above it. A trigger can name an endorsement of another section.

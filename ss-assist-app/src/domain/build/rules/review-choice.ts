@@ -9,15 +9,17 @@ import type { WarningAnswer } from "./warning-questions";
 // result of the unit in the meantime (isStale in review.ts).
 
 // - level: the authority level of a referral with no level, or with more than one.
+// - isGroupLevel: the level came from one choice for a group. Another level for the group replaces only such a level.
 // - insurerId: absent for any insurer.
 // - answer: the kind of answer of the question of a warning. Absent for the one that the words of the warning need.
 // - isAlone: the person divided the item, so this source is an item of its own.
 // - isInPair: the person chose for a pair with this source. The pair has the choice.
-export type Choice = { isAccepted?: true; isLeftOut?: true; level?: number; insurerId?: number; answer?: WarningAnswer; isAlone?: true; isInPair?: true };
+export type Choice = { isAccepted?: true; isLeftOut?: true; level?: number; isGroupLevel?: true; insurerId?: number; answer?: WarningAnswer; isAlone?: true; isInPair?: true };
 
 // beside has the keys of the sources of the same unit at the time of the choice. A source that was there is not a new result.
 // at goes up with each decision: an accept, a leave-out, or a choice for a pair. It is 0 for an entry with no decision.
-type Entry = { unitId: string; beside: readonly string[]; at: number; choice: Choice };
+// seen has the untested texts of the rules that the item covered at that time. A later text asks again.
+type Entry = { unitId: string; beside: readonly string[]; at: number; seen: readonly string[]; choice: Choice };
 // keep is the side that stays. lost has the keys of the sources of the other side, and kept has those of each side that stays. A later
 // decision to build a source takes it out of lost. The choice then no longer applies to the pair, so the person decides again.
 type PairEntry = { keep: 0 | 1 | "both"; kept: readonly string[]; lost: readonly string[] };
@@ -30,11 +32,13 @@ export const NO_CHOICES: ReviewChoices = { items: new Map(), pairs: new Map() };
 //   person read the unit. For an item that Assist cannot build, it closes only the question "changed", and the item stays not built.
 // - set-back: the item has no choice, and each pair with it is open. A divided item stays divided. It does not settle "changed": the
 //   choices that do not agree stay until an accept, a leave-out, or a choice for a pair of the item.
-// - join: puts the parts of a divided item together.
+// - divide: makes an item of each deciding source. A covered rule becomes an item too. With sourceId, only that covered rule does.
+// - join: puts the parts of a divided item together. A covered rule that the person took out can go under the wider rule again.
 export type ReviewAction =
   | { do: "accept" | "leave-out"; ids: readonly string[] }
-  | { do: "set-back" | "divide" | "join"; id: string }
-  | { do: "level"; ids: readonly string[]; level: number }
+  | { do: "set-back" | "join"; id: string }
+  | { do: "divide"; id: string; sourceId?: string }
+  | { do: "level"; ids: readonly string[]; level: number; isGroup?: boolean }
   | { do: "insurer"; id: string; insurerId: number }
   | { do: "answer"; id: string; answer: WarningAnswer }
   | { do: "pair"; pairId: string; keep: string };
@@ -42,7 +46,9 @@ export type ReviewAction =
 const isLevel = (level: number) => Number.isInteger(level) && level >= 1 && level <= 10;
 const without = (choice: Choice, ...names: (keyof Choice)[]): Choice => Object.fromEntries(Object.entries(choice).filter(([name]) => !names.includes(name as keyof Choice)));
 
-export const decidingKeys = ({ sources }: Pick<ReviewItem, "sources">) => sources.filter(({ decides }) => decides).map(({ key }) => key);
+export const decidingKeys = ({ sources }: { sources: readonly ReviewSource[] }) => sources.filter(({ decides }) => decides).map(({ key }) => key);
+
+export const coveredTexts = ({ sources }: { sources: readonly ReviewSource[] }) => sources.flatMap(({ isCovered, untested }) => (isCovered ? (untested ?? []) : []));
 
 // An action that the item does not permit changes nothing.
 export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "pairs">, action: ReviewAction): ReviewChoices {
@@ -53,16 +59,16 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
 
   const last = Math.max(0, ...[...items.values()].map(({ at }) => at));
   // An action that is not a decision, such as a new insurer, keeps the number of the entry.
-  const edit = (sources: readonly ReviewSource[], change: (old: Choice) => Choice, at?: number) => {
+  const edit = (sources: readonly ReviewSource[], change: (old: Choice) => Choice, at?: number, seen?: readonly string[]) => {
     for (const { key, unitId } of sources) {
       const old = items.get(key);
       const choice = change(old?.choice ?? {});
       if (Object.keys(choice).length === 0) items.delete(key);
-      else items.set(key, { unitId, beside: all.filter((one) => one.unitId === unitId).map((one) => one.key), at: at ?? old?.at ?? 0, choice });
+      else items.set(key, { unitId, beside: all.filter((one) => one.unitId === unitId).map((one) => one.key), at: at ?? old?.at ?? 0, seen: seen ?? old?.seen ?? [], choice });
     }
   };
   const deciding = (item: ReviewItem) => item.sources.filter(({ decides }) => decides);
-  const settle = (item: ReviewItem, change: (old: Choice) => Choice) => edit(deciding(item), change, last + 1);
+  const settle = (item: ReviewItem, change: (old: Choice) => Choice) => edit(deciding(item), change, last + 1, coveredTexts(item));
   // The person wants these sources built. So an earlier choice for a pair cannot leave them out later.
   const keepSources = (keys: readonly string[], isIncluded: (pairId: string) => boolean) => {
     for (const [id, entry] of pairs) {
@@ -74,7 +80,7 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
   };
   // A level that the item cannot use, or that only some of its sources have, goes away with a decision about the item. The answers of a
   // warning go away when they do not agree.
-  const stale = (item: ReviewItem): (keyof Choice)[] => [...(item.can.level && item.choice.level !== undefined ? [] : ["level" as const]), ...(item.choice.answer === undefined ? ["answer" as const] : [])];
+  const stale = (item: ReviewItem): (keyof Choice)[] => [...(item.can.level && item.choice.level !== undefined ? [] : ["level" as const, "isGroupLevel" as const]), ...(item.choice.answer === undefined ? ["answer" as const] : [])];
 
   switch (action.do) {
     case "accept":
@@ -88,11 +94,11 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
       }
       break;
     case "level":
-      if (isLevel(action.level)) for (const item of action.ids.flatMap((id) => byId(id) ?? [])) if (item.can.level) edit(deciding(item), (old) => ({ ...old, level: action.level }));
+      if (isLevel(action.level)) for (const item of action.ids.flatMap((id) => byId(id) ?? [])) if (item.can.level) edit(deciding(item), (old) => ({ ...without(old, "isGroupLevel"), level: action.level, ...(action.isGroup ? { isGroupLevel: true } : {}) }));
       break;
     case "insurer": {
       const item = byId(action.id);
-      if (item?.can.insurer && Number.isInteger(action.insurerId) && action.insurerId >= 0) edit(item.sources, (old) => ({ ...without(old, "insurerId"), ...(action.insurerId === 0 ? {} : { insurerId: action.insurerId }) }));
+      if (item?.can.insurer && Number.isInteger(action.insurerId) && action.insurerId >= 0) edit(deciding(item), (old) => ({ ...without(old, "insurerId"), ...(action.insurerId === 0 ? {} : { insurerId: action.insurerId }) }));
       break;
     }
     case "answer": {
@@ -105,7 +111,8 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
       if (item === undefined) break;
       for (const { id, itemIds, chosen } of review.pairs) if (chosen !== null && itemIds.includes(item.id)) pairs.delete(id);
       const hasChanged = item.open.includes("changed");
-      edit(item.sources, (old) => without(old, "insurerId", ...(hasChanged ? [] : ["isAccepted" as const, "isLeftOut" as const, "level" as const, "answer" as const])));
+      // The insurer of a covered rule is a choice about that rule only.
+      edit(item.sources.filter(({ isCovered }) => !isCovered), (old) => without(old, "insurerId", ...(hasChanged ? [] : ["isAccepted" as const, "isLeftOut" as const, "level" as const, "isGroupLevel" as const, "answer" as const])));
       break;
     }
     case "pair": {
@@ -125,12 +132,16 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
     }
     case "divide": {
       const item = byId(action.id);
-      if (item?.can.divide) edit(item.sources, (old) => ({ ...old, isAlone: true }));
+      if (!item?.can.divide) break;
+      const covered = item.sources.filter(({ isCovered }) => isCovered);
+      const own = deciding(item);
+      const apart = action.sourceId === undefined ? [...(own.length > 1 ? own : []), ...covered] : covered.filter(({ id }) => id === action.sourceId);
+      edit(apart, (old) => ({ ...old, isAlone: true }));
       break;
     }
     case "join": {
       const item = byId(action.id);
-      if (item?.can.join) edit(all.filter(({ key }) => item.parts.includes(key)), (old) => without(old, "isAlone"));
+      if (item?.can.join) edit(all.filter(({ key }) => (item.parts.length > 0 ? item.parts : decidingKeys(item)).includes(key)), (old) => without(old, "isAlone"));
       break;
     }
   }

@@ -3,6 +3,7 @@ import { specEndorsements } from "../../domain/build/rules/endorsement-record";
 import { buildReview, inOrder, promoted, type Review, type ReviewItem } from "../../domain/build/rules/review";
 import { decide, NO_CHOICES, type ReviewAction, type ReviewChoices } from "../../domain/build/rules/review-choice";
 import { withWarnings, type WarningAnswer, type WithWarnings } from "../../domain/build/rules/warning-questions";
+import { decideGroup, decisionGroups, stillSame, type Decisions, type DecisionGroup, type GroupChoice } from "../../domain/build/rules/decision-groups";
 import { suggestionsFor, type PicturePage } from "../../domain/build/rules/review-signs";
 import type { AcceptedQuestion, Suggestion } from "../../domain/build/spec-suggest";
 import { plainText } from "../plain-text";
@@ -49,10 +50,15 @@ export type RulesReview = Omit<Review, "items"> & {
   setAnswer: (id: string, answer: WarningAnswer) => void;
   // keep is the id of the item that stays, or "both".
   choosePair: (pairId: string, keep: string) => void;
-  divide: (id: string) => void;
+  // sourceId takes out one covered rule only.
+  divide: (id: string, sourceId?: string) => void;
   join: (id: string) => void;
-  // Accepts the suggested question when it is not in the build yet, and then calls the units of the item again.
-  addQuestion: (itemId: string, suggestionId: string) => void;
+  // Accepts the suggested question when it is not in the build yet, and then calls the units of the items again.
+  addQuestion: (itemIds: string | readonly string[], suggestionId: string) => void;
+  // The groups, and the number of choices to make (rules/decision-groups.ts).
+  decisions: Decisions;
+  // group is the one that the view showed. A member that changed after that keeps its question.
+  chooseGroup: (group: DecisionGroup, choice: GroupChoice) => void;
 };
 
 const start = (sections: Options["sections"]): State => ({ sections, choices: NO_CHOICES, asks: [], first: new Set(), rankedFor: undefined });
@@ -89,16 +95,30 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
 
   const latest = useRef({ review, suggested });
   latest.current = { review, suggested };
-  const act = useCallback((action: ReviewAction) => setState((old) => ({ ...old, choices: decide(old.choices, latest.current.review, action) })), []);
+  // The review of the moment of the click. An updater must not read latest: React can call it again (StrictMode does), and latest then has
+  // the review with the answer, so the action finds nothing to change.
+  const act = useCallback((action: ReviewAction) => {
+    const { review } = latest.current;
+    setState((old) => ({ ...old, choices: decide(old.choices, review, action) }));
+  }, []);
 
-  const addQuestion = useCallback((itemId: string, suggestionId: string) => {
+  const addQuestion = useCallback((itemIds: string | readonly string[], suggestionId: string) => {
     const { review, suggested } = latest.current;
-    const item = review.items.find(({ id }) => id === itemId);
+    const items = review.items.filter(({ id, can }) => can.question && (typeof itemIds === "string" ? id === itemIds : itemIds.includes(id)));
     const isAccepted = suggested.accepted.includes(suggestionId);
-    if (!item?.can.question || (!isAccepted && !(suggested.canAccept && suggested.suggestions.some(({ id }) => id === suggestionId)))) return;
-    setState((old) => ({ ...old, asks: [...old.asks, { suggestionId, unitIds: item.unitIds }] }));
+    if (items.length === 0 || (!isAccepted && !(suggested.canAccept && suggested.suggestions.some(({ id }) => id === suggestionId)))) return;
+    setState((old) => ({ ...old, asks: [...old.asks, { suggestionId, unitIds: [...new Set(items.flatMap(({ unitIds }) => unitIds))] }] }));
     if (!isAccepted) suggested.accept(suggestionId);
   }, []);
+
+  const chooseGroup = useCallback(
+    (group: DecisionGroup, choice: GroupChoice) => {
+      const { review } = latest.current;
+      if (choice !== "add-question") return setState((old) => ({ ...old, choices: decideGroup(old.choices, review, group, choice) }));
+      if (group.suggestionId !== null) addQuestion(stillSame(review, group, choice).map(({ id }) => id), group.suggestionId);
+    },
+    [addQuestion],
+  );
 
   // The call needs the set that has the question, and it waits for the end of a run. A question that does not fit the set gives no call.
   const { added } = suggested;
@@ -110,6 +130,7 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
 
   const { suggestions } = suggested;
   const items = useMemo(() => inOrder(review.items, first).map((item) => ({ ...item, suggestionIds: item.can.question ? suggestionsFor(item, suggestions) : [] })), [review, first, suggestions]);
+  const decisions = useMemo(() => decisionGroups(review, (item) => suggestionsFor(item, suggestions)), [review, suggestions]);
   const noLevel = useMemo(() => review.items.filter(({ open }) => open.includes("level")).map(({ id }) => id), [review]);
   const warnings = useSameContent(review.accepted.warnings);
   const builtSet = useSameContent(set);
@@ -123,10 +144,10 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
       setInsurer: (id: string, insurerId: number) => act({ do: "insurer", id, insurerId }),
       setAnswer: (id: string, answer: WarningAnswer) => act({ do: "answer", id, answer }),
       choosePair: (pairId: string, keep: string) => act({ do: "pair", pairId, keep }),
-      divide: (id: string) => act({ do: "divide", id }),
+      divide: (id: string, sourceId?: string) => act({ do: "divide", id, ...(sourceId === undefined ? {} : { sourceId }) }),
       join: (id: string) => act({ do: "join", id }),
     }),
     [act],
   );
-  return { ...review, match, items, noLevel, withWarnings: built, ...actions, addQuestion };
+  return { ...review, match, items, noLevel, withWarnings: built, ...actions, addQuestion, decisions, chooseGroup };
 }

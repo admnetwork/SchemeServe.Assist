@@ -36,7 +36,11 @@ export type InProgress = Readonly<{
   import?: ImportWork & Readonly<{ kept: boolean }>;
   // sections: the sections of a specification build. changes: the changes to the defaults of a workbook build. running: a step
   // of the build, or the read of its source, runs now. reading: that step is the read of the pages of a document.
-  build?: Readonly<{ sections: number; changes: number; running?: boolean; reading?: boolean }>;
+  // plan: the page plan is complete, and no section is built from it.
+  build?: Readonly<{ sections: number; changes: number; plan?: boolean; running?: boolean; reading?: boolean }>;
+  // The review of the rules of a specification build has results, or Assist reads the rules now (running). decisions counts the
+  // decisions of the person.
+  rules?: Readonly<{ decisions: number; running?: boolean }>;
   // A read, or a choice of the insurer, in the endorsement file part of the export.
   endorsementExport?: boolean;
   // The changed endorsements of a loaded file.
@@ -113,9 +117,10 @@ const proposalItem = (number: number, exit: Exit): Item => ({
   line: exit === "page" ? "The proposal goes." : "The proposal stays in History, but you cannot confirm it after this.",
 });
 
-function buildItem({ sections, changes, running, reading }: NonNullable<InProgress["build"]>): Item | undefined {
+function buildItem({ sections, changes, plan, running, reading }: NonNullable<InProgress["build"]>): Item | undefined {
   if (sections + changes === 0 && reading) return { name: "a document that Assist reads now", line: "The read stops, and the pages that Assist read go." };
-  if (sections + changes === 0) return running ? { name: "a build that runs now", line: "The build stops, and its plan and its sections go." } : undefined;
+  if (sections + changes === 0 && running) return { name: "a build that runs now", line: "The build stops, and its plan and its sections go." };
+  if (sections + changes === 0) return plan ? { name: "a page plan that you did not build", line: "The plan goes. To get a plan again, the model must make a new one, and that can take 2 minutes or more." } : undefined;
   if (sections === 0) {
     return { name: `a build with ${plural(changes, "change", "changes")}`, line: "The build and your changes go. To keep the build, finish its import, or download its bundle." };
   }
@@ -124,6 +129,12 @@ function buildItem({ sections, changes, running, reading }: NonNullable<InProgre
     // True before an import, after a part of one, and for a build with a problem.
     line: "This page holds the only whole copy of this build. The plan and each built section go, and Assist cannot get them back. To keep the build, finish its import, or download its bundle. Assist gives the bundle only when no problem blocks the import.",
   };
+}
+
+function rulesItem({ decisions, running }: NonNullable<InProgress["rules"]>): Item {
+  const line = `${running ? "The reading stops. " : ""}The rules that Assist read and your decisions go. Assist keeps no copy, and the bundle of the build does not have them.`;
+  if (running && decisions === 0) return { name: "rules that Assist reads now", line, many: true };
+  return { name: `a review of the rules${decisions > 0 ? ` with ${plural(decisions, "decision", "decisions")}` : ""}`, line };
 }
 
 const submissionName = ({ form, answers }: SubmissionWork): string => `${form ? "a quote form" : "a submission"}${answers > 0 ? ` with ${plural(answers, "answer", "answers")}` : ""}`;
@@ -138,6 +149,10 @@ function itemsOf(work: InProgress, exit: Exit): readonly { from: Exit; item: Ite
     { from: "panel", item: work.import && work.import.run !== "complete" && (work.import.choices > 0 || work.import.run === "open") && importItem(work.import) },
     { from: "panel", item: (work.import?.ratingFiles ?? 0) > 0 && ratingFilesItem(work.import!.ratingFiles!) },
     { from: "view", item: work.build && buildItem(work.build) },
+    {
+      from: "view",
+      item: work.rules && rulesItem(work.rules),
+    },
     { from: "panel", item: work.endorsementExport && { name: "an endorsement file that you did not download", line: "The read of the endorsements and your choice of the insurer go." } },
     { from: "panel", item: work.endorsementLoad !== undefined && work.endorsementLoad > 0 && { name: `an endorsement load with ${plural(work.endorsementLoad, "changed endorsement", "changed endorsements")}`, line: "The file closes, and your changes go." } },
     // A sign-out names the write itself.
@@ -185,6 +200,18 @@ export function leaveQuestion(exit: Exit, work: InProgress): LeaveQuestion | und
 export function dropQuestion(verb: "replace" | "remove", work: InProgress): LeaveQuestion | undefined {
   const items = lostItems("scheme", work);
   return items.length === 0 ? undefined : dropOf(verb, items);
+}
+
+// The question before another reference scheme, or none, starts a specification build again.
+export function referenceQuestion(verb: "change" | "remove", work: InProgress): LeaveQuestion | undefined {
+  const items = lostItems("scheme", work);
+  if (items.length === 0) return undefined;
+  return {
+    title: `You have ${listOf(items.map(({ name }) => name))}. ${verb === "change" ? "Change" : "Remove"} the reference scheme?`,
+    lines: items.map(({ line }) => line),
+    stay: STAY,
+    leave: `Yes, ${verb} the reference scheme`,
+  };
 }
 
 function dropOf(verb: "replace" | "remove", items: readonly Item[]): LeaveQuestion {

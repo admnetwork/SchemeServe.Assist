@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from "react";
-import { PAGE_LINES } from "../../domain/build/spec-quote";
+import { pagesOfSection } from "../../domain/build/rules/review-signs";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import type { VisionPage } from "../../domain/ingest/page-vision";
 
@@ -35,9 +35,7 @@ export function PictureList({ pictures }: { pictures: readonly VisionPage[] }) {
 }
 
 // A section that has only the line "Page N" of a picture has no text from it.
-export function PictureNote({ section: { start, end, text } }: { section: SpecSection }) {
-  const pages = useContext(PicturesContext)
-    .filter((one) => /\S/.test(text.slice(Math.max(one.start - start, 0), Math.max(Math.min(one.end, end) - start, 0)).replace(PAGE_LINES, "")))
-    .map(({ page }) => page);
+export function PictureNote({ section }: { section: SpecSection }) {
+  const pages = pagesOfSection(section, useContext(PicturesContext));
   return pages.length === 0 ? null : <p className="compare__note">{PICTURE_TEXT.section(pages)}</p>;
 }

@@ -15,6 +15,14 @@ export type ResultKind = (typeof RESULT_KINDS)[number];
 
 // What a condition reads: the answer of a question, the number of rows of a table, or the total of a column.
 export const MEASURES = ["answer", "row-count", "total"] as const;
+// Why the conditions do not test a part of the text. The review makes one question for the items of a kind (untested-question.ts).
+// - exception: an agreement or an arrangement that no question gives. missing-fact: another fact that the rule needs.
+// - acceptance: the underwriter accepts a declared answer, with no other term. underwriter-decision: another decision of the underwriter.
+// - other-option: another option of the same question could mean the same as the one that the rule tests.
+// - process: a step of the policy, such as a renewal. doubt: the text is possibly not a rule, or its action is not clear.
+// - remark: a note that changes nothing about the rule. It makes no question.
+export const UNTESTED_KINDS = ["exception", "missing-fact", "acceptance", "underwriter-decision", "process", "doubt", "other-option", "remark"] as const;
+export type UntestedKind = (typeof UNTESTED_KINDS)[number];
 export const RESULT_TESTS = ["is", "is-not", "more-than", "at-least", "less-than", "at-most"] as const;
 export type ResultTest = (typeof RESULT_TESTS)[number];
 
@@ -25,6 +33,7 @@ export type RuleResultCondition = { question: string; measure: (typeof MEASURES)
 // - reason: the reason of a referral or a decline, or the text of a warning.
 // - authorityLevel: null when the specification gives none.
 // - endorsement: the identifier in the specification.
+// - untestedKinds: what the parts of untested are (UNTESTED_KINDS). Empty when untested is null, or when the model gave no kind.
 // - untested: what the conditions do not test, in words, such as an agreement or a question that the build does not have. A person
 //   decides about it.
 export type RuleResult = {
@@ -35,9 +44,10 @@ export type RuleResult = {
   authorityLevel: number | null;
   endorsement: string | null;
   untested: string | null;
+  untestedKinds: UntestedKind[];
 };
 
-const RESULT_KEYS = ["unitId", "kind", "anyOf", "reason", "authorityLevel", "endorsement", "untested"];
+const RESULT_KEYS = ["unitId", "kind", "anyOf", "reason", "authorityLevel", "endorsement", "untested", "untestedKinds"];
 const CONDITION_KEYS = ["question", "measure", "test", "answers"];
 
 export function ruleResultSchema(): Record<string, unknown> {
@@ -57,6 +67,7 @@ export function ruleResultSchema(): Record<string, unknown> {
     authorityLevel: { type: ["integer", "null"], description: "The authority level of a referral, from 1 to 10. Null when the specification gives none." },
     endorsement: textOrNull("The identifier of the endorsement in the specification."),
     untested: textOrNull("What the conditions do not test, such as an agreement or a question that does not exist. Null when they test all of it."),
+    untestedKinds: { type: "array", items: { type: "string", enum: [...UNTESTED_KINDS] }, description: "The kind of each part of untested, one time each. Empty when untested is null." },
   });
 }
 
@@ -65,7 +76,11 @@ const hasOnly = (value: unknown, keys: readonly string[]): value is Record<strin
 const isOneOf = (list: readonly string[], value: unknown) => typeof value === "string" && list.includes(value);
 
 // Read one result strictly. Only its form can fail here. A wrong name or answer is a fault of checkResult.
-export function readRuleResult(value: unknown, path: string): { ok: true; result: RuleResult } | { ok: false; issues: ParseIssue[] } {
+export function readRuleResult(given: unknown, path: string): { ok: true; result: RuleResult } | { ok: false; issues: ParseIssue[] } {
+  // A saved reply can be from before untestedKinds, or from before a change of the kinds. Its text then has no kind, and the person gets a
+  // question of its own.
+  const isKnown = (kinds: unknown) => kinds !== undefined && !(Array.isArray(kinds) && kinds.some((kind) => !isOneOf(UNTESTED_KINDS, kind)));
+  const value = isObject(given) && !isKnown(given.untestedKinds) ? { ...given, untestedKinds: [] } : given;
   if (!hasOnly(value, RESULT_KEYS)) return { ok: false, issues: [{ path, message: `expected an object with only ${RESULT_KEYS.join(", ")}` }] };
   const issues: ParseIssue[] = [];
   const need = (isRight: boolean, at: string, message: string) => void (isRight || issues.push({ path: `${path}.${at}`, message }));
@@ -73,6 +88,7 @@ export function readRuleResult(value: unknown, path: string): { ok: true; result
   need(isOneOf(RESULT_KINDS, value.kind), "kind", `expected one of: ${RESULT_KINDS.join(", ")}`);
   for (const key of ["reason", "endorsement", "untested"]) need(value[key] === null || typeof value[key] === "string", key, "expected a text or null");
   need(value.authorityLevel === null || Number.isInteger(value.authorityLevel), "authorityLevel", "expected a whole number or null");
+  need(Array.isArray(value.untestedKinds), "untestedKinds", `expected a list of: ${UNTESTED_KINDS.join(", ")}`);
   need(Array.isArray(value.anyOf), "anyOf", "expected a list");
   for (const [index, entry] of (Array.isArray(value.anyOf) ? value.anyOf : []).entries()) {
     need(Array.isArray(entry), `anyOf[${index}]`, "expected a list of conditions");
@@ -297,7 +313,7 @@ function identifierOf(given: string, endorsements: readonly string[]): string | 
 export function checkResult(result: RuleResult, { set, endorsements }: CheckContext): { ok: true; result: CheckedResult } | { ok: false; faults: RuleFault[] } {
   const { unitId, kind, anyOf } = result;
   const untested = isBlank(result.untested) ? null : result.untested;
-  const checked: CheckedResult = { unitId, kind, rules: [], reason: null, authorityLevel: null, endorsement: null, untested };
+  const checked: CheckedResult = { unitId, kind, rules: [], reason: null, authorityLevel: null, endorsement: null, untested, untestedKinds: untested === null ? [] : UNTESTED_KINDS.filter((one) => result.untestedKinds.includes(one)) };
   const faults: RuleFault[] = [];
 
   if (kind === "refer" || kind === "decline" || kind === "warning") {

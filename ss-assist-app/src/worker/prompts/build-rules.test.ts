@@ -41,6 +41,20 @@ describe("the fixed part", () => {
     ["asks for the rules that are in neither list of a unit that comes back", /in neither list/],
     ["asks for one condition for two answers of an is-not", /one condition with both answers/],
     ["asks for untested when no question gives a fact", /"untested"/],
+    ["says what each kind of an untested text is", /"untestedKinds"[^]*"exception"[^]*"missing-fact"[^]*"acceptance"[^]*"underwriter-decision"[^]*"process"[^]*"doubt"[^]*"other-option"[^]*"remark"/],
+    ["does not permit a remark for a text that can change the rule", /not sure[^.]*do not use "remark"/],
+    ["asks for the option with the words of the rule, and for no other option", /an option has the words of the rule[^.]*\. [^.]*Do not add the other options/],
+    ["asks for the name of another option that could mean the same", /another option could mean the same[^.]*name it in "untested"/],
+    ["says that the opposite condition of a hide item is an exception", /"is-not" with the opposite option[^.]*\. Rule 23 is an exception/],
+    ["asks for the condition of one row for a text with neither and nor", /can be read for each row[^]*Give the conditions for one row/],
+    ["does not let the model choose an action that the text does not give", /does not give the action[^.]*use "refer"[^.]*"doubt"/],
+    ["says that a plain agreement of an underwriter is an acceptance", /"acceptance"[^\n]*also when that person is the underwriter/],
+    ["keeps an exception and a decision apart", /"exception": the rule applies, unless[^\n]*the underwriter[^]*"underwriter-decision": the rule applies only after/],
+    ["names the conditions that a result cannot have as a missing fact", /"missing-fact"[^\n]*rule 18[^\n]*rule 24/],
+    ["asks for one result for a rule about many answers", /one result with six entries, and not six results/],
+    ["asks for the condition of a cover when the section is about that cover", /about one cover[^]*add the condition that this cover is selected[^]*name it in "untested"/],
+    ["asks for no condition when a trigger depends only on a decision", /names only a decision[^.]*empty "anyOf"/],
+    ["keeps the condition of a declared answer that somebody then accepts", /also names a fact of the case[^.]*test that fact/],
   ])("%s", (_name, words) => {
     expect(fixed).toMatch(words);
   });

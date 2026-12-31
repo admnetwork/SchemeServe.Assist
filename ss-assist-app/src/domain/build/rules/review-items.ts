@@ -6,6 +6,7 @@ import type { BuiltEndorsement, RefusedEndorsement, SpecEndorsements } from "./e
 import type { MatchedUnit, WrongResult } from "./match";
 import { pagesOfSection, type PicturePage } from "./review-signs";
 import type { ReviewChoices } from "./review-choice";
+import type { UntestedKind } from "./result";
 import type { SpecUnit } from "./units";
 
 // The items of the review before their states (slice 18 Task 8a): the compared results, the endorsement records, the faults, and the units
@@ -24,7 +25,10 @@ export type NotBuiltReason = "warning" | "refused" | "no-record" | "fault" | "wa
 
 // One text of the specification that an item comes from.
 // - key: the id with the content. A choice of the person belongs to it (review-choice.ts).
-// - decides: false for a result that only repeats an endorsement record.
+// - decides: false for a result that only repeats an endorsement record, and for a covered one.
+// - isCovered: true for a narrower rule that is inside the rule of the item (compare.ts). It comes back as its own item when the wider rule
+//   goes away.
+// - reason, authorityLevel: those of the result of this source. authorityLevel is null when the specification gives none.
 // - quote: the place of the words in the text of the unit, or null for the whole unit.
 // - openLines: the lines of the unit that no rule uses. pages: the pages of its section that the model read from a picture.
 export type ReviewSource = {
@@ -33,9 +37,13 @@ export type ReviewSource = {
   unitId: string;
   unit: SpecUnit;
   decides: boolean;
+  isCovered: boolean;
   quote: { start: number; end: number } | null;
   reference: string | null;
   untested: string | null;
+  untestedKinds: UntestedKind[];
+  reason: string | null;
+  authorityLevel: number | null;
   openLines: string[];
   pages: number[];
 };
@@ -80,25 +88,38 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
     unitId: unit.id,
     unit,
     decides: true,
+    isCovered: false,
     quote: null,
     reference: null,
     untested: null,
+    untestedKinds: [],
+    reason: null,
+    authorityLevel: null,
     openLines: byId.get(unit.id)?.openLines ?? [],
     pages: pages.get(unit.sectionId) ?? [],
     ...more,
   });
   const keyOfResult = ({ id, result }: ItemSource) => keyOf(id, result);
   const resultSource = (source: ItemSource, more: Partial<ReviewSource> = {}) =>
-    sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { quote: source.quote, reference: source.reference, untested: source.result.untested, ...more });
+    sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { quote: source.quote, reference: source.reference, untested: source.result.untested, untestedKinds: source.result.untestedKinds, reason: source.result.reason, authorityLevel: source.result.authorityLevel, ...more });
   const draft = (id: string, kind: ItemKind, reason: NotBuiltReason | null, sources: ReviewSource[], more: Partial<Draft> = {}): Draft => ({ id, kind, reason, isMissing: false, sources, parts: [], ...more });
 
   // The results, with the choices of the person that change what is the same.
   const choiceOf = (source: ItemSource) => choices.items.get(keyOfResult(source))?.choice;
-  const insurers = new Map(sourcesOf(units).flatMap((source) => {
+  const found = sourcesOf(units);
+  const insurers = new Map(found.flatMap((source) => {
     const insurerId = choiceOf(source)?.insurerId;
     return insurerId === undefined ? [] : [[source.id, insurerId] as const];
   }));
-  const compared = compareUnits(units, { set, insurers });
+  // A rule that the person left out, or that lost a pair, covers no other rule.
+  const lost = new Set([...choices.pairs.values()].flatMap((entry) => entry.lost));
+  const idsWith = (test: (source: ItemSource) => boolean | undefined) => new Set(found.filter(test).map(({ id }) => id));
+  const notWide = idsWith((source) => choiceOf(source)?.isLeftOut || choiceOf(source)?.isAlone || lost.has(keyOfResult(source)));
+  // A rule with a choice of its own stays an item, and also a new result in the place of one with a choice.
+  const present = new Set(found.map(keyOfResult));
+  const isNew = (source: ItemSource) => [...choices.items].some(([key, { unitId, beside }]) => unitId === source.unitId && !present.has(key) && !beside.includes(keyOfResult(source)));
+  const notCovered = idsWith((source) => Object.keys(choiceOf(source) ?? {}).some((name) => name !== "insurerId") || lost.has(keyOfResult(source)) || isNew(source));
+  const compared = compareUnits(units, { set, insurers, notWide, notCovered });
   // The parts of a divided item: each source that is alone, and the other ones together.
   const divided = new Map(compared.items.map((item): [string, ComparedItem[]] => {
     const alone = item.sources.length < 2 ? [] : item.sources.filter((source) => choiceOf(source)?.isAlone);
@@ -114,12 +135,12 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
   // An endorsement has no pair here, because it gives no rule.
   const byItem = new Map(compared.items.map((item) => [item.id, item]));
   const pairs = compared.pairs.filter(({ itemIds }) => itemIds.every((id) => isRule(byItem.get(id)!)));
-  const split = pairs.flatMap(({ kind, itemIds: [a, b] }) => divided.get(a)!.flatMap((one) => divided.get(b)!.map((other): ItemPair => ({ kind, itemIds: [one.id, other.id] }))));
+  const split = pairs.flatMap(({ itemIds: [a, b], ...pair }) => divided.get(a)!.flatMap((one) => divided.get(b)!.map((other): ItemPair => ({ ...pair, itemIds: [one.id, other.id] }))));
 
   const drafts = results.flatMap(({ item, parts }) => {
     if (item.result.kind === "endorsement") return [];
     const isWarning = item.result.kind === "warning";
-    return [draft(item.id, isWarning ? "warning" : "rule", null, item.sources.map((one) => resultSource(one)), { rule: item, parts })];
+    return [draft(item.id, isWarning ? "warning" : "rule", null, [...item.sources.map((one) => resultSource(one)), ...item.covers.map((one) => resultSource(one, { decides: false, isCovered: true }))], { rule: item, parts })];
   });
 
   // The endorsement records. A result of the model for the same endorsement is one more source of the record.

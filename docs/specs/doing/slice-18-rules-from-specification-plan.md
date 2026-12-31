@@ -104,7 +104,7 @@ Notes from the review of Task 5, for the prompt:
 
 How it works:
 
-- `rules/match.ts` holds the state, `rules/match-reply.ts` the form of the call, and `useRuleMatch.ts` the calls. No view uses the hook yet.
+- `rules/match.ts` holds the state, `rules/match-reply.ts` the form of the call, and `match-run.ts` the calls. `useRuleMatch.ts` and the evaluation use `match-run.ts`. No view uses the hook yet.
 - A group has at most 40 units and 6000 characters. These two numbers are our choice, and no run measured them.
 - **A unit with more than one rule.** An entry has a list of results, and each result quotes its own words. An empty list says that the unit has no rule. A mark such as "more rules here" was not sufficient, because Task 7 needs both rules of the note of P8. Code cannot divide the text of a PDF safely, because a row can go on in the next line.
 - For a unit with a result and more than one line, `openLines` has the lines that no quote touches. The model possibly left out a rule there. This is a sign for the review and not a fault, so it starts no new call. A unit of one line has no such sign.
@@ -120,8 +120,8 @@ Since the merge of slice 11 Task 35, a build can start from a text in plain lang
 
 What the evaluation still needs:
 
-- The eval Worker takes the call on `/rules`, and `/rules?effort=high` sets the effort. There is no runner that sends the groups of E4 and saves the replies.
-- There is no answer key and no score for the rules (Task 14). Without them, a run compares only the time, the faults, and the counts.
+- The eval Worker takes the call on `/rules`, and `/rules?effort=high` sets the effort. `pnpm eval:e4:rules` sends the groups of E4 and saves the replies (`eval/e4/README.md`, "The rules"). A complete run at effort `high` is saved in `inputs/eval-runs/e4-2026-12-30-rules-high1`. It has no score, because nobody approved a key of the rules yet.
+- There is no approved answer key and no score for the rules (Task 14). Without them, a run compares only the time, the faults, and the counts.
 
 Measure effort `high` against `max` for the match call, with the quality and the time side by side. Nic decides. Tell the other sessions before a run, because evaluations take turns.
 
@@ -148,6 +148,8 @@ Notes for Task 8a:
 - `needsDecision` is true for an item with an `untested` text, with more than one level, or in a pair. The pairs are `conflict`, `limits`, and `maybe-same`.
 - Show a pair as one decision. Code never leaves out one side of it.
 - One item can be in more than one pair. So keep the choice for each pair and not for each item.
+- `covers` of an item has the sources of the narrower rules that are fully inside its rule. They give no rule. The review shows each one as a source that decides nothing (`isCovered`). It comes back as its own item when the person leaves out the wider rule. It also comes back when that rule loses a pair or gets an insurer.
+- A narrower rule on a column stays an item when the wider rule tests no column of the same table. SchemeServe then acts on the case, and not on the row. A referral with its own reason stays an item when the wider item has no authority level.
 - Keep each choice of the person by the id of a source. The id of an item changes when a new first source joins it.
 - When the person changes the insurer, set it for each source of the item in `insurers` and compare again.
 - When only R12 has the condition that shows the question, P17 and R12 are two items with the pair `maybe-same`. When both have it, they join. Code does not join two different ones, because another row can match the wider rule. A count or a total of a hidden table can also match a low limit. So a join could lose a rule.
@@ -202,14 +204,79 @@ Notes for Task 13:
 
 **Dependencies:** Tasks 6, 7, and 10. **Size:** L.
 
+### Task 8c: The groups of the decisions
+
+One choice can answer many items. `rules/decision-groups.ts` makes the groups from the review. Nothing that asks today is built without a choice, except the default for an acceptance and a remark.
+
+- [x] A group counts as one choice in `toMake`.
+- [x] Each item keeps its own choice, and the person can change one item of a group.
+- [x] A choice for a group acts only on the results that the person saw.
+- [x] The random test of the review has group choices. A rule that the person left out last is never built.
+- [ ] A run of the model proves that `untestedKinds` is reliable.
+
+The reply has a new field, `untestedKinds`. Code cannot see from the structure if an `untested` text is an exception or a missing part, and code must not sort by words. So the model gives each kind from a closed list, and `untested-question.ts` turns the kinds into one question. A saved reply with no such field still reads. Each of its texts is then a single question.
+
+| Group | Its items | One choice for all |
+|---|---|---|
+| `missing-question` | Rules with no condition that need the same suggested question | Add the question, or leave out |
+| `exception` | Rules whose conditions do not test an exception | Build with no exception, or leave out |
+| `partly-tested` | Rules whose conditions test a part of the text | Build as they are |
+| `underwriter-decision` | Triggers and rules that depend on a decision of the underwriter | Leave out |
+| `process` | Texts about a step such as a renewal | Leave out |
+| `limits` | Pairs with a closed range inside a wider rule with the same action | Keep both rules of each pair |
+| `level` | Referrals with no authority level | Set one level |
+| `remark` | Declines and triggers with only a remark | Build all, or leave out |
+| `remark-referral` | Referrals with only a remark | No question. The person can change it |
+| `default` | Triggers that need only the acceptance of a declared answer | No question. The person can change it |
+
+- The default uses the row "Endorsements that say accepted" of the slice specification. That row names HMO, listed building, and building works. Code uses the default for each trigger with only the kind `acceptance`.
+- A rule with a missing question joins a group only through `suggestionIds`. With no link, it is a single question. A suggestion has one place in the specification, so the country rules have no link today.
+- A `doubt`, a text with no kind, and an item with `changed` or `missing` are single questions.
+- A `remark` on a referral makes no question, because an underwriter sees each case. A wrong remark can hide a decision, so the report of the rules run names each one.
+- The kind `other-option` is for another option that could mean the same. A narrower rule with only this kind goes under its wider rule. The wider item then has the text and the question. A new text after an accept asks again.
+
+The interface for Task 8b, from `useRulesReview`:
+
+- `decisions.groups` has the open and the answered groups. Each has `id`, `kind`, `members`, `choices`, `isOpen`, and `suggestionId`.
+- A member has `id`, `itemIds`, `isOpen`, `isOut`, `hasOwnLevel`, and `untested`. Each text of `untested` has `unitId`, `text`, and `kinds`. One text can have more than one kind, so mark it as a remark only when `remark` is its only kind. Always show the `untested` texts of `partly-tested`, because these rules can miss cases.
+- `decisions.singles` and `decisions.pairs` have the questions that no group has. `decisions.toMake` is the number of choices.
+- `chooseGroup(group, choice)` takes the group object that the view showed. The choice is one of `group.choices`. For `set-level`, give `{ level }`.
+- `chooseGroup` acts on the open members. When no member is open, a choice to build or to keep does not change a member that is out, unless all are out. A level then changes only the levels that came from the group. `actsOn(group, choice)` gives these members.
+- A pair with a side that has `changed` is in `pairs`, and not in `limits`.
+- `textId` of an item is the same for the items of one text with one action. Show them together. `rowsOf` has the tables whose rows the rule tests. Say that such a rule works for each row, and not for the full policy.
+- "One by one" is no choice. The view opens the group and uses the actions of Task 8a.
+- `addQuestion` also takes a list of item ids. So the person can select rules with no link and give them one question.
+- An item can be in two groups, for example `exception` and `level`.
+- `isDefault` of an item marks a default. Show the `untested` text of a remark at its item.
+- Waiting and failed units are not in `toMake`. `open` still blocks the hand over for them.
+
+Result of the view of Task 8c:
+
+- `RulesReviewGroups.tsx` draws the groups, and `rules-review-groups.ts` has the pure part. The words are in `rules-groups-text.ts`.
+- Each rule has its actions at one place: in the lists, or in the first group that the person opened with "One by one". In another group, it is a short line.
+- The rules of one text (`textId`) are one block, with the quoted text one time. A rule with `rowsOf` says that it works for each row of the table, and not for the full policy.
+- A group with one member shows as an item in the lists. The groups `remark`, `remark-referral`, and `default` always show as groups.
+- A group shows each rule, and it is never cut. After the choice, the lines close, except for a remark.
+- The number of the rules that a choice changes comes from `actsOn(group, choice)`.
+- An open group that had an answer says how many rules are new, or how many the person set back. A rule with the reason `changed` is a single question.
+- The open groups and the counts of the lists add up to `toMake`.
+- "Select rules for one question" shows for two or more rules that need a fact, when the build has a suggestion.
+- The status says "No decision is open so far" while a text is not read.
+- When rules need a fact and the build has no suggestion, the view says what the person can do. A person cannot add a question to a build by hand. So the text names the import and a new load of the specification.
+- The question before leaving counts one decision for each choice of the person, for a group or for one rule (`decidedCount`).
+
+An updater of the state must be pure. It must not read `latest`, because React can call it again after the review changed. The tests of the review run under StrictMode for this reason.
+
+**Dependencies:** Task 8a. **Size:** M.
+
 ### Task 8b: The view of the review
 
 `RulesReview.tsx` shows what `useRulesReview` gives, with the decisions first.
 
-- [ ] The list shows each item with its rule in words, the quote, and the state.
-- [ ] The person can use each action of Task 8a in the view.
-- [ ] A missing question opens the suggestion of slice 11 Task 34.
-- [ ] The view shows the counts and each sign.
+- [x] The list shows each item with its rule in words, the quote, and the state.
+- [x] The person can use each action of Task 8a in the view.
+- [x] A missing question offers the suggestions of slice 11 Task 34, and an accept reads the text again.
+- [x] The view shows the counts and each sign.
 
 Notes from Task 6:
 
@@ -224,10 +291,35 @@ Notes from Task 8a:
 - `suggestionIds` of an item has the suggestions whose words are in its unit. When it is empty, let the person choose from the full list.
 - `PictureNote` in `SpecPictures.tsx` and `pagesOfSection` in `review-signs.ts` have the same test. Let the view use one of them.
 - For a pair, show both rules in words and one decision.
+- Show a source with `isCovered` as a narrower rule that the item includes. It has its own `words`, `reason`, and `authorityLevel`. `divide(id, sourceId)` makes an item of it, and `divide(id)` takes out all of them. `join` puts it back.
 - A rule that was built and becomes a fault after a change of the set must be clear in the view. It is not built, and it does not block the hand over when the person made no choice for it.
 - Show `notBuilt - noRule` and `noRule` as two numbers.
 - For an item that Assist cannot build, the label of `accept` must not say that Assist builds it.
 - A unit with `missing` needs a decision. The person reads its text and accepts it, or runs the group again.
+
+Result of Task 8b:
+
+- `SpecRules.tsx` connects the review to the build, after the suggested questions. `RulesReviewItem.tsx`, `RulesReviewList.tsx`, and `RulesReviewCalls.tsx` are its parts. `rules-review-list.ts` has the groups and the filters, and `rules-review-text.ts` has the words.
+- The person starts the reading with "Read the rules". It does not start by itself, because each part of the specification is a model call.
+- The groups are: rules that Assist can no longer build, decisions, and then each kind. The first two groups start open. A list shows 20 places at first.
+- The view calls a unit a "text". It has one count for texts that are not built, one for texts with no rule, and one for texts that wait.
+- Items that pairs link show one time, side by side, with one choice for each pair.
+- An item is compact. It has the rule in words, the question that the person must answer, and the actions. It also has the quoted words of each text, with their place and level. The quoted words show a wrong limit with no click. The whole text, the reason on the case, and the points to check open on a click. A row of a table shows its cells with their headings.
+- A text with no result shows all of its words, because the person must read it.
+- A pair counts as one decision, in the status and in the leave question. The status and the headings use the same count. The other counts are counts of texts, and their line says so.
+- A page plan with no build also asks before a click drops it.
+- The status says "No decision is open" only when Assist read each text. Else it gives the number of texts that Assist did not read.
+- A file or a click that drops the review asks first. `rules` in `leave.ts` holds the number of decisions. A download of the bundle does not remove this question, because the bundle does not have the rules.
+- A change or a removal of the reference scheme also asks first, because it removes the build and the review.
+- The reading of the rules turns off no control outside the panel. The leave question protects it.
+- The list of the parts with rules, warnings, and endorsements in "Sections" points to the review.
+- The decision groups go above the lists in `RulesReview.tsx`. A comment there marks the place.
+
+Notes for Task 9:
+
+- Change `RULES_TEXT.today` and `RULES_TEXT.enabled` when the import has the rules. The state "Ready to build" and the words "add the rule in SchemeServe after the import" are correct only until then.
+- The limits text of `HandOverStep.tsx` says that Assist built no rule and no endorsement. Change it too.
+- When the bundle has the rules, a download keeps them. Then change the condition for `rules` in `BuildPanel.tsx`.
 
 **Dependencies:** Task 8a. **Size:** M.
 
@@ -425,6 +517,8 @@ Draft the key during Phase 2, so that the review by the underwriter does not hol
 - [ ] An underwriter approves the key, with name and date.
 - [ ] The score gives complete, correct, invented, and dropped items, each on its own.
 - [ ] The worst of three runs passes the marks that the underwriter set before the runs.
+
+`ss-assist-app/eval/e4/rules-key-draft.md` is the draft for the underwriter. It has sections 7.1, 7.2, and 8.1, and six notes of section 5.3. It does not have the warnings or the wording of the endorsements. No code reads it yet.
 
 **Dependencies:** Tasks 6, 10, and 13. **Size:** L.
 

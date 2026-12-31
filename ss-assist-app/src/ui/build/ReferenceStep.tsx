@@ -24,10 +24,11 @@ export const REFERENCE_TEXT = {
   without: "The build has no reference scheme now. You can go on without one, or choose another bundle.",
 } as const;
 
+// onRemove gets what to do after the removal, because the panel can ask first.
 // loaded stays while Assist reads another bundle, and when Assist refuses that bundle.
 export type ReferenceState = { loaded?: LoadedReference; reading: boolean; failed?: Extract<ReferenceRead, { ok: false }> };
 
-export function ReferenceStep({ state: { loaded, reading, failed }, lead = REFERENCE_TEXT.lead, onFiles, onRemove }: { state: ReferenceState; lead?: string; onFiles: (files: File[]) => void; onRemove: () => void }) {
+export function ReferenceStep({ state: { loaded, reading, failed }, lead = REFERENCE_TEXT.lead, onFiles, onRemove }: { state: ReferenceState; lead?: string; onFiles: (files: File[]) => void; onRemove: (done: () => void) => void }) {
   const titleId = useId();
   const inputId = useId();
   const input = useRef<HTMLInputElement>(null);
@@ -62,11 +63,8 @@ export function ReferenceStep({ state: { loaded, reading, failed }, lead = REFER
           <button
             type="button"
             className="small-button"
-            onClick={() => {
-              onRemove();
-              // This button goes, so the focus goes to the one that stays.
-              choose.current?.focus();
-            }}
+            // This button goes, so the focus goes to the one that stays.
+            onClick={() => onRemove(() => choose.current?.focus())}
           >
             {REFERENCE_TEXT.remove}
           </button>

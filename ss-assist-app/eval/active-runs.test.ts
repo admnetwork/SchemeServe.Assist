@@ -17,6 +17,7 @@ describe("refuseOtherRuns", () => {
     ["another evaluation", "node eval/run-personal.mjs --runs 3"],
     ["another evaluation", "node eval/run-options.mjs --runs 3"],
     ["another evaluation", "node eval/run-summary.mjs --only normal"],
+    ["another evaluation", "node eval/run-e4-rules.mjs --effort high"],
     ["another evaluation", "node eval/run-round-trip.mjs --out /repo/out"],
     ["another evaluation", "node eval/run-submission.mjs --only long"],
     ["another evaluation", "node eval/run-transcribe-probe.mjs"],

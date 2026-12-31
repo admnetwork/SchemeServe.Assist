@@ -7,6 +7,7 @@ import type { CheckedResult } from "./result";
 import { decidingKeys, type Choice, type ReviewChoices } from "./review-choice";
 import { draftsOf, sameIdentifier, type Draft, type ReviewInput, type ReviewSource } from "./review-items";
 import { answerFor, withWarnings, type AcceptedWarning, type WarningAnswer, type WarningQuestion } from "./warning-questions";
+import { isSettled, untestedQuestion, type UntestedQuestion } from "./untested-question";
 import { formulaOptions, hiddenFinder, resultWords, ruleTexts } from "./review-signs";
 
 export type { ItemKind, NotBuiltReason, ReviewInput, ReviewSource } from "./review-items";
@@ -35,23 +36,36 @@ export type ItemState = "built" | "decision" | "left-out" | "not-built";
 // - missing: the model gave no result that code can read.
 export type OpenReason = "changed" | "pair" | "untested" | "level" | "levels" | "record" | "missing" | "waiting" | "failed";
 
+// words of a source: one text for each of its rules. A covered rule has its own ones, and the other sources have those of the item.
+export type ShownSource = ReviewSource & { words: (Words | null)[] };
+
 // - rule: the compared item of a result, with the level and the identifier that the hand over gets. words has one text for each rule.
 // - endorsement, refused, wrong: the record, the refused row, or the result with a fault.
+// - question: what the untested texts ask (untested-question.ts), also after the person answered. isDefault: built with the default of such a
+//   text, because the person made no choice.
+// - rowsOf: the tables whose rows the rule tests. SchemeServe works out the rule for each row, and not for the case as a whole.
+// - textId: the same for the items of one text with the same action, such as one item for each answer. The view shows them together. Null for
+//   an item whose text gives no other one.
 // - hidden: the questions that SchemeServe can hide while the rule still applies. formulas: the options that read as a formula or a date.
-// - can: the actions that change the item now. question is for "Add a question".
+// - can: the actions that change the item now. divide is also for an item with a covered rule. question is for "Add a question".
 // - parts: the keys of the sources of the whole item, for a part of a divided one.
-// - question: only for a warning with a condition. added has its questions, or reason says why it has none. The names of added can get a
+// - warning: only for a warning with a condition. added has its questions, or reason says why it has none. The names of added can get a
 //   number in the hand over, when two warnings have the same words.
-export type ReviewItem = Omit<Draft, "isMissing"> & {
+export type ReviewItem = Omit<Draft, "isMissing" | "sources"> & {
+  sources: ShownSource[];
   state: ItemState;
   open: OpenReason[];
+  question: UntestedQuestion | null;
+  isDefault: boolean;
   unitIds: string[];
   words: (Words | null)[];
+  rowsOf: { name: string; text: string }[];
+  textId: string | null;
   hidden: { name: string; text: string }[];
   formulas: string[];
   choice: Choice;
   isMixed: boolean;
-  question?: { answer: WarningAnswer; added: WarningQuestion[]; reason: string | null };
+  warning?: { answer: WarningAnswer; added: WarningQuestion[]; reason: string | null };
   can: { accept: boolean; leaveOut: boolean; setBack: boolean; level: boolean; insurer: boolean; answer: boolean; divide: boolean; join: boolean; question: boolean };
 };
 
@@ -109,6 +123,7 @@ function withChoice(draft: Draft, choices: ReviewChoices, lostFor: ReturnType<ty
     ...(answers.length === 1 ? { answer: answers[0] } : {}),
     // The compare joins only the sources with the same insurer.
     insurerId,
+    isGroupLevel: all.every((one) => one.isGroupLevel) || undefined,
     isAlone: all.some((one) => one.isAlone) || undefined,
     isInPair: all.some((one) => one.isInPair) || undefined,
   };
@@ -153,7 +168,7 @@ function pairsOf(pairs: readonly ItemPair[], byId: ReadonlyMap<string, Chosen>, 
   return { list, isOut, lostBefore, hasOpen: (id: string) => withQuestion.has(id), hasChoice: (id: string) => (byItem.get(id) ?? []).some(({ chosen }) => chosen !== null) };
 }
 
-type Question = NonNullable<ReviewItem["question"]>;
+type Question = NonNullable<ReviewItem["warning"]>;
 // The questions of each warning for a set. The review runs again after each action of the person, and only the set changes them.
 const questionsBySet = new WeakMap<QuestionSet, Map<string, Question>>();
 
@@ -192,6 +207,12 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     return isMixed || hasOtherLevel || own.some(({ source, choice, isStale }) => isStale || (!choice.isAccepted && !choice.isLeftOut && (pairs.lostBefore.has(source.key) || (!choice.isInPair && isNew(source)))));
   }
 
+  // False when the item now covers a rule with a text that was not there at the time of the choice.
+  const hasSeen = ({ own, sources }: Chosen) => sources.every(({ isCovered, untested }) => !isCovered || untested === null || own.every(({ source }) => choices.items.get(source.key)?.seen.includes(untested)));
+  const textOf = ({ kind, rule, sources: [first] }: Chosen) => (kind === "rule" && first!.quote !== null ? JSON.stringify([first!.unitId, first!.quote.start, first!.quote.end, rule!.result.kind, rule!.result.endorsement]) : null);
+  const inText = new Map<string, number>();
+  for (const id of chosen.flatMap((one) => textOf(one) ?? [])) inText.set(id, (inText.get(id) ?? 0) + 1);
+
   const isOut = ({ id, choice }: Chosen) => choice.isLeftOut === true || pairs.isOut(id);
   const recordFor = (identifier: string | null) => chosen.find((item) => item.kind === "endorsement" && !isOut(item) && sameIdentifier(item.endorsement!.identifier, identifier ?? ""))?.endorsement;
 
@@ -199,12 +220,13 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     const { isMissing, own, ...item } = one;
     const { id, kind, reason, choice, rule, sources, wrong, parts } = item;
     const [isRule, needsRules, hasRules] = [kind === "rule", HAS_CONDITIONS.includes(kind), (rule?.result.rules.length ?? 0) > 0];
-    const question = kind === "warning" && hasRules ? questionOf(set, id, rule!.result, choice.answer) : undefined;
-    const isBuildable = BUILDABLE.includes(kind) && (question?.reason ?? null) === null;
+    const warning = kind === "warning" && hasRules ? questionOf(set, id, rule!.result, choice.answer) : undefined;
+    const isBuildable = BUILDABLE.includes(kind) && (warning?.reason ?? null) === null;
     const record = rule?.result.kind === "endorsement-trigger" ? recordFor(rule.result.endorsement) : undefined;
     const canLevel = needsLevel(one);
     const isChanged = hasChanged(one);
     const untested = sources.some((source) => source.decides && source.untested !== null);
+    const question = isBuildable ? untestedQuestion(sources, { kind: needsRules ? rule!.result.kind : null, hasRules: hasRules || !needsRules }) : null;
     const isDone = isOut(one) || (isMissing && choice.isAccepted === true);
     const open = isDone
       ? []
@@ -212,7 +234,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
           [isChanged, "changed"],
           [pairs.hasOpen(id), "pair"],
           // With no condition there is no rule, so an accept cannot settle it.
-          [isBuildable && untested && !(choice.isAccepted && (hasRules || !needsRules)), "untested"],
+          [!isSettled(question) && !(choice.isAccepted && (hasRules || !needsRules) && hasSeen(one)), "untested"],
           [canLevel && choice.level === undefined, rule?.levels.length === 0 ? "level" : "levels"],
           [rule?.result.kind === "endorsement-trigger" && record === undefined, "record"],
           [isMissing, "missing"],
@@ -223,14 +245,25 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     // A set back with "changed" keeps the choices that do not agree, so there it only opens the pairs and clears the insurer.
     const hasOwn = (...names: (keyof Choice)[]) => own.some(({ choice: one }) => names.some((name) => one[name] !== undefined));
     const setBack = pairs.hasChoice(id) || hasOwn("insurerId") || (!open.includes("changed") && hasOwn("isAccepted", "isLeftOut", "level", "answer"));
+    const words = needsRules ? resultWords(rule!, set, names) : [];
+    const coverOf = (source: ReviewSource) => (source.isCovered ? rule!.covers.find((cover) => cover.id === source.id) : undefined);
+    const shown = sources.map((source): ShownSource => {
+      const cover = coverOf(source);
+      return { ...source, words: cover === undefined ? words : resultWords({ ...cover, insurerId: rule!.insurerId }, set, names) };
+    });
     return {
       ...item,
-      ...(question === undefined ? {} : { question, reason: question.reason === null ? null : ("warning" as const) }),
+      ...(warning === undefined ? {} : { warning, reason: warning.reason === null ? null : ("warning" as const) }),
       ...(result === undefined ? {} : { rule: { ...rule!, result } }),
       state,
       open,
+      question,
+      isDefault: question === "default" && state === "built" && !choice.isAccepted,
       unitIds: unique(sources.map(({ unitId }) => unitId)),
-      words: needsRules ? resultWords(rule!, set, names) : [],
+      words,
+      sources: shown,
+      rowsOf: isRule ? unique(rule!.result.rules.flat().flatMap(({ question: table, column, measure }) => (column !== null && measure === "answer" ? [table] : []))).map((name) => ({ name, text: names.get(name) ?? name })) : [],
+      textId: (inText.get(textOf(one) ?? "") ?? 0) > 1 ? textOf(one) : null,
       hidden: needsRules ? hiddenIn(rule!.result) : [],
       formulas: needsRules ? formulaOptions(rule!.result) : [],
       can: {
@@ -239,9 +272,9 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
         setBack,
         level: canLevel,
         insurer: isRule,
-        answer: question !== undefined && isBuildable,
-        divide: isRule && sources.length > 1,
-        join: parts.length > 0,
+        answer: warning !== undefined && isBuildable,
+        divide: isRule && (own.length > 1 || sources.some(({ isCovered }) => isCovered)),
+        join: parts.length > 0 || (isRule && choice.isAlone === true && sources.length === 1),
         question: (needsRules && isBuildable && untested) || (wrong?.faults.some((fault) => fault.kind === "question") ?? false),
       },
     };
@@ -263,7 +296,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     accepted: {
       rules: built.flatMap(({ kind, rule }) => (kind === "rule" ? [rule!] : [])),
       endorsements: built.flatMap(({ endorsement }) => endorsement ?? []),
-      warnings: built.flatMap(({ id, rule, question }) => (question === undefined ? [] : [{ id, result: rule!.result, answer: question.answer }])),
+      warnings: built.flatMap(({ id, rule, warning }) => (warning === undefined ? [] : [{ id, result: rule!.result, answer: warning.answer }])),
     },
   };
 }

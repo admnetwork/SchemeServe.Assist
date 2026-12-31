@@ -1,0 +1,38 @@
+import type { ResultKind, UntestedKind } from "./result";
+
+// The question that the "untested" texts of an item make (slice 18). The kinds come from the model (result.ts). Code never reads the words
+// of a text to sort it.
+//
+// - default: only an acceptance of a declared answer. The specification of slice 18 gives a rule as the default (Nic, 2026-12-26), so the
+//   item is built, and the person can change it.
+// - remark-referral: only a remark, and the rule is a referral. It makes no question, because an underwriter sees each case of it.
+// - remark: only a remark, on a decline or a trigger. It asks, because no person sees a case that such a rule gets wrong.
+// - missing-question: the rule has no condition, because no question gives the fact.
+// - exception, partly-tested: the rule has conditions, and they do not test an exception, or another part of the text.
+// - underwriter-decision, process: the rule depends only on a decision, or on a step of the policy.
+// - other: no kind, a doubt, or kinds that do not go together. The item has a question of its own.
+export type UntestedQuestion = "default" | "remark-referral" | "remark" | "missing-question" | "exception" | "partly-tested" | "underwriter-decision" | "process" | "other";
+
+// These make no question.
+export const isSettled = (question: UntestedQuestion | null) => question === null || question === "default" || question === "remark-referral";
+
+type Source = { decides: boolean; isCovered: boolean; untested: string | null; untestedKinds: readonly UntestedKind[] };
+
+// kind is null for a record of an endorsement, which is there with no conditions. A covered source can only have the kind other-option.
+export function untestedQuestion(sources: readonly Source[], { kind, hasRules }: { kind: ResultKind | null; hasRules: boolean }): UntestedQuestion | null {
+  const open = sources.filter(({ decides, isCovered, untested }) => (decides || isCovered) && untested !== null);
+  if (open.length === 0) return null;
+  if (open.some(({ untestedKinds }) => untestedKinds.length === 0)) return "other";
+  const kinds = new Set(open.flatMap(({ untestedKinds }) => untestedKinds).filter((one) => one !== "remark"));
+  const only = (...names: UntestedKind[]) => kinds.size > 0 && [...kinds].every((one) => names.includes(one));
+  // With no condition, the question comes first. The doubt asks after the new call.
+  if (kinds.has("doubt")) return !hasRules && kinds.has("missing-fact") && !kinds.has("process") ? "missing-question" : "other";
+  // A remark cannot give a rule with no condition its fact.
+  if (kinds.size === 0) return !hasRules ? "other" : kind === null ? null : kind === "refer" ? "remark-referral" : "remark";
+  if (hasRules && kind === "endorsement-trigger" && only("acceptance")) return "default";
+  if (only("acceptance", "underwriter-decision")) return "underwriter-decision";
+  // A question cannot show a step of the policy, so a missing fact beside it changes nothing.
+  if (!hasRules) return only("process", "missing-fact") && kinds.has("process") ? "process" : kinds.has("missing-fact") ? "missing-question" : "other";
+  if (only("exception")) return "exception";
+  return only("exception", "missing-fact", "process", "other-option") ? "partly-tested" : "other";
+}
