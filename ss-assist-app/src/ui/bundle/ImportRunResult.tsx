@@ -15,6 +15,7 @@ import { createdList, importMapOriginText, importMapText, missingText, newMapQue
 import { liveNote } from "../parts/ConfirmBox";
 import { CopyButton } from "../parts/CopyButton";
 import { ViewButton } from "../parts/FileViewer";
+import { ReadBackTable } from "../parts/ReadBackTable";
 import { WorkingLine } from "../parts/WorkingLine";
 
 // The run and the result of an import, artboards E14 to E16 (slice 19 Task 9, I9, P3, and P17), and the import map.
@@ -181,54 +182,18 @@ function ResultRow({ step, title, steps }: { step: StepResult; title: string; st
   );
 }
 
-const MATCHES_STEP = 100;
-
 const valueText = (value: unknown): string => (value === undefined ? "no value" : JSON.stringify(value));
 
-// What Assist sent and what it read back. Each difference shows. The matches come after them, behind a control.
+// What Assist sent and what it read back.
 function ReadBack({ rows, environment }: { rows: readonly ReadBackRow[]; environment: EnvironmentName }) {
-  const [shown, setShown] = useState(0);
-  const differ = rows.filter(({ matches }) => !matches);
-  const same = rows.filter(({ matches }) => matches);
-  const left = same.length - shown;
-  const next = Math.min(MATCHES_STEP, left);
-  const visible = [...differ, ...same.slice(0, shown)];
   return (
-    <>
-      {visible.length > 0 && (
-        <div className="export-table read-back">
-          <table aria-label="Read-back">
-            <thead>
-              <tr>
-                <th scope="col">Item</th>
-                <th scope="col">Intended, from the bundle</th>
-                <th scope="col">{`Read back from ${environment}`}</th>
-                <th scope="col">Comparison</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visible.map((row, index) => (
-                <tr key={index}>
-                  <td>{row.field}</td>
-                  <td>
-                    <div className="read-back__value">{valueText(row.intended)}</div>
-                  </td>
-                  <td>
-                    <div className="read-back__value">{valueText(row.readBack)}</div>
-                  </td>
-                  <td className={row.matches ? "read-back__same" : "read-back__differs"}>{row.matches ? "Matches" : "Differs"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-      {left > 0 && (
-        <button type="button" className="export-link" onClick={() => setShown(shown + next)}>
-          {next === same.length ? `Show the ${same.length === 1 ? "value that matches" : `${same.length} values that match`}` : next === left ? `Show the other ${left === 1 ? "value that matches" : `${left} values that match`}` : `Show ${next} of the ${left.toLocaleString("en-GB")} values that match`}
-        </button>
-      )}
-    </>
+    <ReadBackTable
+      label="Read-back"
+      heads={["Item", "Intended, from the bundle", `Read back from ${environment}`]}
+      one="value that matches"
+      many="values that match"
+      rows={rows.map(({ field, intended, readBack, matches }) => ({ item: field, sent: valueText(intended), stored: valueText(readBack), matches }))}
+    />
   );
 }
 

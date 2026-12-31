@@ -29,7 +29,8 @@ import { QUOTE_STEP_TEXT, quoteStep, type QuoteRunDetail, type QuoteWriteRequest
 import type { Ingest } from "./useIngest";
 import { validateProposal } from "../../domain/validate-proposal";
 import { quoteConfirmOffReason } from "../off";
-import { QUOTE_PROPOSAL_VIEW_TEXT } from "./quote-words";
+import { answerNotes } from "./answer-notes";
+import { amountText, periodOf, QUOTE_PROPOSAL_VIEW_TEXT, type ProposalFacts } from "./quote-words";
 
 // The new business proposal of a submission (slice 5 Task 14, artboards S06, S08, S09). Spec A2 and A3.
 // With the check Valid, code builds the proposal from the body of that check, the draft, and the picks. A change of an
@@ -78,7 +79,7 @@ export const QUOTE_WRITE_TEXT = {
   leaveOut: "Leave out",
   prefillLeaveOut: (what: PrefillWhat, id: number) => `Leave out ${what} ${id}`,
   // The line of the previous run of a quote request (slice 5 Task 24).
-  previousRun: (caseRecordId: number, premium: number, currency: string) => `Previous run: record ${caseRecordId}, total premium ${premium.toFixed(2)} ${currency}`,
+  previousRun: (caseRecordId: number, premium: number, currency: string) => `Previous run: record ${caseRecordId}, total premium ${amountText(premium)} ${currency}`,
   previousHeld: (caseRecordId: number, held: string) => `Previous run: record ${caseRecordId}. ${held}`,
   previousFailed: "Previous run: failed, with no record.",
   previousUnknown: "Previous run: outcome unknown. SchemeServe may have made the quote.",
@@ -150,8 +151,11 @@ function build(input: WriteInput, session: Session["identity"]) {
   }
 }
 
+// The person and the time of Confirm. by is absent when the page did not read the name of the user.
+export type SignOff = { by?: string; at: string };
+
 // The proposal that the person confirmed, with the input that its steps send and the choice of step 2.
-type Confirmed = { proposal: Proposal; input: WriteInput; attachIncluded: boolean };
+type Confirmed = { proposal: Proposal; input: WriteInput; attachIncluded: boolean; facts: ProposalFacts; signOff: SignOff };
 
 type Options = {
   session: Session;
@@ -160,11 +164,13 @@ type Options = {
   // Adds a line of Assist to the conversation.
   loop: { say: (speaker: "assist", text: string) => void };
   confirmer: ReturnType<typeof useConfirm>;
-  ingest: Pick<Ingest, "quote" | "check"> & Partial<Pick<Ingest, "runAgain" | "beginWrite" | "outdated">>;
+  ingest: Pick<Ingest, "quote" | "check"> & Partial<Pick<Ingest, "runAgain" | "beginWrite" | "outdated" | "questions" | "review" | "reviewRows">>;
+  // The name of the signed-in user, for the line of the result (Q4 of slice 19). It stays in memory.
+  userName?: string | undefined;
 };
 
 // The line for each state of step 2 that is not done. Held does not occur for the attach.
-const ATTACH_LINE: Readonly<Partial<Record<StepState, string>>> = {
+export const ATTACH_LINE: Readonly<Partial<Record<StepState, string>>> = {
   failed: QUOTE_WRITE_TEXT.attachFailed,
   "outcome unknown": QUOTE_WRITE_TEXT.attachUnknown,
   "not run": QUOTE_WRITE_TEXT.attachNotRun,
@@ -174,7 +180,7 @@ const OPERATION_OF = { quote: "quote.create", adjustment: "quote.adjust", renewa
 
 const STATE_WORD = { done: "Done", held: "Held", failed: "Failed", "not run": "Not run", "outcome unknown": "Outcome unknown" } as const;
 
-export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer, ingest }: Options) {
+export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer, ingest, userName }: Options) {
   // The usage job of the submission (slice 14 Task 11). The steps of a run keep the client of the moment of Confirm.
   const jobId = ingest.quote?.jobId;
   const api = useMemo(() => createApiClient(session, { fetch, jobId }), [session, fetch, jobId]);
@@ -455,6 +461,13 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     searchClients(proposedName);
   }, [searchable, proposedName, searchClients]);
 
+  // What the proposal shows beside its steps. Confirm fixes it.
+  const { questions, review, reviewRows } = ingest;
+  const facts: ProposalFacts = useMemo(
+    () => ({ period: adjustment === undefined ? null : periodOf(adjustment.recordInception, adjustment.recordExpiry), stay: adjustment?.stay ?? null, notes: answerNotes({ questions, review, reviewRows }) }),
+    [adjustment, questions, review, reviewRows],
+  );
+
   const beginWrite = ingest.beginWrite;
   const outdated = ingest.outdated === true;
   const progress = proposal ? confirmer.runs.get(proposal.id) : undefined;
@@ -515,7 +528,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     const writeEnded = beginWrite?.();
     // The proposal is fixed while the run goes. When the step runner does not start the run, for example because
     // another run goes, it is not fixed, so the person can press Confirm again.
-    setConfirmed({ proposal: built, input, attachIncluded: included });
+    setConfirmed({ proposal: built, input, attachIncluded: included, facts, signOff: { at: new Date().toISOString(), ...(userName === undefined ? {} : { by: userName }) } });
     void confirmer.confirm(built, runs, (step) => step.operation !== "case.attach-file" || included).then((run) => {
       if (run === undefined) {
         if (confirming.current === own) confirming.current = null;
@@ -533,7 +546,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
       const line = attached === undefined ? undefined : ATTACH_LINE[attached.state];
       loop.say("assist", line === undefined ? reply : `${reply} ${line}`);
     });
-  }, [confirmed, built, input, confirmer, api, loop, file, attachIncluded, beginWrite, confirmOff]);
+  }, [confirmed, built, input, confirmer, api, loop, file, attachIncluded, beginWrite, confirmOff, facts, userName]);
 
   const purpose: WritePurpose = confirmed !== null ? purposeOf(confirmed.input.kind) : (adjustment?.purpose ?? "new-business");
   const detail = proposal ? details.get(proposal.id) : undefined;
@@ -569,6 +582,13 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     setEffectiveDate: (value: string) => setDateSet(value),
     caseId: adjustment?.caseId,
     confirmed: confirmed !== null,
+    // Who pressed Confirm, and when. Null before Confirm.
+    signOff: confirmed?.signOff ?? null,
+    // The time of the Valid check of the confirmed answers. Null before Confirm.
+    checkedAt: confirmed?.input.input.checkedAt ?? null,
+    // True when the confirmed write is finished. The view then folds the work of the submission.
+    isWritten: isQuoteWritten({ confirmed: confirmed !== null, progress }),
+    facts: confirmed?.facts ?? facts,
     progress,
     detail,
     running: confirmer.running,
@@ -611,7 +631,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
 
 export type QuoteWrite = ReturnType<typeof useQuoteWrite>;
 
-// Q2 of slice 19: a view folds the work of the submission when this is true.
+// Q2 of slice 19: the view folds the work of the submission when this is true.
 // True when the confirmed quote is finished. The submission is then no work in progress. A quote is finished when its step is
 // done or held by SchemeServe, and its file step is done or not there. A done quote is also finished when the person left the
 // file out. A held quote whose file is not attached is not finished.

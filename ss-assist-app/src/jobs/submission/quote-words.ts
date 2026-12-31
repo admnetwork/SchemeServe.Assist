@@ -3,13 +3,18 @@ import type { Step, StepResult } from "../../domain/proposal";
 import { localDate } from "../../domain/quote/quote-answers";
 import { backDate, type AfterAnswer, type BeforeAnswer } from "../../domain/quote/quote-proposal";
 import { plural } from "../text";
+import type { AnswerNotes } from "./answer-notes";
 import type { QuoteRunDetail } from "./quote-step";
 import type { QuoteWrite } from "./useQuoteWrite";
 
 // The words and the values of the proposal and the result of a quote, an adjustment, and a renewal.
 
+export const amountText = (amount: number) => amount.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
 export const QUOTE_PROPOSAL_VIEW_TEXT = {
+  label: "Create the quote",
   waiting: "The proposal shows here when the check is Valid.",
+  checkedAt: (time: string) => `The check was Valid at ${time}, before Confirm.`,
   steps: "Write steps",
   quoteSummary: (count: number) => `New business quote with ${plural(count, "answer", "answers")}`,
   landsOn: "Lands on",
@@ -21,28 +26,28 @@ export const QUOTE_PROPOSAL_VIEW_TEXT = {
   atDefault: (count: number) => `Left at the scheme default: ${plural(count, "answer", "answers")}`,
   showAnswers: (count: number) => `Show the ${plural(count, "answer", "answers")} of the draft, each with its default and its value`,
   answersTable: "Answers of the draft",
-  coverDates: "Cover dates sent in the request:",
-  inception: "inception",
-  expiry: "expiry",
+  inception: (date: string) => `Inception date in the request: ${date}`,
+  expiry: (date: string) => `Expiry date in the request: ${date}`,
   confirmText: (environment: EnvironmentName, attach: boolean) =>
     `Creates 1 new business quote on ${environment}${attach ? ", then attaches 1 file to it" : ""}. Then the platform runs the rules of the scheme, and may refer or decline the quote.`,
+  attachLabel: "Attach the file",
   attachSummary: "The submission, to the new case",
   newRecord: "The new case record from step 1",
-  noFile: "Before: no file on the case.",
+  noFile: "No case yet, so no file.",
+  noRecordFile: "No new record yet, so no file.",
   file: "File",
   size: "Size",
   dependsOn: (n: number) => `Depends on step ${n}`,
   runsAfter: "It runs when the quote is done or held, because the record exists in both cases.",
   visible: "Visible to agents and clients",
-  include: (n: number) => `Include step ${n}`,
   attachResult: "Attach result",
   result: "Quote result",
   notRun: "Not run",
   running: "Assist is making the quote.",
-  premium: (amount: number, currency: string) => `Total premium ${amount.toFixed(2)} ${currency}`,
+  premium: (amount: number, currency: string) => `Total premium ${amountText(amount)} ${currency}`,
   premiumHidden: "Total premium not shown while the record is referred.",
   errors: "Errors from the platform",
-  differences: "Read-back differences",
+  readBack: "Answers sent and stored",
   documents: "Assist cannot read which documents and emails the platform produced. Check the case screen.",
   // Slice 5 Task 24: on the result of a quote request.
   runAgain: "Run again",
@@ -64,6 +69,17 @@ export const ADJUSTMENT_VIEW_TEXT = {
   beforeToday: "This date is before today. If the scheme allows back-dating, SchemeServe rates the adjustment from this date.",
   notAfterStart: (start: string) =>
     `This date is on or before ${start}, the start of the latest record. If the scheme allows back-dating, SchemeServe rates the adjustment from this date.`,
+  latest: (caseRecordId: number | null) => `Latest record: ${caseRecordId ?? "not known"}`,
+  newRecord: (date: string) => (date === "" ? "New record: adjustment, with no effective date" : `New record: adjustment, effective ${date}`),
+  changed: (count: number) => `Answers that change: ${count}`,
+  stay: (count: number) => `Answers that stay as they are on the case: ${count}`,
+  // Q8 of slice 19. The period is that of the latest record. After an earlier adjustment, that record can start later than the
+  // policy.
+  periodLabel: "Policy period",
+  period: (start: string, end: string) => `Policy period on the latest record: ${start} to ${end}.`,
+  inside: "The effective date is in this period.",
+  outside: "The effective date is not in this period.",
+  noPeriod: "The latest record does not give a policy period, so Assist cannot check the effective date.",
   answersTable: "Answers that change",
   before: "Before, from the case",
   noAnswer: "No answer on the case",
@@ -80,6 +96,7 @@ export const RENEWAL_VIEW_TEXT = {
   summary: (count: number) => `Renewal with ${plural(count, "changed answer", "changed answers")}. Every other answer stays as it is on the case.`,
   landsOn: (caseId: number, caseRecordId: number) => `Case ${caseId}: a new record, from the latest record ${caseRecordId}`,
   start: "The platform starts the renewal on the renewal date of the case.",
+  newRecord: "New record: renewal, from the renewal date of the case",
   confirmText: (caseId: number | undefined, environment: EnvironmentName, attach: boolean) =>
     `Creates 1 renewal of ${caseId === undefined ? "the open case" : `case ${caseId}`} on ${environment}${attach ? ", then attaches 1 file to its new record" : ""}. Then the platform runs the rules of the scheme, and may refer or decline the renewal.`,
   attachSummary: "The submission, to the new record of the renewal",
@@ -138,6 +155,69 @@ export function caseValuesOf(step: Step) {
   const expiry = typeof step.after?.expiryDate === "string" ? ADJUSTMENT_VIEW_TEXT.expiry(step.after.expiryDate, typeof step.before?.expiryDate === "string" ? step.before.expiryDate : null) : undefined;
   return { before, after, names: Object.keys(after), caseRecordId, expiry };
 }
+
+// The policy period of the latest record, as days, or null when the record does not give both dates.
+export type PolicyPeriod = { start: string; end: string };
+
+const DAY = /^\d{4}-\d{2}-\d{2}(?=T|$)/;
+const dayOf = (value: string | null | undefined): string | undefined => DAY.exec(value ?? "")?.[0];
+
+export function periodOf(start: string | null | undefined, end: string | null | undefined): PolicyPeriod | null {
+  const [first, last] = [dayOf(start), dayOf(end)];
+  return first === undefined || last === undefined || last < first ? null : { start: first, end: last };
+}
+
+// The line of the period, and whether the effective date is in it. isOutside is true only when code compared the two. It blocks
+// nothing, because SchemeServe decides which date it accepts.
+export function periodLine(period: PolicyPeriod | null, effectiveDate: string): { text: string; isOutside: boolean } {
+  if (period === null) return { text: ADJUSTMENT_VIEW_TEXT.noPeriod, isOutside: false };
+  const text = ADJUSTMENT_VIEW_TEXT.period(period.start, period.end);
+  const date = dayOf(effectiveDate);
+  if (date === undefined) return { text, isOutside: false };
+  const isOutside = date < period.start || date > period.end;
+  return { text: `${text} ${isOutside ? ADJUSTMENT_VIEW_TEXT.outside : ADJUSTMENT_VIEW_TEXT.inside}`, isOutside };
+}
+
+// What is there before and after a step, one line for each fact (Q6 of slice 19, artboards S06 and S10). The values come from the
+// step and from the record of the case.
+export type StepBoxes = { before: string[]; after: string[] };
+
+const isLine = (line: string | false | undefined): line is string => typeof line === "string";
+
+export function stepBoxes(step: Step, { purpose, noSubmission, facts, effectiveDate }: Pick<QuoteWrite, "purpose" | "noSubmission" | "facts" | "effectiveDate">): StepBoxes {
+  if (step.operation === "case.attach-file") {
+    const fileName = typeof step.after?.fileName === "string" ? step.after.fileName : "";
+    const bytes = typeof step.after?.bytes === "number" ? step.after.bytes : 0;
+    return { before: [purpose === "new-business" ? QUOTE_PROPOSAL_VIEW_TEXT.noFile : QUOTE_PROPOSAL_VIEW_TEXT.noRecordFile], after: [`${QUOTE_PROPOSAL_VIEW_TEXT.file}: ${fileName}`, `${QUOTE_PROPOSAL_VIEW_TEXT.size}: ${sizeText(bytes)}`] };
+  }
+  if (step.operation === "quote.create") {
+    const { after, answerCount, inceptionDate, expiryDate } = valuesOf(step);
+    const count = Object.keys(after).length;
+    return {
+      before: [QUOTE_PROPOSAL_VIEW_TEXT.noCase],
+      after: [
+        noSubmission ? QUOTE_PROPOSAL_VIEW_TEXT.fromAnswers(count) : QUOTE_PROPOSAL_VIEW_TEXT.fromDraft(count),
+        QUOTE_PROPOSAL_VIEW_TEXT.atDefault(Math.max(0, answerCount - count)),
+        inceptionDate !== undefined && QUOTE_PROPOSAL_VIEW_TEXT.inception(inceptionDate),
+        expiryDate !== undefined && QUOTE_PROPOSAL_VIEW_TEXT.expiry(expiryDate),
+      ].filter(isLine),
+    };
+  }
+  const { names, caseRecordId } = caseValuesOf(step);
+  const { period, stay } = facts;
+  return {
+    before: [ADJUSTMENT_VIEW_TEXT.latest(caseRecordId), period !== null && `Period: ${period.start} to ${period.end}`].filter(isLine),
+    after: [
+      step.operation === "quote.renew" ? RENEWAL_VIEW_TEXT.newRecord : ADJUSTMENT_VIEW_TEXT.newRecord(effectiveDate),
+      ADJUSTMENT_VIEW_TEXT.changed(names.length),
+      stay !== null && ADJUSTMENT_VIEW_TEXT.stay(stay),
+    ].filter(isLine),
+  };
+}
+
+// What the proposal shows beside its steps. The hook fixes it at Confirm, so that a later change of an answer cannot change what
+// the person signed off.
+export type ProposalFacts = { period: PolicyPeriod | null; stay: number | null; notes: AnswerNotes };
 
 // The notes of the effective date: where it comes from, and whether SchemeServe can back-date the adjustment.
 export function dateNotes(step: Step, { effectiveDate, effectiveFromFact }: Pick<QuoteWrite, "effectiveDate" | "effectiveFromFact">) {

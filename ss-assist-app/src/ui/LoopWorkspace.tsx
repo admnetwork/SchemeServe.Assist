@@ -450,7 +450,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   // The new business proposal of the submission (slice 5 Task 14). It uses the one step runner of the workspace, so
   // one run goes at a time. Only its Confirm button writes.
   // A "Continue" of a stopped write can publish, so Confirm waits for it too.
-  const quoteWrite = useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer: { ...confirmer, running: confirmer.running || resume.continuing }, ingest });
+  const quoteWrite = useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer: { ...confirmer, running: confirmer.running || resume.continuing }, ingest, userName });
   // The export of the open scheme. It only reads. The bundle stays in memory until the download starts.
   const exporter = useExport({ session, fetch, onSessionEnded });
   // The import of a bundle (slice 7 Task 6). It is offered only in a session that can write, with no scheme open. The
@@ -1650,6 +1650,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         adjustment={adjustmentOffer(cases.openCase, scheme.subject.schemeId)}
         renewal={renewalOffer(cases.openCase, scheme.subject.schemeId, renewable)}
         caseId={cases.openCase?.caseId}
+        onOpenCase={(caseId) => void openCaseById(caseId)}
         onUnsent={reportUnsent.submission}
         score={ingestScore.score && <IngestScore score={ingestScore.score} />}
         clean={ingest.state.kind === "cleaning" && <CleanSubmission submission={ingest.state.submission} session={session} fetch={fetch} onSessionEnded={onSessionEnded} onUnsent={reportUnsent.submission} onUse={ingest.mapClean} onWork={ingest.onCleanWork} />}

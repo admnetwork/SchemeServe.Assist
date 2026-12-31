@@ -303,6 +303,7 @@ export function useSubmissionReview({ state, publishes, draftState, checked, nam
         effectiveFact: adjust.purpose === "renewal" ? null : effectiveFact,
         recordInception: adjust.inceptionDate,
         recordExpiry: adjust.expiryDate ?? null,
+        stay: [...base.keys()].filter((name) => !changed.has(name.toLowerCase())).length,
         today,
         expiryOrderOpen: issuesOfRequest.some((issue) => issue.kind === "expiry-order" && !leftOut.has(issue.key)),
         inceptionQuestions,
@@ -310,7 +311,7 @@ export function useSubmissionReview({ state, publishes, draftState, checked, nam
       if (adjust.purpose === "adjustment" && fromRequest.expiryDate !== undefined && !expiryLeftOut(leftOut)) input.adjustment.expiryDate = fromRequest.expiryDate;
     }
     return input;
-  }, [loaded, submission, request, cover, body, sourcedBody, sendDraft, key, openCount, openFacts, openRequestIssues, madeUp, back, today, leftOut, issuesOfRequest]);
+  }, [loaded, submission, request, cover, body, sourcedBody, base, sendDraft, key, openCount, openFacts, openRequestIssues, madeUp, back, today, leftOut, issuesOfRequest]);
 
   return {
     loaded,
