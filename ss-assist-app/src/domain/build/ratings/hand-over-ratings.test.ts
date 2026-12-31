@@ -11,7 +11,7 @@ import { withParts, type AddPart } from "../built-parts";
 import { handOver } from "../hand-over";
 import type { SpecUnit } from "../rules/units";
 import { agree, changeBand, changeResult, leaveOut, type RatingEdit } from "./edits";
-import { RATINGS_HAND_OVER_TEXT as TEXT, ratingsPart } from "./hand-over-ratings";
+import { handedReview, RATINGS_HAND_OVER_TEXT as TEXT, ratingsPart } from "./hand-over-ratings";
 import { FIRST_GROUP_ID, SOURCE_INSURER_ID } from "./prepare-set";
 import type { RateUnitState } from "./read";
 import { exampleCases } from "./example-cases";
@@ -122,6 +122,10 @@ describe("What the person must answer before the import", () => {
     expect(partWith(review.examples)).toEqual([]);
     const [first, ...rest] = review.examples;
     expect(partWith([{ ...first!, now: { kind: "unknown", text: "", reasons: [NOT_EQUAL] } }, ...rest])).toEqual([TEXT.notEqual([first!.label])]);
+    // The hand over keeps such an example, and drops the prices, because they change with the row that the person is in.
+    const bad = { ...review, examples: [{ ...first!, now: { kind: "unknown" as const, text: "", reasons: [NOT_EQUAL] } }, ...rest] };
+    expect(handedReview(bad).examples.map(({ id }) => id)).toEqual([first!.id]);
+    expect(handedReview(review)).toEqual(handedReview({ ...review, examples: rest }));
   });
 });
 

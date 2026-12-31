@@ -421,3 +421,16 @@ it("puts a question that the person accepts late in the preview and in the file"
   const [statement] = [...core.templates.values()].map(({ file }) => new DOMParser().parseFromString(new TextDecoder().decode(file as Uint8Array), "text/html").body.textContent!);
   expect(preview.filter((text) => !statement!.includes(text.replace(/ [12]$/, "")))).toEqual([]);
 }, 60_000);
+
+it("stops at a value that can be a slip, goes to its question, and goes on after the answer", async () => {
+  await openRates();
+  await editRate("Tile", "850");
+  const text = /850 is very high for a rate for each £1,000\. Say if it is correct\./;
+  await waitFor(() => expect(reasons()).toMatch(text));
+  expect(button(STEP_TEXT.import).disabled).toBe(true);
+  fireEvent.click(button(/^Go to the (first )?problem$/));
+  expect(document.activeElement?.tagName).toBe("LI");
+  expect(document.activeElement?.textContent).toMatch(text);
+  fireEvent.click(within(document.activeElement as HTMLElement).getByRole("button", { name: "Use the rate" }));
+  await waitFor(() => expect(button(STEP_TEXT.import).disabled).toBe(false));
+}, 60_000);
