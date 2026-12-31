@@ -6,6 +6,7 @@ import type { DocumentLayout } from "./layout";
 import { policySchedule } from "./policy-schedule";
 import { readRequests, requestCounts, requestStates, scheduleNeeds, type RequestedItem } from "./requested";
 import { statementOfFact } from "./statement-of-fact";
+import { writeDocument } from "./write";
 
 // The items that a specification asks for, and what the two documents do with each. The specification is synthetic.
 
@@ -73,6 +74,30 @@ describe("requestStates", () => {
   it("needs a decision for an item that code cannot match", () => {
     expect(outcome("Unoccupancy status")).toEqual(["needs-decision", "no-match"]);
     expect(outcome("Material disclosures")).toEqual(["needs-decision", "no-match"]);
+  });
+
+  it("does not take a standard excess for a cover", () => {
+    const noLiability = perfectBuild();
+    for (const page of noLiability.questionPages) page.questions = page.questions.filter(({ text }) => !/liability required/.test(text ?? ""));
+    const own = policySchedule(noLiability, scheduleNeeds(items));
+    expect(writeDocument(own)).toContain("Employers liability");
+    expect(outcome("liability", states({ schedule: own }))).toEqual(["needs-decision", "no-match"]);
+  });
+
+  it("finds a table and a page by its name", () => {
+    const named = { ...statement, sections: statement.sections.map((section) => (section.heading === "The claims" ? { ...section, heading: "Claims History" } : section)) };
+    expect(find("Claims history", states({ statement: named })).by).toEqual(["Claims History"]);
+  });
+
+  it("says that a match by some words only is not certain", () => {
+    const certain = (text: string) => find(text).isCertain;
+    expect(["Year built", "Broker details", "policy period", "All policy-level and property-level endorsements"].map(certain)).toEqual([true, true, true, true]);
+    expect(["Flood or subsidence disclosures", "Cover selections and sums insured", "Claims declared"].map(certain)).toEqual([false, false, false]);
+  });
+
+  it("does not take a question of the policy for a field of each property", () => {
+    const moved = { ...statement, sections: statement.sections.map((section) => ({ ...section, blocks: section.blocks.map((block) => (block.kind === "each" ? { kind: "rows" as const, rows: block.rows } : block)) })) };
+    expect(outcome("Year built", states({ statement: moved }))).toEqual(["needs-decision", "no-match"]);
   });
 
   it("says when only a part of an item matches", () => {

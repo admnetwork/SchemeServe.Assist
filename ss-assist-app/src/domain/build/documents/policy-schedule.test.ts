@@ -7,7 +7,9 @@ import { WORDING_NEEDED, writeDocument } from "./write";
 
 // The Policy Schedule of a correct build of the test specification. All values are synthetic.
 
+// The build of the product gives a new property table a key column. This helper set has none.
 const set = perfectBuild();
+for (const column of set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === "Prop")!.columns) column.key = column.formName === "FP1";
 const NEEDS: ScheduleNeeds = {
   covers: ["Buildings", "contents", "liability", "loss of rent", "accidental damage", "legal expenses", "terrorism"],
   excesses: [{ cover: "Flood", excess: "GBP 500" }, { cover: "Employers liability", excess: "Nil" }],
@@ -61,6 +63,17 @@ describe("policySchedule", () => {
     expect(section("Premium").blocks.at(-1)).toEqual({ kind: "text", text: "These figures are the change in premium for this adjustment.", needsWording: false, onAdjustment: true });
   });
 
+  it("prints each premium figure of this record, and none of the whole policy", () => {
+    const on = writeDocument({ ...layout, sections: layout.sections.map((one) => ({ ...one, blocks: one.blocks.map((block) => (block.kind === "rows" ? { ...block, rows: block.rows.map((row) => ({ ...row, isOff: false })) } : block)) })) });
+    for (const name of ["TotalPremiumNet", "PolicyFee", "IPT", "TotalPremium"]) {
+      expect(on).toContain(`##[${name}_Result].ToString("C2")##`);
+      expect(on).not.toContain(`[${name}]`);
+    }
+    expect(on).toContain("£[TotalCommission_1]");
+    expect(on).not.toContain("[Commission]");
+    expect(checkFile(on, set)).toEqual([]);
+  });
+
   it("prints the endorsements of the policy, then those of each property", () => {
     expect(section("Endorsements").blocks).toMatchObject([{ kind: "case", item: "policy-endorsements" }, { kind: "each", table: "Prop", withEndorsements: true, rows: [{ label: "Property address" }] }]);
     const file = writeDocument(layout);
@@ -69,8 +82,7 @@ describe("policySchedule", () => {
   });
 
   it("prints no block of endorsements for a table with no key column", () => {
-    const noKey = structuredClone(set);
-    for (const question of noKey.questionPages.flatMap(({ questions }) => questions)) for (const column of question.columns) column.key = false;
+    const noKey = perfectBuild();
     const own = policySchedule(noKey, NEEDS);
     expect(section("Endorsements", own).blocks).toEqual([{ kind: "case", item: "policy-endorsements" }]);
     expect(checkFile(writeDocument(own), noKey)).toEqual([]);

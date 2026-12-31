@@ -78,15 +78,25 @@ export function answerToken(field: AnswerField): AnswerToken {
 }
 
 // The facts of the case that are no answer.
+// - start: the first day of the current term, also on an adjustment. "[InceptionDate]" is the date of the adjustment then.
+// - The premium and the commission are of this record. "[Commission]" is of the whole policy, so it is not here.
 const CASE_TOKENS = {
   scheme: "[SchemeName]",
   reference: "[PolicyReference]",
   insurer: "[InsurerFullName]",
   broker: "##[Agent.Name]##",
   "broker-reference": "##[Agent.AccountRef]##",
-  start: "[InceptionDate]",
+  start: `##[Policy.InceptionDate].ToString("${DATE_FORMAT}")##`,
+  effective: "[InceptionDate]",
   end: "[ExpiryDate]",
   today: "[CurrentDate]",
+  "net-premium": `##[TotalPremiumNet_Result].ToString("${MONEY_FORMAT}")##`,
+  fee: `##[PolicyFee_Result].ToString("${MONEY_FORMAT}")##`,
+  tax: `##[IPT_Result].ToString("${MONEY_FORMAT}")##`,
+  "total-premium": `##[TotalPremium_Result].ToString("${MONEY_FORMAT}")##`,
+  commission: "£[TotalCommission_1]",
+  "policy-endorsements": "[Underwriting.Memorandum.Policy]",
+  "referral-notes": "[RecordReferralsHtml]",
 } as const;
 export type CaseItem = keyof typeof CASE_TOKENS;
 export const caseToken = (item: CaseItem): string => CASE_TOKENS[item];
@@ -94,6 +104,10 @@ export const caseToken = (item: CaseItem): string => CASE_TOKENS[item];
 export const wholeTable = (name: string): string => `[${name}]`;
 export const rowNumber = (table: string): string => formula(`[${table}_RowNumber]`);
 export const eachRow = (table: string, html: string): string => `[GroupBy Field="${table}"]\n${html}\n[/GroupBy]`;
+const ROW_ENDORSEMENTS = "Underwriting.Memorandum.";
+// The endorsements of one row of a multi-page, inside its block. SchemeServe finds the row by its key column.
+export const rowEndorsements = (table: string): string => `[${ROW_ENDORSEMENTS}${table}]`;
+export const ONLY_ON_ADJUSTMENT = `display:${formula("IF([Record.Type]='Adjustment','','none')")}`;
 // A style that hides an element when the condition is true.
 export const showUnless = (condition: string): string => `display:${formula(`IF(${condition},'none','')`)}`;
 
@@ -106,7 +120,7 @@ export function escapeText(text: string): string {
 
 // How a token asks for a value. "plain" is a token outside a formula.
 const FORMS = ["_Value", "_DateValue", "_Cover", "_RowNumber"] as const;
-export type TokenForm = (typeof FORMS)[number] | "plain" | "case";
+export type TokenForm = (typeof FORMS)[number] | "plain" | "case" | "endorsements";
 // name has no form and no "Policy_". block is the table of the block that holds the token.
 export type TokenUse = { name: string; form: TokenForm; block: string | null; source: string };
 export type SyntaxFault = { kind: "open-formula" | "formula" | "open-block"; source: string };
@@ -119,11 +133,12 @@ const RESULT = `(?:${TEXT}\\+)?${PRINT}|${TEXT}`;
 // The formulas that this file writes, and no other.
 const FORMULA = new RegExp(`^(?:${PRINT}|IF\\(${TEST}(?: AND ${TEST})*,(?:${RESULT}),(?:${RESULT})\\))$`);
 
-const CASE_SOURCES: ReadonlySet<string> = new Set(Object.values(CASE_TOKENS).map((token) => token.replace(/##/g, "")));
+const CASE_SOURCES: ReadonlySet<string> = new Set([...Object.values(CASE_TOKENS), ONLY_ON_ADJUSTMENT].flatMap((token) => token.match(new RegExp(NAME, "g")) ?? []));
 
 function useOf(source: string, isFormula: boolean, block: string | null): TokenUse {
   const inside = source.slice(1, -1);
   if (CASE_SOURCES.has(source)) return { name: inside, form: "case", block, source };
+  if (!isFormula && inside.startsWith(ROW_ENDORSEMENTS)) return { name: inside.slice(ROW_ENDORSEMENTS.length), form: "endorsements", block, source };
   const form = isFormula ? FORMS.find((one) => inside.endsWith(one)) : undefined;
   if (form === undefined) return { name: inside, form: "plain", block, source };
   return { name: inside.slice(0, -form.length).replace(/^Policy_/, ""), form, block, source };

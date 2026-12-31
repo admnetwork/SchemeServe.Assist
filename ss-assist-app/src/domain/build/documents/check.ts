@@ -9,7 +9,7 @@ import { formsOf, readTokens, type SyntaxFault, type TokenUse } from "./tokens";
 // - unknown-name: no question, column, or fact of the case has the name.
 // - not-in-block: a column outside the block of its table, or a row number outside a block.
 // - block-table: a block of a name that is no table.
-// - wrong-form: the form does not fit the type, such as money of a text.
+// - wrong-form: the form does not fit the type, such as money of a text, or endorsements of a table with no key column.
 export type FileFault = SyntaxFault | { kind: "unknown-name" | "not-in-block" | "block-table" | "wrong-form"; source: string };
 
 function typeOf(set: QuestionSet, { pageIndex, questionIndex, columnIndex }: NameEntry): ControlType | null {
@@ -21,9 +21,15 @@ export function checkFile(html: string, set: QuestionSet): FileFault[] {
   const { byName } = buildNameIndex(set);
   const { uses, faults, blocks } = readTokens(html);
   const tables = new Set(set.questionPages.flatMap(({ questions }) => questions.filter(({ controlType }) => isMultiRow(controlType)).map(({ formName }) => formName)));
+  // SchemeServe prints no endorsement of a row without a key column.
+  const keyed = new Set(set.questionPages.flatMap(({ questions }) => questions.filter((question) => question.controlType === "MultiPage" && question.columns.some(({ key }) => key)).map(({ formName }) => formName)));
   const nameFault = ({ name, form, block, source }: TokenUse): FileFault[] => {
     if (form === "case") return [];
     if (form === "_RowNumber") return name === block ? [] : [{ kind: "not-in-block", source }];
+    if (form === "endorsements") {
+      if (name !== block) return [{ kind: "not-in-block", source }];
+      return keyed.has(name) ? [] : [{ kind: "wrong-form", source }];
+    }
     const entry = byName.get(name)?.[0];
     if (entry === undefined) return [{ kind: "unknown-name", source }];
     const table = entry.columnIndex === null ? null : (set.questionPages[entry.pageIndex]?.questions[entry.questionIndex]?.formName ?? null);

@@ -97,7 +97,7 @@ describe("the Statement of Fact of the test specification", () => {
     const all = set.questionPages.flatMap(({ questions }) => questions.flatMap((question) => (question.columns.length === 0 ? [question.formName] : question.columns.map(({ formName }) => `${question.formName}_${formName}`))));
     const shown = layout.sections.flatMap(({ blocks }) => blocks.flatMap((block): (string | null)[] => {
       if (block.kind === "table") return set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === block.name)!.columns.filter((column) => !column.excludeOnDocuments).map(({ formName }) => `${block.name}_${formName}`);
-      if (block.kind === "text") return [];
+      if (block.kind === "text" || block.kind === "case") return [];
       return block.rows.flatMap(({ value }) => (value.kind === "answer" ? [value.table === null ? value.name : `${value.table}_${value.name}`] : []));
     }));
     expect(all.length).toBeGreaterThan(60);

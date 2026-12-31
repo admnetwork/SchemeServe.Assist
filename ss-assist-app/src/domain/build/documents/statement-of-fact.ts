@@ -4,7 +4,7 @@ import { isCorePage } from "../../question-set/core-page";
 import { HIDDEN_TRIGGER_VALUE } from "../../question-set/row-facts";
 import type { Question, QuestionPage, QuestionSet, TableColumn } from "../../question-set/types";
 import { neverShows } from "../fixed-pages";
-import type { Block, DocumentLayout, Row, Section } from "./layout";
+import { toWrite, type Block, type DocumentLayout, type Row, type Section } from "./layout";
 import { answerToken, type AnswerField, type TokenRefusal } from "./tokens";
 
 // The Statement of Fact of a question set: a section for each page, and a row for each question. Code makes all of it.
@@ -28,7 +28,7 @@ const CASE_ROWS: readonly Row[] = [
   { label: "Cover ends", value: { kind: "case", item: "end" } },
   { label: "Date of this document", value: { kind: "case", item: "today" } },
 ];
-const RELIANCE_SUBJECT = "The insurer relies on this information, and incorrect or incomplete information can affect the cover.";
+export const RELIANCE_SUBJECT = "The insurer relies on this information, and incorrect or incomplete information can affect the cover.";
 
 type Shown = { showOnFirstPremiumQuote: boolean; showOnMtaQuote: boolean; showOnRenewalQuote: boolean };
 const isOff = (item: Shown) => !item.showOnFirstPremiumQuote && !item.showOnMtaQuote && !item.showOnRenewalQuote;
@@ -40,7 +40,7 @@ function pageReason(set: QuestionSet, page: QuestionPage): LeftOutReason | null 
   return isOff(page) || own.some(neverShows) ? "never-shows" : null;
 }
 
-function pageSection(set: QuestionSet, page: QuestionPage): { section: Section; leftOut: LeftOutQuestion[] } {
+export function pageSection(set: QuestionSet, page: QuestionPage): { section: Section; leftOut: LeftOutQuestion[] } {
   const title = labelOf(page.pageTitle, page.questionPageId ?? "");
   const leftOut: LeftOutQuestion[] = [];
   const blocks: Block[] = [];
@@ -96,10 +96,12 @@ function pageSection(set: QuestionSet, page: QuestionPage): { section: Section; 
 
 export function statementOfFact(set: QuestionSet, { reliance }: StatementTexts = {}): StatementOfFact {
   const pages = set.questionPages.map((page) => pageSection(set, page));
-  const notice: Block = { kind: "text", text: reliance ?? RELIANCE_SUBJECT, needsWording: reliance === undefined };
+  const notice: Block = reliance === undefined ? toWrite(RELIANCE_SUBJECT) : { kind: "text", text: reliance, needsWording: false, subject: RELIANCE_SUBJECT };
   const sections: Section[] = [
     { heading: "Policy and broker", blocks: [{ kind: "rows", rows: [...CASE_ROWS] }] },
     ...pages.map(({ section }) => section).filter(({ blocks }) => blocks.length > 0),
+    // The client gets this document, and the notes are internal. So the default is off.
+    { heading: "Referral notes", isOff: true, blocks: [{ kind: "case", item: "referral-notes" }] },
     { heading: "Important", blocks: [notice] },
   ];
   return { layout: { title: "Statement of Fact", sections }, leftOut: pages.flatMap((page) => page.leftOut) };

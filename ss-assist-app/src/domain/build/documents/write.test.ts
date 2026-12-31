@@ -68,7 +68,8 @@ describe("the parts of the schedule", () => {
     expect(html).toMatch(/\[GroupBy Field="Kennels"\][\s\S]*\[Underwriting\.Memorandum\.Kennels\][\s\S]*\[\/GroupBy\]/);
     expect(checkFile(html, keyed)).toEqual([]);
     // SchemeServe prints nothing for a table with no key column.
-    expect(checkFile(html, set)).toEqual([{ kind: "wrong-form", source: "[Underwriting.Memorandum.Kennels]" }]);
+    const noKey = { ...set, questionPages: [{ ...set.questionPages[0]!, questions: [q("Kennels", "MultiPage", { columns: [col("Site", "Address", { key: false })] })] }] };
+    expect(checkFile(html, noKey)).toEqual([{ kind: "wrong-form", source: "[Underwriting.Memorandum.Kennels]" }]);
     expect(kinds("[Underwriting.Memorandum.Kennels]")).toEqual(["not-in-block"]);
   });
 });
