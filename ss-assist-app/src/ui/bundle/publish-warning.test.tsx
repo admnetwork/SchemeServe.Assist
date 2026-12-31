@@ -136,6 +136,16 @@ describe("the result of an import that published the scheme and did not complete
     cleanup();
     expect(show(built, { map })).toBeUndefined();
   });
+
+  it("does not count a rating that Confirm never posts", () => {
+    const built = importPlan();
+    const n = built.steps.length + 1;
+    built.steps = [...built.steps, { ...built.steps[0], n, key: "ratings", kind: "ratings", title: "Ratings", count: 2, included: true }];
+    const [first, other] = [6101, 6102].map((sourceId) => planUnitKey({ kind: "rating", sourceId }));
+    for (const key of [first!, other!]) built.unitSteps[key] = [n];
+    built.ratings = [{ key: first, post: { post: true } }, { key: other, post: { post: false, reason: "file" } }] as never;
+    expect(show(built, { map: complete(built), states: { ratings: "failed" } })).toContain("Created: 0 of 1 rating.");
+  });
 });
 
 describe("the text of an import into an existing scheme", () => {

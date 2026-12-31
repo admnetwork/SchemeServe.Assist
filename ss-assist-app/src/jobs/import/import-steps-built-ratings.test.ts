@@ -348,8 +348,9 @@ describe("the rating that the person edited, into a new scheme", () => {
 
     it("posts when the person chooses it for that live rating, and not for another one", async () => {
       const { world, again } = await changed(byHand);
-      expect((await again({ postRatings: [postOverKey(unitKey, 59_999)] })).plan.ratings?.[0]?.post.post).toBe(false);
-      await again({ postRatings: [postOverKey(unitKey, 60_001)] });
+      const { postOver } = (await again()).plan.ratings![0]!;
+      expect((await again({ postRatings: [postOverKey(unitKey, 60_001, "other content")] })).plan.ratings?.[0]?.post.post).toBe(false);
+      await again({ postRatings: [postOver!] });
       expect(world.posted).toHaveLength(2);
     });
 

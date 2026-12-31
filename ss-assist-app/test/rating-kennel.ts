@@ -26,7 +26,7 @@ export function kennelSet(): QuestionSet {
     choice("ContentsCover", "Yes", "No"),
     field("BuildingsSI", "Money"),
     field("ContentsSI", "Money"),
-    choice("KennelType", "Brick", "Timber", "Brick and timber", "Other"),
+    { ...choice("KennelType", "Brick", "Timber", "Brick and timber", "Other"), key: true },
     choice("KennelUse", "Boarding", "Breeding", "Rescue"),
     field("NumberOfDogs", "Number"),
     choice("Alarm", "None", "Monitored"),

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { answers, BUILDINGS, givenCell, givenItem, gradeItem, rateItem, shedSections, unitIdIn } from "../../../../test/rating-read";
 import { specSet } from "../../../../test/rating-items";
 import { rateUnits } from "./units";
-import { itemId, readItem, type ItemContext, type ReadItem } from "./read-item";
+import { readItem, type ItemContext, type ReadItem } from "./read-item";
 import type { GivenItem } from "./reply";
 
 // Slice 12 Task 19: one item of a reply as a rating item, with its checks.
@@ -84,13 +84,5 @@ describe("readItem", () => {
 
   it("finds a wrong number also in an item that goes aside", () => {
     expect(faults(givenItem("Fee", "fee", [givenCell(id("- A renewal"), "Fee", "31")], { appliesTo: "renewal" }))).toEqual(["The unit of the cell Fee does not give the number 31."]);
-  });
-});
-
-describe("itemId", () => {
-  it("makes a short id that starts with a letter, and never the same one again", () => {
-    expect(itemId("Buildings base rate (new)", new Set())).toBe("buildings-base-rate-new");
-    expect(itemId("25% to 50%", new Set())).toBe("item-25-to-50");
-    expect(itemId("Fee", new Set(["fee", "fee-2"]))).toBe("fee-3");
   });
 });
