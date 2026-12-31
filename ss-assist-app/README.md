@@ -270,13 +270,13 @@ Run the script from this folder with Node 22:
 ```bash
 npm run copy:workers -- <path-to-workers-repo>
 # or
-bash scripts/copy-to-workers.sh <path-to-workers-repo>
+bash ../tools/copy-to-workers.sh <path-to-workers-repo>
 ```
 
 The script does these steps:
 
 1. It refuses the target if it is not the root of a git repository, has uncommitted changes, or has no `workers/` folder. It also refuses a target on `main`, `dev`, `labs`, `beta`, or a detached HEAD. Check out a feature branch in the Workers repo first. `dev`, `labs`, and `beta` are old Cloudflare Builds branches that no longer deploy. It also refuses this repository or a folder in it. It refuses this folder if it has uncommitted or untracked changes, so the copy always matches a commit. It prints the commit that it copies.
-2. It copies only the files that git tracks in this folder to `<repo>/workers/ss-assist-app/`, with `rsync --delete`. It leaves out `eval/` and `e2e/`. As a second guard, it leaves out `node_modules/`, `dist/`, `.wrangler/`, `pnpm-lock.yaml`, `.dev.vars*`, `.env*`, and `*.local.*`. It refuses the copy if git does not track `wrangler.toml`, `wrangler.api.toml`, `src/worker/ui.ts`, or `src/worker/index.ts`. It writes nothing outside `workers/ss-assist-app/`. `scripts/copy-files.sh` does this step, and `scripts/copy-files.test.mjs` tests it.
+2. It copies only the files that git tracks in this folder to `<repo>/workers/ss-assist-app/`, with `rsync --delete`. It leaves out `eval/` and `e2e/`. As a second guard, it leaves out `node_modules/`, `dist/`, `.wrangler/`, `pnpm-lock.yaml`, `.dev.vars*`, `.env*`, and `*.local.*`. It refuses the copy if git does not track `wrangler.toml`, `wrangler.api.toml`, `src/worker/ui.ts`, or `src/worker/index.ts`. It writes nothing outside `workers/ss-assist-app/`. It removes the `gate`, `test:changed`, and `copy:workers` scripts from `package.json`, because the copy has no `tools/`. `tools/copy-files.sh` does this step, and `tools/copy-files.test.mjs` tests it.
 3. In the copy, it runs `npx npm@11.6.2 install --package-lock-only` to write `package-lock.json`. The npm that Node 22 bundles (10.9.7) fails on vitest 5.1.0 with `Cannot read properties of null (reading 'edgesOut')`.
 4. In the copy, it runs `npm ci`, `npm test`, and `npm run build:dev` with the bundled npm. It leaves out `npm test` if `pnpm gate` passed before for the same content. `build:dev` runs `npm run build`, then bundles both Workers with `wrangler deploy --dry-run`. It deploys nothing.
 5. From the Workers repo root, it runs `node --test tests/worker-logs.test.mjs`.
@@ -325,6 +325,6 @@ After the merge, the workflow name changes from `ss-assist-ui` to `ss-assist-app
 
 ### What else the copy holds
 
-The copy includes `scripts/copy-to-workers.sh`, `scripts/copy-files.sh`, and the `copy:workers`, `eval:worker`, `eval:e1`, `eval:e4`, `eval:e5`, `eval:e6`, `eval:submission`, `eval:personal`, `eval:options`, `eval:summary`, and `eval:round-trip` scripts in `package.json`, so that `package.json` stays identical. They do nothing useful in the Workers repo.
+The copy includes the `eval:worker`, `eval:e1`, `eval:e4`, `eval:e5`, `eval:e6`, `eval:submission`, `eval:personal`, `eval:options`, `eval:summary`, and `eval:round-trip` scripts in `package.json`. They do nothing useful in the Workers repo.
 
 The copy includes `scripts/dev.mjs` and `scripts/dev-env.mjs`. They are for local dev only. In the Workers repo, `npm run dev` also looks for the `schemeserve-sandpit` keychain entry. Without that entry, it runs `wrangler dev --local` and the model is not available. A deploy does not use these scripts.

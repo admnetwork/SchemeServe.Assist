@@ -2,7 +2,8 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    include: ["src/**/*.test.{ts,tsx}", "eval/**/*.test.ts", "e2e/**/*.test.ts", "scripts/**/*.test.mjs"],
+    // The tools of this repo are outside the package. The copy in the Workers repo has no ../tools/, so the pattern finds nothing there.
+    include: ["src/**/*.test.{ts,tsx}", "eval/**/*.test.ts", "e2e/**/*.test.ts", "scripts/**/*.test.mjs", "../tools/*.test.mjs"],
     environment: "node",
     // pdf.js does not load the native canvas package in a test. See the file for the reason.
     // getByRole reads two style values from a cache in a jsdom test. See the file for the rules and the check mode.

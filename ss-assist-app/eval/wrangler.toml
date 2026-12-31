@@ -1,6 +1,6 @@
 # The local E1 eval Worker. Run it only with `wrangler dev --config eval/wrangler.toml --remote --port 8790`
 # (the eval:worker script). Do not deploy it. It has no route, no deploy environment, no workers.dev URL, and no
-# preview URL. scripts/copy-files.sh leaves eval/ out of the copy to the Workers repo.
+# preview URL. tools/copy-files.sh leaves eval/ out of the copy to the Workers repo.
 name = "ss-assist-eval-local"
 main = "worker.ts"
 compatibility_date = "2026-05-08"
