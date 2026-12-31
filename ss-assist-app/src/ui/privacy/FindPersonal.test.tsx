@@ -90,6 +90,34 @@ describe("before the press", () => {
   });
 });
 
+describe("the drop area", () => {
+  const zone = () => panel().getByRole("group", { name: "Document drop" });
+
+  it("takes a file that the person drops, with the rules of the file button", async () => {
+    const api = server(() => list());
+    await open(api);
+    fireEvent.drop(zone(), { dataTransfer: { files: [file("quote.json", "{}")] } });
+    expect((await panel().findByRole("alert")).textContent).toMatch(/cannot read this kind of file/);
+    fireEvent.drop(zone(), { dataTransfer: { files: [file("proposal.md", TEXT)] } });
+    expect(await panel().findByText(/^proposal\.md/)).toBeTruthy();
+    expect(acts(api)).toHaveLength(0);
+  });
+
+  it("takes only the first of two files, and says so", async () => {
+    await open(server(() => list()));
+    fireEvent.drop(zone(), { dataTransfer: { files: [file("proposal.md", TEXT), file("other.md", "Another text.")] } });
+    expect(await panel().findByText(/^proposal\.md/)).toBeTruthy();
+    expect(panel().getByText("Assist read only the first file.")).toBeTruthy();
+  });
+
+  it("does nothing for a drop with no file", async () => {
+    await open(server(() => list()));
+    fireEvent.drop(zone(), { dataTransfer: { files: [] } });
+    expect(panel().queryByRole("alert")).toBeNull();
+    expect(zone()).toBeTruthy();
+  });
+});
+
 // Slice 19 Task 26: "Use edits" of the file viewer.
 describe("the edited text of the document", () => {
   it("asks before Remove and before a leave drop used edits, also with no list", async () => {

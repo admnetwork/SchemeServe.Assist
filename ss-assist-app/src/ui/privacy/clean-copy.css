@@ -1,5 +1,22 @@
 /* The clean copy of a document (slice 13 Task 43). Colours come from the tokens only. */
 
+.clean-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.clean-copy > :is(p, ul) {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+/* A title is nearer to its own part than to the part above. */
+.clean-copy > h4 {
+  margin-top: 8px;
+}
+
 .clean-copy__lines {
   max-height: 480px;
   overflow: auto;
@@ -41,10 +58,10 @@
   color: var(--text-strong);
 }
 
-/* The table fits in a panel of 680 px or more. In a smaller panel it scrolls, and the decisions stay in view at the right
+/* The table fits in a panel of 640 px or more. In a smaller panel it scrolls, and the decisions stay in view at the right
    edge, with a shadow beside them that shows the scroll. */
 .export-table.clean-copy__table table {
-  min-width: 640px;
+  min-width: 600px;
   /* With collapsed borders, a cell shows no shadow, and its border does not stay with it. */
   border-collapse: separate;
   border-spacing: 0;
@@ -66,7 +83,7 @@
 }
 
 .export-table.clean-copy__table th:nth-child(3) {
-  width: 74px;
+  width: 58px;
 }
 
 .export-table.clean-copy__table th:nth-child(4) {
