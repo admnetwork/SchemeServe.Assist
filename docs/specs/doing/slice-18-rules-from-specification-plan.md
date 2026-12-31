@@ -37,9 +37,10 @@ Open:
 - In a pair where one rule refers and the other one declines, the decline is first. Each button has the words and the section of its rule (`465fd11e`).
 - A continued import never posts over a live rating that the import map does not name. The rating goes in a file, and the page gives the reason. When the newest live rating has the same content, Assist adds it to the import map.
 - A person can accept two suggested questions that ask for the same fact in other words. The page only warns.
+- The final review of `87b1495b` found nothing Critical or Required. Its three Optional points are done. One Nit stays: a cell of a rating that refers can also have a rule that declines the same cases. Assist then still makes the referral, and the case has the two rules.
 - Nobody tried these rules and ratings in SchemeServe.
 
-Next step: the final review. Then run the full gate one time.
+Next step: merge the later `main` and the last change of the rules builder. Then run the full gate one time.
 
 ## Phase 1: Facts and an honest page
 

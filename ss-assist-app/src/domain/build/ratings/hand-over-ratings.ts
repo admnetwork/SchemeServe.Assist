@@ -36,6 +36,7 @@ export const RATINGS_HAND_OVER_TEXT = {
   widerCells: (places: readonly string[]) => `The table of the properties has no key column, so these rules do not test the cover. They also refer a property without the cover: ${places.join("; ")}.`,
   pricedCells: (places: readonly string[]) => `You gave a price in place of Refer, but a rule of the specification still refers these cases: ${places.join("; ")}. The price does not stop the referral.`,
   withoutCells: (places: readonly string[]) => `You chose no referral for these cases of the rating: ${places.join("; ")}.`,
+  stillCells: (places: readonly string[], tables: readonly string[]) => `You cleared the referral for these cases of the rating: ${places.join("; ")}. ${list.format(tables)} still ${tables.length === 1 ? "refers" : "refer"} them, so the cases go to an underwriter.`,
   noReferral: (covers: readonly string[]) => `The bundle has no referral for ${list.format(covers)}, and the rating has no full price for ${covers.length === 1 ? "it" : "them"}. Report this fault of Assist.`,
   refers: (cover: string, level: number) => `${cover} has no price in the rating. A case with it refers to an underwriter with the authority level ${level}. You can take the rule out here or in SchemeServe.`,
   refersAlready: (cover: string, references: readonly string[]) => `${cover} has no price in the rating. A rule of the specification${references.length === 0 ? "" : ` (${list.format(references)})`} already refers a case with it.`,
@@ -84,6 +85,20 @@ export type RatingsHandOver = {
 
 // A fault of one rule of the calculation can be in each cell, so a long list names the first ones and the count of the others.
 const shortList = (names: readonly string[]) => (names.length <= 6 ? names : [...names.slice(0, 5), `${names.length - 5} more`]);
+
+// The cells that the person cleared. Another table can still refer the cases of one, and the note then names that table.
+export function withoutNotes(views: readonly ReferCellView[]): string[] {
+  const groups = new Map<string, ReferCellView[]>();
+  const tablesOf = new Map<string, readonly string[]>();
+  for (const view of views) {
+    if (view.state !== "without") continue;
+    const tables = view.stillBy ?? [];
+    const key = JSON.stringify(tables);
+    tablesOf.set(key, tables);
+    groups.set(key, [...(groups.get(key) ?? []), view]);
+  }
+  return [...groups].map(([key, own]) => (tablesOf.get(key)!.length === 0 ? RATINGS_HAND_OVER_TEXT.withoutCells(cellPlaces(own)) : RATINGS_HAND_OVER_TEXT.stillCells(cellPlaces(own), tablesOf.get(key)!)));
+}
 
 // The rules for the option referrals of rulesParts. Give none with "Import with no ratings".
 export const ratingReferrals = ({ noPrice, referCells }: Pick<RatingReview, "noPrice" | "referCells">): RuleSource[] => [...noPriceReferrals(noPrice), ...cellReferrals(referCells)];
@@ -179,7 +194,7 @@ function partOf({ review, settings, units, refused = [] }: RatingsHandOver, set:
       ...referCells.flatMap((view) => (view.state === "refers" ? [view.level] : [])).slice(0, 1).map((level) => TEXT.refersCells(cellPlaces(cellsIn("refers")), level)),
       ...some(cellPlaces(referCells.filter(({ isWider }) => isWider)), TEXT.widerCells),
       ...some(cellPlaces(referCells.filter(({ isPriced }) => isPriced)), TEXT.pricedCells),
-      ...some(cellPlaces(cellsIn("without")), TEXT.withoutCells),
+      ...withoutNotes(referCells),
       ...noPrice.flatMap((view) => (view.state === "refers" ? [TEXT.refers(view.cover, view.level)] : view.state === "refers-already" ? [TEXT.refersAlready(view.cover, view.references)] : view.state === "without" ? [TEXT.without(view.cover)] : [])),
       ...(iptRate === undefined ? [TEXT.noIpt, TEXT.noIptOthers] : []),
       TEXT.ipt(settings.iptOnFee),
