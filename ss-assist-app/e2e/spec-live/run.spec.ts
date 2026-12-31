@@ -1,10 +1,11 @@
-import { writeFileSync } from "node:fs";
+import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "@playwright/test";
 import { recorderUrlOf } from "../global-setup";
+import { limitMinutesOf } from "../scripts/spec-live-limit.mjs";
 import { browserScreen, fullPicture, guardTraffic } from "./browser";
 import { CREDENTIALS, specCore } from "./core";
-import { collectModelCalls } from "./model-calls";
+import { collectModelCalls, NOT_COMPLETE_DIR } from "./model-calls";
 import { reportText, runSteps } from "./runner";
 import type { PolicyName } from "./policy";
 import { QUIET_MS, stepsOf } from "./steps";
@@ -22,7 +23,9 @@ test("builds and imports a scheme from a specification", async ({ page, context,
   const [file, folder] = [required("ASSIST_E2E_SPEC_FILE"), required("ASSIST_E2E_SPEC_DIR")];
   const policy: PolicyName = process.env.ASSIST_E2E_SPEC_POLICY === "first" ? "first" : "careful";
   const core = specCore();
-  const collector = await collectModelCalls(Number(new URL(recorderUrlOf(process.env)).port));
+  const save = (name: string, text: string) => writeFileSync(join(folder, name), text);
+  mkdirSync(join(folder, NOT_COMPLETE_DIR), { recursive: true });
+  const collector = await collectModelCalls(Number(new URL(recorderUrlOf(process.env)).port), { save });
   try {
     const traffic = await guardTraffic(context, page, new URL(baseURL!).origin, core);
     const report = await runSteps(stepsOf({ hasRatings: process.env.ASSIST_E2E_SPEC_RATINGS !== "0", policy }), {
@@ -42,7 +45,8 @@ test("builds and imports a scheme from a specification", async ({ page, context,
       consoleErrors: traffic.consoleErrors,
       failedRequests: traffic.failedRequests,
       picture: (name) => fullPicture(page, join(folder, name)),
-      save: (name, text) => writeFileSync(join(folder, name), text),
+      limitMs: limitMinutesOf(process.env) * 60_000,
+      save,
       log: (text) => console.log(text),
     });
     console.log(`${reportText(report)}\nResults: ${folder}`);

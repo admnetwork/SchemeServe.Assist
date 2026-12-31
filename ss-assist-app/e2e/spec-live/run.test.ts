@@ -182,12 +182,12 @@ it("keeps the switch of a cell that refers, so the import has its rule", async (
 
 it("stops at the rating when its only answer removes the table that gives the price of a cover", async () => {
   const core = specCore();
-  // The reply has no value for one rate of the only cover.
+  // The reply asks a person for one rate of the only cover.
   const model: typeof pathModel = async (url, init) => {
     const response = await pathModel(url, init);
     if ((JSON.parse(String(init.body)) as ActBody).task !== "build-ratings") return response;
-    const given = (await response.json()) as { reply: { items: { cells: { label: string; value: string | null }[] }[] } };
-    for (const { cells } of given.reply.items) for (const cell of cells) if (cell.label === "Thatch") cell.value = null;
+    const given = (await response.json()) as { reply: { items: { cells: { label: string }[] }[] } };
+    for (const { cells } of given.reply.items) for (const cell of cells) if (cell.label === "Thatch") Object.assign(cell, { result: "not-decided", value: null, reason: "The table does not name this answer." });
     return json(200, given);
   };
   const { own } = deps(core, appScreen(core, model, RATED_SPEC));

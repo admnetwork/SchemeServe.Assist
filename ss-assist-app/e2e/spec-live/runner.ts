@@ -1,3 +1,4 @@
+import { DEFAULT_LIMIT_MINUTES } from "../scripts/spec-live-limit.mjs";
 import { closeLists, openLists } from "./closed-lists";
 import { callLines, totalsOf, type CallLine, type CallTotals, type ModelCall } from "./model-calls";
 import type { OpenPoint } from "./page-state";
@@ -8,7 +9,9 @@ import { LEFT_OUT, STILL_OPEN, type Step, type StepContext } from "./steps";
 // Runs the steps in order, and saves what each one left: the picture and the text of the page, the console errors, the failed requests,
 // the time, and the calls of the model. It saves run.json after each step, so a run that breaks keeps what it has.
 
-export type StepReport = { step: string; ok: boolean; error?: string; seconds: number; model: CallTotals; consoleErrors: string[]; failedRequests: string[]; notes: Record<string, unknown> };
+// isNotStarted: the limit of the run came before the step did anything, so the step did not fail.
+export type StepReport = { step: string; ok: boolean; isNotStarted?: true; error?: string; seconds: number; model: CallTotals; consoleErrors: string[]; failedRequests: string[]; notes: Record<string, unknown> };
+// failedStep: the step where the run stopped, also when that step was not started.
 export type RunReport = { file: string; startedAt: string; ok: boolean; failedStep: string | null; seconds: number; model: CallTotals; policy: PolicyName; calls: CallLine[]; refusedRequests: string[]; leftOut: (OpenPoint & { step: string })[]; stillOpen: (OpenPoint & { step: string })[]; steps: StepReport[] };
 
 export type RunnerDeps = Omit<StepContext, "note" | "picture" | "memory"> & {
@@ -22,7 +25,8 @@ export type RunnerDeps = Omit<StepContext, "note" | "picture" | "memory"> & {
   log: (text: string) => void;
 };
 
-export const LIMIT_MS = 30 * 60_000;
+const LIMIT_MS = DEFAULT_LIMIT_MINUTES * 60_000;
+const NOT_STARTED = "not started, limit reached";
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const secondsOf = (ms: number) => Math.round(ms / 100) / 10;
@@ -32,9 +36,15 @@ export async function runSteps(steps: readonly Step[], deps: RunnerDeps): Promis
   const { calls, consoleErrors, failedRequests, picture, log, limitMs = LIMIT_MS, ...given } = deps;
   const { now, core, screen, save } = given;
   const start = now();
+  const isLate = () => now() - start > limitMs;
+  // The looks of the current step. A step whose first look is too late did nothing.
+  let [looks, isNotStarted] = [0, false];
   const check = () => {
     given.check();
-    if (now() - start > limitMs) throw new Error(`The run reached its limit of ${Math.round(limitMs / 60_000)} minutes.`);
+    looks += 1;
+    if (!isLate()) return;
+    isNotStarted = looks === 1;
+    throw new Error(`The run reached its limit of ${Math.round(limitMs / 60_000)} minutes.`);
   };
   const context = { ...given, check, memory: newMemory() };
   const report: RunReport = { file: context.file.split(/[\\/]/).at(-1) ?? "", startedAt: new Date(start).toISOString(), ok: false, failedStep: null, seconds: 0, model: totalsOf([]), policy: given.policy, calls: [], refusedRequests: [], leftOut: [], stillOpen: [], steps: [] };
@@ -45,12 +55,15 @@ export async function runSteps(steps: readonly Step[], deps: RunnerDeps): Promis
     const fileName = `${String(index + 1).padStart(2, "0")}-${name.replaceAll(" ", "-")}`;
     log(`${index + 1} of ${steps.length}: ${name}`);
     let error: string | undefined;
+    [looks, isNotStarted] = [0, isLate()];
     try {
-      await run({ ...context, note: (key, value) => (notes[key] = value), picture: (own) => picture(`${fileName}-${own.replaceAll(" ", "-")}.png`) });
-      check();
+      if (!isNotStarted) await run({ ...context, note: (key, value) => (notes[key] = value), picture: (own) => picture(`${fileName}-${own.replaceAll(" ", "-")}.png`) });
+      // The limit does not count here: a step that did its work is complete, and the next one does not start.
+      given.check();
     } catch (failure) {
       error = messageOf(failure);
     }
+    if (isNotStarted) error = NOT_STARTED;
     const seconds = secondsOf(now() - from);
     const { [STILL_OPEN]: open = [], [LEFT_OUT]: out = [], ...others } = notes;
     report.leftOut.push(...(out as OpenPoint[]).map((one) => ({ step: name, ...one })));
@@ -69,28 +82,34 @@ export async function runSteps(steps: readonly Step[], deps: RunnerDeps): Promis
         others["not saved"] = messageOf(failure);
       });
     }
-    report.steps.push({ step: name, ok: error === undefined, ...(error === undefined ? {} : { error }), seconds, model: totalsOf(calls.slice(callsBefore)), consoleErrors: consoleErrors.slice(errorsAt), failedRequests: failedRequests.slice(requestsAt), notes: others });
+    report.steps.push({ step: name, ok: error === undefined, ...(isNotStarted ? { isNotStarted } : {}), ...(error === undefined ? {} : { error }), seconds, model: totalsOf(calls.slice(callsBefore)), consoleErrors: consoleErrors.slice(errorsAt), failedRequests: failedRequests.slice(requestsAt), notes: others });
     Object.assign(report, { ok: error === undefined && index === steps.length - 1, failedStep: error === undefined ? null : name, seconds: secondsOf(now() - start), model: totalsOf(calls), calls: callLines(calls, start), refusedRequests: [...core.refused] });
     save("run.json", json(report));
     save("posts.json", json(core.posts));
     save("overview.txt", overviewText(report, core.posts, core.documents()));
     if (error !== undefined) {
-      log(`The step "${name}" failed: ${error}`);
+      log(stopText(report));
       break;
     }
   }
   return report;
 }
 
-export function reportText({ ok, failedStep, seconds, model, steps, leftOut, stillOpen }: RunReport): string {
+const stopText = ({ failedStep, steps }: RunReport) => {
+  const last = steps.at(-1);
+  return `The run stopped ${last?.isNotStarted ? "before" : "at"} the step "${failedStep}": ${last?.error}${last?.isNotStarted ? "." : ""}`;
+};
+
+export function reportText(report: RunReport): string {
+  const { ok, seconds, model, steps, leftOut, stillOpen } = report;
   const notes = steps.at(-1)?.notes ?? {};
   const cost = `${model.calls} model calls, ${model.promptTokens} tokens in, ${model.completionTokens} tokens out, USD ${model.usd.toFixed(2)}${model.withoutUsage === 0 ? "" : ` (${model.withoutUsage} calls gave no count)`}`;
   const errors = steps.reduce((sum, { consoleErrors, failedRequests }) => sum + consoleErrors.length + failedRequests.length, 0);
   return [
-    ok ? "The run is complete." : `The run stopped at the step "${failedStep}": ${steps.at(-1)?.error}`,
+    ok ? "The run is complete." : stopText(report),
     `${seconds} seconds, ${cost}`,
     `Console errors and failed requests: ${errors}`,
-    ...steps.map((one) => `  ${one.ok ? "ok" : "FAILED"}  ${one.step}: ${one.seconds} seconds, ${one.model.calls} calls`),
+    ...steps.map((one) => `  ${one.ok ? "ok" : one.isNotStarted ? NOT_STARTED : "FAILED"}  ${one.step}: ${one.seconds} seconds, ${one.model.calls} calls`),
     ...(stillOpen.length === 0 ? [] : ["What the person still sees as open or missing:", ...stillOpen.map(({ step, place, text }) => `  ${step}, ${place}: ${text}`)]),
     ...(leftOut.length === 0 ? [] : [`Left out: ${leftOut.length} parts of the specification. See overview.txt.`]),
     ...("records" in notes ? [`Records: ${JSON.stringify(notes.records)}`] : []),
@@ -106,7 +125,7 @@ export function overviewText(report: RunReport, posts: readonly Post[], document
   const built = builtParts(posts, documents);
   return `${[
     `The result of the run on ${file}. Nothing compares it with an answer key.`,
-    ok ? "The run is complete." : failedStep === null ? "The run is not complete." : `The run stopped at the step "${failedStep}": ${steps.at(-1)?.error}`,
+    ok ? "The run is complete." : failedStep === null ? "The run is not complete." : stopText(report),
     "",
     "WHAT WAS BUILT",
     ...(posts.length === 0 ? ["  The import wrote nothing. The text of the page of each step shows the build."] : built.flatMap(({ title, lines }) => part(title, lines))),

@@ -6,6 +6,7 @@ import { existsSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { SANDPIT_ACCOUNT_ID } from "../../scripts/dev-env.mjs";
 import { checkRunsDir, childEnv, localDate, NO_TOKEN_TEXT } from "./live-tier.mjs";
+import { limitMinutesOf } from "./spec-live-limit.mjs";
 
 export const SPEC_LIVE_USAGE = "Usage: pnpm e2e:spec-live [<file> ...] [--no-ratings] [--first-answers] [--queue-build-only]";
 const OPTIONS = ["--no-ratings", "--first-answers", "--queue-build-only"];
@@ -46,6 +47,8 @@ export async function mainSpecLive(deps) {
     if (!isAbsolute(common)) throw new Error("The common git folder must be an absolute path.");
     const inputs = join(dirname(common), "inputs");
     given = parseSpecArgs(args);
+    // childEnv passes the limit on. A bad one stops here, before the build of the page.
+    limitMinutesOf(env);
     files = given.files.length === 0 ? defaultFiles(inputs, packageDir) : given.files.map((one) => resolve(cwd, one));
     // Each file is there before the first call of the model.
     for (const file of files) if (!existsSync(file) || !statSync(file).isFile()) throw new Error(`No file at ${file}. ${SPEC_LIVE_USAGE}`);

@@ -1,5 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 import { liveTokenOfProcess, webServerOf } from "./helpers/configParts";
+import { limitMinutesOf } from "./scripts/spec-live-limit.mjs";
 
 // The Playwright config of the start-to-end run of "Build from a specification" (e2e/spec-live). Only its launcher,
 // pnpm e2e:spec-live (e2e/scripts/spec-live.mjs), uses it, in watch mode and with the keychain token. The web server is the Worker of the
@@ -16,8 +17,8 @@ export default defineConfig({
   testMatch: "run.spec.ts",
   // Playwright empties this folder at the start, so it is not the folder of the results.
   outputDir: "./test-results/spec-live",
-  // The run stops itself after 30 minutes and saves its report (LIMIT_MS in spec-live/runner.ts). This limit is only for a run that cannot.
-  timeout: 35 * 60_000,
+  // The run stops itself at its limit (ASSIST_E2E_SPEC_LIMIT_MINUTES) and saves its report. This limit is only for a run that cannot.
+  timeout: (limitMinutesOf(process.env) + 5) * 60_000,
   retries: 0,
   workers: 1,
   reporter: [["list"]],

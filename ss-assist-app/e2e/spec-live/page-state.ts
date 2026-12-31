@@ -9,8 +9,9 @@ export type PageSwitch = { index: number; name: string; isOn: boolean; isOff: bo
 export type PageSuggestion = { text: string; isAsked: boolean; button: PageButton };
 // - group: one question for more than one rule. pair: two rules to compare. item: one rule or one text.
 // - question: the suggested question that comes from the text, when its form is open. It can be in the build already.
+// - losesPriceOf: the page can only leave out this table for the decision, and the table gives the price of a cover.
 // - list: the first list with no value, such as the authority levels or the endorsements, with its place and its values.
-export type PageDecision = { kind: "group" | "pair" | "item"; key: string; text: string; buttons: PageButton[]; question: string | null; list: { at: number; name: string; values: string[] } | null };
+export type PageDecision = { kind: "group" | "pair" | "item"; key: string; text: string; buttons: PageButton[]; question: string | null; losesPriceOf?: string; list: { at: number; name: string; values: string[] } | null };
 // An item of the mapping review with no target. radios are its choices, and index is the place of each one in the document.
 export type PageMapping = { name: string; radios: { index: number; name: string; isOn: boolean }[]; list: PageDecision["list"] };
 // What the page shows as open, missing, or limited, by the title of its part.
@@ -80,7 +81,11 @@ export function readPage(): PageState {
     const outs = leaveOuts.filter((one) => place === nameOf(one).slice("Leave out ".length) || place.startsWith(`${nameOf(one).slice("Leave out ".length)}, `)).sort((a, b) => nameOf(b).length - nameOf(a).length);
     const isStuck = own.length > 0 && own.every(({ name }) => name.startsWith("Go to "));
     const text = clean(box.querySelector("span")?.textContent);
-    return { kind: "item" as const, key: text, text, buttons: isStuck ? [...own, ...outs.slice(0, 1).map(buttonOf)] : own, question: null, list: null };
+    const [out] = isStuck ? outs : [];
+    // The head of the values says if they are a price of a cover, or a percentage on the premium.
+    const isPrice = [...(out?.closest("section")?.querySelectorAll("th") ?? [])].some((head) => /^(Rate for each |Percentage of the sum insured$|Premium in pounds$)/.test(clean(head.textContent)));
+    const lost = out !== undefined && isPrice ? { losesPriceOf: nameOf(out).slice("Leave out ".length) } : {};
+    return { kind: "item" as const, key: text, text, buttons: out !== undefined && !isPrice ? [...own, buttonOf(out)] : own, question: null, list: null, ...lost };
   });
   const referralBox = shown("section h3").find((one) => clean(one.textContent) === "Referrals of the rating")?.closest("section");
   const partsOfReferrals = [...(referralBox?.children ?? [])].filter((one) => one.querySelector(".export-card__label") !== null);

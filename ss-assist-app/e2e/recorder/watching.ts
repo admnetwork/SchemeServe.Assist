@@ -5,6 +5,7 @@ import { errorText } from "./errorText";
 // The binding of the watch mode, for the start-to-end run on the real model (e2e/spec-live). It gives the stream of the model to the
 // adapter at once, part by part, as in production. The record binding cannot do that: it reads a full reply first, and the adapter stops
 // a call with no sign for 2 minutes. It posts the start, a sign, and the end of each call to the collector on 127.0.0.1, with counts only.
+// Before the end it posts the request and the reply, so that the results folder has them for a replay. It never has a header or a token.
 // When the collector does not answer the start, no model call goes out.
 //
 // The adapter cancels the stream at [DONE], and the page then closes its request. The platform stops each open fetch of a request that ended,
@@ -32,10 +33,13 @@ function settingsOf(inputs: Record<string, unknown>): Record<string, unknown> {
 // Reads the usage from the events of a stream. An event can be in two parts of the bytes.
 function usageReader() {
   const decoder = new TextDecoder();
+  const parts: string[] = [];
   let [rest, usage, isDone] = ["", undefined as Record<string, unknown> | undefined, false];
   return {
     add: (bytes: Uint8Array) => {
-      const lines = (rest + decoder.decode(bytes, { stream: true })).split("\n");
+      const text = decoder.decode(bytes, { stream: true });
+      parts.push(text);
+      const lines = (rest + text).split("\n");
       rest = lines.pop() ?? "";
       for (const line of lines) {
         if (/^data:\s*\[DONE\]/.test(line)) isDone = true;
@@ -47,18 +51,21 @@ function usageReader() {
         }
       }
     },
+    text: () => parts.join(""),
     usage: () => usage,
     isDone: () => isDone,
   };
 }
 
-function watched(stream: ReadableStream<Uint8Array>, id: string, post: Post, hold: Hold, now: () => number): ReadableStream<Uint8Array> {
+type Keep = (reply: unknown, isComplete: boolean) => Promise<unknown>;
+
+function watched(stream: ReadableStream<Uint8Array>, id: string, post: Post, keep: Keep, hold: Hold, now: () => number): ReadableStream<Uint8Array> {
   const reader = stream.getReader();
   const counts = usageReader();
   let signedAt = now();
   let ended: Promise<boolean> | undefined;
   const end = (more: Record<string, unknown> = {}) => {
-    if (ended === undefined) hold((ended = post("/end", { id, usage: counts.usage(), ...more })));
+    if (ended === undefined) hold((ended = keep({ sse: counts.text() }, counts.isDone()).then(() => post("/end", { id, usage: counts.usage(), ...more }))));
     return ended;
   };
   return new ReadableStream<Uint8Array>({
@@ -100,9 +107,12 @@ export function watchingAi(real: AiBinding | undefined, collector: URL, fetcher:
       if (real === undefined) throw new Error("watch mode needs the AI binding of the Worker.");
       const id = crypto.randomUUID();
       if (!(await post("/start", { id, model, ...settingsOf(inputs) }))) throw new Error("The collector did not count the call. No model call was sent.");
+      // A reply that the collector did not save has no file in run.json. The call goes on.
+      const keep: Keep = (reply, isComplete) => post("/reply", { id, request: { model, inputs }, reply, isComplete });
       try {
         const reply = await real.run(model, inputs);
-        if (reply instanceof ReadableStream) return watched(reply as ReadableStream<Uint8Array>, id, post, hold, now);
+        if (reply instanceof ReadableStream) return watched(reply as ReadableStream<Uint8Array>, id, post, keep, hold, now);
+        await keep(reply, true);
         await post("/end", { id, usage: usageIn(reply) });
         return reply;
       } catch (error) {

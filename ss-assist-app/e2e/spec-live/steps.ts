@@ -286,9 +286,8 @@ const RATES_JOB = { stop: "Stop the reading of the rates", goOn: "Go on with the
 const NO_RATES = /so there is nothing to read\. The import creates no rating\./;
 const RATES_READ = /Assist read \d+ texts? about rates\.|Assist found no rate that it can use|too large for one call of the model/;
 
-// The page can still have a problem of the rating that has no answer of the policy, such as two calculations that do not agree. The run then
-// imports with no ratings, so that it can test the other parts, and it says so.
-async function leaveOutRating(context: StepContext): Promise<string[]> {
+// Chooses to import with no ratings, and gives the reasons of the rating that blocked the import. With isTry, the switch goes back.
+async function leaveOutRating(context: StepContext, isTry = false): Promise<string[]> {
   const { screen } = context;
   const before = await screen.read();
   const without = ({ name }: PageSwitch) => name === "Import with no ratings";
@@ -297,7 +296,7 @@ async function leaveOutRating(context: StepContext): Promise<string[]> {
   await screen.toggle(choice.index);
   const after = await waitFor(context, "the choice to import with no ratings", ({ switches }) => switches.some((one) => without(one) && one.isOn), SHORT_MS);
   const own = before.blocks.filter((text) => !after.blocks.includes(text));
-  if (own.length === 0) await screen.toggle(after.switches.find(without)!.index);
+  if (own.length === 0 || isTry) await screen.toggle(after.switches.find(without)!.index);
   return own;
 }
 
@@ -317,9 +316,14 @@ const makeRatings: Step = {
     context.note("cells that refer", referCells);
     context.note("covers with no price", noPrice);
     context.note("decisions of the rating that stay open", ratings.filter(({ buttons }) => !buttons.some(({ name }) => name.startsWith("Ask again"))).map(({ text }) => text));
-    const problems = await leaveOutRating(context);
-    context.note("rating", problems.length > 0 ? `The run left out the rating: ${problems.join(" / ")}` : notInRating.length > 0 ? "The rating does not have each rate." : "The rating has each rate that Assist read.");
-    context.note(LEFT_OUT, [...pointsOf("The rating", problems), ...choicePoints("Rating", moves), ...pointsOf("Not in the rating", notInRating)]);
+    const problems = await leaveOutRating(context, true);
+    context.note("rating", problems.length > 0 ? `The rating blocks the import: ${problems.join(" / ")}` : notInRating.length > 0 ? "The rating does not have each rate." : "The rating has each rate that Assist read.");
+    context.note(LEFT_OUT, [...choicePoints("Rating", moves), ...pointsOf("Not in the rating", notInRating)]);
+    // A run with no rating looks complete, but it proves nothing about the price.
+    const advice = "The run stops here, because a run with no rating proves nothing about the price. To test the other parts, use --no-ratings.";
+    const lost = ratings.flatMap(({ text, losesPriceOf }) => (losesPriceOf === undefined ? [] : [`"${text}" The only other answer removes the table "${losesPriceOf}", which gives the price of a cover.`]));
+    if (lost.length > 0) throw new Error(`The rating needs a person: ${lost.join(" ")} ${advice}`);
+    if (problems.length > 0) throw new Error(`The rating blocks the import: ${problems.join(" / ")}. ${advice}`);
   },
 };
 

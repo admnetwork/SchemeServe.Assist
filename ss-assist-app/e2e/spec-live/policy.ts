@@ -8,12 +8,14 @@ import type { PageButton, PageDecision, PageMapping, PageSuggestion } from "./pa
 //   for the rules that need a fact that no question asks, and for the texts that do not say what to do.
 // - A list with no value gets its first value. So each referral has level 1, and a text with no endorsement gets the best match.
 // - An item with a number is built when the page permits it. An item that the page cannot build is left out.
-// - A decision of the rating gets the answer of its button. A rate with no value and no such button is left out with its item.
+// - A decision of the rating gets the answer of its button. A rate with no value and no such button is left out with its item. A table that
+//   gives the price of a cover is never left out, so the run then stops at the rating (steps.ts).
 // - A cover with no price and a cell that refers keep the default of Assist, which refers the case.
 //
 // careful, the default, acts as a careful person:
 // - It accepts each suggested question before the reading of the rules, but not one that can repeat a question of the build. After the
 //   reading, it adds a question that comes from the text of a rule, and Assist reads that text again.
+// - It keeps the rule that declines when the other rule of the pair refers the same answer.
 // - It keeps the two rules of a pair whose limits are different. One of them can have the level of the specification, and the other one can
 //   have a second line, so the choice of one rule loses something.
 // - It decides each rule that tests only a part of its text alone. The same is true for a rule that applies to each case with an answer. A referral is built, because an underwriter then sees each case. Each
@@ -51,6 +53,8 @@ function carefulMove(decision: PageDecision, { accepted, asked }: Memory): Move 
   const add = isNew ? pressOf(decision, buttons.find((one) => ADD.test(one.name) && !one.isOff)) : undefined;
   if (add !== undefined) return { ...add, adds: true };
   if (kind === "group" && buttons.some(({ name }) => /^Build .* as they are\b/.test(name))) return opening(/^Decide each rule/) ?? "wait";
+  const keeps = (action: string) => buttons.find(({ name, isOff }) => !isOff && name.startsWith(`Keep: ${action} `));
+  if (kind === "pair" && keeps("Refers") !== undefined && keeps("Declines") !== undefined) return pressOf(decision, keeps("Declines"));
   if (kind === "pair" && text.includes("their limits are different")) return pressOf(decision, buttons.find(({ name, isOff }) => !isOff && name.startsWith("Keep the two rules")));
   if (kind !== "item") return undefined;
   const addForm = opening(/^Add a question/);
