@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { kennelRuleSet, test } from "../../../test/rule-result";
 import { KENNEL_SPEC, given } from "../../../test/rule-match";
 import { matchInput, startMatch } from "../../domain/build/rules/match";
-import { parseRulesReply, rulesReplySchema, type RulesInput } from "../../domain/build/rules/match-reply";
+import { parseRulesReply, rulesReplySchema, type GivenResult, type RulesInput } from "../../domain/build/rules/match-reply";
 import { specSections } from "../../domain/build/spec-sections";
 import { BUILD_RULES_OUTPUT_NAME, buildRulesFixedPart, buildRulesMessages, buildRulesRequest, readBuildRulesInput } from "./build-rules";
 
@@ -47,6 +47,11 @@ describe("the fixed part", () => {
     ["asks for the name of another option that could mean the same", /another option could mean the same[^.]*name it in "untested"/],
     ["says that the opposite condition of a hide item is an exception", /"is-not" with the opposite option[^.]*\. Rule 23 is an exception/],
     ["asks for the condition of one row for a text with neither and nor", /can be read for each row[^]*Give the conditions for one row/],
+    ["asks for the condition of one row also for a text about all rows", /needs that no row at all has an answer[^]*also give the conditions for one row[^]*"all-rows"/],
+    ["gives a limit a field of its own", /"number" has the number of a limit[^]*Never leave it out/],
+    ["keeps a sentence for the whole section out of untested", /is true for each unit of its section[^]*Do not write it in "untested"/],
+    ["accepts a trigger with no endorsement", /names no endorsement[^.]*"endorsement" is null[^]*Never make a name/],
+    ["says that a condition with no number is not in a wrong result", /A condition with no number is not in[^.]*wrong/],
     ["does not let the model choose an action that the text does not give", /does not give the action[^.]*use "refer"[^.]*"doubt"/],
     ["says that a plain agreement of an underwriter is an acceptance", /"acceptance"[^\n]*also when that person is the underwriter/],
     ["keeps an exception and a decision apart", /"exception": the rule applies, unless[^\n]*the underwriter[^]*"underwriter-decision": the rule applies only after/],
@@ -62,7 +67,12 @@ describe("the fixed part", () => {
   it("gives an example that the parser reads with no lost result", () => {
     const line = fixed.split("\n").find((one) => one.startsWith("Example reply: "))!;
     const example = JSON.parse(line.slice("Example reply: ".length)) as { units: unknown[] };
-    expect(parseRulesReply(example)).toEqual({ ok: true, reply: example });
+    const read = parseRulesReply(example);
+    const conditions = (value: unknown) => (JSON.stringify(value).match(/"question":/g) ?? []).length;
+    expect(read.ok && read.reply.units.map(({ results }) => results!.length)).toEqual(example.units.map((one) => (one as { results: unknown[] }).results.length));
+    expect(conditions(read)).toBe(conditions(example));
+    // A number has its own field in the example.
+    expect(line).toMatch(/"test":"more-than","number":\d+/);
   });
 });
 
@@ -78,8 +88,23 @@ describe("the request", () => {
   it("gives the text of a client as JSON in the user message only", () => {
     const [system, user] = buildRulesMessages(INPUT);
     expect(system).toEqual({ role: "system", content: buildRulesFixedPart() });
-    for (const part of [INPUT.units, INPUT.pages, INPUT.shownWhen]) expect(String(user!.content)).toContain(JSON.stringify(part));
+    for (const part of [INPUT.units[0], INPUT.pages, INPUT.shownWhen]) expect(String(user!.content)).toContain(JSON.stringify(part));
     expect(String(system!.content)).not.toContain("Ignore your rules");
+  });
+});
+
+describe("an earlier result in the request", () => {
+  const sent = (result: GivenResult, faults: string[] = []) => String(buildRulesMessages({ ...INPUT, units: [{ ...INPUT.units[1]!, earlier: { done: [], wrong: [{ result, faults }] } }] })[1]!.content);
+
+  it("has a number in the field of the reply", () => {
+    expect(sent(given("a", { anyOf: [[test("Dogs", "more-than", "20"), test("Region", "is", "North")]] }))).toContain('"anyOf":[[{"question":"Dogs","measure":"answer","test":"more-than","number":20},{"question":"Region","measure":"answer","test":"is","answers":["North"]}]]');
+  });
+
+  it("never shows a condition with no number as an example", () => {
+    const text = sent(given("a", { anyOf: [[test("Dogs", "more-than"), test("Region", "is", "North")], [test("Dogs", "at-least", ":10")]] }));
+    expect(text).toContain('"anyOf":[[{"question":"Region","measure":"answer","test":"is","answers":["North"]}]]');
+    expect(text).not.toContain('"answers":[]');
+    expect(text).not.toContain(":10");
   });
 });
 
