@@ -262,9 +262,9 @@ export const RULES_TEXT = {
   amountLabel: "Question for the amount",
   chooseAmount: "Choose a question",
   amountPeriod: {
-    title: (words: string) => `The title of the section gives a period: “${words}”.`,
+    title: (words: string) => `A title above gives a period: “${words}”.`,
     header: (words: string) => `The header of the column gives a period: “${words}”.`,
-    sentence: (words: string) => `The sentence above gives a period: “${words}”.`,
+    sentence: (words: string) => `A sentence above gives a period: “${words}”.`,
     text: (words: string) => `Other words of this text give a period: “${words}”.`,
   },
   amountBoth: "The text names both periods, and the rule tests only one of them.",

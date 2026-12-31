@@ -508,7 +508,7 @@ it("names the number of each amount when a rule asks for two of them alone", asy
 
 it("shows the words with a period beside the question for an amount", async () => {
   await open("## 3. Last year's figures\n\n- Refer wages over £500\n", { "- Refer": [wages("500")] }, { set: wageSet() });
-  const words = "The title of the section gives a period: “3. Last year's figures”.";
+  const words = "A title above gives a period: “3. Last year's figures”.";
   expect(screen.getByText(words)).toBeTruthy();
   const picker = screen.getByRole("combobox", { name: /^Question for the amount/ });
   expect(document.getElementById(picker.getAttribute("aria-describedby")!)?.textContent).toContain(words);

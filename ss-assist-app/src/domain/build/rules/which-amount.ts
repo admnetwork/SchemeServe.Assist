@@ -145,13 +145,16 @@ function namesBoth(quote: string, subject: ReadonlySet<string>, limits: readonly
   });
 }
 
+// A title such as "Policy period" is about the cover, and it gives no period for an amount.
+export const isTimeTitle = (title: string) => hasTime(title.replace(/\b(?:period|week|month)s?\b/gi, " "));
+
 // The parts of a text that have a word about the time.
-const timedParts = (text: string) => text.split(/(?<=[.!?;:])\s+|\n|\|/).map((part) => part.replace(/^\s*(?:[-*+•]|\d+[.)])\s+/, "").trim()).filter(hasTime);
+const timedParts = (text: string) => text.split(/(?<=[.!?;:])\s+|\n|\|/).map((part) => part.replace(/^\s*(?:[-*+•]|\d+[.)])\s+/, "").replace(/\*\*/g, "").trim()).filter(hasTime);
 
 const isSame = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((word) => b.includes(word));
 
 // - quote: the words of the rule. rest: the other words of the unit. sectionText: the text of the section of the unit.
-// - titles: the titles of the section and of the sections above it. sentence: the one above the list or the table.
+// - titles: the titles of the section and of the sections above it. sentence: the sentences above the rule in its section, without the ones of other rules.
 // - beside: the rules of other results for the same words.
 // - saved: the choices of the person for this result, also the ones that no longer fit the set.
 export type AmountInput = { unit: Pick<SpecUnit, "sectionTitle" | "header" | "cells">; quote: string; rest: string; titles: readonly string[]; sentence: string; sectionText: string; rules: CheckedResult["rules"]; beside: CheckedResult["rules"]; saved?: ChosenAmounts };
