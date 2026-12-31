@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import type { TwiceGroup } from "../../domain/build/spec-asked-twice";
-import { faultId, type CorrectionChange } from "../../domain/build/spec-correct";
+import { faultId } from "../../domain/build/spec-correct";
 import { isToDecide, openFaults, type CorrectionState } from "../../domain/build/spec-correct-loop";
 import type { SpecSection } from "../../domain/build/spec-sections";
 import { specFacts, uncheckedSections } from "./spec-checks";
@@ -22,5 +22,5 @@ export function useSpecFaults(corrections: CorrectionState, sections: readonly S
   const models = new Map(checklist.sections.map(({ sectionId, model }) => [sectionId, model]));
   // The lists with no options, by the id of their fault.
   const emptyLists = new Map(facts.compared.flatMap(({ faults: found }) => found.flatMap((fault) => (fault.kind === "no-options" ? [[faultId(fault), fault] as const] : []))));
-  return { ...facts, faults, open, texts, hasUnlisted: (change: CorrectionChange) => facts.unlisted.has(change), models, emptyLists, unchecked };
+  return { ...facts, faults, open, texts, hasUnlisted: (change: CorrectionState["changes"][number]) => facts.unlisted.has(change), models, emptyLists, unchecked };
 }
