@@ -103,8 +103,8 @@ export function formatCsv({ header, rows }: Grid): string {
   const all = header.length > 0 || rows.length > 0 ? [header, ...rows] : [];
   const ends = all.map((row) => written.get(row)?.end);
   const usual = ends.find((end) => end) ?? "\r\n";
-  // Only the last row can have no line end.
-  return all.map((row, index) => `${rowText(row)}${ends[index] === "" && index === all.length - 1 ? "" : ends[index] || usual}`).join("");
+  // Only the last row can have no line end. One empty cell with no line end needs its quotes, or the row goes.
+  return all.map((row, index) => (ends[index] === "" && index === all.length - 1 ? rowText(row) || (row.length === 1 ? '""' : "") : `${rowText(row)}${ends[index] || usual}`)).join("");
 }
 
 // A changed row, with the written form of its first row. change makes the same change to the written forms.

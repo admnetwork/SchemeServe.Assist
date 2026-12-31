@@ -131,4 +131,14 @@ describe("the text of an edited file", () => {
     expect(formatCsv(gridRemoveColumn(grid, 0))).toBe('"f",n\n="001","x\r\ny"\n\n 2 ,3\r\n5"6,7');
     expect(formatCsv(gridAddColumn(grid, "new"))).toBe('id,"f",n,new\n007,="001","x\r\ny",\n\n1, 2 ,3,\r\n4,5"6,7,');
   });
+
+  it.each([
+    ["a,b\n,2", 'a\n""'],
+    ["a,b\n1,2\n,3", 'a\n1\n""'],
+    ["a,b\n,2\n", "a\n\n"],
+  ])("keeps a last row of one empty cell after a column goes (%#)", (text, expected) => {
+    const grid = gridRemoveColumn(parseCsv(text), 1);
+    expect(formatCsv(grid)).toBe(expected);
+    expect(parseCsv(formatCsv(grid)).rows).toEqual(grid.rows);
+  });
 });
