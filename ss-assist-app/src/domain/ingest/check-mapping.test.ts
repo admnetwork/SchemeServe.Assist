@@ -2258,6 +2258,10 @@ describe("checkMapping: a part of a split that code cannot prove goes to the per
     ["Paid", "Leak £1.5m", "5m", "5000000"],
     ["Paid", "Leak £1,250", "250", "250"],
     ["Paid", "Leak £410.50", "£410", "410"],
+    ["Paid", "Leak £1.5m roof which failed", "5m", "5m"],
+    ["Paid", "Leak £1,250 roof which failed", "250", "250"],
+    ["Paid", "Leak £1.5m of which £10 is excess", "5m", "5m"],
+    ["Paid", "Leak £1.5m of which £10 is excess", "5m", "5000000"],
   ])("%s from «%s»", (column, line, part, value) => {
     const f = fact(line, line);
     const to = (name: string): Destination => ({ kind: "cell", table: "Loss", column: name, row: 0 });

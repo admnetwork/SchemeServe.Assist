@@ -483,17 +483,19 @@ function formCandidate(kind: ProofKind, text: string): string | null {
 }
 
 // False when the named part of a split cuts an amount of the fact value, as "5m" cuts "£1.5m" and "£410" cuts "£410.50". A comma
-// joins two numbers only as a thousands separator, so "03/02/2024,£410.50" holds two values. The part of an "of which" pair
-// can be in the quote only, and its own checks cover it (Task 9k).
+// joins two numbers only as a thousands separator, so "03/02/2024,£410.50" holds two values. A quote piece can hold the part
+// whole too: "£1,250,000 of which 250,000" holds 250,000, although the fact value has only the whole amount.
 function isWholePart(fact: Fact, part: string): boolean {
-  const text = foldWhiteSpace(fact.value);
-  if (!text.includes(part) || quotePieces(fact).some((piece) => /of\s+which/iu.test(piece))) return true;
+  const texts = [fact.value, ...quotePieces(fact)].map(foldWhiteSpace).filter((text) => text.includes(part));
   const cutLeft = (before: string) => /^\d/u.test(part) && (/\d\.?$/u.test(before) || (/(?:^|\D)\d{1,3}(?:,\d{3})*,$/u.test(before) && /^\d{3}(?!\d)/u.test(part)));
   const cutRight = (after: string) => /\d$/u.test(part) && (/^\.?\d/u.test(after) || (/^,\d{3}(?!\d)/u.test(after) && /(?:^|\D)\d{1,3}(?:,\d{3})*$/u.test(part)));
-  for (let at = text.indexOf(part); at !== -1; at = text.indexOf(part, at + 1)) {
-    if (!cutLeft(text.slice(0, at)) && !cutRight(text.slice(at + part.length))) return true;
-  }
-  return false;
+  const holds = (text: string) => {
+    for (let at = text.indexOf(part); at !== -1; at = text.indexOf(part, at + 1)) {
+      if (!cutLeft(text.slice(0, at)) && !cutRight(text.slice(at + part.length))) return true;
+    }
+    return false;
+  };
+  return texts.length === 0 || texts.some(holds);
 }
 
 // The value of a part of a split in the form that a date or a number question takes: "18/02/2022" gives 2022-02-18. The whole part
