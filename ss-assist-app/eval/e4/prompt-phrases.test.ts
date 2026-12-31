@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ModelRequest } from "../../src/worker/model";
 import { buildChecklistRequest } from "../../src/worker/prompts/build-checklist";
 import { buildCorrectRequest } from "../../src/worker/prompts/build-correct";
+import { buildOppositesRequest } from "../../src/worker/prompts/build-opposites";
 import { buildPageRequest } from "../../src/worker/prompts/build-page";
 import { buildPlanRequest } from "../../src/worker/prompts/build-plan";
 import { buildRatingsRequest } from "../../src/worker/prompts/build-ratings";
@@ -48,6 +49,7 @@ const PROMPTS: [string, ModelRequest[]][] = [
   ["build-correct", [buildCorrectRequest(fix), buildCorrectRequest({ ...fix, pageId: null, asked: [{ name: "Colour", text: "Colour" }], general, changes, references, divided: true })]],
   ["build-suggest", [buildSuggestRequest({ sections: [{ ...section, above: [] }], otherSections: ["Mast"], pages: index.pages.map(({ id, title }) => ({ id, title, questions: [] })) }), buildSuggestRequest({ sections: [{ ...section, above: ["Mast"] }], otherSections: [], pages: [], changes, facts: [{ rule: "Colour", fact: "Mast" }] })]],
   ["build-ratings", [buildRatingsRequest({ units: [{ id: "unit-0000000a", sectionTitle: "Boats", above: [], before: "", header: [], text: "Mast" }], pages: [], shownWhen: [], earlier: { covers: [], done: ["Mast"], wrong: [] } })]],
+  ["build-opposites", [buildOppositesRequest({ rules: [{ id: "rule-1", action: "refer", sections: ["Boats"], quotes: ["Mast"] }], sections: [{ id: "section-1", title: "Boats", text: "Mast" }] })]],
   ["build-rules", [buildRulesRequest({ units: [{ id: "unit-0000000a", sectionTitle: "Boats", above: [], before: "", header: [], text: "Mast" }], pages: [], shownWhen: [] })]],
 ];
 const sharedBy = (requests: readonly ModelRequest[]) => [...new Set(requests.flatMap(({ messages, output }) => [...messages.map(({ content }) => String(content)), JSON.stringify(output)]).flatMap((text) => [...runsOf(text)]))].filter((run) => SPECIFICATION.has(run));

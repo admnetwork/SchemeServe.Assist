@@ -15,6 +15,7 @@ import type { RateUnitState } from "../../domain/build/ratings/read";
 import type { RatingReview } from "../../domain/build/ratings/review";
 import type { MatchedUnit } from "../../domain/build/rules/match";
 import type { GroupQuestion } from "../../domain/build/rules/decision-questions";
+import type { OppositeCheck } from "../../domain/build/rules/opposite";
 import type { NoPriceView } from "../../domain/build/rules/no-price-rules";
 import type { ReferCellView } from "../../domain/build/rules/refer-cells";
 import type { Review } from "../../domain/build/rules/review";
@@ -31,11 +32,13 @@ import type { SuggestFailure, SuggestState } from "../../domain/build/spec-sugge
 import { specChecks } from "../../jobs/build/spec-checks";
 import type { MissingPart } from "../../jobs/build/spec-not-covered";
 import { buildState, openPointsOf, toneOf as toneOfState, type BuildState, type OpenFacts } from "../../jobs/build/spec-outcome";
+import type { RuleCheck } from "../../jobs/build/spec-open-facts";
+import type { Opposites } from "../../jobs/build/useOpposites";
 import type { PageView } from "../../jobs/build/spec-page-list";
 import type { SpecBuildState } from "../../jobs/build/useSpecBuild";
 import type { SpecContext } from "../../jobs/build/spec-context";
 import { BuildPanel } from "./BuildPanel";
-import { SPEC_BUILD_TEXT } from "./SpecBuild";
+import { SPEC_BUILD_TEXT, specStages, specTitle } from "./SpecBuild";
 import { NOT_COVERED_TEXT } from "./SpecNotCovered";
 import { PAGE_TEXT } from "./SpecPageList";
 import { SPEC_PLAN_TEXT } from "./SpecPlan";
@@ -174,8 +177,8 @@ const COMPLETE = {
 };
 const NO_FAULT = startCorrections(kennelBuild({ operations: [q("KennelName", "Kennel name")] }), checklistOf(rows("K1 | Kennel name | Text | Yes | ")));
 const ONE_FAULT = kennelBuild({ operations: [q("StartDate", "Start date")] });
-const NO_FACTS: OpenFacts = { unread: 0, notRead: 0, base: 0, plan: 0, suggestions: 0, rules: 0, rates: 0, documents: 0 };
-type Fact = { spec?: object; section?: object; reasons?: number; missing?: MissingPart; empty?: true; checks?: number | "from the build"; facts?: Partial<OpenFacts> };
+const NO_FACTS: OpenFacts = { unread: 0, notRead: 0, base: 0, plan: 0, suggestions: 0, rules: 0, ruleCheck: 0, rates: 0, documents: 0 };
+type Fact = { spec?: object; ruleCheck?: RuleCheck; section?: object; reasons?: number; missing?: MissingPart; empty?: true; checks?: number | "from the build"; facts?: Partial<OpenFacts> };
 const FACTS: [string, BuildState, Fact][] = [
   ["the build runs", "working", { spec: { work: { step: "sections", running: [], waiting: [] } } }],
   ["Assist looks for missing questions", "looking", { spec: { work: { step: "suggest" } } }],
@@ -209,20 +212,30 @@ const FACTS: [string, BuildState, Fact][] = [
   ["a point of the plan", "open", { facts: { plan: 1 } }],
   ["a point of the suggestions", "open", { facts: { suggestions: 1 } }],
   ["a rule that Assist cannot build", "open", { facts: { rules: 1 } }],
+  ["Assist still compares the rules with the whole specification", "open", { ruleCheck: "running" }],
+  ["the check of the rules against the whole specification failed, or left out a rule", "open", { facts: { ruleCheck: 1 } }],
   ["a rate that Assist did not build", "open", { facts: { rates: 1 } }],
   ["a decision, a text, or a match of the documents", "open", { facts: { documents: 1 } }],
 ];
 
-function stateWith({ spec = {}, section = {}, reasons = 0, missing, empty, checks = 0, facts = {} }: Fact) {
+function stateWith({ spec = {}, section = {}, reasons = 0, missing, empty, checks = 0, facts = {}, ruleCheck }: Fact) {
   const now = { ...COMPLETE, build: { pages: [{ title: "Kennel", sections: [{ ...SECTION, ...section }] }] }, ...spec } as unknown as SpecBuildState;
   const parts = missing === undefined ? [] : [{ sectionId: "section-1", title: "Kennel", isOnPage: true, blocks: false, parts: [missing] }];
   const pages = empty ? [{ state: "empty" } as PageView] : [];
   const openPoints = openPointsOf(now, { reasons, missing: parts, pages, checks: checks === "from the build" ? specChecks({ ...now, sections: [], corrections: NO_FAULT }).total : checks, facts: { ...NO_FACTS, ...facts } });
-  const outcome = { canGo: reasons === 0, reasons, notCovered: parts.length, openPoints };
+  const outcome = { canGo: reasons === 0, reasons, notCovered: parts.length, openPoints, ruleCheck };
   return { state: buildState(now, outcome), tone: toneOfState(buildState(now, outcome), outcome) };
 }
 
 it("is green only with no open fact", () => expect(stateWith({})).toEqual({ state: "complete", tone: "done" }));
+
+it("says in the title and in the strip that Assist still compares the rules", () => {
+  const spec = { ...COMPLETE, sections: [] } as unknown as SpecBuildState;
+  const outcome = { canGo: true, reasons: 0, notCovered: 0, openPoints: 0 };
+  expect(specTitle("a.txt", spec, { ...outcome, ruleCheck: "running" })).toBe("Build from a.txt: ready to import, comparing the rules");
+  expect(specStages(spec, { ...outcome, ruleCheck: "running" }).find(({ name }) => name === "Act")).toMatchObject({ done: false, state: "differs", status: expect.stringContaining("comparing the rules") });
+  expect(specTitle("a.txt", spec, outcome)).toBe("Build from a.txt: ready to import");
+});
 
 it.each(FACTS)("is not green when %s", (_name, state, fact) => {
   const now = stateWith(fact);
@@ -245,6 +258,8 @@ const NOT_READ = at("a part not read for missing questions");
 const PLAN = at("a point of the plan");
 const SUGGESTIONS = at("a point of the suggestions");
 const RULES = at("a rule that Assist cannot build");
+const CHECK_RUNS = at("Assist still compares the rules with the whole specification");
+const CHECK_FAILED = at("the check of the rules against the whole specification failed, or left out a rule");
 const RATES = at("a rate that Assist did not build");
 const DOCUMENTS = at("a decision, a text, or a match of the documents");
 const BLOCKS = at("a reason blocks the import");
@@ -277,6 +292,9 @@ const KINDS = {
   ruleUnit: { done: DONE, "not-built": RULES, failed: BLOCKS, waiting: BLOCKS } satisfies Kinds<MatchedUnit["state"]>,
   // A question that a rule reads and that not each client must answer. Its reason comes from settledPart.
   questionChoice: { open: BLOCKS, "when-it-matters": DONE, required: DONE, optional: DONE } satisfies Kinds<NonNullable<GroupQuestion["choice"]> | "open">,
+  // The review asks about each text that disagrees with a rule, and an open decision blocks.
+  opposites: { found: BLOCKS, check: PARTLY, missing: CHECK_FAILED, runAgain: INPUT } satisfies Kinds<keyof Opposites>,
+  ruleCheck: { running: CHECK_RUNS, failed: CHECK_FAILED, done: DONE } satisfies Kinds<OppositeCheck>,
   rates: { read: PARTLY, spec: INPUT, shown: INPUT, places: PARTLY, rating: BLOCKS, prepared: INPUT, faults: BLOCKS, open: PARTLY, agreed: DONE, noRow: RATES, notBuilt: RATES, noPrice: PARTLY, referCells: PARTLY, iptRate: RATES, examples: closed("Example prices only"), notEqual: BLOCKS, others: closed("Example prices only"), afterRenewal: closed("Example prices only") } satisfies Kinds<keyof RatingReview>,
   rateQuestion: { ipt: RATES, cell: BLOCKS, check: RATES } satisfies Kinds<RatingReview["open"][number]["kind"]>,
   ratePlace: { applied: DONE, "spec-changed": RATES, gone: BLOCKS } satisfies Kinds<EditPlace["state"]>,

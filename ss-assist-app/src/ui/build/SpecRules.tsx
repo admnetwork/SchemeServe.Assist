@@ -87,9 +87,9 @@ type Handed = { build: (SpecResult["build"] & { added: Added }) | undefined; doc
 // each review gets the set after the parts before it, from the same function and the same parts as the build of the bundle.
 export function useHandedOver(result: SpecResult | undefined, base: QuestionSet, { review, required, optional, limited, builtBy, gone, sections, set: callSet, suggested, withoutRules }: SpecRulesState, calls: RatingCalls): Handed {
   // With no rules, a change of the review changes nothing in the bundle.
-  const { items, open, units, accepted, toMake } = withoutRules ? NO_REVIEW : { ...review, toMake: review.decisions.toMake };
+  const { items, open, units, accepted, toMake, oppositeCheck } = withoutRules ? NO_REVIEW : { ...review, toMake: review.decisions.toMake, oppositeCheck: review.opposites.check };
   const { added } = suggested;
-  const ofRules = useMemo(() => rulesParts({ items, open, units, accepted, toMake }, { withoutRules, suggested: added, required }), [items, open, units, accepted, toMake, withoutRules, added, required]);
+  const ofRules = useMemo(() => rulesParts({ items, open, units, accepted, toMake, oppositeCheck }, { withoutRules, suggested: added, required }), [items, open, units, accepted, toMake, oppositeCheck, withoutRules, added, required]);
   const { set: ruledSet, reasons: ofRulesReasons } = useAfter(result, base, ofRules);
   const referring = useSameContent(useMemo(() => ({ ...specReferrals({ items, accepted }, withoutRules), required: { optional: [...optional], choices: [...required], added } }), [items, accepted, withoutRules, optional, required, added]));
   const ratings = useSpecRatings({ sections, set: ruledSet, callSet, calls, rules: referring });
@@ -102,7 +102,7 @@ export function useHandedOver(result: SpecResult | undefined, base: QuestionSet,
   const needs = useMemo<CoverNeeds>(() => new Map(needed), [needed]);
   const covers = useMemo(() => (hasRating ? priceCovers({ spec, settings: job.settings }) : undefined), [hasRating, spec, job.settings]);
   // The rating gives a rule for each cover with no price. Such a rule changes no question, so the set of the rating stays the same.
-  const parts = useMemo(() => ({ ...rulesParts({ items, open, units, accepted, toMake }, { withoutRules, referrals, suggested: added, required, gone }), ratings: settledPart(ratings.part, { rules: [...accepted.rules, ...ofWarnings(accepted), ...referrals], priced: prices, needs, optional, limited, sections: builtBy, covers, added, choices: required }) }), [items, open, units, accepted, toMake, withoutRules, referrals, added, required, gone, ratings.part, prices, needs, optional, limited, builtBy, covers]);
+  const parts = useMemo(() => ({ ...rulesParts({ items, open, units, accepted, toMake, oppositeCheck }, { withoutRules, referrals, suggested: added, required, gone }), ratings: settledPart(ratings.part, { rules: [...accepted.rules, ...ofWarnings(accepted), ...referrals], priced: prices, needs, optional, limited, sections: builtBy, covers, added, choices: required }) }), [items, open, units, accepted, toMake, oppositeCheck, withoutRules, referrals, added, required, gone, ratings.part, prices, needs, optional, limited, builtBy, covers]);
   const { set, reasons: allReasons } = useAfter(result, base, parts);
   // The list of the questions of the warnings in this set. A question of the specification can have a name that looks the same.
   const { added: asked } = review.withWarnings;
@@ -163,7 +163,17 @@ function useSentWith(content: unknown, isWhole: boolean, actions: HandOverAction
 // The review as work in progress.
 export function useRulesActivity({ accepted, required }: Pick<Review, "accepted"> & { required?: RequiredChoices }, withoutRules: boolean, given: HandOverActions, calls: RulesCalls): { actions: HandOverActions; calls: RulesCalls } {
   const [activity, setActivity] = useState<RulesActivity>();
-  const { isDownloaded, bundleId: sent, actions } = useSentWith(useMemo(() => ({ accepted, required }), [accepted, required]), !withoutRules, given);
+  // The rules of each bundle that went to the import, because Assist can find a text that disagrees with one of them after it.
+  const [bundles, setBundles] = useState<readonly { bundleId: string; sourceIds: string[] }[]>([]);
+  const imported = useSameContent(bundles.map(({ bundleId, sourceIds }) => ({ sourceIds, scheme: given.schemeOf(bundleId)?.name })));
+  const { isDownloaded, bundleId: sent, actions: sending } = useSentWith(useMemo(() => ({ accepted, required }), [accepted, required]), !withoutRules, given);
+  const actions: HandOverActions = {
+    ...sending,
+    onImport: (bundle) => {
+      if (!withoutRules) setBundles((old) => [...old, { bundleId: bundle.manifest.bundleId, sourceIds: accepted.rules.flatMap(({ sources }) => sources.map(({ id }) => id)) }]);
+      sending.onImport(bundle);
+    },
+  };
   // No bundle has a wording that the person did not use, or a question that the person did not add.
   const hasDrafts = activity?.drafts !== undefined || activity?.questions !== undefined;
   const bundleId = hasDrafts ? undefined : sent;
@@ -171,7 +181,7 @@ export function useRulesActivity({ accepted, required }: Pick<Review, "accepted"
   const { onActivity } = calls;
   useEffect(() => onActivity?.(activity === undefined ? undefined : isDone ? { running: false } : { ...activity, bundleId }), [onActivity, activity, isDone, bundleId]);
   useEffect(() => () => onActivity?.(undefined), [onActivity]);
-  return { calls: useMemo(() => ({ ...calls, onActivity: setActivity }), [calls]), actions };
+  return { calls: useMemo(() => ({ ...calls, onActivity: setActivity, imported }), [calls, imported]), actions };
 }
 
 // The changes of the person to the documents or to the ratings as work in progress.

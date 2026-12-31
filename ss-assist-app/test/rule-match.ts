@@ -1,3 +1,4 @@
+import type { OppositeInput, OppositeReply } from "../src/domain/build/rules/opposite-reply";
 import type { GivenResult, RulesReply } from "../src/domain/build/rules/match-reply";
 import { specSections } from "../src/domain/build/spec-sections";
 import { ruleResult, test } from "./rule-result";
@@ -48,6 +49,10 @@ const GOOD: [string, GivenResult[]][] = [
   ["| K1", [OVER_20, OVER_50]],
   ["| K2", [THATCH]],
 ];
+
+// The reply of the check against the whole specification (rules/opposite.ts): no text disagrees with a rule.
+export const noOpposites = (body: object): OppositeReply => ({ rules: (body as OppositeInput).rules.map(({ id }) => ({ id, against: [] })) });
+export const isOppositesCall = (body: object) => (body as { task?: unknown }).task === "build-opposites";
 
 // A good reply for the units of a call. change replaces the results of a unit by the start of its text, and null leaves the unit out.
 export function replyFor(units: readonly { id: string; text: string }[], change: Record<string, GivenResult[] | null> = {}): RulesReply {

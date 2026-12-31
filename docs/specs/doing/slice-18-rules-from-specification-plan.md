@@ -638,10 +638,45 @@ Changes after the first run of the commercial combined specification (2026-12-31
   - Code finds the question of a cover in the question set (`spec-cover-words.ts`). It is the same check that decides the place of a cover. A yes or no question with a limit of its own also counts, and a chosen limit in a list. A question that shows only for the answer of a cover counts too.
   - **Limits.** Code can miss a cover whose name does not say that it is one. It then has no limit and no cover beside it. A typed sum insured counts only when it shows for the answer of a cover. The covers of the rating are not used, because that call comes after the rules.
   - A decline that does not test a cover stays a decline with no question, also when the text names a cover.
+  - "Do you require X?" and "Would you like X?" count as "Do you want X?", beside a question about a cover. "Do you need to do X?" does not count.
+  - The page counts each decline that a choice made a referral, also one that is now part of a referral of another text.
+  - **Open limit.** Code reads "Do you need a permit?" beside a cover as a question about a wish for a cover. A decline on it then asks one question too many.
+  - **Open limit.** A question that has only the name of a cover, with no limit and no cover beside it, is not found.
   - In the saved runs, 2 declines or fewer ask in each run. In the property specification, these are the two rules on a sum insured of zero.
-- **An endorsement for every policy with an exception.** The model gives one entry with no condition and the kind `exception`. This is now a rule that always runs, and the question shows the exception. When a question of the build can test the exception, the result is a fault, and the model corrects it. Code compares the words of the question and of the exception. Each other kind of open text beside no condition is still a fault.
+- **An endorsement for every policy with an exception.** The model gives one entry with no condition and the kind `exception`. This is now a rule that always runs, and the question shows the exception. When a question of the build can test the exception, the result is a fault, and the model corrects it. Code compares the words of the question and of the exception. This compare can be wrong, for example for a question with a name of one word. So after the last call, the exception is a question for the person and not a fault. Each other kind of open text beside no condition is still a fault.
 - **The same rule from two texts.** A rule that is exactly a rule of another item goes under that item, also with another reason. The action, the insurer, and the level must be equal. The level can be a choice of the person. The view shows both quotes. The rule has the reasons of both texts, while the field has room (200 characters). The view shows a reason that has no room.
+  - Two reasons that differ only in the sign at the end are one reason.
+  - Two reasons can each have a number or a name that the other one does not have. The review then asks if it is one rule. Examples are two levels, or two insurers. A name at the start of a reason, or a name of one letter, is not found. An example is a short reason, such as "Refer to Quillfen" and "Refer to Marrowby". In 16 saved runs, this question came two times, both in one run.
 - **Not done.** A question with its own check can stop one cover exactly. Core reads the text of a check from `WarningText`, and it does not check a hidden question (`SchemeServe.QuoteApi/DAL/ValidationData.cs`, `BLL/InternalValidationServiceDataProcessor.cs`). Assist does not build such a check yet.
+- **A text that disagrees with a rule.** The match reads the specification in small groups. So no call sees that a text of one section permits what a rule of another section declines. The first design had a list of words for this. We removed the list, because it only finds the words that we already know.
+  - One more call gets the words of each decline and referral with the whole specification (`rules/opposite.ts`, the task `build-opposites`). It finds two kinds of text: another outcome for the same case, and another amount for the same limit.
+  - Code checks each quote. The words must be in the specification, and they must not be the words of the rule. Another amount must have a number that the rule does not have. The page shows the words of the specification, and never those of the reply.
+  - The call starts after the reading of the rules, and the person works while it runs. A new reading makes a call only for the rules with new words. A rule that the person accepted opens again only when Assist finds such a text later. The page gives the reason.
+  - It is an extra check and not a gate. The import says that the check still runs, or that it failed. A failed call does not start again by itself, and the page has a button for it. A text that it finds is a decision, and it blocks the import as each other decision does.
+  - There is no second question when the review already has a pair for the two rules.
+  - The other text can also give a rule. The question then names that rule and says that it stays. The person answers for both rules at one place.
+  - The person can keep both rules, leave out this rule, or go to the other rule. "Go to the other rule" opens the list with that rule and gives it the focus. The person then uses "Leave out" there. The question goes away while the other rule is out. It comes back when the person takes that answer back.
+  - **Removed: "Build only this rule".** This button accepted one rule and left out a rule in another row. So the review had to remember why the other rule was out. Three reviews each found a case where the other rule stayed out with no message. The cases were an undo or a "Leave out", a new reading, and two rules of one text. A lost rule is worse than one more click. An action must not leave out a rule in another row, except when the person chooses for a pair or a group.
+  - The state of the build says that the check runs, failed, or left out a rule. The build is then not green. A question with no answer blocks the import.
+  - The usage job of the build does not fail with this extra call.
+  - **Open limit.** The page can ask one question more than necessary, beside a pair for the same rule.
+  - A wider rule can cover the rule of the other text. The question then names the wider rule and says that it stays. "Go to the other rule" goes to the wider rule.
+  - **Open limit.** A rule with an exception, or a decline of one cover, has the button "Build it without that part". That button answers both questions and builds both rules. To leave out the other rule, the person goes to it.
+  - **Open limit.** The import text can omit a scheme. If the same rule went to a new scheme and to an existing one, the page names only the new scheme. This comes from a reading of the code, and no test shows it.
+  - The reply can come after an import. The page then says that the scheme already has the rule, and names the scheme. The person must compare the rule by hand in SchemeServe. Assist knows the scheme only when the import made it. For an import into another scheme, the page says that the scheme has the rule if the import ran.
+  - In the first real runs, both efforts found the two planted places in the made-up text. That was so in each of the 6 runs, with no false pair. For the property specification, `max` gave 1 real pair and 0 false ones in two saved builds. `high` gave 1 real pair and 3 false ones. So the effort stays at the default of the model, `max` (`OPPOSITES_EFFORT`).
+  - The false pairs of `high` are a referral and a decline of one scale. Code does not remove such a pair, because `max` does not give it. Read this again before a change of the effort.
+  - It is on (`CHECKS_OPPOSITES`). With `false`, no call starts. `eval/e4/README.md`, "The texts that disagree", has the steps.
+  - **Limits.** A specification of more than 40,000 characters goes in parts, each one with all the rules. The call has only the rules with a condition that Assist can build. It does not have the warnings, the endorsements, or the prices.
+- **Open.** We did not build these points:
+  - U14: a referral for a large change of the total sums insured, on an adjustment only.
+  - U15: a referral for a large increase of the premium, at renewal only.
+  - W3: a warning about an absent employer reference number, for a firm that is not exempt.
+  - W4: a warning when the parts of an amount do not agree with its total.
+  - L1: a check on the start date, such as a maximum number of days ahead.
+  - L3: a cover that the client can buy only with another cover for the same property.
+  - L6: a cover that is necessary after one answer.
+  - F3: a question to the underwriter about a term that the specification does not explain.
 
 ### Task 11: The endorsement rules
 

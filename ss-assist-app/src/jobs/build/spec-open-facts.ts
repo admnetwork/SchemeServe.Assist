@@ -6,6 +6,7 @@ import type { RequestedItem } from "../../domain/build/documents/requested";
 import type { useSpecRatings } from "./useSpecRatings";
 import { sectionMarks } from "./spec-progress";
 import type { SpecBuildState } from "./useSpecBuild";
+import type { Opposites } from "./useOpposites";
 
 // The points that the parts of a build show as open, and that block nothing (slice 19 Task 16). With one of them, the build is not green.
 
@@ -16,6 +17,11 @@ export function openRules({ items, notes, units }: { items: readonly Pick<Review
   const toRead = notes.filter(({ isAboutRules, isMissedRow }) => isAboutRules || isMissedRow).length;
   return notBuilt + toRead + units.filter(({ state, openLines }) => state !== "waiting" && openLines.length > 0).length;
 }
+
+// Why the rules are not all compared with the whole specification (rules/opposite.ts). missing: the model left out a rule. Only running asks nothing of
+// the person, so it is not a point, but the build is not complete with it.
+export type RuleCheck = "running" | "failed" | "missing";
+export const ruleCheckOf = ({ check, missing }: Pick<Opposites, "check" | "missing">): RuleCheck | undefined => (check === "running" || check === "failed" ? check : check === "done" && missing > 0 ? "missing" : undefined);
 
 const CHARGES = RATINGS_HAND_OVER_TEXT.noCharge([]).split(":")[0]!;
 

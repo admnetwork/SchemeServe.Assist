@@ -6,7 +6,8 @@ import { deferred, json } from "../../../test/fake-fetch";
 import { importWithNoRules } from "../../../test/no-rules";
 import { referenceBundle, zipOf } from "../../../test/reference-bundle";
 import { given, replyFor } from "../../../test/rule-match";
-import { SPEC, specAct } from "../../../test/spec-build";
+import { test } from "../../../test/rule-result";
+import { addQuestion, REPLIES, sectionReply, SPEC, specAct, type ActBody } from "../../../test/spec-build";
 import { buildIds, type BuiltBundle } from "../../domain/build/built-bundle";
 import type { RulesInput } from "../../domain/build/rules/match-reply";
 import { BuildPanel, type BuildActivity } from "./BuildPanel";
@@ -218,5 +219,58 @@ describe("a page plan with no build", () => {
     answer(/^Stay here/);
     await chooseReference();
     expect(words()).toContain("You have a build that runs now. Change the reference scheme?");
+  });
+});
+
+describe("the check of the rules against the whole specification, in the state of the build", () => {
+  const [QUOTE, OTHER] = ["Refer a property over 100 years old", "Nothing to ask here"];
+  const rule = given(QUOTE, { anyOf: [[test("OldYN", "is", "Yes")]], reason: QUOTE, authorityLevel: 1 });
+  const rules = (body: object) => json(200, { reply: replyFor((body as RulesInput).units, { "Ask each property": [rule] }), model: "synth-model", durationMs: 1, issues: [] });
+  // The first section also asks a question that the rule can test.
+  const section = ({ section: { title } }: ActBody) => {
+    const own = REPLIES[title]!;
+    const options = ["Yes", "No"].map((value) => ({ key: value, value }));
+    return sectionReply(title === "1. Proposer" ? { ...own, operations: [...own.operations, addQuestion("Page1", "OldYN", { controlType: "DropDown", options })] } : own);
+  };
+  const state = () => screen.getByRole("status", { name: SPEC_BUILD_TEXT.statusLabel }).textContent;
+  const button = (name: string) => screen.getByRole<HTMLButtonElement>("button", { name });
+  const against = (quote?: string) => json(200, { reply: { rules: [{ id: "rule-1", against: quote === undefined ? [] : [{ kind: "opposite", quote }] }] } });
+
+  it("says that the check runs, and an unanswered contradiction then blocks the import", async () => {
+    const check = deferred<Response>();
+    await build({ answers: { rules, section, opposites: () => check.promise } });
+    fireEvent.click(button(RULES_TEXT.start));
+    await waitFor(() => expect(state()).toContain(SPEC_BUILD_TEXT.ruleCheck.running));
+    expect(button(STEP_TEXT.import).disabled).toBe(false);
+    check.resolve(against(OTHER));
+    await waitFor(() => expect(state()).toContain(SPEC_BUILD_TEXT.blocked(1)));
+    expect(state()).not.toContain(SPEC_BUILD_TEXT.ruleCheck.running);
+    expect(button(STEP_TEXT.import).disabled).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${RULES_TEXT.acceptOpposite}`) }));
+    await waitFor(() => expect(button(STEP_TEXT.import).disabled).toBe(false));
+    expect(state()).toContain(SPEC_BUILD_TEXT.ready);
+  });
+
+  it("says that the check failed or left out a rule, until another try is complete", async () => {
+    let call = 0;
+    await build({ answers: { rules, section, opposites: () => ((call += 1) === 1 ? json(500, { error: "x" }) : call < 4 ? json(200, { reply: { rules: [] } }) : against()) } });
+    fireEvent.click(button(RULES_TEXT.start));
+    await waitFor(() => expect(state()).toContain(SPEC_BUILD_TEXT.ruleCheck.failed));
+    const points = () => Number(/(\d+) open points? waits? for you/.exec(state() ?? "")?.[1] ?? 0);
+    const before = points();
+    fireEvent.click(button(RULES_TEXT.opposites.again));
+    await waitFor(() => expect(state()).toContain(SPEC_BUILD_TEXT.ruleCheck.missing));
+    expect(points()).toBe(before);
+    fireEvent.click(button(RULES_TEXT.opposites.again));
+    await waitFor(() => expect(points()).toBe(before - 1));
+    for (const words of Object.values(SPEC_BUILD_TEXT.ruleCheck)) expect(state()).not.toContain(words);
+  });
+
+  it("says nothing about the check when the person imports with no rules", async () => {
+    await build({ answers: { rules, section, opposites: () => json(500, { error: "x" }) } });
+    fireEvent.click(button(RULES_TEXT.start));
+    await waitFor(() => expect(state()).toContain(SPEC_BUILD_TEXT.ruleCheck.failed));
+    importWithNoRules();
+    expect(state()).not.toContain(SPEC_BUILD_TEXT.ruleCheck.failed);
   });
 });
