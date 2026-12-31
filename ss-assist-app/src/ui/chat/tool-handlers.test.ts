@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { NO_VIEWS, rawRule } from "../../../test/chat-reads";
 import type { ApiClient } from "../../client/api";
 import { parseRules } from "../../domain/rules/parse";
+import type { FindResults } from "../../jobs/find/useFind";
 import { insurerChangeComparison, insurerComparison, schemeComparison, type RulesComparison } from "../rules/request-text";
 import type { RulesData } from "../rules/useRules";
 import { chatViews, comparedRules, guardViews, VIEW_TEXT, type ChatPage } from "./tool-handlers";
@@ -135,22 +136,34 @@ describe("a view after the person changed the source", () => {
 });
 
 describe("a call that cannot go on", () => {
-  const pageWith = (parts: Partial<ChatPage>) => ({ blocked: () => undefined, view: "find", showFind: () => true, ...parts }) as unknown as ChatPage;
+  const pageWith = (parts: Partial<ChatPage>) => ({ blocked: () => undefined, closeFind: () => {}, view: "find", showFind: () => true, ...parts }) as unknown as ChatPage;
   const viewsOf = (page: () => ChatPage, isCurrent = () => true) => chatViews(page, CLIENT, new AbortController().signal, isCurrent, () => []);
 
   it("reads the block of the page again at the moment of the action", async () => {
     const showFind = vi.fn(() => true);
     const views = viewsOf(() => pageWith({ blocked: () => "Made-up reason.", showFind }));
-    for (const call of [views.showRules({ kind: "filter" }), views.compareVersions("saved", "published"), views.listCases({ kind: "list-scheme-cases" }), views.searchClients("made-up"), views.openPanel("export")]) {
+    for (const call of [views.showRules({ kind: "filter" }), views.compareVersions("saved", "published"), views.listCases({ kind: "list-scheme-cases" }), views.findCases("made-up"), views.openPanel("export")]) {
       expect(await call).toEqual({ ok: false, refused: "Made-up reason." });
     }
     expect(showFind).not.toHaveBeenCalled();
   });
 
-  it("ends the wait for a search when the person searches for another text", async () => {
-    const search: ChatPage["clientSearch"]["state"]["search"] = { kind: "listed", query: "another text", clients: [], total: 0, problems: 0, more: false, readAt: "" };
-    const views = viewsOf(() => pageWith({ clientSearch: { state: { revision: 1, search, picked: null }, searchFor: async () => false } }));
-    expect(await views.searchClients("made-up")).toEqual({ ok: false, refused: VIEW_TEXT.left });
+  it("gives the counts of each search, and nothing when another search replaced it", async () => {
+    const listed = { kind: "listed", schemes: [], cases: [{}, {}], notes: ["A made-up name"], more: true } as unknown as FindResults["client"];
+    const failed = { kind: "failed", text: "Made-up failure.", canRetry: true } as const;
+    const viewsWith = (results: FindResults | undefined) => viewsOf(() => pageWith({ findFor: async () => results })).findCases("made-up");
+    expect(await viewsWith({ client: listed, agent: failed })).toEqual({ ok: true, data: { client: { found: 2, more: true }, agent: "failed" } });
+    expect(await viewsWith({ client: failed, agent: failed })).toEqual({ ok: false, what: VIEW_TEXT.searchFailed, failure: { kind: "not-read" } });
+    expect(await viewsWith(undefined)).toEqual({ ok: false, refused: VIEW_TEXT.left });
+  });
+
+  it("closes a search that the chat opened before it shows another thing, and not before a search", async () => {
+    const closeFind = vi.fn();
+    const views = viewsOf(() => pageWith({ blocked: () => "Made-up reason.", closeFind }));
+    await views.findCases("made-up");
+    expect(closeFind).not.toHaveBeenCalled();
+    await views.openPanel("export");
+    expect(closeFind).toHaveBeenCalledTimes(1);
   });
 
   it("ends the wait for a list when the turn ends", async () => {
@@ -169,6 +182,7 @@ describe("the rules view for a tool", () => {
     ({
       environment: "dev",
       blocked: () => undefined,
+      closeFind: () => {},
       view,
       scheme: { openId: "open-1", schemeId: 1 },
       rules: { data: DATA, open: async () => true },
@@ -193,7 +207,7 @@ describe("a status that the signed-in user cannot set", () => {
   const wanted = { status: "Lapsed", words: ["Lapse it"], message: 1 } as const;
   const setUp = (statusRefusal: ChatPage["statusRefusal"]) => {
     const calls = { pickStatus: vi.fn(), openCaseById: vi.fn(async () => CASE) };
-    const page = { blocked: () => undefined, openCase: CASE, statusRefusal, ...calls } as unknown as ChatPage;
+    const page = { blocked: () => undefined, closeFind: () => {}, openCase: CASE, statusRefusal, ...calls } as unknown as ChatPage;
     return { ...calls, views: chatViews(() => page, CLIENT, new AbortController().signal, () => true, () => []) };
   };
 

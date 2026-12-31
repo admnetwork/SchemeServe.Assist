@@ -11,6 +11,7 @@ export class SubjectBarActions {
   async openScheme(name: string, id: number): Promise<void> {
     await this.bar.openOrFind.click();
     await this.bar.schemeSearch.fill(name);
+    await this.bar.savedVersion.check();
     await this.bar.find.click();
     await this.bar.openResult(name, id).click();
     await this.bar.openedHeading(name).waitFor();

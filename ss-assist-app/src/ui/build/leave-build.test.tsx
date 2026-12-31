@@ -77,6 +77,7 @@ async function openBuild({ hold = {}, first, accessGroup = "Administrators" }: {
   if (first) {
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Hello" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     fireEvent.click(await screen.findByRole("button", { name: "Open Hello, id 71616" }));
     await screen.findByRole("button", { name: "History, 1 proposal" });
@@ -147,7 +148,7 @@ describe("the controls that close the build view", () => {
   });
 
   // The review: the question must not close the import panel while the import writes.
-  it.each(["Start", "Open or find"])("%s: a run of the import closes the question, and the control stays off until the run ends", async (name) => {
+  it.each(["Start"])("%s: a run of the import closes the question, and the control stays off until the run ends", async (name) => {
     await toBuild();
     await finished();
     await toImport("synth");
@@ -176,7 +177,6 @@ describe("the controls that close the build view", () => {
 
   const CONTROLS: [string, () => void, () => Promise<unknown>][] = [
     ["Start", () => press("Start"), () => screen.findByRole("heading", { name: "What must happen?" })],
-    ["Open or find", () => press("Open or find"), () => screen.findByLabelText("Scheme name or id")],
     [
       "a pick in History",
       () => {
@@ -204,6 +204,22 @@ describe("the controls that close the build view", () => {
     expect(await shown()).toBeTruthy();
     expect(asked()).toBeNull();
     expect(isBuildThere()).toBe(false);
+  });
+
+  // Slice 19 Task 30: the search opens over the build, so only a pick asks.
+  it("Open or find keeps a build with results, and asks before a pick drops it", async () => {
+    await toBuild({ first: true });
+    await finished();
+    await pressWhenOn("Open or find");
+    expect(asked()).toBeNull();
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Hello" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
+    press("Find");
+    fireEvent.click(await screen.findByRole("button", { name: "Open Hello, id 71616" }));
+    expect(asked()).toBeTruthy();
+    expect(isBuildThere()).toBe(true);
+    press("Yes, leave it");
+    await waitFor(() => expect(isBuildThere()).toBe(false));
   });
 
   // Slice 14 Task 16: the Usage entry of an AdmSuperUser follows the same guard.

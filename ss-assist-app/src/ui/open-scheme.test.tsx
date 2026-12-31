@@ -77,6 +77,7 @@ async function openScheme(name = SCHEME_NAME, id = SCHEME_ID, version: "Saved" |
   const changeScheme = screen.queryByRole("button", { name: "Change scheme" });
   if (changeScheme) fireEvent.click(changeScheme);
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   if (version === "Published") fireEvent.click(screen.getByRole("radio", { name: "Published" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${name}, id ${id}` }));
@@ -328,6 +329,64 @@ describe("open a scheme, failures", () => {
     await start(routes({ [`${DEV}/schemes/${SCHEME_ID}`]: () => json(401, {}) }));
     await openScheme();
     expect(await screen.findByText(SESSION_ENDED_MESSAGE)).toBeTruthy();
+  });
+});
+
+// Slice 19 Task 30: Published is the default (Nic, 2026-12-31).
+describe("open a scheme at its Published version", () => {
+  const PUBLISHED = `/questionsets/scheme/${SCHEME_ID}/published`;
+  const SAVED = `/questionsets/scheme/${SCHEME_ID}/saved`;
+  const NO_PUBLISHED = "This scheme has no published question set, so the Saved version is open.";
+  async function openDefault() {
+    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("button", { name: "Find" }));
+    fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
+  }
+  const opened = (n: number) => proposalPanel().findByRole("heading", { name: `Proposal ${n}: Open ${SCHEME_NAME}` });
+
+  it("is the default, and reads no Saved set", async () => {
+    const api = await start();
+    await openDefault();
+    await opened(1);
+    expect(chip().getByRole("button", { name: "Published" }).getAttribute("aria-pressed")).toBe("true");
+    expect([reads(api, PUBLISHED).length, reads(api, SAVED).length]).toEqual([1, 0]);
+  });
+
+  it("opens Saved and says so when the scheme has no published set", async () => {
+    await start(routes({ [`${DEV}${PUBLISHED}`]: () => json(404, {}) }));
+    await openDefault();
+    await opened(1);
+    expect(chip().getByRole("button", { name: "Saved" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByText(NO_PUBLISHED)).toBeTruthy();
+  });
+
+  it("shows a failed read of the published set, and does not open Saved in its place", async () => {
+    const api = await start(routes({ [`${DEV}${PUBLISHED}`]: () => json(403, {}) }));
+    await openDefault();
+    expect((await screen.findAllByText(/status 403/)).length).toBeGreaterThan(0);
+    expect(reads(api, SAVED)).toHaveLength(0);
+    expect(screen.queryByText(NO_PUBLISHED)).toBeNull();
+  });
+
+  it("does not open Saved when the person presses Published in the subject bar", async () => {
+    const api = await start(routes({ [`${DEV}${PUBLISHED}`]: () => json(404, {}) }));
+    await openScheme();
+    await opened(1);
+    fireEvent.click(chip().getByRole("button", { name: "Published" }));
+    expect((await screen.findAllByText(/status 404/)).length).toBeGreaterThan(0);
+    expect(reads(api, SAVED)).toHaveLength(1);
+  });
+
+  it.each([
+    ["differs from", { ...validSet(), pageTriggers: [] }, /^The Saved version is open\. It has changes that are not published/],
+    ["is the same as", validSet(), "The Saved version is open. Its question set is the same as the published one."],
+  ])("says that the Saved set %s the published one", async (_name, saved, line) => {
+    await start(routes({ [`${DEV}${SAVED}`]: () => json(200, saved) }));
+    await openDefault();
+    await opened(1);
+    fireEvent.click(chip().getByRole("button", { name: "Saved" }));
+    expect(await screen.findByText(line)).toBeTruthy();
   });
 });
 

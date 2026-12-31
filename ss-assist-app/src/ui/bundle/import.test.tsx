@@ -254,7 +254,7 @@ describe("Load a bundle and check it", () => {
     await openImport();
     load(filesOf(await syntheticBundle()));
     await proposalPanel().findByRole("heading", { name: `Bundle of ${BUNDLE_SCHEME}` });
-    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
     await waitFor(() => expect(proposalPanel().queryByRole("heading", { name: "Import a bundle: no proposal open" })).toBeNull());
     fireEvent.click(screen.getByRole("button", { name: "Import a bundle" }));
     await proposalPanel().findByRole("heading", { name: "Import a bundle: no proposal open" });

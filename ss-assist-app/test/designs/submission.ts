@@ -215,6 +215,7 @@ function caseAnswers(renewable: boolean): Record<string, FetchHandler> {
 async function openCaseDrop() {
   await openScheme(SCHEME_NAME, SCHEME_ID);
   await press("Open or find");
+  await press("List the cases of this scheme");
   await press("Case id");
   await type("Case id", String(CASE_ID));
   await press("Open case");

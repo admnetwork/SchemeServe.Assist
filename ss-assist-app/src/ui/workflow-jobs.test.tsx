@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { listCases } from "../../test/find";
 import { leaveWork } from "../../test/leave-work";
 import answersRaw from "../../test/fixtures/case/answers.json?raw";
 import validRaw from "../../test/fixtures/question-sets/valid.json?raw";
@@ -154,6 +155,7 @@ async function start(api: Server) {
 async function openScheme() {
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await heading(`Proposal 1: Open ${SCHEME_NAME}`);
@@ -471,7 +473,7 @@ describe("the job of a case request", () => {
   async function findCase(api: Server) {
     await start(api);
     await openScheme();
-    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    listCases();
     await heading(`Find a case on ${SCHEME_NAME}: no proposal open`);
     await waitFor(() => expect(api.calls.filter((call) => call.url.includes("/cases/caserecords/?"))).toHaveLength(1));
   }
@@ -582,7 +584,7 @@ describe("the job of a case request", () => {
     fireEvent.change(within(screen.getByRole("region", { name: "Proposal" })).getByRole("textbox"), { target: { value: "Synthetic words" } });
     press("Use this text");
     await screen.findByRole("button", { name: "Remove the submission" });
-    press("Open or find");
+    listCases();
     api.acts.push(propose());
     await send("First");
     fireEvent.click(await screen.findByRole("button", { name: "Stay here" }));
@@ -619,7 +621,7 @@ describe("the job of a case request", () => {
     await heading("Proposal 2: Make the shop name optional");
     confirm();
     await ended(api, 1);
-    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
+    listCases();
     await heading(`Find a case on ${SCHEME_NAME}: no proposal open`);
     await send("First");
     await heading(`Proposal 3: Set case ${CASE_ID} to User Saved`);

@@ -142,6 +142,7 @@ async function start(api = routes()) {
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await screen.findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
@@ -390,8 +391,12 @@ describe("Export rules, endorsements, and lookups", () => {
     return table;
   }
 
-  async function readRules() {
+  async function readRules(version: "Saved" | "Published" = "Saved") {
     const api = await start(routes(rulesRoutes()));
+    if (version === "Published") {
+      fireEvent.click(within(screen.getByRole("group", { name: "Open scheme" })).getByRole("button", { name: "Published" }));
+      await screen.findByRole("heading", { name: `Proposal 2: Open ${SCHEME_NAME}` });
+    }
     await openExport();
     fireEvent.click(proposalPanel().getByRole("checkbox", { name: "Rules" }));
     // A choice of Rules also chooses Endorsements and Lookups, so that a rule takes what it uses.
@@ -426,8 +431,8 @@ describe("Export rules, endorsements, and lookups", () => {
 
   // Slice 7 Task 19: with a scheme open, the rules card of the export opens the rules view. While the rules view shows,
   // no card has a Rules control.
-  it("opens the rules view from the Rules control of the rules card, and shows no Rules control in the rules view", async () => {
-    await readRules();
+  it.each(["Saved", "Published"] as const)("opens the rules view from the Rules control of the rules card, and shows no Rules control in the rules view, with %s open", async (version) => {
+    await readRules(version);
     const context = within(screen.getByRole("region", { name: "Context" }));
     // X9: the counts of the set, and the line on what no export reads.
     expect(context.getByText(/^\d+ pages?, \d+ questions?, \d+ triggers?$/)).toBeTruthy();

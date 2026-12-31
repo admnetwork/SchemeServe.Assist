@@ -58,6 +58,7 @@ async function openScheme() {
   render(<LoopWorkspace session={opened.session} fetch={fake.fetch} onSessionEnded={vi.fn()} width={1440} />);
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 55" }));
   await screen.findByRole("heading", { name: "Proposal 1: Open Synthetic cargo" });

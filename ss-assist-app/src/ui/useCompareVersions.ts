@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createApiClient, type ApiClient, type ApiFailureKind, type ApiResult } from "../client/api";
+import { createApiClient, type ApiClient, type ApiResult } from "../client/api";
 import type { FetchLike } from "../client/auth";
+import { listSchemeInsurers } from "../client/insurers";
 import { getQuestionSet, getQuestionSetById, listQuestionSetVersions, type PublishedVersion } from "../client/schemes";
 import { StaleSessionError, type Session } from "../client/session";
 import { diffSets, type DiffEntry } from "../domain/change/diff";
@@ -12,6 +13,7 @@ import { summarizeQuestionSet } from "../domain/question-set/summary";
 import type { QuestionSet } from "../domain/question-set/types";
 import { describeChange, type PlainChange } from "./plain-change";
 import type { OpenBase } from "./scheme-edit-proposal";
+import { ended, readInsurers, readLookups } from "./scheme-lists";
 import { failureReason } from "./text";
 
 // Compare two versions of the question set of the open scheme. Plan: docs/specs/done/slice-2-scheme-edit-plan.md,
@@ -74,10 +76,6 @@ function unreadable(label: string): string {
   return `Assist could not read the ${label} version from SchemeServe.`;
 }
 
-function ended(kind: ApiFailureKind): boolean {
-  return kind === "session-ended" || kind === "signed-out";
-}
-
 type ReadOutcome = { kind: "read"; set: QuestionSet; source: Source } | { kind: "failed"; reason: string } | { kind: "ended" };
 
 // Read one version and parse it. An older version must belong to the open scheme.
@@ -105,12 +103,13 @@ async function readVersion(api: ApiClient, session: Session, schemeId: number, c
   return { kind: "read", set: parsed.set, source };
 }
 
-// The lookups and the insurers of the open Saved set, when the open is of the same scheme. They name a lookup and an
-// insurer in the plain words. Without them, the plain words show the id with a note.
-async function namesOf(base: OpenBase | undefined, schemeId: number): Promise<{ lookups?: readonly DataLookup[]; insurers?: InsurerList }> {
-  if (!base || base.schemeId !== schemeId) return {};
+// The lookups and the insurers of the scheme name a lookup and an insurer in the plain words. The open of a Saved set reads
+// them. With no such base, as with Published open, the compare reads them. Without them, the plain words show the id with a note.
+async function namesOf(base: OpenBase | undefined, schemeId: number, api: ApiClient, isCurrent: () => boolean): Promise<{ lookups?: readonly DataLookup[]; insurers?: InsurerList } | "session-ended"> {
   try {
-    const [lookups, insurers] = await Promise.all([base.lookups, base.insurers]);
+    const own = base?.schemeId === schemeId ? base : undefined;
+    const [lookups, insurers] = await Promise.all([own?.lookups ?? readLookups(api, isCurrent), own?.insurers ?? readInsurers(() => listSchemeInsurers(api, schemeId, isCurrent))]);
+    if (lookups === "session-ended" || insurers === "session-ended") return "session-ended";
     return { lookups: lookups.ok ? lookups.list : undefined, insurers };
   } catch {
     return {};
@@ -147,7 +146,7 @@ type CompareOptions = {
   session: Session;
   fetch: FetchLike;
   onSessionEnded: () => void;
-  // The base of a scheme edit. The compare reads its lookups and insurers only. It never changes it.
+  // The base of a scheme edit, with Saved open. The compare reads its lookups and insurers only. It never changes it.
   base?: OpenBase;
 };
 
@@ -238,7 +237,11 @@ export function useCompareVersions({ session, fetch, onSessionEnded, base }: Com
         // The reason of the first failed read. No diff shows.
         if (before.kind === "failed") return give({ status: "failed", reason: before.reason });
         if (after.kind === "failed") return give({ status: "failed", reason: after.reason });
-        const names = await namesOf(baseRef.current, schemeId);
+        const names = await namesOf(baseRef.current, schemeId, client ?? api, current);
+        if (names === "session-ended") {
+          if (mounted.current) endedRef.current();
+          return undefined;
+        }
         if (!current()) return undefined;
         const { entries, plain } = compareSets(before.set, after.set, names);
         return give({ status: "compared", from: versionLabel(from), to: versionLabel(to), entries, plain, sources: [before.source, after.source] });

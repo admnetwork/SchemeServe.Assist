@@ -1,4 +1,5 @@
-import type { SchemeChoice } from "./FindScheme";
+import { VERSION_TEXT } from "../domain/scheme-version";
+import type { SchemeChoice } from "../jobs/find/scheme-choice";
 import { isTypedConfirm } from "./case/case-request-text";
 import { SAVE_TEXT } from "./save-step";
 import type { OpenBase } from "./scheme-edit-proposal";
@@ -11,7 +12,6 @@ import type { OpenStatus } from "./useOpenScheme";
 
 const TEXT = {
   nothingOpen: "Open a scheme or a case first.",
-  openSaved: "Open the Saved version to make a change.",
   // Slice 5 Task 11. A typed yes in the submission view confirms nothing and accepts no choice of Clef.
   ingestTypedYes: "A typed yes does not confirm and does not accept a choice of Clef. Use the controls of each decision.",
   // Slice 11 Task 22. Another loop would take the place of the build view and lose a build of several minutes.
@@ -83,7 +83,7 @@ export function useComposerSender({ viewKind, scheme, rulesRead, statusProposal,
 // A change applies to the Saved version only, so with the Published version open it sends nothing.
 function senderOfScheme({ subject, status, editBase, isRetired }: ComposerSenderInput["scheme"], schemeEdit: ComposerSend): ComposerSender {
   if (!subject) return { onSend: SEND_NOTHING, note: TEXT.nothingOpen };
-  if (subject.version === "published") return { onSend: SEND_NOTHING, note: TEXT.openSaved };
+  if (subject.version === "published") return { onSend: SEND_NOTHING, note: VERSION_TEXT.openSaved };
   if (editBase) return isRetired(editBase) ? { onSend: SEND_NOTHING, note: SAVE_TEXT.reload } : { onSend: schemeEdit };
   // The page keeps Send off while the scheme opens.
   return status === "opening" ? { onSend: SEND_NOTHING } : { onSend: SEND_NOTHING, note: EDIT_TEXT.setUnreadable };
