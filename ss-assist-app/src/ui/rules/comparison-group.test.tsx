@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Rule } from "../../domain/rules/types";
 import { DEBUG_KEY, DebugProvider } from "../debug";
 import { ComparisonGroup } from "./ComparisonGroup";
-import { insurerChangeComparison, insurerComparison, type RulesComparison } from "./request-text";
+import { insurerChangeComparison, insurerComparison, type RulesComparison } from "../../jobs/rules/request-text";
 import rulesCss from "./rules.css?raw";
 import { cpuTimer } from "../../../test/cpu-time";
 

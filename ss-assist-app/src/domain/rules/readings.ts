@@ -109,7 +109,7 @@ export const RULE_ONLY_STATUS_GROUPS: Reading = {
     "Core keeps the status of a rule as text with no list of values: RulesApi/Models/Rule.cs:38, RulesApi/BLL/RuleTranslationService.cs:36 and :54. RulesApi/DAL/RulesDb.cs:150 filters by the same text. The names come from the status list of a rule in ../SchemeServe.QA at commit 949cdaf, api/tests/playwright/data/dataBuilder/rulesapi/rulesAPI_data.ts:8-21.",
 };
 
-// Assumption from Nic's statement. See RuleTest.tsx statusOptions, view-request.ts checkViewRequest, and
+// Assumption from Nic's statement. See rule-test-choices.ts statusOptions, view-request.ts checkViewRequest, and
 // rule-test/facts.ts record.
 export const ON_SAVE_QUESTIONS_TESTED: Reading = {
   id: "on-save-questions-tested",
@@ -132,7 +132,7 @@ export const ON_SAVE_QUESTIONS_ON_STATUS_CHANGE: Reading = {
     "Nic decided on 2026-11-27 that the block runs the target status rules and the On Save Questions rules, and marks the group of each line. Nic stated on 2026-11-27 that the platform runs the rule set when a status change is written, and that the rules filed under On Save Questions run when the status change is written. No source says which status [Record.Status] reads in these rules, or in which order the platform runs the two groups. The rules run in admSchemeServeDBLib, which is not in Core's source.",
 };
 
-// Assumption from Nic's statement. See RuleTest.tsx statusOptions and view-request.ts checkViewRequest.
+// Assumption from Nic's statement. See rule-test-choices.ts statusOptions and view-request.ts checkViewRequest.
 export const REFERRAL_NOT_TESTED: Reading = {
   id: "referral-not-tested",
   topic: "Referral in the rule test",

@@ -35,7 +35,7 @@ import type { SchemeChoice } from "../jobs/find/scheme-choice";
 import type { FoundCase } from "../jobs/find/search";
 import { useFind } from "../jobs/find/useFind";
 import { FIND_WORDS } from "../jobs/find/words";
-import { CaseColumn, CaseContext } from "./case/CaseContext";
+import { CaseColumn, CaseContext, caseSourceCount } from "./case/CaseContext";
 import { caseSchemeSet, useCaseQuestions } from "./case/useCaseQuestions";
 import { FindCase, FindContext, findContextCounts, type FindTab } from "./case/FindCase";
 import { clientSearchContext, useClientSearch } from "../jobs/case/useClientSearch";
@@ -123,11 +123,12 @@ import { useNotes, type NotesScheme } from "./notes/useNotes";
 import { WhyChange } from "./notes/WhyChange";
 import { RulesColumn } from "./rules/RulesColumn";
 import { allBatchesDone, entryOf, incompleteImports } from "../domain/bundle/import-map";
-import { useRules, type RulesData } from "./rules/useRules";
-import { testChoices } from "./rules/rules-request";
-import { useRulesRequest } from "./rules/useRulesRequest";
-import { testReply } from "./rules/test-text";
-import { useRuleTest, type TestChoices } from "./rules/useRuleTest";
+import { useRules, type RulesData } from "../jobs/rules/useRules";
+import { testChoices } from "../jobs/rules/rules-request";
+import { useRulesRequest } from "../jobs/rules/useRulesRequest";
+import { testReply } from "../jobs/rules/test-text";
+import { useRequestedRun, type RequestedRun } from "../jobs/rules/useRequestedRun";
+import { useRuleTest, type TestChoices } from "../jobs/rules/useRuleTest";
 import { EmptyProposal } from "./StartingPoints";
 import { BUILD_TEXT, BuildPanel, NO_ACTIVITY, type BuildHandOver } from "./build/BuildPanel";
 import { buildIds } from "../domain/build/built-bundle";
@@ -393,7 +394,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   });
   // A request in words on the rules view. It acts only while the rules view shows.
   // A test request fills the inputs, reads the case, and asks for a run. The run starts when the case is loaded.
-  const pendingRun = useRef<{ openId: string; caseId: number } | null>(null);
+  const pendingRun = useRef<RequestedRun | null>(null);
   const requests = useRulesRequest({
     session,
     fetch,
@@ -1338,27 +1339,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     edit.busy || requests.busy || caseRequest.busy || chat.busy || (subject !== undefined && scheme.status === "opening");
 
   const loadedCase = ruleTest.view.kind === "loaded" ? ruleTest.view : undefined;
-  // The run of a test request starts once its case is loaded. A read that fails or is refused ends the wait, and the
-  // Test tab shows why.
-  const ruleTestView = ruleTest.view;
-  const runRuleTest = ruleTest.run;
-  const sayLine = loop.say;
-  const rulesData = rules.data;
-  const rulesShown = view.kind === "rules";
-  useEffect(() => {
-    const pending = pendingRun.current;
-    if (!pending) return;
-    // The run belongs to the rules view of that open. When the person leaves the view, the run is dropped.
-    if (!rulesShown || !rulesData || rulesData.scheme.openId !== pending.openId) {
-      pendingRun.current = null;
-      return;
-    }
-    if (ruleTestView.kind === "none" || ruleTestView.kind === "reading") return;
-    pendingRun.current = null;
-    if (ruleTestView.kind !== "loaded" || ruleTestView.caseId !== pending.caseId || ruleTestView.result !== null) return;
-    const result = runRuleTest(rulesData);
-    if (result) sayLine("assist", testReply(result));
-  }, [ruleTestView, runRuleTest, sayLine, rulesData, rulesShown]);
+  useRequestedRun({ pending: pendingRun, view: ruleTest.view, run: ruleTest.run, say: loop.say, data: rules.data, shown: view.kind === "rules" });
   // The import entry: only in a session that can write, and only while no scheme is open (artboard E07).
   // It is off while any run is in progress. With no scheme, the open status stays "opening", so compareOff is no guide.
   const canImport = !readOnly;
@@ -1867,6 +1848,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         onConfirm={onConfirm}
         progress={confirmer.runs.get(proposalId)}
         waitReason={bulkCheck.running ? BULK_TEXT.wait : confirmer.running ? SAVE_TEXT.wait : blockReason}
+        sourceCount={cases.openCase ? caseSourceCount(cases.openCase, caseQuestions) : undefined}
         resultDetail={statusDetail ? <StatusResult detail={statusDetail} /> : undefined}
         consequences={
           consequencesView ? (
@@ -1984,6 +1966,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
       <ProposalView
         // The old note of a new question is a warning for the person. It is not a part of the proposal that Confirm runs.
         proposal={withIssues(shownProposal, noteWarnings)}
+        sourceCount={shownSources.length}
         number={shown.number}
         session={items}
         onSelect={select}
