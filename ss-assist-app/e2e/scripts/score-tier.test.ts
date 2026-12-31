@@ -75,9 +75,18 @@ it("counts no question that a person must still decide", () => {
   expect(score).toMatchObject({ total: 1, right: 1, wrong: [], open: [{ name: "Period" }] });
 });
 
+it("wants a question to the person when the submission does not give the answer", () => {
+  const ask = (name: string) => scoreOf({ [name]: { value: "", state: "ask" } }, signature);
+  expect(ask("Address")).toMatchObject({ total: 1, asked: 1, wrong: [] });
+  // A proposal that waits for the person is a question too.
+  expect(ask("Years")).toMatchObject({ asked: 1, proposed: [], wrong: [] });
+  expect(ask("Period").wrong).toMatchObject([{ name: "Period", value: "12 months", source: "default" }]);
+  expect(ask("Alarm").wrong).toHaveLength(1);
+});
+
 it("refuses a key or a command that it cannot read", () => {
   expect(() => parseKey({})).toThrow("no answers");
-  expect(() => parseKey({ answers: { A: { value: "x", state: "maybe" } } })).toThrow("agreed or open");
+  expect(() => parseKey({ answers: { A: { value: "x", state: "maybe" } } })).toThrow("agreed, ask, or open");
   expect(() => parseKey({ answers: { A: { value: "", state: "agreed" } } })).toThrow("not empty");
   expect(() => parseScoreArgs(["entry"])).toThrow("Usage");
   expect(() => parseScoreArgs(["entry", "--runs", "x", "--from", "0"])).toThrow("Usage");

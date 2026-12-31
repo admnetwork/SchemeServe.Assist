@@ -1,5 +1,5 @@
 // Types for score-tier.mjs, so that the tests can import it.
-export type KeyItem = { value: string; state: "agreed" | "open"; note?: string };
+export type KeyItem = { value: string; state: "agreed" | "ask" | "open"; note?: string };
 export type ScoreSignature = { body: { name: string; value: string; source: string }[]; decisions: { name: string; value: string | null; answers?: { name: string; value: string; state: string }[] }[] };
 export type ScoreResult = { result: "right" | "asked" | "proposed" | "wrong"; value: string; source?: string | null; waits?: true };
 export type ScoreRow = ScoreResult & { name: string; wanted: string; state: KeyItem["state"] };
