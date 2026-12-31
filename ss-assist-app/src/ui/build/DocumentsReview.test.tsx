@@ -286,7 +286,11 @@ it("proposes the limits with the words of the specification, and the person uses
   expect(limits().getByText("Done")).toBeTruthy();
   expect(document.activeElement).toBe(use);
   expect(use.textContent).toBe("Undo");
+  expect(limits().queryByText(/Assist proposes/)).toBeNull();
+  // The words of the specification stay, so that the person can compare them.
+  expect(limits().getByText(/unless the MGA confirms otherwise/)).toBeTruthy();
   fireEvent.click(use);
+  expect(limits().getByText(/Assist proposes/)).toBeTruthy();
   expect(limits().getByText("Wording needed")).toBeTruthy();
   fireEvent.click(use);
   type(limits().getByRole("textbox"), "Property owners liability: GBP 2,000,000");
@@ -314,4 +318,29 @@ it("has one switch for the questions that ask the broker to check something, and
   fireEvent.click(box);
   expect(page()).not.toContain("Please check");
   expect(report).toHaveBeenLastCalledWith(false);
+});
+
+it("says which table prints a question that asks the broker to check something, because it prints as a whole", () => {
+  cleanup();
+  const PROMPT = "Please check the claims.";
+  const NOTICE = /The table "Claims table" has a question that asks the broker to check something: "Please check the claims\." SchemeServe prints the whole table/;
+  const withPrompt = (excludeOnDocuments?: boolean) => {
+    const own = rewordedBuild();
+    const table = own.questionPages.flatMap(({ questions }) => questions).find(({ text }) => text === "Claims table")!;
+    table.columns.push({ ...table.columns[0]!, formName: warningName(PROMPT), text: PROMPT, controlType: "TextArea", excludeOnDocuments });
+    return own;
+  };
+  const show = (own: ReturnType<typeof withPrompt>) => {
+    const Prompts = () => <DocumentsReview review={useDocumentsReview({ set: own, sections })} />;
+    render(<Prompts />);
+  };
+  show(withPrompt());
+  expect(card("Statement of Fact").getByText(NOTICE)).toBeTruthy();
+  expect(card("Policy Schedule").queryByText(NOTICE)).toBeNull();
+  click("Open the parts of Statement of Fact");
+  fireEvent.click(card("Statement of Fact").getByRole("checkbox", { name: "Claims table" }));
+  expect(card("Statement of Fact").queryByText(NOTICE)).toBeNull();
+  cleanup();
+  show(withPrompt(true));
+  expect(card("Statement of Fact").queryByText(NOTICE)).toBeNull();
 });
