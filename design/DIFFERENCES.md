@@ -129,7 +129,7 @@ An empty decision on each other row means that Nic agrees.
 | P22 | When SchemeServe refuses an answer, does its decision open again and count as open? | fix |
 | N1 | Does the result of the check move to the top of Action when a check exists? | fix |
 | Q1 | Does the `Confirm` box show from the start, off, with the reason and the count of what is left? The rules that turn it on do not change. | fix |
-| Q2 | Does Action fold to one line after the write, so that the result is first? | **fix** (Nic, 2026-12-31). Done in Task 13 |
+| Q2 | Does Action fold to one line after the write, so that the result is first? | fix |
 | N2 | Does the wait show one row for each unit and a percentage, with no Stop button? | fix |
 | P26 | Can the view with one decision at a time wait for V2? | V2 |
 
@@ -163,7 +163,7 @@ An empty decision on each other row means that Nic agrees.
 | Id | Artboard | The design | V1 now | Proposed | Decision |
 |---|---|---|---|---|---|
 | Q1 | `S03`, `S05`, `S06` | The `Confirm` box always shows. When it is off, it says in red what is left: "Blocked: 6 decisions and the validation check". | Before a Valid check, one line says that the proposal shows later. After it, the box has a grey border. | **fix**. The new look follows I6. | **keep** (Nic, 2026-12-31) |
-| Q2 | `S08` | After the write, Action is one line that opens again. A green banner is first, with the case, the record, the status, and the premium. | All parts stay open. The result is at the end of a long page. | **fix**. This follows I2. | **fix** (Nic, 2026-12-31). Done in Task 13 |
+| Q2 | `S08` | After the write, Action is one line that opens again. A green banner is first, with the case, the record, the status, and the premium. | All parts stay open. The result is at the end of a long page. | **fix**. This follows I2. | **fix** (Nic, 2026-12-31). Done in Task 13. One difference is intended: the banner is amber when the record differs from what Assist sent. `S08` shows green |
 | Q3 | `S09` | Held and failed each have a banner with a colour, an icon, and the message of the platform in a box. | Plain text with bullets. The state pill fills the full width of the column. | **fix** | **fix** (Nic, 2026-12-31). Done in Task 13 |
 | Q4 | `S08` | The result names the person who pressed `Confirm`, with the time. The new case is a source in Context, and a chip opens it. | None of these. | **fix** for the line and the link to the case. The source in Context goes to V2. | **fix** (Nic, 2026-12-31). Done in Task 13. The source in Context is V2 |
 | Q5 | `S06`, `S14b` | The client and the agent each take one row, with an icon, the facts as chips, and a button at the right. | Two tall cards with a table. The matches of the search have no heading, so the button is not clear. | **fix**. The new client fields stay (slice 5 Task 20). | **fix** (Nic, 2026-12-31). Done in Task 13 |
