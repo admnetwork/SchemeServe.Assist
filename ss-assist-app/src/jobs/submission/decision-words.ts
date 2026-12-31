@@ -109,6 +109,7 @@ export const DECISION_TEXT = {
   possibly: "Possibly in play. Assist cannot work out a trigger of this question. The check decides.",
   noLookupId: "The question names no data lookup that Assist can read. Type the answer.",
   choose: "Choose an option",
+  otherValue: (label: string) => `${label}, another value`,
   requiredPart: "Required part",
   optionalPart: "Optional",
   tick: "Tick for yes",

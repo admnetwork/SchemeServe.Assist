@@ -212,6 +212,14 @@ export function answerFormProblem(control: RowControl, value: string): "number" 
   return date.getUTCMonth() === month! - 1 && date.getUTCDate() === day ? null : "date";
 }
 
+// True when more text can still give the value the right form, such as "-". The row then waits before it shows the problem.
+export function canBecomeForm(control: RowControl, value: string): boolean {
+  const text = value.trim();
+  if (control.kind === "number") return /^[+-]?\.?$/.test(text);
+  // The browser gives a date only when each part has a digit. The year is then 0002 for the first digit of 2026.
+  return control.kind === "date" && /^0\d{3}-\d{2}-\d{2}$/.test(text);
+}
+
 // True when an answer of the person has a form that the check would refuse. Its decision stays open.
 export function hasFormProblem(draft: QuoteDraft, parts: readonly RowPart[]): boolean {
   const names = new Map(parts.map((part) => [part.name.toLowerCase(), part]));

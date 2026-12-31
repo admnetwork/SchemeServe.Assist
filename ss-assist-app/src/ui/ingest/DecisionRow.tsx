@@ -1,5 +1,5 @@
-import { useId, type KeyboardEvent, type ReactNode } from "react";
-import { answerFormProblem, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
+import { useId, useState, type KeyboardEvent, type ReactNode } from "react";
+import { answerFormProblem, canBecomeForm, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
 import { formatTime } from "../parts/SourceRow";
 import { plainText } from "../plain-text";
 import { NOT_TICKED_TEXT, tickText } from "../../domain/ingest/review";
@@ -246,10 +246,22 @@ function OptionControl({ label, name, value, options, onAnswer, clef = null, lab
 // A text control. proposal is a value that code worked out (Task 9x) or the model's value (Task 9l). While the person has
 // not answered, the box shows it dashed with its mark and Accept. The answer stays empty. An edit is the person's value.
 function TextControl({ label, name, value, kind, onAnswer, proposal = null, onAccept }: { label: string; name: string; value: string; kind: "date" | "number" | "text" | "multiline"; onAnswer: (name: string, value: string) => void; proposal?: Proposal | null; onAccept?: () => void }) {
+  const noteId = useId();
+  // True from an edit until the focus leaves the box.
+  const [typing, setTyping] = useState(false);
+  const change = (next: string) => {
+    setTyping(true);
+    onAnswer(name, next);
+  };
   const dashed = proposal !== null && value === "";
+  const found = kind === "number" || kind === "date" ? answerFormProblem({ kind }, value) : null;
+  // "-" can become a number, so the row says nothing until the person leaves the box.
+  const problem = found !== null && typing && canBecomeForm({ kind: found }, value) ? null : found;
+  const error = problem === null ? {} : { "aria-invalid": true, "aria-describedby": noteId };
+  const leave = () => setTyping(false);
   const box = dashed ? "decision-row__input decision-row__input--clef" : "decision-row__input";
   const input = kind === "multiline" ? (
-    <textarea className={box} aria-label={label} rows={3} value={dashed ? proposal.option : value} onChange={(event) => onAnswer(name, event.target.value)} />
+    <textarea className={box} aria-label={label} rows={3} value={dashed ? proposal.option : value} onChange={(event) => change(event.target.value)} />
   ) : (
     <input
       className={box}
@@ -259,10 +271,11 @@ function TextControl({ label, name, value, kind, onAnswer, proposal = null, onAc
       max={kind === "date" ? "9999-12-31" : undefined}
       inputMode={kind === "number" ? "decimal" : undefined}
       value={dashed ? proposal.option : value}
-      onChange={(event) => onAnswer(name, event.target.value)}
+      onChange={(event) => change(event.target.value)}
+      onBlur={leave}
+      {...error}
     />
   );
-  const problem = kind === "number" || kind === "date" ? answerFormProblem({ kind }, value) : null;
   // The box keeps its place in each state, so it keeps the focus while the person types.
   return (
     <span className="decision-option__item decision-row__box">
@@ -274,7 +287,7 @@ function TextControl({ label, name, value, kind, onAnswer, proposal = null, onAc
         </button>
       )}
       {problem !== null && (
-        <span className="decision-row__bad-form" role="status">
+        <span id={noteId} className="decision-row__bad-form" role="status">
           <WarningIcon /> {DECISION_TEXT.badForm[problem]}
         </span>
       )}
@@ -335,11 +348,25 @@ type PartProps = {
   // Present in the facts review: true when the person or a proposal answered the row. A tick box that is not required
   // then shows its two states. The platform refuses a required box with no tick, so that box shows the tick only.
   answered?: boolean;
+  // True when SchemeServe refused the answer of the row.
+  isRefused?: boolean;
 };
 
-export function PartControl({ part, label, value, lookup, onAnswer, clef = null, labels, choices, onAcceptClef, derivedInBox = false, anyBox = false, answered }: PartProps) {
+export function PartControl({ part, label, value, lookup, onAnswer, clef = null, labels, choices, onAcceptClef, derivedInBox = false, anyBox = false, answered, isRefused = false }: PartProps) {
   const { control } = part;
-  if (choices !== undefined) return <OptionControl label={label} name={part.name} value={value} options={choices} onAnswer={onAnswer} />;
+  // The person can give another value than those of the facts, after SchemeServe refused one of them. The box then stays, also while
+  // its text is equal to one of the values.
+  const ownValue = choices !== undefined && (isRefused || (value !== "" && !choices.includes(value)));
+  const [hasOwn, setHasOwn] = useState(ownValue);
+  if (ownValue && !hasOwn) setHasOwn(true);
+  if (choices !== undefined) {
+    return (
+      <>
+        <OptionControl label={label} name={part.name} value={value} options={choices} onAnswer={onAnswer} />
+        {(ownValue || hasOwn) && <PartControl part={part} label={DECISION_TEXT.otherValue(label)} value={value} lookup={lookup} onAnswer={onAnswer} labels={labels} answered={answered} />}
+      </>
+    );
+  }
   if (control.kind === "tick" && answered !== undefined && !part.required) return <TickChoice label={label} name={part.name} value={answered ? value : null} onAnswer={onAnswer} proposal={clef} />;
   if (control.kind === "tick") return <TickControl label={label} name={part.name} value={value} onAnswer={onAnswer} />;
   if (control.kind === "options") {
@@ -539,6 +566,7 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
                 onAcceptClef={onePart ? onAcceptClef : undefined}
                 derivedInBox={row.status === "derived-chose" && row.derived?.preselected === true && (onePart || row.derived.parts !== undefined)}
                 anyBox={row.kind === "conversion"}
+                isRefused={row.status === "refused"}
                 answered={review ? !open || row.status === "refused" : undefined}
                 onAnswer={(name, value) => {
                   onAnswer(name, value);
