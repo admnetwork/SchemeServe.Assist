@@ -11,6 +11,14 @@ describe("a file document", () => {
     ["notes.txt", "text/plain", "other"],
     ["md", "", "other"],
     ["set.zip", "application/zip", "other"],
+    ["rates.csv", "application/octet-stream", "csv"],
+    ["rates", "text/csv;charset=utf-8", "csv"],
+    ["map.json", "", "json"],
+    ["map", "application/json", "json"],
+    ["schedule.PDF", "", "pdf"],
+    ["schedule", "application/pdf", "pdf"],
+    ["wording.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "other"],
+    ["page.html", "text/html", "other"],
   ])("gives %s with the type %j the kind %s", (name, type, kind) => {
     expect(kindOf(name, type)).toBe(kind);
   });
@@ -30,6 +38,18 @@ describe("a file document", () => {
 
   it("does not show bytes as Markdown", () => {
     expect(fileDocument({ name: "a.md", type: "text/markdown", content: new Uint8Array([35]), place: "submission" }).kind).toBe("other");
+  });
+
+  it.each(["csv", "json"])("reads the bytes of a %s file as text, and gives the exact bytes back", (end) => {
+    const bytes = new TextEncoder().encode("\ufeff[1]\r\n");
+    const file = fileDocument({ name: `a.${end}`, type: "", content: bytes, place: "rating-files" });
+    expect([file.kind, file.content]).toEqual([end, "\ufeff[1]\r\n"]);
+    expect(bytesOf(file)).toEqual(bytes);
+  });
+
+  it("does not show bytes that are not UTF-8 as text", () => {
+    const bytes = new Uint8Array([0x61, 0xa3]);
+    expect(fileDocument({ name: "a.csv", type: "", content: bytes, place: "rating-files" })).toMatchObject({ kind: "other", content: bytes });
   });
 
   it("knows a file that the person loaded from a file that Assist made", () => {
