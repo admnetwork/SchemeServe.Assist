@@ -38,6 +38,8 @@ const covers = (cell: Cell, answers: readonly (string | number)[]) => cell.when.
 // The first pair of cells that match the same answers and give different results. A refer cell has no row in the rating,
 // so it can overlap. Two built cells with the same number can overlap: an "or" of the specification makes them.
 export function conflict(item: RatingItem, questions: readonly RatedQuestion[]): [Cell, Cell] | undefined {
+  // The rating uses one of the cells only (choice.ts).
+  if (item.choice !== undefined) return undefined;
   const result = (cell: Cell) => (cell.state === "built" ? `${cell.discount === true ? "-" : ""}${Number(cell.value)}` : cell.state);
   for (const answers of combinations(questions.map((question, index) => axisOf(item, index, question)))) {
     const [first, ...others] = item.cells.filter((cell) => cell.state !== "refer" && covers(cell, answers));

@@ -32,8 +32,10 @@ export type ReferCellsInput = { read: RatingSpec; spec: RatingSpec; set: Questio
 type Found = { item: RatingItem; index: number; cell: Cell; label: string; isPriced: boolean };
 const list = new Intl.ListFormat("en-GB");
 
-function referReason(item: string, labels: readonly string[]): string {
-  const end = ": the rating refers this case to an underwriter.";
+// noRate: the reason of a cell for an option that the rate table does not name.
+function referReason(item: string, labels: readonly string[], noRate: string | undefined): string {
+  // The text of a question can be long, and the reason must keep the name of the item.
+  const end = `: ${noRate !== undefined && noRate.length <= MAX_REASON_CHARS - 60 ? noRate : "the rating refers this case to an underwriter."}`;
   const start = `${item}, ${list.format(labels)}`;
   return `${start.length + end.length > MAX_REASON_CHARS ? `${start.slice(0, MAX_REASON_CHARS - end.length - 3)}...` : start}${end}`;
 }
@@ -55,7 +57,7 @@ function ruleOf({ item, cell, label }: Found, labels: readonly string[], level: 
   const cover = chosen === undefined ? [] : conditionsOf(chosen.question, { kind: "answers", answers: [chosen.answer] });
   const own = item.factors.flatMap(({ question }, index) => conditionsOf(question, cell.when[index]!));
   const check = (entry: RuleResultCondition[]) =>
-    checkResult({ unitId: `refer:${item.id}:${label}`, kind: "refer", anyOf: [entry], reason: referReason(item.label, labels), authorityLevel: isLevel(level) ? level : null, endorsement: null, untested: null, untestedKinds: [] }, { set, endorsements: [] });
+    checkResult({ unitId: `refer:${item.id}:${label}`, kind: "refer", anyOf: [entry], reason: referReason(item.label, labels, cell.noRate), authorityLevel: isLevel(level) ? level : null, endorsement: null, untested: null, untestedKinds: [] }, { set, endorsements: [] });
   const full = check([...cover, ...own]);
   if (full.ok) return { result: full.result, isWider: false };
   // Without a key, two conditions can match two rows. The conditions of the cell alone still refer each case of the cell.

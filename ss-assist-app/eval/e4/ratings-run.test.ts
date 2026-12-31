@@ -56,7 +56,7 @@ function givenOf(item: RatingItem): GivenItem {
     factors: item.factors.map(({ question }) => ({ question, fact: item.label })),
   });
 }
-const COVERS: GivenCover[] = specItems().covers.map(({ name, sumInsured, selectedBy }) => ({ name, sumInsured, chosenBy: selectedBy ?? null }));
+const COVERS: GivenCover[] = specItems().covers.map(({ name, sumInsured = null, selectedBy }) => ({ name, sumInsured, chosenBy: selectedBy ?? null }));
 const HAND = specItems().items.map(givenOf);
 const idsOf = ({ cells, alsoFrom }: GivenItem) => [...cells.map((cell) => cell.unitId), ...alsoFrom];
 

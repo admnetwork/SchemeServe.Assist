@@ -1,8 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
-import { agree, bandFromText, changeBand, changeCovers, changeResult, keepEdit, leaveOut, resultFromText, stateOf, undoEdit, undoPart, type BandEnd, type RatingEdit } from "../../domain/build/ratings/edits";
+import { agree, bandFromText, changeBand, changeChoice, changeCovers, changeResult, keepEdit, leaveOut, resultFromText, stateOf, undoEdit, undoPart, type BandEnd, type RatingEdit } from "../../domain/build/ratings/edits";
 import { caseForCell, exampleCases, ROW_CASE } from "../../domain/build/ratings/example-cases";
 import type { Basis, CellState, RatingSpec } from "../../domain/build/ratings/items";
-import { questionWords } from "../../domain/build/ratings/questions";
+import { questionWords, ratedQuestions } from "../../domain/build/ratings/questions";
 import { coversOf, notEqualOf, reviewRating, settingEffects, specPrices, withoutLeaveOut, withTax } from "../../domain/build/ratings/review";
 import { RATING_SETTINGS, type RatingSettings } from "../../domain/build/ratings/settings";
 import type { SpecReferrals } from "../../domain/build/rules/no-price-rules";
@@ -12,8 +12,8 @@ import type { QuestionSet } from "../../domain/question-set/types";
 // so each design of the UI can use it. It stays in React state only, and no browser storage gets it.
 
 export type RatingRow = { item: string; cell: number };
-export type SwitchKey = "loadings" | "iptOnFee" | "loadingCovers" | "theftExposedCovers" | "pricedWithout" | "cellsWithoutRule" | "noPriceLevel";
-const SWITCHES: readonly SwitchKey[] = ["loadings", "iptOnFee", "loadingCovers", "theftExposedCovers", "pricedWithout", "cellsWithoutRule", "noPriceLevel"];
+export type SwitchKey = "loadings" | "shareOn" | "iptOnFee" | "loadingCovers" | "theftExposedCovers" | "pricedWithout" | "cellsWithoutRule" | "noPriceLevel";
+const SWITCHES: readonly SwitchKey[] = ["loadings", "shareOn", "iptOnFee", "loadingCovers", "theftExposedCovers", "pricedWithout", "cellsWithoutRule", "noPriceLevel"];
 
 export { ROW_CASE };
 
@@ -49,6 +49,7 @@ export function useRatingEdits({ read, set, owner, rules }: Options) {
   }
   const row = changed ?? focused;
   const words = useMemo(() => questionWords(set), [set]);
+  const asked = useMemo(() => ratedQuestions(set), [set]);
   const source = useMemo(() => withTax(read), [read]);
   // The cases come from the specification, so a change of the person does not change the case that shows its effect.
   const cases = useMemo(() => exampleCases(source, set), [source, set]);
@@ -113,6 +114,8 @@ export function useRatingEdits({ read, set, owner, rules }: Options) {
     switched,
     // The number of the changes that a leave drops.
     changes: review.places.filter(({ edit }) => edit.kind !== "agree").length + review.agreed.length + switched.length,
+    // True for a column of the properties.
+    isOfProperty: (question: string) => asked.get(question)?.table !== undefined,
     // The words of the questions of the set.
     ...words,
     typeResult,
@@ -126,8 +129,14 @@ export function useRatingEdits({ read, set, owner, rules }: Options) {
     },
     setCovers: (item: string, covers: string[]) => {
       const isExposed = source.items.find(({ id }) => id === item)?.theftExposedOnly;
-      const defaults = coversOf(isExposed ? settings.theftExposedCovers : settings.loadingCovers, source.covers.map(({ name }) => name));
+      const defaults = coversOf(isExposed ? settings.theftExposedCovers : settings.loadingCovers, source.covers);
       setEdits((old) => changeCovers(source, old, item, covers, defaults));
+    },
+    // The row of a fixed price that the rating uses. null: each case refers.
+    setChoice: (item: string, to: string | null) => {
+      setEdits((old) => changeChoice(source, old, item, to));
+      const cell = source.items.find(({ id }) => id === item)?.cells.findIndex(({ label }) => label === to) ?? -1;
+      if (cell !== -1) setChanged({ item, cell });
     },
     leaveOut: (item: string) => setEdits((old) => leaveOut(source, old, item)),
     agree: (item: string, reason: string, label?: string) => setEdits((old) => agree(old, item, reason, label)),

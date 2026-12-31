@@ -3,7 +3,7 @@ import { cellsMeet } from "./item-clash";
 import type { Cell, Cover, RatingItem } from "./items";
 import type { RatedQuestion } from "./questions";
 import { numbersIn } from "./source-numbers";
-import { canRefer, directionOf, hasAmountThatRefers, hasWords, isCommission, refersBeside, rowCells, wordsOf } from "./source-words";
+import { canRefer, directionOf, hasAmountThatRefers, hasWords, isCommission, isFree, refersBeside, rowCells, wordsOf } from "./source-words";
 
 // The cells of a rating item against the row or the sentence that gives them (slice 12 Task 19). A model can give a right number for the
 // wrong answer, and each number is then in the text. A row says more than its number: its first cell names an answer or a band.
@@ -37,11 +37,12 @@ function numberWords(item: RatingItem, cell: Extract<Cell, { state: "built" }>):
   const text = textOf(cell, item);
   const found: Found = { faults: [], asked: [] };
   const ask = (reason: string) => void found.asked.push({ label: cell.label, reason });
-  if (value === 0) found.asked.push({ label: cell.label, reason: zeroText(cell), blocks: true });
+  if (value === 0 && !(item.basis === "fixed" && isFree(text))) found.asked.push({ label: cell.label, reason: zeroText(cell), blocks: true });
   if (!numbersIn(text).has(value)) return found;
   if (item.basis === "loading") {
     if (isCommission(text)) return { faults: [`The text gives ${cell.value} as a commission, and the basis of the item is loading.`], asked: [] };
     const direction = directionOf(value, text, [...(item.source.header ?? []), item.source.section]);
+    if (item.share !== undefined) return found;
     if (direction === undefined) ask(`The text does not say if ${cell.value} for ${cell.label} makes the premium higher or lower.`);
     else if ((direction === "discount") !== (cell.discount === true)) found.faults.push(`The text gives ${cell.value} as a ${direction}, and the cell ${cell.label} ${cell.discount === true ? "is a discount" : "does not"}.`);
   }
@@ -111,7 +112,8 @@ export function rowChecks(item: RatingItem, questions: readonly RatedQuestion[])
   const seen = new Set<string>();
   const factor = rowFactor(item, questions);
   for (const cell of item.cells) {
-    if (cell.state !== "built" && cell.state !== "refer") continue;
+    // No row gives a cell with noRate, so its text is about other answers.
+    if ((cell.state !== "built" && cell.state !== "refer") || cell.noRate !== undefined) continue;
     if (cell.edited) {
       if (cell.state === "built" && Number(cell.value) === 0) found.asked.push({ label: cell.label, reason: zeroText(cell), blocks: true });
       continue;
@@ -123,7 +125,7 @@ export function rowChecks(item: RatingItem, questions: readonly RatedQuestion[])
     if (cell.state === "built") add(numberWords(item, cell));
     else if (cell.source !== undefined && hasAmountThatRefers(cell.source) && !item.cells.some(({ source, state }) => source === cell.source && state === "built")) found.asked.push({ label: cell.label, reason: `The text of ${cell.label} gives a number and refers, and the cell has no number.`, does: "Refer the case" });
   }
-  if (isRate(item)) {
+  if (isRate(item) && item.choice === undefined) {
     for (const rate of item.cells.filter(({ state }) => state === "built")) for (const other of item.cells) if (other.state === "refer" && cellsMeet(rate, other)) found.asked.push({ label: rate.label, reason: `${rate.label} gives a rate and ${other.label} refers for the same answers. Say which one applies.` });
   }
   if (item.basis === "loading" && item.covers === undefined && item.coverWords !== undefined) found.asked.push({ label: item.label, reason: `The text says "${item.coverWords}". Say which covers ${item.label} changes.`, does: "Use the default covers" });
@@ -138,9 +140,9 @@ export function coverQuestions(covers: readonly Cover[]): OpenDecision[] {
   return covers.flatMap((cover, index) => {
     const before = covers.slice(0, index);
     const others = covers.filter((other) => other !== cover);
-    const sum = before.find(({ sumInsured }) => sumInsured === cover.sumInsured);
+    const sum = cover.sumInsured === undefined ? undefined : before.find(({ sumInsured }) => sumInsured === cover.sumInsured);
     const same = before.find((other) => cover.selectedBy !== undefined && choice(other) === choice(cover));
-    const used = [cover.sumInsured, ...(cover.selectedBy === undefined ? [] : [cover.selectedBy.question])];
+    const used = [...(cover.sumInsured === undefined ? [] : [cover.sumInsured]), ...(cover.selectedBy === undefined ? [] : [cover.selectedBy.question])];
     return [
       ...(sum === undefined ? [] : [decision(cover, `${sum.name} and ${cover.name} have the same sum insured, ${cover.sumInsured}. Say if this is correct.`, "Use one sum insured for both")]),
       ...(same === undefined ? [] : [decision(cover, `${same.name} and ${cover.name} have the same choice, ${cover.selectedBy!.question}. Say if this is correct.`, "Use one choice for both")]),
@@ -148,7 +150,7 @@ export function coverQuestions(covers: readonly Cover[]): OpenDecision[] {
         const owner = names(cover, question) ? undefined : others.find((other) => names(other, question));
         return owner === undefined ? [] : [decision(cover, `${question} looks like a question of ${owner.name}, and ${cover.name} uses it.`, "Use this question")];
       }),
-      ...(cover.selectedBy === undefined && others.some(({ selectedBy }) => selectedBy !== undefined) ? [decision(cover, `No question says that the client wants ${cover.name}, so each case pays for it.`, "Price it in each case")] : []),
+      ...(cover.selectedBy === undefined && cover.sumInsured !== undefined && others.some(({ selectedBy }) => selectedBy !== undefined) ? [decision(cover, `No question says that the client wants ${cover.name}, so each case pays for it.`, "Price it in each case")] : []),
       ...(cover.selectedBy !== undefined && /^no$/i.test(cover.selectedBy.answer) ? [decision(cover, `The answer No of ${cover.selectedBy.question} selects ${cover.name}.`, "Use the answer No")] : []),
     ];
   });

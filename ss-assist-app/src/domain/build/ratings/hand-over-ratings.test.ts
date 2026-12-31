@@ -13,7 +13,7 @@ import { rulesParts } from "../rules/hand-over-rules";
 import type { RuleSource } from "../rules/record";
 import { checkResult, type RuleResultCondition } from "../rules/result";
 import type { SpecUnit } from "../rules/units";
-import { agree, changeBand, changeResult, leaveOut, type RatingEdit } from "./edits";
+import { agree, changeBand, changeResult, keepEdit, leaveOut, type RatingEdit } from "./edits";
 import { RATINGS_HAND_OVER_TEXT as TEXT, ratingReferrals, ratingsPart } from "./hand-over-ratings";
 import { FIRST_GROUP_ID, SOURCE_INSURER_ID } from "./prepare-set";
 import type { RateUnitState } from "./read";
@@ -100,6 +100,22 @@ describe("What blocks", () => {
   it("names a change with no place, because the rating does not have it", () => {
     const gone: RatingEdit = { kind: "result", item: "kennel-buildings", cell: { label: "Straw", when: [] }, was: { state: "refer" }, to: { state: "built", value: "9" } };
     expect(added({ edits: [...RESCUE(), gone] }).added.reasons).toEqual([TEXT.gone("Kennel buildings, Straw")]);
+  });
+
+  it("waits for Keep when a new read gives the row of a change other answers, and not when only the value is different", () => {
+    const edits = changeResult(READ, RESCUE(), "kennel-buildings", 0, { state: "built", value: "1.30" });
+    const next = structuredClone(READ);
+    const cell = next.items.find(({ id }) => id === "kennel-buildings")!.cells[0]!;
+    Object.assign(cell, { value: "1.25", source: "Brick | £1.25" });
+    next.items.find(({ id }) => id === "kennel-buildings")!.source.text += "\nBrick | £1.25";
+    expect(added({ read: next, edits }).added.reasons).toEqual([]);
+    const moved = structuredClone(READ);
+    const [brick, timber] = moved.items.find(({ id }) => id === "kennel-buildings")!.cells;
+    [brick!.when, timber!.when] = [timber!.when, brick!.when];
+    const blocked = (from: RatingEdit[]) => reviewRating({ read: moved, set: SET, edits: from, settings: RATING_SETTINGS, cases: [], rules: NO_CELLS }).places.filter((place) => place.state === "spec-changed");
+    expect(added({ read: moved, edits }).added.reasons).toContain(TEXT.moved("Kennel buildings, Brick"));
+    const kept = keepEdit(moved, edits, blocked(edits)[0]!.key);
+    expect(added({ read: moved, edits: kept }).added.reasons).not.toContain(TEXT.moved("Kennel buildings, Brick"));
   });
 
   it("asks for the read, for each part that waits, and for each call that failed", () => {
