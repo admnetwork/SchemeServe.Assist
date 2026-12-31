@@ -31,7 +31,7 @@ import { useFindPersonal, type DocumentRefusal, type PersonalDocument, type Pers
 const TEXT = {
   drop: "Drop a document here",
   lead: "Assist lists the names, companies, addresses, and numbers in a document that identify someone. It changes nothing in the document. Then it makes a clean copy with made-up values, and you review it.",
-  kinds: "A .txt, .md, .pdf, or .docx file. A PDF does not leave the browser. A DOCX file goes to the Assist Worker when you choose it. The Worker converts it to text and keeps no copy. Assist reads no images: it does not see the text in a picture or in a scan.",
+  kinds: "A .txt, .md, .pdf, or .docx file. A PDF does not leave the browser. A DOCX file goes to the Assist Worker when you choose or drop it. The Worker converts it to text and keeps no copy. Assist reads no images: it does not see the text in a picture or in a scan.",
   sends: "The original text goes to the model, with each name and each number in it. Assist hides nothing in this step, because the model must see a name to list it.",
   keeps: "Assist keeps the text and the list in this page only. They go when you remove the document or leave this panel.",
   canMiss: "Assist reads no images. Assist can miss a value. Read the document yourself before you share it.",
