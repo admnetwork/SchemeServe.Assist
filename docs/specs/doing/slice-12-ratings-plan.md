@@ -861,25 +861,36 @@ The numbers above the last band of a loading (`higher-numbers.ts`). The rule is 
 
 - The loading rises with the number: a higher number refers by default. "No change" or a discount at the low end is a part of the rise.
 - The loading falls, or the discount grows: a higher number gets no loading. The person sees it in the group that does not block.
-- One loading with "less than", "under", or "before", such as "less than three years": a higher number gets no loading. There is no question.
-- When the number counts claims, losses, accidents, or convictions, a higher number refers also after "less than" and "under".
-- One other loading on a count, such as "one claim", "1 to 3 claims", or "up to three claims": a higher number refers.
-- One other loading on a year, a period, or an amount: a higher number gets no loading. The person sees it in the group that does not block.
+- One loading with one open limit, such as "less than three years" or "before 1950": a higher number gets no loading. There is no question.
+- When the number counts claims, losses, accidents, or convictions, or is their amount, a higher number refers also after "less than" and "under".
+- One other loading, such as "one claim", "from 1950 to 1960", or "up to £5,000": the band stops, so a higher number refers.
 - The last count can have no end in the reply, and no word such as "or more" in the text. Then the count gets its own number only, and a higher number refers.
 
 These forms came from the second run of a commercial combined specification (2026-12-31):
 
 - A loading stays on its good covers when one other cover has a fault. Each charge that changes a priced cover and is not in the rating gives a question that blocks (`absent-charges.ts`).
-- An optional question and a required question can ask the same thing. The rating then uses the required one (`same-question.ts`).
+- An optional question and a required question can ask the same thing. The rating then uses the required one (`same-question.ts`). Each such swap has a question that blocks, with the two texts. A cover with no price refers for each of the two questions.
 - The model can name a list of limits as the sum insured. The rating then uses the money question of the slices of the rate.
-- "Multiply by 1.15" is a loading of 15%, and "x 0.80" is a discount of 20% (`factor-words.ts`). Each number of the item must have such a word. A column "Factor" with 100% or more is the same.
+- "Multiply by 1.15" is a loading of 15%, and "x 0.80" is a discount of 20% (`factor-words.ts`). Each number of the item must have such a word. A column "Factor" with 100% or more is the same. A column "Loading factor" with percentages has loadings. A factor multiplies also when the loadings add.
 - A fixed price for each thing can have no number question in the reply. The rating uses the only question that counts the thing, and it asks a question that blocks.
 - A rate for each kind of a thing can have one money question for each kind. Each row then becomes a part of the cover (`cover-parts.ts`). A row with no match, or with two, makes the cover refer.
 - A cover can have the rate of another cover. The rating copies the rate, and it asks a question that blocks.
+- The copied rate follows each change of the person to the first rate, and the question comes back. A number that the person gave the copy stays (`edits.ts`).
 - An example names the covers that it leaves out, because they have no price. It also says when the smallest premium of the policy applies (`example-notes.ts`).
+
+- A gap of £1 between two bands in whole pounds closes: the next band takes it, and the person sees it (`band-gaps.ts`). Each other gap blocks.
+- "Add 0.15% to the rate" gives each row of the rate a second row with the two numbers together (`rate-points.ts`). It asks a question that blocks. When Assist cannot build it, the question says that the price is wrong.
+- A section can say that its loadings add. They are then amounts on the charge, and the other loadings are rates after them (`added-loadings.ts`). The question has the words of the text, and it blocks. A switch multiplies them all.
+- An empty sum insured of one property refers when the client takes the cover (`empty-number.ts`). The rule tests the two answers in one row, which needs a key column. With no key column, it tests the sum only.
+
+The hand prices of two cases are in `eval/e4/third/hand-prices.json`. They are a draft that no underwriter approved. `pnpm eval:e4:third <folder>` compares them with a saved run, with no model call.
 
 Known limits of these forms:
 
+- "Add 15% to the rate" stays a percentage of the premium when it is ten times the rate or more. There is no question.
+- Assist cannot add 0.15% to a rate for each £1,000, a rate with bands on its own sum, or a copied rate. The question blocks.
+- The text about the loadings that add must be in the section of the loadings. A text in another section gives no question.
+- Two properties with one key, such as the same address, count as one row for a rule. The rule can then refer a case with no reason, but it misses none.
 - An optional question of the specification keeps its setting, also when a price uses it. The hand over names it.
 - A smallest premium for one cover, and a second rate of one cover, are not in the rating. Each one gives a question that blocks.
 - "1.1 times the premium" is not a factor. The item stays out of the rating, and the person sees it.
@@ -890,7 +901,7 @@ Known limits of these forms, from the review of 2026-12-31:
 
 - The model can give the rates of two slices in the wrong order. The two calculations use the same cells, so they do not find it.
 - "The first £20,000 is free" can stay out of the rating.
-- "One year in business: add 10%" gives no loading for more years, because it is one condition. The person sees it in the group of the options with no rate.
+- "One year in business: add 10%" refers for more years, because the text does not say "less than". The person can type a loading or take the rule out.
 - "Rates are based on the postcode" is a sign of an absent price. It can refer each case in a scheme that has all its prices. The switch takes the rule out.
 - "Sets are £45 each" has no word for a charge. The section does not go to the model when it has no other price word.
 - "The policy covers legal costs up to £50,000" gives a blocking line, because "costs" is a word for a charge.
