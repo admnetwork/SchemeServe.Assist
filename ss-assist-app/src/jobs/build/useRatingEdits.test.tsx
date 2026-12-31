@@ -8,10 +8,21 @@ import { useRatingEdits } from "./useRatingEdits";
 afterEach(cleanup);
 
 const set = specSet();
+const READ = specItems();
 const open = (read: RatingSpec = specItems()) => renderHook((props: { read: RatingSpec }) => useRatingEdits({ read: props.read, set }), { initialProps: { read } });
 const first = (hook: ReturnType<typeof open>) => hook.result.current.review.examples[0]!;
 
 describe("useRatingEdits", () => {
+  it("starts with no change for another build, and keeps its content while the person only moves", () => {
+    const hook = renderHook(({ owner }) => useRatingEdits({ read: READ, set, owner }), { initialProps: { owner: "one" } });
+    act(() => void hook.result.current.typeResult("buildings-rate", 0, "0.95"));
+    const { content } = hook.result.current;
+    act(() => hook.result.current.showRow({ item: "buildings-rate", cell: 1 }));
+    expect(hook.result.current.content).toBe(content);
+    hook.rerender({ owner: "two" });
+    expect(hook.result.current.changes).toBe(0);
+  });
+
   it("takes the text of a cell, and gives the message of a wrong text", () => {
     const hook = open();
     let message: string | undefined;

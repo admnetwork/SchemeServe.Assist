@@ -23,4 +23,14 @@ it("offers the import with no rules only when the build has a review of the rule
   expect(box.checked).toBe(false);
   fireEvent.click(box);
   expect(onChange).toHaveBeenCalledWith(true);
+  expect(screen.queryByRole("checkbox", { name: STEP_TEXT.withoutRatings })).toBeNull();
+  const onRatings = vi.fn();
+  rerender(step({ withoutRatings: { chosen: false, onChange: onRatings } }));
+  fireEvent.click(screen.getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
+  expect(onRatings).toHaveBeenCalledWith(true);
+});
+
+it("names what the zip holds", () => {
+  expect(STEP_TEXT.downloadParts({ rules: true, rating: true })).toContain("the questions, the lookups, the rules, the endorsements, the rating, and the documents of the build");
+  expect(STEP_TEXT.downloadParts({ rules: false, rating: false })).toContain("the questions, the lookups, and the documents of the build");
 });

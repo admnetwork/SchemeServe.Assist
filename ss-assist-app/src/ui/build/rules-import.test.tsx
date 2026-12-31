@@ -3,12 +3,15 @@ import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { openLines } from "../../../test/review-rows";
-import { FLAT, PATH_SPEC, pathCore, pathModel } from "../../../test/rules-path";
+import { FLAT, PATH_SPEC, pathCore, pathModel, RATED_SPEC } from "../../../test/rules-path";
+import { RATINGS_HAND_OVER_TEXT } from "../../domain/build/ratings/hand-over-ratings";
 import { RULES_HAND_OVER_TEXT } from "../../domain/build/rules/hand-over-rules";
 import { WARNING_REASON } from "../../domain/build/rules/warning-questions";
 import { App } from "../App";
 import { BUILD_TEXT } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
+import { RATING_READ_TEXT } from "./rating-read-text";
+import { RATING_TEXT } from "./rating-editor-words";
 import { RULES_TEXT } from "./rules-review-text";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
 import { SPEC_PLAN_TEXT } from "./SpecPlan";
@@ -41,7 +44,7 @@ const reasons = () => panel().queryByRole("list", { name: "Reasons that block th
 const item = (words: RegExp) => within(panel().getAllByRole("group").find((one) => one.dataset.rule !== undefined && words.test(one.textContent ?? ""))!);
 const pressIn = (words: RegExp, name: string) => fireEvent.click(item(words).getByRole("button", { name: new RegExp(`^${name}`) }));
 
-async function openBuild() {
+async function openBuild(text = PATH_SPEC) {
   const core = pathCore(ACCOUNT);
   const api = fakeFetch((url, init) => {
     if (url.endsWith("/api/session")) return json(200, { environment: "dev", accessGroup: "AdmSuperUsers", userId: 42 });
@@ -53,7 +56,7 @@ async function openBuild() {
   render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken({ MasterAccountId: String(ACCOUNT), AccessGroup: "AdmSuperUsers" })}`, hostname: "acme.dev.schemeserve.com" }} />);
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: /^Build from a source/ }));
-  fireEvent.change(await panel().findByLabelText("Source specification"), { target: { files: [new File([PATH_SPEC], "Kennel scheme.md")] } });
+  fireEvent.change(await panel().findByLabelText("Source specification"), { target: { files: [new File([text], "Kennel scheme.md")] } });
   await panel().findByRole("button", { name: SPEC_PLAN_TEXT.make });
   await press(SPEC_PLAN_TEXT.make);
   await panel().findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
@@ -205,4 +208,111 @@ it("keeps the changes to the documents, asks before they go, and drops the old b
   fireEvent.click(question.getByRole("button", { name: "Stay here" }));
   await openImport();
   expect(id()).not.toBe(first);
+}, 60_000);
+
+const rateCell = (row: string, column: string) => {
+  const found = within(panel().getByRole("grid", { name: "Buildings rate" })).getAllByRole("row").find((one) => one.querySelector('[data-column="name"]')?.textContent === row);
+  return found!.querySelector<HTMLElement>(`[data-column="${column}"]`)!;
+};
+async function editRate(row: string, value: string) {
+  fireEvent.doubleClick(rateCell(row, "value"));
+  const box = await within(rateCell(row, "value")).findByRole("textbox");
+  fireEvent.change(box, { target: { value } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  await waitFor(() => expect(rateCell(row, "value").textContent).toContain(value));
+}
+
+async function openRates() {
+  const core = await openBuild(RATED_SPEC);
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
+  expect(reasons()).toContain(RATINGS_HAND_OVER_TEXT.notRead);
+  expect(button(STEP_TEXT.import).disabled).toBe(true);
+  await press(RATING_READ_TEXT.start);
+  await panel().findByRole("grid", { name: "Buildings rate" });
+  await waitFor(() => expect(panel().queryByRole("button", { name: RATING_READ_TEXT.stop })).toBeNull());
+  await waitFor(() => expect(button(STEP_TEXT.import).disabled).toBe(false));
+  return core;
+}
+
+// The mapping of the rated build: its category, and the insurer that it has no name for.
+async function proposeRates() {
+  await openImport();
+  await press("Map to dev");
+  await panel().findByRole("heading", { name: /^Mapping review/ });
+  openLines(panel());
+  fireEvent.change(panel().getByLabelText("Category id on dev"), { target: { value: "4" } });
+  const insurer = panel().getByRole("listitem", { name: new RegExp(RATINGS_HAND_OVER_TEXT.insurer) });
+  fireEvent.change(within(insurer).getByRole("combobox"), { target: { value: "1050" } });
+  await press("Build the proposal");
+  await waitFor(() => expect(button(/^Confirm \d+ steps? on dev$/).disabled).toBe(false));
+  fireEvent.click(panel().getByRole("switch", { name: /^Publish the saved question set/ }));
+}
+
+async function confirmSteps() {
+  await waitFor(() => expect(button(/^Confirm \d+ steps? on dev$/).disabled).toBe(false));
+  fireEvent.click(button(/^Confirm \d+ steps? on dev$/));
+  await panel().findByRole("list", { name: "Result" }, { timeout: 20_000 });
+}
+
+it("takes an edited rate to the rating that the import posts", async () => {
+  const core = await openRates();
+  await editRate("Thatch", "3.10");
+  await proposeRates();
+  await confirmSteps();
+  const [posted, ...others] = core.posts.filter(({ path }) => path === "/ratings/").map(({ body }) => body);
+  expect(others).toEqual([]);
+  const [schemeId] = [...core.schemes.keys()];
+  expect(posted).toMatchObject({ schemeId, insurerId: 1050, recordType: "First Premium" });
+  // The rate of the person, and not the one of the specification. The documents come after the rating, so they have its charges.
+  expect(JSON.stringify(posted)).toMatch(/0\.0031|3\.1/);
+  expect(JSON.stringify(posted)).not.toMatch(/0\.0024|2\.4/);
+  expect(JSON.stringify(posted)).not.toMatch(/900000\d{3}/);
+}, 90_000);
+
+it("gives the edited rating as a file in place of the post", async () => {
+  const saved: string[] = [];
+  vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => (void (blob as Blob).text().then((text) => saved.push(text)), "blob:x"));
+  const core = await openRates();
+  await editRate("Thatch", "3.10");
+  await proposeRates();
+  await press(/^Take .+ as a file, do not post it/);
+  await confirmSteps();
+  expect(core.posts.filter(({ path }) => path === "/ratings/")).toEqual([]);
+  await press(/^Download the rating file/);
+  await waitFor(() => expect(saved.join()).toMatch(/0\.0031|3\.1/));
+}, 90_000);
+
+it("imports with no ratings when the person chooses it, asks before the changes go, and drops the old bundle after a change", async () => {
+  const core = await openRates();
+  await openImport();
+  const id = () => panel().getByText("Bundle id").nextElementSibling?.textContent;
+  const first = id();
+  fireEvent.click(button(BUILD_TEXT.back));
+  await editRate("Tile", "0.95");
+  fireEvent.change(panel().getByLabelText("Source specification"), { target: { files: [new File([PATH_SPEC], "Other.md")] } });
+  const question = within(screen.getByRole("alertdialog"));
+  expect(question.getByRole("heading").textContent).toContain("a rating with 1 change");
+  fireEvent.click(question.getByRole("button", { name: "Stay here" }));
+  await openImport();
+  expect(id()).not.toBe(first);
+  fireEvent.click(button(BUILD_TEXT.back));
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
+  expect(panel().getByText(RATING_READ_TEXT.withoutRatings)).toBeTruthy();
+  await openImport();
+  await confirmImport();
+  expect(core.posts.filter(({ path }) => path === "/ratings/")).toEqual([]);
+  expect(JSON.stringify([...core.savedSets.values()])).not.toContain("BuildingsSICalc");
+}, 90_000);
+
+it("shows the questions, the rules, the rates, the documents, and the hand over in this order, and names the rule of a cell that refers", async () => {
+  await openRates();
+  const titles = panel().getAllByRole("heading").map(({ textContent }) => textContent);
+  const at = ["Built question set", RULES_TEXT.title, RATING_READ_TEXT.title, RATING_TEXT.title, "Documents", STEP_TEXT.title].map((title) => titles.indexOf(title));
+  expect(at.every((place, index) => place > (at[index - 1] ?? -1))).toBe(true);
+  // With no rules, no rule refers the case.
+  expect(rateCell("Flat", "referral").textContent).toContain(RATING_TEXT.noRule);
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
+  expect(rateCell("Flat", "referral").textContent).toBe(RATING_TEXT.refers);
+  await readRules();
+  expect(rateCell("Flat", "referral").textContent).toContain("Refer a property with a flat roof");
 }, 60_000);

@@ -42,9 +42,9 @@ const type = (box: HTMLElement, value: string) => {
 const openCount = () => screen.getByRole("status").textContent;
 
 it("shows the decisions and the matches to check first, and keeps the rest closed", () => {
-  expect(screen.getAllByRole("heading").map(({ textContent }) => textContent)).toEqual(["Documents", "9 decisions", "16 matches to check", "Statement of Fact", "Policy Schedule"]);
+  expect(screen.getAllByRole("heading").map(({ textContent }) => textContent)).toEqual(["Documents", "4 decisions", "5 texts to write", "16 matches to check", "Statement of Fact", "Policy Schedule"]);
   expect(screen.queryByText("Net premium")).toBeNull();
-  expect(screen.getByText(/63 items: 35 built, 16 built with a match to check, 10 with a decision, 2 not built/)).toBeTruthy();
+  expect(screen.getByText(/63 items: 35 built, 16 built with a match to check, 4 with a decision, 6 with a text to write, 2 not built/)).toBeTruthy();
 });
 
 it("shows no token and no id", () => {
@@ -59,7 +59,7 @@ it("gives a wording to a notice, and keeps the row and the focus", () => {
   type(box, "Tell us at once.");
   expect(row("claims notification").getByText("Done")).toBeTruthy();
   expect(button.isConnected).toBe(true);
-  expect(openCount()).toMatch(/8 decisions/);
+  expect(openCount()).toMatch(/4 decisions, 4 texts to write/);
   expect(report).toHaveBeenLastCalledWith(true, 1);
 });
 
@@ -153,7 +153,11 @@ it("gives the file as a download, and no file for a document that is out", () =>
   expect(new TextDecoder().decode(download.mock.calls[0]![1])).toContain("<h1");
   fireEvent.click(card("Policy Schedule").getByRole("checkbox", { name: "Make this document" }));
   expect(card("Policy Schedule").queryByRole("button", { name: "Download Policy Schedule" })).toBeNull();
-  expect(openCount()).toMatch(/4 decisions/);
+  expect(openCount()).toMatch(/decisions?, 2 texts to write/);
+});
+
+it("has a card as the other parts of the build", () => {
+  expect(screen.getByRole("region", { name: "Documents" }).classList.contains("export-card")).toBe(true);
 });
 
 it("asks before it drops the changes of the person", () => {
