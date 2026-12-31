@@ -1,18 +1,11 @@
 import { useId, useState, type ReactNode } from "react";
 import type { ReviewPair } from "../../domain/build/rules/review";
-import { isBroken, openCount, PAGE_ROWS, type Entry, type Group, type Row, type Seen } from "./rules-review-list";
+import { isBroken, openCount, PAGE_ROWS, type Entry, type Group, type ListState, type Row, type Seen } from "./rules-review-list";
 import { RULES_TEXT } from "./rules-review-text";
 import { RulesReviewItem, UnitText, type ItemContext } from "./RulesReviewItem";
 import type { RulesReview } from "./useRulesReview";
 
 // The lists of the review of the rules (slice 18 Task 8b). A closed list has no rows in the page, and an open one shows its first part.
-
-// isOpen of the person wins over startsOpen, which can change with the search.
-function useOpen(startsOpen: boolean) {
-  const [open, setOpen] = useState<boolean>();
-  const isOpen = open ?? startsOpen;
-  return { isOpen, toggle: () => setOpen(!isOpen) };
-}
 
 // open: the decisions of the list that are open. A closed list must show them too.
 function Head({ title, count, open = 0, isOpen, listId, onToggle }: { title: string; count: number; open?: number; isOpen: boolean; listId: string; onToggle: () => void }) {
@@ -35,17 +28,17 @@ const More = ({ left, onMore }: { left: number; onMore: () => void }) =>
     </div>
   );
 
-// labels has the name of each item (namesOf).
-type GroupProps = { group: Group; startsOpen: boolean; seen: Seen; labels: ReadonlyMap<string, string>; context: ItemContext; onMore: (first: Row | undefined) => void };
+// labels has the name of each item (namesOf). list is in the review, so a reset of the lists keeps each item with its open details. Its isOpen
+// wins over startsOpen, which can change with the search.
+type GroupProps = { group: Group; list: ListState; onList: (next: ListState) => void; startsOpen: boolean; seen: Seen; labels: ReadonlyMap<string, string>; context: ItemContext; onMore: (first: Row | undefined) => void };
 
-export function RulesReviewGroup({ group: { id, entries, count }, startsOpen, seen, labels, context, onMore }: GroupProps) {
+export function RulesReviewGroup({ group: { id, entries, count }, list: { isOpen: chosen, limit }, onList, startsOpen, seen, labels, context, onMore }: GroupProps) {
   const listId = useId();
-  const { isOpen, toggle } = useOpen(startsOpen);
-  const [limit, setLimit] = useState(PAGE_ROWS);
+  const isOpen = chosen ?? startsOpen;
   const title = RULES_TEXT.groups[id];
   return (
     <>
-      <Head title={title} count={count} open={entries.reduce((sum, { items, pairs }) => sum + openCount(items, pairs), 0)} isOpen={isOpen} listId={listId} onToggle={toggle} />
+      <Head title={title} count={count} open={entries.reduce((sum, { items, pairs }) => sum + openCount(items, pairs), 0)} isOpen={isOpen} listId={listId} onToggle={() => onList({ isOpen: !isOpen, limit })} />
       {isOpen && (
         <>
           <ul id={listId} className="mapping-list" aria-label={title}>
@@ -57,7 +50,7 @@ export function RulesReviewGroup({ group: { id, entries, count }, startsOpen, se
             left={entries.length - limit}
             onMore={() => {
               onMore(entries[limit]?.items[0]);
-              setLimit(limit + PAGE_ROWS);
+              onList({ isOpen, limit: limit + PAGE_ROWS });
             }}
           />
         </>
@@ -113,7 +106,7 @@ export function NoRuleLists({ review: { noRule, units } }: { review: RulesReview
       <TextGroup title={RULES_TEXT.noRule} note={RULES_TEXT.noRuleNote} count={noRule.length}>
         {(from, to) => noRule.slice(from, to).map(({ unit }) => (
             <PlainText key={unit.id} section={unit.sectionTitle}>
-              <UnitText unit={unit} />
+              <UnitText unit={unit} of={unit.sectionTitle} />
             </PlainText>
           ))}
       </TextGroup>
@@ -134,12 +127,12 @@ export function NoRuleLists({ review: { noRule, units } }: { review: RulesReview
 
 function TextGroup({ title, note, count, children }: { title: string; note: string; count: number; children: (from: number, to: number) => ReactNode }) {
   const listId = useId();
-  const { isOpen, toggle } = useOpen(false);
+  const [isOpen, setOpen] = useState(false);
   const [limit, setLimit] = useState(PAGE_ROWS);
   if (count === 0) return null;
   return (
     <>
-      <Head title={title} count={count} isOpen={isOpen} listId={listId} onToggle={toggle} />
+      <Head title={title} count={count} isOpen={isOpen} listId={listId} onToggle={() => setOpen(!isOpen)} />
       {isOpen && (
         <>
           <p className="compare__note">{note}</p>

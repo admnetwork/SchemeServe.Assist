@@ -77,8 +77,11 @@ export const RULES_TEXT = {
 
   states: { built: "Ready to build", decision: "Needs a decision", "left-out": "Left out", "not-built": "Not built", broken: "Not built now" },
   place: (section: string, reference: string | null) => `"${section}"${reference === null ? "" : `, ${reference}`}`,
-  places: (places: readonly string[]) => `From the ${places.length === 1 ? "section" : "sections"} ${places.join("; ")}.`,
   from: (place: string) => `Text of the section ${place}:`,
+  // One line for each text of an item.
+  sources: "Texts of the item",
+  source: (place: string, level: number | null) => `From the section ${place}.${level === null ? "" : ` Authority level ${level}.`}`,
+  wholeText: "Whole text",
   row: "Row of the table",
   details: (isOpen: boolean) => (isOpen ? "Close details" : "Open details"),
   // The points in the closed details that the person must look at.
@@ -88,7 +91,6 @@ export const RULES_TEXT = {
   reason: (reason: string) => `Reason on the case: ${reason}`,
   warningText: (text: string) => `Text of the warning: ${text}`,
   notTested: "No question of the build tests this:",
-  level: (level: number) => `Authority level ${level}.`,
   levels: (levels: readonly number[]) => `Which authority level? The texts give ${levels.join(" and ")}.`,
   hidden: (questions: readonly string[]) => `SchemeServe can hide ${questions.map((text) => `"${text}"`).join(" and ")}, and an old answer can then start this rule. Check when the question shows.`,
   formulas: (options: readonly string[]) => `SchemeServe can read ${options.map((option) => `"${option}"`).join(" and ")} as a calculation or a date. Test this rule on the first quote.`,

@@ -6,7 +6,7 @@ import type { SpecSection } from "../../domain/build/spec-sections";
 import type { QuestionSet } from "../../domain/question-set/types";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { plainText } from "../plain-text";
-import { countsOf, decidedCount, entriesOf, filtered, groupsOf, isBroken, isFiltered, isNotRead, KINDS, namesOf, NO_FILTERS, openCount, NOT_SEEN, seenNow, STATE_FILTERS, type Filters, type Row, type RowKind, type StateFilter } from "./rules-review-list";
+import { countsOf, decidedCount, entriesOf, filtered, groupsOf, isBroken, isFiltered, KINDS, namesOf, NO_FILTERS, openCount, NOT_SEEN, PAGE_ROWS, seenNow, STATE_FILTERS, type Filters, type GroupId, type ListState, type Row, type RowKind, type StateFilter } from "./rules-review-list";
 import { RULES_TEXT } from "./rules-review-text";
 import { RulesReviewCalls } from "./RulesReviewCalls";
 import { LevelOptions, type Insurer, type ItemContext, type SuggestedText } from "./RulesReviewItem";
@@ -56,7 +56,10 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
 
   const [filters, setFilters] = useState<Filters>(NO_FILTERS);
   const [kept, setKept] = useState<ReadonlySet<string>>(new Set());
+  const [lists, setLists] = useState<Partial<Record<GroupId, ListState>>>({});
   const filter = (next: Filters) => {
+    // Another state or kind starts each list again, with its first part. The items stay, with their open details.
+    if (next.state !== filters.state || next.kind !== filters.kind) setLists({});
     setFilters(next);
     setKept(new Set(next.state === "all" ? [] : rows.filter(({ state }) => state === next.state).map((row) => row.id)));
   };
@@ -69,15 +72,19 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
   const [said, setSaid] = useState("");
   // The question that the person added last. When it does not fit the build, Assist makes no call, and the status says so.
   const [added, setAdded] = useState<SuggestedText>();
+  // The texts of the last question, until Assist read them again. Their new results are new items, and the control with the focus goes.
+  const askedLast = useRef<readonly string[]>();
+  const focusItem = (row: Row | undefined) => {
+    const box = [...(root.current?.querySelectorAll<HTMLElement>("[data-rule]") ?? [])].find((one) => one.dataset.rule === row?.id);
+    (box?.querySelector<HTMLElement>("[data-rule-name]") ?? status.current)?.focus();
+  };
   // Where the focus goes after the next render. An action keeps the focus on its control when the control is still there.
   const focus = useRef<{ sourceIds: readonly string[]; isMove: boolean }>();
   useLayoutEffect(() => {
     const next = focus.current;
     focus.current = undefined;
     if (next === undefined || (!next.isMove && document.activeElement !== document.body)) return;
-    const row = items.find(({ sources }) => sources.some((source) => next.sourceIds.includes(source.id)));
-    const box = [...(root.current?.querySelectorAll<HTMLElement>("[data-rule]") ?? [])].find((one) => one.dataset.rule === row?.id);
-    (box?.querySelector<HTMLElement>("[data-rule-name]") ?? status.current)?.focus();
+    focusItem(items.find(({ sources }) => sources.some((source) => next.sourceIds.includes(source.id))));
   });
   // "Show more" changes only its group, so the review renders too.
   const [, setMoves] = useState(0);
@@ -94,7 +101,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
 
   const decisions = openCount(rows, pairs);
   const decided = decidedCount(items, pairs);
-  const notRead = items.filter(isNotRead).length;
+  const { notRead } = counts;
   // A failed call gives nothing that a click can lose.
   const hasResult = decided > 0 || units.some(({ state }) => state === "done" || state === "not-built");
   const hasEnded = units.some(({ state }) => state !== "waiting");
@@ -104,6 +111,15 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
     if (wasRunning.current && !running) setSaid(match.stopped === undefined && notRead === 0 ? RULES_TEXT.done.read : "");
     wasRunning.current = running;
   }, [running, match.stopped, notRead]);
+  useEffect(() => {
+    const unitIds = askedLast.current;
+    if (running || unitIds === undefined) return;
+    const own = items.filter((item) => item.unitIds.some((one) => unitIds.includes(one)));
+    // The question can wait for the end of another reading.
+    if (match.stopped === undefined && own.some(({ reason }) => reason === "waiting")) return;
+    askedLast.current = undefined;
+    if (document.activeElement === document.body) focusItem(own.find(({ kind }) => kind !== "unit") ?? own[0]);
+  }, [running, items, match.stopped]);
   const { onActivity } = calls;
   useEffect(() => onActivity?.({ running, ...(hasResult ? { decisions: decided } : {}) }), [onActivity, running, hasResult, decided]);
   useEffect(() => () => onActivity?.(undefined), [onActivity]);
@@ -130,6 +146,7 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
       readAgain: runAgain,
       ask: (row, question) => {
         run(row, RULES_TEXT.done.question(question.text), () => {
+          askedLast.current = row.unitIds;
           setAsked((old) => new Set([...old, ...row.unitIds]));
           addQuestion(row.id, question.id);
         });
@@ -145,12 +162,11 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
     }),
     [accept, leaveOut, setBack, setLevels, setInsurer, choosePair, divide, join, run, runAgain, addQuestion, groupOf, names, insurers, suggestions, notAdded, isReady, running],
   );
-  // A new number opens the lists again, also when the person closed one of them.
-  const [visit, setVisit] = useState(0);
   const goToFirst = () => {
     const next: Filters = { ...NO_FILTERS, state: "decision" };
     filter(next);
-    setVisit((old) => old + 1);
+    // This opens the lists again, also when the person closed one of them.
+    setLists({});
     goTo(groupsOf(filtered(entries, next, new Set()), now, asked)[0]?.entries[0]?.items.find(({ state }) => state === "decision"));
   };
   // "No decision is open" is true only when Assist read each text.
@@ -266,9 +282,8 @@ export function RulesReview({ sections, set, pictures, suggested, insurers, isRe
             </div>
           )}
           {/* The decision groups go here, above the single decisions: one choice for the items that need the same answer. */}
-          {/* Each filter starts the groups again, with a new first part of each list. */}
           {shown.map((group) => (
-            <RulesReviewGroup key={`${group.id}:${filters.state}:${filters.kind}:${visit}`} group={group} startsOpen={group.id === "broken" || group.id === "decisions" || isFiltered(filters)} seen={now} labels={labels} context={context} onMore={goTo} />
+            <RulesReviewGroup key={group.id} group={group} list={lists[group.id] ?? { limit: PAGE_ROWS }} onList={(next) => setLists((old) => ({ ...old, [group.id]: next }))} startsOpen={group.id === "broken" || group.id === "decisions" || isFiltered(filters)} seen={now} labels={labels} context={context} onMore={goTo} />
           ))}
         </>
       )}

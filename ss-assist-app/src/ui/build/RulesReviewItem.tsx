@@ -3,15 +3,15 @@ import type { ReviewSource } from "../../domain/build/rules/review";
 import { wordsText, type QuestionTexts } from "../../domain/rules/words";
 import { markedText } from "../ingest/SubmissionSource";
 import { AssistSays } from "../SchemeEditParts";
-import { cellsOf, nameOf, sameRow, type Row } from "./rules-review-list";
+import { cellsOf, nameOf, quotedOf, sameRow, type Row } from "./rules-review-list";
 import { RULES_TEXT } from "./rules-review-text";
 import { PICTURE_TEXT } from "./SpecPictures";
 import { SpecWords } from "./SpecWords";
 import type { RulesReview } from "./useRulesReview";
 
 // One item of the review of the rules (slice 18 Task 8b). It is compact, because a specification can give 45 decisions: the rule in words,
-// the question that the person must answer, the place in the specification, and the actions. The text, the reason on the case, and the
-// other details open on a click.
+// the question that the person must answer, the quoted words of each text with their place, and the actions. So the person sees a wrong
+// limit with no click. The whole text, the reason on the case, and the other details open on a click.
 
 export type Insurer = { id: number; name: string };
 export type SuggestedText = { id: string; text: string };
@@ -46,12 +46,12 @@ export const RulesReviewItem = memo(
     const detailsId = useId();
     const shown = isBroken && state !== "left-out" ? "broken" : state;
     const tone = { built: "matched", decision: "choice", "left-out": "", "not-built": "unresolved", broken: "unresolved" }[shown];
-    const untested = [...new Set(sources.flatMap((source) => (source.untested === null ? [] : [source.untested])))];
-    const level = rule?.result.kind === "refer" && !row.can.level ? rule.result.authorityLevel : null;
-    const places = [...new Set(sources.map(({ unit, reference }) => RULES_TEXT.place(unit.sectionTitle, reference)))];
-    const points = Number(hidden.length > 0) + Number(formulas.length > 0) + Number(sources.some(({ openLines }) => openLines.length > 0)) + (endorsement?.warnings.length ?? 0);
     // A text with no result has no rule in words, so the person must read all of it.
     const isText = kind === "unit";
+    const untested = [...new Set(sources.flatMap((source) => (source.untested === null ? [] : [source.untested])))];
+    // The level that each text gives, also when the texts do not agree.
+    const levels = new Map((rule?.result.kind === "refer" ? rule.sources : []).map((source) => [source.id, source.result.authorityLevel]));
+    const points = Number(hidden.length > 0) + Number(formulas.length > 0) + Number(sources.some(({ openLines }) => openLines.length > 0)) + Number(!isText && sources.some(({ pages }) => pages.length > 0)) + (endorsement?.warnings.length ?? 0);
     return (
       <div role="group" aria-label={label} data-rule={row.id} className={`mapping-row${tone === "" ? "" : ` mapping-row--${tone}`}`}>
         <div className="mapping-row__head mapping-row__head--beside">
@@ -88,7 +88,18 @@ export const RulesReviewItem = memo(
         {wrong !== undefined && <Lines texts={[...new Set(wrong.faults.map(({ kind }) => RULES_TEXT.faults[kind]))]} />}
         {endorsement?.needsWording && <Note>{RULES_TEXT.needsWording}</Note>}
         {isText && sources.map((source) => <Source key={source.id} source={source} of={label} isWhole />)}
-        <Note>{[...(level === null ? [] : [RULES_TEXT.level(level)]), RULES_TEXT.places(places), ...(points === 0 || isOpen ? [] : [RULES_TEXT.toCheck(points)])].join(" ")}</Note>
+        <ul className="rule-sources" aria-label={RULES_TEXT.sources}>
+          {sources.map((source) => {
+            const quoted = quotedOf(row, source);
+            return (
+              <li key={source.id}>
+                {quoted !== null && <span className="rule-sources__words">{`“${quoted}”. `}</span>}
+                {RULES_TEXT.source(RULES_TEXT.place(source.unit.sectionTitle, source.reference), levels.get(source.id) ?? null)}
+              </li>
+            );
+          })}
+        </ul>
+        {points > 0 && !isOpen && <Note>{RULES_TEXT.toCheck(points)}</Note>}
         {state === "left-out" && !choice.isLeftOut && <Note>{isText ? RULES_TEXT.wasRead : RULES_TEXT.lostPair}</Note>}
         {state !== "left-out" && choice.isAccepted && <Note>{RULES_TEXT.accepted}</Note>}
         <Actions row={row} label={label} context={context}>
@@ -156,16 +167,22 @@ function Source({ source: { unit, quote, reference, pages }, of, isWhole = false
   return (
     <>
       {!isWhole && <Note>{RULES_TEXT.from(RULES_TEXT.place(sectionTitle, reference))}</Note>}
-      <UnitText unit={unit} quote={quote} from={from} to={to} />
+      <UnitText unit={unit} quote={quote} from={from} to={to} of={of} />
       {pages.length > 0 && <Note>{PICTURE_TEXT.section(pages)}</Note>}
       <SpecWords target={{ sectionId, quotes: [quote === null ? text : text.slice(quote.start, quote.end)] }} of={of} />
     </>
   );
 }
 
+// A text with more characters can be higher than its box, and it then scrolls. A keyboard user needs a stop there.
+const LONG = 500;
+
 // A row of a table shows its cells with their headings, and another text shows as it is.
-export function UnitText({ unit, quote = null, from = 0, to = unit.text.length }: { unit: ReviewSource["unit"]; quote?: ReviewSource["quote"]; from?: number; to?: number }) {
+// of names the item or the section.
+export function UnitText({ unit, quote = null, from = 0, to = unit.text.length, of }: { of: string; unit: ReviewSource["unit"]; quote?: ReviewSource["quote"]; from?: number; to?: number }) {
   const cells = cellsOf(unit, quote);
+  const text = unit.text.slice(from, to);
+  const isLong = text.length > LONG || text.split("\n").length > 10;
   if (cells !== null) {
     return (
       <ul className="rule-cells" aria-label={RULES_TEXT.row}>
@@ -179,9 +196,9 @@ export function UnitText({ unit, quote = null, from = 0, to = unit.text.length }
     );
   }
   return (
-    <blockquote className="evidence-item__quote rule-text">
+    <blockquote className="evidence-item__quote rule-text" {...(isLong ? { role: "region", "aria-label": `${RULES_TEXT.wholeText}: ${of}`, tabIndex: 0 } : {})}>
       {from > 0 && "… "}
-      {markedText(unit.text.slice(from, to), quote === null ? [] : [{ start: quote.start - from, end: quote.end - from }])}
+      {markedText(text, quote === null ? [] : [{ start: quote.start - from, end: quote.end - from }])}
       {to < unit.text.length && " …"}
     </blockquote>
   );

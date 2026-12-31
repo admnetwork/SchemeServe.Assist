@@ -1,6 +1,6 @@
 import type { GivenResult } from "../../domain/build/rules/match-reply";
 import type { MatchedUnit } from "../../domain/build/rules/match";
-import { promoted, type ItemState, type Review, type ReviewPair } from "../../domain/build/rules/review";
+import { promoted, type ItemState, type Review, type ReviewPair, type ReviewSource } from "../../domain/build/rules/review";
 import { decidingKeys } from "../../domain/build/rules/review-choice";
 import type { SpecUnit } from "../../domain/build/rules/units";
 import { wordsText } from "../../domain/rules/words";
@@ -95,16 +95,25 @@ export function cellsOf({ text, cells, header }: SpecUnit, quote: { start: numbe
 }
 
 // The texts that Assist did not read: the call failed, or it is still necessary.
-export const isNotRead = ({ kind, reason, state }: Row): boolean => kind === "unit" && state !== "left-out" && (reason === "waiting" || reason === "failed");
+export const isNotRead = ({ kind, reason, state }: Pick<Row, "kind" | "reason" | "state">): boolean => kind === "unit" && state !== "left-out" && (reason === "waiting" || reason === "failed");
 
 type Counts = Review["counts"] & { notRead: number };
 
 // review.ts counts a text with no rule, and a text that Assist did not read, as not built. Here each one has its own count, so the counts
-// add up to the total. A text that waits can keep a result with a decision, and it then counts as a decision.
+// add up to the total. A text that waits can keep a result with a decision, and it then counts only as not read.
 export function countsOf({ counts, items }: Pick<Review, "counts" | "items">): Counts {
   const withDecision = new Set(items.filter(({ state }) => state === "decision").flatMap(({ unitIds }) => unitIds));
-  const notRead = new Set(items.filter((item) => isNotRead({ ...item, suggestionIds: [] })).flatMap(({ unitIds }) => unitIds.filter((id) => !withDecision.has(id)))).size;
-  return { ...counts, notRead, notBuilt: counts.notBuilt - counts.noRule - notRead };
+  const notRead = [...new Set(items.filter(isNotRead).flatMap(({ unitIds }) => unitIds))];
+  const both = notRead.filter((id) => withDecision.has(id)).length;
+  return { ...counts, needsDecision: counts.needsDecision - both, notRead: notRead.length, notBuilt: counts.notBuilt - counts.noRule - (notRead.length - both) };
+}
+
+// The words of a text for its line in a closed item, so that the person can compare them with the rule. null: the item shows the text in
+// another way, such as its title or the whole text.
+export function quotedOf(row: Row, { quote, unit }: ReviewSource): string | null {
+  if (quote === null && row.kind !== "fault") return null;
+  const words = short((quote === null ? unit.text : unit.text.slice(quote.start, quote.end)).replace(/\s+/g, " ").trim());
+  return words === nameOf(row) ? null : words;
 }
 
 // The decisions that are open: one for each pair, and one for each item with another question.
@@ -133,6 +142,9 @@ export function sameRow(a: Row, b: Row): boolean {
   };
   return contentOf(a) === contentOf(b);
 }
+
+// The lists that the person opened or closed, and the count of the rows that each one shows.
+export type ListState = { isOpen?: boolean; limit: number };
 
 // What the view remembers between two results of the calls:
 // - first: the items that needed a decision (review.ts has the same list for its order).

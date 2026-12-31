@@ -553,8 +553,10 @@ it("moves the focus to the new result of the text that got a question", async ()
   await waitFor(() => expect(document.activeElement?.textContent).toBe(DECLINES_VET));
 });
 
-it("moves the focus to the status when the text gives no rule now", async () => {
-  const end = await readAgain({ "- Decline": [] });
+it("moves the focus to the status when the item of the text is in a closed list", async () => {
+  const end = await readAgain({ "- Decline": [decline("Decline no vet", "VetYN")] });
+  fireEvent.click(button(RULES_TEXT.openGroup(RULES_TEXT.groups.decisions, true)));
+  expect(document.activeElement).toBe(document.body);
   await end();
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("status", { name: RULES_TEXT.statusLabel })));
 });

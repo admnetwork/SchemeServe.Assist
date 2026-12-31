@@ -745,6 +745,21 @@
   font-size: 13px;
 }
 
+/* The quoted words of each text of an item, with their place. */
+.rule-sources {
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: 12px;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+.rule-sources__words {
+  color: var(--text);
+  font-size: 13px;
+}
+
 .rule-details {
   display: flex;
   flex-direction: column;

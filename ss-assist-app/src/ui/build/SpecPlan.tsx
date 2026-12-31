@@ -228,7 +228,6 @@ export function NotUsed({ plan, sections, asks, against = [], noAsk = [], placed
   // Before the build, a part on a page can still build something.
   const hasBuilt = (sectionId: string) => (built === undefined ? !plan.notUsed.some((one) => one.sectionId === sectionId) : built.has(sectionId));
   const inParts = new Set(parts.flatMap(({ sectionIds }) => sectionIds));
-  const reasons = new Map(plan.notUsed.map(({ sectionId, reason }) => [sectionId, reason]));
   const others = plan.notUsed.filter(({ sectionId }) => !inParts.has(sectionId));
   const [apart, open] = [others.filter(({ sectionId }) => noBuild.includes(sectionId)), others.filter(({ sectionId }) => !noBuild.includes(sectionId))];
   const listOf = (label: string, items: SpecPlan["notUsed"]) => (
@@ -318,7 +317,7 @@ export function NotUsed({ plan, sections, asks, against = [], noAsk = [], placed
           )}
           <ul className="build-list" aria-label={SPEC_PLAN_TEXT.rulesParts}>
             {parts.map((part) => (
-              <PartRow key={part.kinds.join()} part={part} byId={byId} reasons={reasons} />
+              <PartRow key={part.kinds.join()} part={part} byId={byId} />
             ))}
           </ul>
         </>
@@ -343,8 +342,8 @@ export function NotUsed({ plan, sections, asks, against = [], noAsk = [], placed
   );
 }
 
-// reasons has the reason of the plan for each section on no page.
-function PartRow({ part, byId, reasons }: { part: NotBuiltPart; byId: ReadonlyMap<string, SpecSection>; reasons: ReadonlyMap<string, string> }) {
+// It does not show the reason of the plan, which is only that the section asks no question.
+function PartRow({ part, byId }: { part: NotBuiltPart; byId: ReadonlyMap<string, SpecSection> }) {
   const name = SPEC_PLAN_TEXT.part(part);
   return (
     <li className="build-item" aria-label={name}>
@@ -352,17 +351,11 @@ function PartRow({ part, byId, reasons }: { part: NotBuiltPart; byId: ReadonlyMa
       <div className="build-open">
         {part.sectionIds.map((sectionId) => {
           const section = byId.get(sectionId);
-          const reason = reasons.get(sectionId);
           return (
             section && (
               <div key={sectionId} className="build-item">
                 <span className="mapping-row__source">{section.title}</span>
                 <SectionText section={section} />
-                {reason !== undefined && (
-                  <div className="build-open">
-                    <AssistSays text={reason} />
-                  </div>
-                )}
               </div>
             )
           );
