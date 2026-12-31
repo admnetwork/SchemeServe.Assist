@@ -43,7 +43,7 @@ const openCount = () => screen.getByRole("status").textContent;
 it("shows the decisions and the matches to check first, and keeps the rest closed", () => {
   expect(screen.getAllByRole("heading").map(({ textContent }) => textContent)).toEqual(["Documents", "9 decisions", "16 matches to check", "Statement of Fact", "Policy Schedule"]);
   expect(screen.queryByText("Net premium")).toBeNull();
-  expect(screen.getByText(/63 items: 33 built, 16 built with a match to check, 10 with a decision, 4 not built/)).toBeTruthy();
+  expect(screen.getByText(/63 items: 35 built, 16 built with a match to check, 10 with a decision, 2 not built/)).toBeTruthy();
 });
 
 it("shows no token and no id", () => {
@@ -237,4 +237,21 @@ it("shows the introductions, and says that Assist makes one table for each prope
   expect(card("Statement of Fact").getByText(/one row per property.*Assist makes one table for each property/)).toBeTruthy();
   click("Open the 3 introductions");
   expect(screen.getByText(/The policy schedule should include:/)).toBeTruthy();
+});
+
+it("shows when SchemeServe makes the document, with the words of the specification, and the person changes it", () => {
+  const times = within(card("Statement of Fact").getByRole("group", { name: "When SchemeServe makes this document" }));
+  const at = (name: string) => times.getByRole<HTMLInputElement>("checkbox", { name });
+  expect([at("Quotation").checked, at("On Cover").checked, at("Pending").checked]).toEqual([true, true, false]);
+  expect(times.getByText(/Quote and bind.*Broker\/client.*Records answers/)).toBeTruthy();
+  fireEvent.click(at("Quotation"));
+  expect(report).toHaveBeenLastCalledWith(true, 1);
+  fireEvent.change(times.getByRole("combobox", { name: "Type of case" }), { target: { value: "Renewal" } });
+  expect(report).toHaveBeenLastCalledWith(true, 2);
+  expect(screen.getByText(/3 not built/)).toBeTruthy();
+  fireEvent.click(at("On Cover"));
+  expect(times.getByText(/does not make this document by itself/)).toBeTruthy();
+  for (const name of ["Quotation", "On Cover"]) fireEvent.click(at(name));
+  fireEvent.change(times.getByRole("combobox", { name: "Type of case" }), { target: { value: "All" } });
+  expect(report).toHaveBeenLastCalledWith(false);
 });

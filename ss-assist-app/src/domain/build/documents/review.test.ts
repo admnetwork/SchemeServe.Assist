@@ -26,7 +26,7 @@ const questionOf = (label: string) => defaults.questions.find((question) => ques
 describe("reviewDocuments", () => {
   it("gives the defaults of Assist when the person changed nothing", () => {
     const own = review();
-    expect(own.counts).toEqual({ total: 63, built: 49, uncertain: 16, needsDecision: 10, notBuilt: 4 });
+    expect(own.counts).toEqual({ total: 63, built: 51, uncertain: 16, needsDecision: 10, notBuilt: 2 });
     expect(choiceCount(NO_CHOICES)).toBe(0);
     for (const kind of ["statement", "schedule"] as const) expect(checkFile(fileOf(own, kind), set)).toEqual([]);
   });
@@ -276,5 +276,38 @@ describe("likelyQuestions", () => {
   it("gives the question with the most words of the item first", () => {
     const ask = { ...itemOf("Unoccupancy status"), kind: "part" as const, text: "Terrorism cover" };
     expect(likelyQuestions(ask, defaults.questions)[0]?.label).toBe("Terrorism cover required?");
+  });
+});
+
+describe("the times of a document", () => {
+  const made = (kind: "statement" | "schedule", of: DocumentsReview) => of.items.find((item) => item.kind === "production" && item.document === kind)!;
+
+  it("reads the times from the specification, and the item is built", () => {
+    const own = review();
+    expect(own.documents.statement.times).toMatchObject({ statuses: ["Quotation", "On Cover"], recordType: "All" });
+    expect(own.documents.schedule.times).toMatchObject({ statuses: ["On Cover"], recordType: "All" });
+    for (const kind of ["statement", "schedule"] as const) expect(made(kind, own)).toMatchObject({ state: "built", reason: null, isCertain: true });
+  });
+
+  it("does not have the item when the person takes a time out, and has it with one more", () => {
+    expect(made("statement", review({ statement: { statuses: ["Quotation"] } }))).toMatchObject({ state: "not-built", reason: "rules" });
+    expect(made("statement", review({ statement: { recordType: "Renewal" } }))).toMatchObject({ state: "not-built", reason: "rules" });
+    expect(made("schedule", review({ schedule: { statuses: ["Quotation", "On Cover"] } }))).toMatchObject({ state: "built" });
+    expect(made("schedule", review({ schedule: { isOut: true } }))).toMatchObject({ state: "not-built", reason: "left-out" });
+  });
+
+  it("uses a default when the specification does not say it, and the person must check a text that is not clear", () => {
+    const of = (text: string) => documentDefaults(set, specSections(text));
+    const silent = review({}, of("# 1. Business\n\nWe insure kennels.\n"));
+    expect(silent.documents.statement.times.statuses).toEqual(["Quotation", "On Cover"]);
+    expect(silent.documents.schedule.times.statuses).toEqual(["On Cover"]);
+    const unclear = of("# 9. Outputs\n\n- Policy Schedule on request\n");
+    expect(made("schedule", review({}, unclear))).toMatchObject({ state: "built", isCertain: false });
+    expect(review({}, unclear).documents.schedule.times.statuses).toEqual(["On Cover"]);
+    expect(made("schedule", review({ schedule: { statuses: ["Pending"] } }, unclear))).toMatchObject({ state: "built", isCertain: true });
+  });
+
+  it("counts a change of the times", () => {
+    expect(choiceCount(choicesOf({ statement: { statuses: [], recordType: "Renewal" } }))).toBe(2);
   });
 });
