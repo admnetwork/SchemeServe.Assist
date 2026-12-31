@@ -264,8 +264,11 @@ it("asks the person to check a time that is not clear, and offers no question fo
   render(<Other />);
   const own = row("Policy Schedule on request");
   expect(own.getByText(/did not understand all of this text.*at: On Cover/)).toBeTruthy();
-  expect(own.getAllByRole("button").map(({ textContent }) => textContent)).toEqual(["Correct"]);
-  click(/^Correct/, own);
-  expect(openCount()).toMatch(/0 matches/);
+  expect(own.getByText("Decision needed")).toBeTruthy();
+  expect(own.getAllByRole("button").map(({ textContent }) => textContent)).toEqual(["Keep these times"]);
+  const before = Number(/\d+/.exec(openCount()!)![0]);
+  click(/^Keep these times/, own);
+  expect(Number(/\d+/.exec(openCount()!)![0])).toBe(before - 1);
+  expect(own.queryByText(/did not understand/)).toBeNull();
   expect(card("Statement of Fact").getByText(/The specification does not say when/)).toBeTruthy();
 });

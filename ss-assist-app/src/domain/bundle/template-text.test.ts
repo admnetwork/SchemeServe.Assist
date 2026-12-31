@@ -25,4 +25,12 @@ describe("renamedInTemplate", () => {
     const file = template("[Name_Value] [GroupBy Field=\"Prop\"] x [/GroupBy] [Surname_Value]");
     expect(renamedInTemplate(file, { Name: "Name2", Prop: "Prop2", Other: "Other2", Sur: "Sur2" })).toEqual(["Name", "Prop"]);
   });
+
+  it.each(["[Limit]", "[limit]", '##[Policy_Limit_Cover].ToString("N2")##', "[Underwriting.Memorandum.Limit]", "[GroupBy Field='Limit']", "[Limit_RowNumber]", "##[Limit_DateValue]##"])("finds the name in %s", (html) => {
+    expect(renamedInTemplate(template(html), { Limit: "LimitNew" })).toEqual(["Limit"]);
+  });
+
+  it.each(["[Limit_Old]", "[Policy_Limit_Old_Cover]", "[LimitValue]", "Limit", "[Old_Limit]"])("does not find it in %s", (html) => {
+    expect(renamedInTemplate(template(html), { Limit: "LimitNew" })).toEqual([]);
+  });
 });
