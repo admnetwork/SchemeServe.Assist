@@ -12,7 +12,7 @@ type Page = {
   cleanup(): void;
 };
 type Lib = {
-  getDocument(params: { data: Uint8Array; isEvalSupported: boolean; enableXfa: boolean; verbosity: number }): {
+  getDocument(params: { data: Uint8Array; isEvalSupported: boolean; disableFontFace: boolean; enableXfa: boolean; verbosity: number }): {
     promise: Promise<{ numPages: number; getPage(number: number): Promise<Page> }>;
     destroy(): Promise<void>;
   };
@@ -29,6 +29,7 @@ export type PdfPages = {
   close(): void;
 };
 
+// disableFontFace: pdf.js draws each glyph as a path, and adds no font of the file to the page (page-render.ts).
 // Null when pdf.js does not load, or cannot open the file, such as a file with a password. The message of pdf.js can hold content
 // of the file, so it is not shown and not logged.
 export async function openPdfPages(bytes: Uint8Array, load: () => Promise<unknown> = loadPdfJs): Promise<PdfPages | null> {
@@ -36,7 +37,7 @@ export async function openPdfPages(bytes: Uint8Array, load: () => Promise<unknow
   try {
     const lib = (await load()) as Lib;
     // pdf.js takes the buffer away from the page, so it gets a copy.
-    task = lib.getDocument({ data: bytes.slice(), isEvalSupported: false, enableXfa: false, verbosity: ERRORS_ONLY });
+    task = lib.getDocument({ data: bytes.slice(), isEvalSupported: false, disableFontFace: true, enableXfa: false, verbosity: ERRORS_ONLY });
     const file = await task.promise;
     const { destroy } = task;
     const close = destroy.bind(task);

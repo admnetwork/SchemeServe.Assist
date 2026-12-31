@@ -2,7 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import "../../../test/dialog";
-import { CSV_ROW_CAP } from "../../domain/office/csv-grid";
+import { CSV_COLUMN_CAP, CSV_ROW_CAP } from "../../domain/office/csv-grid";
 import { bytesOf, fileDocument, markdownDocument, type FileDocument, type FilePlace } from "../../domain/office/file-document";
 import { closeEditsQuestion } from "../../jobs/leave";
 import { openPdfPages } from "../../jobs/pdf-pages";
@@ -13,12 +13,14 @@ import { FILE_VIEWER_TEXT, ViewButton, type UseEdits } from "./FileViewer";
 // The kinds and the edits of the file viewer (slice 19 Task 26). All texts are made up.
 
 vi.mock("../../jobs/pdf-pages", () => ({ openPdfPages: vi.fn() }));
+const release = vi.hoisted(() => vi.fn());
 const given: { name: string; content: Uint8Array | Blob }[] = [];
-vi.mock("../../jobs/download", () => ({ downloadFile: (name: string, content: Uint8Array) => (given.push({ name, content }), () => {}) }));
+vi.mock("../../jobs/download", () => ({ downloadFile: (name: string, content: Uint8Array) => (given.push({ name, content }), release) }));
 
 const fetched = vi.fn();
 beforeEach(() => {
   given.length = 0;
+  release.mockReset();
   vi.stubGlobal("fetch", fetched);
 });
 afterEach(() => {
@@ -50,6 +52,17 @@ function openSource(...given: Parameters<typeof open>) {
   open(...given);
   fireEvent.click(screen.getByRole("tab", { name: "Source" }));
 }
+
+describe("a download", () => {
+  it("lets go of its URL when the viewer closes", () => {
+    open(notes("clean-copy"));
+    press("Download");
+    press("Download");
+    expect(release).not.toHaveBeenCalled();
+    press("Close");
+    expect(release).toHaveBeenCalledTimes(2);
+  });
+});
 
 describe("an edit of a Markdown file", () => {
   it("shows in Formatted and goes to the download. The file that opened does not change", () => {
@@ -226,6 +239,22 @@ describe("a CSV file", () => {
     expect(screen.getByText("Rows 1 to 200 of 200")).toBeTruthy();
     press("Add row");
     expect(screen.getByText("Rows 201 to 201 of 201")).toBeTruthy();
+  });
+
+  it("shows at most 100 columns, says so, and is then read only", () => {
+    const wide = Array.from({ length: CSV_COLUMN_CAP + 1 }, (_, col) => `c${col + 1}`).join(",");
+    const viewer = open(csv(`a,b\n${wide}`));
+    expect(within(viewer).getAllByRole("columnheader")).toHaveLength(CSV_COLUMN_CAP + 1);
+    expect(within(viewer).queryByText("c101")).toBeNull();
+    expect(screen.getByText(/101 columns.*first 100 columns.*read only/)).toBeTruthy();
+    expect(screen.queryByRole("textbox")).toBeNull();
+    press("Download");
+    expect(lastText()).toBe(`a,b\n${wide}`);
+  });
+
+  it("adds no column above the limit", () => {
+    open(csv(`${Array.from({ length: CSV_COLUMN_CAP }, () => "c").join(",")}\n`));
+    expect(button("Add column").disabled).toBe(true);
   });
 
   it("is read only above 5,000 rows, and says so", () => {

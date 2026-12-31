@@ -86,6 +86,10 @@ function FileViewer({ file, onClose, opener, edits }: ViewerProps) {
   const now = useRef({ tryClose, isAsking });
   now.current = { tryClose, isAsking };
 
+  // The URL of a download holds the content of the file, so it goes with the viewer.
+  const releases = useRef<(() => void)[]>([]);
+  useEffect(() => () => releases.current.splice(0).forEach((release) => release()), []);
+
   const isLive = useRef(true);
   useEffect(() => {
     isLive.current = true;
@@ -134,7 +138,7 @@ function FileViewer({ file, onClose, opener, edits }: ViewerProps) {
   const why = isEditedKind(file) ? whyReadOnly(state, isAllowed) : undefined;
   const download = () => {
     const given = viewedFile(state);
-    void downloadFile(given.name, bytesOf(given), given.type);
+    releases.current.push(downloadFile(given.name, bytesOf(given), given.type));
   };
   return createPortal(
     <dialog

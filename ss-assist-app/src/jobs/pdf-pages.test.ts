@@ -18,7 +18,7 @@ describe("the pages of a PDF", () => {
     const bytes = new Uint8Array([1, 2]);
     const pages = await openPdfPages(bytes, pdf.load);
     const given = pdf.getDocument.mock.calls[0]![0];
-    expect(given).toMatchObject({ data: bytes, isEvalSupported: false, enableXfa: false });
+    expect(given).toMatchObject({ data: bytes, isEvalSupported: false, enableXfa: false, disableFontFace: true });
     expect(given.data).not.toBe(bytes);
     expect(pages?.count).toBe(3);
     const target = canvas();

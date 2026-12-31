@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
-import { gridAddColumn, gridAddRow, gridRemoveColumn, gridRemoveRow, gridRenameHeader, gridSetCell, gridUneven, type Grid } from "../../domain/office/csv-grid";
+import { CSV_COLUMN_CAP, gridAddColumn, gridAddRow, gridRemoveColumn, gridRemoveRow, gridRenameHeader, gridSetCell, gridUneven, gridWidth, type Grid } from "../../domain/office/csv-grid";
 import { bytesOf, firstPart, isLoaded, type FileDocument } from "../../domain/office/file-document";
 import { isPdf, JSON_ENTRY_CAP, jsonText, jsonView, withGrid, withText, type JsonEntry, type ViewState } from "../../domain/office/file-view";
 import { sizeText } from "../../jobs/export/words";
@@ -180,7 +180,7 @@ export function CsvBody({ state, change }: BodyProps) {
   const box = useRef<HTMLDivElement>(null);
   const edit = useCallback<Edit>((next) => change((now) => withGrid(now, next)), [change]);
   const uneven = useMemo(() => (grid ? gridUneven(grid) : []), [grid]);
-  const width = useMemo(() => (grid ? grid.rows.reduce((most, row) => Math.max(most, row.length), grid.header.length) : 0), [grid]);
+  const width = useMemo(() => (grid ? Math.min(gridWidth(grid), CSV_COLUMN_CAP) : 0), [grid]);
   if (!grid) {
     return (
       <div className="file-viewer__body" tabIndex={0}>
@@ -242,7 +242,7 @@ export function CsvBody({ state, change }: BodyProps) {
             >
               {FILE_BODY_TEXT.addRow}
             </button>
-            <button type="button" className="small-button" onClick={() => edit((now) => gridAddColumn(now, FILE_BODY_TEXT.newColumn(now.header.length)))}>
+            <button type="button" className="small-button" disabled={width >= CSV_COLUMN_CAP} onClick={() => edit((now) => gridAddColumn(now, FILE_BODY_TEXT.newColumn(now.header.length)))}>
               {FILE_BODY_TEXT.addColumn}
             </button>
           </>

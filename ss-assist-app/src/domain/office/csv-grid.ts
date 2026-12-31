@@ -4,6 +4,9 @@
 // A CSV with more rows than this is read only.
 export const CSV_ROW_CAP = 5_000;
 
+// The viewer shows at most this many columns. A CSV with a wider row is read only, because a person cannot see each cell.
+export const CSV_COLUMN_CAP = 100;
+
 export type Grid = Readonly<{ header: readonly string[]; rows: readonly (readonly string[])[] }>;
 
 // readOnly: why a person cannot edit the grid. isBroken: the rows are not safe to show as a grid.
@@ -11,8 +14,12 @@ export type CsvParse = Grid & Readonly<{ readOnly?: string; isBroken?: true }>;
 
 export const CSV_TEXT = {
   cap: (count: number) => `This file has ${count.toLocaleString("en-GB")} rows. You can edit a file of at most ${CSV_ROW_CAP.toLocaleString("en-GB")} rows, so this one is read only.`,
+  columns: (count: number) => `This file has ${count.toLocaleString("en-GB")} columns. The viewer shows the first ${CSV_COLUMN_CAP} columns only, so the file is read only. The download has all of the columns.`,
   quote: "A quote in this file has no end, so the file is read only and shows as text. Correct the file, and open it again.",
 } as const;
+
+// The cells of the widest row.
+export const gridWidth = ({ header, rows }: Grid): number => rows.reduce((most, row) => Math.max(most, row.length), header.length);
 
 // How a row stood in the file: the written form of each cell beside its value, and the line end. An edit then changes the bytes of
 // its cell only. The key is the array of the row, so a row that an edit does not touch keeps its form. A cell that the person
@@ -76,7 +83,9 @@ export function parseCsv(text: string): CsvParse {
   }
   const [header = [], ...rows] = records;
   if (quoted) return { header, rows, readOnly: CSV_TEXT.quote, isBroken: true };
-  return rows.length > CSV_ROW_CAP ? { header, rows, readOnly: CSV_TEXT.cap(rows.length) } : { header, rows };
+  const width = gridWidth({ header, rows });
+  const limits = [...(rows.length > CSV_ROW_CAP ? [CSV_TEXT.cap(rows.length)] : []), ...(width > CSV_COLUMN_CAP ? [CSV_TEXT.columns(width)] : [])];
+  return limits.length > 0 ? { header, rows, readOnly: limits.join(" ") } : { header, rows };
 }
 
 const csvCell = (text: string): string => (/[",\r\n]/.test(text) || text !== text.trim() ? `"${text.replace(/"/g, '""')}"` : text);
