@@ -833,7 +833,8 @@ A rate for each slice of a sum (`slices.ts`, F35). The row of each band sets the
 - The text of each price can say "each property", or name the thing. There is then no question, unless a text of the section speaks of a total. A plain rate gives the same price for the two answers.
 - A person who does not know can choose "Refer each case with this cover". The bands question has this answer too. It leaves out the item, and the cover refers.
 - The two questions close when each band refers, because no band has a rate then.
-- Limit: bands with a rate on the full sum do not ask this. Their limits can also be for the total of all properties.
+- A rate can also be on the full sum of each property. It asks the same question only when a text or the title of the section speaks of a total. This is also so after the answer "Use the full sum".
+- With no such text, each property uses its own band, because that is the normal reading. A note at the item says it, and the note does not block.
 - Each other rate with bands on its own sum gives a question. Is the rate on the full sum, or on the part in the band? The question gives an example price for each answer, and the rating can use each answer.
 - "No charge above that" is a slice with the rate 0. When the text gives no last slice, the person types its rate or uses Refer.
 - The rows also test the question that chooses the cover. A formula reads the sum also when the client does not take the cover.

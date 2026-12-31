@@ -162,3 +162,56 @@ describe("Leave out the only price of a cover", () => {
     expect(found.noPrice.map(({ cover, state }) => [cover, state])).toEqual([["Stables", "refers"], ["Saddles", "refers"], ["Tickets", "refers"]]);
   });
 });
+
+// Each rate is on the full sum. For each yard: 2 x 20 x 3 = 120. For the total: 40 x 1 = 40.
+describe("The bands of a rate on the full sum of each property", () => {
+  const NOTE = "Assist uses the band of each property on its own.";
+  const FULL: [string, string] = ["- Up", "- Above"];
+  const rows = (end = "") => `- Up to £20,000: £3.00 for each £1,000${end}\n- Above £20,000: £1.00 for each £1,000${end}`;
+  const full = (before: string, after: string, title = "1. Rates") => readOf(`# Riding School Scheme\n\n## ${title}\n\n${before}\n\n${rows(" of the full value")}\n\n${after}${FOOT}`, set, (id) => ({ covers: COVERS.slice(0, 1), items: [slices(id, "Stables", "Yard_StableSI", FULL), ...others(id)] }));
+  const noteOf = (found: ReturnType<typeof review>) => found.open.filter(({ reason }) => reason === NOTE);
+
+  it.each([
+    [LEAD, "The rates are on the total sum insured of all the stables.", undefined],
+    [LEAD, "Rates apply to the combined sum insured.", undefined],
+    [LEAD, "The bands are for all the stables together.", undefined],
+    ["The stables have these rates on the total sum insured.", "", undefined],
+    [LEAD, "", "1. Rates on the aggregate value"],
+  ])("ask with a block when the section speaks of a total: %s %s %s", (before, after, title) => {
+    const got = full(before, after, title);
+    expect([got.aside, got.wrong, got.spec.items[0]?.bands?.used]).toEqual([[], [], "full"]);
+    const found = review(got);
+    const [one, ...more] = asked(found);
+    expect([more, one?.blocks, noteOf(found)]).toEqual([[], true, []]);
+    expect(one!.reason).toContain("Are these limits for each property, or for the total of all properties? Two properties of £20,000 each give £120.00 for each property, and £40.00 for the total.");
+  });
+
+  it("take each answer", () => {
+    const { spec } = full(LEAD, "The rates are on the total sum insured of all the stables.");
+    const id = spec.items[0]!.id;
+    const each = review({ spec } as ReturnType<typeof read>, changeSumOf(spec, [], [id], "each"));
+    expect([asked(each), noteOf(each), each.notEqual, netsOf(each)]).toEqual([[], [], [], ["120.00"]]);
+    for (const edits of [changeSumOf(spec, [], [id], "total"), leaveOut(spec, [], id)]) {
+      const found = review({ spec } as ReturnType<typeof read>, edits);
+      expect([asked(found), found.faults, found.noPrice.map(({ cover, state }) => [cover, state])]).toEqual([[], [], [["Stables", "refers"]]]);
+    }
+  });
+
+  it.each(["", "These rates are for all covers.", "All premiums are before tax.", "We insure all properties in the country."])("give a note and no question for: %s", (after) => {
+    const found = review(full(LEAD, after));
+    expect([asked(found), noteOf(found).map(({ label, blocks }) => [label, blocks ?? false]), netsOf(found)]).toEqual([[], [["Stables", false]], ["120.00"]]);
+  });
+
+  it.each([["The rates are on the total sum insured of all the stables.", 1, 0], ["", 0, 1]] as const)("follow the answer that the rate is on the full sum: %s", (after, questions, notes) => {
+    const { spec } = read(`${LEAD}\n\n${rows()}\n\n${after}`, FULL);
+    const id = spec.items[0]!.id;
+    expect(spec.items[0]!.bands?.used).toBeNull();
+    const found = review({ spec } as ReturnType<typeof read>, [{ kind: "bands", item: id, was: null, to: "full" }]);
+    expect([asked(found).length, noteOf(found).length, found.notEqual]).toEqual([questions, notes, []]);
+  });
+
+  it("give no note for a sum of the policy", () => {
+    const got = readOf(`# Riding School Scheme\n\n## 1. Rates\n\n${rows(" of the full sales")}${FOOT}`, set, (id) => ({ covers: [COVERS[2]!], items: [slices(id, "Tickets", "TicketSales", FULL), ...others(id)] }));
+    expect([got.spec.items[0]?.bands?.used, noteOf(review(got)), asked(review(got))]).toEqual(["full", [], []]);
+  });
+});
