@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useId, type ReactNode, type Ref } from "react";
 import type { Issue, Operation, Proposal, ReadBackRow, Step, StepResult } from "../domain/proposal";
 import { validateProposal } from "../domain/validate-proposal";
 import { CheckList, checkSummary } from "./CheckList";
@@ -139,7 +139,8 @@ function ChatOrigin({ fromChat: { words, answered, notNamed = [], used, kind } }
 }
 
 // One numbered part of the proposal column. The ingest column uses it too.
-export function Part({ n, title, subtitle, children }: { n: number; title: string; subtitle: string; children: ReactNode }) {
+// titleRef is for a view that gives the focus to the title.
+export function Part({ n, title, subtitle, titleRef, children }: { n: number; title: string; subtitle: string; titleRef?: Ref<HTMLHeadingElement> | undefined; children: ReactNode }) {
   const headingId = useId();
   return (
     <section className="proposal-part" aria-labelledby={headingId}>
@@ -147,7 +148,7 @@ export function Part({ n, title, subtitle, children }: { n: number; title: strin
         <span className="part-number" aria-hidden="true">
           {n}
         </span>
-        <h2 id={headingId} className="proposal-part__title">
+        <h2 id={headingId} ref={titleRef} tabIndex={titleRef ? -1 : undefined} className="proposal-part__title">
           {title}
         </h2>
         <span className="proposal-part__subtitle">{subtitle}</span>

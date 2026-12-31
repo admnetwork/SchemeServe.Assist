@@ -1,0 +1,16 @@
+{
+  "openapi": {
+    "api": "AgentsApi",
+    "method": "GET",
+    "route": "/agents/",
+    "tag": "Agents"
+  },
+  "data": {
+    "skip": 0,
+    "size": 100,
+    "sortBy": null,
+    "sortDirection": "ASC",
+    "totalItemCount": 0,
+    "items": []
+  }
+}

@@ -3,7 +3,7 @@ import { coreReading, foldedAnswers, type CoreReading, type InPlayState } from "
 import { requiredParts } from "../ingest/manual-rows";
 import { upper, type Match } from "../ingest/rule-match";
 import type { QuoteType, ScopedQuestion } from "../ingest/set-behaviour";
-import { compositeSuffixes, DATE_QUESTION_TYPES, parseControlType } from "../question-set/control-types";
+import { storedParts, DATE_QUESTION_TYPES, parseControlType } from "../question-set/control-types";
 import type { QuestionSet, Rule } from "../question-set/types";
 import type { QuoteAnswer } from "../quote/quote-answers";
 import { dateLimit, holds, LOOKUP_TYPES, lookupMatch, pageRules, ruleText, UNFILLED_TEXT, type ValueContext } from "./values";
@@ -164,7 +164,7 @@ class CoreCheck {
     for (const { name, rule } of pageRules(this.core.scope)) {
       const parent = this.core.scope.columnParents.get(name)?.formName ?? null;
       for (const row of this.rowsOf(parent)) {
-        const owner = this.scoped.has(name) ? name : (this.core.scope.questions.find((item) => compositeSuffixes(item.controlType).some((suffix) => name === `${item.name}_${suffix}`))?.name ?? name);
+        const owner = this.scoped.has(name) ? name : (this.core.scope.questions.find((item) => storedParts(item.controlType).some((suffix) => name === `${item.name}_${suffix}`))?.name ?? name);
         add({ name: `${name}${row}`, formName: owner, row: row || null, source: "page", rule: ruleText(rule) }, this.ruleState(name, row, typeStates), holds(rule, this.value(`${name}${row}`), this.context));
       }
     }

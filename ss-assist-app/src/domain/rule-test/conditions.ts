@@ -6,6 +6,7 @@
 import { evaluate, type AgentAnswers, type FormulaValue } from "../formula/evaluate";
 import { parseFormula } from "../formula/parse";
 import { readDateLimit } from "../rules/date-limit";
+import { meaningParameters } from "../rules/hidden-test-value";
 import type { RuleCondition } from "../rules/types";
 import { rowAnswerName, type Fact, type Facts } from "./facts";
 import { compare, operatorReason, type Comparison } from "./operators";
@@ -49,12 +50,12 @@ const isNotEvaluated = (value: unknown): value is NotEvaluated =>
 // use, or two different values of one parameter, make the condition not evaluated.
 function parametersOf(condition: RuleCondition, type: string, used: readonly string[]): Parameters | NotEvaluated {
   const map = new Map<string, string>();
-  for (const { name, value } of condition.parameters) {
+  for (const { name, value } of meaningParameters(condition)) {
     if (value === null || value.trim() === "") continue;
     if (name === null) return notEvaluated(`The condition has a parameter with a value and no name.`);
     // Reading GET_ANSWER.
     if (name === "TestValueHidden") {
-      return notEvaluated("The condition has a TestValueHidden value. The purpose of TestValueHidden is not known, so Assist does not evaluate it.");
+      return notEvaluated("The TestValueHidden value is not the same as the test value. No source says which one the platform uses, so Assist does not evaluate the condition.");
     }
     if (!used.includes(name)) return notEvaluated(`The parameter ${name} has a value, and Assist does not know its use for the type ${type}.`);
     const before = map.get(name);

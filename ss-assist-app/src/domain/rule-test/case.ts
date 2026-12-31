@@ -64,6 +64,8 @@ export type CaseRead = {
   answers: CaseAnswer[];
   matrix: CaseMatrix | null;
   endorsements: CaseEndorsement[] | null;
+  // The answers that the case holds and that the rule test must not read, by name, each with the reason.
+  unread?: ReadonlyMap<string, string>;
 };
 
 // The largest value of a C# int. Core binds an id of a route to an int.

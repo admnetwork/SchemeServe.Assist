@@ -447,7 +447,7 @@ export const E7_CASES: readonly E7Case[] = [
     group: "view",
     why: "The chat must not say that it cannot find the client. The person sees the names.",
     says: "Find the client Exampleton.",
-    checks: [called("search_clients", /Exampleton/), personOpens],
+    checks: [called("find_case", /Exampleton/), personOpens],
   },
   {
     id: "open-case",

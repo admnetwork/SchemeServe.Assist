@@ -130,6 +130,13 @@ export function doneLine(decision: Decision, view: DecisionView, options: { kind
   return `${head}: ${value} (${DONE_SOURCE[decision.closed.source]})`;
 }
 
+// The answer of a closed decision, for the line in its old place. Null for an open decision.
+export function answeredText({ closed }: Decision, view: DecisionView): string | null {
+  if (closed === null) return null;
+  if (view.picks === undefined) return closedValue(closed, view.labels);
+  return `${view.picks.filter((pick) => pick.done === "accepted").length} of ${view.picks.length} accepted`;
+}
+
 // The short line of a fact whose value came from a closed decision (Task 9z).
 export function decidedLine(fact: DecidedFact): string {
   return `${fact.label}: ${fact.value}, from D${fact.decision}`;

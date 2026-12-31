@@ -48,6 +48,13 @@ const PART_LABELS: Readonly<Record<string, string>> = {
   Password: "Password",
 };
 
+// The label at the box of a part whose form the label does not show. The reference is written 123/AB12345. The examples are
+// those of the question editor of SchemeServe. Core checks only that each part has a value (QuoteApi/DAL/ValidationData.cs:706-710).
+const BOX_LABELS: Readonly<Record<string, string>> = {
+  taxOfficeNumber: "Tax office number, before the slash, such as 123",
+  employersReferenceNumber: "Employer's reference number, after the slash, such as AB12345",
+};
+
 // The label of the part that an answer name ends with, such as "Postcode" for "Home_Postcode_Row#0", or null.
 export function partLabelOf(name: string): string | null {
   return PART_LABELS[/_([A-Za-z0-9]+)(?:_Row#?\d+)?$/.exec(name)?.[1] ?? ""] ?? null;
@@ -241,7 +248,7 @@ export function rowParts(source: PartSource, control: RowControl): RowPart[] {
   return composite.map((part) => ({
     name: `${formName}_${part}${suffix}`,
     part,
-    label: PART_LABELS[part] ?? part,
+    label: BOX_LABELS[part] ?? PART_LABELS[part] ?? part,
     required: required && tested.includes(part),
     control: partControl(part, control),
     // Core compares <name>_Email with <name>_ConfirmEmail (ValidationData.cs:466-488). For a column it compares

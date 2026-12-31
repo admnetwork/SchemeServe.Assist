@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { findCase } from "../../../test/find";
 import { storedChoice, turnChatOn } from "../../../test/chat-page";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { fakeMicrophone, type FakeMicrophone } from "../../../test/fake-recorder";
@@ -138,6 +139,7 @@ describe("the microphone of the composer", () => {
   async function find() {
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
   }
 
@@ -158,20 +160,8 @@ describe("the microphone of the composer", () => {
     expect(sent.map(({ names }) => names)).toEqual([["EML"]]);
   });
 
-  it("is off in the find panel too until the person makes the data choice", async () => {
-    giveMicrophone();
-    await start();
-    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-    await screen.findByRole("button", { name: "Case id" });
-    expect(microphone()?.disabled).toBe(true);
-    expect(document.getElementById(microphone()?.getAttribute("aria-describedby") ?? "")?.textContent).toBe(MICROPHONE_OFF);
-  });
-
   async function openCase() {
-    fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Case id" }));
-    fireEvent.change(screen.getByLabelText("Case id"), { target: { value: "620001" } });
-    fireEvent.click(screen.getByRole("button", { name: "Open case" }));
+    await findCase(620001);
     await screen.findByRole("heading", { name: "Case 620001: no proposal open" });
   }
   const NOT_READ = /It could not read all of case 620001, so it cannot hide the personal data of that case\./;

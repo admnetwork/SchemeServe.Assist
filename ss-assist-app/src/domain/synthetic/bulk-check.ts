@@ -1,5 +1,5 @@
 import { upper } from "../ingest/rule-match";
-import { compositeSuffixes } from "../question-set/control-types";
+import { storedParts } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
 import type { DryRun } from "../quote/dry-run";
 import type { QuestionTexts } from "../rules/words";
@@ -52,7 +52,7 @@ const baseName = (name: string): string => name.replace(/_Row#?\d+$/i, "");
 function namesOf(set: QuestionSet): Map<string, string> {
   const names = new Map<string, string>();
   const add = (name: string, controlType: string | null) => {
-    for (const item of [name, ...compositeSuffixes(controlType).map((suffix) => `${name}_${suffix}`)]) names.set(upper(item), item);
+    for (const item of [name, ...storedParts(controlType).map((suffix) => `${name}_${suffix}`)]) names.set(upper(item), item);
   };
   for (const question of set.questionPages.flatMap(({ questions }) => questions)) {
     if (question.formName === null) continue;

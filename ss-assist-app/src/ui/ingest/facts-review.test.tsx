@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "../../../test/fake-fetch";
-import { q, rule, show } from "../../../test/property-owners-set";
+import { q, rule, show, yesNo } from "../../../test/property-owners-set";
 import { sampleReviewDefaults, sampleReviewSet } from "../../../test/sample-review-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
@@ -86,9 +86,14 @@ function routes({
   longLists = false,
   premiumNotes = false,
   numberNotes = false,
-}: { invalidName?: boolean; roofType?: boolean; live?: boolean; longLists?: boolean; premiumNotes?: boolean; numberNotes?: boolean } = {}) {
+  keptDefault = false,
+}: { invalidName?: boolean; roofType?: boolean; live?: boolean; longLists?: boolean; premiumNotes?: boolean; numberNotes?: boolean; keptDefault?: boolean } = {}) {
   const DEV = live ? LIVE : "https://api.dev.schemeserve.com";
-  const questionSet = () => questionSetOf(roofType, longLists, premiumNotes, numberNotes);
+  const questionSet = () => {
+    const set = questionSetOf(roofType, longLists, premiumNotes, numberNotes);
+    if (keptDefault) set.questionPages[0].questions.push(q("OpenFire", "Radio", { required: true, text: "Is there an open fire?", options: yesNo() }));
+    return set;
+  };
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment: live ? "live" : "dev", accessGroup: "Administrators", userId: 42 }),
     [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
@@ -98,7 +103,7 @@ function routes({
     [`${DEV}/questionsets/scheme/${SCHEME_ID}/published`]: () => json(200, JSON.parse(JSON.stringify(questionSet()))),
     [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, JSON.parse(JSON.stringify(questionSet()))),
     [`${DEV}${INITIALISE_PATH}`]: () =>
-      json(200, { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, answers: sampleReviewDefaults(), quoteType: "First Premium", quoteStage: "Quote" }),
+      json(200, { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, answers: [...sampleReviewDefaults(), ...(keptDefault ? [{ questionName: "OpenFire", value: "No" }] : [])], quoteType: "First Premium", quoteStage: "Quote" }),
     [`${DEV}${CHECK_PATH}`]: (_url, init) => json(200, checkReply(JSON.parse(String(init.body)) as Body, invalidName)),
   };
   return fakeFetch((url, init) => {
@@ -151,6 +156,7 @@ async function openScheme(api: ReturnType<typeof routes>, page = PAGE) {
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
@@ -200,6 +206,28 @@ describe("the facts review", () => {
     for (let index = 1; index < order.length; index += 1) {
       expect(order[index - 1].compareDocumentPosition(order[index]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     }
+  });
+
+  it("flags a question that kept the scheme default, opens it for a change, and marks the group as checked with no new check", async () => {
+    const api = await openSample(routes({ keptDefault: true }));
+    expect(summary().getByRole("button", { name: /kept at the scheme default$/ })).toBeTruthy();
+    // It is no decision, so it adds nothing to the open decisions, which block Confirm.
+    expect(summary().getByRole("button", { name: "5 need you" })).toBeTruthy();
+    const group = () => within(proposalPanel().getByRole("region", { name: "Kept at the scheme default" }));
+    expect(group().getByText("Is there an open fire?: No")).toBeTruthy();
+    fireEvent.click(group().getByRole("button", { name: "Change the default answer of Is there an open fire?" }));
+    const list = within(await proposalPanel().findByRole("region", { name: /^All questions/ }));
+    // A Yes or No question saves on the click of an option, so the open question has no Save button.
+    expect(await list.findByRole("button", { name: "Yes" })).toBeTruthy();
+    fireEvent.click(list.getByRole("button", { name: "Cancel" }));
+    const bodies = checkBodies(api).length;
+    fireEvent.click(group().getByRole("button", { name: "I checked all of these" }));
+    expect(summary().getByRole("button", { name: /kept at the scheme default, checked by you$/ })).toBeTruthy();
+    expect(summary().getByRole("button", { name: "5 need you" })).toBeTruthy();
+    fireEvent.click(group().getByRole("button", { name: "Undo" }));
+    expect(summary().getByRole("button", { name: /kept at the scheme default$/ })).toBeTruthy();
+    expect((await checkStatus()).queryByText("Stale")).toBeNull();
+    expect(checkBodies(api)).toHaveLength(bodies);
   });
 
   it("misfit above the threshold: Clef's option has a dashed outline, the word Clef and its score, and is not the person's", async () => {
@@ -704,6 +732,45 @@ describe("the facts review: the Done group", () => {
     // Clef's accept names Clef as the source.
     fireEvent.click(proposalPanel().getByRole("button", { name: "Accept the 1 choice Clef made" }));
     expect(within(doneGroup("Done: 2 decisions")).getByText("D4 Do you require legal expenses cover? (Legal_Expenses_Required): Yes (Clef)")).toBeTruthy();
+  });
+
+  // Nic, 2026-12-31: it was not clear how to go back to a decision that the person just answered.
+  it("leaves one line in the place of the last answered decision, and its Change opens the question with the focus", async () => {
+    await openSample();
+    const line = () => openList().queryByText(/^D\d+ answered: /)?.textContent;
+    expect(line()).toBeUndefined();
+    const option = row("D2 POL_Required").getAllByRole("button")[0]!;
+    act(() => option.focus());
+    fireEvent.click(option);
+    expect(line()).toBe(`D2 answered: ${option.textContent}`);
+    // The focus goes to the next open decision, as before, and the line is directly before it.
+    expect(document.activeElement).toBe(proposalPanel().getByRole("group", { name: "D3 Target_Premium" }));
+    const change = openList().getByRole("button", { name: "Change the answer of D2" });
+    expect(change.closest("li")!.nextElementSibling!.contains(document.activeElement)).toBe(true);
+    // One line only, for the last decision.
+    fireEvent.click(row("D1 PolicyholderType").getByRole("button", { name: "Commercial SME customer" }));
+    expect(openList().getAllByText(/^D\d+ answered: /).map(({ textContent }) => textContent)).toEqual(["D1 answered: Commercial SME customer"]);
+
+    fireEvent.click(openList().getByRole("button", { name: "Change the answer of D1" }));
+    const question = await proposalPanel().findByRole("listitem", { name: "Question PolicyholderType" });
+    await waitFor(() => expect(question.contains(document.activeElement)).toBe(true));
+    const [other] = within(question).getAllByRole("button").filter(({ textContent }) => textContent !== "Commercial SME customer");
+    fireEvent.click(other!);
+    await waitFor(() => expect(line()).toBe(`D1 answered: ${other!.textContent}`));
+  });
+
+  it("shows no line after one press that closes more than one decision", async () => {
+    await openSample();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Accept the 2 choices Clef made" }));
+    expect(openList().queryByText(/^D\d+ answered: /)).toBeNull();
+  });
+
+  it("opens All questions with a link near the summary, and gives it the focus", async () => {
+    await openSample();
+    const all = proposalPanel().getByText(/^All questions \(\d+\)$/);
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Change any answer" }));
+    expect((all.closest("details") as HTMLDetailsElement).open).toBe(true);
+    expect(document.activeElement).toBe(all);
   });
 
   it("keeps a typed answer in place until the focus leaves the row, and a cleared answer moves back to the open list", async () => {

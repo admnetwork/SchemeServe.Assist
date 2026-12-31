@@ -127,6 +127,9 @@ function forReference(reference: Reference, figures: FigureIndex): Reason | unde
     case "answer":
     case "bare":
       return forTest(figures.of(reference.name), figures, true);
+    // The value is a number of rows, so it is no figure of the question.
+    case "row-count":
+      return forTest(figures.of(reference.name), figures, false);
     case "row":
       return forTest(figures.of(`${reference.name}_${reference.column}`), figures, true);
     case "matrix":

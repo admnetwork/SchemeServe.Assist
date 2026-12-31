@@ -13,7 +13,7 @@ function call(name: string, args: unknown): ToolCall {
 }
 
 // The reads and the views of a chat, with a record of each use. By default, scheme 12 is the one scheme.
-function ports(options: { found?: ReadResult<FoundSchemes>; scheme?: ReadResult<Record<string, unknown>>; set?: ReadResult<unknown>; opens?: boolean } = {}) {
+function ports(options: { found?: ReadResult<FoundSchemes>; scheme?: ReadResult<Record<string, unknown>>; set?: ReadResult<unknown>; opens?: boolean | "saved" } = {}) {
   const used: unknown[] = [];
   const reads: ChatReads = {
     ...NO_READS,
@@ -72,7 +72,7 @@ describe("the registry", () => {
       ["show_insurer_change", "view"],
       ["compare_schemes", "view"],
       ["list_cases", "view"],
-      ["search_clients", "view"],
+      ["find_case", "view"],
       ["open_case", "view"],
       ["open_panel", "view"],
       ["open_specification", "view"],
@@ -220,14 +220,14 @@ describe("a call while the page writes", () => {
 
 // The arguments of these tools go into the address of a request, so a hidden value never goes there (useChat.ts).
 it("marks each tool with an argument in an address", () => {
-  expect(CHAT_TOOLS.filter(({ inAddress }) => inAddress).map(({ name }) => name)).toEqual(["find_scheme", "open_scheme", "read_lookups", "compare_schemes", "list_cases", "search_clients", "open_case", "compare_versions", "propose_status_change"]);
+  expect(CHAT_TOOLS.filter(({ inAddress }) => inAddress).map(({ name }) => name)).toEqual(["find_scheme", "open_scheme", "read_lookups", "compare_schemes", "list_cases", "find_case", "open_case", "compare_versions", "propose_status_change"]);
 });
 
 // Slice 13 Task 14.
 describe("the source of the open scheme", () => {
   const scheme = { schemeId: 12, name: "Synthetic motor", version: "saved" } as const;
   const off: ChatState = { environment: "dev", scheme, shares: { scheme: 0, case: 1, submission: 2 } };
-  const args: Record<string, unknown> = { propose_status_change: { status: "Lapsed" }, find_scheme: { text: "motor" }, open_scheme: { schemeId: 12 }, search_scheme: { text: "roof" }, show_rule: { ruleId: 5010 }, compare_insurers: { left: 41, right: 42 }, show_insurer_change: { mode: "run-off", insurer: 41 }, compare_schemes: { schemeId: 66 }, search_clients: { text: "made-up" }, open_case: { caseId: 620001 }, open_panel: { panel: "export" }, make_answer_sets: { outcome: "clean" }, draft_note: { kind: "scheme", text: "Made-up" }, report_problem: { wanted: "Export", happened: "Nothing", expected: "A file" } };
+  const args: Record<string, unknown> = { propose_status_change: { status: "Lapsed" }, find_scheme: { text: "motor" }, open_scheme: { schemeId: 12 }, search_scheme: { text: "roof" }, show_rule: { ruleId: 5010 }, compare_insurers: { left: 41, right: 42 }, show_insurer_change: { mode: "run-off", insurer: 41 }, compare_schemes: { schemeId: 66 }, find_case: { text: "made-up" }, open_case: { caseId: 620001 }, open_panel: { panel: "export" }, make_answer_sets: { outcome: "clean" }, draft_note: { kind: "scheme", text: "Made-up" }, report_problem: { wanted: "Export", happened: "Nothing", expected: "A file" } };
 
   it.each(CHAT_TOOLS.filter((tool) => tool.source === "scheme").map(({ name }) => name))("stops %s when it is off, with no name, id, or version", async (name) => {
     const { ports: given, used } = ports();
@@ -284,13 +284,20 @@ describe("find_scheme", () => {
 });
 
 describe("open_scheme", () => {
-  it("reads the scheme, opens the Saved version, and gives the id, the name, and the version only", async () => {
+  it("reads the scheme, opens the Published version, and gives the id, the name, and the version only", async () => {
     const { ports: given, used } = ports();
     const outcome = await runCall(call("open_scheme", { schemeId: 12 }), STATE, given);
-    const scheme = { schemeId: 12, name: "Synthetic motor", version: "saved" };
+    const scheme = { schemeId: 12, name: "Synthetic motor", version: "published" };
     expect(used).toEqual([["getScheme", 12], ["openScheme", scheme]]);
     expect(outcome).toMatchObject({ state: "done", line: "Opened scheme 12" });
     expect(dataOf(outcome.text)).toEqual(scheme);
+  });
+
+  it("gives the Saved version when the scheme has no published set", async () => {
+    const { ports: given } = ports({ opens: "saved" });
+    const outcome = await runCall(call("open_scheme", { schemeId: 12 }), STATE, given);
+    expect(outcome.text).toContain("no published question set");
+    expect(dataOf(outcome.text)).toMatchObject({ version: "saved" });
   });
 
   // GLM 5.3 sent ids as text in E6.

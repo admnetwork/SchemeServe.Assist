@@ -1,10 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
 import { issueText, lineText, type IssueFact } from "../../domain/ingest/review";
 import { plural } from "../text";
 import { WorkingLine } from "../parts/WorkingLine";
 import { addValueOf } from "./AddLookupValue";
 import { AllQuestions, type QuestionJump } from "./AllQuestions";
 import { DecisionRow, type RefusedNav } from "./DecisionRow";
+import { DefaultsKept } from "./DefaultsKept";
 import { FactRow } from "./FactRow";
 import { showFactRow } from "./show-fact";
 import { ShowInSubmission } from "./ShowInSubmission";
@@ -12,9 +13,9 @@ import { QuotePlaces } from "./QuotePlaces";
 import { VisionMarks } from "./VisionMarks";
 import { refusedLinks, refusedRows, type FactGroup } from "../../jobs/submission/submission-status";
 import type { Ingest } from "../../jobs/submission/useIngest";
-import { changedAnswer, questionOf, questionsByName } from "../../jobs/submission/question-list";
+import { askedNames, changedAnswer, DEFAULTS_KEPT_TEXT, defaultsKept, isChecked, questionOf, questionsByName } from "../../jobs/submission/question-list";
 import type { ReviewRow } from "../../jobs/submission/submission-state";
-import { doneLineOf, groupCounts, isMarked, lookupOf, openSummary, pickActions, reviewCopy, seedOf, unmarkedIds } from "../../jobs/submission/facts-review";
+import { answeredLine, doneLineOf, groupCounts, isMarked, lastAnswered, lookupOf, openSummary, pickActions, reviewCopy, seedOf, unmarkedIds } from "../../jobs/submission/facts-review";
 
 // The facts review in part 2 Action, artboards S03 and S04 and the canvas note factsreview. The order: the summary
 // line with counts as links, the decisions D1 to Dn, the facts with an issue, the mapped facts folded by page, then
@@ -61,6 +62,10 @@ export const REVIEW_TEXT = {
   done: (count: number) => `Done: ${plural(count, "decision", "decisions")}`,
   movedToDone: (n: number) => `D${n} moved to Done.`,
   openAgain: (n: number) => `D${n} is open again.`,
+  // Slice 19, Nic, 2026-12-31: the ways back to an answer.
+  change: "Change",
+  changeOf: (n: number) => `Change the answer of D${n}`,
+  changeAny: "Change any answer",
   showDecision: (n: number) => `Show the decision D${n}`,
 } as const;
 
@@ -129,13 +134,15 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return a.length > 0 && a.length === b.length && a.every((id) => b.includes(id));
 }
 
-export function FactsReview({ ingest }: { ingest: Ingest }) {
+// jump and jumpTo open a question in "All questions". The check uses them too, so the column holds them.
+export function FactsReview({ ingest, jump, jumpTo }: { ingest: Ingest; jump: QuestionJump | null; jumpTo: (name: string) => void }) {
   const { review, reviewRows, selected } = ingest;
   const ids = {
     decisions: useId(),
     mapped: useId(),
     ...FACT_GROUP_ID,
     unused: useId(),
+    defaults: useId(),
   };
   // Task 9ac: each new mapping mounts the groups again, so that the open or collapsed rule applies to the new review.
   const mappingNow = ingest.state.kind === "ready" ? (ingest.state.review?.mapping ?? null) : null;
@@ -157,11 +164,15 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
   // The decision row that has the focus, and the place of each row at the last render.
   const focused = useRef<string | null>(null);
   const places = useRef(new Map<string, boolean>());
+  // The last decision that the person answered. One line stays in its place, with a way back.
+  const [last, setLast] = useState<string | null>(null);
   // When the row with the focus moves, the focus goes to the next open decision, or to the row in its new place.
   useLayoutEffect(() => {
     const before = places.current;
     places.current = new Map(reviewRows.map((item) => [item.decision.key, isDone(item)]));
     const key = focused.current;
+    const answered = lastAnswered(reviewRows, before, places.current, key);
+    if (answered !== undefined) setLast(answered);
     if (key === null || before.get(key) === undefined || before.get(key) === places.current.get(key)) return;
     if (document.activeElement !== null && document.activeElement !== document.body) return;
     const moved = reviewRows.find((item) => item.decision.key === key);
@@ -176,12 +187,46 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
       setAnnouncement(REVIEW_TEXT.openAgain(number));
     }
   });
-  // The person goes to a question from a mapped fact or from a "Shown because" line.
-  const [jump, setJump] = useState<QuestionJump | null>(null);
+  const allQuestions = useRef<HTMLDivElement>(null);
   const inPlay = useMemo(() => questionsByName(ingest.questions), [ingest.questions]);
+  // The answers of an adjustment or a renewal start from the case, so the group shows for new business only.
+  const hasCase = ingest.state.kind === "ready" && ingest.state.loaded.adjust !== null;
+  const kept = useMemo(
+    () => (hasCase ? [] : defaultsKept(ingest.questions, askedNames(reviewRows.filter((item) => item.view.open).map(({ decision }) => decision)), ingest.labels)),
+    [hasCase, ingest.questions, reviewRows, ingest.labels],
+  );
+  // The mark of the person on the group. It changes no answer, so the check and the write stay as they are.
+  const [checkedDefaults, setCheckedDefaults] = useState<Readonly<Record<string, string>>>({});
+  const keptChecked = isChecked(kept, checkedDefaults);
+  const keptCount = kept.reduce((sum, page) => sum + page.items.length, 0);
   if (review === null) return null;
-  const jumpTo = (name: string) => setJump((current) => ({ name, n: (current?.n ?? 0) + 1 }));
   const changeOf = (name: string) => (questionOf(inPlay, name) === undefined ? undefined : () => jumpTo(name));
+  const lastRow = doneRows.find((item) => item.decision.key === last);
+  // The place of the line among the open decisions, by its number.
+  const lastAt = lastRow === undefined ? -1 : openRows.filter((item) => item.decision.number < lastRow.decision.number).length;
+  const lastLine = lastRow !== undefined && (
+    <li className="review-answered">
+      <span>{answeredLine(lastRow)}</span>
+      <button
+        type="button"
+        className="check-status__link"
+        aria-label={REVIEW_TEXT.changeOf(lastRow.decision.number)}
+        // The row of the decision has the controls when the answer is not one question, or when the question is not in play.
+        onClick={() => (lastRow.view.picks === undefined && questionOf(inPlay, lastRow.view.name) !== undefined ? jumpTo(lastRow.view.name) : focusId(reviewDecisionId(lastRow.decision.number)))}
+      >
+        {REVIEW_TEXT.change}
+      </button>
+    </li>
+  );
+  const openAllQuestions = () => {
+    const details = allQuestions.current?.querySelector("details");
+    const summary = details?.querySelector("summary");
+    if (!details || !summary) return;
+    details.open = true;
+    // jsdom has no scrollIntoView.
+    summary.scrollIntoView?.({ block: "start" });
+    summary.focus();
+  };
   const rowFocus = (item: ReviewRow) => ({
     onFocus: (event: FocusEvent<HTMLLIElement>) => {
       focused.current = item.decision.key;
@@ -277,9 +322,21 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
             .
           </>
         )}
+        {keptCount > 0 && (
+          <>
+            {" "}
+            <button type="button" className="review-summary__link" onClick={() => focusId(ids.defaults)}>
+              {DEFAULTS_KEPT_TEXT.count(keptCount, keptChecked)}
+            </button>
+            .
+          </>
+        )}
       </div>
 
       <div className="review-decisions__bar">
+        <button type="button" className="small-button" onClick={openAllQuestions}>
+          {REVIEW_TEXT.changeAny}
+        </button>
         <button type="button" className="small-button" onClick={copy}>
           {REVIEW_TEXT.copy}
         </button>
@@ -313,10 +370,14 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
       <p className="review-decisions__keys">{REVIEW_TEXT.keyboard}</p>
       <ul aria-label={REVIEW_TEXT.openList} className="manual-form__rows">
         {openRows.map((item, index) => (
-          <li key={item.decision.key} {...rowFocus(item)}>
-            <ReviewDecisionRow item={item} ingest={ingest} onKeyDown={onKeyDown(item.decision.key, index)} setAnnouncement={setAnnouncement} onChangeAnswer={changeOf} />
-          </li>
+          <Fragment key={item.decision.key}>
+            {index === lastAt && lastLine}
+            <li {...rowFocus(item)}>
+              <ReviewDecisionRow item={item} ingest={ingest} onKeyDown={onKeyDown(item.decision.key, index)} setAnnouncement={setAnnouncement} onChangeAnswer={changeOf} />
+            </li>
+          </Fragment>
         ))}
+        {lastAt === openRows.length && lastLine}
       </ul>
       {doneRows.length > 0 && (
         <details className="review-done">
@@ -406,11 +467,27 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
         </ReviewGroup>
       )}
 
+      {keptCount > 0 && (
+        <ReviewGroup key={groupKey("defaults")} id={ids.defaults} title={DEFAULTS_KEPT_TEXT.title} counts={DEFAULTS_KEPT_TEXT.counts(keptCount, keptChecked)} startOpen={false}>
+          <DefaultsKept
+            pages={kept}
+            onChange={jumpTo}
+            checked={keptChecked}
+            onCheck={(answers) => {
+              setCheckedDefaults(answers);
+              setAnnouncement(Object.keys(answers).length === 0 ? DEFAULTS_KEPT_TEXT.undone : DEFAULTS_KEPT_TEXT.accepted(keptCount));
+            }}
+          />
+        </ReviewGroup>
+      )}
+
       <p role="status" aria-live="polite" aria-label={REVIEW_TEXT.marks} className="visually-hidden">
         {announcement}
       </p>
 
-      <AllQuestions ingest={ingest} jump={jump} />
+      <div ref={allQuestions}>
+        <AllQuestions ingest={ingest} jump={jump} />
+      </div>
 
       {/* Nothing in the mapped facts needs the person, so the group starts collapsed. Its pages stay nested. */}
       <ReviewGroup key={groupKey("mapped")} id={ids.mapped} title={REVIEW_TEXT.mapped} counts={groupCounts(counts.mapped)} startOpen={false}>
@@ -507,7 +584,7 @@ function ReviewDecisionRow({ item, ingest, onKeyDown, setAnnouncement, onChangeA
       selected={sameIds(decision.factIds, ingest.selected)}
       onChangeAnswer={onChangeAnswer}
       refused={refusedNav(refusedRows(ingest), decision.number)}
-      addValue={addValueOf(ingest.lookupWrite, decision, seedOf(decision))}
+      addValue={addValueOf(ingest.lookupWrite, decision, seedOf(decision, ingest.questions))}
       onPicks={
         decision.kind === "answers"
           ? pickActions(ingest, decision.key)

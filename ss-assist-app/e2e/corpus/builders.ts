@@ -160,6 +160,12 @@ export function presentationEntry(): EntryFiles {
       openapi: { api: "ClientsApi", method: "GET", route: "/clients/", tag: "Clients" },
       data: { skip: 0, size: 100, sortBy: null, sortDirection: "ASC", totalItemCount: 0, items: [] },
     }),
+    // "Open or find" searches schemes, clients, and agents at once (slice 19 Task 30), so the search for the scheme name also sends
+    // GET /agents/?search=<name>&Size=100&Skip=0 (src/client/agents.ts). The reply has no agent, so no read of cases follows.
+    "mocks/agents-search.json": mockFile({
+      openapi: { api: "AgentsApi", method: "GET", route: "/agents/", tag: "Agents" },
+      data: { skip: 0, size: 100, sortBy: null, sortDirection: "ASC", totalItemCount: 0, items: [] },
+    }),
     "mocks/quote-validate-all.json": mockFile({
       openapi: { api: "QuoteApi", method: "POST", route: "/quote/{requestId}:validate-all", tag: "Validation" },
       data: { status: "Valid", questions: {}, pages: {} },

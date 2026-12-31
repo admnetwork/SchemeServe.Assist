@@ -55,7 +55,6 @@ const NOT_SPLIT: PanelList = {
   ],
   "scheme edit": [
     "src/ui/CompareVersions.tsx",
-    "src/ui/FindScheme.tsx",
     "src/ui/Proposal.tsx",
     "src/ui/QuestionSetTree.tsx",
     "src/ui/SchemeEditParts.tsx",

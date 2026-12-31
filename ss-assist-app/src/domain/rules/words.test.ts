@@ -5,6 +5,7 @@ import {
   actionWords,
   comparisonWords,
   conditionRaw,
+  conditionSubject,
   conditionWords,
   ruleSummary,
   wordsText,
@@ -80,7 +81,13 @@ describe("conditionWords", () => {
     expect(words).toContainEqual({ kind: "name", text: "SynthOther" });
   });
 
-  it("gives no words for a Get Answer condition with a TestValueHidden value", () => {
+  it("words a Get Answer condition whose TestValueHidden is the same as its test value", () => {
+    const item = condition("Get Answer", { QuestionName: "SynthFlatRoof", TestValueHidden: "Yes" });
+    expect(text(conditionWords(item, NAMES))).toBe("The answer to “Flat roof?” is Yes");
+    expect(text(conditionSubject(item, NAMES))).toBe("The answer to “Flat roof?”");
+  });
+
+  it("gives no words for a Get Answer condition whose TestValueHidden is not its test value", () => {
     expect(conditionWords(condition("Get Answer", { QuestionName: "SynthFlatRoof", TestValueHidden: "x" }), NAMES)).toBeNull();
   });
 

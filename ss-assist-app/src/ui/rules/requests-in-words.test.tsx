@@ -191,6 +191,7 @@ async function openRules(api?: Api) {
   const changeScheme = screen.queryByRole("button", { name: "Change scheme" });
   if (changeScheme) fireEvent.click(changeScheme);
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
@@ -526,6 +527,7 @@ describe("a request that the check refuses", () => {
     const changeScheme = screen.queryByRole("button", { name: "Change scheme" });
     if (changeScheme) fireEvent.click(changeScheme);
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
     await proposalPanel().findByRole("heading", { name: `Proposal 2: Open ${SCHEME_NAME}` });

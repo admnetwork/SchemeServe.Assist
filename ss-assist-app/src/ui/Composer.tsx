@@ -1,3 +1,5 @@
+import { VERSION_TEXT } from "../domain/scheme-version";
+import { OpenSavedButton } from "./OpenSavedButton";
 import { useEffect, useId, useRef, type KeyboardEvent } from "react";
 import { CHAT_NOTE, ChatControls, type ChatControl } from "./chat/ChatControls";
 import { ChatSettings, DATA_CHOICE_NOTE } from "./chat/ChatSettings";
@@ -98,6 +100,7 @@ export function Composer({ draft, busy, onDraft, onSend, note, chat, voice }: Co
       <p id={noteId} className={note === undefined || note === DATA_CHOICE_NOTE ? "visually-hidden" : "composer__note composer__note--strong"} role="status">
         {note ?? ""}
       </p>
+      {note === VERSION_TEXT.openSaved && <OpenSavedButton />}
       {feedback.panel}
       {report.panel}
       {sources.panel}

@@ -185,7 +185,7 @@ describe("useOpenScheme, repeated id", () => {
     const add = vi.fn((): number | undefined => undefined);
     const session = devSession();
     const { result } = renderHook(() =>
-      useOpenScheme({ session, fetch: api.fetch, onSessionEnded: () => {}, loop: { begin, stop, add } }),
+      useOpenScheme({ session, fetch: api.fetch, onSessionEnded: () => {}, loop: { begin, stop, add, say: vi.fn() } }),
     );
     await act(async () => {
       await result.current.open(CHOICE);
@@ -227,7 +227,7 @@ describe("useOpenScheme, the scheme's insurers", () => {
 
   function hook(fake: ReturnType<typeof api>, onSessionEnded: () => void = () => {}) {
     const session = devSession();
-    const loop = { begin: vi.fn(), stop: vi.fn(), add: vi.fn((): number | undefined => 1) };
+    const loop = { begin: vi.fn(), stop: vi.fn(), add: vi.fn((): number | undefined => 1), say: vi.fn() };
     return renderHook(() => useOpenScheme({ session, fetch: fake.fetch, onSessionEnded, loop })).result;
   }
 
@@ -392,7 +392,7 @@ describe("useOpenScheme, freshBase", () => {
   // Open the Saved set, then make a base as a save does. A save base holds the save response, not a read.
   async function saveBase(fake: ReturnType<typeof api>, raw: Record<string, unknown> = validSet()) {
     const session = devSession();
-    const loop = { begin: vi.fn(), stop: vi.fn(), add: vi.fn((): number | undefined => 1) };
+    const loop = { begin: vi.fn(), stop: vi.fn(), add: vi.fn((): number | undefined => 1), say: vi.fn() };
     const { result } = renderHook(() => useOpenScheme({ session, fetch: fake.fetch, onSessionEnded: () => {}, loop }));
     await act(async () => {
       await result.current.open(CHOICE);

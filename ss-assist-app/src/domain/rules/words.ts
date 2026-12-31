@@ -8,6 +8,7 @@
 import { parseFormula } from "../formula/parse";
 import { readDateLimit } from "./date-limit";
 import { formulaWords, isSingle, isTest } from "./formula-words";
+import { meaningParameters } from "./hidden-test-value";
 import type { Rule, RuleAction, RuleCondition, RuleOperator, RuleParameter } from "./types";
 
 // One part of the words.
@@ -244,7 +245,8 @@ const formula: Template<RuleCondition> = {
 // The supported condition types of the slice 3 spec.
 // The words start in lower case, so that the summary can join them. conditionWords adds the capital.
 const CONDITIONS: Readonly<Record<string, Template<RuleCondition>>> = {
-  // TestValueHidden is not in known: its purpose is not known, so a value gives no words (spec, Get Answer reading).
+  // TestValueHidden is not in known. With the text of the test value it is left out, and with another text it gives no words
+  // (reading GET_ANSWER).
   "Get Answer": compared(["QuestionName"], answerSubject),
   "Get Multipage Child (by name)": byColumnName,
   "Get Table Column (by name)": byColumnName,
@@ -272,7 +274,7 @@ export function conditionSubject(condition: RuleCondition, names: QuestionTexts)
   const type = condition.conditionTypeName;
   const entry = type !== null && Object.hasOwn(SUBJECTS, type) ? SUBJECTS[type] : undefined;
   if (!entry) return null;
-  const words = apply({ known: entry.known, words: (p) => entry.subject(p, names) }, condition.parameters, condition, names);
+  const words = apply({ known: entry.known, words: (p) => entry.subject(p, names) }, meaningParameters(condition), condition, names);
   return words === null ? null : capitalize(words);
 }
 
@@ -280,7 +282,7 @@ const ALWAYS_RUN = "Always Run";
 
 function lowerConditionWords(condition: RuleCondition, names: QuestionTexts): Words | null {
   if (condition.conditionTypeName === null) return null;
-  return apply(CONDITIONS[condition.conditionTypeName], condition.parameters, condition, names);
+  return apply(CONDITIONS[condition.conditionTypeName], meaningParameters(condition), condition, names);
 }
 
 export function conditionWords(condition: RuleCondition, names: QuestionTexts): Words | null {

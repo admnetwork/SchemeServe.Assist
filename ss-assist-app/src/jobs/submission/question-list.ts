@@ -1,7 +1,10 @@
 import type { QuestionPageRows, QuestionRow } from "../../domain/ingest/all-questions";
+import type { Decision } from "../../domain/ingest/resolve";
 import { answerFormProblem } from "../../domain/ingest/manual-rows";
 import { NOT_TICKED_TEXT } from "../../domain/ingest/review";
 import { upper } from "../../domain/ingest/rule-match";
+import type { InPlayResult } from "../../domain/ingest/in-play";
+import { isPlaceholder } from "../../domain/ingest/set-behaviour";
 import { TICKED } from "../../domain/ingest/tick-box";
 import type { AnswerSource } from "../../domain/quote/quote-answers";
 import { plainText } from "../plain-text";
@@ -64,6 +67,55 @@ export function answerText(row: QuestionRow, labels: Labels): string {
   return row.byPerson ? ALL_QUESTIONS_TEXT.emptied : ALL_QUESTIONS_TEXT.noAnswer;
 }
 
+export const DEFAULTS_KEPT_TEXT = {
+  title: "Kept at the scheme default",
+  count: (count: number, checked: boolean) => `${count} kept at the scheme default${checked ? ", checked by you" : ""}`,
+  counts: (count: number, checked: boolean) => (checked ? `(${count}, checked by you)` : `(${count})`),
+  note: "No fact gives an answer to these questions, so each one kept the default of the scheme. Check them. They do not block Confirm.",
+  accept: "I checked all of these",
+  accepted: (count: number) => `Marked ${count} ${count === 1 ? "answer" : "answers"} as checked.`,
+  undo: "Undo",
+  undone: "Took back the mark.",
+  change: "Change",
+  changeOf: (title: string) => `Change the default answer of ${title}`,
+} as const;
+
+export type KeptPage = { pageId: string; title: string; items: { row: QuestionRow; title: string; value: string }[] };
+
+// The questions in play whose answer is only the scheme default, by page. openNames are the answer names of the open
+// decisions, which ask the person already. A placeholder, such as "- Select -", is no answer.
+export function defaultsKept(pages: readonly QuestionPageRows[], openNames: readonly string[], labels: Labels): KeptPage[] {
+  const open = new Set(openNames.map((name) => name.toLowerCase()));
+  return pages.flatMap((page) => {
+    const items = page.rows.flatMap((row) => {
+      if (row.source !== "default" || row.byPerson || answerNames(row).some((name) => open.has(name.toLowerCase())) || open.has(row.name.toLowerCase())) return [];
+      const value = shownValue(row, labels);
+      return value === "" || row.parts.every((part) => isPlaceholder(row.values[part.name] ?? "")) ? [] : [{ row, title: titleOf(row), value }];
+    });
+    return items.length === 0 ? [] : [{ pageId: page.pageId, title: page.title, items }];
+  });
+}
+
+// The answer names that the open decisions ask for. The name of an "answers" decision is the label of its fact, so its
+// questions come from its picks.
+export function askedNames(decisions: readonly Decision[]): string[] {
+  return decisions.flatMap((decision) => [
+    decision.name,
+    ...decision.parts.map((part) => part.name),
+    ...(decision.kind === "answers" ? decision.picks.flatMap((pick) => [pick.name, ...pick.parts.map((part) => part.name), ...pick.answers.map((answer) => answer.name)]) : []),
+  ]);
+}
+
+// True when the person checked each answer of the group as it is now. A new question or another value is not checked.
+export function isChecked(pages: readonly KeptPage[], checked: Readonly<Record<string, string>>): boolean {
+  return Object.entries(keptAnswers(pages)).every(([name, value]) => checked[name] === value);
+}
+
+// The values of the group by answer name.
+export function keptAnswers(pages: readonly KeptPage[]): Record<string, string> {
+  return Object.fromEntries(pages.flatMap((page) => page.items.flatMap(({ row }) => Object.entries(row.values).filter(([, value]) => value !== ""))));
+}
+
 // Every question in play by its answer name.
 export function questionsByName(pages: readonly QuestionPageRows[]): Map<string, QuestionRow> {
   return new Map(pages.flatMap((page) => page.rows.map((row) => [row.name.toLowerCase(), row] as const)));
@@ -113,4 +165,29 @@ export function answerNames(row: QuestionRow): string[] {
 // True when a typed answer is not a number or a date that the check takes.
 export function hasBadForm(row: QuestionRow, typed: Readonly<Record<string, string>>): boolean {
   return row.parts.some((part) => answerFormProblem(part.control, typed[part.name] ?? "") !== null);
+}
+
+// The question of the first row of a table, for the name of a column or of its part with no row.
+export function firstRowOf(pages: readonly QuestionPageRows[], name: string): QuestionRow | undefined {
+  const cell = `${name}_Row#0`;
+  return pages.flatMap((page) => page.rows).find((row) => same(row.name, cell) || answerNames(row).some((own) => same(own, cell)));
+}
+
+// A table that the platform cannot check, and the questions in play whose answers show it.
+export type TableCause = { table: string; causes: QuestionRow[] };
+
+// names holds column names with no row. inPlay is the result for the answers that the check sent, with the reasons. The reason is
+// that of the table itself, because the reason of a column can be another cell of the row. A table with no such reason
+// always shows, so it is left out.
+export function tableCausesOf(names: readonly string[], pages: readonly QuestionPageRows[], inPlay: InPlayResult): TableCause[] {
+  const tables = new Map<string, QuestionRow[]>();
+  for (const name of names) {
+    const cell = firstRowOf(pages, name);
+    const parent = inPlay.questions.find((question) => cell !== undefined && same(question.name, cell.name))?.parent;
+    if (parent === undefined || parent === null || tables.has(parent)) continue;
+    const reasons = inPlay.questions.find((question) => question.name === parent)?.shownBy ?? [];
+    const rows = reasons.flatMap((reason) => reason.conditions.flatMap((condition) => placeOf(pages, condition.name)?.row ?? []));
+    tables.set(parent, [...new Set(rows)]);
+  }
+  return [...tables].flatMap(([table, causes]) => (causes.length === 0 ? [] : [{ table, causes }]));
 }

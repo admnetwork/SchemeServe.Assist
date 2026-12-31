@@ -171,7 +171,7 @@ const VIEWS: ChatViews = {
     data: { changes: [{ page: "Shop details", action: "Change question", subject: ROOF_TEXT, text: `Change question ${ROOF_TEXT} on Shop details.`, values: [{ label: "Required", before: "No", after: "Yes" }] }], earlier: [{ id: 77, publishedAt: "2026-01-02T10:00:00" }] },
   }),
   listCases: async () => ({ ok: true, data: { shown: 100, total: CASE_COUNT, notReadable: 0 } }),
-  searchClients: async () => ({ ok: true, data: { shown: 2, total: 2, notReadable: 0 } }),
+  findCases: async () => ({ ok: true, data: { scheme: { found: 0, more: false }, client: { found: 2, more: false }, agent: { found: 0, more: false } } }),
   openCase: async () => ({ ok: true, data: { schemeId: 40001 } }),
   openPanel: async (panel) => ({ ok: true, data: { panel } }),
   openReport: async () => ({ ok: true, data: { kept: false } }),
