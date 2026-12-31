@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { kennelSet, kennelSpec, kennelSpecOthers } from "../../../test/rating-kennel";
 import { boats, boatSet, garage, garageSet, workshop, workshopSet } from "../../../test/rating-fixed";
@@ -352,6 +352,8 @@ describe("A new read that gives a row other answers", () => {
     cell.when[0] = { kind: "answers", answers: [...(before!.kind === "answers" ? before!.answers : []), "Other"] };
     rerender(<Page read={next} />);
     expect(screen.getByRole("region", { name: "Decisions" }).textContent).toContain("Kennel buildings, Brick: this row was for Brick, and the specification now has it for Brick or Other. You have 1.30, and the specification has 1.20.");
+    // It blocks the import, so "Go to the problem" stops at it.
+    expect(screen.getByRole("button", { name: "Keep 1.30" }).closest("[data-rating-problem]")).not.toBeNull();
   });
 });
 
@@ -673,6 +675,37 @@ describe("What is not in the rating", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Put Alarm back" })[1]!);
     expect(screen.queryByRole("grid", { name: "Alarm" })).toBeNull();
     expect(cellOf("The policy", "Policy fee", "value").textContent).toContain("35");
+  });
+});
+
+describe("The focus after an answer", () => {
+  const press = (name: string) => {
+    const button = within(decisions()).getByRole("button", { name });
+    button.focus();
+    fireEvent.click(button);
+  };
+
+  it("goes to the new button of the same row, and back after Ask again", () => {
+    const { spec } = garage(garageSet(), null, { "- Breakdown": "- Breakdown costs £48 for the policy. The limit is £8,000 for any one tow" });
+    const Idle = () => <RatingEditor job={useRatingEdits({ read: spec, set: garageSet() })} />;
+    render(<Idle />);
+    press("They change no price");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "Ask again: Texts that change no price" }));
+    press("Ask again: Texts that change no price");
+    expect(document.activeElement).toBe(screen.getByRole("button", { name: "They change no price" }));
+  });
+
+  it("goes to the row in its place when the row goes away", async () => {
+    open();
+    press("Use 12%");
+    await waitFor(() => expect(within(decisions()).queryByRole("button", { name: "Use 12%" })).toBeNull());
+    expect(document.activeElement).toBe(within(decisions()).getByRole("button", { name: "Go to Rescue" }).closest("li"));
+  });
+
+  it("stays in the cell after Go to", () => {
+    open();
+    press("Go to Rescue");
+    expect(document.activeElement?.closest("tr")?.textContent).toContain("Rescue");
   });
 });
 

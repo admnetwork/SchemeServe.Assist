@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import type { RatingEdits, RatingRow } from "../../jobs/build/useRatingEdits";
 import { NO_RATING } from "../../domain/build/ratings/left-texts";
 import { EXAMPLE_IPT_RATE, NO_RATE } from "../../domain/build/ratings/review";
@@ -15,9 +15,10 @@ type RowState = "blocks" | "open" | "answered";
 const TONES: Record<RowState, string> = { blocks: "unresolved", open: "choice", answered: "matched" };
 
 // One decision: its text with its state, what it is about, and then its buttons in one row. goesTo: "Go to the problem" stops at it.
-function Row({ state, goesTo = false, text, actions, children }: { state: RowState; goesTo?: boolean; text: ReactNode; actions?: ReactNode; children?: ReactNode }) {
+// id: the same before and after an answer, so the focus finds the row again.
+function Row({ id, state, goesTo = false, text, actions, children }: { id?: string; state: RowState; goesTo?: boolean; text: ReactNode; actions?: ReactNode; children?: ReactNode }) {
   return (
-    <li className={`mapping-row mapping-row--${TONES[state]}`} {...(goesTo ? BLOCKS : {})}>
+    <li className={`mapping-row mapping-row--${TONES[state]}`} data-decision={id ?? ""} tabIndex={-1} {...(goesTo ? BLOCKS : {})}>
       <div className="rating-decisions__head">
         <span>{text}</span>
         <span className={`mapping-pill mapping-pill--${TONES[state]}`}>{RATING_TEXT.rowStates[state]}</span>
@@ -28,11 +29,43 @@ function Row({ state, goesTo = false, text, actions, children }: { state: RowSta
   );
 }
 
+const rowsOf = (list: HTMLElement | null) => [...(list?.querySelectorAll<HTMLElement>("[data-decision]") ?? [])];
+
+// An answer removes the button that the person pressed. The focus then goes to the new button of the same row. When the row has no button,
+// or the row is gone, it goes to the row in that place.
+function useFocusAfterAnswer() {
+  const list = useRef<HTMLUListElement>(null);
+  const pressed = useRef<{ button: Element; id: string; index: number } | null>(null);
+  useEffect(() => {
+    const last = pressed.current;
+    if (last === null) return;
+    if (last.button.isConnected) {
+      if (document.activeElement !== last.button) pressed.current = null;
+      return;
+    }
+    pressed.current = null;
+    // The person or "Go to" already moved the focus.
+    if (document.activeElement !== null && document.activeElement !== document.body) return;
+    const rows = rowsOf(list.current);
+    const same = last.id === "" ? undefined : rows.find((row) => row.dataset.decision === last.id);
+    (same?.querySelector<HTMLElement>(":scope > .rating-switch__buttons button") ?? same ?? rows[Math.min(last.index, rows.length - 1)])?.focus();
+  });
+  const onClickCapture = ({ target }: MouseEvent) => {
+    const button = (target as Element).closest("button");
+    const row = button?.closest<HTMLElement>("[data-decision]");
+    if (button && row) pressed.current = { button, id: row.dataset.decision ?? "", index: rowsOf(list.current).indexOf(row) };
+  };
+  return { ref: list, onClickCapture };
+}
+
+const decisionId = ({ item, label, reason }: { item: string; label: string; reason: string }) => `${item} ${label} ${reason}`;
+
 // What only the person can decide. It comes before the prices and the tables: a change that a new read crosses, a missing IPT rate, a cell
 // with no value, and a question of the checks.
 
 export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: RatingRow) => void }) {
   const { review } = job;
+  const focus = useFocusAfterAnswer();
   const itemOf = (id: string) => review.shown.items.find((item) => item.id === id);
   const crossed = review.places.filter(({ state }) => state !== "applied");
   const reasons = review.rating.ok || review.faults.length > 0 ? [] : review.rating.reasons;
@@ -51,7 +84,7 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
           {RATING_TEXT.notBuilt} {reasons.map(job.say).join(" ")}
         </p>
       )}
-      <ul className="rating-decisions__list">
+      <ul className="rating-decisions__list" {...focus}>
         {covers.map(({ item, message }) => (
           <Row key={`${item} ${message}`} state="blocks" goesTo text={job.say(message)} />
         ))}
@@ -116,6 +149,7 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
               key={key}
               // A change of the answers of the row stops the import (hand-over-ratings.ts).
               state={place.whenNow === undefined ? "open" : "blocks"}
+              goesTo={place.whenNow !== undefined}
               text={
                 "cell" in edit && place.whenNow !== undefined
                   ? `${name}: this row was for ${whenText(edit.cell.when)}, and the specification now has it for ${whenText(place.whenNow)}. You have ${own}, and the specification has ${now}.`
@@ -137,7 +171,8 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
         {review.open.map(({ kind, item, label, reason, cell, does, blocks, bands, sums, texts, idle, agreeTo = reason }) => {
           return (
             <Row
-              key={`${kind} ${item} ${label} ${reason}`}
+              key={decisionId({ item, label, reason })}
+              id={decisionId({ item, label, reason })}
               state={kind === "cell" || blocks ? "blocks" : "open"}
               goesTo={kind === "cell" || blocks === true}
               text={
@@ -250,6 +285,7 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
         {review.agreed.map(({ key, item, label, reason, does, idle }) => (
           <Row
             key={key}
+            id={decisionId({ item, label, reason })}
             state="answered"
             text={
               <>
