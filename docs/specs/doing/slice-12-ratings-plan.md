@@ -793,10 +793,10 @@ An item can have a number for the normal case, and another case with no number (
 
 A sum insured can also be one money question of the policy (`policy-sum.test.ts`, F33):
 
-- The premium is a question of the policy, with a value and a rate. It is charged one time, also with two or more properties.
+- The premium is a question of the policy, with a value and a rate. The case pays it one time, also with two or more properties.
 - A loading of each property cannot change it, so the person gets a question. A rate that depends on a property goes back to the model.
 - A rate for each slice of the sum, such as "the first £20,000", is not in the rating. One rate on the full sum would give another price.
-- The second reply of a call cannot remove the sum insured of a good item.
+- A good item keeps its sum insured when the second reply of a call gives none.
 
 A table with two or more amounts in one row goes to the model, also with no word of a price. The bands of a grid can be in its header. Each price can use only the band of its own column.
 
