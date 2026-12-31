@@ -139,7 +139,8 @@ Code writes both documents. It uses one standard layout for each, with the house
 | Statement of Fact and schedule: the block for each property | Code, from the columns of the property question |
 | Schedule: heading, insured, broker, period, premium, and endorsements | Code, with standard tokens |
 | Schedule: covers | Code, from the cover questions that the listed items name |
-| Schedule: limits and special excesses | A person writes them. The specification names them and gives no values. |
+| Schedule: limits | Code proposes the standard limit of each cover, with the words of the specification. The person uses or changes it. The document says "Wording needed" until then. |
+| Schedule: special excesses | A person writes them. The specification names them and gives no values. |
 | Standard excesses | Code. It copies the table of the specification as static text. |
 | A listed item that code cannot match, such as "Material disclosures" | The person picks the question from a list in the review. Code puts the likely questions first. |
 | Notices and legal text | The specification or a person. The model never writes it. |
@@ -268,3 +269,6 @@ Nic gave this rule on 2026-12-31: Assist uses a sensible default, and the person
 4. The Statement of Fact has no referral notes by default, because the client gets this document and the notes are internal. A switch in the layout data puts them in. Assist lists the item as not built, with the reason "off", until a person switches it on.
 5. The Policy Schedule has no commission by default, for the same reason. The specification asks for it "if shown". The manager decided this on 2026-12-31. The review has a switch.
 6. Task 5 makes no model call (the manager, 2026-12-31). In the test specification, code finds no match for 1 of the 63 items, and that does not justify a call. The person picks the question from a list in the review, and code puts the likely ones first. Look at this again when a second specification has many items with no match.
+7. The question of a warning is a prompt for the broker, so the Statement of Fact does not print it by default (the manager, 2026-12-31). One switch prints all of them. In a table question, the column has `excludeOnDocuments`, because SchemeServe prints such a table as a whole.
+8. The cover summary has one line that points to the property schedule, when each property has its own covers (the manager, 2026-12-31).
+9. The documents keep "Cover starts" and the policy start date of the questions. They can be different after an adjustment (the manager, 2026-12-31).
