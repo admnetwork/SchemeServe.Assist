@@ -9,9 +9,10 @@ import { withEntry, type DocumentsState } from "./useDocumentsReview";
 // The rows of the review that need the person: a text to write, an item with no match, and a match that is not certain. A row stays in its
 // place after the decision, and each button keeps its place, so the focus stays.
 
-type State = "open" | "check" | "done" | "correct" | "out";
+type State = "open" | "wording" | "check" | "done" | "correct" | "out";
 const STATES: Readonly<Record<State, { text: string; look: string }>> = {
   open: { text: "Decision needed", look: "choice" },
+  wording: { text: "Wording needed", look: "choice" },
   check: { text: "Check", look: "choice" },
   done: { text: "Done", look: "matched" },
   correct: { text: "Correct", look: "matched" },
@@ -53,7 +54,7 @@ export function WordingRow({ wording, onDocument }: { wording: Wording; onDocume
   return (
     <ReviewRow
       name={subject}
-      state={isOff ? "out" : text === null ? "open" : "done"}
+      state={isOff ? "out" : text === null ? "wording" : "done"}
       notes={[`${DOCUMENT_NAMES[document]}, ${section}. ${asks.length > 0 ? REASON_TEXT.wording : "The specification does not ask for this text. Assist adds it as a default."}`, ...whole.map((ask) => `The specification says: "${ask}"`)]}
     >
       <div className="export-row">

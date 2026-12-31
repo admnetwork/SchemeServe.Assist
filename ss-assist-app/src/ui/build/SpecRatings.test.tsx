@@ -53,7 +53,7 @@ it("makes no call before the start, and then shows the editor and reports each c
   expect(reasons).toEqual([RATINGS_HAND_OVER_TEXT.notRead]);
   press(RATING_READ_TEXT.start);
   expect(await screen.findByRole("grid", { name: "Buildings rate" })).toBeTruthy();
-  await waitFor(() => expect(screen.getByRole("status").textContent).toBe(RATING_READ_TEXT.done(10)));
+  await waitFor(() => expect(screen.getByRole("status", { name: RATING_READ_TEXT.title }).textContent).toBe(RATING_READ_TEXT.done(10)));
   expect(onCall).toHaveBeenCalledWith(false);
   expect(reasons).toEqual([]);
   expect(document.activeElement?.textContent).toBe(RATING_READ_TEXT.title);

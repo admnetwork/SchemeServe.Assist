@@ -20,17 +20,27 @@ type Options = {
   // The items that Assist read (ratingSpecOf). A new read gives a new value, and the changes stay. Keep the same value between renders.
   read: RatingSpec;
   set: QuestionSet;
+  // The build of the changes. A new value starts with no change.
+  owner?: unknown;
 };
 
 const sorted = (value: unknown) => JSON.stringify(Array.isArray(value) ? [...value].sort() : value);
 
-export function useRatingEdits({ read, set }: Options) {
+export function useRatingEdits({ read, set, owner }: Options) {
   const [edits, setEdits] = useState<readonly RatingEdit[]>([]);
   const [settings, setAll] = useState<RatingSettings>(RATING_SETTINGS);
   // The row that the person is in, and the row of the last change. Enter moves the person to the next row, and the example must still show
   // what the change did. So the changed row stays until the next change.
   const [focused, setFocused] = useState<RatingRow | null>(null);
   const [changed, setChanged] = useState<RatingRow | null>(null);
+  const [heldFor, setHeldFor] = useState<unknown>(owner);
+  if (heldFor !== owner) {
+    setHeldFor(owner);
+    setEdits([]);
+    setAll(RATING_SETTINGS);
+    setFocused(null);
+    setChanged(null);
+  }
   const row = changed ?? focused;
   const words = useMemo(() => questionWords(set), [set]);
   const source = useMemo(() => withTax(read), [read]);
@@ -70,8 +80,12 @@ export function useRatingEdits({ read, set }: Options) {
     setChanged(null);
   }, []);
 
+  // What the person chose. It stays the same object while the person only moves, so a caller can compare it.
+  const content = useMemo(() => ({ edits, settings }), [edits, settings]);
+
   return {
     review,
+    content,
     settings,
     // What the other choice of each switch does.
     effects,

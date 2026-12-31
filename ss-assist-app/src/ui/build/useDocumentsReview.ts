@@ -15,6 +15,8 @@ export type DocumentsState = {
   base: DocumentsReview;
   itemChoices: Readonly<Record<string, ItemChoice>>;
   count: number;
+  // The person changed when SchemeServe makes a document. Only the rules of a bundle have that.
+  hasTimes: boolean;
   changeDocument: (kind: DocumentKind, change: (before: DocumentChoices) => DocumentChoices) => void;
   changeItem: (id: string, change: ItemChoice) => void;
   reset: () => void;
@@ -41,8 +43,9 @@ export function useDocumentsReview({ set, sections, report }: { set: QuestionSet
   const review = useMemo(() => reviewDocuments(defaults, choices), [defaults, choices]);
   const count = choiceCount(choices);
   useUnsent(count > 0, report, count);
+  const hasTimes = Object.values(choices.documents).some(({ statuses, recordType }) => statuses !== undefined || recordType !== undefined);
   const changeDocument = useCallback<DocumentsState["changeDocument"]>((kind, change) => setChoices((before) => ({ ...before, documents: { ...before.documents, [kind]: change(before.documents[kind]) } })), [setChoices]);
   const changeItem = useCallback<DocumentsState["changeItem"]>((id, change) => setChoices((before) => ({ ...before, items: { ...before.items, [id]: { ...before.items[id], ...change } } })), [setChoices]);
   const reset = useCallback(() => setChoices(() => NO_CHOICES), [setChoices]);
-  return { set, review, base, itemChoices: choices.items, count, changeDocument, changeItem, reset };
+  return { set, review, base, itemChoices: choices.items, count, hasTimes, changeDocument, changeItem, reset };
 }

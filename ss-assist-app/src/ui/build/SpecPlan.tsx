@@ -12,6 +12,7 @@ import { FILE_VIEWER_TEXT, ViewButton } from "../parts/FileViewer";
 import { AssistSays } from "../SchemeEditParts";
 import { plural } from "../text";
 import { Disclosure } from "./choice-parts";
+import { RATING_READ_TEXT } from "./rating-read-text";
 import { RULES_TEXT } from "./rules-review-text";
 import { SpecWords } from "./SpecWords";
 import { SPEC_READ_TEXT } from "./spec-read";
@@ -43,7 +44,7 @@ export const SPEC_PLAN_TEXT = {
   noBuild: "Sections that probably need no build",
   noBuildLabel: (count: number) => `the sections that probably need no build (${count})`,
   rulesParts: "Parts with rules, warnings, and endorsements",
-  rulesPartsLead: `The pages do not have these parts, and a new plan does not change that. After the build, Assist reads them in "${RULES_TEXT.title}", and the import creates the ones that are ready to build. Assist builds no rating from the specification. The Statement of Fact and the Policy Schedule are in "Documents", after the build.`,
+  rulesPartsLead: `The pages do not have these parts, and a new plan does not change that. After the build, Assist reads them in "${RULES_TEXT.title}", and the import creates the ones that are ready to build. Assist makes a First Premium rating from the rates in "${RATING_READ_TEXT.title}". The Statement of Fact and the Policy Schedule are in "Documents", after the build.`,
   toRules: "Go to the rules",
   kinds: { referral: "Referral rules", decline: "Decline rules", warning: "Warnings", endorsement: "Endorsements" } satisfies Record<PartKind, string>,
   part: ({ kinds, rows, items }: NotBuiltPart) => {

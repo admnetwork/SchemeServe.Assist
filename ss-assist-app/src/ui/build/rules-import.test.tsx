@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { strFromU8, unzipSync } from "fflate";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { openLines } from "../../../test/review-rows";
@@ -7,6 +8,7 @@ import { FLAT, PATH_SPEC, pathCore, pathModel, RATED_SPEC } from "../../../test/
 import { RATINGS_HAND_OVER_TEXT } from "../../domain/build/ratings/hand-over-ratings";
 import { RULES_HAND_OVER_TEXT } from "../../domain/build/rules/hand-over-rules";
 import { WARNING_REASON } from "../../domain/build/rules/warning-questions";
+import { downloadFile } from "../../jobs/download";
 import { App } from "../App";
 import { BUILD_TEXT } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
@@ -18,6 +20,8 @@ import { SPEC_PLAN_TEXT } from "./SpecPlan";
 
 // The whole way of the rules of a specification in the app (slice 18 Task 9): the build, the review, the hand over, the import, and the
 // records that SchemeServe gets. The model and Core are fake. Synthetic values only.
+
+vi.mock("../../jobs/download", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../jobs/download")>()), downloadFile: vi.fn() }));
 
 vi.mock("../../client/retry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../client/retry")>();
@@ -242,10 +246,11 @@ async function proposeRates() {
   openLines(panel());
   fireEvent.change(panel().getByLabelText("Category id on dev"), { target: { value: "4" } });
   const insurer = panel().getByRole("listitem", { name: new RegExp(RATINGS_HAND_OVER_TEXT.insurer) });
-  fireEvent.change(within(insurer).getByRole("combobox"), { target: { value: "1050" } });
+  fireEvent.click(within(insurer).getByRole("radio", { name: "Pick another insurer" }));
+  fireEvent.change(await within(insurer).findByRole("combobox"), { target: { value: "1050" } });
   await press("Build the proposal");
-  await waitFor(() => expect(button(/^Confirm \d+ steps? on dev$/).disabled).toBe(false));
-  fireEvent.click(panel().getByRole("switch", { name: /^Publish the saved question set/ }));
+  // The bundle has risk groups, so the import publishes the set before the rating.
+  await waitFor(() => expect(panel().getByRole<HTMLInputElement>("checkbox", { name: /^Publish the saved question set .+ Required\.$/ }).checked).toBe(true));
 }
 
 async function confirmSteps() {
@@ -263,15 +268,14 @@ it("takes an edited rate to the rating that the import posts", async () => {
   expect(others).toEqual([]);
   const [schemeId] = [...core.schemes.keys()];
   expect(posted).toMatchObject({ schemeId, insurerId: 1050, recordType: "First Premium" });
-  // The rate of the person, and not the one of the specification. The documents come after the rating, so they have its charges.
-  expect(JSON.stringify(posted)).toMatch(/0\.0031|3\.1/);
-  expect(JSON.stringify(posted)).not.toMatch(/0\.0024|2\.4/);
+  // The rate of the person as a percentage, and not the 0.24 of the specification. SchemeServe holds 0.31% for £3.10 for each £1,000.
+  const rows = (posted!.tables as { rows: { conditions: Record<string, unknown>[]; actions: Record<string, unknown>[] }[] }[]).flatMap(({ rows }) => rows);
+  const thatch = rows.filter(({ conditions }) => conditions.some(({ value }) => value === "Thatch"));
+  expect(thatch.map(({ actions }) => actions.map(({ name, value }) => [name, value]))).toEqual([[["SetRate", "0.31"]]]);
   expect(JSON.stringify(posted)).not.toMatch(/900000\d{3}/);
 }, 90_000);
 
 it("gives the edited rating as a file in place of the post", async () => {
-  const saved: string[] = [];
-  vi.spyOn(URL, "createObjectURL").mockImplementation((blob) => (void (blob as Blob).text().then((text) => saved.push(text)), "blob:x"));
   const core = await openRates();
   await editRate("Thatch", "3.10");
   await proposeRates();
@@ -279,7 +283,10 @@ it("gives the edited rating as a file in place of the post", async () => {
   await confirmSteps();
   expect(core.posts.filter(({ path }) => path === "/ratings/")).toEqual([]);
   await press(/^Download the rating file/);
-  await waitFor(() => expect(saved.join()).toMatch(/0\.0031|3\.1/));
+  const parts = Object.values(unzipSync(vi.mocked(downloadFile).mock.calls.at(-1)![1] as Uint8Array)).map((bytes) => strFromU8(bytes)).join("\n");
+  expect(parts).toContain("Thatch");
+  expect(parts).toMatch(/\b0\.31\b/);
+  expect(parts).not.toMatch(/\b0\.24\b/);
 }, 90_000);
 
 it("imports with no ratings when the person chooses it, asks before the changes go, and drops the old bundle after a change", async () => {

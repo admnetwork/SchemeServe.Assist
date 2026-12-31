@@ -317,6 +317,17 @@ const isInsideRule = (narrow: Parts, wide: Parts) =>
     return own !== undefined && (isRange(answers) ? isSame(own, answers) : isInside(own, answers));
   });
 
+// If each case of the first result also matches the second one. It looks at the conditions only, for a caller that has cases and no rule.
+export function insideFinder(set: QuestionSet): (cases: CheckedResult, rule: CheckedResult) => boolean {
+  const { rulesOf } = readerOf(set);
+  const fits = (narrow: Parts, wide: Parts) => [...wide].every(([subject, { answers }]) => narrow.has(subject) && isInside(wholeAnswers(narrow.get(subject)!.answers), wholeAnswers(answers)));
+  return (cases, rule) => {
+    const wide = rulesOf(rule);
+    const narrow = rulesOf(cases);
+    return narrow.length > 0 && narrow.every((one) => wide.some((other) => other.size > 0 && fits(one, other)));
+  };
+}
+
 const isOnlyOption = ({ untestedKinds }: CheckedResult) => untestedKinds.length > 0 && untestedKinds.every((kind) => kind === "other-option");
 
 // True for a trigger whose text names no endorsement.

@@ -27,10 +27,12 @@ export const STEP_TEXT = {
   download: "Download bundle",
   viewSummary: "View summary",
   downloadNote: "The zip holds the same bundle and summary.md. You can load it in the import panel later. It holds the questions and the lookups of the build.",
-  downloadRules: "The zip holds the same bundle and summary.md. You can load it in the import panel later. It holds the questions, the lookups, the rules, the endorsements, and the documents of the build.",
-  downloadNoRules: "The zip holds the same bundle and summary.md. You can load it in the import panel later. It holds the questions, the lookups, and the documents of the build.",
+  downloadParts: ({ rules, rating }: { rules: boolean; rating: boolean }) =>
+    `The zip holds the same bundle and summary.md. You can load it in the import panel later. It holds ${new Intl.ListFormat("en-GB").format(["the questions", "the lookups", ...(rules ? ["the rules", "the endorsements"] : []), ...(rating ? ["the rating"] : []), "the documents"]).replace(/ and (?=[^,]*$)/, ", and ")} of the build.`,
   withoutRules: "Import with no rules",
   withoutRulesNote: "The new scheme then gets no rule, no endorsement, and no question for a warning from the specification. It gets the documents, but SchemeServe does not make them by itself. Your decisions about the rules stay.",
+  withoutRatings: "Import with no ratings",
+  withoutRatingsNote: "The new scheme then gets no rating, and no risk group or charge from the rates. SchemeServe gives no price before the scheme has a rating. Your changes to the rating stay.",
   off: (count: number) => `Both actions are off, because ${plural(count, "problem blocks", "problems block")} them:`,
   running: "The import is off while a run is in progress.",
   notes: "What to know before the import:",
@@ -74,6 +76,8 @@ export type HandOverActions = {
   download?: Download;
 };
 
+type Choice = { chosen: boolean; onChange: (chosen: boolean) => void };
+
 type Props = {
   build: HandOverBuild;
   reference: LoadedReference | undefined;
@@ -86,10 +90,12 @@ type Props = {
   actions: HandOverActions;
   importButton?: Ref<HTMLButtonElement>;
   // The choice to import with no rules. Only a build with a review of the rules has it.
-  withoutRules?: { chosen: boolean; onChange: (chosen: boolean) => void };
+  withoutRules?: Choice;
+  // The same for the ratings.
+  withoutRatings?: Choice;
 };
 
-export function HandOverStep({ build, reference, file, fileKind = "acturis", name, suggested, onName, state, actions, importButton, withoutRules }: Props) {
+export function HandOverStep({ build, reference, file, fileKind = "acturis", name, suggested, onName, state, actions, importButton, withoutRules, withoutRatings }: Props) {
   const id = useId();
   const [work, setWork] = useState<{ status: "idle" | "working" | "changed" | "fault" } | { status: "saved"; name: string }>({ status: "idle" });
   // While Assist makes a bundle, a second click does nothing. The buttons stay on, because a button that goes off loses the
@@ -231,16 +237,9 @@ export function HandOverStep({ build, reference, file, fileKind = "acturis", nam
         </>
       )}
       {reference && <FromReference reference={reference} />}
-      {withoutRules && (
-        <div className="build-field">
-          <label>
-            <input type="checkbox" name="without-rules" checked={withoutRules.chosen} aria-describedby={`${id}-without-rules`} onChange={(event) => withoutRules.onChange(event.target.checked)} /> {STEP_TEXT.withoutRules}
-          </label>
-          <span id={`${id}-without-rules`} className="compare__note">
-            {STEP_TEXT.withoutRulesNote}
-          </span>
-        </div>
-      )}
+      {/* The declines that the person left out go here, with their quotes, because SchemeServe can then give a price for such a case. */}
+      {withoutRules && <WithoutPart name="without-rules" choice={withoutRules} label={STEP_TEXT.withoutRules} note={STEP_TEXT.withoutRulesNote} />}
+      {withoutRatings && <WithoutPart name="without-ratings" choice={withoutRatings} label={STEP_TEXT.withoutRatings} note={STEP_TEXT.withoutRatingsNote} />}
       <p className="compare__note">{STEP_TEXT.keepZip}</p>
       <div id={`${id}-reasons`}>
         <HandOverReasons reasons={reasons} />
@@ -267,9 +266,24 @@ export function HandOverStep({ build, reference, file, fileKind = "acturis", nam
         {STEP_TEXT.importNote}
       </p>
       <p id={`${id}-download`} className="compare__note">
-        {build.added === undefined ? STEP_TEXT.downloadNote : build.added.withoutRules ? STEP_TEXT.downloadNoRules : STEP_TEXT.downloadRules}
+        {build.added === undefined ? STEP_TEXT.downloadNote : STEP_TEXT.downloadParts({ rules: !build.added.withoutRules, rating: build.added.parts.ratings.length > 0 })}
       </p>
     </section>
+  );
+}
+
+// A choice to import with no part of a kind.
+function WithoutPart({ name, choice, label, note }: { name: string; choice: Choice; label: string; note: string }) {
+  const id = useId();
+  return (
+    <div className="build-field">
+      <label>
+        <input type="checkbox" name={name} checked={choice.chosen} aria-describedby={id} onChange={(event) => choice.onChange(event.target.checked)} /> {label}
+      </label>
+      <span id={id} className="compare__note">
+        {note}
+      </span>
+    </div>
   );
 }
 
