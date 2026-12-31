@@ -59,7 +59,7 @@ describe("statementOfFact", () => {
 
   it("puts the name of one item above each block, when code knows it", () => {
     const heading = (text: string) => statementOfFact(setOf(page("P", [q("T", "MultiPage", { text, columns: [col("A", "Text")] })]))).layout.sections[1]!.blocks[0];
-    for (const [many, one] of [["Properties", "Property"], ["Insured vehicles", "Insured vehicle"], ["Addresses", "Address"], ["Premises", "Premises"], ["Contents", "Contents"], ["Property schedule", "Property schedule"], ["Gas", "Gas"], ["Series", "Series"]]) expect(heading(many!)).toMatchObject({ heading: one });
+    for (const [many, one] of [["Properties", "Property"], ["Insured vehicles", "Insured vehicle"], ["Addresses", "Address"], ["Premises", "Premises"], ["Contents", "Contents"], ["Property schedule", "Property"], ["Gas", "Gas"], ["Series", "Series"]]) expect(heading(many!)).toMatchObject({ heading: one });
   });
 
   it("leaves out a table with no columns, with a reason", () => {

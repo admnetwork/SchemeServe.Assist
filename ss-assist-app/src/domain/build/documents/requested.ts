@@ -1,7 +1,7 @@
 import { specUnits, type SpecUnit } from "../rules/units";
 import type { SpecSection } from "../spec-sections";
 import { brokerFactOf } from "./broker";
-import { clientQuestions, coverList, coverQuestions, isInstruction, stateQuestion } from "./certain";
+import { clientQuestions, coverList, coverQuestions, stateQuestion } from "./certain";
 import { blockKey, rowKey, sectionKeys, type DocumentLayout } from "./layout";
 import { LIMITS, SPECIAL_EXCESSES, STANDARD_EXCESSES, type ScheduleNeeds } from "./policy-schedule";
 import { RELIANCE_SUBJECT } from "./statement-of-fact";
@@ -212,7 +212,8 @@ function printedOf({ sections }: DocumentLayout): Printed[] {
     // A row with a text is a standard excess. It is no proof that the document has the cover.
     // The rows of the block of the endorsements say which row it is. They are no answer to an item.
     if (block.kind === "each" && block.withEndorsements) return [];
-    return block.rows.filter(({ value }) => value.kind !== "text").map((row) => ({ key: rowKey(section, row), label: row.label, item: row.value.kind === "case" ? row.value.item : null, fact: row.value.kind === "case" ? row.value.item : brokerFactOf(row), type: row.value.kind === "answer" ? row.value.controlType : null, table, isOff: sectionOff || (row.isOff ?? false) }));
+    // A prompt for the broker is no answer.
+    return block.rows.filter(({ value, isPrompt }) => value.kind !== "text" && !isPrompt).map((row) => ({ key: rowKey(section, row), label: row.label, item: row.value.kind === "case" ? row.value.item : null, fact: row.value.kind === "case" ? row.value.item : brokerFactOf(row), type: row.value.kind === "answer" ? row.value.controlType : null, table, isOff: sectionOff || (row.isOff ?? false) }));
   }));
 }
 
@@ -263,7 +264,7 @@ function findPart(part: string, { kind, group, text }: DocumentRequest, layout: 
   ].find((rows) => rows.length > 0);
   if (certain !== undefined) return foundIn(certain, isOwn);
   const words = wordsOf(part).filter((word) => !WEAK.has(word));
-  const near = answers.filter(({ label }) => !isInstruction(label) && hasWords(label, words));
+  const near = answers.filter(({ label }) => hasWords(label, words));
   // "Proposer details" asks for "Proposer name", and not for a declaration of the proposer.
   const first = near.filter(({ label }) => plain(label).startsWith(words.join(" ")));
   return foundIn(first.length > 0 ? first : near, false) ?? foundIn(pages.filter(({ label }) => hasWords(label, words)), false);

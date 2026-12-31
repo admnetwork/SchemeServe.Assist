@@ -4,6 +4,7 @@ import { isCorePage } from "../../question-set/core-page";
 import { HIDDEN_TRIGGER_VALUE } from "../../question-set/row-facts";
 import type { Question, QuestionPage, QuestionSet, TableColumn } from "../../question-set/types";
 import { neverShows } from "../fixed-pages";
+import { isWarningQuestion } from "../rules/warning-questions";
 import { brokerRows } from "./broker";
 import { toWrite, type Block, type DocumentLayout, type Row, type Section } from "./layout";
 import { answerToken, isPlainId, type AnswerField, type TokenRefusal } from "./tokens";
@@ -64,7 +65,11 @@ export function pageSection(set: QuestionSet, page: QuestionPage): { section: Se
     const controlType = parseControlType(item.controlType);
     const field: AnswerField | null = controlType === null ? null : { table, name, controlType };
     const token = field === null ? null : answerToken(field);
-    if (reason === null && field !== null && token?.ok) return { label: labelOf(item.text, name), value: { kind: "answer", ...field } };
+    if (reason === null && field !== null && token?.ok) {
+      // The client gets the document, and a prompt is for the broker.
+      const isPrompt = isWarningQuestion({ formName: name, text: item.text ?? "" });
+      return { label: labelOf(item.text, name), value: { kind: "answer", ...field }, ...(isPrompt ? { isOff: true, isPrompt } : {}) };
+    }
     leave(table, name, reason ?? (token === null || token.ok ? "type" : token.reason));
     return null;
   };

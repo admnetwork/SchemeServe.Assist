@@ -12,9 +12,6 @@ const CHOICES: readonly (ControlType | null)[] = [...YES_NO, "Radio", "DropDown"
 const isYesNo = ({ type }: Asked) => YES_NO.includes(type);
 const raw = (text: string) => countText(text).toLowerCase().replace(/\s+/g, " ").trim();
 
-// "Please check the claims" is an instruction to the broker, and not an answer.
-export const isInstruction = (label: string) => /^\s*please\b/i.test(label);
-
 const ADJECTIVES: Readonly<Record<string, string>> = { unoccupancy: "unoccupied", occupancy: "occupied", vacancy: "vacant" };
 // "Is the property unoccupied?" and "Is the property undergoing building works?".
 const STATE = /^(?:is|are) (?:the |this |each )?(?:property|properties|premises|buildings?) (?:currently )?(?:undergoing )?(.+?)\??$/;
@@ -46,7 +43,7 @@ const COVER_CHOICE = /^(.+?)(?: cover)? (?:required|selected|needed)\s*\??$/;
 const COVER_AMOUNT = /^(.+?) sums? insured$/;
 const NOT_THIS = /\b(?:no|not|without|other|another|previous|existing|current)\b/;
 // "Liability" is a class of covers, so "Employers liability" is one of them. "Tenants contents" is not with certainty "contents".
-function isOfCover(subject: string, cover: string): boolean {
+export function isOfCover(subject: string, cover: string): boolean {
   const [own, wanted] = [plainOf(subject), plainOf(cover.replace(/\s+cover$/i, ""))];
   return own !== "" && (own === wanted || (wanted === "liability" && own.endsWith(" liability") && !NOT_THIS.test(subject)));
 }

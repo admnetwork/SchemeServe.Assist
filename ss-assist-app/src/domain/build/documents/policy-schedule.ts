@@ -1,7 +1,7 @@
 import type { ControlType } from "../../question-set/control-types";
 import type { QuestionSet } from "../../question-set/types";
 import { brokerRows } from "./broker";
-import { toWrite, type Block, type DocumentLayout, type Row } from "./layout";
+import { answerKey, toWrite, type Block, type DocumentLayout, type Row } from "./layout";
 import { pageSection } from "./statement-of-fact";
 import { hasWords, wordsOf } from "./words";
 
@@ -13,6 +13,7 @@ export type ScheduleNeeds = { covers: readonly string[]; excesses: readonly { co
 
 export const STANDARD_EXCESSES = "Standard excesses";
 export const SPECIAL_EXCESSES = "Special excesses";
+export const PROPERTY_COVERS = "The covers of each property are in the property schedule.";
 export const LIMITS = "Policy and section limits";
 
 // What the premium of this record is on an adjustment. The token test on dev shows which one is right. Change this constant only.
@@ -52,7 +53,7 @@ const isType = (row: Row, types: readonly ControlType[]) => types.some((type) =>
 // A declaration can name a cover too, such as "The sums insured are adequate". It is no cover. This choice can be wrong, so the review shows
 // it, and the person can add or remove a question.
 function isCover(row: Row, covers: readonly string[]): boolean {
-  if (OTHER_POLICY.test(row.label)) return false;
+  if (row.isPrompt || OTHER_POLICY.test(row.label)) return false;
   const isListed = covers.some((cover) => hasWords(row.label, wordsOf(cover)));
   if (typeOf(row) === "Money") return AMOUNT_OF_COVER.test(row.label) || (/\blimit\b/i.test(row.label) && (isListed || /\bcover\b/i.test(row.label)));
   if (!isType(row, CHOICES)) return false;
@@ -84,13 +85,15 @@ export function policySchedule(set: QuestionSet, { covers, excesses, hasSpecialE
   // Each table with a key column, also one that has no cover. An endorsement can be on a row of each.
   const ownEndorsements = tables.filter(({ table }) => (keys.get(table) ?? null) !== null).map((block): Block => ({ ...block, rows: block.rows.filter((row) => isKey(row, block.table)), withEndorsements: true }));
 
+  const ofProperties = properties.flatMap((block) => (block.kind === "each" ? block.rows : [])).flatMap((row) => (row.value.kind === "answer" && isCover(row, covers) ? [answerKey(row.value.table, row.value.name)] : []));
+  const coverLine: Block[] = ofProperties.length === 0 ? [] : [{ kind: "text", text: PROPERTY_COVERS, needsWording: false, pointsTo: ofProperties }];
   const broker = brokerRows(pages.flatMap(rowsOf));
   const sections = [
     { heading: "Policy", blocks: rowBlocks([...POLICY_ROWS]) },
     { heading: "Insured", blocks: rowBlocks(pages.flatMap((blocks) => insuredRows(rowsOf(blocks)))) },
     { heading: "Broker", blocks: rowBlocks([...broker.answers, ...broker.account]) },
     { heading: "Property schedule", blocks: properties },
-    { heading: "Cover summary", blocks: rowBlocks(pages.flatMap(rowsOf).filter((row) => isCover(row, covers))) },
+    { heading: "Cover summary", blocks: [...rowBlocks(pages.flatMap(rowsOf).filter((row) => isCover(row, covers))), ...coverLine] },
     { heading: "Limits", blocks: [toWrite(LIMITS)] },
     {
       heading: "Excesses",

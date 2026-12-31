@@ -144,9 +144,11 @@ export function DocumentCard({ kind, state, download }: { kind: DocumentKind; st
     [...(card.current?.querySelectorAll<HTMLButtonElement>("button[data-add]") ?? [])].find((button) => button.dataset.add === section)?.focus();
   };
   const name = DOCUMENT_NAMES[kind];
-  const switches = parts.flatMap((part) => [{ part: part as Part, label: part.heading, note: "", isShown: part.isOffByDefault }, ...part.rows.map((row) => ({ part: row as Part, label: row.kind === "sentence" ? `"${row.label}"` : row.label, note: noteOf(row), isShown: row.isOffByDefault || row.kind === "sentence" }))]).filter(({ isShown }) => isShown);
+  const switches = parts.flatMap((part) => [{ part: part as Part, label: part.heading, note: "", isShown: part.isOffByDefault }, ...part.rows.map((row) => ({ part: row as Part, label: row.kind === "sentence" ? `"${row.label}"` : row.label, note: noteOf(row), isShown: (row.isOffByDefault && !row.isPrompt) || row.kind === "sentence" }))]).filter(({ isShown }) => isShown);
+  const prompts = parts.flatMap(({ rows }) => rows.filter(({ isPrompt }) => isPrompt));
+  const hasPrompts = prompts.length > 0 && prompts.every(({ isOff }) => !isOff);
   const rowIntro = kind === "statement" ? review.intros.find(({ text }) => /\brow (?:per|for each)\b/i.test(text)) : undefined;
-  const covers = parts.filter(({ heading, isOff }) => kind === "schedule" && COVER_SECTIONS.includes(heading) && !isOff).flatMap(({ rows }) => rows.filter(({ isOff }) => !isOff).map(({ shown }) => shown));
+  const covers = parts.filter(({ heading, isOff }) => kind === "schedule" && COVER_SECTIONS.includes(heading) && !isOff).flatMap(({ rows }) => rows.filter(({ isOff, kind: rowKind }) => !isOff && rowKind !== "sentence").map(({ shown }) => shown));
   const leftOut = kind === "statement" ? review.leftOut : [];
   const texts = textsOf(set);
   return (
@@ -180,6 +182,15 @@ export function DocumentCard({ kind, state, download }: { kind: DocumentKind; st
                 {note !== "" && <p className="compare__note">{note}</p>}
               </span>
             ))}
+            {prompts.length > 0 && (
+              <span>
+                <label className="document-part__check">
+                  <input type="checkbox" checked={hasPrompts} onChange={() => changeDocument(kind, (before) => prompts.reduce((sofar, row) => withSwitch(sofar, row, hasPrompts), before))} />
+                  <span>{`Show the ${plural(prompts.length, "prompt", "prompts")} for the broker`}</span>
+                </label>
+                <p className="compare__note">These questions come from the warnings of the specification. They ask the broker to check something, so the client does not see them by default.</p>
+              </span>
+            )}
           </div>
           {rowIntro !== undefined && <p className="compare__note">{`The specification says: "${rowIntro.text}" Assist makes one table for each property, because the fields are too many for one row.`}</p>}
           {covers.length > 0 && <p className="compare__note">{`Assist chose these for the properties and the covers: ${sentence(covers.join(", "))} To add or remove one, open the parts.`}</p>}

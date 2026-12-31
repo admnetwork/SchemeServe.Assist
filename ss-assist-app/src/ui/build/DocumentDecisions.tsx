@@ -3,7 +3,7 @@ import { flushSync } from "react-dom";
 import type { RequestedItem } from "../../domain/build/documents/requested";
 import { likelyQuestions, type DocumentQuestion, type Wording } from "../../domain/build/documents/review";
 import { QuestionOptions, TextField } from "./DocumentFields";
-import { DOCUMENT_NAMES, REASON_TEXT, sentence, wholeList } from "./documents-text";
+import { DOCUMENT_NAMES, REASON_TEXT, sentence, textOf, wholeList } from "./documents-text";
 import { withEntry, type DocumentsState } from "./useDocumentsReview";
 
 // The rows of the review that need the person: a text to write, an item with no match, and a match that is not certain. A row stays in its
@@ -47,7 +47,7 @@ export const Action = ({ label, of, isOpen, onClick }: { label: string; of: stri
 const placeOf = ({ document, group }: RequestedItem) => `${DOCUMENT_NAMES[document]}${group === null ? "" : `, ${group}`}.`;
 
 export function WordingRow({ wording, onDocument }: { wording: Wording; onDocument: DocumentsState["changeDocument"] }) {
-  const { document, key, subject, section, text, isOff, asks } = wording;
+  const { document, key, subject, section, text, isOff, asks, proposal } = wording;
   const [isOpen, setOpen] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const whole = asks.map((item) => item.text).filter((ask) => ask !== subject);
@@ -55,11 +55,15 @@ export function WordingRow({ wording, onDocument }: { wording: Wording; onDocume
     <ReviewRow
       name={subject}
       state={isOff ? "out" : text === null ? "wording" : "done"}
-      notes={[`${DOCUMENT_NAMES[document]}, ${section}. ${asks.length > 0 ? REASON_TEXT.wording : "The specification does not ask for this text. Assist adds it as a default."}`, ...whole.map((ask) => `The specification says: "${ask}"`)]}
+      notes={[`${DOCUMENT_NAMES[document]}, ${section}. ${asks.length > 0 ? REASON_TEXT.wording : "The specification does not ask for this text. Assist adds it as a default."}`, ...whole.map((ask) => `The specification says: "${ask}"`), ...(proposal === null ? [] : [`Assist proposes: "${proposal.text}". Check it before you use it. The document does not have it until then.`, ...proposal.units.map((unit) => `The specification says: "${textOf(unit)}"`)])]}
     >
       <div className="export-row">
+        {!isOff && proposal !== null && (text === null || text === proposal.text) && (
+          <Action key="use" label={text === null ? "Use the proposed text" : "Undo"} of={subject} onClick={() => onDocument(document, (before) => ({ ...before, texts: withEntry(before.texts, subject, text === null ? proposal.text : undefined) }))} />
+        )}
         {!isOff && (
           <Action
+            key="write"
             label="Write the text"
             of={subject}
             isOpen={isOpen || text !== null}

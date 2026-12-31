@@ -206,7 +206,7 @@ it("counts a typed text as work before the person leaves the field", () => {
 it("says that the note of the premium is not in the specification, and gives it a switch", () => {
   const box = card("Policy Schedule").getByRole<HTMLInputElement>("checkbox", { name: /^Show "These figures are the change in premium/ });
   expect(box.checked).toBe(true);
-  expect(card("Policy Schedule").getByText(/The specification does not ask for this sentence/)).toBeTruthy();
+  expect(card("Policy Schedule").getByText(/Only on an adjustment\. The specification does not ask for this sentence/)).toBeTruthy();
   fireEvent.click(box);
   expect(box.checked).toBe(false);
 });
