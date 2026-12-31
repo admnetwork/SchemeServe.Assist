@@ -21,6 +21,7 @@ const ROWS: readonly [FilePlace, FileEditors][] = [
   ["lookup-copy", "administrators"],
   ["notes-file", "administrators"],
   ["usage-report", "administrators"],
+  ["document-template", "administrators"],
   ["clean-copy", "no-one"],
   ["export-bundle", "no-one"],
   ["import-bundle", "no-one"],
@@ -59,7 +60,7 @@ describe("who can edit a file", () => {
     expect(canEditFile("AgentAdministrators", "submission")).toBe(false);
   });
 
-  it("edits Markdown and CSV only", () => {
-    expect((["markdown", "csv", "json", "pdf", "other"] as const).filter((kind) => isEditedKind({ kind }))).toEqual(["markdown", "csv"]);
+  it("edits Markdown, CSV, and QSD only", () => {
+    expect((["markdown", "csv", "qsd", "html", "json", "pdf", "other"] as const).filter((kind) => isEditedKind({ kind }))).toEqual(["markdown", "csv", "qsd"]);
   });
 });

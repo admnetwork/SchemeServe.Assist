@@ -24,6 +24,7 @@ export type FilePlace =
   | "lookup-copy"
   | "notes-file"
   | "usage-report"
+  | "document-template"
   | "export-tables"
   | "submission-original";
 
@@ -32,15 +33,19 @@ const LOADED: ReadonlySet<FilePlace> = new Set(["submission", "submission-origin
 // True when the person has the file already, so it has no download here.
 export const isLoaded = (place: FilePlace): boolean => LOADED.has(place);
 
-// The kind selects the view. "other", such as a Word file, has the name, the size, and the type only.
-export type FileKind = "markdown" | "csv" | "json" | "pdf" | "other";
+// The kind selects the view. "qsd" is a document template of SchemeServe, which is HTML with
+// tokens. "other", such as a Word file, has the name, the size, and the type only.
+export type FileKind = "markdown" | "csv" | "json" | "pdf" | "qsd" | "html" | "other";
+
+// True for a kind that shows as a page and as source.
+export const isPageKind = (kind: FileKind): boolean => kind === "qsd" || kind === "html";
 
 export type FileDocument = Readonly<{ name: string; kind: FileKind; type: string; content: string | Uint8Array; place: FilePlace }>;
 
 const MARKDOWN_TYPE = "text/markdown";
 
-const NAMES: ReadonlyMap<string, FileKind> = new Map([["md", "markdown"], ["markdown", "markdown"], ["csv", "csv"], ["json", "json"], ["pdf", "pdf"]]);
-const TYPES: ReadonlyMap<string, FileKind> = new Map([[MARKDOWN_TYPE, "markdown"], ["text/csv", "csv"], ["application/json", "json"], ["application/pdf", "pdf"]]);
+const NAMES: ReadonlyMap<string, FileKind> = new Map([["md", "markdown"], ["markdown", "markdown"], ["csv", "csv"], ["json", "json"], ["pdf", "pdf"], ["qsd", "qsd"], ["html", "html"], ["htm", "html"]]);
+const TYPES: ReadonlyMap<string, FileKind> = new Map([[MARKDOWN_TYPE, "markdown"], ["text/csv", "csv"], ["application/json", "json"], ["application/pdf", "pdf"], ["text/html", "html"]]);
 
 export const isMarkdownName = (name: string): boolean => /\.(?:md|markdown)$/i.test(name);
 
@@ -62,7 +67,8 @@ export function fileDocument({ name, type, content, place }: Omit<FileDocument, 
   const file = { name, type, place };
   if (kind === "pdf") return { ...file, content, kind: typeof content === "string" ? "other" : kind };
   if (typeof content === "string") return { ...file, content, kind };
-  const text = kind === "csv" || kind === "json" ? textOf(content) : undefined;
+  const text = kind === "csv" || kind === "json" || isPageKind(kind) ? textOf(content) : undefined;
+  if (text === undefined && isPageKind(kind)) return { ...file, content, kind };
   return text === undefined ? { ...file, content, kind: "other" } : { ...file, content: text, kind };
 }
 

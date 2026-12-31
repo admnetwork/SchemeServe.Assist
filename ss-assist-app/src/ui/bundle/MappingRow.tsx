@@ -7,6 +7,7 @@ import { isOpen, itemName, rowLabel, sameMapping } from "../../jobs/import/revie
 import { isReusedLookup, MAPPING_RESULT_TEXT, mappingNote, reusedLookupText, untilPickText, usesText } from "../../jobs/import/words";
 import { EnvChoiceTag } from "../EnvTag";
 import { Chevron } from "../icons";
+import { TemplateView } from "../parts/TemplateView";
 import { plural } from "../text";
 import { fieldName } from "./field-name";
 import { Arrow, NewChip, NoteText, StateMark, StatePill } from "./ReviewLine";
@@ -292,6 +293,7 @@ function TemplatePicker({ mapping, items, environment, onChoose, onUndo }: { map
             Undo
           </button>
         )}
+        {mapping.choice?.kind === "use" && <TemplateView key={mapping.choice.target.id} id={mapping.choice.target.id} name={mapping.choice.target.name} />}
       </div>
     </>
   );

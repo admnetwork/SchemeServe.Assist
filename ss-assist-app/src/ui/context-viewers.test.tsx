@@ -405,16 +405,16 @@ describe("the document-templates viewer", () => {
     const { calls } = setup(<SourceRow source={TEMPLATES} />, () => json(200, pageOf(ITEMS, 1)), { debug: true });
     const row = show("Document templates");
     const table = await within(row).findByRole("table", { name: "Document templates" });
-    for (const name of ["Id", "Name", "Insurer"]) expect(within(table).getByRole("columnheader", { name })).toBeTruthy();
+    for (const name of ["Id", "Name", "Insurer", "File"]) expect(within(table).getByRole("columnheader", { name })).toBeTruthy();
     expect(within(table).getAllByRole("row").slice(1).map((item) => within(item).getAllByRole("cell").map((cell) => cell.textContent))).toEqual([
-      ["31", "Synthetic schedule", "Insurer 41"],
+      ["31", "Synthetic schedule", "Insurer 41", "View"],
     ]);
     expect(calls).toHaveLength(1);
     expect(pathOf(calls[0]!.url)).toBe("/documenttemplates/");
     expect(query(calls[0]!.url)).toEqual({ Schemes: "12", Skip: "0", Size: "50", SortBy: "DocumentTemplateId", SortDirection: "ASC" });
   });
 
-  it("reads again each template of the export files by id in debug, and never follows its file link", async () => {
+  it("reads again each template of the export files by id in debug, and does not follow its file link before View", async () => {
     const files = source("export-template-files", "Document templates and their files", "/documenttemplates/{id}", { records: [{ id: 31, name: "Synthetic schedule" }] });
     const link = "https://files.example.invalid/synthetic.docx?sig=synthetic";
     const { calls } = setup(<SourceRow source={files} />, (url) => {

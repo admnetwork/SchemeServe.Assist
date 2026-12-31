@@ -1,5 +1,6 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { createApiClient, type ApiClient } from "../../client/api";
+import { loggedFetch } from "../../client/session-log";
 import { pacedReads, type ReadQueue } from "../../client/retry";
 import type { FetchLike } from "../../client/auth";
 import type { Session } from "../../client/session";
@@ -10,8 +11,11 @@ import type { Source, SourceRecord } from "../../domain/proposal";
 // session with the token of that session. A source of another environment is not read.
 // queue paces the reads of many records by id: one GET at a time, with the wait and the retry after a 429 of
 // src/client/retry.ts. The page has one queue for each session, so the pause after a 429 stays for the next read.
+// send reads the file of a document template from its signed link (src/client/library.ts, readTemplate). The log of a request keeps
+// no part of the link.
 export type SourceReader = {
   api: ApiClient;
+  send: FetchLike;
   queue: ReadQueue;
   environment: EnvironmentName;
   onSessionEnded: () => void;
@@ -33,7 +37,8 @@ export function SourceReaderProvider({
   const environment = session.identity.environment;
   const api = useMemo(() => createApiClient(session, { fetch }), [session, fetch]);
   const queue = useMemo(() => pacedReads(api), [api]);
-  const reader = useMemo<SourceReader>(() => ({ api, queue, environment, onSessionEnded }), [api, queue, environment, onSessionEnded]);
+  const send = useMemo(() => loggedFetch(session, fetch), [session, fetch]);
+  const reader = useMemo<SourceReader>(() => ({ api, send, queue, environment, onSessionEnded }), [api, send, queue, environment, onSessionEnded]);
   return <SourceReaderContext.Provider value={reader}>{children}</SourceReaderContext.Provider>;
 }
 

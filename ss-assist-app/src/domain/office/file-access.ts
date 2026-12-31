@@ -25,6 +25,8 @@ export const FILE_EDITORS: Readonly<Record<FilePlace, FileEditors>> = {
   "lookup-copy": "administrators",
   "notes-file": "administrators",
   "usage-report": "administrators",
+  // A template of SchemeServe. An edit goes to the download only.
+  "document-template": "administrators",
   // An edit can put personal data back.
   "clean-copy": "no-one",
   // These places have only files that the viewer cannot edit: JSON, PDF, Word, and Excel.
@@ -48,7 +50,7 @@ export function canEditFile(accessGroup: string | undefined, place: FilePlace, e
   return GROUPS[editors[place]].some((group) => names.includes(group));
 }
 
-const EDITED_KINDS: ReadonlySet<FileDocument["kind"]> = new Set(["markdown", "csv"]);
+const EDITED_KINDS: ReadonlySet<FileDocument["kind"]> = new Set(["markdown", "csv", "qsd"]);
 
 // True for a kind that the viewer can edit.
 export const isEditedKind = ({ kind }: Pick<FileDocument, "kind">): boolean => EDITED_KINDS.has(kind);
