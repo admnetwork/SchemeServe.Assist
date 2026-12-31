@@ -33,6 +33,10 @@ export type PageState = {
   ratings: PageDecision[];
   // Each cover with no price, with what a case with it does.
   noPrice: string[];
+  // Each cell of the rating that refers, with its switch when it has one.
+  referCells: string[];
+  // The items of the rules that the bundle does not have, from the last look before the import.
+  rulesLeftOut: OpenPoint[];
   // The parts of the specification that the rating does not have.
   notInRating: string[];
   // The sections that the page plan puts on no page, each with its reason.
@@ -78,9 +82,10 @@ export function readPage(): PageState {
     const text = clean(box.querySelector("span")?.textContent);
     return { kind: "item" as const, key: text, text, buttons: isStuck ? [...own, ...outs.slice(0, 1).map(buttonOf)] : own, question: null, list: null };
   });
-  const noPriceBox = shown("section h3").find((one) => clean(one.textContent) === "Covers with no price")?.closest("section");
-  const levelList = noPriceBox ? listIn(noPriceBox) : null;
-  const noPriceLevel = levelList === null ? [] : [{ kind: "item" as const, key: "no-price-level", text: "The covers with no price have no authority level", buttons: [], question: null, list: { ...levelList, name: "Authority level of these referrals" } }];
+  const referralBox = shown("section h3").find((one) => clean(one.textContent) === "Referrals of the rating")?.closest("section");
+  const partsOfReferrals = [...(referralBox?.children ?? [])].filter((one) => one.querySelector(".export-card__label") !== null);
+  const levelList = referralBox ? listIn(referralBox) : null;
+  const noPriceLevel = levelList === null ? [] : [{ kind: "item" as const, key: "no-price-level", text: "The referrals of the rating have no authority level", buttons: [], question: null, list: { ...levelList, name: "Authority level of these referrals" } }];
   const ratings = [...ratingDecisions, ...noPriceLevel];
   const listed = (label: string) => shown(`[aria-label="${label}"] > li`).map((one) => clean(one.textContent));
   const placeOf = (box: Element) => {
@@ -90,9 +95,14 @@ export function readPage(): PageState {
   };
   const short = (text: string | null | undefined) => (clean(text).length > 400 ? `${clean(text).slice(0, 400)} ...` : clean(text));
   const rowText = (box: Element) => short([box.querySelector(".mapping-row__name, .map-row__name")?.textContent, box.querySelector(".mapping-pill, .map-row__end")?.textContent, ...[...box.querySelectorAll(".compare__note, .map-row__text")].map((one) => one.textContent)].filter(Boolean).join(". "));
+  // The lists whose title is a sentence above them.
+  const labelledLists = shown(".build-limits[aria-labelledby] > li").map((one) => ({ place: clean(document.getElementById(one.parentElement?.getAttribute("aria-labelledby") ?? "")?.textContent).replace(/[:.]$/, ""), text: short(one.textContent) }));
+  const LEFT_OUT_LIST = /^(You left out|Assist cannot build) /;
   // The view has the same classes in each part, so a new part of the page needs no change here.
   const openPoints = [
     ...shown(".build-limits[aria-label] > li").map((one) => ({ place: clean(one.parentElement?.getAttribute("aria-label")).replace(/:$/, ""), text: short(one.textContent) })),
+    ...labelledLists.filter(({ place }) => !LEFT_OUT_LIST.test(place)),
+    ...["Rows with no rule in a table of referrals or declines", "Notes for a full section"].flatMap((place) => shown(`ul[aria-label="${place}"] > li`).map((one) => ({ place, text: short(one.textContent) }))),
     ...shown(".document-list > li").map((one) => ({ place: "Items of the documents that Assist did not build", text: short(one.textContent) })),
     ...shown(".mapping-row--choice, .mapping-row--unresolved, .map-row--unresolved").map((one) => ({ place: placeOf(one), text: rowText(one) || short(one.textContent) })),
     ...shown("[role='alert'], .not-finished").map((one) => ({ place: placeOf(one), text: short(one.textContent) })),
@@ -100,7 +110,15 @@ export function readPage(): PageState {
   const labelOf = (one: HTMLInputElement) => clean(one.getAttribute("aria-label") ?? one.labels?.[0]?.textContent);
   return {
     ratings,
-    noPrice: noPriceBox ? [...noPriceBox.children].filter((one) => one.querySelector(".export-card__label") !== null).map((one) => `${clean(one.querySelector(".export-card__label")?.textContent)}: ${clean(one.querySelector(".compare__note")?.textContent)}`) : [],
+    // A cover is in a box of its own, and the cells of one item are in one fieldset.
+    referCells: partsOfReferrals
+      .filter((one) => one.tagName === "FIELDSET")
+      .flatMap((box) => [...box.querySelectorAll(":scope > label, :scope > span")].map((one) => {
+        const mark = one.querySelector<HTMLInputElement>("input");
+        return `${clean(box.querySelector("legend")?.textContent)}: ${mark === null ? clean(one.textContent) : `${labelOf(mark)}, ${mark.checked ? "Assist adds a rule that refers it" : "no rule refers it"}`}`;
+      })),
+    rulesLeftOut: labelledLists.filter(({ place }) => LEFT_OUT_LIST.test(place)),
+    noPrice: partsOfReferrals.filter((one) => one.tagName !== "FIELDSET").map((one) => `${clean(one.querySelector(".export-card__label")?.textContent)}: ${clean(one.querySelector(".compare__note")?.textContent)}`),
     notInRating: shown('[aria-label="Not in the rating"] li').map((one) => clean(one.querySelector("span")?.textContent)),
     onNoPage: shown('[aria-label="Sections on no page"] > li').map((one) => `${clean(one.querySelector(".build-item__name")?.textContent)}: ${clean(one.querySelector(".build-open")?.textContent).replace(/^Assist says\s*/, "")}`),
     mappings: shown("li.map-row--unresolved[data-map-key], li.map-row--choice[data-map-key]")

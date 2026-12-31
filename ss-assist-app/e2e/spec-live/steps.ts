@@ -248,7 +248,8 @@ const makeChoices: Step = {
         return canGo;
       },
     );
-    context.note(LEFT_OUT, choicePoints("Rules and endorsements", moves));
+    // The last look of the page names each rule that goes out. This note is for a rule that loses a part.
+    context.note(LEFT_OUT, choicePoints("Rules that lose a part", moves.filter(({ choice }) => !choice.startsWith("Leave "))));
     // A choice can start a call, such as a question that the build then has.
     await waitFor(context, "the end of each call", (page) => buttonOf(page, RULES_JOB.stop) === undefined);
   },
@@ -277,7 +278,7 @@ const readDocuments: Step = {
     state = await context.screen.read();
     const lost = state.buttons.find(({ name }) => /^Open the \d+ items? that Assist did not build$/.test(name));
     if (lost !== undefined) await context.screen.press(lost);
-    context.note("state of the documents", /\d+ decisions? and \d+ match(?:es)? to check\./.exec(state.text)?.[0] ?? "");
+    context.note("state of the documents", /\d+ decisions?, \d+ texts? to write, and \d+ match(?:es)? to check\./.exec(state.text)?.[0] ?? "");
   },
 };
 
@@ -312,7 +313,8 @@ const makeRatings: Step = {
     await finish(context, { ...RATES_JOB, isDone: ({ text }) => RATES_READ.test(text), canBePart: true });
     const moves = await makeAll(context, ({ ratings }) => ratings, async () => false);
     state = await context.screen.read();
-    const { ratings, noPrice, notInRating } = state;
+    const { ratings, noPrice, notInRating, referCells } = state;
+    context.note("cells that refer", referCells);
     context.note("covers with no price", noPrice);
     context.note("decisions of the rating that stay open", ratings.filter(({ buttons }) => !buttons.some(({ name }) => name.startsWith("Ask again"))).map(({ text }) => text));
     const problems = await leaveOutRating(context);
@@ -328,6 +330,7 @@ const handOver: Step = {
     context.note("warnings with a question on a page", count(state.text, /The warnings of the specification gave (\d+) questions?/g));
     context.note("reasons that block the import", state.blocks);
     context.note(STILL_OPEN, state.openPoints);
+    context.note(LEFT_OUT, state.rulesLeftOut);
     if (state.blocks.length > 0) throw new Error(`The import is blocked: ${state.blocks.join(" / ")}`);
     await press(context, "Import as a new scheme");
     await waitFor(context, "the bundle", ({ headings }) => headings.some((one) => one.startsWith("Bundle of ")));

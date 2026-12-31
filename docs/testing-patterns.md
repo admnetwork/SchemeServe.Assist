@@ -67,7 +67,7 @@ One full suite at a time can run on this machine. When each task ran the full su
 - The default policy acts as a careful person. It accepts the suggested questions before the reading of the rules, and decides each rule that tests only a part of its text. `--first-answers` takes the first answer of each group, and adds no question.
 - The import publishes the saved question set, because a rating needs it.
 - The documents keep the defaults of Assist, so their decisions stay open. `stillOpen` in `run.json` lists each open or missing point after the hand over and after the import.
-- The run reads the rates and makes the rating. It uses the button that the page gives for each decision. It gives the first level to the covers with no price, and keeps the default that refers them. It leaves out a rate that has no value.
+- The run reads the rates and makes the rating. It uses the button that the page gives for each decision. It gives the first level to the covers with no price and to the cells that refer, and keeps the default that refers them. It leaves out a rate that has no value.
 - When the rating still blocks the import, the run uses "Import with no ratings", so that it can test the other parts. The overview then gives the reason. `--no-ratings` leaves the rating out from the start.
 - For a text with no headings, Assist first makes the sections with a call of the model. The run waits for it in the step for the page plan, and `run.json` says how Assist made the sections.
 - A specification with no rate, no endorsement, or no document is no failure.

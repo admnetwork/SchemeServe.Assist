@@ -4,11 +4,12 @@ import type { PageButton, PageDecision, PageMapping, PageSuggestion } from "./pa
 // real scheme. It reads the buttons and the lists of the page, so a new kind of decision needs no change here.
 //
 // Both policies:
-// - A group and a pair get their first answer. Assist puts its default first, such as "Build all without the exception" or "Leave all out".
+// - A group and a pair get their first answer. Assist puts its default first, such as "Build all without the exception", or "Leave all out"
+//   for the rules that need a fact that no question asks, and for the texts that do not say what to do.
 // - A list with no value gets its first value. So each referral has level 1, and a text with no endorsement gets the best match.
 // - An item with a number is built when the page permits it. An item that the page cannot build is left out.
 // - A decision of the rating gets the answer of its button. A rate with no value and no such button is left out with its item.
-// - A cover with no price keeps the default of Assist, which refers the case.
+// - A cover with no price and a cell that refers keep the default of Assist, which refers the case.
 //
 // careful, the default, acts as a careful person:
 // - It accepts each suggested question before the reading of the rules, but not one that can repeat a question of the build. After the
