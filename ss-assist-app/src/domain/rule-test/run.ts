@@ -100,6 +100,10 @@ export type TraceEntry = {
   // The answers that this rule set, with the value before the rule and the value after it. before is null when the case has no
   // answer, and undefined when Assist does not know the value. A Set Answer that Assist did not apply is not here.
   setAnswers: SetAnswer[];
+  // The answers that this rule changed to a value that Assist does not know, such as a value from a lookup.
+  setUnknown: string[];
+  // The names of the answers that the conditions read.
+  answersRead: string[];
   // The answers that the conditions read and an earlier rule of this run set, with those rules in order.
   usedSetAnswers: { questionName: string; setBy: number[] }[];
   // The endorsement identifiers that the conditions read and an earlier rule of this run added or removed.
@@ -323,8 +327,11 @@ export function runRuleTest(rules: readonly Rule[], read: CaseRead, inputs: Rule
       return changedBy.length > 0 ? [{ question, field, changedBy }] : [];
     });
 
-    for (const name of reads.answers) allReads.add(name);
+    // The actions below also read answers, so this copy holds the names of the conditions only.
+    const conditionReads = [...reads.answers];
+    for (const name of conditionReads) allReads.add(name);
     let setAnswers: SetAnswer[] = [];
+    let setUnknown: string[] = [];
     let madeUnknown: MadeUnknown = { answers: [], endorsements: [] };
     switch (outcome.kind) {
       case "fired": {
@@ -337,6 +344,7 @@ export function runRuleTest(rules: readonly Rule[], read: CaseRead, inputs: Rule
           const old = before[index]!;
           return after.kind === "known" ? [{ questionName, before: old.kind === "known" ? old.value : old.kind === "missing" ? null : undefined, after: after.value }] : [];
         });
+        setUnknown = names.filter((name) => setAnswers.every(({ questionName }) => questionName !== name));
         if (lines.some((line) => line.kind === "refer")) referRules.push(rule.ruleId);
         combined.push(...lines);
         break;
@@ -367,6 +375,8 @@ export function runRuleTest(rules: readonly Rule[], read: CaseRead, inputs: Rule
       outcome,
       conditions,
       setAnswers,
+      setUnknown,
+      answersRead: conditionReads,
       usedSetAnswers,
       usedEndorsementChanges,
       usedMatrixChanges,

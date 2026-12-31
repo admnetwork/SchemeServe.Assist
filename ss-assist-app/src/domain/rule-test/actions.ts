@@ -121,8 +121,11 @@ function setAnswersByName(rule: Rule): Map<string, (string | undefined)[]> {
   return byName;
 }
 
-// The names of the answers that the Set Answer actions of a rule name, one time each.
-export const answersSetBy = (rule: Rule): string[] => [...setAnswersByName(rule).keys()];
+// The names of the answers that a rule sets, also from a lookup, one time each.
+export function answersSetBy(rule: Rule): string[] {
+  const fromLookup = rule.actions.flatMap((action) => (action.actionTypeName === SET_ANSWER_FROM_LOOKUP ? [parameter(action, "QuestionName")] : []));
+  return [...new Set([...setAnswersByName(rule).keys(), ...fromLookup.filter((name) => name !== undefined)])];
+}
 
 // The identifiers that one rule both includes and removes. Reading COMBINED_RESULT.
 function includedAndRemoved(rule: Rule): Set<string> {

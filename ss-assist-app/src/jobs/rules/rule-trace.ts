@@ -12,8 +12,8 @@ export type LaterReads = {
   endorsements: readonly number[];
 };
 
-// For each rule, the later rules of the trace that read a value that it set or changed. A rule reads the value of the last
-// rule that set the answer, so an earlier Set Answer of the same question has no reader.
+// For each rule, the later rules of the trace that read a value that it set or changed. A rule reads the change of the last
+// rule that set the answer. After a rule that Assist did not decide, the value can be another one, so no rule has the reader.
 export function laterReaders(trace: readonly TraceEntry[]): Map<number, LaterReads> {
   const readers = new Map<number, { answers: Map<string, number[]>; endorsements: number[] }>();
   const of = (ruleId: number) => {
@@ -21,12 +21,18 @@ export function laterReaders(trace: readonly TraceEntry[]): Map<number, LaterRea
     readers.set(ruleId, found);
     return found;
   };
-  for (const { rule, usedSetAnswers, usedEndorsementChanges } of trace) {
-    for (const { questionName, setBy } of usedSetAnswers) {
-      const { answers } = of(setBy[setBy.length - 1]!);
-      answers.set(questionName, [...(answers.get(questionName) ?? []), rule.ruleId]);
+  // The rule whose value each answer has at this point of the run.
+  const setBy = new Map<string, number>();
+  for (const { rule, answersRead, setAnswers, setUnknown, madeUnknown, usedEndorsementChanges } of trace) {
+    for (const name of answersRead) {
+      const setter = setBy.get(name);
+      if (setter === undefined) continue;
+      const { answers } = of(setter);
+      answers.set(name, [...(answers.get(name) ?? []), rule.ruleId]);
     }
     for (const ruleId of new Set(usedEndorsementChanges.flatMap((item) => item.changedBy))) of(ruleId).endorsements.push(rule.ruleId);
+    for (const name of [...setAnswers.map(({ questionName }) => questionName), ...setUnknown]) setBy.set(name, rule.ruleId);
+    for (const name of madeUnknown.answers) setBy.delete(name);
   }
   return readers;
 }

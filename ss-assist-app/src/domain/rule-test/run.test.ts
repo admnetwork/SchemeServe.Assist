@@ -301,6 +301,15 @@ describe("runRuleTest: Set Answer and the working state", () => {
     expect(entry(result, 12).setAnswers).toEqual([{ questionName: "ShopType", before: undefined, after: "Grocer" }]);
   });
 
+  it("names the answers that a rule read, and the answers that it changed to a value that Assist does not know", () => {
+    const result = run([
+      rule(10, { priority: 1, actions: [setAnswer("ShopType", "Butcher"), setAnswer("ShopType", "Grocer"), action("Set Answer from Lookup Next and Delete", { QuestionName: "Other" })] }),
+      rule(11, { priority: 2, conditions: [getAnswer("ShopType", "Butcher")] }),
+    ]);
+    expect(entry(result, 10)).toMatchObject({ setAnswers: [], setUnknown: ["ShopType", "Other"], answersRead: [] });
+    expect(entry(result, 11)).toMatchObject({ setUnknown: [], answersRead: ["ShopType"] });
+  });
+
   // Slice 19, row RT9.
   it("gives the answers of the case that the conditions read, with the value on the case", () => {
     const result = run([
