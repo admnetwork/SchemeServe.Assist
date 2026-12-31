@@ -14,7 +14,7 @@ export type Help = Readonly<{ what: string; where: string; person?: string; tool
 // Proposal.tsx, bundle/ImportPanel.tsx, and build/EndorsementLoad.tsx: readOnly.
 const NO_CONFIRM = "A session that cannot write has no Confirm.";
 const CONFIRM = `Only the person can press Confirm, and nothing is written before that. ${NO_CONFIRM}`;
-// LoopWorkspace.tsx: onImport, onBuild, and endorsementLoadEntry.
+// jobs/workspace/panel-openers.ts: import, build, and endorsementEntry.
 const WRITE_ONLY = "The button is there only in a session that can write.";
 
 const TEXTS = {
@@ -49,14 +49,14 @@ const TEXTS = {
   },
   versions: {
     what: "The differences between two versions of the question set.",
-    // LoopWorkspace.tsx: onCompare.
+    // jobs/workspace/panel-openers.ts: compare.
     where: '"Compare versions" at the top, with a scheme open.',
     tools: ["compare_versions"],
     views: ["compare"],
   },
   rules: {
     what: "The rules of a scheme with filters, warnings, comparisons, and a test on a case. It writes nothing.",
-    // LoopWorkspace.tsx: findForRules. parts/SourceRow.tsx: opensRules.
+    // LoopWorkspace.tsx: EmptyProposal. parts/SourceRow.tsx: opensRules.
     where: 'The card "Update rules" on the first page opens the search for a scheme, and the rules view opens after the pick. For the open scheme, the "Rules" button of the rules source in Context opens the view. The chat can open it too. Its tabs are "Rules", "Warnings", and "Test on a case".',
     person: NO_RULE_CONTROL_SHORT,
     tools: ["read_rules", "show_rules", "show_rule", "show_warnings", "compare_insurers", "show_insurer_change", "compare_schemes", "test_rules"],
@@ -80,7 +80,7 @@ const TEXTS = {
   },
   submission: {
     what: "A quote, an adjustment, or a renewal from a submission or from answers by hand.",
-    // LoopWorkspace.tsx: onSubmission. jobs/submission/useIngest.ts: due, held, and checkNow.
+    // jobs/workspace/panel-openers.ts: ingest. jobs/submission/useIngest.ts: due, held, and checkNow.
     where: '"Add a submission" at the top, with a scheme open. The person uses "Choose a file" or "Paste text" there.',
     person: `The person closes the open decisions. ${CHECK_CASES} Only the person can press Confirm, and no quote is written before that. ${NO_CONFIRM}`,
     tools: ["read_submission", "read_submission_facts", "map_submission", "propose_quote"],
@@ -88,7 +88,7 @@ const TEXTS = {
   },
   export: {
     what: "The scheme as files, for a copy to another environment.",
-    // LoopWorkspace.tsx: onExport. bundle/ExportPanel.tsx: Read, then Download.
+    // jobs/workspace/panel-openers.ts: export. bundle/ExportPanel.tsx: Read, then Download.
     where: '"Export" at the top, with a scheme open.',
     person: 'The person presses "Read" and then "Download". Assist writes nothing to SchemeServe.',
     tools: [],
@@ -96,7 +96,7 @@ const TEXTS = {
   },
   specification: {
     what: "One document of the facts of the scheme, with the notes of the authors and the gaps. It is for the people of the account, for one insurer, or for the build of a new scheme.",
-    // LoopWorkspace.tsx: onSpecification. scheme-doc/SpecificationPanel.tsx: SPEC_TEXT.
+    // jobs/workspace/panel-openers.ts: specification. scheme-doc/SpecificationPanel.tsx: SPEC_TEXT.
     where: '"Product specification" at the top, with a scheme open.',
     person: 'The person presses "Read the scheme", and then "Download Markdown" or "Download DOCX". Before the download, "Send the facts and write the summary" lets the model write what the product covers and who it is for, and pick a subject for each rule that refers or declines. The person can edit the sentences of the model. Assist writes nothing to SchemeServe, and it keeps no copy. The document for the people of the account has commercial data, such as rates, so it is not for an insurer or a broker. For an insurer, the person chooses "One insurer" and picks the insurer. That document leaves out what belongs to other insurers. The person answers "Include rating values?" and decides on each text that can show another insurer. For the build, the person chooses "The build of a new scheme in Assist". Those files have the questions only, for "Build from a source". The page lists what the build cannot take, and the person can copy or download that list.',
     tools: ["open_specification"],
@@ -104,7 +104,7 @@ const TEXTS = {
   },
   tables: {
     what: "One Excel file with the tables of the scheme, to filter: the questions, the triggers, the rules and their parts, the endorsements, and the notes. It is for all insurers, or for one insurer.",
-    // LoopWorkspace.tsx: onTables. scheme-doc/TablesPanel.tsx: TABLES_TEXT. scheme-doc/SpecificationPanel.tsx: SPEC_TEXT.
+    // jobs/workspace/panel-openers.ts: tables. scheme-doc/TablesPanel.tsx: TABLES_TEXT. scheme-doc/SpecificationPanel.tsx: SPEC_TEXT.
     where: '"Export tables" at the top, with a scheme open.',
     person: 'The person presses "Read the scheme", picks the sheets, and presses "Download Excel file". The sheet "About" has the counts, the gaps, and the time of the read. The person chooses "All insurers" or "One insurer". The file for all insurers has commercial data, so it is not for an insurer or a broker. For one insurer, the person answers "Include rating values?" and decides on each text that can show another insurer. That file leaves out what belongs to other insurers. No model reads the scheme for the tables. Assist writes nothing to SchemeServe, and it keeps no copy.',
     tools: ["open_export_tables"],
@@ -120,7 +120,7 @@ const TEXTS = {
   },
   build: {
     what: "A new scheme with the questions and the lookups of an Acturis workbook or a written specification.",
-    // LoopWorkspace.tsx: onBuild. build/HandOverStep.tsx: STEP_TEXT.
+    // jobs/workspace/panel-openers.ts: build. build/HandOverStep.tsx: STEP_TEXT.
     where: 'The card "Build from a source" on the first page, with no scheme open. The card is there only in a session that can write.',
     person: `The person chooses the source. "Import as a new scheme" then opens the import panel with the result. ${CONFIRM}`,
     tools: [],
@@ -136,7 +136,7 @@ const TEXTS = {
   },
   "answer-sets": {
     what: "Sets of made-up answers that give an outcome of the rules, for tests.",
-    // LoopWorkspace.tsx: onSynthetic. The result part of the panel in synthetic/: the button, the copy, and live.
+    // jobs/workspace/panel-openers.ts: synthetic. The result part of the panel in synthetic/: the button, the copy, and live.
     where: '"Make answer sets" at the top, with a scheme open.',
     person: 'Only the person can press the button that sends the sets to SchemeServe. Its name has "Check" and the number of the sets. SchemeServe keeps a copy of each check. Assist does not check these sets on live.',
     tools: ["make_answer_sets"],
