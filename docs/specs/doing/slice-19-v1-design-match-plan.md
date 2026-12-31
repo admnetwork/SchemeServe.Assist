@@ -228,6 +228,8 @@ A lookup is too large when its create body is over 25 MB (`LOOKUP_POST_MAX_BYTES
 - [ ] The result tells the person to upload one file at a time. After a timeout of the page, the person looks at the row count first.
 - [ ] One download has a CSV file for each lookup and a list. Assist makes it at the click, one lookup at a time.
 - [ ] A later run with the same import map does not create the lookup again and does not change its rows. The list is there until the target has all of the rows.
+- [ ] The list has a matched large lookup too, when its row count differs from the bundle or is not known. It does not have one that the person mapped to another lookup.
+- [ ] When the batches of the lookup are not loaded, the list names the batches to load. The manifest gives no size for one lookup. So the list then has only a lookup of the import map with no row, or with an unknown count.
 - [ ] Nic uploads one of the CSV files in SchemeServe on dev, and the row count agrees. Until then, Assist says that nobody tested the upload.
 
 **Dependencies:** Task 9. **Size:** M.
