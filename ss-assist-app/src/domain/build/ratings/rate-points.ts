@@ -11,18 +11,30 @@ import { numbersIn } from "./source-numbers";
 // "Add 15% to the rate" is a percentage of the premium, because it is much more than the rate itself. A percentage near the size of the rate
 // can be each of the two. So the person answers for each form here.
 //
-// A text has too many forms for a list of words. So each loading that is not larger than the largest rate of its covers blocks, whatever the
-// text says, unless code made it points.
+// A text has too many forms for a list of words. So the size decides: each loading below 1%, and each one that is not larger than the largest
+// rate of its covers as a percentage, blocks. It does not block when code made it points, or when the text says that it is on the premium.
 
 const RATE = String.raw`(?:\w+\s+){0,3}rates?\b`;
 const ON_RATE = new RegExp(String.raw`^\s*(?:%|per ?cent\b)\s*(?:(?:is|are)\s+)?(?:(?:added|more)\s+)?(?:on top of|onto|on|to)\s+(?:the|that|this|these|those|each|every|its|their|any|all)\s+${RATE}`, "i");
 const RATE_BY = /\brates?\b[^.;%\d]*\bby\s*$/i;
 const POINTS = /^\s*(?:%\s*)?(?:percentage|per ?cent)\s+points?\b/i;
 
+const placesOf = (text: string, value: string) =>
+  [...text.matchAll(/\d[\d,]*(?:\.\d+)?/g)].filter(([number]) => Number(number.replaceAll(",", "")) === Number(value)).map((match) => ({ before: text.slice(0, match.index), after: text.slice(match.index + match[0].length) }));
+
+// "0.5% to the premium", directly after the number, or in the header of a table.
+const ON_PREMIUM = String.raw`(?:%|per ?cent(?:age)?\b)\s*(?:(?!rates?\b)[a-z]+\s+){0,2}(?:to|of|off)\s+the\s+premium\b`;
+const AFTER_IS_PREMIUM = new RegExp(String.raw`^\s*${ON_PREMIUM}`, "i");
+const HEADER_IS_PREMIUM = new RegExp(ON_PREMIUM, "i");
+const isOnPremium = ({ source }: RatingItem, cell: Cell, value: string) =>
+  placesOf(cell.source ?? source.text, value).some(({ after }) => AFTER_IS_PREMIUM.test(after)) || (source.header ?? []).some((text) => HEADER_IS_PREMIUM.test(text));
+// A rate for each £1,000 is ten times its percentage.
+const percentOf = (basis: RatingItem["basis"], value: string) => (basis === "per-1000" ? Math.round(Number(value) * 1e5) / 1e6 : Number(value));
+
 type Said = { quote: string; isPoints: boolean };
 function saidOf(item: RatingItem, value: string): Said | undefined {
   return sentencesOf(item.source.text).flatMap((sentence): Said[] => {
-    const places = [...sentence.matchAll(/\d[\d,]*(?:\.\d+)?/g)].filter(([text]) => Number(text.replaceAll(",", "")) === Number(value)).map((match) => ({ before: sentence.slice(0, match.index), after: sentence.slice(match.index + match[0].length) }));
+    const places = placesOf(sentence, value);
     const isPoints = places.some(({ after }) => POINTS.test(after));
     return isPoints || places.some(({ before, after }) => ON_RATE.test(after) || (RATE_BY.test(before) && /^\s*(?:%|per ?cent)/i.test(after))) ? [{ quote: sentence.replace(/\.$/, ""), isPoints }] : [];
   })[0];
@@ -91,14 +103,15 @@ export function addPoints(all: readonly RatingItem[], covers: RatingSpec["covers
     const [first] = built;
     if (extra.basis !== "loading" || extra.share !== undefined || extra.isFactor || first === undefined) continue;
     const rates = items.filter(({ basis, target }) => (basis === "percent" || basis === "per-1000") && target.kind === "cover" && (extra.covers === undefined || extra.covers.includes(target.cover)));
-    const largestText = rates.filter(({ basis }) => basis === "percent").flatMap(({ cells }) => cells.flatMap((cell) => (cell.state === "built" ? [cell.value] : []))).reduce((most, value) => (Number(value) > Number(most) ? value : most), "0");
-    const largest = Number(largestText);
+    const found = rates.flatMap(({ basis, cells }) => cells.flatMap((cell) => (cell.state === "built" ? [{ percent: percentOf(basis, cell.value), text: basis === "percent" ? `${cell.value}%` : `£${cell.value} for each £1,000, which is ${percentOf(basis, cell.value)}%` }] : [])));
+    const top = found.reduce((most, one) => (one.percent > most.percent ? one : most), { percent: 0, text: "" });
+    const largest = top.percent;
     const said = saidOf(extra, first.value);
     if (said === undefined) {
-      const small = built.find(({ value }) => Number(value) <= largest);
+      const small = built.find((cell) => Number(cell.value) > 0 && (Number(cell.value) < 1 || Number(cell.value) <= largest) && !isOnPremium(extra, cell, cell.value));
       if (small === undefined) continue;
       const quote = sentencesOf(small.source ?? extra.source.text).find((sentence) => numbersIn(sentence).has(Number(small.value))) ?? extra.label;
-      const ask: OpenWords = { reason: `The specification says: "${quote.replace(/\.$/, "")}". The rating uses ${small.value}% of the premium. The largest rate of these covers is ${largestText}%, so the text can mean that ${small.value}% goes on the rate, and the price is then wrong. Say if this is correct, or change the rates.`, does: "Use a percentage of the premium" };
+      const ask: OpenWords = { reason: `The specification says: "${quote.replace(/\.$/, "")}". The rating uses ${small.value}% of the premium. ${Number(small.value) <= largest ? `The largest rate of these covers is ${top.text}, so` : "This is almost nothing, so"} the text can mean that ${small.value}% goes on the rate, and the price is then wrong. Say if this is correct, or change the rates.`, does: "Use a percentage of the premium" };
       items = items.map((item) => (item === extra ? { ...item, asks: [...(item.asks ?? []), ask] } : item));
       continue;
     }

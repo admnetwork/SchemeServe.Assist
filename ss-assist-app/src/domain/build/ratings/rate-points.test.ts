@@ -74,7 +74,35 @@ describe("A percentage that goes on the rate", () => {
     expect(asked(found)).toEqual([[`The specification says: "${words.slice(0, -1)}". The rating uses ${value}% of the premium. The largest rate of these covers is 0.80%, so the text can mean that ${value}% goes on the rate, and the price is then wrong. Say if this is correct, or change the rates.`, "Use a percentage of the premium", true]]);
   });
 
-  it.each([["Saddles used at shows cost an extra 0.81%.", "0.81"], ["Saddles used at shows cost an extra 2%.", "2"]])("asks nothing for a percentage that is larger than each rate: %s", (words, value) => {
+  // The loading of 0.81% is larger than each rate, and it is still almost nothing beside the premium.
+  it("blocks each percentage below 1%", () => {
+    const [entry, ...others] = asked(reviewOf(read("Saddles used at shows cost an extra 0.81%.", "0.81")));
+    expect([entry![2], others]).toEqual([true, []]);
+    expect(entry![0]).toContain("The rating uses 0.81% of the premium. This is almost nothing, so the text can mean that 0.81% goes on the rate");
+  });
+
+  it.each([
+    ["Saddles used at shows: 0.20% more.", "0.20", "4.00", 1],
+    ["Saddles used at shows: 1.5% more.", "1.5", "20.00", 1],
+    ["Saddles used at shows: 2.5% more.", "2.5", "20.00", 0],
+    ["Saddles used at shows: add 1.5% to the premium.", "1.5", "20.00", 0],
+  ])("compares with a rate for each £1,000 as a percentage: %s", (words, value, rateOf, count) => {
+    const got = readOf(`# Riding School Scheme\n\n## 1. Saddle rates\n\n- Saddles: £${rateOf} for each £1,000 of the value\n\n${words}\n`, set, (id) => ({ covers: [COVERS[1]!], items: [rate("Saddles", "rate-per-1000", id("- Saddles"), rateOf), yesNo(id, words.slice(0, 12), value)] }));
+    expect(asked(reviewOf(got as ReturnType<typeof read>))).toHaveLength(count);
+  });
+
+  it.each([
+    ["For saddles used at shows we add 0.15% to the premium.", "0.15"],
+    ["Saddles used at shows: a loading of 0.15% of the premium.", "0.15"],
+  ])("asks nothing when the text says that it is on the premium: %s", (words, value) => {
+    expect(asked(reviewOf(read(words, value)))).toEqual([]);
+  });
+
+  it("still asks when the words about the premium are for another number", () => {
+    expect(asked(reviewOf(read("Saddles used at shows cost 0.15% more, and never less than 10% of the premium.", "0.15")))).toHaveLength(1);
+  });
+
+  it.each([["Saddles used at shows cost an extra 2%.", "2"]])("asks nothing for a percentage that is larger than each rate: %s", (words, value) => {
     expect(asked(reviewOf(read(words, value)))).toEqual([]);
   });
 
