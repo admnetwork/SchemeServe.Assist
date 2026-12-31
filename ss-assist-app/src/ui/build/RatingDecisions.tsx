@@ -1,6 +1,7 @@
 import type { RatingEdits, RatingRow } from "../../jobs/build/useRatingEdits";
 import { NO_RATING } from "../../domain/build/ratings/left-texts";
-import { EXAMPLE_IPT_RATE } from "../../domain/build/ratings/review";
+import { EXAMPLE_IPT_RATE, NO_RATE } from "../../domain/build/ratings/review";
+import { AboveChoices } from "./NoRateRows";
 import { agreeText, editPlaceText, editValue, markedParts, RATING_TEXT, usesText, whenText } from "./rating-editor-words";
 
 // "Go to the problem" of a build finds each thing here that blocks the import.
@@ -96,6 +97,7 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
               <span>
                 <strong>{nameOf(item, label)}</strong>: {item === NO_RATING ? RATING_TEXT.noRating : idle !== undefined ? RATING_TEXT.idleLead(idle.length) : texts === undefined ? job.say(reason) : RATING_TEXT.leftTexts} {kind === "ipt" && RATING_TEXT.examplesIpt}
               </span>
+              {item === NO_RATE && <AboveChoices job={job} />}
               {idle && (
                 <ul className="rating-decisions__texts" aria-label={label}>
                   {idle.map((one) => (

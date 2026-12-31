@@ -122,6 +122,13 @@ export function useRatingEdits({ read, set, owner, rules }: Options) {
     ...words,
     typeResult,
     typeBand,
+    // No loading for the numbers above the last band.
+    setNoLoading: (item: string, cell: number) => {
+      const reason = source.items.find(({ id }) => id === item)?.cells[cell]?.noRate;
+      if (reason === undefined) return;
+      setEdits((old) => changeResult(source, old, item, cell, { state: "not-built", reason }));
+      setChanged({ item, cell });
+    },
     setDiscount: (item: string, cell: number, isDiscount: boolean) => {
       const now = cellOf(review.shown, item, cell);
       if (now?.state.state !== "built") return;

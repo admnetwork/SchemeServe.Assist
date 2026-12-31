@@ -68,9 +68,10 @@ export const RATING_TEXT = {
   noItemText: "The rating does not use this sentence.",
   noRate: "Options and numbers that the table does not give",
   noRateNote: "Each one has its default. You can use the rate of another row, or type a rate in the table.",
-  referDefault: "Refer (default)",
   referOnly: "Refer",
-  noLoadingDefault: "No loading (default)",
+  noLoading: "No loading",
+  isDefault: " (default)",
+  above: (end: string, isDiscount: boolean) => ({ none: `${isDiscount ? "No discount" : "No loading"} above ${end}`, refer: `Refer above ${end}` }),
   noRule: "No rule refers this case.",
   stillBy: (tables: readonly string[]) => `${new Intl.ListFormat("en-GB").format(tables)} still ${tables.length === 1 ? "refers" : "refer"} this case.`,
   stillRefers: (references: readonly string[], part: string) =>

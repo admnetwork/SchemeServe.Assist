@@ -4,6 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { kennelSet, kennelSpec, kennelSpecOthers } from "../../../test/rating-kennel";
 import { boats, boatSet, garage, garageSet, workshop, workshopSet } from "../../../test/rating-fixed";
 import { kennel, kennelSet as proseSet } from "../../../test/rating-prose";
+import { givenCell, givenItem } from "../../../test/rating-read";
+import { school, set as ridingSet } from "../../../test/rating-school";
 import type { RatingSpec } from "../../domain/build/ratings/items";
 import type { SpecReferrals } from "../../domain/build/rules/no-price-rules";
 import { checkResult } from "../../domain/build/rules/result";
@@ -491,6 +493,25 @@ describe("An option that the table does not name", () => {
     expect(screen.getByText("1 change")).toBeTruthy();
     fireEvent.change(choice(), { target: { value: "refer" } });
     expect(shown()).toBe("Refer (default)");
+    expect(screen.queryByText("1 change")).toBeNull();
+  });
+});
+
+describe("A number above the last band", () => {
+  const { spec } = school((items, id) => [...items, givenItem("Extra", "loading", [givenCell(id("- Extra"), "Few", "10", [{ answers: null, from: "1", to: "5" }])], { factors: [{ question: "Horses", fact: "The number" }] })], "- Ticket income: £3.00 for each £1,000 of the ticket sales\n- Extra. 1 to 5 adds 10%");
+  const Above = () => <RatingEditor job={useRatingEdits({ read: spec, set: ridingSet })} />;
+
+  it("refers, and the person can choose no loading at the note", () => {
+    render(<Above />);
+    const decisions = within(screen.getByRole("region", { name: "Decisions" }));
+    const radio = (name: string) => decisions.getByRole<HTMLInputElement>("radio", { name });
+    expect(radio("Refer above 5").checked).toBe(true);
+    expect(radio("Refer above 5").closest("[data-rating-problem]")).toBeNull();
+    fireEvent.click(radio("No loading above 5"));
+    expect(radio("No loading above 5").checked).toBe(true);
+    expect(decisions.getByText(/These cases get no loading/)).toBeTruthy();
+    expect(screen.getByRole<HTMLSelectElement>("combobox", { name: "Rate for 6 or more" }).selectedOptions[0]!.textContent).toBe("No loading above 5");
+    fireEvent.click(radio("Refer above 5"));
     expect(screen.queryByText("1 change")).toBeNull();
   });
 });
