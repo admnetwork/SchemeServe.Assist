@@ -38,6 +38,7 @@ export type NotBuiltReason = "refused" | "no-record" | "fault" | "waiting" | "fa
 // - isUnnamed: true for a trigger whose text names no endorsement. When it is covered, Assist took the endorsement of the item because of the
 //   conditions, so the view must say so.
 // - lacksAction: the text does not say to refer or to decline. Then the kind of the rule can be the choice of the person.
+// - isOneCover: the model gave a decline, and the text can stop only one cover (one-cover.ts). The person chooses the action, as for lacksAction.
 // - asksDate: a condition has an age or a period, and the text does not say up to which date it counts.
 // - amounts: the amounts of the rule that fit two or more questions, because the text does not say which one it means. chosenAmounts: the
 //   questions that the person chose for them, without a question that is not in the set now.
@@ -56,6 +57,7 @@ export type ReviewSource = {
   isUnnamed: boolean;
   lead: string | null;
   lacksAction: boolean;
+  isOneCover: boolean;
   asksDate: boolean;
   amounts: OpenAmount[];
   chosenAmounts: ChosenAmounts;
@@ -174,6 +176,7 @@ export function draftsOf({ units, set, endorsements, sections, pictures, toPlain
     isUnnamed: false,
     lead: leads.get(unit.id) ?? null,
     lacksAction: false,
+    isOneCover: false,
     asksDate: false,
     amounts: [],
     chosenAmounts: {},
@@ -191,10 +194,10 @@ export function draftsOf({ units, set, endorsements, sections, pictures, toPlain
   });
   const found = sourcesOf(units);
   // The compare gives a source the action that the person chose. The key keeps the result of the model.
-  const given = new Map(found.map(({ id, result }) => [id, { key: keyOf(id, result), lacksAction: result.kind === "refer" && result.untestedKinds.includes("doubt"), asksDate: result.rules.flat().some(({ measuredAt }) => measuredAt === "not-said") }]));
+  const given = new Map(found.map(({ id, result }) => [id, { key: keyOf(id, result), lacksAction: result.kind === "refer" && result.untestedKinds.includes("doubt"), isOneCover: result.isOneCover === true, asksDate: result.rules.flat().some(({ measuredAt }) => measuredAt === "not-said") }]));
   const keyOfResult = ({ id }: ItemSource) => given.get(id)!.key;
   const resultSource = (source: ItemSource, more: Partial<ReviewSource> = {}) =>
-    sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { key: keyOfResult(source), quote: source.quote, reference: source.reference, untested: source.result.untested, untestedKinds: source.result.untestedKinds, reason: source.result.reason, authorityLevel: source.result.authorityLevel, ...amountsBy.get(source.id)!, isUnnamed: isUnnamed(source.result) || source.isNamedByPerson === true, lacksAction: given.get(source.id)!.lacksAction, asksDate: given.get(source.id)!.asksDate, proposed: source.proposed ?? null, doubtful: source.doubtful ?? [], ...more });
+    sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { key: keyOfResult(source), quote: source.quote, reference: source.reference, untested: source.result.untested, untestedKinds: source.result.untestedKinds, reason: source.result.reason, authorityLevel: source.result.authorityLevel, ...amountsBy.get(source.id)!, isUnnamed: isUnnamed(source.result) || source.isNamedByPerson === true, lacksAction: given.get(source.id)!.lacksAction, isOneCover: source.result.isOneCover === true, asksDate: given.get(source.id)!.asksDate, proposed: source.proposed ?? null, doubtful: source.doubtful ?? [], ...more });
   const draft = (id: string, kind: ItemKind, reason: NotBuiltReason | null, sources: ReviewSource[], more: Partial<Draft> = {}): Draft => ({ id, kind, reason, isMissing: false, sources, parts: [], near: [], narrower: [], ...more });
 
   // The results, with the choices of the person that change what is the same.
@@ -205,7 +208,7 @@ export function draftsOf({ units, set, endorsements, sections, pictures, toPlain
   }));
   const actions = new Map(found.flatMap((source) => {
     const action = choiceOf(source)?.action;
-    return action === undefined || !given.get(source.id)!.lacksAction ? [] : [[source.id, action] as const];
+    return action === undefined || !(given.get(source.id)!.lacksAction || given.get(source.id)!.isOneCover) ? [] : [[source.id, action] as const];
   }));
   const measuredAt = new Map(found.flatMap((source) => {
     const at = choiceOf(source)?.measuredAt;
@@ -252,7 +255,13 @@ export function draftsOf({ units, set, endorsements, sections, pictures, toPlain
   const present = new Set(found.map(keyOfResult));
   const isNew = (source: ItemSource) => [...choices.items].some(([key, { unitId, beside }]) => unitId === source.unitId && !present.has(key) && !beside.includes(keyOfResult(source)));
   const notCovered = idsWith((source) => isProposed(source) || Object.keys(choiceOf(source) ?? {}).some((name) => !["insurerId", "measuredAt", "amounts", "endorsement"].includes(name)) || lost.has(keyOfResult(source)) || isNew(source));
-  const compared = compareUnits(units, { set, insurers, actions, endorsements: endorsementsChosen, measuredAt, amounts, notWide, notCovered });
+  // The same rule from another text is still the same with a level of the person.
+  const levels = new Map(found.flatMap((source) => {
+    const level = choiceOf(source)?.level;
+    return level === undefined ? [] : [[source.id, level] as const];
+  }));
+  const onlyLevel = idsWith((source) => levels.has(source.id) && !isProposed(source) && !lost.has(keyOfResult(source)) && !isNew(source) && Object.keys(choiceOf(source)!).every((name) => ["level", "isGroupLevel", "insurerId", "measuredAt", "amounts", "endorsement"].includes(name)));
+  const compared = compareUnits(units, { levels, onlyLevel, set, insurers, actions, endorsements: endorsementsChosen, measuredAt, amounts, notWide, notCovered });
   // The parts of a divided item: each source that is alone, and the other ones together.
   const divided = new Map(compared.items.map((item): [string, ComparedItem[]] => {
     const alone = item.sources.length < 2 ? [] : item.sources.filter((source) => choiceOf(source)?.isAlone);

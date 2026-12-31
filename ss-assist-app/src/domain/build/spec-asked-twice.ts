@@ -76,8 +76,7 @@ function classesOf({ build, checklist, sections }: Input): Class[] {
   const order = new Map(sections.map(({ id }, index) => [id, index]));
   const pages = pagesOf(build.set);
   const found = new Map<string, Copy[]>();
-  const keyOf = new Map<string, { key: string; text: string }>();
-  const pickedAs = new Map(build.pages.flatMap((page) => page.sections).flatMap((state) => ("joined" in state ? (state.joined ?? []) : [])).flatMap((record) => (record.kind === "renamed" && record.why === undefined ? [[record.to, record.from] as const] : [])));
+  const asked = new Map<string, { copy: Copy; key: string; keyFor: (words: string) => string }>();
   const states = build.pages.flatMap((page) => page.sections).sort((a, b) => (order.get(a.sectionId) ?? 0) - (order.get(b.sectionId) ?? 0));
   for (const state of states) {
     for (const built of builtFields(build.set, state)) {
@@ -89,15 +88,33 @@ function classesOf({ build, checklist, sections }: Input): Class[] {
       if (boxes.has(built.name) || isTable || NO_QUESTION.includes(type) || type === "Total" || plainWords(text) === "" || (table !== null && "key" in field && field.key === true) || (type !== "YesNo" && type !== "YesNoDropDown" && isListType(field.controlType) && options.length === 0)) continue;
       const times = [field.showOnFirstPremiumQuote, field.showOnMtaQuote, field.showOnRenewalQuote];
       const keyFor = (words: string) => JSON.stringify([table?.formName ?? null, plainWords(words), type, options, times]);
-      const other = keyOf.get(pickedAs.get(built.name) ?? "");
-      // The key of the other question is the same when its type, its options, and its place are the same too.
-      const key = other !== undefined && canBeSame(other.text, text) && keyFor(other.text) === other.key ? other.key : keyFor(text);
-      keyOf.set(built.name, { key, text: other !== undefined && other.key === key ? other.text : text });
-      found.set(key, [...(found.get(key) ?? []), { sectionId: state.sectionId, built, page: pages.get(table?.formName ?? built.name) ?? 0 }]);
+      const key = keyFor(text);
+      const copy = { sectionId: state.sectionId, built, page: pages.get(table?.formName ?? built.name) ?? 0 };
+      asked.set(built.name, { copy, key, keyFor });
+      found.set(key, [...(found.get(key) ?? []), copy]);
     }
   }
   // One section can ask "Give details" two times, and it saw both.
-  return [...found].flatMap(([key, copies]) => (copies.length > 1 && new Set(copies.map(({ sectionId }) => sectionId)).size === copies.length ? [{ key, copies }] : []));
+  const same = [...found].flatMap(([key, copies]) => (copies.length > 1 && new Set(copies.map(({ sectionId }) => sectionId)).size === copies.length ? [{ key, copies }] : []));
+  // Each near pair is a class of its own, so that it takes no question out of a class with one text. A pair that other classes join already
+  // gets no class, because the choices could then go round in a circle.
+  const near: Class[] = [];
+  const joined = new Map<string, Set<string>>();
+  const join = (names: readonly string[]) => {
+    const all = new Set(names.flatMap((name) => [name, ...(joined.get(name) ?? [])]));
+    for (const name of all) joined.set(name, all);
+  };
+  for (const { copies } of same) join(copies.map(({ built }) => built.name));
+  for (const record of states.flatMap((state) => ("joined" in state ? (state.joined ?? []) : []))) {
+    if (record.kind !== "renamed" || record.why !== undefined) continue;
+    const [one, other] = [asked.get(record.from), asked.get(record.to)];
+    if (one === undefined || other === undefined || one.copy.sectionId === other.copy.sectionId || joined.get(record.from)?.has(record.to)) continue;
+    // The type, the options, and the place are the same.
+    if (one.keyFor(other.copy.built.text) !== other.key || !canBeSame(one.copy.built.text, other.copy.built.text)) continue;
+    near.push({ key: JSON.stringify(["near", one.key, other.key]), copies: [one.copy, other.copy].sort((a, b) => (order.get(a.sectionId) ?? 0) - (order.get(b.sectionId) ?? 0)) });
+    join([record.from, record.to]);
+  }
+  return [...near, ...same];
 }
 
 // All that decides when a question shows: its conditions and those of its page. Two copies of one question have one name here.
@@ -284,5 +301,9 @@ export function askedTwice(input: Input): AskedTwice {
       })),
     };
   });
+  // A question can be in a near pair and in a class with one text. The one that stays in the first can then go in the second.
+  const lastOf = (name: string): string => (names.has(name) ? lastOf(names.get(name)!) : name);
+  for (const [gone, kept] of names) names.set(gone, lastOf(kept));
+  for (const name of [...required]) required.add(lastOf(name));
   return { set: names.size === 0 ? set : withoutQuestions(set, names, required), groups, names };
 }

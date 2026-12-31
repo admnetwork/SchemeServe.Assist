@@ -166,7 +166,7 @@ export function SpecSuggestions({ suggest = NO_CALL, names, built, isPart, sugge
                   asked={[...new Set([...(likes.get(one.id) ?? []), ...one.near.filter((text) => isAdded(text, one.id))])]}
                   near={one.near.filter((text) => !isAdded(text, one.id))}
                   off={off}
-                  onChange={() => (isAccepted ? onUndo(one.id) : leaving.ask(repeatQuestion(likes.get(one.id)?.[0]), () => onAccept(one.id)))}
+                  onChange={() => (isAccepted ? onUndo(one.id) : leaving.ask(repeatQuestion(likes.get(one.id)?.[0], one.text), () => onAccept(one.id)))}
                 />
               );
             })}

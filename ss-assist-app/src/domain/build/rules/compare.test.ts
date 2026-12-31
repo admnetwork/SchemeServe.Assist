@@ -145,10 +145,10 @@ describe("two units that are the same", () => {
       ["R8 | Flat roof over 50%", refer(FLAT_50, { reason: "Large flat roof" })],
     ]);
     expect(found).toMatchObject({ names: ["P8+R8", "P8"], open: [], links: [] });
-    // R8 gives the authority level, so the item has its result and its reference.
-    expect(found.items[0]).toMatchObject({ reference: "R8", result: { kind: "refer", authorityLevel: 9, reason: "Large flat roof" } });
+    // R8 gives the authority level, so the item has its result and its reference. The reason of P8 stays after it.
+    expect(found.items[0]).toMatchObject({ reference: "R8", result: { kind: "refer", authorityLevel: 9, reason: "Large flat roof; Flat roof over 50%" } });
     expect(found.items[0]!.sources.map(({ result }) => result.reason)).toEqual(["Flat roof over 50%", "Large flat roof"]);
-    expect(reasonsOf(found)).toEqual(["Large flat roof (R8)", "Flat roof over 75%"]);
+    expect(reasonsOf(found)).toEqual(["Large flat roof; Flat roof over 50% (R8)", "Flat roof over 75%"]);
   });
 
   it("ignores the order of conditions, answers, and entries", () => {

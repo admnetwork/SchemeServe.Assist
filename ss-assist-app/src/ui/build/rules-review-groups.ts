@@ -1,4 +1,5 @@
 import { actsOn, type Decisions, type DecisionGroup, type GroupAnswer, type GroupKind, type GroupMember } from "../../domain/build/rules/decision-groups";
+import { asksAction } from "../../domain/build/rules/untested-question";
 import type { ReviewPair } from "../../domain/build/rules/review";
 import { decidingKeys } from "../../domain/build/rules/review-choice";
 import type { Answer } from "./rules-groups-text";
@@ -13,7 +14,7 @@ const ALWAYS: readonly GroupKind[] = ["remark", "remark-referral", "default"];
 const NEVER_OPEN: readonly GroupKind[] = ["remark-referral", "default"];
 // These groups show each rule also with no open question. A wrong remark, or a wrong default, hides a decision.
 // A text that goes out here has no rule in SchemeServe, so the person can always see which ones these are.
-export const showsRules = (kind: GroupKind) => ALWAYS.includes(kind) || kind === "no-action" || kind === "missing-fact";
+export const showsRules = (kind: GroupKind) => ALWAYS.includes(kind) || asksAction(kind) || kind === "missing-fact";
 
 // A decline that the person left out stays on the page in each group.
 export const isLostDecline = ({ itemIds, isOut }: GroupMember, rows: ReadonlyMap<string, Row>) => isOut && itemIds.some((id) => rows.get(id)?.state === "left-out" && rows.get(id)?.rule?.result.kind === "decline");
@@ -104,7 +105,7 @@ export function answerOf({ kind, members, questions = [] }: DecisionGroup, rows:
       if (text !== undefined) chosen.set(text, (chosen.get(text) ?? 0) + 1);
     } else if (kind === "measured-at") {
       if (member.measuredAt !== undefined) answer[member.measuredAt === "today" ? "atToday" : "atStart"]++;
-    } else if (kind === "no-action" && row?.choice.isAccepted) answer[row.rule?.result.kind === "decline" ? "declined" : "referred"]++;
+    } else if (asksAction(kind) && row?.choice.isAccepted) answer[row.rule?.result.kind === "decline" ? "declined" : "referred"]++;
     else if (row?.choice.isAccepted) answer.built++;
   }
   return answer;

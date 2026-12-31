@@ -1,11 +1,14 @@
 // @vitest-environment jsdom
 import { cleanup, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { deferred, json } from "../../../test/fake-fetch";
 import { KENNEL_SPEC, given, replyFor, THATCH } from "../../../test/rule-match";
 import { test } from "../../../test/rule-result";
 import { adds, decline, listSpec, refer, type Replies } from "../../../test/rules-review";
 import { FULL, VET, button, choose, count, details, expectSum, open, press, pressIn, row, rows, sourceLines, status, type Answer, without } from "../../../test/rules-review-view";
+import { specSections } from "../../domain/build/spec-sections";
+import { writeQuestion } from "../../domain/build/spec-suggest";
+import { QUESTION_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
 import { WARNING_TEXT } from "./RulesReviewWarning";
 import { WARNING_REASON } from "../../domain/build/rules/warning-questions";
@@ -571,18 +574,100 @@ it("lets a keyboard user scroll a long text, and adds no stop for a short one", 
   expect(texts.map(({ tabIndex }) => tabIndex)).toEqual([0]);
 });
 
-it("asks which question gives the fact before it adds a suggested question that can repeat one of the build", async () => {
-  const missing = refer("Decline no vet", "VetYN", { kind: "decline", authorityLevel: null, anyOf: [], untested: "No question asks for the vet.", untestedKinds: ["missing-fact"] });
-  const set = without("VetYN");
-  const like = set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === "FenceYN")!.text!;
-  const { bodies } = await open(listSpec("Decline no vet"), { "- Decline": [missing] }, { set, suggestions: [{ ...VET, text: `${like.replace(/\?$/, "")} now?` }] });
-  const calls = bodies.length;
-  press(new RegExp(`^${RULES_TEXT.addQuestion}`));
-  press(new RegExp(`^${RULES_TEXT.askAgain}`));
-  expect(screen.getByRole("alertdialog").textContent).toContain(`The build asks "${like}"`);
-  press("Use the question of the build");
-  expect(bodies).toHaveLength(calls);
-  press(new RegExp(`^${RULES_TEXT.askAgain}`));
-  press("Add this question too");
-  await waitFor(() => expect(bodies.length).toBeGreaterThan(calls));
+// A suggested or a written question that can repeat a question of the build. The person says which one gives the fact.
+describe("a question that can repeat one of the build", () => {
+  const FENCE = FULL.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === "FenceYN")!.text!;
+  const AGAIN = `${FENCE.replace(/\?$/, "")} now?`;
+  const WHY = "The question about the fence does not show for this case";
+  const missing = decline("Decline no vet", "FenceYN", { anyOf: [], untested: WHY });
+  const openWith = (second: ReturnType<typeof decline>, suggestions = [{ ...VET, text: AGAIN }]) => open(listSpec("Decline no vet"), {}, { answer: (_body, call) => ({ "- Decline": [call === 1 ? missing : second] }), set: without("VetYN"), suggestions });
+  const pressAdd = () => {
+    if (screen.queryByRole("button", { name: new RegExp(`^${RULES_TEXT.askAgain}`) }) === null) press(new RegExp(`^${RULES_TEXT.addQuestion}`));
+    press(new RegExp(`^${RULES_TEXT.askAgain}`));
+  };
+  const box = () => screen.queryByRole("alertdialog");
+
+  it("shows the two texts and the reason of the reading, and builds the rule with the question of the build", async () => {
+    const { bodies } = await openWith(decline("Decline no vet", "FenceYN"));
+    pressAdd();
+    for (const words of [`The build asks "${FENCE}"`, AGAIN, WHY]) expect(box()!.textContent).toContain(words);
+    press("Use the question of the build");
+    expect(status()).toContain(RULES_TEXT.done.question(FENCE));
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    // Only this text, and the model gets the name of the question.
+    expect(bodies[1]!.units.map(({ text }) => text)).toEqual(["- Decline no vet"]);
+    expect(JSON.stringify(bodies[1]!.units)).toContain("FenceYN");
+    expect(JSON.stringify(bodies[1]!.pages)).not.toContain(AGAIN);
+    await waitFor(() => expect(count(RULES_TEXT.count.built)).toBe("1"));
+    expect(screen.queryByText(RULES_TEXT.stillUntested(FENCE))).toBeNull();
+  });
+
+  it("leaves the rule open with its actions when the next reading does not use the question, and says why", async () => {
+    const { bodies } = await openWith({ ...missing, untested: "The answer about the fence says nothing about a vet" });
+    pressAdd();
+    press("Use the question of the build");
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(await screen.findByText(RULES_TEXT.stillUntested(FENCE))).toBeTruthy();
+    expect(document.body.textContent).toContain("The answer about the fence says nothing about a vet");
+    expect([button(new RegExp(`^${RULES_TEXT.addQuestion}`)), button(new RegExp(`^${RULES_TEXT.leaveOut}`))]).toHaveLength(2);
+    // The person can still add the question.
+    pressAdd();
+    press("Add this question too");
+    await waitFor(() => expect(bodies).toHaveLength(3));
+    await waitFor(() => expect(screen.queryByText(RULES_TEXT.stillUntested(FENCE))).toBeNull());
+  });
+
+  it("does nothing on the Escape key", async () => {
+    const { bodies } = await openWith(missing);
+    pressAdd();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect([box(), bodies.length]).toEqual([null, 1]);
+  });
+
+  const writeIt = (words: string) => {
+    fireEvent.change(screen.getByLabelText(QUESTION_TEXT.text), { target: { value: words } });
+    fireEvent.change(screen.getByLabelText(QUESTION_TEXT.type), { target: { value: "YesNo" } });
+    const place = screen.getByLabelText<HTMLSelectElement>(QUESTION_TEXT.place);
+    fireEvent.change(place, { target: { value: [...place.options].find(({ value }) => value.startsWith("page:"))!.value } });
+    fireEvent.submit(screen.getByLabelText(QUESTION_TEXT.text).closest("form")!);
+  };
+
+  it("asks for a question that the person writes too, and keeps the words with the question of the build", async () => {
+    const { bodies, written } = await openWith(missing, []);
+    press(new RegExp(`^${RULES_TEXT.addQuestion}`));
+    writeIt(AGAIN);
+    expect(box()!.textContent).toContain(FENCE);
+    expect(written).toEqual([]);
+    press("Use the question of the build");
+    await waitFor(() => expect(bodies).toHaveLength(2));
+    expect(written).toEqual([]);
+    expect(await screen.findByText(RULES_TEXT.stillUntested(FENCE))).toBeTruthy();
+    if (screen.queryByLabelText(QUESTION_TEXT.text) === null) press(new RegExp(`^${RULES_TEXT.addQuestion}`));
+    expect(screen.getByLabelText<HTMLInputElement>(QUESTION_TEXT.text).value).toBe(AGAIN);
+    writeIt(AGAIN);
+    press("Add this question too");
+    // One question, and no second box for the question that is now in the build.
+    expect([box(), written.map(({ question }) => question)]).toEqual([null, [AGAIN]]);
+    await waitFor(() => expect(bodies).toHaveLength(3));
+  });
+
+  // After an undo, the question is a suggestion that nobody accepted. The person writes it again, and answers the box one time.
+  it("opens one box only for a question that the person wrote before and took out", async () => {
+    const page = FULL.questionPages[0]!.questionPageId!;
+    const before = writeQuestion(undefined, without("VetYN"), specSections(listSpec("Decline no vet")), { question: AGAIN, controlType: "YesNo", options: [], table: null, page }, [{ start: 0, end: 5 }]);
+    if (!("id" in before)) throw new Error(before.why);
+    const { bodies, written } = await openWith(missing, [{ ...VET, id: before.id, text: AGAIN }]);
+    press(new RegExp(`^${RULES_TEXT.addQuestion}`));
+    writeIt(AGAIN);
+    press("Add this question too");
+    expect([box(), written.length]).toEqual([null, 1]);
+    await waitFor(() => expect(bodies).toHaveLength(2));
+  });
+
+  it("asks nothing for a written question that no question is near", async () => {
+    const { written } = await openWith(missing, []);
+    press(new RegExp(`^${RULES_TEXT.addQuestion}`));
+    writeIt("Who feeds the hamsters at weekends?");
+    expect([box(), written.length]).toEqual([null, 1]);
+  });
 });

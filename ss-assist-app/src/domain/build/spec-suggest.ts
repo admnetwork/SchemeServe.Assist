@@ -230,7 +230,15 @@ const hasSameWord = (a: ReadonlySet<string>, b: ReadonlySet<string>) => [...a].s
 // Finds the text of a question of the set that can be the same as a suggestion, for the person to compare, or null. The set
 // changes when a section runs again, so the caller makes a finder for each set. It reads the words of the set one time. own
 // is the name of the suggestion in the set.
-export function likeFinder(set: QuestionSet): (suggestion: Pick<Suggestion, "text" | "table"> & Partial<Pick<Suggestion, "options">>, own?: string) => string | null {
+export function likeFinder(set: QuestionSet): (suggestion: Compared, own?: string) => string | null {
+  const find = nearFinder(set);
+  return (suggestion, own) => find(suggestion, own)?.text ?? null;
+}
+
+type Compared = Pick<Suggestion, "text" | "table"> & Partial<Pick<Suggestion, "options">>;
+export type NearQuestion = { name: string; text: string };
+// The same, with the name of the question in the set.
+export function nearFinder(set: QuestionSet): (suggestion: Compared, own?: string) => NearQuestion | null {
   const asked = askedIn(set).map((one) => ({ ...one, content: contentWords(one.text), count: countWords(one.text) }));
   // The questions that have a word. A question with no equal word is never a near match.
   const byWord = new Map<string, number[]>();
@@ -246,7 +254,8 @@ export function likeFinder(set: QuestionSet): (suggestion: Pick<Suggestion, "tex
     const found = new Set([...content, ...count].flatMap((word) => byWord.get(word) ?? []));
     const others = [...found].sort((a, b) => a - b).map((index) => asked[index]!).filter(({ name }) => name !== own && name !== table);
     // "Heating" can be "What type of heating does the property have?". The name of a table only says what its items are.
-    return (others.find((other) => canBeSameWords(other.content, content)) ?? others.find((other) => !other.isTable && hasAllOf(other.count, count)) ?? others.find((other) => hasSameWord(other.content, content) && hasSameAnswers(other.answers, options)))?.text ?? null;
+    const near = others.find((other) => canBeSameWords(other.content, content)) ?? others.find((other) => !other.isTable && hasAllOf(other.count, count)) ?? others.find((other) => hasSameWord(other.content, content) && hasSameAnswers(other.answers, options));
+    return near === undefined ? null : { name: near.name, text: near.text };
   };
 }
 

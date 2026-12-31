@@ -1256,6 +1256,7 @@ The page calls do not see each other. When a later sentence of the specification
 - Limits:
     - Only a specification with no heading has later sentences.
     - Code joins no questions with other options, and no question of the policy with a column. It joins questions with other words only when the page calls gave them one system name.
+    - A question can be in a line for one text and in a line for nearly the same words. Each line is a choice of its own. Assist follows the two choices to the question that stays.
     - One section that builds a question two times stays as it is.
     - Code does not change a form name in the wording of an endorsement, such as "[VetYN_Value]". Only the specification or a person can write it there. The hand-over has a line with the identifier of the endorsement and the name to change.
     - Code finds no other request in very different words, such as "Who owns it?" for the name of the owner.
@@ -1264,7 +1265,9 @@ The page calls do not see each other. When a later sentence of the specification
 
 The call for suggestions gets the questions of the build, but it can suggest one of them again in other words. After the rules, the call gets a list of the facts that no question gives. The reading of the rules also puts a fact in that list when its question is hidden, or when its options stop at a limit. The prompt orders a question for each fact in the list.
 
-- A suggestion is not in the set until the person accepts it. When it is near a question of the build, "Accept" asks first: does the answer of that question give this fact? The person uses the question of the build, or adds the suggestion too. The review of the rules asks the same before it adds a suggested question.
+- A suggestion is not in the set until the person accepts it. When it is near a question of the build, "Accept" asks first: does the answer of that question give this fact? The person uses the question of the build, or adds the suggestion too. The review of the rules asks the same before it adds a suggested question, or a question that the person writes.
+- The box shows the two texts. In the review of the rules, it also shows what the reading says about the fact, for example that the question is hidden.
+- In the review of the rules, "Use the question of the build" reads the text of the rule again. The call gets the name of that question, in the same input as for an added question. If a part of the rule still has no question, the rule stays open with all its actions, and the page says why. The words that the person typed stay.
 - Code finds a near question by its words, or by its answers. For the answers, the two lists have three or more equal answers, and one list can have one more. The questions must also share a word. Code has no list of words with one meaning.
 - Two suggestions from different calls can also be near by their answers. After the person accepts one, "Accept" of the other asks first.
 - An empty answer to an optional question starts no rule. The hand-over now also names each optional question that a rule for an endorsement uses.

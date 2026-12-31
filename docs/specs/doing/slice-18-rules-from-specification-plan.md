@@ -481,6 +481,20 @@ The join in the app:
   - A column of a MultiPage becomes required only when another column with no condition is required. If not, the table can have no item, and Core would refuse that quote. The page names it.
   - A question of the specification keeps its setting. The hand over names each optional question that a decline or a referral uses. It says what an empty answer does. An empty answer does not start a rule, and it counts as 0 in a total.
   - A tick box and the count of the rows are not in this rule, because an empty one is an answer.
+- A question that the price of a cover needs is also required when it comes from the specification (built on 2026-12-31). An empty sum insured gives a premium of 0 for the cover. In a list of items, no rule refers that case, and the case can still have a price from the other items.
+  - Only a client who takes the cover must answer. The condition of the question must need the cover (`cover-condition.ts`). Core does not check a hidden question.
+  - Code gives a sum insured with no condition the condition of its cover. It does not do this when another price reads the sum, or when the question of the cover is on a later page.
+  - Something else can read the sum and not test the cover: a rule, an endorsement rule, a warning, a total, or another condition. Code then gives no condition. If not, the condition would stop that rule for a client without the cover. The page names what reads the sum.
+  - A condition of the build is sufficient only when each client who takes the cover sees the question. A second test, a Hide trigger, or a condition of the page or of the table is not. `cover-shown.ts` has this check. The referral for an empty sum can use the same check.
+  - A condition of a page or a table that also has the question of the cover does not count. A client who can take the cover there sees the sum too.
+  - When the person makes a sum with no such condition required, the page and the hand-over say that each client must answer it.
+  - A rule can test the cover and the total of the sum. The total then counts only the items with the cover, and a note says so.
+  - When the question has another condition, it stays optional. The page says why, and the person can still make it required.
+  - When the specification says that the question is optional, it stays optional. The person has the same switch as for a suggested question.
+  - The choice of the person follows the question when a correction moves it, or when the person takes out one of two questions. When the build has no such question now, the page and the hand-over say so.
+  - In a list that can have no item, the sum becomes required when the question of the cover is in the same row. If not, it stays optional.
+  - Limit: an empty sum in a list of items refers no case, so an optional one still gives a premium of 0. The hand-over names it. The referral needs a change in `ratings/empty-number.ts`.
+  - Open: a typed 0 is an answer. SchemeServe accepts it, the premium of the cover is 0, and no rule refers the case. This did not change.
   - The same applies when a price uses the suggested question (`ratings/priced-questions.ts`). The question chooses a rate, a loading, or a cover, or it gives a number that the rating multiplies. With no answer, that part of the price is missing.
   - When an empty answer already refers the case, the question stays optional. When the person takes that referral out, the question becomes required.
   - A referral of the rating counts too, such as a cell that refers, or a cover with no price.
@@ -598,6 +612,20 @@ Changes after the first run of the commercial combined specification (2026-12-31
 - **Other sentences with a period.** The question for the group also shows sentences outside the rules that name a period and the amount. The person reads them, and they change no rule and no group. The list has five at most, with the count of all. Sentences come before rows of tables.
 - **Limit of the sentences.** When a semicolon joins a period and another rule in one sentence, code takes the whole sentence as that rule. The period then does not keep other rules out of the group.
 - In the saved results, it asks one question for 5 rules of the commercial combined specification. One more rule asks alone, because a sentence above it gives a period. It asks none for the motor trade and the property specification.
+
+### Changes after the second run of the commercial combined specification (2026-12-31)
+
+- **A decline that can stop one cover.** The model gave a decline for texts about one cover. The rule then stopped the whole case. SchemeServe has no action that stops one cover (`rules/one-cover.ts`).
+  - Code does not read the words of the text. It reads the conditions. A decline can be about one cover when each of its entries tests that the client wants a cover. A client without that cover can still get a quote.
+  - The review then asks if the text stops the cover or the whole case. It asks in each wording, also when the text says "decline". The answers are: refer, leave out, or decline.
+  - The rule stays a decline until the person answers, also in the compare. So a referral for the same answers makes a pair, and no decline goes away with no question.
+  - Code finds the question of a cover in the question set (`spec-cover-words.ts`). It is the same check that decides the place of a cover. A yes or no question with a limit of its own also counts, and a chosen limit in a list. A question that shows only for the answer of a cover counts too.
+  - **Limits.** Code can miss a cover whose name does not say that it is one. It then has no limit and no cover beside it. A typed sum insured counts only when it shows for the answer of a cover. The covers of the rating are not used, because that call comes after the rules.
+  - A decline that does not test a cover stays a decline with no question, also when the text names a cover.
+  - In the saved runs, 2 declines or fewer ask in each run. In the property specification, these are the two rules on a sum insured of zero.
+- **An endorsement for every policy with an exception.** The model gives one entry with no condition and the kind `exception`. This is now a rule that always runs, and the question shows the exception. When a question of the build can test the exception, the result is a fault, and the model corrects it. Code compares the words of the question and of the exception. Each other kind of open text beside no condition is still a fault.
+- **The same rule from two texts.** A rule that is exactly a rule of another item goes under that item, also with another reason. The action, the insurer, and the level must be equal. The level can be a choice of the person. The view shows both quotes. The rule has the reasons of both texts, while the field has room (200 characters). The view shows a reason that has no room.
+- **Not done.** A question with its own check can stop one cover exactly. Core reads the text of a check from `WarningText`, and it does not check a hidden question (`SchemeServe.QuoteApi/DAL/ValidationData.cs`, `BLL/InternalValidationServiceDataProcessor.cs`). Assist does not build such a check yet.
 
 ### Task 11: The endorsement rules
 
