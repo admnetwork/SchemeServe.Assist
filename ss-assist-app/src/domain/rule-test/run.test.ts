@@ -285,6 +285,33 @@ describe("runRuleTest: Set Answer and the working state", () => {
     ]);
   });
 
+  // Slice 19, row RT5.
+  it("gives the value before and after each Set Answer of a rule that fired", () => {
+    const result = run([
+      rule(10, { priority: 1, actions: [setAnswer("ShopType", "Butcher"), setAnswer("SynthNew", "Yes")] }),
+      rule(11, { priority: 2, actions: [setAnswer("ShopType", "Grocer"), setAnswer("ShopType", "Baker")] }),
+      rule(12, { priority: 3, actions: [setAnswer("ShopType", "Grocer")] }),
+    ]);
+    expect(entry(result, 10).setAnswers).toEqual([
+      { questionName: "ShopType", before: "Bakery", after: "Butcher" },
+      { questionName: "SynthNew", before: null, after: "Yes" },
+    ]);
+    // Rule 11 sets two values, so Assist does not know which one stays.
+    expect(entry(result, 11).setAnswers).toEqual([]);
+    expect(entry(result, 12).setAnswers).toEqual([{ questionName: "ShopType", before: undefined, after: "Grocer" }]);
+  });
+
+  // Slice 19, row RT9.
+  it("gives the answers of the case that the conditions read, with the value on the case", () => {
+    const result = run([
+      rule(10, { priority: 1, actions: [setAnswer("ShopType", "Butcher"), setAnswer("Unread", "Yes")] }),
+      rule(11, { priority: 2, conditions: [getAnswer("ShopType", "Butcher"), formula("[Unread_Value]=\"Yes\"")] }),
+    ]);
+    expect(entry(result, 11).outcome).toEqual({ kind: "fired" });
+    // The case has no answer to Unread.
+    expect(result.answersRead).toEqual([{ questionName: "ShopType", value: "Bakery" }]);
+  });
+
   it("lets the last Set Answer win, and marks the earlier line as replaced", () => {
     const result = run([
       rule(70, { priority: 1, actions: [setAnswer("ShopType", "Butcher")] }),

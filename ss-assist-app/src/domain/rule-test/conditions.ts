@@ -3,7 +3,7 @@
 // See "Assist's reading of the rules" in docs/specs/done/slice-3-rules-view.md. Each assumption is a reading in
 // src/domain/rules/readings.ts. The evaluators read the case only through Facts. They never throw.
 // A reason names questions and parameters of the rule. It never holds a case value.
-import { evaluate, type AgentAnswers, type FormulaValue } from "../formula/evaluate";
+import { evaluate, readValues, valueText, type AgentAnswers, type FormulaRead, type FormulaValue } from "../formula/evaluate";
 import { parseFormula } from "../formula/parse";
 import { readDateLimit } from "../rules/date-limit";
 import { meaningParameters } from "../rules/hidden-test-value";
@@ -22,7 +22,8 @@ export type ConditionOutcome = Comparison | { kind: "question"; fields: string[]
 export type ConditionRead =
   | { kind: "answer"; value: string }
   | { kind: "row count"; value: number }
-  | { kind: "formula"; value: string }
+  // reads has each value that the formula read (row RT4 of slice 19).
+  | { kind: "formula"; value: string; reads: FormulaRead[] }
   | { kind: "rows"; rows: { row: number; value: string }[]; total: number; leftOut?: number; deleted?: number };
 
 // What an evaluator tells beside its outcome: the value that it read, and the cells of a multi-row condition.
@@ -308,20 +309,6 @@ function tableRowCount(condition: RuleCondition, facts: Facts, parameters: Param
 }
 
 // Reading FORMULA_RESULT, and FORMULA_BOOLEAN_TEST_VALUE for a result of true or false.
-// A formula result as text: a date as YYYY-MM-DD, true or false in lower case.
-function valueText(value: FormulaValue): string {
-  switch (value.kind) {
-    case "number":
-      return String(value.value);
-    case "text":
-      return value.value;
-    case "date":
-      return new Date(value.value).toISOString().slice(0, 10);
-    case "boolean":
-      return value.value ? "true" : "false";
-  }
-}
-
 function formula(condition: RuleCondition, facts: Facts, parameters: Parameters, context: ConditionContext, seen: Seen): ConditionOutcome {
   const source = required(parameters, "FormulaOne");
   if (isNotEvaluated(source)) return source;
@@ -329,7 +316,7 @@ function formula(condition: RuleCondition, facts: Facts, parameters: Parameters,
   if (!parsed.ok) return notEvaluated(`Assist cannot read the formula: ${parsed.refusal.message}`);
   const value = evaluate(parsed.tree, facts, context.answers);
   if (value.kind === "not evaluated" || value.kind === "question") return value;
-  seen({ kind: "formula", value: valueText(value) });
+  seen({ kind: "formula", value: valueText(value), reads: readValues(parsed.tree, facts, context.answers) });
   if (value.kind !== "boolean") return compare(condition.operator, value, testValue(condition));
   const test = (condition.testValue ?? "").trim().toLowerCase();
   if (test !== "true" && test !== "false") {

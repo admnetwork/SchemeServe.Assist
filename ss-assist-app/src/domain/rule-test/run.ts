@@ -11,6 +11,7 @@ import { isAnyInsurer, isAnyRecordType, rulesInRunOrder, type ScopeGroup } from 
 import type { Rule, RuleCondition } from "../rules/types";
 import {
   applyFiredActions,
+  answersSetBy,
   applyNotEvaluatedActions,
   EVEN_IF_REFERRED,
   sendsEvenIfReferred,
@@ -84,6 +85,8 @@ export type RuleTestInputs = TestInputs & {
   hasKeyColumn?: HasKeyColumn;
 };
 
+export type SetAnswer = { questionName: string; before: string | null | undefined; after: string | null };
+
 export type TraceEntry = {
   rule: Rule;
   // The run position at the status, from 1. It counts the rules of this test only.
@@ -94,6 +97,9 @@ export type TraceEntry = {
   outcome: RuleOutcome;
   // read is the case value that a true or false condition read, or null. React state only. See ConditionRead.
   conditions: { condition: RuleCondition; outcome: ConditionOutcome; read: ConditionRead | null }[];
+  // The answers that this rule set, with the value before the rule and the value after it. before is null when the case has no
+  // answer, and undefined when Assist does not know the value. A Set Answer that Assist did not apply is not here.
+  setAnswers: SetAnswer[];
   // The answers that the conditions read and an earlier rule of this run set, with those rules in order.
   usedSetAnswers: { questionName: string; setBy: number[] }[];
   // The endorsement identifiers that the conditions read and an earlier rule of this run added or removed.
@@ -120,6 +126,8 @@ export type RuleTestResult = {
   // The lines of the rules that fired, in run order. Reading COMBINED_RESULT.
   combined: ResultLine[];
   coverage: Coverage;
+  // The answers of the case that the conditions read, with the value on the case, in the order of the reads. React state only.
+  answersRead: { questionName: string; value: string | null }[];
   // The Agent fields that the run needs. Empty when the run completed.
   questions: string[];
   // The rule that stopped the run with a question, or null.
@@ -262,7 +270,7 @@ export function runRuleTest(rules: readonly Rule[], read: CaseRead, inputs: Rule
       (isAnyRecordType(rule) || recordType === null || rule.caseRecordType === recordType),
   );
   if (inputs.insurerId === null && namedInsurerCanRun) {
-    return { trace: [], combined: [], coverage: { ...EMPTY_COVERAGE }, questions: [], stoppedAt: null, includedRuleIds: [], notApplied: [], refused: NO_INSURER_REASON };
+    return { trace: [], combined: [], coverage: { ...EMPTY_COVERAGE }, answersRead: [], questions: [], stoppedAt: null, includedRuleIds: [], notApplied: [], refused: NO_INSURER_REASON };
   }
   const notApplied = [...chosen].flatMap((ruleId) => {
     const reason = notAppliedReason(ruleId, rules, recordType, inputs);
@@ -282,6 +290,7 @@ export function runRuleTest(rules: readonly Rule[], read: CaseRead, inputs: Rule
     matrix: (name, field) => reads.matrix.set(`${name}|${field}`, [name, field]),
   });
 
+  const allReads = new Set<string>();
   const context: ConditionContext = { answers: inputs.agentAnswers, columns: inputs.columns, hasKeyColumn: inputs.hasKeyColumn };
   const trace: TraceEntry[] = [];
   const combined: ResultLine[] = [];
@@ -314,11 +323,20 @@ export function runRuleTest(rules: readonly Rule[], read: CaseRead, inputs: Rule
       return changedBy.length > 0 ? [{ question, field, changedBy }] : [];
     });
 
+    for (const name of reads.answers) allReads.add(name);
+    let setAnswers: SetAnswer[] = [];
     let madeUnknown: MadeUnknown = { answers: [], endorsements: [] };
     switch (outcome.kind) {
       case "fired": {
         coverage.fired += 1;
+        const names = answersSetBy(rule);
+        const before = names.map((name) => facts.answer(name));
         const lines = applyFiredActions(rule, facts);
+        setAnswers = names.flatMap((questionName, index) => {
+          const after = facts.answer(questionName);
+          const old = before[index]!;
+          return after.kind === "known" ? [{ questionName, before: old.kind === "known" ? old.value : old.kind === "missing" ? null : undefined, after: after.value }] : [];
+        });
         if (lines.some((line) => line.kind === "refer")) referRules.push(rule.ruleId);
         combined.push(...lines);
         break;
@@ -348,6 +366,7 @@ export function runRuleTest(rules: readonly Rule[], read: CaseRead, inputs: Rule
       includedByYou: included(rule),
       outcome,
       conditions,
+      setAnswers,
       usedSetAnswers,
       usedEndorsementChanges,
       usedMatrixChanges,
@@ -357,5 +376,11 @@ export function runRuleTest(rules: readonly Rule[], read: CaseRead, inputs: Rule
 
   markReplaced(combined, open);
   markEmails(combined, isReferred(read.record), referRules, mayReferRules);
-  return { trace, combined, coverage, questions, stoppedAt, includedRuleIds, notApplied, refused: null };
+  // The facts of a new run have the values of the case, with no Set Answer.
+  const ofCase = caseFacts(read, inputs);
+  const answersRead = [...allReads].flatMap((questionName) => {
+    const fact = ofCase.answer(questionName);
+    return fact.kind === "known" ? [{ questionName, value: fact.value }] : [];
+  });
+  return { trace, combined, coverage, answersRead, questions, stoppedAt, includedRuleIds, notApplied, refused: null };
 }

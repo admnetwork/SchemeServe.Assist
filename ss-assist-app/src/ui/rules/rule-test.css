@@ -3,7 +3,64 @@
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding-top: 10px;
+}
+
+.rule-test__record {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+/* A value of the case that the person cannot change in the test. */
+.rule-test__fixed {
+  padding: 5px 10px;
+  border: 1px dashed var(--border);
+  border-radius: 5px;
+}
+
+/* The answers of the case in its card in Context. */
+.answers-read {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.answers-read__head {
+  margin: 0;
+}
+
+.answers-read__list {
+  align-self: stretch;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--surface-page);
+}
+
+.answers-read__list > div {
+  overflow-wrap: anywhere;
+}
+
+.answers-read__list dt {
+  display: inline;
+  color: var(--muted);
+}
+
+.answers-read__list dt::after {
+  content: ": ";
+}
+
+.answers-read__list dd {
+  display: inline;
+  margin: 0;
+  color: var(--text-strong);
 }
 
 .rule-test__case {
@@ -80,6 +137,7 @@
 
 /* Task 15: the run, the coverage, the trace, and the combined result, artboard R06. */
 .rule-test__run {
+  flex-basis: 100%;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -127,10 +185,10 @@
   gap: 5px;
   margin: 0;
   padding: 3px 9px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--accent-soft-border);
   border-radius: 5px;
-  background: var(--info-surface);
-  color: var(--info-text);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
   font-size: 12px;
   font-weight: 700;
 }
@@ -253,33 +311,6 @@
   color: var(--text-strong);
 }
 
-/* The outcome is a word in a badge. The colour only repeats it. */
-.trace-outcome {
-  padding: 1px 8px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-}
-
-.trace-outcome--fired {
-  border-color: var(--success);
-  background: var(--success-surface);
-  color: var(--success-text);
-}
-
-.trace-outcome--not-fired {
-  background: var(--surface-page);
-  color: var(--text);
-}
-
-.trace-outcome--not-evaluated,
-.trace-outcome--question {
-  background: var(--warning-surface);
-  color: var(--warning-text);
-}
-
 .trace-row__why,
 .trace-row__links {
   display: flex;
@@ -304,6 +335,7 @@
 }
 
 .trace-row__conditions {
+  flex: 1 1 0;
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -336,7 +368,10 @@
 }
 
 .combined__label {
-  flex: 0 0 11em;
+  display: inline-flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex: 0 0 14em;
   font-weight: 700;
   color: var(--text-strong);
 }
@@ -350,15 +385,27 @@
   min-width: 0;
 }
 
-.combined-line__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
+.combined__label .icon {
+  flex: none;
+  margin-top: 1px;
+  color: var(--muted);
 }
 
-.combined-line__parameter,
+.combined-line__head {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.combined-line__words {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color: var(--text-strong);
+}
+
 .combined-line__from {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -402,9 +449,6 @@
 }
 
 .trace-row__condition-body {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
   min-width: 0;
   overflow-wrap: anywhere;
 }
@@ -504,5 +548,5 @@
   gap: 4px;
   font-size: 12px;
   font-weight: 700;
-  color: var(--info-text);
+  color: var(--accent-ink);
 }

@@ -115,6 +115,7 @@ import { LoopFailure, LoopProgress, ProposalView, type GetQuote, type SessionIte
 import { readBackFieldLabel } from "../jobs/scheme/plain-read-back";
 import { QuestionSetTree } from "./QuestionSetTree";
 import type { QuestionSet } from "../domain/question-set/types";
+import { answersReadInside } from "./rules/AnswersRead";
 import { RuleTest } from "./rules/RuleTest";
 import { plainText } from "./plain-text";
 import { MOVE_NOTES_TEXT } from "../jobs/notes/move-notes";
@@ -1551,8 +1552,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   // Below 1000 the Context of these views collapses to its rail first. The proposals and the case keep Context
   // above the panel, as in artboards A12a and A12b.
   let contextRail: { sources: number; notRead: number } | undefined;
-  const showContext = (sources: readonly Source[], notRead: readonly string[]) => {
-    context = <ContextPart context={{ sources: [...sources], notRead: [...notRead] }} />;
+  const showContext = (sources: readonly Source[], notRead: readonly string[], inside?: { sourceId: string; content: ReactNode }) => {
+    context = <ContextPart context={{ sources: [...sources], notRead: [...notRead] }} inside={inside} />;
     contextRail = { sources: sources.length, notRead: notRead.length };
   };
   if (view.kind === "running") {
@@ -1807,7 +1808,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     // A case that the rule test read comes first, as in artboard R06.
     const sources = loadedCase ? [loadedCase.source, ...rules.data.sources] : rules.data.sources;
     const notRead = [...(loadedCase?.notRead ?? []), ...rules.data.notRead, ...RULES_VIEW_NOT_READ];
-    showContext(sources, notRead);
+    showContext(sources, notRead, answersReadInside(loadedCase, rules.data.questionTexts));
     const data = rules.data;
     // Act: code runs the test in the browser. The conversation gets one line made by code, with counts only.
     // An answer to a question or Change answer gives a change of the choices, and the test runs again at once.
@@ -1827,7 +1828,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     );
     proposal = (
       <NotesScope schemeId={rules.data.scheme.schemeId}>
-        <RulesColumn data={rules.data} test={test} action={requests.action} onActionDone={requests.actionDone} incompleteImports={incomplete} />
+        <RulesColumn data={rules.data} test={test} testCaseId={loadedCase?.caseId} action={requests.action} onActionDone={requests.actionDone} incompleteImports={incomplete} />
       </NotesScope>
     );
   } else if (shown && statusChange.isStatusProposal(shown.proposal.id)) {

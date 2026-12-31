@@ -1,4 +1,8 @@
 /* The rules view, artboard R01. It takes the proposal column when no proposal is open. */
+.rules-column {
+  gap: 12px;
+}
+
 .rules-tabs {
   display: flex;
   flex-wrap: wrap;

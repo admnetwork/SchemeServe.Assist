@@ -116,6 +116,7 @@ export const RULES_BOARDS: Record<string, BoardState> = {
   R05: { ...board, answers: answersWith([...RULES, AGENT]), steps: [open, readCase, run] },
   R06: { ...board, steps: [open, readCase, run] },
   R07: { ...board, steps: [open, readCase, offRule, run] },
+  R08: { ...board, environment: "live", steps: [open] },
   R09a: { ...board, steps: [open, search] },
   R09b: { ...board, steps: [open, readCase, run] },
   R10a: { ...board, steps: [open, search] },

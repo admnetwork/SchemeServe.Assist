@@ -238,6 +238,29 @@ export function CaseMarkIcon({ name, size = 14 }: { name: keyof typeof CASE_MARK
   );
 }
 
+// The lines of the combined result of the rule test, artboard R06.
+const RESULT_PATHS = {
+  refer: "M12 3.5a8.5 8.5 0 110 17 8.5 8.5 0 010-17zM9.5 9.5a2.5 2.5 0 114 2c-.9.6-1.5 1.2-1.5 2.2M12 16.8v.1",
+  decline: STAGE_PATHS.stopped,
+  add: "M12 5v14M5 12h14",
+  remove: STAGE_PATHS.none,
+  answer: JOB_PATHS.pencil,
+  money: "M17 7.5A3.5 3.5 0 0010 8v8a3 3 0 01-2.5 3.500H17M7.500 13H14",
+  document: JOB_PATHS.words,
+  email: "M4 6h16v12H4zM4 7l8 6 8-6",
+  other: "M8 5l11 7-11 7z",
+} as const;
+
+export type ResultIconName = keyof typeof RESULT_PATHS;
+
+export function ResultIcon({ name }: { name: ResultIconName }) {
+  return (
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" className="icon">
+      <path d={RESULT_PATHS[name]} />
+    </svg>
+  );
+}
+
 // What a press on the microphone button does. The two marks have different shapes, so the state does not depend on colour.
 const MICROPHONE_PATHS = {
   start: "M12 3a3 3 0 0 1 3 3v6a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3",

@@ -121,6 +121,9 @@ function setAnswersByName(rule: Rule): Map<string, (string | undefined)[]> {
   return byName;
 }
 
+// The names of the answers that the Set Answer actions of a rule name, one time each.
+export const answersSetBy = (rule: Rule): string[] => [...setAnswersByName(rule).keys()];
+
 // The identifiers that one rule both includes and removes. Reading COMBINED_RESULT.
 function includedAndRemoved(rule: Rule): Set<string> {
   const changes = new Map<string, Set<ActionKind>>();

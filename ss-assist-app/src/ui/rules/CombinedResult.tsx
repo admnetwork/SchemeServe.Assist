@@ -1,41 +1,47 @@
 import type { ActionKind, ResultLine } from "../../domain/rule-test/actions";
+import type { RuleTestResult } from "../../domain/rule-test/run";
+import type { RuleAction } from "../../domain/rules/types";
+import { RAW_GAP, type QuestionTexts } from "../../domain/rules/words";
+import { resultActions, resultWords } from "../../jobs/rules/result-words";
+import { useDebug } from "../debug";
+import { ResultIcon, type ResultIconName } from "../icons";
 import { useRuleMarks } from "./rule-marks";
 import { ReadingLabel } from "./ReadingLabel";
+import { WordsText } from "./WordsText";
 import { ruleList } from "../../jobs/rules/test-text";
 
 // The combined result of the rule test, artboard R06: what the rules that fired would do, by group.
 // Each line names its rule. Each value comes from the rule record, never from model text.
 
-type Group = { label: string; kinds: readonly ActionKind[]; always: boolean };
+type Group = { icon: ResultIconName; label: string; kinds: readonly ActionKind[]; always: boolean };
 
 // The groups in the order of R06. A group with "always" shows "none" when it has no line.
 const GROUPS: readonly Group[] = [
-  { label: "Referrals", kinds: ["refer"], always: true },
-  { label: "Declines", kinds: ["decline"], always: true },
-  { label: "Endorsements added", kinds: ["endorsement-add"], always: true },
-  { label: "Endorsements removed", kinds: ["endorsement-remove"], always: true },
-  { label: "Answers set", kinds: ["answer"], always: true },
-  { label: "Covers set", kinds: ["cover"], always: true },
-  { label: "Rates set", kinds: ["rate"], always: true },
-  { label: "Fees and excesses", kinds: ["fee", "excess"], always: true },
-  { label: "Commission", kinds: ["commission"], always: false },
-  { label: "Documents", kinds: ["document"], always: true },
-  { label: "Emails", kinds: ["email"], always: true },
-  { label: "Other actions", kinds: ["other"], always: false },
+  { icon: "refer", label: "Referrals", kinds: ["refer"], always: true },
+  { icon: "decline", label: "Declines", kinds: ["decline"], always: true },
+  { icon: "add", label: "Endorsements added", kinds: ["endorsement-add"], always: true },
+  { icon: "remove", label: "Endorsements removed", kinds: ["endorsement-remove"], always: true },
+  { icon: "answer", label: "Answers set", kinds: ["answer"], always: true },
+  { icon: "money", label: "Covers set", kinds: ["cover"], always: true },
+  { icon: "money", label: "Rates set", kinds: ["rate"], always: true },
+  { icon: "money", label: "Fees and excesses", kinds: ["fee", "excess"], always: true },
+  { icon: "money", label: "Commission", kinds: ["commission"], always: false },
+  { icon: "document", label: "Documents", kinds: ["document"], always: true },
+  { icon: "email", label: "Emails", kinds: ["email"], always: true },
+  { icon: "other", label: "Other actions", kinds: ["other"], always: false },
 ];
 
-function Line({ line }: { line: ResultLine }) {
+// The words of a line. Debug shows the names and the values as SchemeServe has them.
+function Line({ line, action, names }: { line: ResultLine; action: RuleAction | undefined; names: QuestionTexts }) {
   const { openRule } = useRuleMarks();
+  const { debug } = useDebug();
   return (
     <li className="combined-line">
       <div className="combined-line__head">
-        <code className="rule-type">{line.actionType}</code>
-        {line.kind === "other" && <span>would run</span>}
-        {line.parameters.map(({ name, value }, index) => (
-          <span key={index} className="combined-line__parameter">
-            <span className="rule-row__label">{name}</span> <code>{value}</code>
-          </span>
-        ))}
+        <span className="combined-line__words">
+          <WordsText words={resultWords(line, action, names)} />
+          {line.kind === "other" && " would run"}
+        </span>
         <span className="combined-line__from">
           <span className="rule-row__label">from rule</span>
           <button type="button" className="trace-row__rule" aria-label={`Open rule ${line.ruleId}`} onClick={() => openRule(line.ruleId)}>
@@ -43,6 +49,9 @@ function Line({ line }: { line: ResultLine }) {
           </button>
         </span>
       </div>
+      {debug && (
+        <code className="combined-line__note mono">{[line.actionType, ...line.parameters.map(({ name, value }) => `${name}: ${value}`)].join(RAW_GAP)}</code>
+      )}
       {line.send !== undefined && (
         <div className="combined-line__note">
           <strong className={line.send === "would send" ? "combined-line__send" : "combined-line__send combined-line__send--may-not"}>
@@ -60,7 +69,10 @@ function Line({ line }: { line: ResultLine }) {
   );
 }
 
-export function CombinedResult({ lines, fired }: { lines: readonly ResultLine[]; fired: number }) {
+export function CombinedResult({ result, names }: { result: RuleTestResult; names: QuestionTexts }) {
+  const { combined: lines, coverage } = result;
+  const { fired } = coverage;
+  const actions = resultActions(result);
   return (
     <section className="rule-test__section" aria-label="Combined result">
       <h3 className="rule-test__heading">
@@ -76,13 +88,16 @@ export function CombinedResult({ lines, fired }: { lines: readonly ResultLine[];
           if (items.length === 0 && !group.always) return null;
           return (
             <section key={group.label} className="combined__group" aria-label={group.label}>
-              <span className="combined__label">{items.length === 0 ? group.label : `${group.label}, ${items.length}`}</span>
+              <span className="combined__label">
+                <ResultIcon name={group.icon} />
+                {items.length === 0 ? group.label : `${group.label}, ${items.length}`}
+              </span>
               {items.length === 0 ? (
                 <span className="combined__none">none</span>
               ) : (
                 <ul className="combined__lines">
                   {items.map((line) => (
-                    <Line key={`${line.ruleId}-${line.actionId}`} line={line} />
+                    <Line key={`${line.ruleId}-${line.actionId}`} line={line} action={actions.get(`${line.ruleId}-${line.actionId}`)} names={names} />
                   ))}
                 </ul>
               )}

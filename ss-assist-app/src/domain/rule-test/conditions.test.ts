@@ -430,7 +430,7 @@ describe("evaluateConditionRead: the value that a condition read", () => {
   it("gives the result of a formula", () => {
     expect(read(condition("Formula", "Greater_Than", "1000000", { FormulaOne: "[SynthSI_Value] * 2" }))).toEqual({
       outcome: TRUE,
-      read: { kind: "formula", value: "1500000" },
+      read: { kind: "formula", value: "1500000", reads: [{ node: { kind: "reference", reference: { kind: "answer", name: "SynthSI", date: false } }, value: { kind: "text", value: "750000" } }] },
     });
   });
 

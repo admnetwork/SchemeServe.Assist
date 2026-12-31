@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { dateLimitFormula } from "../../domain/rules/date-limit";
 import type { RuleCondition, RuleOperator } from "../../domain/rules/types";
 import { wordsText } from "../../domain/rules/words";
-import { readWords, ROWS_LISTED } from "./read-words";
+import { changeWords, readWords, ROWS_LISTED } from "./read-words";
 
 // The value that a condition read, in the record style of artboard R06. Synthetic values only.
 
@@ -51,7 +51,7 @@ describe("readWords", () => {
     expect(words("Less_Than", "true", "5")).toBe(`The answer to “Buildings sum insured” is empty, which is under 5. ${why}`);
     expect(words("Greater_Than_Or_EqualTo", "false", "5")).toBe(`The answer to “Buildings sum insured” is empty, which is under 5. ${why}`);
     // A formula of an age is not for a person, so the words leave it out.
-    expect(words("Greater_Than", "false", dateLimitFormula({ unit: "Years", count: 18, at: "start", isNextDay: true }))).toBe(`The answer to “Buildings sum insured” is empty. ${why}`);
+    expect(words("Greater_Than", "false", dateLimitFormula({ unit: "Years", count: 18, at: "start", isNextDay: true }))).toBe(`The answer to “Buildings sum insured” is empty, so the condition is false. ${why}`);
   });
 
   it("says that rows are empty, also when it gives only a count", () => {
@@ -69,9 +69,27 @@ describe("readWords", () => {
     );
   });
 
-  it("gives the result of a formula", () => {
-    const item = condition("Formula", "Greater_Than", "10", { FormulaOne: "[SynthA_Value] * 2" });
-    expect(wordsText(readWords(item, "true", { kind: "formula", value: "60" }, new Map()))).toBe("The formula gives 60.");
+  // Slice 19, row RT4.
+  it("names each value that a formula read, and the result of a formula that gives a value", () => {
+    const answer = (name: string, value: string) => ({ node: { kind: "reference" as const, reference: { kind: "answer" as const, name, date: false } }, value: { kind: "text" as const, value } });
+    const test = condition("Formula", "Equal_To", "true", { FormulaOne: "[SynthSI_Value] > 1000000" });
+    const names = new Map([["SynthSI", "Buildings sum insured"]]);
+    const endorsement = { node: { kind: "has-endorsement" as const, identifier: "084A" }, value: { kind: "boolean" as const, value: false } };
+    expect(wordsText(readWords(test, "false", { kind: "formula", value: "false", reads: [answer("SynthSI", "620000"), answer("SynthRoof", ""), endorsement] }, names))).toBe(
+      "The answer to “Buildings sum insured” is 620000, the answer to SynthRoof is empty and the case does not have endorsement 084A.",
+    );
+    const sum = condition("Formula", "Greater_Than", "10", { FormulaOne: "[SynthA_Value] * 2" });
+    expect(wordsText(readWords(sum, "true", { kind: "formula", value: "60", reads: [answer("SynthA", "30")] }, new Map()))).toBe("The answer to SynthA is 30. The formula gives 60.");
+  });
+
+  // Slice 19, row RT5.
+  it("gives the old value and the new value of a Set Answer", () => {
+    const names = new Map([["SynthBand", "Risk band"]]);
+    const words = (before: string | null | undefined, after = "Enhanced") => wordsText(changeWords({ questionName: "SynthBand", before, after }, names));
+    expect(words("Standard")).toBe("Changes “Risk band” from Standard to Enhanced.");
+    expect(words(null)).toBe("Changes “Risk band” from empty to Enhanced.");
+    expect(words(undefined)).toBe("Sets “Risk band” to Enhanced. Assist does not know the value before.");
+    expect(words("Enhanced")).toBe("Sets “Risk band” to Enhanced. It had this value before.");
   });
 
   it("lists the rows that decided a multi-row condition", () => {

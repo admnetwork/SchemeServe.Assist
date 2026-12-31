@@ -424,3 +424,54 @@ export function evaluate(tree: FormulaNode, facts: Facts, answers: AgentAnswers 
     return notEvaluated("Assist could not evaluate this formula.");
   }
 }
+
+// One value that a formula read from the case, the test, or the person: the node that names it, and its value.
+export type FormulaRead = { node: FormulaNode; value: FormulaValue };
+
+// The nodes that the evaluation reads, in the order of the formula. An IF reads its test and the chosen side only, and each
+// other node reads all of its parts, as in evaluateNode.
+function readNodes(node: FormulaNode, facts: Facts, answers: AgentAnswers): FormulaNode[] {
+  const inside = (parts: readonly FormulaNode[]) => parts.flatMap((part) => readNodes(part, facts, answers));
+  switch (node.kind) {
+    case "reference":
+    case "has-endorsement":
+      return [node];
+    case "compare":
+    case "arithmetic":
+    case "logic":
+      return inside([node.left, node.right]);
+    case "call": {
+      if (node.name !== "IF") return inside(node.args);
+      const test = evaluateNode(node.args[0], facts, answers);
+      return test.kind === "boolean" ? inside([node.args[0], test.value ? node.args[1] : node.args[2]]) : inside([node.args[0]]);
+    }
+    default:
+      return [];
+  }
+}
+
+// The values that evaluate read for a tree that has a value, one time each. The trace of the rule test names them.
+export function readValues(tree: FormulaNode, facts: Facts, answers: AgentAnswers = new Map()): FormulaRead[] {
+  const seen = new Set<string>();
+  return readNodes(tree, facts, answers).flatMap((node) => {
+    const key = JSON.stringify(node);
+    if (seen.has(key)) return [];
+    seen.add(key);
+    const value = evaluateNode(node, facts, answers);
+    return isValue(value) ? [{ node, value }] : [];
+  });
+}
+
+// A formula value as text: a date as YYYY-MM-DD, true or false in lower case.
+export function valueText(value: FormulaValue): string {
+  switch (value.kind) {
+    case "number":
+      return String(value.value);
+    case "text":
+      return value.value;
+    case "date":
+      return new Date(value.value).toISOString().slice(0, 10);
+    case "boolean":
+      return value.value ? "true" : "false";
+  }
+}

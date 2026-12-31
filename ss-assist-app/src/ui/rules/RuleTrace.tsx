@@ -2,12 +2,13 @@ import { useMemo, useState, type ReactNode } from "react";
 import type { ConditionOutcome } from "../../domain/rule-test/conditions";
 import type { RuleTestResult, TraceEntry } from "../../domain/rule-test/run";
 import { conditionRaw, conditionWords, ruleSummary, type QuestionTexts } from "../../domain/rules/words";
+import { Chevron } from "../icons";
 import { plural } from "../text";
 import { useRuleMarks } from "./rule-marks";
 import { ReadingLabel } from "./ReadingLabel";
 import { ruleList } from "../../jobs/rules/test-text";
-import { laterReaders, outcomeCount, traceMatches, type OutcomeKind, type TraceFilter } from "../../jobs/rules/rule-trace";
-import { readWords } from "../../jobs/rules/read-words";
+import { laterReaders, outcomeCount, traceMatches, type LaterReads, type OutcomeKind, type TraceFilter } from "../../jobs/rules/rule-trace";
+import { changeWords, readWords } from "../../jobs/rules/read-words";
 import { WordsText } from "./WordsText";
 
 // The trace of the rule test, artboard R06: each rule that applies, in run order, with its outcome and the reason.
@@ -29,6 +30,13 @@ const OUTCOME_CLASS: Readonly<Record<OutcomeKind, string>> = {
   "did not fire": "not-fired",
   "not evaluated": "not-evaluated",
   question: "question",
+};
+
+const OUTCOME_PILL: Readonly<Record<OutcomeKind, string>> = {
+  fired: "mapping-pill--matched",
+  "did not fire": "mapping-pill--quiet",
+  "not evaluated": "mapping-pill--choice",
+  question: "mapping-pill--choice",
 };
 
 const ICON_PATHS: Readonly<Record<OutcomeKind, ReactNode>> = {
@@ -64,30 +72,42 @@ function conditionOutcomeText(outcome: ConditionOutcome): string {
   }
 }
 
-// The reason of a rule that fired or did not fire: each condition in words, with its outcome.
+// One reason on one line (row RT4 of slice 19). A condition that read one value has the value of the case, which says the
+// outcome too. A formula has its words, its outcome, and each value that it read. Another condition has its words and its outcome.
+function Reason({ condition, outcome, read, names }: TraceEntry["conditions"][number] & { names: QuestionTexts }) {
+  const decided = outcome.kind === "true" || outcome.kind === "false";
+  if (decided && read !== null && read.kind !== "formula") return <WordsText words={readWords(condition, outcome.kind, read, names)} />;
+  const words = conditionWords(condition, names);
+  const lead = words === null ? <code className="rule-raw">{conditionRaw(condition)}</code> : <WordsText words={words} />;
+  // The words of this type are "Always true".
+  if (condition.conditionTypeName === "Always Run" && outcome.kind === "true" && words !== null) return <>{lead}.</>;
+  return (
+    <>
+      {lead}
+      {": "}
+      <strong>{conditionOutcomeText(outcome)}</strong>
+      {decided && read !== null && (
+        <>
+          {". "}
+          <WordsText words={readWords(condition, outcome.kind, read, names)} />
+        </>
+      )}
+    </>
+  );
+}
+
+// The reason of a rule that fired or did not fire: each condition, with its outcome.
 function ConditionReasons({ entry, names }: { entry: TraceEntry; names: QuestionTexts }) {
   return (
     <div className="trace-row__conditions">
-      {entry.conditions.map(({ condition, outcome, read }, index) => {
-        const words = conditionWords(condition, names);
-        return (
-          <div key={condition.conditionId} className="trace-row__condition">
-            <span className="rule-detail__label">C{index + 1}</span>
-            <span className="trace-row__condition-body">
-              <span>
-                {words === null ? <code className="rule-raw">{conditionRaw(condition)}</code> : <WordsText words={words} />}
-                {": "}
-                <strong>{conditionOutcomeText(outcome)}</strong>
-              </span>
-              {read !== null && (outcome.kind === "true" || outcome.kind === "false") && (
-                <span>
-                  <WordsText words={readWords(condition, outcome.kind, read, names)} />
-                </span>
-              )}
-            </span>
-          </div>
-        );
-      })}
+      {entry.conditions.map((item, index) => (
+        <div key={item.condition.conditionId} className="trace-row__condition">
+          {entry.conditions.length > 1 && <span className="rule-detail__label">C{index + 1}</span>}
+          <span className="trace-row__condition-body">
+            <Reason {...item} names={names} />
+          </span>
+        </div>
+      ))}
     </div>
   );
 }
@@ -127,12 +147,17 @@ function Why({ entry, names }: { entry: TraceEntry; names: QuestionTexts }) {
   );
 }
 
+function Name({ name, names }: { name: string; names: QuestionTexts }) {
+  const found = names.get(name);
+  return found === undefined ? <code>{name}</code> : <>“{found}”</>;
+}
+
 // The values that this rule read and an earlier rule of the run changed.
-function Reads({ entry }: { entry: TraceEntry }) {
+function Reads({ entry, names }: { entry: TraceEntry; names: QuestionTexts }) {
   const lines = [
     ...entry.usedSetAnswers.map(({ questionName, setBy }) => (
       <span key={`a-${questionName}`}>
-        Reads <code>{questionName}</code>, which {ruleList(setBy)} set in this run.
+        Reads <Name name={questionName} names={names} />, which {ruleList(setBy)} set in this run.
       </span>
     )),
     ...entry.usedEndorsementChanges.map(({ identifier, changedBy }) => (
@@ -150,12 +175,25 @@ function Reads({ entry }: { entry: TraceEntry }) {
   return <div className="trace-row__links">{lines}</div>;
 }
 
-function LaterReaders({ readers }: { readers: readonly number[] }) {
-  if (readers.length === 0) return null;
-  const who = readers.length === 1 ? `Rule ${readers[0]} below reads` : `Rules ${readers.join(", ")} below read`;
+const below = (readers: readonly number[]) => (readers.length === 1 ? `Rule ${readers[0]} below reads` : `Rules ${readers.join(", ")} below read`);
+
+// What this rule changed: the old and the new value of each answer, and the later rules that read it (row RT5 of slice 19).
+// The line does not say that a later rule fires because of the change. Code ran no test without the change.
+function Changes({ entry, reads, names }: { entry: TraceEntry; reads: LaterReads | undefined; names: QuestionTexts }) {
+  const endorsements = reads?.endorsements ?? [];
+  if (entry.setAnswers.length === 0 && endorsements.length === 0) return null;
   return (
     <div className="trace-row__links">
-      <span>{who} a value that this rule changed.</span>
+      {entry.setAnswers.map((change) => {
+        const readers = reads?.answers.get(change.questionName) ?? [];
+        return (
+          <span key={change.questionName}>
+            <WordsText words={changeWords(change, names)} />
+            {readers.length > 0 && ` ${below(readers)} this value.`}
+          </span>
+        );
+      })}
+      {endorsements.length > 0 && <span>{below(endorsements)} an endorsement that this rule changed.</span>}
     </div>
   );
 }
@@ -220,13 +258,13 @@ function Included({ entry, before, after }: { entry: TraceEntry; before: TraceEn
 function TraceRow({
   entry,
   names,
-  readers,
+  reads,
   before,
   after,
 }: {
   entry: TraceEntry;
   names: QuestionTexts;
-  readers: readonly number[];
+  reads: LaterReads | undefined;
   // The rules just before and after this rule in the run.
   before: TraceEntry | undefined;
   after: TraceEntry | undefined;
@@ -250,12 +288,12 @@ function TraceRow({
           </button>
           <span className="trace-row__summary">{summary === null ? "No wording from code for this rule" : <WordsText words={summary} />}</span>
           {entry.includedByYou && <span className="rule-chip">Included by you</span>}
-          <span className={`trace-outcome trace-outcome--${OUTCOME_CLASS[outcome.kind]}`}>{OUTCOME_TEXT[outcome.kind]}</span>
+          <span className={`mapping-pill ${OUTCOME_PILL[outcome.kind]}`}>{OUTCOME_TEXT[outcome.kind]}</span>
         </div>
         {entry.includedByYou && <Included entry={entry} before={before} after={after} />}
         <Why entry={entry} names={names} />
-        <Reads entry={entry} />
-        {outcome.kind === "fired" && <LaterReaders readers={readers} />}
+        <Reads entry={entry} names={names} />
+        {outcome.kind === "fired" && <Changes entry={entry} reads={reads} names={names} />}
         <MadeUnknown entry={entry} />
         {types.length > 0 && (
           <span className="rule-row__types" aria-label="Action kinds">
@@ -332,7 +370,7 @@ export function RuleTrace({ result, names }: { result: RuleTestResult; names: Qu
                 key={entry.rule.ruleId}
                 entry={entry}
                 names={names}
-                readers={readers.get(entry.rule.ruleId) ?? []}
+                reads={readers.get(entry.rule.ruleId)}
                 before={trace[index - 1]}
                 after={trace[index + 1]}
               />
@@ -341,7 +379,8 @@ export function RuleTrace({ result, names }: { result: RuleTestResult; names: Qu
         </ul>
       )}
       {rest.length > 0 && (
-        <button type="button" className="small-button" onClick={() => setAllFor(result)}>
+        <button type="button" className="export-link" onClick={() => setAllFor(result)}>
+          <Chevron open />
           {moreText(rest)}
         </button>
       )}

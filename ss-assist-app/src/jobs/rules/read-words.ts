@@ -1,5 +1,8 @@
 import type { ConditionRead } from "../../domain/rule-test/conditions";
+import type { SetAnswer } from "../../domain/rule-test/run";
+import { valueText } from "../../domain/formula/evaluate";
 import { readDateLimit } from "../../domain/rules/date-limit";
+import { formulaWords } from "../../domain/rules/formula-words";
 import type { RuleCondition, RuleOperator } from "../../domain/rules/types";
 import { comparisonWords, conditionSubject, type QuestionTexts, type WordPart, type Words } from "../../domain/rules/words";
 
@@ -19,11 +22,46 @@ const EMPTY_IS_LESS = " SchemeServe reads an empty answer as less than any value
 const ORDERED: readonly string[] = ["Greater_Than", "Greater_Than_Or_EqualTo", "Less_Than", "Less_Than_Or_Equal_To"] satisfies RuleOperator[];
 const isEmptyLess = (condition: RuleCondition) => condition.operator.known && ORDERED.includes(condition.operator.name) && (condition.testValue ?? "") !== "";
 
+const question = (name: string, names: QuestionTexts): WordPart => {
+  const found = names.get(name);
+  return found === undefined ? { kind: "name", text: name } : { kind: "question", text: found };
+};
+
+const valueOf = (value: string): WordPart => (value === "" ? text("empty") : caseValue(value));
+
+const sentence = (words: Words): Words => {
+  const [first, ...rest] = words;
+  return first?.kind === "text" ? [text(first.text.charAt(0).toUpperCase() + first.text.slice(1)), ...rest] : words;
+};
+
+// Row RT4 of slice 19: each value that the formula read, such as "The answer to “Buildings sum insured” is 620000 and the
+// answer to “Flat roof?” is No." A formula that does not give true or false also has its result.
+function formulaReadWords(read: Extract<ConditionRead, { kind: "formula" }>, names: QuestionTexts): Words {
+  const items = read.reads.map(({ node, value }): Words => {
+    if (node.kind === "has-endorsement") return [text(`the case ${value.kind === "boolean" && value.value ? "has" : "does not have"} endorsement `), caseValue(node.identifier)];
+    const bare: Words = node.kind === "reference" && "name" in node.reference ? [text("the answer to "), question(node.reference.name, names)] : [text("the value")];
+    return [...(formulaWords(node, names) ?? bare), text(" is "), valueOf(valueText(value))];
+  });
+  const joined = items.flatMap((item, index) => [...(index === 0 ? [] : [text(index === items.length - 1 ? " and " : ", ")]), ...item]);
+  const result: Words = read.value === "true" || read.value === "false" ? [] : [text("The formula gives "), caseValue(read.value), text(".")];
+  if (items.length === 0) return result.length > 0 ? result : [text("The formula reads no value.")];
+  return [...sentence(joined), text(result.length > 0 ? ". " : "."), ...result];
+}
+
+// What a Set Answer of a rule changed (row RT5 of slice 19). It says what the values are, and not what a later rule does with them.
+export function changeWords({ questionName, before, after }: SetAnswer, names: QuestionTexts): Words {
+  const subject = question(questionName, names);
+  const to: Words = [text(" to "), valueOf(after ?? "")];
+  if (before === undefined) return [text("Sets "), subject, ...to, text(". Assist does not know the value before.")];
+  if (before === after) return [text("Sets "), subject, ...to, text(". It had this value before.")];
+  return [text("Changes "), subject, text(" from "), valueOf(before ?? ""), ...to, text(".")];
+}
+
 export function readWords(condition: RuleCondition, outcome: "true" | "false", read: ConditionRead, names: QuestionTexts): Words {
   // For a condition that is false, the phrase says what the value is not.
   // The formula of an age is not for a person, so its phrase stays out.
   const phrase = readDateLimit(condition.testValue) === null ? comparisonWords(condition, outcome === "false") : null;
-  if (read.kind === "formula") return [text("The formula gives "), caseValue(read.value), text(".")];
+  if (read.kind === "formula") return formulaReadWords(read, names);
   if (read.kind === "rows") {
     if (read.total === 0) {
       const table = condition.parameters.find((item) => item.name === "QuestionName")?.value?.trim() ?? "the table";
@@ -54,7 +92,9 @@ export function readWords(condition: RuleCondition, outcome: "true" | "false", r
   const shown = value === "" ? text("empty") : caseValue(value);
   const subject = conditionSubject(condition, names);
   const end = text(value === "" && isEmptyLess(condition) ? `.${EMPTY_IS_LESS}` : ".");
-  if (subject === null) return [text("The value read is "), shown, end];
-  if (phrase === null) return [...subject, text(" is "), shown, end];
+  // With no phrase for the comparison, the words give the outcome.
+  const so = text(`, so the condition is ${outcome}`);
+  if (subject === null) return [text("The value read is "), shown, so, end];
+  if (phrase === null) return [...subject, text(" is "), shown, so, end];
   return [...subject, text(" is "), shown, text(", which"), ...phrase, end];
 }

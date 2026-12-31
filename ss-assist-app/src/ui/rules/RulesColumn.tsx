@@ -179,12 +179,15 @@ function ReadingsTable() {
 export function RulesColumn({
   data,
   test,
+  testCaseId,
   action,
   onActionDone,
   incompleteImports,
 }: {
   data: RulesData;
   test?: ReactNode;
+  // The case that the test read. The title names it while the test shows (row RT3 of slice 19).
+  testCaseId?: number;
   action?: RulesAction;
   onActionDone?: (seq: number) => void;
   incompleteImports?: readonly IncompleteImport[];
@@ -209,7 +212,7 @@ export function RulesColumn({
     <article className="proposal rules-column">
       <PanelHeader>
         <h1 className="proposal__title" tabIndex={-1}>
-          Rules of {data.scheme.name}: no proposal open
+          {tab === "test" && testCaseId !== undefined ? `Rule test on case ${testCaseId}` : `Rules of ${data.scheme.name}`}: no proposal open
         </h1>
         <LoopStrip stages={stages} />
       </PanelHeader>
