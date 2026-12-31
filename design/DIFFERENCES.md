@@ -1,10 +1,10 @@
 # Differences between V1 and the artboards
 
-Date: 2026-12-30. This is the one list of differences for slice 19. It covers the frame, the export, the import, the submission, and the quote. Later tasks add the other panels.
+Date: 2026-12-30. This is the one list of differences for slice 19. It covers the frame, the export, the import, the submission, the quote, and the build. Later tasks add the other panels.
 
 ## How to mark
 
-1. Read the 6 questions at the top of "Submission". They need your decision. The 8 questions below have an answer.
+1. Read the 4 questions at the top of "Build from a specification". They need your decision. The questions of the other parts have an answer.
 2. For all other rows, an empty decision means that you agree with the proposal.
 3. To change a row, write **fix**, **keep**, or **V2** in its last column, with the date.
 
@@ -21,9 +21,10 @@ No row removes a function.
 | Import | 16 | 2 | 1 | 19 |
 | Submission | 14 | 6 | 0 | 20 |
 | Quote, adjustment, and renewal | 9 | 4 | 1 | 14 |
+| Build from a specification | 13 | 2 | 3 | 18 |
 | Problems of the recordings | 17 | 0 | 4 | 21 |
 | Problems of the submission recordings | 7 | 0 | 2 | 9 |
-| Total | 88 | 15 | 9 | 112 |
+| Total | 101 | 17 | 12 | 130 |
 
 Nic answered the 8 questions on 2026-12-30, and agreed with each proposal.
 
@@ -177,9 +178,75 @@ An empty decision on each other row means that Nic agrees.
 | Q13 | `A06`, `A07` | A premium before the quote exists, a step to set the status, a premium load, and claims. | None of these. | **keep**. The platform gives no premium before create. The other parts are not in this job. | **keep** (Nic, 2026-12-31) |
 | Q14 | `S06`, `A06` | A comment on a change, and "Ask the broker". | Neither control. | **V2**. Each one is a new function. | **V2** (Nic, 2026-12-31) |
 
+## Build from a specification
+
+Date: 2026-12-31, slice 19 Task 14. Only `A03`, `A04`, and `A13a` show a build. They are from 2026-11-25, before the build existed.
+
+In the design, the build writes each change into an open scheme. In V1, the build makes a bundle, and the import writes it.
+So part of the artboards does not apply. The rows below compare the rest.
+
+**Slice 18** changes the same pages now (`SpecBuild.tsx`, `HandOverStep.tsx`, `BuildPanel.tsx`). It adds parts for the rules, the ratings, and the documents. The mark "18" in a row says that this work can change the row. Do these fixes after slice 18 is on `main`.
+
+### The build rows that need your decision
+
+| Id | Question | Proposed |
+|---|---|---|
+| BU1 | Can the build show one line for each page, with its sections behind it? This is the largest change of this list. | fix |
+| BU2 | Does the build get the numbered parts 2 Action and 3 Change, as the import has? | fix |
+| BU3 | Does the text of the specification move to Context, so that it is beside the build? | fix |
+| BU4 | Does "Accept" and "Leave out" for a page that is built wait for V2? | V2 |
+
+For BU5 to BU14, one answer is enough: "agree with the fixes of the build". They follow decisions that you made for the import and the submission.
+
+### The build rows
+
+| Id | Artboard | The design | V1 now | Proposed | Decision |
+|---|---|---|---|---|---|
+| BU1 | `A03`, `A04` | One line for each page: an arrow, the counts, and one state. The person opens a page to see its content. | Each section is an open card with two stacked buttons. "Sections" and "Built question set" list the same pages two times. With 41 sections, the page is very long. | **fix**. Show one line for each page. Its sections and its questions are behind it. A page with a problem starts open. Slice 18 adds more parts below, so the length matters more (18). | |
+| BU2 | `A03`, `A04` | Part 2 is Action, with the sections and what is not covered. Part 3 is Change, with the result to check. | Up to 10 cards in one list, with no numbers. | **fix**. Action has the plan, the sections, and the checks. Change has the built question set and `Import as a new scheme`. Part 4 stays in the import, because only the import writes (18). | |
+| BU3 | `A03`, `A04` | The specification is the first source in Context, with its sections and the text of the open one. | Context has no source. It says only "Assist reads the source file only". The text is behind a button on each section. | **fix**. This follows N11 and N12. The person can then read a section beside its result. `Open the text` shows the text in Context. | |
+| BU4 | `A03`, `A04` | Each page has `Accept group`, `Leave out`, and `Undo`. Each question has a switch and a comment. There is a search, with filters by state. | The person can give a reason not to build a section, but only when the section failed or gave no question. A page that is built always goes into the bundle. | **V2**. It is a new function, and code must know which questions depend on a page that is left out. | |
+| BU5 | `A03`, `A04` | Only the current step fills the page. | The reference scheme, the drop zone, and "What the specification holds" stay open at full size. The drop zone is below the import button. | **fix**. Fold each finished step to one line that opens again, as in I2 (18). | |
+| BU6 | `A03` | A progress bar with a percentage, and a small box with a state for each section. | One line, such as "building 6 of 7", and a timer. | **fix**. Use the bar and the rows of N2. Below them, one line gives the count of each state. | |
+| BU7 | `A03`, `A13a` | The box of a running build has no fault. | A solid black square shows before the text while the model works. In the dark theme it is white. It is the place of an icon that has no picture. | **fix**. This is a fault of `.spec-status--working`, which has no icon. Add the working icon. | |
+| BU8 | `A03`, `A04` | The title names the scheme and the job, and the strip shows the true state. | The title is always "Build from a source: no proposal open". The strip says "nothing to apply" when the build is ready. | **fix**. Name the file and the state, as in N4. Apply says "ready to import" or "blocked" (18). | |
+| BU9 | `A04` | "Specification items the build did not cover" is near the top. Each item has the quote, the reason, and an amber mark. | The same facts are in 4 places: the section, "Sections on no page", "What to check", and the notes of the import. The status is green when a part is missing. | **fix**. Put one list first in Action, with a link to each place. The status is amber when a part is missing. Slice 18 moves rules out of this list (18). | |
+| BU10 | `A04` | Large counts of pages, questions, and triggers. | No total. The person must add the counts of each page. | **fix**. Show the pages, the questions, the conditions, and the open points in one row. Code has these values (18). | |
+| BU11 | `A03` | A failed section says what is wrong and what Assist does next. | A failed section shows `Open the text`, `Run again`, a note, and a box for a reason. The page below it has a second box "Reason" with no name for what it covers. | **fix**. Put the buttons in one row. Show the box for the reason only after `Do not build`. The box of a page says "Do not build these 2 sections". | |
+| BU12 | `A03` | A button `Stop build`, with the words "Stopping keeps every finished section". | `Stop` is small, below a note that says what the person can lose. It does not say that the results stay. | **fix**. Use the words of the artboard. `Go on with the build` is there already. | |
+| BU13 | None | Not drawn: the plan. | `Confirm the plan and build` is below all sections on no page. Many of these cards say almost the same. In the build recording, the person needed about 40 seconds to find the button. | **fix**. Fold the sections on no page to one line with their count. A section that asks for something stays open. The button is then near the plan (18). | |
+| BU14 | `A03`, `A04`, `A13a` | Buttons side by side, one colour for each state, and short notes. | Small differences of look: stacked buttons, a purple line beside an amber mark, and plain lists. The drop zone and the reference scheme have long texts. The dark theme has the same ones. | **fix**. Change the look only. Put each long text behind a control, as in N9. | |
+| BU15 | `A03`, `A04` | The build changes the scheme that is open, and has its own `Confirm`, then `Publish`. | The build makes a new scheme through the import. | **keep**. Slice 11 decided this. One write path is safer. | |
+| BU16 | `A03`, `A04` | A box with before and after for each question. | A list of the questions of each page. | **keep**. Everything is new, so "before" is always empty. | |
+| BU17 | `A03`, `A04` | The chat starts the build, leaves out a page, and reports the progress. The list of the session has the running build. | The start card or the build panel starts it. The chat has no message about it. | **V2**. I10 made the same decision for the import. | |
+| BU18 | `A04` | The page says which model made the build, and how long it took. | No model name and no total time. | **V2**. The person does not need it to decide. The usage page has the calls. | |
+
+### Parts of the build with no artboard
+
+These parts have only the shared cards and buttons as their design. No row above removes one of them.
+
+| Part | Where it shows |
+|---|---|
+| The drop zone and the two file kinds | First page of the build |
+| Reading the pages of a PDF as pictures | After the drop of a PDF with pages that have no text |
+| The reference scheme | Above the build |
+| The sections that the model finds in a text with no headings | "What the specification holds" |
+| The page plan, its warnings, and its button | Before the build |
+| "Compare with the specification": corrections, faults that stay, and options that the person gives | After the sections |
+| "Questions that the specification needs but does not ask for" | After the compare |
+| "What to check": tables, columns, conditions, and rules of SchemeServe | After the suggestions |
+| The name of the scheme, the limits, and the notes before the import | Last card |
+| "Compare with a finished scheme" | End of the page |
+| The whole build of an Acturis workbook: failed rows, choices, page split, and `MultiPage` settings | After the drop of a workbook |
+| The load of an endorsement file, with its own `Confirm` | Button of an open scheme |
+| All of slice 18: the review of the rules, the ratings, and the documents | On a branch, not on `main` yet |
+
+- With pictures of V1: the drop, the plan, a running build, a failed section, a complete build, and the dark theme.
+- With the code only: the PDF pages, the suggestions, the faults that stay, the Acturis workbook, and the endorsement load.
+
 ## Problems of the recordings that no artboard solves
 
-These come from the export and import recordings of 2026-12-30. The build recording belongs to step 4 of the slice.
+These come from the export and import recordings of 2026-12-30. BU13 has the main problem of the build recording.
 
 | Id | What the recording showed | The artboards | Proposed | Decision |
 |---|---|---|---|---|

@@ -313,7 +313,7 @@ Status: built on 2026-12-31. The merge to `main` is open. The views match the ro
 
 Nic makes no new recording (Nic, 2026-12-30). Use pictures with made-up data beside the artboards. Mark each row for V1 or for V2.
 
-- [ ] The list says which parts of the build have no artboard.
+- [x] The list says which parts of the build have no artboard.
 - [ ] Nic marks each row.
 
 **Dependencies:** Task 1. **Size:** S.
