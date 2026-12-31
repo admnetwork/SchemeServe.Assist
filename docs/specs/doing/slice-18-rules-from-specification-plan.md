@@ -183,7 +183,7 @@ How it works:
 - `accept` builds a rule with no exception for its `untested` text. A rule with no condition cannot be accepted, because it has no rule.
 - A referral with no level needs a decision. The person can set one level for all of them.
 - When the person leaves out the side of a pair that they kept, the other side needs a decision again.
-- When choices do not agree, the item asks with `changed`. Only an accept, a leave-out, or a choice for a pair of that item closes it. "Set back" does not.
+- When choices do not agree, the item asks with `changed`. Only an accept, a leave-out, or a choice for a pair of that item closes it. "Undo my answer" does not.
 - A later accept ends an earlier choice for a pair that left the item out. When the pair comes back, Assist asks again.
 - An accept of a fault, a warning, or a refused row closes `changed` only. The item stays not built.
 - A choice belongs to a source and the content of its result. When the old result comes back, its choice applies again only if the person made no later decision about another result of that unit. If the person did, the item asks with `changed`. Two results that the person left out agree, so the old one stays left out.
@@ -244,7 +244,7 @@ The interface for Task 8b, from `useRulesReview`:
 - `chooseGroup` acts on the open members. When no member is open, a choice to build or to keep does not change a member that is out, unless all are out. A level then changes only the levels that came from the group. `actsOn(group, choice)` gives these members.
 - A pair with a side that has `changed` is in `pairs`, and not in `limits`.
 - `textId` of an item is the same for the items of one text with one action. Show them together. `rowsOf` has the tables whose rows the rule tests. Say that such a rule works for each row, and not for the full policy.
-- "One by one" is no choice. The view opens the group and uses the actions of Task 8a.
+- "Decide each rule" is no choice. The view opens the group and uses the actions of Task 8a.
 - `addQuestion` also takes a list of item ids. So the person can select rules with no link and give them one question.
 - An item can be in two groups, for example `exception` and `level`.
 - `isDefault` of an item marks a default. Show the `untested` text of a remark at its item.
@@ -253,19 +253,22 @@ The interface for Task 8b, from `useRulesReview`:
 Result of the view of Task 8c:
 
 - `RulesReviewGroups.tsx` draws the groups, and `rules-review-groups.ts` has the pure part. The words are in `rules-groups-text.ts`.
-- Each rule has its actions at one place: in the lists, or in the first group that the person opened with "One by one". In another group, it is a short line.
+- Each rule has its actions at one place: in the lists, or in the first group that the person opened with "Decide each rule". In another group, it is a short line.
 - The rules of one text (`textId`) are one block, with the quoted text one time. A rule with `rowsOf` says that it works for each row of the table, and not for the full policy.
-- A group with one member shows as an item in the lists. The groups `remark`, `remark-referral`, and `default` always show as groups.
-- A group shows each rule, and it is never cut. After the choice, the lines close, except for a remark.
+- A group with one member shows as an item in the lists. An item with such a question stays in the lists, also when it is in a group that shows. A random test checks that each open decision has a place.
+- A group shows each condition of a rule, the full quote, and the covered rules. The groups `remark`, `remark-referral`, and `default` always show as groups.
+- A group shows each rule, and it is never cut. After the choice, the lines close, except for a remark and a default.
 - The number of the rules that a choice changes comes from `actsOn(group, choice)`.
-- An open group that had an answer says how many rules are new, or how many the person set back. A rule with the reason `changed` is a single question.
+- An open group that had an answer says how many rules are new, or for how many the person took back the answer. A rule with the reason `changed` is a single question.
 - The open groups and the counts of the lists add up to `toMake`.
 - "Select rules for one question" shows for two or more rules that need a fact, when the build has a suggestion.
 - The status says "No decision is open so far" while a text is not read.
 - When rules need a fact and the build has no suggestion, the view says what the person can do. A person cannot add a question to a build by hand. So the text names the import and a new load of the specification.
 - The question before leaving counts one decision for each choice of the person, for a group or for one rule (`decidedCount`).
 
-An updater of the state must be pure. It must not read `latest`, because React can call it again after the review changed. The tests of the review run under StrictMode for this reason.
+- The decision "Which endorsement does this text mean?" is not built. A comment in `RulesReviewItem.tsx` marks its place at the item.
+
+An updater of the state must be pure. It calculates the review from the choices that it gets, with the input of the moment of the click. It must not read `latest`, because React can call it again after the review changed. The tests of the review run under StrictMode for this reason.
 
 **Dependencies:** Task 8a. **Size:** M.
 
