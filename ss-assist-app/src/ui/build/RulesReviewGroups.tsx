@@ -1,8 +1,9 @@
 import { useId, useState } from "react";
 import type { DecisionGroup, GroupAnswer, GroupChoice, GroupMember } from "../../domain/build/rules/decision-groups";
+import { wordsText } from "../../domain/rules/words";
 import { AssistSays } from "../SchemeEditParts";
 import { nameOf, quotedOf, type Row } from "./rules-review-list";
-import { answerOf, changedBy, isRemark, openedAgain, type GroupsSeen } from "./rules-review-groups";
+import { answerOf, changedBy, openedAgain, showsRules, type GroupsSeen } from "./rules-review-groups";
 import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
 import { LevelOptions, type SuggestedText } from "./RulesReviewItem";
@@ -39,8 +40,8 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
   const canChoose = isOpen || isChanging;
   const isLost = suggestionId !== null && notAdded.includes(suggestionId);
   const all = members.length;
-  const counts = choices.map((choice) => ({ choice, count: changedBy(group, choice) }));
-  const most = Math.max(...counts.map(({ count }) => count));
+  const counts = choices.map((choice) => ({ choice, own: changedBy(group, choice) }));
+  const most = Math.max(...counts.map(({ own }) => own.length));
   const inOwn = new Set(entries.flatMap(({ items }) => items.map((row) => row.id)));
   const choose = (choice: GroupChoice, text: string) => {
     setChanging(false);
@@ -49,7 +50,7 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
   };
   const textOf = (choice: GroupAnswer, count: number) => (choice === "set-level" ? GROUP_TEXT.setLevel(count, all) : GROUP_TEXT.choices[choice](kind, count, all));
   // The rules whose actions are at another place, or all of them while the group is not open one by one.
-  const short = isOneByOne ? members.filter(({ itemIds }) => !itemIds.some((itemId) => inOwn.has(itemId))) : canChoose || isRemark(kind) ? members : [];
+  const short = isOneByOne ? members.filter(({ itemIds }) => !itemIds.some((itemId) => inOwn.has(itemId))) : canChoose || showsRules(kind) ? members : [];
   return (
     <div role="group" aria-labelledby={titleId} data-group={id} className={`rule-group${isOpen ? " rule-group--open" : ""}`}>
       <h3 id={titleId} tabIndex={-1} data-group-title="" className="rule-group__title">
@@ -62,9 +63,10 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
       {isLost && canChoose && <p className="compare__note">{RULES_TEXT.notAdded}</p>}
       <div className="export-row">
         {canChoose &&
-          counts.map(({ choice, count }) => {
-            if (count === 0) return null;
-            const text = textOf(choice, count);
+          counts.map(({ choice, own }) => {
+            if (own.length === 0) return null;
+            // Two rules can come from one text.
+            const text = textOf(choice, choice === "add-question" ? new Set(own.flatMap((member) => rows.get(member.id)?.unitIds ?? [])).size : own.length);
             if (choice !== "set-level") {
               return (
                 <button key={choice} type="button" className="small-button" disabled={choice === "add-question" && (isLost || !canAsk)} aria-label={`${text}: ${words.name}`} onClick={() => choose(choice, text)}>
@@ -102,6 +104,7 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
           {isOneByOne ? GROUP_TEXT.allTogether : GROUP_TEXT.oneByOne}
         </button>
       </div>
+      {canChoose && most === 0 && <p className="compare__note">{kind === "level" ? GROUP_TEXT.ownLevels : GROUP_TEXT.noChoice}</p>}
       {canChoose && most > 0 && most < all && <p className="compare__note">{GROUP_TEXT.changes(most, all, kind === "limits" ? "pairs" : "rules")}</p>}
       {isOneByOne && entries.length > 0 && (
         <ul className="mapping-list" aria-label={GROUP_TEXT.listOf(words.name)}>
@@ -149,7 +152,20 @@ function Line({ members, rows, isNew, elsewhere }: { members: readonly GroupMemb
         const hasNext = members.length > 1 && index < all.length - 1;
         return (
           <div key={itemId}>
-            <span className="rule-lines__name">{nameOf(row)}</span>
+            {row.words.length > 1 ? (
+              <>
+                <p className="compare__note">{RULES_TEXT.eachRule}</p>
+                <ul className="build-limits">
+                  {row.words.map((one, at) => (
+                    <li key={at} className="rule-lines__name">
+                      {one === null ? RULES_TEXT.noWords : wordsText(one)}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <span className="rule-lines__name">{nameOf(row)}</span>
+            )}
             {!isOpen && ` ${RULES_TEXT.states[row.state]}.`}
             {row.rowsOf.length > 0 && <p className="compare__note">{RULES_TEXT.eachRow(row.rowsOf.map(({ text }) => text))}</p>}
             {row.sources
@@ -163,6 +179,16 @@ function Line({ members, rows, isNew, elsewhere }: { members: readonly GroupMemb
                   </div>
                 );
               })}
+            {row.sources.filter(({ isCovered }) => isCovered).map((source) => (
+              <div key={source.id} className="rule-covered">
+                <p className="compare__note">{RULES_TEXT.covered}</p>
+                <p className="rule-question">{source.words.map((one) => (one === null ? RULES_TEXT.noWords : wordsText(one))).join(" ")}</p>
+                <div className="rule-sources">
+                  <span className="rule-sources__words">{`“${quotedOf(row, source) ?? nameOf(row)}”. `}</span>
+                  {RULES_TEXT.source(RULES_TEXT.place(source.unit.sectionTitle, source.reference), source.authorityLevel)}
+                </div>
+              </div>
+            ))}
           </div>
         );
       })}

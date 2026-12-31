@@ -53,6 +53,13 @@ it("tells a new rule from one whose answer the person takes back", () => {
   expect(openedAgain(group("exception", member("a")), NO_GROUPS_SEEN)).toBeNull();
 });
 
+it("does not keep a rule in the lists because its group had one rule during the run", () => {
+  const during = groupsSeenNow(NO_GROUPS_SEEN, { groups: [group("exception", member("a"))], singles: [], pairs: [], toMake: 1 }, [A], [], true);
+  const after: Decisions = { groups: [group("exception", member("a"), member("b"))], singles: [], pairs: [], toMake: 1 };
+  const last = groupsSeenNow(during, after, [A, B], [], false);
+  expect(besideGroups([entry([A]), entry([B])], shownGroups(after, last), last, after)).toEqual([]);
+});
+
 // A small generator with a seed, so that a failure comes back.
 function randomOf(seed: number) {
   let state = seed;

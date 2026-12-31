@@ -382,7 +382,7 @@ it("has a place for the level of one rule of an answered group", async () => {
 
 it("shows each condition of a rule and the full quote in a group, with no cut", async () => {
   const long = `Decline ${"a very old and wet kennel ".repeat(8)}, unless agreed`;
-  const replies = { "- Decline a very": [decline(long, "VetYN", { anyOf: ["VetYN", "FenceYN", "AlarmYN"].map((name) => [test(name, "is", "Yes")]), ...lacks("One", "exception") })], "- Decline B": [decline("Decline B", "TruthYN", lacks("Two", "exception"))] };
+  const replies = { "- Decline a very": [decline(long, "VetYN", { reason: "Too old", anyOf: ["VetYN", "FenceYN", "AlarmYN"].map((name) => [test(name, "is", "Yes")]), ...lacks("One", "exception") })], "- Decline B": [decline("Decline B", "TruthYN", lacks("Two", "exception"))] };
   await open(listSpec(long, "Decline B"), replies);
   const [first] = lines(EXCEPTION);
   for (const name of ["VetYN", "FenceYN", "AlarmYN"]) expect(first!.textContent).toContain(`The ${name}`);

@@ -11,21 +11,24 @@ import type { Entry, Row } from "./rules-review-list";
 const ALWAYS: readonly GroupKind[] = ["remark", "remark-referral", "default"];
 
 const NEVER_OPEN: readonly GroupKind[] = ["remark-referral", "default"];
-// The groups that show each rule also after the choice, because a wrong remark hides a decision.
-export const isRemark = (kind: GroupKind) => kind === "remark" || kind === "remark-referral";
+// These groups show each rule also with no open question. A wrong remark, or a wrong default, hides a decision.
+export const showsRules = (kind: GroupKind) => ALWAYS.includes(kind);
 
 // What the view remembers of the groups:
 // - grouped: the groups that had more than one member at some time. So a group stays when a choice takes a member out of it.
-// - single: the keys of the results that had a question of their own at some time. Such an item stays in the list after the choice.
+// - single: the keys of the results that had a question in the lists at some time. Such an item stays in the lists after the choice.
 // - answered: the keys of the members of each answered group, to say what is new when it opens again.
-export type GroupsSeen = { decisions: Decisions | undefined; grouped: ReadonlySet<string>; single: ReadonlySet<string>; answered: ReadonlyMap<string, ReadonlySet<string>> };
-export const NO_GROUPS_SEEN: GroupsSeen = { decisions: undefined, grouped: new Set(), single: new Set(), answered: new Map() };
+export type GroupsSeen = { decisions: Decisions | undefined; grouped: ReadonlySet<string>; single: ReadonlySet<string>; answered: ReadonlyMap<string, ReadonlySet<string>>; isRunning: boolean };
+export const NO_GROUPS_SEEN: GroupsSeen = { decisions: undefined, grouped: new Set(), single: new Set(), answered: new Map(), isRunning: false };
 
-export function groupsSeenNow(old: GroupsSeen, decisions: Decisions, rows: readonly Row[], pairs: readonly ReviewPair[]): GroupsSeen {
+// isRunning: a call is in progress. A group with one member can still get more, so its item does not stay in the lists for this reason.
+export function groupsSeenNow(old: GroupsSeen, decisions: Decisions, rows: readonly Row[], pairs: readonly ReviewPair[], isRunning: boolean): GroupsSeen {
   const { groups, singles, pairs: openPairs } = decisions;
-  const alone = new Set([...singles.map(({ itemId }) => itemId), ...pairs.filter(({ id }) => openPairs.includes(id)).flatMap(({ itemIds }) => itemIds)]);
+  const before = old.isRunning || old.decisions === undefined ? [] : hiddenItems(old.decisions, shownGroups(old.decisions, old));
+  const alone = new Set([...before, ...singles.map(({ itemId }) => itemId), ...pairs.filter(({ id }) => openPairs.includes(id)).flatMap(({ itemIds }) => itemIds)]);
   return {
     decisions,
+    isRunning,
     grouped: new Set([...old.grouped, ...groups.filter(({ members }) => members.length > 1).map(({ id }) => id)]),
     single: new Set([...old.single, ...rows.filter(({ id }) => alone.has(id)).flatMap(decidingKeys)]),
     answered: new Map([...old.answered, ...groups.filter(({ isOpen }) => !isOpen).map(({ id, members }) => [id, new Set(members.map(({ key }) => key))] as const)]),
@@ -38,12 +41,19 @@ export function shownGroups({ groups }: Decisions, { grouped }: GroupsSeen): Dec
   return [...shown.filter(({ kind }) => !NEVER_OPEN.includes(kind)), ...shown.filter(({ kind }) => NEVER_OPEN.includes(kind))];
 }
 
+// The items of the groups that do not show. Their question is at the item, in the lists.
+const hiddenItems = ({ groups }: Decisions, shown: readonly DecisionGroup[]): string[] => {
+  const ids = new Set(shown.map(({ id }) => id));
+  return groups.filter(({ id }) => !ids.has(id)).flatMap(({ members }) => members.flatMap(({ itemIds }) => itemIds));
+};
+
 // The entries that the lists below the groups have. Each entry has its actions at one place, so a group takes only the entries whose every
-// question is in a group.
-export function besideGroups(entries: readonly Entry[], groups: readonly DecisionGroup[], { single }: GroupsSeen): Entry[] {
+// question is in a group on the page.
+export function besideGroups(entries: readonly Entry[], groups: readonly DecisionGroup[], { single }: GroupsSeen, decisions: Decisions): Entry[] {
+  const hidden = new Set(hiddenItems(decisions, groups));
   const itemIds = new Set(groups.flatMap(({ members }) => members.flatMap((member) => member.itemIds)));
   const pairIds = new Set(groups.flatMap(({ kind, members }) => (kind === "limits" ? members.map(({ id }) => id) : [])));
-  return entries.filter(({ items, pairs }) => !items.every((row) => itemIds.has(row.id) && !decidingKeys(row).some((key) => single.has(key))) || !pairs.every(({ id }) => pairIds.has(id)));
+  return entries.filter(({ items, pairs }) => !items.every((row) => itemIds.has(row.id) && !hidden.has(row.id) && !decidingKeys(row).some((key) => single.has(key))) || !pairs.every(({ id }) => pairIds.has(id)));
 }
 
 // The entries with the members of a group.
@@ -63,8 +73,11 @@ export function openIn({ singles, pairs, groups }: Decisions, shown: readonly De
   return ({ items, pairs }) => [...items, ...pairs].reduce((sum, { id }) => sum + (ask.get(id) ?? 0), 0);
 }
 
-// The number of the members that the choice changes. The level itself makes no difference here.
-export const changedBy = (group: DecisionGroup, answer: GroupAnswer): number => actsOn(group, answer === "set-level" ? { level: 1 } : answer).length;
+// The members that the choice changes. The level itself makes no difference here. When all are out, "leave out" changes nothing.
+export function changedBy(group: DecisionGroup, answer: GroupAnswer): GroupMember[] {
+  const members = actsOn(group, answer === "set-level" ? { level: 1 } : answer);
+  return answer === "leave-out-all" && members.every(({ isOut }) => isOut) ? [] : members;
+}
 
 // The answers of the members that are not open. A default has no answer of the person.
 export function answerOf({ kind, members }: DecisionGroup, rows: ReadonlyMap<string, Row>, pairs: readonly ReviewPair[]): Answer {

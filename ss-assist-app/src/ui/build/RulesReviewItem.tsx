@@ -80,6 +80,7 @@ export const RulesReviewItem = memo(
             </p>
           ))}
         {row.isDefault && <Note>{GROUP_TEXT.isDefault}</Note>}
+        {/* The next question goes here: which endorsement does this text mean? Its choices are the endorsements of the specification. */}
         {[...untested].map(([text, isRemark]) => (
           <div key={text}>
             {/* The question above says the same. */}
