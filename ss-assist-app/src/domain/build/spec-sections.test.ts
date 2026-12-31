@@ -124,6 +124,36 @@ describe("specSections", () => {
     expectEveryCharacterOnce(text, specSections(text));
   });
 
+  describe("a # heading with no number between numbered headings", () => {
+    const BOATS = "# Boat scheme\n\nIntro.\n\n## Part 1. Boats\n\n### 1.1 Hull\n\nHull text.\n\n";
+
+    it("starts its own section when text is directly under it and no lower heading", () => {
+      const text = `${BOATS}## Part 2. Boats we refuse\n\n- A boat with no engine.\n\n## Part 3. Reminders\n\nCheck the berth.\n\n## Part 4. Crew\n\n### 4.1 Skipper\n\nCrew text.\n`;
+      const sections = specSections(text);
+      expect(sections.map(({ title }) => title)).toEqual(["Start", "1.1 Hull", "Part 2. Boats we refuse", "Part 3. Reminders", "4.1 Skipper"]);
+      expect(sections[1]!.text).not.toContain("engine");
+      expect(sections[2]!.text).toContain("A boat with no engine.");
+      expectEveryCharacterOnce(text, sections);
+    });
+
+    it("stays in the section before it when it has a lower heading or no text", () => {
+      expect(titles(`${BOATS}## Part 2. Crew\n\nIntro of the crew.\n\n### 2.1 Skipper\n\nText.`)).toEqual(["Start", "1.1 Hull", "2.1 Skipper"]);
+      expect(titles(`${BOATS}## Part 2. Crew\n\n## Part 3. Sails\n\nText.`)).toEqual(["Start", "1.1 Hull", "Part 3. Sails"]);
+    });
+
+    it("stays with its subject at the level of the numbered heading before it", () => {
+      expect(titles("## 1. Boats\n\n### 1.1 Hull\n\nText.\n\n### Hull answers\n\n- Steel\n- Timber\n\n### 1.2 Engine\n\nText.")).toEqual(["1. Boats", "1.1 Hull", "1.2 Engine"]);
+      expect(titles("## 1. Boats\n\nText.\n\n## Table 1: classes of hull\n\n| a | b |\n| --- | --- |\n| x | y |\n\n## 2. Crew\n\nText.")).toEqual(["1. Boats", "2. Crew"]);
+    });
+
+    it("stays in its section when it is a lower heading of that section, or before the first number", () => {
+      expect(titles(`${BOATS}#### Note\n\nA note about the hull.\n\n### Mast\n\nMast text.`)).toEqual(["Start", "1.1 Hull"]);
+      // Part 2 is another heading, so what is under it is not under 1.1.
+      expect(titles(`${BOATS}## Part 2. Crew\n\n### Overview\n\nCrew text.\n\n### 2.1 Skipper\n\nText.`)).toEqual(["Start", "1.1 Hull", "Overview", "2.1 Skipper"]);
+      expect(titles("## Welcome\n\nText.\n\n## 1. Boats\n\nText.")).toEqual(["Start", "1. Boats"]);
+    });
+  });
+
   it("accepts a no-break space after the number", () => {
     expect(titles("1.\u00a0Purpose\ntext\n2.\u00a0\u00a0Wide\u00a0 title\ntext")).toEqual(["1. Purpose", "2. Wide title"]);
   });
