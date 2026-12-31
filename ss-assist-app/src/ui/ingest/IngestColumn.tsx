@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { EnvironmentName } from "../../domain/environments";
 import { Banner } from "../parts/Banner";
 import { removeSubmissionQuestion } from "../../jobs/leave";
@@ -8,14 +8,15 @@ import { focusTitle, PanelHeader } from "../parts/PanelHeader";
 import { formatTime } from "../parts/SourceRow";
 import { LoopStrip, Part } from "../Proposal";
 import { plural } from "../text";
-import { titleOfName } from "../../jobs/submission/question-list";
+import { ALL_QUESTIONS_TEXT, firstRowOf, titleOf, titleOfName } from "../../jobs/submission/question-list";
 import { MAP_BUTTON } from "../../domain/chat/tools/ingest";
 import { addValueOf } from "./AddLookupValue";
-import { AllQuestions } from "./AllQuestions";
+import { AllQuestions, type QuestionJump } from "./AllQuestions";
 import { DecisionRow } from "./DecisionRow";
 import { CHECK_ID, FactsReview, focusFactGroup, focusId, refusedNav, reviewDecisionId } from "./FactsReview";
 import { SubmissionDrop } from "./SubmissionDrop";
 import type { Ingest } from "../../jobs/submission/useIngest";
+import type { QuestionRow } from "../../domain/ingest/all-questions";
 import type { CheckState } from "../../jobs/submission/submission-state";
 import { CLEAN_TEXT, unreadPagesText } from "../../jobs/submission/clean-rule";
 import { MappingProgressView, MappingRunDetails, MappingRunNotes } from "./MappingRunView";
@@ -62,6 +63,7 @@ export const INGEST_COLUMN_TEXT = {
   rowNotChecked:
     "The platform does not read the first row of a table. It checks the columns below with no row, and refuses this quote. An answer in the first row does not correct this. It is a known fault of the platform (R24).",
   notCheckedList: "Table columns that the platform cannot check",
+  tableCause: (table: string, count: number) => `The table ${table} is in the quote because of ${count === 1 ? "this answer" : "these answers"}:`,
   messageLabel: "Message from the platform",
   checkNow: "Check now",
   checkNowAnyway: "Check now anyway",
@@ -127,7 +129,23 @@ function checkedText(at: string, answerCount: number): string {
   return `Checked at ${formatTime(at)} with ${plural(answerCount, "answer", "answers")}.`;
 }
 
-function CheckStatus({ check, rows, pages, onCheck }: { check: CheckState; rows: readonly DecisionTarget[]; pages: Ingest["questions"]; onCheck: () => void }) {
+type CheckStatusProps = {
+  check: CheckState;
+  rows: readonly DecisionTarget[];
+  pages: Ingest["questions"];
+  // The questions that show the tables of notChecked.
+  causes: Ingest["tableCauses"];
+  // Opens a question in "All questions".
+  onChange: (name: string) => void;
+  onCheck: () => void;
+};
+
+function CheckStatus({ check, rows, pages, causes, onChange, onCheck }: CheckStatusProps) {
+  const changeLink = (row: QuestionRow) => (
+    <button type="button" className="check-status__link" onClick={() => onChange(row.name)}>
+      {ALL_QUESTIONS_TEXT.changeOf(titleOf(row))}
+    </button>
+  );
   let className = "check-status";
   let body: ReactNode;
   let action: string | null = null;
@@ -186,14 +204,30 @@ function CheckStatus({ check, rows, pages, onCheck }: { check: CheckState; rows:
           <>
             <p className="check-status__text">{INGEST_COLUMN_TEXT.rowNotChecked}</p>
             <ul className="check-status__list" aria-label={INGEST_COLUMN_TEXT.notCheckedList}>
-              {notChecked.map((question) => (
-                <li key={question.name}>
-                  <code className="mono">{question.name}</code>
-                  <span className="check-status__label"> {INGEST_COLUMN_TEXT.messageLabel}</span>
-                  <p className="check-status__message">{question.message}</p>
-                </li>
-              ))}
+              {notChecked.map((question) => {
+                const cell = firstRowOf(pages, question.name);
+                return (
+                  <li key={question.name}>
+                    <div className="check-status__question">
+                      <code className="mono">{question.name}</code>
+                      {cell !== undefined && changeLink(cell)}
+                    </div>
+                    <span className="check-status__label"> {INGEST_COLUMN_TEXT.messageLabel}</span>
+                    <p className="check-status__message">{question.message}</p>
+                  </li>
+                );
+              })}
             </ul>
+            {causes.map((item) => (
+              <Fragment key={item.table}>
+                <p className="check-status__text">{INGEST_COLUMN_TEXT.tableCause(item.table, item.causes.length)}</p>
+                <ul className="check-status__list" aria-label={INGEST_COLUMN_TEXT.tableCause(item.table, item.causes.length)}>
+                  {item.causes.map((row) => (
+                    <li key={row.name}>{changeLink(row)}</li>
+                  ))}
+                </ul>
+              </Fragment>
+            ))}
           </>
         )}
       </>
@@ -298,6 +332,9 @@ export type IngestColumnProps = {
 };
 
 export function IngestColumn({ ingest, schemeName, environment, quote, adjustment, renewal, caseId, onUnsent, score, clean }: IngestColumnProps) {
+  // The person goes to a question from a mapped fact, from a "Shown because" line, or from the check.
+  const [jump, setJump] = useState<QuestionJump | null>(null);
+  const jumpTo = (name: string) => setJump((current) => ({ name, n: (current?.n ?? 0) + 1 }));
   const { state, rows, values, lookups, check, review } = ingest;
   const targets = decisionTargets(ingest);
   const refused = refusedRows(ingest);
@@ -343,7 +380,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
           </button>
         </>
       ) : (
-        <CheckStatus check={check} rows={targets} pages={ingest.questions} onCheck={ingest.checkNow} />
+        <CheckStatus check={check} rows={targets} pages={ingest.questions} causes={ingest.tableCauses} onChange={jumpTo} onCheck={ingest.checkNow} />
       )}
     </>
   );
@@ -402,7 +439,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
               <>
                 {state.review?.run !== undefined && <MappingRunNotes run={state.review.run} />}
                 <CleanReviewNotes ingest={ingest} />
-                <FactsReview ingest={ingest} />
+                <FactsReview ingest={ingest} jump={jump} jumpTo={jumpTo} />
                 {state.review?.run !== undefined && <MappingRunDetails run={state.review.run} onRetry={canRetry(ingest) ? (unitId) => void ingest.retryUnit(unitId) : undefined} retrying={ingest.retrying} progress={ingest.jobs.progress} />}
                 {checkArea}
               </>
@@ -433,7 +470,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
                     ))}
                   </ul>
                 )}
-                <AllQuestions ingest={ingest} />
+                <AllQuestions ingest={ingest} jump={jump} />
                 {checkArea}
               </>
             )}

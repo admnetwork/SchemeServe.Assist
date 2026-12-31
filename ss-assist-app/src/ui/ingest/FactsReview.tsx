@@ -129,7 +129,8 @@ function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return a.length > 0 && a.length === b.length && a.every((id) => b.includes(id));
 }
 
-export function FactsReview({ ingest }: { ingest: Ingest }) {
+// jump and jumpTo open a question in "All questions". The check uses them too, so the column holds them.
+export function FactsReview({ ingest, jump, jumpTo }: { ingest: Ingest; jump: QuestionJump | null; jumpTo: (name: string) => void }) {
   const { review, reviewRows, selected } = ingest;
   const ids = {
     decisions: useId(),
@@ -176,11 +177,8 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
       setAnnouncement(REVIEW_TEXT.openAgain(number));
     }
   });
-  // The person goes to a question from a mapped fact or from a "Shown because" line.
-  const [jump, setJump] = useState<QuestionJump | null>(null);
   const inPlay = useMemo(() => questionsByName(ingest.questions), [ingest.questions]);
   if (review === null) return null;
-  const jumpTo = (name: string) => setJump((current) => ({ name, n: (current?.n ?? 0) + 1 }));
   const changeOf = (name: string) => (questionOf(inPlay, name) === undefined ? undefined : () => jumpTo(name));
   const rowFocus = (item: ReviewRow) => ({
     onFocus: (event: FocusEvent<HTMLLIElement>) => {

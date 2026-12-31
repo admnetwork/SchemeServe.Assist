@@ -502,7 +502,11 @@ describe("the manual form", () => {
   // R24: Core skips "_Row#0" of a table, and with no later row it refuses each column by its name with no row.
   describe("a table with one row", () => {
     const start24 = async (rowValue: string) => {
-      const set = { ...setOf([page("Page1", [q("Loss", "TableControl", { columns: [col("Cause", "Text", { required: true })] })])]), schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID };
+      const questions = [
+        q("Any_Loss", "Radio", { required: true, text: "Any loss?", options: yesNo() }),
+        q("Loss", "TableControl", { columns: [col("Cause", "Text", { required: true, text: "Cause of the loss" })] }),
+      ];
+      const set = { ...setOf([page("Page1", questions, [show("Loss", rule("Any_Loss", "EQUAL", "String", "Yes"))])]), schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID };
       const reply = {
         requestId: REQUEST_ID,
         schemeId: SCHEME_ID,
@@ -514,7 +518,7 @@ describe("the manual form", () => {
       await start(
         routes({
           [`${DEV}/questionsets/${QUESTION_SET_ID}`]: () => json(200, set),
-          [`${DEV}${INITIALISE_PATH}`]: () => json(200, { ...initialiseReply(), answers: [{ questionName: "Loss_Cause_Row#0", value: rowValue }] }),
+          [`${DEV}${INITIALISE_PATH}`]: () => json(200, { ...initialiseReply(), answers: [{ questionName: "Any_Loss", value: "Yes" }, { questionName: "Loss_Cause_Row#0", value: rowValue }] }),
           [`${DEV}${CHECK_PATH}`]: () => json(200, reply),
         }),
       );
@@ -537,6 +541,18 @@ describe("the manual form", () => {
       expect(status.getByText(/The platform does not read the first row of a table\./)).toBeTruthy();
       expect(within(status.getByRole("list", { name: "Table columns that the platform cannot check" })).getByText("Loss_Cause")).toBeTruthy();
       expect(proposalPanel().queryByRole("group", { name: /Loss_Cause/ })).toBeNull();
+    });
+
+    it("links to the cell of the row, and to the answer that shows the table", async () => {
+      await start24("Burst pipe");
+      const question = (name: string) => within(proposalPanel().getByRole("listitem", { name: `Question ${name}` }));
+      const link = async (name: string) => (await checkStatus()).findByRole("button", { name });
+      fireEvent.click(await link("Change the answer of Cause of the loss, row 1"));
+      expect(document.activeElement).toBe(question("Loss_Cause_Row#0").getByRole("textbox"));
+      fireEvent.click(question("Loss_Cause_Row#0").getByRole("button", { name: "Cancel" }));
+      fireEvent.click(await link("Change the answer of Any loss?"));
+      fireEvent.click(question("Any_Loss").getByRole("button", { name: "No" }));
+      expect(proposalPanel().queryByRole("listitem", { name: "Question Loss_Cause_Row#0" })).toBeNull();
     });
   });
 
