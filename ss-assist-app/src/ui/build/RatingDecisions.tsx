@@ -18,7 +18,7 @@ const TONES: Record<RowState, string> = { blocks: "unresolved", open: "choice", 
 // id: the same before and after an answer, so the focus finds the row again.
 function Row({ id, state, goesTo = false, text, actions, children }: { id?: string; state: RowState; goesTo?: boolean; text: ReactNode; actions?: ReactNode; children?: ReactNode }) {
   return (
-    <li className={`mapping-row mapping-row--${TONES[state]}`} data-decision={id ?? ""} tabIndex={-1} {...(goesTo ? BLOCKS : {})}>
+    <li className={`mapping-row mapping-row--${TONES[state]}`} data-decision={id ?? ""} {...(goesTo ? BLOCKS : { tabIndex: -1 })}>
       <div className="rating-decisions__head">
         <span>{text}</span>
         <span className={`mapping-pill mapping-pill--${TONES[state]}`}>{RATING_TEXT.rowStates[state]}</span>
