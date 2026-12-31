@@ -2,13 +2,14 @@ import type { QuestionSet } from "../../question-set/types";
 import { noPriceRules, type NoPriceCover, type NoPriceView, type SpecReferrals } from "../rules/no-price-rules";
 import { referCells, type ReferCellView } from "../rules/refer-cells";
 import { buildRating, type BuildRatingResult } from "./build-rating";
+import { inUse } from "./choice";
 import { checkItems, type ItemFault, type OpenDecision } from "./check-items";
 import { priceDifferences } from "./compare-prices";
 import { applyEdits, placeOf, type EditPlace, type RatingEdit } from "./edits";
 import type { ExampleCase } from "./example-cases";
 import { expectedPrice } from "./expected-price";
 import { TAX_ID } from "./item-id";
-import type { NotBuilt, RatingItem, RatingSpec } from "./items";
+import type { Cover, NotBuilt, RatingItem, RatingSpec } from "./items";
 import { afterRenewalView, otherViews, type OtherView } from "./other-prices";
 import { prepareSet, type PreparedSet } from "./prepare-set";
 import { priceState } from "./price-state";
@@ -91,7 +92,8 @@ function iptRateOf({ items }: RatingSpec): string | undefined {
 type Built = { rating: BuildRatingResult; prepared: PreparedSet | undefined };
 
 // The rating of one type of quote, and the question set that the three ratings need. The set of the hand over has the questions of the parts before it.
-export function ratingOf(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, iptRate: string | undefined, type: QuoteType = "new-business"): Built {
+export function ratingOf(all: RatingSpec, set: QuestionSet, settings: RatingSettings, iptRate: string | undefined, type: QuoteType = "new-business"): Built {
+  const spec = inUse(all);
   const labels = new Map(spec.items.map(({ id, label }) => [id, label]));
   // checkItems comes first, because prepareSet and buildRating name an item by its id.
   const faults = checkItems(spec, set).faults.map(({ item, message }) => `${labels.get(item) ?? item}: ${message}`);
@@ -103,7 +105,8 @@ export function ratingOf(spec: RatingSpec, set: QuestionSet, settings: RatingSet
 }
 
 // The prices of the cases, from both calculations.
-function pricesOf(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, cases: readonly ExampleCase[], type: QuoteType = "new-business"): PriceView[] {
+function pricesOf(all: RatingSpec, set: QuestionSet, settings: RatingSettings, cases: readonly ExampleCase[], type: QuoteType = "new-business"): PriceView[] {
+  const spec = inUse(all);
   const iptRate = iptRateOf(spec) ?? EXAMPLE_IPT_RATE;
   const { rating, prepared } = ratingOf(spec, set, settings, iptRate, type);
   const none = (...reasons: string[]): PriceView => ({ kind: "unknown", text: NO_PRICE_TEXT, reasons });
@@ -215,11 +218,11 @@ function othersOf(read: RatingSpec, now: RatingSpec, set: QuestionSet, settings:
 }
 
 // A case keeps its uplift at an adjustment. So the example has the premiums of the renewal, and the fee of the adjustment.
-function afterRenewalOf(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, cases: readonly ExampleCase[]): RatingReview["afterRenewal"] {
+function afterRenewalOf(read: RatingSpec, spec: RatingSpec, set: QuestionSet, settings: RatingSettings, cases: readonly ExampleCase[]): RatingReview["afterRenewal"] {
   if (!spec.items.some(isUplift)) return undefined;
   const pair = cases.slice(0, 2);
   const prices = { iptRate: iptRateOf(spec) ?? EXAMPLE_IPT_RATE, adjustment: pricesOf(spec, set, settings, pair, "adjustment"), renewal: pricesOf(spec, set, settings, pair, "renewal") };
-  return afterRenewalView(spec, prices);
+  return afterRenewalView(read, prices);
 }
 
 // The numbers with no row in one of the three ratings.
@@ -234,7 +237,8 @@ export function noRowsOf(spec: RatingSpec, set: QuestionSet, settings: RatingSet
 // before gives the prices of the specification with each default. A caller that has them saves the work.
 export function reviewRating({ read: source, set, edits, settings, cases, rules }: ReviewInput, before = specPrices(source, set, cases)): RatingReview {
   const read = withTax(source);
-  const { spec, places } = applyEdits(read, edits);
+  const { spec: applied, places } = applyEdits(read, edits);
+  const spec = inUse(applied);
   const iptRate = iptRateOf(spec);
   const { rating, prepared } = ratingOf(spec, set, settings, iptRate);
   const now = pricesOf(spec, set, settings, cases);
@@ -259,7 +263,7 @@ export function reviewRating({ read: source, set, edits, settings, cases, rules 
     iptRate,
     examples: cases.map((one, index) => ({ ...one, before: before[index], now: now[index], change: totalChange(before[index], now[index]) })),
     others: othersOf(read, spec, set, settings, cases),
-    afterRenewal: afterRenewalOf(spec, set, settings, cases),
+    afterRenewal: afterRenewalOf(read, spec, set, settings, cases),
   };
 }
 
@@ -270,12 +274,14 @@ export type SettingEffect = { change: string; example: string } | null;
 export type CoverSetting = "loadingCovers" | "theftExposedCovers";
 export type SettingEffects = { loadings: SettingEffect; iptOnFee: SettingEffect } & Record<CoverSetting, Record<string, SettingEffect>>;
 
-export const coversOf = (choice: CoverChoice, all: readonly string[]): readonly string[] => (choice === "all" ? all : choice);
-// all has the covers of the rating. Each of them together is the choice "all", as in the default.
-export function otherCovers(choice: CoverChoice, cover: string, all: readonly string[]): CoverChoice {
+// all has the covers of the rating. "all" leaves out the ones with a fixed price.
+export const coversOf = (choice: CoverChoice, all: readonly Cover[]): readonly string[] => (choice === "all" ? all.flatMap(({ name, sumInsured }) => (sumInsured === undefined ? [] : [name])) : choice);
+// The covers of the default together are the choice "all".
+export function otherCovers(choice: CoverChoice, cover: string, all: readonly Cover[]): CoverChoice {
   const now = coversOf(choice, all);
+  const base = coversOf("all", all);
   const next = now.includes(cover) ? now.filter((name) => name !== cover) : [...now, cover];
-  return all.every((name) => next.includes(name)) ? "all" : next;
+  return next.length === base.length && base.every((name) => next.includes(name)) ? "all" : next;
 }
 
 export function settingEffects({ read: source, set, edits, settings, cases }: ReviewInput): SettingEffects {
@@ -287,7 +293,7 @@ export function settingEffects({ read: source, set, edits, settings, cases }: Re
       const change = totalChange(now[index], price);
       return change === null || (most !== null && size(change) <= size(most.change)) ? most : { change, example: cases[index].label };
     }, null);
-  const covers = (key: CoverSetting) => Object.fromEntries(spec.covers.map(({ name }) => [name, effect({ [key]: otherCovers(settings[key], name, spec.covers.map((one) => one.name)) })]));
+  const covers = (key: CoverSetting) => Object.fromEntries(spec.covers.map(({ name }) => [name, effect({ [key]: otherCovers(settings[key], name, spec.covers) })]));
   return {
     loadings: effect({ loadings: settings.loadings === "multiply" ? "add" : "multiply" }),
     iptOnFee: effect({ iptOnFee: !settings.iptOnFee }),

@@ -5,7 +5,7 @@ import { EXAMPLE_IPT_RATE } from "../../domain/build/ratings/review";
 
 // The words of the rating editor (slice 12 Part B Task 20b).
 
-export { editPlaceText, editValue, valueText } from "../../domain/build/ratings/edit-words";
+export { editPlaceText, editValue, REFER_EACH, valueText } from "../../domain/build/ratings/edit-words";
 
 export const RATING_TEXT = {
   title: "Rating",
@@ -36,6 +36,8 @@ export const RATING_TEXT = {
   absent: "Not in the rating",
   absentNote: "A price without these can be wrong.",
   refers: "Refers",
+  default: "The default of the specification:",
+  noDefault: "No question asks this, and the specification gives no default.",
   noRule: "No rule refers this case.",
   stillRefers: (references: readonly string[], part: string) =>
     `${references.length === 0 ? "A rule of the specification" : `The ${references.length === 1 ? "rule" : "rules"} ${references.join(" and ")}`} still ${references.length > 1 ? "refer" : "refers"} this case${part}. Your price does not stop the referral.`,

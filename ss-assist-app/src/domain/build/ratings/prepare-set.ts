@@ -1,4 +1,4 @@
-import type { QuestionSet, RiskGroup, RiskGroupModifier, TableCharge, TableDiscount } from "../../question-set/types";
+import type { Question, QuestionSet, RiskGroup, RiskGroupModifier, TableCharge, TableDiscount } from "../../question-set/types";
 import { nameWords } from "./item-id";
 import type { RatingItem, RatingSpec } from "./items";
 import { isUplift } from "./quote-types";
@@ -22,15 +22,17 @@ export const SOURCE_INSURER_ID = 900_000_101;
 export const MINIMUM_LOAD = { text: "AutoLoad_Total", formName: "AutoLoad_Total_Main" };
 const COLOURS = ["#4234AB", "#3936AB", "#9A7BEA", "#8AA6B8", "#B7C9D6", "#C7B8F5", "#A9DDD7"];
 
-export type PreparedGroup = { cover: string; id: number; name: string; sumInsured: string; charge: string };
+// charge: the name of the premium. For a cover with a fixed price, isFixed is true, and the charge is a question of the policy (F31).
+export type PreparedGroup = { cover: string; id: number; name: string; charge: string; isFixed?: true };
 // name: the name that a rating uses. A loading of a property is on each property, and one of the policy is on the group.
-export type PreparedLoad = { item: string; cover: string; name: string; level: "property" | "policy" };
+// isAmount: the rating sets the loading as an amount, because the loadings add.
+export type PreparedLoad = { item: string; cover: string; name: string; level: "property" | "policy"; isAmount: boolean };
 export type PreparedSet = { set: QuestionSet; insurerId: number; groups: PreparedGroup[]; loads: PreparedLoad[]; mainId: number };
 export type PrepareResult = { ok: true; prepared: PreparedSet } | { ok: false; reason: string };
 
 export function loadingCovers(item: RatingItem, spec: RatingSpec, settings: RatingSettings): string[] {
   const wanted = item.covers ?? (item.theftExposedOnly ? settings.theftExposedCovers : settings.loadingCovers);
-  return spec.covers.map(({ name }) => name).filter((name) => wanted === "all" || wanted.includes(name));
+  return spec.covers.filter(({ name, sumInsured }) => (wanted === "all" ? sumInsured !== undefined : wanted.includes(name))).map(({ name }) => name);
 }
 
 export function hasPropertyFactor(item: RatingItem, questions: ReadonlyMap<string, RatedQuestion>): boolean {
@@ -40,6 +42,32 @@ export function hasPropertyFactor(item: RatingItem, questions: ReadonlyMap<strin
 // "flat-roof" gives "FlatRoof". A name has no "_", because the engine splits the name of a column at the first "_"
 // (RateTableRowAction.SetAnswerProperty).
 const pascal = (text: string) => (text.match(/[A-Za-z0-9]+/g) ?? []).map((word) => word[0].toUpperCase() + word.slice(1)).join("");
+
+// The page that SchemeServe adds to each question set for its totals. No client sees it. Assist puts each fixed premium there (F31).
+const CALCULATION_PAGE = "PageCalculation";
+
+// A fixed premium: a question that only the rating sets.
+const premiumRow = (formName: string, cover: string, riskGroup: string | null): Question => ({
+  cancellationCalculation: "ProRata",
+  controlType: "Money",
+  formName,
+  group: "Calculation",
+  isCoverage: false,
+  readOnly: false,
+  required: false,
+  resetIfHidden: false,
+  riskGroup,
+  showOnFirstPremiumQuote: true,
+  showOnMtaQuote: true,
+  showOnRenewalQuote: true,
+  text: `${cover} premium`,
+  uploadTypes: "",
+  terms: [],
+  charges: [],
+  modifiers: [],
+  columns: [],
+  options: [],
+});
 
 // Each name of the set, in lower case, because Core compares the names with no case.
 function takenNames(set: QuestionSet): Set<string> {
@@ -82,10 +110,11 @@ export function prepareSet(source: QuestionSet, spec: RatingSpec, settings: Rati
   const groups: PreparedGroup[] = [];
   const tables = new Map<string, string>();
   for (const cover of spec.covers) {
-    const table = questions.get(cover.sumInsured)?.table;
+    const table = cover.sumInsured === undefined ? undefined : questions.get(cover.sumInsured)?.table;
     const holder = table === undefined ? undefined : tableOf(table);
-    if (table === undefined || holder === undefined) return { ok: false, reason: `${cover.sumInsured} is not a column of the properties, so Assist cannot add a charge for ${cover.name}.` };
-    tables.set(cover.name, table);
+    const page = set.questionPages.find(({ questionPageId }) => questionPageId === CALCULATION_PAGE);
+    if (cover.sumInsured === undefined && page === undefined) return { ok: false, reason: `The question set has no page ${CALCULATION_PAGE}, so Assist cannot add the premium of ${cover.name}.` };
+    if (cover.sumInsured !== undefined && (table === undefined || holder === undefined)) return { ok: false, reason: `${cover.sumInsured} is not a column of the properties, so Assist cannot add a charge for ${cover.name}.` };
     let group = set.riskGroups.find(({ name }) => name?.toLowerCase() === cover.name.toLowerCase());
     if (group === undefined) {
       const position = Math.max(...set.riskGroups.map((other) => other.position)) + 1;
@@ -93,11 +122,19 @@ export function prepareSet(source: QuestionSet, spec: RatingSpec, settings: Rati
       set.riskGroups.push(group);
     }
     if (group.defaultInsurer <= 0) group.defaultInsurer = insurerId;
+    if (table === undefined || holder === undefined) {
+      const base = `${pascal(cover.name)}Calc`;
+      const charge = `${base}${free((n) => `${base}${n}`)}`;
+      page?.questions.push(premiumRow(charge, cover.name, group.name));
+      groups.push({ cover: cover.name, id: withId(group).id, name: group.name ?? cover.name, charge, isFixed: true });
+      continue;
+    }
+    tables.set(cover.name, table);
     const base = `${pascal(cover.name)}SICalc`;
     const formName = `${base}${free((n) => `${table}_${base}${n}`)}`;
     const charge: TableCharge = { coverSourceColumnName: "setInRatingFile", rateOrFixedAmount: "Rate", defaultValue: 0, cancellationAction: "ProRata", riskGroup: group.name, name: `${cover.name} SI`, formName };
     holder.charges.push(charge);
-    groups.push({ cover: cover.name, id: withId(group).id, name: group.name ?? cover.name, sumInsured: cover.sumInsured, charge: `${table}_${formName}` });
+    groups.push({ cover: cover.name, id: withId(group).id, name: group.name ?? cover.name, charge: `${table}_${formName}` });
   }
 
   const loads: PreparedLoad[] = [];
@@ -105,24 +142,26 @@ export function prepareSet(source: QuestionSet, spec: RatingSpec, settings: Rati
   // An uplift is on the premium with its other loadings, so it is on the group and comes last (F8, F17).
   for (const item of [...loadings.filter((one) => !isUplift(one)), ...loadings.filter(isUplift)]) {
     // Loadings that add are amounts on the charge of a property, so each one is on the property.
-    const onProperty = (settings.loadings === "add" && !isUplift(item)) || hasPropertyFactor(item, questions);
+    const isAmount = settings.loadings === "add" && !isUplift(item);
+    const isOfProperty = hasPropertyFactor(item, questions);
     for (const cover of loadingCovers(item, spec, settings)) {
       const group = groups.find((found) => found.cover === cover);
       const table = tables.get(cover);
-      if (group === undefined || table === undefined) continue;
-      if (onProperty) {
+      // A fixed premium has no property, so a loading of a property cannot change it.
+      if (group === undefined || (group.isFixed && isOfProperty)) continue;
+      if (table !== undefined && (isAmount || isOfProperty)) {
         const base = `${pascal(nameWords(item.id))}${pascal(cover)}`;
         const formName = `${base}${free((n) => `${table}_${base}${n}`)}`;
         const load: TableDiscount = { discountOrLoad: "Load", rateOrFixedAmount: "Rate", defaultValue: 0, cancellationAction: "ProRata", riskGroup: group.name, name: item.label, formName };
         tableOf(table)?.modifiers.push(load);
-        loads.push({ item: item.id, cover, name: `${table}_${formName}`, level: "property" });
+        loads.push({ item: item.id, cover, name: `${table}_${formName}`, level: "property", isAmount });
       } else {
         // The save adds "_<group>" to a name that does not end with it (QS/BLL/QuestionSetSerializerService.cs:1320-1385).
         const base = pascal(nameWords(item.id));
         const formName = `${base}${free((n) => `${base}${n}_${group.name}`)}_${group.name}`;
         const load: RiskGroupModifier = { text: item.label, formName, isRate: true, isFee: false, insurerValues: null, cancellationCalculation: "ProRata", type: "Load" };
         set.riskGroups.find(({ id }) => id === group.id)?.modifiers.push(load);
-        loads.push({ item: item.id, cover, name: formName, level: "policy" });
+        loads.push({ item: item.id, cover, name: formName, level: "policy", isAmount });
       }
     }
   }

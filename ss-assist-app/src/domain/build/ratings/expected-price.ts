@@ -76,7 +76,7 @@ const builtNumber = (cell: Cell | undefined): Fraction => (cell?.state === "buil
 function changes(item: RatingItem, cover: Cover, settings: RatingSettings): boolean {
   if (item.covers) return item.covers.includes(cover.name);
   const wanted = item.theftExposedOnly ? settings.theftExposedCovers : settings.loadingCovers;
-  return wanted === "all" || wanted.includes(cover.name);
+  return wanted === "all" ? cover.sumInsured !== undefined : wanted.includes(cover.name);
 }
 
 // The items that a person uses for one type of quote. The build has its own selection (quote-types.ts), and this one checks it.
@@ -131,6 +131,21 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
     return rate ?? ZERO;
   };
 
+  // The one amount of a cover with no sum insured.
+  const fixedOf = (cover: Cover): Fraction => {
+    let amount: Fraction | undefined;
+    for (const item of spec.items) {
+      if (item.basis !== "fixed" || item.target.kind !== "cover" || item.target.cover !== cover.name) continue;
+      const found = cellsOf(item, 0);
+      const priceCell = found.find(({ state }) => state === "built");
+      if (priceCell && amount !== undefined) throw new Unanswered(`${cover.name} has two prices for the same case.`);
+      if (priceCell) amount = builtNumber(priceCell);
+      else if (found.length === 0) open.add(`${item.label} has no cell for the answers.`);
+      else for (const { state, label } of found) if (state !== "not-built") (state === "refer" ? noPrice : open).add(`${cover.name}: ${label}`);
+    }
+    return amount ?? ZERO;
+  };
+
   // A number above each band of a loading, when no cell fits the case. The end of the last band is the largest "to".
   const noteAbove = (item: RatingItem, property: number) =>
     item.factors.forEach(({ question, kind }, index) => {
@@ -151,6 +166,8 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
       if (found.length === 0) noteAbove(item, property);
       const cell = found.find(({ state }) => state === "built");
       if (cell?.state !== "built" || !changes(item, cover, settings)) continue;
+      // A loading of each property has no property to change in a fixed price.
+      if (cover.sumInsured === undefined && item.factors.some(({ question }) => Object.hasOwn(priced.properties[property], question))) continue;
       const [top, bottom] = over(builtNumber(cell), 100n);
       const change: Fraction = [cell.discount ? -top : top, bottom];
       if (item.appliesTo === "renewal" && item.factors.length === 0) uplift = times(uplift, add([1n, 1n], change));
@@ -162,12 +179,18 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
   let exact = ZERO;
   const covers = spec.covers.map((cover): [string, Fraction] => {
     let premium = ZERO;
+    const { sumInsured } = cover;
+    if (sumInsured === undefined) {
+      if (!cover.selectedBy || given(cover.selectedBy.question, priced, 0) === cover.selectedBy.answer) premium = times(fixedOf(cover), loadingFactor(cover, 0));
+      exact = add(exact, premium);
+      return [cover.name, pence(premium)];
+    }
     priced.properties.forEach((_, property) => {
       if (cover.selectedBy && given(cover.selectedBy.question, priced, property) !== cover.selectedBy.answer) return;
-      const text = given(cover.sumInsured, priced, property);
+      const text = given(sumInsured, priced, property);
       if (text.trim() === "") open.add(`Property ${property + 1}: The sum insured of ${cover.name} is blank.`);
       const insured = text.trim() === "" ? ZERO : toFraction(text);
-      if (insured === undefined) throw new Unanswered(`${cover.sumInsured} has the answer ${text}, and it is not a plain number.`);
+      if (insured === undefined) throw new Unanswered(`${sumInsured} has the answer ${text}, and it is not a plain number.`);
       premium = add(premium, times(times(insured, rateOf(cover, property)), loadingFactor(cover, property)));
     });
     exact = add(exact, premium);

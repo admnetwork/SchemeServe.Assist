@@ -39,6 +39,8 @@ const refuse = (reason: string): never => {
 // A rate of undefined means that the result is a fixed amount.
 type Cell = { value: bigint; rate: bigint | undefined; result: bigint };
 type Line = { name: string; group: string; load: boolean; cells: Cell[] };
+// A fixed premium of the policy (F31).
+type Row = { name: string; group: string; cell: Cell };
 type GroupLoad = { name: string; cell: Cell };
 type Group = { id: number; name: string; loads: GroupLoad[]; commission: bigint };
 
@@ -56,6 +58,7 @@ const MINIMUM_LOADS = ["AutoLoad_Total", "AutoLoad_Total_Main", "Z-AutoLoad_Tota
 
 class Calculator {
   private readonly lines: Line[];
+  private readonly rows: Row[];
   private readonly groups: Group[];
   private readonly ipt: Cell;
   private readonly fee: Cell;
@@ -72,6 +75,9 @@ class Calculator {
         return { name: `${String(table.formName)}_${String(item.formName)}`, group: String(item.riskGroup), load, cells: Array.from({ length: count }, cellOf) };
       }),
     );
+    this.rows = set.questionPages
+      .flatMap(({ questions }) => questions)
+      .flatMap(({ controlType, group, riskGroup, formName }) => (controlType === "Money" && group === "Calculation" && riskGroup ? [{ name: String(formName), group: riskGroup, cell: cellOf() }] : []));
     this.groups = set.riskGroups.map(({ id, name, modifiers }) => ({
       id: id ?? 0,
       name: String(name),
@@ -86,6 +92,7 @@ class Calculator {
   private startFrom({ cover, rate, loading, minimum }: OldQuote): void {
     const change = (cell: Cell) => ("amount" in loading ? this.setAmount(cell, this.number(loading.amount)) : void (cell.rate = this.number(loading.rate)));
     for (const { load, cells } of this.lines) for (const cell of cells) load ? change(cell) : calculate(Object.assign(cell, { value: this.number(cover), rate: this.number(rate) }));
+    for (const { cell } of this.rows) this.setAmount(cell, this.number(cover));
     for (const { name, cell } of this.groups.flatMap(({ loads }) => loads)) MINIMUM_LOADS.includes(name) ? this.setAmount(cell, this.number(minimum)) : change(cell);
     this.updateTotals();
   }
@@ -153,12 +160,15 @@ class Calculator {
     if (!["SetCover", "SetRate", "SetFee", "SetMinNet"].includes(name)) refuse(`Assist cannot calculate the action ${name}.`);
     if (place !== -1) refuse(`Assist cannot calculate ${name} of ${target || "the policy"} for one property.`);
     const load = this.groups.flatMap(({ loads }) => loads).find((one) => one.name === target);
+    const own = this.rows.find((one) => one.name === target);
+    if (name === "SetFee" && own) return this.setAmount(own.cell, this.number(value));
     if (name === "SetFee" && MINIMUM_LOADS.includes(target)) {
       if (load === undefined) return this.noMinimumLoad();
       return this.setAmount(load.cell, this.number(value));
     }
     const commission = this.groups.find(({ id }) => target === `CommissionFromInsurer_${id}`);
-    if (name === "SetRate" && load) load.cell.rate = this.number(value);
+    if (name === "SetFee" && load) this.setAmount(load.cell, this.loadingAmount(value, 0));
+    else if (name === "SetRate" && load) load.cell.rate = this.number(value);
     else if (name === "SetRate" && commission) commission.commission = this.number(value);
     else if (name === "SetRate" && target === "IPT") this.ipt.rate = this.number(value);
     else if (name === "SetFee" && target === "IPT") this.setAmount(this.ipt, this.iptAmount(value));
@@ -186,9 +196,9 @@ class Calculator {
 
   private loadingAmount(value: string | null, row: number): bigint {
     const [, minus, name, top, bottom] = LOADING_AMOUNT.exec(value ?? "") ?? [];
-    const charge = this.lines.find((line) => !line.load && line.name === name);
+    const charge = this.lines.find((line) => !line.load && line.name === name)?.cells[row] ?? this.rows.find((one) => one.name === name)?.cell;
     if (charge === undefined) return this.number(value);
-    const amount = partOf(charge.cells[row].result, BigInt(top), BigInt(bottom));
+    const amount = partOf(charge.result, BigInt(top), BigInt(bottom));
     return minus === undefined ? amount : -amount;
   }
 
@@ -226,9 +236,10 @@ class Calculator {
 
   private groupNet({ name, loads }: Group): bigint {
     this.priced.properties.forEach((_, row) => this.propertyTotal(name, row));
-    // F9: each charge and each loading is rounded to 4 places, and their sum to 2.
-    let net = roundTo(sum(this.lines.filter(({ group }) => group === name).flatMap(({ cells }) => cells.map(({ result }) => roundTo(result, 4)))), 2);
-    // F10: the loadings of the group run in order. Each one is rounded to 6 places, and the net to 2.
+    // F9, F31: each charge, each loading, and each fixed premium is rounded to 4 places, and their sum to 2.
+    const premiums = [...this.lines.filter(({ group }) => group === name).flatMap(({ cells }) => cells), ...this.rows.filter(({ group }) => group === name).map(({ cell }) => cell)];
+    let net = roundTo(sum(premiums.map(({ result }) => roundTo(result, 4))), 2);
+    // F10: the loadings of the group run in order. Each one is rounded to 6 places, and the net to 2. An amount stays as it is.
     for (const { cell } of loads) {
       if (cell.rate !== undefined) cell.result = roundTo(percentOf(net, cell.rate), 6);
       net += cell.result;

@@ -695,9 +695,33 @@ The rating has all its loadings already, so the six cases need no other build. W
 - [ ] The editor of Task 20b can change each new kind of item.
 - [ ] The two calculations agree with and without each cover.
 
+Status (2026-12-31): the fixed amounts work in the tests, with two made-up schemes that are not property owners. The code knows three kinds of price: one amount, an amount for each answer, and Refer. It has no name of a cover, no limit, and no amount.
+- When no question asks for a fact, such as a limit, the rating uses the default of the specification. The editor shows the sentence, and the person can choose another row. With no default, each case refers, and Assist asks.
+- When a question asks for the fact, each answer has its price or its referral.
+- These premiums have IPT, the commission, the policy minimum, and the renewal uplift. The other loadings do not change them by default. The person can tick them.
+- A premium for each vehicle, each employee, or each property is "not built" with the reason.
+- The premium is in the main rating and not in a rating of its own group. It is a question of the group "Calculation" on the page of the totals. F31 and F32 in `engine-facts.ts` give the sources.
+
+Not done: loss of rent, accidental damage, an add-on with its own rating, and the suggested question. Nobody posted such a rating to dev.
+
 **Dependencies:** Task 22.
 **Files likely touched:** `src/domain/build/ratings/prepare-set.ts`, `build-rating.ts`, `price.ts`, `expected-price.ts`, tests.
 **Estimated scope:** L.
+
+#### Task 24b: A price for a cover that has none in the specification
+
+**Description:** When the specification gives no price for a cover, the referral of Task 26b stays the default. The person can type a price for the cover. Assist also proposes an amount, as a guess from the size of the scheme (Nic, 2026-12-31). Do not build this task before Nic answers the open question.
+
+**Acceptance criteria:**
+- [ ] The person can type one amount for a cover with no price. The rating then has the amount, and the referral goes.
+- [ ] A proposed amount has the mark "a guess of Assist", and it says what it comes from.
+- [ ] The proposed amount goes in the rating only after the person accepts it.
+- [ ] No amount is in the code for a kind of cover.
+
+**Open question:** Where does the guess come from? Three possible sources are other schemes of the same client, the other premiums of the specification, and the model. The specification also does not always give the size of the scheme.
+
+**Dependencies:** Task 24.
+**Estimated scope:** M.
 
 #### Task 25: The minimum for each property
 

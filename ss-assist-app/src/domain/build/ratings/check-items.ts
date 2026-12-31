@@ -2,11 +2,13 @@ import { shownWhen } from "../rules/shown-when";
 import { parseControlType } from "../../question-set/control-types";
 import type { QuestionSet } from "../../question-set/types";
 import { conflict, holes } from "./coverage";
+import { choiceText } from "./choice";
 import { clashOf } from "./item-clash";
 import type { Basis, Cover, Match, RatingItem, RatingSpec } from "./items";
 import { itemsFor, QUOTE_TYPE_LIST } from "./quote-types";
 import { ratedQuestions, stepOf, type RatedQuestion } from "./questions";
 import { coverQuestions, rowChecks } from "./row-checks";
+import { isFree } from "./source-words";
 import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
 import { isBeside, unitCheck } from "./source-units";
 
@@ -45,12 +47,13 @@ type Questions = ReadonlyMap<string, RatedQuestion>;
 
 function coverFaults(cover: Cover, questions: Questions): ItemFault[] {
   const fault = (kind: FaultKind, message: string): ItemFault[] => [{ item: cover.name, kind, message }];
-  const sum = questions.get(cover.sumInsured);
-  if (sum?.table === undefined || sum.controlType !== "Money") return fault("bad-sum-insured", `${cover.sumInsured} is not a money column of the properties.`);
+  const sum = cover.sumInsured === undefined ? undefined : questions.get(cover.sumInsured);
+  if (cover.sumInsured !== undefined && (sum?.table === undefined || sum.controlType !== "Money")) return fault("bad-sum-insured", `${cover.sumInsured} is not a money column of the properties.`);
   if (cover.selectedBy === undefined) return [];
   const { question, answer } = cover.selectedBy;
   const chosen = questions.get(question);
   if (chosen === undefined) return fault("unknown-question", `The question set has no question ${question}.`);
+  if (cover.sumInsured === undefined && chosen.table !== undefined) return fault("wrong-target", `${question} is a question of each property, and ${cover.name} has a fixed price for the policy.`);
   if (hasZero(chosen)) return fault("zero-answer", zeroText(question));
   return chosen.answers.includes(answer) ? [] : fault("unknown-answer", `${question} has no answer ${answer}.`);
 }
@@ -60,14 +63,16 @@ const hasZero = ({ answers }: RatedQuestion) => answers.some((answer) => Number(
 const zeroText = (question: string) => `${question} has the answer 0, and SchemeServe matches it to each condition.`;
 
 const isRate = (basis: Basis) => basis === "per-1000" || basis === "percent" || basis === "fixed";
+// The table of the first cover with a sum insured. A cover with a fixed price has none.
+const tableOf = (covers: readonly Cover[], questions: Questions) => covers.flatMap(({ sumInsured }) => (sumInsured === undefined ? [] : [questions.get(sumInsured)?.table]))[0];
 const isPolicyNumber = (basis: Basis) => basis === "minimum" || basis === "fee" || basis === "commission" || basis === "tax";
 
 // The faults of the covers together. A cover with no rate item is free, and both price calculations then agree.
 function coversFaults({ covers, items }: RatingSpec, questions: Questions): ItemFault[] {
   const names = covers.map(({ name }) => name.toLowerCase());
-  const table = questions.get(covers[0]?.sumInsured)?.table;
+  const table = tableOf(covers, questions);
   return covers.flatMap((cover, index): ItemFault[] => {
-    const own = questions.get(cover.sumInsured)?.table;
+    const own = cover.sumInsured === undefined ? undefined : questions.get(cover.sumInsured)?.table;
     return [
       ...coverFaults(cover, questions),
       ...(names.indexOf(names[index]) === index ? [] : [{ item: cover.name, kind: "same-cover" as const, message: `Two covers have the name ${cover.name}.` }]),
@@ -122,6 +127,7 @@ function cellFaults(item: RatingItem, asked: readonly RatedQuestion[]): { kind: 
     if (cell.state !== "built") return faults;
     if (cell.discount && item.basis !== "loading") return [...faults, { kind: "wrong-cell" as const, message: `The cell ${cell.label} is a discount, and the item is not a loading.` }];
     if (!PLAIN_NUMBER.test(cell.value)) return [...faults, { kind: "bad-number" as const, message: `${cell.value} is not a plain number.` }];
+    if (Number(cell.value) === 0 && item.basis === "fixed" && isFree(cell.source ?? item.source.text)) return faults;
     return own.has(Number(cell.value)) || source.has(Number(cell.value)) ? faults : [...faults, { kind: "not-in-source" as const, message: `The source text does not give ${cell.value}.` }];
   });
 }
@@ -154,6 +160,8 @@ function itemCheck(item: RatingItem, all: readonly Cover[], table: string | unde
 
   const target = targetFault(item);
   if (target !== undefined) return stop(target);
+  const cover = all.find(({ name }) => item.target.kind === "cover" && name === item.target.cover);
+  if (cover !== undefined && (item.basis === "fixed") !== (cover.sumInsured === undefined)) return stop({ kind: "wrong-target", message: item.basis === "fixed" ? `${cover.name} has a sum insured, so it cannot have a fixed price.` : `${cover.name} has no sum insured, so it cannot have a rate.` });
 
   const asked: RatedQuestion[] = [];
   for (const { question, kind } of item.factors) {
@@ -161,6 +169,7 @@ function itemCheck(item: RatingItem, all: readonly Cover[], table: string | unde
     if (found === undefined) return stop({ kind: "unknown-question", message: `The question set has no question ${question}.` });
     if (kind === "range" ? stepOf(found) === undefined : found.answers.length === 0) return stop({ kind: "wrong-factor", message: `${question} does not have ${kind === "range" ? "a number" : "a list of answers"}.` });
     if (hasZero(found)) return stop({ kind: "zero-answer", message: zeroText(question) });
+    if (item.basis === "fixed" && found.table !== undefined) return stop({ kind: "wrong-factor", message: `${question} is a question of each property, and a fixed price is for the policy.` });
     if (found.table !== undefined && table !== undefined && found.table !== table) return stop({ kind: "other-table", message: `${question} is in the table ${found.table}, and the covers use the table ${table}.` });
     asked.push(found);
   }
@@ -184,6 +193,7 @@ function itemCheck(item: RatingItem, all: readonly Cover[], table: string | unde
     decisions: [
       ...item.cells.flatMap((cell) => (cell.state === "decision" ? [{ item: item.id, label: cell.label, reason: cell.reason }] : [])),
       ...gaps.map((text) => ({ item: item.id, label: item.label, reason: gapText(item, text), does: item.basis === "loading" ? "Give no loading" : "Give no rate" })),
+      ...[choiceText(item, cover?.name ?? "")].flatMap((one) => (one === undefined ? [] : [{ item: item.id, label: item.label, ...one }])),
       ...tickGaps(item, asked).map((reason) => ({ item: item.id, label: item.label, reason, does: "Give no rate" })),
       ...rows.asked.map((one) => ({ item: item.id, ...one })),
       ...(unit === "silent" ? [{ item: item.id, label: item.label, reason: `The source text does not say that the numbers are ${unitText}.` }] : []),
@@ -215,6 +225,22 @@ function hiddenQuestions({ items, covers }: RatingSpec, set: QuestionSet): OpenD
   });
 }
 
+// A fixed price with no condition goes on each case. No default is safe for that.
+const freeForAll = ({ covers, items }: RatingSpec): OpenDecision[] =>
+  covers.flatMap(({ name, sumInsured, selectedBy }) => {
+    const isPriced = items.some(({ target, factors, cells }) => target.kind === "cover" && target.cover === name && factors.length === 0 && cells.some(({ state }) => state === "built"));
+    return sumInsured !== undefined || selectedBy !== undefined || !isPriced ? [] : [{ item: name, label: name, reason: `No question says that the client wants ${name}, so each case pays for it.`, does: "Price it in each case", blocks: true as const }];
+  });
+
+// A loading that depends on each property has no property to work on in a fixed price.
+function cannotChange({ covers, items }: RatingSpec, questions: Questions): OpenDecision[] {
+  const fixed = new Set(covers.flatMap(({ name, sumInsured }) => (sumInsured === undefined ? [name] : [])));
+  return items.flatMap((item) => {
+    const names = item.basis === "loading" && item.factors.some(({ question }) => questions.get(question)?.table !== undefined) ? (item.covers ?? []).filter((name) => fixed.has(name)) : [];
+    return names.length === 0 ? [] : [{ item: item.id, label: item.label, reason: `${item.label} depends on an answer of each property, so it cannot change the fixed price of ${new Intl.ListFormat("en-GB").format(names)}.`, does: "Leave the fixed price as it is" }];
+  });
+}
+
 // The rating of each type of quote has its own items, so the checks run for each one. Most of the items are in the three of them, so each
 // message comes one time.
 export function checkItems(spec: RatingSpec, set: QuestionSet): ItemCheck {
@@ -226,7 +252,7 @@ export function checkItems(spec: RatingSpec, set: QuestionSet): ItemCheck {
 
 function checkType(spec: RatingSpec, set: QuestionSet): ItemCheck {
   const questions = ratedQuestions(set);
-  const checks = spec.items.map((item) => itemCheck(item, spec.covers, questions.get(spec.covers[0]?.sumInsured)?.table, questions));
+  const checks = spec.items.map((item) => itemCheck(item, spec.covers, tableOf(spec.covers, questions), questions));
   const pairs = spec.items.flatMap((second, index) => spec.items.slice(0, index).flatMap((first) => ({ first, second, clash: clashOf(first, second) })));
   const ids = spec.items.map(({ id }) => id);
   const same = [...new Set(ids.filter((id, index) => ids.indexOf(id) !== index))];
@@ -239,6 +265,8 @@ function checkType(spec: RatingSpec, set: QuestionSet): ItemCheck {
     ],
     decisions: [
       ...coverQuestions(spec.covers),
+      ...freeForAll(spec),
+      ...cannotChange(spec, questions),
       ...checks.flatMap(({ decisions }) => decisions),
       ...hiddenQuestions(spec, set),
       ...pairs.flatMap(({ first, second, clash }) => (clash === "ask" ? [{ item: second.id, label: second.label, reason: `${first.label} and ${second.label} can both change the same case. Say if both apply.`, does: "Use both" }] : [])),

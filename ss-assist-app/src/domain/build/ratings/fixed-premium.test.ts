@@ -90,13 +90,13 @@ describe("The price of a policy with three fixed covers", () => {
   it("counts for the smallest premium of the policy", () => {
     const small = (answers: Record<string, string>) => ({ ...caseOf(answers), properties: [{ MP_StockSI: "1000", MP_Alarm: "None" }] });
     const base = taxed(read);
-    const { examples } = reviewRating({ ...base, set, settings: RATING_SETTINGS, rules: { levels: [7] }, cases: [{}, { LiabilityYN: "No" }].map((one, index) => ({ id: String(index), label: "", priced: small(one) })) });
+    const { examples } = reviewRating({ ...base, set, settings: RATING_SETTINGS, rules: { levels: [7] }, cases: ([{}, { LiabilityYN: "No" }] as Record<string, string>[]).map((one, index) => ({ id: String(index), label: "", priced: small(one) })) });
     // 4.00 + 85.00 + 48.00 + 12.00 = 149.00. Without the liability it is 64.00, and the smallest premium is 100.00.
     expect(examples.map(({ now }) => now)).toMatchObject([{ amounts: { net: "149.00" } }, { amounts: { net: "100.00" } }]);
   });
 
   it("gives the uplift to each cover at a renewal, and half of the price back when an adjustment removes a cover", () => {
-    const cases = [{}, { BreakdownYN: "No" }].map((one, index) => ({ id: String(index), label: "", priced: caseOf(one) }));
+    const cases = ([{}, { BreakdownYN: "No" }] as Record<string, string>[]).map((one, index) => ({ id: String(index), label: "", priced: caseOf(one) }));
     const base = taxed(read);
     const { others } = reviewRating({ ...base, set, settings: RATING_SETTINGS, rules: { levels: [7] }, cases });
     const amountOf = (type: string) => others.find((one) => one.type === type)!.now;

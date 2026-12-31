@@ -1,5 +1,6 @@
 import type { QuestionSet } from "../../question-set/types";
 import type { PriceCase } from "./case";
+import { inUse } from "./choice";
 import { matches } from "./coverage";
 import type { Cell, Match, RatingItem, RatingSpec } from "./items";
 import { itemsFor } from "./quote-types";
@@ -53,15 +54,23 @@ function choicesOf(spec: RatingSpec, questions: ReadonlyMap<string, RatedQuestio
 
 const ends = (match: Match | undefined): string[] => (match?.kind === "range" ? [match.from, match.to].flatMap((end) => (end === undefined || !Number.isFinite(Number(end)) ? [] : [end])) : []);
 
+// The covers of the examples, the ones with a sum insured first. A fixed price that only refers has no amount to show, so it is not one.
+export function exampleCovers({ covers, items }: RatingSpec): string[] {
+  const { items: used } = inUse({ covers, items });
+  const hasPrice = (name: string) => used.some(({ target, appliesTo, cells }) => appliesTo === undefined && target.kind === "cover" && target.cover === name && cells.some(({ state }) => state === "built"));
+  return [...covers.filter(({ sumInsured }) => sumInsured !== undefined), ...covers.filter(({ name, sumInsured }) => sumInsured === undefined && hasPrice(name))].map(({ name }) => name);
+}
+
 type Wish = { wants: Wants; covers: readonly string[]; fixed?: Answers; sum?: string };
 
 function makeCase(spec: RatingSpec, set: QuestionSet, { wants, covers, fixed = {}, sum }: Wish): PriceCase {
   const questions = ratedQuestions(set);
   const answers: Answers = {};
-  spec.covers.forEach(({ name, sumInsured, selectedBy }, index) => {
+  const withSum = spec.covers.filter(({ sumInsured }) => sumInsured !== undefined);
+  [...withSum, ...spec.covers.filter((cover) => !withSum.includes(cover))].forEach(({ name, sumInsured, selectedBy }, index) => {
     const isOn = covers.includes(name);
     if (selectedBy) answers[selectedBy.question] = isOn ? selectedBy.answer : (questions.get(selectedBy.question)?.answers.find((answer) => answer !== selectedBy.answer) ?? "");
-    answers[sumInsured] = isOn || selectedBy === undefined ? (sum ?? (index === 0 ? FIRST_SUM : OTHER_SUM)) : "";
+    if (sumInsured !== undefined) answers[sumInsured] = isOn || selectedBy === undefined ? (sum ?? (index === 0 ? FIRST_SUM : OTHER_SUM)) : "";
   });
   Object.assign(answers, fixed);
   const free = [...choicesOf(spec, questions)].filter(([question]) => !Object.hasOwn(answers, question));
@@ -82,7 +91,7 @@ function makeCase(spec: RatingSpec, set: QuestionSet, { wants, covers, fixed = {
 
 export function exampleCases(all: RatingSpec, set: QuestionSet): ExampleCase[] {
   const spec = itemsFor(all, "new-business");
-  const names = spec.covers.map(({ name }) => name);
+  const names = exampleCovers(spec);
   if (names.length === 0) return [];
   const loaded = makeCase(spec, set, { wants: "loaded", covers: names });
   const both = makeCase(spec, set, { wants: "both", covers: names });
@@ -109,6 +118,6 @@ export function caseForCell(all: RatingSpec, set: QuestionSet, itemId: string, c
       return [[item.factors[index].question, match.kind === "answers" ? (match.answers[0] ?? "") : (match.from ?? match.to ?? "0")]];
     }),
   );
-  const covers = spec.covers.map(({ name }) => name);
+  const covers = [...exampleCovers(spec), ...(item.target.kind === "cover" ? [item.target.cover] : [])];
   return makeCase(spec, set, { wants: "plain", covers, fixed, ...(item.basis === "minimum" ? { sum: SMALL_SUM } : {}) });
 }

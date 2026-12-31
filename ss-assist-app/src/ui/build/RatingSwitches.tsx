@@ -25,8 +25,9 @@ function Choice({ legend, note, options, effect }: ChoiceProps) {
 }
 
 function CoverChoice({ job, setting, legend }: { job: RatingEdits; setting: CoverSetting; legend: string }) {
-  const names = job.review.spec.covers.map(({ name }) => name);
-  const now = coversOf(job.settings[setting], names);
+  const { covers } = job.review.spec;
+  const names = covers.map(({ name }) => name);
+  const now = coversOf(job.settings[setting], covers);
   return (
     <fieldset className="rating-switch">
       <legend className="export-card__label">{legend}</legend>
@@ -34,7 +35,7 @@ function CoverChoice({ job, setting, legend }: { job: RatingEdits; setting: Cove
         const effect = job.effects[setting][name];
         return (
           <label key={name} className="rating-switch__option">
-            <input type="checkbox" checked={now.includes(name)} aria-label={name} onChange={() => job.setSettings({ [setting]: otherCovers(job.settings[setting], name, names) })} /> {name}
+            <input type="checkbox" checked={now.includes(name)} aria-label={name} onChange={() => job.setSettings({ [setting]: otherCovers(job.settings[setting], name, covers) })} /> {name}
             {effect && <span className="compare__note">{Number(effect.change) === 0 ? RATING_TEXT.noExample : `The other choice: ${signedPounds(effect.change)}`}</span>}
           </label>
         );

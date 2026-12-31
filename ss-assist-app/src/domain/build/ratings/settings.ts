@@ -4,7 +4,7 @@
 
 import type { Basis } from "./items";
 
-// "all": each cover with a rate.
+// "all": each cover with a rate for its sum insured. A cover with a fixed price is in a list only, because no loading changes it by default.
 export type CoverChoice = readonly string[] | "all";
 
 export type RatingSettings = {

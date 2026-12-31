@@ -8,10 +8,11 @@ import type { NoPriceCover } from "../rules/no-price-rules";
 export type QuestionName = string;
 
 // A cover with a price. selectedBy: the answer that means that the client wants the cover. With none, each property has it.
-export type Cover = { name: string; sumInsured: QuestionName; selectedBy?: { question: QuestionName; answer: string } };
+// sumInsured: with none, the cover has a fixed price for the policy, and selectedBy is a question of the policy.
+export type Cover = { name: string; sumInsured?: QuestionName; selectedBy?: { question: QuestionName; answer: string } };
 
 // - per-1000: a rate for each 1,000 of the sum insured. percent: a percentage of the sum insured.
-// - fixed: a flat premium.
+// - fixed: one amount for the policy, for a cover with no sum insured.
 // - loading: a percentage on the premium. A cell with `discount` takes it off.
 // - minimum, fee, commission, tax: one number for the policy.
 export type Basis = "per-1000" | "percent" | "fixed" | "loading" | "minimum" | "fee" | "commission" | "tax";
@@ -48,6 +49,9 @@ export type RatingItem = {
   theftExposedOnly?: true;
   // For a loading only: other words of the specification for its covers. Nobody said yet which covers they are.
   coverWords?: string;
+  // For a fixed price only: the cells depend on a fact that no question asks, so the rating uses the cell with the label of used (choice.ts).
+  // null: each case with the cover refers. source: the sentence of the specification that gives the default.
+  choice?: { fact: string; used: string | null; source?: string; byPerson?: true };
   factors: Factor[];
   cells: Cell[];
   // context: the title, the line above, and the header of the text. A unit such as "per GBP 1,000" can be there. header: the header of

@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useId, useRef, useState } from "react";
 import type { RatingEdit } from "../../domain/build/ratings/edits";
 import type { Cell, RatingItem } from "../../domain/build/ratings/items";
 import { RECORD_TYPE } from "../../domain/build/ratings/quote-types";
@@ -10,7 +10,7 @@ import { EDIT_TABLE_TEXT, EditTable, type EditTableCell, type EditTableColumn, t
 import { LeaveBox } from "../parts/LeaveBox";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import { RatingDecisions } from "./RatingDecisions";
-import { bandText, changesText, directionText, matchText, RATING_TEXT, sourceText, startText, unitNote, VALUE_HEAD, valueText } from "./rating-editor-words";
+import { bandText, changesText, directionText, matchText, pounds, RATING_TEXT, REFER_EACH, sourceText, startText, unitNote, VALUE_HEAD, valueText } from "./rating-editor-words";
 import { PriceTable, RatingPrices } from "./RatingPrices";
 import { RatingSwitches } from "./RatingSwitches";
 
@@ -104,8 +104,11 @@ type Drafts = Readonly<Record<string, readonly string[]>>;
 type TableProps = { job: RatingEdits; ruleOf?: RuleOfCell; drafts: Drafts; onDraft: (table: string, rows: readonly string[]) => void; leaving: Leaving };
 
 function Covers({ job, item }: { job: RatingEdits; item: RatingItem }) {
-  const names = job.review.spec.covers.map(({ name }) => name);
-  const now = item.covers ?? coversOf(item.theftExposedOnly ? job.settings.theftExposedCovers : job.settings.loadingCovers, names);
+  const { covers } = job.review.spec;
+  // A loading of each property cannot change a fixed price of the policy.
+  const isOfProperty = item.factors.some(({ question }) => job.isOfProperty(question));
+  const names = covers.filter(({ sumInsured }) => sumInsured !== undefined || !isOfProperty).map(({ name }) => name);
+  const now = item.covers ?? coversOf(item.theftExposedOnly ? job.settings.theftExposedCovers : job.settings.loadingCovers, covers);
   const place = job.review.places.find(({ edit }) => edit.kind === "covers" && edit.item === item.id);
   return (
     <fieldset className="rating-switch rating-switch--row">
@@ -122,6 +125,36 @@ function Covers({ job, item }: { job: RatingEdits; item: RatingItem }) {
           <span className="mapping-pill mapping-pill--quiet">{EDIT_TABLE_TEXT.changed}</span>
           <button type="button" className="small-button" onClick={() => job.undo(place.key)}>
             Go back to {place.edit.kind === "covers" && place.edit.was !== null ? place.edit.was.join(" and ") : "the default covers"}
+          </button>
+        </>
+      )}
+    </fieldset>
+  );
+}
+
+// A fixed price that depends on a fact that no question asks. The person chooses the row that the rating uses.
+function RowChoice({ job, item }: { job: RatingEdits; item: RatingItem }) {
+  const name = useId();
+  if (item.choice === undefined) return null;
+  const { fact, used } = item.choice;
+  const place = job.review.places.find(({ edit }) => edit.kind === "choice" && edit.item === item.id);
+  const source = job.review.read.items.find(({ id }) => id === item.id)?.choice?.source;
+  const was = place?.edit.kind === "choice" ? (place.edit.was ?? REFER_EACH) : "";
+  const options = [...item.cells.map((cell) => ({ to: cell.label as string | null, text: `${cell.label}: ${cell.state === "built" ? pounds(cell.value) : valueText(cell)}` })), { to: null, text: REFER_EACH }];
+  return (
+    <fieldset className="rating-switch rating-switch--row">
+      <legend className="export-card__label">{fact}</legend>
+      {options.map(({ to, text }) => (
+        <label key={text} className="rating-switch__option">
+          <input type="radio" name={name} checked={used === to} onChange={() => job.setChoice(item.id, to)} /> {text}
+        </label>
+      ))}
+      <span className="compare__note">{source === undefined ? RATING_TEXT.noDefault : `${RATING_TEXT.default} “${source}”`}</span>
+      {place !== undefined && (
+        <>
+          <span className="mapping-pill mapping-pill--quiet">{EDIT_TABLE_TEXT.changed}</span>
+          <button type="button" className="small-button" onClick={() => job.undo(place.key)}>
+            Go back to {was}
           </button>
         </>
       )}
@@ -180,6 +213,7 @@ function ItemTable({ job, item, ruleOf, drafts, onDraft, leaving }: TableProps &
         <LeaveOut job={job} item={item} drafts={drafts} leaving={leaving} />
       </div>
       {item.basis === "loading" && <Covers job={job} item={item} />}
+      <RowChoice job={job} item={item} />
       <Faults job={job} items={[item]} />
       <EditTable label={item.label} columns={columns} rows={rows} onRow={(id) => job.showRow(rowFrom(id))} onDraft={(open) => onDraft(item.id, open)} />
     </section>

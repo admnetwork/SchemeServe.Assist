@@ -15,6 +15,8 @@ export type RatingEdit = { itemLabel?: string } & (
   | { kind: "band"; item: string; cell: CellRef; factor: number; end: BandEnd; was: string | null; to: string | null }
   // was is null when the specification names no covers. The settings then give them.
   | { kind: "covers"; item: string; was: string[] | null; to: string[] }
+  // The row of a fixed price that the rating uses (choice.ts). null: each case refers.
+  | { kind: "choice"; item: string; was: string | null; to: string | null }
   | { kind: "leave-out"; item: string }
   // The person accepts what Assist does about an open question of the checks.
   // label: the row of the question, because two rows can have one reason.
@@ -63,6 +65,7 @@ function valueAt(spec: RatingSpec, edit: RatingEdit): CellState | string | strin
   const item = spec.items.find(({ id }) => id === edit.item);
   if (item === undefined) return undefined;
   if (edit.kind === "covers") return item.basis === "loading" ? (item.covers ?? null) : undefined;
+  if (edit.kind === "choice") return item.choice === undefined || (edit.to !== null && !item.cells.some(({ label }) => label === edit.to)) ? undefined : item.choice.used;
   if (edit.kind === "leave-out" || edit.kind === "agree") return null;
   const cell = item.cells[cellIndex(item, edit.cell)];
   if (cell === undefined) return undefined;
@@ -132,6 +135,11 @@ export function changeCovers(read: RatingSpec, edits: readonly RatingEdit[], ite
   return place(read, edits, { kind: "covers", ...nameOf(read, itemId), was, to }, sameCovers(was ?? defaults ?? null, to));
 }
 
+export function changeChoice(read: RatingSpec, edits: readonly RatingEdit[], itemId: string, to: string | null): RatingEdit[] {
+  const choice = read.items.find(({ id }) => id === itemId)?.choice;
+  return choice === undefined ? [...edits] : place(read, edits, { kind: "choice", ...nameOf(read, itemId), was: choice.used, to }, choice.used === to);
+}
+
 export const leaveOut = (read: RatingSpec, edits: readonly RatingEdit[], itemId: string): RatingEdit[] => (read.items.some(({ id }) => id === itemId) ? place(read, edits, { kind: "leave-out", ...nameOf(read, itemId) }, false) : [...edits]);
 export function agree(edits: readonly RatingEdit[], itemId: string, reason: string, label?: string): RatingEdit[] {
   const edit: RatingEdit = { kind: "agree", item: itemId, reason, ...(label === undefined ? {} : { label }) };
@@ -170,6 +178,7 @@ function change(item: RatingItem, at: number, edit: Extract<RatingEdit, { cell: 
 function isNow(edit: RatingEdit, now: ReturnType<typeof valueAt>): boolean {
   if (edit.kind === "result") return now !== null && typeof now === "object" && !Array.isArray(now) && same(ordered(now), ordered(edit.to));
   if (edit.kind === "band") return (now === null || typeof now === "string") && sameEnd(now, edit.to);
+  if (edit.kind === "choice") return now === edit.to;
   return edit.kind === "covers" && Array.isArray(now) && sameCovers(now, edit.to);
 }
 
@@ -189,6 +198,7 @@ export function applyEdits(read: RatingSpec, edits: readonly RatingEdit[]): Appl
     let whenNow: Match[] | undefined;
     if (edit.kind === "leave-out") left.add(edit.item);
     if (edit.kind === "covers") item.covers = [...edit.to];
+    if (edit.kind === "choice" && item.choice !== undefined) item.choice = { fact: item.choice.fact, used: edit.to, byPerson: true };
     if (edit.kind === "result" || edit.kind === "band") {
       // The rows of read and spec have the same order, so the row of the specification is the row of the change.
       const index = cellIndex(read.items[at], edit.cell);
