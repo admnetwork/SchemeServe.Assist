@@ -39,7 +39,7 @@ const refuse = (reason: string): never => {
 // A rate of undefined means that the result is a fixed amount.
 type Cell = { value: bigint; rate: bigint | undefined; result: bigint };
 type Line = { name: string; group: string; load: boolean; cells: Cell[] };
-// A fixed premium of the policy (F31).
+// A premium of the policy: a fixed amount (F31), or a rate on a sum insured of the policy (F33).
 type Row = { name: string; group: string; cell: Cell };
 type GroupLoad = { name: string; cell: Cell };
 type Group = { id: number; name: string; loads: GroupLoad[]; commission: bigint };
@@ -162,6 +162,11 @@ class Calculator {
     const load = this.groups.flatMap(({ loads }) => loads).find((one) => one.name === target);
     const own = this.rows.find((one) => one.name === target);
     if (name === "SetFee" && own) return this.setAmount(own.cell, this.number(value));
+    if ((name === "SetCover" || name === "SetRate") && own) {
+      if (name === "SetCover") own.cell.value = this.policyCover(value);
+      else own.cell.rate = this.number(value);
+      return calculate(own.cell);
+    }
     if (name === "SetFee" && MINIMUM_LOADS.includes(target)) {
       if (load === undefined) return this.noMinimumLoad();
       return this.setAmount(load.cell, this.number(value));
@@ -182,6 +187,14 @@ class Calculator {
     const name = /^\[([^[\]]+)_Cover\]$/.exec(value ?? "")?.[1];
     if (name === undefined || !this.isColumn(name)) return this.number(value);
     const given = this.answer(name, row);
+    return given.trim() === "" ? 0n : this.number(given);
+  }
+
+  // The same formula for a premium of the policy: the value of a money question of the policy.
+  private policyCover(value: string | null): bigint {
+    const name = /^\[([^[\]]+)_Cover\]$/.exec(value ?? "")?.[1];
+    if (name === undefined || this.isColumn(name)) return this.number(value);
+    const given = this.answer(name, -1);
     return given.trim() === "" ? 0n : this.number(given);
   }
 

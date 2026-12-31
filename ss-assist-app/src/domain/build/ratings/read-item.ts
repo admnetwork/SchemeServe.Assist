@@ -36,7 +36,7 @@ export type ItemContext = { set: QuestionSet; units: ReadonlyMap<string, PlacedU
 export const unitsOf = ({ cells, alsoFrom }: GivenItem): string[] => [...new Set([...cells.map(({ unitId }) => unitId), ...alsoFrom])];
 
 const BASES: Partial<Record<GivenItem["basis"], Basis>> = { "rate-per-1000": "per-1000", "percent-of-sum-insured": "percent", "flat-premium": "fixed", loading: "loading", minimum: "minimum", fee: "fee", commission: "commission", tax: "tax" };
-const NEEDS_SUM: readonly GivenItem["basis"][] = ["rate-per-1000", "percent-of-sum-insured"];
+export const NEEDS_SUM: readonly GivenItem["basis"][] = ["rate-per-1000", "percent-of-sum-insured"];
 const ON_COVER: readonly GivenItem["basis"][] = [...NEEDS_SUM, "percent-of-premium", "flat-premium"];
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -133,6 +133,15 @@ const AGE = /\b(?:ages?|aged|date of birth|birthday|years? old)\b/i;
 const hasDate = ({ questionPages }: QuestionSet) => questionPages.flatMap(({ questions }) => questions).flatMap((question) => [question, ...question.columns]).some(({ controlType }) => DATE_QUESTION_TYPES.some((type) => type !== "InceptionDate" && type === parseControlType(controlType ?? "")));
 const unaskedText = (fact: string, set: QuestionSet) => (AGE.test(fact) && hasDate(set) ? "It depends on an age. Assist cannot use an age from a date in a rating yet." : `No question asks this: ${fact}`);
 
+// Words for a rate on one slice of a sum: "the first £20,000", and then another rate. Two bands of the sum with one rate on all of it give
+// another price, and both calculations agree on it. SchemeServe has the bands only.
+const SLICE = /\b(?:first|next|remainder|balance|thereafter)\b|\babove that\b/i;
+function sliceReasons(given: GivenItem, cover: GivenCover | undefined, { units }: ItemContext): string[] {
+  if (!NEEDS_SUM.includes(given.basis) || cover === undefined || cover.sumInsured === null || !given.factors.some(({ question }) => question === cover.sumInsured)) return [];
+  const isSliced = unitsOf(given).some((id) => { const { text, header } = units.get(id)!; return SLICE.test([text, ...header].join("\n")); });
+  return isSliced ? ["Each rate is for one slice of the sum insured, and Assist can build one rate for the full sum only."] : [];
+}
+
 function asideReasons(given: GivenItem, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>): string[] {
   const cover = given.cover === null ? undefined : coverOf(context, given.cover);
   const changes = given.covers?.flatMap((name) => coverOf(context, name) ?? []);
@@ -144,6 +153,7 @@ function asideReasons(given: GivenItem, context: ItemContext, questions: Readonl
     ...(hasOneNumber(given) && given.basis !== "minimum" && given.target !== "policy" ? [`Assist cannot build a ${given.basis} for each ${given.target} yet.`] : []),
     ...(NEEDS_SUM.includes(given.basis) && cover?.sumInsured === null ? [`No question gives the sum insured of ${cover.name}.`] : []),
     ...(given.basis === "loading" && changes !== undefined && changes.length > 0 && changes.every((one) => pricedCover(one, context) === undefined) ? ["It changes only covers that Assist cannot price yet."] : []),
+    ...sliceReasons(given, cover, context),
     ...fixedReasons(given, cover, context, questions),
     ...given.factors.flatMap(({ question, fact }) => (question === null ? [unaskedText(fact, context.set)] : [])),
   ];

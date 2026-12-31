@@ -123,9 +123,9 @@ type TableProps = { job: RatingEdits; ruleOf?: RuleOfCell; drafts: Drafts; onDra
 
 function Covers({ job, item }: { job: RatingEdits; item: RatingItem }) {
   const { covers } = job.review.spec;
-  // A loading of each property cannot change a fixed price of the policy.
+  // A loading of each property cannot change a premium of the policy.
   const isOfProperty = item.factors.some(({ question }) => job.isOfProperty(question));
-  const names = covers.filter(({ sumInsured }) => sumInsured !== undefined || !isOfProperty).map(({ name }) => name);
+  const names = covers.filter(({ sumInsured }) => !isOfProperty || (sumInsured !== undefined && job.isOfProperty(sumInsured))).map(({ name }) => name);
   const now = item.covers ?? coversOf(item.theftExposedOnly ? job.settings.theftExposedCovers : job.settings.loadingCovers, covers);
   const place = job.review.places.find(({ edit }) => edit.kind === "covers" && edit.item === item.id);
   return (

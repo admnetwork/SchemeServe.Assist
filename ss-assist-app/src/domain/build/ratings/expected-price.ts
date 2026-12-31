@@ -116,7 +116,11 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
     return found;
   };
 
+  // A sum insured of the policy has one amount, and its cells name no property.
+  const isOfPolicy = ({ sumInsured }: Cover) => sumInsured !== undefined && Object.hasOwn(priced.answers, sumInsured) && !priced.properties.some((own) => Object.hasOwn(own, sumInsured));
+
   const rateOf = (cover: Cover, property: number): Fraction => {
+    const at = isOfPolicy(cover) ? "" : `Property ${property + 1}: `;
     let rate: Fraction | undefined;
     let hasItem = false;
     for (const item of spec.items) {
@@ -126,8 +130,8 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
       const priceCell = found.find(({ state }) => state === "built");
       if (priceCell && rate !== undefined) throw new Unanswered(`${cover.name} has two rates for the same case.`);
       if (priceCell) rate = over(builtNumber(priceCell), item.basis === "per-1000" ? 1000n : 100n);
-      else if (found.length === 0) open.add(`Property ${property + 1}: ${item.label} has no cell for the answers.`);
-      else for (const { state, label } of found) (state === "refer" ? noPrice : open).add(`Property ${property + 1}: ${label}`);
+      else if (found.length === 0) open.add(`${at}${item.label} has no cell for the answers.`);
+      else for (const { state, label } of found) (state === "refer" ? noPrice : open).add(`${at}${label}`);
     }
     if (!hasItem) open.add(`${cover.name} has no rate.`);
     return rate ?? ZERO;
@@ -175,8 +179,8 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
       if (found.length === 0) noteAbove(item, property);
       const cell = found.find(({ state }) => state === "built");
       if (cell?.state !== "built" || !changes(item, cover, settings)) continue;
-      // A loading of each property has no property to change in a fixed price.
-      if (cover.sumInsured === undefined && item.factors.some(({ question }) => Object.hasOwn(priced.properties[property], question))) continue;
+      // A loading of each property has no property to change in a premium of the policy.
+      if ((cover.sumInsured === undefined || isOfPolicy(cover)) && item.factors.some(({ question }) => Object.hasOwn(priced.properties[property], question))) continue;
       const [top, bottom] = over(builtNumber(cell), 100n);
       const change: Fraction = [cell.discount ? -top : top, bottom];
       if (item.appliesTo === "renewal" && item.factors.length === 0) uplift = times(uplift, add([1n, 1n], change));
@@ -197,10 +201,10 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
       exact = add(exact, premium);
       return [cover.name, pence(premium)];
     }
-    priced.properties.forEach((_, property) => {
+    (isOfPolicy(cover) ? [0] : priced.properties.map((_, index) => index)).forEach((property) => {
       if (cover.selectedBy && given(cover.selectedBy.question, priced, property) !== cover.selectedBy.answer) return;
       const text = given(sumInsured, priced, property);
-      if (text.trim() === "") open.add(`Property ${property + 1}: The sum insured of ${cover.name} is blank.`);
+      if (text.trim() === "") open.add(`${isOfPolicy(cover) ? "" : `Property ${property + 1}: `}The sum insured of ${cover.name} is blank.`);
       const insured = text.trim() === "" ? ZERO : toFraction(text);
       if (insured === undefined) throw new Unanswered(`${sumInsured} has the answer ${text}, and it is not a plain number.`);
       premium = add(premium, times(times(insured, rateOf(cover, property)), loadingFactor(cover, property)));

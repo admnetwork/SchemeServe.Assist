@@ -51,12 +51,13 @@ type Questions = ReadonlyMap<string, RatedQuestion>;
 function coverFaults(cover: Cover, questions: Questions): ItemFault[] {
   const fault = (kind: FaultKind, message: string): ItemFault[] => [{ item: cover.name, kind, message }];
   const sum = cover.sumInsured === undefined ? undefined : questions.get(cover.sumInsured);
-  if (cover.sumInsured !== undefined && (sum?.table === undefined || sum.controlType !== "Money")) return fault("bad-sum-insured", `${cover.sumInsured} is not a money column of the properties.`);
+  if (cover.sumInsured !== undefined && sum?.controlType !== "Money") return fault("bad-sum-insured", `${cover.sumInsured} is not a money question.`);
   if (cover.selectedBy === undefined) return [];
   const { question, answer } = cover.selectedBy;
   const chosen = questions.get(question);
   if (chosen === undefined) return fault("unknown-question", `The question set has no question ${question}.`);
   if (cover.sumInsured === undefined && chosen.table !== undefined) return fault("wrong-target", `${question} is a question of each property, and ${cover.name} has a fixed price for the policy.`);
+  if (sum !== undefined && sum.table === undefined && chosen.table !== undefined) return fault("wrong-target", `${question} is a question of each property, and the sum insured of ${cover.name} is for the policy.`);
   if (hasZero(chosen)) return fault("zero-answer", zeroText(question));
   return chosen.answers.includes(answer) ? [] : fault("unknown-answer", `${question} has no answer ${answer}.`);
 }
@@ -66,8 +67,8 @@ const hasZero = ({ answers }: RatedQuestion) => answers.some((answer) => Number(
 const zeroText = (question: string) => `${question} has the answer 0, and SchemeServe matches it to each condition.`;
 
 const isRate = (basis: Basis) => basis === "per-1000" || basis === "percent" || basis === "fixed";
-// The table of the first cover with a sum insured. A cover with a fixed price has none.
-const tableOf = (covers: readonly Cover[], questions: Questions) => covers.flatMap(({ sumInsured }) => (sumInsured === undefined ? [] : [questions.get(sumInsured)?.table]))[0];
+// The table of the first cover with a sum insured of each property. A cover with a fixed price, or with a sum of the policy, has none.
+const tableOf = (covers: readonly Cover[], questions: Questions) => covers.flatMap(({ sumInsured }) => (sumInsured === undefined ? [] : (questions.get(sumInsured)?.table ?? [])))[0];
 const isPolicyNumber = (basis: Basis) => basis === "minimum" || basis === "fee" || basis === "commission" || basis === "tax";
 
 // The faults of the covers together. A cover with no rate item is free, and both price calculations then agree.
@@ -173,6 +174,8 @@ function itemCheck(item: RatingItem, all: readonly Cover[], table: string | unde
     if (kind === "range" ? stepOf(found) === undefined : found.answers.length === 0) return stop({ kind: "wrong-factor", message: `${question} does not have ${kind === "range" ? "a number" : "a list of answers"}.` });
     if (hasZero(found)) return stop({ kind: "zero-answer", message: zeroText(question) });
     if (item.basis === "fixed" && found.table !== undefined) return stop({ kind: "wrong-factor", message: `${question} is a question of each property, and a fixed price is for the policy.` });
+    // A sum of the policy has one rate, and not one for each property.
+    if (cover?.sumInsured !== undefined && questions.get(cover.sumInsured)?.table === undefined && found.table !== undefined) return stop({ kind: "wrong-factor", message: `${question} is a question of each property, and the sum insured of ${cover.name} is for the policy.` });
     if (found.table !== undefined && table !== undefined && found.table !== table) return stop({ kind: "other-table", message: `${question} is in the table ${found.table}, and the covers use the table ${table}.` });
     asked.push(found);
   }
@@ -241,12 +244,21 @@ const freeForAll = ({ covers, items }: RatingSpec): OpenDecision[] =>
     return sumInsured !== undefined || selectedBy !== undefined || !isPriced ? [] : [{ item: name, label: name, reason: `No question says that the client wants ${name}, so each case pays for it.`, does: "Price it in each case", blocks: true as const }];
   });
 
-// A loading that depends on each property has no property to work on in a fixed price.
+// A loading that depends on each property has no property to work on in a fixed price, or in a premium on a sum of the policy. Without a list
+// of covers, a loading changes the covers with a sum insured.
 function cannotChange({ covers, items }: RatingSpec, questions: Questions): OpenDecision[] {
   const fixed = new Set(covers.flatMap(({ name, sumInsured }) => (sumInsured === undefined ? [name] : [])));
+  const ofPolicy = covers.flatMap(({ name, sumInsured }) => (sumInsured !== undefined && questions.get(sumInsured)?.table === undefined ? [name] : []));
+  const listed = new Intl.ListFormat("en-GB");
   return items.flatMap((item) => {
-    const names = item.basis === "loading" && item.factors.some(({ question }) => questions.get(question)?.table !== undefined) ? (item.covers ?? []).filter((name) => fixed.has(name)) : [];
-    return names.length === 0 ? [] : [{ item: item.id, label: item.label, reason: `${item.label} depends on an answer of each property, so it cannot change the fixed price of ${new Intl.ListFormat("en-GB").format(names)}.`, does: "Leave the fixed price as it is" }];
+    if (item.basis !== "loading" || !item.factors.some(({ question }) => questions.get(question)?.table !== undefined)) return [];
+    const names = (item.covers ?? []).filter((name) => fixed.has(name));
+    const sums = ofPolicy.filter((name) => item.covers?.includes(name) ?? item.theftExposedOnly !== true);
+    const start = `${item.label} depends on an answer of each property, so it cannot change`;
+    return [
+      ...(names.length === 0 ? [] : [{ item: item.id, label: item.label, reason: `${start} the fixed price of ${listed.format(names)}.`, does: "Leave the fixed price as it is" }]),
+      ...(sums.length === 0 ? [] : [{ item: item.id, label: item.label, reason: `${start} the premium of ${listed.format(sums)}, which is for the policy.`, does: "Leave the premium as it is" }]),
+    ];
   });
 }
 

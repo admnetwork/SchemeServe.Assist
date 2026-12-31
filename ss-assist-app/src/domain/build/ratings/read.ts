@@ -11,7 +11,7 @@ import { factOf } from "./choice";
 import { itemIds } from "./item-id";
 import { hasNumber, hasOneNumber, otherText } from "./normal-rate";
 import { openWords } from "./price-text";
-import { fixedCoversOf, pricedCover, readItem, unitsOf, type ItemContext, type ReadItem } from "./read-item";
+import { fixedCoversOf, NEEDS_SUM, pricedCover, readItem, unitsOf, type ItemContext, type ReadItem } from "./read-item";
 import { isUplift } from "./quote-types";
 import type { GivenCover, GivenItem, NoRate, RatingsInput, RatingsReply } from "./reply";
 import { quoteOf } from "./sentences";
@@ -139,11 +139,14 @@ export function recordRead(read: RatingRead, groupId: string, outcome: ReadOutco
   const answered = new Set([...added.flatMap(unitsOf), ...reply.noRate.map(({ unitId }) => unitId)]);
   // A wrong item with a unit that nothing answers stays, so that a person can see it.
   const still = wrongOf(check).map(({ given }) => given).filter((item) => !unitsOf(item).every((id) => answered.has(id)));
+  // The second reply has only the open units, so it can name no sum insured for a cover of a good item. The good item keeps its own.
+  const rated = new Set(good.flatMap(({ basis, cover }) => (NEEDS_SUM.includes(basis) && cover !== null ? [nameKey(cover)] : [])));
+  const sumOf = (name: string) => (rated.has(nameKey(name)) ? (group.covers.find((one) => nameKey(one.name) === nameKey(name))?.sumInsured ?? null) : null);
   const names = new Set(reply.covers.map(({ name }) => nameKey(name)));
   const noRate = new Map([...group.noRate, ...reply.noRate].filter(({ unitId }) => group.unitIds.includes(unitId)).map((one) => [one.unitId, one]));
   const recorded = withGroup(read, groupId, {
     hasReply: true,
-    covers: [...group.covers.filter(({ name }) => !names.has(nameKey(name))), ...reply.covers],
+    covers: [...group.covers.filter(({ name }) => !names.has(nameKey(name))), ...reply.covers.map((cover) => ({ ...cover, sumInsured: cover.sumInsured ?? sumOf(cover.name) }))],
     items: [...good, ...fresh, ...still],
     noRate: [...noRate.values()],
     unread: reply.items.length - added.length,
