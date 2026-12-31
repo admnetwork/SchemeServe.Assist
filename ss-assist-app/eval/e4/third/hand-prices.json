@@ -1,6 +1,26 @@
 {
   "status": "A draft. No underwriter approved it. The reviewer of the code calculated the prices by hand from the text.",
-  "names": "The names of the questions and the covers are those of one run, so another build can need other names.",
+  "names": "The names of the questions and the covers are those of one run, so another build can need other names. otherNames has the name in another run, with the name here. moreAnswers has the answers to questions that only another run has. A build uses them only when it has the question.",
+  "otherNames": {
+    "WagesWarehouseStaffDrivers": "WagesWarehouseDrivers",
+    "WagesFittingInstallingAway": "WagesFittingAwayFromPremises",
+    "GoodsImportedFromOutsideUKEEAYN": "ImportsOutsideUKEEAYN",
+    "LiabilityClassFirm": "LiabilityClassAppliesFirmPublic",
+    "ExcessClientWantBuildingsContents": "ExcessClientChooseBuildingsContents",
+    "EmployersLiabilityCoverTakenPolicyYN": "EmployersLiabilityCoverRequiredYN",
+    "Premises_BuildingsCoverYN": "Premises_BuildingsYN",
+    "Premises_StockCoverYN": "Premises_StockYN",
+    "Premises_BusinessInterruptionCoverYN": "Premises_BusinessInterruptionYN",
+    "Premises_TargetStockMoreThanQuarterYN": "Premises_MoreThanQuarterTargetStockYN",
+    "Premises_MaximumStockInTheOpen": "Premises_StockInTheOpenMaximumValue",
+    "Premises_MaximumStockValue": "Premises_StockMaximumValue",
+    "Premises_IndemnityPeriod": "Premises_BusinessInterruptionPeriod"
+  },
+  "moreAnswers": {
+    "MoneyCoverYN": "Yes",
+    "ClaimsLossesLast5YearsYN": "Yes",
+    "LimitEmployersLiabilityCoverFirm": "10000000"
+  },
   "cases": [
     {
       "name": "A",
