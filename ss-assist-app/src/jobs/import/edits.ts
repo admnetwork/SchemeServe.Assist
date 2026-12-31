@@ -77,6 +77,11 @@ export function withRatingKept(edits: ImportEdits, key: string, keep: boolean): 
   return { ...edits, keptRatings: toggle(edits.keptRatings ?? [], key, keep) };
 }
 
+// Slice 12 Part B Task 21: take a rating as a file in place of the post, or let Assist post it.
+export function withRatingAsFile(edits: ImportEdits, key: string, asFile: boolean): ImportEdits {
+  return { ...edits, fileRatings: toggle(edits.fileRatings ?? [], key, asFile) };
+}
+
 // Slice 12 Task 10d: strip one IndexLevel table or one table with an unknown name, or put it back.
 export function withTableStripped(edits: ImportEdits, key: string, table: number, strip: boolean): ImportEdits {
   return { ...edits, indexStrips: toggle(edits.indexStrips ?? [], indexStripKey(key, table), strip) };

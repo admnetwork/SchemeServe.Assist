@@ -30,7 +30,7 @@ import { templateFileOf } from "./templates";
 import { fileTypeChange, TEMPLATE_TYPE_TEXT, withFileType } from "./template-type";
 import { bundleRiskGroupIds, planTemplateIds, templateIdNotes, type TemplateIdResult } from "./template-ids";
 import { pickConflicts } from "./template-pick";
-import { NO_RULES_TEXT, sourceSchemeId, sourceSchemeName } from "./origin";
+import { NO_RATINGS_TEXT, NO_RULES_TEXT, sourceSchemeId, sourceSchemeName } from "./origin";
 import { SCHEME_NAME_MAX, schemeNameFault } from "./scheme-name";
 import { REFERENCE_KINDS, type BundleRecord, type IdKind, type Manifest, type SchemeField, type SchemeSetting, type SourceId, type UnitKey, type UnitKind } from "./types";
 
@@ -95,6 +95,8 @@ export type ImportEdits = {
   // Slice 12 Task 10d: the tables with an IndexLevel name that the person strips before the post (indexStripKey of
   // rating-strip.ts). The default keeps them. See Core request R23.
   indexStrips?: readonly string[];
+  // Slice 12 Part B Task 21: the keys of the rating units (planUnitKey) that the person takes as a file, in place of the post.
+  fileRatings?: readonly string[];
 };
 
 export const NO_EDITS: ImportEdits = { removedInsurers: [], addedInsurers: [], leftOutSteps: [], leftOutUnits: [], publish: false };
@@ -1084,7 +1086,10 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           insurers: insurers.map(({ target, create, name }) => (target ? target.id : create ? `new: ${name}` : `not resolved: ${name}`)),
           ...(hasSchemeRecord(manifest) ? { fields: scheme.fields.length, settings: scheme.settings.length } : {}),
         };
-        step.notes = manifest.origin?.withoutRules ? [...(scheme.notes ?? []), NO_RULES_TEXT] : scheme.notes;
+        {
+          const chosen = [...(manifest.origin?.withoutRules ? [NO_RULES_TEXT] : []), ...(manifest.origin?.withoutRatings ? [NO_RATINGS_TEXT] : [])];
+          step.notes = chosen.length > 0 ? [...(scheme.notes ?? []), ...chosen] : scheme.notes;
+        }
         break;
       case "empty-lookups":
         step.title = `Create ${plural(step.count, "empty lookup", "empty lookups")}, with columns and no rows`;
@@ -1393,6 +1398,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           leftOut: (sourceId) => left.has(planUnitKey({ kind: "rating", sourceId })),
           // Slice 12 Task 10d: the person's Keep of the historic tables, and the person's strip of an IndexLevel table.
           kept: (ratingKey) => edits.keptRatings?.includes(ratingKey) ?? false,
+          asFile: (ratingKey) => edits.fileRatings?.includes(ratingKey) ?? false,
           indexStrips: (ratingKey, table) => edits.indexStrips?.includes(indexStripKey(ratingKey, table)) ?? false,
           // Review item 2a: with no target names, the strip of the proposal uses the names of the bundle's set.
           ...(bundleNames === undefined ? {} : { stripNames: bundleNames }),

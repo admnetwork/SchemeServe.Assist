@@ -289,6 +289,7 @@ describe("the rating that the person edited, into a new scheme", () => {
     const without = reviewRating({ read, set, edits: leaveOut(read, edits, "policy-fee"), settings, cases });
     const build = withParts({ set, lookups: [] }, { ratings: ratingsPart({ review: without, settings, units: [] }) });
     const [make] = build.added.parts.ratings;
-    expect(JSON.stringify(make!({ bundleId: "b", builtAt: "" }).record.body)).not.toContain("PolicyFee");
+    // IPT on the fee still names the fee, which the scheme then gives. No action sets it.
+    expect(JSON.stringify(make!({ bundleId: "b", builtAt: "" }).record.body)).not.toContain('"parameter":"PolicyFee"');
   });
 });

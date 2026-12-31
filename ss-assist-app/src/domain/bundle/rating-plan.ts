@@ -107,6 +107,8 @@ export type PlannedRating = {
   post: RatingPost;
   // Slice 12 Task 10d: true when the person keeps the historic tables, so their strip is off.
   kept?: true;
+  // Slice 12 Part B Task 21: true when the person takes the rating as a file, in place of the post.
+  asFile?: true;
 };
 
 export type RatingPlanInput = {
@@ -135,6 +137,8 @@ export type RatingPlanInput = {
   leftOut?: (sourceId: SourceId) => boolean;
   // Slice 12 Task 10d: true for the unit key of a rating whose historic tables the person keeps.
   kept?: (key: string) => boolean;
+  // Slice 12 Part B Task 21: true for the unit key of a rating that the person takes as a file.
+  asFile?: (key: string) => boolean;
   // Slice 12 Task 10d: true for a table, from 1, with an IndexLevel name that the person strips (R23). Task 10f: or with
   // an unknown item name.
   indexStrips?: (key: string, table: number) => boolean;
@@ -165,6 +169,7 @@ export const RATING_POST_RULE_TEXT = {
   recordType: (recordType: string) =>
     `Until Core request R21 is fixed, Assist posts only a First Premium rating. This rating is ${recordType === "" ? "of no record type" : recordType}.`,
   blocked: "The rating is blocked, so Assist does not post it.",
+  asFile: "You take this rating as a file, so Assist does not post it.",
   unknownGroup:
     "Assist does not know the target insurer or risk group of each First Premium rating of the bundle. So it cannot tell if another one has the same group. Assist does not post the rating.",
   noEntry: "The manifest of the bundle does not list this rating, so Assist does not post it.",
@@ -263,6 +268,7 @@ function firstPremiumPost(rating: Omit<PlannedRating, "post">, planned: readonly
   if (target.state === "read" && target.replaces && !isFirstPremium(target.replaces.recordType)) {
     return { post: false, reason: RATING_POST_RULE_TEXT.newestOther(target.replaces.id, target.replaces.recordType) };
   }
+  if (rating.asFile) return { post: false, reason: RATING_POST_RULE_TEXT.asFile };
   // Task 10d, review item 3: after the group rule, the person keeps the historic tables, or Core's check refuses the post
   // body.
   if (rating.kept) return { post: false, reason: RATING_STRIP_TEXT.kept };
@@ -472,6 +478,7 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
       mapping,
       target: targetOf(scheme.target, insurer.target, riskGroup.target),
       ...(kept ? { kept } : {}),
+      ...(input.asFile?.(key) ? { asFile: true as const } : {}),
     };
   });
   const sizes = new Map<string, number>();

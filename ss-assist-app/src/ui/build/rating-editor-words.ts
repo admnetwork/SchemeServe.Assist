@@ -1,9 +1,11 @@
-import type { RatingEdit } from "../../domain/build/ratings/edits";
-import type { Basis, CellState, Match, RatingItem } from "../../domain/build/ratings/items";
+import { DISCOUNT, LOADING } from "../../domain/build/ratings/edit-words";
+import type { Basis, CellState, Match } from "../../domain/build/ratings/items";
 import type { PriceView, SettingEffect } from "../../domain/build/ratings/review";
 import { EXAMPLE_IPT_RATE } from "../../domain/build/ratings/review";
 
 // The words of the rating editor (slice 12 Part B Task 20b).
+
+export { editPlaceText, editValue, valueText } from "../../domain/build/ratings/edit-words";
 
 export const RATING_TEXT = {
   title: "Rating",
@@ -26,8 +28,8 @@ export const RATING_TEXT = {
   absentNote: "A price without these can be too low.",
   refers: "Refers",
   noRule: "No rule refers this case.",
-  loading: "Loading",
-  discount: "Discount",
+  loading: LOADING,
+  discount: DISCOUNT,
 } as const;
 
 export const VALUE_HEAD: Record<Basis, string> = {
@@ -48,7 +50,6 @@ export const pounds = (amount: string): string => `£${withCommas(amount)}`;
 export const signedPounds = (change: string): string => (Number(change) === 0 ? RATING_TEXT.noChange : change.startsWith("-") ? `-${pounds(change.slice(1))}` : `+${pounds(change)}`);
 export const effectText = (effect: SettingEffect): string | undefined => (effect === null ? undefined : `The other choice: ${signedPounds(effect.change)} (${effect.example})`);
 
-export const valueText = (state: CellState): string => (state.state === "built" ? state.value : state.state === "refer" ? "Refer" : state.state === "decision" ? "Not decided" : RATING_TEXT.noChange);
 // The text of the box when a cell opens. A cell with no value starts empty.
 export const startText = (state: CellState): string => (state.state === "built" ? state.value : state.state === "refer" ? "Refer" : "");
 export const directionText = (state: CellState): string => (state.state !== "built" ? "" : state.discount ? RATING_TEXT.discount : RATING_TEXT.loading);
@@ -65,16 +66,5 @@ export function questionText(name: string): string {
 export const sourceText = (source: string | undefined): string => (source ?? "").trim().replace(/^\|\s*|\s*\|$/g, "");
 
 export const changesText = (count: number): string => `${count} ${count === 1 ? "change" : "changes"}`;
-
-type Value = CellState | string | string[] | null;
-export function editValue(edit: RatingEdit, value: Value): string {
-  if (value === null) return edit.kind === "covers" ? "the default covers" : "no end";
-  if (typeof value === "string") return value;
-  if (Array.isArray(value)) return value.length === 0 ? "no cover" : value.join(" and ");
-  const text = valueText(value);
-  // Only a loading has a direction, and a rate never has the mark of a discount.
-  return value.state === "built" && value.discount ? `${text}, ${RATING_TEXT.discount}` : text;
-}
-export const editPlaceText = (edit: RatingEdit, item: RatingItem | undefined): string => `${item?.label ?? edit.item}${"cell" in edit ? `, ${edit.cell.label}` : ""}`;
 
 export const priceText = (price: PriceView): string => ("amounts" in price ? pounds(price.amounts.total) : price.text);

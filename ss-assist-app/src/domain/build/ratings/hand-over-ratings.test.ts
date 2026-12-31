@@ -47,7 +47,7 @@ describe("The rating as a part of the bundle", () => {
   it("gives one First Premium record with the id of the bundle, and each change of the person", async () => {
     const edits = changeResult(READ, RESCUE(), "kennel-buildings", 0, { state: "built", value: "1.30" });
     const { manifest, files } = await bundleOf(added({ edits }));
-    expect(await checkBundle(files)).toMatchObject({ ok: true });
+    expect((await checkBundle(files)).problems).toEqual([]);
     expect(manifest.ratings).toMatchObject([{ recordType: "First Premium" }]);
     const rating = bundleRecords(files, manifest).find(({ unit: { kind } }) => kind === "rating");
     const text = JSON.stringify(rating!.body);
@@ -131,7 +131,7 @@ describe("Import with no ratings", () => {
     const { manifest, files } = await bundleOf(build);
     expect(manifest.origin).toMatchObject({ withoutRatings: true });
     expect(bundleSummary(manifest)).toContain(NO_RATINGS_TEXT);
-    expect(await checkBundle(files)).toMatchObject({ ok: true });
+    expect((await checkBundle(files)).problems).toEqual([]);
   });
 
   it("also drops the changes of the person", () => {

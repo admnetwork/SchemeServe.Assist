@@ -76,7 +76,8 @@ function iptRateOf({ items }: RatingSpec): string | undefined {
 
 type Built = { rating: BuildRatingResult; prepared: PreparedSet | undefined };
 
-function build(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, iptRate: string | undefined): Built {
+// The rating and the question set that it needs. The set of the hand over has the questions of the parts before it.
+export function ratingOf(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, iptRate: string | undefined): Built {
   const labels = new Map(spec.items.map(({ id, label }) => [id, label]));
   // checkItems comes first, because prepareSet and buildRating name an item by its id.
   const faults = checkItems(spec, set).faults.map(({ item, message }) => `${labels.get(item) ?? item}: ${message}`);
@@ -90,7 +91,7 @@ function build(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, ipt
 // The prices of the cases, from both calculations.
 function pricesOf(spec: RatingSpec, set: QuestionSet, settings: RatingSettings, cases: readonly ExampleCase[]): PriceView[] {
   const iptRate = iptRateOf(spec) ?? EXAMPLE_IPT_RATE;
-  const { rating, prepared } = build(spec, set, settings, iptRate);
+  const { rating, prepared } = ratingOf(spec, set, settings, iptRate);
   const none = (...reasons: string[]): PriceView => ({ kind: "unknown", text: NO_PRICE_TEXT, reasons });
   return cases.map(({ priced }): PriceView => {
     if (!rating.ok || prepared === undefined) return none(...(rating.ok ? [] : rating.reasons));
@@ -134,7 +135,7 @@ export function reviewRating({ read: source, set, edits, settings, cases }: Revi
   const read = withTax(source);
   const { spec, places } = applyEdits(read, edits);
   const iptRate = iptRateOf(spec);
-  const { rating, prepared } = build(spec, set, settings, iptRate);
+  const { rating, prepared } = ratingOf(spec, set, settings, iptRate);
   const now = pricesOf(spec, set, settings, cases);
   return {
     read,
