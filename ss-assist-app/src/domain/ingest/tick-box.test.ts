@@ -229,7 +229,8 @@ describe("a yes or no of the model that the fact does not say", () => {
       for (const facts of [[yes, no], [no, yes]]) {
         const { checked, decide } = run(facts, facts.map((own) => to(own, { kind: "question", name }, value, own.value === value ? undefined : "Synthetic reason")));
         expect(checked.answers).toEqual([]);
-        expect(decide()).toEqual([expect.objectContaining({ kind: "conflict", name, closed: null })]);
+        // No value of its own, so the row offers every option, not only the answer of the model.
+        expect(decide()).toEqual([expect.objectContaining({ kind: "conflict", name, closed: null, values: [] })]);
       }
     }
   });

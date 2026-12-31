@@ -580,7 +580,13 @@ export function resolveDecisions(
       }
     }
     item.detail.values = values;
-    // Facts that all give one value do not conflict. The value still has no proof, so the person accepts it.
+    // A text that says the opposite of the model's answer is a real conflict of the facts. With one value there is nothing to
+    // choose, so the row offers every option of the question, as it does for a misfit.
+    if (values.length === 1 && unproven.some((issue) => issue.kind === "unproven-conversion" && issue.yesNo === "opposite")) {
+      item.detail.values = [];
+      continue;
+    }
+    // Other facts that all give one value do not conflict. The value still has no proof, so the person accepts it.
     const first = unproven[0];
     const hasMisfit = blocking.some((issue) => issue.kind === "misfit" && fold(issue.name) === name);
     if (values.length === 1 && !hasMisfit && first?.kind === "unproven-conversion" && first.value === values[0] && isPlainConversion(first)) {
