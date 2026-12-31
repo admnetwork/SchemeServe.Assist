@@ -8,6 +8,7 @@ import { resolveCondition } from "./spec-condition-text";
 import { isReplyCondition, type ConditionTest } from "./spec-conditions";
 import { faultId } from "./spec-correct";
 import { faultWords } from "./spec-fault-words";
+import type { SectionReference } from "./spec-references";
 import type { SpecSection } from "./spec-sections";
 import { contentWords } from "./spec-texts";
 
@@ -36,6 +37,8 @@ export type CorrectionInput = {
   general?: string[];
   // The later sentences that change an earlier statement (spec-changes.ts). The caller adds them.
   changes?: string[];
+  // The other parts that the section names by number (spec-references.ts). The caller adds them.
+  references?: SectionReference[];
   // True for a specification with no heading. The caller adds it (dividedOf in spec-general.ts).
   divided?: true;
 };

@@ -14,6 +14,7 @@ import { MAX_FAILED_CALLS, addOptions, canCorrect, correctionInputOf, recordCorr
 import { divideParts, partsToDivide, type Division, type SubjectsReply } from "../../domain/build/spec-divide";
 import { askedAgainst, earlySections, leftOutAsks, noAsks, placeAsked, planQuestions, type AskedAgainst, type LeftOutAsks, type NoAsk, type PlacedSection } from "../../domain/build/spec-early-reads";
 import { dividedOf, generalOf } from "../../domain/build/spec-general";
+import { referencesOf } from "../../domain/build/spec-references";
 import type { UnclearItems } from "../../domain/build/spec-item-needs";
 import type { PlanSection, SpecPlan } from "../../domain/build/spec-plan";
 import { keepReplies, replaceReply, rerunPlace } from "../../domain/build/spec-rerun";
@@ -347,8 +348,9 @@ export function useSpecBuild({ send, onCall, onSessionEnded, source, reference }
         const { round, sectionId } = next;
         change((held) => ({ ...held, work: { step: "correct", round, sectionId, ...roundPlace(corrections), startedAt: Date.now() } }));
         const input = correctionInputOf(corrections, sections);
-        if (input === null) return;
-        const { outcome, durationMs, ended } = await correctionCall(send, signal, { ...input, ...dividedOf(division !== undefined, general, sections.find(({ id }) => id === sectionId), division?.changes) });
+        const section = sections.find(({ id }) => id === sectionId);
+        if (input === null || section === undefined) return;
+        const { outcome, durationMs, ended } = await correctionCall(send, signal, { ...input, ...dividedOf(division !== undefined, general, section, division?.changes), ...referencesOf(sections, section) });
         if (signal.aborted) return;
         onCall?.("failure" in outcome);
         if (ended) return callers.current.onSessionEnded();

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { fakeFetch, json } from "../../../test/fake-fetch";
 import { newSchemeSet } from "../../domain/build/new-scheme-set";
-import type { SpecSection } from "../../domain/build/spec-sections";
-import { CALL_TEXT, planCall } from "./spec-calls";
+import { startBuild } from "../../domain/build/spec-build";
+import { startDraft } from "../../domain/build/spec-assemble";
+import { specSections, type SpecSection } from "../../domain/build/spec-sections";
+import { CALL_TEXT, planCall, sectionCall } from "./spec-calls";
 
 // The advice after a 400 of the plan call (slice 11 Task 22). It shows only when a title is over the limit of the route.
 
@@ -28,4 +30,21 @@ describe("a 400 of the plan call", () => {
     const long = { ...base, questionPages: base.questionPages.map((page, index) => (index === 0 ? { ...page, pageTitle: "x".repeat(201) } : page)) };
     expect(await textsOf("1. Proposer", long)).toEqual([MESSAGE, CALL_TEXT.shortenPages]);
   });
+});
+
+it("sends the text of a section that the words name by number, for reference only", async () => {
+  const sections = specSections("## 1. Hulls\n\nSteel or timber.\n\n## 2. Boat\n\nThe hull, from the list in section 1.\n");
+  const [hulls, boat] = [sections[0]!, sections[1]!];
+  const draft = startDraft(startBuild(newSchemeSet(), [{ title: "Boats", sectionIds: [hulls.id, boat.id] }]), null);
+  const bodyFor = async (section: SpecSection) => {
+    let body: Record<string, unknown> = {};
+    const { fetch } = fakeFetch((_url, init) => {
+      body = JSON.parse(String((init as RequestInit).body)) as Record<string, unknown>;
+      return json(400, {});
+    });
+    await sectionCall(fetch, new AbortController().signal, section, draft, sections, false);
+    return body;
+  };
+  expect((await bodyFor(boat)).references).toEqual([{ title: "1. Hulls", text: hulls.text }]);
+  expect(await bodyFor(hulls)).not.toHaveProperty("references");
 });

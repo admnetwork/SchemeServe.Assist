@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SUGGEST_REPLY_SCHEMA, checkSuggestions, type SuggestedQuestion } from "../../src/domain/build/spec-suggest";
+import { referencesOf } from "../../src/domain/build/spec-references";
 import { MISSING_QUESTIONS, SUPPORTED_QUESTIONS } from "./answer-key";
 import { loadE4 } from "./build";
 import { perfectBuild } from "./perfect-build";
@@ -82,6 +83,8 @@ describe("the hashes", () => {
     expect(await e4PromptHash()).toBe("a2690e5fe537c6f965a779c837b724d7482771842ef2ce9792c669e45e910b64");
     // This hash includes the prompts. It was 38a471db.
     expect(await e4InputHash(loadE4())).toBe("0bb04bf400e704e66612a0c51528eefc32ef3cb122bacbfbf7af1d9964b90092");
+    // No section of this specification names another one by number, so its hash has no part for these texts (spec-references.ts).
+    expect(loadE4().sections.filter((one) => referencesOf(loadE4().sections, one).references !== undefined)).toEqual([]);
     // Real calls measure this prompt.
     // Changed on 2026-12-31 from b192bea9. A suggestion has the words of each rule that needs it, and a related answer is not sufficient.
     // Changed on 2026-12-31 from afd9efcd. The call after the reading of the rules gives the facts that no question gives.

@@ -36,15 +36,16 @@ const ALLOWED: Readonly<Record<string, string>> = {
 const section = { title: "Boats", text: "Colour" };
 const general = ["Mast"];
 const changes = ["Mast"];
+const references = [{ title: "Mast", text: "Mast" }];
 const index = { pages: [{ id: "Page1", title: "Boats", questions: ["Colour"] }], otherNames: ["Mast"] };
 const page = { pageTitle: "Boats", pageId: "Page1", section, index };
 const fix = { ...page, faults: [{ id: "a", question: null, text: "Mast" }], questions: [], controls: [] };
 const PROMPTS: [string, ModelRequest[]][] = [
   ["build-sections", [buildSectionsRequest({ text: "Mast" }), buildSectionsRequest({ text: "Mast", part: { n: 1, of: 2 } })]],
   ["build-plan", [buildPlanRequest({ sections: [{ id: "section-1", title: "Boats" }], pageTitles: [] }), buildPlanRequest({ sections: [{ id: "section-1", title: "Boats", questions: [{ text: "Colour", onlyWhen: "Mast" }] }, { id: "section-2", title: "Mast", asks: true }], pageTitles: ["Mast"], general })]],
-  ["build-page", [buildPageRequest(page), buildPageRequest({ ...page, pageId: null, others: [{ id: "section-2", title: "Mast" }], general, changes, divided: true })]],
+  ["build-page", [buildPageRequest(page), buildPageRequest({ ...page, pageId: null, others: [{ id: "section-2", title: "Mast" }], general, changes, references, divided: true })]],
   ["build-checklist", [buildChecklistRequest({ section, known: [] }), buildChecklistRequest({ section, known: ["Mast"], general, changes })]],
-  ["build-correct", [buildCorrectRequest(fix), buildCorrectRequest({ ...fix, pageId: null, asked: [{ name: "Colour", text: "Colour" }], general, changes, divided: true })]],
+  ["build-correct", [buildCorrectRequest(fix), buildCorrectRequest({ ...fix, pageId: null, asked: [{ name: "Colour", text: "Colour" }], general, changes, references, divided: true })]],
   ["build-suggest", [buildSuggestRequest({ sections: [{ ...section, above: [] }], otherSections: ["Mast"], pages: index.pages.map(({ id, title }) => ({ id, title, questions: [] })) }), buildSuggestRequest({ sections: [{ ...section, above: ["Mast"] }], otherSections: [], pages: [], changes, facts: [{ rule: "Colour", fact: "Mast" }] })]],
   ["build-ratings", [buildRatingsRequest({ units: [{ id: "unit-0000000a", sectionTitle: "Boats", above: [], before: "", header: [], text: "Mast" }], pages: [], shownWhen: [], earlier: { covers: [], done: ["Mast"], wrong: [] } })]],
   ["build-rules", [buildRulesRequest({ units: [{ id: "unit-0000000a", sectionTitle: "Boats", above: [], before: "", header: [], text: "Mast" }], pages: [], shownWhen: [] })]],
