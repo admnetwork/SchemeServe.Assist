@@ -262,8 +262,10 @@ Result of the view of Task 8c:
 - The open groups and the counts of the lists add up to `toMake`.
 - "Select rules for one question" shows for two or more rules that need a fact, when the build has a suggestion.
 - The status says "No decision is open so far" while a text is not read.
+- When rules need a fact and the build has no suggestion, the view says what the person can do. A person cannot add a question to a build by hand. So the text names the import and a new load of the specification.
+- The question before leaving counts one decision for each choice of the person, for a group or for one rule (`decidedCount`).
 
-Open point of Task 8c: `chooseGroup` in `useRulesReview.ts` reads `latest.current.review` in the updater of the state. In StrictMode, React calls the updater again after the review changed, and the choice is lost. `pnpm dev` uses StrictMode. Read the review before `setState`.
+An updater of the state must be pure. It must not read `latest`, because React can call it again after the review changed. The tests of the review run under StrictMode for this reason.
 
 **Dependencies:** Task 8a. **Size:** M.
 
