@@ -717,10 +717,10 @@ button.session-chip:focus-visible {
   align-items: center;
   height: 38px;
   padding: 0 16px;
-  border: 1px solid var(--blocked-border);
+  border: 1px solid var(--off-border);
   border-radius: 5px;
   background: var(--blocked-surface);
-  color: var(--muted);
+  color: var(--off-text);
   font-family: var(--font-sans);
   font-size: 14px;
   font-weight: 500;

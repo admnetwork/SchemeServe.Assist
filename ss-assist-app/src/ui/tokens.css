@@ -90,11 +90,15 @@
   --warning-surface: #fef0dd;
   --warning-text: #8a5500;
 
-  /* A blocked button. WCAG 1.4.11 (3:1) measures the border against the surface around the button.
+  /* The fill of each control that is off, and the frame of a check box or a chip that is off. WCAG 1.4.11 (3:1) measures the frame against the surface around it.
      #8a8a8a on --surface #ffffff is 3.45:1. Against --blocked-surface #eeeeee it is 2.98:1.
      The --muted text #696969 on #eeeeee is 4.7:1. */
   --blocked-surface: #eeeeee;
   --blocked-border: #8a8a8a;
+  /* A button that is off. It is quieter than a button that is on (--text on --surface, 9.9:1). Its text on --blocked-surface
+     is 4.7:1. WCAG 1.4.11 does not cover the frame of a control that is off, so the frame is that of a button that is on. */
+  --off-text: #696969;
+  --off-border: #dedede;
 
   /* The frame and the shared parts, from the artboards: the bars and the conversation, a quiet box, the accent as a tint,
      its border, and its text, a check box on and off, and the colour of each message and pill. */
@@ -146,6 +150,9 @@
      The --muted text #cbcbcb on #282729 is 9.2:1. */
     --blocked-surface: #282729;
     --blocked-border: #7a7a7a;
+    /* A button that is off. Its text on --blocked-surface is 4.8:1, and a button that is on has 12.2:1. */
+    --off-text: #929292;
+    --off-border: #38373a;
 
     /* The frame and the shared parts, from the artboards: the bars and the conversation, a quiet box, the accent as a tint,
        its border, and its text, a check box on and off, and the colour of each message and pill. */
@@ -197,6 +204,9 @@
    The --muted text #cbcbcb on #282729 is 9.2:1. */
   --blocked-surface: #282729;
   --blocked-border: #7a7a7a;
+  /* A button that is off. Its text on --blocked-surface is 4.8:1, and a button that is on has 12.2:1. */
+  --off-text: #929292;
+  --off-border: #38373a;
 
   /* The frame and the shared parts, from the artboards: the bars and the conversation, a quiet box, the accent as a tint,
      its border, and its text, a check box on and off, and the colour of each message and pill. */
