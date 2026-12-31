@@ -49,6 +49,8 @@ cd "$wt/ss-assist-app"; rm -f "$out/exit" "$out/log"
 export TOOLS="$tools/node_modules/.bin"
 [ "$("$TOOLS/pnpm" --version 2>/dev/null)" = "$want" ] || fish -c "nvm use 22 >/dev/null; and npm install --silent --prefix $tools pnpm@$want" >&2
 CI=true fish -c 'nvm use 22 >/dev/null; set -gx PATH $TOOLS $PATH; pnpm install --frozen-lockfile' > "$out/install.log" 2>&1 || { tail -5 "$out/install.log" >&2; exit 4; }
+# Ports of its own, so that an e2e run of another session there on the default ports can continue.
+export ASSIST_E2E_PORT=8891 ASSIST_E2E_RECORDER_PORT=8892
 CMD="$cmd" OUT="$out" setsid nohup bash -c 'echo $$ > "$OUT/pid"; fish -c "nvm use 22 >/dev/null; and set -gx PATH \$TOOLS \$PATH; and $CMD" > "$OUT/log" 2>&1; echo $? > "$OUT/exit"; rm -f "$OUT/pid"' > /dev/null 2>&1 < /dev/null &
 echo "laptop: started $name at $sha"
 R
