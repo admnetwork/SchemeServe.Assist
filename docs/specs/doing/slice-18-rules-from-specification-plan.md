@@ -27,7 +27,7 @@ Merged in this branch:
 - `feat/slice-12-refer-cells` at `db219449`: the rules for the covers with no price, and for the cells that refer.
 - `feat/slice-18-no-action` at `80a606c7`: the action of a text that gives none, and the left-out rules beside the import.
 - `feat/build-documents-2` at `ba2b01ca`: the documents without the questions for the broker.
-- `feat/slice-12-fixed-premiums` at `45e9fede`: the fixed premiums, the percentages of other premiums, and the options that no rate table names. Its review continues. Later changes come in another commit.
+- `feat/slice-12-fixed-premiums` at `45e9fede`: the covers with one price for each policy, the percentages of other premiums, and the options that no rate table names. Its review continues. Later changes come in another commit.
 - `main` at `4d2a11f3`, in the merge `962da35a`. The live runs start from `47998f54`, which does not have this `main`.
 
 Open:
