@@ -290,7 +290,10 @@ it("keeps the rating files of the first Confirm when a second Confirm gives more
   made.files = ratingFiles("a.csv", "b.csv");
   await readyToRun(fakeCore());
   await confirm();
+  let runs = 1;
   const again = async () => {
+    // A complete run gives Confirm back only after an edit.
+    fireEvent.change(schemeName(), { target: { value: `Synth Home ${(runs += 1)}` } });
     press(/^Confirm \d+ steps on dev$/);
     await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start" }).disabled).toBe(true));
     await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start" }).disabled).toBe(false), { timeout: 15000 });
@@ -298,7 +301,7 @@ it("keeps the rating files of the first Confirm when a second Confirm gives more
   made.files = ratingFiles("c.csv");
   await again();
   pressBar("Start");
-  expect(title()).toBe("You have 3 rating files that you did not download. Leave them?");
+  expect(title()).toMatch(/ 3 rating files that you did not download\. Leave them\?$/);
   pressBar("Stay here");
   // A run with no rating file keeps them too.
   made.files = undefined;
@@ -314,7 +317,7 @@ it("keeps the rating files of the first Confirm when a second Confirm gives more
   made.files = ratingFiles("d.csv");
   await again();
   pressBar("Start");
-  expect(title()).toBe("You have 1 rating file that you did not download. Leave it?");
+  expect(title()).toMatch(/ 1 rating file that you did not download\./);
   pressBar("Stay here");
 }, 60000);
 
@@ -373,11 +376,12 @@ it("drops the rating file of a rating that a later Confirm posts, also when that
   await idle();
   made.files = undefined;
   made.results = { accepted: new Set(["a.csv"]), unsure: new Set() };
+  fireEvent.change(schemeName(), { target: { value: "Synth Other" } });
   press(/^Confirm \d+ steps on dev$/);
   await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start" }).disabled).toBe(true));
   await idle();
   pressBar("Start");
-  expect(title()).toBe("You have 1 rating file that you did not download. Leave it?");
+  expect(title()).toMatch(/ 1 rating file that you did not download\./);
 }, 60000);
 
 it("shows and counts the rating files after a refused run, and names them before a new import map", async () => {
@@ -387,6 +391,7 @@ it("shows and counts the rating files after a refused run, and names them before
   await idle();
   made.files = undefined;
   localStorage.setItem(`assist.import-run.dev.${MANIFEST.bundleId}`, JSON.stringify({ at: Date.now(), id: "other" }));
+  fireEvent.change(schemeName(), { target: { value: "Synth Other" } });
   press(/^Confirm \d+ steps on dev$/);
   await panel().findByText(/^Another tab of this browser runs this import/);
   await idle();
@@ -429,4 +434,144 @@ it("names the rating files before a new import map also when the scheme of the m
   await waitFor(() => expect(within(panel().getByRole("alert").closest("div")!).getByRole("button", { name: "Start a new import map" })).toBeTruthy());
   press("Start a new import map");
   expect(panel().getByText(/A new import map also drops the 1 rating file that you did not download\./)).toBeTruthy();
+}, 60000);
+
+it("asks one time before a new bundle drops rating files that a second map took out of view", async () => {
+  made.files = ratingFiles("a.csv");
+  await readyToRun(fakeCore());
+  await confirm();
+  await idle();
+  press(`Show ${BUNDLE}`);
+  await map();
+  expect(panel().queryByRole("list", { name: "Result" })).toBeNull();
+  const loadAgain = async () => fireEvent.change(panel().getByLabelText("Bundle files"), { target: { files: await bundleFiles() } });
+  await loadAgain();
+  expect(title()).toBe("You have 1 rating file that you did not download. Load a bundle?");
+  leaveWork();
+  await panel().findByRole("heading", { name: BUNDLE });
+  await loadAgain();
+  expect(question()).toBeNull();
+}, 60000);
+
+it("shows the state and the count of each step while the import runs, from the results of the steps", async () => {
+  const wait = deferred<Response>();
+  let rules = 0;
+  const core = fakeCore((method, path) => (method === "POST" && path === "/rules/" && (rules += 1) === 2 ? (wait.promise as unknown as Response) : undefined));
+  await readyToRun(core);
+  await panel().findByText(/^Ready\./);
+  press(/^Confirm \d+ steps on dev$/);
+  await waitFor(() => expect(rules).toBe(2), { timeout: 15000 });
+  const rows = () => within(panel().getByRole("list", { name: "Progress of the steps" })).getAllByRole("listitem").map(({ textContent }) => textContent ?? "");
+  await waitFor(() => expect(rows().find((text) => /Running$/.test(text))).toMatch(/1 of \d+Running$/));
+  expect(rows()[0]).toMatch(/Done$/);
+  const percent = Number(panel().getByRole("progressbar").getAttribute("aria-valuenow"));
+  expect(percent).toBeGreaterThan(0);
+  expect(percent).toBeLessThan(100);
+  wait.resolve(json(500, {}));
+  const last = await panel().findByRole("listitem", { name: /^Result of step 10$/ }, { timeout: 15000 });
+  expect(within(last).queryByText("Done")).toBeNull();
+}, 60000);
+
+// Slice 19 Task 9, review.
+const confirmButton = () => panel().queryByRole<HTMLButtonElement>("button", { name: /^Confirm \d+ steps? on dev$/ });
+
+// The files of the bundle under another bundle id.
+async function otherBundle(id: string): Promise<File[]> {
+  const { createHash } = await import("node:crypto");
+  const hash = (bytes: Uint8Array) => createHash("sha256").update(bytes).digest("hex");
+  const files = [...(await planFiles())].map(([name, bytes]) => [name, bytes, new TextEncoder().encode(new TextDecoder().decode(bytes).replaceAll(MANIFEST.bundleId, id))] as const);
+  return files.map(([name, , changed]) => {
+    const text = files.reduce((all, [, before, after]) => all.replaceAll(hash(before), hash(after)), new TextDecoder().decode(changed));
+    return new File([name === "manifest.json" ? text : changed.slice()], name, { type: "application/json" });
+  });
+}
+
+it("shows Confirmed in place of the button after a complete run, and gives the button back beside a later batch", async () => {
+  await openPage(fakeCore());
+  await load(["rules-2.json"]);
+  await map();
+  choose();
+  fireEvent.click(box("Import only these batches"));
+  build();
+  while (panel().queryAllByRole("button", { name: /^Leave out the .+ that needs? it$/ }).length > 0) leaveOutBlocked();
+  await confirm();
+  await idle();
+  expect(panel().getByText(/^Confirmed on dev\. \d+ of \d+ steps were included\.$/)).toBeTruthy();
+  expect(confirmButton()).toBeNull();
+  const result = panel().getByRole("list", { name: "Result" }).textContent;
+
+  fireEvent.change(panel().getByLabelText("Bundle files"), { target: { files: await bundleFiles() } });
+  if (question()) leaveWork();
+  await waitFor(() => expect(panel().queryByRole("list", { name: "Result" })).toBeNull());
+  await panel().findByRole("heading", { name: BUNDLE });
+  await map();
+  build();
+  while (panel().queryAllByRole("button", { name: /^Leave out the .+ that needs? it$/ }).length > 0) leaveOutBlocked();
+  await panel().findByText(/^Ready/);
+  expect(confirmButton()?.disabled).toBe(false);
+  expect(panel().getByRole("list", { name: "Result" }).textContent).toBe(result);
+  expect(panel().getByText("This is the result of the last run. The proposal above changed after it.")).toBeTruthy();
+  expect(panel().getByText("the exact thing to sign off")).toBeTruthy();
+}, 60000);
+
+it("names the bundle of an old result and of its rating files under the proposal of another bundle", async () => {
+  made.files = ratingFiles("a.csv");
+  await readyToRun(fakeCore());
+  await confirm();
+  await idle();
+  fireEvent.change(panel().getByLabelText("Bundle files"), { target: { files: await otherBundle("b-plan-2") } });
+  leaveWork();
+  await waitFor(() => expect(panel().queryByRole("list", { name: "Result" })).toBeNull());
+  await panel().findByRole("heading", { name: BUNDLE });
+  await map();
+  build();
+  expect(panel().getByText(/^This is the result of the last run, for the bundle of Synth Home \(b-plan-1\)\. The proposal above is for another bundle\.$/)).toBeTruthy();
+  expect(panel().getByText("These files are of the bundle of Synth Home (b-plan-1), not of the proposal above.")).toBeTruthy();
+  expect(panel().queryByText(/changed after it/)).toBeNull();
+}, 60000);
+
+it("still asks about rating files after a load during a run, which had no question", async () => {
+  made.files = ratingFiles("a.csv");
+  const wait = deferred<void>();
+  let holds = false;
+  const core = fakeCore();
+  const real = core.fake.fetch;
+  core.fake.fetch = async (url, init) => {
+    if (holds) await wait.promise;
+    return real(url, init);
+  };
+  await readyToRun(core);
+  await confirm();
+  await idle();
+  made.files = undefined;
+  fireEvent.change(schemeName(), { target: { value: "Synth Other" } });
+  holds = true;
+  press(/^Confirm \d+ steps on dev$/);
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start" }).disabled).toBe(true));
+  const loadAgain = async () => fireEvent.change(panel().getByLabelText("Bundle files"), { target: { files: await bundleFiles() } });
+  await loadAgain();
+  expect(question()).toBeNull();
+  wait.resolve();
+  await idle();
+  await panel().findByRole("heading", { name: BUNDLE });
+  await map();
+  await loadAgain();
+  expect(title()).toMatch(/1 rating file that you did not download/);
+}, 60000);
+
+it("moves the focus to the ready line after the last open item is resolved", async () => {
+  await openPage(fakeCore());
+  await load();
+  await map();
+  choose();
+  build();
+  const items = () => panel().queryAllByRole("button", { name: /^Leave out the .+ that needs? it$/ });
+  expect(items().length).toBeGreaterThan(0);
+  while (items().length > 0) {
+    const [button] = items();
+    button!.focus();
+    fireEvent.click(button!);
+    expect(document.activeElement).not.toBe(document.body);
+  }
+  expect(document.activeElement?.textContent).toMatch(/^Ready/);
 }, 60000);

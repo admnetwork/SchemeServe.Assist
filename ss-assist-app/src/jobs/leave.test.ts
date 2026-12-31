@@ -123,6 +123,18 @@ describe("the words of a load and of a form", () => {
     expect(files.lines[1]).toMatch(/A later batch of the same bundle keeps the files\./);
   });
 
+  it("asks before a load that drops files that do not show, until the person agreed one time", () => {
+    const load = (work: Partial<ImportWork>) => loadImportQuestion({ choices: 0, notKept: [], ...work, kept: true });
+    expect(load({ run: "complete", ratingFiles: 2, notAskedFiles: 2 })!.title).toBe("You have 2 rating files that you did not download. Load a bundle?");
+    expect(load({ run: "complete", ratingFiles: 2, notAskedFiles: 2, shown: { result: true, ratingFiles: 2 } })!.lines).toHaveLength(2);
+  });
+
+  it("does not name a result after a refused run, because there is none", () => {
+    const work: ImportWork = { choices: 1, notKept: [], run: "open", isRefused: true };
+    expect(leaveQuestion("view", { import: { ...work, kept: true } })!.lines[0]).not.toMatch(/result download/);
+    expect(closeImportQuestion(work, "Lead.")!.lines).toEqual(["Lead."]);
+  });
+
   it("asks before a load about choices that browser storage refused", () => {
     expect(loadImportQuestion({ choices: 3, notKept: [], kept: false })).toMatchObject({ title: "You have an import with 3 choices. Load a bundle?", lines: ["This browser did not keep your choices, so they go."] });
     expect(loadImportQuestion({ choices: 3, notKept: [], kept: false, run: "complete" })).toBeUndefined();

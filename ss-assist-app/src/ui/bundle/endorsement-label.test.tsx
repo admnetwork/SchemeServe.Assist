@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
 import { openLines } from "../../../test/review-rows";
 import { keyOf, MANIFEST, OFFSET, RECORDS, TARGET, variantPlan } from "../../../test/import-plan";
@@ -94,6 +94,7 @@ describe("The proposal: the endorsement title", () => {
     renderProposal(built);
     const n = built.steps.find(({ kind }) => kind === "endorsements")?.n;
     const row = within(screen.getByRole("listitem", { name: `Step ${n}` }));
+    fireEvent.click(row.getByRole("button", { name: `Show the details of step ${n}` }));
     const list = within(row.getByRole("list", { name: `Endorsements of step ${n}` }));
     expect(list.getAllByRole("listitem").map((item) => item.textContent)).toEqual([`END1: ${TITLE}`, "END2: Synth theft cover"]);
   });

@@ -149,6 +149,13 @@ export function emptyItemWarning(body: RatingBody): string | undefined {
   return first === undefined ? undefined : RATING_IMPORT_TEXT.emptyItem(first.table, first.row, first.column, places.length - 1);
 }
 
+// True when a condition or an action has an empty name, or has an empty value and is not a range. SchemeServe refuses the post of
+// such a rating (docs/core-issues/r27-rating-post-refuses-empty-value.md). The value is proved (2026-12-30). The name has the same
+// [Required] mark (RA/Models/Rating.cs:182).
+export function isPostRefused(body: RatingBody): boolean {
+  return body.tables.some(({ rows }) => rows.some((row) => [...row.conditions, ...row.actions].some((item) => isEmpty(item.name) || (isEmpty(item.value) && item.rangeMin === undefined && item.rangeMax === undefined))));
+}
+
 // Slice 12 Task 10h: the warning of each number in a rating item that equals a source risk group id and has no slot.
 // With no source risk group ids, no warning.
 export function unmappedRiskGroupWarnings(record: BundleRecord, sourceRiskGroupIds: ReadonlySet<SourceId> | undefined): string[] {

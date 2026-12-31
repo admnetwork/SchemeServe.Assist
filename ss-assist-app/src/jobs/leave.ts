@@ -24,6 +24,10 @@ export type ImportWork = Readonly<{
   ratingFiles?: number;
   // What the proposal in view shows and the person did not download: the result of the run, and the count of rating files.
   shown?: Readonly<{ result: boolean; ratingFiles: number }>;
+  // The rating files of ratingFiles that no load named yet. They can be out of view.
+  notAskedFiles?: number;
+  // Assist refused the last run before its first step, so it has no result.
+  isRefused?: boolean;
 }>;
 
 // What the page holds that the person did not finish. An entry is absent when there is no such work.
@@ -81,6 +85,8 @@ type Item = { name: string; line: string; many?: boolean };
 
 export const IMPORT_RUN_GOES = "The run summary and the result download go.";
 
+const hasResult = ({ run, isRefused }: ImportWork): boolean => run !== undefined && !isRefused;
+
 const importName = ({ choices, run }: ImportWork): string =>
   choices > 0 ? `an import with ${plural(choices, "choice", "choices")}` : run === "complete" ? "the result of an import" : "an import that is not complete";
 
@@ -93,7 +99,7 @@ function importItem(work: NonNullable<InProgress["import"]>): Item {
     : work.choices > 0
       ? ["The bundle closes, and your choices go."]
       : ["The bundle closes."];
-  return { name: importName(work), line: [...lines, ...(work.run ? [IMPORT_RUN_GOES] : [])].join(" ") };
+  return { name: importName(work), line: [...lines, ...(hasResult(work) ? [IMPORT_RUN_GOES] : [])].join(" ") };
 }
 
 const ratingFilesItem = (count: number): Item => ({
@@ -201,10 +207,14 @@ export function dropFormQuestion(form: "edit" | "leave"): LeaveQuestion {
   ]);
 }
 
-// A load of a bundle over a result or rating files that show and that the person did not download, or over choices that browser
-// storage refused. The load does not know the new bundle yet, so the words name both cases.
-export function loadImportQuestion({ run, choices, notKept, shown, kept }: NonNullable<InProgress["import"]>): LeaveQuestion | undefined {
-  const files = shown?.ratingFiles ? ratingFilesItem(shown.ratingFiles) : undefined;
+// The count of the rating files that the question of a load names.
+export const loadNamesFiles = ({ shown, notAskedFiles = 0 }: Pick<ImportWork, "shown" | "notAskedFiles">): number => shown?.ratingFiles || notAskedFiles;
+
+// A load of a bundle over a result or rating files that the person did not download, or over choices that browser storage
+// refused. Rating files that do not show have a question too, one time. The load does not know the new bundle yet, so the words name both cases.
+export function loadImportQuestion({ run, choices, notKept, shown, notAskedFiles, kept }: NonNullable<InProgress["import"]>): LeaveQuestion | undefined {
+  const held = loadNamesFiles({ shown, notAskedFiles });
+  const files = held > 0 ? ratingFilesItem(held) : undefined;
   // The choices of notKept never go to browser storage, and they take a few seconds.
   const refused = kept || run === "complete" ? 0 : choices - notKept.length;
   const items: Item[] = [
@@ -221,7 +231,7 @@ export function closeImportQuestion(work: ImportWork, lead: string): LeaveQuesti
   if (work.choices === 0 && work.run === undefined) return undefined;
   const files = work.ratingFiles ? [ratingFilesItem(work.ratingFiles)] : [];
   const names = [importName(work), ...files.map(({ name }) => name)];
-  return { title: `You have ${listOf(names)}. Close this import?`, lines: [work.run ? `${lead} ${IMPORT_RUN_GOES}` : lead, ...files.map(({ line }) => line)], stay: STAY, leave: "Yes, close this import" };
+  return { title: `You have ${listOf(names)}. Close this import?`, lines: [hasResult(work) ? `${lead} ${IMPORT_RUN_GOES}` : lead, ...files.map(({ line }) => line)], stay: STAY, leave: "Yes, close this import" };
 }
 
 // "Remove the submission" and "Remove the form". The click asks for the removal, so only answers of the person need a question.

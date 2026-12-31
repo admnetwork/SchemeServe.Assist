@@ -11,7 +11,7 @@ import { problemView, REFUSAL_TEXT } from "../../jobs/import/problem-words";
 import type { ImportChecked } from "../../jobs/import/useImport";
 import { useImportChoices, type ImportChoicesInput } from "../../jobs/import/useImportChoices";
 import { blockedText, bundleLine, countsList, cutText, IMPORT_RESULT_TEXT, openKindsText, refusedBundleText, reviewLine, splitText, targetLine } from "../../jobs/import/words";
-import { closeImportQuestion, loadImportQuestion, type ImportWork } from "../../jobs/leave";
+import { closeImportQuestion, loadImportQuestion, loadNamesFiles, type ImportWork } from "../../jobs/leave";
 import { useLeave } from "../../jobs/useLeave";
 import { Chevron, JobIcon, StageIcon } from "../icons";
 import { LoopStrip, type Stage } from "../Proposal";
@@ -22,7 +22,8 @@ import { plural } from "../text";
 import { AddedPagesReview } from "./AddedPagesReview";
 import { Card, type CardFold } from "./Card";
 import { EXPORT_PANEL_TEXT } from "./ExportPanel";
-import { EarlierLeftOut, IMPORT_PROPOSAL_TEXT, ImportMapPart, ImportProposal } from "./ImportProposal";
+import { EarlierLeftOut, IMPORT_PROPOSAL_TEXT, ImportProposal } from "./ImportProposal";
+import { ImportMapPart } from "./ImportRunResult";
 import { MappingReview } from "./MappingReview";
 import { QuestionMapReview } from "./QuestionMapReview";
 import { RuleMatchReview } from "./RuleMatchReview";
@@ -350,7 +351,11 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
     // The list of the input is empty after the choice, so the question keeps the files.
     const list = files ? Array.from(files) : [];
     asker.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    leaving.ask(runGoing ? undefined : loadImportQuestion({ ...work, kept: areChoicesKept?.() ?? true }), () => onLoad(list));
+    leaving.ask(runGoing ? undefined : loadImportQuestion({ ...work, kept: areChoicesKept?.() ?? true }), () => {
+      // Without a question that names the files, the person agreed to nothing.
+      if (!runGoing && loadNamesFiles(work) > 0) job.agreeToLoad();
+      onLoad(list);
+    });
   }
 
   function onDrop(event: DragEvent<HTMLDivElement>) {
@@ -425,7 +430,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
     line: whole && checked ? bundleLine(whole, checked.files, job.settings.chosen ? job.settings.count : 0) : "",
   });
   const { fold: targetFold, close: closeTarget } = useStepFold({ canFold: isReviewShown && (!job.existingMode || targetScheme !== undefined), line: targetLine(targetScheme) });
-  const { fold: reviewFold, close: closeReview } = useStepFold({
+  const { fold: reviewFold, open: openReview, close: closeReview } = useStepFold({
     canFold: isBuilt,
     line: job.shown ? reviewLine(job.shown, environment, job.importMapKeys) : "",
     problem: openText,
@@ -462,6 +467,13 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
     goesToProposal.current = false;
     proposalBox.current?.querySelector("h2")?.focus();
   }, [isBuilt]);
+  // The box of the open problems in the proposal goes to the mapping review.
+  const [asksReview, setAsksReview] = useState(false);
+  useEffect(() => {
+    if (!asksReview) return;
+    setAsksReview(false);
+    reviewBox.current?.querySelector("h2")?.focus();
+  }, [asksReview]);
   // A person who went on to another control while Assist reads keeps the focus there.
   const mapToTarget = (event: MouseEvent<HTMLButtonElement>) => {
     const button = event.currentTarget;
@@ -680,6 +692,11 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
             onEdit={setEdits}
             {...(review ? { mappings: review.mappings } : {})}
             onChoose={onChoose}
+            lists={job.offered}
+            onOpenReview={() => {
+              openReview();
+              setAsksReview(true);
+            }}
             mapApart
             records={job.records}
             targetSet={job.targetSet}

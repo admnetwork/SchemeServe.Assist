@@ -9,7 +9,7 @@ import type { CardFold } from "./Card";
 // - problem: an open item that the folded line names in red.
 export type StepFoldInput = { canFold?: boolean; isHeld?: boolean; startsFolded?: boolean; line: string; problem?: string | undefined };
 
-export function useStepFold({ canFold = true, isHeld = false, startsFolded = false, line, problem }: StepFoldInput): { fold: CardFold | undefined; close: () => void } {
+export function useStepFold({ canFold = true, isHeld = false, startsFolded = false, line, problem }: StepFoldInput): { fold: CardFold | undefined; open: () => void; close: () => void } {
   const [open, setOpen] = useState(!startsFolded || isHeld);
   const held = useRef(isHeld);
   held.current = isHeld;
@@ -21,5 +21,7 @@ export function useStepFold({ canFold = true, isHeld = false, startsFolded = fal
   const close = useCallback(() => {
     if (!held.current) setOpen(false);
   }, []);
-  return { fold: mustOpen ? undefined : { open, line, problem, toggle: () => setOpen((value) => !value) }, close };
+  // For a control in another step that goes to this step.
+  const show = useCallback(() => setOpen(true), []);
+  return { fold: mustOpen ? undefined : { open, line, problem, toggle: () => setOpen((value) => !value) }, open: show, close };
 }

@@ -78,6 +78,8 @@ describe("The units left out in an earlier session", () => {
     fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
     const note = proposal().getByText(NOTE);
     expect(note.compareDocumentPosition(proposal().getByRole("list", { name: "Steps" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // A long list starts as one line with the count and the reasons (slice 19 Task 9).
+    fireEvent.click(proposal().getByRole("button", { name: "Show Units left out" }));
     const left = within(screen.getByRole("list", { name: "Units left out" }));
     expect(left.getAllByText(PLAN_TEXT.youEarlier)).toHaveLength(2);
     expect(left.getAllByText(PLAN_TEXT.you)).toHaveLength(1);
