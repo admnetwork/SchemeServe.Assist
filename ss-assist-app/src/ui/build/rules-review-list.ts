@@ -32,6 +32,7 @@ export function kindOf({ kind, rule, wrong }: Row): RowKind {
   return given === "endorsement-trigger" ? "trigger" : "text";
 }
 
+const plainWords = (text: string) => text.replace(/\s+/g, " ").trim();
 const MAX_NAME = 120;
 const short = (text: string) => (text.length > MAX_NAME ? `${text.slice(0, MAX_NAME)}…` : text);
 
@@ -112,7 +113,8 @@ export function countsOf({ counts, items }: Pick<Review, "counts" | "items">): C
 // another way, such as its title or the whole text.
 export function quotedOf(row: Row, { quote, unit }: ReviewSource): string | null {
   if (quote === null && row.kind !== "fault") return null;
-  const words = short((quote === null ? unit.text : unit.text.slice(quote.start, quote.end)).replace(/\s+/g, " ").trim());
+  // The quote has no cut, because the person compares it with the rule. A whole text can be a table.
+  const words = quote === null ? short(plainWords(unit.text)) : plainWords(unit.text.slice(quote.start, quote.end));
   return words === nameOf(row) ? null : words;
 }
 

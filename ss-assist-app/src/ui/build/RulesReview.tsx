@@ -57,17 +57,18 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
   const labels = useMemo(() => namesOf(rows), [rows]);
   const byId = useMemo(() => new Map(rows.map((row) => [row.id, row])), [rows]);
   const [remembered, setRemembered] = useState(NO_GROUPS_SEEN);
+  const running = match.work !== undefined;
   let groupsSeen = remembered;
-  if (groupsSeen.decisions !== decisions) {
-    groupsSeen = groupsSeenNow(groupsSeen, decisions, rows, pairs);
+  if (groupsSeen.decisions !== decisions || groupsSeen.isRunning !== running) {
+    groupsSeen = groupsSeenNow(groupsSeen, decisions, rows, pairs, running);
     setRemembered(groupsSeen);
   }
   const groups = useMemo(() => shownGroups(decisions, groupsSeen), [decisions, groupsSeen]);
   // An item with a rule that Assist can no longer build stays in the first list.
   const single = useMemo(() => {
-    const beside = new Set(besideGroups(entries, groups, groupsSeen));
+    const beside = new Set(besideGroups(entries, groups, groupsSeen, decisions));
     return entries.filter((entry) => beside.has(entry) || entry.items.some((row) => isBroken(row, now)));
-  }, [entries, groups, groupsSeen, now]);
+  }, [entries, groups, groupsSeen, decisions, now]);
   // The groups that the person opened one by one.
   const [oneByOne, setOneByOne] = useState<ReadonlySet<string>>(new Set());
   const names = useMemo(() => ruleTexts(set, plainText), [set]);
@@ -135,7 +136,6 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
   // A failed call gives nothing that a click can lose.
   const hasResult = decided > 0 || units.some(({ state }) => state === "done" || state === "not-built");
   const hasEnded = units.some(({ state }) => state !== "waiting");
-  const running = match.work !== undefined;
   const wasRunning = useRef(false);
   useEffect(() => {
     if (wasRunning.current && !running) setSaid(match.stopped === undefined && notRead === 0 ? RULES_TEXT.done.read : "");

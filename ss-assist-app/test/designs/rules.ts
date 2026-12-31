@@ -163,7 +163,7 @@ async function readRules() {
   await within(await proposal().findByRole("group", { name: "Count of the texts" })).findByText("Ready to build");
   await screen.findByRole("list", { name: "Rules to decide" });
   // One group with its answer.
-  fireEvent.click(proposal().getByRole("button", { name: /^Leave all out: rules about a step/ }));
+  fireEvent.click(proposal().getByRole("button", { name: /^Leave all out: rules that apply at a step/ }));
   // The two rules of one text are ready to build, so their list is closed.
   fireEvent.click(proposal().getByRole("button", { name: "Open the list: Declines" }));
   // One item with its details open, for the row of a table.

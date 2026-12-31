@@ -18,28 +18,28 @@ type Words = {
 const KINDS: Record<GroupKind, Words> = {
   "missing-question": {
     title: (count, question) => `Do you add the question “${question}” for ${rules(count)}?`,
-    note: "These rules need its answer. Assist adds the question to the build, and reads the texts again.",
+    note: "Its answer gives the fact that the text needs. Assist adds the question to the build, and reads the text again.",
     name: "rules that need one question",
   },
   exception: {
-    title: (count) => `Do you build ${rules(count)} with no exception?`,
-    note: "The text of each rule has an exception that no question tests. The rule then also applies to a case with the exception.",
+    title: (count) => `${rules(count)} ${count === 1 ? "has" : "have"} an exception that no question tests. Do you build ${count === 1 ? "it without the exception" : "them without it"}?`,
+    note: "A rule without its exception also applies to a case that has the exception.",
     name: "rules with an exception",
   },
   "partly-tested": {
-    title: (count) => `Do you build ${rules(count)} that test only a part of their text?`,
-    note: "Such a rule can miss cases, because no question tests the part below it.",
+    title: (count) => `Do you build ${rules(count)} that ${count === 1 ? "tests only a part of its text" : "test only a part of their text"}?`,
+    note: "Such a rule can apply to too many cases, or miss some. Read the part below each rule.",
     name: "rules that test only a part",
   },
   "underwriter-decision": {
-    title: (count) => `Do you leave out ${rules(count)} that depend on a decision of the underwriter?`,
-    note: "No answer of a case can start such a rule.",
+    title: (count) => `Do you leave out ${rules(count)} that ${count === 1 ? "depends" : "depend"} on a decision of the underwriter?`,
+    note: "The underwriter decides this on each case, so SchemeServe cannot. If you leave it out, the underwriter must do it by hand.",
     name: "rules that depend on the underwriter",
   },
   process: {
-    title: (count) => `Do you leave out ${rules(count)} about a step, such as a renewal?`,
+    title: (count) => `${rules(count)} ${count === 1 ? "applies" : "apply"} only at a step, such as a renewal. Do you leave ${count === 1 ? "it" : "them"} out?`,
     note: "A step is not an answer of a case, so Assist cannot test it.",
-    name: "rules about a step",
+    name: "rules that apply at a step",
   },
   limits: {
     title: (count) => `Do you keep both rules in ${plural(count, "pair", "pairs")}, where one limit is inside the other one?`,
@@ -47,8 +47,8 @@ const KINDS: Record<GroupKind, Words> = {
     name: "pairs of limits",
   },
   level: {
-    title: (count) => `Which authority level do ${plural(count, "referral", "referrals")} get?`,
-    note: "The specification gives no level for them.",
+    title: (count) => `Which authority level ${count === 1 ? "does" : "do"} ${plural(count, "referral", "referrals")} get?`,
+    note: "The specification gives no level.",
     name: "referrals with no level",
   },
   default: {
@@ -96,14 +96,17 @@ export const GROUP_TEXT = {
     return parts.length === 0 ? "" : `Your answer: ${parts.join(", ")}.`;
   },
   isNew: "New after your answer.",
-  // added: the rules that were not in the group at the time of the answer. back: the ones that the person set back.
+  // added: the rules that were not in the group at the time of the answer. back: the ones whose answer the person took back.
   openAgain: (added: number, back: number) =>
-    `This question is open again: ${[...(added > 0 ? [`${rules(added)} ${added === 1 ? "is" : "are"} new, or ${added === 1 ? "has" : "have"} a new result`] : []), ...(back > 0 ? [`you set back ${rules(back)}`] : [])].join(", and ")}.`,
+    `This question is open again: ${[...(added > 0 ? [`${rules(added)} ${added === 1 ? "is" : "are"} new, or ${added === 1 ? "has" : "have"} a new result`] : []), ...(back > 0 ? [`you took back your answer for ${rules(back)}`] : [])].join(", and ")}.`,
   change: "Change",
-  oneByOne: "One by one",
-  allTogether: "Close one by one",
+  oneByOne: "Decide each rule",
+  allTogether: "Close the single rules",
+  // After "Change", when no choice for all of the group is left.
+  noChoice: "All of these rules have this answer. To change one, use “Decide each rule”.",
+  ownLevels: "You set the level of each rule yourself. To change one, use “Decide each rule”.",
   setLevel: (count: number, all: number) => `Set the level of ${some(count, all)}`,
-  isDefault: "Added by default from the answer. The underwriter's acceptance is not tested.",
+  isDefault: "Assist adds the endorsement each time the answer is given. It does not check that the underwriter accepted it.",
   elsewhere: { list: "Its actions are in the lists below.", group: "Its actions are in a group above." },
   notInLists: "A rule in a question above is not in the lists below.",
   done: (choice: string, name: string) => `${choice}: ${name}.`,

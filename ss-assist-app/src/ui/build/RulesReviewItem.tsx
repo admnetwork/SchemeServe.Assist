@@ -84,6 +84,7 @@ export const RulesReviewItem = memo(
           ))}
         <WarningQuestionLine row={row} label={label} context={context} />
         {row.isDefault && <Note>{GROUP_TEXT.isDefault}</Note>}
+        {/* The next question goes here: which endorsement does this text mean? Its choices are the endorsements of the specification. */}
         {[...untested].map(([text, isRemark]) => (
           <div key={text}>
             {/* The question above says the same. */}

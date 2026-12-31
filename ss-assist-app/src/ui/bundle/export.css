@@ -804,8 +804,9 @@
   border-radius: 8px;
 }
 
+/* The accent has too little contrast on the dark surface (tokens.css). */
 .rule-group--open {
-  border-left-color: var(--accent);
+  border-left-color: var(--selected);
 }
 
 .rule-group__title {
