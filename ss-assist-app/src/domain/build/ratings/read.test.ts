@@ -7,7 +7,7 @@ import { expectedPrice } from "./expected-price";
 import { prepareSet } from "./prepare-set";
 import { priceRating } from "./price";
 import { openReadGroups, ratingSpecOf, readInput, readUnits, READ_PROBLEM, recordRead, runReadAgain, startRead, type RatingRead } from "./read";
-import type { RatingsReply } from "./reply";
+import type { GivenItem, RatingsReply } from "./reply";
 
 // Slice 12 Task 19: the state of the read of the rate tables, with one correction.
 
@@ -168,5 +168,23 @@ describe("What the rating does not have", () => {
     expect(aside).toEqual(expect.arrayContaining([expect.objectContaining({ label: "Listed building", reason: expect.stringMatching(/question/), source: expect.stringContaining("Grade II costs 10% more") })]));
     const lost = { ...GOOD, items: GOOD.items.filter((_, index) => index !== 1) };
     expect(ratingSpecOf(record(record(start, lost), { covers: [], items: [], noRate: [] }), set).spec.notBuilt).toEqual(expect.arrayContaining([expect.objectContaining({ reason: READ_PROBLEM.missing, source: expect.stringContaining("Grade II costs 10% more") })]));
+  });
+});
+
+describe("A second item, and a row that the item does not have", () => {
+  it("names a second item only when it has another number", () => {
+    const second = (value: string) => ({ ...GOOD.items[2]!, label: "Lowest price", cells: [{ ...GOOD.items[2]!.cells[0]!, value }] });
+    const labels = (item: GivenItem) => (ratingSpecOf(record(start, { ...GOOD, items: [...GOOD.items, item] }), set).spec.notBuilt ?? []).map(({ label }) => label);
+    expect(labels(second("250"))).not.toContain("Lowest price");
+    const grade = { ...GOOD.items[1]!, label: "Grade", cells: [{ ...GOOD.items[1]!.cells[0]!, isDiscount: true }, GOOD.items[1]!.cells[1]!] };
+    const { spec, wrong } = ratingSpecOf(record(start, { ...GOOD, items: [...GOOD.items, grade] }), set);
+    expect([...(spec.notBuilt ?? []).map(({ label }) => label), ...wrong.map(({ given }) => given.label)]).toContain("Grade");
+  });
+
+  it("names a row of a rate table that the model gave as a rule, because the price does not have it", () => {
+    const rate = rateItem(id);
+    const reply: RatingsReply = { ...GOOD, items: [{ ...rate, cells: rate.cells.slice(0, 3).map((cell, index) => (index === 2 ? { ...cell, when: [{ answers: [...cell.when[0]!.answers!, "Other"], from: null, to: null }] } : cell)) }, ...GOOD.items.slice(1)], noRate: [...GOOD.noRate, { unitId: id("| Other"), reason: "rule" }] };
+    const { spec } = ratingSpecOf(record(start, reply), set);
+    expect(spec.notBuilt).toEqual([{ label: "Buildings rate", reason: "No cell of the item has this row of its table.", source: "| Other | Ask us |" }]);
   });
 });

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { itemOf, specItems, specSet, STANDARD } from "../../../../test/rating-items";
 import { checkItems } from "./check-items";
+import type { QuestionSet, Rule } from "../../question-set/types";
 import type { RatingItem, RatingSpec } from "./items";
 
 // Slice 12 Task 15: the checks of the rating items.
@@ -205,5 +206,27 @@ describe("checkItems", () => {
     const two = specItems();
     two.covers[1].sumInsured = "CLM_ContentsSI";
     expect(checkItems(two, set).faults.map(({ item: id, kind }) => `${id}: ${kind}`)).toContain("Contents: other-table");
+  });
+});
+
+// The replay of the three model runs of 2026-12-31.
+describe("What a condition cannot show by itself", () => {
+  it("refuses a cell that refers and has no condition, because it refers each case", () => {
+    expect(kinds((spec) => void item(spec, "claims").cells.push({ label: "Over", when: [{ kind: "any" }, { kind: "any" }], state: "refer" }))).toEqual(["claims: wrong-cell"]);
+  });
+
+  it("asks about a question that shows only for some answers, when the item does not test the question that shows it", () => {
+    const set = specSet();
+    const [first, ...rest] = set.questionPages;
+    const shows = { id: null, testQuestionName: "MP_Empty", testColumnName: null, testType: "EQUAL", testValue: "Yes" } as unknown as Rule;
+    const gated: QuestionSet = { ...set, questionPages: [{ ...first!, questionTriggers: [{ targetQuestion: "MP_EmptyDays", action: "Show", rules: [shows] }] }, ...rest] };
+    const spec = specItems();
+    const reason = "MP_EmptyDays shows only for some answers of MP_Empty, and Unoccupied property does not test MP_Empty. A hidden question can be empty or keep an old answer.";
+    expect(checkItems(spec, gated).decisions.map((one) => one.reason)).not.toContain(reason);
+    const own = item(spec, "unoccupied");
+    own.factors = own.factors.slice(1);
+    own.cells = own.cells.slice(1).map((cell) => ({ ...cell, when: cell.when.slice(1) }));
+    expect(checkItems(spec, gated).decisions).toContainEqual({ item: "unoccupied", label: "Unoccupied property", reason, does: "Use the answer as it is" });
+    expect(checkItems(spec, set).decisions.map((one) => one.reason)).not.toContain(reason);
   });
 });

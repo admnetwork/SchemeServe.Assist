@@ -130,6 +130,7 @@ describe("a run", () => {
     expect(guide.every(({ state, why }) => (state === "item" || state === "no-rate") && why !== "")).toBe(true);
     expect(items.find(({ label }) => label === "Claims history")!.cells).toContain("Two claims: 15 and refer when ClaimCount from 2 to 2");
     expect(rating).toMatchObject({ ok: true });
+    expect(report().prices).toEqual(DRAFT_KEY.map(({ ref, price, refers }) => ({ ref, key: price.total, total: price.total, refers, note: null })));
     const text = printed.join("\n");
     expect(text).toContain("This is not a score");
     expect(text).toContain("The rating builds:");
