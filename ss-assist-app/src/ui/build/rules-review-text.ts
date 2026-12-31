@@ -232,7 +232,7 @@ export const RULES_TEXT = {
   notes: "Notes for a full section",
   notesNote: "The model found no rule in these texts, but they can change each rule of their section. Read them before you decide. Assist does not add them to a rule.",
   missedRows: "Rows with no rule in a table of referrals or declines",
-  missedRowsNote: "The model found no rule in these rows, but the other rows of such a table are rules. Read each row. If it has a rule, add the rule in SchemeServe after the import.",
+  missedRowsNote: "The model found no rule in these rows, but each row of such a table is normally a rule. Read each row. If it has a rule, add the rule in SchemeServe after the import.",
   noRule: "Texts with no rule",
   noRuleNote: "The model found no rule in these texts. If one of them has a rule, add the rule in SchemeServe after the import.",
   besideRules: "Assist made no rule from this text, and its section has rules.",

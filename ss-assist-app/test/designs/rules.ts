@@ -39,7 +39,7 @@ A kennel in Scotland has its own form.
 | R10 | Refer more than 12 cats | 5 |
 | R11 | Refer when the buildings are empty | 5 |
 | R12 | Refer more than 80 cages | 5 |
-| R13 | A kennel with a pool | 5 |
+| N1 | A kennel with a pool | 5 |
 
 ## 3. Unacceptable risks
 
