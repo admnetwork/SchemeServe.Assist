@@ -67,10 +67,6 @@ describe("a state or a disclosure", () => {
   it("is a match to check when two questions fit", () => {
     expect(outcomes(field("Flood disclosures"), each(["Any history of flood at the premises?", "YesNo"], ["Any history of flood in the street?", "YesNo"]))[0]![1]).toBe(false);
   });
-
-  it("is never an instruction to the broker", () => {
-    expect(outcomes(field("Unoccupancy status"), each(["Please check unoccupancy protections.", "CheckBox"]))).toMatchObject([["needs-decision", true, []]]);
-  });
 });
 
 describe("the covers", () => {

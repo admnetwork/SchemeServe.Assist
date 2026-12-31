@@ -71,6 +71,14 @@ describe("withWarnings", () => {
     expect(withWarnings(SET, [warning([[test("Claims_HeatedYN", "is", "Yes")]])]).added).toMatchObject([{ table: "Claims", controlType: "TextArea" }]);
   });
 
+  // SchemeServe prints a table as a whole, so a document cannot leave out one column by itself.
+  it("keeps the question of a TableControl out of the documents, and only that one", () => {
+    const { set, added } = withWarnings(SET, [warning([[test("Claims_HeatedYN", "is", "Yes")], [test("Kennels_HeatedYN", "is", "Yes")]])]);
+    const excluded = set.questionPages.flatMap(({ questions }) => questions.flatMap(({ formName, columns }) => columns.filter(({ excludeOnDocuments }) => excludeOnDocuments).map((column) => `${formName}_${column.formName}`)));
+    expect(added).toHaveLength(2);
+    expect(excluded).toEqual(added.filter(({ table }) => table === "Claims").map(({ name }) => name));
+  });
+
   it("gives one question for each table and one for the policy", () => {
     const { set, added } = withWarnings(SET, [warning([[test("VetYN", "is", "Yes")], [test("Kennels_HeatedYN", "is", "Yes")], [test("FenceYN", "is", "Yes")], [test("Loose_HeatedYN", "is", "Yes")]])]);
     expect(added.map(({ table }) => table)).toEqual([null, "Kennels", "Loose"]);

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { perfectBuild } from "../../../eval/e4/perfect-build";
 import { rewordedBuild, rewordedSections } from "../../../test/documents-build";
+import { warningName } from "../../domain/build/rules/warning-questions";
 import { specSections } from "../../domain/build/spec-sections";
 import type { ReportUnsent } from "../useUnsent";
 import { DocumentsReview } from "./DocumentsReview";
@@ -274,4 +275,42 @@ it("asks the person to check a time that is not clear, and offers no question fo
   expect(Number(/\d+/.exec(openCount()!)![0])).toBe(before - 1);
   expect(own.queryByText(/did not understand/)).toBeNull();
   expect(card("Statement of Fact").getByText(/The specification does not say when/)).toBeTruthy();
+});
+
+it("proposes the limits with the words of the specification, and the person uses or changes them", () => {
+  const limits = () => row("Policy and section limits");
+  expect(limits().getByText(/Assist proposes: "Property owners liability: GBP 5,000,000"/)).toBeTruthy();
+  expect(limits().getByText(/Default limit should be GBP 5,000,000 unless the MGA confirms otherwise\./)).toBeTruthy();
+  expect(limits().getByText("Wording needed")).toBeTruthy();
+  const use = click("Use the proposed text: Policy and section limits");
+  expect(limits().getByText("Done")).toBeTruthy();
+  expect(document.activeElement).toBe(use);
+  expect(use.textContent).toBe("Undo");
+  fireEvent.click(use);
+  expect(limits().getByText("Wording needed")).toBeTruthy();
+  fireEvent.click(use);
+  type(limits().getByRole("textbox"), "Property owners liability: GBP 2,000,000");
+  expect(limits().getByText("Done")).toBeTruthy();
+  expect(limits().queryByRole("button", { name: /^Undo/ })).toBeNull();
+});
+
+it("has one switch for the prompts for the broker, and it is off", () => {
+  cleanup();
+  const TEXTS = ["Please check the alarm.", "Please check the claims."];
+  const withPrompts = rewordedBuild();
+  withPrompts.questionPages[0]!.questions.push(...TEXTS.map((text) => ({ ...withPrompts.questionPages[0]!.questions[1]!, formName: warningName(text), text, controlType: "CheckBox" })));
+  const Prompts = () => <DocumentsReview review={useDocumentsReview({ set: withPrompts, sections, report })} />;
+  render(<Prompts />);
+  const box = card("Statement of Fact").getByRole<HTMLInputElement>("checkbox", { name: "Show the 2 prompts for the broker" });
+  expect(box.checked).toBe(false);
+  expect(card("Statement of Fact").queryByRole("checkbox", { name: /^Show Please/ })).toBeNull();
+  click("Open the preview of Statement of Fact");
+  const page = () => document.querySelector(".document-preview__page")!.textContent;
+  expect(page()).not.toContain("Please check");
+  fireEvent.click(box);
+  expect(box.checked).toBe(true);
+  for (const text of TEXTS) expect(page()).toContain(text);
+  fireEvent.click(box);
+  expect(page()).not.toContain("Please check");
+  expect(report).toHaveBeenLastCalledWith(false);
 });
