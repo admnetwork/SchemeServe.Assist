@@ -194,6 +194,51 @@ describe("An import of ratings that goes on in the scheme of an earlier run", ()
     fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
     expect(readLater).toHaveBeenCalledTimes(2);
   });
+
+  const CONTINUES = "Continues with Synth Home (70002).";
+
+  it("names the scheme and gives no choice of the target, also after the person chose an existing scheme", () => {
+    const view = renderExisting();
+    expect(screen.getAllByRole("radio")).toHaveLength(2);
+    view.rerender(panel({ map }));
+    expect(screen.queryAllByRole("radio")).toEqual([]);
+    expect(screen.getByText(CONTINUES)).toBeTruthy();
+    expect(screen.getByText(TARGET_CHOICE_TEXT.continuesNote)).toBeTruthy();
+    // The target scheme of the earlier choice does not change the import.
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    expect(screen.queryByText(/adds to the existing scheme/)).toBeNull();
+    // A new import map starts with a new scheme.
+    view.rerender(panel({ map: emptyImportMap(MANIFEST.bundleId, "dev") }));
+    expect(screen.getByRole<HTMLInputElement>("radio", { name: TARGET_CHOICE_TEXT.newScheme, hidden: true }).checked).toBe(true);
+  });
+
+  it("keeps the choice for an import map of another bundle or another environment", () => {
+    const view = render(panel({ map: { ...map, bundleId: "b-other" } }));
+    expect(screen.getAllByRole("radio")).toHaveLength(2);
+    view.rerender(panel({ map: { ...map, environment: "labs" } }));
+    expect(screen.getAllByRole("radio")).toHaveLength(2);
+  });
+
+  it("does not call the scheme of the run that is going an earlier one", () => {
+    const view = render(panel({}));
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    view.rerender(panel({ map, state: { status: "running" } }));
+    expect(screen.queryAllByText(CONTINUES)).toEqual([]);
+    view.rerender(panel({ map }));
+    // The folded step says it, and its body.
+    expect(screen.getAllByText(CONTINUES)).toHaveLength(2);
+  });
+
+  it("drops the proposal when the person starts a new import map", () => {
+    const forget = vi.fn();
+    render(panel({ map, forget }));
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    const part = within(screen.getByRole("region", { name: "Import map" }));
+    fireEvent.click(part.getByRole("button", { name: "Start a new import map" }));
+    fireEvent.click(part.getByRole("button", { name: "Confirm: forget this import map in this browser" }));
+    expect(forget).toHaveBeenCalledOnce();
+    expect(screen.queryByRole("list", { name: "Steps" })).toBeNull();
+  });
 });
 
 // Slice 19 Task 9, review R2: the real run, from Confirm to the result, with a post that SchemeServe refuses.

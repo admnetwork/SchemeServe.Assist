@@ -341,6 +341,9 @@ export const TARGET_RESULT_TEXT = {
   noPublishedNoRules: "The scheme has no published question set.",
   fixed: (id: number, environment: string) =>
     `The import map of this bundle on ${environment} names scheme ${id} as the target. A later batch adds to the same scheme. To change the target, start a new import map.`,
+  continues: (name: string, id: number) => `Continues with ${name} (${id}).`,
+  continuesNote:
+    'An earlier run of this import created this scheme. Assist does not create again an item that the import map names. To start from the beginning, press "Start a new import map" under Import map.',
 } as const;
 
 // What the folded line of the proposal says.
@@ -444,7 +447,8 @@ export const NOT_MOVED_TEXT = {
 } as const;
 
 // What the folded line of the target says (slice 19 Task 8).
-export function targetLine(target: Pick<TargetScheme, "name" | "schemeId"> & { published: unknown } | undefined): string {
+export function targetLine(target: Pick<TargetScheme, "name" | "schemeId"> & { published: unknown } | undefined, continued?: { name: string; schemeId: number }): string {
+  if (continued) return TARGET_RESULT_TEXT.continues(continued.name, continued.schemeId);
   if (!target) return "A new scheme.";
   return `The existing scheme ${target.name} (id ${target.schemeId}).${target.published === null ? " It has no published question set." : ""}`;
 }

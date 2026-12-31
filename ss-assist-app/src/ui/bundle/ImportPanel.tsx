@@ -424,7 +424,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
     isHeld: needsBatches || (job.settings.count > 0 && !job.settings.chosen),
     line: whole && checked ? bundleLine(whole, checked.files, job.settings.chosen ? job.settings.count : 0) : "",
   });
-  const { fold: targetFold, close: closeTarget } = useStepFold({ canFold: isReviewShown && (!job.existingMode || targetScheme !== undefined), line: targetLine(targetScheme) });
+  const { fold: targetFold, close: closeTarget } = useStepFold({ canFold: isReviewShown && (!job.existingMode || targetScheme !== undefined), line: targetLine(targetScheme, job.continued) });
   const { fold: reviewFold, open: openReview, close: closeReview } = useStepFold({
     canFold: isBuilt,
     line: job.shown ? reviewLine(job.shown, environment, job.importMapKeys) : "",
@@ -551,6 +551,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
             environment={environment}
             mode={job.existingMode ? "existing" : "new"}
             onMode={job.chooseTarget}
+            continued={job.continued}
             {...(fixedId !== undefined ? { fixedId } : {})}
             search={target.search}
             onFind={(text) => void target.find(text)}
@@ -707,7 +708,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
         <div id={sectionId("map")} className="import-section">
           <Card title={IMPORT_TEXT.mapPlace}>
             {job.shownMap && runner && (
-              <ImportMapPart map={job.shownMap} saved={runner.saved} running={runner.state.status === "running"} waitingFiles={work.ratingFiles} onDownload={runner.download} {...(schemeGone ? {} : { onForget: runner.forget })} />
+              <ImportMapPart map={job.shownMap} saved={runner.saved} running={runner.state.status === "running"} waitingFiles={work.ratingFiles} onDownload={runner.download} {...(schemeGone ? {} : { onForget: job.startNewMap })} />
             )}
             {earlier && <EarlierLeftOut {...earlier} />}
           </Card>

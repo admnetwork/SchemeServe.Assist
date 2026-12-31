@@ -162,7 +162,8 @@ export function useImportChoices({
   const records = useMemo(() => (files && manifest ? bundleRecords(files, manifest) : []), [files, manifest]);
   const targetInsurers = mapping.status === "ready" ? mapping.target.insurers : undefined;
 
-  const reviewed = useImportReview({ environment, state, manifest, records, mapping, given, choices, target, map: runner?.map, planMap });
+  const running = runner?.state.status === "running";
+  const reviewed = useImportReview({ environment, state, manifest, records, mapping, given, choices, target, map: runner?.map, planMap, running });
   const { targetMode, fixedId, existingMode, targetScheme, review, ownMap } = reviewed;
   const targetRead = target?.read;
   const buildOff = buildOffReason({ notLoaded, onlyLoaded, existingMode, targetReady: targetScheme !== undefined, targetReading: targetRead?.status === "reading" });
@@ -242,7 +243,6 @@ export function useImportChoices({
   }, [show, bundleId, environment]);
 
   const ready = plan !== undefined && plan.ready && issues.length === 0;
-  const running = runner?.state.status === "running";
   // What the person can change. A run changes the import map, and the review of an existing scheme follows the map. So the plan
   // is still the one of the run when nothing here changed.
   const inputs = [edits, choices, manifest, environment, planMap, onlyLoaded, settingsChosen, targetScheme];
@@ -281,7 +281,7 @@ export function useImportChoices({
           ...(runner.resultFile ? { resultFile: runner.resultFile } : {}),
           ...(runner.ratingFiles && runner.downloadRatingFiles ? { ratingFiles: { files: runner.ratingFiles.files, ...(runner.ratingFilesBundle ? { bundle: runner.ratingFilesBundle } : {}), isOfLastRun: runner.areRatingFilesOfLastRun, isDownloaded: runner.areRatingFilesDownloaded }, onDownloadRatingFiles: runner.downloadRatingFiles } : {}),
           ...(manualLookups.length > 0 ? { lookupFiles: { lookups: manualLookups, state: lookupFiles.state, onDownload: lookupFiles.download } } : {}),
-          onForget: runner.forget,
+          onForget: () => startNewMap(),
         }
       : undefined;
   const build = () => {
