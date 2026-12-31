@@ -9,7 +9,7 @@ import { endorsementMatchesOf, endorsementOpenOf, importMapTarget, withEndorseme
 import { emptyImportMap, entryOf, type ImportMap } from "./import-map";
 import { firstSaveOf } from "./import-set";
 import { LARGE_LOOKUP_TEXT, largeLookupOf, type LargeLookup } from "./large-lookups";
-import { doneBatches, earlierBatchProblems, laterScheme } from "./later-batch";
+import { createdScheme, doneBatches, earlierBatchProblems, laterScheme } from "./later-batch";
 import { CORE_SET_IDS } from "./slots";
 import { isNotesLookupName } from "../notes/table";
 import { isOwnSlot, mappingKey, namedByRule, NOTES_LOOKUP_TEXT, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
@@ -22,7 +22,7 @@ import { planRatings, RATING_PLAN_TEXT, ratingTargets, type PlannedRating } from
 import { bundleRatingNames, indexStripKey } from "./rating-strip";
 import { RATING_IMPORT_TEXT } from "./rating-import";
 import { chosenQuestionNames, clearedQuestionNames, savedQuestionNames } from "./question-name-choices";
-import { existingNeedsOf, isExistingTarget, TARGET_TEXT, targetMode, testedQuestionNames, type TargetScheme } from "./target-scheme";
+import { existingNeedsOf, isExistingTarget, TARGET_TEXT, targetMode, testedQuestionNames, type TargetRatingsRead, type TargetScheme } from "./target-scheme";
 import { templateInsurerCreates, templateInsurerKeys, templateInsurerNote } from "./template-insurers";
 import { templateFileOf } from "./templates";
 import { fileTypeChange, TEMPLATE_TYPE_TEXT, withFileType } from "./template-type";
@@ -256,6 +256,8 @@ export type ImportPlanInput = {
   map?: ImportMap;
   // Task 12, review R3: the target insurers of the scheme of the map, which the panel reads before a later batch.
   schemeInsurers?: readonly number[];
+  // The live ratings of the scheme of the map that an earlier run created. Undefined while Assist has not read them.
+  schemeRatings?: TargetRatingsRead;
   // Slice 10 Task 4: the existing scheme of the target that the person picked, as Assist read it in this session. Its
   // insurers are the insurers of the scheme, and its published set gives the question names that a rule may test.
   targetScheme?: TargetScheme;
@@ -396,7 +398,7 @@ type Draft = { key: string; kind: ImportStepKind; batch: string | null; units: s
 
 type LeftState = { by: LeftOutBy; reason: string; causes: number[] };
 
-export function buildImportPlan({ manifest, records: loaded, review: readReview, environment, targetInsurers, edits, earlierLeftOut, settingsReadable, map, schemeInsurers: laterInsurers, targetScheme, ruleReads }: ImportPlanInput): ImportPlan {
+export function buildImportPlan({ manifest, records: loaded, review: readReview, environment, targetInsurers, edits, earlierLeftOut, settingsReadable, map, schemeInsurers: laterInsurers, schemeRatings, targetScheme, ruleReads }: ImportPlanInput): ImportPlan {
   // Task 12: the map counts only when it is of this bundle and environment. The target scheme must be one that an
   // earlier run created, or (slice 10 Task 4) an existing scheme that the person picked.
   const mapOfBundle = map && map.bundleId === manifest.bundleId && map.environment === environment ? map : undefined;
@@ -1385,7 +1387,13 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
             const mapping = existing && idKind === "insurer" ? createdBy(idKind, sourceId) : undefined;
             return mapping ? RATING_PLAN_TEXT.newInsurer(mapping.name || String(mapping.sourceId)) : undefined;
           },
-          ...ratingTargets(existing ? { existing: existing.read ? withAddedRatingNames(targetScheme, addPlan?.addedRatingNames) : undefined } : later ? { later: schemeInsurers } : { insurers: targetIds }),
+          ...ratingTargets(
+            existing
+              ? { existing: existing.read ? withAddedRatingNames(targetScheme, addPlan?.addedRatingNames) : undefined }
+              : later
+                ? { later: schemeInsurers, ratings: schemeRatings }
+                : { insurers: targetIds, ...(createdScheme(manifest, ownMap) ? { inScheme: { ratings: schemeRatings } } : {}) },
+          ),
           // Slice 12 Task 10b: a name warning names the set of the existing target scheme.
           ...(existing ? { namesSet: RATING_IMPORT_TEXT.savedSet(existing.schemeId) } : {}),
           questionNames: questionTargets,

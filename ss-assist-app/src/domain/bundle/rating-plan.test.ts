@@ -143,6 +143,20 @@ describe("ratingTargets", () => {
     expect(ratingTargets({ later: [10005] }).targetRatings).toEqual({ unread: RATING_PLAN_TEXT.ratingsNotRead });
   });
 
+  it("gives the live ratings of a scheme that an earlier run created, and claims no name of its set", () => {
+    const list = [{ id: 40, insurerId: 10005, riskGroupId: 19501, recordType: "First Premium" }];
+    expect(ratingTargets({ later: [10005], ratings: { ok: true, list } })).toEqual({ targetInsurers: new Set([10005]), targetRatings: { live: list } });
+    expect(ratingTargets({ later: [10005], ratings: { ok: false, reason: "The read failed." } }).targetRatings).toEqual({ unread: "The read failed." });
+    expect(ratingTargets({ later: undefined, ratings: undefined }).targetRatings).toEqual({ unread: RATING_PLAN_TEXT.ratingsNotRead });
+  });
+
+  it("does not claim that a scheme of the import map has no rating before a batch is done", () => {
+    const insurers = new Set([10005]);
+    expect(ratingTargets({ insurers, inScheme: { ratings: undefined } }).targetRatings).toEqual({ unread: RATING_PLAN_TEXT.ratingsNotRead });
+    expect(ratingTargets({ insurers, inScheme: { ratings: { ok: false, reason: "The read failed." } } }).targetRatings).toEqual({ unread: "The read failed." });
+    expect(ratingTargets({ insurers, inScheme: { ratings: { ok: true, list: [] } } })).toEqual({ targetInsurers: insurers, targetRatings: { live: [] } });
+  });
+
   it("gives no live rating for a new scheme", () => {
     expect(ratingTargets({ insurers: new Set([10005]) }).targetRatings).toEqual({ live: [] });
   });

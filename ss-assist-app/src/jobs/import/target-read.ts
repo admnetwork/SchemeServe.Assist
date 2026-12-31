@@ -130,6 +130,13 @@ export async function readLiveRatings(reads: ApiClient, schemeId: number, accoun
   return { ok: true, list: ratings };
 }
 
+// The live ratings of the scheme that an earlier run created, for the plan of an import that goes on in it. It is the read
+// that the post makes again. The plan needs no body of a rating.
+export async function readSchemeRatings(reads: ApiClient, schemeId: number, accountId: number | undefined): Promise<TargetRatingsRead> {
+  const read = await readLiveRatings(reads, schemeId, accountId, new Map());
+  return read.ok ? { ok: true, list: read.list.map(({ body: _body, ...rating }) => rating) } : { ok: false, reason: read.reason };
+}
+
 // `accountId` is the MasterAccountId claim of the session (identityClaims in src/client/claims.ts). Undefined fails
 // closed: the ratings are then unread (review C1).
 export async function readTargetScheme(reads: ApiClient, schemeId: number, accountId: number | undefined): Promise<TargetReadResult> {

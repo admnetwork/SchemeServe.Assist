@@ -4,7 +4,7 @@ import { answerTextOf, ratingCsv } from "./rating-csv";
 import { emptyItemWarning, isPostRefused, mappedRating, unmappedRiskGroupWarnings } from "./rating-import";
 import { RATING_STRIP_TEXT, stripChanges, stripForPost, type RatingStrip, type RatingStripView } from "./rating-strip";
 import type { Resolve } from "./remap";
-import type { TargetRating, TargetScheme } from "./target-scheme";
+import type { TargetRating, TargetRatingsRead, TargetScheme } from "./target-scheme";
 import type { BundleRecord, IdKind, ManifestRating, SourceId } from "./types";
 
 // The ratings of the import plan, slice 12 Task 5. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 5. Spec:
@@ -292,23 +292,28 @@ export function rateNames(riskGroupIds: readonly number[]): string[] {
 //   last saved set (spec, Core fact 7), so the names are the names that the post accepts in the saved set, the charge
 //   and modifier names included (ratingNamesOf in target-scheme.ts). With no saved set, the plan knows no name. The
 //   live ratings come from the read of the scheme.
-// - later: the insurers of the scheme that an earlier run created, when the plan read them. The plan does not know the
-//   names of that set. Assist does not read the live ratings of that scheme, and the person can upload a rating file
-//   after a run. So they are unread.
+// - later: the insurers and the live ratings of the scheme that an earlier run created, when Assist read them. The person
+//   can upload a rating file after a run, so without a good read the live ratings are unread. The plan does not know the
+//   names of that set.
 // - insurers: a new scheme, with the target ids of its insurers. The scheme does not exist before the run, so it has no
-//   live rating.
+//   live rating. `inScheme` is set when the import map holds the scheme already but no batch of it is done. The live
+//   ratings then come from a read too.
 export function ratingTargets(
-  mode: { existing: TargetScheme | undefined } | { later: readonly number[] | undefined } | { insurers: ReadonlySet<number> },
+  mode:
+    | { existing: TargetScheme | undefined }
+    | { later: readonly number[] | undefined; ratings?: TargetRatingsRead | undefined }
+    | { insurers: ReadonlySet<number>; inScheme?: { ratings: TargetRatingsRead | undefined } | undefined },
 ): Pick<RatingPlanInput, "targetInsurers" | "targetNames" | "targetRatings"> {
   const notRead = { unread: RATING_PLAN_TEXT.ratingsNotRead };
-  if ("insurers" in mode) return { targetInsurers: mode.insurers, targetRatings: { live: [] } };
-  if ("later" in mode) return mode.later ? { targetInsurers: new Set(mode.later), targetRatings: notRead } : { targetRatings: notRead };
+  const ratingsOf = (read: TargetRatingsRead | undefined) => (!read ? notRead : read.ok ? { live: read.list } : { unread: read.reason });
+  if ("insurers" in mode) return { targetInsurers: mode.insurers, targetRatings: mode.inScheme ? ratingsOf(mode.inScheme.ratings) : { live: [] } };
+  if ("later" in mode) return { ...(mode.later ? { targetInsurers: new Set(mode.later) } : {}), targetRatings: ratingsOf(mode.ratings) };
   const scheme = mode.existing;
   if (!scheme) return { targetRatings: notRead };
   return {
     targetInsurers: new Set(scheme.insurers),
     targetNames: scheme.ratingNames ?? [],
-    targetRatings: scheme.ratings.ok ? { live: scheme.ratings.list } : { unread: scheme.ratings.reason },
+    targetRatings: ratingsOf(scheme.ratings),
   };
 }
 

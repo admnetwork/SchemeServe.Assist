@@ -16,6 +16,7 @@ import { IMPORT_PROPOSAL_TEXT } from "./ImportProposal";
 import { ImportPanel } from "./ImportPanel";
 import { RULE_REVIEW_TEXT } from "./RuleMatchReview";
 import { TARGET_CHOICE_TEXT } from "./TargetChoice";
+import { RATINGS_RESULT_TEXT } from "../../jobs/import/ratings-words";
 import { useConfirm } from "../../jobs/useConfirm";
 import { useImportRun } from "../../jobs/import/useImportRun";
 import type { TargetRead } from "../../jobs/import/useTargetScheme";
@@ -168,6 +169,30 @@ describe("An import of only ratings into an existing scheme", () => {
     expect(confirm()).toBeNull();
     expect(screen.getByText("Confirmed on dev. 1 of 1 step was included.")).toBeTruthy();
     expect(screen.queryByText(/changed after it/)).toBeNull();
+  });
+});
+
+// The import map names the scheme that an earlier run created, and no batch is done yet.
+describe("An import of ratings that goes on in the scheme of an earlier run", () => {
+  const map = addEntry(
+    addEntry(emptyImportMap(MANIFEST.bundleId, "dev"), { key: mappingKey("scheme", 501), idKind: "scheme", sourceId: 501, name: "Synth Home", targetId: 70002, how: "created" }),
+    { key: mappingKey("risk-group", 11), idKind: "risk-group", sourceId: 11, name: "Buildings", targetId: 11 + OFFSET, how: "matched" },
+  );
+  const later = (ratings: object) => ({ status: "ready", schemeId: 70002, insurers: [7 + OFFSET], ratings });
+
+  it("reads the live ratings of that scheme on each build, and the read decides the post", () => {
+    const readLater = vi.fn(async () => {});
+    const view = render(panel({ map, readLater }));
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    expect(readLater.mock.calls).toEqual([[70002, true]]);
+    const route = (post: number, files: number) => screen.queryByText(RATINGS_RESULT_TEXT.routes(post, files, 0));
+    expect(route(0, 2)).toBeTruthy();
+    view.rerender(panel({ map, readLater, later: later({ ok: true, list: [] }) }));
+    expect(route(1, 1)).toBeTruthy();
+    view.rerender(panel({ map, readLater, later: later({ ok: false, reason: "The read failed." }) }));
+    expect(route(0, 2)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    expect(readLater).toHaveBeenCalledTimes(2);
   });
 });
 
