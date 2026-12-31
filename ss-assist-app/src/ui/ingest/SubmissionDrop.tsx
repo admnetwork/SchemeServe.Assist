@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type DragEvent } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import {
   CONVERT_MAX_BYTES,
   CONVERT_MIME,
@@ -21,6 +21,7 @@ import { openJob, type Jobs } from "../../jobs/usage/job";
 import { CLEAN_TEXT } from "./clean-rule";
 import type { ConvertRefusal, ConvertResult } from "./convert-file";
 import { readBundle, wantsBundle } from "./read-bundle";
+import { useDropZone } from "../parts/useDropZone";
 import { WorkingLine } from "../parts/WorkingLine";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 
@@ -200,7 +201,7 @@ export type SubmissionDropProps = {
 
 export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onSample, convert, adjustment, renewal, jobs = NO_SUMMARIES, onUnsent, needsClean = false }: SubmissionDropProps) {
   const [converting, setConverting] = useState(false);
-  const [over, setOver] = useState(false);
+  const { over, zone } = useDropZone((files) => void takeFiles(files));
   const [refusal, setRefusal] = useState<string | null>(null);
   const [pasting, setPasting] = useState(false);
   const [pasted, setPasted] = useState("");
@@ -385,12 +386,6 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
     submit(result.submission, mode, purpose, jobs.open(input));
   }
 
-  function onDrop(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    setOver(false);
-    void takeFiles(event.dataTransfer?.files ?? null);
-  }
-
   const zoneClass = ["submission-drop__zone", over && "submission-drop__zone--over", refusal && "submission-drop__zone--refused"]
     .filter(Boolean)
     .join(" ");
@@ -401,13 +396,7 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
         role="group"
         aria-label="Submission drop"
         className={zoneClass}
-        onDragEnter={(event) => {
-          event.preventDefault();
-          setOver(true);
-        }}
-        onDragOver={(event) => event.preventDefault()}
-        onDragLeave={() => setOver(false)}
-        onDrop={onDrop}
+        {...zone}
       >
         <span className="submission-drop__title">{DROP_TEXT.title}</span>
         <p className="submission-drop__text">{DROP_TEXT.lead(schemeName)}</p>

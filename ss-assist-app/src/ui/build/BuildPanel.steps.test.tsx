@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { expectSteadyMark } from "../../../test/drag";
 import { StrictMode } from "react";
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -160,4 +161,9 @@ it("does not read the parts of the workbook again for a choice or a drag", async
   fireEvent.dragEnter(screen.getByRole("group", { name: "Source file drop" }));
   fireEvent.dragLeave(screen.getByRole("group", { name: "Source file drop" }));
   expect(mocks.trees).toBe(before);
+});
+
+it("keeps the mark of the drop zone while the person drags over the elements in it", () => {
+  render(<BuildPanel handOver={noHandOver()} {...NO_CALLS} />);
+  expectSteadyMark(screen.getByRole("group", { name: "Source file drop" }));
 });

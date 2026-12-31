@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { EnvironmentName } from "../../domain/environments";
 import type { MappingChoice } from "../../domain/bundle/mapping";
 import { sourceSchemeName } from "../../domain/bundle/origin";
@@ -17,6 +17,7 @@ import { Chevron, JobIcon, StageIcon } from "../icons";
 import { LoopStrip, type Stage } from "../Proposal";
 import { LeaveBox } from "../parts/LeaveBox";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
+import { useDropZone } from "../parts/useDropZone";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { AddedPagesReview } from "./AddedPagesReview";
@@ -318,7 +319,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
   const heading = useRef<HTMLHeadingElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const inputId = useId();
-  const [over, setOver] = useState(false);
+  const { over, zone } = useDropZone(take);
   // The person pressed Start a new import map after the scheme of the map was not on the target. Confirm forgets it.
   const [forgetting, setForgetting] = useState(false);
   // Slice 2a Task 18: Close asks first when the person has work in the import. A new load and a run that starts drop the
@@ -356,12 +357,6 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
       if (!runGoing && loadNamesFiles(work) > 0) job.agreeToLoad();
       onLoad(list);
     });
-  }
-
-  function onDrop(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    setOver(false);
-    take(event.dataTransfer?.files ?? null);
   }
 
   const refused = state.status === "refused";
@@ -725,13 +720,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
         role="group"
         aria-label="Bundle drop"
         className={zoneClass}
-        onDragEnter={(event) => {
-          event.preventDefault();
-          setOver(true);
-        }}
-        onDragOver={(event) => event.preventDefault()}
-        onDragLeave={() => setOver(false)}
-        onDrop={onDrop}
+        {...zone}
       >
         {dropFold && (
           <button type="button" className="export-link" aria-expanded={dropFold.open} aria-controls={dropBodyId} aria-label={`${dropFold.open ? "Hide" : "Show"} ${IMPORT_TEXT.again}`} onClick={dropFold.toggle}>
