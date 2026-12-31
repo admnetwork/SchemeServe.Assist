@@ -135,7 +135,7 @@ it("goes from the sign-in to the records of the import, and saves each step", as
   // What a person compares with the specification.
   const overview = saved.get("overview.txt")!;
   expect(overview).toMatch(/WHAT WAS BUILT[^]+Page "Kennel": 6\n  How many dogs are there\? \(Dogs\), Number[^]+Rules .+: 10\n[^]+More than 20 dogs[^]+Endorsements: 1\n  0001 Fence condition/);
-  expect(overview).toMatch(/WHAT WAS LEFT OUT[^]+Sections on no page: 7\. Policy Schedule: It asks no question\.[^]+Rules and endorsements: .+\(Leave out\)[^]+WHAT IS OPEN\n  .+[^]+THE CHOICES OF THE RUN/);
+  expect(overview).toMatch(/WHAT WAS LEFT OUT[^]+Sections on no page: 7\. Policy Schedule: It asks no question\.[^]+Rules that lose a part: .+Thatch[^]+You left out 1 item of the rules.+: Warning: “Warn the broker to ask again about the vet”[^]+WHAT IS OPEN\n  .+[^]+THE CHOICES OF THE RUN/);
   expect(overview).toContain("Nothing compares it with an answer key.");
   // The set is published for a rating.
   expect(notes["published question sets"]).toBe(1);
@@ -156,6 +156,8 @@ it("reads the rates, refers a cover with no price, and imports the rating", asyn
   expect(report.steps.find(({ ok }) => !ok)).toBeUndefined();
   const notes = notesOf(report);
   expect(notes["covers with no price"]).toEqual([expect.stringMatching(/^Vet liability: A case with this cover refers to an underwriter with the authority level 1/)]);
+  // A rule of the specification refers the flat roof.
+  expect(notes["cells that refer"]).toEqual([expect.stringMatching(/^Buildings rate: Flat: a rule of the specification/)]);
   expect(notes["decisions of the rating that stay open"]).toEqual([]);
   expect(notes.rating).toMatch(/^The rating /);
   expect(notes.mappings).toEqual([{ item: expect.stringContaining("Insurer of the new rating"), choice: "Pick another insurer" }, { item: expect.stringContaining("Insurer of the new rating"), choice: expect.stringMatching(/^\d+$/) }]);
@@ -164,6 +166,16 @@ it("reads the rates, refers a cover with no price, and imports the rating", asyn
   expect(saved.get("overview.txt")).toMatch(/Rating, First Premium: \d+\n[^]*Thatch => SetRate \S+ 0\.24/);
   // The person uploads the other two ratings.
   expect(report.stillOpen.some(({ text }) => /upload 2 rating files/.test(text))).toBe(true);
+}, 90_000);
+
+it("keeps the switch of a cell that refers, so the import has its rule", async () => {
+  const core = specCore();
+  const { own, saved } = deps(core, appScreen(core, pathModel, RATED_SPEC.replace("- Refer a property with a flat roof\n", "")));
+  const report = await runSteps(STEPS, own);
+  expect(report.steps.find(({ ok }) => !ok)).toBeUndefined();
+  expect(notesOf(report)["cells that refer"]).toEqual(["Buildings rate: Flat, Assist adds a rule that refers it"]);
+  expect(saved.get("rules.txt")).toContain("Buildings rate, Flat: the rating refers this case");
+  expect(notesOf(report).records).toMatchObject({ ratings: 1 });
 }, 90_000);
 
 it("imports with no ratings when the page has a problem that the policy cannot answer, and says so", async () => {
@@ -318,6 +330,8 @@ it("acts as a careful person, and takes the first answer only when the run asks 
   // A question that comes from another text does not help the rule.
   expect(next({}, true, ["Add it and read the text again: A"])).toBe("Leave out: A");
   // A rule for each case with a cover (feat/slice-18-no-action): the question comes first.
+  // The question comes first. With no question, the rules that need a fact go out.
+  expect(nextMove([decision("group", ["Leave all out: rules that need a fact", "Decide each rule: rules that need a fact"])])?.words).toBe("Leave all out: rules that need a fact");
   const wide = (text: string, action: string, open: string[]) => nextMove([decision("item", ["Add a question: A", `${action} each case with these answers: A`, "Leave out: A"], { text }, open)])?.words;
   expect(wide("Refers when cover is Yes", "Refer", [])).toBe("Add a question: A");
   expect(wide("Refers when cover is Yes", "Refer", ["Add a question: A"])).toBe("Refer each case with these answers: A");
@@ -360,7 +374,7 @@ it("answers each kind of decision of the rating", () => {
   expect(show("<li><span><strong>Plant hire, Cranes</strong>: no value</span><button>Go to Cranes</button></li>")?.words).toBe("Leave out Plant hire");
   expect(show("<li><span><strong>Another case</strong>: not equal</span><button>Go to Cranes</button></li>")).toBeUndefined();
   expect(show("<li><span>You chose: Use the rate.</span><button>Ask again</button></li>")).toBeUndefined();
-  const level = (value: string) => show("", `<section><h3>Covers with no price</h3><label>Authority level of these referrals<select><option value="">Choose a level</option><option value="1" ${value}>1</option></select></label><div><span class="export-card__label">Tools</span><p class="compare__note">Give the authority level first.</p></div></section>`);
+  const level = (value: string) => show("", `<section><h3>Referrals of the rating</h3><label>Authority level of these referrals<select><option value="">Choose a level</option><option value="1" ${value}>1</option></select></label><h4 class="export-card__label">Covers with no price</h4><div><span class="export-card__label">Tools</span><p class="compare__note">Give the authority level first.</p></div></section>`);
   expect(level("")).toMatchObject({ words: "Authority level of these referrals: 1", choose: { at: 0, value: "1" } });
   expect(readPage().noPrice).toEqual(["Tools: Give the authority level first."]);
   expect(level("selected")).toBeUndefined();
