@@ -2,7 +2,7 @@ import { isNumberControl } from "../../ingest/check-mapping";
 import { parseControlType } from "../../question-set/control-types";
 import type { QuestionSet } from "../../question-set/types";
 import { controlsOf, findControl, plainNumbers } from "../spec-conditions";
-import { withPound, type ResultTest, type RuleResultCondition } from "./result";
+import { isDateMeasure, withPound, type ResultTest, type RuleResultCondition } from "./result";
 
 // The numbers in the words of a rule (slice 18). Code compares them with the numbers of the conditions. It cannot know which number a
 // condition needs, so each difference is a question for the person and never a fault.
@@ -126,12 +126,14 @@ export function doubtfulNumbers({ quote, authorityLevel, anyOf }: { quote: strin
   const found = anyOf.flat().flatMap(({ question, measure, test, answers }) => {
     const type = parseControlType(findControl(controls, question)?.field.controlType ?? null);
     if (measure === "answer" && !isNumberControl(type)) return [];
-    const step = measure === "row-count" || type === "Number" ? STEP[test] : undefined;
+    const step = measure === "row-count" || measure === "age" || type === "Number" ? STEP[test] : undefined;
     const isMoney = measure === "answer" && type === "Money";
     return (plainNumbers(answers.map(withPound)) ?? []).flatMap((answer) => {
       const number = Number(answer);
       if (number === IS_ANY[test] || (number === 0 && NOTHING.test(quote))) return [];
-      const own = amounts.filter(({ values, metres }) => values.some((one) => (one === number || (step !== undefined && one === number + step)) && !(isMoney && metres.includes(one))));
+      // "1 year" is 12 months.
+      const others = measure === "months-since" ? [number / 12] : measure === "years-since" ? [number * 12] : [];
+      const own = amounts.filter(({ values, metres }) => values.some((one) => (one === number || others.includes(one) || (step !== undefined && one === number + step)) && !(isMoney && metres.includes(one))));
       const edges = step === undefined ? [] : own.map((one) => ({ values: one.values, edge: edgeOf(text, one) }));
       const sides = ACTS.test(text) && !CAN_ACCEPT.test(text) && test in STEP ? own.flatMap((one) => edgeOf(text, one)?.text ?? "") : [];
       if (sides.length > 0 && sides.every((words) => isAboveOf(words) === (test === "at-most" || test === "less-than"))) return [{ question, test, number: answer, inText, edge: sides[0]!, isOtherSide: true }];

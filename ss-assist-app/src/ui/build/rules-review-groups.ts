@@ -86,7 +86,7 @@ export function changedBy(group: DecisionGroup, answer: GroupAnswer): GroupMembe
 // The answers of the members that are not open. A default has no answer of the person.
 export function answerOf({ kind, members }: DecisionGroup, rows: ReadonlyMap<string, Row>, pairs: readonly ReviewPair[]): Answer {
   const levels = new Map<number, number>();
-  const answer = { built: 0, referred: 0, declined: 0, leftOut: 0, keptBoth: 0, keptOne: 0, levels };
+  const answer = { built: 0, referred: 0, declined: 0, leftOut: 0, keptBoth: 0, keptOne: 0, atStart: 0, atToday: 0, levels };
   for (const member of members) {
     const row = rows.get(member.id);
     if (member.isOpen) continue;
@@ -98,6 +98,8 @@ export function answerOf({ kind, members }: DecisionGroup, rows: ReadonlyMap<str
     } else if (member.isOut) answer.leftOut++;
     else if (kind === "level") {
       if (row?.choice.level !== undefined) levels.set(row.choice.level, (levels.get(row.choice.level) ?? 0) + 1);
+    } else if (kind === "measured-at") {
+      if (member.measuredAt !== undefined) answer[member.measuredAt === "today" ? "atToday" : "atStart"]++;
     } else if (kind === "no-action" && row?.choice.isAccepted) answer[row.rule?.result.kind === "decline" ? "declined" : "referred"]++;
     else if (row?.choice.isAccepted) answer.built++;
   }

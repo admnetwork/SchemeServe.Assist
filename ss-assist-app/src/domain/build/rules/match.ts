@@ -6,7 +6,7 @@ import { pagesOf } from "../spec-suggest";
 import { MAX_PART_CHARS } from "../spec-suggest-parts";
 import type { GivenResult, RulesInput, RulesReply } from "./match-reply";
 import { amountsIn, doubtfulNumbers, type DoubtfulNumber } from "./quote-numbers";
-import { ALL_ROWS_TEXT, checkResult, hasNoNumber, UNTESTED_KINDS, type CheckedResult, type ResultTest, type RuleFault } from "./result";
+import { ALL_ROWS_TEXT, checkResult, hasNoNumber, isOnRow, UNTESTED_KINDS, type CheckedResult, type ResultTest, type RuleFault } from "./result";
 import { shownWhen } from "./shown-when";
 import { specUnits, type SpecUnit } from "./units";
 
@@ -97,7 +97,7 @@ const ALL_ROWS = /\b(neither|no|none|not one|not any|all|every)\b/i;
 
 // A decline on a column whose words can be about all rows. The model does not always say it, and the rule can then decline a good case.
 function withAllRows(result: CheckedResult, words: string): CheckedResult {
-  const isOnRows = result.rules.some((tests) => tests.some(({ measure, column }) => measure === "answer" && column !== null));
+  const isOnRows = result.rules.some((tests) => tests.some(isOnRow));
   if (result.kind !== "decline" || !isOnRows || !ALL_ROWS.test(words) || result.untestedKinds.includes("all-rows")) return result;
   const kinds = [...result.untestedKinds, "all-rows"];
   return { ...result, untested: result.untested === null ? ALL_ROWS_TEXT : `${result.untested} ${ALL_ROWS_TEXT}`, untestedKinds: UNTESTED_KINDS.filter((kind) => kinds.includes(kind)) };
@@ -199,13 +199,13 @@ export function openGroups(match: RuleMatch, set: QuestionSet): string[] {
 // Without the results that are the same in each field. compare.ts of Task 7 finds the ones that are the same in other words.
 function withoutRepeats(results: readonly GivenResult[]): GivenResult[] {
   const keys = results.map(({ quote, kind, anyOf, reason, authorityLevel, endorsement, untested }) =>
-    JSON.stringify([quote, kind, anyOf.map((entry) => entry.map(({ question, measure, test, answers }) => [question, measure, test, answers])), reason, authorityLevel, endorsement, untested]),
+    JSON.stringify([quote, kind, anyOf.map((entry) => entry.map(({ question, measure, test, answers, measuredAt }) => [question, measure, test, answers, measuredAt])), reason, authorityLevel, endorsement, untested]),
   );
   return results.filter((_, index) => keys.indexOf(keys[index]!) === index);
 }
 
 const ruleOf = ({ kind, anyOf, authorityLevel, endorsement }: GivenResult) =>
-  JSON.stringify([kind, anyOf.map((entry) => entry.map(({ question, measure, test, answers }) => [question, measure, test, answers])), authorityLevel, endorsement]);
+  JSON.stringify([kind, anyOf.map((entry) => entry.map(({ question, measure, test, answers, measuredAt }) => [question, measure, test, answers, measuredAt])), authorityLevel, endorsement]);
 
 // The results to keep of a second reply, and the wrong results that none of them answers. Each new result answers one wrong result at most.
 // - A good result that comes back, also with another reason, is not kept. With another untested it is kept, so that its text is not lost.

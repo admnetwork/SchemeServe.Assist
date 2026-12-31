@@ -3,9 +3,10 @@ import { DEV_TYPE_TABLE, type TypeKind } from "../../bundle/type-table";
 import type { BundleRecord, SourceId } from "../../bundle/types";
 import { parseControlType } from "../../question-set/control-types";
 import type { QuestionSet } from "../../question-set/types";
-import type { Rule } from "../../rules/types";
+import type { Rule, RuleOperator } from "../../rules/types";
 import { DOCUMENT_NAME } from "../../rules/document-actions";
-import type { CheckedResult, RuleTest } from "./result";
+import { dateLimitFormula, type DateLimit } from "../../rules/date-limit";
+import { isDateMeasure, isOnRow, type CheckedResult, type RuleTest } from "./result";
 import type { SpecUnit } from "./units";
 
 // The rule records of a specification build (slice 18 Task 5). The rule has the shape that GET /rules/{id} gives, so parseRules and the
@@ -36,12 +37,28 @@ function typeOf(kind: TypeKind, name: string): number {
 
 type Parameters = readonly (readonly [name: string, value: string])[];
 
-function conditionOf({ measure, question, column, operator, testValue }: RuleTest, set: QuestionSet) {
+// The date test of an age or a period: a longer period is an earlier date. An age counts full years, so "over 70" is a birthday of 71 years.
+// A date that the text does not say is the start of the policy, until the person chooses (review.ts).
+function dateTest({ measure, operator, testValue, measuredAt }: RuleTest): { operator: RuleOperator; testValue: string } {
+  if (!isDateMeasure(measure) || testValue === "") return { operator, testValue };
+  const [count, isAge] = [Number(testValue), measure === "age"];
+  const limit = (more: number): DateLimit => ({ unit: isAge ? "Years" : measure === "days-since" ? "Days" : "Months", count: count + more, at: measuredAt === "today" ? "today" : "start" });
+  const made = (own: RuleOperator, more = 0) => ({ operator: own, testValue: dateLimitFormula(limit(more)) });
+  if (operator === "Less_Than") return made("Greater_Than");
+  if (operator === "Greater_Than_Or_EqualTo") return made("Less_Than_Or_Equal_To");
+  if (operator === "Greater_Than") return isAge ? made("Less_Than_Or_Equal_To", 1) : made("Less_Than");
+  if (operator === "Less_Than_Or_Equal_To") return isAge ? made("Greater_Than", 1) : made("Greater_Than_Or_EqualTo");
+  throw new Error(`Assist has no date test for the operator ${operator}.`);
+}
+
+function conditionOf(test: RuleTest, set: QuestionSet) {
+  const { measure, question, column } = test;
+  const { operator, testValue } = dateTest(test);
   const table = set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === question);
   const [name, parameters] = ((): [string, Parameters] => {
     if (measure === "row-count") return ["Table Row Count", [["QuestionName", question]]];
     if (column === null) return ["Get Answer", [["QuestionName", question]]];
-    if (measure === "answer") return [parseControlType(table?.controlType ?? null) === "MultiPage" ? "Get Multipage Child (by name)" : "Get Table Column (by name)", [["QuestionName", question], ["ColumnName", column]]];
+    if (isOnRow(test)) return [parseControlType(table?.controlType ?? null) === "MultiPage" ? "Get Multipage Child (by name)" : "Get Table Column (by name)", [["QuestionName", question], ["ColumnName", column]]];
     // The rule engine counts the columns from 0.
     const index = table?.columns.findIndex(({ formName }) => formName === column) ?? -1;
     if (index === -1) throw new Error(`The question set has no column "${question}_${column}".`);

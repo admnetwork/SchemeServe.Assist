@@ -4,6 +4,8 @@ import { given } from "../../../../test/rule-match";
 import { ruleResult, test } from "../../../../test/rule-result";
 import { listSpec, runMatch } from "../../../../test/rules-review";
 import { buildRulesFixedPart } from "../../../worker/prompts/build-rules";
+import { evaluateCondition } from "../../rule-test/conditions";
+import type { Facts } from "../../rule-test/facts";
 import { ruleTexts } from "../../rules/question-text";
 import { wordsText } from "../../rules/words";
 import { specSections } from "../spec-sections";
@@ -131,6 +133,12 @@ describe("the words", () => {
   });
 });
 
+it("gives no outcome in the rule test on a case, because a compare with the text of the formula is wrong", () => {
+  const [rule] = rulesOf([dated({ question: "LastVisit", measure: "days-since", test: "more-than", number: 90 })]);
+  const facts = { answer: () => ({ kind: "known", value: "2026-01-01" }) } as unknown as Facts;
+  expect(evaluateCondition(rule!.conditions[0]!, facts)).toMatchObject({ kind: "not evaluated", reason: expect.stringMatching(/an age or a period/) });
+});
+
 describe("the faults", () => {
   it("names the date question, and says how to test it", () => {
     const read = check([[test("Keepers_Born", "less-than", "18")]]);
@@ -141,7 +149,7 @@ describe("the faults", () => {
   it("refuses an age from an answer that is no date, a part of a year, and the age of the start of the policy", () => {
     expect(faultsOf({ ...age("less-than", 18), question: "Keepers_Name" })).toEqual(["notDate"]);
     expect(faultsOf({ ...age("less-than", 18), answers: ["18.5"] })).toEqual(["wholePeriod"]);
-    expect(faultsOf({ ...age("less-than", 18), answers: ["-1"] })).toEqual(["wholePeriod"]);
+    expect(faultsOf({ ...age("less-than", 18), answers: ["-1"] })).toEqual(["number"]);
     expect(faultsOf(dated({ question: "Begins", measure: "days-since", test: "more-than", number: 30 }))).toEqual(["sameDate"]);
     expect(faultsOf(dated({ question: "Begins", measure: "days-since", test: "more-than", number: 30, measuredAt: "today" }))).toEqual([]);
   });
@@ -254,7 +262,7 @@ describe("the review", () => {
   });
 
   it("puts a narrower rule inside the wider one, also after the choice of today", () => {
-    const { review, choose, toMake } = open(under(21), under(18));
+    const { review, choose, toMake } = open(under(21), under(18, "not-said", { quote: "Decline an untrained keeper under 21", reason: "An untrained keeper is under 21", anyOf: [[age("less-than", 21, "not-said"), test("Keepers_Trained", "is", "No")]] }));
     expect(review().items).toHaveLength(1);
     choose("at-today-all");
     expect(review().items).toHaveLength(1);

@@ -41,7 +41,7 @@ describe("a condition that code refuses", () => {
 
   it("refuses a test of a text or of a date", () => {
     expect(faultsOf(test("Notes", "is", "Loud"))).toEqual([RULE_FAULT.type("Notes", "TextArea")]);
-    expect(faultsOf(test("Start", "is", "2026-01-01"))).toEqual([RULE_FAULT.type("Start", "DatePicker")]);
+    expect(faultsOf(test("Start", "is", "2026-01-01"))).toEqual([RULE_FAULT.date("Start")]);
     expect(faultsOf(test("Kennels", "is", "Yes"))).toEqual([RULE_FAULT.type("Kennels", "MultiPage")]);
   });
 

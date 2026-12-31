@@ -25,7 +25,7 @@ export type SuggestedText = { id: string; text: string; rules: readonly { sectio
 // - groupOf has the group of calls of each text, for "Read this text again".
 // - suggestions has all the suggested questions. notAdded has the accepted ones that do not fit the build.
 // - canAsk: a question can go in the build now. canRead: a call can start now.
-export type ItemContext = Pick<RulesReview, "accept" | "setAction" | "leaveOut" | "setBack" | "setLevel" | "setInsurer" | "setEndorsement" | "choosePair" | "divide" | "join" | "setAnswer"> & {
+export type ItemContext = Pick<RulesReview, "accept" | "setAction" | "leaveOut" | "setBack" | "setLevel" | "setMeasuredAt" | "setInsurer" | "setEndorsement" | "choosePair" | "divide" | "join" | "setAnswer"> & {
   run: (row: Row, words: string, action: () => void) => void;
   // Reads the group of calls of the item again.
   readAgain: (row: Row, groupId: string) => void;
@@ -314,6 +314,28 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
             {`${RULES_TEXT.levelLabel} `}
             <select aria-label={`${RULES_TEXT.levelLabel}: ${label}`} value={choice.level ?? ""} onChange={({ target }) => run(row, done.level(Number(target.value), label), () => context.setLevel([id], Number(target.value)))}>
               <LevelOptions />
+            </select>
+          </label>
+        )}
+        {can.measuredAt && (
+          <label>
+            {`${RULES_TEXT.measuredAtLabel} `}
+            <select
+              aria-label={`${RULES_TEXT.measuredAtLabel}: ${label}`}
+              value={choice.measuredAt ?? ""}
+              onChange={({ target }) => {
+                const at = target.value === "today" ? "today" : "start";
+                run(row, done.measuredAt[at](label), () => context.setMeasuredAt([id], at));
+              }}
+            >
+              <option value="" disabled>
+                {RULES_TEXT.chooseDate}
+              </option>
+              {(["start", "today"] as const).map((at) => (
+                <option key={at} value={at}>
+                  {RULES_TEXT.measuredAt[at]}
+                </option>
+              ))}
             </select>
           </label>
         )}

@@ -1,4 +1,5 @@
 import { coveredTexts, decide, decidingKeys, type ReviewAction, type ReviewChoices, type RiskAction } from "./review-choice";
+import type { MeasuredAt } from "../../rules/date-limit";
 import type { OpenReason, Review, ReviewItem, ReviewPair } from "./review";
 import { sameIdentifier } from "./review-items";
 import type { ResultKind, UntestedKind } from "./result";
@@ -13,10 +14,11 @@ import type { UntestedQuestion } from "./untested-question";
 // - missing-question: the rules that need one suggested question. missing-fact: the ones that no suggestion is for.
 // - no-action: the texts that do not say to refer or to decline.
 // - limits: a pair where a closed range is inside the wider rule. level: the referrals with no authority level.
+// - measured-at: the rules on an age or a period whose text does not say up to which date it counts.
 // - The others: see untested-question.ts. The groups "default" and "remark-referral" are never open.
-export type GroupKind = Exclude<UntestedQuestion, "other" | "too-wide"> | "missing-fact" | "limits" | "level";
+export type GroupKind = Exclude<UntestedQuestion, "other" | "too-wide"> | "missing-fact" | "limits" | "level" | "measured-at";
 // add-question is not for decideGroup, because it needs the build. The hook has it.
-export type GroupAnswer = "build-all" | "refer-all" | "decline-all" | "leave-out-all" | "keep-all" | "add-question" | "set-level";
+export type GroupAnswer = "build-all" | "refer-all" | "decline-all" | "leave-out-all" | "keep-all" | "add-question" | "set-level" | "at-start-all" | "at-today-all";
 export type GroupChoice = Exclude<GroupAnswer, "set-level"> | { level: number };
 
 // - id: the id of the item, or of the pair. itemIds has one item, or the two of the pair.
@@ -24,10 +26,11 @@ export type GroupChoice = Exclude<GroupAnswer, "set-level"> | { level: number };
 // - isOut: the rule is left out, or one side of the pair is.
 // - hasOwnLevel: the person set the level for this item, and not for the group.
 // - action: the choice of the person for a text that gives none.
+// - measuredAt: the choice of the person for the date of an age or a period.
 // - testsAll: one choice of an action for the group can build this text. Without a condition for each part of the text, the rule applies to too
 //   many cases, so the person decides about it alone.
 // - untested: the texts that no condition tests, with their kinds, so that the person knows what a rule does not do.
-export type GroupMember = { id: string; itemIds: string[]; key: string; isOpen: boolean; isOut: boolean; hasOwnLevel: boolean; action?: RiskAction; testsAll: boolean; untested: { unitId: string; text: string; kinds: UntestedKind[] }[] };
+export type GroupMember = { id: string; itemIds: string[]; key: string; isOpen: boolean; isOut: boolean; hasOwnLevel: boolean; action?: RiskAction; measuredAt?: MeasuredAt; testsAll: boolean; untested: { unitId: string; text: string; kinds: UntestedKind[] }[] };
 // choices has what one choice can do. The person can always decide about one member with the actions of the review.
 export type DecisionGroup = { id: string; kind: GroupKind; suggestionId: string | null; members: GroupMember[]; choices: GroupAnswer[]; isOpen: boolean };
 
@@ -46,6 +49,7 @@ const CHOICES: Readonly<Record<GroupKind, GroupAnswer[]>> = {
   process: ["leave-out-all"],
   limits: ["keep-all"],
   level: ["set-level"],
+  "measured-at": ["at-start-all", "at-today-all"],
   remark: ["build-all", "leave-out-all"],
   default: ["build-all", "leave-out-all"],
   "remark-referral": ["build-all", "leave-out-all"],
@@ -65,7 +69,7 @@ export const testsAll = (item: Pick<ReviewItem, "sources">) => item.sources.ever
 const keyOf = (item: ReviewItem) => [decidingKeys(item), coveredTexts(item)];
 
 function itemMember(item: ReviewItem, why: OpenReason): GroupMember {
-  return { id: item.id, itemIds: [item.id], key: JSON.stringify(keyOf(item)), isOpen: item.open.includes(why), isOut: isLeftOut(item), hasOwnLevel: item.choice.level !== undefined && !item.choice.isGroupLevel, action: item.choice.action, testsAll: item.can.action && testsAll(item), untested: untestedOf(item) };
+  return { id: item.id, itemIds: [item.id], key: JSON.stringify(keyOf(item)), isOpen: item.open.includes(why), isOut: isLeftOut(item), hasOwnLevel: item.choice.level !== undefined && !item.choice.isGroupLevel, action: item.choice.action, measuredAt: item.choice.measuredAt, testsAll: item.can.action && testsAll(item), untested: untestedOf(item) };
 }
 
 // A pair with a side that needs a look of its own is a question of its own too. Else one choice for the group answers "changed".
@@ -82,6 +86,7 @@ function membersOf({ items, pairs }: Seen, kind: GroupKind): GroupMember[] {
   }
   const rules = items.filter((item) => item.kind === "rule" && !isAlone(item));
   if (kind === "level") return rules.filter(({ can, rule, state }) => can.level && rule!.levels.length === 0 && state !== "left-out").map((item) => itemMember(item, "level"));
+  if (kind === "measured-at") return rules.filter(({ can, state }) => can.measuredAt && state !== "left-out").map((item) => itemMember(item, "measured-at"));
   // The links to the suggestions divide these two.
   const own = kind === "missing-fact" ? "missing-question" : kind;
   return rules.filter(({ question }) => question === own).map((item) => itemMember(item, "untested"));
@@ -118,8 +123,8 @@ export function decisionGroups(review: Seen, suggestionIds: (item: ReviewItem) =
   const singles = review.items.flatMap((item) => {
     const why = item.open.filter((reason) => {
       if (reason === "pair" || reason === "waiting" || reason === "failed") return false;
-      if (reason === "level") return !isIn(item.id, (kind) => kind === "level");
-      return reason !== "untested" || !isIn(item.id, (kind) => kind !== "level");
+      if (reason === "level" || reason === "measured-at") return !isIn(item.id, (kind) => kind === reason);
+      return reason !== "untested" || !isIn(item.id, (kind) => kind !== "level" && kind !== "measured-at");
     });
     return why.length === 0 ? [] : [{ itemId: item.id, why }];
   });
@@ -133,9 +138,11 @@ export function decisionGroups(review: Seen, suggestionIds: (item: ReviewItem) =
 // - a level: the ones whose level came from the group.
 // - the others: the ones that are not out, or all of them when all are out. So the person can bring back a group that they left out.
 const ACTIONS: Readonly<Record<"refer-all" | "decline-all", RiskAction>> = { "refer-all": "refer", "decline-all": "decline" };
+const DATES: Readonly<Record<"at-start-all" | "at-today-all", MeasuredAt>> = { "at-start-all": "start", "at-today-all": "today" };
 // An action changes only the ones that can get it, and that do not have it.
 export function actsOn(group: DecisionGroup, choice: GroupChoice): GroupMember[] {
   const members = changeable(group, choice);
+  if (choice === "at-start-all" || choice === "at-today-all") return members.filter((one) => one.measuredAt !== DATES[choice]);
   if (choice !== "refer-all" && choice !== "decline-all") return members;
   return members.filter((one) => one.testsAll && one.action !== ACTIONS[choice]);
 }
@@ -151,9 +158,9 @@ function changeable({ members }: DecisionGroup, choice: GroupChoice): GroupMembe
 // The members that are still as the person saw them. group is the one that the view showed.
 export function stillSame(review: Seen, group: DecisionGroup, choice: GroupChoice): GroupMember[] {
   const now = new Map(membersOf(review, group.kind).map((member) => [member.id, member]));
-  return actsOn(group, choice).filter(({ id, key, isOpen, isOut, hasOwnLevel, action }) => {
+  return actsOn(group, choice).filter(({ id, key, isOpen, isOut, hasOwnLevel, action, measuredAt }) => {
     const own = now.get(id);
-    return own?.key === key && own.isOpen === isOpen && own.isOut === isOut && own.hasOwnLevel === hasOwnLevel && own.action === action;
+    return own?.key === key && own.isOpen === isOpen && own.isOut === isOut && own.hasOwnLevel === hasOwnLevel && own.action === action && own.measuredAt === measuredAt;
   });
 }
 
@@ -165,6 +172,7 @@ export function decideGroup(choices: ReviewChoices, review: Seen, group: Decisio
   if (typeof choice !== "string") return act({ do: "level", ids, level: choice.level, isGroup: true });
   if (choice === "build-all") return act({ do: "accept", ids });
   if (choice === "refer-all" || choice === "decline-all") return act({ do: "action", ids, action: ACTIONS[choice] });
+  if (choice === "at-start-all" || choice === "at-today-all") return act({ do: "measured-at", ids, at: DATES[choice] });
   if (choice === "leave-out-all") return act({ do: "leave-out", ids });
   return choice === "keep-all" ? ids.reduce((all, pairId) => decide(all, review, { do: "pair", pairId, keep: "both" }), choices) : choices;
 }

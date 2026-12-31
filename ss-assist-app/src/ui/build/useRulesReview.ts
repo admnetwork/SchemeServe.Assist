@@ -6,6 +6,7 @@ import { withWarnings, type WarningAnswer, type WithWarnings } from "../../domai
 import { decideGroup, decisionGroups, stillSame, type Decisions, type DecisionGroup, type GroupChoice } from "../../domain/build/rules/decision-groups";
 import { suggestionsFor, type PicturePage } from "../../domain/build/rules/review-signs";
 import type { AcceptedQuestion, Suggestion } from "../../domain/build/spec-suggest";
+import type { MeasuredAt } from "../../domain/rules/date-limit";
 import { plainText } from "../plain-text";
 import { useRuleMatch, type RuleMatchState } from "./useRuleMatch";
 
@@ -45,6 +46,7 @@ export type RulesReview = Omit<Review, "items"> & {
   leaveOut: (ids: readonly string[]) => void;
   setBack: (id: string) => void;
   setLevel: (ids: readonly string[], level: number) => void;
+  setMeasuredAt: (ids: readonly string[], at: MeasuredAt) => void;
   // 0 is any insurer.
   setInsurer: (id: string, insurerId: number) => void;
   // The kind of answer of the question of a warning.
@@ -151,6 +153,7 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
       leaveOut: (ids: readonly string[]) => act({ do: "leave-out", ids }),
       setBack: (id: string) => act({ do: "set-back", id }),
       setLevel: (ids: readonly string[], level: number) => act({ do: "level", ids, level }),
+      setMeasuredAt: (ids: readonly string[], at: MeasuredAt) => act({ do: "measured-at", ids, at }),
       setInsurer: (id: string, insurerId: number) => act({ do: "insurer", id, insurerId }),
       setAnswer: (id: string, answer: WarningAnswer) => act({ do: "answer", id, answer }),
       setEndorsement: (id: string, identifier: string) => act({ do: "endorsement", id, identifier }),
