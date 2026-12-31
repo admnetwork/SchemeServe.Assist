@@ -13,7 +13,7 @@ import type { SignOff } from "./run-result";
 // proposal. It never runs a step again: a retry needs a new proposal and a new Confirm.
 //
 // Known limit: the runs live in the state of the component that calls useConfirm. If that component unmounts while a
-// run is going, the run still ends, but its result does not show. LoopWorkspace holds useConfirm above Workspace, so a
+// run is going, the run still ends, but its result does not show. useSchemeWork holds useConfirm above Workspace, so a
 // dock switch does not unmount it. A sign-out does.
 
 export const RUNNER_TEXT = {

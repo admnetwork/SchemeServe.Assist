@@ -45,7 +45,7 @@ export function caseSchemeSet(
   openedSet: OpenedSet | undefined,
 ): CaseSchemeSet {
   if (caseSchemeId === undefined) return { kind: "read" };
-  // A case on another scheme opens its scheme after the case opens (LoopWorkspace, openCaseById).
+  // A case on another scheme opens its scheme after the case opens (workspace/open-case-by-id.ts).
   if (subject?.schemeId !== caseSchemeId || status === "opening") return { kind: "wait" };
   if (openedSet?.schemeId === caseSchemeId && openedSet.version === "published") {
     if (status === "opened") return { kind: "set", set: openedSet.set };

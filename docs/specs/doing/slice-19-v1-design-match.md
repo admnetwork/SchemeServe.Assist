@@ -115,6 +115,36 @@ Some logic is still in `src/ui/build/`:
 
 V2 needs the first two before it can build a scheme with rules. The import takes the bundle from the action `onImport`.
 
+### The hooks of the workspace
+
+This note is the input for the V2 spec too. Each file is in `src/jobs/workspace/`. These hooks connect the jobs of the page. `LoopWorkspace.tsx` has the layout, the words, and which view shows. `workspace-job.test.tsx` shows the path with no view: open a scheme, make a change, and select `Confirm`.
+
+A second UI calls the hooks in the order of `LoopWorkspace.tsx`. The effects of a later hook use the state of an earlier hook.
+
+| Hook or file | What it gives |
+|---|---|
+| `useSchemeWork` | The scheme edit, the rules, the compare, the write that did not finish, and the step runner of `Confirm`. |
+| `useCaseWork`, `useCaseRequests`, `useCaseOfScheme` | The open case, the rule test, the status change, the requests in words, and the close of a case when another scheme opens. |
+| `open-case-by-id.ts` | The open of a case and then of its scheme. |
+| `useSubmissionWork`, `submission-edits.ts`, `get-quote.ts` | The submission, the quote write, the edits of the submission, and "Get quote" after a Publish. |
+| `useBuildWork`, `useTransfers`, `useEndorsements` | The build, the export and the import, and the endorsement load, with the time when each one goes. |
+| `useRunState`, `page-off.ts` | The facts of this moment for `src/jobs/off.ts`, and the answers for the controls of the page. |
+| `useLeaveDoor`, `leave-to.ts`, `leave-actions.ts` | The one question before a click drops work, what each control closes, and what it does after the answer. |
+| `useUnsentInput`, `work-now.ts` | The work that the person did not finish. |
+| `panel-openers.ts`, `useFinding`, `find-reads.ts` | What the button of each panel does, the state of the search, and what the find panel read. |
+| `confirm-edit.ts`, `confirm-status.ts`, `continue-write.ts` | The `Confirm` of a scheme edit and of a status change, what a finished write reads again, and the end of a write that stopped. |
+| `useNotesScheme`, `useRulesControl`, `useTopBar` | The scheme for the notes, the Rules control of a source card, and the History and the product name of the top bar. |
+
+These connections are still in `src/ui/`, because their panels have no split:
+
+| File | What stays there, and why |
+|---|---|
+| `chat/usePageChat.ts`, `chat/page-blocks.ts`, `chat/known-now.ts` | The connection of the chat with the jobs, and the reasons that block the chat. Task 21 moves the reasons to `src/jobs/off.ts`. |
+| `voice/usePageVoice.ts` | The two microphones, and the reasons that block them. This is also part of Task 21. |
+| `notes/useNotes.ts`, `notes/NotesFilePanel.tsx`, `notes/useNoteWarnings.ts` | The notes and their warnings. |
+| `synthetic/useAnswerSets.ts` | The made-up answer sets, their check, and the test of the ingestion. |
+| `useComposerSender.ts`, `useHeadingFocus.ts` | Where the message box sends a text, and the focus on the heading of the panel in view. |
+
 ## The match
 
 A panel matches when these agree with its artboard:
