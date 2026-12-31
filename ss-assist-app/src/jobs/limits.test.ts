@@ -49,7 +49,7 @@ const NOT_SPLIT: PanelList = {
 };
 
 // These files are not the view of one panel. The frame signs in and connects the jobs. The source cards of Context read
-// their content on demand.
+// their content on demand. LoopWorkspace.tsx has a stricter check at the end of this file.
 const FRAME: PanelList = {
   frame: ["src/ui/App.tsx", "src/ui/SignIn.tsx", "src/ui/debug.tsx", "src/ui/LoopWorkspace.tsx"],
   "source cards": [
@@ -60,6 +60,9 @@ const FRAME: PanelList = {
     "src/ui/parts/viewer-pages.tsx",
   ],
 };
+
+// The only files through which the workspace reaches src/client. The last test uses them.
+const WORKSPACE_HOOKS = ["src/ui/chat/usePageChat.ts", "src/ui/notes/useNotes.ts", "src/ui/synthetic/useAnswerSets.ts"];
 
 const texts = import.meta.glob<string>(["../**/*.{ts,tsx}", "!../**/*.test.{ts,tsx}", "!../{domain,worker}/**"], { query: "?raw", import: "default", eager: true });
 // Vite gives a file of this folder as "./off.ts", and another file as "../ui/App.tsx".
@@ -204,5 +207,12 @@ describe("the source tree", () => {
 
   it("has no client call in a view that is not on the list", () => {
     expect(splitViolations(ui, NOT_SPLIT, FRAME)).toEqual([]);
+  });
+
+  // Slice 19 Task 22. The workspace has the layout only. It reaches the client only through the hooks of the panels of NOT_SPLIT.
+  // The split of a panel removes its hook here. With no hook left, LoopWorkspace.tsx goes from FRAME.
+  it("has no client call in the workspace, except through the hooks of the panels that are not split", () => {
+    const hooks = viewViolations("src/ui/LoopWorkspace.tsx", ui).map((chain) => chain.split(" > ")[1]);
+    expect(hooks.sort()).toEqual(WORKSPACE_HOOKS);
   });
 });
