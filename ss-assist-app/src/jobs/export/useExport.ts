@@ -384,7 +384,8 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
   const lastRead = useRef<ExportRead | undefined>(undefined);
   // The limits that the person chose last. A new read keeps them.
   const lastLimits = useRef<BatchLimits>(DEFAULT_BATCH_LIMITS);
-  const downloading = useRef(false);
+  // The reads whose files a download makes now. The person can read another plan during a long zip, and that plan is free.
+  const downloading = useRef(new Set<ExportRead>());
   const latest = useRef(0);
   const mounted = useRef(false);
   const endedRef = useRef(onSessionEnded);
@@ -711,7 +712,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
   const choose = useCallback(
     async (id: number, cut: ExportCut) => {
       const last = lastRead.current;
-      if (!last || last.id !== id || downloading.current) return;
+      if (!last || last.id !== id || downloading.current.has(last)) return;
       const job = openJob.current;
       const request = ++latest.current;
       const identity = session.identity;
@@ -767,13 +768,13 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
   const downloadPlan = useCallback(
     async (id: number, shape: BundleShape, summary: boolean) => {
       const last = lastRead.current;
-      if (!last || last.id !== id || state.status !== "ready" || state.building || downloading.current) return;
+      if (!last || last.id !== id || state.status !== "ready" || state.building || downloading.current.has(last)) return;
       const { manifest, files } = last.built;
       const given: string[] = [];
       const job = openJob.current;
       const isShown = () => mounted.current && lastRead.current === last;
       let text: { summaryText?: string };
-      downloading.current = true;
+      downloading.current.add(last);
       try {
         text = summary ? { summaryText: bundleSummary(manifest) } : {};
         const downloads = bundleDownloads(files, manifest, {
@@ -797,7 +798,7 @@ export function useExport({ session, fetch, onSessionEnded, download = downloadF
         lastRead.current = undefined;
         return;
       } finally {
-        downloading.current = false;
+        downloading.current.delete(last);
       }
       if (!isShown()) return;
       setState({ status: "ready", plan: planOf(last), building: false, done: { shape, files: given, summary, ...text } });

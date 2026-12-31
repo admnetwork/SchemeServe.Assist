@@ -496,6 +496,43 @@ describe("useExport and 429", () => {
       expect(download).toHaveBeenCalledTimes(1);
     });
 
+    // Review of slice 19 Task 28: the zip of the first plan did not end, so a new cut of the next plan did nothing.
+    it("takes a new cut of a plan that the person read during the zip of another plan, and still gives that zip", async () => {
+      const download = vi.fn();
+      const { result } = await readyExport(download);
+      let release = () => {};
+      const digest = crypto.subtle.digest.bind(crypto.subtle);
+      const held = new Promise<void>((resolve) => (release = resolve));
+      vi.spyOn(crypto.subtle, "digest").mockImplementationOnce(async (name, data) => {
+        await held;
+        return digest(name, data);
+      });
+      let pending: Promise<void> | undefined;
+      await act(async () => {
+        pending = result.current.download(SCHEME_ID, "zip", false);
+      });
+      await act(async () => {
+        const read = result.current.read(SCHEME_ID, "saved", KINDS);
+        await vi.runAllTimersAsync();
+        await read;
+      });
+      await act(async () => {
+        const chosen = result.current.choose(SCHEME_ID, { ...NO_CUT, insurers: [5] });
+        await vi.runAllTimersAsync();
+        await chosen;
+      });
+      const next = result.current.stateFor(SCHEME_ID);
+      if (next.status !== "ready") throw new Error(next.status);
+      expect(next).toMatchObject({ building: false, plan: { chosenInsurers: [5] } });
+      expect(download).not.toHaveBeenCalled();
+      await act(async () => {
+        release();
+        await pending;
+      });
+      expect(download).toHaveBeenCalledTimes(1);
+      expect(result.current.stateFor(SCHEME_ID)).toBe(next);
+    });
+
     it("gives no zip when the page closes before the zip is complete", async () => {
       const download = vi.fn();
       const { result, unmount } = await readyExport(download);
