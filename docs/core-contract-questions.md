@@ -347,7 +347,7 @@ Needed by slices 3, 5, and 8. Found on 2026-11-25. Questions 41 to 44 are for th
 42. What are the parameters of each condition type and action type? The grounding corpus has tables of the type ids (`inputs/02-SchemeServe-Build-Configuration-Standards-v23.md`, "Rule Condition Type IDs" and "Rule Action Type IDs"). Query B confirms them.
     - **Partial answer from query D1 and the saved rules list of scheme 71616, 2026-11-26.** The parameter names of each type in use on scheme 71616 are in the D1 table under [Queries for Nic to run](#queries-for-nic-to-run). A type stores a row for a parameter that it does not use, with an empty value.
     - The saved `GET /rules?Schemes=71616` response from dev, 2026-11-26, gives each parameter as `name`, `value`, and `parameterValueId` (`SchemeServe.RulesApi/Models/ParameterValue.cs:16-20` for `name` and `value`, `:51-54` for `parameterValueId`, `SchemeServe.RulesApi/DAL/RulesDb.cs:280-288`).
-    - Still unknown: the parameters of `Set Rate`, `Set Excess`, `Send Email`, and the other types that scheme 71616 does not use. The purpose of `TestValueHidden` on `Get Answer` is not known.
+    - Still unknown: the parameters of `Set Rate`, `Set Excess`, `Send Email`, and the other types that scheme 71616 does not use. No source gives the purpose of `TestValueHidden`. See the note under query D1.
 43. In which order do rules run? The grounding corpus gives the order of the four scopes. The experiment recorded priority, then rule id, within a status, and that rating runs before the rules. Core sorts the list by priority only.
     - **Partial answer from slice 3. Not in the source.** Core sorts the list by `Priority` only, and gives no order for two rules with the same priority (`SchemeServe.RulesApi/DAL/RulesDb.cs:187`). The rule engine is in the legacy library (question 41).
     - Assist's reading: at one status, the rules run in the four scope groups of the corpus, then by priority from low to high, then by rule id. The readings `SCOPE_GROUPS`, `PRIORITY_IN_GROUP`, and `TIES` in `ss-assist-app/src/domain/rules/readings.ts` record it.
@@ -566,7 +566,7 @@ D1, parameter names. No parameter row has the `Deleted` flag. A type stores a ro
 | Action | `Generate Document` | `DocumentName`, `EmailTemplateSystemName`, `SendEmail`, `Visible` (5 each) | `AuthLevel`, `Reason` |
 
 - A `Formula` condition holds its formula in `FormulaOne`. The condition's own `testValue` and `operator` probably then compare the result. The parameter shape supports this, but no source confirms it. The slice 3 spec lists it as an open question.
-- `Get Answer` has `TestValueHidden` on 16 uses. What it does is not known yet.
+- `Get Answer` has `TestValueHidden` on 16 uses. No source gives its purpose. In one saved bundle of a real scheme, read on 2026-12-31, it has the same text as the test value in 62 of 62 uses. 55 uses are on `Get Answer`, and 7 are on `Get Multipage Child (by name)`. The operator is `Equal_To` or `Not_Equal_To`. So the rule test evaluates the condition when the two texts are the same. When they differ, the condition stays not evaluated (reading `GET_ANSWER`).
 - This scheme uses no `Set Rate`, `Set Excess`, or `Send Email` action. Their parameter names need another scheme.
 
 D2, deleted children under live rules: 1 condition on 1 rule. No action. So the list route can return a deleted condition.

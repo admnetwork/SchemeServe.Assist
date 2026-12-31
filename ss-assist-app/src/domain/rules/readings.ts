@@ -463,10 +463,10 @@ export const GET_ANSWER: Reading = {
   id: "get-answer",
   topic: "Get Answer",
   reading:
-    "Get Answer compares the answer that QuestionName names with the test value. When TestValueHidden has a value, the condition is not evaluated.",
+    "Get Answer compares the answer that QuestionName names with the test value. When TestValueHidden has the same text as the test value, it has no effect. When it has another text, the condition is not evaluated. The same applies to each other condition type.",
   basis: "assumption",
   source:
-    'Query D1 on dev, scheme 71616: QuestionName on 257 uses, TestValueHidden on 16. The purpose of TestValueHidden is not known. docs/specs/done/slice-3-rules-view.md, "Assist\'s reading of the rules".',
+    'Query D1 on dev, scheme 71616: QuestionName on 257 uses, TestValueHidden on 16. No source gives the purpose of TestValueHidden. In one saved bundle of a real scheme, read on 2026-12-31, the two texts are the same in 62 of 62 uses: 55 on Get Answer and 7 on Get Multipage Child (by name). docs/specs/done/slice-3-rules-view.md, "Assist\'s reading of the rules".',
 };
 
 // Assumption. See rule-test/conditions.ts.

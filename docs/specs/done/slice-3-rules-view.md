@@ -207,7 +207,7 @@ Each rule of reading below has a source or is marked as an assumption. The Debug
 | Ties | Two rules with the same priority run by rule id. The view and the trace show no tie mark. The `TIES` reading records the assumption. | An underwriter observed on 2026-11-26 that rules run in the order that the admin "Editing Rules" screen shows. No Core source confirms the order by rule id. |
 | Conditions | A rule fires when every condition is true. | Core stores no AND or OR. One corpus screenshot shows AND. |
 | Formula condition | The formula in `FormulaOne` gives a value. The condition compares that value with `testValue` through the operator. | Query D1 shows the parameter shape. |
-| Get Answer | Compares the answer that `QuestionName` names with `testValue`. When `TestValueHidden` has a value, the condition is not evaluated. | Query D1. The purpose of `TestValueHidden` is not known. |
+| Get Answer | Compares the answer that `QuestionName` names with `testValue`. When `TestValueHidden` has another text than the test value, the condition is not evaluated. | Query D1. No source gives the purpose of `TestValueHidden`. Since slice 19, the same text has no effect. |
 | Get Multipage Child (by name) | `QuestionName` is the parent, `ColumnName` the child. | The experiment's dev reads. |
 | Get Table Column, Get Multipage | `QuestionName` is the table, `ColumnIndex` the column, in question-set order. The first column is 0. | The experiment's dev reads. |
 | Referred cases | An email action without "(Even if Referred)" may not send when the case is referred. The result says "may not send". | The action names. |
