@@ -806,7 +806,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
                     <NoteEditor key={notes.editing.key} notes={notes} editing={notes.editing} session={session} fetch={fetch} author={userName} voice={noteVoice} writing={pageChat.writing ?? (notesHeld ? MOVE_NOTES_TEXT.finishFirst : undefined)} />
                   )}
                   {resumePanel}
-                  <NotesFilePanel files={notesFiles} />
+                  <NotesFilePanel files={notesFiles} onEmpty={focusNow} />
                   {buildOpen && !readOnly && (
                     <div hidden={!buildShown}>
                       <BuildPanel isKept={build.isBuildKept} handOver={build.handOverActions(importOff)} jobs={build.buildJobs} onSessionEnded={onSessionEnded} shown={buildShown} onActivity={build.setActivity} onContext={build.setBuildContext} />

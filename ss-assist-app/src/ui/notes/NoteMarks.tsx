@@ -113,6 +113,7 @@ export function SchemeNotes({ name }: { name: string }) {
           {NOTE_TEXT.load}
         </button>
       )}
+      {note && <h3 className="rule-detail__heading">Note</h3>}
       {note && <NoteBody note={note} />}
       <button type="button" className="small-button" aria-label={note ? "Open the note on the scheme" : "Add a note to the scheme"} onClick={() => view.open(item, name)}>
         {note ? "Edit the note" : "Add a note"}

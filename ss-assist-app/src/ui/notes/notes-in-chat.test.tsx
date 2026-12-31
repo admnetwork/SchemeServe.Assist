@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { inBanner } from "../../../test/banner";
 import validRaw from "../../../test/fixtures/question-sets/valid.json?raw";
 import { callOf, done, reply, say, storedChoice, turnChatOn } from "../../../test/chat-page";
 import { rawRule } from "../../../test/chat-reads";
@@ -82,7 +83,9 @@ const editors = () => screen.queryAllByRole("region", { name: /^Note on / });
 const editor = () => within(screen.getByRole("region", { name: /^Note on / }));
 const text = () => (editor().getByRole("textbox") as HTMLTextAreaElement).value;
 const confirm = () => editor().getByRole("button", { name: /^Confirm 1 change on/ }) as HTMLButtonElement;
-const ask = () => within(screen.getByRole("group", { name: NOTE_TEXT.ask }));
+const LEAVE = "Yes, leave it";
+// The question about a draft stays in the page, because the person can type a message at that moment.
+const ask = () => within(screen.getByRole("group", { name: "You have a note that you did not save. Leave it?" }));
 const draft = (args: object) => [done(callOf("c1", "draft_note", args))];
 const ON_NAME = { kind: "question", id: "ShopName" } as const;
 
@@ -113,7 +116,7 @@ describe("a draft of the chat", () => {
     await send("yes", api, 3);
     expect(api.writes()).toEqual([]);
     fireEvent.click(confirm());
-    await editor().findByText(SAVE_NOTE_TEXT.saved);
+    await editor().findByText(inBanner(SAVE_NOTE_TEXT.saved));
     expect(api.writes()).toEqual(["POST /datalookups/"]);
     expect(api.core.lookups[0].rows[0]).toEqual(expect.arrayContaining(["question:ShopName", "The insurer needs it.", "Test Person"]));
     // The draft is saved now, so its line goes away.
@@ -137,7 +140,10 @@ describe("a draft of the chat", () => {
     expect(api.result()).toContain("did not replace");
     // Enter or Space for the message must not press a button of the question.
     expect(document.activeElement).toBe(composer());
-    fireEvent.click(ask().getByRole("button", { name: NOTE_TEXT.keep }));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    // The first button keeps the text, as in the shared box.
+    expect(ask().getAllByRole("button").map((button) => button.textContent)).toEqual(["Stay here", LEAVE]);
+    fireEvent.click(ask().getByRole("button", { name: "Stay here" }));
     expect(text()).toBe("My own words.");
   });
 
@@ -147,7 +153,7 @@ describe("a draft of the chat", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add a note to the scheme" }));
     fireEvent.change(editor().getByRole("textbox"), { target: { value: "My own words." } });
     await send("Draft a note.", api, 2);
-    fireEvent.click(ask().getByRole("button", { name: NOTE_TEXT.leave }));
+    fireEvent.click(ask().getByRole("button", { name: LEAVE }));
     expect(text()).toBe("The words of the chat.");
   });
 
@@ -160,7 +166,7 @@ describe("a draft of the chat", () => {
     await send("Draft a note.", api, 2);
     expect(api.result()).toContain("refused");
     // The answer closes the note, as the person asked, and no draft opens.
-    fireEvent.click(ask().getByRole("button", { name: NOTE_TEXT.leave }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: LEAVE }));
     expect(editors()).toHaveLength(0);
   });
 

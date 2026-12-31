@@ -86,6 +86,10 @@ const nothingShared = async () => {
   fireEvent.click(await screen.findByRole("checkbox", { name: "Open scheme" }));
 };
 const changeData = () => press(/^Personal data:/);
+const startAgain = async () => {
+  await press("New conversation");
+  await screen.findByRole("alertdialog");
+};
 const feedback = async () => {
   await press("Give feedback");
   await type("Your comment", "I wanted the rules of one trade. The reply gave all the rules.");
@@ -126,6 +130,10 @@ const stopRecording = async () => {
   await press("Stop the microphone");
   await screen.findByRole("button", { name: /^Throw away part 1/ });
 };
+const dropRecording = async () => {
+  await press("Throw away the recording");
+  await screen.findByRole("alertdialog");
+};
 const written = async () => {
   await press("Stop the microphone");
   await waitFor(() => {
@@ -140,10 +148,11 @@ export const CHAT_BOARDS: Record<string, BoardState> = {
   ...inLooks("ChatFirst", { answers: shops, steps: [question] }, { dark: true, narrow: true }),
   ...inLooks("ChatFirstMore", { answers: shops, steps: [question, more] }),
   ...inLooks("ChatReply", { answers, steps: [real, ask] }, { dark: true, narrow: true }),
+  ...inLooks("ChatNewAsk", { answers, steps: [real, ask, startAgain] }, { dark: true }),
   ...inLooks("ChatTools", { answers, steps: [real, ask, openTool] }),
   ...inLooks("ChatWorking", { answers: thinks, steps: [real, askAndWait] }),
-  ...inLooks("ChatFailed", { answers: busy, steps: [real, askAndFail] }),
-  ...inLooks("ChatDeepEnds", { answers: deepEnds, steps: [real, deep, askDeep] }),
+  ...inLooks("ChatFailed", { answers: busy, steps: [real, askAndFail] }, { dark: true, narrow: true }),
+  ...inLooks("ChatDeepEnds", { answers: deepEnds, steps: [real, deep, askDeep] }, { dark: true }),
   ...inLooks("ChatSources", { answers, steps: [real, ask, nothingShared] }, { dark: true }),
   ...inLooks("ChatData", { answers, steps: [real, ask, changeData] }),
   ...inLooks("ChatFeedback", { answers, steps: [real, ask, feedback] }, { dark: true, narrow: true }),
@@ -153,5 +162,6 @@ export const CHAT_BOARDS: Record<string, BoardState> = {
   ...inLooks("VoiceOn", { answers: shops, isLargeRun: true, steps: [hide, microphone, record] }, { dark: true, narrow: true }),
   ...inLooks("VoiceRefused", { answers: shops, isLargeRun: true, steps: [real, noMicrophone, refused] }),
   ...inLooks("VoiceUnsure", { answers: spoken, isLargeRun: true, steps: [real, microphone, record, written] }),
+  ...inLooks("VoiceDropAsk", { answers: shops, isLargeRun: true, steps: [real, microphone, record, dropRecording] }, { dark: true }),
   ...inLooks("VoiceFailed", { answers: speechFails, isLargeRun: true, steps: [real, microphone, record, stopRecording] }),
 };
