@@ -10,7 +10,8 @@ export type QuestionName = string;
 // A cover with a price. selectedBy: the answer that means that the client wants the cover. With none, each property has it.
 // partOf: the cover of the specification, when code made a part of it for each amount (cover-parts.ts).
 // sumInsured: with none, the cover has a fixed price for the policy, and selectedBy is a question of the policy.
-export type Cover = { name: string; sumInsured?: QuestionName; selectedBy?: { question: QuestionName; answer: string }; partOf?: string };
+// asks: what the person must answer about the cover (same-question.ts).
+export type Cover = { name: string; sumInsured?: QuestionName; selectedBy?: { question: QuestionName; answer: string }; partOf?: string; asks?: OpenWords[] };
 
 // - per-1000: a rate for each 1,000 of the sum insured. percent: a percentage of the sum insured.
 // - fixed: one amount for the policy, for a cover with no sum insured.

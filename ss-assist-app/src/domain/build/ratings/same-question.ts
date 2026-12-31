@@ -1,12 +1,13 @@
 import type { QuestionSet } from "../../question-set/types";
-import type { QuestionName } from "./items";
-import { ratedQuestions } from "./questions";
+import type { OpenWords, QuestionName } from "./items";
+import { questionWords, ratedQuestions } from "./questions";
 import type { GivenCover, GivenItem } from "./reply";
 import { stemsOf } from "./price-words";
 
 // A build can ask one fact two times: a required question of the specification, and a question that Assist suggested and that the broker can
 // leave empty (slice 12 Part B Task 24). The model can take the second one for the price. A broker who answers the first one and not the second
 // one then pays nothing for the cover, with no word. So the rating uses the required question, when the two texts differ only in the words below.
+// "Do you have an alarm?" and "Is an alarm required?" also differ only in them, and they ask two things. So each swap has a question that blocks.
 
 // These words ask for the choice, and they do not say what the choice is about. "not" is not here, because it turns the answer around.
 const ASKS = new Set(stemsOf("a an the this that these those is are be was will do does did has have of for to at in on by it its any you your want wanted need needed require required take taken include included choose chosen select selected please"));
@@ -36,6 +37,15 @@ export function requiredInPlace(set: QuestionSet): ReadonlyMap<QuestionName, Que
       return one === undefined || others.length > 0 ? [] : [[name, one.name] as const];
     }),
   );
+}
+
+// used: the questions of the rating. given: the questions that the model chose.
+export function swapAsks(given: readonly (QuestionName | null)[], used: readonly QuestionName[], inPlace: InPlace, set: QuestionSet): OpenWords[] {
+  const { textOf } = questionWords(set);
+  return [...new Set(given)].flatMap((name) => {
+    const other = name === null || used.includes(name) ? undefined : inPlace.get(name);
+    return name === null || other === undefined || !used.includes(other) ? [] : [{ reason: `The rating uses the required question "${textOf(other)}" in place of the optional question "${textOf(name)}". Say if the two questions ask the same thing.`, does: "Use the required question" }];
+  });
 }
 
 type InPlace = ReadonlyMap<QuestionName, QuestionName>;

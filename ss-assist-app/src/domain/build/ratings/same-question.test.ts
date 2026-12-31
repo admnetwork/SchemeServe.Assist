@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { column } from "../../../../test/question-set-builder";
 import { answers, givenCell, givenItem } from "../../../../test/rating-read";
 import { list, readOf, yesNo } from "../../../../test/rating-fixed";
-import { COVERS, rate, schoolSet } from "../../../../test/rating-school";
+import { COVERS, rate, review, schoolSet } from "../../../../test/rating-school";
 import type { Question, QuestionSet } from "../../question-set/types";
 import { requiredInPlace } from "./same-question";
 
@@ -45,16 +45,34 @@ describe("The required question in place of an optional one", () => {
   });
 });
 
-it("gives the choice of a cover and the question of a loading to the required question", () => {
-  const set = setWith([optional(yesNo("SaddlesTaken", "Is saddle cover taken?")), required(yesNo("SaddlesWanted", "Saddle cover?")), optional(yesNo("GateTaken", "Is a gate lock required?")), required(yesNo("Gate", "A gate lock?"))]);
-  const { spec, wrong, aside } = readOf("# Riding School Scheme\n\n## 1. Rates\n\n- Saddles: 0.50% of the value of the saddles\n- No gate lock: 10% loading\n", set, (id) => ({
+describe("A swap of a question", () => {
+  const set = setWith([optional(yesNo("SaddlesTaken", "Is saddle cover taken?")), required(yesNo("SaddlesWanted", "Saddle cover?")), optional(yesNo("GateHave", "Do you have a gate lock?")), required(yesNo("GateNeeded", "Is a gate lock required?"))]);
+  const got = readOf("# Riding School Scheme\n\n## 1. Rates\n\n- Saddles: 0.50% of the value of the saddles\n- No gate lock: 10% loading\n", set, (id) => ({
     covers: [{ ...COVERS[1]!, chosenBy: { question: "SaddlesTaken", answer: "Yes" } }],
     items: [
       rate("Saddles", "percent-of-sum-insured", id("- Saddles"), "0.50"),
-      givenItem("Gate lock", "loading", [givenCell(id("- No gate"), "No lock", "10", [answers("No")]), givenCell(id("- No gate"), "Lock", null, [answers("Yes")], { result: "no-change" })], { factors: [{ question: "GateTaken", fact: "A lock" }] }),
+      givenItem("Gate lock", "loading", [givenCell(id("- No gate"), "No lock", "10", [answers("No")]), givenCell(id("- No gate"), "Lock", null, [answers("Yes")], { result: "no-change" })], { covers: ["Saddles"], factors: [{ question: "GateHave", fact: "A lock" }] }),
     ],
   }));
-  expect([wrong, aside]).toEqual([[], []]);
-  expect(spec.covers.map(({ selectedBy }) => selectedBy?.question)).toEqual(["SaddlesWanted"]);
-  expect(spec.items.find(({ label }) => label === "Gate lock")?.factors).toEqual([{ question: "Gate", kind: "answers" }]);
+
+  it("gives the required question to the choice of a cover and to a loading", () => {
+    expect([got.wrong, got.aside]).toEqual([[], []]);
+    expect(got.spec.covers.map(({ selectedBy }) => selectedBy?.question)).toEqual(["SaddlesWanted"]);
+    expect(got.spec.items.find(({ label }) => label === "Gate lock")?.factors).toEqual([{ question: "GateNeeded", kind: "answers" }]);
+  });
+
+  // A lock that a client has and a lock that a client must have are two things, and no word list finds each such pair.
+  it("asks about each swap with the two questions, and blocks", () => {
+    const found = review([], got, undefined, set);
+    expect(found.open.filter(({ blocks }) => blocks).filter(({ reason }) => reason.includes("in place of")).map(({ label, reason, does }) => [label, reason, does])).toEqual([
+      ["Saddles", 'The rating uses the required question "Saddle cover?" in place of the optional question "Is saddle cover taken?". Say if the two questions ask the same thing.', "Use the required question"],
+      ["Gate lock", 'The rating uses the required question "Is a gate lock required?" in place of the optional question "Do you have a gate lock?". Say if the two questions ask the same thing.', "Use the required question"],
+    ]);
+  });
+});
+
+it("refers a cover with no price for each of the two questions", () => {
+  const set = setWith([optional(yesNo("SaddlesTaken", "Is saddle cover taken?")), required(yesNo("SaddlesWanted", "Saddle cover?"))]);
+  const { spec } = readOf("# Riding School Scheme\n\n## 1. Rates\n\n- Saddles: an underwriter gives the price of the saddles\n", set, () => ({ covers: [{ ...COVERS[1]!, chosenBy: { question: "SaddlesTaken", answer: "Yes" } }], items: [] }));
+  expect(spec.noPrice?.map(({ chosenBy }) => chosenBy)).toEqual([[{ question: "SaddlesTaken", answer: "Yes" }, { question: "SaddlesWanted", answer: "Yes" }]]);
 });

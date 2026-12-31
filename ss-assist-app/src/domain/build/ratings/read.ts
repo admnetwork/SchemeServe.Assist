@@ -21,7 +21,7 @@ import { rateUnits } from "./units";
 import { amountOf } from "./unpriced";
 import { changedCovers } from "./absent-charges";
 import { withParts, type MadeParts } from "./cover-parts";
-import { coverInPlace, requiredInPlace } from "./same-question";
+import { coverInPlace, requiredInPlace, swapAsks } from "./same-question";
 
 // The read of the rate tables of a specification (slice 12 Part B Task 19). Each call takes a group of units. Code checks each
 // item, and it sends the items with a fault and the units with no item one more time. The module makes no network call.
@@ -109,7 +109,9 @@ function checkGroups(read: RatingRead, set: QuestionSet): GroupCheck[] {
     const items = group.items.map((given, index): ReadItem => {
       const own = readItem(given, context, ids[index]!);
       const ask = read.made?.asks.get(given);
-      return own.state !== "built" || ask === undefined ? own : { ...own, item: { ...own.item, asks: [ask] } };
+      if (own.state !== "built") return own;
+      const asks = [...(ask === undefined ? [] : [ask]), ...swapAsks(given.factors.map(({ question }) => question), own.item.factors.map(({ question }) => question), inPlace, set)];
+      return asks.length === 0 ? own : { ...own, item: { ...own.item, asks } };
     });
     const held = new Set([...group.items.flatMap(unitsOf), ...group.noRate.map(({ unitId }) => unitId)]);
     return { group, items, missing: group.unitIds.filter((id) => !held.has(id)) };
@@ -348,7 +350,8 @@ export function ratingSpecOf(state: RatingRead, set: QuestionSet): RatingsRead {
   // One call can name the question of a cover, and another call not.
   const inPlace = requiredInPlace(set);
   const chosenBy = (name: string) => {
-    const all = read.groups.flatMap(({ covers }) => covers).map((cover) => coverInPlace(cover, inPlace)).flatMap((cover) => (nameKey(cover.name) === nameKey(name) ? (cover.chosenBy ?? []) : []));
+    // With no price, each of the two questions of a swap refers the case, so nothing needs an answer (same-question.ts).
+    const all = read.groups.flatMap(({ covers }) => covers).flatMap((cover) => [cover, coverInPlace(cover, inPlace)]).flatMap((cover) => (nameKey(cover.name) === nameKey(name) ? (cover.chosenBy ?? []) : []));
     return [...new Map(all.map((one) => [JSON.stringify([one.question, one.answer]), one])).values()];
   };
   const noPrice = [...new Set(allCovers(read).map(({ name }) => name))].filter((name) => !priced.has(name)).map((name) => ({ name, chosenBy: chosenBy(name), ...(chosenBy(name).length > 0 ? {} : amountOf(name, allCovers(read), set)) }));
@@ -377,6 +380,11 @@ export function ratingSpecOf(state: RatingRead, set: QuestionSet): RatingsRead {
   if (charges.length > 0) found.spec.chargeTexts = charges;
   const notSent = notSentTitles(read.notSent);
   if (notSent.length > 0) found.spec.notSent = notSent;
-  found.spec.covers = ratedCovers(read, set).flatMap((cover) => (priced.has(cover.name) ? (pricedCover(cover, { fixedCovers }) ?? []) : [])).map((cover) => { const partOf = read.made.partOf.get(cover.name); return partOf === undefined ? cover : { ...cover, partOf }; });
+  found.spec.covers = ratedCovers(read, set).flatMap((cover) => (priced.has(cover.name) ? (pricedCover(cover, { fixedCovers }) ?? []) : [])).map((cover) => {
+    const partOf = read.made.partOf.get(cover.name);
+    const chosen = read.groups.flatMap(({ covers }) => covers).flatMap(({ name, chosenBy }) => (nameKey(name) === nameKey(cover.name) ? (chosenBy?.question ?? []) : []));
+    const asks = swapAsks(chosen, cover.selectedBy === undefined ? [] : [cover.selectedBy.question], inPlace, set);
+    return { ...cover, ...(partOf === undefined ? {} : { partOf }), ...(asks.length === 0 ? {} : { asks }) };
+  });
   return found;
 }

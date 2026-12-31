@@ -147,6 +147,7 @@ export function coverQuestions(covers: readonly Cover[]): OpenDecision[] {
     const same = before.find((other) => cover.selectedBy !== undefined && choice(other) === choice(cover) && (cover.partOf === undefined || other.partOf !== cover.partOf));
     const used = [...(cover.sumInsured === undefined ? [] : [cover.sumInsured]), ...(cover.selectedBy === undefined ? [] : [cover.selectedBy.question])];
     return [
+      ...(cover.asks ?? []).map(({ reason, does }) => ({ ...decision(cover, reason, does), blocks: true as const })),
       ...(sum === undefined ? [] : [decision(cover, `${sum.name} and ${cover.name} have the same sum insured, ${cover.sumInsured}. Say if this is correct.`, "Use one sum insured for both")]),
       ...(same === undefined ? [] : [decision(cover, `${same.name} and ${cover.name} have the same choice, ${cover.selectedBy!.question}. Say if this is correct.`, "Use one choice for both")]),
       ...used.flatMap((question) => {
