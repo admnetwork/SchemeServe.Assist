@@ -17,7 +17,7 @@ import { wordingKey } from "./typed-wording";
 import type { SpecUnit } from "./units";
 import { answerFor, withWarnings, type AcceptedWarning, type WarningAnswer, type WarningQuestion } from "./warning-questions";
 import { withAmounts, type ChosenAmounts, type TimedSentence } from "./which-amount";
-import { isSettled, orSum, untestedQuestion, type UntestedQuestion } from "./untested-question";
+import { asksAction, isSettled, orSum, untestedQuestion, type UntestedQuestion } from "./untested-question";
 import { formulaOptions, hiddenFinder, resultWords, ruleTexts } from "./review-signs";
 
 export type { ItemKind, NotBuiltReason, ReviewInput, ReviewSource } from "./review-items";
@@ -376,6 +376,8 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     const sums = needsRules && isBuildable && hasRules ? [...rule!.sources, ...rule!.covers].flatMap((source) => sumOf(source) ?? []) : [];
     const sum = sums.find(({ isClear }) => isClear) ?? sums[0] ?? null;
     const question = orSum(asked, sum);
+    // An accept does not say if the text stops the cover or the case.
+    const asksCover = isRule && hasRules && deciding.filter((source) => !joined.has(source.id)).some((source) => source.isOneCover);
     const isDone = isOut(one) || (isMissing && choice.isAccepted === true);
     const open = isDone
       ? []
@@ -383,7 +385,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
           [isChanged, "changed"],
           [pairs.hasOpen(id), "pair"],
           // With no condition there is no rule, so an accept cannot settle it.
-          [!isSettled(question) && !(choice.isAccepted && (hasRules || !needsRules) && hasSeen(one)), "untested"],
+          [!isSettled(question) && !(choice.isAccepted && (hasRules || !needsRules) && hasSeen(one) && !(asksCover && choice.action === undefined)), "untested"],
           [canLevel && choice.level === undefined, rule?.levels.length === 0 ? "level" : "levels"],
           [lacksDate, "measured-at"],
           [lacksAmount, "amount"],
@@ -433,7 +435,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
         accept: (needsRules && isBuildable ? hasRules : kind === "endorsement" || isMissing || (isChanged && reason !== "waiting")) && !(pairs.isOut(id) && !choice.isLeftOut),
         leaveOut: reason !== "waiting" && !isDone,
         setBack,
-        action: question === "no-action" && hasRules && !(pairs.isOut(id) && !choice.isLeftOut),
+        action: (asksAction(question) || asksCover) && hasRules && !(pairs.isOut(id) && !choice.isLeftOut),
         level: canLevel,
         measuredAt: isRule && sources.some(({ asksDate }) => asksDate),
         amount: isRule && sources.some(({ amounts }) => amounts.length > 0),

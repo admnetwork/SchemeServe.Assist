@@ -294,3 +294,17 @@ it("shows the narrower referral with a level at a wide referral with no level", 
   await open(listSpec(wide, narrow), { [`- ${wide}`]: [refer(wide, "FenceYN", { anyOf: [[fence]], authorityLevel: null })], [`- ${narrow}`]: [refer(narrow, "FenceYN", { anyOf: [[fence, test("Dogs", "more-than", "30")]], authorityLevel: 9 })] });
   expect(row(/The FenceYN” is No$/).getByText(new RegExp(`^Another text already refers some of these cases, at authority level 9: “${narrow}”`))).toBeTruthy();
 });
+
+it("shows the quotes of both texts at one rule when two texts give the same rule in other words", async () => {
+  const [first, both] = ["Ask the insurer when no fence is there", "No fence or no alarm is for the insurer"];
+  await open(listSpec(first, both), {
+    "- Ask": [refer(first, "FenceYN", { authorityLevel: 5, anyOf: [[test("FenceYN", "is", "No"), test("VetYN", "is", "Yes")]] })],
+    "- No fence": [refer(both, "FenceYN", { authorityLevel: 5, anyOf: [[test("VetYN", "is", "Yes"), test("FenceYN", "is", "No")], [test("AlarmYN", "is", "No")]] })],
+  });
+  press(/^Open the list: Referrals/);
+  const rule = /^Assist makes one rule for each|^Refers when/;
+  expect(row(rule).getByText(RULES_TEXT.coveredSame)).toBeTruthy();
+  expect(row(rule).queryByText(RULES_TEXT.covered)).toBeNull();
+  expect(sourceLines(rule).join("\n")).toContain(first);
+  expect(sourceLines(rule).join("\n")).toContain(both);
+});

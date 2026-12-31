@@ -9,8 +9,8 @@ import { typeWords } from "./SpecCorrection";
 
 // Where a question can go: a page, or each row of a table.
 export type QuestionPlace = { value: string; text: string; page: string | null; table: string | null };
-// Asks the question for the rules. It gives why the build cannot have it, or null.
-export type WriteQuestion = (rows: readonly Row[], question: WrittenQuestion) => NotWritten | null;
+// Asks the question for the rules. onEnd gets why the build cannot have it, or null. It does not run when the person uses a question of the build.
+export type WriteQuestion = (rows: readonly Row[], question: WrittenQuestion, onEnd: (failed: NotWritten | null) => void) => void;
 
 // The words that the person typed. The review holds them (useRulesReview.ts), so a closed form, a search, or a filter does not lose them.
 export type QuestionDraft = { text: string; type: string; answers: string; place: string; selected: readonly string[] };
@@ -46,9 +46,10 @@ export function QuestionForm({ rows, labels, name, places, canAsk, draft = NO_DR
       onSubmit={(event) => {
         event.preventDefault();
         if (!isReady) return;
-        const failed = onWrite(own, { question: text, controlType: type, options: type === "DropDown" ? answers.split("\n") : [], table: where.table, page: where.page });
-        if (failed === null) onDraft(undefined);
-        else setProblem(QUESTION_TEXT.problem(failed, text.trim()));
+        onWrite(own, { question: text, controlType: type, options: type === "DropDown" ? answers.split("\n") : [], table: where.table, page: where.page }, (failed) => {
+          if (failed === null) onDraft(undefined);
+          else setProblem(QUESTION_TEXT.problem(failed, text.trim()));
+        });
       }}
     >
       <p className="compare__note">{QUESTION_TEXT.note}</p>

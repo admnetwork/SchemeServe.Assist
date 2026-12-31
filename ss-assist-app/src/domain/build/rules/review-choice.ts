@@ -124,7 +124,7 @@ export function decide(choices: ReviewChoices, review: Pick<Review, "items" | "p
       }
       break;
     case "level":
-      if (isLevel(action.level)) for (const item of action.ids.flatMap((id) => byId(id) ?? [])) if (item.can.level) edit(deciding(item), (old) => ({ ...without(old, "isGroupLevel"), level: action.level, ...(action.isGroup ? { isGroupLevel: true } : {}) }));
+      if (isLevel(action.level)) for (const item of action.ids.flatMap((id) => byId(id) ?? [])) if (item.can.level) edit(item.sources.filter(({ decides, isCovered, key }) => decides || (isCovered && items.get(key)?.choice.level !== undefined)), (old) => ({ ...without(old, "isGroupLevel"), level: action.level, ...(action.isGroup ? { isGroupLevel: true } : {}) }));
       break;
     case "measured-at":
       for (const item of action.ids.flatMap((id) => byId(id) ?? [])) if (item.can.measuredAt) edit(item.sources.filter(({ asksDate }) => asksDate), (old) => ({ ...old, measuredAt: action.at }));

@@ -467,3 +467,21 @@ it("tells the person before Accept that two suggestions can be the same", async 
   expect(row(country.question).queryByText(SUGGEST_TEXT.near(place.question))).toBeNull();
   expect(row(country.question).getByText(SUGGEST_TEXT.like(place.question))).toBeTruthy();
 });
+
+it("asks which question gives the fact before it adds one that can repeat a question of the build", async () => {
+  const again = { ...CRIME, question: "Text of TradingName for the certificate", controlType: "Text", page: "Page1" };
+  await build(() => sectionReply({ suggestions: [again, AGE], notes: [] }));
+  await finished();
+  const added = () => screen.queryByRole("list", { name: SPEC_BUILD_TEXT.accepted });
+  fireEvent.click(accept(again.question));
+  expect(screen.getByRole("alertdialog").textContent).toContain('The build asks "Text of TradingName". Does its answer give this fact?');
+  expect(screen.getByRole("alertdialog").textContent).toContain(again.question);
+  fireEvent.click(button("Use the question of the build"));
+  expect(added()).toBeNull();
+  fireEvent.click(accept(again.question));
+  fireEvent.click(button("Add this question too"));
+  expect(added()!.textContent).toContain(again.question);
+  // No question of the build is near this one.
+  fireEvent.click(accept(AGE.question));
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+});

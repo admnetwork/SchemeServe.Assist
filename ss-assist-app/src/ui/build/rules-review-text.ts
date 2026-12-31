@@ -103,12 +103,15 @@ export const RULES_TEXT = {
   reason: (reason: string) => `Reason on the case: ${reason}`,
   warningText: (text: string) => `Text of the warning: ${text}`,
   notTested: "No question of the build tests this:",
+  // The person named a question of the build for the rule, and the next reading did not use it.
+  stillUntested: (question: string) => `Assist read the text again with the question "${question}" of the build. The rule still has a part that no question tests. Assist gives the reason. You can still add a question, or leave the rule out.`,
   remark: "A remark about this text, and not a part of the rule:",
   // A text that gives no action, at a rule of another text that gives one.
   actionElsewhere: "Another text of this rule gives the action. About this text:",
   // A narrower rule inside the rule of the item.
   coveredByLevel: "The rule above, or another rule with an authority level, already refers each case of this text. So Assist does not build it:",
   covered: "This narrower rule is inside the rule above, so Assist does not build it:",
+  coveredSame: "This text gives the same rule as the one above, so Assist builds only one rule:",
   // A text that says only "endorsement", at the trigger that Assist put it at.
   unnamed: "This text names no endorsement. Assist matched it because the conditions are the same.",
   unnamedInside: "This text names no endorsement. Assist matched it because its conditions are inside the conditions of this rule.",
@@ -167,6 +170,8 @@ export const RULES_TEXT = {
     note: "Use the approved wording. Assist does not write it and does not change its words.",
     fields: { identifier: "Identifier, at most 25 characters", title: "Title", text: "Wording" },
   },
+  oneCover: "This rule applies only when the client wants a cover. Does the text stop the cover, or the whole case? SchemeServe can stop only the case. For the cover alone, refer it, and an underwriter takes the cover off.",
+  noRoom: (reason: string) => `The reason of the rule has no room for this reason of another text: “${reason}”.`,
   noAction: "The text does not say what to do. Do you refer or decline such a case?",
   tooWide: {
     refer: "This rule refers each case with these answers. The text is about only some of them. Do you add a question for the missing fact?",
@@ -214,6 +219,7 @@ export const RULES_TEXT = {
     never: "The rule can never be true.",
     noCondition: "The rule has no condition, so it would apply to each case.",
     everyCase: "The rule has no condition, so it would apply to each case.",
+    canTest: "The text has an exception, and a question of the build can possibly test it. The rule does not test it.",
     reason: "The rule has no reason.",
     longReason: "The reason of the rule is too long.",
     warning: "The warning has no text.",
@@ -244,6 +250,7 @@ export const RULES_TEXT = {
   numberActions: { refer: "Accept the number, and refer it", decline: "Accept the number, and decline it" },
   // The action put the text at a rule of another text.
   joinedAt: { refer: "You chose to refer for this text. Assist put it at this rule, because the answers are the same.", decline: "You chose to decline for this text. Assist put it at this rule, because the answers are the same." },
+  choseOneCover: { refer: "You chose to refer. This rule is weaker than the decline of the specification.", decline: "You chose to decline the whole case." },
   chose: { refer: "You chose to refer. The text gives no action.", decline: "You chose to decline. The text gives no action." },
   wasRead: "You read this text. Assist makes nothing more from it.",
   lostPair: "You kept the other rule.",

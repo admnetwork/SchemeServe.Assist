@@ -410,6 +410,26 @@ describe("likeFinder", () => {
     expect(reads).toBe(before);
   });
 
+  // Two calls can ask for one choice in words that are not near.
+  it("finds a question with the same answers and one equal word, also when one list has one more answer", () => {
+    const { set } = kennel({ operations: [q("Bed", "How large a bed must the kennel give to each dog?", "DropDown", list("Small", "Medium", "Large"))] });
+    const like = likeFinder(set);
+    const bed = (...options: string[]) => ({ table: null, text: "Which bed does the owner take?", options });
+    expect(like(bed("Small", "Medium", "Large", "Other"))).toBe("How large a bed must the kennel give to each dog?");
+    expect(like(bed("Small", "Medium"))).toBeNull();
+    expect(like(bed("Small", "Medium", "Straw", "Wool"))).toBeNull();
+    expect(like({ ...bed("Small", "Medium", "Large"), text: "Which gate is there?" })).toBeNull();
+    // Yes and No are the answers of many questions.
+    expect(likeFinder(kennel({ operations: [q("Bed", "Is there a bed for each guest dog at night?", "DropDown", list("Yes", "No"))] }).set)(bed("Yes", "No"))).toBeNull();
+  });
+
+  it("names two suggestions with the same answers as near", () => {
+    const one = (question: string, quote: string, ...options: string[]) => ({ ...BITE, question, quote, controlType: "DropDown", options, table: null, page: "PageKennel" });
+    const quotes = SECTIONS.flatMap(({ text }) => text.split(/[.\n]/)).map((words) => words.trim()).filter((words) => words.split(" ").length > 3);
+    const { suggestions } = checkSuggestions(reply([one("How large a bed must the kennel give to each dog?", quotes[0]!, "Small", "Medium", "Large"), one("Which bed does the owner take?", quotes[1]!, "Small", "Medium", "Large", "Other")]), SET, SECTIONS);
+    expect(suggestions.map(({ near }) => near.length)).toEqual([1, 1]);
+  });
+
   it("does not compare a question with its own table", () => {
     expect(likeFinder(SET)(check(BITE).suggestions[0]!)).toBeNull();
   });

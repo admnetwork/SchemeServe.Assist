@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, configure, fireEvent, screen, within } from "@testing-library/react";
-import { afterEach, beforeEach, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { test } from "../../../test/rule-result";
 import { adds, decline, listSpec, refer, type Replies } from "../../../test/rules-review";
-import { open, press, pressIn, row, status, suggestionFor, without } from "../../../test/rules-review-view";
+import { FULL, open, press, pressIn, row, status, suggestionFor, without } from "../../../test/rules-review-view";
 import type { UntestedKind } from "../../domain/build/rules/result";
+import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
 
 // The texts that name a risk and give no action, and the rules that need a fact that no question asks for (slice 18). Synthetic values only.
@@ -253,4 +254,47 @@ it("asks before it removes a wording", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Yes, remove it" }));
   expect(screen.queryByRole("alertdialog")).toBeNull();
   expect(status()).toContain("1 decision is open");
+});
+
+describe("a decline for a client who wants a cover", () => {
+  const set = { ...FULL, questionPages: FULL.questionPages.map((page) => ({ ...page, questions: page.questions.map((question) => (question.formName === "VetYN" ? { ...question, text: "Vet fees cover required?" } : question)) })) };
+  const stops = (text: string, name: string) => decline(text, name, { anyOf: [[test("VetYN", "is", "Yes"), test(name, "is", "No")]] });
+  const TITLE = /^2 declines apply only when the client wants a cover\. Do they stop the cover, or the whole case\?/;
+
+  it("asks if the texts stop the cover or the case, and says which rules a referral makes weaker", async () => {
+    const texts = ["Vet fees are excluded with no fence", "No vet fees with no alarm"];
+    await open(listSpec(...texts), { [`- ${texts[0]}`]: [stops(texts[0]!, "FenceYN")], [`- ${texts[1]}`]: [stops(texts[1]!, "AlarmYN")] }, { set });
+    expect(lines(TITLE).every((line) => line!.startsWith("Declines when"))).toBe(true);
+    expect(group(TITLE).queryByText(/weaker\. Each such case/)).toBeNull();
+    pressOf(TITLE, /^Refer all, and decline none of them/);
+    expect(group(TITLE).getByText("Your answer: refer 2.")).toBeTruthy();
+    expect(group(TITLE).getByText(GROUP_TEXT.weaker(2))).toBeTruthy();
+    expect(lines(TITLE).map((line) => line!.startsWith("Refers when"))).toEqual([true, true]);
+  });
+
+  it("asks the same at a single rule, and marks the weaker rule", async () => {
+    const text = "Vet fees are excluded with no fence";
+    await open(listSpec(text), { [`- ${text}`]: [stops(text, "FenceYN")] }, { set });
+    expect(row(/^Declines when .*The FenceYN/).getByText(RULES_TEXT.oneCover)).toBeTruthy();
+    expect(row(/^Declines when .*The FenceYN/).queryByRole("button", { name: /^Accept/ })).toBeNull();
+    pressIn(/^Declines when .*The FenceYN/, "Refer it");
+    expect(row(/^Refers when .*The FenceYN/).getByText(RULES_TEXT.choseOneCover.refer)).toBeTruthy();
+    pressIn(/^Refers when .*The FenceYN/, "Decline it");
+    expect(row(/^Declines when .*The FenceYN/).getByText(RULES_TEXT.choseOneCover.decline)).toBeTruthy();
+  });
+
+  it("asks about the missing fact too, when the rule is too wide", async () => {
+    const text = "Vet fees are excluded near water";
+    await open(listSpec(text), { [`- ${text}`]: [decline(text, "VetYN", { untested: "The site is near water.", untestedKinds: ["missing-fact"] })] }, { set });
+    const rule = row(/^Declines when .*Vet fees cover required/);
+    expect(rule.getByText(RULES_TEXT.tooWide.decline)).toBeTruthy();
+    expect(rule.getByText(RULES_TEXT.oneCover)).toBeTruthy();
+    expect(rule.getByRole("button", { name: /^Decline it/ })).toBeTruthy();
+  });
+});
+
+it("says when the reason of a rule has no room for the reason of another text", async () => {
+  const [one, two] = ["a".repeat(120), "b".repeat(120)];
+  await open(listSpec("Risk A", "Risk B"), { "- Risk A": [refer("Risk A", "VetYN", { reason: one, authorityLevel: null })], "- Risk B": [refer("Risk B", "VetYN", { reason: two, authorityLevel: null })] });
+  expect(screen.getByText(RULES_TEXT.noRoom(two))).toBeTruthy();
 });
