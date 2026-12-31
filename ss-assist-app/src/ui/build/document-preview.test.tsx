@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { fillTokens, textsOf } from "../../../test/fill-document";
 import { loadE4 } from "../../../eval/e4/build";
@@ -48,9 +48,12 @@ it.each([
   const { documents } = reviewDocuments(documentDefaults(set, loadE4().sections), choices);
   for (const { layout } of Object.values(documents)) {
     const { container } = render(<DocumentPreview layout={layout} set={set} />);
-    const shown = textsOf(container.querySelector(".document-preview__page")!);
-    expect(shown.length).toBeGreaterThan(30);
-    expect(shown).toEqual(textsOf(fillTokens(writeDocument(layout), sampleAnswers(set), set)));
+    for (const [view, recordType] of [["A new policy", "Policy"], ["On an adjustment", "Adjustment"]] as const) {
+      fireEvent.click(within(container).getByRole("button", { name: view }));
+      const shown = textsOf(container.querySelector(".document-preview__page")!.cloneNode(true) as HTMLElement);
+      expect(shown.length).toBeGreaterThan(30);
+      expect(shown).toEqual(textsOf(fillTokens(writeDocument(layout), sampleAnswers(set), set, recordType)));
+    }
     cleanup();
   }
 });
@@ -62,4 +65,15 @@ it("has the mark of made-up answers, two properties, and no token", () => {
   expect(container.textContent).toContain("Made-up answers");
   expect(container.textContent).toMatch(/1.*2/);
   expect(container.textContent).not.toMatch(/##|\[|_Value/);
+});
+
+it("marks each part that prints on an adjustment only", () => {
+  const set = keyed();
+  const { layout } = reviewDocuments(documentDefaults(set, loadE4().sections), NO_CHOICES).documents.schedule;
+  const { container } = render(<DocumentPreview layout={layout} set={set} />);
+  expect(container.textContent).not.toMatch(/Date of this change|change in premium/);
+  fireEvent.click(within(container).getByRole("button", { name: "On an adjustment" }));
+  const marks = [...container.querySelectorAll("[data-mark]")];
+  expect(marks.map(({ textContent }) => textContent)).toEqual(["Only on an adjustment", "Only on an adjustment"]);
+  expect(marks.map(({ parentElement }) => parentElement!.textContent)).toEqual([expect.stringContaining("Date of this change"), expect.stringContaining("change in premium")]);
 });

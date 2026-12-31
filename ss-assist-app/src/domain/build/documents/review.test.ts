@@ -139,7 +139,92 @@ describe("reviewDocuments", () => {
 
   it("leaves out an item", () => {
     const { id } = itemOf("Material disclosures");
-    expect(itemOf("Material disclosures", review({ items: { [id]: { use: "leave-out" } } }))).toMatchObject({ state: "not-built", reason: "left-out" });
+    expect(itemOf("Material disclosures", review({ items: { [id]: { isOut: true } } }))).toMatchObject({ state: "not-built", reason: "left-out" });
+  });
+
+  it("takes the rows of a left-out match out of the document, and puts them back", () => {
+    const { id } = itemOf("contact details");
+    const own = review({ items: { [id]: { isOut: true } } });
+    for (const label of ["Contact name", "Contact email", "Contact telephone"]) expect(fileOf(own, "schedule")).not.toContain(label);
+    expect(itemOf("contact details", own)).toMatchObject({ state: "not-built", reason: "left-out", by: [] });
+    // A switch of the person wins.
+    const key = keyOf("Contact email");
+    const shown = review({ items: { [id]: { isOut: true } }, schedule: { off: { [key]: false } } });
+    expect(fileOf(shown, "schedule")).toContain("Contact email");
+    expect(itemOf("contact details", shown).by).toEqual(["Contact email"]);
+  });
+
+  it("keeps a row that another item needs, and names it", () => {
+    const own = review({ items: { [itemOf("terrorism").id]: { isOut: true } } });
+    // "Each insured property and selected covers" needs the row too.
+    expect(fileOf(own, "schedule")).toContain("Terrorism cover required?");
+    expect(itemOf("terrorism", own)).toMatchObject({ state: "not-built", reason: "left-out", by: ["Terrorism cover required?"] });
+    const both = review({ items: { [itemOf("terrorism").id]: { isOut: true }, [itemOf("Each insured property and selected covers").id]: { isOut: true } } });
+    expect(fileOf(both, "schedule")).not.toContain("Terrorism cover required?");
+  });
+
+  it("keeps an earlier answer of the person when an item comes back", () => {
+    const { id } = itemOf("contact details");
+    expect(itemOf("contact details", review({ items: { [id]: { use: "accept", isOut: false } } }))).toMatchObject({ state: "built", isCertain: true });
+  });
+
+  it("does not count a written text as built when its section is off", () => {
+    const { id } = itemOf("Unoccupancy status");
+    const items = { [id]: { use: "write" as const, text: "See the survey." } };
+    const { key } = review({ items }).documents.statement.parts.find(({ rows }) => rows.some(({ label }) => label === "Unoccupancy status"))!;
+    const own = review({ items, statement: { off: { [key]: true } } });
+    expect(fileOf(own, "statement")).not.toContain("See the survey.");
+    expect(itemOf("Unoccupancy status", own)).toMatchObject({ state: "not-built", reason: "off" });
+  });
+
+  it("builds a fact in part when one of its two rows is off, and names the missing one", () => {
+    const own = review({ schedule: { off: { [keyOf("Cover ends")]: true } } });
+    expect(itemOf("policy period", own)).toMatchObject({ state: "needs-decision", reason: "part-only", by: ["Cover starts"], missing: ["Cover ends"] });
+    const none = review({ schedule: { off: { [keyOf("Cover ends")]: true, [keyOf("Cover starts")]: true } } });
+    expect(itemOf("policy period", none)).toMatchObject({ state: "not-built", reason: "off" });
+  });
+
+  it("names the part of an item that has no question", () => {
+    expect(itemOf("Assumptions and declarations")).toMatchObject({ reason: "part-only", missing: ["Assumptions"] });
+  });
+
+  it("gives the note of the premium a switch, and says that it prints on an adjustment only", () => {
+    const row = review().documents.schedule.parts.find(({ heading }) => heading === "Premium")!.rows.find(({ kind }) => kind === "sentence")!;
+    expect(row).toMatchObject({ onAdjustment: true, isOff: false });
+    expect(row.label).toMatch(/change in premium/);
+    expect(fileOf(review({ schedule: { off: { [row.key]: true } } }), "schedule")).not.toMatch(/change in premium/);
+    expect(review().documents.schedule.parts.flatMap(({ rows }) => rows).find(({ label }) => label === "Date of this change")).toMatchObject({ onAdjustment: true });
+  });
+
+  it("gives each table question a row, so that the person can take it out and change its heading", () => {
+    const { key } = questionOf("Claims table");
+    const added = [{ section: "Cover summary", question: key }];
+    const own = review({ schedule: { added } });
+    const row = own.documents.schedule.parts.find(({ heading }) => heading === "Cover summary")!.rows.find(({ label }) => label === "Claims table")!;
+    expect(fileOf(own, "schedule")).toContain("Claims table");
+    expect(fileOf(review({ schedule: { added, off: { [row.key]: true } } }), "schedule")).not.toContain("Claims table");
+    expect(fileOf(review({ schedule: { added, labels: { [row.key]: "Losses" } } }), "schedule")).toContain("Losses</h3>");
+    const statementRow = keyOf("Claims table", "statement");
+    expect(fileOf(review({ statement: { off: { [statementRow]: true } } }), "statement")).not.toContain("Claims table");
+  });
+
+  it("switches the endorsements of the policy and of each property on their own", () => {
+    const rows = review().documents.schedule.parts.find(({ heading }) => heading === "Endorsements")!.rows;
+    expect(rows.map(({ label }) => label)).toEqual(["Endorsements of the policy", "Endorsements of each row: Property"]);
+    const own = review({ schedule: { off: { [rows[1]!.key]: true } } });
+    expect(fileOf(own, "schedule")).toContain("[Underwriting.Memorandum.Policy]");
+    expect(fileOf(own, "schedule")).not.toContain("[Underwriting.Memorandum.Prop]");
+    expect(itemOf("All policy-level and property-level endorsements", own)).toMatchObject({ state: "needs-decision", reason: "part-only", missing: ["The endorsements of each property"] });
+    expect(fileOf(review({ schedule: { off: { [rows[0]!.key]: true } } }), "schedule")).not.toContain("[Underwriting.Memorandum.Policy]");
+  });
+
+  it("names a match by the label that the person gave", () => {
+    const own = review({ schedule: { labels: { [keyOf("Net premium")]: "Before tax" } } });
+    expect(itemOf("Net premium", own).by).toEqual(["Before tax"]);
+  });
+
+  it("gives the introductions", () => {
+    expect(review().intros.map(({ text }) => text)).toContain("The SOF should show one row per property with:");
   });
 
   it("does not build the items of a document that is out", () => {
@@ -167,7 +252,7 @@ describe("reviewDocuments", () => {
   it("adds the key column to the endorsements, although the block of the endorsements has it", () => {
     const { key } = questionOf("Property address");
     const own = review({ schedule: { added: [{ section: "Endorsements", question: key }] } });
-    expect(own.documents.schedule.parts.find(({ heading }) => heading === "Endorsements")!.rows.map(({ label }) => label)).toEqual(["Property address"]);
+    expect(own.documents.schedule.parts.find(({ heading }) => heading === "Endorsements")!.rows.map(({ label }) => label)).toEqual(expect.arrayContaining(["Property address"]));
   });
 
   it("ignores a choice for a question or an item that the build no longer has", () => {

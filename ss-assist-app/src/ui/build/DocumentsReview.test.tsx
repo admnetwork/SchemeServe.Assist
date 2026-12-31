@@ -169,3 +169,72 @@ it("asks before it drops the changes of the person", () => {
   expect(document.activeElement).toBe(screen.getByRole("heading", { name: "Documents" }));
   expect(report).toHaveBeenLastCalledWith(false);
 });
+
+it("says what the document still shows after a match is left out, and keeps an earlier answer", () => {
+  click(/^Correct/, row("terrorism"));
+  click(/^Leave out/, row("terrorism"));
+  expect(row("terrorism").getByText(/The document still shows: Terrorism cover required\?/)).toBeTruthy();
+  click(/^Put back/, row("terrorism"));
+  expect(row("terrorism").getByText("Correct")).toBeTruthy();
+});
+
+it("shows each label of a match to check", () => {
+  expect(row("Cover selections and sums insured").getByText(/The sums insured are adequate/)).toBeTruthy();
+  expect(row("Cover selections and sums insured").queryByText(/ more/)).toBeNull();
+});
+
+it("names the missing part of an item", () => {
+  expect(row("Assumptions and declarations").getByText(/The document does not have: Assumptions\./)).toBeTruthy();
+});
+
+it("counts a typed text as work before the person leaves the field", () => {
+  click(/^Write the text/, row("claims notification"));
+  fireEvent.change(row("claims notification").getByRole("textbox"), { target: { value: "Tell us " } });
+  expect(report).toHaveBeenLastCalledWith(true, 1);
+  expect((row("claims notification").getByRole("textbox") as HTMLTextAreaElement).value).toBe("Tell us ");
+  const name = card("Policy Schedule").getByRole<HTMLInputElement>("textbox", { name: "Name of the document" });
+  fireEvent.change(name, { target: { value: "Your " } });
+  expect(report).toHaveBeenLastCalledWith(true, 2);
+  expect(name.value).toBe("Your ");
+});
+
+it("says that the note of the premium is not in the specification, and gives it a switch", () => {
+  const box = card("Policy Schedule").getByRole<HTMLInputElement>("checkbox", { name: /^Show "These figures are the change in premium/ });
+  expect(box.checked).toBe(true);
+  expect(card("Policy Schedule").getByText(/The specification does not ask for this sentence/)).toBeTruthy();
+  fireEvent.click(box);
+  expect(box.checked).toBe(false);
+});
+
+it("switches a question on when the person adds it to a section that has it off", () => {
+  click("Open the parts of Policy Schedule");
+  const box = () => card("Policy Schedule").getByRole<HTMLInputElement>("checkbox", { name: /^Terrorism cover/ });
+  fireEvent.click(box());
+  const select = card("Policy Schedule").getByRole<HTMLSelectElement>("combobox", { name: "Add to Cover summary" });
+  fireEvent.change(select, { target: { value: [...select.options].find(({ textContent }) => /^Terrorism cover/.test(textContent!))!.value } });
+  const add = click("Add to Cover summary", card("Policy Schedule"));
+  expect(box().checked).toBe(true);
+  expect(document.activeElement).toBe(add);
+});
+
+it("keeps the focus on the section after the first question goes in it", () => {
+  cleanup();
+  const noClient = perfectBuild();
+  for (const question of noClient.questionPages.flatMap(({ questions }) => questions)) if (question.controlType?.startsWith("Client.")) question.controlType = "Text";
+  function Empty() {
+    return <DocumentsReview review={useDocumentsReview({ set: noClient, sections })} />;
+  }
+  render(<Empty />);
+  click("Open the parts of Policy Schedule");
+  const select = card("Policy Schedule").getByRole<HTMLSelectElement>("combobox", { name: "Add to Insured" });
+  fireEvent.change(select, { target: { value: [...select.options].find(({ textContent }) => textContent === "Proposer name")!.value } });
+  click("Add to Insured", card("Policy Schedule"));
+  expect(document.activeElement).toBe(card("Policy Schedule").getByRole("button", { name: "Add to Insured" }));
+  expect(card("Policy Schedule").getByRole<HTMLInputElement>("checkbox", { name: "Proposer name" }).checked).toBe(true);
+});
+
+it("shows the introductions, and says that Assist makes one table for each property", () => {
+  expect(card("Statement of Fact").getByText(/one row per property.*Assist makes one table for each property/)).toBeTruthy();
+  click("Open the 3 introductions");
+  expect(screen.getByText(/The policy schedule should include:/)).toBeTruthy();
+});

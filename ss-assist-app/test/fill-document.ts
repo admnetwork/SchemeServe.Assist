@@ -1,7 +1,7 @@
 import type { SampleAnswers } from "../src/domain/build/documents/sample";
 import type { QuestionSet } from "../src/domain/question-set/types";
 
-// Fills the tokens of a document file, as SchemeServe does for a new policy: the blocks, then the formulas, then the plain tokens. It uses
+// Fills the tokens of a document file, as SchemeServe does for a new policy or an adjustment: the blocks, then the formulas, then the plain tokens. It uses
 // no code of tokens.ts or of the preview.
 
 const MONEY = (text: string) => `£${Number(text).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -25,11 +25,11 @@ const FACTS: Readonly<Record<string, keyof SampleAnswers["facts"]>> = {
 const PARTS: Readonly<Record<string, keyof SampleAnswers["facts"]>> = { "Underwriting.Memorandum.Policy": "policy-endorsements", RecordReferralsHtml: "referral-notes" };
 const html = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-export function fillTokens(file: string, { single, rows, facts }: SampleAnswers, set: QuestionSet): Document {
+export function fillTokens(file: string, { single, rows, facts }: SampleAnswers, set: QuestionSet, recordType = "Policy"): Document {
   const tables = new Map(set.questionPages.flatMap(({ questions }) => questions).map((question) => [question.formName ?? "", question]));
 
   const valueOf = (name: string, row: number | null): string => {
-    if (name === "Record.Type") return "Policy";
+    if (name === "Record.Type") return recordType;
     const table = row === null ? undefined : Object.keys(rows).find((one) => name.replace(/^Policy_/, "").startsWith(`${one}_`));
     if (table !== undefined && name === `${table}_RowNumber`) return String(row! + 1);
     const answers = table === undefined ? single : rows[table]![row!]!;
@@ -79,6 +79,8 @@ export function fillTokens(file: string, { single, rows, facts }: SampleAnswers,
 export function textsOf(root: ParentNode): string[] {
   const parts = [...root.querySelectorAll<HTMLElement>("h1,h2,h3,h4,h5,h6,p,th,td")].filter((part) => part.closest('[style*="display:none"]') === null);
   return parts.map((part) => {
+    // A mark of the preview is not a text of the document.
+    for (const mark of part.querySelectorAll("[data-mark]")) mark.remove();
     for (const line of part.querySelectorAll("br")) line.replaceWith("\n");
     return (part.textContent ?? "").trim();
   });
