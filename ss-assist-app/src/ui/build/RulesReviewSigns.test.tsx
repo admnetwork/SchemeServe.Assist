@@ -212,3 +212,22 @@ it("shows the sentence above a list at the rule of each item", async () => {
   press(RULES_TEXT.openGroup(RULES_TEXT.groups.decline, false));
   expect(sourceLines(/^Declines when/)[0]).toContain("Above the list: “The scheme is not intended for:”");
 });
+
+it("says that a rule applies to each case with an answer, and offers the question first", async () => {
+  const text = listSpec("Limit of 10 million refers");
+  await open(text, { "- Limit": [refer("Limit of 10 million refers", "VetYN", { authorityLevel: 5, untested: "No question asks for the limit.", untestedKinds: ["missing-fact"] })] }, { suggestions: [suggestionFor(text, ["Limit of 10 million refers"], { text: "Which limit?" })] });
+  const rule = /^Refers when .*The VetYN/;
+  expect(screen.queryByRole("button", { name: /^Build all/ })).toBeNull();
+  expect(row(rule).getByText("This rule refers each case with these answers. The text is about only some of them.", { exact: false })).toBeTruthy();
+  const names = row(rule).getAllByRole("button").map(({ textContent }) => textContent);
+  expect(names.slice(0, 3)).toEqual([RULES_TEXT.addQuestion, "Refer each case with these answers", RULES_TEXT.leaveOut]);
+});
+
+it("says which endorsements no rule adds, and why", async () => {
+  await open(`${listSpec("No vet needs E1")}${ROWS}`, { "- No vet": [adds("No vet needs E1", "E1")] });
+  const list = () => within(screen.getByRole("list", { name: RULES_TEXT.byHand(1) })).getAllByRole("listitem").map(({ textContent }) => textContent);
+  expect(list()).toEqual(["Endorsement E2: Fence. The specification gives no rule for it that Assist can build."]);
+  press(RULES_TEXT.openGroup(RULES_TEXT.groups.trigger, false));
+  pressIn(/^Adds endorsement E1/, RULES_TEXT.leaveOut);
+  expect(within(screen.getByRole("list", { name: RULES_TEXT.byHand(2) })).getAllByRole("listitem")[0]!.textContent).toBe("Endorsement E1: Alarm. You left out its rule.");
+});

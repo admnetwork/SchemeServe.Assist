@@ -366,10 +366,34 @@ describe("a rule that is fully inside a wider rule", () => {
     ["is inside a rule with an exception", [["R7 | Outside", refer([[OUTSIDE]], { authorityLevel: 10, untested: "An agreement" })], small]],
     ["has another action", [wide, ["T1 | Narrow", decline([[OUTSIDE, EMPTY]])]]],
     ["is a warning, because the person reads its text", [["R7 | Outside", warns([[OUTSIDE]])], ["T1 | Narrow", warns([[OUTSIDE, EMPTY]])]]],
-    ["has another limit of a number", [["R8 | Over 50", refer(FLAT_50)], row("T1", [[test("Kennels_FlatRoof", "more-than", "75"), EMPTY]])]],
+    ["is a decline with another limit of a number", [["R8 | Over 50", decline(FLAT_50)], ["T1 | Narrow", decline([[test("Kennels_FlatRoof", "more-than", "75"), EMPTY]])]]],
     ["adds another endorsement", [["R7 | Outside", adds([[OUTSIDE]])], ["T1 | Narrow", adds([[OUTSIDE, EMPTY]], { endorsement: "K-02" })]]],
   ])("stays an item when it %s", (_name, rows) => {
     expect(covers(rows)).toEqual(rows.map(([text]) => [text.split(" ")[0], ""]));
+  });
+
+  // An example is "Three or more claims, or claims over 25,000: refer" in a table of rates, when two referral rules with levels have these cases.
+  it("goes under the rules with a level that refer each of its cases, also with other limits and in two rules", () => {
+    const [count, days] = [["R18 | Two dogs", refer([[test("Dogs", "at-least", "2")]], { authorityLevel: 10 })] as Row, ["R19 | Long", refer([[DAYS_30]], { authorityLevel: 9 })] as Row];
+    const both = row("T1", [[test("Dogs", "at-least", "3")], [DAYS_30]], { reason: "Many dogs or a long time" });
+    for (const rows of [[both, count, days], [count, days, both]]) {
+      expect(covers(rows)).toEqual([["R18", "T1"], ["R19", ""]]);
+      expect(compare(rows)).toMatchObject({ links: [], open: [] });
+    }
+    expect(covers([count, row("T1", [[test("Dogs", "at-least", "3"), EMPTY]])])).toEqual([["R18", "T1"]]);
+  });
+
+  it("stays an item when one of its cases has no rule with a level, or when the caller took a rule away", () => {
+    const [count, days] = [["R18 | Two dogs", refer([[test("Dogs", "at-least", "2")]], { authorityLevel: 10 })] as Row, ["R19 | Long", refer([[DAYS_30]], { authorityLevel: 9 })] as Row];
+    const both = row("T1", [[test("Dogs", "at-least", "3")], [DAYS_30]]);
+    expect(covers([count, both])).toEqual([["R18", ""], ["T1", ""]]);
+    const { items } = compare([count, days, both]);
+    const [first] = items[0]!.sources;
+    expect(covers([count, days, both], { notWide: new Set([first!.id]) })).toHaveLength(3);
+    expect(covers([count, days, both], { notCovered: new Set([items[0]!.covers[0]!.id]) })).toHaveLength(3);
+    // A lower limit refers more cases than the rule with the level.
+    expect(covers([count, row("T1", [[test("Dogs", "at-least", "1")]])])).toHaveLength(2);
+    expect(covers([["R18 | Two dogs", refer([[test("Dogs", "at-least", "2")]], { authorityLevel: 10, untested: "An agreement", untestedKinds: ["exception"] })], row("T1", [[test("Dogs", "at-least", "3")]])])).toHaveLength(2);
   });
 
   it("stays an item when a pair asks about it", () => {

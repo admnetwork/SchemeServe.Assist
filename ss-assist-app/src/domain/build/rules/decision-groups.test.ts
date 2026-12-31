@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { test } from "../../../../test/rule-result";
 import { adds, decline, listSpec, refer, reviewSet, runMatch, wording, type Replies } from "../../../../test/rules-review";
 import { specSections } from "../spec-sections";
-import { actsOn, decideGroup, decisionGroups, leftOutDeclines, type DecisionGroup, type GroupChoice } from "./decision-groups";
+import { actsOn, decideGroup, decisionGroups, endorsementsByHand, leftOutDeclines, leftOutRules, type DecisionGroup, type GroupChoice } from "./decision-groups";
 import { specEndorsements } from "./endorsement-record";
 import { askUnitsAgain, matchedUnits } from "./match";
 import type { GivenResult } from "./match-reply";
@@ -125,7 +125,7 @@ describe("a remark", () => {
 
 describe("a group", () => {
   it("has one choice for each kind of reason", () => {
-    const own = open([exception, (quote, question) => refer(quote, question, without("A part", "missing-fact", "exception")), (quote, question) => refer(quote, question, { ...none, ...without("A renewal", "process") }), (quote) => adds(quote, "K-01", without("A restriction", "underwriter-decision"))]);
+    const own = open([exception, (quote, question) => refer(quote, question, without("A part", "other-option", "exception")), (quote, question) => refer(quote, question, { ...none, ...without("A renewal", "process") }), (quote) => adds(quote, "K-01", without("A restriction", "underwriter-decision"))]);
     expect(own.names()).toEqual(["exception?: A", "partly-tested?: B", "underwriter-decision?: D", "process?: C"]);
     expect(own.now().groups.map(({ choices }) => choices)).toEqual([["build-all", "leave-out-all"], ["build-all"], ["leave-out-all"], ["leave-out-all"]]);
     expect(own.group("partly-tested").members[0]!.untested).toEqual([expect.objectContaining({ text: "A part" })]);
@@ -389,17 +389,17 @@ describe("the declines that the person left out", () => {
 describe("two limits", () => {
   type Limit = Parameters<typeof test>;
   const load = (...limits: Limit[]): Make => (quote) => refer(quote, "VetYN", { anyOf: [limits.map((one) => test(...one))], authorityLevel: null });
-  const wide: Make = (quote) => refer(quote, "VetYN", { anyOf: [[test("Load", "more-than", "30")]] });
+  const wide: Make = (quote) => refer(quote, "VetYN", { anyOf: [[test("Load", "more-than", "30")]], authorityLevel: null });
   const band = load(["Load", "at-least", "31"], ["Load", "at-most", "90"]);
 
   it("are one group when a closed range is inside the wider rule, and another open limit is a question", () => {
     const own = open([wide, band, load(["Load", "more-than", "100"])]);
-    expect(own.names()).toEqual(["limits?: A/B", "level?: B C"]);
+    expect(own.names()).toEqual(["limits?: A/B", "level?: A B C"]);
     expect(own.now().pairs).toHaveLength(1);
     expect(own.now().toMake).toBe(3);
     own.choose(own.group("limits"), "keep-all");
     own.choose(own.group("level"), { level: 4 });
-    expect(own.names()).toEqual(["limits: A/B", "level: B C"]);
+    expect(own.names()).toEqual(["limits: A/B", "level: A B C"]);
     expect(own.states()).toEqual({ A: "decision", B: "built", C: "decision" });
     expect(own.now().toMake).toBe(1);
   });
@@ -423,6 +423,40 @@ describe("two limits", () => {
 
   it("are a question when the range goes out of the wider rule, or has another level", () => {
     expect(open([wide, load(["Load", "at-least", "20"], ["Load", "at-most", "90"])]).now()).toMatchObject({ groups: [{ kind: "level" }], pairs: [expect.any(String)] });
-    expect(open([wide, (quote, question) => ({ ...band(quote, question), authorityLevel: 3 })]).now()).toMatchObject({ groups: [], pairs: [expect.any(String)] });
+    expect(open([wide, (quote, question) => ({ ...band(quote, question), authorityLevel: 3 })]).now()).toMatchObject({ groups: [{ kind: "level" }], pairs: [expect.any(String)] });
+  });
+});
+
+describe("a rule that applies to each case with an answer, when its text is only about some of them", () => {
+  const limit = (kind: "refer" | "decline", ...more: Limit[]): Make => (quote, question) => ({ ...(kind === "refer" ? refer : decline)(quote, question, without("No question asks for the limit", "missing-fact")), ...(more.length === 0 ? {} : { anyOf: [more.map((one) => test(...one))] }) });
+  type Limit = Parameters<typeof test>;
+
+  it("is a question of its own, and no choice for a group builds it", () => {
+    const own = open([limit("refer"), limit("decline")]);
+    expect(own.names()).toEqual([]);
+    expect(own.now().singles.map(({ why }) => why)).toEqual([["untested"], ["untested"]]);
+    expect(own.rule()).toMatchObject({ question: "too-wide", can: { accept: true, question: true } });
+    own.act("A", "accept");
+    expect(own.states()).toEqual({ A: "built", B: "decision" });
+  });
+
+  it("stays in the group when a number makes it narrower, or when another text of the rule is tested in full", () => {
+    expect(open([limit("refer", ["Load", "more-than", "5"])]).names()).toEqual(["partly-tested?: A"]);
+    expect(open([limit("refer"), (quote) => refer(quote, "VetYN")]).names()).toEqual(["partly-tested?: A+B"]);
+  });
+});
+
+describe("the last look before the hand over", () => {
+  it("has each rule that the person left out, also a referral", () => {
+    const own = open([(quote) => refer(quote, "VetYN"), (quote) => decline(quote, "FenceYN")]);
+    for (const one of ["A", "B"]) own.act(one, "leave-out");
+    expect(leftOutRules(own.review()).map(({ kind, texts }) => [kind, texts[0]!.quote])).toEqual([["refer", "A rule"], ["decline", "B rule"]]);
+  });
+
+  it("has each endorsement that no rule adds, and says if the person left out its rule", () => {
+    const own = open([(quote) => adds(quote, "K-01")]);
+    expect(endorsementsByHand(own.review())).toEqual([{ identifier: "K-02", title: "Tin", isRuleLeftOut: false }]);
+    own.act("A", "leave-out");
+    expect(endorsementsByHand(own.review())).toEqual([{ identifier: "K-01", title: "Turf", isRuleLeftOut: true }, { identifier: "K-02", title: "Tin", isRuleLeftOut: false }]);
   });
 });
