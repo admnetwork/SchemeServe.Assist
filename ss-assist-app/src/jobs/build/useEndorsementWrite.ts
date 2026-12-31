@@ -7,11 +7,11 @@ import type { MapStorage } from "../../domain/bundle/import-map";
 import type { LoadReview, TargetInsurer } from "../../domain/build/endorsements/load";
 import type { EnvironmentName } from "../../domain/environments";
 import type { Source } from "../../domain/proposal";
-import { WRITE_PAUSE_MS } from "../../jobs/write-pause";
-import { browserLocks, withRunLock, type LockManagerLike } from "../../jobs/run-lock";
-import type { useConfirm } from "../../jobs/useConfirm";
-import type { EndorsementLoadRunState } from "./EndorsementLoad";
-import { endorsementLoadProposal, endorsementLoadRun } from "../../jobs/build/endorsement-steps";
+import { WRITE_PAUSE_MS } from "../write-pause";
+import { browserLocks, withRunLock, type LockManagerLike } from "../run-lock";
+import type { useConfirm } from "../useConfirm";
+import type { EndorsementLoadRunState } from "./endorsement-load";
+import { endorsementLoadProposal, endorsementLoadRun } from "./endorsement-steps";
 
 // The run of an endorsement load, slice 11 Task 4. Only the person's Confirm calls confirm. It builds the proposal of
 // one step (endorsement-steps.ts) and runs it with the one step runner of the workspace, so that one run goes at a
