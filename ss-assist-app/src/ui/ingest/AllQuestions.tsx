@@ -1,6 +1,9 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { QuestionRow } from "../../domain/ingest/all-questions";
 import { upper } from "../../domain/ingest/rule-match";
+import { dropAnswerQuestion } from "../../jobs/leave";
+import { useLeave } from "../../jobs/useLeave";
+import { LeaveBox } from "../parts/LeaveBox";
 import { plural } from "../text";
 import { PartControl } from "./DecisionRow";
 import type { Ingest } from "../../jobs/submission/useIngest";
@@ -13,9 +16,14 @@ import { ALL_QUESTIONS_TEXT, answerNames, answerText, hasBadDate, placeOf, quest
 // A jump to one question. n is new for each jump, so a second jump to the same question works too.
 export type QuestionJump = { name: string; n: number };
 
-function Editor({ row, ingest, labels, onDone }: { row: QuestionRow; ingest: Ingest; labels: ReadonlyMap<string, string> | undefined; onDone: (text: string | null) => void }) {
+function Editor({ row, ingest, labels, onTyped, onDone }: { onTyped: (typed: boolean) => void; row: QuestionRow; ingest: Ingest; labels: ReadonlyMap<string, string> | undefined; onDone: (text: string | null) => void }) {
   const [typed, setTyped] = useState<Record<string, string>>({});
   const { control } = row;
+  const isTyped = Object.entries(typed).some(([name, value]) => value !== (row.values[name] ?? ""));
+  useEffect(() => {
+    onTyped(isTyped);
+    return () => onTyped(false);
+  }, [isTyped, onTyped]);
   const lookupId = control.kind === "lookup" ? control.lookupId : null;
   const { readQuestionLookup } = ingest;
   useEffect(() => {
@@ -108,6 +116,14 @@ export function AllQuestions({ ingest, jump = null }: { ingest: Ingest; jump?: Q
   const search = useRef<HTMLInputElement>(null);
   // The question that gets the focus: its control while it is open, else its Change button. A new object for each move.
   const [focusOn, setFocusOn] = useState<{ name: string } | null>(null);
+  // True while the open question has typed text that is not saved. A click that closes the question asks first.
+  const typedNow = useRef(false);
+  const onTyped = useCallback((typed: boolean) => {
+    typedNow.current = typed;
+  }, []);
+  const leaving = useLeave();
+  const { ask } = leaving;
+  const closing = useCallback((go: () => void) => ask(typedNow.current ? dropAnswerQuestion() : undefined, go), [ask]);
   const jumped = useRef<QuestionJump | null>(null);
   useEffect(() => {
     if (jump === null || jumped.current === jump) return;
@@ -115,12 +131,14 @@ export function AllQuestions({ ingest, jump = null }: { ingest: Ingest; jump?: Q
     const place = placeOf(questions, jump.name);
     if (place === undefined) return;
     const { page, row } = place;
-    setOpen(true);
-    setFind("");
-    setOpenPages((current) => new Set(current).add(page.pageId));
-    setEditing(row.name);
-    setFocusOn({ name: row.name });
-  }, [jump, questions]);
+    closing(() => {
+      setOpen(true);
+      setFind("");
+      setOpenPages((current) => new Set(current).add(page.pageId));
+      setEditing(row.name);
+      setFocusOn({ name: row.name });
+    });
+  }, [jump, questions, closing]);
   useEffect(() => {
     if (focusOn === null) return;
     const row = [...(list.current?.querySelectorAll<HTMLElement>("[data-question]") ?? [])].find((item) => item.dataset.question === focusOn.name);
@@ -131,21 +149,35 @@ export function AllQuestions({ ingest, jump = null }: { ingest: Ingest; jump?: Q
     (row.querySelector<HTMLElement>("form input, form select, form textarea, form button, button") ?? row).focus();
   }, [focusOn]);
   const searching = find.trim() !== "";
-  const shown = useMemo(() => questionsWith(questions, find), [questions, find]);
+  const shown = useMemo(() => questionsWith(questions, find, ingest.labels), [questions, find, ingest.labels]);
   const total = questions.reduce((sum, page) => sum + page.rows.length, 0);
   const edit = (name: string | null, focus: string) => {
     setEditing(name);
     setFocusOn({ name: focus });
   };
   return (
-    <details className="review-done" open={open} onToggle={(event) => event.target === event.currentTarget && setOpen(event.currentTarget.open)} data-clarity-mask="true">
+    <details className="review-done" open={open} onToggle={(event) => {
+        if (event.target !== event.currentTarget) return;
+        const details = event.currentTarget;
+        if (details.open) return setOpen(true);
+        if (!open) return;
+        // The list stays open until the person answers.
+        if (typedNow.current) details.open = true;
+        closing(() => setOpen(false));
+      }} data-clarity-mask="true">
       <summary id={headingId} className="page-group__summary">
         {ALL_QUESTIONS_TEXT.title(total)}
       </summary>
       {open && (
         <div ref={list} role="region" aria-labelledby={headingId} className="all-questions">
           <p className="proposal-part__text">{ALL_QUESTIONS_TEXT.note}</p>
-          <input ref={search} type="search" className="decision-row__input" aria-label={ALL_QUESTIONS_TEXT.find} placeholder={ALL_QUESTIONS_TEXT.find} value={find} onChange={(event) => setFind(event.target.value)} />
+          <input ref={search} type="search" className="decision-row__input" aria-label={ALL_QUESTIONS_TEXT.find} placeholder={ALL_QUESTIONS_TEXT.find} value={find} onChange={(event) => {
+              const text = event.target.value;
+              // A search that still shows the open question closes nothing.
+              const stays = questionsWith(questions, text, ingest.labels).some((page) => (text.trim() !== "" || openPages.has(page.pageId)) && page.rows.some((row) => row.name === editing));
+              if (stays) setFind(text);
+              else closing(() => setFind(text));
+            }} />
           {shown.length === 0 && <p className="proposal-part__text">{ALL_QUESTIONS_TEXT.none}</p>}
           {shown.map((page) => {
             const isOpen = searching || openPages.has(page.pageId);
@@ -156,13 +188,16 @@ export function AllQuestions({ ingest, jump = null }: { ingest: Ingest; jump?: Q
                   className="page-group__summary all-questions__page"
                   aria-expanded={isOpen}
                   disabled={searching}
-                  onClick={() =>
-                    setOpenPages((current) => {
-                      const next = new Set(current);
-                      if (!next.delete(page.pageId)) next.add(page.pageId);
-                      return next;
-                    })
-                  }
+                  onClick={() => {
+                    const toggle = () =>
+                      setOpenPages((current) => {
+                        const next = new Set(current);
+                        if (!next.delete(page.pageId)) next.add(page.pageId);
+                        return next;
+                      });
+                    if (isOpen && page.rows.some((row) => row.name === editing)) closing(toggle);
+                    else toggle();
+                  }}
                 >
                   {`${page.title}: ${plural(page.rows.length, "question", "questions")}`}
                 </button>
@@ -177,20 +212,21 @@ export function AllQuestions({ ingest, jump = null }: { ingest: Ingest; jump?: Q
                             <code className="mono">{row.name}</code>
                           </div>
                           <p className="fact-row__value">
-                            <span className="fact-row__value-text">{answerText(row, labels)}</span>
+                            <span className="fact-row__value-text">{answerText(row, ingest.labels)}</span>
                           </p>
                           {editing === row.name ? (
                             <Editor
                               row={row}
                               ingest={ingest}
                               labels={labels}
+                              onTyped={onTyped}
                               onDone={(text) => {
                                 if (text !== null) setStatus(text);
                                 edit(null, row.name);
                               }}
                             />
                           ) : (
-                            <button type="button" className="check-status__link" aria-label={ALL_QUESTIONS_TEXT.changeOf(titleOf(row))} onClick={() => edit(row.name, row.name)}>
+                            <button type="button" className="check-status__link" aria-label={ALL_QUESTIONS_TEXT.changeOf(titleOf(row))} onClick={() => closing(() => edit(row.name, row.name))}>
                               {ALL_QUESTIONS_TEXT.change}
                             </button>
                           )}
@@ -207,6 +243,7 @@ export function AllQuestions({ ingest, jump = null }: { ingest: Ingest; jump?: Q
       <p role="status" aria-live="polite" aria-label={ALL_QUESTIONS_TEXT.status} className="visually-hidden">
         {status}
       </p>
+      <LeaveBox leaving={leaving} onNoOpener={() => search.current?.focus()} />
     </details>
   );
 }

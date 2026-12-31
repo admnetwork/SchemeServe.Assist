@@ -813,6 +813,24 @@ describe("the facts review: change any answer", () => {
     expect(sentValue(api, "PersonPosition") ?? "").toBe("");
   });
 
+  it("asks before a click closes a question with typed text that is not saved", async () => {
+    await openSample();
+    openAll();
+    find("PersonPosition");
+    fireEvent.click(question("PersonPosition").getByRole("button", { name: "Change the answer of Position of the contact" }));
+    const box = () => question("PersonPosition").getByRole("textbox", { name: "Position of the contact" }) as HTMLInputElement;
+    fireEvent.change(box(), { target: { value: "Part" } });
+    find("Any_Claims");
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Stay here" }));
+    expect(box().value).toBe("Part");
+    find("Any_Claims");
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Yes, remove it" }));
+    expect(question("Any_Claims").getByRole("button", { name: /^Change the answer of/ })).toBeTruthy();
+    // With no typed text, no question comes.
+    find("PersonPosition");
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
   it("a changed answer takes the questions that it showed out of play", async () => {
     await openSample();
     fireEvent.click(proposalPanel().getByRole("button", { name: /^Accept the \d+ choices? Clef made$/ }));

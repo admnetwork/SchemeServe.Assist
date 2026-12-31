@@ -17,7 +17,7 @@ import type { QuoteType } from "../../domain/ingest/set-behaviour";
 import type { CaseAnswer } from "../../domain/rule-test/case";
 import { decisionView, type ListState } from "./decision-view";
 import { COVER_FIELDS } from "../../domain/ingest/facts";
-import { inceptionQuestionNames, type QuoteInput, type ReviewRow, type IngestState, type Checked, EMPTY_DRAFT, rightKey, fold, draftValue, withAnswer } from "./submission-state";
+import { inceptionQuestionNames, personInception, type QuoteInput, type ReviewRow, type IngestState, type Checked, EMPTY_DRAFT, rightKey, fold, draftValue, withAnswer } from "./submission-state";
 
 // What code works out from the state of a submission: the issues of a quote request, the draft, the body of the check, the
 // decisions and their counts, the review, and the input of the quote. It holds no state and makes no call. It saves the
@@ -252,6 +252,9 @@ export function useSubmissionReview({ state, publishes, draftState, checked, nam
     const dates: QuoteInput["cover"] = { ...fromRequest };
     if (cover?.inceptionDate !== undefined) dates.inceptionDate = cover.inceptionDate.value;
     if (cover?.expiryDate !== undefined) dates.expiryDate = cover.expiryDate.value;
+    // The person changed the inception date question of a quote request. Core refuses a request date that differs from the
+    // answer (CaseRecordCreationService.cs:526-528), so the answer of the person gives the date.
+    if (fromRequest.inceptionDate !== undefined && loaded.adjust === null) dates.inceptionDate = personInception(loaded.set, sendDraft) ?? dates.inceptionDate;
     const input: QuoteInput = {
       submission,
       schemeId: loaded.initialise.schemeId,
@@ -275,7 +278,7 @@ export function useSubmissionReview({ state, publishes, draftState, checked, nam
       // control only when it changes the case (effectiveDateFact).
       const inceptionQuestions = inceptionQuestionNames(loaded.set);
       const names = new Set(inceptionQuestions.map((name) => name.toLowerCase()));
-      const changes = adjustmentDelta(adjust.answers, today, sendDraft);
+      const changes = adjustmentDelta(adjust.answers, today, sendDraft, loaded.initialise.answers);
       const changed = new Set(changes.map((change) => change.questionName.toLowerCase()));
       const candidates: DateCandidate[] = [];
       if (cover?.inceptionDate !== undefined) candidates.push({ value: cover.inceptionDate.value, inDelta: false });

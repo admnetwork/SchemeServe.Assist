@@ -26,7 +26,7 @@ export const REVIEW_TEXT = {
   readingList: (count: number) => `The model reads the full list for ${plural(count, "value", "values")}`,
   mapped: "Mapped facts",
   withIssue: "Facts with an issue",
-  issueNote: "Resolve this fact before Confirm. Mark it as not needed, or change the answer of its question under All questions.",
+  issueNote: "Resolve this fact before Confirm. Mark it as not needed. You can give its value to a question under All questions.",
   notMapped: "No question in this scheme takes these facts",
   notMappedNote: "Mark each fact as not needed. You can give its value to a question under All questions. Confirm stays blocked until each fact is resolved.",
   markAll: "Mark all as not needed",
@@ -412,7 +412,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
                           selected={sameIds([fact.id], selected)}
                           onSelect={() => ingest.select([fact.id])}
                           onChange={question && (() => jumpTo(question.name))}
-                          answer={question && changedAnswer(question)}
+                          answer={question && changedAnswer(question, ingest.labels)}
                         />
                       </li>
                     );

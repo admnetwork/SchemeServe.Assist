@@ -30,6 +30,14 @@ A wrong Yes brings other questions into play. The person then had to answer ques
 - The list leaves out headings, hidden questions, files, and figures that Core works out.
 - A date takes a year of four digits only.
 - The answers stay in React state. Assist stores nothing.
+- Assist asks before a click closes a question with typed text that is not saved.
+- "Remove the answer" also closes a decision on an optional question. A required question stays open.
+- When the person changes the inception date question of a quote request, the request sends that date too.
+
+## Limits
+
+- "Remove the answer" on each cell of a table row leaves an empty row in the quote. "Take back my answer" removes a row that the person added.
+- "Take back my answer" does not bring back a choice of Clef, a convention, or a derived value that the person accepted. The decision opens again.
 
 ## Where it is
 

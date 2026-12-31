@@ -54,6 +54,12 @@ describe("the answers of the person in the draft", () => {
     ]);
   });
 
+  it("treats _Row1 of a quote request and _Row#1 as one cell, for a change and for a take back", () => {
+    const own = withPersonAnswers(draft({ T_C_Row1: ["old", "request"] }), { "T_C_Row#1": "new" });
+    expect([...own]).toEqual([["T_C_Row#1", { value: "new", source: "person" }]]);
+    expect([...withoutPersonAnswers(own, ["T_C_Row#1"], [{ questionName: "T_C_Row1", value: "old" }])]).toEqual([["T_C_Row1", { value: "old", source: "request" }]]);
+  });
+
   it("takes back only the answers of the person, and brings back the answer of a quote request", () => {
     const own = draft({ Any_Loss: ["No", "person"], Other: ["1", "clef"] });
     expect([...withoutPersonAnswers(own, ["any_loss", "Other"]).keys()]).toEqual(["Other"]);

@@ -1,4 +1,6 @@
 import type { QuestionPageRows, QuestionRow } from "../../domain/ingest/all-questions";
+import { NOT_TICKED_TEXT } from "../../domain/ingest/review";
+import { upper } from "../../domain/ingest/rule-match";
 import { TICKED } from "../../domain/ingest/tick-box";
 import { ISO_DATE, type AnswerSource } from "../../domain/quote/quote-answers";
 import { plainText } from "../plain-text";
@@ -42,13 +44,22 @@ export function titleOf(row: QuestionRow): string {
   return row.rowNumber === null ? text : `${text}, row ${row.rowNumber}`;
 }
 
-export function answerText(row: QuestionRow, labels: ReadonlyMap<string, string> | undefined): string {
+// The option labels of each question, by its form name in upper case.
+type Labels = ReadonlyMap<string, ReadonlyMap<string, string>>;
+
+// The answer as the person reads it, or "" for no answer.
+function shownValue(row: QuestionRow, all: Labels): string {
+  const labels = all.get(upper(row.formName));
   const values = row.parts.map((part) => {
     const value = row.values[part.name] ?? "";
-    if (part.control.kind === "tick") return value === "" ? "" : value === TICKED ? "Ticked" : value;
+    if (part.control.kind === "tick") return value === "" ? (row.source === null ? "" : NOT_TICKED_TEXT) : value === TICKED ? "Ticked" : value;
     return labels?.get(value) ?? value;
   });
-  const shown = values.filter((value) => value !== "").join(", ");
+  return values.filter((value) => value !== "").join(", ");
+}
+
+export function answerText(row: QuestionRow, labels: Labels): string {
+  const shown = shownValue(row, labels);
   if (shown !== "") return `${shown} (${ANSWER_SOURCE_TEXT[row.source ?? "default"]})`;
   return row.byPerson ? ALL_QUESTIONS_TEXT.emptied : ALL_QUESTIONS_TEXT.noAnswer;
 }
@@ -63,8 +74,8 @@ export function questionOf(questions: ReadonlyMap<string, QuestionRow>, name: st
 }
 
 // The answer of the person that replaced the value of a fact, or undefined.
-export function changedAnswer(row: QuestionRow): string | undefined {
-  return row.byPerson ? Object.values(row.values).filter((value) => value !== "").join(", ") : undefined;
+export function changedAnswer(row: QuestionRow, labels: Labels): string | undefined {
+  return row.byPerson ? shownValue(row, labels) : undefined;
 }
 
 // The page and the row of a jump, or undefined when the question is not in play.
@@ -74,11 +85,11 @@ export function placeOf(pages: readonly QuestionPageRows[], name: string): { pag
 }
 
 // The questions whose text, name, or answer holds the text.
-export function questionsWith(pages: readonly QuestionPageRows[], text: string): readonly QuestionPageRows[] {
+export function questionsWith(pages: readonly QuestionPageRows[], text: string, labels: Labels): readonly QuestionPageRows[] {
   const wanted = text.trim().toLowerCase();
   if (wanted === "") return pages;
   return pages.flatMap((page) => {
-    const rows = page.rows.filter((row) => [titleOf(row), row.name, ...Object.values(row.values)].some((item) => item.toLowerCase().includes(wanted)));
+    const rows = page.rows.filter((row) => [titleOf(row), row.name, shownValue(row, labels), ...Object.values(row.values)].some((item) => item.toLowerCase().includes(wanted)));
     return rows.length === 0 ? [] : [{ ...page, rows }];
   });
 }

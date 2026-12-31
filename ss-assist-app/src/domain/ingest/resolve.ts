@@ -294,7 +294,7 @@ export function closedOf(draft: QuoteDraft, parts: readonly RowPart[]): Closed |
   let source: ClosedBy = "clef";
   const given = (part: RowPart) => {
     const answer = draftAnswer(draft, part.name);
-    return answer !== undefined && (answer.source === "person" || answer.source === "clef" || answer.source === "derived" || answer.source === "convention") && (answer.value.trim() !== "" || (part.control.kind === "tick" && !part.required))
+    return answer !== undefined && (answer.source === "person" || answer.source === "clef" || answer.source === "derived" || answer.source === "convention") && (answer.value.trim() !== "" || (!part.required && (part.control.kind === "tick" || answer.source === "person")))
       ? answer
       : undefined;
   };

@@ -1,6 +1,6 @@
 import { parseControlType, type ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
-import type { AnswerSource, QuoteDraft, SourcedAnswer } from "../quote/quote-answers";
+import { rowName, type AnswerSource, type QuoteDraft, type SourcedAnswer } from "../quote/quote-answers";
 import { questionsInPlay, type InPlayQuestion, type QuoteType } from "./in-play";
 import { controlOf, rowNumberOf, rowParts, type RowControl, type RowPart } from "./manual-rows";
 import { upper as fold } from "./rule-match";
@@ -54,7 +54,7 @@ const WEIGHT: readonly AnswerSource[] = ["person", "clef", "derived", "conventio
 
 export function allQuestions(set: QuestionSet, body: readonly SourcedAnswer[], draft: QuoteDraft, quoteType: QuoteType, now?: Date): QuestionPageRows[] {
   const answers = new Map(body.map((answer) => [fold(answer.questionName), answer]));
-  const own = new Set([...draft].filter(([, answer]) => answer.source === "person").map(([name]) => fold(name)));
+  const own = new Set([...draft].filter(([, answer]) => answer.source === "person").map(([name]) => nameKey(name)));
   const pages = setBehaviour(set, quoteType).pages;
   const behaviours = new Map<string, QuestionBehaviour>();
   for (const question of pages.flatMap((page) => page.questions)) if (!behaviours.has(question.name)) behaviours.set(question.name, question);
@@ -68,7 +68,8 @@ export function allQuestions(set: QuestionSet, body: readonly SourcedAnswer[], d
     const name = `${question.formName}${row ?? ""}`;
     const parts = rowParts({ formName: question.formName, name, row, type, required: question.required, isColumn: question.parent !== null }, control);
     const given = parts.flatMap((part) => answers.get(fold(part.name)) ?? []);
-    const filled = given.filter((answer) => answer.value !== "" || answer.source === "person");
+    // An empty value is "not ticked" for a tick box, unless it is only the default.
+    const filled = given.filter((answer) => answer.value !== "" || answer.source === "person" || (control.kind === "tick" && answer.source !== "default"));
     return {
       name,
       formName: question.formName,
@@ -79,7 +80,7 @@ export function allQuestions(set: QuestionSet, body: readonly SourcedAnswer[], d
       parts,
       values: Object.fromEntries(parts.map((part) => [part.name, answers.get(fold(part.name))?.value ?? ""])),
       source: WEIGHT.find((source) => filled.some((answer) => answer.source === source)) ?? null,
-      byPerson: parts.some((part) => own.has(fold(part.name))),
+      byPerson: parts.some((part) => own.has(nameKey(part.name))),
     };
   };
   const inPlay = questionsInPlay(set, Object.fromEntries(body.map((answer) => [answer.questionName, answer.value])), quoteType, { now });
@@ -97,11 +98,14 @@ export function allQuestions(set: QuestionSet, body: readonly SourcedAnswer[], d
   });
 }
 
+// A quote request can name a cell _Row1, and the set names it _Row#1. The two are one answer.
+const nameKey = (name: string) => fold(rowName(name));
+
 // The draft with answers of the person. An empty value is an answer too: the question then has no answer in the body,
-// also when a fact or a default gave one. A name that differs only in case is replaced.
+// also when a fact or a default gave one. A name that differs only in case or in the row form is replaced.
 export function withPersonAnswers(draft: QuoteDraft, answers: Readonly<Record<string, string>>): QuoteDraft {
-  const names = new Set(Object.keys(answers).map(fold));
-  const next = new Map([...draft].filter(([name]) => !names.has(fold(name))));
+  const names = new Set(Object.keys(answers).map(nameKey));
+  const next = new Map([...draft].filter(([name]) => !names.has(nameKey(name))));
   for (const [name, value] of Object.entries(answers)) next.set(name, { value, source: "person" });
   return next;
 }
@@ -109,10 +113,10 @@ export function withPersonAnswers(draft: QuoteDraft, answers: Readonly<Record<st
 // The draft without the answers of the person for these names, so that the fact, the case, or the default counts again.
 // An answer of a quote request comes back, because the draft held it before the person changed it.
 export function withoutPersonAnswers(draft: QuoteDraft, names: readonly string[], request: readonly { questionName: string; value: string }[] = []): QuoteDraft {
-  const wanted = new Set(names.map(fold));
-  const next = new Map([...draft].filter(([name, answer]) => answer.source !== "person" || !wanted.has(fold(name))));
+  const wanted = new Set(names.map(nameKey));
+  const next = new Map([...draft].filter(([name, answer]) => answer.source !== "person" || !wanted.has(nameKey(name))));
   for (const { questionName, value } of request) {
-    if (wanted.has(fold(questionName)) && ![...next.keys()].some((name) => fold(name) === fold(questionName))) next.set(questionName, { value, source: "request" });
+    if (wanted.has(nameKey(questionName)) && ![...next.keys()].some((name) => nameKey(name) === nameKey(questionName))) next.set(questionName, { value, source: "request" });
   }
   return next;
 }
