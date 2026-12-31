@@ -1,16 +1,11 @@
 // @vitest-environment jsdom
-import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { useMemo, useState } from "react";
-import { afterEach, expect, it, vi } from "vitest";
-import { deferred, fakeFetch, json } from "../../../test/fake-fetch";
+import { cleanup, configure, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, expect, it } from "vitest";
+import { deferred, json } from "../../../test/fake-fetch";
 import { KENNEL_SPEC, given, replyFor } from "../../../test/rule-match";
 import { test } from "../../../test/rule-result";
-import { adds, decline, listSpec, refer, reviewSet, type Replies } from "../../../test/rules-review";
-import type { RulesInput } from "../../domain/build/rules/match-reply";
-import { specSections } from "../../domain/build/spec-sections";
-import type { Suggestion } from "../../domain/build/spec-suggest";
-import type { QuestionSet } from "../../domain/question-set/types";
-import { RulesReview, type RulesActivity } from "./RulesReview";
+import { adds, decline, listSpec, refer, type Replies } from "../../../test/rules-review";
+import { FULL, VET, button, choose, count, details, expectSum, open, press, pressIn, row, rows, sourceLines, status, type Answer, without } from "../../../test/rules-review-view";
 import { RULES_TEXT } from "./rules-review-text";
 import { PAGE_ROWS } from "./rules-review-list";
 
@@ -18,68 +13,6 @@ import { PAGE_ROWS } from "./rules-review-list";
 
 configure({ asyncUtilTimeout: 4000 });
 afterEach(cleanup);
-
-const FULL = reviewSet();
-const without = (name: string): QuestionSet => ({ ...FULL, questionPages: FULL.questionPages.map((page) => ({ ...page, questions: page.questions.filter(({ formName }) => formName !== name) })) });
-const VET: Suggestion = { id: "vet", at: 0, text: "Does a vet visit?" } as Suggestion;
-
-type Answer = (body: RulesInput, call: number) => Replies | Response | Promise<Replies | Response>;
-type Options = { answer?: Answer; set?: QuestionSet; insurers?: { id: number; name: string }[]; suggestions?: Suggestion[]; isReady?: boolean; fits?: boolean; pictures?: { page: number; start: number; end: number }[] };
-
-// The build has the question VetYN only after the person accepts the suggestion, when the set has no such question.
-async function open(text: string, replies: Replies = {}, { answer = () => replies, set = FULL, insurers = [], suggestions = [], isReady = true, fits = true, pictures = [] }: Options = {}, start = true) {
-  const bodies: RulesInput[] = [];
-  const api = fakeFetch(async (_url, init) => {
-    const body = JSON.parse(String(init.body)) as RulesInput;
-    bodies.push(body);
-    const change = await answer(body, bodies.length);
-    return change instanceof Response ? change : json(200, { reply: replyFor(body.units, change), model: "synth-model", durationMs: 1, issues: [] });
-  });
-  const activity = vi.fn<(now: RulesActivity | undefined) => void>();
-  const calls = { send: api.fetch, onCall: vi.fn(), onSessionEnded: vi.fn(), onActivity: activity };
-  const sections = specSections(text);
-  function Page({ given, isReady }: { given: QuestionSet; isReady: boolean }) {
-    const [accepted, setAccepted] = useState<string[]>([]);
-    const suggested = useMemo(
-      () => ({ suggestions, accepted, added: fits ? accepted.map((id) => ({ id, name: "VetYN" })) : [], canAccept: true, accept: (id: string) => setAccepted((old) => [...old, id]) }),
-      [accepted],
-    );
-    return <RulesReview sections={sections} set={fits && accepted.length > 0 ? FULL : given} pictures={pictures} suggested={suggested} insurers={insurers} isReady={isReady} calls={calls} />;
-  }
-  const view = render(<Page given={set} isReady={isReady} />);
-  if (start) {
-    press(RULES_TEXT.start);
-    await waitFor(() => expect(screen.queryByRole("button", { name: RULES_TEXT.stop })).toBeNull());
-    await waitFor(() => expect(status()).not.toBe(""));
-  }
-  return { bodies, activity, use: (next: QuestionSet) => view.rerender(<Page given={next} isReady={isReady} />), ready: (isOn: boolean) => view.rerender(<Page given={set} isReady={isOn} />) };
-}
-
-const button = (name: string | RegExp) => screen.getByRole<HTMLButtonElement>("button", { name });
-const press = (name: string | RegExp) => {
-  button(name).focus();
-  fireEvent.click(button(name));
-};
-const status = () => screen.getByRole("status", { name: RULES_TEXT.statusLabel }).textContent ?? "";
-const row = (name: string | RegExp) => within(screen.getByRole("group", { name }));
-const rows = (list: string | RegExp) => within(screen.getByRole("list", { name: list })).getAllByRole("group").filter((one) => one.dataset.rule !== undefined);
-const pressIn = (name: string | RegExp, action: string) => {
-  const target = row(name).getByRole("button", { name: new RegExp(`^${action}`) });
-  target.focus();
-  fireEvent.click(target);
-};
-const choose = (name: string | RegExp, value: string) => fireEvent.change(screen.getByRole("combobox", { name }), { target: { value } });
-// Opens the details of an item: the source, the reason on the case, and the points to check.
-const details = (name: string | RegExp) => fireEvent.click(row(name).getByRole("button", { name: new RegExp(`^${RULES_TEXT.details(false)}`) }));
-const sourceLines = (name: string | RegExp) => within(row(name).getByRole("list", { name: RULES_TEXT.sources })).getAllByRole("listitem").map(({ textContent }) => textContent);
-const facts = () => [...screen.getByRole("group", { name: RULES_TEXT.counts }).querySelectorAll("dd")].map(({ textContent }) => Number(textContent));
-// Each count is 0 or more, and all of them give the last one, which is the total.
-const expectSum = () => {
-  const numbers = facts();
-  expect(Math.min(...numbers)).toBeGreaterThanOrEqual(0);
-  expect(numbers.slice(0, -1).reduce((sum, one) => sum + one, 0)).toBe(numbers.at(-1));
-};
-const count = (name: string) => within(screen.getByRole("group", { name: RULES_TEXT.counts })).getByText(name).nextElementSibling?.textContent;
 
 const NO_VET = "Refers when the answer to “The VetYN” is Yes";
 const DECLINES_VET = "Declines when the answer to “The VetYN” is Yes";
