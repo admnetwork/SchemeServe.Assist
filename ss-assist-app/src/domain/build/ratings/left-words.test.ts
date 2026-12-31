@@ -61,10 +61,10 @@ describe("A text that the rating does not use in full", () => {
     const { spec } = garage(set, null, { "- Breakdown": "- Breakdown costs £48 for the policy in Wales", "- A policy": "- A policy has a fee of £30 unless we agree another one" });
     const [open, ...others] = review(spec).open.filter(({ blocks }) => blocks);
     expect(others).toEqual([]);
-    expect(open).toMatchObject({ label: GROUP, texts: [{ label: "Breakdown", section: "3. Premiums", text: "Breakdown costs £48 for the policy in Wales" }, { label: "Policy fee", text: "A policy has a fee of £30 unless we agree another one" }] });
+    expect(open).toMatchObject({ label: GROUP, texts: [{ label: "Policy fee", text: "A policy has a fee of £30 unless we agree another one", isLimit: true }, { label: "Breakdown", section: "3. Premiums", text: "Breakdown costs £48 for the policy in Wales", words: ["Wales"] }] });
     const edits = agree([], open!.item, open!.reason, open!.label);
     expect(review(spec, set, {}, edits).open.filter(({ blocks }) => blocks)).toEqual([]);
-    // Fewer texts need no new answer. Another text does.
+    // The entry with the limit is the first one. Fewer texts need no new answer. Another text does.
     const { spec: fewer } = garage(set, null, { "- Breakdown": "- Breakdown costs £48 for the policy in Wales" });
     expect(review(fewer, set, {}, edits).open.filter(({ blocks }) => blocks)).toEqual([]);
     const { spec: other } = garage(set, null, { "- Breakdown": "- Breakdown costs £48 for the policy in Kent" });

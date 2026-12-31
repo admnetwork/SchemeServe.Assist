@@ -5,7 +5,7 @@ import { conflict, holes } from "./coverage";
 import { choiceText } from "./choice";
 import { clashOf } from "./item-clash";
 import { leftTexts } from "./left-texts";
-import type { Basis, Cover, Match, RatingItem, RatingSpec } from "./items";
+import type { Basis, Cover, LeftText, Match, RatingItem, RatingSpec } from "./items";
 import { itemsFor, QUOTE_TYPE_LIST } from "./quote-types";
 import { ratedQuestions, stepOf, type RatedQuestion } from "./questions";
 import { coverQuestions, rowChecks } from "./row-checks";
@@ -42,7 +42,7 @@ export type ItemFault = { item: string; kind: FaultKind; message: string };
 // does: what the rating does when the person agrees, as the words of a button. Undefined: the rating uses the value.
 // blocks: the rating has no safe default, so the import waits for the answer.
 // texts: the list of a question about more than one price (left-texts.ts).
-export type OpenDecision = { item: string; label: string; reason: string; does?: string; blocks?: true; texts?: { item: string; label: string; section: string; text: string }[] };
+export type OpenDecision = { item: string; label: string; reason: string; does?: string; blocks?: true; texts?: ({ item: string; label: string } & LeftText)[] };
 export type ItemCheck = { faults: ItemFault[]; decisions: OpenDecision[] };
 
 type Questions = ReadonlyMap<string, RatedQuestion>;

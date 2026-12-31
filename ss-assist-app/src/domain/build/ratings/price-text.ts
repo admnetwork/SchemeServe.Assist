@@ -1,6 +1,6 @@
 import type { QuestionSet } from "../../question-set/types";
 import type { Cell, LeftText, OpenWords, RatingItem } from "./items";
-import { eachParts, limitWords, numberWords, periodWords, sentencesOf, timesWords } from "./left-over";
+import { eachParts, limitOf, limitWords, numberWords, periodWords, sentencesOf, timesWords } from "./left-over";
 import { contentWords, isFree, namesIt, stemsOf } from "./price-words";
 import { isUplift } from "./quote-types";
 import type { GivenItem } from "./reply";
@@ -78,11 +78,14 @@ function usesOf({ item, given }: HeldItem, set: QuestionSet, units: ReadonlyMap<
   const phrase = item.theftExposedOnly || item.coverWords !== undefined ? unitIds.flatMap((id) => coverPhrase(units.get(id)?.text ?? "") ?? []) : [];
   const words = [...answers, ...(item.source.header ?? []), coverOf(item) ?? "", ...(item.covers ?? []), ...refers, ...kind, ...tables, ...phrase];
   const known = [...answers, ...(item.source.header ?? []), coverOf(item) ?? "", ...(item.covers ?? []), ...keys, ...(item.choice === undefined ? [] : item.cells.map(({ label }) => label))].join("\n");
+  // The same without the header, for the check of the header itself.
+  const bareStems = new Set(stemsOf([...answers, ...(coverOf(item) ?? "").split("\n"), ...(item.covers ?? []), ...refers, ...kind, ...tables, ...phrase].join("\n")));
+  const bareNumbers = amountsOf([...answers, ...keys].join("\n"));
   const ends = item.cells.flatMap(({ when }) => when.flatMap((match) => (match.kind === "range" ? [match.from, match.to] : []))).flatMap((end) => (end === undefined ? [] : [Number(end)]));
   const whole = item.basis === "per-1000" ? [1000] : item.basis === "percent" ? [100] : [];
   // The build takes out a row for a client who does not want the cover.
   const read = given.cells.flatMap(({ value }) => (value === null ? [] : [Number(value)]));
-  return { answers, keys, values, ends, numbers: [...values, ...read, ...whole, ...amountsOf(known)], stems: new Set(stemsOf(words.join("\n"))), tables: new Set(stemsOf(tables.join("\n"))) };
+  return { bare: { stems: bareStems, numbers: [...values, ...given.cells.flatMap(({ value }) => (value === null ? [] : [Number(value)])), ...whole, ...bareNumbers] }, answers, keys, values, ends, numbers: [...values, ...read, ...whole, ...amountsOf(known)], stems: new Set(stemsOf(words.join("\n"))), tables: new Set(stemsOf(tables.join("\n"))) };
 }
 type Uses = ReturnType<typeof usesOf>;
 
@@ -142,7 +145,61 @@ function noteColumns(rows: readonly TextUnit[], held: HeldItem, uses: Uses): num
   return Array.from({ length: Math.max(0, width - 1) }, (_, at) => at + 1).filter((at) => cells.some((one) => !isEmpty(one[at] ?? "")) && !cells.some((one) => isPrice(one[at] ?? "") || isAnswer(one[at] ?? "")));
 }
 
-export type PriceWords = { openWords: OpenWords[]; leftTexts: LeftText[] };
+export type PriceWords = { openWords: OpenWords[]; leftTexts: LeftText[]; around: string[] };
+
+const builtCells = ({ cells }: RatingItem, source?: string) => cells.flatMap((cell, index) => (cell.state === "built" && (source === undefined || cell.source === source) ? [index] : []));
+// The rows with the price of a text. A text with no price of its own is about each price of the item.
+const cellsOf = (item: RatingItem, source: string) => { const own = builtCells(item, source); return own.length > 0 ? own : builtCells(item); };
+
+// The title of the section and the line above the unit. The number of a title is not a price.
+const titleWords = (title: string) => title.replace(/^\s*\d+(?:\.\d+)*[.)]?\s+/, "");
+const introOf = ({ before, sectionTitle }: TextUnit) => before.split("\n").map((line) => line.trim()).filter((line) => line !== "" && !line.includes("|") && !line.startsWith("#") && line !== sectionTitle.trim()).at(-1);
+
+// The words around the prices of a table or a section: its title, the line above, and the header. Each table and each section has one entry, at
+// its first item with a price. skip gets each unit that is a line above, so that nobody sees it two times.
+function framesOf(units: readonly TextUnit[], built: readonly HeldItem[], uses: ReadonlyMap<HeldItem, Uses>, covers: readonly string[], skip: (unit: TextUnit) => void): Map<HeldItem, PriceWords> {
+  const found = new Map<HeldItem, PriceWords>(built.map((held) => [held, { openWords: [], leftTexts: [], around: [] }]));
+  const taken = new Set(built.flatMap(({ unitIds }) => unitIds));
+  const places = new Map<string, TextUnit[]>();
+  for (const unit of units) {
+    const key = tableKey(unit) ?? unit.sectionId;
+    if (built.some(({ item, unitIds }) => unitIds.includes(unit.id) && builtCells(item, unit.text).length > 0)) places.set(key, [...(places.get(key) ?? []), unit]);
+  }
+  const seen = new Set<string>();
+  for (const own of places.values()) {
+    const held = built.filter(({ unitIds }) => own.some(({ id }) => unitIds.includes(id)));
+    const priced = held.filter(({ item }) => item.cells.some(({ state }) => state === "built"));
+    const [first] = priced;
+    const [unit] = own;
+    if (first === undefined || unit === undefined) continue;
+    const all = held.map((one) => uses.get(one)!);
+    const stems = new Set([...all.flatMap(({ bare }) => [...bare.stems]), ...stemsOf(covers.join("\n"))]);
+    const mine: Uses = { ...uses.get(first)!, stems, numbers: all.flatMap(({ bare }) => bare.numbers), ends: all.flatMap(({ ends }) => ends) };
+    const notes = new Set(tableKey(unit) === undefined ? [] : noteColumns(units.filter((one) => tableKey(one) === tableKey(unit)), first, mine));
+    const intros = [...new Set(own.flatMap((one) => introOf(one) ?? []))].filter((line) => !units.some(({ id, text }) => taken.has(id) && text.includes(line)));
+    // The first column has the names of the rows, such as "Limit". So only a limit or a number of its header counts.
+    const header = unit.header.flatMap((cell, at) => (isEmpty(cell) || notes.has(at) ? [] : [{ cell: cell.trim(), isName: at === 0 }]));
+    const parts = [
+      { text: unit.sectionTitle.trim(), words: [{ cell: titleWords(unit.sectionTitle), isName: false }] },
+      ...intros.map((text) => ({ text, words: [{ cell: text, isName: false }] })),
+      ...(tableKey(unit) === undefined ? [] : [{ text: header.map(({ cell }) => cell).join(" | "), words: header }]),
+    ].map(({ text, words }) => {
+      const plain = words.map(({ cell, isName }) => ({ cell: plainText(cell, first.item), isName }));
+      const strong = plain.flatMap(({ cell }) => strongIn(cell, first.item, mine, []));
+      return { text, strong, left: plain.flatMap(({ cell, isName }) => (isName ? limitWords(cell) : contentWords(cell, stems))) };
+    }).filter(({ strong, left }) => strong.length + left.length > 0);
+    for (const { item } of priced) found.get(priced.find((one) => one.item === item)!)!.around.push(...parts.map(({ text }) => text));
+    for (const { id, text, sectionId, sectionTitle, ...rest } of units) if (sectionId === unit.sectionId && parts.some((part) => part.text === text.trim())) skip({ id, text, sectionId, sectionTitle, ...rest });
+    const fresh = parts.filter(({ text }) => !seen.has(`${unit.sectionId} ${text}`));
+    fresh.forEach(({ text }) => seen.add(`${unit.sectionId} ${text}`));
+    const target = found.get(first)!;
+    target.openWords.push(...fresh.filter(({ strong }) => strong.length > 0).map(({ text, strong }) => question(text, strong, first.item)));
+    const rest = fresh.filter(({ strong }) => strong.length === 0);
+    const words = [...new Set(rest.flatMap(({ left }) => left))];
+    if (rest.length > 0) target.leftTexts.push({ section: unit.sectionTitle, text: rest.map(({ text }) => text).join(" / "), words, cells: builtCells(first.item), ...limitOf(words) });
+  }
+  return found;
+}
 
 // The open words of each item, by the id of the item. A sentence comes one time only, also when two items have it.
 export function openWords({ units, built, aside, named, covers, defaults, set }: PriceTexts): Map<string, PriceWords> {
@@ -151,6 +208,8 @@ export function openWords({ units, built, aside, named, covers, defaults, set }:
   const holders = (id: string) => built.filter(({ unitIds }) => unitIds.includes(id));
   const seen = new Set<string>();
   const found = new Map<string, PriceWords>();
+  const skipped = new Set<string>();
+  const frames = framesOf(units, built, uses, covers, ({ id }) => skipped.add(id));
   for (const held of built) {
     const { item, given, unitIds } = held;
     // An item with no number has no price that can be wrong.
@@ -169,7 +228,7 @@ export function openWords({ units, built, aside, named, covers, defaults, set }:
     const near = units.filter((unit, index) => unit.sectionId === section && !isTaken(unit) && (isNamed(unit.text) || (index === last + 1 && tableKey(unit) === undefined && !isOfOther(unit.text))));
     // A price of the cover in another section.
     const far = cover === undefined ? [] : units.filter((unit) => unit.sectionId !== section && !unit.isRule && !isTaken(unit) && namesIt(unit.text, cover) && MONEY.test(unit.text) && !LIMIT.test([unit.sectionTitle, ...unit.header, unit.text].join("\n")) && !canRefer(unit.text));
-    const words: PriceWords = { openWords: [], leftTexts: [] };
+    const words = frames.get(held)!;
     // Each row of its table must be in an item, also when its numbers are the numbers of another row.
     for (const table of new Set(own.flatMap((unit) => tableKey(unit) ?? []))) {
       const lost = units.filter((unit) => tableKey(unit) === table && holders(unit.id).length === 0 && !named.has(unit.id) && !aside.some(({ unitIds: ids }) => ids.includes(unit.id)) && (rowCells(unit.text).slice(1).some((cell) => (item.factors.length > 0 ? /\d/ : AMOUNT).test(cell) || isFree(cell)) || (item.factors.length > 0 && !unit.isRule)));
@@ -180,7 +239,7 @@ export function openWords({ units, built, aside, named, covers, defaults, set }:
       }
     }
     const noted = new Set<string>();
-    for (const unit of [...own, ...near, ...far]) {
+    for (const unit of [...own, ...near, ...far].filter(({ id }) => !skipped.has(id))) {
       const others = holders(unit.id).filter((one) => one !== held).map((one) => uses.get(one)!);
       const elsewhere = aside.filter((one) => one.unitIds.includes(unit.id) && isElsewhere(unit.id)).flatMap((one) => one.given.cells.flatMap(({ value }) => (value === null ? [] : [Number(value)])));
       const isSkipped = (cell: string) => amountsOf(cell).length > 0 && amountsOf(cell).every((value) => elsewhere.includes(value));
@@ -190,8 +249,9 @@ export function openWords({ units, built, aside, named, covers, defaults, set }:
       if (table !== undefined && notes.length > 0 && !noted.has(table) && !seen.has(table)) {
         noted.add(table);
         seen.add(table);
-        const list = rows.flatMap(({ text }) => { const cells = columnsOf(text); const note = notes.flatMap((at) => (isEmpty(cells[at] ?? "") ? [] : [cells[at]!])).join(", "); return note === "" ? [] : [{ row: cells[0] ?? "", note }]; });
-        words.leftTexts.push({ section: unit.sectionTitle, text: list.map(({ row, note }) => `${row}: ${note}`).join("; "), notes: list });
+        const list = rows.flatMap(({ text }) => { const cells = columnsOf(text); const note = notes.flatMap((at) => (isEmpty(cells[at] ?? "") ? [] : [cells[at]!])).join(", "); return note === "" ? [] : [{ row: cells[0] ?? "", note, cells: builtCells(item, text) }]; });
+        const open = [...new Set(list.flatMap(({ note }) => contentWords(note, mine.stems)))];
+        words.leftTexts.push({ section: unit.sectionTitle, text: list.map(({ row, note }) => `${row}: ${note}`).join("; "), words: open, cells: builtCells(item), ...limitOf(open), notes: list });
       }
       const isRow = rowCells(unit.text).length > 0;
       // A cell with no number that already has its own question, such as "to be agreed".
@@ -215,11 +275,11 @@ export function openWords({ units, built, aside, named, covers, defaults, set }:
         seen.add(key);
         if (isUplift(item) && own.includes(unit)) words.openWords.push(upliftQuestion(text, [...strong, ...(EXPIRING.exec(text) ?? [])]));
         else if (strong.length > 0) words.openWords.push(question(text, strong, item));
-        else words.leftTexts.push({ section: unit.sectionTitle, text: `${cleanOf(text)}${item.basis === "minimum" ? `.${ALL_COVERS.slice(0, -1)}` : ""}` });
+        else words.leftTexts.push({ section: unit.sectionTitle, text: cleanOf(text), words: [...new Set(left)], cells: cellsOf(item, unit.text), ...limitOf(left), ...(item.basis === "minimum" ? { note: ALL_COVERS.trim() } : {}) });
       }
     }
     words.openWords.push(...thingOf(item, own, set));
-    if (words.openWords.length + words.leftTexts.length > 0) found.set(item.id, words);
+    if (words.openWords.length + words.leftTexts.length + words.around.length > 0) found.set(item.id, words);
   }
   return found;
 }

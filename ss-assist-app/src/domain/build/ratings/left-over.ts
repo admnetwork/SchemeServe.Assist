@@ -36,6 +36,10 @@ const LIMITS = {
 // The limiting words of a text with no price of its own, such as the sentence after a price.
 export const limitWords = (text: string): string[] => Object.values(LIMITS).flatMap((pattern) => text.match(pattern) ?? []);
 
+// A limit or a tax changes a price most often, so its text comes first in the list.
+const TAXES = /\b(?:ipt|vat|tax\w*)\b/i;
+export const limitOf = (words: readonly string[]): { isLimit?: true } => (words.some((word) => limitWords(word).length > 0 || TAXES.test(word) || /^up$/i.test(word)) ? { isLimit: true } : {});
+
 // "doubled for jets" and "paid monthly" change the price, and they have no number.
 const TIMES = /\b(?:doubl(?:e|es|ed|ing)|twice|thrice|tripl(?:e|es|ed|ing)|trebl(?:e|es|ed|ing)|half|halved?|times|multipl(?:y|ied|ies))\b/gi;
 const PERIOD = /\b(?:month|week|quarter|hour|fortnight|day)(?:s|ly)?\b|\bdaily\b/gi;
