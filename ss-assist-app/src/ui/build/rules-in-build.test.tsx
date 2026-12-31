@@ -15,7 +15,8 @@ import { SPEC_PLAN_TEXT } from "./SpecPlan";
 
 // The review of the rules in the build of a specification (slice 18 Task 8b). Synthetic values only.
 
-configure({ asyncUtilTimeout: 4000 });
+// The page uses StrictMode (src/ui/main.tsx). It calls each updater two times, so one that is not pure fails here.
+configure({ asyncUtilTimeout: 4000, reactStrictMode: true });
 afterEach(cleanup);
 
 const chooseReference = async () => {

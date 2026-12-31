@@ -11,7 +11,8 @@ import { PAGE_ROWS } from "./rules-review-list";
 
 // The view of the review of the rules (slice 18 Task 8b). Synthetic values only.
 
-configure({ asyncUtilTimeout: 4000 });
+// The page uses StrictMode (src/ui/main.tsx). It calls each updater two times, so one that is not pure fails here.
+configure({ asyncUtilTimeout: 4000, reactStrictMode: true });
 afterEach(cleanup);
 
 const NO_VET = "Refers when the answer to “The VetYN” is Yes";

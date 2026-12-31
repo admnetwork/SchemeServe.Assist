@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { cleanup, configure, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { fakeFetch, json } from "../../../test/fake-fetch";
 import { replyFor } from "../../../test/rule-match";
@@ -14,6 +14,8 @@ import type { SpecBuildState } from "./useSpecBuild";
 
 // What the review of the rules gets from the build (slice 18 Task 8b). Synthetic values only.
 
+// The page uses StrictMode (src/ui/main.tsx). It calls each updater two times, so one that is not pure fails here.
+configure({ reactStrictMode: true });
 afterEach(cleanup);
 
 const spec = { sections: specSections(listSpec("Refer no vet")), build: { pages: [{ sections: [{ state: "built" }] }] }, corrections: {}, canGoOn: false, accept: vi.fn() } as unknown as SpecBuildState;

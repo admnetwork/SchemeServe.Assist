@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
+import { act, cleanup, configure, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { deferred, fakeFetch, json, type FakeFetch } from "../../../test/fake-fetch";
 import { given, kennelSections, replyFor } from "../../../test/rule-match";
@@ -17,6 +17,8 @@ vi.mock("../../domain/build/spec-schedule", async (original) => ({ ...(await ori
 
 // The calls that match the units of a specification with the questions of a build (slice 18 Task 6). Synthetic values only.
 
+// The page uses StrictMode (src/ui/main.tsx). It calls each updater two times, so one that is not pure fails here.
+configure({ reactStrictMode: true });
 afterEach(cleanup);
 
 const set = kennelRuleSet();

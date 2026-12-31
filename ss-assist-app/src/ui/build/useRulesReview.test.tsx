@@ -12,8 +12,9 @@ import { useRulesReview } from "./useRulesReview";
 
 // The hook of the review of the rules (slice 18 Task 8a). Synthetic values only.
 
+// The page uses StrictMode (src/ui/main.tsx). It calls each updater two times, so one that is not pure fails here.
+configure({ reactStrictMode: true });
 afterEach(cleanup);
-afterEach(() => configure({ reactStrictMode: false }));
 
 const COUNTRY = given("A kennel in the East", { kind: "decline", anyOf: [], reason: "The region", authorityLevel: null, untested: "The region" });
 const SUGGESTION = { id: ":the region", at: KENNEL_SPEC.indexOf("A kennel in the East"), text: "The region" } as Suggestion;
@@ -131,16 +132,6 @@ it("answers a group with one question, and calls each text of the group in one t
 });
 
 it("leaves out a group with one choice", async () => {
-  const { now, start, item } = open({ replies: () => ({ "- A kennel": [missing("A kennel in the East")] }) });
-  await start();
-  const before = now().decisions.toMake;
-  act(() => now().chooseGroup(now().decisions.groups.find(({ kind }) => kind === "missing-question")!, "leave-out-all"));
-  expect(item("A kennel").state).toBe("left-out");
-  expect(now().decisions.toMake).toBe(before - 1);
-});
-
-it("leaves out a group with one choice under StrictMode, which calls each updater two times", async () => {
-  configure({ reactStrictMode: true });
   const { now, start, item } = open({ replies: () => ({ "- A kennel": [missing("A kennel in the East")] }) });
   await start();
   const before = now().decisions.toMake;

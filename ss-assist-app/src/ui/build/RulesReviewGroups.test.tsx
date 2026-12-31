@@ -12,7 +12,8 @@ import { RULES_TEXT } from "./rules-review-text";
 // The groups of the decisions in the view of the review (slice 18 Task 8c). Synthetic values only. The tests have the words of the page,
 // because the person reads them before one choice for many rules.
 
-configure({ asyncUtilTimeout: 4000 });
+// The page uses StrictMode (src/ui/main.tsx). It calls each updater two times, so one that is not pure fails here.
+configure({ asyncUtilTimeout: 4000, reactStrictMode: true });
 afterEach(cleanup);
 
 const lacks = (untested: string, ...untestedKinds: UntestedKind[]) => ({ untested, untestedKinds });
