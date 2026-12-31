@@ -1,4 +1,4 @@
-import { decline, listSpec, refer, reviewSet, runMatch } from "../../../test/rules-review";
+import { decline, listSpec, refer, reviewSet, runMatch, withoutInsurer } from "../../../test/rules-review";
 import { builtBundle as builtBundleOf, builtContent } from "../../domain/build/built-bundle";
 import { specEndorsements } from "../../domain/build/rules/endorsement-record";
 import { buildWithRules, rulesHandOver } from "../../domain/build/rules/hand-over-rules";
@@ -21,7 +21,7 @@ import { createApiClient, type ApiClient } from "../../client/api";
 import type { Session } from "../../client/session";
 import { buildImportPlan, importProposal, NO_EDITS, PLAN_TEXT, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
 import { addEntry, emptyImportMap, entryOf, importMapFile, isBatchDone, parseImportMap, type ImportMap } from "../../domain/bundle/import-map";
-import { buildMappings, mappingKey, reviewMappings, type MappingChoice, type MappingTarget } from "../../domain/bundle/mapping";
+import { buildMappings, bundleRecords, mappingKey, reviewMappings, type MappingChoice, type MappingTarget } from "../../domain/bundle/mapping";
 import type { BundleRecord, Manifest, ManifestUnit } from "../../domain/bundle/types";
 import { runSteps } from "../useConfirm";
 import { importResultMarkdown } from "./import-result";
@@ -2122,15 +2122,17 @@ describe("importRuns: a built bundle", () => {
   // Slice 18 Task 9: the rules and the endorsements of a specification build.
   it("creates the endorsements before the rules, on the new scheme, and reads each rule back", async () => {
     const spec = `${listSpec("A rule", "C rule")}\n## 2. Endorsements\n\n| Ref | Title | Wording |\n| --- | --- | --- |\n| K-01 | Turf | Turf is not covered. |\n`;
-    const [sections, set] = [specSections(spec), reviewSet()];
+    const [sections, set] = [specSections(spec), withoutInsurer(reviewSet())];
     const units = matchedUnits(runMatch(sections, { "- A": [refer("A rule", "VetYN")], "- C": [decline("C rule", "FenceYN")] }, set), set);
     const review = buildReview({ units, set, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (html) => html }, NO_CHOICES);
     const build = buildWithRules({ set, lookups: [] }, rulesHandOver(review, withWarnings(set, review.accepted.warnings)));
     const bundle = await builtBundleOf(builtContent({ build, file: "kennel.txt", fileKind: "specification", schemeName: "Kennels" }), { bundleId: "b-rules-1", builtAt: "2026-12-31T10:00:00.000Z" });
     const records = bundleRecords(bundle.files, bundle.manifest);
+    // The person gives the category in the mapping review. The fixture maps category 4.
+    const manifest = { ...bundle.manifest, scheme: { ...bundle.manifest.scheme, primaryCategory: { sourceId: 4, name: "Synth Category" } } };
     const core = fakeCore();
-    const { result, map } = await run(core, setup({ leftOutUnits: [], publish: true }, records, bundle.manifest), emptyImportMap("b-rules-1", "dev"));
-    expect(result.steps.map(({ state }) => state)).toEqual(result.steps.map(() => "done"));
+    const { result, map } = await run(core, setup({ leftOutUnits: [], publish: true }, records, manifest), emptyImportMap("b-rules-1", "dev"));
+    expect(result.steps.map(({ state, reason }) => [state, reason])).toEqual(result.steps.map(() => ["done", undefined]));
     const schemeId = entryOf(map, mappingKey("scheme", "b-rules-1"))?.targetId;
     const paths = core.posts.map(({ path }) => path);
     expect(paths.findIndex((path) => path.includes("endorsement"))).toBeLessThan(paths.indexOf("/rules/"));

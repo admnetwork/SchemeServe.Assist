@@ -1,6 +1,5 @@
-import { questionTextIndex } from "../../rules/question-text";
 import type { RuleOperator } from "../../rules/types";
-import { columnTotalName, ruleSummary, type QuestionTexts, type Words } from "../../rules/words";
+import { ruleSummary, type QuestionTexts, type Words } from "../../rules/words";
 import type { QuestionSet } from "../../question-set/types";
 import { controlsOf, findControl } from "../spec-conditions";
 import { PAGE_LINES } from "../spec-quote";
@@ -11,19 +10,10 @@ import type { CheckedResult, RuleTest } from "./result";
 import type { ReviewItem } from "./review";
 import { shownWhen, type ShownWhen } from "./shown-when";
 
+export { ruleTexts } from "../../rules/question-text";
+
 // The words and the signs of the items of the review (slice 18 Task 8a). A sign tells the person what to look at. It never changes the
 // state of an item.
-
-// The texts of the questions, and the name of each column for a total. A rule names the column of a total by its place only.
-export function ruleTexts(set: QuestionSet, toPlain: (html: string) => string): QuestionTexts {
-  const names = new Map(questionTextIndex(set, toPlain));
-  for (const { formName: table, columns } of set.questionPages.flatMap(({ questions }) => questions)) {
-    columns.forEach(({ formName }, index) => {
-      if (table !== null && formName !== null) names.set(columnTotalName(table, String(index)), names.get(`${table}_${formName}`) ?? formName);
-    });
-  }
-  return names;
-}
 
 // One text for each rule of the result, or null when words.ts has no words for it. A warning is no rule yet, so its conditions borrow
 // the words of a rule.

@@ -681,6 +681,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
             {...(review ? { mappings: review.mappings } : {})}
             onChoose={onChoose}
             mapApart
+            records={job.records}
             {...(earlier ? { earlier } : {})}
             {...(job.run ? { run: job.run } : {})}
           />

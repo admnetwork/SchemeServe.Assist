@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { builtPlan } from "../../../../test/built-plan";
 import { loadedFile } from "../../../../test/reference-bundle";
 import { KENNEL_SPEC } from "../../../../test/rule-match";
-import { adds, listSpec, refer, reviewSet, runMatch, type Replies } from "../../../../test/rules-review";
+import { adds, listSpec, refer, reviewSet, runMatch, withoutInsurer, type Replies } from "../../../../test/rules-review";
 import { needsWordingMark, WORDING_NEEDED } from "../../bundle/wording-needed";
 import { checkBundle } from "../../bundle/check";
 import { bundleRecords } from "../../bundle/mapping";
@@ -22,6 +22,7 @@ import { withWarnings } from "./warning-questions";
 
 // The rules, the endorsements, and the warnings of the review in the hand over (slice 18 Task 9). All values are synthetic.
 
+const SET = withoutInsurer(reviewSet());
 const ID = { bundleId: "b-9", builtAt: "2026-12-31T10:00:00.000Z" };
 const SPEC = `${listSpec("A rule", "B rule", "C rule")}\n## 2. Endorsements\n\n| Ref | Title | Wording summary |\n| --- | --- | --- |\n| K-01 | Turf | Turf is not covered. |\n\n| Ref | Title | Full wording |\n| --- | --- | --- |\n| K-02 | Tin | Tin is not covered. |\n`;
 const REPLIES: Replies = {
@@ -31,7 +32,7 @@ const REPLIES: Replies = {
 };
 
 function open(text: string, replies: Replies, hasCalls = true) {
-  const [sections, set] = [specSections(text), reviewSet()];
+  const [sections, set] = [specSections(text), SET];
   const units = matchedUnits(hasCalls ? runMatch(sections, replies, set) : startMatch(sections), set);
   let choices = NO_CHOICES;
   const review = () => buildReview({ units, set, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (html) => html }, choices);
@@ -43,7 +44,7 @@ function open(text: string, replies: Replies, hasCalls = true) {
 }
 
 const contentOf = (rules: ReturnType<typeof rulesHandOver> | undefined) =>
-  builtContent({ build: buildWithRules({ set: reviewSet(), lookups: [] }, rules), file: "kennel.txt", fileKind: "specification", schemeName: "Kennels" });
+  builtContent({ build: buildWithRules({ set: SET, lookups: [] }, rules), file: "kennel.txt", fileKind: "specification", schemeName: "Kennels" });
 const bodies = (records: readonly BundleRecord[], kind: string) => records.filter(({ unit }) => unit.kind === kind).map(({ body }) => body as Record<string, unknown>);
 
 describe("the rules in the hand over", () => {
@@ -82,7 +83,7 @@ describe("the rules in the hand over", () => {
     const { files, manifest } = await builtBundle(contentOf(open(SPEC, REPLIES).rules()), ID);
     const loaded = [];
     for await (const { name, bytes } of bundleDownloads(files, manifest, { shape: "zip", zipName: "a.zip", summary: bundleSummary(manifest) })) loaded.push(loadedFile(name, bytes));
-    const read = readBundleFiles(loaded);
+    const read = await readBundleFiles(loaded);
     if (!read.ok) throw new Error(JSON.stringify(read));
     const check = await checkBundle(read.files);
     expect(check.problems).toEqual([]);
@@ -96,7 +97,7 @@ describe("the rules in the hand over", () => {
   });
 
   it("changes nothing with no rule and no endorsement", async () => {
-    const plain = await builtBundle(builtContent({ build: { set: reviewSet(), lookups: [] }, file: "kennel.txt", fileKind: "specification", schemeName: "Kennels" }), ID);
+    const plain = await builtBundle(builtContent({ build: { set: SET, lookups: [] }, file: "kennel.txt", fileKind: "specification", schemeName: "Kennels" }), ID);
     const none = open(listSpec("A rule"), { "- A": [] }).rules();
     for (const rules of [none, undefined]) expect(await builtBundle(contentOf(rules), ID)).toEqual(plain);
     expect(plain.manifest.cut.kinds).toEqual(["question-set"]);
@@ -104,7 +105,7 @@ describe("the rules in the hand over", () => {
 });
 
 describe("the block of the hand over", () => {
-  const state = (rules: ReturnType<typeof rulesHandOver>) => handOver({ result: { build: buildWithRules({ set: reviewSet(), lookups: [] }, rules), importState: { reasons: [] } }, stopped: false, schemeName: "Kennels", fileKind: "specification", rules });
+  const state = (rules: ReturnType<typeof rulesHandOver>) => handOver({ result: { build: buildWithRules({ set: SET, lookups: [] }, rules), importState: { reasons: [] } }, stopped: false, schemeName: "Kennels", fileKind: "specification", rules });
 
   it("counts the open decisions and names their sections, and goes away after the last decision", () => {
     const review = open(KENNEL_SPEC, {});
@@ -112,7 +113,7 @@ describe("the block of the hand over", () => {
     expect(RULES_HAND_OVER_TEXT.decisions(2, [{ title: "3. Limits", count: 2 }])).toMatch(/2 .*"3\. Limits"/);
     review.act({ do: "level", ids: review.review().items.map(({ id }) => id), level: 5 });
     expect(state(review.rules())).toMatchObject({ canGo: true, reasons: [] });
-    expect(review.rules().parts.rules).toHaveLength(4);
+    expect(review.rules().parts.rules).toHaveLength(5);
   });
 
   it("blocks while a unit has no call yet, with another reason than a decision", () => {
@@ -132,13 +133,13 @@ it("never puts a referral with no level in the bundle", () => {
   const { review } = open(listSpec("A rule"), { "- A": [refer("A rule", "VetYN")] });
   const now = review();
   const noLevel = now.accepted.rules.map((one) => ({ ...one, result: { ...one.result, authorityLevel: null } }));
-  expect(() => rulesHandOver({ ...now, accepted: { ...now.accepted, rules: noLevel } }, withWarnings(reviewSet(), []))).toThrow(/level/);
+  expect(() => rulesHandOver({ ...now, accepted: { ...now.accepted, rules: noLevel } }, withWarnings(SET, []))).toThrow(/level/);
 });
 
 it("names a warning that the hand over cannot add, and blocks", () => {
   const now = open(SPEC, REPLIES).review();
   const [warning] = now.accepted.warnings;
-  const { reasons } = rulesHandOver(now, { set: reviewSet(), added: [], notAdded: [{ id: warning!.id, reason: "No place." }] });
+  const { reasons } = rulesHandOver(now, { set: SET, added: [], notAdded: [{ id: warning!.id, reason: "No place." }] });
   expect(reasons).toEqual([RULES_HAND_OVER_TEXT.warningOut("B rule", "No place.")]);
 });
 

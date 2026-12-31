@@ -3,7 +3,7 @@
 // The caller passes a plain-text function, because domain code has no DOM. The UI passes plainText.
 import type { ControlType } from "../question-set/control-types";
 import type { QuestionSet } from "../question-set/types";
-import type { QuestionTexts } from "./words";
+import { columnTotalName, type QuestionTexts } from "./words";
 
 // A name with no text is left out. A name that two places share with two texts is left out, because the words
 // cannot tell which text is right. The words then use the form name.
@@ -27,6 +27,17 @@ export function questionTextIndex(set: QuestionSet, toPlain: (html: string) => s
     }
   }
   return new Map([...found].filter((entry): entry is [string, string] => entry[1] !== null));
+}
+
+// The texts of the questions, and the name of each column for a total. A rule names the column of a total by its place only.
+export function ruleTexts(set: QuestionSet, toPlain: (html: string) => string): QuestionTexts {
+  const names = new Map(questionTextIndex(set, toPlain));
+  for (const { formName: table, columns } of set.questionPages.flatMap(({ questions }) => questions)) {
+    columns.forEach(({ formName }, index) => {
+      if (table !== null && formName !== null) names.set(columnTotalName(table, String(index)), names.get(`${table}_${formName}`) ?? formName);
+    });
+  }
+  return names;
 }
 
 // The control types whose answer is one of a fixed list, and never a text that a person makes up.

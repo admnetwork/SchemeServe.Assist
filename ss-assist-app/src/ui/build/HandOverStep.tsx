@@ -27,6 +27,7 @@ export const STEP_TEXT = {
   download: "Download bundle",
   viewSummary: "View summary",
   downloadNote: "The zip holds the same bundle and summary.md. You can load it in the import panel later. It holds the questions and the lookups of the build.",
+  downloadRules: "The zip holds the same bundle and summary.md. You can load it in the import panel later. It holds the questions, the lookups, the rules, and the endorsements of the build.",
   off: (count: number) => `Both actions are off, because ${plural(count, "problem blocks", "problems block")} them:`,
   running: "The import is off while a run is in progress.",
   notes: "What to know before the import:",
@@ -229,7 +230,7 @@ export function HandOverStep({ build, reference, file, fileKind = "acturis", nam
         {STEP_TEXT.importNote}
       </p>
       <p id={`${id}-download`} className="compare__note">
-        {STEP_TEXT.downloadNote}
+        {build.bundleParts === undefined ? STEP_TEXT.downloadNote : STEP_TEXT.downloadRules}
       </p>
     </section>
   );

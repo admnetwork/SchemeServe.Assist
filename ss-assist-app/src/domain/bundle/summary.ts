@@ -232,7 +232,8 @@ export function bundleSummary(manifest: Manifest): string {
     lines.push(`- ${escapeMarkdown(batch.file)}: ${plural(batch.unitCount, ["unit", "units"])}, ${batch.bytes} bytes. ${depends}${over}`);
   }
 
-  if (cut.kinds.includes("rules")) lines.push("", SUMMARY_TEXT.deletedParameters);
+  // No scheme gave the rules of a built bundle, so none of them can hold a deleted parameter.
+  if (cut.kinds.includes("rules") && !manifest.origin) lines.push("", SUMMARY_TEXT.deletedParameters);
 
   lines.push("", "## References", "");
   if (references.some((reference) => reference.byName === true)) lines.push(SUMMARY_TEXT.byName, "");

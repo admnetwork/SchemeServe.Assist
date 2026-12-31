@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { ImportPlan } from "./import-plan";
-import { planUnitKey } from "./import-plan";
+import { reviewSet } from "../../../test/rules-review";
+import { planUnitKey, type ImportPlan } from "./import-plan";
 import { mappingKey } from "./mapping";
+import { questionSetRecords } from "./question-set";
 import { ruleRecord } from "./rules";
 import { RULE_LINE_TEXT, ruleLines } from "./rule-lines";
 import type { BundleRecord } from "./types";
@@ -19,19 +20,17 @@ function record(ruleId: number, fields: Json = {}): BundleRecord {
   return read.record;
 }
 
-const column = { formName: "Total", text: "Sum insured", controlType: "Money" };
-const page: BundleRecord = { unit: { kind: "page", sourceId: "p-1" }, sourceIds: [], body: { questionPageId: "p-1", pageTitle: "Risk", questions: [{ name: "Dogs", formName: "Dogs", text: "<b>How many dogs?</b>", controlType: "Number" }, { name: "Homes", formName: "Homes", text: "Homes", controlType: "MultiPage", columns: [column] }] } };
-const settings: BundleRecord = { unit: { kind: "question-set", sourceId: 1 }, sourceIds: [], body: { riskGroups: [], pageTriggers: [] } };
+const { records: SET } = questionSetRecords(reviewSet());
 
 function linesOf(rules: readonly BundleRecord[], more: Partial<ImportPlan> = {}) {
   const plan = { unitSteps: Object.fromEntries(rules.map(({ unit }) => [planUnitKey(unit), [5]])), leftOut: [], insurers: [], ...more } as unknown as ImportPlan;
-  return ruleLines({ plan, step: 5, records: [settings, page, ...rules], toPlain: (html) => html.replace(/<[^>]*>/g, "") });
+  return ruleLines({ plan, step: 5, records: [...SET, ...rules], toPlain: (html) => html.replace(/<[^>]*>/g, "") });
 }
 
 describe("ruleLines", () => {
   it("gives the rule, its level, its reason, and when it runs, with the text of the question", () => {
     expect(linesOf([record(1)])).toEqual([
-      { key: planUnitKey({ kind: "rule", sourceId: 1 }), text: 'Rule 1: Refers when the answer to “How many dogs?” is over 20. Refers the case to an underwriter with authority level 9. Reason: "Many dogs". Any insurer, record type All, status Quotation, on, priority 3.' },
+      { key: planUnitKey({ kind: "rule", sourceId: 1 }), text: 'Rule 1: Refers when the answer to “The Dogs” is over 20. Refers the case to an underwriter, at authority level 9. Reason: "Many dogs". Any insurer, record type All, status Quotation, on, priority 3.' },
     ]);
   });
 
@@ -42,8 +41,8 @@ describe("ruleLines", () => {
   });
 
   it("names the column of a total by its text", () => {
-    const total = { ...CONDITION, conditionTypeName: "Table Column Total", parameters: parameters({ QuestionName: "Homes", ColumnIndex: "0" }) };
-    expect(linesOf([record(1, { conditions: [total] })])[0]!.text).toContain("Sum insured");
+    const total = { ...CONDITION, conditionTypeName: "Table Column Total", parameters: parameters({ QuestionName: "Kennels", ColumnIndex: "0" }) };
+    expect(linesOf([record(1, { conditions: [total] })])[0]!.text).toMatch(/total of .*The Name/);
   });
 
   it("gives the raw form of a rule that has no words, and leaves no rule out", () => {
