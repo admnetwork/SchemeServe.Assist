@@ -9,6 +9,18 @@ timestamp: 2026-12-18T00:00:00Z
 
 # Plan: Slice 12, ratings and rates in the bundle
 
+## Where this stands
+
+2026-12-31, branch `feat/slice-12-fixed-premiums`. Nobody merged it yet.
+
+- **Done:** fixed premiums, percentages of other premiums, and the questions about words that the rating does not use (Task 24). The check of the risk groups after Publish is also done.
+- **Done:** the targeted tests of these parts pass. The full suite did not run on this branch.
+- **Open:** the typecheck of commit `ecd66836`. It waited in the shared queue.
+- **Open:** a review of `ecd66836`, and the join with the build screen on `feat/build-join-all`.
+- **Open:** loss of rent with its own minimum, and a rating for an add-on group (Task 24). A guessed price waits for an answer from Nic (Task 24b).
+- **Not proved:** nobody posted a rating with a fixed premium to dev. F31 and F32 in `engine-facts.ts` need that test.
+- **Next step:** run `pnpm typecheck` in the queue, and correct each error. Then review the branch and make the join.
+
 Status: draft for Nic, 2026-12-18.
 Spec: [Slice 12, ratings in the bundle and the rating generator](slice-12-ratings.md). The plan of record is this file. `/build` reads it directly.
 
