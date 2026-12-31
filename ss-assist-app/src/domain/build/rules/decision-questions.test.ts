@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import { kennelRuleSet, ruleResult, test } from "../../../../test/rule-result";
 import type { QuestionSet } from "../../question-set/types";
 import type { AcceptedQuestion } from "../spec-suggest";
-import { decisionQuestions, decisionQuestionsText, type RequiredChoice } from "./decision-questions";
+import type { PricedQuestions } from "../ratings/priced-questions";
+import { decisionQuestions, decisionQuestionsText, settledPart, type RequiredChoice } from "./decision-questions";
 import type { RuleSource } from "./record";
 import { checkResult, type RuleResult, type RuleResultCondition } from "./result";
 
@@ -37,7 +38,7 @@ describe("a suggested question that a decline or a referral uses", () => {
   it.each([["a decline", DECLINE, "decline"], ["a referral", {}, "refer"]] as const)("becomes required for %s", (_name, more, use) => {
     const { required, lines, notes } = run(set, [rule(set, fuel, more)], [suggested("Dogs"), suggested("Fee")]);
     expect(required).toEqual(["Dogs"]);
-    expect(lines).toEqual([{ id: "id-Dogs", name: "Dogs", text: "The Dogs", table: null, uses: [use], state: "required" }]);
+    expect(lines).toEqual([{ id: "id-Dogs", name: "Dogs", text: "The Dogs", table: null, uses: [use], empty: ["rule"], state: "required" }]);
     expect(notes).toEqual([decisionQuestionsText.required(['"The Dogs"'])]);
   });
 
@@ -56,6 +57,8 @@ describe("a suggested question that a decline or a referral uses", () => {
     expect(optional).toMatchObject({ required: [], lines: [{ state: "optional" }], notes: [decisionQuestionsText.optional(['"The Dogs"'])] });
     const required = run(set, [], [suggested("Dogs")], { "id-Dogs": "required" });
     expect(required).toMatchObject({ required: ["Dogs"], lines: [{ state: "required", uses: [] }], notes: [] });
+    // The line stays, so the person can undo it.
+    expect(run(set, [], [suggested("Dogs")], { "id-Dogs": "optional" })).toMatchObject({ required: [], lines: [{ state: "optional", uses: [] }], notes: [] });
   });
 
   it("does not change a condition or another question", () => {
@@ -96,6 +99,16 @@ describe("a suggested column", () => {
   });
 });
 
+describe("a referral that comes from the rating", () => {
+  it("counts, but not its test for an empty answer", () => {
+    const set = setWith();
+    const [given] = [rule(set, [[test("LicenceYN", "is", "Yes")]])];
+    const empty = { measure: "answer" as const, question: "Fee", column: null, operator: "Equal_To" as const, testValue: "" };
+    const referral = { ...given, result: { ...given.result, rules: given.result.rules.map((tests) => [...tests, empty]) } };
+    expect(run(set, [referral], [suggested("LicenceYN"), suggested("Fee")]).lines).toMatchObject([{ name: "LicenceYN", uses: ["refer"] }]);
+  });
+});
+
 describe("a question of the specification", () => {
   it("keeps its setting, and the hand over names it only when it is optional", () => {
     const set = setWith("Fee");
@@ -104,9 +117,50 @@ describe("a question of the specification", () => {
     expect(notes).toEqual([decisionQuestionsText.optional(['"The Dogs"'])]);
   });
 
+  it("says that an empty answer counts as 0 in a total", () => {
+    const set = setWith();
+    const total: RuleResultCondition = { question: "Claims_Value", measure: "total", test: "more-than", answers: ["5"] };
+    expect(run(set, [rule(set, [[total]])], []).notes).toEqual([decisionQuestionsText.optionalForTotal(['"The Value" in "The Claims"'])]);
+    expect(decisionQuestionsText.optionalForTotal(["x"])).toMatch(/An empty answer counts as 0 in the total\.$/);
+  });
+
   it("has no line for a tick box or for the count of the rows, because an empty one is an answer", () => {
     const set = setWith();
     const count: RuleResultCondition = { question: "Kennels", measure: "row-count", test: "more-than", answers: ["5"] };
     expect(run(set, [rule(set, [[test("FireCover", "is", "ticked")]]), rule(set, [[count]])], []).notes).toEqual([]);
+  });
+});
+
+describe("a question that a price uses", () => {
+  const price: PricedQuestions = new Map([["Dogs", "price"]]);
+  const set = setWith();
+  const all = (given: Partial<Parameters<typeof decisionQuestions>[0]>) => decisionQuestions({ set, rules: [], added: [suggested("Dogs")], choices: new Map(), priced: price, ...given });
+
+  it("becomes required when Assist suggested it, and the hand over says why", () => {
+    const { lines, notes } = all({});
+    expect(lines).toMatchObject([{ name: "Dogs", uses: ["price"], state: "required" }]);
+    expect(notes).toEqual([decisionQuestionsText.requiredForPrice(['"The Dogs"'])]);
+    expect(all({ rules: [rule(set, fuel, DECLINE)] }).lines[0]!.uses).toEqual(["decline", "price"]);
+  });
+
+  it("is optional by the choice of the person, and the hand over names it", () => {
+    expect(all({ choices: new Map([["id-Dogs", "optional"]]) })).toMatchObject({ lines: [{ state: "optional" }], notes: [decisionQuestionsText.optionalForPrice(['"The Dogs"'])] });
+  });
+
+  it("keeps a question of the specification, and does not name a sum whose empty answer can mean no cover", () => {
+    expect(all({ added: [] })).toMatchObject({ set, lines: [], notes: [decisionQuestionsText.optionalForPrice(['"The Dogs"'])] });
+    const sum: PricedQuestions = new Map([["Dogs", "cover"]]);
+    expect(all({ added: [], priced: sum }).notes).toEqual([]);
+    expect(all({ priced: sum }).lines).toMatchObject([{ state: "required" }]);
+  });
+
+  // The rating reads the set before this change, so a required question cannot change the rating that asked for it.
+  it("changes only the set after the rating, and keeps what the rating gives", () => {
+    const seen: QuestionSet[] = [];
+    const part = settledPart((build) => (seen.push(build.set), { reasons: ["a"], notes: ["b"] }), { rules: [], priced: price, added: [suggested("Dogs")], choices: new Map() });
+    const made = part({ set, parts: undefined as never, withoutRules: false });
+    expect(seen).toEqual([set]);
+    expect(made).toMatchObject({ reasons: ["a"], notes: ["b", decisionQuestionsText.requiredForPrice(['"The Dogs"'])] });
+    expect(made.set!.questionPages.flatMap(({ questions }) => questions).filter(({ required }) => required).map(({ formName }) => formName)).toEqual(["Dogs"]);
   });
 });

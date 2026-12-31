@@ -478,9 +478,13 @@ The join in the app:
   - The condition of the question does not change. Core does not check a hidden question.
   - A column of a `TableControl` stays optional, because Core then refuses a quote whose table has no row. The page names it.
   - A column of a MultiPage becomes required only when another column with no condition is required. If not, the table can have no item, and Core would refuse that quote. The page names it.
-  - A question of the specification keeps its setting. The hand over names each optional question that a decline or a referral uses. It says that the rule does not apply to an empty answer.
+  - A question of the specification keeps its setting. The hand over names each optional question that a decline or a referral uses. It says what an empty answer does. An empty answer does not start a rule, and it counts as 0 in a total.
   - A tick box and the count of the rows are not in this rule, because an empty one is an answer.
-  - The referrals that the rating adds do not count, because the rating reads the set after this rule.
+  - The same applies when a price uses the suggested question (`ratings/priced-questions.ts`). The question chooses a rate, a loading, or a cover, or it gives a number that the rating multiplies. With no answer, that part of the price is missing.
+  - When an empty answer already refers the case, the question stays optional. When the person takes that referral out, the question becomes required.
+  - A referral of the rating counts too, such as a cell that refers, or a cover with no price.
+  - That change goes on the set after the rating (`settledPart`). The rating reads the set before it, so there is no loop and no new model call.
+  - The hand over also names the optional questions of the specification that a price uses. It leaves out the choice of a cover, and the sum insured of a cover that no question chooses. Their empty answer can mean that the client does not want the cover.
 - A warning whose question has no place is an open decision. The person leaves it out. A warning can fit alone and not together with another one. Then both have the open reason `together`, and each one names the other. When the person leaves out one of them, both decisions are closed.
 
 **Dependencies:** Tasks 5, 8a, and 10. **Size:** M.

@@ -14,7 +14,7 @@ import { TextList, typeWords } from "./SpecCorrection";
 // specification and accepts each one, or leaves it. The question, its answers, and the reason are words of
 // the model. React shows all of them as text.
 
-const LEAD_END = "The build does not have a question before you accept it. An accepted question is optional, because the specification does not say that it is required. When a decline or a referral uses it, Assist makes it required, and you can change that below the rules. You can also change it in SchemeServe after the import. These points do not block the import.";
+const LEAD_END = "The build does not have a question before you accept it. An accepted question is optional, because the specification does not say that it is required. Assist makes it required when a decline, a referral, or a price needs it, if SchemeServe can do that. You can change that below the rules. You can also change it in SchemeServe after the import. These points do not block the import.";
 
 export const SUGGEST_TEXT = {
   title: "Questions that the specification needs but does not ask for",

@@ -82,19 +82,24 @@ it("shows why a suggested question is required, and the choice of the person sta
   fireEvent.click(screen.getByRole("button", { name: RULES_TEXT.start }));
   await waitFor(() => expect(box()?.checked).toBe(true));
   expect(isRequired).toBe(true);
-  expect(screen.getByText(DECISION_QUESTIONS_TEXT.required(["refer"]))).toBeTruthy();
+  expect(screen.getByText(DECISION_QUESTIONS_TEXT.required({ uses: ["refer"], empty: ["rule"] }))).toBeTruthy();
   fireEvent.click(box()!);
   expect([box()!.checked, isRequired]).toEqual([false, false]);
-  expect(screen.getByText(DECISION_QUESTIONS_TEXT.optional(["refer"]))).toBeTruthy();
+  expect(screen.getByText(DECISION_QUESTIONS_TEXT.optional({ uses: ["refer"], empty: ["rule"] }))).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: /^Open/ }));
   fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${RULES_TEXT.leaveOut}`) }));
-  expect(box()).toBeNull();
+  expect(screen.getByText(DECISION_QUESTIONS_TEXT.optional({ uses: [], empty: [] }))).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${RULES_TEXT.setBack}`) }));
   await waitFor(() => expect(box()?.checked).toBe(false));
   fireEvent.click(box()!);
   fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${RULES_TEXT.leaveOut}`) }));
   expect([box()!.checked, isRequired]).toEqual([true, true]);
-  expect(screen.getByText(DECISION_QUESTIONS_TEXT.required([]))).toBeTruthy();
+  expect(screen.getByText(DECISION_QUESTIONS_TEXT.required({ uses: [], empty: [] }))).toBeTruthy();
+  // The row and its focus stay after the person clears it with no rule, so the person can undo it.
+  const kept = box()!;
+  kept.focus();
+  fireEvent.click(kept);
+  expect([box() === kept, document.activeElement === kept, kept.checked, isRequired]).toEqual([true, true, false, false]);
 });
 
 it("counts a choice about a required question as a change after a download", () => {

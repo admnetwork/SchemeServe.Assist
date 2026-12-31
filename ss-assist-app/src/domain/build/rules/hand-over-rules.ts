@@ -48,15 +48,16 @@ const NO_REQUIRED: RequiredChoices = new Map();
 export function rulesParts(review: ReviewForHandOver, { withoutRules = false, referrals = [], suggested = [], required = NO_REQUIRED }: { withoutRules?: boolean; referrals?: readonly RuleSource[]; suggested?: readonly AcceptedQuestion[]; required?: RequiredChoices } = {}): { warnings: AddPart; rules: AddPart } {
   // The rating reads the set after this part, so it sees each question that is now required. The rules of the rating do not count here,
   // because they come from that set.
-  const settled = (set: QuestionSet) => decisionQuestions({ set, rules: withoutRules ? [] : review.accepted.rules, added: suggested, choices: required });
-  if (withoutRules) return { warnings: ({ set }) => ({ set: settled(set).set }), rules: () => ({ withoutRules: true, notes: [NO_RULES_TEXT] }) };
+  // The notes about these questions come after the rating (settledPart in decision-questions.ts).
+  const settled = (set: QuestionSet) => decisionQuestions({ set, rules: withoutRules ? [] : review.accepted.rules, added: suggested, choices: required }).set;
+  if (withoutRules) return { warnings: ({ set }) => ({ set: settled(set) }), rules: () => ({ withoutRules: true, notes: [NO_RULES_TEXT] }) };
   return { warnings: ({ set }) => warningsOf(review, settled(set)), rules: ({ set }) => rulesOf(review, set, referrals) };
 }
 
-function warningsOf({ accepted }: ReviewForHandOver, settled: { set: QuestionSet; notes: readonly string[] }): ReturnType<AddPart> {
-  const { set, added, notAdded } = withWarnings(settled.set, accepted.warnings);
+function warningsOf({ accepted }: ReviewForHandOver, source: QuestionSet): ReturnType<AddPart> {
+  const { set, added, notAdded } = withWarnings(source, accepted.warnings);
   const words = new Map(accepted.warnings.map(({ id, result }) => [id, result.reason ?? ""]));
-  return { set, notes: [...(added.length === 0 ? [] : [RULES_HAND_OVER_TEXT.warnings(added.length)]), ...settled.notes], reasons: notAdded.map(({ id, reason }) => RULES_HAND_OVER_TEXT.warningOut(words.get(id) ?? "", reason)) };
+  return { set, notes: added.length === 0 ? [] : [RULES_HAND_OVER_TEXT.warnings(added.length)], reasons: notAdded.map(({ id, reason }) => RULES_HAND_OVER_TEXT.warningOut(words.get(id) ?? "", reason)) };
 }
 
 // set has the questions of the warnings.

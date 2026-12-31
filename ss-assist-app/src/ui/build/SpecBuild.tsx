@@ -263,7 +263,7 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   // One of the two readings runs at a time, because they share the line that shows what the model does.
   const canRead = (other: unknown) => ({ ...ruled, isReady: ruled.isReady && other === undefined });
   // The build as it goes to the bundle, with the rules, the rating, and the documents. The status, the last step, and the view of the set use it.
-  const { build: handedOver, documents, ratings, ruleOf, reasons: partReasons } = useHandedOver(result, spec.base, ruled, rules);
+  const { build: handedOver, documents, ratings, prices, ruleOf, reasons: partReasons } = useHandedOver(result, spec.base, ruled, rules);
   // With no rules, the bundle has the documents, but not the times that the person chose for them.
   const documentActions = useEditsActivity({ content: documents.review, count: documents.count, isWhole: !ruled.withoutRules || !documents.hasTimes }, handed.actions, onDocuments);
   const [unsentRatings, setUnsentRatings] = useState(0);
@@ -348,7 +348,7 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
           )}
           <Review review={review} notes={notes} sections={sections} inPart={skippedParts(build)} onSection={(sectionId) => goTo([...(top.current?.querySelectorAll<HTMLElement>("[data-section]") ?? [])].find((one) => one.dataset.section === sectionId))} />
           <BuiltSetView build={handedOver} lead={SPEC_BUILD_TEXT.setLead} noteOf={(pageId) => SPEC_BUILD_TEXT.onPage(countOnPage(spec, pageId)) + SPEC_BUILD_TEXT.acceptedOnPage(result.suggested.added.filter(({ table, page }) => table === null && page === pageId).length) + SPEC_BUILD_TEXT.warningsOnPage(ruled.withoutRules ? 0 : countOfWarnings(handedOver.set, ruled.review.withWarnings.added, pageId))} />
-          <SpecRules rules={canRead(ratings.reading.work)} calls={handed.calls} progress={progress} />
+          <SpecRules rules={canRead(ratings.reading.work)} prices={prices} calls={handed.calls} progress={progress} />
           <SpecRatings ratings={ratings} isReady={canRead(ruled.review.match.work).isReady} progress={progress} ruleOf={ruleOf} onUnsent={onUnsentRatings} />
           <DocumentsReview review={documents} withoutRules={ruled.withoutRules} download={actions.download} />
           <HandOverStep lastLook={!ruled.withoutRules && <RulesLastLook review={ruled.review} insurers={ruled.insurers} />} partOf={(reason) => {

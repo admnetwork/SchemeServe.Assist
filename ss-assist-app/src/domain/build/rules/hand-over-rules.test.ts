@@ -21,7 +21,6 @@ import { specEndorsements } from "./endorsement-record";
 import { PARTS_TEXT, withParts } from "../built-parts";
 import { RULES_HAND_OVER_TEXT, rulesParts } from "./hand-over-rules";
 import { decisionGroups } from "./decision-groups";
-import { decisionQuestionsText } from "./decision-questions";
 import { matchedUnits, startMatch } from "./match";
 import { buildReview } from "./review";
 import { decide, NO_CHOICES, type ReviewAction } from "./review-choice";
@@ -299,14 +298,11 @@ describe("a suggested question that a referral uses", () => {
     expect([isRequired(made()), seen]).toEqual([true, true]);
   });
 
-  it("is optional by the choice of the person, and the hand over says it", () => {
-    const build = made({ required: new Map([["s-vet", "optional"]]) });
-    expect(isRequired(build)).toBe(false);
-    expect(build.added.notes).toContain(decisionQuestionsText.optional(['"The VetYN"']));
+  it("is optional by the choice of the person", () => {
+    expect(isRequired(made({ required: new Map([["s-vet", "optional"]]) }))).toBe(false);
   });
 
   it("is optional when the person imports with no rules", () => {
-    const build = made({ withoutRules: true });
-    expect([isRequired(build), build.added.notes.filter((note) => note.includes("VetYN"))]).toEqual([false, []]);
+    expect(isRequired(made({ withoutRules: true }))).toBe(false);
   });
 });
