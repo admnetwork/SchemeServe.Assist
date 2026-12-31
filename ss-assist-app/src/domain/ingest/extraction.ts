@@ -83,6 +83,20 @@ function inPageOrder(item: ExtractedFact, found: ReturnType<typeof quoteMatcher>
   return { ...rest, quote, ...(quoteMore.length > 0 ? { quoteMore } : {}) };
 }
 
+const YES_OR_NO = /^\s*(?:yes|no)\s*$/iu;
+const NOT = /\bnot\b/iu;
+const NEGATION = /\b(?:not|no|non|never|without|cannot)\b|n['’]t\b/iu;
+
+// The words of the form as the label of a Yes or No fact, when the quote says "not" and the label of the model leaves it
+// out. "The business is not self contained: No" with the label "Business self contained" reads as the opposite answer,
+// and a live run mapped it so. null when the label can stay.
+function negatedLabel(item: ExtractedFact): string | null {
+  if (item.label === undefined || !YES_OR_NO.test(item.value) || NEGATION.test(item.label)) return null;
+  const words = piecesOf(item).join(" ").replace(/\[[ x]?\]/giu, " ").replace(/\s+/gu, " ").trim();
+  const statement = words.replace(/[\s|:]+(?:yes|no)$/iu, "").trim();
+  return NOT.test(statement) ? statement : null;
+}
+
 function piecesOf(item: ExtractedFact): string[] {
   return [item.quote, ...(item.quoteMore ?? [])];
 }
@@ -115,7 +129,7 @@ export function factsFromExtraction(
       repaired.push({ index, before: quoteOfPieces(piecesOf(given)).quote, after: quoteOfPieces(piecesOf(repair)).quote, ...(repair.label === undefined ? {} : { label: repair.label }) });
     }
     const id = `fact-${facts.length + 1}`;
-    const label = item.label ?? (item.value.trim() !== "" ? item.value : `Fact ${facts.length + 1}`);
+    const label = negatedLabel(item) ?? item.label ?? (item.value.trim() !== "" ? item.value : `Fact ${facts.length + 1}`);
     facts.push({ id, topic: "submission", label, value: item.value, source: "submission", ...quoteOfPieces(piecesOf(item)) });
   });
   return { facts, dropped, repaired };
