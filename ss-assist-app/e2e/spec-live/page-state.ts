@@ -1,10 +1,13 @@
 // What the start-to-end run of "Build from a specification" reads from the page (steps.ts). readPage runs in the page, so it uses nothing
 // from outside itself. A button, a list, and a field have their place in the document, so that the run can use exactly that one.
 
-export type PageButton = { index: number; name: string; isOff: boolean };
+// isToggle: the button opens or closes a part of the page, so it is no answer.
+export type PageButton = { index: number; name: string; isOff: boolean; isToggle: boolean };
 // - group: one question for more than one rule. pair: two rules to compare. item: one rule or one text.
-// - levelAt: the place of the list with the authority levels, when no level is chosen.
-export type PageDecision = { kind: "group" | "pair" | "item"; key: string; text: string; buttons: PageButton[]; levelAt: number | null };
+// - list: the first list with no value, such as the authority levels or the endorsements, with its place and its values.
+export type PageDecision = { kind: "group" | "pair" | "item"; key: string; text: string; buttons: PageButton[]; list: { at: number; name: string; values: string[] } | null };
+// What the page shows as open, missing, or limited, by the title of its part.
+export type OpenPoint = { place: string; text: string };
 export type PageState = {
   text: string;
   buttons: PageButton[];
@@ -16,7 +19,10 @@ export type PageState = {
   headings: string[];
   // The rows of the result of the import, and the reads that differ.
   results: string[];
-  differs: number;
+  differs: string[];
+  // The decisions of the ratings.
+  ratings: PageDecision[];
+  openPoints: OpenPoint[];
 };
 
 export function readPage(): PageState {
@@ -26,23 +32,40 @@ export function readPage(): PageState {
   const allButtons = [...document.querySelectorAll("button")];
   const allSelects = [...document.querySelectorAll("select")];
   const allInputs = [...document.querySelectorAll("input")];
-  const buttonOf = (one: HTMLButtonElement): PageButton => ({ index: allButtons.indexOf(one), name: nameOf(one), isOff: one.disabled });
+  const buttonOf = (one: HTMLButtonElement): PageButton => ({ index: allButtons.indexOf(one), name: nameOf(one), isOff: one.disabled, isToggle: one.hasAttribute("aria-expanded") });
   const buttonsIn = (box: ParentNode) => [...box.querySelectorAll("button")].filter(isShown).map(buttonOf);
-  const levelIn = (box: ParentNode) => {
-    const list = [...box.querySelectorAll("select")].find((one) => nameOf(one).startsWith("Authority level") && one.value === "");
-    return list === undefined ? null : allSelects.indexOf(list);
+  const listIn = (box: ParentNode) => {
+    const list = [...box.querySelectorAll("select")].find((one) => one.value === "");
+    return list === undefined ? null : { at: allSelects.indexOf(list), name: nameOf(list), values: [...list.options].filter((one) => !one.disabled && one.value !== "").map((one) => one.value) };
   };
   const shown = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].filter(isShown);
-  const groups = shown(".rule-group--open[data-group]").map((box) => ({ kind: "group" as const, key: box.dataset.group ?? "", text: clean(box.querySelector("[data-group-title]")?.textContent), buttons: buttonsIn(box), levelAt: levelIn(box) }));
+  const groups = shown(".rule-group--open[data-group]").map((box) => ({ kind: "group" as const, key: box.dataset.group ?? "", text: clean(box.querySelector("[data-group-title]")?.textContent), buttons: buttonsIn(box), list: listIn(box) }));
   const pairs = shown(".rule-pair__choice")
     .filter((box) => box.querySelector('[aria-pressed="true"]') === null)
-    .map((box) => ({ kind: "pair" as const, key: buttonsIn(box).map(({ name }) => name).join(" | "), text: clean(box.textContent), buttons: buttonsIn(box), levelAt: null }));
+    .map((box) => ({ kind: "pair" as const, key: buttonsIn(box).map(({ name }) => name).join(" | "), text: clean(box.textContent), buttons: buttonsIn(box), list: null }));
   // The question of a pair is not at its two rules, so an open rule can have no question of its own.
   const items = shown("[data-rule]")
     .filter((box) => ["Needs a decision", "Not built"].includes(clean(box.querySelector(".mapping-pill")?.textContent)) && box.closest(".rule-pair")?.querySelector(".rule-pair__choice:not(:has([aria-pressed='true']))") == null)
-    .map((box) => ({ kind: "item" as const, key: box.dataset.rule ?? "", text: clean(`${box.querySelector("[data-rule-name]")?.textContent ?? ""} ${[...box.querySelectorAll(".rule-question")].map((one) => one.textContent).join(" ")}`), buttons: buttonsIn(box), levelAt: levelIn(box) }));
+    .map((box) => ({ kind: "item" as const, key: box.dataset.rule ?? "", text: clean(`${box.querySelector("[data-rule-name]")?.textContent ?? ""} ${[...box.querySelectorAll(".rule-question")].map((one) => one.textContent).join(" ")}`), buttons: buttonsIn(box), list: listIn(box) }));
+  const ratings = shown(".rating-decisions li").map((box) => ({ kind: "item" as const, key: clean(box.querySelector("span")?.textContent), text: clean(box.querySelector("span")?.textContent), buttons: buttonsIn(box), list: null }));
   const listed = (label: string) => shown(`[aria-label="${label}"] > li`).map((one) => clean(one.textContent));
+  const placeOf = (box: Element) => {
+    const part = box.closest("section, [role='region']");
+    const id = part?.getAttribute("aria-labelledby")?.split(" ")[0];
+    return clean(part?.getAttribute("aria-label") ?? (id ? document.getElementById(id)?.textContent : undefined)) || "The page";
+  };
+  const short = (text: string | null | undefined) => (clean(text).length > 400 ? `${clean(text).slice(0, 400)} ...` : clean(text));
+  const rowText = (box: Element) => short([box.querySelector(".mapping-row__name, .map-row__name")?.textContent, box.querySelector(".mapping-pill, .map-row__end")?.textContent, ...[...box.querySelectorAll(".compare__note, .map-row__text")].map((one) => one.textContent)].filter(Boolean).join(". "));
+  // The view has the same classes in each part, so a new part of the page needs no change here.
+  const openPoints = [
+    ...shown(".build-limits[aria-label] > li").map((one) => ({ place: clean(one.parentElement?.getAttribute("aria-label")), text: short(one.textContent) })),
+    ...shown(".document-list > li").map((one) => ({ place: "Items of the documents that Assist did not build", text: short(one.textContent) })),
+    ...shown(".mapping-row--choice, .mapping-row--unresolved, .map-row--unresolved").map((one) => ({ place: placeOf(one), text: rowText(one) || short(one.textContent) })),
+    ...shown("[role='alert'], .not-finished").map((one) => ({ place: placeOf(one), text: short(one.textContent) })),
+  ].filter(({ text }) => text !== "");
   return {
+    ratings,
+    openPoints: openPoints.filter((one, at) => openPoints.findIndex(({ place, text }) => place === one.place && text === one.text) === at),
     text: typeof document.body.innerText === "string" ? document.body.innerText : clean(document.body.textContent),
     buttons: buttonsIn(document),
     leftSections: shown('input[aria-label^="Reason not to build "]').flatMap((field) => {
@@ -53,6 +76,6 @@ export function readPage(): PageState {
     blocks: listed("Reasons that block the import"),
     headings: shown("h1, h2, h3").map((one) => clean(one.textContent)),
     results: listed("Result"),
-    differs: shown('table[aria-label="Read-back"] td').filter((cell) => clean(cell.textContent) === "Differs").length,
+    differs: shown('table[aria-label="Read-back"] td').filter((cell) => clean(cell.textContent) === "Differs").map((cell) => short(cell.parentElement?.textContent)),
   };
 }

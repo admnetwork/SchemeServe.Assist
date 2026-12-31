@@ -6,7 +6,7 @@ import { browserScreen, fullPicture, guardTraffic } from "./browser";
 import { CREDENTIALS, specCore } from "./core";
 import { collectModelCalls } from "./model-calls";
 import { reportText, runSteps } from "./runner";
-import { QUIET_MS, STEPS } from "./steps";
+import { QUIET_MS, stepsOf } from "./steps";
 
 // "Build from a specification" from start to end, with the real model and a fake SchemeServe. Only pnpm e2e:spec-live runs it
 // (e2e/scripts/spec-live.mjs). It scores nothing: it finds faults, and saves what a person needs to see them.
@@ -23,7 +23,7 @@ test("builds and imports a scheme from a specification", async ({ page, context,
   const collector = await collectModelCalls(Number(new URL(recorderUrlOf(process.env)).port));
   try {
     const traffic = await guardTraffic(context, page, new URL(baseURL!).origin, core);
-    const report = await runSteps(STEPS, {
+    const report = await runSteps(stepsOf({ hasRatings: process.env.ASSIST_E2E_SPEC_RATINGS === "1" }), {
       screen: browserScreen(page, "/apps/assist/"),
       file,
       core,

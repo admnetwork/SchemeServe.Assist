@@ -1,6 +1,7 @@
 import { ENVIRONMENTS } from "../../src/domain/environments";
 import { fakeAccessToken, json } from "../../test/fake-fetch";
 import { pathCore, type Row } from "../../test/fake-core";
+import type { SentDocument } from "./records";
 
 // The fake SchemeServe of the start-to-end run. It is the only place that a SchemeServe request of the page can go to. A request that the
 // fake does not know stops the run, and no request goes on to a real environment.
@@ -12,6 +13,8 @@ export type SpecCore = {
   // The answer, or undefined for a request that the fake refuses.
   answer: (request: CoreRequest) => Promise<Response | undefined>;
   posts: { path: string; body: Row }[];
+  // The files that the import attached to the document templates.
+  documents: () => SentDocument[];
   // "<METHOD> <URL>" of each refused request.
   refused: string[];
 };
@@ -46,6 +49,7 @@ export function specCore(): SpecCore {
   return {
     posts: core.posts,
     refused,
+    documents: () => [...core.templates.values()].flatMap(({ name, file }) => (file instanceof Uint8Array ? [{ name: String(name), text: new TextDecoder().decode(file) }] : [])),
     answer: (request) => {
       const next = last.then(() => answer(request));
       last = next.catch(() => undefined);

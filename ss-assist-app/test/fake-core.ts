@@ -37,6 +37,7 @@ export function fakeCore(fail: Failure = () => undefined, { now = () => 0, sessi
     [99 + OFFSET, { dataLookupId: 99 + OFFSET, displayName: "Synth Other", columns: COLUMNS, rows: [] }],
   ]);
   const endorsements = new Map<number, Row>();
+  const ratings = new Map<number, Row>();
   // The rules, as Core reads them again: each condition and action with its own id and its type name.
   const rules = new Map<number, Row>();
   // Changes the rule that Core stores, to test the read-back.
@@ -148,6 +149,14 @@ export function fakeCore(fail: Failure = () => undefined, { now = () => 0, sessi
     if (method === "POST") {
       const id = next++;
       if (!body) return json(400, {});
+      // A new rating takes the place of the newest live rating of its scheme, insurer, and risk group (RatingsApi/BLL/RatingsService.cs:31-60).
+      if (pathname === "/ratings/") {
+        const old = [...ratings.values()].filter((one) => ["schemeId", "insurerId", "riskGroupId"].every((name) => one[name] === body[name])).at(-1);
+        if (old) ratings.delete(old.ratingId as number);
+        const tables = ((body.tables as Row[] | undefined) ?? []).map((table, runIndex) => ({ ...table, runIndex }));
+        ratings.set(id, { ...body, tables, ratingId: id, isMainRiskGroup: body.riskGroupId === 0 });
+        return json(200, ratings.get(id));
+      }
       if (pathname === "/insurers/") insurers.set(id, { ...body, insurerId: id });
       else if (pathname === "/schemes/") schemes.set(id, { ...body, schemeId: id, accountId: 4471 });
       else if (pathname === "/datalookups/") lookups.set(id, { ...body, dataLookupId: id });
@@ -162,6 +171,19 @@ export function fakeCore(fail: Failure = () => undefined, { now = () => 0, sessi
     if ((match = /^\/schemes\/(\d+)$/.exec(pathname))) return one(schemes, match[1]);
     if ((match = /^\/endorsements\/(\d+)$/.exec(pathname))) return one(endorsements, match[1]);
     if ((match = /^\/rules\/(\d+)$/.exec(pathname))) return one(rules, match[1]);
+    if ((match = /^\/ratings\/(\d+)$/.exec(pathname))) return one(ratings, match[1]);
+    // GET /ratings?schemes={id}: one item for the scheme, with its ratings by record type (src/domain/bundle/rating-lookups.ts).
+    if (pathname === "/ratings/") {
+      const schemeId = Number(searchParams.get("schemes"));
+      const own = [...ratings.values()].filter((item) => item.schemeId === schemeId);
+      const recordTypes: Record<string, { main: Row[]; riskGroups: Record<string, Row[]> }> = {};
+      for (const { ratingId, insurerId, riskGroupId, recordType, effectiveFromDate, effectiveToDate } of own) {
+        const ofType = (recordTypes[String(recordType)] ??= { main: [], riskGroups: {} });
+        const list = riskGroupId ? (ofType.riskGroups[String(riskGroupId)] ??= []) : ofType.main;
+        list.push({ ratingId, insurerId, effectiveFromDate, effectiveToDate });
+      }
+      return page(own.length === 0 ? [] : [{ schemeId, recordTypes }]);
+    }
     // GET /rules?Schemes={id}: every rule of the scheme in one bare list (src/client/rules.ts).
     if (pathname === "/rules/") return json(200, [...rules.values()].filter((item) => item.schemeId === Number(searchParams.get("Schemes"))));
     if ((match = /^\/documenttemplates\/(\d+)$/.exec(pathname))) {
@@ -197,7 +219,7 @@ export function fakeCore(fail: Failure = () => undefined, { now = () => 0, sessi
     return unknown();
   });
   const api = createApiClient(session, { fetch: fake.fetch });
-  return { api, fake, posts, insurers, schemes, lookups, endorsements, templates, uploads, session, savedSets, publishedSets, riskGroupRecords, saveRead, rules, ruleRecord, ruleStore };
+  return { api, fake, posts, insurers, schemes, lookups, endorsements, ratings, templates, uploads, session, savedSets, publishedSets, riskGroupRecords, saveRead, rules, ruleRecord, ruleStore };
 }
 
 // The fake Core with the account id in its reads of a scheme and of a set, as Core gives them.

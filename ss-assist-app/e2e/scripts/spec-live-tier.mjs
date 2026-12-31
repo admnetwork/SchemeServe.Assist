@@ -7,14 +7,14 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { SANDPIT_ACCOUNT_ID } from "../../scripts/dev-env.mjs";
 import { checkRunsDir, childEnv, localDate, NO_TOKEN_TEXT } from "./live-tier.mjs";
 
-export const SPEC_LIVE_USAGE = "Usage: pnpm e2e:spec-live [<file>]";
+export const SPEC_LIVE_USAGE = "Usage: pnpm e2e:spec-live [<file>] [--ratings]";
 const DEFAULT_FILE = "Property Owners Spec - fake.txt";
 
-// The file, or undefined for the default. pnpm gives a "--" before the arguments of some calls.
+// The file, or undefined for the default. --ratings adds the step of the rating. pnpm gives a "--" before the arguments of some calls.
 export function parseSpecArgs(args) {
-  const files = args.filter((one) => one !== "--");
+  const files = args.filter((one) => one !== "--" && one !== "--ratings");
   if (files.length > 1 || files.some((one) => one.startsWith("-"))) throw new Error(`Give one file, or no file. ${SPEC_LIVE_USAGE}`);
-  return files[0];
+  return { file: files[0], hasRatings: args.includes("--ratings") };
 }
 
 export function nextFolder(names, date) {
@@ -34,12 +34,14 @@ export async function mainSpecLive(deps) {
   }
   let file;
   let folder;
+  let hasRatings;
   try {
     const common = gitCommonDir();
     if (!isAbsolute(common)) throw new Error("The common git folder must be an absolute path.");
     const inputs = join(dirname(common), "inputs");
     const given = parseSpecArgs(args);
-    file = given === undefined ? join(inputs, DEFAULT_FILE) : resolve(cwd, given);
+    ({ hasRatings } = given);
+    file = given.file === undefined ? join(inputs, DEFAULT_FILE) : resolve(cwd, given.file);
     if (!existsSync(file) || !statSync(file).isFile()) throw new Error(`No file at ${file}. ${SPEC_LIVE_USAGE}`);
     const root = join(inputs, "eval-runs");
     checkRunsDir({ dir: root, workTreeRoots: workTreeRoots(), isIgnored });
@@ -62,6 +64,7 @@ export async function mainSpecLive(deps) {
     ASSIST_E2E_AI_MODE: "watch",
     ASSIST_E2E_SPEC_FILE: file,
     ASSIST_E2E_SPEC_DIR: folder,
+    ASSIST_E2E_SPEC_RATINGS: hasRatings ? "1" : "",
     ASSIST_E2E_LIVE_TOKEN: token,
     ASSIST_E2E_LIVE_ACCOUNT: SANDPIT_ACCOUNT_ID,
     ASSIST_E2E_LIVE_XDG: xdg,

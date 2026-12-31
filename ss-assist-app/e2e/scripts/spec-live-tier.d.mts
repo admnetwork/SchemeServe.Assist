@@ -4,6 +4,6 @@ import type { LiveDeps } from "./live-tier.mjs";
 export type SpecLiveDeps = Omit<LiveDeps, "corpusDir"> & { cwd: string };
 
 export const SPEC_LIVE_USAGE: string;
-export function parseSpecArgs(args: string[]): string | undefined;
+export function parseSpecArgs(args: string[]): { file: string | undefined; hasRatings: boolean };
 export function nextFolder(names: string[], date: string): string;
 export function mainSpecLive(deps: SpecLiveDeps): Promise<number>;

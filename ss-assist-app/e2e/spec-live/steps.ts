@@ -4,7 +4,7 @@ import { nextMove, type Move } from "./policy";
 import { recordCounts } from "./records";
 
 // The steps of the start-to-end run of "Build from a specification". Each step uses only the page, so a unit test runs the same steps on
-// the app in jsdom, with a fake model. To add a step, such as one for the documents or the ratings, put it in STEPS before "hand over".
+// the app in jsdom, with a fake model. To add a step, put it in STEPS.
 // The words of the page are written here again, because Playwright cannot load the modules of the UI. The unit test finds a change of them.
 
 export type Screen = {
@@ -30,6 +30,9 @@ export type StepContext = {
   // Throws when a request had no place to go. Each look at the page calls it.
   check: () => void;
   note: (name: string, value: unknown) => void;
+  // A picture in the middle of a step.
+  picture: (name: string) => Promise<void>;
+  save: (name: string, text: string) => void;
   now: () => number;
   pause: (ms: number) => Promise<void>;
   // How long the page and the model can give no sign before a wait fails.
@@ -81,6 +84,9 @@ async function finish(context: StepContext, { stop, goOn, isDone }: { stop: stri
     await waitFor(context, "the start of the job", (page) => buttonOf(page, stop) !== undefined || !canPress(page, goOn), SHORT_MS);
   }
 }
+
+// The note of the points that a person still sees as open or missing.
+export const STILL_OPEN = "still open";
 
 const count = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].reduce((sum, match) => sum + Number(match[1]), 0);
 
@@ -148,9 +154,34 @@ const readRules: Step = {
   },
 };
 
-async function makeMove({ screen }: StepContext, { levelAt, press: button }: Move): Promise<void> {
-  if (levelAt !== undefined) await screen.choose(levelAt, "1");
+async function makeMove({ screen }: StepContext, { choose, press: button }: Move): Promise<void> {
+  if (choose !== undefined) await screen.choose(choose.at, choose.value);
   if (button !== undefined) await screen.press(button);
+}
+
+// Makes each choice of the policy until no open decision is left. more puts other decisions on the page, and gives false when there are none.
+async function makeAll(context: StepContext, decisionsOf: (state: PageState) => PageState["decisions"], more: (state: PageState) => Promise<boolean>): Promise<void> {
+  const moves: { kind: string; decision: string; choice: string }[] = [];
+  const seen = new Map<string, number>();
+  context.note("choices", moves);
+  for (;;) {
+    context.check();
+    const state = await context.screen.read();
+    const move = nextMove(decisionsOf(state));
+    if (move === undefined) {
+      if (!(await more(state))) return;
+      const next = decisionsOf(await context.screen.read());
+      if (nextMove(next) !== undefined) continue;
+      throw new Error(`The policy has no choice for: ${next.map(({ text }) => text).join(" / ") || "a decision that the page does not show"}`);
+    }
+    const { kind, key, text } = move.decision;
+    const id = `${kind} ${key} ${move.words}`;
+    const times = (seen.get(id) ?? 0) + 1;
+    seen.set(id, times);
+    moves.push({ kind, decision: text, choice: move.words });
+    if (times > MOVES_EACH || moves.length > MOST_MOVES) throw new Error(`The same choice has no effect: "${move.words}" for "${text}".`);
+    await makeMove(context, move);
+  }
 }
 
 const makeChoices: Step = {
@@ -158,36 +189,59 @@ const makeChoices: Step = {
   run: async (context) => {
     const start = await context.screen.read();
     context.note("decisions at the start", count(start.text, /(\d+) decisions? (?:is|are) open\./g));
-    const moves: { kind: string; decision: string; choice: string }[] = [];
-    const seen = new Map<string, number>();
-    const save = () => context.note("choices", moves);
-    for (;;) {
-      context.check();
-      const state = await context.screen.read();
-      const move = nextMove(state.decisions);
-      if (move === undefined) {
-        // The button puts the open decisions in the list again, also from a list that was closed.
-        if (!canPress(state, "Go to the first open decision")) break;
-        await press(context, "Go to the first open decision");
-        const next = await waitFor(context, "the first open decision", () => true);
-        if (nextMove(next.decisions) !== undefined) continue;
-        save();
-        throw new Error(`The policy has no choice for: ${next.decisions.map(({ text }) => text).join(" / ") || "a decision that the page does not show"}`);
-      }
-      const { kind, key, text } = move.decision;
-      const id = `${kind} ${key} ${move.words}`;
-      const times = (seen.get(id) ?? 0) + 1;
-      seen.set(id, times);
-      moves.push({ kind, decision: text, choice: move.words });
-      if (times > MOVES_EACH || moves.length > MOST_MOVES) {
-        save();
-        throw new Error(`The same choice has no effect: "${move.words}" for "${text}".`);
-      }
-      await makeMove(context, move);
-    }
-    save();
+    // The button puts the open decisions in the list again, also from a list that was closed.
+    await makeAll(
+      context,
+      ({ decisions }) => decisions,
+      async (state) => {
+        const canGo = canPress(state, "Go to the first open decision");
+        if (canGo) await press(context, "Go to the first open decision");
+        return canGo;
+      },
+    );
     // A choice can start a call, such as a question that the build then has.
     await waitFor(context, "the end of each call", (page) => buttonOf(page, "Stop the reading") === undefined);
+  },
+};
+
+// The documents have a default for each part, and no decision blocks the import. So the run changes nothing, and takes the pictures.
+const readDocuments: Step = {
+  name: "read the documents",
+  run: async (context) => {
+    let state = await context.screen.read();
+    const useDefaults = "Use the defaults of Assist";
+    // The button shows only after a change. With no button, the defaults are in use.
+    context.note("pressed the defaults of the documents", canPress(state, useDefaults));
+    if (canPress(state, useDefaults)) {
+      await press(context, useDefaults);
+      await press(context, /^Yes, remove /);
+    }
+    const preview = /^Open the preview of /;
+    const names = state.buttons.filter(({ name }) => preview.test(name)).map(({ name }) => name);
+    context.note("previews", names);
+    if (names.length === 0) throw new Error("The page has no preview of a document.");
+    for (const name of names) {
+      await press(context, name);
+      await waitFor(context, "the preview", (page) => buttonOf(page, name) === undefined, SHORT_MS);
+      await context.picture(name.replace(preview, "preview of "));
+    }
+    state = await context.screen.read();
+    const lost = state.buttons.find(({ name }) => /^Open the \d+ items? that Assist did not build$/.test(name));
+    if (lost !== undefined) await context.screen.press(lost);
+    context.note("state of the documents", /\d+ decisions? and \d+ match(?:es)? to check\./.exec(state.text)?.[0] ?? "");
+  },
+};
+
+// The rating editor of slice 12 (Part B Task 20b). The run uses this step only with --ratings, because the build view does not have it yet.
+const makeRatings: Step = {
+  name: "make the rating",
+  run: async (context) => {
+    const start = await context.screen.read();
+    if (!start.headings.includes("Rating")) throw new Error("The page has no rating. Run it with no --ratings.");
+    // A value that only a person knows has no button for a default, so it stays open. The step hand over then shows if it blocks the import.
+    await makeAll(context, ({ ratings }) => ratings, async () => false);
+    const end = await context.screen.read();
+    context.note("decisions of the rating that stay open", end.ratings.filter(({ buttons }) => !buttons.some(({ name }) => name.startsWith("Ask again"))).map(({ text }) => text));
   },
 };
 
@@ -197,6 +251,7 @@ const handOver: Step = {
     const state = await context.screen.read();
     context.note("warnings with a question on a page", count(state.text, /The warnings of the specification gave (\d+) questions?/g));
     context.note("reasons that block the import", state.blocks);
+    context.note(STILL_OPEN, state.openPoints);
     if (state.blocks.length > 0) throw new Error(`The import is blocked: ${state.blocks.join(" / ")}`);
     await press(context, "Import as a new scheme");
     await waitFor(context, "the bundle", ({ headings }) => headings.some((one) => one.startsWith("Bundle of ")));
@@ -228,8 +283,13 @@ const confirmImport: Step = {
     const state = await waitFor(context, "the result of the import", ({ results }) => results.length > 0);
     context.note("results", state.results);
     context.note("reads that differ", state.differs);
-    context.note("records", recordCounts(context.core.posts));
+    context.note(STILL_OPEN, [...state.openPoints, ...state.differs.map((text) => ({ place: "Read-back", text }))]);
+    context.note("records", recordCounts(context.core.posts, context.core.documents()));
+    for (const { name, text } of context.core.documents()) context.save(`document-${name.replace(/[^\w-]+/g, "-")}.html`, text);
   },
 };
 
-export const STEPS: readonly Step[] = [signIn, chooseFile, makePlan, buildPages, readRules, makeChoices, handOver, mapToDev, confirmImport];
+export const STEPS: readonly Step[] = [signIn, chooseFile, makePlan, buildPages, readRules, makeChoices, readDocuments, handOver, mapToDev, confirmImport];
+
+// The step of the rating stays out until the build view has the rating editor.
+export const stepsOf = ({ hasRatings }: { hasRatings: boolean }): readonly Step[] => (hasRatings ? STEPS.flatMap((step) => (step === handOver ? [makeRatings, step] : [step])) : STEPS);

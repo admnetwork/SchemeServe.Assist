@@ -1,32 +1,33 @@
-import type { PageDecision } from "./page-state";
+import type { PageButton, PageDecision } from "./page-state";
 
-// The choices of the start-to-end run in the review of the rules. It is a fixed policy, so that two runs can be compared: build all without
-// the exception, leave out what the underwriter decides, give each referral level 1, and keep the first rule of a pair. It says nothing
-// about the right answer for a real scheme.
+// The choices of the start-to-end run. It is a fixed policy, so that two runs can be compared. It says nothing about the right answer for a
+// real scheme. It reads the buttons and the lists of the page, so a new kind of decision needs no change here:
+// - A group and a pair get their first answer. Assist puts its default first, such as "Build all without the exception" or "Leave all out".
+// - No answer adds a question, because the run must not start a new reading for each rule.
+// - A list with no value gets its first value. So each referral has level 1, and a text with no endorsement gets the best match.
+// - An item with a number, a missing part, or a missing question is built when the page permits it. Otherwise the run leaves it out.
 
-export const LEVEL = "1";
+export type Move = { decision: PageDecision; words: string; choose?: { at: number; value: string }; press?: { index: number; name: string } };
 
-export type Move = { decision: PageDecision; words: string; levelAt?: number; press?: { index: number; name: string } };
+const NO_ANSWER = /^(Add|Undo|Divide|Join|Take it out|Read this text again|Go to|Ask again|Put )/;
+const BUILD = /^(Accept|Build|I read this text|Continue|Keep)/;
 
-// The words at the start of the button, the best first.
-const GROUP = ["Build ", "Leave ", "Keep "];
-const ITEM = ["Build it without that part", "Accept", "I read this text, go on", "Continue without this rule", "Leave out"];
+const answersOf = (buttons: readonly PageButton[]) => buttons.filter(({ name, isToggle }) => !isToggle && !NO_ANSWER.test(name));
+const pressOf = (decision: PageDecision, button: PageButton | undefined): Move | undefined => button && { decision, words: button.name, press: { index: button.index, name: button.name } };
 
 function moveFor(decision: PageDecision): Move | undefined {
-  const { kind, buttons, levelAt } = decision;
-  const usable = buttons.filter(({ isOff }) => !isOff);
-  const press = (...starts: string[]): Move | undefined => {
-    const found = starts.map((start) => usable.find(({ name }) => name.startsWith(start))).find((one) => one !== undefined);
-    return found && { decision, words: found.name, press: { index: found.index, name: found.name } };
-  };
-  if (kind === "pair") return press("Keep: ");
-  if (levelAt !== null) {
-    if (kind === "item") return { decision, words: `Authority level ${LEVEL}`, levelAt };
-    // The button is off before the choice of the level.
-    const set = buttons.find(({ name }) => name.startsWith("Set the level of "));
-    return set && { decision, words: `Authority level ${LEVEL}`, levelAt, press: { index: set.index, name: set.name } };
+  const { kind, list } = decision;
+  const answers = answersOf(decision.buttons);
+  const ready = answers.filter(({ isOff }) => !isOff);
+  const [value] = list?.values ?? [];
+  if (list !== null && value !== undefined) {
+    const chosen: Move = { decision, words: `${list.name.split(":")[0]}: ${value}`, choose: { at: list.at, value } };
+    // The list of a group has its own button, and the button is off before the choice.
+    if (kind === "item") return chosen;
+    const send = answers.find(({ isOff }) => isOff);
+    if (send !== undefined) return { ...chosen, press: { index: send.index, name: send.name } };
   }
-  return press(...(kind === "group" ? GROUP : ITEM));
+  return pressOf(decision, (kind === "item" ? ready.find(({ name }) => BUILD.test(name)) : undefined) ?? ready[0]);
 }
 
 // The next choice, or undefined when no open decision of the page has a choice of the policy.
