@@ -924,6 +924,16 @@
   color: var(--muted);
 }
 
+/* A fact that the person must see before Confirm, such as an email that a document also sends. It is not muted. */
+.consequence__detail {
+  color: var(--text);
+}
+
+.consequence__detail + .consequence__detail::before {
+  content: "\00b7";
+  margin-right: 6px;
+}
+
 /* The group mark of a line: "at <target>" or "on save questions". C04 does not show it (design/README.md). */
 .consequence__group {
   padding: 0 6px;

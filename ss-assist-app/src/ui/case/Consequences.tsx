@@ -4,7 +4,7 @@ import { QuestionCard } from "../parts/QuestionCard";
 import { useDebug } from "../debug";
 import { CaseSourceIcon, JobIcon, MailIcon, StageIcon, WarningIcon } from "../icons";
 import { ReadingLabel } from "../rules/ReadingLabel";
-import { consequenceWords, rulesText, shareReasons } from "../../jobs/case/consequence-words";
+import { canSendEmail, consequenceWords, rulesText, shareReasons } from "../../jobs/case/consequence-words";
 import { numberedQuestions } from "../../jobs/case/consequence-questions";
 import type { ConsequencesView } from "../../jobs/case/useConsequences";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -45,24 +45,34 @@ const KIND_ICON: Readonly<Record<ConsequenceKind, ReactNode>> = {
 const STATE_LABEL = { "would run": "Would run", "may run": "May run", "may not send": "May not send" } as const;
 
 // The groups of the summary line, with the words of C04: a group with no line says "none read".
-const SUMMARY: readonly { label: string; kinds: readonly ConsequenceKind[]; none: string }[] = [
-  { label: "Referrals", kinds: ["referral"], none: "none read" },
-  { label: "Declines", kinds: ["decline"], none: "none read" },
-  { label: "Endorsements", kinds: ["endorsement-add", "endorsement-remove"], none: "none added or removed" },
-  { label: "Documents", kinds: ["document"], none: "none read" },
-  { label: "Emails", kinds: ["email"], none: "none read" },
+// A document that can send an email counts as an email.
+const SUMMARY: readonly { label: string; has: (line: ConsequenceLine) => boolean; none: string }[] = [
+  { label: "Referrals", has: ({ kind }) => kind === "referral", none: "none read" },
+  { label: "Declines", has: ({ kind }) => kind === "decline", none: "none read" },
+  { label: "Endorsements", has: ({ kind }) => kind === "endorsement-add" || kind === "endorsement-remove", none: "none added or removed" },
+  { label: "Documents", has: ({ kind }) => kind === "document", none: "none read" },
+  { label: "Emails", has: canSendEmail, none: "none read" },
 ];
 
 function summaryLine(lines: readonly ConsequenceLine[]): string | null {
-  const empty = SUMMARY.filter((group) => !lines.some((line) => group.kinds.includes(line.kind)));
+  const empty = SUMMARY.filter((group) => !lines.some(group.has));
   return empty.length === 0 ? null : empty.map((group) => `${group.label}: ${group.none}.`).join(" ");
 }
 
-// One consequence in plain words. reasons holds the reasons that no other line has. Debug adds the raw type and parameters.
+function Parameters({ parameters }: { parameters: ConsequenceLine["parameters"] }) {
+  return parameters.map(({ name, value }, index) => (
+    <span key={index} className="consequence__parameter">
+      <span className="consequence__muted">{name}</span> <code>{value}</code>
+    </span>
+  ));
+}
+
+// One consequence in plain words. reasons holds the reasons that no other line has. A parameter that the words do not
+// cover shows as it is stored. Debug adds the raw type and all parameters.
 function Line({ line, templates, reasons }: { line: ConsequenceLine; templates: ReadonlyMap<number, string>; reasons: readonly string[] }) {
   const { debug } = useDebug();
   const label = KIND_LABEL[line.kind];
-  const { name, detail } = consequenceWords(line, templates);
+  const { name, details, stored } = consequenceWords(line, templates);
   return (
     <li className="consequence" aria-label={`${label}, from rule ${line.ruleId}, ${line.mark}`}>
       <span className="consequence__icon">{KIND_ICON[line.kind]}</span>
@@ -70,7 +80,12 @@ function Line({ line, templates, reasons }: { line: ConsequenceLine; templates: 
         <div className="consequence__head">
           <span className="consequence__kind">{label}</span>
           <span>{name}</span>
-          {detail !== undefined && <span className="consequence__muted">{detail}</span>}
+          {details.map((text) => (
+            <span key={text} className="consequence__detail">
+              {text}
+            </span>
+          ))}
+          {!debug && <Parameters parameters={stored} />}
           <span className="consequence__muted">from rule</span>
           <code>{line.ruleId}</code>
           <span className="consequence__group">{line.mark}</span>
@@ -78,11 +93,7 @@ function Line({ line, templates, reasons }: { line: ConsequenceLine; templates: 
         {debug && (
           <div className="consequence__head">
             <code className="rule-type">{line.actionType}</code>
-            {line.parameters.map(({ name, value }, index) => (
-              <span key={index} className="consequence__parameter">
-                <span className="consequence__muted">{name}</span> <code>{value}</code>
-              </span>
-            ))}
+            <Parameters parameters={line.parameters} />
           </div>
         )}
         {reasons.map((text, index) => (

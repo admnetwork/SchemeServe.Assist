@@ -9,7 +9,7 @@ import type { ConsequencesView } from "./useConsequences";
 export const STATUS_NOTES_TEXT = {
   title: "Notes on this change",
   neverBlock: "A note never blocks Confirm.",
-  inChange: (count: number) => `${count === 1 ? "1 note is" : `${count} notes are`} beside Confirm.`,
+  inChange: (count: number) => `${count === 1 ? "1 note is" : `${count} notes are`} below, in Change.`,
   notDecided: (ids: readonly number[]) => `Assist cannot say if ${rulesText(ids).replace("Rule", "rule")} ${ids.length === 1 ? "fires" : "fire"}. The consequences may run.`,
   question: (ids: readonly number[]) => `${rulesText(ids)} ${ids.length === 1 ? "waits" : "wait"} for your answer. Assist cannot say the consequences before it.`,
   reading: "Assist reads the rules now, so it cannot say the consequences yet.",

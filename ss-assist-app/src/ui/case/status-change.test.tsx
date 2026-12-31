@@ -347,7 +347,7 @@ describe("the status picker", () => {
     expect(notes.getByText("This case is referred. Core lets an Administrator set it On Cover anyway.")).toBeTruthy();
     expect(notes.getAllByText("Fact from the platform").length).toBeGreaterThan(0);
     expect(part("Action").queryByText("This case is referred. Core lets an Administrator set it On Cover anyway.")).toBeNull();
-    expect(part("Action").getByText(/notes? (is|are) beside Confirm\.$/)).toBeTruthy();
+    expect(part("Action").getByText(/^\d+ notes? (is|are) below, in Change\.$/)).toBeTruthy();
     expect(confirmButton().disabled).toBe(false);
   });
 
@@ -917,6 +917,32 @@ describe("the consequences block", () => {
     // Rule 404 may run, so the warning still shows. A warning never blocks Confirm.
     expect(ruleNote()).toBe("Assist cannot say if rule 404 fires. The consequences may run.");
     expect(confirmButton().disabled).toBe(false);
+  });
+
+  it("shows before Confirm that a document also goes out by email, and each parameter that has no words", async () => {
+    const rules = [
+      rawRule(402, { priority: 2, actions: [rawAction("Generate Document", { DocumentName: "Synthetic schedule", SendEmail: "True", EmailTemplateSystemName: "SynthMail", Visible: "False", Synthetic: "x" })] }),
+    ];
+    const api = server({ extra: blockRoutes(rules) });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    const block = await consequences();
+    expect(blockLine(block, "Document, from rule 402, at User Saved").getByText("also sends an email with template SynthMail")).toBeTruthy();
+    expect(blockLine(block, "Document, from rule 402, at User Saved").getByText("not visible")).toBeTruthy();
+    expect(blockLine(block, "Document, from rule 402, at User Saved").getByText("Synthetic").parentElement?.textContent).toBe("Synthetic x");
+    // The document sends an email, so the block does not say that it read none.
+    expect(block.queryByText(/Emails: none read/)).toBeNull();
+    expect(block.getByText(/Referrals: none read\./)).toBeTruthy();
+  });
+
+  it("says that it read no email for a document that sends none", async () => {
+    const rules = [rawRule(402, { priority: 2, actions: [rawAction("Generate Document", { DocumentName: "Synthetic schedule", SendEmail: "False", Visible: "True" })] })];
+    const api = server({ extra: blockRoutes(rules) });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    const block = await consequences();
+    expect(blockLine(block, "Document, from rule 402, at User Saved").getByText("sends no email")).toBeTruthy();
+    expect(block.getByText(/Emails: none read\./)).toBeTruthy();
   });
 
   it("does not show the rule-test-open warning when every line is evaluated and no question is open", async () => {

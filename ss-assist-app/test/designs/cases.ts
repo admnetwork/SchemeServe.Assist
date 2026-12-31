@@ -26,8 +26,8 @@ const rule = (ruleId: number, priority: number, condition: [string, Record<strin
   };
 };
 const RULES = [
-  rule(48301, 10, ["Always Run", {}], ["Generate Document", { DocumentTemplate: "501" }]),
-  rule(48305, 20, ["Always Run", {}], ["Send Email", { EmailTemplate: "Made-up template 2" }]),
+  rule(48301, 10, ["Always Run", {}], ["Generate Document", { DocumentName: "Made-up template 1", SendEmail: "True", EmailTemplateSystemName: "MadeUpMail", Visible: "True" }]),
+  rule(48305, 20, ["Always Run", {}], ["Send Email", { EmailTemplateSystemName: "Made-up template 2" }]),
   rule(48452, 30, ["Postcode Area Lookup", { QuestionName: "Harbour0_2" }], ["Refer", { Reason: "Flood area", AuthLevel: "2" }]),
 ];
 

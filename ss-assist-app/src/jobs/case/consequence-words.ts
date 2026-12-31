@@ -1,4 +1,5 @@
 import { DOCUMENT_ACTION_TYPES, DOCUMENT_NAME } from "../../domain/rules/document-actions";
+import type { ActionParameter } from "../../domain/rule-test/actions";
 import type { ConsequenceLine } from "../../domain/rule-test/consequences";
 
 // The plain words of a consequence line (CA4 of slice 19, artboards C04 and C05). Each value comes from the rule record. The name
@@ -6,42 +7,89 @@ import type { ConsequenceLine } from "../../domain/rule-test/consequences";
 
 export const CONSEQUENCE_WORDS = {
   template: (id: string) => `template ${id}`,
-  noDocument: "the rule names no document",
-  noEmail: "the rule names no template",
+  noDocument: "Assist cannot read the document name",
+  noEmail: "Assist cannot read the template",
   noEndorsement: "the rule names no endorsement",
   noReason: "the rule gives no reason",
   authority: (level: string) => `authority level ${level}`,
+  sends: (template: string | undefined) => (template === undefined ? "also sends an email, and Assist cannot read its template" : `also sends an email with template ${template}`),
+  sendsNoValue: (template: string | undefined) => `also sends an email, because SendEmail has no value${template === undefined ? "" : `, with template ${template}`}`,
+  sendsNone: "sends no email",
+  visible: "visible",
+  notVisible: "not visible",
 } as const;
 
-export type ConsequenceWords = { name: string; detail?: string };
+// The parameters of Generate Document (docs/core-contract-questions.md, query D1). Send Email can have the same name of the
+// template, or EmailTemplate. No source shows the parameters of Send Email.
+const GENERATE_DOCUMENT = "Generate Document";
+const SEND_EMAIL = "SendEmail";
+const EMAIL_TEMPLATE_NAMES = ["EmailTemplateSystemName", "EmailTemplate"] as const;
+
+// stored has each parameter of the record that the words do not cover, so the line hides no fact.
+export type ConsequenceWords = { name: string; details: string[]; stored: ActionParameter[] };
 
 const isId = (value: string) => /^\d+$/.test(value.trim());
 
+// "True" or "False" in any case. Another value, or none, gives undefined.
+function yesNo(value: string | undefined): boolean | undefined {
+  const lower = value?.trim().toLowerCase();
+  return lower === "true" ? true : lower === "false" ? false : undefined;
+}
+
 export function consequenceWords({ kind, actionType, parameters }: ConsequenceLine, templates: ReadonlyMap<number, string>): ConsequenceWords {
-  const value = (name: string) => parameters.find((item) => item.name === name)?.value;
+  const covered = new Set<ActionParameter>();
+  const find = (name: string) => parameters.find((item) => item.name === name);
+  const use = (name: string) => {
+    const item = find(name);
+    if (item) covered.add(item);
+    return item?.value;
+  };
+  const words = (name: string, details: readonly string[] = []): ConsequenceWords => ({ name, details: [...details], stored: parameters.filter((item) => !covered.has(item)) });
   switch (kind) {
     case "document": {
-      const template = value("DocumentTemplate");
-      const read = template !== undefined && isId(template) ? templates.get(Number(template)) : undefined;
       const recipient = DOCUMENT_ACTION_TYPES.get(actionType);
-      return {
-        name: value(DOCUMENT_NAME) ?? read ?? (template === undefined ? CONSEQUENCE_WORDS.noDocument : isId(template) ? CONSEQUENCE_WORDS.template(template) : template),
-        ...(recipient?.startsWith("to ") ? { detail: recipient } : {}),
-      };
+      const details = recipient?.startsWith("to ") ? [recipient] : [];
+      const name = use(DOCUMENT_NAME) ?? documentTemplate(use("DocumentTemplate"), templates);
+      const send = find(SEND_EMAIL);
+      const sends = yesNo(send?.value);
+      if (sends !== undefined) use(SEND_EMAIL);
+      if (sends === true) details.push(CONSEQUENCE_WORDS.sends(use("EmailTemplateSystemName")));
+      if (sends === false) details.push(CONSEQUENCE_WORDS.sendsNone);
+      // Generate Document sends an email when the rule has no SendEmail value (GenerateDocumentWrapper.SendEmail, as in documentRules
+      // of src/domain/build/rules/record.ts). No source says this of the other types.
+      if (send === undefined && actionType === GENERATE_DOCUMENT) details.push(CONSEQUENCE_WORDS.sendsNoValue(use("EmailTemplateSystemName")));
+      const visible = yesNo(find("Visible")?.value);
+      if (visible !== undefined) {
+        use("Visible");
+        details.push(visible ? CONSEQUENCE_WORDS.visible : CONSEQUENCE_WORDS.notVisible);
+      }
+      return words(name, details);
     }
     case "email": {
-      const template = value("EmailTemplate");
-      return { name: template === undefined ? CONSEQUENCE_WORDS.noEmail : isId(template) ? CONSEQUENCE_WORDS.template(template) : template };
+      const key = EMAIL_TEMPLATE_NAMES.find((name) => find(name) !== undefined);
+      const template = key === undefined ? undefined : use(key);
+      return words(template === undefined ? CONSEQUENCE_WORDS.noEmail : isId(template) ? CONSEQUENCE_WORDS.template(template) : template);
     }
     case "endorsement-add":
     case "endorsement-remove":
-      return { name: value("EndorsementValue") ?? CONSEQUENCE_WORDS.noEndorsement };
+      return words(use("EndorsementValue") ?? CONSEQUENCE_WORDS.noEndorsement);
     case "referral":
     case "decline": {
-      const level = value("AuthLevel");
-      return { name: value("Reason") ?? CONSEQUENCE_WORDS.noReason, ...(level === undefined ? {} : { detail: CONSEQUENCE_WORDS.authority(level) }) };
+      const level = use("AuthLevel");
+      return words(use("Reason") ?? CONSEQUENCE_WORDS.noReason, level === undefined ? [] : [CONSEQUENCE_WORDS.authority(level)]);
     }
   }
+}
+
+function documentTemplate(template: string | undefined, templates: ReadonlyMap<number, string>): string {
+  if (template === undefined) return CONSEQUENCE_WORDS.noDocument;
+  return isId(template) ? (templates.get(Number(template)) ?? CONSEQUENCE_WORDS.template(template)) : template;
+}
+
+// True for an email, and for a document that sends one or can send one. Only SendEmail False says that a document sends none.
+export function canSendEmail({ kind, parameters }: ConsequenceLine): boolean {
+  if (kind === "email") return true;
+  return kind === "document" && yesNo(parameters.find(({ name }) => name === SEND_EMAIL)?.value) !== false;
 }
 
 const textsOf = ({ reason, notes }: ConsequenceLine): string[] => [...(reason === undefined ? [] : [reason]), ...notes];
