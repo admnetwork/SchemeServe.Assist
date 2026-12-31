@@ -147,7 +147,7 @@ function plainFixed(given: GivenItem, cover: GivenCover | undefined): { given: G
   let next = given;
   if (at !== -1 && chosen !== null) {
     const isOther = ({ when }: GivenCell) => { const wanted = when[at]!.answers; return wanted !== null && !wanted.includes(chosen.answer); };
-    if (given.cells.some((cell) => isOther(cell) && !(cell.result === "no-change" || (cell.result === "number" && Number(cell.value) === 0)))) return undefined;
+    if (given.cells.some((cell) => isOther(cell) && (cell.result === "refer" || (cell.result === "number" && Number(cell.value) !== 0)))) return undefined;
     next = without({ ...given, cells: given.cells.filter((cell) => !isOther(cell)) }, (index) => index === at);
   }
   const asked = next.factors.filter(({ question }) => question !== null).length;
