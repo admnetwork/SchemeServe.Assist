@@ -74,8 +74,9 @@ export type ItemPair = { kind: "conflict" | "limits" | "maybe-same"; itemIds: [s
 export type Comparison = { near: ReadonlyMap<string, string[]>; items: ComparedItem[]; pairs: ItemPair[]; units: { unitId: string; itemIds: string[] }[] };
 
 // set is the set that checked the results. insurers has the choice of the person by the id of a source. No choice means any insurer.
+// actions has the action that the person chose for a text that gives none, by the id of a source.
 // notWide and notCovered have the ids of sources. The first ones cover no other rule, and the second ones are always in an item.
-export type CompareOptions = { set: QuestionSet; insurers?: ReadonlyMap<string, number>; notWide?: ReadonlySet<string>; notCovered?: ReadonlySet<string> };
+export type CompareOptions = { set: QuestionSet; insurers?: ReadonlyMap<string, number>; actions?: ReadonlyMap<string, "refer" | "decline">; notWide?: ReadonlySet<string>; notCovered?: ReadonlySet<string> };
 
 // The numbers that make a condition true. not has the numbers between the limits that do not.
 type Range = { low: number; hasLow: boolean; high: number; hasHigh: boolean; not: number[]; isWhole: boolean };
@@ -381,9 +382,13 @@ function widerItems(groups: readonly Group[], inPair: ReadonlySet<string>, { not
 }
 
 // The items are in the order of their first source.
-export function compareUnits(units: readonly ComparedUnit[], { set, insurers, ...apart }: CompareOptions): Comparison {
+export function compareUnits(units: readonly ComparedUnit[], { set, insurers, actions, ...apart }: CompareOptions): Comparison {
   const reader = readerOf(set);
-  const reads = sourcesOf(units).map((source): Read => ({ source, insurerId: insurers?.get(source.id) ?? 0, rules: reader.rulesOf(source.result) }));
+  const withAction = (source: ItemSource): ItemSource => {
+    const kind = actions?.get(source.id);
+    return kind === undefined ? source : { ...source, result: { ...source.result, kind, ...(kind === "decline" ? { authorityLevel: null } : {}) } };
+  };
+  const reads = sourcesOf(units).map(withAction).map((source): Read => ({ source, insurerId: insurers?.get(source.id) ?? 0, rules: reader.rulesOf(source.result) }));
   const byKey = new Map<string, Read[]>();
   for (const read of reads) {
     const { kind, endorsement, reason } = read.source.result;

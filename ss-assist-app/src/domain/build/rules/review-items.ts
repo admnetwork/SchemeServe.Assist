@@ -30,6 +30,7 @@ export type NotBuiltReason = "warning" | "refused" | "no-record" | "fault" | "wa
 //   goes away.
 // - isUnnamed: true for a trigger whose text names no endorsement. When it is covered, Assist took the endorsement of the item because of the
 //   conditions, so the view must say so.
+// - lacksAction: the text does not say to refer or to decline. Then the kind of the rule can be the choice of the person.
 // - proposed: the number that Assist took from the text (match.ts).
 // - reason, authorityLevel: those of the result of this source. authorityLevel is null when the specification gives none.
 // - quote: the place of the words in the text of the unit, or null for the whole unit.
@@ -42,6 +43,7 @@ export type ReviewSource = {
   decides: boolean;
   isCovered: boolean;
   isUnnamed: boolean;
+  lacksAction: boolean;
   proposed: ProposedNumber | null;
   quote: { start: number; end: number } | null;
   reference: string | null;
@@ -96,6 +98,7 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
     decides: true,
     isCovered: false,
     isUnnamed: false,
+    lacksAction: false,
     proposed: null,
     quote: null,
     reference: null,
@@ -107,17 +110,23 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
     pages: pages.get(unit.sectionId) ?? [],
     ...more,
   });
-  const keyOfResult = ({ id, result }: ItemSource) => keyOf(id, result);
+  const found = sourcesOf(units);
+  // The compare gives a source the action that the person chose. The key keeps the result of the model.
+  const given = new Map(found.map(({ id, result }) => [id, { key: keyOf(id, result), lacksAction: result.kind === "refer" && result.untestedKinds.includes("doubt") }]));
+  const keyOfResult = ({ id }: ItemSource) => given.get(id)!.key;
   const resultSource = (source: ItemSource, more: Partial<ReviewSource> = {}) =>
-    sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { quote: source.quote, reference: source.reference, untested: source.result.untested, untestedKinds: source.result.untestedKinds, reason: source.result.reason, authorityLevel: source.result.authorityLevel, isUnnamed: isUnnamed(source.result), proposed: source.proposed ?? null, ...more });
+    sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { key: keyOfResult(source), quote: source.quote, reference: source.reference, untested: source.result.untested, untestedKinds: source.result.untestedKinds, reason: source.result.reason, authorityLevel: source.result.authorityLevel, isUnnamed: isUnnamed(source.result), lacksAction: given.get(source.id)!.lacksAction, proposed: source.proposed ?? null, ...more });
   const draft = (id: string, kind: ItemKind, reason: NotBuiltReason | null, sources: ReviewSource[], more: Partial<Draft> = {}): Draft => ({ id, kind, reason, isMissing: false, sources, parts: [], near: [], ...more });
 
   // The results, with the choices of the person that change what is the same.
   const choiceOf = (source: ItemSource) => choices.items.get(keyOfResult(source))?.choice;
-  const found = sourcesOf(units);
   const insurers = new Map(found.flatMap((source) => {
     const insurerId = choiceOf(source)?.insurerId;
     return insurerId === undefined ? [] : [[source.id, insurerId] as const];
+  }));
+  const actions = new Map(found.flatMap((source) => {
+    const action = choiceOf(source)?.action;
+    return action === undefined || !given.get(source.id)!.lacksAction ? [] : [[source.id, action] as const];
   }));
   // A rule that the person left out, or that lost a pair, covers no other rule.
   const lost = new Set([...choices.pairs.values()].flatMap((entry) => entry.lost));
@@ -129,7 +138,7 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
   const present = new Set(found.map(keyOfResult));
   const isNew = (source: ItemSource) => [...choices.items].some(([key, { unitId, beside }]) => unitId === source.unitId && !present.has(key) && !beside.includes(keyOfResult(source)));
   const notCovered = idsWith((source) => isProposed(source) || Object.keys(choiceOf(source) ?? {}).some((name) => name !== "insurerId") || lost.has(keyOfResult(source)) || isNew(source));
-  const compared = compareUnits(units, { set, insurers, notWide, notCovered });
+  const compared = compareUnits(units, { set, insurers, actions, notWide, notCovered });
   // The parts of a divided item: each source that is alone, and the other ones together.
   const divided = new Map(compared.items.map((item): [string, ComparedItem[]] => {
     const alone = item.sources.length < 2 ? [] : item.sources.filter((source) => choiceOf(source)?.isAlone);

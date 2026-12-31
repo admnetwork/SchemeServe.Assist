@@ -26,14 +26,17 @@ export function ruleTexts(set: QuestionSet, toPlain: (html: string) => string): 
 }
 
 // One text for each rule of the result, or null when words.ts has no words for it. A warning is no rule yet, so its conditions borrow
-// the words of a rule.
+// the words of a rule. A trigger can name no endorsement, and the person chooses one from its conditions.
 export function resultWords(source: RuleSource, set: QuestionSet, names: QuestionTexts): (Words | null)[] {
   const isWarning = source.result.kind === "warning";
-  const result: CheckedResult = isWarning ? { ...source.result, kind: "decline" } : source.result;
+  const hasNoName = source.result.kind === "endorsement-trigger" && source.result.endorsement === null;
+  const result: CheckedResult = isWarning ? { ...source.result, kind: "decline" } : hasNoName ? { ...source.result, endorsement: "?" } : source.result;
   // The words do not have the level.
   const rules = ruleItems([{ ...source, result }], { set, authorityLevel: 1 }).flatMap((item) => item.rules);
   return rules.map(({ rule }) => {
     const words = ruleSummary(rule, names);
+    // The first three words are "Adds endorsement", the identifier, and "when".
+    if (words !== null && hasNoName) return [{ kind: "text", text: "Adds an endorsement when " }, ...words.slice(3)];
     return words !== null && isWarning ? [{ kind: "text", text: "Shows a warning" }, ...words.slice(1)] : words;
   });
 }

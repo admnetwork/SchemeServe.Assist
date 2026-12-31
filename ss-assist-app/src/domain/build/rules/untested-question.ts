@@ -8,15 +8,18 @@ import type { ResultKind, UntestedKind } from "./result";
 // - remark-referral: only a remark, and the rule is a referral. It makes no question, because an underwriter sees each case of it.
 // - remark: only a remark, on a decline or a trigger. It asks, because no person sees a case that such a rule gets wrong.
 // - missing-question: the rule has no condition, because no question gives the fact.
+// - no-action: the text does not say to refer or to decline, or it is possibly no rule. The model then gives a referral with a doubt. The
+//   person chooses the action.
 // - exception, partly-tested: the rule has conditions, and they do not test an exception, or another part of the text.
 // - underwriter-decision, process: the rule depends only on a decision, or on a step of the policy.
-// - other: no kind, a doubt, or kinds that do not go together. The item has a question of its own.
-export type UntestedQuestion = "default" | "remark-referral" | "remark" | "missing-question" | "exception" | "partly-tested" | "underwriter-decision" | "process" | "other";
+// - other: no kind, a doubt about a decline or a trigger, or kinds that do not go together. The item has a question of its own.
+export type UntestedQuestion = "default" | "remark-referral" | "remark" | "missing-question" | "no-action" | "exception" | "partly-tested" | "underwriter-decision" | "process" | "other";
 
 // These make no question.
 export const isSettled = (question: UntestedQuestion | null) => question === null || question === "default" || question === "remark-referral";
 
-type Source = { decides: boolean; isCovered: boolean; isUnnamed?: boolean; untested: string | null; untestedKinds: readonly UntestedKind[] };
+// lacksAction: the model gave a referral with a doubt.
+type Source = { decides: boolean; isCovered: boolean; isUnnamed?: boolean; lacksAction?: boolean; untested: string | null; untestedKinds: readonly UntestedKind[] };
 
 // kind is null for a record of an endorsement, which is there with no conditions. A covered source can only have the kind other-option.
 // For a trigger that names no endorsement (isUnnamed), a remark says only that, and the review asks about it in another way.
@@ -25,9 +28,14 @@ export function untestedQuestion(sources: readonly Source[], { kind, hasRules }:
   if (open.length === 0) return null;
   if (open.some(({ untestedKinds }) => untestedKinds.length === 0)) return "other";
   const kinds = new Set(open.flatMap(({ untestedKinds }) => untestedKinds).filter((one) => one !== "remark"));
+  // Another text of the same rule gives the action, so the doubt is only a remark. The view shows it with the referral.
+  if (open.every(({ lacksAction, untestedKinds }) => lacksAction || !untestedKinds.includes("doubt")) && sources.some(({ decides, lacksAction }) => decides && !lacksAction)) kinds.delete("doubt");
   const only = (...names: UntestedKind[]) => kinds.size > 0 && [...kinds].every((one) => names.includes(one));
   // With no condition, the question comes first. The doubt asks after the new call.
-  if (kinds.has("doubt")) return !hasRules && kinds.has("missing-fact") && !kinds.has("process") ? "missing-question" : "other";
+  if (kinds.has("doubt")) {
+    if (!hasRules && kinds.has("missing-fact") && !kinds.has("process")) return "missing-question";
+    return sources.some(({ decides, lacksAction }) => decides && lacksAction) && only("doubt", "missing-fact", "exception", "other-option", "all-rows") ? "no-action" : "other";
+  }
   // A remark cannot give a rule with no condition its fact.
   if (kinds.size === 0) return !hasRules ? "other" : kind === null ? null : kind === "refer" ? "remark-referral" : "remark";
   if (hasRules && kind === "endorsement-trigger" && only("acceptance")) return "default";
