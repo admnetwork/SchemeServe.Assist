@@ -33,6 +33,16 @@ describe("the same rule from two sections", () => {
     expect(now().items[0]!.sources.map(({ unit, isCovered }) => [unit.text, isCovered])).toEqual([[`- ${BOTH}`, false], [`- ${ONE}`, true]]);
   });
 
+  it("keeps the reasons of both texts for the underwriter, while the field has room", () => {
+    const reasons = (one: string, both: string) => open({ reason: one }, { reason: both }).now().items[0]!.rule!;
+    expect(reasons("Many dogs.", "Head office case").result.reason).toBe("Head office case; Many dogs.");
+    expect(reasons("Many dogs", "many  dogs").result.reason).toBe("many  dogs");
+    const [long, other] = ["a".repeat(120), "b".repeat(120)];
+    expect(reasons(other, long)).toMatchObject({ result: { reason: long }, noRoom: [other] });
+    const same = open({ reason: "Many dogs", anyOf: [LOAD] }, { reason: "Head office case", anyOf: [LOAD] }).now().items;
+    expect(same.map(({ rule }) => rule!.result.reason)).toEqual(["Many dogs; Head office case"]);
+  });
+
   it.each([
     ["the action", { kind: "decline" as const }],
     ["the level", { authorityLevel: 3 }],
