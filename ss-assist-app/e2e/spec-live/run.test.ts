@@ -182,7 +182,7 @@ it("reads the rates, refers a cover with no price, and imports the rating", asyn
   const report = await runSteps(STEPS, own);
   expect(report.steps.find(({ ok }) => !ok)).toBeUndefined();
   const notes = notesOf(report);
-  expect(notes["covers with no price"]).toEqual([expect.stringMatching(/^Vet liability: A case with this cover refers to an underwriter with the authority level 1/)]);
+  expect(notes["covers with no price"]).toEqual([expect.stringMatching(/^Vet liability: A case with this cover or charge refers to an underwriter with the authority level 1/)]);
   // A rule of the specification refers the flat roof.
   expect(notes["cells that refer"]).toEqual([expect.stringMatching(/^Buildings rate: Flat: a rule of the specification/), NO_SUM]);
   expect(notes["decisions of the rating that stay open"]).toEqual([]);
@@ -276,7 +276,7 @@ it("writes a question for the declines that need a fact, builds a rule for each 
   const { own, saved } = deps(core, appScreen(core, model, text));
   const report = await runSteps(STEPS, own);
   expect(report.steps.find(({ ok }) => !ok)).toBeUndefined();
-  const choices = notesOf(report).choices as { choice: string; entries?: string[] }[];
+  const choices = report.steps.flatMap(({ notes }) => (notes.choices ?? []) as { choice: string; entries?: string[] }[]);
   // The referral lacks the same fact, so it gets the question too. The third text lacks another one, so it gets its own question.
   expect(choices.filter(({ choice }) => choice.startsWith("Write"))).toMatchObject([
     { choice: "Write a question: Is this true for the case: a site on an island?", entries: [island, coast] },
@@ -778,7 +778,7 @@ it("leaves out the table that gives the price of a cover when a decision has no 
   expect(report.steps.find(({ ok }) => !ok)).toBeUndefined();
   const making = report.steps.find((one) => one.step === "make the rating")!.notes;
   expect((making.choices as { choice: string }[]).filter(({ choice }) => choice.startsWith("Leave out Buildings"))).toEqual([expect.objectContaining({ choice: "Leave out Buildings rate", decision: expect.stringMatching(/^Buildings rate, Thatch: /), covers: ["Buildings"] })]);
-  expect(making["covers with no price"]).toEqual([expect.stringMatching(/^Buildings: A case with this cover refers to an underwriter/)]);
+  expect(making["covers with no price"]).toEqual([expect.stringMatching(/^Buildings: A case with this cover or charge refers to an underwriter/)]);
   const overview = saved.get("overview.txt")!;
   const out = overview.slice(overview.indexOf("WHAT WAS LEFT OUT"), overview.indexOf("WHAT IS OPEN"));
   expect(out).toMatch(/Not in the rating: Buildings rate: You left it out\./);
@@ -818,8 +818,8 @@ it("gives the full result of a run that stops at a choice of the rating that it 
 
 it.each([
   ["Go to Canoe", "Leave out Boats", "", false],
-  ["Go to Canoe", "Leave out Boats", "Boats cover: A case with this cover gets a price that is too low, and no rule refers it.", false],
-  ["Go to Canoe", "Leave out Boats", "Boats cover: A case with this cover refers to an underwriter with the authority level 1.", true],
+  ["Go to Canoe", "Leave out Boats", "Boats cover: A case with this cover or charge gets a price that is too low, and no rule refers it.", false],
+  ["Go to Canoe", "Leave out Boats", "Boats cover: A case with this cover or charge refers to an underwriter with the authority level 1.", true],
   ["Refer each case with this cover", "Refer each case with this cover", "", false],
   ["Refer each renewal with this cover", "Refer each renewal with this cover", "", false],
   ["Refer each renewal with this cover", "Refer each renewal with this cover", "cell", true],
@@ -897,7 +897,7 @@ it.each([
   const overview = saved.get("overview.txt")!;
   const left = overview.slice(overview.indexOf("WHAT WAS LEFT OUT"), overview.indexOf("WHAT IS OPEN"));
   expect(left).toContain(prices);
-  expect(overview).toMatch(/THE PRICES OF THE EXAMPLE CASES\n  A normal case refers\. .+\n  Buildings: A case with this cover refers to an underwriter/);
+  expect(overview).toMatch(/THE PRICES OF THE EXAMPLE CASES\n  A normal case refers\. .+\n  Buildings: A case with this cover or charge refers to an underwriter/);
   expect(making["covers with no price"]).toEqual([expect.stringMatching(/^Buildings: .*refers/)]);
   // No band has a rate in the rating that goes to SchemeServe.
   expect(notesOf(report).records).toMatchObject({ ratings: 1 });
@@ -906,7 +906,7 @@ it.each([
 
 it("does not say that a normal case has no referral when the page has no price for it", () => {
   const one = (price: string, ...notes: string[]) => [{ name: "One property, Fire only", price, notes }];
-  expect(exampleLines(one("£926.00"), ["Theft: A case with this cover refers to an underwriter with the authority level 1."])[0]).toMatch(/^A normal case does not refer because of its price\./);
+  expect(exampleLines(one("£926.00"), ["Theft: A case with this cover or charge refers to an underwriter with the authority level 1."])[0]).toMatch(/^A normal case does not refer because of its price\./);
   expect(exampleLines(one("£926.00", "Refers."), [])[0]).toMatch(/^A normal case refers\./);
   expect(exampleLines(one("No price. The premium is 0.00."), [])[0]).toMatch(/^It is not known if a normal case refers/);
   expect(exampleLines([], ["The base price: Each case of this scheme refers to an underwriter with the authority level 1."])[0]).toBe("A normal case refers. The page has no example case.");
@@ -920,10 +920,11 @@ it("lists the price of each example case, and says that a normal case has a pric
   expect(saved.get("overview.txt")!).toMatch(/THE PRICES OF THE EXAMPLE CASES\n  A normal case does not refer because of its price\. .+\n  One property, Buildings only: £\d+\.\d\d\. Premium £/);
   // The names come from the records that the import wrote.
   const optional = saved.get("overview.txt")!.split("OPTIONAL QUESTIONS THAT A RULE OR A PRICE READS\n")[1]!.split("\n\n")[0]!;
-  expect(optional).toMatch(/\(Dogs\): rule \d+/);
+  expect(optional).toMatch(/\(MP_BuildingsCover\): rule \d+, the rating First Premium$/m);
+  // The page asks who must answer these questions of a decline, a referral, or a price, so an empty answer cannot hide a rule.
+  for (const name of ["Dogs", "MP_Roof"]) expect(optional).not.toContain(`(${name})`);
   // Assist makes the sum of a cover with a price required, and the run leaves its switch as it is.
   expect(optional).not.toContain("Sum insured of the buildings");
-  expect(optional).toMatch(/^  Roof of the property, in "Properties" \(MP_Roof\): rule \d+, the rating First Premium$/m);
 }, 90_000);
 
 it("imports with no ratings when the run asks for it", async () => {
@@ -1286,10 +1287,7 @@ it("knows each button of the decisions, so a new one needs a look at the policy"
   // {text} is a choice of GROUP_TEXT.choices, the question for an amount, or the level of all the rules.
   expect(buttonTexts("ui/build/RulesReviewGroups.tsx")).toEqual(["{GROUP_TEXT.askFactsAgain}", '{GROUP_TEXT.choices["add-question"]("missing-question", new Set(own.flatMap(({ unitIds }) => unitIds)).size, rows.length)}', "{text}", "{text}", "{text}"]);
   expect(Object.keys(GROUP_TEXT).filter((name) => name.startsWith("set"))).toEqual(["setQuestion", "setLevel"]);
-  // fix/rule-contradictions adds the question about another text. When it is on main, take the first form out.
-  const itemSource = sourceOf("ui/build/RulesReviewItem.tsx");
-  const [hasOpposites, hasOnlyThis] = [itemSource.includes("RULES_TEXT.onlyOther"), itemSource.includes("RULES_TEXT.onlyThis")];
-  expect(buttonTexts("ui/build/RulesReviewItem.tsx")).toEqual(['(open.includes("number") ? RULES_TEXT.numberActions : RULES_TEXT.actions)[one]', "RULES_TEXT.divide", "RULES_TEXT.join", ...(hasOpposites ? [] : ["RULES_TEXT.leaveOut"]), ...(hasOnlyThis ? ["RULES_TEXT.onlyThis"] : []), "RULES_TEXT.setBack", "accept", ...(hasOpposites ? ["others.length > 0 ? RULES_TEXT.onlyOther : RULES_TEXT.leaveOut"] : []), "{RULES_TEXT.askAgain}", "{RULES_TEXT.readAgain}", "{RULES_TEXT.takeOut}", "{text}"]);
+  expect(buttonTexts("ui/build/RulesReviewItem.tsx")).toEqual(['(open.includes("number") ? RULES_TEXT.numberActions : RULES_TEXT.actions)[one]', "RULES_TEXT.divide", "RULES_TEXT.join", "RULES_TEXT.setBack", "accept", "others.length > 0 ? RULES_TEXT.leaveOutThis : RULES_TEXT.leaveOut", "{RULES_TEXT.askAgain}", "{RULES_TEXT.goToOther}", "{RULES_TEXT.readAgain}", "{RULES_TEXT.takeOut}", "{text}"]);
   // The policy knows the question for an amount by its name. Each other list gets its first value, or the start of the policy.
   expect(listNames("ui/build/RulesReviewItem.tsx")).toEqual(["${RULES_TEXT.endorsementLabel}: ${label}", "${RULES_TEXT.insurerLabel}: ${label}", "${RULES_TEXT.levelLabel}: ${label}", "${RULES_TEXT.measuredAtLabel}: ${label}", "${RULES_TEXT.questionLabel}: ${label}", "${name}: ${label}"]);
   expect(listNames("ui/build/RulesReviewGroups.tsx")).toEqual(["${RULES_TEXT.levelLabel}: ${words.name}"]);
