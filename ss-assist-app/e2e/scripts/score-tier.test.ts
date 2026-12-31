@@ -42,6 +42,15 @@ describe("resultOf", () => {
     expect(resultOf(signature, "Start", "2026-12-01").waits).toBeUndefined();
   });
   it("says asked for a part of a whole address that a pick offers", () => expect(resultOf(signature, "Home_Postcode", "ZZ1 1ZZ").result).toBe("asked"));
+  it("says wrong for a part that the body has, while the whole address waits for another part", () => {
+    const own: ScoreSignature = { body: [{ name: "Home_Postcode", value: "ZZ9 9ZZ", source: "fact" }], decisions: [{ name: "Home", value: null }] };
+    expect(resultOf(own, "Home_Postcode", "ZZ1 1ZZ").result).toBe("wrong");
+    expect(resultOf(own, "Home_AddressLine1", "1 Mill Lane").result).toBe("asked");
+  });
+  it("says asked when two picks give one question different values", () => {
+    const pick = (value: string) => ({ name: `Fact ${value}`, value: null, answers: [{ name: "Rooms", value, state: "open" }] });
+    expect(resultOf({ body: [], decisions: [pick("1"), pick("2")] }, "Rooms", "1").result).toBe("asked");
+  });
   it("says asked for a part in a table row", () => expect(resultOf(signature, "Site_Addr_Postcode_Row#0", "ZZ1 1ZZ").result).toBe("asked"));
   it("does not take the decision of another question with the same first word", () => {
     expect(resultOf(signature, "Cover_Terrorism", "Yes").result).toBe("wrong");

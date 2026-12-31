@@ -44,16 +44,20 @@ const PART = new RegExp(`^(.+)_(?:${PARTS})(_Row#?\\d+)?$`, "u");
 // list of questions, or by the label of its fact, and then its picks name the questions. The decision of a composite
 // question asks for each part, but its value is not the value of a part.
 function waitingFor(signature, name) {
-  const pickOf = (own) => signature.decisions.flatMap((decision) => decision.answers ?? []).find((answer) => answer.name === own && answer.state === "open");
-  const pick = pickOf(name);
-  if (pick !== undefined) return { value: pick.value };
+  const picksOf = (own) => signature.decisions.flatMap((decision) => decision.answers ?? []).filter((answer) => answer.name === own && answer.state === "open");
   const asks = (own) => signature.decisions.filter((decision) => (decision.answers ?? []).length === 0 && decision.name.split(", ").includes(own));
-  const exact = asks(name);
-  if (exact.length > 0) return { value: exact.find((decision) => decision.value !== null)?.value ?? null };
+  const exact = [...picksOf(name), ...asks(name)];
+  if (exact.length > 0) {
+    // Two different values leave the choice to the person.
+    const values = [...new Set(exact.flatMap(({ value }) => (value === null ? [] : [value])))];
+    return { value: values.length === 1 ? values[0] : null };
+  }
   const part = PART.exec(name);
   if (part === null) return undefined;
   const whole = `${part[1]}${part[2] ?? ""}`;
-  return pickOf(whole) !== undefined || asks(whole).length > 0 ? { value: null } : undefined;
+  // The question can wait for another part only, so a part that the body has is not asked.
+  const sent = signature.body.some((answer) => answer.name === name && normal(answer.value) !== "");
+  return !sent && picksOf(whole).length + asks(whole).length > 0 ? { value: null } : undefined;
 }
 
 // right: the body has the value, or a proposal has it (waits: the person did not accept it yet). asked: the person must
