@@ -6,7 +6,7 @@ import type { SpecSection } from "../spec-sections";
 import { isUnnamed, type ComparedItem, type ItemPair } from "./compare";
 import type { BuiltEndorsement } from "./endorsement-record";
 import type { MatchedUnit, ProposedNumber } from "./match";
-import { isDateMeasure, isOnRow, type CheckedResult, type RuleTest } from "./result";
+import { isDateMeasure, isForEach, isOnRow, type CheckedResult, type RuleTest } from "./result";
 import { decidingKeys, type Choice, type ReviewChoices, type RiskAction } from "./review-choice";
 import type { DoubtfulNumber } from "./quote-numbers";
 import { draftsOf, sameIdentifier, type Draft, type ReviewInput, type ReviewSource } from "./review-items";
@@ -332,7 +332,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     // The compare already put in the date that the person chose.
     const lacksDate = isRule && [...rule!.sources, ...rule!.covers].some(({ result }) => result.rules.flat().some(({ measuredAt }) => measuredAt === "not-said"));
     const untested = sources.some((source) => source.decides && source.untested !== null);
-    const question = isBuildable ? untestedQuestion(sources.filter((source) => !joined.has(source.id)), { kind: needsRules ? rule!.result.kind : null, hasRules: hasRules || !needsRules, isWide: isRule && untested && isWide(rule!.result) }) : null;
+    const question = isBuildable ? untestedQuestion(sources.filter((source) => !joined.has(source.id)), { kind: needsRules ? rule!.result.kind : null, hasRules: hasRules || !needsRules, isWide: isRule && untested && isWide(rule!.result), isAlways: isRule && isForEach(rule!.result) }) : null;
     const isDone = isOut(one) || (isMissing && choice.isAccepted === true);
     const open = isDone
       ? []
@@ -396,7 +396,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
         answer: warning !== undefined && isBuildable,
         divide: isRule && (own.length > 1 || sources.some(({ isCovered }) => isCovered)),
         join: parts.length > 0 || (isRule && choice.isAlone === true && sources.length === 1),
-        question: (needsRules && isBuildable && untested) || (wrong?.faults.some((fault) => fault.kind === "question") ?? false),
+        question: (needsRules && isBuildable && untested && question !== "always") || (wrong?.faults.some((fault) => fault.kind === "question") ?? false),
       },
     };
   });

@@ -6,7 +6,7 @@ import { controlsOf, findControl, listAnswers } from "../spec-conditions";
 import type { MatchedResult, MatchedUnit, ProposedNumber } from "./match";
 import type { DoubtfulNumber } from "./quote-numbers";
 import { referenceOf, type RuleSource } from "./record";
-import { isDateMeasure, isOnRow, type CheckedResult, type RuleTest } from "./result";
+import { isDateMeasure, isForEach, isOnRow, type CheckedResult, type RuleTest } from "./result";
 import { shownWhen, type ShownWhen } from "./shown-when";
 
 // The compare of the units of a specification (slice 18 Task 7). It finds results that are the same and results that disagree, so that the
@@ -353,9 +353,9 @@ const canMeet = (a: Parts, b: Parts) => [...a.keys()].some((subject) => b.has(su
 // The items with a trigger that names an endorsement, for one that names none. same: each case of the unnamed one also gets the endorsement
 // of the item, also with another limit. meets: only some cases do.
 // A trigger for one insurer does nothing for a case of another one. The insurer 0 is any insurer.
-// A text must name the endorsement. So the choice of the person for one trigger does not move the others, or open a question about them.
+// A trigger for each case says nothing about the text of another one. A text must name the endorsement. So the choice of the person for one trigger does not move the others, or open a question about them.
 function namedFor({ item: { insurerId }, rules }: Group, groups: readonly Group[]): { same: Group[]; meets: Group[] } {
-  const named = groups.filter(({ item }) => item.result.kind === "endorsement-trigger" && item.sources.some(({ result, isNamedByPerson }) => result.endorsement !== null && !isNamedByPerson) && (item.insurerId === 0 || item.insurerId === insurerId));
+  const named = groups.filter(({ item }) => item.result.kind === "endorsement-trigger" && !isForEach(item.result) && item.sources.some(({ result, isNamedByPerson }) => result.endorsement !== null && !isNamedByPerson) && (item.insurerId === 0 || item.insurerId === insurerId));
   const same = named.filter((other) => rules.length > 0 && rules.every((one) => other.rules.some((wide) => isFit(one, wide))));
   return { same, meets: named.filter((other) => !same.includes(other) && rules.some((one) => other.rules.some((wide) => canMeet(one, wide)))) };
 }

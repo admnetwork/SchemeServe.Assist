@@ -169,6 +169,7 @@ export const RULES_TEXT = {
   declineTooMany: "No question tests a part of this text. A decline can then apply to too many cases.",
   // The rule has no other condition, so Assist cannot build it without that part.
   untestedOnly: "Do you add a question, or leave the rule out? No question of the build tests it.",
+  always: "This endorsement has no condition, so it goes on every case. Does the text say that?",
   notBuilt: {
     refused: "Assist cannot build this endorsement:",
     "no-record": "The specification names this endorsement, and gives no wording. Type or paste it here, or add the endorsement by hand after the import.",
@@ -199,6 +200,7 @@ export const RULES_TEXT = {
     always: "The rule is true for each answer.",
     never: "The rule can never be true.",
     noCondition: "The rule has no condition, so it would apply to each case.",
+    everyCase: "The rule has no condition, so it would apply to each case.",
     reason: "The rule has no reason.",
     longReason: "The reason of the rule is too long.",
     warning: "The warning has no text.",
@@ -214,6 +216,7 @@ export const RULES_TEXT = {
   // For a text that can be about all the rows. Each part of it has a condition, so nothing is left out.
   acceptRows: "Build it for each row",
   rowsNote: "“Build it for each row” applies the rule when one or more rows match, also when the other rows do not match. With no rows, or with an empty answer, this rule does nothing.",
+  acceptAlways: "Add it to every case",
   acceptWide: { refer: "Refer each case with these answers", decline: "Decline each case with these answers" },
   acceptNumber: "Accept the number",
   acceptNumberWithout: "Accept the number, and build it without that part",

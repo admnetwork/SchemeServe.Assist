@@ -170,7 +170,7 @@ export function ruleItems(sources: readonly RuleSource[], { set, authorityLevel 
   return sources.map(({ result, reference, insurerId = 0, recordType }) => {
     const rules = (isRuleKind(result) ? result.rules : []).map((tests, index, all): BuiltRule => {
       const reason = result.kind === "refer" ? ownReason(result.reason ?? "", reference, index + 1, all.length) : (result.reason ?? "");
-      return make({ insurerId, recordType, conditions: tests.map((test) => conditionOf(test, set)), actions: [actionOf(result, reason, result.authorityLevel ?? authorityLevel)] });
+      return make({ insurerId, recordType, conditions: tests.length === 0 ? [ALWAYS] : tests.map((test) => conditionOf(test, set)), actions: [actionOf(result, reason, result.authorityLevel ?? authorityLevel)] });
     });
     return { unitId: result.unitId, rules };
   });
