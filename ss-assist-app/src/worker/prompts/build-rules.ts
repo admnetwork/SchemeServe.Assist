@@ -38,14 +38,22 @@ const RULES = [
   `8. "reason" is for a referral or a decline: a short text that tells an underwriter what was found, with no more than ${MAX_REASON_CHARS} characters. Use the reason of the specification when it gives one. For a warning, it is the text of the message, in the words of the specification. It is null for each other kind.`,
   '9. "authorityLevel" is the number of the level when the specification gives one for this referral. Otherwise it is null. Never guess it.',
   '10. "endorsement" is the identifier of the endorsement, as the specification writes it. Use the title when there is no identifier. It is null for each other kind. Never write the wording of an endorsement.',
-  '11. "untested" says in one or two short sentences what the conditions do not test: an agreement, an exception, a decision of a person, or a fact that no question gives. It is null when the conditions test the whole rule.',
+  '11. "untested" says in one or two short sentences what the conditions do not test: an agreement, an exception, a decision of a person, or a fact that no question gives. It is null when the conditions test the whole rule. An "endorsement-trigger" can depend on a decision of the underwriter. When the text also names a fact of the case, test that fact, and name the decision here. For "add it to a boat of more than 20 years if the surveyor is content", test the age. When the text names only a decision, give an empty "anyOf", and name the decision here. An example is "add it if the surveyor is not content". A question about the same subject does not give the decision.',
+  '    "untestedKinds" has the kind of each part of "untested", one time each. It is an empty list when "untested" is null, and it has at least one kind when it is not:',
+  '    - "exception": the rule does not apply when there is an agreement, a permission, or an arrangement, and no question gives it.',
+  '    - "missing-fact": the conditions miss a part of the rule. The rule needs another fact of the case, or another option could mean the same.',
+  '    - "acceptance": the only open point is that a person agrees to the fact that the conditions test. The text has no other term.',
+  '    - "underwriter-decision": any other decision of a person, also an agreement that comes with a term of its own.',
+  '    - "process": a step in the life of the policy, such as a change or a renewal, that no answer can show.',
+  '    - "doubt": the text is possibly not a rule, or it does not give the action.',
+  '    - "remark": a note that changes nothing about when the rule applies, such as a missing identifier, or a sentence about who can change the document. When you are not sure if a note changes the rule, do not use "remark".',
   "",
   "The conditions:",
   '12. "anyOf" is a list of entries, and an entry is a list of conditions. The rule applies when one entry is true. An entry is true when all of its conditions are true. So "A or B" for two questions gives two entries, and "A and B" gives one entry with two conditions. A rule about any one of six answers gives six entries. An "endorsement" has an empty list.',
-  '13. "question" is the "name" of a question of the set, copied exactly. A column of a table has the name "<table>_<column>". Use a question only when it gives the fact of the rule. Never invent a name. When no question gives a fact, leave out that condition, and name the fact in "untested". When no condition is left, give an empty "anyOf". The person can then add the question.',
+  '13. "question" is the "name" of a question of the set, copied exactly. A column of a table has the name "<table>_<column>". Use a question only when it gives the fact of the rule. Never invent a name. When no question gives a fact, leave out that condition, and name the fact in "untested". When no condition is left, give an empty "anyOf". The person can then add the question. A table or a section can be about one cover, and its rows then do not repeat the name of the cover. A rule in it applies only to a case with that cover. So add the condition that this cover is selected when a question asks for it. When no question does, or when another rule here does not permit the condition, name it in "untested".',
   '14. "measure" is "answer" for the answer of a question. It is "row-count" for the number of rows of a table, with the name of the table. It is "total" for the sum of a number column over all rows, with the name of the column.',
   '15. "test" is "is" or "is-not" for a list, a yes or no question, or a tick box. A tick box has the answer "ticked". A number, an amount, or a percentage can also have "more-than", "at-least", "less-than", or "at-most". Look at the exact words of a limit: "over 5" is "more-than", and "5 or more" is "at-least". A text and a date cannot be tested, so name such a fact in "untested".',
-  '16. "answers" has the answers in the exact words of the options, or one plain number for a limit. "moreOptions" is the number of options that the list does not show. More than one answer means one of these for "is", and none of these for "is-not".',
+  '16. "answers" has the answers in the exact words of the options, or one plain number for a limit. "moreOptions" is the number of options that the list does not show. More than one answer means one of these for "is", and none of these for "is-not". When an option has the words of the rule, the condition is that option. Do not add the other options. When another option could mean the same, name it in "untested". Do not write "is-not" with the opposite option. Rule 23 is an exception, because it asks for the opposite condition.',
   '17. Write "is not A or B" as one condition with both answers: "is-not" and the answers A and B. Do not write two entries for it, because one of the two is then always true.',
   '18. A condition on a column is true when one or more rows match. So "is-not" on a column is true when one row has another answer. It cannot say that no row has the answer. When the rule needs that, write it in "untested".',
   "19. All conditions of an entry on the columns of one table must match the same row. An entry cannot use the columns of two tables, or the columns and a total.",
@@ -62,7 +70,7 @@ const RULES = [
   "28. Reply with the JSON object only. Do not add text before or after it.",
 ].join("\n");
 
-const none = { reason: null, authorityLevel: null, endorsement: null, untested: null };
+const none = { reason: null, authorityLevel: null, endorsement: null, untested: null, untestedKinds: [] };
 const EXAMPLE_UNITS = [
   { id: "unit-00000001", sectionTitle: "Racing", text: "Refer a boat that is raced. Decline it when the crew has no racing certificate." },
   { id: "unit-00000002", sectionTitle: "Moorings", text: "Refer a mooring that is not in a marina or a boatyard, unless the harbour master agreed to it." },
@@ -93,6 +101,7 @@ const EXAMPLE = {
           anyOf: [[{ question: "Boats_MooringType", measure: "answer", test: "is-not", answers: ["Marina", "Boatyard"] }]],
           reason: "A mooring is outside a marina or a boatyard",
           untested: "No question asks if the harbour master agreed.",
+          untestedKinds: ["exception"],
         },
       ],
     },

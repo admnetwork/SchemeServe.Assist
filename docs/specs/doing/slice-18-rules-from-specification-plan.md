@@ -104,7 +104,7 @@ Notes from the review of Task 5, for the prompt:
 
 How it works:
 
-- `rules/match.ts` holds the state, `rules/match-reply.ts` the form of the call, and `useRuleMatch.ts` the calls. No view uses the hook yet.
+- `rules/match.ts` holds the state, `rules/match-reply.ts` the form of the call, and `match-run.ts` the calls. `useRuleMatch.ts` and the evaluation use `match-run.ts`. No view uses the hook yet.
 - A group has at most 40 units and 6000 characters. These two numbers are our choice, and no run measured them.
 - **A unit with more than one rule.** An entry has a list of results, and each result quotes its own words. An empty list says that the unit has no rule. A mark such as "more rules here" was not sufficient, because Task 7 needs both rules of the note of P8. Code cannot divide the text of a PDF safely, because a row can go on in the next line.
 - For a unit with a result and more than one line, `openLines` has the lines that no quote touches. The model possibly left out a rule there. This is a sign for the review and not a fault, so it starts no new call. A unit of one line has no such sign.
@@ -120,8 +120,8 @@ Since the merge of slice 11 Task 35, a build can start from a text in plain lang
 
 What the evaluation still needs:
 
-- The eval Worker takes the call on `/rules`, and `/rules?effort=high` sets the effort. There is no runner that sends the groups of E4 and saves the replies.
-- There is no answer key and no score for the rules (Task 14). Without them, a run compares only the time, the faults, and the counts.
+- The eval Worker takes the call on `/rules`, and `/rules?effort=high` sets the effort. `pnpm eval:e4:rules` sends the groups of E4 and saves the replies (`eval/e4/README.md`, "The rules"). A complete run at effort `high` is saved in `inputs/eval-runs/e4-2026-12-30-rules-high1`. It has no score, because nobody approved a key of the rules yet.
+- There is no approved answer key and no score for the rules (Task 14). Without them, a run compares only the time, the faults, and the counts.
 
 Measure effort `high` against `max` for the match call, with the quality and the time side by side. Nic decides. Tell the other sessions before a run, because evaluations take turns.
 
@@ -148,6 +148,8 @@ Notes for Task 8a:
 - `needsDecision` is true for an item with an `untested` text, with more than one level, or in a pair. The pairs are `conflict`, `limits`, and `maybe-same`.
 - Show a pair as one decision. Code never leaves out one side of it.
 - One item can be in more than one pair. So keep the choice for each pair and not for each item.
+- `covers` of an item has the sources of the narrower rules that are fully inside its rule. They give no rule. The review shows each one as a source that decides nothing (`isCovered`). It comes back as its own item when the person leaves out the wider rule. It also comes back when that rule loses a pair or gets an insurer.
+- A narrower rule on a column stays an item when the wider rule tests no column of the same table. SchemeServe then acts on the case, and not on the row. A referral with its own reason stays an item when the wider item has no authority level.
 - Keep each choice of the person by the id of a source. The id of an item changes when a new first source joins it.
 - When the person changes the insurer, set it for each source of the item in `insurers` and compare again.
 - When only R12 has the condition that shows the question, P17 and R12 are two items with the pair `maybe-same`. When both have it, they join. Code does not join two different ones, because another row can match the wider rule. A count or a total of a hidden table can also match a low limit. So a join could lose a rule.
@@ -202,6 +204,49 @@ Notes for Task 13:
 
 **Dependencies:** Tasks 6, 7, and 10. **Size:** L.
 
+### Task 8c: The groups of the decisions
+
+One choice can answer many items. `rules/decision-groups.ts` makes the groups from the review. Nothing that asks today is built without a choice, except the default for an acceptance and a remark.
+
+- [x] A group counts as one choice in `toMake`.
+- [x] Each item keeps its own choice, and the person can change one item of a group.
+- [x] A choice for a group acts only on the results that the person saw.
+- [x] The random test of the review has group choices. A rule that the person left out last is never built.
+- [ ] A run of the model proves that `untestedKinds` is reliable.
+
+The reply has a new field, `untestedKinds`. Code cannot see from the structure if an `untested` text is an exception or a missing part, and code must not sort by words. So the model gives each kind from a closed list, and `untested-question.ts` turns the kinds into one question. A saved reply with no such field still reads. Each of its texts is then a single question.
+
+| Group | Its items | One choice for all |
+|---|---|---|
+| `missing-question` | Rules with no condition that need the same suggested question | Add the question, or leave out |
+| `exception` | Rules whose conditions do not test an exception | Build with no exception, or leave out |
+| `partly-tested` | Rules whose conditions test a part of the text | Build as they are |
+| `underwriter-decision` | Triggers and rules that depend on a decision of the underwriter | Leave out |
+| `process` | Texts about a step such as a renewal | Leave out |
+| `limits` | Pairs with a closed range inside a wider rule with the same action | Keep both rules of each pair |
+| `level` | Referrals with no authority level | Set one level |
+| `default` | Triggers that need only the acceptance of a declared answer | No question. The person can change it |
+
+- The default uses the row "Endorsements that say accepted" of the slice specification. That row names HMO, listed building, and building works. Code uses the default for each trigger with only the kind `acceptance`.
+- A rule with a missing question joins a group only through `suggestionIds`. With no link, it is a single question. A suggestion has one place in the specification, so the country rules have no link today.
+- A `doubt`, a text with no kind, and an item with `changed` or `missing` are single questions.
+- A `remark` makes no question. A wrong remark hides a decision, so the report of the rules run names each one.
+
+The interface for Task 8b, from `useRulesReview`:
+
+- `decisions.groups` has the open and the answered groups. Each has `kind`, `members`, `choices`, `isOpen`, and `suggestionId`.
+- A member has `itemIds`, `isOpen`, and `untested`. Always show the `untested` texts of `partly-tested`, because these rules can miss cases.
+- `decisions.singles` and `decisions.pairs` have the questions that no group has. `decisions.toMake` is the number of choices.
+- `chooseGroup(group, choice)` takes the group object that the view showed. The choice is one of `group.choices`. For `set-level`, give `{ level }`.
+- `chooseGroup` acts on the open members. When no member is open, it acts on all of them. `actsOn(group)` gives these members.
+- "One by one" is no choice. The view opens the group and uses the actions of Task 8a.
+- `addQuestion` also takes a list of item ids. So the person can select rules with no link and give them one question.
+- An item can be in two groups, for example `exception` and `level`.
+- `isDefault` of an item marks a default. Show the `untested` text of a remark at its item.
+- Waiting and failed units are not in `toMake`. `open` still blocks the hand over for them.
+
+**Dependencies:** Task 8a. **Size:** M.
+
 ### Task 8b: The view of the review
 
 `RulesReview.tsx` shows what `useRulesReview` gives, with the decisions first.
@@ -224,6 +269,7 @@ Notes from Task 8a:
 - `suggestionIds` of an item has the suggestions whose words are in its unit. When it is empty, let the person choose from the full list.
 - `PictureNote` in `SpecPictures.tsx` and `pagesOfSection` in `review-signs.ts` have the same test. Let the view use one of them.
 - For a pair, show both rules in words and one decision.
+- Show a source with `isCovered` as a narrower rule that the item includes. It has its own `words`, `reason`, and `authorityLevel`. `divide(id, sourceId)` makes an item of it, and `divide(id)` takes out all of them. `join` puts it back.
 - A rule that was built and becomes a fault after a change of the set must be clear in the view. It is not built, and it does not block the hand over when the person made no choice for it.
 - Show `notBuilt - noRule` and `noRule` as two numbers.
 - For an item that Assist cannot build, the label of `accept` must not say that Assist builds it.
@@ -339,9 +385,22 @@ Each trigger of section 8.1 becomes a rule that adds the endorsement. One earlie
 
 A trigger with two conditions needs both. So the check of a hidden tick box in `result.ts` must then ask for both controlling questions, not one of them. A trigger cannot test a row of another table, so code refuses such a warning.
 
-- [ ] `spec-conditions.ts` builds "less than", and a trigger with two or more conditions.
-- [ ] An empty year of build does not show the warning.
-- [ ] The conditions of slice 11 give the same result as before.
+- [x] `spec-conditions.ts` builds "less than", and a trigger with two or more conditions.
+- [x] An empty year of build does not show the warning.
+- [x] The conditions of slice 11 give the same result as before.
+
+Notes for Task 13:
+
+- Give the condition of a warning to `withConditions` as an `AskedCondition`. Its field `and` holds the other conditions that must also be true. The section call cannot give `and` or "less-than", so its schema and prompt did not change.
+- One rule of the checked result is one condition. Do not copy its test for an empty answer, because `spec-conditions.ts` adds that test to "less than".
+- `spec-conditions.ts` has no test for "is-not" and "at-most". It also has none for a count of rows or a total. `result.ts` accepts them in a warning, so Task 13 must build them or give a reason.
+- Put a warning about a table in that table. From outside, code refuses "less than" and two conditions on the rows of one table (`rowsTwice`). SchemeServe could match a different row for each condition.
+- A warning with entries about two tables needs one question for each table. Code refuses one entry that reads two tables.
+- A question with a wrong condition always shows. So check `recordsOf` before you add a warning, and do not add one that is "not-built".
+- Add the warnings after the corrections of slice 11. The correction call does not get these conditions, because its reply cannot repeat them.
+- `spec-correct.ts` ignores `and` in three places: `permittedConditions`, `lostAnswers`, and `workingConditions`. A correction after the warnings could change or lose a condition with no notice. So remove the warnings before a correction, and add them again after it.
+- One question can have 100 triggers of a warning at most (`MAX_TRIGGERS`). With more, the condition is not built.
+- The compare now gives a pair for two rules with different conditions of one trigger. It never joins them.
 
 **Dependencies:** none. **Size:** M.
 
@@ -368,6 +427,8 @@ Draft the key during Phase 2, so that the review by the underwriter does not hol
 - [ ] An underwriter approves the key, with name and date.
 - [ ] The score gives complete, correct, invented, and dropped items, each on its own.
 - [ ] The worst of three runs passes the marks that the underwriter set before the runs.
+
+`ss-assist-app/eval/e4/rules-key-draft.md` is the draft for the underwriter. It has sections 7.1, 7.2, and 8.1, and six notes of section 5.3. It does not have the warnings or the wording of the endorsements. No code reads it yet.
 
 **Dependencies:** Tasks 6, 10, and 13. **Size:** L.
 

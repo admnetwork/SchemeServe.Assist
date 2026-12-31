@@ -39,5 +39,5 @@ export function kennelRuleSet(): QuestionSet {
 export const test = (questionName: string, name: RuleResultCondition["test"], ...answers: string[]): RuleResultCondition => ({ question: questionName, measure: "answer", test: name, answers });
 
 export function ruleResult(anyOf: RuleResultCondition[][], fields: Partial<RuleResult> = {}): RuleResult {
-  return { unitId: "unit-1", kind: "refer", anyOf, reason: "The kennel needs a review", authorityLevel: 9, endorsement: null, untested: null, ...fields };
+  return { unitId: "unit-1", kind: "refer", anyOf, reason: "The kennel needs a review", authorityLevel: 9, endorsement: null, untested: null, untestedKinds: [], ...fields };
 }

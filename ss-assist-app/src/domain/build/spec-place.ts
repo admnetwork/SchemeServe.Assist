@@ -7,7 +7,7 @@ import { checksOf, conditionRecords, conditionsOf, newFailures, withoutEmptyPage
 import type { Checklist, ChecklistItem } from "./spec-checklist";
 import { NO_QUESTION, boxFieldsOf, compareBuild, matchesOf, type Match } from "./spec-compare";
 import { resolveCondition } from "./spec-condition-text";
-import { withConditions, type AskedCondition, type ConditionRecord } from "./spec-conditions";
+import { testedAnswers, withConditions, type AskedCondition, type ConditionRecord } from "./spec-conditions";
 import { askedItems, asksAboutItem, canBeForPolicy, coverIsForItems, coversAreForItems, generalItems, isAboutAllItems, isItemOf, namesCover, mentionsItems, placeWords, subjectOf, withoutItems, type CoverWords } from "./spec-place-words";
 import { isTotalText } from "./spec-totals";
 import { hasAllWords, plainWords } from "./spec-texts";
@@ -170,7 +170,9 @@ type Dependent = { target: string; forYes: boolean; certainty: "certain" | "miss
 function dependentsOf(name: string, item: ChecklistItem | undefined, { build, checklist, records, matches, missing, doubtful }: Facts): Dependent[] {
   const certain = { certainty: "certain" } as const;
   const asked = new Set(records.map(({ target }) => target));
-  const fromRecords = records.filter(({ question }) => isSame(question, name)).map(({ target, answers }): Dependent => ({ target, forYes: answers.length > 0 && answers.every(isYes), ...certain }));
+  const fromRecords = records.flatMap((record): Dependent[] =>
+    testedAnswers(record).filter(({ question }) => isSame(question, name)).map(({ answers }) => ({ target: record.target, forYes: answers.length > 0 && answers.every(isYes), ...certain })),
+  );
   const triggers = [...build.set.questionPages.flatMap((page) => page.questionTriggers).map(({ targetQuestion, rules }) => ({ target: targetQuestion ?? "", rules })), ...build.set.pageTriggers.map(({ rules }) => ({ target: "", rules }))];
   const fromSet = triggers.filter(({ target, rules }) => !asked.has(target) && rules.some(({ testQuestionName }) => testQuestionName === name)).map(({ target }): Dependent => ({ target, forYes: false, ...certain }));
   const items = checklist.sections.flatMap((section) => section.items);
@@ -367,7 +369,7 @@ function heldBy({ name, text, sectionId, table, targets, isNamed }: { name: stri
     queue.push(...next.map((one) => one.target));
   }
   const canShow = (other: string | null) => [name, ...found.keys(), ...inTable].some((one) => isSame(one, other ?? ""));
-  const isShownByOther = records.some(({ target, question }) => found.has(target) && !canShow(question)) || build.set.questionPages.flatMap((page) => page.questionTriggers).some(({ targetQuestion, rules }) => found.has(targetQuestion ?? "") && rules.some(({ testQuestionName }) => !canShow(testQuestionName)));
+  const isShownByOther = records.some((record) => found.has(record.target) && testedAnswers(record).some(({ question }) => !canShow(question))) || build.set.questionPages.flatMap((page) => page.questionTriggers).some(({ targetQuestion, rules }) => found.has(targetQuestion ?? "") && rules.some(({ testQuestionName }) => !canShow(testQuestionName)));
   return isShownByOther ? null : [...found.values()];
 }
 
@@ -448,7 +450,7 @@ function groupOf({ sectionId, text, name, question, pageId, item, words, depende
   }
   if (policy === "here") return { forPolicy: [...group.keys()] };
   const inGroup = (other: string | null) => [name, ...group.keys()].some((one) => isSame(one, other ?? ""));
-  const hasOther = facts.records.some(({ target, question: by }) => group.has(target) && !inGroup(by)) || build.set.questionPages.flatMap((page) => page.questionTriggers).some(({ targetQuestion, rules }) => group.has(targetQuestion ?? "") && rules.some(({ testQuestionName }) => !inGroup(testQuestionName)));
+  const hasOther = facts.records.some((record) => group.has(record.target) && testedAnswers(record).some(({ question: by }) => !inGroup(by))) || build.set.questionPages.flatMap((page) => page.questionTriggers).some(({ targetQuestion, rules }) => group.has(targetQuestion ?? "") && rules.some(({ testQuestionName }) => !inGroup(testQuestionName)));
 
   const amount = [...group.values()].find(isItemAmount)?.text ?? null;
   const beside = checklist.sections.find((section) => section.sectionId === sectionId)?.items.filter((one) => one !== item).map((one) => one.text) ?? [];
@@ -513,7 +515,12 @@ function withMove(build: SpecBuild, set: QuestionSet, from: string, { table }: P
     return item.kind === "option" && item.formName === from ? { ...item, formName: `${tableName}_${from}` } : item;
   };
   const nameNow = (name: string) => (isSame(name, from) ? `${tableName}_${from}` : name);
-  const withName = (asked: AskedCondition): AskedCondition => ({ ...asked, question: nameNow(asked.question), target: nameNow(asked.target) });
+  const withName = (asked: AskedCondition): AskedCondition => ({
+    ...asked,
+    question: nameNow(asked.question),
+    target: nameNow(asked.target),
+    ...(asked.and === undefined ? {} : { and: asked.and.map((tested) => ({ ...tested, question: nameNow(tested.question) })) }),
+  });
   const renamed = mapStates(build.pages, (state) => {
     const conditions = "conditions" in state && state.conditions !== undefined ? { conditions: state.conditions.map((asked) => withName(asked)) } : {};
     return state.state === "built" ? { ...state, ...conditions, items: state.items.map(moved) } : { ...state, ...conditions };

@@ -5,7 +5,8 @@ import { HAND_OVER_TEXT, handOver, notInBase } from "../../domain/build/hand-ove
 import type { LoadedReference } from "../../domain/build/reference-bundle";
 import type { BuiltItem, SectionFailure, SectionState, SkippedPart } from "../../domain/build/spec-build";
 import type { LeftOutCondition } from "../../domain/build/spec-compare";
-import type { ConditionRecord } from "../../domain/build/spec-conditions";
+import { testedAnswers, type ConditionRecord } from "../../domain/build/spec-conditions";
+import { testWords } from "../../domain/build/spec-fault-words";
 import { isOpenSection, itemsOf, specReview, type SpecReview } from "../../domain/build/spec-result";
 import { skippedParts, type SkippedParts } from "../../domain/build/spec-rerun";
 import { nowInBuild, type NowInBuild } from "../../domain/build/spec-old-note";
@@ -134,9 +135,9 @@ export const SPEC_BUILD_TEXT = {
 } as const;
 
 // The condition in words: "MooringName shows when MooredYN is Yes."
-function conditionText({ target, question, test, answers }: ConditionRecord): string {
-  const value = answers.join(" or ");
-  return `${target.trim() === "" ? "A question" : target} shows when ${question} is ${test === "more-than" ? `more than ${value}` : test === "at-least" ? `${value} or more` : value}.`;
+function conditionText(record: ConditionRecord): string {
+  const tests = testedAnswers(record).map((tested) => `${tested.question} is ${testWords(tested)}`);
+  return `${record.target.trim() === "" ? "A question" : record.target} shows when ${tests.join(" and ")}.`;
 }
 
 const recordText = (record: ConditionRecord) => `${conditionText(record)}${record.state === "built" ? "" : ` Not built: ${record.reason}`}`;

@@ -11,7 +11,8 @@ import { specEndorsements } from "./endorsement-record";
 import { askUnitsAgain, MATCH_FAULT, matchedUnits, recordMatch, startMatch, type RuleMatch } from "./match";
 import type { GivenResult } from "./match-reply";
 import { ruleItems } from "./record";
-import type { CheckedResult } from "./result";
+import { actsOn, decideGroup, decisionGroups, type GroupChoice } from "./decision-groups";
+import type { CheckedResult, UntestedKind } from "./result";
 import { buildReview, inOrder, promoted, type ReviewItem } from "./review";
 import { decide, NO_CHOICES, type ReviewAction } from "./review-choice";
 import { formulaOptions, suggestionsFor } from "./review-signs";
@@ -40,6 +41,7 @@ function open(text: string, replies: Replies = {}, more: More = {}) {
     item,
     unitId: (starts: string) => now().units.find(({ unit }) => unit.text.startsWith(starts))!.unit.id,
     act: (action: ReviewAction) => void (choices = decide(choices, now(), action)),
+    group: (change: (review: ReturnType<typeof now>, before: typeof choices) => typeof choices) => void (choices = change(now(), choices)),
     // A new call for these units gives these results.
     again: (unitIds: string[], next: Replies) => void (match = runMatch(sections, next, set, askUnitsAgain(match, [{ unitIds, questions: ["Region"] }]).match)),
     use: (next: QuestionSet) => void (set = next),
@@ -216,6 +218,88 @@ describe("an item with two sources", () => {
     expect(review.now().pairs).toHaveLength(1);
     review.act({ do: "divide", id: review.item("Refer no vet").id });
     expect(review.now().pairs.map(({ kind }) => kind)).toEqual(["conflict", "conflict"]);
+  });
+});
+
+describe("a rule inside a wider rule", () => {
+  const TEXT = listSpec("Refer A", "Refer B in a case");
+  const REPLIES = { "- Refer A": [refer("Refer A", "VetYN")], "- Refer B": [refer("Refer B in a case", "VetYN", { anyOf: [[test("VetYN", "is", "Yes"), test("FenceYN", "is", "Yes")]], authorityLevel: null })] };
+
+  it("is a source of the wider item that decides nothing, and its unit counts with it", () => {
+    const review = open(TEXT, REPLIES);
+    expect(review.now().items).toMatchObject([{ state: "built", can: { divide: true }, sources: [{ decides: true, isCovered: false }, { decides: false, isCovered: true, unit: { text: "- Refer B in a case" } }] }]);
+    expect(review.now().counts).toMatchObject({ built: 2, total: 2, noRule: 0 });
+    expect(review.now().accepted.rules).toHaveLength(1);
+  });
+
+  it("has its own words, its reason, and its level", () => {
+    const [item] = open(TEXT, { ...REPLIES, "- Refer B": [{ ...REPLIES["- Refer B"][0]!, reason: "A case and a fence" }] }).now().items;
+    expect(item!.sources.map(({ words }) => words.map((one) => one && wordsText(one)))).toEqual([wordsOf(item!), ["Refers when the answer to “The VetYN” is Yes and the answer to “The FenceYN” is Yes"]]);
+    expect(item!.sources).toMatchObject([{ reason: "Refer A", authorityLevel: item!.rule!.levels[0] }, { reason: "A case and a fence", authorityLevel: null }]);
+  });
+
+  it("comes out when the person divides it, and goes back after a join", () => {
+    const more = { ...REPLIES, "- Refer C": [refer("Refer C", "VetYN", { anyOf: [[test("VetYN", "is", "Yes"), test("LicenceYN", "is", "Yes")]], authorityLevel: null })] };
+    const review = open(listSpec("Refer A", "Refer B in a case", "Refer C"), more);
+    const names = () => review.now().items.map(({ sources }) => sources.map(({ unit }) => unit.text.slice(8, 9)).join(""));
+    expect(names()).toEqual(["ABC"]);
+    const { id, sources } = review.now().items[0]!;
+    review.act({ do: "divide", id, sourceId: sources[1]!.id });
+    expect(names()).toEqual(["AC", "B"]);
+    expect(review.item("Refer B")).toMatchObject({ state: "decision", open: ["level"], can: { join: true } });
+    review.act({ do: "join", id: review.item("Refer B").id });
+    expect(names()).toEqual(["ABC"]);
+    // With no source, each covered one comes out.
+    review.act({ do: "divide", id });
+    expect(names()).toEqual(["A", "B", "C"]);
+    expect(review.now().items[0]!.can).toMatchObject({ divide: false, join: false });
+  });
+
+  it("keeps the insurer that the person chose for it when the wider item goes back", () => {
+    const review = open(TEXT, REPLIES);
+    const insurer = (words: string, insurerId: number) => review.act({ do: "insurer", id: review.item(words).id, insurerId });
+    insurer("Refer A", 5);
+    insurer("Refer B", 5);
+    expect(review.now().items).toHaveLength(1);
+    review.act({ do: "set-back", id: review.item("Refer A").id });
+    expect(review.now().items.map(({ rule: own }) => own?.insurerId)).toEqual([0, 5]);
+  });
+
+  it("is not lost when an old leave-out of the wider rule no longer applies", () => {
+    const review = open(TEXT, REPLIES);
+    leaveOut(review, "Refer A");
+    // The set has no such question for a time, so the result is a fault, and the person decides about it.
+    review.use(setWithout("VetYN"));
+    accept(review, "Refer A");
+    review.use(reviewSet());
+    expect(review.item("Refer A")).toMatchObject({ state: "decision", open: ["changed"], sources: [{}] });
+    expect(review.item("Refer B")).toMatchObject({ kind: "rule", state: "decision", sources: [{ isCovered: false }] });
+    accept(review, "Refer A");
+    expect(review.now().items).toMatchObject([{ state: "built", sources: [{ isCovered: false }, { isCovered: true }] }]);
+  });
+
+  it("comes back when the person leaves out the wider rule, and goes under it again after a set back", () => {
+    const review = open(TEXT, REPLIES);
+    leaveOut(review, "Refer A");
+    expect(review.now().items).toMatchObject([{ state: "left-out", sources: [{}] }, { state: "decision", open: ["level"] }]);
+    review.act({ do: "set-back", id: review.item("Refer A").id });
+    expect(review.now().items).toHaveLength(1);
+    // A choice of the person for the narrower rule keeps it apart.
+    leaveOut(review, "Refer A");
+    leaveOut(review, "Refer B");
+    review.act({ do: "set-back", id: review.item("Refer A").id });
+    expect(states(review)).toEqual(["built", "left-out"]);
+  });
+
+  it("comes back when the wider rule loses a pair, or gets an insurer", () => {
+    const review = open(listSpec("Refer A", "Refer B in a case", "Decline C"), { ...REPLIES, "- Decline C": [decline("Decline C", "VetYN")] });
+    const pair = review.now().pairs.find(({ itemIds }) => itemIds.includes(review.item("Refer A").id))!;
+    review.act({ do: "pair", pairId: pair.id, keep: review.item("Decline C").id });
+    expect(review.item("Refer A").state).toBe("left-out");
+    expect(review.item("Refer B").state).toBe("decision");
+    const other = open(TEXT, REPLIES);
+    other.act({ do: "insurer", id: other.item("Refer A").id, insurerId: 5 });
+    expect(other.now().items.map(({ rule: own }) => own?.insurerId)).toEqual([5, 0]);
   });
 });
 
@@ -666,12 +750,25 @@ describe("the counts", () => {
     decline(name, "VetYN", { untested }),
     refer(name, "FenceYN", { untested }),
   ]);
+  // Rules inside each other.
+  const inside = (name: string): GivenResult[] => [["VetYN"], ["FenceYN"], ["VetYN", "FenceYN"], ["VetYN", "LicenceYN"], ["VetYN", "FenceYN", "LicenceYN"]].flatMap((questions) =>
+    [refer, decline].map((make) => make(name, "VetYN", { anyOf: [questions.map((one) => test(one, "is", "Yes"))], authorityLevel: make === refer && questions.length === 1 ? 4 : null })),
+  );
+  // Rules that make groups.
+  const grouped = (name: string): GivenResult[] => [
+    ...(["exception", "missing-fact", "acceptance", "underwriter-decision", "process", "remark", "doubt"] as UntestedKind[]).flatMap((kind) => [
+      refer(name, "VetYN", { untested: kind, untestedKinds: [kind], authorityLevel: null }),
+      adds(name, "K-01", { untested: kind, untestedKinds: [kind] }),
+      decline(name, "FenceYN", { untested: kind, untestedKinds: [kind], anyOf: [] }),
+    ]),
+    ...[["5", "9"], ["5"]].flatMap(([low, high]) => refer(name, "VetYN", { anyOf: [[test("Dogs", "more-than", low!), ...(high === undefined ? [] : [test("Dogs", "at-most", high)])]], authorityLevel: null })),
+  ];
   const seeds = (pick: string, length: number) => Array.from({ length }, (_, index) => [pick, index + 1] as const);
 
-  it.each([...seeds("all", 30), ...seeds("close", 100)])("add up to the units, and no choice goes away, after each random action, with %s results and seed %i", (kind, seed) => {
+  it.each([...seeds("all", 30), ...seeds("close", 100), ...seeds("inside", 100), ...seeds("grouped", 100)])("add up to the units, and no choice goes away, after each random action, with %s results and seed %i", (kind, seed) => {
     const { next, pick } = randomOf(seed);
-    const isClose = kind === "close";
-    const [results, names, text] = isClose ? [close, starts.slice(0, 4), listSpec("A rule", "B rule", "C rule", "D rule")] : [pool, starts, TEXT];
+    const isClose = kind === "close" || kind === "inside";
+    const [results, names, text] = isClose ? [kind === "close" ? close : inside, starts.slice(0, 4), listSpec("A rule", "B rule", "C rule", "D rule")] : [kind === "all" ? pool : grouped, starts, TEXT];
     const replies = (): Replies => Object.fromEntries(names.map((name) => [`- ${name}`, !isClose && next() < 0.1 ? null : Array.from({ length: isClose ? 1 : Math.floor(next() * 4) }, () => pick(results(`${name} rule`)))]));
     const review = open(text, replies());
     const total = review.now().units.length;
@@ -698,7 +795,19 @@ describe("the counts", () => {
         expect(choice.isLeftOut === true || choice.isAccepted === true || isLost).toBe(true);
       }
     };
+    const groupsNow = () => decisionGroups(review.now(), ({ sources }) => sources.flatMap(({ unit }) => (/^- [ABC]/.test(unit.text) ? ["one"] : [])));
+    const checkGroups = () => {
+      const { groups, singles, pairs, toMake } = groupsNow();
+      expect(toMake).toBe(groups.filter((one) => one.isOpen).length + singles.length + pairs.length);
+      // Each open question is in the count.
+      const asks = review.now().items.filter(({ open: reasons }) => reasons.some((one) => one !== "waiting" && one !== "failed"));
+      const pairItems = review.now().pairs.filter(({ id }) => pairs.includes(id)).flatMap(({ itemIds }) => itemIds);
+      const counted = new Set([...groups.flatMap(({ members }) => members.filter((one) => one.isOpen).flatMap(({ itemIds }) => itemIds)), ...singles.map(({ itemId }) => itemId), ...pairItems]);
+      expect(asks.filter(({ id }) => !counted.has(id)).map(({ id, open: reasons }) => [id, reasons])).toEqual([]);
+      expect(toMake > 0).toBe(asks.length > 0);
+    };
     check();
+    checkGroups();
     // Code alone leaves out nothing.
     expect(states(review)).not.toContain("left-out");
     // A model of its own. out has why each source is out: its own choice, or the id of a pair. asked has the sources of each item with "changed".
@@ -724,6 +833,9 @@ describe("the counts", () => {
       const present = new Set(sourcesIn(items).map(({ key }) => key));
       for (const item of items) {
         const keys = keysOf(item);
+        // A covered rule is never out with the wider one, and the person made no choice against it.
+        const covered = item.sources.filter(({ isCovered }) => isCovered);
+        expect(item.state === "left-out" ? covered : covered.filter(({ key }) => why(key).size > 0), `covered after ${step}`).toEqual([]);
         if (item.state === "built") {
           expect(item.sources.filter(({ decides, key, unitId }) => decides && isLastOut(key, unitId, present)).map(({ key }) => key), `the last choice for the unit is out, and built after ${step}`).toEqual([]);
           expect(keys.filter((key) => why(key).size > 0), `left out, and built after ${step}`).toEqual([]);
@@ -735,7 +847,7 @@ describe("the counts", () => {
     checkChoices("start");
     for (let step = 0; step < 25; step += 1) {
       const { items, pairs } = review.now();
-      const action = pick(["accept", "leave-out", "leave-out", "set-back", "level", "insurer", "divide", "join", "pair", "pair", "again", "again", "set"]);
+      const action = pick(["accept", "leave-out", "leave-out", "set-back", "level", "insurer", "divide", "join", "pair", "pair", "again", "again", "set", ...(kind === "grouped" ? ["group", "group", "group", "group"] : [])]);
       // An action that needs a special item gets one, when there is one.
       const able = items.filter(({ can }) => (action === "divide" ? can.divide : action === "join" ? can.join : action === "level" ? can.level : true));
       const item = items.length === 0 ? undefined : pick(able.length > 0 ? able : items);
@@ -774,7 +886,7 @@ describe("the counts", () => {
         level: () => review.act({ do: "level", ids: [id], level: 1 + Math.floor(next() * 10) }),
         insurer: () => review.act({ do: "insurer", id, insurerId: Math.floor(next() * 3) }),
         divide: () => {
-          review.act({ do: "divide", id });
+          review.act({ do: "divide", id, ...(next() < 0.5 ? {} : { sourceId: item?.sources.find(({ isCovered }) => isCovered)?.id }) });
           // The parts can agree with their own choices.
           if (item?.can.divide) keysOf(item).forEach((key) => asked.delete(key));
         },
@@ -797,6 +909,27 @@ describe("the counts", () => {
             record(items.find((one) => one.id === side)!, items, isLost, pair.id);
           }
         },
+        group: () => {
+          const { groups } = groupsNow();
+          if (groups.length === 0) return;
+          const group = pick(groups);
+          const choice = pick<GroupChoice>(["leave-out-all", "build-all", "keep-all", { level: 3 }]);
+          const members = actsOn(group);
+          review.group((now, before) => decideGroup(before, now, group, choice));
+          if (typeof choice !== "string" || !group.choices.includes(choice)) return;
+          for (const { id: memberId, itemIds } of members) for (const one of items.filter((other) => itemIds.includes(other.id))) {
+            if (choice === "keep-all") {
+              const lostTo = pairs.filter((other) => !members.some((member) => member.id === other.id) && other.itemIds.includes(one.id) && other.chosen !== null && other.chosen !== "both" && other.chosen !== one.id);
+              settle(keysOf(one));
+              for (const key of keysOf(one)) for (const other of lostTo) why(key).add(other.id);
+              record(one, items, false, memberId);
+            } else if (choice === "build-all" ? one.can.accept : one.can.leaveOut) {
+              settle(keysOf(one));
+              if (choice === "leave-out-all") keysOf(one).forEach((key) => why(key).add("own"));
+              record(one, items, choice === "leave-out-all");
+            }
+          }
+        },
         again: () => again(pick(review.now().units).unit.id),
         set: () => {
           // A change of the set can change each result, so an earlier question can go away.
@@ -806,6 +939,7 @@ describe("the counts", () => {
       };
       run[action]!();
       check();
+      checkGroups();
       checkChoices(`step ${step}, ${action}`);
     }
   });

@@ -4,6 +4,7 @@ import type { BuiltEndorsement } from "./endorsement-record";
 import type { MatchedUnit } from "./match";
 import { decidingKeys, type Choice, type ReviewChoices } from "./review-choice";
 import { draftsOf, sameIdentifier, type Draft, type ReviewInput, type ReviewSource } from "./review-items";
+import { untestedQuestion, type UntestedQuestion } from "./untested-question";
 import { formulaOptions, hiddenFinder, resultWords, ruleTexts } from "./review-signs";
 
 export type { ItemKind, NotBuiltReason, ReviewInput, ReviewSource } from "./review-items";
@@ -32,14 +33,22 @@ export type ItemState = "built" | "decision" | "left-out" | "not-built";
 // - missing: the model gave no result that code can read.
 export type OpenReason = "changed" | "pair" | "untested" | "level" | "levels" | "record" | "missing" | "waiting" | "failed";
 
+// words of a source: one text for each of its rules. A covered rule has its own ones, and the other sources have those of the item.
+export type ShownSource = ReviewSource & { words: (Words | null)[] };
+
 // - rule: the compared item of a result, with the level and the identifier that the hand over gets. words has one text for each rule.
 // - endorsement, refused, wrong: the record, the refused row, or the result with a fault.
+// - question: what the untested texts ask (untested-question.ts), also after the person answered. isDefault: built with the default of such a
+//   text, because the person made no choice.
 // - hidden: the questions that SchemeServe can hide while the rule still applies. formulas: the options that read as a formula or a date.
-// - can: the actions that change the item now. question is for "Add a question".
+// - can: the actions that change the item now. divide is also for an item with a covered rule. question is for "Add a question".
 // - parts: the keys of the sources of the whole item, for a part of a divided one.
-export type ReviewItem = Omit<Draft, "isMissing"> & {
+export type ReviewItem = Omit<Draft, "isMissing" | "sources"> & {
+  sources: ShownSource[];
   state: ItemState;
   open: OpenReason[];
+  question: UntestedQuestion | null;
+  isDefault: boolean;
   unitIds: string[];
   words: (Words | null)[];
   hidden: { name: string; text: string }[];
@@ -178,6 +187,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     const canLevel = needsLevel(one);
     const isChanged = hasChanged(one);
     const untested = sources.some((source) => source.decides && source.untested !== null);
+    const question = isBuildable ? untestedQuestion(sources, { isTrigger: rule?.result.kind === "endorsement-trigger", hasRules: hasRules || !isRule }) : null;
     const isDone = isOut(one) || (isMissing && choice.isAccepted === true);
     const open = isDone
       ? []
@@ -185,7 +195,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
           [isChanged, "changed"],
           [pairs.hasOpen(id), "pair"],
           // With no condition there is no rule, so an accept cannot settle it.
-          [isBuildable && untested && !(choice.isAccepted && (hasRules || !isRule)), "untested"],
+          [question !== null && question !== "default" && !(choice.isAccepted && (hasRules || !isRule)), "untested"],
           [canLevel && choice.level === undefined, rule?.levels.length === 0 ? "level" : "levels"],
           [rule?.result.kind === "endorsement-trigger" && record === undefined, "record"],
           [isMissing, "missing"],
@@ -197,13 +207,22 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     const hasOwn = (...names: (keyof Choice)[]) => own.some(({ choice: one }) => names.some((name) => one[name] !== undefined));
     const setBack = pairs.hasChoice(id) || hasOwn("insurerId") || (!open.includes("changed") && hasOwn("isAccepted", "isLeftOut", "level"));
     const hasRuleWords = isRule || kind === "warning";
+    const words = hasRuleWords ? resultWords(rule!, set, names) : [];
+    const coverOf = (source: ReviewSource) => (source.isCovered ? rule!.covers.find((cover) => cover.id === source.id) : undefined);
+    const shown = sources.map((source): ShownSource => {
+      const cover = coverOf(source);
+      return { ...source, words: cover === undefined ? words : resultWords({ ...cover, insurerId: rule!.insurerId }, set, names) };
+    });
     return {
       ...item,
       ...(result === undefined ? {} : { rule: { ...rule!, result } }),
       state,
       open,
+      question,
+      isDefault: question === "default" && state === "built" && !choice.isAccepted,
       unitIds: unique(sources.map(({ unitId }) => unitId)),
-      words: hasRuleWords ? resultWords(rule!, set, names) : [],
+      words,
+      sources: shown,
       hidden: hasRuleWords ? hiddenIn(rule!.result) : [],
       formulas: hasRuleWords ? formulaOptions(rule!.result) : [],
       can: {
@@ -212,8 +231,8 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
         setBack,
         level: canLevel,
         insurer: isRule,
-        divide: isRule && sources.length > 1,
-        join: parts.length > 0,
+        divide: isRule && (own.length > 1 || sources.some(({ isCovered }) => isCovered)),
+        join: parts.length > 0 || (isRule && choice.isAlone === true && sources.length === 1),
         question: (isRule && untested) || (wrong?.faults.some((fault) => fault.kind === "question") ?? false),
       },
     };
