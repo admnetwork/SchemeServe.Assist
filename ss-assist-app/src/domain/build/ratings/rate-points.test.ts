@@ -100,16 +100,56 @@ describe("A percentage that goes on the rate", () => {
 
   it("still asks when the words about the premium are for another number", () => {
     expect(asked(reviewOf(read("Saddles used at shows cost 0.15% more, and never less than 10% of the premium.", "0.15")))).toHaveLength(1);
-    expect(asked(reviewOf(read("Saddles used at shows: a loading of 0.15% of the premium rate.", "0.15")))).toHaveLength(1);
+    expect(reviewOf(read("Saddles used at shows: a loading of 0.15% of the premium rate.", "0.15")).open.filter(({ blocks, reason }) => blocks && reason.includes('0.15% is a percentage of "the premium rate"'))).toHaveLength(1);
   });
 
   it.each([["Saddles used at shows cost an extra 2%.", "2"]])("asks nothing for a percentage that is larger than each rate: %s", (words, value) => {
     expect(asked(reviewOf(read(words, value)))).toEqual([]);
   });
 
+  // One rate for all of the saddles, and one loading of the text.
+  const plain = (rateText: string, basis: GivenItem["basis"], rateOf: string, words: string, value: string) =>
+    readOf(`# Riding School Scheme\n\n## 1. Saddle rates\n\n- Saddles: ${rateText}\n\n${words}\n`, set, (id) => ({ covers: [COVERS[1]!], items: [rate("Saddles", basis, id("- Saddles"), rateOf), yesNo(id, words.slice(0, 12), value)] })) as ReturnType<typeof read>;
+
+  // 0.45% is more than ten times each of these rates, and it still goes on the rate.
+  it.each<[string, GivenItem["basis"], string, string, string]>([
+    ["£0.20 for each £1,000 of the value", "rate-per-1000", "0.20", "For saddles used at shows we add 0.45% to the rate.", "0.45"],
+    ["0.04% of the value", "percent-of-sum-insured", "0.04", "For saddles used at shows we add 0.45% to the rate.", "0.45"],
+    ["0.04% of the value", "percent-of-sum-insured", "0.04", "For saddles used at shows, increase the rate by 0.45%.", "0.45"],
+    ["0.04% of the value", "percent-of-sum-insured", "0.04", "For saddles used at shows we add 3% to the saddle rate.", "3"],
+  ])("blocks a percentage on the rate that is ten times the rate or more: %s, %s, %s, %s", (rateText, basis, rateOf, words, value) => {
+    expect(asked(reviewOf(plain(rateText, basis, rateOf, words, value)))).toMatchObject([[expect.stringContaining(words.slice(0, -1)), "Use a percentage of the premium", true]]);
+  });
+
+  it.each([
+    ["Saddles used at shows cost an extra 2.5% of the value of the saddles.", "2.5", "the value of the saddles"],
+    ["Saddles used at shows: another 12 per cent of what the saddles are worth, for each year.", "12", "what the saddles are worth"],
+    ["Saddles used at shows cost 2.5% of the premium rate more.", "2.5", "the premium rate more"],
+  ])("blocks a percentage of another thing than the premium, whatever its size: %s", (words, value, thing) => {
+    const found = reviewOf(plain("0.40% of the value", "percent-of-sum-insured", "0.40", words, value));
+    expect(found.open.filter(({ reason }) => reason.includes("is a percentage of")).map(({ reason, blocks }) => [reason, blocks])).toEqual([[`The specification says: "${words.slice(0, -1)}". There, ${value}% is a percentage of "${thing}". The rating uses ${value}% of the premium, and the price is then wrong. Say if this is correct, or change the rates.`, true]]);
+  });
+
+  it.each([
+    ["Saddles used at shows: a loading of 12% of the premium.", "12"],
+    ["Saddles used at shows cost 12% of the saddle premium more.", "12"],
+    ["Saddles used at shows cost 12% more. Of the clients, few have them.", "12"],
+    ["Saddles used at shows cost 12% more, when over 5% of the value is on show.", "12"],
+  ])("asks nothing about a percentage of the premium, or of another number: %s", (words, value) => {
+    expect(reviewOf(plain("0.40% of the value", "percent-of-sum-insured", "0.40", words, value)).open.filter(({ reason }) => /is a percentage of|on the rate/.test(reason))).toEqual([]);
+  });
+
+  it("reads what the header of the column says", () => {
+    const table = (header: string) => readOf(`# Riding School Scheme\n\n## 1. Saddle rates\n\n- Saddles: 0.40% of the value\n\n| Shows, % of the year | ${header} |\n| --- | --- |\n| Used at shows | 2.5% |\n`, set, (id) => ({ covers: [COVERS[1]!], items: [rate("Saddles", "percent-of-sum-insured", id("- Saddles"), "0.40"), yesNo(id, "| Used at", "2.5")] })) as ReturnType<typeof read>;
+    const things = (header: string) => reviewOf(table(header)).open.flatMap(({ reason }) => /is a percentage of "([^"]*)"/.exec(reason)?.[1] ?? []);
+    expect([things("Loading, % of the value"), things("Loading, % of the premium"), things("Loading")]).toEqual([["the value"], [], []]);
+  });
+
   it.each([["For saddles used at shows we add 15% to the premium.", "15"], ["For saddles used at shows we add 15% to the rate.", "15"]])("keeps a percentage of the premium: %s", (words, value) => {
     const found = reviewOf(read(words, value));
     // 500 x 1.15 = 575. 800 x 1.15 x 1.10 = 1,012.
     expect(nets(found)).toEqual(["500.00", "575.00", "1012.00"]);
+    // "To the rate" can be 15 points, so the person says it.
+    expect(asked(found).map(([reason, , blocks]) => [reason, blocks])).toEqual(words.includes("premium") ? [] : [['The specification says: "For saddles used at shows we add 15% to the rate". The rating uses 15% of the premium. The text can also mean that 15% goes on the rate, and the price is then wrong. Say if this is correct, or change the rates.', true]]);
   });
 });
