@@ -223,7 +223,7 @@ function missingControllers(controls: readonly Control[], set: QuestionSet, { na
   const ofTarget = (target: string | null) => {
     const triggers = known(set.questionPages.flatMap(({ questionTriggers }) => questionTriggers).filter(({ targetQuestion }) => target !== null && targetQuestion === target).map(read));
     const shows = triggers.filter(({ action }) => action !== "Hide");
-    const last = triggers.findLastIndex((trigger) => trigger.action !== "Hide" && isTested(trigger));
+    const last = triggers.reduce((found, trigger, index) => (trigger.action !== "Hide" && isTested(trigger) ? index : found), -1);
     const hides = triggers.slice(last + 1).filter((trigger) => trigger.action === "Hide" && !isTested(trigger));
     return [...(last === -1 && triggers[0]?.action === "Show" ? [shows.flatMap(listOf)] : []), ...hides.map(listOf)];
   };

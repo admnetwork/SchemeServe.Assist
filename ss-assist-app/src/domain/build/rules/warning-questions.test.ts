@@ -18,7 +18,7 @@ import { answerFor, withWarnings, WARNING_REASON, type AcceptedWarning } from ".
 const optional = <T extends { required: boolean }>(field: T): T => ({ ...field, required: false });
 const TEXTED = kennelRuleSet();
 // The text of a question is not its form name, so that a reason can show which of them it uses.
-const texted = <T extends { formName: string | null; text: string | null }>(field: T): T => ({ ...field, text: field.formName === "Kennels" ? "The kennels" : `The ${field.formName}` });
+const texted = <T extends { formName: string | null; text?: string | null }>(field: T): T => ({ ...field, text: field.formName === "Kennels" ? "The kennels" : `The ${field.formName}` });
 const BASE: QuestionSet = { ...TEXTED, questionPages: TEXTED.questionPages.map((page) => ({ ...page, questions: page.questions.map((one) => ({ ...texted(one), columns: one.columns.map(texted) })) })) };
 const SET: QuestionSet = {
   ...BASE,
