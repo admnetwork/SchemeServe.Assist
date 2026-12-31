@@ -4,6 +4,8 @@ import { strFromU8, unzipSync } from "fflate";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { loadedFile } from "../../../test/reference-bundle";
+import { given } from "../../../test/rule-match";
+import { test } from "../../../test/rule-result";
 import { sectionReply } from "../../../test/spec-build";
 import { openLines } from "../../../test/review-rows";
 import { FLAT, PATH_SPEC, pathCore, pathModel, RATED_SPEC, UNPRICED_SPEC } from "../../../test/rules-path";
@@ -589,3 +591,85 @@ it("still asks about a choice for a referral of the rating after a download with
   fireEvent.change(panel().getByLabelText("Source specification"), { target: { files: [new File([PATH_SPEC], "Other.md")] } });
   expect(within(screen.getByRole("alertdialog")).getByRole("heading").textContent).toMatch(/rating/);
 }, 90_000);
+
+// A decline that needs a fact with no question. The person writes the question at the rule.
+async function buildWithLack() {
+  const written = "In which country is the kennel?";
+  const rule = "Decline a kennel outside the home country";
+  const calls: string[] = [];
+  // The name that the build gave to the question, from the set in a call.
+  const nameIn = (value: unknown): string | undefined => {
+    if (typeof value !== "object" || value === null) return undefined;
+    const { text, name } = value as { text?: unknown; name?: unknown };
+    if (text === written && typeof name === "string") return name;
+    return Object.values(value).map(nameIn).find((found) => found !== undefined);
+  };
+  const core = await openBuild(RATED_SPEC.replace("- Refer more than 20 dogs\n", `- Refer more than 20 dogs\n- ${rule}\n`), async (url, init) => {
+    const body = JSON.parse(String(init.body)) as { task: string; units?: { id: string; text: string }[] };
+    calls.push(String(init.body));
+    const unit = body.units?.find(({ text }) => text.includes(rule));
+    if (body.task !== "build-rules" || unit === undefined) return pathModel(url, init);
+    const name = nameIn(body);
+    const reply = ((await (await pathModel(url, init)).json()) as { reply: { units: { unitId: string; results: object[] }[] } }).reply;
+    const result = given(rule, { kind: "decline", reason: "Outside the home country", authorityLevel: null, ...(name === undefined ? { anyOf: [], untested: "The country of the kennel", untestedKinds: ["missing-fact"] } : { anyOf: [[test(name, "is", "Other")]] }) });
+    return sectionReply({ units: reply.units.map((one) => (one.unitId === unit.id ? { ...one, results: [result] } : one)) });
+  });
+  const readRates = async () => {
+    await press(RATING_READ_TEXT.start);
+    await panel().findByRole("grid", { name: "Buildings rate" });
+    await waitFor(() => expect(panel().queryByRole("button", { name: RATING_READ_TEXT.stop })).toBeNull());
+  };
+  const write = async () => {
+    pressIn(/home country/, "Add a question");
+    const form = within(await panel().findByRole("form", { name: /^New question/ }));
+    fireEvent.change(form.getByLabelText(/^Question/), { target: { value: written } });
+    fireEvent.change(form.getByLabelText(/^Answers to choose/), { target: { value: "Home\nOther" } });
+    fireEvent.change(form.getByLabelText(/^Place/), { target: { value: "page:PageKennel" } });
+    const before = calls.length;
+    await waitFor(() => expect(form.getByRole<HTMLButtonElement>("button", { name: /^Add the question/ }).disabled).toBe(false));
+    fireEvent.click(form.getByRole("button", { name: /^Add the question/ }));
+    await waitFor(() => expect(calls.slice(before).some((body) => body.includes('"build-rules"') && body.includes(written))).toBe(true));
+    await waitFor(() => expect(panel().queryByRole("button", { name: RULES_TEXT.stop })).toBeNull());
+    await waitFor(() => expect(panel().queryByRole("form", { name: /^New question/ })).toBeNull());
+  };
+  return { core, calls, written, readRates, write };
+}
+
+it("gives a question that the person writes to the call that reads the rates", async () => {
+  const { calls, written, readRates, write } = await buildWithLack();
+  await readRules();
+  await write();
+  await readRates();
+  const rates = calls.filter((body) => body.includes('"build-ratings"'));
+  expect(rates.length).toBeGreaterThan(0);
+  expect(rates.every((body) => body.includes(written))).toBe(true);
+}, 60_000);
+
+it("takes a question that the person writes to the set, the documents, and the rules, and keeps the decisions of the rating when it reads the rules again", async () => {
+  const { core, written, readRates, write } = await buildWithLack();
+  await readRules();
+  await readRates();
+  // An edit, and the answer to its question.
+  await editRate("Tile", "850");
+  const slip = /850 is very high for a rate for each £1,000/;
+  await waitFor(() => expect(reasons()).toMatch(slip));
+  fireEvent.click(panel().getByRole("button", { name: "Use the rate" }));
+  await waitFor(() => expect(reasons()).not.toMatch(slip));
+
+  await write();
+  expect(rateCell("Tile", "value").textContent).toContain("850");
+  expect(reasons()).not.toMatch(slip);
+
+  pressIn(/^Shows a warning when .*material of the roof/, RULES_TEXT.leaveOut);
+  await decide();
+  await proposeRates();
+  await confirmSteps();
+  const rules = core.posts.filter(({ path }) => path === "/rules/").map(({ body }) => JSON.stringify(body));
+  expect(rules.filter((text) => text.includes("Outside the home country"))).toHaveLength(1);
+  const [set] = [...core.savedSets.values()];
+  expect(JSON.stringify(set)).toContain(written);
+  const files = [...core.templates.values()].map(({ file }) => new TextDecoder().decode(file as Uint8Array));
+  expect(files.some((text) => text.includes(written))).toBe(true);
+  // SchemeServe holds 85% for £850 for each £1,000.
+  expect(core.posts.filter(({ path }) => path === "/ratings/").map(({ body }) => JSON.stringify(body)).join()).toMatch(/"SetRate","parameter":"[^"]*","value":"85"/);
+}, 120_000);
