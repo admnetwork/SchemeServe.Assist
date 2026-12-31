@@ -22,6 +22,7 @@ import { RULES_TEXT } from "../../src/ui/build/rules-review-text";
 import { given } from "../../test/rule-match";
 import { test as tests } from "../../test/rule-result";
 import { addQuestion, sectionReply, startsReply, type ActBody } from "../../test/spec-build";
+import { isClosedPart, readOpened } from "./closed-lists";
 import { CREDENTIALS, specCore } from "./core";
 import { readPage, type PageDecision } from "./page-state";
 import { KNOWN_GROUPS, newMemory, nextMapping, nextMove, nextSuggestion, questionFrom, repeatOf, TEST_WORDING, unknownButtons, USE_BUILD } from "./policy";
@@ -334,7 +335,7 @@ it("keeps a rule that another text does not agree with, and names the two texts 
       <p class="rule-question">Is this rule right? Another text of the specification does not agree with it. If the other text is right, leave the rule out.</p>
       <p class="rule-question">Another text of the specification gives another outcome for the same case: “${words}”. From the section "Boats".</p>${more}
       <ul class="rule-sources"><li><span class="rule-sources__words">“No boat over 20 years”. </span>From the section "Rules".</li></ul>
-      <button>${accept}: A</button><button>Build only this rule: A</button><button>Leave the rule out: A</button></div>`;
+      <button>${accept}: A</button><button>Leave out: A</button></div>`;
     return readPage().decisions;
   };
   const other = '<p class="compare__note">The other text also gives a rule: “Refers when the age is over 10”. That rule stays, also when you leave out this one.</p>';
@@ -351,6 +352,22 @@ it("keeps a rule that another text does not agree with, and names the two texts 
   const notes = { "check of the rules against the whole specification": "Assist compared each decline and each referral with the whole specification.", choices: [{ kind: "item", decision: "D", choice: "The rules are right: A", disagrees: true, entries }] };
   const report = { file: "F", ok: true, failedStep: null, builtInPage: [], leftOut: [], stillOpen: [], steps: [{ step: "make the choices", ok: true, notes }] } as unknown as Parameters<typeof overviewText>[0];
   expect(overviewText(report, [], [])).toMatch(/RULES THAT ANOTHER TEXT OF THE SPECIFICATION DOES NOT AGREE WITH\n  Assist compared each decline .+\n  The rules are right\n    Rule: .+“No boat over 20 years”.*\n    Another text .+“We take boats of any age”.+\n    The other text also gives a rule/);
+});
+
+it("reads the open points of a closed page of the build, and closes the page again", async () => {
+  document.body.innerHTML = `<button data-page="p" aria-expanded="false">Boats 2 questions</button><div hidden><ul class="build-limits" aria-label="Not built in full"><li>The mooring is not in the build.</li></ul></div>
+    <ul><li class="not-covered__row"><div><strong>4. Moorings</strong><p>The build does not have 1 condition of this section.</p><button>Show the section</button></div><span>Not covered</span></li></ul>`;
+  const page = document.querySelector<HTMLElement>("[data-page]")!;
+  page.addEventListener("click", () => {
+    const isOpen = page.getAttribute("aria-expanded") === "true";
+    page.setAttribute("aria-expanded", String(!isOpen));
+    (page.nextElementSibling as HTMLElement).hidden = isOpen;
+  });
+  const row = { place: "What the build did not cover", text: "4. Moorings: The build does not have 1 condition of this section." };
+  expect(readPage().openPoints).toEqual([row]);
+  expect((await readOpened(appScreen(specCore()), isClosedPart)).openPoints).toEqual([{ place: "Not built in full", text: "The mooring is not in the build." }, row]);
+  expect(page.getAttribute("aria-expanded")).toBe("false");
+  document.body.innerHTML = "";
 });
 
 it("opens the form of a section with no question, and opens the pages and the cards for the text", () => {
@@ -1252,8 +1269,9 @@ it("knows each button of the decisions, so a new one needs a look at the policy"
   expect(buttonTexts("ui/build/RulesReviewGroups.tsx")).toEqual(["{GROUP_TEXT.askFactsAgain}", '{GROUP_TEXT.choices["add-question"]("missing-question", new Set(own.flatMap(({ unitIds }) => unitIds)).size, rows.length)}', "{text}", "{text}", "{text}"]);
   expect(Object.keys(GROUP_TEXT).filter((name) => name.startsWith("set"))).toEqual(["setQuestion", "setLevel"]);
   // fix/rule-contradictions adds the question about another text. When it is on main, take the first form out.
-  const hasOpposites = sourceOf("ui/build/RulesReviewItem.tsx").includes("RULES_TEXT.onlyThis");
-  expect(buttonTexts("ui/build/RulesReviewItem.tsx")).toEqual(['(open.includes("number") ? RULES_TEXT.numberActions : RULES_TEXT.actions)[one]', "RULES_TEXT.divide", "RULES_TEXT.join", ...(hasOpposites ? ["RULES_TEXT.onlyThis"] : ["RULES_TEXT.leaveOut"]), "RULES_TEXT.setBack", "accept", ...(hasOpposites ? ["others.length > 0 ? RULES_TEXT.onlyOther : RULES_TEXT.leaveOut"] : []), "{RULES_TEXT.askAgain}", "{RULES_TEXT.readAgain}", "{RULES_TEXT.takeOut}", "{text}"]);
+  const itemSource = sourceOf("ui/build/RulesReviewItem.tsx");
+  const [hasOpposites, hasOnlyThis] = [itemSource.includes("RULES_TEXT.onlyOther"), itemSource.includes("RULES_TEXT.onlyThis")];
+  expect(buttonTexts("ui/build/RulesReviewItem.tsx")).toEqual(['(open.includes("number") ? RULES_TEXT.numberActions : RULES_TEXT.actions)[one]', "RULES_TEXT.divide", "RULES_TEXT.join", ...(hasOpposites ? [] : ["RULES_TEXT.leaveOut"]), ...(hasOnlyThis ? ["RULES_TEXT.onlyThis"] : []), "RULES_TEXT.setBack", "accept", ...(hasOpposites ? ["others.length > 0 ? RULES_TEXT.onlyOther : RULES_TEXT.leaveOut"] : []), "{RULES_TEXT.askAgain}", "{RULES_TEXT.readAgain}", "{RULES_TEXT.takeOut}", "{text}"]);
   // The policy knows the question for an amount by its name. Each other list gets its first value, or the start of the policy.
   expect(listNames("ui/build/RulesReviewItem.tsx")).toEqual(["${RULES_TEXT.endorsementLabel}: ${label}", "${RULES_TEXT.insurerLabel}: ${label}", "${RULES_TEXT.levelLabel}: ${label}", "${RULES_TEXT.measuredAtLabel}: ${label}", "${RULES_TEXT.questionLabel}: ${label}", "${name}: ${label}"]);
   expect(listNames("ui/build/RulesReviewGroups.tsx")).toEqual(["${RULES_TEXT.levelLabel}: ${words.name}"]);

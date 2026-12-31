@@ -1,4 +1,4 @@
-import type { PageButton } from "./page-state";
+import type { PageButton, PageState } from "./page-state";
 import type { Screen } from "./steps";
 
 // Opens each closed page of the build, card, and list before the run saves the text, and closes them after it, so that the next step starts with the page
@@ -22,9 +22,12 @@ async function pressEach(screen: Screen, find: (buttons: readonly PageButton[]) 
   return pressed;
 }
 
+type Find = (button: PageButton) => boolean;
+const isAny: Find = ({ name, isToggle, isOpen, isPart }) => (isToggle && !isOpen && (isPart === true || (LIST.test(name) && !NOT_A_LIST.test(name)))) || MORE.test(name);
+
 // Gives the names of the lists that it opened, for closeLists. Two lists can have the same name.
-export async function openLists(screen: Screen): Promise<string[]> {
-  const opened = await pressEach(screen, (buttons) => buttons.find(({ name, isToggle, isOpen, isPart }) => (isToggle && !isOpen && (isPart === true || (LIST.test(name) && !NOT_A_LIST.test(name)))) || MORE.test(name)));
+export async function openLists(screen: Screen, isWanted: Find = isAny): Promise<string[]> {
+  const opened = await pressEach(screen, (buttons) => buttons.find(isWanted));
   return opened.filter((name) => !MORE.test(name)).map(keyOf);
 }
 
@@ -36,3 +39,13 @@ export async function closeLists(screen: Screen, opened: readonly string[]): Pro
     return button;
   });
 }
+
+// Reads the page with some closed parts open, because the page does not have the content of a closed part. Then it closes them.
+export async function readOpened(screen: Screen, isWanted: Find): Promise<PageState> {
+  const opened = await openLists(screen, isWanted);
+  const state = await screen.read();
+  await closeLists(screen, opened);
+  return state;
+}
+export const isClosedPart: Find = ({ isOpen, isPart }) => isPart === true && !isOpen;
+export const isClosedNoPage: Find = ({ name, isToggle, isOpen }) => isToggle && !isOpen && name.startsWith("Open the sections on no page");

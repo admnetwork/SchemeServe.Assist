@@ -1,3 +1,4 @@
+import { isClosedNoPage, isClosedPart, readOpened } from "./closed-lists";
 import type { SpecCore } from "./core";
 import type { OpenPoint, PageState, PageSuggestion, PageSwitch } from "./page-state";
 import { memoryKey, nextMapping, nextMove, nextSuggestion, TEST_WORDING, type Memory, type Move, type PolicyName, unknownButtons, REFER_COVER, repeatOf, USE_BUILD } from "./policy";
@@ -160,7 +161,7 @@ const makePlan: Step = {
     const byModel = state.text.includes("The model found the places where a new subject starts");
     const byCode = state.text.includes("the model gave no sections that Assist can use");
     context.note("how Assist made the sections", byModel ? "The text has no headings, so the model found the sections." : byCode ? "The text has no headings, and the model gave no sections, so Assist cut the text at paragraphs." : "Assist used the text as it is.");
-    context.note(LEFT_OUT, pointsOf("Sections on no page", state.onNoPage));
+    context.note(LEFT_OUT, pointsOf("Sections on no page", (await readOpened(context.screen, isClosedNoPage)).onNoPage));
   },
 };
 
@@ -536,7 +537,9 @@ const handOver: Step = {
   run: async (context) => {
     const settings = await chooseSettings(context);
     if (settings.length > 0) context.note("choices", settings);
-    const state = await look(context);
+    await look(context);
+    // A closed page or card can have an open point.
+    const state = await readOpened(context.screen, isClosedPart);
     context.note("warnings with a question on a page", count(state.text, /The warnings of the specification gave (\d+) questions?/g));
     context.note("reasons that block the import", state.blocks);
     for (const [key, value] of Object.entries(pageNotes(state))) context.note(key, value);

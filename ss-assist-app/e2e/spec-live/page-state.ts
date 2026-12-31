@@ -219,6 +219,7 @@ export function readPage(): PageState {
     ...shown(".build-limits[aria-label] > li").map((one) => ({ place: clean(one.parentElement?.getAttribute("aria-label")).replace(/:$/, ""), text: short(one.textContent) })),
     ...labelledLists.filter(({ place }) => !LEFT_OUT_LIST.test(place)),
     ...["Rows with no rule in a table of referrals or declines", "Notes for a full section"].flatMap((place) => shown(`ul[aria-label="${place}"] > li`).map((one) => ({ place, text: short(one.textContent) }))),
+    ...shown(".not-covered__row").map((one) => ({ place: "What the build did not cover", text: short(`${clean(one.querySelector("strong")?.textContent)}: ${clean(one.querySelector("p")?.textContent)}`) })),
     ...shown(".document-list > li").map((one) => ({ place: "Items of the documents that Assist did not build", text: short(one.textContent) })),
     ...shown(".mapping-row--choice, .mapping-row--unresolved, .map-row--unresolved").map((one) => ({ place: placeOf(one), text: rowText(one) || short(one.textContent) })),
     ...shown("[role='alert'], .not-finished").map((one) => ({ place: placeOf(one), text: short(one.textContent) })),
