@@ -6,7 +6,7 @@ import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { loadedFile } from "../../../test/reference-bundle";
 import { given } from "../../../test/rule-match";
 import { test } from "../../../test/rule-result";
-import { sectionReply } from "../../../test/spec-build";
+import { addPage, addQuestion, planReply, sectionReply } from "../../../test/spec-build";
 import { openLines } from "../../../test/review-rows";
 import { FLAT, guardRates, PATH_SPEC, pathCore, pathModel, RATED_SPEC, UNPRICED_SPEC } from "../../../test/rules-path";
 import { RATINGS_HAND_OVER_TEXT } from "../../domain/build/ratings/hand-over-ratings";
@@ -23,6 +23,7 @@ import { App } from "../App";
 import { BUILD_TEXT } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
 import { LAST_LOOK_TEXT } from "./LastLook";
+import { ASKED_TWICE_TEXT } from "./SpecAskedTwice";
 import { DECISION_QUESTIONS_TEXT } from "./DecisionQuestions";
 import { RATING_READ_TEXT } from "./rating-read-text";
 import { RATING_TEXT } from "./rating-editor-words";
@@ -717,3 +718,111 @@ it("makes a suggested question required when a referral of the rating uses it", 
   await waitFor(() => expect(panel().queryByText(DECISION_QUESTIONS_TEXT.required({ uses: ["price", "refer"], empty: ["rule", "price"] }))).not.toBeNull());
   expect(note()).toContain(decisionQuestionsText.required([`"${GUARD}"`]));
 }, 60_000);
+
+// Slice 11: two sections built the same questions. The rules, the conditions, the rates, the documents, the endorsement, and the warning of the bundle name
+// only the ones that stay, also when the person changes the choice after the reading.
+it("has no name of a question that went in any part of the bundle", async () => {
+  const PAIRS = [["VetYN", "OtherVetYN"], ["VetName", "OtherVetName"], ["FenceYN", "OtherFenceYN"], ["Roof", "OtherRoof"]] as const;
+  const [first, second] = [PAIRS.map(([name]) => name), PAIRS.map(([, name]) => name)];
+  // A whole form name, also as a token such as "[VetYN_Value]", but not the column MP_Roof.
+  const named = (text: string, names: readonly string[]) => names.filter((name) => new RegExp(`(?<![A-Za-z0-9_])${name}(?![A-Za-z0-9])`).test(text));
+  // The names of the calls that a set with one of each pair must not have.
+  const asked: string[] = [];
+  const vetName = (page: string, name: string) => addQuestion(page, name, { text: "What is the name of the vet?" });
+  // Each page also has a question of its own that shows for the vet, so its condition must go to the question that stays.
+  const showName = (vet: string, ...names: string[]) => [{ show: names, question: vet, test: "is", answers: ["Yes"] }];
+  const ownOf = (page: string, name: string, text: string) => addQuestion(page, name, { text });
+  const loading = "- A site with a night guard has a loading of 10%, and a site with no guard has 5%\n";
+  const spec = (UNPRICED_SPEC + loading).replaceAll("- Number of dogs\n", "- Number of dogs\n- If a vet visits\n- Name of the vet\n- If the site has a fence\n") + "\n## 9. More questions\n\nI forgot to say it before. Ask if a vet visits, the name of the vet, if the site has a fence, and the material of the roof.\n";
+  const core = await openBuild(spec, async (url, init) => {
+    const text = String(init.body);
+    const body = JSON.parse(text) as { task: string; section?: { title: string }; sections?: { id: string; title: string }[]; units?: { id: string; text: string }[] };
+    if (body.task === "build-plan") {
+      const idOf = (words: string) => body.sections!.find(({ title }) => title.includes(words))!.id;
+      const pages = [{ title: "Kennel", sectionIds: [idOf("1. Questions")] }, { title: "Visits", sectionIds: [idOf("More questions")] }];
+      return planReply({ pages, notUsed: body.sections!.map(({ id }) => id).filter((id) => !pages.some(({ sectionIds }) => sectionIds.includes(id))).map((sectionId) => ({ sectionId, reason: "It asks no question." })) });
+    }
+    const reply = async () => ((await (await pathModel(url, init)).json()) as { reply: { operations: { op: string; question?: { formName: string } }[] } }).reply;
+    if (body.task === "build-page") {
+      const own = await reply();
+      if (!body.section!.title.includes("More")) return sectionReply({ ...own, operations: [...own.operations, vetName("PageKennel", "VetName"), ownOf("PageKennel", "VetTown", "In which town is the vet?")], conditions: showName("VetYN", "VetName", "VetTown") });
+      const again = own.operations.filter(({ question }) => first.includes((question?.formName ?? "") as (typeof first)[number]));
+      const copies = again.map((one) => ({ ...one, page: "PageVisits", question: { ...one.question, formName: `Other${one.question!.formName}` } }));
+      return sectionReply({ operations: [addPage("PageVisits", "Visits"), ...copies, vetName("PageVisits", "OtherVetName"), ownOf("PageVisits", "VisitDay", "On which day does the vet come?")], conditions: showName("OtherVetYN", "OtherVetName", "VisitDay"), notBuilt: null });
+    }
+    if (body.task !== "build-rules" && body.task !== "build-ratings") return pathModel(url, init);
+    // The model names the questions that the call has.
+    const isOther = text.includes('"name":"OtherVetYN"');
+    asked.push(...(isOther ? first : second).filter((name) => text.includes(`"name":"${name}"`)));
+    // A loading by the vet, so the rating names a question of a pair.
+    const own = JSON.stringify(body.task === "build-ratings" ? guardRates(body.units!, "VetYN", "5") : await reply());
+    return sectionReply(JSON.parse(isOther ? PAIRS.reduce((all, [name, other]) => all.replaceAll(`"question":"${name}"`, `"question":"${other}"`), own) : own));
+  });
+  const twice = () => within(panel().getByRole("region", { name: ASKED_TWICE_TEXT.title }));
+  const keepAll = (page: string) => {
+    for (const { textContent } of twice().getAllByRole("button", { name: `Keep the one on page "${page}"` })) {
+      fireEvent.click(twice().getAllByRole("button", { name: textContent! })[0]!);
+      const box = screen.queryByRole("alertdialog");
+      if (box !== null) fireEvent.click(within(box).getByRole("button", { name: "Yes, change the question" }));
+    }
+  };
+  // The file of a document is base64 in the bundle.
+  const withFiles = (text: string) => text.replace(/[A-Za-z0-9+/]{200,}={0,2}/g, (file) => atob(file));
+  const partsOfBundle = async () => {
+    vi.mocked(downloadFile).mockClear();
+    await press("Download bundle");
+    await waitFor(() => expect(vi.mocked(downloadFile)).toHaveBeenCalled());
+    const [, zip] = vi.mocked(downloadFile).mock.calls.at(-1)!;
+    return Object.entries(unzipSync(new Uint8Array(await (zip as Blob).arrayBuffer()))).map(([name, bytes]) => [name, withFiles(strFromU8(bytes))] as const);
+  };
+
+  const ratesRead = () => waitFor(() => expect(panel().queryByRole("button", { name: RATING_READ_TEXT.stop })).toBeNull());
+  // "Roof" is also a word of the texts, so only its other name can prove something.
+  const isGone = (parts: Awaited<ReturnType<typeof partsOfBundle>>, gone: readonly string[], kept: readonly string[]) => {
+    expect(parts.flatMap(([file, text]) => named(text, gone.filter((name) => name !== "Roof")).map((name) => `${file}: ${name}`))).toEqual([]);
+    // Each part names the question that stays, so the test above looks at real references.
+    return Object.fromEntries(parts.map(([file, text]) => [file, named(text, kept)] as const).filter(([, names]) => names.length > 0));
+  };
+
+  // The set has the conditions and the warning. Each other part must name a pair too, or the test proves nothing about it.
+  const partsWith = ([vet, vetsName, fence, roof]: readonly string[]) => ({
+    "question-set-1.json": [vet, vetsName, fence, roof],
+    "rules-1.json": expect.arrayContaining([vet, fence, roof]),
+    "ratings-1.json": expect.arrayContaining([vet]),
+    "templates-1.json": expect.arrayContaining([vet, vetsName, fence]),
+  });
+  keepAll("Visits");
+  // The decisions of the rules alone then open the import.
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
+  await readRules();
+  await decide();
+  await press(RATING_READ_TEXT.start);
+  await ratesRead();
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
+  const noWords = () => {
+    const button = panel().queryByRole("button", { name: "Use the prices without these words" });
+    if (button !== null) fireEvent.click(button);
+  };
+  noWords();
+  expect(isGone(await partsOfBundle(), first, second)).toMatchObject(partsWith(second));
+  keepAll("Kennel");
+  await press(RATING_READ_TEXT.readGone);
+  await ratesRead();
+  const again = () => panel().queryAllByRole("button", { name: /^Read this text again: / });
+  for (let left = again().length; left > 0 && again().length > 0; left -= 1) {
+    fireEvent.click(again()[0]!);
+    await waitFor(() => expect(panel().queryByRole("button", { name: RULES_TEXT.stop })).toBeNull());
+  }
+  // The decisions of before need an answer again, because their question is another one now.
+  pressIn(/^Shows a warning when .*material of the roof/, RULES_TEXT.leaveOut);
+  pressIn(/^Shows a warning when .*vet visit/, RULES_TEXT.leaveOut);
+  pressIn(/Thatch/, RULES_TEXT.acceptWithout);
+  const level = item(/^Refers when .*vet visit/).getByRole("combobox", { name: /^Authority level/ });
+  fireEvent.change(level, { target: { value: "4" } });
+  fireEvent.change(item(/A tiled roof needs/).getByRole("combobox", { name: /^Endorsement/ }), { target: { value: "0001" } });
+  noWords();
+  pressIn(/^Refers when .*vet visit/, "Accept");
+  pressIn(/A tiled roof needs/, "Accept");
+  expect(isGone(await partsOfBundle(), second, first)).toMatchObject(partsWith(first));
+  expect(asked).toEqual([]);
+}, 120_000);
