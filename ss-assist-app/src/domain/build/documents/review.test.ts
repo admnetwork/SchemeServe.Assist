@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { loadE4 } from "../../../../eval/e4/build";
 import { perfectBuild } from "../../../../eval/e4/perfect-build";
+import { rewordedBuild, rewordedSections, withKey } from "../../../../test/documents-build";
 import { validSet } from "../../../../test/question-set-builder";
 import { specSections } from "../spec-sections";
 import { checkFile } from "./check";
@@ -9,9 +10,8 @@ import { writeDocument } from "./write";
 
 // The choices of a person for the two documents. The specification and the set are synthetic.
 
-const set = perfectBuild();
-for (const column of set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === "Prop")!.columns) column.key = column.formName === "FP1";
-const defaults = documentDefaults(set, loadE4().sections);
+const set = rewordedBuild();
+const defaults = documentDefaults(set, rewordedSections());
 type Own = { statement?: Partial<ReviewChoices["documents"]["statement"]>; schedule?: Partial<ReviewChoices["documents"]["schedule"]>; items?: ReviewChoices["items"] };
 const choicesOf = ({ statement, schedule, items = {} }: Own): ReviewChoices => ({
   documents: { statement: { ...NO_CHOICES.documents.statement, ...statement }, schedule: { ...NO_CHOICES.documents.schedule, ...schedule } },
@@ -26,7 +26,9 @@ const questionOf = (label: string) => defaults.questions.find((question) => ques
 describe("reviewDocuments", () => {
   it("gives the defaults of Assist when the person changed nothing", () => {
     const own = review();
-    expect(own.counts).toEqual({ total: 63, built: 51, uncertain: 16, needsDecision: 10, notBuilt: 2 });
+    expect(own.counts).toEqual({ total: 63, built: 51, uncertain: 4, needsDecision: 10, notBuilt: 2 });
+    // With the words of the specification in the questions, only the texts and one item are open.
+    expect(review({}, documentDefaults(withKey(perfectBuild()), loadE4().sections)).counts).toEqual({ total: 63, built: 53, uncertain: 0, needsDecision: 8, notBuilt: 2 });
     expect(choiceCount(NO_CHOICES)).toBe(0);
     for (const kind of ["statement", "schedule"] as const) expect(checkFile(fileOf(own, kind), set)).toEqual([]);
   });
@@ -95,13 +97,13 @@ describe("reviewDocuments", () => {
   });
 
   it("adds a picked question that the schedule does not have, in the section of the item", () => {
-    const { id } = itemOf("contact details");
+    const { id } = itemOf("contact information");
     const single = questionOf("Proposer type");
     const column = questionOf("Construction type");
     const own = review({ items: { [id]: { use: "pick", questions: [single.key, column.key] } } });
     const at = (label: string) => own.documents.schedule.parts.find(({ rows }) => rows.some((row) => row.label === label))!.heading;
     expect([at("Proposer type"), at("Construction type")]).toEqual(["Insured", "Property schedule"]);
-    expect(itemOf("contact details", own)).toMatchObject({ state: "built", by: ["Proposer type", "Construction type"], isCertain: true });
+    expect(itemOf("contact information", own)).toMatchObject({ state: "built", by: ["Proposer type", "Construction type"], isCertain: true });
     expect(checkFile(fileOf(own, "schedule"), set)).toEqual([]);
     expect(fileOf(own, "schedule").match(/GroupBy Field="Prop"/g)).toHaveLength(2);
   });
@@ -131,10 +133,10 @@ describe("reviewDocuments", () => {
   });
 
   it("makes a match certain when the person says that it is correct", () => {
-    const { id } = itemOf("contact details");
+    const { id } = itemOf("contact information");
     const own = review({ items: { [id]: { use: "accept" } } });
-    expect(itemOf("contact details", own)).toMatchObject({ state: "built", isCertain: true });
-    expect(own.counts.uncertain).toBe(15);
+    expect(itemOf("contact information", own)).toMatchObject({ state: "built", isCertain: true });
+    expect(own.counts.uncertain).toBe(3);
   });
 
   it("leaves out an item", () => {
@@ -143,29 +145,29 @@ describe("reviewDocuments", () => {
   });
 
   it("takes the rows of a left-out match out of the document, and puts them back", () => {
-    const { id } = itemOf("contact details");
+    const { id } = itemOf("contact information");
     const own = review({ items: { [id]: { isOut: true } } });
     for (const label of ["Contact name", "Contact email", "Contact telephone"]) expect(fileOf(own, "schedule")).not.toContain(label);
-    expect(itemOf("contact details", own)).toMatchObject({ state: "not-built", reason: "left-out", by: [] });
+    expect(itemOf("contact information", own)).toMatchObject({ state: "not-built", reason: "left-out", by: [] });
     // A switch of the person wins.
     const key = keyOf("Contact email");
     const shown = review({ items: { [id]: { isOut: true } }, schedule: { off: { [key]: false } } });
     expect(fileOf(shown, "schedule")).toContain("Contact email");
-    expect(itemOf("contact details", shown).by).toEqual(["Contact email"]);
+    expect(itemOf("contact information", shown).by).toEqual(["Contact email"]);
   });
 
   it("keeps a row that another item needs, and names it", () => {
     const own = review({ items: { [itemOf("terrorism").id]: { isOut: true } } });
     // "Each insured property and selected covers" needs the row too.
-    expect(fileOf(own, "schedule")).toContain("Terrorism cover required?");
-    expect(itemOf("terrorism", own)).toMatchObject({ state: "not-built", reason: "left-out", by: ["Terrorism cover required?"] });
+    expect(fileOf(own, "schedule")).toContain("Terrorism cover to include?");
+    expect(itemOf("terrorism", own)).toMatchObject({ state: "not-built", reason: "left-out", by: ["Terrorism cover to include?"] });
     const both = review({ items: { [itemOf("terrorism").id]: { isOut: true }, [itemOf("Each insured property and selected covers").id]: { isOut: true } } });
-    expect(fileOf(both, "schedule")).not.toContain("Terrorism cover required?");
+    expect(fileOf(both, "schedule")).not.toContain("Terrorism cover to include?");
   });
 
   it("keeps an earlier answer of the person when an item comes back", () => {
-    const { id } = itemOf("contact details");
-    expect(itemOf("contact details", review({ items: { [id]: { use: "accept", isOut: false } } }))).toMatchObject({ state: "built", isCertain: true });
+    const { id } = itemOf("contact information");
+    expect(itemOf("contact information", review({ items: { [id]: { use: "accept", isOut: false } } }))).toMatchObject({ state: "built", isCertain: true });
   });
 
   it("does not count a written text as built when its section is off", () => {
@@ -244,7 +246,7 @@ describe("reviewDocuments", () => {
   });
 
   it("adds a question to a section one time", () => {
-    const { key } = questionOf("Terrorism cover required?");
+    const { key } = questionOf("Terrorism cover to include?");
     const own = review({ schedule: { added: [{ section: "Cover summary", question: key }] } });
     expect(fileOf(own, "schedule")).toBe(fileOf(review(), "schedule"));
   });
@@ -256,7 +258,7 @@ describe("reviewDocuments", () => {
   });
 
   it("ignores a choice for a question or an item that the build no longer has", () => {
-    const own = review({ items: { gone: { use: "accept" }, [itemOf("contact details").id]: { use: "pick", questions: ["gone"] } }, schedule: { added: [{ section: "Insured", question: "gone" }] } });
+    const own = review({ items: { gone: { use: "accept" }, [itemOf("contact information").id]: { use: "pick", questions: ["gone"] } }, schedule: { added: [{ section: "Insured", question: "gone" }] } });
     expect(own.counts).toEqual(review().counts);
   });
 
@@ -275,7 +277,7 @@ describe("likelyQuestions", () => {
 
   it("gives the question with the most words of the item first", () => {
     const ask = { ...itemOf("Unoccupancy status"), kind: "part" as const, text: "Terrorism cover" };
-    expect(likelyQuestions(ask, defaults.questions)[0]?.label).toBe("Terrorism cover required?");
+    expect(likelyQuestions(ask, defaults.questions)[0]?.label).toBe("Terrorism cover to include?");
   });
 });
 

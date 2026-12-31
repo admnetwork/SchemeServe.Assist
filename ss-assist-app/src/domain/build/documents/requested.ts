@@ -1,10 +1,13 @@
 import { specUnits, type SpecUnit } from "../rules/units";
 import type { SpecSection } from "../spec-sections";
+import { brokerFactOf } from "./broker";
+import { clientQuestions, coverList, coverQuestions, isInstruction, stateQuestion } from "./certain";
 import { blockKey, rowKey, sectionKeys, type DocumentLayout } from "./layout";
 import { LIMITS, SPECIAL_EXCESSES, STANDARD_EXCESSES, type ScheduleNeeds } from "./policy-schedule";
 import { RELIANCE_SUBJECT } from "./statement-of-fact";
 import type { CaseItem } from "./tokens";
-import { hasWords, wordsOf } from "./words";
+import type { ControlType } from "../../question-set/control-types";
+import { hasWords, plainOf as plain, wordsOf } from "./words";
 
 // The items that a specification asks for in the two documents, and what each document does with them. Code reads the items and matches
 // them by their words. It makes no model call.
@@ -25,7 +28,8 @@ export type DocumentKind = "statement" | "schedule";
 // - production: when SchemeServe makes the document, and for whom.
 export type RequestKind = "part" | "field" | "detail" | "cover" | "excess" | "standard-excess" | "special-excess" | "notice" | "limit" | "endorsements" | "reliance" | "production";
 // group is the first cell of the row that an item comes from, such as "Premium summary".
-export type DocumentRequest = { id: string; document: DocumentKind; kind: RequestKind; text: string; group: string | null; unit: SpecUnit };
+// questions has the texts of the questions that the specification lists in a section with the name of the item.
+export type DocumentRequest = { id: string; document: DocumentKind; kind: RequestKind; text: string; group: string | null; unit: SpecUnit; questions: readonly string[] };
 export type DocumentRequests = { items: DocumentRequest[]; intros: SpecUnit[]; mentions: SpecUnit[] };
 
 // - no-match: code finds no question for the item.
@@ -118,12 +122,28 @@ function namedOutside(unit: SpecUnit): { documents: DocumentKind[]; draft: Draft
   return { documents: KINDS.filter((kind) => TITLES[kind].test(name)), draft: { kind: SAYS_WHAT.test(name) ? "part" : "production", text: when ? `${name}: ${when}` : name } };
 }
 
+// The texts of the questions that a specification lists in a section, by the name of the section. Only a column with a name such as
+// "Question" or "Declaration" has them.
+const ASKS = /\b(?:questions?|declarations?|assumptions?)\b/i;
+function questionsBySection(units: readonly SpecUnit[], titles: readonly string[]): Map<string, string[]> {
+  const found = new Map<string, string[]>();
+  for (const { source, cells, header, sectionTitle } of units) {
+    const text = source === "row" ? cells[header.findIndex((title) => ASKS.test(title))] : undefined;
+    if (!text || documentsOf(sectionTitle, titles).length > 0) continue;
+    const name = plain(sectionTitle.replace(/^[\d.]+\s*/, ""));
+    found.set(name, [...(found.get(name) ?? []), text]);
+  }
+  return found;
+}
+
 export function readRequests(sections: readonly SpecSection[]): DocumentRequests {
   const titles = sections.map(({ title }) => title);
   const items: DocumentRequest[] = [];
   const intros: SpecUnit[] = [];
   const mentions: SpecUnit[] = [];
-  for (const unit of specUnits(sections).units) {
+  const { units } = specUnits(sections);
+  const questions = questionsBySection(units, titles);
+  for (const unit of units) {
     const outside = namedOutside(unit);
     const documents = documentsOf(unit.sectionTitle, titles);
     // A table of the documents can also be in the section of one document.
@@ -133,7 +153,7 @@ export function readRequests(sections: readonly SpecSection[]): DocumentRequests
     } else if (!isOutside && isIntro(unit)) intros.push(unit);
     else {
       const drafts = isOutside ? outside.documents.map((document) => ({ document, ...outside.draft })) : documents.flatMap((document) => draftsOf(unit, document).map((draft) => ({ document, ...draft })));
-      drafts.forEach(({ document, kind, text, group = null }, index) => items.push({ id: `${unit.id}-${index + 1}`, document, kind, text, group, unit }));
+      drafts.forEach(({ document, kind, text, group = null }, index) => items.push({ id: `${unit.id}-${index + 1}`, document, kind, text, group, unit, questions: questions.get(plain(text)) ?? [] }));
     }
   }
   return { items, intros, mentions };
@@ -156,6 +176,7 @@ const CASE_WORDS: readonly { items: readonly CaseItem[]; phrases: readonly strin
   { items: ["reference"], phrases: ["policy number", "policy reference", "quote reference"] },
   { items: ["insurer"], phrases: ["insurer", "insurer name"] },
   { items: ["start", "end"], phrases: ["policy period", "period of insurance", "policy dates"] },
+  { items: ["start"], phrases: ["policy start date", "start date", "inception date", "policy inception date"] },
   { items: ["broker"], phrases: ["broker", "broker name"] },
   { items: ["broker", "broker-reference"], phrases: ["broker details"] },
   { items: ["broker-reference"], phrases: ["broker reference"] },
@@ -167,7 +188,6 @@ const CASE_WORDS: readonly { items: readonly CaseItem[]; phrases: readonly strin
   { items: ["total-premium"], phrases: ["gross premium", "total premium"] },
   { items: ["referral-notes"], phrases: ["referral notes"] },
 ];
-const plain = (text: string) => wordsOf(text).join(" ");
 const CASE_BY_PHRASE = new Map(CASE_WORDS.flatMap(({ items, phrases }) => phrases.map((phrase) => [plain(phrase), items] as const)));
 
 // The words that say nothing about the question. "Claims history" asks for the claims.
@@ -177,21 +197,22 @@ const OWN_GROUP = new Set(wordsOf("policy heading header footer document insuran
 const CONDITION = /\s+(?:if shown|if applicable|where applicable|where shown)\s*$/i;
 const PROPERTIES = /^(?:each )?(?:insured )?property(?: schedule)?$/;
 
-type Printed = { key: string; label: string; item: CaseItem | null; table: string | null; isOff: boolean };
+// item is the fact of the case. fact is that too, or the fact that the answer of a question gives.
+type Printed = { key: string; label: string; item: CaseItem | null; fact: CaseItem | null; type: ControlType | null; table: string | null; isOff: boolean };
 type Found = { by: string[]; parts: string[]; isOff: boolean; isCertain: boolean; missing: string[] };
 
 function printedOf({ sections }: DocumentLayout): Printed[] {
   const keys = sectionKeys(sections);
   return sections.flatMap(({ heading, blocks, isOff: sectionOff = false }, index) => blocks.flatMap((block): Printed[] => {
     const section = keys[index] ?? "";
-    if (block.kind === "case") return [{ key: blockKey(section, block), label: heading, item: block.item, table: null, isOff: sectionOff || (block.isOff ?? false) }];
-    if (block.kind === "table") return [{ key: blockKey(section, block), label: block.heading, item: null, table: null, isOff: sectionOff || (block.isOff ?? false) }];
+    if (block.kind === "case") return [{ key: blockKey(section, block), label: heading, item: block.item, fact: block.item, type: null, table: null, isOff: sectionOff || (block.isOff ?? false) }];
+    if (block.kind === "table") return [{ key: blockKey(section, block), label: block.heading, item: null, fact: null, type: "TableControl", table: null, isOff: sectionOff || (block.isOff ?? false) }];
     if (block.kind !== "rows" && block.kind !== "each") return [];
     const table = block.kind === "each" ? block.table : null;
     // A row with a text is a standard excess. It is no proof that the document has the cover.
     // The rows of the block of the endorsements say which row it is. They are no answer to an item.
     if (block.kind === "each" && block.withEndorsements) return [];
-    return block.rows.filter(({ value }) => value.kind !== "text").map((row) => ({ key: rowKey(section, row), label: row.label, item: row.value.kind === "case" ? row.value.item : null, table, isOff: sectionOff || (row.isOff ?? false) }));
+    return block.rows.filter(({ value }) => value.kind !== "text").map((row) => ({ key: rowKey(section, row), label: row.label, item: row.value.kind === "case" ? row.value.item : null, fact: row.value.kind === "case" ? row.value.item : brokerFactOf(row), type: row.value.kind === "answer" ? row.value.controlType : null, table, isOff: sectionOff || (row.isOff ?? false) }));
   }));
 }
 
@@ -202,16 +223,27 @@ function foundIn(found: readonly Pick<Printed, "key" | "label" | "isOff">[], isC
   return shown.length === 0 ? null : { by: [...new Set(shown.map(({ label }) => label))], parts: shown.map(({ key }) => key), isOff: on.length === 0, isCertain, missing: [] };
 }
 
-function findPart(part: string, { kind, group }: DocumentRequest, layout: DocumentLayout, printed: readonly Printed[]): Found | null {
+// The row for a fact. An answer wins over the account of the broker, and a row that is on wins over one that is off.
+function rowOfFact(fact: CaseItem, printed: readonly Printed[]): Printed | undefined {
+  const own = printed.filter((row) => row.fact === fact).sort((a, b) => Number(a.item !== null) - Number(b.item !== null));
+  return own.find(({ isOff }) => !isOff) ?? own[0];
+}
+
+// covers has the covers that the specification lists.
+function findPart(part: string, { kind, group, text }: DocumentRequest, layout: DocumentLayout, printed: readonly Printed[], covers: readonly string[]): Found | null {
   const groupWords = group === null ? [] : wordsOf(group).filter((word) => !WEAK.has(word));
   const isOwn = groupWords.every((word) => OWN_GROUP.has(word));
   const inGroup = groupWords.join(" ");
-  const facts = CASE_BY_PHRASE.get(`${inGroup} ${plain(part)}`) ?? CASE_BY_PHRASE.get(plain(part));
+  const answers = printed.filter(({ item, table }) => item === null && (kind !== "field" || table !== null));
+  const same = answers.filter(({ label }) => plain(label) === plain(part));
+  // "Start date" in the table of the sites is the start date of each site.
+  const facts = kind === "field" && same.length > 0 ? undefined : CASE_BY_PHRASE.get(`${inGroup} ${plain(part)}`) ?? CASE_BY_PHRASE.get(plain(part));
   if (facts !== undefined) {
-    const own = facts.map((fact) => printed.find(({ item }) => item === fact));
+    const own = facts.map((fact) => rowOfFact(fact, printed));
     if (own.every((one) => one !== undefined)) {
       // Each fact is necessary: "policy period" is the start and the end.
-      const all = foundIn(own, isOwn);
+      // The reference of the account is not always the reference that the broker uses.
+      const all = foundIn(own, isOwn && own.every(({ item }) => item !== "broker-reference"));
       return all === null || all.isOff ? all : { ...all, missing: own.filter(({ isOff }) => isOff).map(({ label }) => label) };
     }
   }
@@ -219,12 +251,19 @@ function findPart(part: string, { kind, group }: DocumentRequest, layout: Docume
   const headings = layout.sections.map(({ heading, isOff = false, blocks }, index) => ({ key: keys[index] ?? "", label: heading, isOff, blocks }));
   if (PROPERTIES.test(plain(part))) return foundIn(headings.filter(({ blocks }) => blocks.some((block) => block.kind === "each" && !block.withEndorsements)));
 
-  const answers = printed.filter(({ item, table }) => item === null && (kind !== "field" || table !== null));
   const pages = kind === "field" ? [] : headings;
-  const exact = [...answers, ...pages].filter(({ label }) => plain(label) === plain(part));
+  const exact = [...same, ...pages.filter(({ label }) => plain(label) === plain(part))];
   if (exact.length > 0) return foundIn(exact, isOwn);
+  // A question by its form or by its type.
+  const certain = [
+    kind === "cover" ? coverQuestions(part, answers) : [],
+    coverList(part, covers, answers),
+    stateQuestion(text, part, answers),
+    clientQuestions(part, group, answers),
+  ].find((rows) => rows.length > 0);
+  if (certain !== undefined) return foundIn(certain, isOwn);
   const words = wordsOf(part).filter((word) => !WEAK.has(word));
-  const near = answers.filter(({ label }) => hasWords(label, words));
+  const near = answers.filter(({ label }) => !isInstruction(label) && hasWords(label, words));
   // "Proposer details" asks for "Proposer name", and not for a declaration of the proposer.
   const first = near.filter(({ label }) => plain(label).startsWith(words.join(" ")));
   return foundIn(first.length > 0 ? first : near, false) ?? foundIn(pages.filter(({ label }) => hasWords(label, words)), false);
@@ -252,11 +291,18 @@ function writtenOutcome(subject: string, { sections }: DocumentLayout): Outcome 
   return NO_MATCH;
 }
 
-function matchedOutcome(item: DocumentRequest, layout: DocumentLayout, printed: readonly Printed[]): Outcome {
+function matchedOutcome(item: DocumentRequest, layout: DocumentLayout, printed: readonly Printed[], covers: readonly string[]): Outcome {
   const text = item.text.replace(CONDITION, "");
   const whole = CASE_BY_PHRASE.has(plain(text)) ? [text] : divided(text, /,\s*(?:and\s+|or\s+)?|\s+(?:and|or)\s+/i);
-  const found = whole.map((part) => ({ part, found: findPart(part, item, layout, printed) }));
-  return outcomeOf(together(found));
+  // "Policy start date and term" asks for the policy term. Only a question or a fact with exactly this name counts.
+  const first = /^\S+/.exec(whole[0] ?? "")?.[0] ?? "";
+  const isNamed = (name: string) => printed.some(({ item: fact, label }) => fact === null && plain(label) === plain(name));
+  const parts = whole.map((part, index) => (index > 0 && /^\S+$/.test(part) && !isNamed(part) && isNamed(`${first} ${part}`) ? `${first} ${part}` : part));
+  const outcome = outcomeOf(together(parts.map((part) => ({ part, found: findPart(part, item, layout, printed, covers) }))));
+  if (outcome.state === "built" && outcome.isCertain) return outcome;
+  // A section of the specification has the name of the item, and the document has each question of that section.
+  const listed = item.questions.map((question) => printed.filter(({ item: fact, label }) => fact === null && plain(label) === plain(question)));
+  return listed.length > 0 && listed.every((rows) => rows.some(({ isOff }) => !isOff)) ? outcomeOf(foundIn(listed.flat())) : outcome;
 }
 
 // The parts of an item as one. A part that is off or that has no match is missing when another part is on.
@@ -319,7 +365,7 @@ export function subjectOf({ kind, text }: DocumentRequest): string | null {
   }
 }
 
-function stateOf(item: DocumentRequest, layout: DocumentLayout): Outcome {
+function stateOf(item: DocumentRequest, layout: DocumentLayout, covers: readonly string[]): Outcome {
   switch (item.kind) {
     case "production":
       return { state: "not-built", reason: "rules", by: [], isCertain: true, missing: [], parts: [] };
@@ -339,7 +385,7 @@ function stateOf(item: DocumentRequest, layout: DocumentLayout): Outcome {
     case "endorsements":
       return endorsementOutcome(item, layout);
     default:
-      return matchedOutcome(item, layout, printedOf(layout));
+      return matchedOutcome(item, layout, printedOf(layout), covers);
   }
 }
 
@@ -349,7 +395,10 @@ function excessRows({ sections }: DocumentLayout) {
     .flatMap((row) => (row.value.kind === "text" ? [{ key: rowKey(keys[index] ?? "", row), label: row.label, text: row.value.text, isOff: sectionOff || (row.isOff ?? false) }] : [])));
 }
 
-export const requestStates = (items: readonly DocumentRequest[], documents: Readonly<Record<DocumentKind, DocumentLayout>>): RequestedItem[] => items.map((item) => ({ ...item, ...stateOf(item, documents[item.document]) }));
+export function requestStates(items: readonly DocumentRequest[], documents: Readonly<Record<DocumentKind, DocumentLayout>>): RequestedItem[] {
+  const { covers } = scheduleNeeds(items);
+  return items.map((item) => ({ ...item, ...stateOf(item, documents[item.document], covers) }));
+}
 
 // uncertain counts the items that are built by a match that is not certain. built counts them too.
 export type RequestCounts = { total: number; built: number; uncertain: number; needsDecision: number; notBuilt: number };

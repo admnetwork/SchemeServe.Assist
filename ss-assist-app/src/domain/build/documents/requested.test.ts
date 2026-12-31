@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { loadE4 } from "../../../../eval/e4/build";
 import { perfectBuild } from "../../../../eval/e4/perfect-build";
+import { rewordedBuild, withKey } from "../../../../test/documents-build";
 import { specSections } from "../spec-sections";
 import type { QuestionSet } from "../../question-set/types";
 import { specUnits } from "../rules/units";
@@ -13,18 +14,16 @@ import { writeDocument } from "./write";
 
 // The items that a specification asks for, and what the two documents do with each. The specification is synthetic.
 
-// The build of the product gives a new property table a key column. This helper set has none.
-const withKey = (build = perfectBuild()) => {
-  for (const column of build.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === "Prop")!.columns) column.key = column.formName === "FP1";
-  return build;
-};
-const set = withKey();
+const set = withKey(perfectBuild());
+// The same build with other words, so that code is not certain of all matches.
+const reworded = rewordedBuild();
 const policySchedule = (own: QuestionSet, needs: ScheduleNeeds): DocumentLayout => makeSchedule(own, needs).layout;
 const { sections } = loadE4();
 const { items, intros, mentions } = readRequests(sections);
 const schedule = policySchedule(set, scheduleNeeds(items));
 const statement = statementOfFact(set).layout;
 const states = (documents: { statement?: DocumentLayout; schedule?: DocumentLayout } = {}) => requestStates(items, { statement, schedule, ...documents });
+const other = states({ statement: statementOfFact(reworded).layout, schedule: policySchedule(reworded, scheduleNeeds(items)) });
 const find = (text: string, of: readonly RequestedItem[] = states()) => {
   const found = of.filter((item) => item.text === text);
   if (found.length !== 1) throw new Error(`${found.length} items "${text}".`);
@@ -86,12 +85,12 @@ describe("requestStates", () => {
   });
 
   it("needs a decision for an item that code cannot match", () => {
-    expect(outcome("Unoccupancy status")).toEqual(["needs-decision", "no-match"]);
+    expect(outcome("Unoccupancy status", other)).toEqual(["needs-decision", "no-match"]);
     expect(outcome("Material disclosures")).toEqual(["needs-decision", "no-match"]);
   });
 
   it("does not take a standard excess for a cover", () => {
-    const noLiability = withKey();
+    const noLiability = withKey(perfectBuild());
     for (const page of noLiability.questionPages) page.questions = page.questions.filter(({ text }) => !/liability required/.test(text ?? ""));
     const own = policySchedule(noLiability, scheduleNeeds(items));
     expect(writeDocument(own)).toContain("Employers liability");
@@ -106,7 +105,8 @@ describe("requestStates", () => {
   it("says that a match by some words only is not certain", () => {
     const certain = (text: string) => find(text).isCertain;
     expect(["Year built", "Broker details", "policy period", "All policy-level and property-level endorsements"].map(certain)).toEqual([true, true, true, true]);
-    expect(["Flood or subsidence disclosures", "Cover selections and sums insured", "Claims declared"].map(certain)).toEqual([false, false, false]);
+    expect(["Flood or subsidence disclosures", "Cover selections and sums insured", "Claims declared"].map(certain)).toEqual([true, true, true]);
+    expect(["terrorism", "Cover selections and sums insured", "Each insured property and selected covers"].map((text) => find(text, other).isCertain)).toEqual([false, false, false]);
   });
 
   it("does not take a question of the policy for a field of each property", () => {
@@ -115,7 +115,7 @@ describe("requestStates", () => {
   });
 
   it("says when only a part of an item matches", () => {
-    expect(find("Assumptions and declarations")).toMatchObject({ state: "needs-decision", reason: "part-only", by: ["The declarations"] });
+    expect(find("Assumptions and declarations", other)).toMatchObject({ state: "needs-decision", reason: "part-only", by: ["The declarations"] });
   });
 
   it("needs a decision for each notice with no wording, and builds it when a person gives the wording", () => {
@@ -144,11 +144,12 @@ describe("requestStates", () => {
   });
 
   it("gives counts that add up, and counts the matches that are not certain", () => {
-    const all = requestCounts(states());
+    const all = requestCounts(other);
     expect(all.total).toBe(items.length);
     expect(all.built + all.needsDecision + all.notBuilt).toBe(all.total);
-    expect(all.uncertain).toBe(states().filter(({ state, isCertain }) => state === "built" && !isCertain).length);
-    expect(all.uncertain).toBeGreaterThan(5);
+    expect(all.uncertain).toBe(other.filter(({ state, isCertain }) => state === "built" && !isCertain).length);
+    expect(all.uncertain).toBe(3);
+    expect(requestCounts(states()).uncertain).toBe(0);
   });
 });
 
@@ -264,7 +265,7 @@ describe("a requested item of another specification", () => {
   });
 
   it("says that a text of another column is not used", () => {
-    expect(brief(SPECS["a third column of the sections"]!)).toEqual([["Buildings", "built", null, false], ["Notes: Show the declared value", "needs-decision", "not-used", true]]);
+    expect(brief(SPECS["a third column of the sections"]!)).toEqual([["Buildings", "built", null, true], ["Notes: Show the declared value", "needs-decision", "not-used", true]]);
     expect(brief(SPECS["a second column of the fields"]!)[1]).toEqual(["Rule: Print Unknown when empty", "needs-decision", "not-used", true]);
   });
 

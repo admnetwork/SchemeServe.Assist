@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { loadE4 } from "../../../../eval/e4/build";
-import { perfectBuild } from "../../../../eval/e4/perfect-build";
 import { builtPlan } from "../../../../test/built-plan";
+import { rewordedBuild, rewordedSections } from "../../../../test/documents-build";
 import { question } from "../../../../test/question-set-builder";
 import { withoutInsurer } from "../../../../test/rules-review";
 import { checkBundle } from "../../bundle/check";
@@ -20,10 +19,10 @@ import { writeDocument } from "./write";
 
 // The two documents in the built bundle, with the rules that make them. The specification and the set are synthetic (eval/e4).
 
-const SET = withoutInsurer(perfectBuild());
+const SET = withoutInsurer(rewordedBuild());
 const BUILD = { set: SET, lookups: [] };
 const ID = { bundleId: "b-7", builtAt: "2026-12-31T10:00:00.000Z" };
-const defaults = documentDefaults(SET, loadE4().sections);
+const defaults = documentDefaults(SET, rewordedSections());
 type Own = { statement?: Partial<DocumentChoices>; schedule?: Partial<DocumentChoices> };
 const reviewOf = ({ statement, schedule }: Own = {}) =>
   reviewDocuments(defaults, { ...NO_CHOICES, documents: { statement: { ...NO_CHOICES.documents.statement, ...statement }, schedule: { ...NO_CHOICES.documents.schedule, ...schedule } } });
@@ -137,7 +136,7 @@ describe("the reasons and the notes", () => {
     expect(open).toBe(reviewOf().items.filter(({ state, reason }) => state === "needs-decision" && reason !== "wording").length);
     expect(DOCUMENTS_HAND_OVER_TEXT.open(2)).toMatch(/^2 decisions about the documents are open\. They do not block the import\./);
     expect(notes).toContain(DOCUMENTS_HAND_OVER_TEXT.open(open));
-    expect(notes).toContain(DOCUMENTS_HAND_OVER_TEXT.uncertain(16));
+    expect(notes).toContain(DOCUMENTS_HAND_OVER_TEXT.uncertain(4));
   });
 
   it("says that another rule can send the document, and that no logo prints", () => {

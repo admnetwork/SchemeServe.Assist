@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { loadE4 } from "../../../eval/e4/build";
 import { perfectBuild } from "../../../eval/e4/perfect-build";
+import { rewordedBuild, rewordedSections } from "../../../test/documents-build";
 import { specSections } from "../../domain/build/spec-sections";
 import type { ReportUnsent } from "../useUnsent";
 import { DocumentsReview } from "./DocumentsReview";
@@ -10,9 +10,8 @@ import { useDocumentsReview } from "./useDocumentsReview";
 
 // The review of the two documents of a build (docs/specs/idea/build-documents-from-specification.md). Synthetic values only.
 
-const set = perfectBuild();
-for (const column of set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === "Prop")!.columns) column.key = column.formName === "FP1";
-const { sections } = loadE4();
+const set = rewordedBuild();
+const sections = rewordedSections();
 const report = vi.fn<ReportUnsent>();
 const download = vi.fn();
 
@@ -42,9 +41,9 @@ const type = (box: HTMLElement, value: string) => {
 const openCount = () => screen.getByRole("status").textContent;
 
 it("shows the decisions and the matches to check first, and keeps the rest closed", () => {
-  expect(screen.getAllByRole("heading").map(({ textContent }) => textContent)).toEqual(["Documents", "3 decisions", "6 texts to write", "16 matches to check", "Statement of Fact", "Policy Schedule"]);
+  expect(screen.getAllByRole("heading").map(({ textContent }) => textContent)).toEqual(["Documents", "3 decisions", "6 texts to write", "4 matches to check", "Statement of Fact", "Policy Schedule"]);
   expect(screen.queryByText("Net premium")).toBeNull();
-  expect(screen.getByText(/63 items: 35 built, 16 built with a match to check, 3 with a decision, 7 with a text to write, 2 not built/)).toBeTruthy();
+  expect(screen.getByText(/63 items: 47 built, 4 built with a match to check, 3 with a decision, 7 with a text to write, 2 not built/)).toBeTruthy();
 });
 
 it("shows no token and no id", () => {
@@ -97,21 +96,21 @@ it("picks a question, with the likely ones first", () => {
 });
 
 it("shows what a match that is not certain matched, and the person says that it is correct", () => {
-  expect(row("contact details").getByText(/Contact name, Contact email and Contact telephone/)).toBeTruthy();
-  const button = click(/^Correct/, row("contact details"));
-  expect(row("contact details").getByText("Correct")).toBeTruthy();
+  expect(row("contact information").getByText(/Contact name, Contact email and Contact telephone/)).toBeTruthy();
+  const button = click(/^Correct/, row("contact information"));
+  expect(row("contact information").getByText("Correct")).toBeTruthy();
   expect(document.activeElement).toBe(button);
   expect(button.textContent).toBe("Undo");
-  expect(screen.getByRole("heading", { name: "15 matches to check" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "3 matches to check" })).toBeTruthy();
 });
 
 it("changes a match", () => {
-  click(/^Change/, row("contact details"));
-  const select = row("contact details").getByRole<HTMLSelectElement>("combobox");
+  click(/^Change/, row("contact information"));
+  const select = row("contact information").getByRole<HTMLSelectElement>("combobox");
   const option = [...select.options].find(({ textContent }) => textContent === "Proposer type")!;
   fireEvent.change(select, { target: { value: option.value } });
-  click(/^Use this question/, row("contact details"));
-  expect(row("contact details").getByText("Done")).toBeTruthy();
+  click(/^Use this question/, row("contact information"));
+  expect(row("contact information").getByText("Done")).toBeTruthy();
   click("Open the preview of Policy Schedule");
   expect(card("Policy Schedule").getAllByText("Proposer type").length).toBeGreaterThan(0);
 });
@@ -178,13 +177,13 @@ it("asks before it drops the changes of the person", () => {
 it("says what the document still shows after a match is left out, and keeps an earlier answer", () => {
   click(/^Correct/, row("terrorism"));
   click(/^Leave out/, row("terrorism"));
-  expect(row("terrorism").getByText(/The document still shows: Terrorism cover required\?/)).toBeTruthy();
+  expect(row("terrorism").getByText(/The document still shows: Terrorism cover to include\?/)).toBeTruthy();
   click(/^Put back/, row("terrorism"));
   expect(row("terrorism").getByText("Correct")).toBeTruthy();
 });
 
 it("shows each label of a match to check", () => {
-  expect(row("Cover selections and sums insured").getByText(/The sums insured are adequate/)).toBeTruthy();
+  expect(row("Cover selections and sums insured").getByText(/Buildings sum insured, Contents sum insured/)).toBeTruthy();
   expect(row("Cover selections and sums insured").queryByText(/ more/)).toBeNull();
 });
 

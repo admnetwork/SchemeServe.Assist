@@ -1,5 +1,6 @@
 import type { ControlType } from "../../question-set/control-types";
 import type { QuestionSet } from "../../question-set/types";
+import { brokerRows } from "./broker";
 import { toWrite, type Block, type DocumentLayout, type Row } from "./layout";
 import { pageSection } from "./statement-of-fact";
 import { hasWords, wordsOf } from "./words";
@@ -33,10 +34,6 @@ const POLICY_ROWS: readonly Row[] = [
   { label: "Cover starts", value: { kind: "case", item: "start" } },
   { label: "Cover ends", value: { kind: "case", item: "end" } },
   { label: "Date of this change", onAdjustment: true, value: { kind: "case", item: "effective" } },
-];
-const BROKER_ROWS: readonly Row[] = [
-  { label: "Broker", value: { kind: "case", item: "broker" } },
-  { label: "Broker reference", value: { kind: "case", item: "broker-reference" } },
 ];
 
 // The sections in their order.
@@ -87,10 +84,11 @@ export function policySchedule(set: QuestionSet, { covers, excesses, hasSpecialE
   // Each table with a key column, also one that has no cover. An endorsement can be on a row of each.
   const ownEndorsements = tables.filter(({ table }) => (keys.get(table) ?? null) !== null).map((block): Block => ({ ...block, rows: block.rows.filter((row) => isKey(row, block.table)), withEndorsements: true }));
 
+  const broker = brokerRows(pages.flatMap(rowsOf));
   const sections = [
     { heading: "Policy", blocks: rowBlocks([...POLICY_ROWS]) },
     { heading: "Insured", blocks: rowBlocks(pages.flatMap((blocks) => insuredRows(rowsOf(blocks)))) },
-    { heading: "Broker", blocks: rowBlocks([...BROKER_ROWS]) },
+    { heading: "Broker", blocks: rowBlocks([...broker.answers, ...broker.account]) },
     { heading: "Property schedule", blocks: properties },
     { heading: "Cover summary", blocks: rowBlocks(pages.flatMap(rowsOf).filter((row) => isCover(row, covers))) },
     { heading: "Limits", blocks: [toWrite(LIMITS)] },

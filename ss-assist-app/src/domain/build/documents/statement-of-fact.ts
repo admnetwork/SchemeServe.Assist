@@ -4,6 +4,7 @@ import { isCorePage } from "../../question-set/core-page";
 import { HIDDEN_TRIGGER_VALUE } from "../../question-set/row-facts";
 import type { Question, QuestionPage, QuestionSet, TableColumn } from "../../question-set/types";
 import { neverShows } from "../fixed-pages";
+import { brokerRows } from "./broker";
 import { toWrite, type Block, type DocumentLayout, type Row, type Section } from "./layout";
 import { answerToken, isPlainId, type AnswerField, type TokenRefusal } from "./tokens";
 import { singularOf } from "./words";
@@ -21,11 +22,10 @@ export type StatementOfFact = { layout: DocumentLayout; leftOut: LeftOutQuestion
 // reliance is the wording that a person gave.
 export type StatementTexts = { reliance?: string };
 
-const CASE_ROWS: readonly Row[] = [
+const CASE_ROWS = (broker: readonly Row[]): Row[] => [
   { label: "Scheme", value: { kind: "case", item: "scheme" } },
   { label: "Reference", value: { kind: "case", item: "reference" } },
-  { label: "Broker", value: { kind: "case", item: "broker" } },
-  { label: "Broker reference", value: { kind: "case", item: "broker-reference" } },
+  ...broker,
   { label: "Cover starts", value: { kind: "case", item: "start" } },
   { label: "Cover ends", value: { kind: "case", item: "end" } },
   { label: "Date of this document", value: { kind: "case", item: "today" } },
@@ -103,8 +103,9 @@ export function pageSection(set: QuestionSet, page: QuestionPage): { section: Se
 export function statementOfFact(set: QuestionSet, { reliance }: StatementTexts = {}): StatementOfFact {
   const pages = set.questionPages.map((page) => pageSection(set, page));
   const notice: Block = reliance === undefined ? toWrite(RELIANCE_SUBJECT) : { kind: "text", text: reliance, needsWording: false, subject: RELIANCE_SUBJECT };
+  const asked = pages.flatMap(({ section }) => section.blocks).flatMap((block) => (block.kind === "rows" ? block.rows : []));
   const sections: Section[] = [
-    { heading: "Policy and broker", blocks: [{ kind: "rows", rows: [...CASE_ROWS] }] },
+    { heading: "Policy and broker", blocks: [{ kind: "rows", rows: CASE_ROWS(brokerRows(asked).account) }] },
     ...pages.map(({ section }) => section).filter(({ blocks }) => blocks.length > 0),
     // The client gets this document, and the notes are internal. So the default is off.
     { heading: "Referral notes", isOff: true, blocks: [{ kind: "case", item: "referral-notes" }] },

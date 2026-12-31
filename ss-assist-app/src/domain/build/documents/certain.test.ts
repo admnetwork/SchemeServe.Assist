@@ -88,7 +88,7 @@ describe("the covers", () => {
   it("are all in the selected covers, and no declaration is", () => {
     const spec = `${statement("Cover selections and sums insured")}\n${schedule(COVERS)}`;
     const declaration = text("The sums insured are adequate.", "YesNo", "D");
-    expect(outcomes(spec, ...OWN, declaration)[0]).toEqual(["built", true, ["Contents cover required?", "Employers liability required?", "Loss of rent required?", "Contents sum insured"]]);
+    expect(outcomes(spec, ...OWN, declaration)[0]).toEqual(["built", true, ["Contents cover required?", "Contents sum insured", "Employers liability required?", "Loss of rent required?"]]);
     // The build has no question for one of the covers.
     expect(outcomes(spec, ...OWN.slice(0, 3), declaration)[0]![1]).toBe(false);
   });

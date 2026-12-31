@@ -3,7 +3,14 @@
 // The word with no plural "s", such as "covers" and "cover". "status", "gross", and "gas" stay.
 const single = (word: string) => (word.length > 3 && /[^su]s$/.test(word) ? word.slice(0, -1) : word);
 
-export const wordsOf = (text: string): string[] => (text.toLowerCase().match(/[a-z0-9]+/g) ?? []).map(single);
+// The words of a count that say nothing: "How many dogs are there?" is "Number of dogs".
+const COUNT_FILLERS = /\b(?:are|is|there|do|does|you|have|the)\b/gi;
+export const countText = (text: string): string => text.replace(/\bhow many\b(.*)/is, (_, rest: string) => `number of${rest.replace(COUNT_FILLERS, "")}`);
+
+export const wordsOf = (text: string): string[] => (countText(text).toLowerCase().match(/[a-z0-9]+/g) ?? []).map(single);
+
+// A text with only its words, so that two texts can be compared. "Broker's" is "broker".
+export const plainOf = (text: string): string => wordsOf(text.replace(/['\u2019]s\b/gi, "")).join(" ");
 
 const NO_SINGULAR = new Set(["premises", "contents", "works", "goods", "series", "species", "means", "news", "belongings", "earnings"]);
 // "Insured properties" gives "Insured property". A name that code does not know stays as it is.
