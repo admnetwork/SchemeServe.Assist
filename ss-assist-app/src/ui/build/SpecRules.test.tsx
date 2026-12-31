@@ -11,6 +11,7 @@ import { specSections } from "../../domain/build/spec-sections";
 import { DECISION_QUESTIONS_TEXT } from "./DecisionQuestions";
 import { RULES_TEXT } from "./rules-review-text";
 import { SpecRules, useHandedOver, useRulesActivity, useSpecRules } from "./SpecRules";
+import { TWICE_NONE } from "../../domain/build/spec-asked-twice";
 import type { SpecBuildState } from "./useSpecBuild";
 
 // What the review of the rules gets from the build (slice 18 Task 8b). Synthetic values only.
@@ -19,7 +20,7 @@ import type { SpecBuildState } from "./useSpecBuild";
 configure({ reactStrictMode: true });
 afterEach(cleanup);
 
-const spec = { sections: specSections(listSpec("Refer no vet")), build: { pages: [{ sections: [{ state: "built" }] }] }, corrections: {}, canGoOn: false, accept: vi.fn() } as unknown as SpecBuildState;
+const spec = { sections: specSections(listSpec("Refer no vet")), build: { pages: [{ sections: [{ state: "built" }] }] }, corrections: {}, canGoOn: false, askedTwice: TWICE_NONE, accept: vi.fn() } as unknown as SpecBuildState;
 const result = { build: { set: reviewSet() }, suggested: { added: [] } } as unknown as SpecResult;
 const INSURERS = [{ sourceId: 5, name: "Synth Mutual" }, { sourceId: "x", name: "No number" }, { sourceId: 0, name: "Zero" }, { sourceId: 6, name: "" }];
 const reference = { scheme: { insurers: INSURERS } } as unknown as LoadedReference;

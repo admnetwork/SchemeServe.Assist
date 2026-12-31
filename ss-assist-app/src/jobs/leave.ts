@@ -263,6 +263,17 @@ export function dropFormQuestion(form: "edit" | "leave"): LeaveQuestion {
 // The question before the review of the rules removes the wording that the person gave for an endorsement.
 export const removeWordingQuestion = (): LeaveQuestion => dropOf("remove", [{ name: "a wording that you gave", line: "The wording goes, and Assist keeps no copy. Each rule of this endorsement then asks for a wording again." }]);
 
+// The rates are read again, because the person took out a question that they name. count: the changes and the texts in open cells.
+export const readRatesAgainQuestion = (count: number): LeaveQuestion | undefined =>
+  count === 0
+    ? undefined
+    : {
+        title: `You have ${plural(count, "change", "changes")} to the rating. Read these rates again?`,
+        lines: ["A change to a rate that Assist reads again can go, and so can a text that you typed and did not use. Assist does not keep them."],
+        stay: STAY,
+        leave: "Yes, read them again",
+      };
+
 // A person leaves out a part of a rating while one of its cells has a text that the rating did not take.
 export const leaveOutQuestion = (label: string): LeaveQuestion => ({
   title: `You have a value that the rating does not have yet. Leave out ${label}?`,

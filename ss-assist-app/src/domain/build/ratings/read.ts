@@ -175,6 +175,14 @@ export function runReadAgain(read: RatingRead, groupId: string, set: QuestionSet
   return check === undefined || !isOpen(check) ? read : withGroup(read, groupId, { pass: check.group.pass === "ended" ? "first" : check.group.pass, failure: null });
 }
 
+// The groups with an item or a cover that names one of these questions. The person took them out of the build (spec-asked-twice.ts).
+export const groupsWith = ({ groups }: RatingRead, gone: { has: (name: string) => boolean }): string[] =>
+  groups.filter(({ items, covers }) => [...items.flatMap(({ factors }) => factors.map(({ question }) => question)), ...covers.flatMap(({ sumInsured, chosenBy }) => [sumInsured, chosenBy?.question ?? null])].some((name) => name !== null && gone.has(name))).map(({ id }) => id);
+
+// The read with these groups as before their first call. A cover is no item, so a call for the open units alone cannot correct it.
+export const readFromStart = (read: RatingRead, ids: readonly string[]): RatingRead =>
+  ids.reduce((all, id) => withGroup(all, id, { pass: "first", failure: null, hasReply: false, covers: [], items: [], noRate: [], unread: 0 }), read);
+
 // The state of a unit:
 // - item: each of its items is built or aside. no-rate: the model gave a reason of the closed list.
 // - not-built: the calls ended, and the unit has a wrong item or no item. problem says why.
