@@ -208,7 +208,7 @@ describe("the facts review", () => {
     }
   });
 
-  it("flags a question that kept the scheme default, opens it for a change, and lets one accept take the group away", async () => {
+  it("flags a question that kept the scheme default, opens it for a change, and marks the group as checked with no new check", async () => {
     const api = await openSample(routes({ keptDefault: true }));
     expect(summary().getByRole("button", { name: /kept at the scheme default$/ })).toBeTruthy();
     // It is no decision, so it adds nothing to the open decisions, which block Confirm.
@@ -220,10 +220,14 @@ describe("the facts review", () => {
     // A Yes or No question saves on the click of an option, so the open question has no Save button.
     expect(await list.findByRole("button", { name: "Yes" })).toBeTruthy();
     fireEvent.click(list.getByRole("button", { name: "Cancel" }));
-    fireEvent.click(group().getByRole("button", { name: "Accept all of these answers" }));
-    await waitFor(() => expect(proposalPanel().queryByRole("region", { name: "Kept at the scheme default" })).toBeNull());
-    expect(document.activeElement).toBe(proposalPanel().getByRole("heading", { name: "Decisions" }));
-    expect(checkBodies(api).at(-1)!.answers.find((answer) => answer.questionName === "OpenFire")?.value).toBe("No");
+    const bodies = checkBodies(api).length;
+    fireEvent.click(group().getByRole("button", { name: "I checked all of these" }));
+    expect(summary().getByRole("button", { name: /kept at the scheme default, checked by you$/ })).toBeTruthy();
+    expect(summary().getByRole("button", { name: "5 need you" })).toBeTruthy();
+    fireEvent.click(group().getByRole("button", { name: "Undo" }));
+    expect(summary().getByRole("button", { name: /kept at the scheme default$/ })).toBeTruthy();
+    expect((await checkStatus()).queryByText("Stale")).toBeNull();
+    expect(checkBodies(api)).toHaveLength(bodies);
   });
 
   it("misfit above the threshold: Clef's option has a dashed outline, the word Clef and its score, and is not the person's", async () => {

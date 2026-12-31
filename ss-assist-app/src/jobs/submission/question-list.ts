@@ -1,4 +1,5 @@
 import type { QuestionPageRows, QuestionRow } from "../../domain/ingest/all-questions";
+import type { Decision } from "../../domain/ingest/resolve";
 import { answerFormProblem } from "../../domain/ingest/manual-rows";
 import { NOT_TICKED_TEXT } from "../../domain/ingest/review";
 import { upper } from "../../domain/ingest/rule-match";
@@ -68,10 +69,13 @@ export function answerText(row: QuestionRow, labels: Labels): string {
 
 export const DEFAULTS_KEPT_TEXT = {
   title: "Kept at the scheme default",
-  count: (count: number) => `${count} kept at the scheme default`,
-  note: "Assist found no fact for these questions, so each one kept the default of the scheme. Check them. They do not block Confirm.",
-  accept: "Accept all of these answers",
-  accepted: (count: number) => `Accepted ${count} ${count === 1 ? "answer" : "answers"}.`,
+  count: (count: number, checked: boolean) => `${count} kept at the scheme default${checked ? ", checked by you" : ""}`,
+  counts: (count: number, checked: boolean) => (checked ? `(${count}, checked by you)` : `(${count})`),
+  note: "No fact gives an answer to these questions, so each one kept the default of the scheme. Check them. They do not block Confirm.",
+  accept: "I checked all of these",
+  accepted: (count: number) => `Marked ${count} ${count === 1 ? "answer" : "answers"} as checked.`,
+  undo: "Undo",
+  undone: "Took back the mark.",
   change: "Change",
   changeOf: (title: string) => `Change the default answer of ${title}`,
 } as const;
@@ -92,7 +96,22 @@ export function defaultsKept(pages: readonly QuestionPageRows[], openNames: read
   });
 }
 
-// The values of the group by answer name, for one accept.
+// The answer names that the open decisions ask for. The name of an "answers" decision is the label of its fact, so its
+// questions come from its picks.
+export function askedNames(decisions: readonly Decision[]): string[] {
+  return decisions.flatMap((decision) => [
+    decision.name,
+    ...decision.parts.map((part) => part.name),
+    ...(decision.kind === "answers" ? decision.picks.flatMap((pick) => [pick.name, ...pick.parts.map((part) => part.name), ...pick.answers.map((answer) => answer.name)]) : []),
+  ]);
+}
+
+// True when the person checked each answer of the group as it is now. A new question or another value is not checked.
+export function isChecked(pages: readonly KeptPage[], checked: Readonly<Record<string, string>>): boolean {
+  return Object.entries(keptAnswers(pages)).every(([name, value]) => checked[name] === value);
+}
+
+// The values of the group by answer name.
 export function keptAnswers(pages: readonly KeptPage[]): Record<string, string> {
   return Object.fromEntries(pages.flatMap((page) => page.items.flatMap(({ row }) => Object.entries(row.values).filter(([, value]) => value !== ""))));
 }

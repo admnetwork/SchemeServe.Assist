@@ -2,10 +2,10 @@ import { describe, expect, it } from "vitest";
 import { col, page, q, rule, setOf, show } from "../../../test/property-owners-set";
 import { allQuestions } from "../../domain/ingest/all-questions";
 import { questionsInPlay } from "../../domain/ingest/in-play";
-import { closedOf } from "../../domain/ingest/resolve";
+import { closedOf, type Decision } from "../../domain/ingest/resolve";
 import { closedValue } from "../../domain/ingest/review";
 import type { AnswerSource } from "../../domain/quote/quote-answers";
-import { answerText, changedAnswer, defaultsKept, keptAnswers, questionsWith, tableCausesOf } from "./question-list";
+import { answerText, askedNames, changedAnswer, defaultsKept, isChecked, keptAnswers, questionsWith, tableCausesOf } from "./question-list";
 
 // The words and the search of the list "All questions". Synthetic sets only.
 
@@ -60,6 +60,20 @@ describe("the questions that kept the scheme default", () => {
     const pages = read(all);
     expect(pages.flatMap((item) => item.items.map(({ title, value }) => [title, value]))).toEqual([["Is there a fire?", "No"], ["Limit", "Ten million"]]);
     expect(keptAnswers(pages)).toEqual({ Fire: "No", Limit: "10000000" });
+  });
+
+  it("counts as checked only while each value is the one that the person checked", () => {
+    const seen = keptAnswers(read(all));
+    expect(isChecked(read(all), seen)).toBe(true);
+    expect(isChecked(read({ ...all, Fire: ["Yes", "default"] }), seen)).toBe(false);
+    expect(isChecked(read({ ...all, Kite: ["No", "default"] }), seen)).toBe(false);
+  });
+
+  // The review of 2026-12-31: a fact that offers an answer to each of two questions is one decision, named by its fact.
+  it("leaves out the questions that an open answers decision offers", () => {
+    const pick = (name: string) => ({ name, parts: [], answers: [{ name, value: "Yes" }] });
+    const decision = { kind: "answers", name: "Fire and limit", parts: [], picks: [pick("Fire"), pick("Limit")] } as unknown as Decision;
+    expect(read(all, askedNames([decision]))).toEqual([]);
   });
 
   it("leaves out a question with an open decision, with no regard to case", () => {
