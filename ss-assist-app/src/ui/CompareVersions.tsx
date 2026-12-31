@@ -1,9 +1,10 @@
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef } from "react";
 import { useDebug } from "./debug";
 import { changeCount } from "../jobs/scheme/plain-change";
 import { ChangeTiles, PlainChangeList } from "./SchemeEditParts";
 import { Value } from "./StepDiff";
-import { PUBLISHED, SAVED, versionKey, versionLabel, type CompareState, type Compared, type PickedVersions, type VersionChoice, type VersionListState } from "../jobs/scheme/useCompareVersions";
+import { versionKey, versionLabel, type CompareState, type Compared, type PickedVersions, type VersionChoice, type VersionListState } from "../jobs/scheme/useCompareVersions";
+import { useVersionPick } from "../jobs/scheme/useVersionPick";
 import { focusTitle, PanelHeader } from "./parts/PanelHeader";
 import { WorkingLine } from "./parts/WorkingLine";
 
@@ -74,35 +75,16 @@ export function CompareVersions({ name, list, state, picked, onCompare }: Compar
   const toId = useId();
   const reasonId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const choices: VersionChoice[] = [SAVED, PUBLISHED];
-  if (list.status === "read") for (const version of list.published) choices.push({ kind: "history", version });
-  const [fromKey, setFromKey] = useState(picked?.from ?? versionKey(PUBLISHED));
-  const [toKey, setToKey] = useState(picked?.to ?? versionKey(SAVED));
-  const find = (key: string) => choices.find((choice) => versionKey(choice) === key);
-  const from = find(fromKey);
-  const to = find(toKey);
-  const busy = state.status === "reading";
+  const { choices, fromKey, setFromKey, toKey, setToKey, from, to, problem, off } = useVersionPick({ list, picked, busy: state.status === "reading" });
 
   // The focus goes to the heading when the view opens, so a keyboard user starts at the top of the view.
   // The chat opens it while the person can type, so the focus then stays.
   const byChat = useRef(picked !== undefined);
-  const lastPicked = useRef(picked?.n);
   useEffect(() => {
     if (!byChat.current) focusTitle(heading.current);
   }, []);
-  // A compare of the chat sets the controls.
-  useEffect(() => {
-    if (!picked || lastPicked.current === picked.n) return;
-    lastPicked.current = picked.n;
-    setFromKey(picked.from);
-    setToKey(picked.to);
-  }, [picked]);
 
-  // Why Compare is off, if it is. While the list is read again, an older version is not in it yet, so no reason shows.
-  let reason: string | undefined;
-  if (list.status !== "reading" && (!from || !to)) reason = COMPARE_TEXT.gone;
-  else if (fromKey === toKey) reason = COMPARE_TEXT.sameChoice;
-  const off = busy || !from || !to || fromKey === toKey;
+  const reason = problem && { gone: COMPARE_TEXT.gone, same: COMPARE_TEXT.sameChoice }[problem];
 
   // One status line in the live region: reading, the same, the summary, or the failure. The diff is not in it.
   let status = "";

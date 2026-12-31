@@ -54,6 +54,7 @@ export const OFF_TEXT = {
   confirmRuns: "Assist is applying another change. Wait for it to finish.",
   quoteConfirmed: "You confirmed this already.",
   quoteOutdated: "The scheme changed after the check",
+  nothingIncluded: "Nothing to confirm",
   editReload: "Load the scheme again before a new save.",
   editOlderBase: "This proposal starts from an earlier load of the scheme. Send the request again.",
   writeWaits: "A write of this scheme did not finish. Continue it or dismiss it before a new write.",
@@ -196,6 +197,17 @@ export function statusOutdatedReason({ replaced, readAgain }: Readonly<{ replace
 export function statusConfirmOffReason({ outdated, ...facts }: Readonly<{ outdated: string | undefined }> & Facts<"bulkChecking" | "confirming">): string | undefined {
   if (facts.bulkChecking) return OFF_TEXT.bulkRuns;
   return facts.confirming ? OFF_TEXT.confirmRuns : outdated;
+}
+
+// The Confirm of the view of a proposal. issues are those of validateProposal. included: the count of the steps that run.
+// canApply: Assist has the steps of the proposal, in a session that can write. waits: a reason for now, such as that of
+// editConfirmOffReason or statusConfirmOffReason. The first reason counts.
+export function proposalConfirmOffReason({ included, issues, canApply, waits }: Readonly<{ included: number; issues: readonly Readonly<{ blocking: boolean; title: string }>[]; canApply: boolean; waits: string | undefined }>): string | undefined {
+  if (included === 0) return OFF_TEXT.nothingIncluded;
+  const blocking = issues.find((issue) => issue.blocking);
+  if (blocking) return blocking.title;
+  if (issues.length > 0 || !canApply) return OFF_TEXT.noApply;
+  return waits || undefined;
 }
 
 // What the proposal of a scheme edit gives for its Confirm. canApply: it has steps, in a session that can write.

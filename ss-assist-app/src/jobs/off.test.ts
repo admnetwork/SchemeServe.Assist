@@ -25,6 +25,7 @@ import {
   statusUnknownReason,
   endorsementConfirmOffReason,
   OFF_TEXT,
+  proposalConfirmOffReason,
   quoteConfirmOffReason,
   versionOffReason,
   type OffFacts,
@@ -217,6 +218,27 @@ describe("the Confirm of a scheme edit", () => {
   it("gives the first reason of the list when it and each later one apply", () => {
     const found = REASONS.map((_, index) => editConfirmOffReason({ ...READY, ...Object.assign({}, ...REASONS.slice(index).map(([, fact]) => fact)) }));
     expect(found).toEqual(REASONS.map(([, , reason]) => reason));
+  });
+});
+
+describe("the Confirm of the view of a proposal", () => {
+  const READY = { included: 1, issues: [], canApply: true, waits: undefined };
+  const stops = { title: "A check failed", blocking: true };
+  const note = { title: "A note", blocking: false };
+
+  it("is on only with a step, no issue, a way to apply it, and no other work", () => {
+    expect(proposalConfirmOffReason(READY)).toBeUndefined();
+    expect(proposalConfirmOffReason({ ...READY, included: 0 })).toBe("Nothing to confirm");
+    expect(proposalConfirmOffReason({ ...READY, issues: [note, stops] })).toBe("A check failed");
+    expect(proposalConfirmOffReason({ ...READY, issues: [note] })).toBe("Assist has no way to apply this proposal");
+    expect(proposalConfirmOffReason({ ...READY, canApply: false })).toBe("Assist has no way to apply this proposal");
+    expect(proposalConfirmOffReason({ ...READY, waits: "Other work" })).toBe("Other work");
+  });
+
+  it("gives the steps first, then the issue, then the way to apply it", () => {
+    expect(proposalConfirmOffReason({ included: 0, issues: [stops], canApply: false, waits: "Other work" })).toBe("Nothing to confirm");
+    expect(proposalConfirmOffReason({ included: 1, issues: [stops], canApply: false, waits: "Other work" })).toBe("A check failed");
+    expect(proposalConfirmOffReason({ included: 1, issues: [], canApply: false, waits: "Other work" })).toBe("Assist has no way to apply this proposal");
   });
 });
 

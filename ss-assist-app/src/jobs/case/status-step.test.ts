@@ -3,8 +3,7 @@ import type { ApiClient, ApiResult } from "../../client/api";
 import { READ_BACK_TEXT, type StatusChange } from "../../domain/case/status-read-back";
 import { emailsAreReal } from "../../domain/checks/case/emails-are-real";
 import { REAL_EMAIL_ENVIRONMENTS } from "../../domain/environments";
-import { emailWarning } from "../email-warning";
-import { EMAIL_OPERATIONS } from "../../ui/Proposal";
+import { EMAIL_OPERATIONS, emailWarning } from "../email-warning";
 import { confirmTail, statusStep, STATUS_TEXT, type StatusRunDetail } from "./status-step";
 
 // The step of a status change with a fake ApiClient. Synthetic data only. Plan Task 10, review R1 and R2.

@@ -9,7 +9,7 @@ import { SEARCH_SIZE } from "../../client/schemes";
 import { presentationPdf } from "../../../test/pdf-fixture";
 import { App } from "../App";
 import { LoopWorkspace } from "../LoopWorkspace";
-import { EMAIL_OPERATIONS } from "../Proposal";
+import { EMAIL_OPERATIONS } from "../../jobs/email-warning";
 import { INGEST_COLUMN_TEXT } from "./IngestColumn";
 import { QUOTE_WRITE_TEXT } from "../../jobs/submission/useQuoteWrite";
 

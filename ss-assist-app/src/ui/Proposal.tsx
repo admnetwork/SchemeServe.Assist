@@ -13,7 +13,8 @@ import { MethodBadge } from "./parts/MethodBadge";
 import { PanelHeader } from "./parts/PanelHeader";
 import type { ModelProgress } from "../jobs/usage/model-progress";
 import { StepDiff, Value } from "./StepDiff";
-import { isStepIncluded, type PlainCoverage, type PlainCoverageGroup, type PlainEdit } from "../jobs/scheme/scheme-edit-proposal";
+import { proposalView } from "../jobs/scheme/proposal-view";
+import type { PlainCoverage, PlainCoverageGroup, PlainEdit } from "../jobs/scheme/scheme-edit-proposal";
 import { insurerLabel } from "../jobs/scheme/plain-values";
 import { changeCount } from "../jobs/scheme/plain-change";
 import type { PlannedChanges } from "../jobs/scheme/planned-changes";
@@ -33,7 +34,8 @@ import {
 import type { ConfirmProgress } from "../jobs/useConfirm";
 import { WorkingLine } from "./parts/WorkingLine";
 import type { FromChat } from "./useLoop";
-import { OFF_TEXT } from "../jobs/off";
+import { OFF_TEXT, proposalConfirmOffReason } from "../jobs/off";
+import { EMAIL_OPERATIONS } from "../jobs/email-warning";
 
 // One earlier or current proposal in the "This session" strip.
 export type SessionItem = { id: string; number: number; title: string };
@@ -90,12 +92,6 @@ type ProposalViewProps = {
 };
 
 const NONE_LEFT_OUT: ReadonlySet<number> = new Set();
-
-// The operations that can make the platform send emails. The Confirm box shows the email warning for them on labs and
-// beta (artboard C05). A new quote sends emails when the scheme sets EmailOnCreation (slice 5 spec A8). An adjustment
-// runs the same notifications (QA/BLL/CaseRecordCreationService.cs:819, :2158). A renewal goes through the same
-// ProcessQuoteRequest (:286-290), so it runs them too.
-export const EMAIL_OPERATIONS: ReadonlySet<Operation> = new Set<Operation>(["case.set-status", "quote.create", "quote.adjust", "quote.renew"]);
 
 function plural(count: number, word: string): string {
   return `${count} ${word}${count === 1 ? "" : "s"}`;
@@ -446,13 +442,6 @@ export function LoopStrip({ stages }: { stages: Stage[] }) {
   );
 }
 
-// How a finished run ended, for the strip. A result alone does not mean that each step is done.
-// steps holds the results of the included steps only, because a step that the person left out does not run.
-function stoppedText(steps: readonly StepResult[]): string | undefined {
-  const step = steps.find(({ state }) => state !== "done");
-  return step && `${step.state} at step ${step.n}`;
-}
-
 // The proposal header and parts 2 to 4. Part 1 is ContextPart, in the Context panel.
 export function ProposalView({
   proposal,
@@ -485,45 +474,21 @@ export function ProposalView({
   const malformed = issues.some((issue) => issue.id === "validate:shape");
   if (malformed) return <MalformedProposal number={number} issues={issues} readOnly={readOnly} />;
 
-  // A note with the id of a blocking issue is left out, so one id shows one state.
-  const blockingIds = new Set(issues.map((issue) => issue.id));
-  const notes = proposal.action.issues.filter((issue) => !issue.blocking && !blockingIds.has(issue.id));
-  // A check result shows once, in its check row. Its issue keeps the Confirm rule but does not show as a second row.
+  const { shownIssues, blocked, isIncluded, included, result, stopped, publishToCheck, publishPassed, dependsOnLeftOut } = proposalView({ proposal, issues, leftOut, plain, progress });
   const checks = proposal.action.checks;
-  const checkIssueIds = new Set((checks ?? []).filter((check) => check.state !== "passed").map((check) => `check:${check.id}`));
-  const shownIssues = [...issues, ...notes].filter((issue) => !checkIssueIds.has(issue.id));
-  const blocked = issues.some((issue) => issue.blocking);
   const steps = proposal.change.steps;
-  // A publish step that the change requires stays included, whatever the include control holds.
-  const isIncluded = (step: Step) => isStepIncluded(step, leftOut, plain);
-  const included = steps.filter(isIncluded).length;
   const include = (n: number, value: boolean) => onInclude?.(n, value);
 
   // Confirm is enabled only for a valid proposal with included steps and a handler, in a session that can write.
   // The reason names the first issue that blocks sign-off, such as a failed fail check. After Confirm the box says
   // Confirmed, so the button cannot start a second run.
-  const firstBlocking = issues.find((issue) => issue.blocking);
-  const result = progress?.kind === "finished" ? progress.run.result : proposal.result;
+  const offReason = proposalConfirmOffReason({ included, issues, canApply: onConfirm !== undefined, waits: waitReason });
   const confirm: ConfirmState = progress
     ? { kind: "confirmed" }
-    : included === 0
-      ? { kind: "blocked", reason: "Nothing to confirm" }
-      : firstBlocking
-        ? { kind: "blocked", reason: firstBlocking.title }
-        : issues.length > 0 || !onConfirm
-          ? { kind: "blocked", reason: NO_APPLY }
-          : waitReason
-            ? { kind: "blocked", reason: waitReason }
-            : { kind: "enabled", onConfirm };
+    : offReason !== undefined || !onConfirm
+      ? { kind: "blocked", reason: offReason ?? NO_APPLY }
+      : { kind: "enabled", onConfirm };
 
-  const stopped = result
-    ? stoppedText(
-        result.steps.filter(({ n }) => {
-          const step = steps.find((item) => item.n === n);
-          return step === undefined || isIncluded(step);
-        }),
-      )
-    : undefined;
   const applyStatus = readOnly
     ? "not available on live"
     : progress?.kind === "running"
@@ -540,7 +505,6 @@ export function ProposalView({
 
   // A scheme edit keeps the model reply, the change as JSON, for Debug.
   const evidence = plain && !debug ? proposal.action.evidence.filter((item) => item.kind !== "model-reply") : proposal.action.evidence;
-  const stepByN = new Map(steps.map((step) => [step.n, step]));
   // In the plain view of a scheme edit, the Publish step sits in the Confirm box, as design A02 shows. Debug adds its
   // target, risk groups, and notes there. Publish is step 2, or the last step on a hidden scheme (slice 15 Task 13).
   const publishStep = plain ? steps.find((step) => step.operation === "question-set.publish") : undefined;
@@ -562,21 +526,6 @@ export function ProposalView({
         : { label: "Left out", kind: "left-out" },
     detail: debug ? <PublishDebug step={publishStep} /> : undefined,
   };
-  // A publish step with an unknown outcome may have published part of the set, and a failed one published a set that
-  // does not match. So part 4 offers to read the Published set for both.
-  const publishToCheck =
-    progress?.kind === "finished" &&
-    progress.run.result.steps.some(
-      (item) => (item.state === "outcome unknown" || item.state === "failed") && stepByN.get(item.n)?.operation === "question-set.publish",
-    );
-  const publishPassed =
-    progress?.kind === "finished" &&
-    progress.run.result.steps.some((item) => item.state === "done" && item.check === "matches" && stepByN.get(item.n)?.operation === "question-set.publish");
-  const dependsOnLeftOut = (step: Step) =>
-    (step.dependsOn ?? []).some((n) => {
-      const other = stepByN.get(n);
-      return other !== undefined && !isIncluded(other);
-    });
 
   const stages: Stage[] = [
     { name: "Load", status: `${plural(sourceCount ?? proposal.context.sources.length, "source")} read`, done: true, current: false },
