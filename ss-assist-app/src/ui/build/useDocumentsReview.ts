@@ -27,14 +27,22 @@ export function withEntry<Value>(before: Readonly<Record<string, Value>>, key: s
 }
 
 export function useDocumentsReview({ set, sections, report }: { set: QuestionSet; sections: readonly SpecSection[]; report?: ReportUnsent }): DocumentsState {
-  const [choices, setChoices] = useState(NO_CHOICES);
+  // A new list of the sections is a new build, so the choices for the old one go.
+  const [held, setHeld] = useState({ sections, choices: NO_CHOICES });
+  let own = held;
+  if (own.sections !== sections) {
+    own = { sections, choices: NO_CHOICES };
+    setHeld(own);
+  }
+  const { choices } = own;
+  const setChoices = useCallback((change: (before: typeof NO_CHOICES) => typeof NO_CHOICES) => setHeld((old) => ({ ...old, choices: change(old.choices) })), []);
   const defaults = useMemo(() => documentDefaults(set, sections), [set, sections]);
   const base = useMemo(() => reviewDocuments(defaults, NO_CHOICES), [defaults]);
   const review = useMemo(() => reviewDocuments(defaults, choices), [defaults, choices]);
   const count = choiceCount(choices);
   useUnsent(count > 0, report, count);
-  const changeDocument = useCallback<DocumentsState["changeDocument"]>((kind, change) => setChoices((before) => ({ ...before, documents: { ...before.documents, [kind]: change(before.documents[kind]) } })), []);
-  const changeItem = useCallback<DocumentsState["changeItem"]>((id, change) => setChoices((before) => ({ ...before, items: { ...before.items, [id]: { ...before.items[id], ...change } } })), []);
-  const reset = useCallback(() => setChoices(NO_CHOICES), []);
+  const changeDocument = useCallback<DocumentsState["changeDocument"]>((kind, change) => setChoices((before) => ({ ...before, documents: { ...before.documents, [kind]: change(before.documents[kind]) } })), [setChoices]);
+  const changeItem = useCallback<DocumentsState["changeItem"]>((id, change) => setChoices((before) => ({ ...before, items: { ...before.items, [id]: { ...before.items[id], ...change } } })), [setChoices]);
+  const reset = useCallback(() => setChoices(() => NO_CHOICES), [setChoices]);
   return { set, review, base, itemChoices: choices.items, count, changeDocument, changeItem, reset };
 }

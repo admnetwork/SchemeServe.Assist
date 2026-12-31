@@ -27,9 +27,10 @@ export const STEP_TEXT = {
   download: "Download bundle",
   viewSummary: "View summary",
   downloadNote: "The zip holds the same bundle and summary.md. You can load it in the import panel later. It holds the questions and the lookups of the build.",
-  downloadRules: "The zip holds the same bundle and summary.md. You can load it in the import panel later. It holds the questions, the lookups, the rules, and the endorsements of the build.",
+  downloadRules: "The zip holds the same bundle and summary.md. You can load it in the import panel later. It holds the questions, the lookups, the rules, the endorsements, and the documents of the build.",
+  downloadNoRules: "The zip holds the same bundle and summary.md. You can load it in the import panel later. It holds the questions, the lookups, and the documents of the build.",
   withoutRules: "Import with no rules",
-  withoutRulesNote: "The new scheme then gets no rule, no endorsement, and no question for a warning from the specification. Your decisions about the rules stay.",
+  withoutRulesNote: "The new scheme then gets no rule, no endorsement, and no question for a warning from the specification. Also, no document comes by itself, and a person must add it to a case by hand. Your decisions about the rules stay.",
   off: (count: number) => `Both actions are off, because ${plural(count, "problem blocks", "problems block")} them:`,
   running: "The import is off while a run is in progress.",
   notes: "What to know before the import:",
@@ -266,7 +267,7 @@ export function HandOverStep({ build, reference, file, fileKind = "acturis", nam
         {STEP_TEXT.importNote}
       </p>
       <p id={`${id}-download`} className="compare__note">
-        {build.added === undefined || build.added.withoutRules ? STEP_TEXT.downloadNote : STEP_TEXT.downloadRules}
+        {build.added === undefined ? STEP_TEXT.downloadNote : build.added.withoutRules ? STEP_TEXT.downloadNoRules : STEP_TEXT.downloadRules}
       </p>
     </section>
   );

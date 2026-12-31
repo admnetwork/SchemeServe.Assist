@@ -117,6 +117,7 @@ export const RULES_TEXT = {
     levels: "Which authority level?",
     record: "Do you leave out this rule? Its endorsement is not ready to build. You can also undo your answer for the endorsement.",
     place: "Do you leave out this warning? Its question has no place in the build. You can also change the questions of the build.",
+    together: "Do you leave out this warning, or the other one? The build cannot have the questions of both.",
     missing: "Does this text have a rule? The model gave no result that Assist can use.",
     waiting: "Assist did not read this text again yet.",
     failed: "The call for this text failed.",

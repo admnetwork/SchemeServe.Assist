@@ -33,7 +33,8 @@ import { LONG_CALL_MS, type OpenCalls } from "./open-calls";
 import { blocksAgain, completeOf, SectionNotes } from "./SpecSectionNotes";
 import { failedParts, sectionCount, SpecSuggestions, SUGGEST_TEXT } from "./SpecSuggestions";
 import type { RulesCalls } from "./RulesReview";
-import { SpecRules, useHandedOver, useRulesActivity, useSpecRules } from "./SpecRules";
+import { DocumentsReview } from "./DocumentsReview";
+import { SpecRules, useDocumentsActivity, useHandedOver, useRulesActivity, useSpecRules, type DocumentsActivity } from "./SpecRules";
 import { NotUsed, PlanStep, SectionText, SPEC_PLAN_TEXT, SpecReadView } from "./SpecPlan";
 import { isBuilding, type SpecBuildState, type SpecSource, type Reading, type SpecWork } from "./useSpecBuild";
 
@@ -192,6 +193,7 @@ type Props = {
   progress?: ModelProgress;
   // The calls that read the rules (Task 8b of slice 18).
   rules: RulesCalls;
+  onDocuments?: (activity: DocumentsActivity | undefined) => void;
 };
 
 // The lists use the names of the questions of the build with its corrections.
@@ -206,7 +208,7 @@ export function SpecBuild(props: Props) {
   );
 }
 
-function BuildSteps({ source, spec, reference, reading, name, suggested, onName, actions, importButton, progress, rules }: Props) {
+function BuildSteps({ source, spec, reference, reading, name, suggested, onName, actions, importButton, progress, rules, onDocuments }: Props) {
   const { plan, planProblems, build, work, result, base, sections, division } = spec;
   // The next plan first needs the call that finds the sections.
   const needsSections = source.read.startOnly && (division?.by !== "model" || division.failedParts > 0);
@@ -248,8 +250,9 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   const off = work !== undefined || reading;
   const ruled = useSpecRules({ spec, result, pictures: source.read.pictures, reference, off, calls: rules });
   const handed = useRulesActivity(ruled.review, ruled.withoutRules, actions, rules);
-  // The build as it goes to the bundle, with the rules. The status, the last step, and the view of the set use it.
-  const handedOver = useHandedOver(result, ruled);
+  // The build as it goes to the bundle, with the rules and the documents. The status, the last step, and the view of the set use it.
+  const { build: handedOver, documents } = useHandedOver(result, spec.base, ruled);
+  const handedActions = useDocumentsActivity(documents, ruled.withoutRules, handed.actions, onDocuments);
   const state = useMemo(
     () => (result === undefined || handedOver === undefined ? undefined : handOver({ result: { ...result, build: handedOver }, stopped: false, running: building, reading, schemeName: name, reference, fileKind: "specification", lost: lostOf(build) })),
     [result, handedOver, build, building, reading, name, reference],
@@ -328,7 +331,8 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
           <SpecRules rules={ruled} calls={handed.calls} progress={progress} />
           <Review review={review} notes={notes} sections={sections} inPart={skippedParts(build)} onSection={(sectionId) => goTo([...(top.current?.querySelectorAll<HTMLElement>("[data-section]") ?? [])].find((one) => one.dataset.section === sectionId))} />
           <BuiltSetView build={handedOver} lead={SPEC_BUILD_TEXT.setLead} noteOf={(pageId) => SPEC_BUILD_TEXT.onPage(countOnPage(spec, pageId)) + SPEC_BUILD_TEXT.acceptedOnPage(result.suggested.added.filter(({ table, page }) => table === null && page === pageId).length) + SPEC_BUILD_TEXT.warningsOnPage(ruled.withoutRules ? 0 : ruled.review.withWarnings.added.filter(({ page }) => page !== null && page === pageId).length)} />
-          <HandOverStep build={handedOver} withoutRules={{ chosen: ruled.withoutRules, onChange: ruled.chooseWithoutRules }} reference={reference} file={source.file} fileKind="specification" name={name} suggested={suggested} onName={onName} state={state} actions={handed.actions} importButton={importButton} />
+          <DocumentsReview review={documents} download={actions.download} />
+          <HandOverStep build={handedOver} withoutRules={{ chosen: ruled.withoutRules, onChange: ruled.chooseWithoutRules }} reference={reference} file={source.file} fileKind="specification" name={name} suggested={suggested} onName={onName} state={state} actions={handedActions} importButton={importButton} />
         </>
       )}
     </div>

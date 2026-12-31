@@ -64,7 +64,7 @@ export type RulesReview = Omit<Review, "items"> & {
 const start = (sections: Options["sections"]): State => ({ sections, choices: NO_CHOICES, asks: [], first: new Set(), rankedFor: undefined });
 
 // The object of an earlier render, while the content is the same.
-function useSameContent<T>(value: T): T {
+export function useSameContent<T>(value: T): T {
   const content = useMemo(() => JSON.stringify(value), [value]);
   const held = useRef({ content, value });
   if (held.current.content !== content) held.current = { content, value };

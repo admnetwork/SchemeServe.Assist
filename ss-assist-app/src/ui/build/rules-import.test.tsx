@@ -185,8 +185,9 @@ it("keeps the changes to the documents, asks before they go, and drops the old b
   fireEvent.click(button(BUILD_TEXT.back));
   leaveOutSchedule();
   fireEvent.change(panel().getByLabelText("Source specification"), { target: { files: [new File([PATH_SPEC], "Other.md")] } });
-  expect((await panel().findByText(/^You have .*Replace/)).textContent).toContain("1 change to the documents");
-  fireEvent.click(button("Stay here"));
+  const question = within(screen.getByRole("alertdialog"));
+  expect(question.getByRole("heading").textContent).toContain("1 change to the documents");
+  fireEvent.click(question.getByRole("button", { name: "Stay here" }));
   await openImport();
   expect(id()).not.toBe(first);
 }, 60_000);

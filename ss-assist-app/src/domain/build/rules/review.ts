@@ -34,8 +34,9 @@ export type ItemState = "built" | "decision" | "left-out" | "not-built";
 // - untested: a text that no condition tests. level, levels: no authority level, or more than one.
 // - record: the endorsement of a trigger has no record in the hand over.
 // - place: the question of a warning has no place in the question set. warning.reason says why.
+// - together: the question of a warning does not fit in the question set with that of another warning. warning.notWith names the other one.
 // - missing: the model gave no result that code can read.
-export type OpenReason = "changed" | "pair" | "untested" | "level" | "levels" | "record" | "place" | "missing" | "waiting" | "failed";
+export type OpenReason = "changed" | "pair" | "untested" | "level" | "levels" | "record" | "place" | "together" | "missing" | "waiting" | "failed";
 
 // words of a source: one text for each of its rules. A covered rule has its own ones, and the other sources have those of the item.
 export type ShownSource = ReviewSource & { words: (Words | null)[] };
@@ -66,7 +67,7 @@ export type ReviewItem = Omit<Draft, "isMissing" | "sources"> & {
   formulas: string[];
   choice: Choice;
   isMixed: boolean;
-  warning?: { answer: WarningAnswer; added: WarningQuestion[]; reason: string | null };
+  warning?: { answer: WarningAnswer; added: WarningQuestion[]; reason: string | null; notWith?: string[] };
   can: { accept: boolean; leaveOut: boolean; setBack: boolean; level: boolean; insurer: boolean; answer: boolean; divide: boolean; join: boolean; question: boolean };
 };
 
@@ -186,6 +187,28 @@ function questionOf(set: QuestionSet, id: string, result: CheckedResult, answer:
   return question;
 }
 
+// The built warnings that do not fit together, each with the words of the others. A warning that fits with each single other one, but not with
+// all of them, has no other one to name.
+const conflictsBySet = new WeakMap<QuestionSet, { key: string; found: ReadonlyMap<string, string[]> }>();
+function warningConflicts(set: QuestionSet, warnings: readonly AcceptedWarning[]): ReadonlyMap<string, string[]> {
+  const key = JSON.stringify(warnings);
+  const held = conflictsBySet.get(set);
+  if (held?.key === key) return held.found;
+  const found = new Map<string, string[]>();
+  const add = (id: string, others: string[]) => void found.set(id, [...(found.get(id) ?? []), ...others]);
+  const wordsOf = ({ result }: AcceptedWarning) => result.reason ?? "";
+  for (const { id } of withWarnings(set, warnings).notAdded) {
+    const own = warnings.find((one) => one.id === id)!;
+    const others = warnings.filter((one) => one.id !== id && withWarnings(set, [one, own]).notAdded.length > 0);
+    add(id, others.map(wordsOf));
+    for (const other of others) add(other.id, [wordsOf(own)]);
+  }
+  conflictsBySet.set(set, { key, found });
+  return found;
+}
+
+const warningsOf = (items: readonly ReviewItem[]): AcceptedWarning[] => items.flatMap(({ id, state, rule, warning }) => (state !== "built" || warning === undefined ? [] : [{ id, result: rule!.result, answer: warning.answer }]));
+
 export function buildReview(input: ReviewInput, choices: ReviewChoices): Review {
   const { units, set, toPlain } = input;
   const { drafts, pairs: found } = draftsOf(input, choices);
@@ -217,7 +240,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
   const isOut = ({ id, choice }: Chosen) => choice.isLeftOut === true || pairs.isOut(id);
   const recordFor = (identifier: string | null) => chosen.find((item) => item.kind === "endorsement" && !isOut(item) && sameIdentifier(item.endorsement!.identifier, identifier ?? ""))?.endorsement;
 
-  const items = chosen.map((one): ReviewItem => {
+  const alone = chosen.map((one): ReviewItem => {
     const { isMissing, own, ...item } = one;
     const { id, kind, reason, choice, rule, sources, wrong, parts } = item;
     const [isRule, needsRules, hasRules] = [kind === "rule", HAS_CONDITIONS.includes(kind), (rule?.result.rules.length ?? 0) > 0];
@@ -282,6 +305,12 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     };
   });
 
+  const conflicts = warningConflicts(set, warningsOf(alone));
+  const items = alone.map((item): ReviewItem => {
+    const notWith = conflicts.get(item.id);
+    return notWith === undefined ? item : { ...item, state: "decision", open: ["together"], warning: { ...item.warning!, notWith: unique(notWith) }, can: { ...item.can, accept: false } };
+  });
+
   const statesBy = new Map<string, ItemState[]>();
   for (const { unitIds, state } of items) for (const id of unitIds) statesBy.set(id, [...(statesBy.get(id) ?? []), state]);
   const stateOf = (id: string): ItemState => (["decision", "not-built", "built", "left-out"] as const).find((state) => statesBy.get(id)?.includes(state)) ?? "not-built";
@@ -298,7 +327,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     accepted: {
       rules: built.flatMap(({ kind, rule }) => (kind === "rule" ? [rule!] : [])),
       endorsements: built.flatMap(({ endorsement }) => endorsement ?? []),
-      warnings: built.flatMap(({ id, rule, warning }) => (warning === undefined ? [] : [{ id, result: rule!.result, answer: warning.answer }])),
+      warnings: warningsOf(items),
     },
   };
 }

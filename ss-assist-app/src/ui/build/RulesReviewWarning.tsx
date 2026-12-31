@@ -7,6 +7,7 @@ import type { Row } from "./rules-review-list";
 export const WARNING_TEXT = {
   onPage: (title: string) => `The broker sees the text of the warning as a question on the page "${title}", and must answer it.`,
   inTable: (table: string) => `The broker sees the text of the warning as a question in the rows of "${table}", and must answer it.`,
+  notWith: (texts: readonly string[]) => `The other warning: ${texts.map((text) => `"${text}"`).join(", ")}.`,
   kind: "Kind of answer",
   kinds: { details: "A text box", confirm: "A tick" } satisfies Record<WarningAnswer, string>,
   noTick: "This table cannot have a tick, so the question gets a text box.",
@@ -26,6 +27,7 @@ export function WarningQuestionLine({ row, label, context: { run, setAnswer, nam
           {text}
         </p>
       ))}
+      {warning.notWith !== undefined && warning.notWith.length > 0 && <p className="compare__note">{WARNING_TEXT.notWith(warning.notWith)}</p>}
       {can.answer && (
         <label>
           {`${WARNING_TEXT.kind} `}

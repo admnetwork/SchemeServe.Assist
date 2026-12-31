@@ -327,7 +327,7 @@ describe("the focus after an action that removes its own control", () => {
     press("Do not build");
     expect(focused()).toBe(`Choice for ${trade}`);
     act(() => document.body.focus());
-    press(`${CHOICES_TEXT.setBackOther}: ${trade}`);
+    press(`${CHOICES_TEXT.setBack}: ${trade}`);
     expect(focused()).toBe(`Choice for ${trade}`);
   });
 
