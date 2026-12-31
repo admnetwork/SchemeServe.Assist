@@ -170,14 +170,18 @@ export function useImportChoices({
   const laterId = laterEntry && !isExistingTarget(laterEntry) ? laterEntry.targetId : undefined;
   const laterRead = runner?.later;
   const schemeInsurers = laterRead?.status === "ready" && laterRead.schemeId === laterId ? laterRead.insurers : undefined;
+  const laterRatings = laterRead?.status === "ready" && laterRead.schemeId === laterId ? laterRead.ratings : undefined;
+  const hasRatings = records.some(({ unit }) => unit.kind === "rating");
+  // A finished run changes the live ratings, so the panel reads them again.
+  const lastRun = runner?.state.status === "finished" ? runner.state.run : undefined;
   const readLater = runner?.readLater;
   // Slice 10 Task 3: the role claim decides this message only. A later batch runs no scheme step, so it needs no choice.
   const settingsCount = manifest ? settingsChoiceNeeded({ manifest, settingsReadable, existing: existingMode, later: laterScheme(manifest, runner?.map) !== undefined }) : 0;
   // The choice counts only while the message shows. An import map that makes the load a later batch drops it (review).
   const settingsChosen = withoutSettings && settingsCount > 0;
   useEffect(() => {
-    if (built && laterId !== undefined && readLater) void readLater(laterId);
-  }, [built, laterId, readLater]);
+    if (built && laterId !== undefined && readLater) void readLater(laterId, hasRatings);
+  }, [built, laterId, readLater, hasRatings, hasRatings ? lastRun : undefined]);
   // In existing mode the plan waits for the read of the target scheme.
   const planFor = (next: ImportEdits, map: ImportMap | undefined): ImportPlan | undefined =>
     manifest && review && targetInsurers && (!existingMode || targetScheme)
@@ -192,13 +196,14 @@ export function useImportChoices({
           settingsReadable,
           ...(map ? { map } : {}),
           ...(schemeInsurers ? { schemeInsurers } : {}),
+          ...(laterRatings ? { laterRatings } : {}),
           ...(targetScheme ? { targetScheme } : {}),
           ...(ruleReads ? { ruleReads: ruleReads.read } : {}),
         })
       : undefined;
   const plan = useMemo(
     () => (built ? planFor(edits, planMap) : undefined),
-    [built, edits, earlierLeftOut, manifest, records, review, environment, targetInsurers, settingsReadable, planMap, onlyLoaded, settingsChosen, schemeInsurers, existingMode, targetScheme, ruleReads],
+    [built, edits, earlierLeftOut, manifest, records, review, environment, targetInsurers, settingsReadable, planMap, onlyLoaded, settingsChosen, schemeInsurers, laterRatings, existingMode, targetScheme, ruleReads],
   );
   // The units that are still left out from an earlier session. With a proposal, only the units that it leaves out because
   // of that choice. A unit that it does not list, such as one of a batch that is not loaded, stays left out. A page that
@@ -349,7 +354,7 @@ export function useImportChoices({
     shownMap: ownMap && ownMap.entries.length > 0 ? ownMap : undefined,
     schemeGone,
     // A failed read of the scheme of a later batch, when the scheme is not gone.
-    laterFailed: laterFailed && !laterFailed.gone ? { reason: laterFailed.reason, readAgain: readLater ? () => void readLater(laterFailed.schemeId) : undefined } : undefined,
+    laterFailed: laterFailed && !laterFailed.gone ? { reason: laterFailed.reason, readAgain: readLater ? () => void readLater(laterFailed.schemeId, hasRatings) : undefined } : undefined,
     startNewMap,
     // Close. The page asks first when the person has work in the import (src/jobs/leave.ts).
     canClose: onClose !== undefined && (state.status === "checked" || state.status === "refused"),

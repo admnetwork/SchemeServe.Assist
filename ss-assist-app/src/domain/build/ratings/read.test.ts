@@ -152,6 +152,7 @@ describe("ratingSpecOf", () => {
     const { spec } = ratingSpecOf(record(start, { ...GOOD, covers: [BUILDINGS, contents], items: [...GOOD.items, each] }), set);
     expect(spec.notBuilt).toMatchObject([
       { label: "Contents", reason: "No rate item gives its price." },
+      { label: "Renewal fee", reason: "It is for a renewal." },
       { label: "Smallest for one building", reason: "SchemeServe has no action for a minimum for each property.", source: expect.stringContaining("£250") },
     ]);
     const price = expectedPrice(spec, caseOf([house()]));
@@ -193,6 +194,6 @@ describe("A second item, and a row that the item does not have", () => {
     const rate = rateItem(id);
     const reply: RatingsReply = { ...GOOD, items: [{ ...rate, cells: rate.cells.slice(0, 3).map((cell, index) => (index === 2 ? { ...cell, when: [{ answers: [...cell.when[0]!.answers!, "Other"], from: null, to: null }] } : cell)) }, ...GOOD.items.slice(1)], noRate: [...GOOD.noRate, { unitId: id("| Other"), reason: "rule" }] };
     const { spec } = ratingSpecOf(record(start, reply), set);
-    expect(spec.notBuilt).toEqual([{ label: "Buildings rate", reason: "No cell of the item has this row of its table.", source: "| Other | Ask us |" }]);
+    expect(spec.notBuilt?.filter(({ label }) => label !== "Renewal fee")).toEqual([{ label: "Buildings rate", reason: "No cell of the item has this row of its table.", source: "| Other | Ask us |" }]);
   });
 });

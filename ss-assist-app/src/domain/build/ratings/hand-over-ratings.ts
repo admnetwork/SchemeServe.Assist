@@ -3,17 +3,18 @@ import type { BundleInsurer } from "../../bundle/types";
 import { NO_ID, type AddPart } from "../built-parts";
 import { builtRatingRecord } from "./bundle-rating";
 import { editPlaceText, editValue } from "./edit-words";
+import type { RatingSpec } from "./items";
 import { loadingCovers, SOURCE_INSURER_ID } from "./prepare-set";
 import { questionWords } from "./questions";
 import type { RateUnitState } from "./read";
-import { ratingOf, type RatingReview } from "./review";
+import { EXAMPLE_IPT_RATE, NOT_EQUAL, ratingOf, type RatingReview } from "./review";
 import type { RatingSettings } from "./settings";
 
 // What the rating gives to the hand over (slice 12 Part B Task 21): the question set with its groups and charges, one First Premium
 // record, and each reason that blocks. The set starts from the set of the parts before it, so the rating is built again on that set.
 //
-// A decision with no default blocks. A decision with a default is a note, so that the person sees what the rating does: the IPT rate of
-// the scheme, the switches, and each question of the checks.
+// A decision with no default blocks. So does a value that can be a slip, until the person says that it is correct. A decision with a default
+// is a note, so that the person sees what the rating does: the IPT rate of the scheme, the switches, and each other question of the checks.
 
 const list = new Intl.ListFormat("en-GB");
 const many = (count: number, one: string, more: string) => `${count} ${count === 1 ? one : more}`;
@@ -23,7 +24,9 @@ export const RATINGS_HAND_OVER_TEXT = {
   waiting: (places: readonly string[]) => `Assist did not read the rates of these parts of the specification yet: ${list.format(places)}. Go on with the rates.`,
   failed: (places: readonly string[]) => `The call for the rates failed for these parts of the specification: ${list.format(places)}. Run them again.`,
   decision: (place: string, reason: string) => `The rating needs a decision for ${place}. ${reason}`,
-  gone: (place: string) => `Your change of ${place} has no place in the rating now. Remove the change, or make it again.`,
+  answer: (place: string, reason: string) => `The rating needs your answer for ${place}. ${reason}`,
+  notEqual: (cases: readonly string[]) => `The two calculations of Assist do not agree for ${cases.length === 1 ? "this example" : "these examples"}: ${list.format(cases)}. So Assist does not know if the rating is correct. Change the values of the rating, or import with no ratings.`,
+  gone: (place: string) => `Your change of ${place} is not in the rating, because the specification no longer has this row. Remove the change, or make it again.`,
   fault: (reason: string) => `The rating: ${reason}`,
   // The name of the insurer in the mapping review. SchemeServe never gets it, because the person chooses the insurer there.
   insurer: "Insurer of the new rating",
@@ -32,7 +35,8 @@ export const RATINGS_HAND_OVER_TEXT = {
   firstPremiumOnly: "The bundle has no rating for an adjustment or a renewal. Assist does not build them yet.",
   noRate: "Assist found no rate in the specification, so the bundle has no rating.",
   noItem: (places: readonly string[]) => `Assist gives no rate for these parts of the specification: ${list.format(places)}. Compare them with the rating.`,
-  noIpt: "The specification gives no IPT rate, so the rating sets none. A new case takes the IPT rate of the scheme.",
+  noIpt: `The specification gives no IPT rate. The example prices use ${EXAMPLE_IPT_RATE}%, but the posted rating sets no IPT. A new case takes the IPT rate of the scheme.`,
+  iptFees: (text: string) => `The specification names fees beside IPT: "${text}". The rating puts IPT on the premium only. You can change this with the switch for IPT.`,
   ipt: (isOnFee: boolean) => `IPT is on ${isOnFee ? "the premium and the policy fee" : "the premium only"}.`,
   loadings: (how: RatingSettings["loadings"]) => (how === "multiply" ? "Two loadings on one case multiply." : "Two loadings on one case add."),
   covers: (label: string, covers: readonly string[]) => `The specification names no cover for ${label}. It changes ${covers.length === 0 ? "no cover" : list.format(covers)}.`,
@@ -42,11 +46,15 @@ export const RATINGS_HAND_OVER_TEXT = {
 } as const;
 
 export type RatingsHandOver = {
-  review: Pick<RatingReview, "read" | "spec" | "places" | "open" | "notBuilt" | "iptRate">;
+  review: Pick<RatingReview, "read" | "spec" | "places" | "open" | "notBuilt" | "iptRate" | "examples">;
   settings: RatingSettings;
   // The units of the read (readUnits).
   units: readonly Pick<RateUnitState, "state" | "unit">[];
 };
+
+// The lines of the tax item that name fees, such as "taxable premium and taxable fees".
+const feeWords = ({ items }: RatingSpec): string[] =>
+  items.filter(({ basis }) => basis === "tax").flatMap(({ source }) => source.text.split("\n").filter((line) => /\bfees?\b/i.test(line)).map((line) => line.replace(/^[\s|]+|[\s|]+$/g, "")));
 
 const NO_INSURER: Omit<BundleInsurer, "sourceId" | "name"> = { prefix: "", policyRefPrefix: "", fullname: "", regulator: null, tradeDeclaration: null };
 
@@ -63,7 +71,7 @@ export function ratingsPart(given: RatingsHandOver | undefined, { withoutRatings
 
 function partOf({ review, settings, units }: RatingsHandOver, set: Parameters<AddPart>[0]["set"]): ReturnType<AddPart> {
   const TEXT = RATINGS_HAND_OVER_TEXT;
-  const { read, spec, places, open, notBuilt, iptRate } = review;
+  const { read, spec, places, open, notBuilt, iptRate, examples } = review;
   const titles = (state: RateUnitState["state"]) => [...new Set(units.filter((one) => one.state === state).map(({ unit }) => (unit.sectionTitle.trim() === "" ? "a part with no title" : `"${unit.sectionTitle}"`)))];
   const some = (found: readonly string[], text: (places: readonly string[]) => string) => (found.length === 0 ? [] : [text(found)]);
   const itemOf = (id: string) => read.items.find((item) => item.id === id);
@@ -79,6 +87,8 @@ function partOf({ review, settings, units }: RatingsHandOver, set: Parameters<Ad
   const blocking = [
     ...unread,
     ...open.filter(({ kind }) => kind === "cell").map((one) => TEXT.decision(placeOf(one), one.reason)),
+    ...open.filter(({ blocks }) => blocks).map((one) => TEXT.answer(placeOf(one), one.reason)),
+    ...some(examples.filter(({ now }) => now.kind === "unknown" && now.reasons.includes(NOT_EQUAL)).map(({ label }) => label), TEXT.notEqual),
     ...places.filter(({ state }) => state === "gone").map(({ edit }) => TEXT.gone(editPlaceText(edit, itemOf(edit.item)))),
   ];
   const { rating, prepared } = ratingOf(spec, set, settings, iptRate);
@@ -109,9 +119,10 @@ function partOf({ review, settings, units }: RatingsHandOver, set: Parameters<Ad
       ...missing,
       ...(iptRate === undefined ? [TEXT.noIpt] : []),
       TEXT.ipt(settings.iptOnFee),
+      ...(settings.iptOnFee ? [] : feeWords(spec).map(TEXT.iptFees)),
       ...(loadings.length > 1 ? [TEXT.loadings(settings.loadings)] : []),
       ...loadings.filter(({ covers }) => covers === undefined).map((item) => TEXT.covers(item.label, loadingCovers(item, spec, settings))),
-      ...open.filter(({ kind }) => kind === "check").map((one) => TEXT.asked(placeOf(one), one.reason)),
+      ...open.filter(({ kind, blocks }) => kind === "check" && !blocks).map((one) => TEXT.asked(placeOf(one), one.reason)),
       ...places.flatMap(({ state, edit }) => {
         if (state === "gone" || !("to" in edit)) return [];
         const isOpen = edit.kind === "result" && edit.was.state === "decision";

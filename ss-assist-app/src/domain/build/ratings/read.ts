@@ -219,8 +219,14 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
   // Each part of a new policy that the rating does not have: a cover with no price, an item that Assist cannot build yet, an item with a
   // fault, and a text with no item. A price without them can be wrong, so the editor and the hand over name each one.
   const textsOf = (given: GivenItem) => unitsOf(given).flatMap((id) => read.units.get(id)?.unit.text ?? []).join("\n");
-  const named = (given: GivenItem, reasons: readonly string[]) => (given.appliesTo === "new-business" ? [{ label: given.label, reason: reasons.join(" "), source: textsOf(given) }] : []);
+  const OTHER_TYPE = { adjustment: "It is for an adjustment.", renewal: "It is for a renewal." } as const;
+  const named = (given: GivenItem, reasons: readonly string[]): NotBuilt[] => [
+    { label: given.label, source: textsOf(given), ...(given.appliesTo === "new-business" ? { reason: reasons.join(" ") } : { reason: OTHER_TYPE[given.appliesTo], isOtherType: true as const }) },
+  ];
   const states = readUnits(read, set);
+  const titleOf = ({ unit }: RateUnitState) => (unit.sectionTitle.trim() === "" ? "A part with no title" : unit.sectionTitle);
+  // Such as a default limit that the insurer must confirm.
+  const openPoints = states.filter((one) => one.state === "no-rate" && one.reason === "open-point" && one.openAmounts.length > 0);
   const lost = states.filter(({ state, items }) => state === "not-built" && items.length === 0);
   const priced = new Set(found.spec.items.flatMap(({ target }) => (target.kind === "cover" ? [target.cover] : [])));
   // The model can give a row of a rate table as a rule, because it refers. The item then has no cell for the case of that row.
@@ -238,10 +244,13 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
     ...allCovers(read).filter(({ name }) => !priced.has(name) && !withItem.has(nameKey(name))).map(({ name }) => ({ label: name, reason: "No rate item gives its price." })),
     ...found.aside.filter(({ given }) => !repeats.has(given)).flatMap(({ given, reasons }) => named(given, reasons)),
     ...found.wrong.flatMap(({ given, faults }) => named(given, faults)),
-    ...lost.map(({ unit, problem }) => ({ label: unit.sectionTitle.trim() === "" ? "A part with no title" : unit.sectionTitle, reason: problem ?? READ_PROBLEM.missing, source: unit.text })),
+    ...lost.map((one) => ({ label: titleOf(one), reason: one.problem ?? READ_PROBLEM.missing, source: one.unit.text })),
+    ...openPoints.map((one) => ({ label: titleOf(one), reason: `The specification leaves this open, and it gives ${new Intl.ListFormat("en-GB").format(one.openAmounts)}.`, source: one.unit.text })),
     ...rows,
   ];
   if (notBuilt.length > 0) found.spec.notBuilt = notBuilt;
+  const noPrice = [...new Set(allCovers(read).map(({ name }) => name))].filter((name) => !priced.has(name));
+  if (noPrice.length > 0) found.spec.noPrice = noPrice;
   // A loading of a cover with no price has no charge to change. buildRating says so when it then changes no cover.
   found.spec.items = found.spec.items.map((item) => (item.covers === undefined ? item : { ...item, covers: item.covers.filter((name) => priced.has(name)) }));
   found.spec.covers = allCovers(read).flatMap((cover) => (priced.has(cover.name) ? (pricedCover(cover) ?? []) : []));

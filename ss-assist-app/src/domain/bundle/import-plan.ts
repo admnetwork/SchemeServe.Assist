@@ -19,7 +19,7 @@ import { needsWordingMark, WORDING_NEEDED } from "./wording-needed";
 import { planRuleMatch, RULE_MATCH_TEXT, type RuleChoice, type RuleMatchRow } from "./rule-match";
 import { keptSchemeSettings, leaveOutSettings, leftOutSettingNote, type LeftOutSetting } from "./settings-access";
 import { questionReview, questionTargetsOf, QUESTION_MAP_TEXT, type QuestionNameRow } from "./question-map";
-import { planRatings, RATING_PLAN_TEXT, ratingTargets, type PlannedRating } from "./rating-plan";
+import { hasNoLiveRating, NO_RATING_TEXT, planRatings, RATING_PLAN_TEXT, ratingTargets, type PlannedRating, type RatingPlanInput } from "./rating-plan";
 import { bundleRatingNames, indexStripKey } from "./rating-strip";
 import { RATING_IMPORT_TEXT } from "./rating-import";
 import { chosenQuestionNames, clearedQuestionNames, savedQuestionNames } from "./question-name-choices";
@@ -258,6 +258,8 @@ export type ImportPlanInput = {
   map?: ImportMap;
   // Task 12, review R3: the target insurers of the scheme of the map, which the panel reads before a later batch.
   schemeInsurers?: readonly number[];
+  // The live ratings of the same scheme, or the reason that Assist did not read them.
+  laterRatings?: RatingPlanInput["targetRatings"];
   // Slice 10 Task 4: the existing scheme of the target that the person picked, as Assist read it in this session. Its
   // insurers are the insurers of the scheme, and its published set gives the question names that a rule may test.
   targetScheme?: TargetScheme;
@@ -272,6 +274,7 @@ export function planUnitKey(unit: Pick<UnitKey, "kind" | "sourceId">): string {
 
 export const PLAN_TEXT = {
   // Slice 18 Task 9.
+  noInsurerRating: (names: readonly string[]) => `The scheme has ${names.length === 1 ? "an insurer" : "insurers"} with no rating: ${names.join(", ")}. The bundle has a rating for one insurer only.`,
   wordingNeeded: (names: readonly string[]) => `${WORDING_NEEDED}: ${names.join(", ")}. The specification gives only a summary. The text starts with "${WORDING_NEEDED}", and a document prints that too. Write the full text in SchemeServe before you use the scheme.`,
   clearedTemplates: (count: number, ids: readonly string[]) =>
     `Import sends ${plural(count, "template field", "template fields")} empty. ${ids.length === 1 ? "Each names template" : "They name templates"} ${and(ids)}, which the bundle does not hold, on questions that are not document controls. Only a Download Documents or a Privacy, Terms & Conditions question uses these fields (Nic, 2026-11-30).`,
@@ -337,7 +340,13 @@ function textOf(value: unknown): string | undefined {
 }
 
 // The label of a unit for the panel: ids and names of the bundle only.
-function unitLabel(record: BundleRecord): string {
+// The id of a built rating is made up, so its label is its record type.
+function ratingLabel({ unit, body }: BundleRecord, isBuilt: boolean): string {
+  const type = isObject(body) ? textOf(body.recordType) : undefined;
+  return isBuilt && type !== undefined ? `The ${type} rating` : `Rating ${String(unit.sourceId)}`;
+}
+
+function unitLabel(record: BundleRecord, isBuilt: boolean): string {
   const { unit, body } = record;
   const value = isObject(body) ? body : {};
   switch (unit.kind) {
@@ -354,7 +363,7 @@ function unitLabel(record: BundleRecord): string {
     case "template":
       return `Template ${textOf(value.name) ?? String(unit.sourceId)}`;
     case "rating":
-      return `Rating ${String(unit.sourceId)}`;
+      return ratingLabel(record, isBuilt);
   }
 }
 
@@ -400,12 +409,13 @@ type Draft = { key: string; kind: ImportStepKind; batch: string | null; units: s
 
 type LeftState = { by: LeftOutBy; reason: string; causes: number[] };
 
-export function buildImportPlan({ manifest, records: loaded, review: readReview, environment, targetInsurers, edits, earlierLeftOut, settingsReadable, map, schemeInsurers: laterInsurers, targetScheme, ruleReads }: ImportPlanInput): ImportPlan {
+export function buildImportPlan({ manifest, records: loaded, review: readReview, environment, targetInsurers, edits, earlierLeftOut, settingsReadable, map, schemeInsurers: laterInsurers, laterRatings, targetScheme, ruleReads }: ImportPlanInput): ImportPlan {
   // Task 12: the map counts only when it is of this bundle and environment. The target scheme must be one that an
   // earlier run created, or (slice 10 Task 4) an existing scheme that the person picked.
   const mapOfBundle = map && map.bundleId === manifest.bundleId && map.environment === environment ? map : undefined;
   const mode = targetMode({ manifest, map: mapOfBundle, environment, ...(targetScheme ? { scheme: targetScheme } : {}) });
   const ownMap = mode.map;
+  const isBuilt = manifest.origin !== undefined;
   const existing = mode.existing;
   // In existing mode the insurers of the scheme come from the target read of this session.
   const schemeInsurers = existing ? (existing.read ? targetScheme?.insurers : undefined) : laterInsurers;
@@ -486,7 +496,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     const key = planUnitKey(record.unit);
     let unit = units.get(key);
     if (!unit) {
-      unit = { key, label: unitLabel(record), kind: record.unit.kind, needs: [], units: [], insurers: [], otherInsurers: [], steps: [] };
+      unit = { key, label: unitLabel(record, isBuilt), kind: record.unit.kind, needs: [], units: [], insurers: [], otherInsurers: [], steps: [] };
       if (record.unit.kind === "lookup") unit.own = mappingKey("lookup", record.unit.sourceId);
       // Slice 11 Task 15: a lookup of a built bundle waits for the scheme. When the scheme step stops, for example because the
       // target has a scheme of the name, the import then leaves no lookup without a scheme.
@@ -834,7 +844,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
       ? planRuleMatch({
           records,
           keyOf: (record) => planUnitKey(record.unit),
-          labelOf: unitLabel,
+          labelOf: (record) => unitLabel(record, isBuilt),
           inMap: (record) => inMap(mappingKey("rule", record.unit.sourceId)) !== undefined,
           leftOut: (key) => leftUnits.has(key),
           resolve: knownTarget,
@@ -1378,7 +1388,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   const ratings =
     ratingRecords.length > 0
       ? planRatings({
-          records: ratingRecords.filter((record) => !left.has(planUnitKey(record.unit))).map((record) => ({ key: planUnitKey(record.unit), label: unitLabel(record), record })),
+          records: ratingRecords.filter((record) => !left.has(planUnitKey(record.unit))).map((record) => ({ key: planUnitKey(record.unit), label: unitLabel(record, isBuilt), record })),
           entries: manifest.ratings ?? [],
           resolve: knownTarget,
           pending: (idKind, sourceId) => {
@@ -1390,7 +1400,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
             const mapping = existing && idKind === "insurer" ? createdBy(idKind, sourceId) : undefined;
             return mapping ? RATING_PLAN_TEXT.newInsurer(mapping.name || String(mapping.sourceId)) : undefined;
           },
-          ...ratingTargets(existing ? { existing: existing.read ? withAddedRatingNames(targetScheme, addPlan?.addedRatingNames) : undefined } : later ? { later: schemeInsurers } : { insurers: targetIds }),
+          ...ratingTargets(existing ? { existing: existing.read ? withAddedRatingNames(targetScheme, addPlan?.addedRatingNames) : undefined } : later ? { later: schemeInsurers, ...(laterRatings ? { ratings: laterRatings } : {}) } : { insurers: targetIds }),
           // Slice 12 Task 10b: a name warning names the set of the existing target scheme.
           ...(existing ? { namesSet: RATING_IMPORT_TEXT.savedSet(existing.schemeId) } : {}),
           questionNames: questionTargets,
@@ -1411,7 +1421,12 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
   if (ratings) {
     const unread = ratings.flatMap((rating) => (rating.target.state === "unread" ? [{ target: rating.key, message: RATING_PLAN_TEXT.unreadNote(rating.target.reason) }] : []));
     const step = steps.find(({ kind }) => kind === "ratings");
-    const notes = [...new Set(unread.map(({ message }) => message))];
+    const publishes = steps.some(({ kind, included }) => kind === "publish" && included);
+    const isUnpriced = publishes && step?.included === true && ratings.every(({ post }) => !post.post) && hasNoLiveRating(ratings);
+    // Only a built bundle: a scheme of SchemeServe can have an insurer with no rating on purpose.
+    const rated = new Set(ratings.flatMap(({ insurer }) => ("id" in insurer ? [insurer.id] : [])));
+    const unrated = manifest.origin && !later && !existing ? insurers.flatMap(({ name, target }) => (target && !rated.has(target.id) ? [name] : [])) : [];
+    const notes = [...new Set(unread.map(({ message }) => message)), ...(isUnpriced ? [NO_RATING_TEXT] : []), ...(unrated.length > 0 ? [PLAN_TEXT.noInsurerRating(unrated)] : [])];
     if (step && notes.length > 0) step.notes = [...(step.notes ?? []), ...notes];
     checks.push({
       id: "import:target-ratings",

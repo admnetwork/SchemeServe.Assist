@@ -234,7 +234,7 @@ describe("What a condition cannot show by itself", () => {
     const set = specSet();
     const [first, ...rest] = set.questionPages;
     const shows = { id: null, testQuestionName: "MP_Empty", testColumnName: null, testType: "EQUAL", testValue: "Yes" } as unknown as Rule;
-    const page = set.questionPages.find(({ questions }) => questions.some(({ name }) => name === "MP"))!;
+    const page = set.questionPages.find(({ questions }) => questions.some(({ formName }) => formName === "MP"))!;
     const gated = { ...set, questionPages: [first!, ...rest], pageTriggers: [{ action: "Show", pageName: page.questionPageId, rules: [shows] }] } as unknown as QuestionSet;
     const spec = specItems();
     const own = item(spec, "unoccupied");

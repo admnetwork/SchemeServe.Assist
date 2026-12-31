@@ -25,7 +25,8 @@ import { readLiveRatings, type LiveRating, type LiveRatingsRead } from "./target
 //    ratings of the target group must be the ratings of the proposal, and the newest must be a First Premium rating.
 //    Else Assist does not post the rating, and it goes in the rating files with the reason. So a run again after a
 //    manual upload posts nothing that would delete the upload. One exception: when the newest live rating is a First
-//    Premium rating with the same content, an earlier post with an unknown outcome wrote it. The map records it.
+//    Premium rating with the same content, an earlier post with an unknown outcome wrote it. The map records it. The same
+//    applies when the proposal has that rating, because Assist read the live ratings after the failed post.
 // 4. Assist posts the mapped body with the person's own token (createRating), records the new id in the import map at
 //    once, then reads the new rating back and compares it with sameRatingContent.
 // 5. A 400 from the post means that Core wrote nothing and deleted nothing: Core runs ValidateRating before the write and
@@ -77,6 +78,7 @@ export const RATING_POST_TEXT = {
     `${label} (rating ${stale}) is not live after the last post, but rating ${id} of its insurer and risk group has the same content. Assist added rating ${id} to the import map.`,
   found: (label: string, id: number) =>
     `${label}: the newest live rating of its group, rating ${id}, has the same content. An earlier post wrote it, so Assist did not post the rating again. Assist added rating ${id} to the import map.`,
+  live: (label: string, id: number) => `${label} is on the target already as rating ${id}, with the same content. So Assist did not post it again. Assist added rating ${id} to the import map.`,
   notPosted: (label: string, reason: string) => `${label} goes in the rating files. ${reason}`,
   groupChanged: (label: string, live: readonly TargetRating[]) =>
     `${label} goes in the rating files. The live ratings of its insurer and risk group changed after the proposal. They are now: ${
@@ -269,6 +271,13 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
         continue;
       }
       skip(RATING_POST_TEXT.groupChanged(label, group));
+      continue;
+    }
+    // The proposal can hold the rating of an earlier post with no clear answer. A second post would only replace it with itself.
+    if (newest && isFirstPremium(newest.recordType) && newest.body && sameRatingContent(newest.body, body)) {
+      if (!input.record(rating.sourceId, newest.id, stale.get(rating.key))) return stop("failed", RATING_POST_TEXT.mapNotSaved(label, newest.id));
+      posted.set(rating.key, { label, id: newest.id, sourceId: rating.sourceId, body });
+      skip(RATING_POST_TEXT.live(label, newest.id));
       continue;
     }
     if (newest && !isFirstPremium(newest.recordType)) {

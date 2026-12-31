@@ -184,7 +184,7 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
     open: [...open],
     notes: [...notes],
     notBuilt: [
-      ...(spec.notBuilt ?? []).map(({ label, reason }) => `${label}: ${reason}`),
+      ...(spec.notBuilt ?? []).filter(({ isOtherType }) => !isOtherType).map(({ label, reason }) => `${label}: ${reason}`),
       ...spec.items.filter(({ basis }) => basis === "minimum").flatMap(({ cells }) => cells.flatMap((cell) => (cell.state === "not-built" || cell.state === "decision" ? [`${cell.label}: ${cell.reason}`] : []))),
     ],
   };

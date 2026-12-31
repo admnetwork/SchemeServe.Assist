@@ -325,7 +325,7 @@ describe("the rating that the person edited, into a new scheme", () => {
 
   it("names the rating with no made-up id, and names an insurer of the scheme with no rating", async () => {
     const { bundle } = await edited();
-    const { plan } = planOf(bundle, ALL, { addedInsurers: [TARGET.insurers.find(({ id }) => id !== TARGET_INSURER)!.id] });
+    const { plan } = planOf(bundle, ALL, { addedInsurers: [TARGET.insurers.find(({ id }) => id !== TARGET_INSURER)!] });
     expect(plan.ratings?.map(({ label }) => label)).toEqual(["The First Premium rating"]);
     const other = TARGET.insurers.find(({ id }) => id !== TARGET_INSURER)!.name;
     expect(plan.steps.find(({ kind }) => kind === "ratings")?.notes).toContain(PLAN_TEXT.noInsurerRating([other]));

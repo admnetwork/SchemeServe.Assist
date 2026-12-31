@@ -180,6 +180,11 @@ export const RATING_POST_RULE_TEXT = {
     `The newest live rating of this group is rating ${id} (${recordType}). A post would delete it, so Assist does not post this rating.`,
 } as const;
 
+// Publish comes before the ratings, so a scheme with each rating in a file has no price for some time.
+export const NO_RATING_TEXT = "The scheme is published with no rating. A case has no price until you upload the file.";
+// True when the target has no live rating of the groups of the plan. An unread group is not known, so it gives false.
+export const hasNoLiveRating = (ratings: readonly Pick<PlannedRating, "target">[]): boolean => ratings.length > 0 && ratings.every(({ target }) => target.state === "new" || (target.state === "read" && target.live.length === 0));
+
 // Slice 12 Task 10b: the one route of a rating.
 // - post: Assist posts the rating when the import runs.
 // - files: a rating file holds the rating. `reason` says why Assist does not post it.
@@ -299,16 +304,16 @@ export function rateNames(riskGroupIds: readonly number[]): string[] {
 //   and modifier names included (ratingNamesOf in target-scheme.ts). With no saved set, the plan knows no name. The
 //   live ratings come from the read of the scheme.
 // - later: the insurers of the scheme that an earlier run created, when the plan read them. The plan does not know the
-//   names of that set. Assist does not read the live ratings of that scheme, and the person can upload a rating file
-//   after a run. So they are unread.
+//   names of that set. The person can upload a rating file after a run, so the live ratings count as unread until the
+//   panel gives them (readLater in useImportRun.ts).
 // - insurers: a new scheme, with the target ids of its insurers. The scheme does not exist before the run, so it has no
 //   live rating.
 export function ratingTargets(
-  mode: { existing: TargetScheme | undefined } | { later: readonly number[] | undefined } | { insurers: ReadonlySet<number> },
+  mode: { existing: TargetScheme | undefined } | { later: readonly number[] | undefined; ratings?: RatingPlanInput["targetRatings"] } | { insurers: ReadonlySet<number> },
 ): Pick<RatingPlanInput, "targetInsurers" | "targetNames" | "targetRatings"> {
   const notRead = { unread: RATING_PLAN_TEXT.ratingsNotRead };
   if ("insurers" in mode) return { targetInsurers: mode.insurers, targetRatings: { live: [] } };
-  if ("later" in mode) return mode.later ? { targetInsurers: new Set(mode.later), targetRatings: notRead } : { targetRatings: notRead };
+  if ("later" in mode) return { ...(mode.later ? { targetInsurers: new Set(mode.later) } : {}), targetRatings: mode.ratings ?? notRead };
   const scheme = mode.existing;
   if (!scheme) return { targetRatings: notRead };
   return {
