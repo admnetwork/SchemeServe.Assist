@@ -41,8 +41,10 @@ function scheme() {
 // PolicyholderType and POL_Required get more than six options, so each shows as a drop-down.
 // With premiumNotes, a required PremiumNotes question shows when Target_Premium is 4200, the value of the first of the
 // two facts that conflict on it (review R1 of Task 9s).
-function questionSetOf(roofType = false, longLists = false, premiumNotes = false) {
+// With numberNotes, LegalNotes takes a number. It is in play only while the legal expenses answer is Yes.
+function questionSetOf(roofType = false, longLists = false, premiumNotes = false, numberNotes = false) {
   const set = sampleReviewSet();
+  if (numberNotes) set.questionPages.flatMap((item) => item.questions).find((item) => item.formName === "LegalNotes")!.controlType = "Number";
   if (premiumNotes) {
     const claims = set.questionPages.find((item) => item.questionPageId === "Claims")!;
     claims.questions.push(q("PremiumNotes", "Text", { required: true, text: "Premium notes" }));
@@ -83,9 +85,10 @@ function routes({
   live = false,
   longLists = false,
   premiumNotes = false,
-}: { invalidName?: boolean; roofType?: boolean; live?: boolean; longLists?: boolean; premiumNotes?: boolean } = {}) {
+  numberNotes = false,
+}: { invalidName?: boolean; roofType?: boolean; live?: boolean; longLists?: boolean; premiumNotes?: boolean; numberNotes?: boolean } = {}) {
   const DEV = live ? LIVE : "https://api.dev.schemeserve.com";
-  const questionSet = () => questionSetOf(roofType, longLists, premiumNotes);
+  const questionSet = () => questionSetOf(roofType, longLists, premiumNotes, numberNotes);
   const table: Record<string, FetchHandler> = {
     [SESSION_URL]: () => json(200, { environment: live ? "live" : "dev", accessGroup: "Administrators", userId: 42 }),
     [`${DEV}/users/self`]: () => json(200, { firstname: "Test", surname: "Person" }),
@@ -747,6 +750,22 @@ describe("the facts review: the Done group", () => {
     fireEvent.click(year().getByRole("button", { name: DECISION_TEXT.backToCheck }));
     expect(document.activeElement?.id).toBe("ingest-check");
     expect(summary().getByRole("button", { name: `${openNames().length} need you` })).toBeTruthy();
+  });
+
+  it("does not wait for a bad answer whose question left play, and asks for it again with its question", async () => {
+    const api = routes({ numberNotes: true });
+    await openSample(api);
+    for (const [name, option] of [["D1 PolicyholderType", "Commercial SME customer"], ["D2 POL_Required", "£5,000,000"], ["D3 Target_Premium", "4200"], ["D4 Legal_Expenses_Required", "Yes"]] as const) fireEvent.click(row(name).getByRole("button", { name: option }));
+    const notes = openNames().find((name) => name.includes("LegalNotes"))!;
+    fireEvent.change(row(notes).getByRole("textbox"), { target: { value: "none" } });
+    fireEvent.change(row("D5 YearBuilt").getByRole("textbox"), { target: { value: "1984" } });
+    expect(openNames()).toContain(notes);
+    const gate = (option: string) => fireEvent.click(within(proposalPanel().getByRole("group", { name: "D4 Legal_Expenses_Required", hidden: true })).getByRole("button", { name: option, hidden: true }));
+    gate("No");
+    expect(openNames()).toEqual([]);
+    await (await checkStatus()).findByText("Valid", undefined, { timeout: 4000 });
+    gate("Yes");
+    expect(openNames()).toContain(notes);
   });
 
   it("moves the focus to the next open decision when the answered row moves, and announces the move", async () => {

@@ -93,7 +93,8 @@ export function decisionView(
     return [{ factId, label: fact.label ?? factId, line: span === null ? null : span.line, ...(span?.file === undefined ? {} : { file: span.file }), quote: excerpt }];
   });
   const notes: string[] = [];
-  let message: string | null = context.invalid.get(fold(decision.name)) ?? null;
+  // The name of an "answers" decision is the label of its fact, not the name of a question.
+  let message: string | null = decision.kind === "answers" ? null : (context.invalid.get(fold(decision.name)) ?? null);
   const { derived } = decision;
   switch (decision.kind) {
     case "misfit":

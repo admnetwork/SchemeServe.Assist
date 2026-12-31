@@ -80,9 +80,10 @@ export type DecisionRegistry = ReadonlyMap<string, { number: number; decision: D
 // A question that the check refuses, with the message of SchemeServe.
 export type RefusedAnswer = { name: string; message: string };
 
-// True when an answer of the decision goes to the name. The check can name a question, a part of it, or the copy of a part.
+// True when an answer of the decision goes to the name. The check can name a question, a part of it, or the copy of a part. The name
+// of an "answers" decision is the label of its fact, so it is not the name of a question.
 function fillsName(decision: Decision, name: string): boolean {
-  const names = [decision.name, ...decision.parts.flatMap((part) => [part.name, ...(part.copies ?? [])]), ...(decision.closed?.answers.map((answer) => answer.name) ?? [])];
+  const names = [...(decision.kind === "answers" ? [] : [decision.name]), ...decision.parts.flatMap((part) => [part.name, ...(part.copies ?? [])]), ...(decision.closed?.answers.map((answer) => answer.name) ?? [])];
   return names.some((item) => fold(item) === fold(name));
 }
 
@@ -92,11 +93,14 @@ function fillsName(decision: Decision, name: string): boolean {
 // and its number stays free.
 // P22 and P23 of slice 19: refused holds the messages of the check for the answers as they are now. A closed decision
 // whose answer the check refuses opens again with its own number. So its question gets no second, invalid decision.
+// isSent is false for an answer whose question left play. Such an answer goes nowhere, so its form keeps no decision open. The draft
+// keeps it, so the decision opens again when the question comes back.
 export function keepDecisions(
   registry: DecisionRegistry,
   current: readonly Decision[],
   draft: QuoteDraft,
   refused: readonly RefusedAnswer[] = [],
+  isSent: (name: string) => boolean = () => true,
 ): { decisions: Decision[]; registry: DecisionRegistry } {
   const next = new Map(registry);
   let last = 0;
@@ -108,7 +112,7 @@ export function keepDecisions(
   // draft (Task 9aa).
   const leftState = (decision: Decision): Closed | null | undefined => {
     if (decision.kind === "answers") return decision.closed ?? undefined;
-    return closedIn(draft, decision.parts) ?? (hasFormProblem(draft, decision.parts) ? null : undefined);
+    return closedIn(draft, decision.parts) ?? (hasFormProblem(draft, decision.parts.filter((part) => isSent(part.name))) ? null : undefined);
   };
   const others = [...current, ...[...registry.values()].map(({ decision }) => decision).filter((decision) => leftState(decision) !== undefined)].filter((decision) => decision.kind !== "invalid");
   for (const decision of current) {

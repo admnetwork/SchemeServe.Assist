@@ -208,6 +208,13 @@ describe("keepDecisions", () => {
     expect(["500", "1,250,000.50", "-3"].map((value) => closedFor(value)?.answers[0]?.value)).toEqual(["500", "1,250,000.50", "-3"]);
   });
 
+  it("does not keep a decision open for a bad answer that is not sent, and opens it again with its question", () => {
+    const first = keepDecisions(new Map(), review().decisions, new Map());
+    const draft: QuoteDraft = new Map([["YearBuilt", { value: "about 1984", source: "person" }]]);
+    const open = (isSent: boolean) => keepDecisions(first.registry, [], draft, [], () => isSent).decisions.map(({ name, closed }) => [name, closed]);
+    expect([open(false), open(true)]).toEqual([[], [["YearBuilt", null]]]);
+  });
+
   // P22 and P23 of slice 19: SchemeServe refuses an answer.
   describe("with a refused answer", () => {
     const first = keepDecisions(new Map(), review().decisions, new Map());
@@ -219,6 +226,14 @@ describe("keepDecisions", () => {
       const next = keepDecisions(first.registry, closedNow, draft, refused);
       const year = next.decisions.find((item) => item.key === "required:YEARBUILT")!;
       expect([year.number, year.closed, year.refused]).toEqual([5, null, "Enter a year before today"]);
+    });
+
+    it("does not take the label of a fact for the name of a question", () => {
+      const year = first.registry.get("required:YEARBUILT")!.decision;
+      const byFact = { ...year, key: "answers:f1", number: 0, kind: "answers", parts: [], picks: [], closed: { source: "person", answers: [{ name: "Other", value: "5" }] } } as unknown as Decision;
+      const own = { ...year, key: "invalid:YEARBUILT", number: 0, kind: "invalid", coreMessage: refused[0]!.message, closed: null } as Decision;
+      const next = keepDecisions(new Map(), [byFact, own], draft, refused).decisions;
+      expect(next.map((item) => [item.key, item.refused, item.closed === null])).toEqual([["answers:f1", undefined, false], ["invalid:YEARBUILT", undefined, true]]);
     });
 
     it("gives the question no second decision, and closes the first one when the message goes", () => {

@@ -179,7 +179,12 @@ export function useSubmissionReview({ state, publishes, draftState, checked, nam
     [loaded, reviewSource, body, draft, quoteType, invalid, named, current],
   );
   // keepDecisions is pure. The same inputs give the same numbers, so the numbers of this render are the ones saved.
-  const kept = useMemo(() => keepDecisions(registry, resolved, draft, latestResult?.status === "Invalid" ? latestResult.questions : []), [registry, resolved, draft, latestResult]);
+  const kept = useMemo(() => {
+    const covers = new Set(COVER_FIELDS.map((field) => fold(coverAnswerName(field))));
+    // A cover date goes to its own field of the request, so sendDraft does not have it.
+    const isSent = (name: string) => draftValue(sendDraft, name) !== undefined || covers.has(fold(name));
+    return keepDecisions(registry, resolved, draft, latestResult?.status === "Invalid" ? latestResult.questions : [], isSent);
+  }, [registry, resolved, draft, latestResult, sendDraft]);
   // Task 9s: the answers that put the question of a required or an invalid decision in play. Code works them out from
   // the answers of the body: the defaults, the first answer of each name of the facts that the person did not mark as
   // not needed, and the decided answers (review R1 and R2).
