@@ -79,6 +79,22 @@ describe("The conversation line after Map to", () => {
 });
 
 describe("The import proposal", () => {
+  // Slice 18 Task 9.
+  it("shows each rule in words before Confirm, when the person opens the step", () => {
+    const conditions = [{ conditionTypeId: 4, operator: "Equal_To", testValue: "Yes", parameters: [{ name: "QuestionName", value: "VetYN" }] }];
+    const actions = [{ actionTypeId: 6, parameters: [{ name: "AuthLevel", value: "9" }, { name: "Reason", value: "Vet needed" }] }];
+    const slots = [{ path: "conditions.0.conditionTypeId", idKind: "condition-type" as const, sourceId: 4, name: "Get Answer" }, { path: "actions.0.actionTypeId", idKind: "action-type" as const, sourceId: 6, name: "Refer" }];
+    const records = RECORDS.map((record) => (record.unit.kind === "rule" ? { ...record, sourceIds: [...record.sourceIds, ...slots], body: { insurerId: 7, enabled: true, priority: 3, caseRecordType: "All", caseRecordStatus: "Quotation", conditions, actions } } : record));
+    const built = plan(RESOLVING, { leftOutUnits: BLOCKED_UNITS });
+    render(<ImportProposal plan={built} issues={[]} environment="dev" targetInsurers={TARGET.insurers} edits={NO_EDITS} onEdit={vi.fn()} records={records} />);
+    expect(screen.queryByText(/Vet needed/)).toBeNull();
+    const { n } = built.steps.find(({ kind, included }) => kind === "rules" && included)!;
+    fireEvent.click(screen.getByRole("button", { name: `Show the details of step ${n}` }));
+    const line = within(screen.getByRole("list", { name: `Rules of step ${n}` })).getAllByText(/Vet needed/)[0]!;
+    expect(line.textContent).toMatch(/^Rule \d+: Refers when the answer to VetYN is Yes\./);
+    expect(line.textContent).toContain("Synth Insurer");
+  });
+
   it("shows a blocked proposal with Confirm off, and names what blocks it", () => {
     renderProposal(plan());
     expect(screen.getByText(/^Blocked/)).toBeTruthy();
@@ -433,7 +449,10 @@ describe("The scheme step of the import proposal (Task 10a)", () => {
     renderProposal(buildImportPlan({ manifest, records: RECORDS, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: NO_EDITS }));
     const step = within(screen.getByRole("listitem", { name: "Step 2" }));
     expect(step.getByText("10 fields and 3 settings from the source.")).toBeTruthy();
-    // Each field and setting with its value, so that the person sees what Confirm sends (review R3).
+    // Each field and setting with its value, so that the person sees what Confirm sends (review R3). The line of the step
+    // gives the count, and one press shows the values (slice 19 Task 9).
+    expect(step.getByText("sends 13 values")).toBeTruthy();
+    fireEvent.click(step.getByRole("button", { name: "Show the details of step 2" }));
     const values = within(step.getByRole("list", { name: "Fields and settings of the new scheme" }));
     expect(values.getByText("description: \"Synth home cover\"")).toBeTruthy();
     expect(values.getByText("defaultCommissionPercentage: 12.5")).toBeTruthy();

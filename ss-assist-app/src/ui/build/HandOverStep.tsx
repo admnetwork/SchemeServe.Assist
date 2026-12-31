@@ -27,6 +27,9 @@ export const STEP_TEXT = {
   download: "Download bundle",
   viewSummary: "View summary",
   downloadNote: "The zip holds the same bundle and summary.md. You can load it in the import panel later. It holds the questions and the lookups of the build.",
+  downloadRules: "The zip holds the same bundle and summary.md. You can load it in the import panel later. It holds the questions, the lookups, the rules, and the endorsements of the build.",
+  withoutRules: "Import with no rules",
+  withoutRulesNote: "The new scheme then gets no rule, no endorsement, and no question for a warning from the specification. Your decisions about the rules stay.",
   off: (count: number) => `Both actions are off, because ${plural(count, "problem blocks", "problems block")} them:`,
   running: "The import is off while a run is in progress.",
   notes: "What to know before the import:",
@@ -79,9 +82,11 @@ type Props = {
   state: HandOver;
   actions: HandOverActions;
   importButton?: Ref<HTMLButtonElement>;
+  // The choice to import with no rules. Only a build with a review of the rules has it.
+  withoutRules?: { chosen: boolean; onChange: (chosen: boolean) => void };
 };
 
-export function HandOverStep({ build, reference, file, fileKind = "acturis", name, suggested, onName, state, actions, importButton }: Props) {
+export function HandOverStep({ build, reference, file, fileKind = "acturis", name, suggested, onName, state, actions, importButton, withoutRules }: Props) {
   const id = useId();
   const [work, setWork] = useState<{ status: "idle" | "working" | "changed" | "fault" } | { status: "saved"; name: string }>({ status: "idle" });
   // While Assist makes a bundle, a second click does nothing. The buttons stay on, because a button that goes off loses the
@@ -203,6 +208,16 @@ export function HandOverStep({ build, reference, file, fileKind = "acturis", nam
         </>
       )}
       {reference && <FromReference reference={reference} />}
+      {withoutRules && (
+        <div className="build-field">
+          <label>
+            <input type="checkbox" name="without-rules" checked={withoutRules.chosen} aria-describedby={`${id}-without-rules`} onChange={(event) => withoutRules.onChange(event.target.checked)} /> {STEP_TEXT.withoutRules}
+          </label>
+          <span id={`${id}-without-rules`} className="compare__note">
+            {STEP_TEXT.withoutRulesNote}
+          </span>
+        </div>
+      )}
       <p className="compare__note">{STEP_TEXT.keepZip}</p>
       <div id={`${id}-reasons`}>
         <HandOverReasons reasons={reasons} />
@@ -229,7 +244,7 @@ export function HandOverStep({ build, reference, file, fileKind = "acturis", nam
         {STEP_TEXT.importNote}
       </p>
       <p id={`${id}-download`} className="compare__note">
-        {STEP_TEXT.downloadNote}
+        {build.added === undefined || build.added.withoutRules ? STEP_TEXT.downloadNote : STEP_TEXT.downloadRules}
       </p>
     </section>
   );

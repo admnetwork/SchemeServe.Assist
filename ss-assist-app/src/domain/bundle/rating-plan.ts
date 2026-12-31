@@ -1,7 +1,7 @@
 import { parseRatingRead, type RatingBody } from "../change/rating-names";
 import type { QuestionTargets } from "./question-map";
 import { answerTextOf, ratingCsv } from "./rating-csv";
-import { emptyItemWarning, mappedRating, unmappedRiskGroupWarnings } from "./rating-import";
+import { emptyItemWarning, isPostRefused, mappedRating, unmappedRiskGroupWarnings } from "./rating-import";
 import { RATING_STRIP_TEXT, stripChanges, stripForPost, type RatingStrip, type RatingStripView } from "./rating-strip";
 import type { Resolve } from "./remap";
 import type { TargetRating, TargetScheme } from "./target-scheme";
@@ -69,12 +69,14 @@ export type TargetGroupRatings = { state: "read"; live: TargetRating[]; replaces
 export type RatingMapping =
   | { state: "mapped"; body: RatingBody; warnings?: string[]; strip?: PlannedStrip & { body: RatingBody } }
   // fileReasons: why a rating file cannot hold the rating (ratingCsv). These checks need no target id, so the plan knows
-  // them before the run. answerText: an answer text that SchemeServe stores as a range (answerTextOf).
-  | { state: "pending"; waitsFor: string[]; warnings?: string[]; strip?: PlannedStrip; fileReasons?: string[]; answerText?: string }
+  // them before the run. answerText: an answer text that SchemeServe stores as a range (answerTextOf). isRefused: SchemeServe
+  // refuses the post of the rating (isPostRefused).
+  | { state: "pending"; waitsFor: string[]; warnings?: string[]; strip?: PlannedStrip; fileReasons?: string[]; answerText?: string; isRefused?: true }
   | { state: "blocked"; reasons: string[] };
 
-// Slice 12 Task 10d: the strip of a rating in the plan, with the warnings of the post body.
-export type PlannedStrip = RatingStripView & { warnings: string[] };
+// Slice 12 Task 10d: the strip of a rating in the plan, with the warnings of the post body. isRefused: SchemeServe refuses the
+// post body too (isPostRefused).
+export type PlannedStrip = RatingStripView & { warnings: string[]; isRefused?: true };
 
 // Slice 12 Task 10: true when the import posts the rating (firstPremiumPost), else the reason that it goes in the rating
 // files.
@@ -423,6 +425,7 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
         ...warned,
         ...(file.ok ? {} : { fileReasons: file.reasons.map(restored) }),
         ...(answerText === undefined ? {} : { answerText }),
+        ...(isPostRefused(result.body) ? { isRefused: true as const } : {}),
       };
       if (!strip) return { mapping: pending };
       const { body: _body, ...view } = strip;
@@ -438,7 +441,7 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
     const strip = stripForPost(body, names, tables);
     if (!stripChanges(strip)) return undefined;
     const empty = emptyItemWarning(body);
-    return { ...strip, warnings: [...(empty === undefined ? [] : [empty]), ...unmapped] };
+    return { ...strip, warnings: [...(empty === undefined ? [] : [empty]), ...unmapped], ...(isPostRefused(strip.body) ? { isRefused: true as const } : {}) };
   };
 
   // The live ratings of the group of the target ids. A target that the import creates has no live rating yet.

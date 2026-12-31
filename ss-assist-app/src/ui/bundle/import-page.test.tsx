@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { BUNDLE_ID, BUNDLE_SCHEME, SYNTH_COLUMNS, syntheticBundle } from "../../../test/bundle";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
 import { MANIFEST, MAPPINGS, RECORDS, RESOLVING, reviewOf, TARGET } from "../../../test/import-plan";
+import type { ImportRunState } from "../../jobs/import/useImportRun";
 import { importChoicesStorageKey, saveImportChoices } from "../../domain/bundle/import-choices";
 import { addEntry, emptyImportMap, importMapStorageKey, type ImportMap } from "../../domain/bundle/import-map";
 import { NO_EDITS, type ImportEdits } from "../../domain/bundle/import-plan";
@@ -42,7 +43,7 @@ function files(): Map<string, Uint8Array> {
   return map;
 }
 
-type RunStatus = { status: "idle" } | { status: "running" } | { status: "refused"; reason: string };
+type RunStatus = ImportRunState;
 
 function runner(map: ImportMap | undefined, state: RunStatus = { status: "idle" }) {
   return {
@@ -320,11 +321,27 @@ describe("The import page, review fixes (slice 2a Task 18)", () => {
   });
 
   it("O1: asks first after a run, and says that the run summary and the result download go", () => {
-    const { onClose } = renderPanel({ runState: { status: "refused", reason: "Synth refusal." } });
+    const { onClose } = renderPanel({ runState: { status: "finished", run: { result: { steps: [{ n: 1, state: "failed" }], readBack: [], sideEffects: [] }, loadAgain: false } } });
     fireEvent.click(screen.getByRole("button", { name: "Close this import" }));
     expect(onClose).not.toHaveBeenCalled();
     const ask = within(screen.getByRole("alertdialog"));
     expect(ask.getByText(/The run summary and the result download go\./)).toBeTruthy();
+  });
+
+  it("names no result after a run that Assist refused", () => {
+    renderPanel({ runState: { status: "refused", reason: "Synth refusal." } });
+    fireEvent.click(screen.getByRole("button", { name: "Close this import" }));
+    expect(screen.getByRole("alertdialog").textContent).not.toMatch(/result download/);
+  });
+
+  it("goes from the open problems of the proposal to the mapping review, also when the review is folded", () => {
+    renderPanel({});
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    const hide = screen.queryByRole("button", { name: /^Hide Mapping review/ });
+    if (hide) fireEvent.click(hide);
+    fireEvent.click(screen.getByRole("button", { name: "Open the mapping review" }));
+    expect(document.activeElement?.textContent).toMatch(/^Mapping review/);
+    expect(screen.getByRole("button", { name: /^Hide Mapping review/ })).toBeTruthy();
   });
 
   it("O2: closes the question when a run starts, and it stays closed after the run", () => {

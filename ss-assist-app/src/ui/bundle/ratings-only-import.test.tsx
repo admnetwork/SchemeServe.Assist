@@ -1,17 +1,23 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { plan, RESOLVING, TARGET } from "../../../test/import-plan";
+import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { OFFSET, plan, RESOLVING, TARGET } from "../../../test/import-plan";
+import { question, setWithPages } from "../../../test/question-set-builder";
 import { TARGET_SCHEME, TARGET_SCHEME_ID } from "../../../test/target-scheme";
-import type { ImportStep } from "../../domain/bundle/import-plan";
+import { openCookieSession } from "../../client/cookie-session";
+import { addEntry, emptyImportMap } from "../../domain/bundle/import-map";
+import type { ImportPlan, ImportStep } from "../../domain/bundle/import-plan";
 import { encodeBatchFile } from "../../domain/bundle/manifest";
-import { buildMappings, reviewMappings } from "../../domain/bundle/mapping";
+import { buildMappings, mappingKey, reviewMappings, type MappingChoice } from "../../domain/bundle/mapping";
 import { ratingRecord } from "../../domain/bundle/ratings";
 import { unitKeyText, type BundleRecord, type Manifest, type ManifestRating } from "../../domain/bundle/types";
 import { IMPORT_PROPOSAL_TEXT } from "./ImportProposal";
 import { ImportPanel } from "./ImportPanel";
 import { RULE_REVIEW_TEXT } from "./RuleMatchReview";
 import { TARGET_CHOICE_TEXT } from "./TargetChoice";
+import { useConfirm } from "../../jobs/useConfirm";
+import { useImportRun } from "../../jobs/import/useImportRun";
 import type { TargetRead } from "../../jobs/import/useTargetScheme";
 
 // Slice 12 Task 10b: an import of only ratings into an existing scheme (spec, "What the build found", "Review of a
@@ -22,7 +28,7 @@ afterEach(cleanup);
 
 type Json = Record<string, unknown>;
 
-function rating(ratingId: number, riskGroupId: number, recordType: string): { record: BundleRecord; entry: ManifestRating } {
+function rating(ratingId: number, riskGroupId: number, recordType: string, empty?: "condition" | "action"): { record: BundleRecord; entry: ManifestRating } {
   const raw = {
     ratingId,
     isMainRiskGroup: riskGroupId === 0,
@@ -31,7 +37,7 @@ function rating(ratingId: number, riskGroupId: number, recordType: string): { re
     riskGroupId,
     recordType,
     effectiveFromDate: "2026-01-01T00:00:00",
-    tables: [{ runIndex: 0, rows: [{ conditions: [{ name: "Answer", parameter: "Town", value: "A", columnIndex: 0 }], actions: [{ name: "SetValue", parameter: "Zone", value: "2", columnIndex: 1 }] }] }],
+    tables: [{ runIndex: 0, rows: [{ conditions: [{ name: "Answer", parameter: "Town", value: empty === "condition" ? "" : "A", columnIndex: 0 }], actions: [{ name: "SetValue", parameter: "Zone", value: empty === "action" ? "" : "2", columnIndex: 1 }] }] }],
   } satisfies Json;
   const result = ratingRecord(raw, new Set([11]), "2026-12-18T10:00:00.000Z");
   if (!result.ok) throw new Error("expected a rating record");
@@ -83,26 +89,34 @@ const runner = {
   forget: vi.fn(),
 };
 
-function renderExisting() {
-  const state = { status: "checked" as const, files: files(), check: { problems: [], manifest: MANIFEST }, format: undefined, readAt: "2026-12-18T10:00:00Z" };
-  const read: TargetRead = { status: "ready", schemeId: TARGET_SCHEME_ID, target: TARGET_SCHEME };
-  render(
-    <ImportPanel
-      environment="dev"
-      readOnly={false}
-      state={state as never}
-      onLoad={() => {}}
-      mapping={{ status: "ready", mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] }}
-      review={reviewMappings(MAPPINGS, new Map(), TARGET)}
-      onMap={() => {}}
-      onChoose={() => {}}
-      choices={new Map()}
-      accountId={4471}
-      runner={runner as never}
-      target={{ search: { status: "idle" }, read, find: vi.fn(async () => {}), readScheme: vi.fn(async () => {}) }}
-    />,
-  );
+const STATE = { status: "checked" as const, files: files(), check: { problems: [], manifest: MANIFEST }, format: undefined, readAt: "2026-12-18T10:00:00Z" };
+const CHOICES = new Map<string, MappingChoice>();
+const REVIEWED = reviewMappings(MAPPINGS, CHOICES, TARGET);
+const MAPPING = { status: "ready" as const, mappings: MAPPINGS, target: TARGET, sources: [], notRead: [] };
+
+const READ: TargetRead = { status: "ready", schemeId: TARGET_SCHEME_ID, target: TARGET_SCHEME };
+
+const panel = (run: object) => (
+  <ImportPanel
+    environment="dev"
+    readOnly={false}
+    state={STATE as never}
+    onLoad={() => {}}
+    mapping={MAPPING}
+    review={REVIEWED}
+    onMap={() => {}}
+    onChoose={() => {}}
+    choices={CHOICES}
+    accountId={4471}
+    runner={{ ...runner, ...run } as never}
+    target={{ search: { status: "idle" }, read: READ, find: vi.fn(async () => {}), readScheme: vi.fn(async () => {}) }}
+  />
+);
+
+function renderExisting(run: object = {}) {
+  const view = render(panel(run));
   fireEvent.click(screen.getByRole("radio", { name: TARGET_CHOICE_TEXT.existingScheme }));
+  return view;
 }
 
 describe("An import of only ratings into an existing scheme", () => {
@@ -139,6 +153,84 @@ describe("An import of only ratings into an existing scheme", () => {
     const banner = screen.getByText(/^Ready\./);
     expect(banner.textContent).toContain(IMPORT_PROPOSAL_TEXT.ratingsReady({ post: 1, files: 1, notMoved: 0, blocked: 0, pending: 0 }));
   });
+
+  // Slice 19 Task 9, R1: the run writes the risk group of the target to the import map, so its reason in the plan changes.
+  it("shows no Confirm after a complete run, although the import map of the run changed the plan", () => {
+    const start = vi.fn();
+    const view = renderExisting({ start });
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    const confirm = () => screen.queryByRole("button", { name: /^Confirm \d+ steps? on dev$/ });
+    fireEvent.click(confirm()!);
+    const { plan: ran } = start.mock.calls[0]![0] as { plan: ImportPlan };
+    const run = { result: { steps: ran.steps.map(({ n }) => ({ n, state: "done" })), readBack: [], sideEffects: [] }, loadAgain: false };
+    const map = addEntry(emptyImportMap(MANIFEST.bundleId, "dev"), { key: mappingKey("risk-group", 11), idKind: "risk-group", sourceId: 11, name: "Buildings", targetId: 11 + OFFSET, how: "matched" });
+    view.rerender(panel({ start, map, state: { status: "finished", run, plan: ran } }));
+    expect(confirm()).toBeNull();
+    expect(screen.getByText("Confirmed on dev. 1 of 1 step was included.")).toBeTruthy();
+    expect(screen.queryByText(/changed after it/)).toBeNull();
+  });
+});
+
+// Slice 19 Task 9, review R2: the real run, from Confirm to the result, with a post that SchemeServe refuses.
+describe("A rating with an empty value", () => {
+  // empty: the cell of the First Premium rating that has no value. A rating file cannot hold a row with an empty first cell.
+  async function confirmed(empty: "condition" | "action") {
+    const refused = rating(6101, 0, "First Premium", empty);
+    const renewal = rating(6102, 0, "Renewal");
+    const records = [refused.record, renewal.record];
+    const manifest: Manifest = { ...MANIFEST, units: records.map((record) => ({ ...record.unit, batch: "ratings-1.json" })), ratings: [refused.entry, renewal.entry] };
+    const loaded = { ...STATE, files: new Map([["ratings-1.json", encodeBatchFile(MANIFEST.bundleId, "ratings-1.json", records)]]), check: { problems: [], manifest } };
+    const mappings = buildMappings(manifest, records, TARGET);
+    const set = { ...setWithPages([question("Town"), question("Zone")]), schemeId: TARGET_SCHEME_ID, riskGroups: [] };
+    const opened = openCookieSession({ cookie: `ss_access=${fakeAccessToken()}`, hostname: "acme.dev.schemeserve.com" });
+    if (!opened.ok) throw new Error("no session");
+    const { session } = opened;
+    const posts: string[] = [];
+    const fake = fakeFetch((url, init) => {
+      const { pathname } = new URL(url);
+      if (init.method === "POST") {
+        posts.push(pathname);
+        return json(400, { title: "Invalid Request", detail: "A value is empty.", status: 400 });
+      }
+      if (pathname === `/schemes/${TARGET_SCHEME_ID}`) return json(200, { schemeId: TARGET_SCHEME_ID, name: "Synth Home Dev", insurers: [7 + OFFSET], masterAccountId: session.identity.accountId });
+      if (pathname.endsWith("/saved")) return json(200, set);
+      return pathname === "/ratings/" ? json(200, { skip: 0, size: 100, totalItemCount: 0, items: [] }) : json(404, {});
+    });
+    const mapping = { ...MAPPING, mappings };
+    const review = reviewMappings(mappings, CHOICES, TARGET);
+    const target = { search: { status: "idle" as const }, read: READ, find: async () => {}, readScheme: async () => {} };
+    function Page() {
+      const confirmer = useConfirm(session.identity, session);
+      const run = useImportRun({ session, fetch: fake.fetch, confirmer, storage: null, pauseMs: 0 });
+      return <ImportPanel environment="dev" readOnly={false} state={loaded as never} onLoad={() => {}} mapping={mapping} review={review} choices={CHOICES} onMap={() => {}} onChoose={() => {}} accountId={4471} runner={run} target={target} />;
+    }
+    render(<Page />);
+    fireEvent.click(screen.getByRole("radio", { name: TARGET_CHOICE_TEXT.existingScheme }));
+    fireEvent.click(screen.getByRole("button", { name: "Build the proposal" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm 1 step on dev" }));
+    const row = within(await screen.findByRole("listitem", { name: "Result of step 1" }, { timeout: 10000 }));
+    return { posts, row };
+  }
+
+  it("shows files to upload, never Done, with the count of the posts, and takes Confirm away", async () => {
+    const { posts, row } = await confirmed("action");
+    expect(posts).toEqual(["/ratings/"]);
+    expect(row.getByText("Files to upload")).toBeTruthy();
+    expect(row.queryByText("Done")).toBeNull();
+    expect(row.getByText("0 of 2")).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Not finished: upload 2 rating files in the admin site" })).toBeTruthy();
+    expect(screen.queryByRole("region", { name: /did not move/ })).toBeNull();
+    expect(screen.getByText("Confirmed on dev. 1 of 1 step was included.")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /^Confirm \d/ })).toBeNull();
+  }, 30000);
+
+  it("names a rating that neither the post nor a file moved", async () => {
+    const { row } = await confirmed("condition");
+    expect(row.queryByText("Done")).toBeNull();
+    expect(row.getByText("0 of 2")).toBeTruthy();
+    expect(within(screen.getByRole("region", { name: "1 rating did not move" })).getByText(/^Rating 6101:/)).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Not finished: upload 1 rating file in the admin site" })).toBeTruthy();
+  }, 30000);
 });
 
 describe("The ready text of a plan with ratings", () => {

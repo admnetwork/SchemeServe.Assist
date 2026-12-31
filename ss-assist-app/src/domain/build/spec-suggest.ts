@@ -330,7 +330,7 @@ function tableOf(set: QuestionSet, name: string): Question | undefined {
 const SMALL = new Set("a an and any are at be been by can did do does for from had has have how if in is it its many of on or that the their there this to was were what when where which who will with you your".split(" "));
 const MAX_NAME_WORDS = 5;
 
-function nameFor({ text: words, type }: Suggestion): string {
+export function nameFor({ text: words, type }: Pick<Suggestion, "text" | "type">): string {
   const all = plainWords(words).split(" ").map((word) => word.replace(/[^a-z0-9]/g, "")).filter((word) => word !== "" && !SMALL.has(word));
   const name = all.slice(0, MAX_NAME_WORDS).map((word) => word[0]!.toUpperCase() + word.slice(1)).join("");
   return `${/^[A-Z]/.test(name) ? "" : "Question"}${name}${type === "YesNo" ? "YN" : ""}`;
@@ -350,29 +350,33 @@ const MAX_NAME_TRIES = 100;
 
 type Added = { set: QuestionSet; name: string; page: string | null };
 
-// Put a suggestion at the end of its page or its table, with the operations and the checks of a section. Null when
-// SchemeServe does not permit it. The question is optional, because the specification does not ask for it. A required one
-// could stop a quote: in a table with no row, or on a page that does not show.
+// Put a suggestion at the end of its page or its table. Null when SchemeServe does not permit it. The question is optional,
+// because the specification does not ask for it. A required one could stop a quote: in a table with no row, or on a page
+// that does not show.
 function addSuggestion(set: QuestionSet, suggestion: Suggestion): Added | null {
   const { text: words, type, options, table, sectionId } = suggestion;
-  const page = table === null ? pageFor(set, suggestion) : null;
-  const base = nameFor(suggestion);
+  const field = {
+    controlType: type,
+    text: words,
+    required: false,
+    options: options.map((value) => ({ key: value, value })),
+    showOnFirstPremiumQuote: true,
+    showOnMtaQuote: true,
+    showOnRenewalQuote: true,
+  };
+  return addField(set, { base: nameFor(suggestion), field, table, page: table === null ? pageFor(set, suggestion) : null, sectionId });
+}
+
+// Put a question at the end of its page, or a column at the end of its table, with the operations and the checks of a
+// section. The form name is base, or base with a number. Null when SchemeServe does not permit it.
+export function addField(set: QuestionSet, { base, field: fields, table, page, sectionId }: { base: string; field: Omit<NewQuestion, "formName">; table: string | null; page: string | null; sectionId: string }): Added | null {
   const names = readNames(set);
   for (let n = 1; n <= MAX_NAME_TRIES; n += 1) {
     const formName = n === 1 ? base : `${base}${n}`;
     const name = table === null ? formName : `${table}_${formName}`;
     // A section has the same rule for its new names (joinReply in spec-assemble.ts).
     if (canMisread(name, table === null ? "question" : "column", names)) continue;
-    const field: NewQuestion = {
-      formName,
-      controlType: type,
-      text: words,
-      required: false,
-      options: options.map((value) => ({ key: value, value })),
-      showOnFirstPremiumQuote: true,
-      showOnMtaQuote: true,
-      showOnRenewalQuote: true,
-    };
+    const field: NewQuestion = { formName, ...fields };
     const operation: BuildChange = table === null ? { op: "add-question", page: page ?? "", question: field } : { op: "add-columns", formName: table, columns: [field] };
     const applied = applyAll(set, [operation], sectionId, []);
     if (applied.failed.length === 0) {

@@ -15,6 +15,12 @@ export type BoardState = {
   answers: Record<string, FetchHandler>;
   // A view that no page of the app has yet. The picture shows it alone, in the frame of a panel.
   view?: () => ReactElement;
+  // A SchemeServe that stores what the import writes. It answers each call that `answers` does not have. Each show of the
+  // board makes a new one.
+  target?: () => FetchHandler;
+  // True for a board that runs the import of the large bundle. jsdom needs up to a minute for it, so only
+  // `pnpm designs` opens it. That command makes the same checks in a browser.
+  isLargeRun?: boolean;
   // What the person does before the picture, in order. Each step waits for its result. Boards share the steps, so that a
   // test can open the longest board only (src/ui/designs.test.tsx).
   steps: readonly (() => Promise<void>)[];

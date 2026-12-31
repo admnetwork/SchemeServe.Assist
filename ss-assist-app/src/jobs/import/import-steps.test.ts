@@ -1,3 +1,13 @@
+import { test as given } from "../../../test/rule-result";
+import { adds, decline, listSpec, refer, reviewSet, runMatch, withoutInsurer } from "../../../test/rules-review";
+import { builtBundle as builtBundleOf, builtContent } from "../../domain/build/built-bundle";
+import { specEndorsements } from "../../domain/build/rules/endorsement-record";
+import { withParts } from "../../domain/build/built-parts";
+import { rulesParts } from "../../domain/build/rules/hand-over-rules";
+import { matchedUnits } from "../../domain/build/rules/match";
+import { buildReview } from "../../domain/build/rules/review";
+import { NO_CHOICES } from "../../domain/build/rules/review-choice";
+import { specSections } from "../../domain/build/spec-sections";
 import { describe, expect, it } from "vitest";
 import { fakeCore, guid, type Row } from "../../../test/fake-core";
 import { fakeFetch, json } from "../../../test/fake-fetch";
@@ -12,7 +22,7 @@ import { createApiClient, type ApiClient } from "../../client/api";
 import type { Session } from "../../client/session";
 import { buildImportPlan, importProposal, NO_EDITS, PLAN_TEXT, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
 import { addEntry, emptyImportMap, entryOf, importMapFile, isBatchDone, parseImportMap, type ImportMap } from "../../domain/bundle/import-map";
-import { buildMappings, mappingKey, reviewMappings, type MappingChoice, type MappingTarget } from "../../domain/bundle/mapping";
+import { buildMappings, bundleRecords, mappingKey, reviewMappings, type MappingChoice, type MappingTarget } from "../../domain/bundle/mapping";
 import type { BundleRecord, Manifest, ManifestUnit } from "../../domain/bundle/types";
 import { runSteps } from "../useConfirm";
 import { importResultMarkdown } from "./import-result";
@@ -2108,6 +2118,33 @@ describe("importRuns: a built bundle", () => {
     const set = core.posts[2].body as { questionPages: { questions: Row[] }[]; riskGroups: Row[] };
     expect(set.questionPages[0].questions[0].fileLookup).toBe(String(lookupId));
     expect(set.riskGroups[0].defaultInsurer).toBe(7 + OFFSET);
+  });
+
+  // Slice 18 Task 9: the rules and the endorsements of a specification build.
+  it("creates the endorsements before the rules, on the new scheme, and reads each rule back", async () => {
+    const spec = `${listSpec("A rule", "C rule", "T rule")}\n## 2. Endorsements\n\n| Ref | Title | Wording |\n| --- | --- | --- |\n| K-01 | Turf | Turf is not covered. |\n`;
+    const [sections, set] = [specSections(spec), withoutInsurer(reviewSet())];
+    const units = matchedUnits(runMatch(sections, { "- A": [refer("A rule", "VetYN")], "- C": [decline("C rule", "FenceYN")], "- T": [adds("T rule", "K-01", { anyOf: [[given("Kennels_Roof", "is", "Thatch")]] })] }, set), set);
+    const review = buildReview({ units, set, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (html) => html }, NO_CHOICES);
+    const build = withParts({ set, lookups: [] }, rulesParts(review));
+    const bundle = await builtBundleOf(builtContent({ build, file: "kennel.txt", fileKind: "specification", schemeName: "Kennels" }), { bundleId: "b-rules-1", builtAt: "2026-12-31T10:00:00.000Z" });
+    const records = bundleRecords(bundle.files, bundle.manifest);
+    // The person gives the category in the mapping review. The fixture maps category 4.
+    const manifest = { ...bundle.manifest, scheme: { ...bundle.manifest.scheme, primaryCategory: { sourceId: 4, name: "Synth Category" } } };
+    const core = fakeCore();
+    const { result, map } = await run(core, setup({ leftOutUnits: [], publish: true }, records, manifest), emptyImportMap("b-rules-1", "dev"));
+    expect(result.steps.map(({ state }) => state)).toEqual(result.steps.map(() => "done"));
+    const schemeId = entryOf(map, mappingKey("scheme", "b-rules-1"))?.targetId;
+    const paths = core.posts.map(({ path }) => path);
+    expect(paths.findIndex((path) => path.includes("endorsement"))).toBeLessThan(paths.indexOf("/rules/"));
+    const rules = core.posts.filter(({ path }) => path === "/rules/").map(({ body }) => body);
+    // Two rules remove the endorsement: from the case, and from each kennel. The trigger adds it last.
+    const endorsement = (actionTypeId: number) => ({ actions: [{ actionTypeId, parameters: [{ name: "EndorsementValue", value: "K-01" }] }] });
+    const common = { schemeId, insurerId: 0, enabled: true };
+    const [remove, add] = [70, 3].map((id) => endorsement(id));
+    expect(rules).toMatchObject([{ ...common, ...remove }, { ...common, ...remove }, common, common, { ...common, ...add }]);
+    expect(rules.map((rule) => (rule as { priority: number }).priority)).toEqual([1, 2, 3, 4, 5]);
+    expect(JSON.stringify(core.posts)).not.toContain("b-rules-1");
   });
 
   // Slice 11 Task 15: the hand-over step shows the settings of the reference scheme before the import.

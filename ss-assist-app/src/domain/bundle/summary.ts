@@ -1,7 +1,7 @@
 import { batchOverLimit } from "./batch";
 import { HISTORIC_SIGNALS, HISTORIC_TEXT } from "./historic";
 import { isUndefinedSettingKey, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
-import { sourceSchemeName } from "./origin";
+import { NO_RULES_TEXT, sourceSchemeName } from "./origin";
 import type { BuiltFileKind, BundleFrom, BundleKind, CutItem, LookupFrom, Manifest, ManifestRating, ReferenceKind, SourceId, UnitKey, UnitKind, UnmovedItem } from "./types";
 
 // summary.md: the cut, the counts, the references, and the unmoved list in words, for a person who reviews a bundle
@@ -190,6 +190,7 @@ export function bundleSummary(manifest: Manifest): string {
     `# Bundle of ${escapeMarkdown(sourceSchemeName(manifest))}`,
     "",
     fromLine(manifest),
+    ...(manifest.origin?.withoutRules ? [NO_RULES_TEXT] : []),
     `Bundle id: ${escapeMarkdown(manifest.bundleId)}.`,
     "",
     SUMMARY_TEXT.names,
@@ -232,7 +233,8 @@ export function bundleSummary(manifest: Manifest): string {
     lines.push(`- ${escapeMarkdown(batch.file)}: ${plural(batch.unitCount, ["unit", "units"])}, ${batch.bytes} bytes. ${depends}${over}`);
   }
 
-  if (cut.kinds.includes("rules")) lines.push("", SUMMARY_TEXT.deletedParameters);
+  // No scheme gave the rules of a built bundle, so none of them can hold a deleted parameter.
+  if (cut.kinds.includes("rules") && !manifest.origin) lines.push("", SUMMARY_TEXT.deletedParameters);
 
   lines.push("", "## References", "");
   if (references.some((reference) => reference.byName === true)) lines.push(SUMMARY_TEXT.byName, "");

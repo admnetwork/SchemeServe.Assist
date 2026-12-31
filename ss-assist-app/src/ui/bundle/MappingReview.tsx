@@ -2,12 +2,14 @@ import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from "
 import type { MappingReview as Review, MappingState, ReviewedMapping, TargetItem } from "../../domain/bundle/mapping";
 import { needsTemplatePick, type TemplatePickItem } from "../../domain/bundle/template-pick";
 import type { EnvironmentName } from "../../domain/environments";
-import { itemName, nextStop, reviewGroups, type ReviewFold } from "../../jobs/import/review-groups";
+import { itemName, nextStop, reviewGroups, rowLabel, type ReviewFold } from "../../jobs/import/review-groups";
 import { foldNote, MAPPING_STATE_TEXT, openKindsText, stateCountText } from "../../jobs/import/words";
 import { plural } from "../text";
 import { Card, OpenText, type CardFold } from "./Card";
-import { MappingRow, type OnChoose, type PickList } from "./MappingRow";
+import { fieldName } from "./field-name";
+import { MappingRow, pickList, type OnChoose } from "./MappingRow";
 import { SharedLine, StatePill } from "./ReviewLine";
+import { SearchList } from "./SearchList";
 
 // The mapping review, slice 7 Task 7. Artboards E10 (the review) and E11 (the states of an insurer row). Slice 19 Task 8
 // matched it to the artboards. Items that need nothing are small: one line, or one line for a whole kind. Each count goes
@@ -15,7 +17,6 @@ import { SharedLine, StatePill } from "./ReviewLine";
 // insurer on purpose, creates a lookup empty, or gives the category id. Nothing is written. The import proposal is the
 // next step. MappingRow.tsx has the row, and src/jobs/import/review-groups.ts has the groups.
 
-export { candidateText } from "./MappingRow";
 
 export type MappingReviewProps = {
   schemeName: string;
@@ -45,20 +46,14 @@ export type MappingReviewProps = {
 
 const COUNTED: readonly MappingState[] = ["matched", "choice", "create", "unresolved", "broken"];
 
-function pickList(items: readonly TargetItem[]): PickList {
-  return { items, options: items.map(({ id, name }) => ({ value: String(id), label: `${name} (${id})` })) };
-}
-
 // The endorsements that the import creates. Each shows its identifier and its title, one on each line, because a title can
 // hold a comma.
 function CreatedEndorsements({ rows }: { rows: readonly ReviewedMapping[] }) {
-  return (
-    <ul className="map-row__units" aria-label="Endorsements the import creates">
-      {rows.map((mapping) => (
-        <li key={mapping.key}>{itemName("endorsement", mapping) || String(mapping.sourceId)}</li>
-      ))}
-    </ul>
-  );
+  const items = rows.map((mapping) => {
+    const text = itemName("endorsement", mapping) || String(mapping.sourceId);
+    return { key: mapping.key, text, node: (isHidden: boolean) => <li key={mapping.key} hidden={isHidden}>{text}</li> };
+  });
+  return <SearchList label="Endorsements the import creates" name="map-created-endorsements" className="map-row__units" items={items} />;
 }
 
 // The state of the line, and each other state that a choice gave to one of its items.
@@ -115,7 +110,7 @@ export function MappingReview(props: MappingReviewProps) {
     setGoal({ key: stop.key });
   }
 
-  const row = (mapping: ReviewedMapping, hidesReason = false) => (
+  const row = (mapping: ReviewedMapping, hidesReason = false, isHidden = false) => (
     <MappingRow
       key={mapping.key}
       mapping={mapping}
@@ -127,6 +122,7 @@ export function MappingReview(props: MappingReviewProps) {
       mappedTemplate={props.mappedTemplates?.get(mapping.key)}
       importMapKeys={importMapKeys}
       hidesReason={hidesReason}
+      isHidden={isHidden}
       onChoose={choose}
     />
   );
@@ -186,9 +182,13 @@ export function MappingReview(props: MappingReviewProps) {
                         {line.idKind === "endorsement" && line.state === "create" ? (
                           <CreatedEndorsements rows={line.rows} />
                         ) : (
-                          <ul className="map-list" aria-label={line.label}>
-                            {line.rows.map((item) => row(item, isShared))}
-                          </ul>
+                          <SearchList
+                            label={line.label}
+                            name={fieldName("map-search", line.key)}
+                            className="map-list"
+                            items={line.rows.map((item) => ({ key: item.key, text: rowLabel(item), node: (isHidden: boolean) => row(item, isShared, isHidden) }))}
+                            reveal={goal}
+                          />
                         )}
                       </>
                     )}

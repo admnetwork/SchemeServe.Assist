@@ -10,7 +10,7 @@ import { resolveCondition } from "./spec-condition-text";
 import { emptyWords, isSameList, type EmptyWords } from "./spec-empty-table";
 import { tableConditions } from "./spec-table-condition";
 import { totalOf } from "./spec-totals";
-import type { ConditionRecord } from "./spec-conditions";
+import { testedAnswers, type ConditionRecord } from "./spec-conditions";
 import { optionsCell, personFaultWords, typeWords } from "./spec-fault-words";
 import { insurerAsPerson, type InsurerAsPerson } from "./spec-insurer";
 import { namesCover } from "./spec-place-words";
@@ -624,8 +624,8 @@ export function expectedRequired({ item, built, emptyTable }: Match, records: re
   const { table, name } = built;
   if (table === null || (!isInTableControl(table) && emptyTable === undefined)) return { value: true, kept: null };
   const columns = table.columns.map(({ formName }) => `${table.formName ?? ""}_${formName ?? ""}`);
-  // The condition on a column of the row is not true for a row with no answer.
-  const isInRow = conditions.length > 0 && conditions.every(({ target, question }) => target === name && columns.includes(question));
+  // The condition on a column of the row is not true for a row with no answer. One such test of a trigger is sufficient (withConditions).
+  const isInRow = conditions.length > 0 && conditions.every((record) => record.target === name && testedAnswers(record).some(({ question }) => columns.includes(question)));
   if (isInRow) return { value: true, kept: null };
   if (isInTableControl(table)) return { value: false, kept: "table-column" };
   // The words can be about something else, so code leaves the setting of the build. The person gets a line for the table (emptyTableLines).
@@ -743,7 +743,7 @@ function compareCondition(of: Of, match: Match, pairs: SectionPairs, { records, 
   const controller = asked === null ? undefined : fieldOf.get(asked.itemId);
   if (asked === null || controller === undefined) return notChecked(item.condition ?? item.doubt?.text ?? item.notes ?? NO_WORDS, true);
   const answers = new Set(conditions.flatMap((record) => record.answers.map(answerKey)));
-  const isSame = conditions.every(({ question, test }) => question === controller.name && test === "is") && answers.size === new Set(asked.answers.map(answerKey)).size && asked.answers.every((answer) => answers.has(answerKey(answer)));
+  const isSame = conditions.every(({ question, test, and }) => question === controller.name && test === "is" && and === undefined) && answers.size === new Set(asked.answers.map(answerKey)).size && asked.answers.every((answer) => answers.has(answerKey(answer)));
   if (!isSame && item.from !== undefined && item.changed?.hasCondition !== true && own.length > 0) return notChecked(item.condition!);
   return isSame ? nothing : fault(own.length > 0 ? "different" : "none");
 }
@@ -829,7 +829,8 @@ function tooEarly({ built }: SectionPairs, { records, sections }: Context): { na
     return own.length > 0 ? own : records.filter(({ target }) => target === (tables.get(name) ?? null));
   };
   const keys = (answers: readonly string[]) => answers.map(optionKey);
-  const isWithin = (one: ConditionRecord, other: ConditionRecord) => one.question === other.question && one.test === other.test && (one.test === "is" ? keys(one.answers).every((answer) => keys(other.answers).includes(answer)) : `${one.answers}` === `${other.answers}`);
+  // Each time that one is true, other is true. A trigger with more tests can be false then.
+  const isWithin = (one: ConditionRecord, other: ConditionRecord) => other.and === undefined && one.question === other.question && one.test === other.test && (one.test === "is" ? keys(one.answers).every((answer) => keys(other.answers).includes(answer)) : `${one.answers}` === `${other.answers}`);
   // True when the question can show only while the condition is true.
   const needs = (name: string, condition: ConditionRecord, seen: readonly string[]): boolean => {
     const own = seen.includes(name) ? [] : conditionsOf(name);
@@ -901,7 +902,7 @@ function lostTableConditions({ section, built, paired }: SectionPairs, { records
     const answers = shownBy.answers.map(answerKey).sort();
     const isRight = (one: BuiltField) => {
       const own = conditionsOf(one);
-      return own.length > 0 && own.every(({ state, question, test }) => state === "built" && question === controller && test === "is") && `${[...new Set(own.flatMap((record) => record.answers.map(answerKey)))].sort()}` === `${answers}`;
+      return own.length > 0 && own.every(({ state, question, test, and }) => state === "built" && question === controller && test === "is" && and === undefined) && `${[...new Set(own.flatMap((record) => record.answers.map(answerKey)))].sort()}` === `${answers}`;
     };
     if (tables.some(isRight) || hasFault(home!.name)) return [];
     const own = conditionsOf(home!);

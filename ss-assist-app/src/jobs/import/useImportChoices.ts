@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { importComplete, questionNamesFit } from "../../domain/bundle/import-choices";
 import type { ImportMap } from "../../domain/bundle/import-map";
 import { buildImportPlan, importProposal, NO_EDITS, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
@@ -13,9 +13,9 @@ import { countEdits, withUnitsBack } from "./edits";
 import type { MissingItem } from "./import-steps";
 import type { ImportState } from "./useImport";
 import { useImportReview, type ImportTarget } from "./useImportReview";
-import type { ImportRunner, ImportRunState } from "./useImportRun";
+import type { ImportRunner, ImportRunState, ResultFile } from "./useImportRun";
 import type { MappingRead } from "./useMapping";
-import { buildOffReason } from "./words";
+import { buildOffReason, isPlanOfRun } from "./words";
 
 // The choices of an import and the proposal that they give (slice 19 Task 7): the target, the batches, the settings, the
 // edits, the plan, and Confirm. useImportJob gives the input. The state of this hook lives as long as the panel that calls
@@ -47,7 +47,7 @@ export type ImportChoicesInput = {
   settingsReadable?: boolean;
   // The run of the proposal (Task 10). Without it, Confirm stays off.
   runner?: Pick<ImportRunner, "state" | "map" | "saved" | "missing" | "mapFile" | "later" | "show" | "readLater" | "start" | "recreate" | "download" | "downloadResult" | "forget"> &
-    Partial<Pick<ImportRunner, "ratingFiles" | "isResultDownloaded" | "areRatingFilesDownloaded" | "areRatingFilesOfLastRun" | "downloadRatingFiles">>;
+    Partial<Pick<ImportRunner, "resultFile" | "missingBundleId" | "ratingFiles" | "ratingFilesBundle" | "isResultDownloaded" | "areRatingFilesDownloaded" | "areRatingFilesOfLastRun" | "downloadRatingFiles">>;
   // The choice and the read of an existing target scheme (slice 10 Task 4). Without it, the import creates a new scheme.
   target?: ImportTarget;
   // Slice 2a Task 18: close the import. The caller drops the bundle, the review, and the kept choices, and writes nothing.
@@ -59,6 +59,10 @@ export type ImportChoicesInput = {
 // The run of the proposal: its state, the import map, and the actions of the person.
 export type ImportRunView = {
   state: ImportRunState;
+  // True when the proposal is still the one of the last run.
+  isPlanOfRun?: boolean;
+  // True when a Confirm has nothing left to write (isRunComplete).
+  isComplete?: boolean;
   map: ImportMap | undefined;
   saved: boolean;
   onConfirm: () => void;
@@ -69,10 +73,12 @@ export type ImportRunView = {
   onRecreate: (key: string) => void;
   // The result as a markdown file.
   onDownloadResult?: () => void;
+  // The same file for the viewer.
+  resultFile?: () => ResultFile | undefined;
   // Start a new import map: the stored map becomes empty (re-review 2).
   onForget?: () => void;
   // Slice 12 Task 9: the rating files of the last run, and their download.
-  ratingFiles?: { files: number; isOfLastRun?: boolean; isDownloaded?: boolean };
+  ratingFiles?: { files: number; bundle?: { id: string; schemeName: string }; isOfLastRun?: boolean; isDownloaded?: boolean };
   onDownloadRatingFiles?: () => void;
 };
 
@@ -80,6 +86,15 @@ export type ImportRunView = {
 export type EarlierUnits = { count: number; disabled: boolean; onPutBack: () => void };
 
 const NONE_EARLIER: readonly string[] = [];
+const NO_MISSING: readonly MissingItem[] = [];
+
+// True when a run wrote all of its plan, so another Confirm has nothing left to write. A step that is left out does not count.
+// A run that created one missing item again did not write the rest of the plan.
+function isRunComplete({ state, missing }: Pick<ImportRunner, "state" | "missing">): boolean {
+  if (state.status !== "finished" || !state.plan || state.isOneItem || missing.length > 0) return false;
+  const results = new Map(state.run.result.steps.map((step) => [step.n, step]));
+  return state.plan.steps.every(({ n, included }) => !included || results.get(n)?.state === "done");
+}
 
 export function useImportChoices({
   environment,
@@ -117,18 +132,20 @@ export function useImportChoices({
   // Review R1: the person's choice to import only the loaded batches. A new load drops it.
   const [onlyLoaded, setOnlyLoaded] = useState(false);
   const mapped = mapping.status === "ready" ? mapping.mappings : undefined;
-  useEffect(() => {
+  // A layout effect, because the resets must come before a press on the new page. A passive effect can run after a fast
+  // press of "Build the proposal", and it then drops the proposal.
+  useLayoutEffect(() => {
     setBuilt(false);
     setEditsState(kept.current ?? NO_EDITS);
     setPlanMap(undefined);
   }, [mapped]);
-  useEffect(() => setOnlyLoaded(false), [state]);
+  useLayoutEffect(() => setOnlyLoaded(false), [state]);
   // Slice 10 Task 3: the person's choice to create the scheme without its settings. A new load drops it.
   const [withoutSettings, setWithoutSettings] = useState(false);
-  useEffect(() => setWithoutSettings(false), [state]);
+  useLayoutEffect(() => setWithoutSettings(false), [state]);
   // Review O2: a load of an import map file drops the built proposal, so that the person builds it again with the map.
   const mapFile = runner?.mapFile;
-  useEffect(() => {
+  useLayoutEffect(() => {
     setBuilt(false);
     setPlanMap(undefined);
   }, [mapFile]);
@@ -214,23 +231,39 @@ export function useImportChoices({
 
   const ready = plan !== undefined && plan.ready && issues.length === 0;
   const running = runner?.state.status === "running";
-  const confirmOff = !ready || !runner || running;
+  // What the person can change. A run changes the import map, and the review of an existing scheme follows the map. So the plan
+  // is still the one of the run when nothing here changed.
+  const inputs = [edits, choices, manifest, environment, planMap, onlyLoaded, settingsChosen, targetScheme];
+  const confirmed = useRef<{ plan: ImportPlan; inputs: readonly unknown[] } | undefined>(undefined);
+  const isRunEnded = runner?.state.status === "finished";
+  const ran = runner?.state.status === "finished" ? runner.state.plan : undefined;
+  const isSamePlan = useMemo(() => {
+    if (!plan || !isRunEnded) return false;
+    const last = confirmed.current;
+    return (last !== undefined && last.plan === ran && last.inputs.every((input, index) => input === inputs[index])) || isPlanOfRun(plan, ran);
+  }, [plan, isRunEnded, ran, ...inputs]);
+  const isComplete = isSamePlan && runner !== undefined && isRunComplete(runner);
+  const confirmOff = !ready || !runner || running || isComplete;
   const confirm = () => {
     if (confirmOff || !plan || !proposal || !manifest || !review || mapping.status !== "ready") return;
+    confirmed.current = { plan, inputs };
     void runner.start({ plan, proposal, manifest, records, review, target: { insurers: mapping.target.insurers, lookups: mapping.target.lookups } });
   };
   const run: ImportRunView | undefined =
     runner && manifest && review && proposal && mapping.status === "ready"
       ? {
           state: runner.state,
+          isPlanOfRun: isSamePlan,
+          isComplete,
           map: runner.map,
           saved: runner.saved,
-          missing: runner.missing,
+          missing: runner.missingBundleId === undefined || runner.missingBundleId === manifest.bundleId ? runner.missing : NO_MISSING,
           onConfirm: confirm,
           onDownload: runner.download,
           onRecreate: (key) => void runner.recreate(key),
           onDownloadResult: runner.downloadResult,
-          ...(runner.ratingFiles && runner.downloadRatingFiles ? { ratingFiles: { files: runner.ratingFiles.files, isOfLastRun: runner.areRatingFilesOfLastRun, isDownloaded: runner.areRatingFilesDownloaded }, onDownloadRatingFiles: runner.downloadRatingFiles } : {}),
+          ...(runner.resultFile ? { resultFile: runner.resultFile } : {}),
+          ...(runner.ratingFiles && runner.downloadRatingFiles ? { ratingFiles: { files: runner.ratingFiles.files, ...(runner.ratingFilesBundle ? { bundle: runner.ratingFilesBundle } : {}), isOfLastRun: runner.areRatingFilesOfLastRun, isDownloaded: runner.areRatingFilesDownloaded }, onDownloadRatingFiles: runner.downloadRatingFiles } : {}),
           onForget: runner.forget,
         }
       : undefined;
@@ -268,12 +301,18 @@ export function useImportChoices({
   ];
   const endedRun = runner?.state.status === "finished" ? runner.state.run : undefined;
   const waitingFiles = runner?.ratingFiles && !running && !runner.areRatingFilesDownloaded ? runner.ratingFiles.files : 0;
+  // The rating files that a load can drop. After one Yes, the load names them again only when they show, or when a run gave
+  // other files.
+  const [agreedFiles, setAgreedFiles] = useState<unknown>(undefined);
+  const notAskedFiles = runner?.ratingFiles === agreedFiles ? 0 : waitingFiles;
   const work: ImportWork = {
     choices: choices.size + countEdits(edits) + notKept.length,
     notKept,
     ...(runShown ? { run: endedRun && importComplete(endedRun, runner.map) ? "complete" : "open" } : {}),
     // The files do not show during a run.
     ...(waitingFiles > 0 ? { ratingFiles: waitingFiles } : {}),
+    ...(notAskedFiles > 0 ? { notAskedFiles } : {}),
+    ...(runner?.state.status === "refused" ? { isRefused: true } : {}),
     ...(run && runShown && !running ? { shown: { result: endedRun !== undefined && !runner.isResultDownloaded, ratingFiles: waitingFiles } } : {}),
   };
   const runGoing = closeOff || running;
@@ -282,6 +321,8 @@ export function useImportChoices({
     // The loaded bundle. The manifest is undefined while a problem blocks the bundle.
     checked,
     manifest,
+    records,
+    targetSet: targetScheme?.sets?.published,
     notLoaded,
     onlyLoaded,
     chooseOnlyLoaded: setOnlyLoaded,
@@ -313,6 +354,8 @@ export function useImportChoices({
     // Close. The page asks first when the person has work in the import (src/jobs/leave.ts).
     canClose: onClose !== undefined && (state.status === "checked" || state.status === "refused"),
     work,
+    // The person agreed to a load that can drop the rating files.
+    agreeToLoad: () => setAgreedFiles(runner?.ratingFiles),
     runGoing,
     close: () => {
       if (!runGoing) onClose?.();

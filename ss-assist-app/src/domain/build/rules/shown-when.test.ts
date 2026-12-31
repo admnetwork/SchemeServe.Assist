@@ -35,6 +35,13 @@ it("says that a result cannot have a pattern, an empty answer, or another test",
   ]);
 });
 
+it("leaves out the test for an empty answer beside less than, because a result with less than always has it", () => {
+  const set = kennelRuleSet();
+  const own = show("Fee", rule("Dogs", "LESS_THAN", "Decimal", "5"), rule("Dogs", "NOT_EQUAL", "String", ""), rule("Region", "NOT_EQUAL", "String", ""));
+  const pages = set.questionPages.map((page, index) => (index === 0 ? { ...page, questionTriggers: [own] } : page));
+  expect(shownWhen({ ...set, questionPages: pages })[0]!.anyOf).toEqual([[{ question: "Dogs", test: "less-than", answer: "5" }, { question: "Region", test: "cannot-write", answer: 'NOT_EQUAL ""' }]]);
+});
+
 it("leaves out a trigger with no target, because it shows no question", () => {
   const set = kennelRuleSet();
   const pages = set.questionPages.map((page, index) => (index === 0 ? { ...page, questionTriggers: [...page.questionTriggers, show(" ", rule("Region", "EQUAL", "String", "North"))] } : page));
