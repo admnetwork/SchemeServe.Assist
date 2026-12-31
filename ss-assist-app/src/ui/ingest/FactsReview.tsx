@@ -4,11 +4,12 @@ import { plural } from "../text";
 import { WorkingLine } from "../parts/WorkingLine";
 import { addValueOf } from "./AddLookupValue";
 import { AllQuestions, type QuestionJump } from "./AllQuestions";
-import { DecisionRow } from "./DecisionRow";
+import { DecisionRow, type RefusedNav } from "./DecisionRow";
 import { FactRow } from "./FactRow";
 import { showFactRow } from "./show-fact";
 import { QuotePlaces } from "./QuotePlaces";
 import { VisionMarks } from "./VisionMarks";
+import { refusedLinks, refusedRows } from "../../jobs/submission/submission-status";
 import type { Ingest } from "../../jobs/submission/useIngest";
 import { changedAnswer, questionOf, questionsByName } from "../../jobs/submission/question-list";
 import type { ReviewRow } from "../../jobs/submission/submission-state";
@@ -65,7 +66,18 @@ export function reviewDecisionId(n: number): string {
   return `ingest-decision-${n}`;
 }
 
-function focusId(id: string) {
+// The element id of the validation check. A refused decision links back to it (P25 of slice 19).
+export const CHECK_ID = "ingest-check";
+
+// The links of a refused row. Undefined for a row that the check did not refuse.
+export function refusedNav(refused: readonly number[], n: number): RefusedNav | undefined {
+  const links = refusedLinks(refused, n);
+  if (links === undefined) return undefined;
+  const { next } = links;
+  return { next, onNext: () => next !== null && focusId(reviewDecisionId(next)), onCheck: () => focusId(CHECK_ID) };
+}
+
+export function focusId(id: string) {
   const element = document.getElementById(id);
   if (!element) return;
   // A row in the Done group is inside closed details. Open each one, so that the row shows (Task 9z).
@@ -487,6 +499,7 @@ function ReviewDecisionRow({ item, ingest, onKeyDown, setAnnouncement, onChangeA
       }}
       selected={sameIds(decision.factIds, ingest.selected)}
       onChangeAnswer={onChangeAnswer}
+      refused={refusedNav(refusedRows(ingest), decision.number)}
       addValue={addValueOf(ingest.lookupWrite, decision, seedOf(decision))}
       onPicks={
         decision.kind === "answers"

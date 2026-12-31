@@ -9,6 +9,7 @@ import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
 import { SAMPLE_SUBMISSION_NAME, SAMPLE_SUBMISSION_TEXT } from "../../domain/ingest/sample-review";
 import type { ConventionRead } from "../../jobs/submission/convention-sources";
+import { DECISION_TEXT } from "../../jobs/submission/decision-words";
 import { REVIEW_DATA_MARKER, type ReviewData } from "../../jobs/submission/review-data";
 
 // Task 9u: the scheme conventions of a test. null gives no source, as a build without VITE_ASSIST_LOCAL_CONVENTIONS.
@@ -61,6 +62,8 @@ function questionSetOf(roofType = false, longLists = false, premiumNotes = false
   return { ...set, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID };
 }
 
+const YEAR_MESSAGE = "Enter a year that is not after this year";
+
 type Body = { answers: { questionName: string; value: string }[] };
 
 // The check: YearBuilt is required. With invalidName, Core also calls Insured_Name invalid.
@@ -68,6 +71,7 @@ function checkReply(body: Body, invalidName: boolean) {
   const values = new Map(body.answers.map((answer) => [answer.questionName, answer.value]));
   const questions: Record<string, unknown> = {};
   questions.YearBuilt = (values.get("YearBuilt") ?? "") === "" ? { isVisible: true, isValid: false, validationError: "This question is required" } : { isVisible: true, isValid: true };
+  if (values.get("YearBuilt") === "3000") questions.YearBuilt = { isVisible: true, isValid: false, validationError: YEAR_MESSAGE };
   if (invalidName) questions.Insured_Name = { isVisible: true, isValid: false, validationError: CORE_MESSAGE };
   const valid = Object.values(questions).every((entry) => (entry as { isValid: boolean }).isValid);
   return { requestId: REQUEST_ID, schemeId: SCHEME_ID, questionSetId: QUESTION_SET_ID, status: valid ? "Valid" : "Invalid", pages: {}, questions };
@@ -712,6 +716,28 @@ describe("the facts review: the Done group", () => {
     act(() => moved.blur());
     expect(openNames().slice(0, 5)).toEqual(["D1 PolicyholderType", "D2 POL_Required", "D3 Target_Premium", "D4 Legal_Expenses_Required", "D5 YearBuilt"]);
     expect(proposalPanel().queryByText(/^D5 In what year/)).toBeNull();
+  });
+
+  // P22 to P25 of slice 19.
+  it("opens a refused answer again with its number, counts it, and links it to the check", async () => {
+    await openSample(routes({ invalidName: true }));
+    for (const [name, option] of [["D1 PolicyholderType", "Commercial SME customer"], ["D2 POL_Required", "£5,000,000"], ["D4 Legal_Expenses_Required", "Yes"]] as const) fireEvent.click(row(name).getByRole("button", { name: option }));
+    const premium = proposalPanel().getByRole("group", { name: "D3 Target_Premium" });
+    fireEvent.click(within(premium).getAllByRole("button")[0]!);
+    for (const name of openNames().filter((item) => !item.includes("YearBuilt"))) fireEvent.change(row(name).getByRole("textbox"), { target: { value: "Made-up text" } });
+    const year = () => row("D5 YearBuilt");
+    fireEvent.change(year().getByRole("textbox"), { target: { value: "about 1984" } });
+    expect(year().getByText(DECISION_TEXT.badForm.number)).toBeTruthy();
+    expect(openNames()).toEqual(["D5 YearBuilt"]);
+    fireEvent.change(year().getByRole("textbox"), { target: { value: "3000" } });
+    expect(openNames()).toEqual([]);
+    await waitFor(() => expect(openNames()).toContain("D5 YearBuilt"), { timeout: 4000 });
+    expect(year().getByText("SchemeServe refused this answer")).toBeTruthy();
+    expect(year().getByText(YEAR_MESSAGE)).toBeTruthy();
+    expect(proposalPanel().getAllByRole("group", { name: /^D\d+ YearBuilt$/, hidden: true })).toHaveLength(1);
+    fireEvent.click(year().getByRole("button", { name: DECISION_TEXT.backToCheck }));
+    expect(document.activeElement?.id).toBe("ingest-check");
+    expect(summary().getByRole("button", { name: `${openNames().length} need you` })).toBeTruthy();
   });
 
   it("moves the focus to the next open decision when the answered row moves, and announces the move", async () => {

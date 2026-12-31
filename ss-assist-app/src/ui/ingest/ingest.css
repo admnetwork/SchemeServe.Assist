@@ -356,6 +356,19 @@
   gap: 4px;
 }
 
+/* P24 of slice 19: the box of a typed answer, with the reason that the check would refuse it below. */
+.decision-row__box {
+  flex: 1 1 260px;
+  flex-wrap: wrap;
+  max-width: 420px;
+}
+
+.decision-row__bad-form {
+  flex: 1 1 100%;
+  color: var(--state-danger);
+  font-size: 12px;
+}
+
 .clef-mark {
   padding: 0 5px;
   border: 1px dashed var(--accent);

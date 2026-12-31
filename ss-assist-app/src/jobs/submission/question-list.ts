@@ -1,8 +1,9 @@
 import type { QuestionPageRows, QuestionRow } from "../../domain/ingest/all-questions";
+import { answerFormProblem } from "../../domain/ingest/manual-rows";
 import { NOT_TICKED_TEXT } from "../../domain/ingest/review";
 import { upper } from "../../domain/ingest/rule-match";
 import { TICKED } from "../../domain/ingest/tick-box";
-import { ISO_DATE, type AnswerSource } from "../../domain/quote/quote-answers";
+import type { AnswerSource } from "../../domain/quote/quote-answers";
 import { plainText } from "../plain-text";
 
 // The words and the logic of the list "All questions": the answer line, the search, and the answers of one save.
@@ -20,7 +21,6 @@ export const ALL_QUESTIONS_TEXT = {
   cancel: "Cancel",
   clear: "Remove the answer",
   takeBack: "Take back my answer",
-  badDate: "Give a date with a year of four digits.",
   saved: (name: string) => `Saved your answer of ${name}.`,
   tookBack: (name: string) => `Took back your answer of ${name}.`,
   status: "Answer changes",
@@ -99,7 +99,7 @@ export function answerNames(row: QuestionRow): string[] {
   return row.parts.flatMap((part) => [part.name, ...(part.copies ?? [])]);
 }
 
-// True when a typed date is not yyyy-MM-dd.
-export function hasBadDate(row: QuestionRow, typed: Readonly<Record<string, string>>): boolean {
-  return row.parts.some((part) => part.control.kind === "date" && (typed[part.name] ?? "") !== "" && !ISO_DATE.test(typed[part.name]!));
+// True when a typed answer is not a number or a date that the check takes.
+export function hasBadForm(row: QuestionRow, typed: Readonly<Record<string, string>>): boolean {
+  return row.parts.some((part) => answerFormProblem(part.control, typed[part.name] ?? "") !== null);
 }

@@ -1,5 +1,5 @@
 import { useId, type KeyboardEvent, type ReactNode } from "react";
-import type { ManualRow, RowPart } from "../../domain/ingest/manual-rows";
+import { answerFormProblem, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
 import { formatTime } from "../parts/SourceRow";
 import { plainText } from "../plain-text";
 import { NOT_TICKED_TEXT, tickText } from "../../domain/ingest/review";
@@ -33,6 +33,7 @@ import {
 import { QuotePlaces } from "./QuotePlaces";
 import { VisionMarks } from "./VisionMarks";
 import { WorkingLine } from "../parts/WorkingLine";
+import { WarningIcon } from "../icons";
 
 // One decision row, artboard S04, for the manual form and for the facts review. Both give a DecisionView, so the two
 // use one row and one set of part controls. In the manual form (S04 D7, with the S05 states): A "Required" row is a required question
@@ -40,6 +41,8 @@ import { WorkingLine } from "../parts/WorkingLine";
 // option list, Yes or No, a date, a number, or text. Each answer goes to onAnswer by its answer name. An empty answer
 // removes the person's answer. Core's message for the row shows as plain text only.
 // Question text from the set can hold HTML. The row shows it as plain text only.
+
+export type RefusedNav = { next: number | null; onNext: () => void; onCheck: () => void };
 
 export type DecisionRowProps = {
   // The element id, so that the validation status can link to the row.
@@ -67,6 +70,8 @@ export type DecisionRowProps = {
   onShowFact?: (factId: string) => void;
   // The facts review: the actions of the answers of an "answers" decision (Task 9aa).
   onPicks?: PickActions;
+  // A row whose answer the check refused: the way to the next one, and back to the check (P25 of slice 19).
+  refused?: RefusedNav;
   // "Add a value to this list", for a question whose options come from a data lookup. It shows for a row with one control.
   addValue?: (label: string) => ReactNode;
 };
@@ -245,15 +250,21 @@ function TextControl({ label, name, value, kind, onAnswer, proposal = null, onAc
       onChange={(event) => onAnswer(name, event.target.value)}
     />
   );
-  if (!dashed) return input;
+  const problem = kind === "number" || kind === "date" ? answerFormProblem({ kind }, value) : null;
+  // The box keeps its place in each state, so it keeps the focus while the person types.
   return (
-    <span className="decision-option__item">
+    <span className="decision-option__item decision-row__box">
       {input}
-      <span className="clef-mark">{proposal.mark}</span>
-      {onAccept !== undefined && (
+      {dashed && <span className="clef-mark">{proposal.mark}</span>}
+      {dashed && onAccept !== undefined && (
         <button type="button" className="small-button" aria-label={proposal.accept(proposal.option)} onClick={onAccept}>
           {DECISION_TEXT.accept}
         </button>
+      )}
+      {problem !== null && (
+        <span className="decision-row__bad-form" role="status">
+          <WarningIcon /> {DECISION_TEXT.badForm[problem]}
+        </span>
       )}
     </span>
   );
@@ -419,7 +430,7 @@ function PickList({ picks, values, actions, onAnswer }: { picks: readonly PickRo
   );
 }
 
-export function DecisionRow({ id, number, row: manual, view, messageAt = null, values, lookup, onAnswer, onSelect, onKeyDown, selected = false, onAcceptClef, onShowFact, onPicks, addValue, onChangeAnswer }: DecisionRowProps) {
+export function DecisionRow({ id, number, row: manual, view, messageAt = null, values, lookup, onAnswer, onSelect, onKeyDown, selected = false, onAcceptClef, onShowFact, onPicks, addValue, onChangeAnswer, refused }: DecisionRowProps) {
   const textId = useId();
   const messageId = useId();
   const row = view ?? (manual ? manualRowView(manual) : null);
@@ -470,6 +481,19 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
           {messageAt !== null && <span className="decision-row__message-label"> {`From the check at ${formatTime(messageAt)}.`}</span>}
         </p>
       )}
+      {refused !== undefined && (
+        // The row's own click selects its facts, so the links stop there.
+        <div className="review-decisions__bar" onClick={(event) => event.stopPropagation()}>
+          {refused.next !== null && (
+            <button type="button" className="small-button" onClick={refused.onNext}>
+              {DECISION_TEXT.nextRefused(refused.next)}
+            </button>
+          )}
+          <button type="button" className="small-button" onClick={refused.onCheck}>
+            {DECISION_TEXT.backToCheck}
+          </button>
+        </div>
+      )}
       {row.because?.map((branch, index) => <BecauseLine key={index} branch={branch} first={index === 0} onShowFact={onShowFact} />)}
       {onChangeAnswer !== undefined && <ChangeCauses because={row.because} onChange={onChangeAnswer} />}
       {row.issueFacts?.map((fact) => <IssueFactLine key={fact.factId} fact={fact} onShowFact={onShowFact} />)}
@@ -495,7 +519,7 @@ export function DecisionRow({ id, number, row: manual, view, messageAt = null, v
                 onAcceptClef={onePart ? onAcceptClef : undefined}
                 derivedInBox={row.status === "derived-chose" && row.derived?.preselected === true && (onePart || row.derived.parts !== undefined)}
                 anyBox={row.kind === "conversion"}
-                answered={review ? !open : undefined}
+                answered={review ? !open || row.status === "refused" : undefined}
                 onAnswer={(name, value) => {
                   onAnswer(name, value);
                   for (const copy of part.copies ?? []) onAnswer(copy, value);

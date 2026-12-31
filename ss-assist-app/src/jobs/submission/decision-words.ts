@@ -15,8 +15,8 @@ export type LookupState = { kind: "reading" } | { kind: "read"; options: string[
 // The status of a row: open and waiting for the person, Clef's option preselected and not accepted, the value that code
 // derived preselected and not accepted (T9f), closed by the person, Clef's or the derived option accepted, or the
 // person's option in place of Clef's or the derived one. convention-chose: a scheme convention prefills the row and the
-// person has not accepted it (Task 9u).
-export type DecisionStatus = "needs-you" | "clef-chose" | "derived-chose" | "convention-chose" | "answered" | "accepted" | "changed";
+// person has not accepted it (Task 9u). refused: SchemeServe refused the answer, so the row is open again (P22 of slice 19).
+export type DecisionStatus = "needs-you" | "clef-chose" | "derived-chose" | "convention-chose" | "answered" | "accepted" | "changed" | "refused";
 
 // One quote of the submission that the row settles. text is the span that code found in the submission. vision is
 // present only when the quote is on a page that the vision model read (Task 18c).
@@ -112,6 +112,8 @@ export const DECISION_TEXT = {
   requiredPart: "Required part",
   optionalPart: "Optional",
   tick: "Tick for yes",
+  // P24 of slice 19: the answer has a form that the check refuses.
+  badForm: { number: "Give a number, such as 1250000. Do not type a currency sign or words.", date: "Give a date with a year of four digits." },
   ticked: "Ticked",
   misfit: "Misfit",
   gate: "Gate",
@@ -142,6 +144,9 @@ export const DECISION_TEXT = {
   acceptConvention: (value: string) => `Accept the convention ${value}`,
   accepted: "Accepted",
   changed: "Changed by you",
+  refused: "SchemeServe refused this answer",
+  nextRefused: (n: number) => `Next refused answer: D${n}`,
+  backToCheck: "Back to the check",
   clef: "Clef",
   noFact: "No fact in the submission for this question.",
   underThreshold: (percent: number) => `Clef's score is under the ${percent}% threshold, so nothing is selected.`,
@@ -262,6 +267,7 @@ export const STATUS_TEXT: Record<DecisionStatus, string> = {
   answered: DECISION_TEXT.answered,
   accepted: DECISION_TEXT.accepted,
   changed: DECISION_TEXT.changed,
+  refused: DECISION_TEXT.refused,
 };
 
 // The status text of a row. The model's value that code cannot prove has its own text (Task 9v, Task 9l).

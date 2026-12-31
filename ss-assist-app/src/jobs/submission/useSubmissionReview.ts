@@ -22,7 +22,7 @@ import { inceptionQuestionNames, personInception, type QuoteInput, type ReviewRo
 // What code works out from the state of a submission: the issues of a quote request, the draft, the body of the check, the
 // decisions and their counts, the review, and the input of the quote. It holds no state and makes no call. It saves the
 // numbers of the decisions through setRegistry.
-// P22 and P23 of slice 19: a decision that the check refuses becomes open here, after keepDecisions. Each count follows.
+// P22 and P23 of slice 19: keepDecisions opens a decision again when the check refuses its answer. Each count follows.
 
 export type SubmissionReviewInput = {
   state: IngestState;
@@ -179,7 +179,7 @@ export function useSubmissionReview({ state, publishes, draftState, checked, nam
     [loaded, reviewSource, body, draft, quoteType, invalid, named, current],
   );
   // keepDecisions is pure. The same inputs give the same numbers, so the numbers of this render are the ones saved.
-  const kept = useMemo(() => keepDecisions(registry, resolved, draft), [registry, resolved, draft]);
+  const kept = useMemo(() => keepDecisions(registry, resolved, draft, latestResult?.status === "Invalid" ? latestResult.questions : []), [registry, resolved, draft, latestResult]);
   // Task 9s: the answers that put the question of a required or an invalid decision in play. Code works them out from
   // the answers of the body: the defaults, the first answer of each name of the facts that the person did not mark as
   // not needed, and the decided answers (review R1 and R2).
@@ -229,6 +229,9 @@ export function useSubmissionReview({ state, publishes, draftState, checked, nam
   // The time of the check that gave the rows' messages, when it is not for the current answers.
   const messageAt = checked !== null && !current ? checked.at : null;
   const openCount = reviewSource ? decisions.filter((decision) => decision.closed === null).length : rows.filter((row) => row.open).length;
+  // The open decisions that the check waits for. A refused answer went out already, so it does not stop the check of a change to
+  // another answer, which can be the cause.
+  const waitingCount = reviewSource ? decisions.filter((decision) => decision.closed === null && decision.refused === undefined).length : openCount;
   // The open facts of the review (Task 9n, Nic's rule of 2026-11-29: every fact is resolved before Confirm). They are not
   // in openCount, so that the check still runs by itself while a fact is open.
   const openFacts = review === null ? 0 : openFactIds(review, notNeeded).length;
@@ -325,6 +328,7 @@ export function useSubmissionReview({ state, publishes, draftState, checked, nam
     marks,
     messageAt,
     openCount,
+    waitingCount,
     back,
     madeUp,
     quote,

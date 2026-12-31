@@ -2,6 +2,7 @@ import { DATE_TYPES, parseControlType, type ControlType } from "../question-set/
 import type { QuestionSet } from "../question-set/types";
 import type { QuoteAnswer, QuoteDraft } from "../quote/quote-answers";
 import { questionsInPlay, type InPlayQuestion, type QuoteType } from "./in-play";
+import { PLAIN_NUMBER } from "./rule-match";
 import { isPlaceholder, quoteScope, setBehaviour, type QuestionBehaviour } from "./set-behaviour";
 
 // The decision rows of the manual form (slice 5 Tasks 3 and 4). A "Required" row is a required question in play that
@@ -193,6 +194,25 @@ export function controlOf(type: ControlType | null, behaviour: QuestionBehaviour
   return { kind: "text", multiline: type === "TextArea" };
 }
 
+// Why the check of SchemeServe would refuse a typed answer of a number or a date control, or null (P24 of slice 19). Core reads
+// a number with NumberStyles.Any and the invariant culture (QuoteApi/BLL/RuleEvaluationService.cs:380-384), so commas are
+// right and a pound sign is not. A date input gives a year such as 0002 while the person types it.
+export function answerFormProblem(control: RowControl, value: string): "number" | "date" | null {
+  const text = value.trim();
+  if (text === "") return null;
+  if (control.kind === "number") return PLAIN_NUMBER.test(text) ? null : "number";
+  if (control.kind !== "date") return null;
+  const [, year, month, day] = (/^([1-9]\d{3})-(\d{2})-(\d{2})$/.exec(text) ?? []).map(Number);
+  const date = new Date(Date.UTC(year ?? NaN, (month ?? NaN) - 1, day));
+  return date.getUTCMonth() === month! - 1 && date.getUTCDate() === day ? null : "date";
+}
+
+// True when an answer of the person has a form that the check would refuse. Its decision stays open.
+export function hasFormProblem(draft: QuoteDraft, parts: readonly RowPart[]): boolean {
+  const names = new Map(parts.map((part) => [part.name.toLowerCase(), part]));
+  return [...draft].some(([name, answer]) => answer.source === "person" && names.has(name.toLowerCase()) && answerFormProblem(names.get(name.toLowerCase())!.control, answer.value) !== null);
+}
+
 // The question of a row or a decision. name is the answer name with the row suffix. row is the suffix, or null.
 export type PartSource = { formName: string; name: string; row: string | null; type: ControlType | null; required: boolean; isColumn: boolean };
 
@@ -290,7 +310,7 @@ export function manualRows(
       missing,
       byPerson: answered,
       message,
-      open: missing.length > 0 || (message !== null && (!answered || options.current === true)),
+      open: missing.length > 0 || hasFormProblem(draft, parts) || (message !== null && (!answered || options.current === true)),
     });
   };
   // questionsInPlay gives the known and the unknown questions apart, each in the order of the scope. The rows merge

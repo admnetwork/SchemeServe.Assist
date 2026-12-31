@@ -8,7 +8,7 @@ import { conventionFor, type Convention, type ConventionView } from "./conventio
 import { asksYearCount, derive, isCalendarIso, isPreviousAddressQuestion, isYearQuestion, previousAddressYears, todayIso, type DeriveRefusal, type Derivation, type ReferenceDate, type YearFact } from "./derived";
 import { isLongList } from "./long-lists";
 import { optionOf } from "./match-options";
-import { controlOf, rowParts, type RowControl, type RowPart } from "./manual-rows";
+import { controlOf, hasFormProblem, rowParts, type RowControl, type RowPart } from "./manual-rows";
 import { upper } from "./rule-match";
 import { NOT_TICKED, TICKED } from "./tick-box";
 import { isPlaceholder, optionLabels, setBehaviour, type QuestionBehaviour, type QuoteType } from "./set-behaviour";
@@ -139,6 +139,9 @@ export type Decision = {
   // The scheme convention that prefills the decision, or null (Task 9u). It stays after the person accepts it.
   convention: ConventionView | null;
   closed: Closed | null;
+  // The message of the check that refused the answer of the decision (P22 of slice 19). The decision is then open again, and the
+  // draft keeps the answer. keepDecisions in review.ts sets it.
+  refused?: string;
   // Fixed text for the kind. The fields hold the names and values.
   message: string;
   // Which answers put the question of a required or an invalid decision in play (Task 9s). Present only when code is
@@ -299,6 +302,7 @@ export function closedOf(draft: QuoteDraft, parts: readonly RowPart[]): Closed |
       ? answer
       : undefined;
   };
+  if (hasFormProblem(draft, parts)) return null;
   const needed = parts.filter((part) => part.required);
   if (needed.length > 0 ? needed.some((part) => given(part) === undefined) : parts.every((part) => given(part) === undefined)) return null;
   for (const part of parts) {

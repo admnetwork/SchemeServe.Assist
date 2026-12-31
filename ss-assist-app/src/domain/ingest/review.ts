@@ -2,7 +2,7 @@ import type { QuestionSet } from "../question-set/types";
 import type { QuoteDraft } from "../quote/quote-answers";
 import { GATE_YES_CONVERSION, isNumberControl, type CheckedMapping } from "./check-mapping";
 import { COVER_FIELD_LABELS, foldWhiteSpace, QUOTE_PIECE_SEPARATOR, quotePieces, submissionFinder, submissionLocator, type Destination, type Disposition, type Fact, type MappedValue, type PieceSpan } from "./facts";
-import type { RowPart } from "./manual-rows";
+import { hasFormProblem, type RowPart } from "./manual-rows";
 import { visionMarkOf, type VisionMark, type VisionPage } from "./page-vision";
 import { closedOf, type Closed, type Decision } from "./resolve";
 import { upper } from "./rule-match";
@@ -77,18 +77,43 @@ export function closedIn(draft: QuoteDraft, parts: readonly RowPart[]): Closed |
 // The decisions seen since the review opened, by key: the number that the person saw, and the last form of each.
 export type DecisionRegistry = ReadonlyMap<string, { number: number; decision: Decision }>;
 
+// A question that the check refuses, with the message of SchemeServe.
+export type RefusedAnswer = { name: string; message: string };
+
+// True when an answer of the decision goes to the name. The check can name a question, a part of it, or the copy of a part.
+function fillsName(decision: Decision, name: string): boolean {
+  const names = [decision.name, ...decision.parts.flatMap((part) => [part.name, ...(part.copies ?? [])]), ...(decision.closed?.answers.map((answer) => answer.name) ?? [])];
+  return names.some((item) => fold(item) === fold(name));
+}
+
 // The decisions to show, with stable numbers. A decision keeps the number that it got first, so a later decision that
 // comes or goes never renumbers another. A new decision takes the next number. A decision that the person or Clef
 // closed stays visible after it leaves the current list, as the plan says. A decision that left with no answer goes,
 // and its number stays free.
-export function keepDecisions(registry: DecisionRegistry, current: readonly Decision[], draft: QuoteDraft): { decisions: Decision[]; registry: DecisionRegistry } {
+// P22 and P23 of slice 19: refused holds the messages of the check for the answers as they are now. A closed decision
+// whose answer the check refuses opens again with its own number. So its question gets no second, invalid decision.
+export function keepDecisions(
+  registry: DecisionRegistry,
+  current: readonly Decision[],
+  draft: QuoteDraft,
+  refused: readonly RefusedAnswer[] = [],
+): { decisions: Decision[]; registry: DecisionRegistry } {
   const next = new Map(registry);
   let last = 0;
   for (const { number } of registry.values()) last = Math.max(last, number);
   const shown: Decision[] = [];
   const keys = new Set<string>();
+  // The closed state of a decision that left the current list, or null when an answer in a wrong form keeps it open (P24 of slice
+  // 19). Undefined when it goes. An "answers" decision keeps the closed state that it had, because its declines are not in the
+  // draft (Task 9aa).
+  const leftState = (decision: Decision): Closed | null | undefined => {
+    if (decision.kind === "answers") return decision.closed ?? undefined;
+    return closedIn(draft, decision.parts) ?? (hasFormProblem(draft, decision.parts) ? null : undefined);
+  };
+  const others = [...current, ...[...registry.values()].map(({ decision }) => decision).filter((decision) => leftState(decision) !== undefined)].filter((decision) => decision.kind !== "invalid");
   for (const decision of current) {
     const known = registry.get(decision.key);
+    if (known === undefined && decision.kind === "invalid" && others.some((other) => fillsName(other, decision.name))) continue;
     const number = known?.number ?? ++last;
     const kept = { ...decision, number };
     next.set(decision.key, { number, decision: kept });
@@ -97,15 +122,17 @@ export function keepDecisions(registry: DecisionRegistry, current: readonly Deci
   }
   for (const [key, { number, decision }] of registry) {
     if (keys.has(key)) continue;
-    // An "answers" decision keeps the closed state that it had, because its declines are not in the draft (Task 9aa).
-    if (decision.kind === "answers") {
-      if (decision.closed !== null) shown.push({ ...decision, number });
-      continue;
-    }
-    const closed = closedIn(draft, decision.parts);
-    if (closed !== null) shown.push({ ...decision, number, closed });
+    const closed = leftState(decision);
+    if (closed !== undefined) shown.push({ ...decision, number, closed });
   }
   shown.sort((a, b) => a.number - b.number);
+  for (const { name, message } of refused) {
+    const own = shown.filter((decision) => fillsName(decision, name));
+    if (own.length === 0 || own.some((decision) => decision.closed === null)) continue;
+    const index = shown.indexOf(own[0]!);
+    // The proposal of Clef or of code goes, because an Accept would put the refused answer in again, or replace the answer of the person.
+    shown[index] = { ...own[0]!, closed: null, refused: message, clef: null, derived: null, convention: null };
+  }
   return { decisions: shown, registry: next };
 }
 

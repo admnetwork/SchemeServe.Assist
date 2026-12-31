@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { isOutdatedShown, mapOfferShown, submissionStages } from "./submission-status";
+import { isOutdatedShown, mapOfferShown, refusedLinks, submissionStages } from "./submission-status";
 
 // Slice 19 Task 11, review: the rules of the page of a submission, for each UI.
 
@@ -28,6 +28,11 @@ describe("the stages of a submission", () => {
     expect(flags(ready, quote({ proposal: {}, progress: finished("held") }))[2]).toEqual([false, false]);
     expect(submissionStages(ready, quote({ proposal: {} })).map(({ name, status }) => `${name}: ${status}`)).toEqual(["Load: 1 source read", "Act: 0 decisions open", "Apply: waiting for Confirm"]);
   });
+});
+
+it("goes from each refused row to the next one, and from the last to the first", () => {
+  expect([2, 5, 9].map((n) => refusedLinks([2, 5, 9], n))).toEqual([{ next: 5 }, { next: 9 }, { next: 2 }]);
+  expect([refusedLinks([4], 4), refusedLinks([4], 3)]).toEqual([{ next: null }, undefined]);
 });
 
 it("shows no old-check notice and no mapping offer after Confirm", () => {

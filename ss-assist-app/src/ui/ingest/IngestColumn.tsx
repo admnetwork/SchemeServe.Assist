@@ -15,7 +15,7 @@ import { MAP_BUTTON } from "../../domain/chat/tools/ingest";
 import { addValueOf } from "./AddLookupValue";
 import { AllQuestions } from "./AllQuestions";
 import { DecisionRow } from "./DecisionRow";
-import { FactsReview, reviewDecisionId } from "./FactsReview";
+import { CHECK_ID, FactsReview, focusId, refusedNav, reviewDecisionId } from "./FactsReview";
 import { SubmissionDrop } from "./SubmissionDrop";
 import type { Ingest } from "../../jobs/submission/useIngest";
 import type { CheckState } from "../../jobs/submission/submission-state";
@@ -30,7 +30,7 @@ import { caseTarget, offerView, type AdjustmentOffer } from "../../jobs/submissi
 import { requestNote } from "../../domain/quote/quote-request";
 import type { ReportUnsent } from "../useUnsent";
 import { issueName, issueText, REQUEST_ISSUE_TEXT } from "../../jobs/submission/request-issue-words";
-import { canRetry, decisionOf, decisionTargets, isOutdatedShown, mapOfferShown, submissionStages, type DecisionTarget } from "../../jobs/submission/submission-status";
+import { canRetry, decisionOf, decisionTargets, isOutdatedShown, mapOfferShown, refusedRows, submissionStages, type DecisionTarget } from "../../jobs/submission/submission-status";
 import { isMapOff, isSubmissionRemoveOff } from "../../jobs/off";
 import { lookupOf } from "../../jobs/submission/facts-review";
 
@@ -121,14 +121,6 @@ function RequestIssues({ ingest }: { ingest: Ingest }) {
 // The id of decision row n. The validation status links to it.
 export const decisionId = reviewDecisionId;
 
-function focusDecision(n: number) {
-  const element = document.getElementById(decisionId(n));
-  if (!element) return;
-  // jsdom has no scrollIntoView.
-  element.scrollIntoView?.({ block: "nearest" });
-  element.focus();
-}
-
 function checkedText(at: string, answerCount: number): string {
   return `Checked at ${formatTime(at)} with ${plural(answerCount, "answer", "answers")}.`;
 }
@@ -175,7 +167,7 @@ function CheckStatus({ check, rows, onCheck }: { check: CheckState; rows: readon
                   {n !== null && (
                     <>
                       {" "}
-                      <button type="button" className="check-status__link" onClick={() => focusDecision(n)}>
+                      <button type="button" className="check-status__link" onClick={() => focusId(decisionId(n))}>
                         Go to D{n}
                       </button>
                     </>
@@ -221,7 +213,9 @@ function CheckStatus({ check, rows, onCheck }: { check: CheckState; rows: readon
   }
   return (
     <div className="check-status-box">
-      <h3 className="manual-form__heading">{INGEST_COLUMN_TEXT.checkTitle}</h3>
+      <h3 id={CHECK_ID} tabIndex={-1} className="manual-form__heading">
+        {INGEST_COLUMN_TEXT.checkTitle}
+      </h3>
       <div role="status" aria-label="Validation check" className={className}>
         {body}
       </div>
@@ -301,6 +295,7 @@ function SubmissionView({ submission }: { submission: Submission | null }) {
 export function IngestColumn({ ingest, schemeName, environment, quote, adjustment, renewal, caseId, onUnsent, score, clean }: IngestColumnProps) {
   const { state, rows, values, lookups, check, review } = ingest;
   const targets = decisionTargets(ingest);
+  const refused = refusedRows(ingest);
   // The write knows whether the session can write (useQuoteWrite). A read-only session is the own login on live.
   const readOnly = quote !== undefined && !quote.writable;
   // A button that goes away on a press moves the focus to the title.
@@ -427,6 +422,7 @@ export function IngestColumn({ ingest, schemeName, environment, quote, adjustmen
                           values={values}
                           lookup={lookupOf(lookups, row)}
                           onAnswer={ingest.answer}
+                          refused={refusedNav(refused, index + 1)}
                           addValue={addValueOf(ingest.lookupWrite, row)}
                         />
                       </li>

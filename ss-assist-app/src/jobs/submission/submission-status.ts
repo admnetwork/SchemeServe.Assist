@@ -23,6 +23,20 @@ export function decisionTargets({ review, reviewRows, rows }: Pick<Ingest, "revi
     : rows.map((row, index) => ({ number: index + 1, name: row.name, parts: row.parts }));
 }
 
+// The open rows whose answer the check refused, in the order of their numbers (P25 of slice 19).
+export function refusedRows({ review, reviewRows, rows }: Pick<Ingest, "review" | "reviewRows" | "rows">): number[] {
+  return review !== null
+    ? reviewRows.filter(({ view }) => view.open && (view.status === "refused" || view.kind === "invalid")).map(({ decision }) => decision.number)
+    : rows.flatMap((row, index) => (row.open && row.message !== null && (row.byPerson || row.kind === "invalid") ? [index + 1] : []));
+}
+
+// The links of a refused row: the next refused row, or null when no other row is refused. Undefined for any other row.
+export function refusedLinks(refused: readonly number[], n: number): { next: number | null } | undefined {
+  if (!refused.includes(n)) return undefined;
+  const next = refused.find((other) => other > n) ?? refused[0]!;
+  return { next: next === n ? null : next };
+}
+
 export function openDecisions({ review, rows }: Pick<Ingest, "review" | "rows">): number {
   return review !== null ? review.counts.needYou : rows.filter((row) => row.open).length;
 }
