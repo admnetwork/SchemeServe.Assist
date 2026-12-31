@@ -1,8 +1,9 @@
 import type { QuestionSet } from "../../question-set/types";
 import { chargesWithNoPrice, noBasePrice, openCharges } from "./no-base-price";
+import { sumsToAsk } from "./slice-sums";
 import { inEachCase, ratesToCome } from "./to-come";
 import type { NoPriceView, SpecReferrals } from "../rules/no-price-rules";
-import { amountOf, eachCaseRefers, unpricedViews, type UnpricedCover } from "./unpriced";
+import { amountOf, eachCaseRefers, hasCover, unpricedViews, type UnpricedCover } from "./unpriced";
 import { referCells, type ReferCellView } from "../rules/refer-cells";
 import { emptyNumbers } from "./empty-number";
 import { buildRating, type BuildRatingResult } from "./build-rating";
@@ -114,8 +115,8 @@ export function ratingOf(all: RatingSpec, set: QuestionSet, settings: RatingSett
   return { rating, prepared: rating.ok ? made.prepared : undefined };
 }
 
-// The prices of the cases, from both calculations.
-function pricesOf(all: RatingSpec, set: QuestionSet, settings: RatingSettings, cases: readonly ExampleCase[], type: QuoteType = "new-business"): PriceView[] {
+// The prices of the cases, from both calculations. refersFor: the covers that are not in the rating and that a rule refers.
+function pricesOf(all: RatingSpec, set: QuestionSet, settings: RatingSettings, cases: readonly ExampleCase[], type: QuoteType = "new-business", refersFor: readonly UnpricedCover[] = []): PriceView[] {
   const spec = inUse(all);
   const iptRate = iptRateOf(spec) ?? EXAMPLE_IPT_RATE;
   const { rating, prepared } = ratingOf(spec, set, settings, iptRate, type);
@@ -126,7 +127,7 @@ function pricesOf(all: RatingSpec, set: QuestionSet, settings: RatingSettings, c
     if (!expected.ok) return none(expected.reason);
     const calculated = priceRating(rating.built.body, prepared.set, priced);
     if (!calculated.ok) return none(calculated.reason);
-    const { kind, text, reasons, notes } = priceState(expected.price);
+    const { kind, text, reasons, notes } = priceState({ ...expected.price, noPrice: [...expected.price.noPrice, ...refersFor.filter((one) => hasCover(one, priced)).map(({ name }) => `${name} has no price.`)] });
     if (kind === "none") return { kind, text: text ?? "", reasons };
     if (priceDifferences(calculated.price, expected.price).length > 0) return none(NOT_EQUAL);
     const { net, ipt, fee, total, insurerCommission } = calculated.price;
@@ -228,7 +229,7 @@ function openQuestions(spec: RatingSpec, set: QuestionSet, settings: RatingSetti
   const agreementOf = ({ item, label, reason, texts }: OpenDecision) =>
     edits.find((edit) => edit.kind === "agree" && edit.item === item && (edit.reason === reason || (texts !== undefined && texts.every((text) => edit.reason.includes(leftLine(text))))) && (edit.label ?? label) === label);
   const isCell = (one: OpenDecision) => undecided.some(({ item, label, reason }) => item === one.item && label === one.label && reason === one.reason);
-  const asked = [...checkItems(withoutTested(spec, set, accepted), set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...sharesToAsk(spec, settings), ...optionsWithNoRate(spec), ...ratesToCome(spec), ...eachCaseRefers(noPrice, inEachCase(spec)), ...noBasePrice(noPrice, openCharges(spec, set)), ...leftOutOfPrice(noPrice), ...cellsWithNoRule(cells)];
+  const asked = [...checkItems(withoutTested(spec, set, accepted), set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...sumsToAsk(spec), ...sharesToAsk(spec, settings), ...optionsWithNoRate(spec), ...ratesToCome(spec), ...eachCaseRefers(noPrice, inEachCase(spec)), ...noBasePrice(noPrice, openCharges(spec, set)), ...leftOutOfPrice(noPrice), ...cellsWithNoRule(cells)];
   const checks = asked.filter((one) => agreementOf(one) === undefined).map((one): OpenQuestion => ({ ...one, kind: "check" }));
   const order = { ipt: 0, cell: 1, check: 2 } as const;
   return {
@@ -293,9 +294,12 @@ export function reviewRating({ read: source, set, edits, settings, cases, rules 
   const spec = inUse(applied);
   const iptRate = iptRateOf(spec);
   const { rating, prepared } = ratingOf(spec, set, settings, iptRate);
-  const now = pricesOf(spec, set, settings, cases);
-  const unpriced = [...coversWithNoPrice(spec, set), ...inEachCase(spec)];
-  const noPrice = unpricedViews([...unpriced, ...chargesWithNoPrice(spec, set, unpriced)], { set, rules, pricedWithout: settings.pricedWithout, level: settings.noPriceLevel });
+  const known = [...coversWithNoPrice(spec, set), ...inEachCase(spec)];
+  const unpriced = [...known, ...chargesWithNoPrice(spec, set, known)];
+  const noPrice = unpricedViews(unpriced, { set, rules, pricedWithout: settings.pricedWithout, level: settings.noPriceLevel });
+  // A cover of the rating has its own text from its cells.
+  const refersFor = unpriced.filter(({ name }) => !spec.covers.some((cover) => cover.name === name) && noPrice.some(({ cover, state }) => cover === name && state !== "without" && state !== "no-rule"));
+  const now = pricesOf(spec, set, settings, cases, "new-business", refersFor);
   const switches = { rules, noPrice, without: settings.cellsWithoutRule, level: settings.noPriceLevel };
   const cells = [...referCells({ read, spec, set, ...switches }), ...emptyNumbers({ spec, set, ...switches })];
   return {

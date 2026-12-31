@@ -21,6 +21,7 @@ import { WorkingLine } from "../parts/WorkingLine";
 const TEXT = {
   idLabel: "Case id",
   read: "Read the case",
+  another: "Test another case",
   note: "Enter the case id that the SchemeServe case screen shows. Assist reads the latest case record of the case, its answers, its matrix, and its endorsements. The test changes nothing on the case or the scheme.",
   noType: "Not set on the case",
   chooseStatus: "Choose a status",
@@ -197,15 +198,18 @@ function IncludeControls({ data, view, onChoose }: { data: RulesData; view: Load
   );
 }
 
+// The card of the test: the case, the record type, the status, the insurer, the rules to include, and the main button.
 function TestInputs({
   data,
   view,
   onChoose,
+  onRun,
   insurerRef,
 }: {
   data: RulesData;
   view: LoadedView;
   onChoose: RuleTestProps["onChoose"];
+  onRun: RuleTestProps["onRun"];
   insurerRef: RefObject<HTMLSelectElement>;
 }) {
   const hintId = useId();
@@ -221,11 +225,11 @@ function TestInputs({
     <div role="group" aria-label="Test inputs" className="rule-test__inputs">
       <div className="rule-test__input">
         <span className="rule-test__name">Case</span>
-        <code>{view.caseId}</code>
+        <code className="rule-test__fixed">{view.caseId}</code>
       </div>
       <div className="rule-test__input">
         <span className="rule-test__name">Record type, from the case</span>
-        <code>{recordText(record, "Type") ?? TEXT.noType}</code>
+        <code className="rule-test__fixed">{recordText(record, "Type") ?? TEXT.noType}</code>
       </div>
       <div className="rule-test__input">
         <label htmlFor={statusId} className="rule-test__name">
@@ -266,6 +270,12 @@ function TestInputs({
         </span>
       </div>
       <IncludeControls data={data} view={view} onChoose={onChoose} />
+      <div className="rule-test__run">
+        <button type="button" className="primary-button primary-button--small" disabled={status === null} onClick={() => onRun()}>
+          {TEXT.run}
+        </button>
+        <span className="rule-test__hint">{status === null ? TEXT.chooseStatusFirst : TEXT.readingOnly}</span>
+      </div>
     </div>
   );
 }
@@ -301,7 +311,7 @@ function CoverageBar({ result }: { result: RuleTestResult }) {
   const line = coverageLine(coverage);
   const share = coverage.rules === 0 ? 0 : Math.round((evaluatedCount(coverage) / coverage.rules) * 100);
   return (
-    <div className="coverage">
+    <div className="test-coverage">
       <div className="coverage__line">
         <span>{line}</span>
         {coverage.rules > 0 && <span>{share}%</span>}
@@ -457,15 +467,11 @@ function TestResult({
   }
   return (
     <div className="rule-test__result">
-      <p className="rule-test__title">
-        What the rules would do on case <code>{view.caseId}</code> at <code>{view.choices.status}</code>
-      </p>
-      <ReadingLabel />
       <Questions view={view} result={result} />
       <CoverageBar result={result} />
       {result.trace.length > 0 && <RuleTrace result={result} names={data.questionTexts} />}
       {result.stoppedAt === null ? (
-        <CombinedResult lines={result.combined} fired={result.coverage.fired} />
+        <CombinedResult result={result} names={data.questionTexts} />
       ) : (
         <p className="rule-test__note">{TEXT.combinedAfterStop}</p>
       )}
@@ -473,26 +479,11 @@ function TestResult({
   );
 }
 
-function RunControl({
-  data,
-  view,
-  onRun,
-  insurerRef,
-}: {
-  data: RulesData;
-  view: LoadedView;
-  onRun: RuleTestProps["onRun"];
-  insurerRef: RefObject<HTMLSelectElement>;
-}) {
-  const { result, choices } = view;
+// The answers of the person, and the result below the card.
+function RunResult({ data, view, insurerRef }: { data: RulesData; view: LoadedView; insurerRef: RefObject<HTMLSelectElement> }) {
+  const { result } = view;
   return (
     <>
-      <div className="rule-test__run">
-        <button type="button" className="small-button" disabled={choices.status === null} onClick={() => onRun()}>
-          {TEXT.run}
-        </button>
-        <span className="rule-test__note">{choices.status === null ? TEXT.chooseStatusFirst : TEXT.readingOnly}</span>
-      </div>
       <Answers view={view} />
       {result === null ? (
         <p className="rule-test__note">{TEXT.notRun}</p>
@@ -541,8 +532,8 @@ function LoadedTest({
   };
   return (
     <AnswerContext.Provider value={controls}>
-      <TestInputs data={data} view={view} onChoose={onChoose} insurerRef={insurerRef} />
-      <RunControl data={data} view={view} onRun={onRun} insurerRef={insurerRef} />
+      <TestInputs data={data} view={view} onChoose={onChoose} onRun={onRun} insurerRef={insurerRef} />
+      <RunResult data={data} view={view} insurerRef={insurerRef} />
     </AnswerContext.Provider>
   );
 }
@@ -559,22 +550,58 @@ export function RuleTest({ data, view, onRead, onChoose, onRun, onOpenScheme }: 
   useEffect(() => {
     if (viewCaseId !== "") setText(viewCaseId);
   }, [viewCaseId]);
+  // After the read, the case box folds to one line (row RT2 of slice 19). It opens again for another case.
+  const openId = view.kind === "loaded" ? view.openId : null;
+  const [another, setAnother] = useState(false);
+  // The form goes away after its read, so the focus goes to the button that opens it again.
+  const anotherRef = useRef<HTMLButtonElement>(null);
+  const isSubmitted = useRef(false);
+  useEffect(() => {
+    setAnother(false);
+    if (openId === null || !isSubmitted.current) return;
+    isSubmitted.current = false;
+    // A person who moved on keeps the focus.
+    if (document.activeElement === null || document.activeElement === document.body) anotherRef.current?.focus();
+  }, [openId]);
+  const showForm = view.kind !== "loaded" || another;
   const submit = (event: FormEvent) => {
     event.preventDefault();
+    isSubmitted.current = true;
     onRead(text);
   };
+  const ran = view.kind === "loaded" && view.result !== null && view.result.refused === null;
   return (
     <div className="rule-test">
-      <form className="rule-test__case" onSubmit={submit}>
-        <label className="rule-test__input">
-          <span className="rule-test__name">{TEXT.idLabel}</span>
-          <input className="rule-test__id" inputMode="numeric" autoComplete="off" value={text} onChange={(event) => setText(event.target.value)} />
-        </label>
-        <button type="submit" className="small-button" disabled={view.kind === "reading"}>
-          {TEXT.read}
-        </button>
-      </form>
-      <p className="rule-test__note">{TEXT.note}</p>
+      {ran && (
+        <>
+          <h2 className="rule-test__title">
+            What the rules would do on case <code>{view.caseId}</code> at <code>{view.choices.status}</code>
+          </h2>
+          <ReadingLabel />
+        </>
+      )}
+      {view.kind === "loaded" && (
+        <p className="rule-test__note rule-test__record">
+          {recordLine(view.caseId, view.read.record.caseRecordId, view.records)}
+          <button ref={anotherRef} type="button" className="export-link" aria-expanded={another} onClick={() => setAnother((value) => !value)}>
+            {TEXT.another}
+          </button>
+        </p>
+      )}
+      {showForm && (
+        <>
+          <form className="rule-test__case" onSubmit={submit}>
+            <label className="rule-test__input">
+              <span className="rule-test__name">{TEXT.idLabel}</span>
+              <input className="rule-test__id" inputMode="numeric" autoComplete="off" autoFocus={another} value={text} onChange={(event) => setText(event.target.value)} />
+            </label>
+            <button type="submit" className="small-button" disabled={view.kind === "reading"}>
+              {TEXT.read}
+            </button>
+          </form>
+          <p className="rule-test__note">{TEXT.note}</p>
+        </>
+      )}
       {view.kind === "invalid" && (
         <p role="alert" className="rule-test__problem">
           {RULE_TEST_TEXT.invalidId}
@@ -589,12 +616,7 @@ export function RuleTest({ data, view, onRead, onChoose, onRun, onOpenScheme }: 
         </p>
       )}
       {view.kind === "other-scheme" && <OtherScheme data={data} view={view} onOpenScheme={onOpenScheme} />}
-      {view.kind === "loaded" && (
-        <>
-          <p className="rule-test__note">{recordLine(view.caseId, view.read.record.caseRecordId, view.records)}</p>
-          <LoadedTest data={data} view={view} onChoose={onChoose} onRun={onRun} />
-        </>
-      )}
+      {view.kind === "loaded" && <LoadedTest data={data} view={view} onChoose={onChoose} onRun={onRun} />}
     </div>
   );
 }

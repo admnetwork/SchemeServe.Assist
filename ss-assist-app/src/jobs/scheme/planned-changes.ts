@@ -22,6 +22,9 @@ import type { EditBase } from "./scheme-edit-proposal";
 
 export const PLANNED_TEXT = {
   title: "Planned changes",
+  // The one line of the closed list.
+  line: (n: number | undefined, of: number, notApplied: number) =>
+    `${n === undefined ? `${of} changes` : `this is change ${n} of ${of}`}.${notApplied === 0 ? "" : ` Assist cannot apply ${notApplied} of them.`}`,
   intro: (of: number) => `Your request gives ${of} changes. Each change has its own proposal. Assist saves only the current change, below.`,
   planNote:
     "Assist calculated the values of each planned change from the set that your request read, with the changes before it applied. " +

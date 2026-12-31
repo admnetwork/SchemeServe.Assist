@@ -117,7 +117,7 @@ describe("the words", () => {
     const [condition] = SUM.conditions;
     const line = blockerText({ kind: "condition", ruleId: 3, conditionId: condition!.conditionId, state: "false" }, [SUM], new Map());
     expect(line).toMatch(/^Rule 3: /);
-    expect(line).toContain("98765432");
+    expect(line).toContain("98,765,432");
     expect(line).toContain("is false");
   });
 });

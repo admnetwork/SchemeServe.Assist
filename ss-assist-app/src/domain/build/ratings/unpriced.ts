@@ -2,6 +2,7 @@ import type { QuestionSet } from "../../question-set/types";
 import { noPriceRules, noPriceText, refersEachCase, NO_PRICE_RULE_TEXT, type NoPriceCover, type NoPriceInput, type NoPriceView } from "../rules/no-price-rules";
 import type { CheckedResult } from "../rules/result";
 import type { OpenDecision } from "./check-items";
+import type { PriceCase } from "./case";
 import type { ChargeText, Cover, QuestionName } from "./items";
 import { ratedQuestions } from "./questions";
 
@@ -45,6 +46,13 @@ export const unpricedViews = (covers: readonly UnpricedCover[], input: Omit<NoPr
     if (cover.chosenBy.length > 0) return noPriceRules({ ...input, covers: [cover] });
     return amount === undefined ? noPriceRules({ ...input, covers: [{ ...cover, always: true }] }) : [amountView({ ...cover, amount }, input)];
   });
+
+// True when the case has the cover, by the same tests as its rule. One property is enough.
+export function hasCover({ chosenBy, amount }: UnpricedCover, { answers, properties }: PriceCase): boolean {
+  const given = (question: QuestionName) => [answers, ...properties].flatMap((own) => (Object.hasOwn(own, question) ? [own[question] ?? ""] : []));
+  if (chosenBy.length > 0) return chosenBy.some(({ question, answer }) => given(question).includes(answer));
+  return amount === undefined || given(amount).some((text) => text.trim() === "" || Number(text) > 0);
+}
 
 export const EACH_CASE = "Each case refers";
 // The name of the price that each case must have, for its rule and its switch.

@@ -42,12 +42,15 @@ function chargeOf(sentence: string): { isCharge: boolean; from?: string } {
 }
 
 // A price label or a price column with no amount: "Base premium: TBC", or an empty column "Premium".
-const EMPTY = String.raw`(?:[-–—]+|£|GBP|\?+|t\.?b\.?[cad]\.?|to follow|to come|pending|to be (?:confirmed|agreed|advised|sent|supplied|provided))`;
+const EMPTY = String.raw`(?:[-–—]+|£|GBP|\?+|t\.?b\.?[cad]\.?|to follow|to come|pending|awaited|p\.?o\.?a\.?|as agreed|see schedule|to be (?:confirmed|agreed|advised|decided|sent|supplied|provided)|[^0-9:|]*\btbc\b[^0-9:|]*)`;
 const IS_EMPTY = new RegExp(String.raw`^\s*${EMPTY}?\s*$`, "i");
 const LABEL = new RegExp(String.raw`^([^:|]*\b${CHARGE}\b[^:|]{0,30}?)\s*(?::\s*|\s[-–—]\s*|\s(?=£))${EMPTY}\s*$`, "i");
 const PRICE_NAME = new RegExp(String.raw`\b${CHARGE}\b`, "i");
 const NO_BASE = /\b(?:loadings?|discounts?|surcharges?)\b/i;
-const isPriceName = (text: string) => PRICE_NAME.test(text) && !OTHER_PART.test(text) && !NO_BASE.test(text);
+// "Affects the rate" is no price. A table of documents or questions is about other things.
+const ABOUT_PRICE = /\b(?:affects?|changes?|impacts?)\b/i;
+const OTHER_TABLE = /\b(?:questions?|documents?)\b/i;
+const isPriceName = (text: string) => PRICE_NAME.test(text) && !OTHER_PART.test(text) && !NO_BASE.test(text) && !ABOUT_PRICE.test(text);
 
 type Unit = Pick<SpecUnit, "text" | "sectionTitle" | "sectionId" | "source" | "cells" | "header">;
 // A column with an amount in one row is a table of prices, and its other rows have their own checks. So each row must have no amount.
@@ -58,7 +61,7 @@ function emptyColumns(units: readonly Unit[]): ChargeText[] {
     const { header } = rows[0]!;
     // The column "Premium" beside a filled column "Rate" is for the result.
     const columns = header.flatMap((title, at) => (at > 0 && isPriceName(title) ? [at] : []));
-    const isColumn = columns.length > 0 && rows.every(({ cells }) => columns.every((at) => IS_EMPTY.test(cells[at] ?? "")));
+    const isColumn = columns.length > 0 && !header.some((title) => OTHER_TABLE.test(title)) && rows.every(({ cells }) => columns.every((at) => IS_EMPTY.test(cells[at] ?? "")));
     return rows.flatMap(({ cells, sectionTitle }): ChargeText[] => {
       const [label = "", ...others] = cells;
       // "| Premiums | |" is a title in a table.

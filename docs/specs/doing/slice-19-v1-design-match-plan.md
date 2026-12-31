@@ -214,7 +214,7 @@ One function decides who can edit, from the access group and the place of the fi
 
 The case gets the original of an edited submission, and not the edits. The proposal says so. Used edits count as work of the person, so a click that drops them asks first. An edit of a CSV changes only the bytes of that cell. A CSV above 100 columns is read only.
 
-**Question for Nic: who can edit in each place?** The code has the default now. The table is `FILE_EDITORS` in `src/domain/office/file-access.ts`. A change is one row.
+**Who can edit in each place.** Nic decided on 2026-12-31 that administrators can edit the summaries, the results, the reports, the notes files, and the lookup copies too. So the default stays. The Context list of templates stays in debug only. The table is `FILE_EDITORS` in `src/domain/office/file-access.ts`. A change is one row.
 
 | Place | Now | Proposal |
 |---|---|---|
@@ -409,7 +409,7 @@ The checklist on Sch-9288 has no part for these panels. Add parts 16 to 18, each
 
 Move `useRules` and `useRuleTest` to `src/jobs/rules/`. Then match the views to `R01` to `R10b` and `A05`.
 
-- [ ] The split and the match are separate commits.
+- [x] The split and the match are separate commits.
 - [ ] The pictures agree with the marked list.
 
 **Dependencies:** Task 3, Task 4, Task 17. **Size:** M.
@@ -418,9 +418,9 @@ Move `useRules` and `useRuleTest` to `src/jobs/rules/`. Then match the views to 
 
 Move the case search, the open case, and the status change to `src/jobs/case/`. Then match the views to `C01` to `C11b`.
 
-- [ ] The split and the match are separate commits.
+- [x] The split and the match are separate commits.
 - [ ] The pictures agree with the marked list.
-- [ ] The reasons that block a status change are in `src/jobs/off.ts`, with a test for each one.
+- [x] The reasons that block a status change are in `src/jobs/off.ts`, with a test for each one.
 
 **Dependencies:** Task 3, Task 4, Task 17. **Size:** M.
 
@@ -428,10 +428,10 @@ Move the case search, the open case, and the status change to `src/jobs/case/`. 
 
 Move `useSchemeEdit`, `useOpenScheme`, and `useConfirm` to `src/jobs/scheme/`. Then match the views to `A02`, `A09` to `A12a`, and `A13a`.
 
-- [ ] The split and the match are separate commits.
+- [x] The split and the match are separate commits.
 - [ ] The pictures agree with the marked list.
 - [ ] Nic saves one change on dev.
-- [ ] The reasons that block the `Confirm` button are in `src/jobs/off.ts`, with a test for each one. Today they are `waitReason` in `LoopWorkspace.tsx`.
+- [x] The reasons that block the `Confirm` button are in `src/jobs/off.ts`, with a test for each one. Today they are `waitReason` in `LoopWorkspace.tsx`.
 
 **Dependencies:** Task 3, Task 4, Task 17. **Size:** L.
 

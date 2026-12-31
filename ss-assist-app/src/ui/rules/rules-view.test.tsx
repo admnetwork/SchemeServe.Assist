@@ -267,9 +267,9 @@ describe("the rules view", () => {
     expect(loop.getByText("nothing to apply")).toBeTruthy();
     // The summary counts the 14 rules that the reply names. It says that Assist did not read 1 of them.
     expect(
-      panel.getByText("14 rules on the scheme, 1 not read. Of the 13 rules read: 11 switched on, 2 switched off. They use 3 insurer scopes, 3 record types, and 3 statuses."),
+      panel.getByText("14 rules on the scheme, 1 not read. Of the 13 rules read: 11 switched on, 2 switched off."),
     ).toBeTruthy();
-    expect(panel.getByText(/^The checks read the 11 switched-on rules and give/).textContent).toBe("The checks read the 11 switched-on rules and give 1 warning.");
+    expect(panel.getByText("The checks read the 11 switched-on rules.")).toBeTruthy();
     expect(panel.queryByRole("button", { name: /^Confirm/ })).toBeNull();
     expect(screen.getByText(/^I read 14 rules of Synthetic cargo\. The rules view is open, grouped by status in run order\./)).toBeTruthy();
   });
@@ -379,6 +379,7 @@ describe("the rules view", () => {
     expect(shownRuleIds("Quotation")).toEqual([101, 102, 103, 104, 105]);
     const off = row(103);
     expect(off.getByText("Off")).toBeTruthy();
+    expect(off.getByText("Switched off: does not run.")).toBeTruthy();
     expect(off.getByTitle("Run position").textContent).toBe("-");
     expect(off.getByLabelText("No run position")).toBeTruthy();
     expect(off.queryByText(/Same priority/)).toBeNull();
@@ -426,6 +427,9 @@ describe("the rules view", () => {
     await openScheme();
     await openRules();
     expect(contextPanel().getByText(`Name of insurer ${RE} not read. SchemeServe returned status 404.`)).toBeTruthy();
+    // Row RU10 of slice 19: what the rules view never reads.
+    expect(contextPanel().getByText(/^Lookups not read\./)).toBeTruthy();
+    expect(contextPanel().getByText(/^Rating file not read\./)).toBeTruthy();
     fireEvent.click(proposalPanel().getByRole("button", { name: "Show them" }));
     fireEvent.click(status("Quotation").getByRole("button", { name: /^4th: / }));
     expect(row(401).getByText(`Insurer ${RE}`)).toBeTruthy();
@@ -623,7 +627,7 @@ describe("the words and the rule open in place", () => {
     expect(open.getByRole("heading", { name: /^Then does this/ })).toBeTruthy();
     const a1 = within(open.getByRole("listitem", { name: "Action A1" }));
     expect(a1.getByText("Refers the case to an underwriter")).toBeTruthy();
-    expect(a1.getByLabelText("Raw form").textContent).toBe("Refer   Synthetic referral reason");
+    expect(a1.getByLabelText("Raw form").textContent).toBe("Reason: Synthetic referral reason");
 
     expect(open.getByText("position 2 of 9 at Quotation, in the group any insurer, All")).toBeTruthy();
     const near = within(open.getByRole("list", { name: "The rules just before and after it at this status" }));
@@ -765,9 +769,9 @@ describe("the Raw form control", () => {
     fireEvent.click(row(102).getByRole("button", { name: "Open rule 102" }));
     const open = () => within(proposalPanel().getByRole("region", { name: "Rule 102 in words" }));
     const raw = () => open().getAllByLabelText("Raw form").map((element) => element.textContent);
-    expect(raw()).toEqual(["Get Answer   ShopType   Equal_To   Yes", "Refer   Synthetic referral reason"]);
+    expect(raw()).toEqual(["Get Answer   ShopType   Equal_To   Yes", "Reason: Synthetic referral reason"]);
     fireEvent.click(proposalPanel().getByRole("checkbox", { name: "Raw form" }));
-    expect(raw()).toEqual(["Get Answer   ShopType   Equal_To   Yes", "Refer   Synthetic referral reason"]);
+    expect(raw()).toEqual(["Get Answer   ShopType   Equal_To   Yes", "Reason: Synthetic referral reason"]);
   });
 
   it("keeps its state out of browser storage", async () => {
@@ -886,7 +890,7 @@ describe("the rules view at a narrow width", () => {
     expect(screen.queryByRole("button", { name: /^Open context panel/ })).toBeNull();
     await openRules();
     expect(screen.queryByRole("region", { name: "Context" })).toBeNull();
-    fireEvent.click(screen.getByRole("button", { name: "Open context panel: 5 sources, 1 not read" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open context panel: 5 sources, 3 not read" }));
     expect(contextPanel().getByText("Rules")).toBeTruthy();
     expect(contextPanel().getByText("Insurers on the scheme")).toBeTruthy();
 

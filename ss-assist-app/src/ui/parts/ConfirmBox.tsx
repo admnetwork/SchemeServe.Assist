@@ -92,7 +92,7 @@ export function ConfirmBox({ count, environment, state, unit = "change", save, p
     <div className={state.kind === "confirmed" ? "confirm-box confirm-box--confirmed" : "confirm-box"}>
       <div className="confirm-box__row">
         {live && (
-          <div className="confirm-box__step">
+          <div className="confirm-box__step confirm-box__step--live">
             <p id={liveNoteId} className="confirm-box__step-text">
               {note}
             </p>

@@ -4,6 +4,7 @@
 // a question of the Published set gives no words, because nothing shows that it names a question.
 import { parseFormula, type ArithmeticOperator, type CompareOperator, type FormulaNode, type Reference } from "../formula/parse";
 import { RECORD_FIELDS } from "../rule-test/record-fields";
+import { withSeparators } from "./number-words";
 import type { Rule } from "./types";
 import type { QuestionTexts, WordPart, Words } from "./words";
 
@@ -140,7 +141,7 @@ function oneSubjectWords(items: readonly FormulaNode[], names: QuestionTexts): W
 function nodeWords(node: FormulaNode, names: QuestionTexts): Words {
   switch (node.kind) {
     case "number":
-      return [value(node.text)];
+      return [value(withSeparators(node.text))];
     case "text":
       return node.value === "" ? [text("empty")] : [value(node.value)];
     case "date":

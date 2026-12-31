@@ -135,7 +135,7 @@ async function request(text = REQUEST) {
 }
 
 async function proposal2(title = REQUEST) {
-  return proposalPanel().findByRole("heading", { name: `Proposal 2: ${title}` });
+  return proposalPanel().findByRole("heading", { name: /^Proposal 2: / });
 }
 
 function proposalPanel() {
@@ -252,7 +252,7 @@ describe("the scheme-edit proposal", () => {
     // The proposal joins the session list of the open-scheme proposal.
     const strip = within(proposalPanel().getByRole("group", { name: "This session" }));
     // Each session chip holds its number and, hidden, its title.
-    expect(strip.getAllByText(/^Proposal \d$/).map((chip) => chip.textContent)).toEqual([`Proposal 1Open ${SCHEME_NAME}`, `Proposal 2${REQUEST}`]);
+    expect(strip.getAllByText(/^Proposal \d$/).map((chip) => chip.textContent)).toEqual([`Proposal 1Open ${SCHEME_NAME}`, "Proposal 2Change question Shop name"]);
     expect(screen.getByRole("button", { name: "History, 2 proposals" })).toBeTruthy();
   });
 
@@ -300,7 +300,7 @@ describe("the scheme-edit proposal", () => {
     await request();
     await proposal2();
     await request("Make the shop name required.");
-    await proposalPanel().findByRole("heading", { name: "Proposal 3: Make the shop name required." });
+    await proposalPanel().findByRole("heading", { name: /^Proposal 3: / });
     expect(lookupListCalls(api)).toHaveLength(1);
     expect(lookupListCalls(api).every((call) => call.init.method === "GET")).toBe(true);
   });

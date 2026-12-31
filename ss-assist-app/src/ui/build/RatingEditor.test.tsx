@@ -593,11 +593,12 @@ describe("The questions", () => {
     expect(screen.queryByRole("button", { name: "Use the rate" })).toBeNull();
   });
 
-  it("say that a cover has no rate when the person leaves out its only rate", () => {
+  it("refer a cover when the person leaves out its only rate, and give the rate back", () => {
     open();
     fireEvent.click(button("Leave out Kennel contents"));
-    expect(decisions().textContent).toContain("No rate item gives the price of Contents.");
-    fireEvent.click(within(decisions()).getByRole("button", { name: "Put Kennel contents back" }));
+    expect(decisions().textContent).not.toContain("No rate item gives the price of Contents.");
+    expect(screen.getByRole("heading", { name: RATING_TEXT.referrals }).parentElement!.textContent).toContain("Contents");
+    fireEvent.click(button("Put Kennel contents back"));
     expect(grid("Kennel contents")).toBeTruthy();
   });
 });

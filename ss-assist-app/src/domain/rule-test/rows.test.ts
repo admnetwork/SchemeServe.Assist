@@ -162,6 +162,12 @@ describe("a row with no stored answer", () => {
     expect(outcome([roof("")], table("Property", { Address: ["A"], Roof: [null] })).kind).toBe("fired");
   });
 
+  it("reads a stored cell with no value as less than a number, and leaves out a cell that the case does not hold", () => {
+    const under = roof("5", "Less_Than");
+    expect(outcome([under], table("Property", { Address: ["A"], Roof: [null] })).kind).toBe("fired");
+    expect(outcome([under], table("Property", { Address: ["A"], Roof: [undefined] }), { columns: () => ["Address", "Roof"], hasKeyColumn: KEY }).kind).toBe("did not fire");
+  });
+
   it("is not evaluated when the engine can compare the wrong row", () => {
     // The engine reads the one Roof answer, of row 1, as the first row. So row 0 and row 1 can look like one row.
     const answers = table("Property", { Address: ["A", "B"], Roof: [undefined, "Thatch"], Use: ["Shop", "Home"] });

@@ -152,7 +152,7 @@ describe("a typed request that is not a scheme edit", () => {
     await openScheme();
 
     send("Make the shop name optional.");
-    expect(await proposalPanel().findByRole("heading", { name: "Proposal 2: Make the shop name optional." })).toBeTruthy();
+    expect(await proposalPanel().findByRole("heading", { name: "Proposal 2: Change question Shop name" })).toBeTruthy();
     expect(proposalPanel().queryByRole("heading", { name: INGEST_COLUMN_TEXT.title })).toBeNull();
   });
 
@@ -211,13 +211,13 @@ describe("a typed request that is not a scheme edit", () => {
     const api = await start(routes({ [ACT_URL]: act.handler }));
     await openScheme();
     send("Make the shop name optional.");
-    await proposalPanel().findByRole("heading", { name: "Proposal 2: Make the shop name optional." });
+    await proposalPanel().findByRole("heading", { name: "Proposal 2: Change question Shop name" });
 
     send("yes");
     expect(await conversation().findByText(TEXT.other)).toBeTruthy();
     expect(screen.queryByText(/Proposal 3/)).toBeNull();
     // Proposal 2 still shows, not confirmed.
-    expect(proposalPanel().getByRole("heading", { name: "Proposal 2: Make the shop name optional." })).toBeTruthy();
+    expect(proposalPanel().getByRole("heading", { name: "Proposal 2: Change question Shop name" })).toBeTruthy();
     expect(screen.queryByRole("heading", { name: "The loop stopped" })).toBeNull();
     expect(writes(api)).toEqual([]);
   });

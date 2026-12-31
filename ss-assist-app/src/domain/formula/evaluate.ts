@@ -9,8 +9,8 @@ import type { ArithmeticOperator, CompareOperator, FormulaNode, Reference } from
 export type FormulaValue =
   | { kind: "number"; value: number }
   | { kind: "text"; value: string }
-  // Milliseconds since 1970-01-01 UTC. Reading FORMULA_DATES.
-  | { kind: "date"; value: number }
+  // Milliseconds since 1970-01-01 UTC. Reading FORMULA_DATES. written is the text of the case, which the trace shows.
+  | { kind: "date"; value: number; written?: string }
   | { kind: "boolean"; value: boolean };
 
 export type Evaluation =
@@ -61,7 +61,7 @@ function asNumber(value: FormulaValue): number | undefined {
 // Reading FORMULA_DATES: year-month-day, with an optional time and an optional zone. A text with no zone is UTC.
 const DATE_FORM = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,7}))?)?(Z|[+-]\d{2}:\d{2})?)?$/;
 
-function parseDate(text: string): number | undefined {
+export function parseDate(text: string): number | undefined {
   const match = DATE_FORM.exec(text.trim());
   if (!match) return undefined;
   const [year, month, day, hour, minute, second] = match.slice(1, 7).map((part) => (part === undefined ? 0 : Number(part)));
@@ -131,7 +131,7 @@ function answerValue(fact: Fact<string | null>, what: string, missing: string, d
 
 function dateFromText(text: string, what: string): Evaluation {
   const time = parseDate(text);
-  return time === undefined ? notEvaluated(`The value of ${what} is not a date in the form year-month-day.`) : { kind: "date", value: time };
+  return time === undefined ? notEvaluated(`The value of ${what} is not a date in the form year-month-day.`) : { kind: "date", value: time, written: text };
 }
 
 function matrixNumber(fact: Fact<number | null>, what: string, field: MatrixField): Evaluation {
@@ -293,7 +293,7 @@ const numberWords = (value: FormulaValue, number: number | undefined) =>
 // compare as text, with two readings of case. When exact case and case ignored give two outcomes, the comparison is
 // not evaluated, and the reason names open question 23. Assist never chooses one reading.
 // emptySide: "either" for a formula, where "" can be on each side. "right" for a condition, where only the test
-// value on the right is in the decision. An empty case value on the left keeps the number rule.
+// value on the right is in the decision. A condition on an empty answer also uses "either" (reading CONDITION_EMPTY_ANSWER).
 export type EmptySide = "either" | "right";
 
 export function compareValues(op: CompareOperator, left: FormulaValue, right: FormulaValue, emptySide: EmptySide = "either"): Evaluation {
@@ -422,5 +422,56 @@ export function evaluate(tree: FormulaNode, facts: Facts, answers: AgentAnswers 
   } catch {
     // A tree that is not from the parser, a tree too deep for the call stack, or facts that fail.
     return notEvaluated("Assist could not evaluate this formula.");
+  }
+}
+
+// One value that a formula read from the case, the test, or the person: the node that names it, and its value.
+export type FormulaRead = { node: FormulaNode; value: FormulaValue };
+
+// The nodes that the evaluation reads, in the order of the formula. An IF reads its test and the chosen side only, and each
+// other node reads all of its parts, as in evaluateNode.
+function readNodes(node: FormulaNode, facts: Facts, answers: AgentAnswers): FormulaNode[] {
+  const inside = (parts: readonly FormulaNode[]) => parts.flatMap((part) => readNodes(part, facts, answers));
+  switch (node.kind) {
+    case "reference":
+    case "has-endorsement":
+      return [node];
+    case "compare":
+    case "arithmetic":
+    case "logic":
+      return inside([node.left, node.right]);
+    case "call": {
+      if (node.name !== "IF") return inside(node.args);
+      const test = evaluateNode(node.args[0], facts, answers);
+      return test.kind === "boolean" ? inside([node.args[0], test.value ? node.args[1] : node.args[2]]) : inside([node.args[0]]);
+    }
+    default:
+      return [];
+  }
+}
+
+// The values that evaluate read for a tree that has a value, one time each. The trace of the rule test names them.
+export function readValues(tree: FormulaNode, facts: Facts, answers: AgentAnswers = new Map()): FormulaRead[] {
+  const seen = new Set<string>();
+  return readNodes(tree, facts, answers).flatMap((node) => {
+    const key = JSON.stringify(node);
+    if (seen.has(key)) return [];
+    seen.add(key);
+    const value = evaluateNode(node, facts, answers);
+    return isValue(value) ? [{ node, value }] : [];
+  });
+}
+
+// A formula value as text: a date as the case has it, or as YYYY-MM-DD with its time in UTC. True or false is in lower case.
+export function valueText(value: FormulaValue): string {
+  switch (value.kind) {
+    case "number":
+      return String(value.value);
+    case "text":
+      return value.value;
+    case "date":
+      return value.written ?? new Date(value.value).toISOString().replace("T00:00:00.000Z", "").replace(/T(\d{2}:\d{2}).*/, " $1 UTC");
+    case "boolean":
+      return value.value ? "true" : "false";
   }
 }

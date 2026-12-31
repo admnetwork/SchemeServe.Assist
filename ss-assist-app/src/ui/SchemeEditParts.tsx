@@ -39,15 +39,26 @@ export function stepOrderText(count: number): string {
 // One side of the Before | After grid, as the B02 "Change row" shows it: a label, then a box of "Label: value" lines.
 // The values are record values in plain form, so the box keeps their white space.
 function GridSide({ side, rows }: { side: "Before" | "After"; rows: readonly PlainRow[] }) {
+  return <GridBox side={side} lines={rows.map((row) => ({ label: row.label, value: side === "Before" ? row.before : row.after }))} />;
+}
+
+const NOT_THERE_YET = "Does not exist yet";
+
+function GridBox({ side, lines }: { side: "Before" | "After"; lines: readonly { label?: string; value: string }[] }) {
   return (
     <div className="change-grid__side">
       <span className="change-grid__title" aria-hidden="true">
         {side}
       </span>
       <div className="change-grid__box" role="group" aria-label={side}>
-        {rows.map((row, index) => (
+        {lines.map(({ label, value }, index) => (
           <div key={index} className="change-grid__line">
-            <span className="change-grid__label">{row.label}:</span> <span className="change-grid__value">{side === "Before" ? row.before : row.after}</span>
+            {label !== undefined && (
+              <>
+                <span className="change-grid__label">{label}:</span>{" "}
+              </>
+            )}
+            <span className="change-grid__value">{value}</span>
           </div>
         ))}
       </div>
@@ -56,7 +67,7 @@ function GridSide({ side, rows }: { side: "Before" | "After"; rows: readonly Pla
 }
 
 // One business change as a card: the action and the subject, the lead sentence where it helps, the Before | After
-// grid of a change to fields, and the other lines. A change card needs no lead: its head and its grid say it all.
+// grid of a change to fields or of a new question, and the other lines. A change card needs no lead: its head and its grid say it all.
 function ChangeCard({ item }: { item: PlainItem }) {
   const notes = item.rows.filter((row) => row.note !== undefined);
   return (
@@ -64,7 +75,13 @@ function ChangeCard({ item }: { item: PlainItem }) {
       <div className="change-card__head">
         <span className="change-card__action">{item.action}</span> <span className="change-card__subject">{item.subject}</span>
       </div>
-      {(item.kind !== "change" || item.rows.length === 0) && <p className="plain-change__text">{item.text}</p>}
+      {item.fields !== undefined && (
+        <div className="change-grid">
+          <GridBox side="Before" lines={[{ value: NOT_THERE_YET }]} />
+          <GridBox side="After" lines={item.fields} />
+        </div>
+      )}
+      {item.fields === undefined && (item.kind !== "change" || item.rows.length === 0) && <p className="plain-change__text">{item.text}</p>}
       {item.rows.length > 0 && (
         <div className="change-grid">
           <GridSide side="Before" rows={item.rows} />
@@ -218,30 +235,40 @@ function PlannedRow({ change, of }: { change: PlannedChange; of: number }) {
 }
 
 // The list of planned changes of a request with more than one change (slice 2a Task 6): every change, grouped by
-// page, with its state. It is read-only. Confirm in the Confirm box writes only the current change.
+// page, with its state. It is read-only. Confirm in the Confirm box writes only the current change. The list is behind one line
+// (SE8 of slice 19), because the current change shows below in full.
 export function PlannedChangesSection({ list }: { list: PlannedChanges }) {
   const headingId = useId();
   const groups = plannedGroups(list);
+  const current = list.changes.find(({ state }) => state === "current")?.n;
+  const notApplied = list.changes.filter(({ state }) => state === "cannot-apply").length;
   const anyPlanned = list.changes.some((change) => change.state === "planned");
   return (
     <section className="planned" aria-labelledby={headingId}>
-      <h3 id={headingId} className="planned__title">
-        {PLANNED_TEXT.title}
-      </h3>
-      <p className="proposal-part__text">{PLANNED_TEXT.intro(list.of)}</p>
-      {anyPlanned && <p className="proposal-part__text">{PLANNED_TEXT.planNote}</p>}
-      <ul className="planned__pages">
-        {groups.map((group, index) => (
-          <li key={index} className="planned__page">
-            <h4 className="planned__page-name">{group.page}</h4>
-            <ul className="planned__changes" aria-label={group.page}>
-              {group.changes.map((change) => (
-                <PlannedRow key={change.n} change={change} of={list.of} />
-              ))}
-            </ul>
-          </li>
-        ))}
-      </ul>
+      <details>
+        <summary className="planned__line">
+          <h3 id={headingId} className="planned__title">
+            {PLANNED_TEXT.title}
+          </h3>
+          <span>{PLANNED_TEXT.line(current, list.of, notApplied)}</span>
+        </summary>
+        <div className="planned__body">
+          <p className="proposal-part__text">{PLANNED_TEXT.intro(list.of)}</p>
+          {anyPlanned && <p className="proposal-part__text">{PLANNED_TEXT.planNote}</p>}
+          <ul className="planned__pages">
+            {groups.map((group, index) => (
+              <li key={index} className="planned__page">
+                <h4 className="planned__page-name">{group.page}</h4>
+                <ul className="planned__changes" aria-label={group.page}>
+                  {group.changes.map((change) => (
+                    <PlannedRow key={change.n} change={change} of={list.of} />
+                  ))}
+                </ul>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </details>
     </section>
   );
 }

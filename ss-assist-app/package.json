@@ -36,6 +36,7 @@
     "e2e:corpus": "ASSIST_E2E_WRITE_CORPUS=1 vitest run e2e/corpus/corpus.test.ts",
     "e2e:capture": "node e2e/scripts/capture.mjs",
     "e2e:live": "node e2e/scripts/live.mjs",
+    "e2e:score": "node e2e/scripts/score.mjs",
     "e2e:baseline": "node e2e/scripts/baseline.mjs"
   },
   "dependencies": {

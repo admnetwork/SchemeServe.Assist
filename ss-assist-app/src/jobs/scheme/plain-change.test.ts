@@ -62,6 +62,14 @@ describe("describeChange", () => {
         text: "Add question Fee (Fee), type Money, to Shop details, after Shop type. Shown on all quote types. Not required.",
         details: [],
       });
+      expect(onlyItem(plain).fields).toEqual([
+        { label: "System id", value: "Fee" },
+        { label: "Question text", value: "Fee" },
+        { label: "Type", value: "Money" },
+        { label: "Required", value: "no" },
+        { label: "Position", value: "after Shop type" },
+        { label: "Shown on", value: "all quote types" },
+      ]);
       expect(plain.pages).toBe(1);
       expect(plain.questions).toBe(1);
     });

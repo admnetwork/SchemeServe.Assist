@@ -152,10 +152,10 @@ function confirmButton() {
   return part("Change").getByRole("button", { name: /^Confirm/ }) as HTMLButtonElement;
 }
 
-async function proposalReady(n = 2, text = REQUEST) {
+async function proposalReady(n = 2) {
   fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: REQUEST } });
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
-  await proposalPanel().findByRole("heading", { name: `Proposal ${n}: ${text}` });
+  await proposalPanel().findByRole("heading", { name: new RegExp(`^Proposal ${n}: `) });
 }
 
 async function confirmAndWait() {
@@ -354,7 +354,7 @@ describe("the edit lock in the Confirm run", () => {
     const before = api.calls.length;
 
     fireEvent.click(confirmButton());
-    await proposalPanel().findByRole("heading", { name: `Proposal 3: ${REQUEST} (change 2 of 2)` });
+    await proposalPanel().findByRole("heading", { name: /^Proposal 3: / });
     await waitFor(() => expect(sent(api, RELEASE_URL)).toHaveLength(1));
     expect(callsAfter(api, before)).toEqual(FULL_RUN);
 

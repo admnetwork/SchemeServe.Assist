@@ -321,7 +321,7 @@ describe("the risk group insurer change", () => {
     expect(await screen.findByText("You opened another scheme or version. Send the request again.")).toBeTruthy();
     insurers.resolve(json(200, page(INSURERS, 100)));
     await act(async () => {});
-    expect(proposalPanel().queryByRole("heading", { name: new RegExp(`^Proposal \\d+: ${REQUEST}`) })).toBeNull();
+    expect(proposalPanel().queryByRole("heading", { name: /^Proposal \d+: (?!Open )/ })).toBeNull();
     expect(api.calls.filter((call) => call.init.method === "POST" && call.url.startsWith(DEV))).toEqual([]);
   });
 

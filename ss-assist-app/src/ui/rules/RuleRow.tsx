@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { RuleInRunOrder } from "../../domain/rules/run-order";
 import type { Rule } from "../../domain/rules/types";
 import { actionRaw, actionWords, conditionRaw, conditionWords, ruleSummary, type QuestionTexts, type Words } from "../../domain/rules/words";
-import { Chevron } from "../icons";
+import { Chevron, TickIcon, WarningIcon } from "../icons";
 import { NoteMark } from "../notes/NoteMarks";
 import { plural } from "../text";
 import { insurerLabel, type InsurerNames } from "./insurer-label";
@@ -138,7 +138,7 @@ export function RuleRow({
   return (
     <li
       ref={rowRef}
-      className={selected ? "rule-row rule-row--selected" : "rule-row"}
+      className={["rule-row", open && "rule-row--open", selected && "rule-row--selected"].filter(Boolean).join(" ")}
       aria-label={`Rule ${rule.ruleId}`}
       aria-current={selected ? "true" : undefined}
       tabIndex={selected ? -1 : undefined}
@@ -170,9 +170,19 @@ export function RuleRow({
         <span className="rule-chip">{insurerLabel(rule.insurerId, insurerNames)}</span>
         <Selector value={rule.caseRecordType} empty="No record type" />
         <Selector value={rule.caseRecordStatus} empty="No status" />
-        {rule.enabled ? <span className="rule-chip rule-chip--on">On</span> : <span className="rule-chip rule-chip--off">Off</span>}
-        {warnings > 0 && <span className="rule-warnings">{warningsLabel(warnings)}</span>}
+        {rule.enabled ? <span className="rule-chip rule-chip--on"><TickIcon />On</span> : (
+          <>
+            <span className="rule-chip rule-chip--off">Off</span>
+            <span className="rule-row__none">Switched off: does not run.</span>
+          </>
+        )}
         <NoteMark item={{ kind: "rule", id: String(rule.ruleId) }} name={() => ruleName(rule, questionTexts)} />
+        {warnings > 0 && (
+          <span className="rule-warnings">
+            <WarningIcon />
+            {warningsLabel(warnings)}
+          </span>
+        )}
       </div>
       <div className="rule-row__body">
         <Summary rule={rule} names={questionTexts} showRaw={showRaw} />

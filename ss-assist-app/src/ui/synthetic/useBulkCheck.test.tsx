@@ -268,7 +268,7 @@ describe("where the check is off", () => {
 
 it("starts no Confirm during a check, and shows the workspace as busy", async () => {
   const confirm = vi.fn(async () => undefined);
-  const runner = { runs: new Map(), running: false, confirm };
+  const runner = { runs: new Map(), signOffs: new Map(), running: false, confirm };
   const during = withBulkCheck(runner, { running: true, isRunning: () => true });
   expect(during.running).toBe(true);
   expect(await during.confirm({} as never, [], () => true)).toBeUndefined();

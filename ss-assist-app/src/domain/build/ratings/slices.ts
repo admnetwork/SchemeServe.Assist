@@ -18,7 +18,7 @@ const ON_FULL = /\b(?:full|whole|entire|total|all)\b/i;
 // "£1.00 for each £1,000 of the full sales".
 const EACH_FULL = /\b(?:of|on)\s+(?:all\b|(?:the\s+)?(?:full|whole|entire|total)\b)/i;
 // "The total sales up to £20,000" is a part of the sum, so a limit in the same clause, or directly after it, takes the full sum away.
-const LIMIT = String.raw`(?:up to|above|over|below|under|beyond|between|from|exceeding|in excess of|(?:more|less) than)\b`;
+const LIMIT = String.raw`(?:up to|above|over|below|under|beyond|between|from|exceed(?:s|ing)?|in excess of|(?:more|less) than|to\s+(?:£|GBP\s?)?[0-9,]+)\b`;
 const FULL_TO_LIMIT = new RegExp(String.raw`${EACH_FULL.source}(?:(?!\band\b|[.;:]|,\s).)*(?:,\s+)?\b${LIMIT}`, "i");
 const saysFull = (words: string) => EACH_FULL.test(words) && !FULL_TO_LIMIT.test(words);
 // Two more clear forms for a part of the sum: "for each additional £1,000", and "of the amount above £20,000".
@@ -121,7 +121,8 @@ function exampleOf({ basis, cells, factors }: RatingItem, sum: string): string {
 }
 
 export const bandsAsk = (item: RatingItem, sum: string | undefined, quote: string): { reason: string; does: string; blocks: true; bands: true } | undefined =>
-  item.bands === undefined || item.bands.used !== null || sum === undefined ? undefined : { reason: `The specification says: "${quote}". Is the rate of a band for the full sum, or only for the part in the band?${exampleOf(item, sum)}`, does: "Use the full sum", blocks: true, bands: true };
+  // With no rate in a band, there is nothing to decide.
+  item.bands === undefined || item.bands.used !== null || sum === undefined || !item.cells.some(({ state }) => state === "built") ? undefined : { reason: `The specification says: "${quote}". Is the rate of a band for the full sum, or only for the part in the band?${exampleOf(item, sum)}`, does: "Use the full sum", blocks: true, bands: true };
 
 // A whole number with a number of decimals: 1.80 is 180 with 2.
 type Scaled = { units: bigint; places: number };

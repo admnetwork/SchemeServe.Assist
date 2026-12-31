@@ -156,6 +156,11 @@ button.session-chip:focus-visible {
   color: var(--state-danger);
 }
 
+.loop-strip__stage--differs > .loop-strip__icon,
+.loop-strip__stage--differs > .loop-strip__status {
+  color: var(--warning-text);
+}
+
 /* The arrow to the next stage. */
 .loop-strip__stage > .chevron {
   margin-left: 3px;
@@ -435,6 +440,16 @@ button.session-chip:focus-visible {
 
 .check-row--failed .check-row__state {
   color: var(--danger-text);
+}
+
+/* Where a note comes from: a quiet tag at the right of its head, artboard C04. */
+.check-row__from {
+  margin-left: auto;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-size: 11px;
+  color: var(--text);
 }
 
 .check-row__title {
@@ -742,6 +757,11 @@ button.session-chip:focus-visible {
   flex-direction: column;
   gap: 3px;
   min-width: 0;
+}
+
+/* The words about live have their own line, above the step and its button. */
+.confirm-box__step--live {
+  flex-basis: 100%;
 }
 
 .confirm-box__step-title {
@@ -1471,6 +1491,12 @@ button.session-chip:focus-visible {
   white-space: nowrap;
 }
 
+/* The title of the page where the change lands keeps its width. The page id gives way to the mark. */
+.qs-tree__page-head--lands .qs-tree__title {
+  flex-shrink: 0;
+  max-width: 45%;
+}
+
 .qs-tree__spacer {
   flex: 1 1 0;
   min-width: 4px;
@@ -1839,6 +1865,11 @@ button.session-chip:focus-visible {
   overflow-wrap: anywhere;
 }
 
+/* A button of part 4 has the width of its text. */
+.result-button {
+  align-self: flex-start;
+}
+
 /* Before and After side by side. Below 640 they stack. */
 .change-grid {
   display: grid;
@@ -2145,11 +2176,25 @@ button.session-chip:focus-visible {
   background: var(--surface);
 }
 
+.planned__line {
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+}
+
 .planned__title {
-  margin: 0;
+  display: inline;
+  margin: 0 6px 0 0;
   font-size: 11px;
   font-weight: 700;
   color: var(--muted);
+}
+
+.planned__body {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 6px;
 }
 
 .planned__pages,
