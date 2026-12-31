@@ -6,7 +6,7 @@ import type { AddPart } from "../built-parts";
 import { documentRules } from "../rules/record";
 import { checkFile } from "./check";
 import { WITH_REFERRAL, type RuleCaseType } from "./production";
-import type { DocumentsReview } from "./review";
+import { openWork, type DocumentsReview } from "./review";
 import { writeDocument } from "./write";
 
 // What the review of the documents gives to the hand over: a template for each document, and the rules that make it. A template does not come
@@ -32,7 +32,7 @@ export const DOCUMENTS_HAND_OVER_TEXT = {
   also: "At the status Declined or Cancelled, SchemeServe can make the document while the case has a referral.",
   noLogo: "The documents print no logo and no standard header.",
   unclear: (name: string, text: string) => `Assist did not understand when to make "${name}": "${text}". It uses its default. Decide in the review of the documents.`,
-  open: (count: number) => `${many(count, "item of the specification for the documents needs", "items of the specification for the documents need")} a decision. The documents do not have all of ${count === 1 ? "it" : "them"}.`,
+  open: (count: number) => `${many(count, "decision about the documents is", "decisions about the documents are")} open. ${count === 1 ? "It does" : "They do"} not block the import. Until you decide, a document does not have all that the specification asks for, or Assist uses its default.`,
   uncertain: (count: number) => `You did not check ${many(count, "match", "matches")} of the documents. Only some words are the same.`,
   sameName: (name: string) => `The two documents have the name "${name}". A rule finds a document by its name. Change one name.`,
   longName: (length: number) => `The name of a document has ${length} characters, and SchemeServe takes ${MAX_NAME}. Make the name shorter.`,
@@ -74,7 +74,7 @@ export function documentsPart({ review, set: reviewed }: { review: DocumentsRevi
     const known = new Set(questionsOf(reviewed).map(({ formName }) => formName));
     const later = questionsOf(set).filter(({ formName }) => !known.has(formName)).map(({ text, formName }) => text?.trim() || (formName ?? ""));
     const own = review.items.filter(({ document }) => !review.documents[document].isOut);
-    const open = own.filter(({ state, reason }) => state === "needs-decision" && reason !== "wording" && reason !== "times").length;
+    const open = openWork(review).decisions.length;
     const uncertain = own.filter(({ state, isCertain }) => state === "built" && !isCertain).length;
     return {
       parts: { templates: documents.map(({ record }) => record), rules },

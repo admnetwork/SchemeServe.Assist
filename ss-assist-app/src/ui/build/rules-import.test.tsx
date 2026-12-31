@@ -1,20 +1,33 @@
 // @vitest-environment jsdom
 import { cleanup, configure, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { strFromU8, unzipSync } from "fflate";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { fakeAccessToken, fakeFetch, json } from "../../../test/fake-fetch";
+import { loadedFile } from "../../../test/reference-bundle";
+import { sectionReply } from "../../../test/spec-build";
 import { openLines } from "../../../test/review-rows";
-import { FLAT, PATH_SPEC, pathCore, pathModel } from "../../../test/rules-path";
+import { FLAT, PATH_SPEC, pathCore, pathModel, RATED_SPEC, UNPRICED_SPEC } from "../../../test/rules-path";
+import { RATINGS_HAND_OVER_TEXT } from "../../domain/build/ratings/hand-over-ratings";
+import { checkBundle } from "../../domain/bundle/check";
+import { readBundleFiles } from "../../domain/bundle/read";
+import { noPriceText } from "../../domain/build/rules/no-price-rules";
 import { RULES_HAND_OVER_TEXT } from "../../domain/build/rules/hand-over-rules";
 import { WARNING_REASON } from "../../domain/build/rules/warning-questions";
+import { NOT_FINISHED_TEXT } from "../../jobs/import/words";
+import { downloadFile } from "../../jobs/download";
 import { App } from "../App";
 import { BUILD_TEXT } from "./BuildPanel";
 import { STEP_TEXT } from "./HandOverStep";
+import { RATING_READ_TEXT } from "./rating-read-text";
+import { RATING_TEXT } from "./rating-editor-words";
 import { RULES_TEXT } from "./rules-review-text";
 import { SPEC_BUILD_TEXT } from "./SpecBuild";
 import { SPEC_PLAN_TEXT } from "./SpecPlan";
 
 // The whole way of the rules of a specification in the app (slice 18 Task 9): the build, the review, the hand over, the import, and the
 // records that SchemeServe gets. The model and Core are fake. Synthetic values only.
+
+vi.mock("../../jobs/download", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../jobs/download")>()), downloadFile: vi.fn() }));
 
 vi.mock("../../client/retry", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../client/retry")>();
@@ -34,26 +47,26 @@ const ACCOUNT = 4471;
 const panel = () => within(screen.getByRole("region", { name: "Proposal" }));
 const button = (name: string | RegExp) => panel().getByRole<HTMLButtonElement>("button", { name });
 const press = async (name: string | RegExp) => {
-  await waitFor(() => expect(button(name).disabled).toBe(false));
+  await waitFor(() => expect(button(name).disabled, `${name}: ${reasons()}`).toBe(false));
   fireEvent.click(button(name));
 };
 const reasons = () => panel().queryByRole("list", { name: "Reasons that block the import" })?.textContent ?? "";
 const item = (words: RegExp) => within(panel().getAllByRole("group").find((one) => one.dataset.rule !== undefined && words.test(one.textContent ?? ""))!);
 const pressIn = (words: RegExp, name: string) => fireEvent.click(item(words).getByRole("button", { name: new RegExp(`^${name}`) }));
 
-async function openBuild() {
+async function openBuild(text = PATH_SPEC, model: typeof pathModel = pathModel) {
   const core = pathCore(ACCOUNT);
   const api = fakeFetch((url, init) => {
     if (url.endsWith("/api/session")) return json(200, { environment: "dev", accessGroup: "AdmSuperUsers", userId: 42 });
     if (url.endsWith("/api/usage")) return new Response(null, { status: 204 });
-    if (url.endsWith("/api/act")) return pathModel(url, init);
+    if (url.endsWith("/api/act")) return model(url, init);
     if (url.endsWith("/users/self")) return json(200, { firstname: "Test", surname: "Person" });
     return url.startsWith("http") ? core.answer(url, init) : json(404, { error: "not_found" });
   });
   render(<App fetch={api.fetch} page={{ cookie: `ss_access=${fakeAccessToken({ MasterAccountId: String(ACCOUNT), AccessGroup: "AdmSuperUsers" })}`, hostname: "acme.dev.schemeserve.com" }} />);
   await screen.findByText("Test Person");
   fireEvent.click(screen.getByRole("button", { name: /^Build from a source/ }));
-  fireEvent.change(await panel().findByLabelText("Source specification"), { target: { files: [new File([PATH_SPEC], "Kennel scheme.md")] } });
+  fireEvent.change(await panel().findByLabelText("Source specification"), { target: { files: [new File([text], "Kennel scheme.md")] } });
   await panel().findByRole("button", { name: SPEC_PLAN_TEXT.make });
   await press(SPEC_PLAN_TEXT.make);
   await panel().findByRole("button", { name: SPEC_PLAN_TEXT.confirm });
@@ -205,4 +218,317 @@ it("keeps the changes to the documents, asks before they go, and drops the old b
   fireEvent.click(question.getByRole("button", { name: "Stay here" }));
   await openImport();
   expect(id()).not.toBe(first);
+}, 60_000);
+
+const rateCell = (row: string, column: string) => {
+  const found = within(panel().getByRole("grid", { name: "Buildings rate" })).getAllByRole("row").find((one) => one.querySelector('[data-column="name"]')?.textContent === row);
+  return found!.querySelector<HTMLElement>(`[data-column="${column}"]`)!;
+};
+async function editRate(row: string, value: string) {
+  fireEvent.doubleClick(rateCell(row, "value"));
+  const box = await within(rateCell(row, "value")).findByRole("textbox");
+  fireEvent.change(box, { target: { value } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  await waitFor(() => expect(rateCell(row, "value").textContent).toContain(value));
+}
+
+async function openRates() {
+  const core = await openBuild(RATED_SPEC);
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
+  expect(reasons()).toContain(RATINGS_HAND_OVER_TEXT.notRead);
+  expect(button(STEP_TEXT.import).disabled).toBe(true);
+  await press(RATING_READ_TEXT.start);
+  await panel().findByRole("grid", { name: "Buildings rate" });
+  await waitFor(() => expect(panel().queryByRole("button", { name: RATING_READ_TEXT.stop })).toBeNull());
+  await waitFor(() => expect(button(STEP_TEXT.import).disabled).toBe(false));
+  return core;
+}
+
+// The mapping of the rated build: its category, and the insurer that it has no name for.
+async function proposeRates() {
+  await openImport();
+  await press("Map to dev");
+  await panel().findByRole("heading", { name: /^Mapping review/ });
+  openLines(panel());
+  fireEvent.change(panel().getByLabelText("Category id on dev"), { target: { value: "4" } });
+  const insurer = panel().getByRole("listitem", { name: new RegExp(RATINGS_HAND_OVER_TEXT.insurer) });
+  fireEvent.click(within(insurer).getByRole("radio", { name: "Pick another insurer" }));
+  fireEvent.change(await within(insurer).findByRole("combobox"), { target: { value: "1050" } });
+  await press("Build the proposal");
+  // The bundle has risk groups, so the import publishes the set before the rating.
+  await waitFor(() => expect(panel().getByRole<HTMLInputElement>("checkbox", { name: /^Publish the saved question set .+ Required\.$/ }).checked).toBe(true));
+}
+
+async function confirmSteps() {
+  await waitFor(() => expect(button(/^Confirm \d+ steps? on dev$/).disabled).toBe(false));
+  fireEvent.click(button(/^Confirm \d+ steps? on dev$/));
+  await panel().findByRole("list", { name: "Result" }, { timeout: 20_000 });
+}
+
+// The rating files of the import result, without the list of the files.
+async function savedRatings() {
+  await press(/^Download the rating file/);
+  return Object.entries(unzipSync(vi.mocked(downloadFile).mock.calls.at(-1)![1] as Uint8Array)).map(([name, bytes]) => [name, strFromU8(bytes)] as const).filter(([, text]) => text.includes("Thatch"));
+}
+
+it("takes an edited rate to the three ratings, posts First Premium only, and gives the other two as files", async () => {
+  const core = await openRates();
+  await editRate("Thatch", "3.10");
+  await proposeRates();
+  await confirmSteps();
+  const [posted, ...more] = core.posts.filter(({ path }) => path === "/ratings/").map(({ body }) => body);
+  expect(more).toEqual([]);
+  const [schemeId] = [...core.schemes.keys()];
+  expect(posted).toMatchObject({ schemeId, insurerId: 1050, recordType: "First Premium" });
+  // The rate of the person as a percentage, and not the 0.24 of the specification. SchemeServe holds 0.31% for £3.10 for each £1,000.
+  const rows = (posted!.tables as { rows: { conditions: Record<string, unknown>[]; actions: Record<string, unknown>[] }[] }[]).flatMap(({ rows }) => rows);
+  const thatch = rows.filter(({ conditions }) => conditions.some(({ value }) => value === "Thatch"));
+  expect(thatch.map(({ actions }) => actions.map(({ name, value }) => [name, value]))).toEqual([[["SetRate", "0.31"]]]);
+  expect(JSON.stringify(posted)).not.toMatch(/900000\d{3}/);
+  expect(panel().getByText(NOT_FINISHED_TEXT.title(2))).toBeTruthy();
+  const others = await savedRatings();
+  expect(others.map(([name]) => /adjustment|renewal/.exec(name)?.[0])).toEqual(["adjustment", "renewal"]);
+  for (const [, text] of others) {
+    expect(text).toContain("Thatch");
+    expect(text).toMatch(/\b0\.31\b/);
+    expect(text).not.toMatch(/\b0\.24\b|900000\d{3}/);
+  }
+}, 90_000);
+
+it("gives the edited rating as a file in place of the post, and a zip that loads again", async () => {
+  const core = await openRates();
+  await editRate("Thatch", "3.10");
+  await press("Download bundle");
+  await screen.findByText(/^Assist saved /);
+  const [name, zip] = vi.mocked(downloadFile).mock.calls.at(-1)!;
+  const read = await readBundleFiles([loadedFile(name, new Uint8Array(await (zip as Blob).arrayBuffer()))]);
+  if (!read.ok) throw new Error(read.refusal);
+  const check = await checkBundle(read.files);
+  expect(check.problems).toEqual([]);
+  expect(check.manifest?.ratings).toHaveLength(3);
+  await proposeRates();
+  await press(/^Take .+ as a file, do not post it/);
+  await confirmSteps();
+  expect(core.posts.filter(({ path }) => path === "/ratings/")).toEqual([]);
+  const parts = await savedRatings();
+  expect(parts).toHaveLength(3);
+  for (const [, text] of parts) {
+    expect(text).toMatch(/\b0\.31\b/);
+    expect(text).not.toMatch(/\b0\.24\b/);
+  }
+}, 90_000);
+
+// The browser asks when the page stops the event.
+const asksAtReload = () => !window.dispatchEvent(new Event("beforeunload", { cancelable: true }));
+
+it("stops the import for a text that the rating did not take, and names its cell", async () => {
+  await openRates();
+  fireEvent.doubleClick(rateCell("Thatch", "value"));
+  const box = await within(rateCell("Thatch", "value")).findByRole("textbox");
+  fireEvent.change(box, { target: { value: "3.1o" } });
+  fireEvent.blur(box);
+  expect(reasons()).toContain(RATINGS_HAND_OVER_TEXT.refused(["Buildings rate, Thatch"]));
+  expect(button(STEP_TEXT.import).disabled).toBe(true);
+  expect(button("Download bundle").disabled).toBe(true);
+  fireEvent.keyDown(box, { key: "Escape" });
+  await waitFor(() => expect(button(STEP_TEXT.import).disabled).toBe(false));
+}, 60_000);
+
+it("asks before a reload drops the work of the build", async () => {
+  expect(asksAtReload()).toBe(false);
+  await openRates();
+  await editRate("Thatch", "3.10");
+  expect(asksAtReload()).toBe(true);
+  cleanup();
+  expect(asksAtReload()).toBe(false);
+}, 60_000);
+
+it("imports with no ratings when the person chooses it, asks before the changes go, and drops the old bundle after a change", async () => {
+  const core = await openRates();
+  await openImport();
+  const id = () => panel().getByText("Bundle id").nextElementSibling?.textContent;
+  const first = id();
+  fireEvent.click(button(BUILD_TEXT.back));
+  await editRate("Tile", "0.95");
+  fireEvent.change(panel().getByLabelText("Source specification"), { target: { files: [new File([PATH_SPEC], "Other.md")] } });
+  const question = within(screen.getByRole("alertdialog"));
+  expect(question.getByRole("heading").textContent).toContain("a rating with 1 change");
+  fireEvent.click(question.getByRole("button", { name: "Stay here" }));
+  await openImport();
+  expect(id()).not.toBe(first);
+  fireEvent.click(button(BUILD_TEXT.back));
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
+  expect(panel().getByText(RATING_READ_TEXT.withoutRatings)).toBeTruthy();
+  await openImport();
+  await confirmImport();
+  expect(core.posts.filter(({ path }) => path === "/ratings/")).toEqual([]);
+  expect(JSON.stringify([...core.savedSets.values()])).not.toContain("BuildingsSICalc");
+}, 90_000);
+
+it("shows the questions, the rules, the rates, the documents, and the hand over in this order, and names the rule of a cell that refers", async () => {
+  await openRates();
+  const titles = panel().getAllByRole("heading").map(({ textContent }) => textContent);
+  const at = ["Built question set", RULES_TEXT.title, RATING_READ_TEXT.title, "Documents", STEP_TEXT.title].map((title) => titles.indexOf(title));
+  expect(at.every((place, index) => place > (at[index - 1] ?? -1))).toBe(true);
+  // The read and the editor are one card with one title.
+  expect(titles.filter((title) => title === "Rating" || title === "Rates")).toEqual(["Rating"]);
+  const card = within(panel().getByRole("region", { name: "Rating" }));
+  expect(card.getByRole("status", { name: "Rating" }).compareDocumentPosition(card.getByRole("grid", { name: "Buildings rate" })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  // With no rules, no rule refers the case.
+  expect(rateCell("Flat", "referral").textContent).toContain(RATING_TEXT.noRule);
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
+  expect(rateCell("Flat", "referral").textContent).toBe(RATING_TEXT.refers);
+  await readRules();
+  expect(rateCell("Flat", "referral").textContent).toContain("Refer a property with a flat roof");
+}, 60_000);
+
+it("refers a case with a cover that has no price, with the level of the other referrals, and the switch takes the rule away", async () => {
+  const REASON = noPriceText("Vet liability");
+  const core = await openBuild(UNPRICED_SPEC);
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
+  await readRules();
+  // A column of the properties has the same name as the question of this warning.
+  pressIn(/^Shows a warning when .*material of the roof/, RULES_TEXT.leaveOut);
+  await decide();
+  await press(RATING_READ_TEXT.start);
+  await panel().findByRole("grid", { name: "Buildings rate" });
+  await waitFor(() => expect(panel().queryByRole("button", { name: RATING_READ_TEXT.stop })).toBeNull());
+  const textOfBundle = async () => {
+    vi.mocked(downloadFile).mockClear();
+    await press("Download bundle");
+    await waitFor(() => expect(vi.mocked(downloadFile)).toHaveBeenCalled());
+    const [, zip] = vi.mocked(downloadFile).mock.calls.at(-1)!;
+    return Object.values(unzipSync(new Uint8Array(await (zip as Blob).arrayBuffer()))).map((bytes) => strFromU8(bytes)).join("\n");
+  };
+  // With no ratings, no cover has a price, so the rule is not in the bundle.
+  expect(await textOfBundle()).not.toContain(REASON);
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
+  const covers = within(panel().getByRole("region", { name: RATING_TEXT.noPrice }));
+  expect(covers.getByText(/authority level 4/)).toBeTruthy();
+  const pick = (name: string) => fireEvent.click(covers.getByRole("radio", { name }));
+  pick(RATING_TEXT.without);
+  expect(await textOfBundle()).not.toContain(REASON);
+  pick(RATING_TEXT.refer);
+  expect(await textOfBundle()).toContain(REASON);
+  await proposeRates();
+  await confirmSteps();
+  const rules = core.posts.filter(({ path }) => path === "/rules/").map(({ body }) => JSON.stringify(body)).filter((text) => text.includes(REASON));
+  expect(rules).toHaveLength(1);
+  expect(rules[0]).toContain("VetYN");
+  expect(rules[0]).toMatch(/"4"|:4[,}]/);
+}, 90_000);
+
+const documentsPart = () => within(panel().getByRole("region", { name: "Documents" }));
+const documentCard = (name: string) => within(panel().getByRole("region", { name }));
+const NO_RULE = /no rule makes this document/;
+
+it("says in the documents that no rule makes them, when the person imports with no rules", async () => {
+  await openBuild();
+  const text = () => panel().getByRole("region", { name: "Documents" }).textContent;
+  expect(text()).toMatch(/A rule makes the document\./);
+  expect(text()).not.toMatch(NO_RULE);
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
+  for (const open of documentsPart().queryAllByRole("button", { name: /built items?$/ })) fireEvent.click(open);
+  for (const name of ["Statement of Fact", "Policy Schedule"]) {
+    expect(documentCard(name).getByText(NO_RULE).textContent).toMatch(/times have no effect/);
+  }
+  expect(text()).not.toMatch(/A rule makes the document\.|When SchemeServe makes this document|SchemeServe makes the document at/);
+}, 60_000);
+
+it("names the open decisions of the documents in the status, says that they do not block, and goes to them", async () => {
+  await openBuild();
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
+  await waitFor(() => expect(button(STEP_TEXT.import).disabled).toBe(false));
+  const count = Number(/^(\d+) decision/.exec(documentsPart().getByRole("status").textContent!)![1]);
+  expect(count).toBeGreaterThan(0);
+  expect(panel().getByText(SPEC_BUILD_TEXT.documents(count))).toBeTruthy();
+  expect(documentsPart().getByText(/do not block the import.*"Wording needed"/)).toBeTruthy();
+  fireEvent.click(button(SPEC_BUILD_TEXT.toDocuments));
+  expect(document.activeElement?.textContent).toBe("Documents");
+}, 60_000);
+
+it("goes to the rules when only the rules block, and to the rates when only the rates block", async () => {
+  await openBuild(RATED_SPEC);
+  const go = () => fireEvent.click(button(/^Go to the (first )?problem$/));
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
+  go();
+  expect(document.activeElement?.textContent).toBe(RULES_TEXT.title);
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
+  go();
+  expect(document.activeElement?.textContent).toBe(RATING_READ_TEXT.title);
+  // Both parts block, so the button goes to the first one, and each reason goes to its part.
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
+  go();
+  expect(document.activeElement?.textContent).toBe(RULES_TEXT.title);
+  const line = (text: string) => within(within(panel().getByRole("list", { name: "Reasons that block the import" })).getByText(text).closest("li")!);
+  fireEvent.click(line(RATINGS_HAND_OVER_TEXT.notRead).getByRole("button", { name: `Go to "${RATING_READ_TEXT.title}"` }));
+  expect(document.activeElement?.textContent).toBe(RATING_READ_TEXT.title);
+  fireEvent.click(line(RULES_HAND_OVER_TEXT.notRead).getByRole("button", { name: `Go to "${RULES_TEXT.title}"` }));
+  expect(document.activeElement?.textContent).toBe(RULES_TEXT.title);
+}, 60_000);
+
+it("ends the changes of the documents after a download with no rules, but not a change of the times", async () => {
+  await openBuild();
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
+  const loadOther = () => fireEvent.change(panel().getByLabelText("Source specification"), { target: { files: [new File([PATH_SPEC], "Other.md")] } });
+  const asked = () => {
+    loadOther();
+    const title = within(screen.getByRole("alertdialog")).getByRole("heading").textContent;
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Stay here" }));
+    return title;
+  };
+  const save = async () => {
+    vi.mocked(downloadFile).mockClear();
+    await press("Download bundle");
+    await waitFor(() => expect(downloadFile).toHaveBeenCalled());
+  };
+  fireEvent.change(documentCard("Statement of Fact").getByLabelText("Name of the document"), { target: { value: "Facts" } });
+  expect(asked()).toMatch(/document/);
+  const times = () => fireEvent.click(documentCard("Statement of Fact").getByRole("checkbox", { name: "Lapsed" }));
+  times();
+  await save();
+  await screen.findByText(/^Assist saved /);
+  expect(asked()).toMatch(/document/);
+  // With the times of the start again, the zip has all of the changes, so the page asks nothing.
+  times();
+  await save();
+  await screen.findByText(/^Assist saved /);
+  loadOther();
+  expect(screen.queryByRole("alertdialog")).toBeNull();
+}, 60_000);
+
+// The person accepts a suggested question after the review of the rules. The preview then shows what the file of the import has.
+it("puts a question that the person accepts late in the preview and in the file", async () => {
+  const late = "Did a talk with the client happen?";
+  const suggestion = { quotes: ["Refer a thatch roof"], question: late, controlType: "YesNo", options: [], table: null, page: null, reason: "The rule needs it." };
+  const core = await openBuild(PATH_SPEC, (url, init) => {
+    const body = String(init.body);
+    return body.includes('"build-suggest"') && body.includes("thatch roof") ? sectionReply({ suggestions: [suggestion], notes: [] }) : pathModel(url, init);
+  });
+  fireEvent.click(documentCard("Statement of Fact").getByRole("button", { name: /preview/i }));
+  const shown = () => [...documentCard("Statement of Fact").getByText(/Made-up answers/).closest(".document-preview")!.querySelectorAll(".document-preview__page th, .document-preview__page h4, .document-preview__page p")].map(({ textContent }) => textContent!);
+  await readRules();
+  await decide();
+  expect(shown().join()).not.toContain(late);
+  fireEvent.click(panel().getByRole("button", { name: /^Accept.*talk with the client/i }));
+  await waitFor(() => expect(shown().join()).toContain(late));
+  const preview = shown();
+  await openImport();
+  await confirmImport();
+  const [statement] = [...core.templates.values()].map(({ file }) => new DOMParser().parseFromString(new TextDecoder().decode(file as Uint8Array), "text/html").body.textContent!);
+  expect(preview.filter((text) => !statement!.includes(text.replace(/ [12]$/, "")))).toEqual([]);
+}, 60_000);
+
+it("stops at a value that can be a slip, goes to its question, and goes on after the answer", async () => {
+  await openRates();
+  await editRate("Tile", "850");
+  const text = /850 is very high for a rate for each £1,000\. Say if it is correct\./;
+  await waitFor(() => expect(reasons()).toMatch(text));
+  expect(button(STEP_TEXT.import).disabled).toBe(true);
+  fireEvent.click(button(/^Go to the (first )?problem$/));
+  expect(document.activeElement?.tagName).toBe("LI");
+  expect(document.activeElement?.textContent).toMatch(text);
+  fireEvent.click(within(document.activeElement as HTMLElement).getByRole("button", { name: "Use the rate" }));
+  await waitFor(() => expect(button(STEP_TEXT.import).disabled).toBe(false));
 }, 60_000);

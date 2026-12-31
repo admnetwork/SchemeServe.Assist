@@ -1,0 +1,247 @@
+import { shownWhen } from "../rules/shown-when";
+import { parseControlType } from "../../question-set/control-types";
+import type { QuestionSet } from "../../question-set/types";
+import { conflict, holes } from "./coverage";
+import { clashOf } from "./item-clash";
+import type { Basis, Cover, Match, RatingItem, RatingSpec } from "./items";
+import { itemsFor, QUOTE_TYPE_LIST } from "./quote-types";
+import { ratedQuestions, stepOf, type RatedQuestion } from "./questions";
+import { coverQuestions, rowChecks } from "./row-checks";
+import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
+import { isBeside, unitCheck } from "./source-units";
+
+// The checks of the rating items, slice 12 Part B Task 15. Spec: "The steps", steps 3 and 4. A fault stops the build, and
+// it goes back to the reader. An open decision goes to the person. No answer gets a price of zero with no word about it.
+
+export type FaultKind =
+  | "same-id"
+  | "unknown-cover"
+  | "unknown-question"
+  | "unknown-answer"
+  | "zero-answer"
+  | "bad-sum-insured"
+  | "wrong-factor"
+  | "wrong-cell"
+  | "bad-number"
+  | "not-in-source"
+  | "overlap"
+  | "no-cell"
+  | "no-rate"
+  | "same-cover"
+  | "same-target"
+  | "wrong-target"
+  | "wrong-unit"
+  | "other-table"
+  | "not-as-text";
+
+// item: the id of the rating item, or the name of the cover.
+export type ItemFault = { item: string; kind: FaultKind; message: string };
+// does: what the rating does when the person agrees, as the words of a button. Undefined: the rating uses the value.
+// blocks: the rating has no safe default, so the import waits for the answer.
+export type OpenDecision = { item: string; label: string; reason: string; does?: string; blocks?: true };
+export type ItemCheck = { faults: ItemFault[]; decisions: OpenDecision[] };
+
+type Questions = ReadonlyMap<string, RatedQuestion>;
+
+function coverFaults(cover: Cover, questions: Questions): ItemFault[] {
+  const fault = (kind: FaultKind, message: string): ItemFault[] => [{ item: cover.name, kind, message }];
+  const sum = questions.get(cover.sumInsured);
+  if (sum?.table === undefined || sum.controlType !== "Money") return fault("bad-sum-insured", `${cover.sumInsured} is not a money column of the properties.`);
+  if (cover.selectedBy === undefined) return [];
+  const { question, answer } = cover.selectedBy;
+  const chosen = questions.get(question);
+  if (chosen === undefined) return fault("unknown-question", `The question set has no question ${question}.`);
+  if (hasZero(chosen)) return fault("zero-answer", zeroText(question));
+  return chosen.answers.includes(answer) ? [] : fault("unknown-answer", `${question} has no answer ${answer}.`);
+}
+
+// RateTable.CheckConditionMatch: a condition with no range is stored with the range 0 to 0 (F4 in engine-facts.ts).
+const hasZero = ({ answers }: RatedQuestion) => answers.some((answer) => Number(answer) === 0);
+const zeroText = (question: string) => `${question} has the answer 0, and SchemeServe matches it to each condition.`;
+
+const isRate = (basis: Basis) => basis === "per-1000" || basis === "percent" || basis === "fixed";
+const isPolicyNumber = (basis: Basis) => basis === "minimum" || basis === "fee" || basis === "commission" || basis === "tax";
+
+// The faults of the covers together. A cover with no rate item is free, and both price calculations then agree.
+function coversFaults({ covers, items }: RatingSpec, questions: Questions): ItemFault[] {
+  const names = covers.map(({ name }) => name.toLowerCase());
+  const table = questions.get(covers[0]?.sumInsured)?.table;
+  return covers.flatMap((cover, index): ItemFault[] => {
+    const own = questions.get(cover.sumInsured)?.table;
+    return [
+      ...coverFaults(cover, questions),
+      ...(names.indexOf(names[index]) === index ? [] : [{ item: cover.name, kind: "same-cover" as const, message: `Two covers have the name ${cover.name}.` }]),
+      ...(own === undefined || own === table ? [] : [{ item: cover.name, kind: "other-table" as const, message: `The sum insured of ${cover.name} is in the table ${own}, and the first cover uses the table ${table}. Assist can use one table only.` }]),
+      ...(items.some(({ basis, target }) => isRate(basis) && target.kind === "cover" && target.cover === cover.name) ? [] : [{ item: cover.name, kind: "no-rate" as const, message: `No rate item gives the price of ${cover.name}.` }]),
+    ];
+  });
+}
+
+// The target of an item must be one that the rating can use. A fault here would drop the item with no word, or change the whole policy.
+function targetFault({ basis, target, factors, cells }: RatingItem): { kind: FaultKind; message: string } | undefined {
+  if (isRate(basis) && target.kind !== "cover") return { kind: "wrong-target", message: "A rate needs a cover as its target." };
+  if (basis === "loading" && target.kind === "cover") return { kind: "wrong-target", message: "A loading has the policy as its target, and its covers in the list of covers." };
+  if (!isPolicyNumber(basis) || !cells.some(({ state }) => state === "built")) return undefined;
+  if (target.kind === "cover") return { kind: "wrong-target", message: `Assist cannot build a ${basis} for one cover.` };
+  return factors.length === 0 ? undefined : { kind: "wrong-factor", message: `Assist cannot build a ${basis} that depends on an answer.` };
+}
+
+// The faults of the numbers of one match. "over 50" gives 50.01, and "under 10,000" gives 9,999.99. So the number one step
+// away can be the number of the text, but only when the text has such a word.
+function rangeFaults(match: Extract<Match, { kind: "range" }>, step: number, source: RatingItem["source"], own: ReadonlySet<number>): { kind: FaultKind; message: string }[] {
+  const given = numbersIn(source.text);
+  if (match.from !== undefined && match.to !== undefined && Number(match.from) > Number(match.to)) return [{ kind: "wrong-cell", message: `The band from ${match.from} to ${match.to} ends before it starts.` }];
+  return ([["from", -step], ["to", step]] as const).flatMap(([end, shift]): { kind: FaultKind; message: string }[] => {
+    const text = match[end];
+    if (text === undefined) return [];
+    if (!PLAIN_NUMBER.test(text)) return [{ kind: "bad-number", message: `${text} is not a plain number.` }];
+    const value = Number(text);
+    return value === 0 || own.has(value) || given.has(value) || isBeside(end, Math.round((value + shift) * 10_000) / 10_000, source) ? [] : [{ kind: "not-in-source", message: `The source text does not give ${text}.` }];
+  });
+}
+
+function cellFaults(item: RatingItem, asked: readonly RatedQuestion[]): { kind: FaultKind; message: string }[] {
+  const source = numbersIn(item.source.text);
+  // The person gave these numbers in the editor, so the source text does not need to have them.
+  const own = new Set((item.given ?? []).map(Number));
+  return item.cells.flatMap((cell) => {
+    const range = cell.when.findIndex((match, index) => match.kind === "range" && item.factors[index]?.kind === "answers");
+    if (range !== -1) return [{ kind: "wrong-cell" as const, message: `The cell ${cell.label} gives a range for ${asked[range].name}. Its answers are: ${asked[range].answers.join(", ")}.` }];
+    if (cell.when.length !== item.factors.length || cell.when.some((match, index) => match.kind !== "any" && match.kind !== item.factors[index].kind)) {
+      return [{ kind: "wrong-cell" as const, message: `The cell ${cell.label} does not have one match for each factor.` }];
+    }
+    // A referral has no number, so no overlap shows this fault.
+    if (cell.state === "refer" && item.factors.length > 0 && cell.when.every(({ kind }) => kind === "any")) {
+      return [{ kind: "wrong-cell" as const, message: `The cell ${cell.label} refers and has no condition, so it refers each case.` }];
+    }
+    const faults = cell.when.flatMap((match, index): { kind: FaultKind; message: string }[] => {
+      if (match.kind === "any") return [];
+      if (match.kind === "range") return rangeFaults(match, stepOf(asked[index]) ?? 1, item.source, own);
+      return match.answers.filter((answer) => !asked[index].answers.includes(answer)).map((answer) => ({ kind: "unknown-answer", message: `${asked[index].name} has no answer ${answer}.` }));
+    });
+    if (cell.state !== "built") return faults;
+    if (cell.discount && item.basis !== "loading") return [...faults, { kind: "wrong-cell" as const, message: `The cell ${cell.label} is a discount, and the item is not a loading.` }];
+    if (!PLAIN_NUMBER.test(cell.value)) return [...faults, { kind: "bad-number" as const, message: `${cell.value} is not a plain number.` }];
+    return own.has(Number(cell.value)) || source.has(Number(cell.value)) ? faults : [...faults, { kind: "not-in-source" as const, message: `The source text does not give ${cell.value}.` }];
+  });
+}
+
+const UNIT_TEXT: Partial<Record<Basis, string>> = { "per-1000": "rates for each 1,000" };
+
+// The questions of the factors with the answers that need a cell. The engine reads a rate only for a cover that the client wants, so the
+// other answers of the question that chooses the cover need none.
+function neededAnswers(item: RatingItem, asked: readonly RatedQuestion[], covers: readonly Cover[]): RatedQuestion[] {
+  const cover = item.target.kind === "cover" ? item.target.cover : undefined;
+  const chosen = covers.find(({ name }) => name === cover)?.selectedBy;
+  return asked.map((one) => (chosen?.question === one.name ? { ...one, answers: [chosen.answer] } : one));
+}
+
+// A box with no tick has an empty answer, and a condition cannot test it. So a rate that asks for a tick has no price without one.
+function tickGaps(item: RatingItem, asked: readonly RatedQuestion[]): string[] {
+  if (!isRate(item.basis)) return [];
+  return asked.filter(({ controlType, answers }, index) => parseControlType(controlType) === "CheckBox" && answers.length === 1 && item.cells.every(({ when }) => when[index].kind !== "any")).map(({ name }) => `No cell gives a rate when ${name} has no tick.`);
+}
+
+// The hole between two bands. With one question, the text names it.
+const gapText = ({ basis, factors }: RatingItem, text: string) => `No row gives a ${basis === "loading" ? "loading" : "rate"} for ${text}${factors.length === 1 ? ` in ${factors[0].question}` : ""}.`;
+
+function itemCheck(item: RatingItem, all: readonly Cover[], table: string | undefined, questions: Questions): ItemCheck {
+  const covers = new Set(all.map(({ name }) => name));
+  const stop = (...faults: { kind: FaultKind; message: string }[]): ItemCheck => ({ faults: faults.map((fault) => ({ item: item.id, ...fault })), decisions: [] });
+  const named = [...(item.target.kind === "cover" ? [item.target.cover] : []), ...(item.covers ?? [])];
+  const unknown = named.find((name) => !covers.has(name));
+  if (unknown !== undefined) return stop({ kind: "unknown-cover", message: `No cover has the name ${unknown}.` });
+
+  const target = targetFault(item);
+  if (target !== undefined) return stop(target);
+
+  const asked: RatedQuestion[] = [];
+  for (const { question, kind } of item.factors) {
+    const found = questions.get(question);
+    if (found === undefined) return stop({ kind: "unknown-question", message: `The question set has no question ${question}.` });
+    if (kind === "range" ? stepOf(found) === undefined : found.answers.length === 0) return stop({ kind: "wrong-factor", message: `${question} does not have ${kind === "range" ? "a number" : "a list of answers"}.` });
+    if (hasZero(found)) return stop({ kind: "zero-answer", message: zeroText(question) });
+    if (found.table !== undefined && table !== undefined && found.table !== table) return stop({ kind: "other-table", message: `${question} is in the table ${found.table}, and the covers use the table ${table}.` });
+    asked.push(found);
+  }
+
+  const faults = cellFaults(item, asked);
+  if (faults.length > 0) return stop(...faults);
+  const pair = conflict(item, asked);
+  if (pair) return stop({ kind: "overlap", message: `${pair[0].label} and ${pair[1].label} match the same answers, but they give different results.` });
+
+  const rows = rowChecks(item, asked);
+  if (rows.faults.length > 0) return stop(...rows.faults.map((message) => ({ kind: "not-as-text" as const, message })));
+
+  const numbers = item.cells.flatMap((cell) => (cell.state === "built" && !item.given?.includes(cell.value) ? [cell.value] : []));
+  const unit = numbers.length === 0 ? "agrees" : unitCheck(item.basis, item.source, numbers);
+  const unitText = UNIT_TEXT[item.basis] ?? "percentages";
+  if (unit === "conflict") return stop({ kind: "wrong-unit", message: `The source text does not give the numbers as ${isPolicyNumber(item.basis) && item.basis !== "tax" && item.basis !== "commission" ? "amounts" : unitText}.` });
+
+  const { missing, gaps } = holes(item, neededAnswers(item, asked, all));
+  return {
+    faults: missing.map((text) => ({ item: item.id, kind: "no-cell", message: `No cell covers ${text}.` })),
+    decisions: [
+      ...item.cells.flatMap((cell) => (cell.state === "decision" ? [{ item: item.id, label: cell.label, reason: cell.reason }] : [])),
+      ...gaps.map((text) => ({ item: item.id, label: item.label, reason: gapText(item, text), does: item.basis === "loading" ? "Give no loading" : "Give no rate" })),
+      ...tickGaps(item, asked).map((reason) => ({ item: item.id, label: item.label, reason, does: "Give no rate" })),
+      ...rows.asked.map((one) => ({ item: item.id, ...one })),
+      ...(unit === "silent" ? [{ item: item.id, label: item.label, reason: `The source text does not say that the numbers are ${unitText}.` }] : []),
+    ],
+  };
+}
+
+// A question that shows only for some answers. When its item does not test the question that shows it, an empty or an old answer selects the
+// cell. SchemeServe clears a hidden answer to its default value only (docs/schemeserve-rules.md, reset-if-hidden). A rate runs only for a
+// cover that the client wants, so the question that chooses the cover needs no test.
+function hiddenQuestions({ items, covers }: RatingSpec, set: QuestionSet): OpenDecision[] {
+  const conditions = shownWhen(set);
+  const questions = ratedQuestions(set);
+  // The question, its table, and its page can each have a condition.
+  const holdersOf = (question: string): string[] => {
+    const own = questions.get(question)?.table ?? question;
+    return [question, own, ...set.questionPages.filter((page) => page.questions.some(({ formName }) => formName === own)).flatMap(({ questionPageId }) => questionPageId ?? [])];
+  };
+  return items.flatMap(({ id, label, target, factors }) => {
+    const tested = new Set(factors.map(({ question }) => question));
+    const chosen = target.kind === "cover" ? covers.find(({ name }) => name === target.cover)?.selectedBy?.question : undefined;
+    return factors.flatMap(({ question }) => {
+      const holders = holdersOf(question);
+      const gates = [...new Set(conditions.filter(({ name }) => holders.includes(name)).flatMap(({ anyOf }) => anyOf.flat().map((one) => one.question)))];
+      if (gates.length === 0 || gates.some((gate) => tested.has(gate) || gate === chosen)) return [];
+      const names = new Intl.ListFormat("en-GB", { type: "disjunction" }).format(gates);
+      return [{ item: id, label, reason: `${question} shows only for some answers of ${names}, and ${label} does not test ${names}. A hidden question can be empty or keep an old answer.`, does: "Use the answer as it is" }];
+    });
+  });
+}
+
+// The rating of each type of quote has its own items, so the checks run for each one. Most of the items are in the three of them, so each
+// message comes one time.
+export function checkItems(spec: RatingSpec, set: QuestionSet): ItemCheck {
+  if (spec.items.every(({ appliesTo }) => appliesTo === undefined)) return checkType(spec, set);
+  const checks = QUOTE_TYPE_LIST.map((type) => checkType(itemsFor(spec, type), set));
+  const once = <One,>(all: One[]) => [...new Map(all.map((one) => [JSON.stringify(one), one])).values()];
+  return { faults: once(checks.flatMap(({ faults }) => faults)), decisions: once(checks.flatMap(({ decisions }) => decisions)) };
+}
+
+function checkType(spec: RatingSpec, set: QuestionSet): ItemCheck {
+  const questions = ratedQuestions(set);
+  const checks = spec.items.map((item) => itemCheck(item, spec.covers, questions.get(spec.covers[0]?.sumInsured)?.table, questions));
+  const pairs = spec.items.flatMap((second, index) => spec.items.slice(0, index).flatMap((first) => ({ first, second, clash: clashOf(first, second) })));
+  const ids = spec.items.map(({ id }) => id);
+  const same = [...new Set(ids.filter((id, index) => ids.indexOf(id) !== index))];
+  return {
+    faults: [
+      ...coversFaults(spec, questions),
+      ...same.map((id): ItemFault => ({ item: id, kind: "same-id", message: `Two rating items have the id ${id}.` })),
+      ...pairs.flatMap(({ first, second, clash }): ItemFault[] => (clash === "same" ? [{ item: second.id, kind: "same-target", message: `${first.label} and ${second.label} can change the same case. Keep one of them.` }] : [])),
+      ...checks.flatMap(({ faults }) => faults),
+    ],
+    decisions: [
+      ...coverQuestions(spec.covers),
+      ...checks.flatMap(({ decisions }) => decisions),
+      ...hiddenQuestions(spec, set),
+      ...pairs.flatMap(({ first, second, clash }) => (clash === "ask" ? [{ item: second.id, label: second.label, reason: `${first.label} and ${second.label} can both change the same case. Say if both apply.`, does: "Use both" }] : [])),
+    ],
+  };
+}

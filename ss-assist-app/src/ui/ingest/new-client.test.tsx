@@ -13,7 +13,7 @@ import { PICK_TEXT } from "./ClientAgentPick";
 // would name the client TEMP or give it a blank name. After a new quote it reads the new client and names each field
 // that the platform made differently. Synthetic data only. No value comes from inputs/.
 
-vi.mock("./pdf-js", () => ({ loadPdfJs: () => import("pdfjs-dist/legacy/build/pdf.mjs") }));
+vi.mock("../../jobs/submission/pdf-js", () => ({ loadPdfJs: () => import("pdfjs-dist/legacy/build/pdf.mjs") }));
 vi.mock("../../client/documents", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../client/documents")>()), ATTACH_WAIT_MS: 0 }));
 
 const SESSION_URL = "/apps/assist/api/session";

@@ -2,8 +2,10 @@ import { unzipSync } from "fflate";
 import { describe, expect, it } from "vitest";
 import { checkBundle } from "./check";
 import { buildManifest } from "./manifest";
-import { BundleChangedError, bundleDownloads, recommendShape, SUMMARY_FILE, ZIP_MAX_BYTES, type BundleDownload, type ShapeOptions } from "./shape";
+import { readBundleFiles, ZIP_READ_MAX_BYTES } from "./read";
+import { BundleChangedError, bundleDownloads, recommendShape, SUMMARY_FILE, type BatchCount, type BundleDownload, type ShapeOptions } from "./shape";
 import { MANIFEST_FILE, type BundleFiles, type Manifest } from "./types";
+import { ZIP_SLICE_BYTES } from "./zip";
 
 // The file shapes of a bundle. Plan: docs/specs/doing/slice-7-scheme-export-import-plan.md, Task 3.
 // Spec, "The bundle": a zip, separate JSON files, and either of these with summary.md. Synthetic data only.
@@ -46,6 +48,39 @@ async function collect(files: BundleFiles, manifest: Manifest, options: ShapeOpt
   return downloads;
 }
 
+async function bytesOf({ content }: BundleDownload): Promise<Uint8Array> {
+  return content instanceof Blob ? new Uint8Array(await content.arrayBuffer()) : content;
+}
+
+async function loadedOf(downloads: BundleDownload[]): Promise<Map<string, Uint8Array>> {
+  return new Map(await Promise.all(downloads.map(async (item) => [item.name, await bytesOf(item)] as const)));
+}
+
+// A made-up bundle of several batches. Each batch is larger than one slice of the zip (zip.ts).
+async function largeBundle(count: number) {
+  const result = await buildManifest({
+    bundleId: "b-shape-2",
+    source: { environment: "live", schemeId: 501, schemeName: "Synth Home", questionSetVersion: "saved", readAt: "2026-11-27T10:00:00Z" },
+    scheme: { primaryCategory: { sourceId: 4, name: "" }, insurers: [] },
+    cut: { kinds: ["rules"], riskGroups: [], insurers: [] },
+    batches: Array.from({ length: count }, (_, batch) => ({
+      file: `rules-${batch + 1}.json`,
+      dependsOn: [],
+      records: [
+        {
+          unit: { kind: "rule" as const, sourceId: 4001 + batch },
+          sourceIds: [],
+          body: { description: `Synth rule ${batch}`, notes: Array.from({ length: 60_000 }, (_, row) => `made-up £ row ${batch * 60_000 + row * 7919}`) },
+        },
+      ],
+    })),
+    references: [],
+    unmoved: [],
+  });
+  if (!result.ok) throw new Error("expected a manifest");
+  return result;
+}
+
 // The files of a bundle that record each name asked for.
 function watched(files: BundleFiles, asked: string[]): BundleFiles {
   return {
@@ -59,10 +94,11 @@ function watched(files: BundleFiles, asked: string[]): BundleFiles {
 }
 
 describe("recommendShape", () => {
-  it("recommends the zip up to the zip limit, and separate files above it", () => {
+  it("recommends the zip up to the size that the import can read, and separate files above it", () => {
     expect(recommendShape(0)).toBe("zip");
-    expect(recommendShape(ZIP_MAX_BYTES)).toBe("zip");
-    expect(recommendShape(ZIP_MAX_BYTES + 1)).toBe("files");
+    expect(recommendShape(280 * 1024 * 1024)).toBe("zip");
+    expect(recommendShape(ZIP_READ_MAX_BYTES)).toBe("zip");
+    expect(recommendShape(ZIP_READ_MAX_BYTES + 1)).toBe("files");
   });
 });
 
@@ -71,15 +107,43 @@ describe("bundleDownloads", () => {
     const { files, manifest } = await built();
     const downloads = await collect(files, manifest, { shape: "zip", zipName: ZIP });
     expect(downloads.map(({ name, type }) => ({ name, type }))).toEqual([{ name: ZIP, type: "application/zip" }]);
-    const unzipped = unzipSync(downloads[0].bytes);
+    const unzipped = unzipSync(await bytesOf(downloads[0]));
     expect(Object.keys(unzipped)).toEqual([MANIFEST_FILE, "question-set-1.json", "rules-1.json"]);
     expect((await checkBundle(new Map(Object.entries(unzipped)))).problems).toEqual([]);
+  });
+
+  it("gives a zip of several large batches that the import loads, with the same bytes and no problem", async () => {
+    const { files, manifest } = await largeBundle(4);
+    const [zip] = await collect(files, manifest, { shape: "zip", zipName: ZIP, summary: SUMMARY });
+    expect(Math.min(...manifest.batches.map(({ bytes }) => bytes))).toBeGreaterThan(ZIP_SLICE_BYTES);
+    const read = await readBundleFiles([new File([zip.content as Blob], ZIP)]);
+    if (!read.ok) throw new Error(read.refusal);
+    expect([...read.files.keys()]).toEqual([MANIFEST_FILE, "rules-1.json", "rules-2.json", "rules-3.json", "rules-4.json"]);
+    for (const [name, bytes] of files) expect(Buffer.compare(read.files.get(name)!, bytes)).toBe(0);
+    expect((await checkBundle(read.files)).problems).toEqual([]);
+  });
+
+  it.each(["files", "zip"] as const)("tells the count before it makes each batch, one batch at a time, for the %s shape", async (shape) => {
+    const { files, manifest } = await built();
+    const seen: (string | BatchCount)[] = [];
+    const asked = { push: (name: string) => seen.push(name) } as unknown as string[];
+    await collect(watched(files, asked), manifest, { shape, zipName: ZIP, onBatch: (count) => void seen.push(count) });
+    expect(seen).toEqual([MANIFEST_FILE, { batch: 1, total: 2 }, "question-set-1.json", { batch: 2, total: 2 }, "rules-1.json"]);
+  });
+
+  it.each(["files", "zip"] as const)("makes no further batch and gives no zip when the caller no longer wants it, for the %s shape", async (shape) => {
+    const { files, manifest } = await built();
+    const asked: string[] = [];
+    let isWanted = true;
+    const downloads = await collect(watched(files, asked), manifest, { shape, zipName: ZIP, onBatch: () => void (isWanted = false), isCurrent: () => isWanted });
+    expect(asked).toEqual([MANIFEST_FILE, "question-set-1.json"]);
+    expect(downloads.map(({ name }) => name)).not.toContain(ZIP);
   });
 
   it("puts summary.md in the zip, and the zip still passes the whole-bundle check", async () => {
     const { files, manifest } = await built();
     const downloads = await collect(files, manifest, { shape: "zip", zipName: ZIP, summary: SUMMARY });
-    const unzipped = unzipSync(downloads[0].bytes);
+    const unzipped = unzipSync(await bytesOf(downloads[0]));
     expect(Object.keys(unzipped)).toEqual([MANIFEST_FILE, "question-set-1.json", "rules-1.json", SUMMARY_FILE]);
     expect(new TextDecoder().decode(unzipped[SUMMARY_FILE])).toBe(SUMMARY);
     expect((await checkBundle(new Map(Object.entries(unzipped)))).problems).toEqual([]);
@@ -93,8 +157,8 @@ describe("bundleDownloads", () => {
       { name: "question-set-1.json", type: "application/json" },
       { name: "rules-1.json", type: "application/json" },
     ]);
-    for (const { name, bytes } of downloads) expect(bytes).toEqual(files.get(name));
-    const loaded = new Map(downloads.map(({ name, bytes }) => [name, bytes]));
+    for (const item of downloads) expect(await bytesOf(item)).toEqual(files.get(item.name));
+    const loaded = await loadedOf(downloads);
     expect((await checkBundle(loaded)).problems).toEqual([]);
   });
 
@@ -107,7 +171,7 @@ describe("bundleDownloads", () => {
       { name: "rules-1.json", type: "application/json" },
       { name: SUMMARY_FILE, type: "text/markdown" },
     ]);
-    const loaded = new Map(downloads.map(({ name, bytes }) => [name, bytes]));
+    const loaded = await loadedOf(downloads);
     expect((await checkBundle(loaded)).problems).toEqual([]);
   });
 

@@ -75,10 +75,10 @@ describe("the presentation of an answer set", () => {
     press("Download Markdown");
     press("Download DOCX");
     const [name, bytes] = vi.mocked(downloadFile).mock.calls[0]!;
-    expect(await viewFile("View Markdown")).toEqual({ name, text: new TextDecoder().decode(bytes) });
+    expect(await viewFile("View Markdown")).toEqual({ name, text: new TextDecoder().decode(bytes as Uint8Array) });
     const names = vi.mocked(downloadFile).mock.calls.map(([name]) => name);
     expect(names).toEqual([expect.stringMatching(/^synthetic-submission-40001-set-1-2031-05-06\.md$/), expect.stringMatching(/\.docx$/)]);
-    expect(new TextDecoder().decode(vi.mocked(downloadFile).mock.calls[0]![1])).toMatch(/Synthetic[^]*Created: 6 May 2031/);
+    expect(new TextDecoder().decode(vi.mocked(downloadFile).mock.calls[0]![1] as Uint8Array)).toMatch(/Synthetic[^]*Created: 6 May 2031/);
     expect(JSON.stringify(setItem.mock.calls)).not.toContain("BuildingSum");
     expect(api.calls.every(({ url, init }) => (init.method ?? "GET") === "GET" || url.startsWith("/apps/assist/"))).toBe(true);
     clock.mockRestore();

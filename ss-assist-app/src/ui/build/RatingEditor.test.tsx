@@ -1,0 +1,438 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { kennelSet, kennelSpec, kennelSpecOthers } from "../../../test/rating-kennel";
+import type { RatingSpec } from "../../domain/build/ratings/items";
+import type { SpecReferrals } from "../../domain/build/rules/no-price-rules";
+import { useRatingEdits } from "../../jobs/build/useRatingEdits";
+import type { ReportUnsent } from "../useUnsent";
+import { RATING_TEXT } from "./rating-editor-words";
+import { RatingEditor, type RuleOfCell } from "./RatingEditor";
+
+// The editor of the rating items (slice 12 Part B Task 20b), with the made-up kennel specification. The hand prices of it are in
+// src/domain/build/ratings/rating-kennel.test.ts.
+
+afterEach(cleanup);
+
+const set = kennelSet();
+function Page({ read, onUnsent, ruleOf, rules }: { read: RatingSpec; onUnsent?: ReportUnsent; ruleOf?: RuleOfCell; rules?: SpecReferrals }) {
+  return <RatingEditor job={useRatingEdits({ read, set, rules })} onUnsent={onUnsent} ruleOf={ruleOf} />;
+}
+const start = kennelSpec();
+const open = (more: { onUnsent?: ReportUnsent; ruleOf?: RuleOfCell } = {}) => render(<Page read={start} {...more} />);
+
+const grid = (name: string) => screen.getByRole("grid", { name });
+const rowOf = (table: string, name: string) => within(grid(table)).getAllByRole("row").find((row) => row.querySelector('[data-column="name"]')?.textContent === name)!;
+const cellOf = (table: string, name: string, column: string) => rowOf(table, name).querySelector<HTMLElement>(`[data-column="${column}"]`)!;
+function type(table: string, name: string, column: string, value: string) {
+  fireEvent.doubleClick(cellOf(table, name, column));
+  const box = within(cellOf(table, name, column)).getByRole("textbox");
+  fireEvent.change(box, { target: { value } });
+  fireEvent.keyDown(box, { key: "Enter" });
+}
+const prices = () => screen.getByRole("region", { name: "Example prices" });
+const example = (name: string) => within(prices()).getByRole("row", { name: new RegExp(`^${name}`) });
+const ONE = "One property, Buildings only";
+
+describe("Adjustment and renewal", () => {
+  const OTHERS = "Adjustment and renewal";
+  const other = (name: string) => within(screen.getByRole("region", { name: OTHERS })).getByRole("row", { name: new RegExp(`^${name}`) });
+
+  it("have their own values in one table, with an example price of each type", () => {
+    render(<Page read={kennelSpecOthers()} />);
+    expect(within(grid(OTHERS)).getAllByRole("row").slice(1).map((row) => [row.querySelector('[data-column="name"]')?.textContent, row.querySelector('[data-column="type"]')?.textContent])).toEqual([["Adjustment fee", "Adjustment"], ["Renewal fee", "Renewal"], ["Renewal uplift", "Renewal"]]);
+    expect(within(grid("The policy")).queryByText("Renewal fee")).toBeNull();
+    expect(screen.queryByRole("grid", { name: "Renewal uplift" })).toBeNull();
+    expect(other("Adjustment: ").textContent).toContain("£95.00");
+    expect(other("Renewal: ").textContent).toContain("£761.48");
+    type(OTHERS, "Renewal uplift", "value", "10");
+    // 528.00 + 137.50 = 665.50. IPT 79.86, fee 50.
+    expect(other("Renewal: ").textContent).toContain("£795.36");
+    expect(example(ONE).textContent).toContain("No change");
+  });
+
+  it("say that a change of a rate changes the three ratings, and why there is no uplift on the expiring premium", () => {
+    render(<Page read={kennelSpecOthers()} />);
+    expect(screen.getByRole("region", { name: OTHERS }).textContent).toContain("A change of a rate above changes the three ratings.");
+    expect(within(screen.getByRole("region", { name: "Switches" })).getByText(/nobody proved that a rating can read that premium/)).toBeTruthy();
+  });
+});
+
+describe("The covers with no price", () => {
+  const read: RatingSpec = { ...start, noPrice: [{ name: "Liability", chosenBy: [{ question: "MP_Alarm", answer: "Monitored" }] }, { name: "Terrorism", chosenBy: [] }] };
+  const ONE_LEVEL: SpecReferrals = { levels: [7] };
+  const TWO_LEVELS: SpecReferrals = { levels: [4, 7] };
+  const covers = () => within(screen.getByRole("region", { name: RATING_TEXT.noPrice }));
+  const level = () => covers().queryByRole<HTMLSelectElement>("combobox", { name: RATING_TEXT.noPriceLevel });
+
+  it("say that a case refers with the level of the other referrals, and a switch gives a price without the cover", () => {
+    render(<Page read={read} rules={ONE_LEVEL} />);
+    expect(covers().getByText(/authority level 7/)).toBeTruthy();
+    expect(level()).toBeNull();
+    const group = within(covers().getByRole("group", { name: "Liability" }));
+    expect(group.getByRole<HTMLInputElement>("radio", { name: RATING_TEXT.refer }).checked).toBe(true);
+    fireEvent.click(group.getByRole("radio", { name: RATING_TEXT.without }));
+    expect(covers().queryByText(/authority level 7/)).toBeNull();
+    expect(screen.getByText("1 change")).toBeTruthy();
+    fireEvent.click(group.getByRole("radio", { name: RATING_TEXT.refer }));
+    expect(covers().getByText(/authority level 7/)).toBeTruthy();
+    expect(screen.queryByText("1 change")).toBeNull();
+  });
+
+  it.each([["none", undefined], ["more than one", TWO_LEVELS]])("ask for the level when the rules have %s, as a problem of the rating", (_, rules) => {
+    render(<Page read={read} rules={rules} />);
+    expect(level()!.closest("[data-rating-problem]")).toBeTruthy();
+    fireEvent.change(level()!, { target: { value: "4" } });
+    expect(covers().getByText(/authority level 4/)).toBeTruthy();
+    // The person can still change the level.
+    expect(level()!.value).toBe("4");
+    expect(level()!.closest("[data-rating-problem]")).toBeNull();
+  });
+
+  it("name a cover that no rule can refer, and have no switch for it", () => {
+    render(<Page read={read} rules={ONE_LEVEL} />);
+    expect(covers().getByText(/names no question that chooses this cover/)).toBeTruthy();
+    expect(covers().queryByRole("group", { name: "Terrorism" })).toBeNull();
+  });
+
+  it("are not there when each cover has a price", () => {
+    open();
+    expect(screen.queryByRole("region", { name: "Covers with no price" })).toBeNull();
+  });
+});
+
+describe("The tables", () => {
+  it("have one table for each part, and each rate is beside its source", () => {
+    open();
+    expect(screen.getAllByRole("grid").map((one) => one.getAttribute("aria-label"))).toEqual(["Kennel buildings", "Kennel contents", "Number of dogs", "Alarm", "The policy"]);
+    const heads = within(grid("Kennel buildings")).getAllByRole("columnheader").map(({ textContent }) => textContent);
+    expect(heads.indexOf("In the specification")).toBe(heads.indexOf("Rate for each £1,000") + 1);
+    expect(cellOf("Kennel buildings", "Timber", "value").textContent).toBe("2.40");
+    expect(cellOf("Kennel buildings", "Timber", "source").textContent).toBe("Timber | £2.40");
+  });
+
+  it("take a value, and show the mark, the value of the specification, and the change in pounds", () => {
+    open();
+    type("Kennel buildings", "Brick", "value", "1.30");
+    // 400 x 1.30 = 520.00. IPT 62.40, fee 35.00. The old total is 572.60.
+    expect(example(ONE).textContent).toContain("£617.40");
+    expect(example(ONE).textContent).toContain("£572.60");
+    expect(example(ONE).textContent).toContain("+£44.80");
+    expect(cellOf("Kennel buildings", "Brick", "value").textContent).toContain("was 1.20");
+    fireEvent.click(screen.getByRole("button", { name: "Go back to 1.20 for Brick" }));
+    expect(example(ONE).textContent).toContain("No change");
+  });
+
+  it("take a band end, a discount, and the covers of a loading", () => {
+    open();
+    type("Number of dogs", "21 to 50 dogs", "from-0", "11");
+    expect(cellOf("Number of dogs", "21 to 50 dogs", "from-0").textContent).toContain("was 21");
+    fireEvent.doubleClick(cellOf("Alarm", "Monitored alarm", "effect"));
+    fireEvent.change(screen.getByRole("combobox", { name: "Loading or discount of Monitored alarm" }), { target: { value: "loading" } });
+    expect(cellOf("Alarm", "Monitored alarm", "effect").textContent).toContain("was Discount");
+    fireEvent.click(within(screen.getByRole("group", { name: "Covers that Number of dogs changes" })).getByRole("checkbox", { name: "Contents" }));
+    expect(within(screen.getByRole("group", { name: "Covers that Number of dogs changes" })).getByRole("button", { name: /^Go back/ })).toBeTruthy();
+    expect(screen.getByText("3 changes")).toBeTruthy();
+  });
+
+  it("take a discount that the person makes a loading, with no question about the words of the source", () => {
+    open();
+    fireEvent.doubleClick(cellOf("Alarm", "Monitored alarm", "effect"));
+    fireEvent.change(screen.getByRole("combobox", { name: "Loading or discount of Monitored alarm" }), { target: { value: "loading" } });
+    type("Alarm", "Monitored alarm", "value", "6");
+    expect(screen.queryByRole("alert")).toBeNull();
+    // Each column has its own way back, and it keeps the change of the other column.
+    fireEvent.click(screen.getByRole("button", { name: "Go back to 5 for Monitored alarm" }));
+    expect(cellOf("Alarm", "Monitored alarm", "value").textContent).toBe("5");
+    expect(cellOf("Alarm", "Monitored alarm", "effect").textContent).toContain("was Discount");
+    fireEvent.click(screen.getByRole("button", { name: "Go back to Discount for Monitored alarm" }));
+    expect(cellOf("Alarm", "Monitored alarm", "effect").textContent).toBe("Discount");
+    expect(screen.queryByText(/^\d+ changes?$/)).toBeNull();
+  });
+
+  it("leave out an item, and put it back", () => {
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "Leave out Alarm" }));
+    expect(screen.queryByRole("grid", { name: "Alarm" })).toBeNull();
+    expect(within(screen.getByRole("region", { name: "Not in the rating" })).getByText(/Alarm: You left it out\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Put Alarm back" }));
+    expect(grid("Alarm")).toBeTruthy();
+  });
+});
+
+describe("The prices", () => {
+  it("say who calculated them, and show the case of the row in use", () => {
+    open();
+    expect(within(prices()).getByText("Calculated by Assist")).toBeTruthy();
+    fireEvent.focus(cellOf("Kennel buildings", "Timber", "value"));
+    // 400 x 2.40 = 960.00 and contents of 125.00: 1,085.00. IPT 130.20, fee 35.00.
+    expect(example("The row Timber").textContent).toContain("£1,250.20");
+  });
+
+  it("show Refers, no price with no amount", () => {
+    open();
+    type("Kennel buildings", "Brick", "value", "Refer");
+    const row = example(ONE);
+    expect(row.textContent).toContain("Refers, no price.");
+    expect(row.querySelector('[data-column="now"]')!.textContent).not.toContain("£");
+  });
+
+  it("show that Assist has no price, with the reason", () => {
+    open();
+    type("Number of dogs", "21 to 50 dogs", "to-0", "60");
+    expect(example(ONE).textContent).toContain("Assist has no price for this.");
+    expect(within(screen.getByRole("region", { name: "Number of dogs" })).getByRole("alert").textContent).toMatch(/match the same answers/);
+  });
+});
+
+describe("The decisions", () => {
+  it("come before the prices and the tables, with the missing IPT rate and its default first", () => {
+    open();
+    const decisions = screen.getByRole("region", { name: "Decisions" });
+    expect(decisions.compareDocumentPosition(prices()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const [ipt, rescue] = within(decisions).getAllByRole("listitem");
+    expect(ipt!.textContent).toContain("The example prices use 12%, the standard rate in the UK.");
+    expect(rescue!.textContent).toContain("The table gives no rate for Rescue.");
+    fireEvent.click(within(ipt!).getByRole("button", { name: "Use 12%" }));
+    expect(cellOf("The policy", "IPT", "value").textContent).toContain("12");
+    expect(within(decisions).queryByText(/standard rate/)).toBeNull();
+  });
+
+  it("go to the cell of the decision", () => {
+    open();
+    fireEvent.click(screen.getByRole("button", { name: "Go to Rescue" }));
+    expect(document.activeElement).toBe(cellOf("Kennel contents", "Rescue", "value"));
+    type("Kennel contents", "Rescue", "value", "2.80");
+    expect(screen.queryByRole("button", { name: "Go to Rescue" })).toBeNull();
+  });
+
+  it("ask which value to use when a new read changes a value that the person changed, and show a change with no place", () => {
+    const view = open();
+    type("Kennel buildings", "Brick", "value", "1.30");
+    type("Alarm", "Monitored alarm", "value", "6");
+    const next = kennelSpec();
+    const brick = next.items[0]!.cells[0]!;
+    Object.assign(brick, { value: "1.25", source: "Brick | £1.25" });
+    next.items[0]!.source.text = next.items[0]!.source.text.replace("1.20", "1.25");
+    next.items = next.items.filter(({ id }) => id !== "alarm");
+    view.rerender(<Page read={next} />);
+    const decisions = screen.getByRole("region", { name: "Decisions" });
+    expect(decisions.textContent).toContain("Kennel buildings, Brick: you have 1.30, and the specification now has 1.25.");
+    expect(decisions.textContent).toContain("Your change of alarm, Monitored alarm goes: 6, Discount. The specification no longer has this row.");
+    fireEvent.click(within(decisions).getByRole("button", { name: "Use 1.25" }));
+    expect(cellOf("Kennel buildings", "Brick", "value").textContent).toBe("1.25");
+    fireEvent.click(within(decisions).getByRole("button", { name: "Remove the change" }));
+    expect(screen.queryByText(/^\d+ changes?$/)).toBeNull();
+  });
+});
+
+describe("The switches", () => {
+  it("show the default, the effect of the other choice in pounds, and a way back", () => {
+    open();
+    const switches = screen.getByRole("region", { name: "Switches" });
+    const ipt = within(switches).getByRole("group", { name: "IPT" });
+    expect(within(ipt).getByRole<HTMLInputElement>("radio", { name: "On the premium only (default)" }).checked).toBe(true);
+    // 12% of the fee of 35.00.
+    expect(ipt.textContent).toContain("The other choice: +£4.20");
+    fireEvent.click(within(ipt).getByRole("radio", { name: "On the premium and the policy fee" }));
+    expect(example(ONE).textContent).toContain("+£4.20");
+    expect(screen.getByText("1 change")).toBeTruthy();
+    expect(within(switches).getByRole<HTMLInputElement>("radio", { name: "Multiply (default)" }).checked).toBe(true);
+    const theft = within(switches).getByRole("group", { name: "Covers of an alarm discount" });
+    expect(within(theft).getAllByRole<HTMLInputElement>("checkbox").map(({ checked }) => checked)).toEqual([false, true]);
+  });
+});
+
+describe("The referrals", () => {
+  it("show the rule of a cell that refers, or say that no rule does", () => {
+    open({ ruleOf: ({ label }) => (label === "Other" ? "Refer other kennels" : undefined) });
+    expect(cellOf("Kennel buildings", "Other", "referral").textContent).toContain("Refer other kennels");
+    expect(cellOf("Number of dogs", "51 to 100 dogs", "referral").textContent).toContain("No rule refers this case.");
+  });
+
+  it("make no statement when the rules are not known", () => {
+    open();
+    expect(cellOf("Kennel buildings", "Other", "referral").textContent).toBe("Refers");
+  });
+});
+
+describe("Work in progress", () => {
+  it("tells the page, also of a text that is not kept yet", () => {
+    const onUnsent = vi.fn();
+    open({ onUnsent });
+    expect(onUnsent).toHaveBeenLastCalledWith(false);
+    fireEvent.doubleClick(cellOf("Kennel buildings", "Brick", "value"));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "1.3" } });
+    expect(onUnsent).toHaveBeenLastCalledWith(true, 1);
+    fireEvent.keyDown(screen.getByRole("textbox"), { key: "Enter" });
+    expect(onUnsent).toHaveBeenLastCalledWith(true, 1);
+  });
+
+  it("asks before it drops all of the changes", () => {
+    open();
+    type("Kennel buildings", "Brick", "value", "1.30");
+    fireEvent.click(screen.getByRole("button", { name: "Go back to the specification" }));
+    const box = screen.getByRole("alertdialog");
+    expect(box.textContent).toContain("You have a rating with 1 change. Remove it?");
+    fireEvent.click(within(box).getByRole("button", { name: "Stay here" }));
+    expect(screen.getByText("1 change")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Go back to the specification" }));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Yes, remove it" }));
+    expect(cellOf("Kennel buildings", "Brick", "value").textContent).toBe("1.20");
+  });
+});
+
+// The review of the editor (2026-12-31).
+const TWO_COVERS = "Contents";
+const refused = (table: string, name: string) => {
+  fireEvent.doubleClick(cellOf(table, name, "value"));
+  fireEvent.change(screen.getByRole("textbox"), { target: { value: "abc" } });
+  fireEvent.blur(screen.getByRole("textbox"));
+};
+const decisions = () => screen.getByRole("region", { name: "Decisions" });
+const button = (name: string) => screen.getByRole("button", { name });
+
+describe("Going back after Refer", () => {
+  it("removes the change, so that a discount is a discount and nothing refers", () => {
+    open();
+    type("Alarm", "Monitored alarm", "value", "Refer");
+    fireEvent.click(button("Go back to 5 for Monitored alarm"));
+    expect(cellOf("Alarm", "Monitored alarm", "effect").textContent).toBe("Discount");
+    type("Kennel buildings", "Brick", "value", "Refer");
+    fireEvent.click(button("Go back to 1.20 for Brick"));
+    expect(cellOf("Kennel buildings", "Brick", "value").textContent).toBe("1.20");
+    expect(cellOf("Kennel buildings", "Brick", "referral").textContent).toBe("");
+    expect(screen.queryByText(/^\d+ changes?$/)).toBeNull();
+  });
+});
+
+describe("The effect of a change", () => {
+  it("stays in view when Enter moves to the next row, and a live region says it", () => {
+    open();
+    cellOf("Kennel contents", "Boarding", "value").focus();
+    type("Kennel contents", "Boarding", "value", "5.00");
+    expect(document.activeElement).toBe(cellOf("Kennel contents", "Breeding", "value"));
+    // 50 x 2.50 = 125.00 more, and IPT of 15.00.
+    expect(example("The row Boarding").textContent).toContain("+£140.00");
+    expect(within(prices()).getByRole("status").textContent).toContain("+£140.00");
+    // 22.5% of 480.00.
+    expect(example(ONE).textContent).toContain("commission £108.00");
+  });
+
+  it("says that no example uses a switch, and has an example with a loading and a discount", () => {
+    const read = kennelSpec();
+    read.items = read.items.filter(({ id }) => id !== "alarm");
+    const { unmount } = render(<Page read={read} />);
+    expect(screen.getByRole("group", { name: "Two loadings on one case" }).textContent).toContain("No example uses this");
+    unmount();
+    open();
+    expect(example("One property, each cover, with loadings and a discount").textContent).toContain("£806.19");
+    expect(screen.getByRole("group", { name: "Covers of an alarm discount" }).textContent).not.toContain("No example");
+    expect(screen.getByRole("group", { name: "Two loadings on one case" }).textContent).toContain("25% and then 10% give 37.5%");
+  });
+});
+
+describe("The questions", () => {
+  it("say what Assist does, use the text of a question, and have a way back for each answer", () => {
+    const read = kennelSpec();
+    delete read.covers[1]!.selectedBy;
+    render(<Page read={read} />);
+    expect(decisions().textContent).toContain(`No question says that the client wants ${TWO_COVERS}`);
+    fireEvent.click(button("Price it in each case"));
+    expect(decisions().textContent).not.toContain("no longer has this row");
+    expect(screen.queryByRole("button", { name: "Price it in each case" })).toBeNull();
+    fireEvent.click(button("Ask again: Contents"));
+    expect(button("Price it in each case")).toBeTruthy();
+    expect(screen.queryByText(/^\d+ changes?$/)).toBeNull();
+    expect(document.body.textContent).not.toMatch(/MP_/);
+  });
+
+  it("name a gap between two bands, and a very high rate", () => {
+    open();
+    type("Number of dogs", "21 to 50 dogs", "to-0", "45");
+    expect(decisions().textContent).toContain('No row gives a loading for 46 to 50 in "Number of dogs".');
+    expect(button("Give no loading")).toBeTruthy();
+    type("Kennel buildings", "Brick", "value", "850");
+    expect(decisions().textContent).toContain("850 is very high");
+    fireEvent.click(button("Use the rate"));
+    expect(decisions().textContent).toContain("Kennel buildings, Brick");
+    expect(screen.queryByRole("button", { name: "Use the rate" })).toBeNull();
+  });
+
+  it("say that a cover has no rate when the person leaves out its only rate", () => {
+    open();
+    fireEvent.click(button("Leave out Kennel contents"));
+    expect(decisions().textContent).toContain("No rate item gives the price of Contents.");
+    fireEvent.click(within(decisions()).getByRole("button", { name: "Put Kennel contents back" }));
+    expect(grid("Kennel contents")).toBeTruthy();
+  });
+});
+
+describe("What is not in the rating", () => {
+  it("has the source text of each item that Assist did not build", () => {
+    const read = kennelSpec();
+    read.notBuilt = [{ label: "Hot tubs", reason: "The question set has no question for it.", source: "A hot tub: 10% loading" }];
+    render(<Page read={read} />);
+    expect(screen.getByRole("region", { name: "Not in the rating" }).textContent).toContain("A hot tub: 10% loading");
+  });
+
+  it("puts the right item back when two items have one label", () => {
+    const read = kennelSpec();
+    read.items[5]!.label = "Alarm";
+    render(<Page read={read} />);
+    screen.getAllByRole("button", { name: "Leave out Alarm" }).forEach((one) => fireEvent.click(one));
+    fireEvent.click(screen.getAllByRole("button", { name: "Put Alarm back" })[1]!);
+    expect(screen.queryByRole("grid", { name: "Alarm" })).toBeNull();
+    expect(cellOf("The policy", "Policy fee", "value").textContent).toContain("35");
+  });
+});
+
+describe("The way to the problem", () => {
+  const problems = () => [...document.querySelectorAll<HTMLElement>("[data-rating-problem]")];
+
+  it("goes to the fault of a table", () => {
+    open();
+    const before = problems().length;
+    type("Number of dogs", "21 to 50 dogs", "from-0", "60");
+    const alert = within(screen.getByRole("region", { name: "Number of dogs" })).getByRole("alert");
+    expect(problems()).toHaveLength(before + 1);
+    expect(problems()).toContain(alert);
+    alert.focus();
+    expect(document.activeElement).toBe(alert);
+  });
+
+  it("goes to a text that the rating did not take, and stops there no more after the correction", () => {
+    open();
+    const before = problems().length;
+    refused("Kennel buildings", "Brick");
+    const line = within(decisions()).getByText(/did not take/).closest("li")!;
+    expect(line.textContent).toContain("Kennel buildings, Brick");
+    expect(problems()[0]).toBe(line);
+    fireEvent.click(within(line).getByRole("button", { name: /^Go to / }));
+    expect(document.activeElement).toBe(screen.getByRole("textbox"));
+    fireEvent.change(screen.getByRole("textbox"), { target: { value: "1.30" } });
+    expect(problems()).toHaveLength(before);
+  });
+});
+
+describe("A text that the rating does not have yet", () => {
+  it("asks before its table or its row goes, and then no longer counts", () => {
+    const onUnsent = vi.fn();
+    open({ onUnsent });
+    refused("Alarm", "Monitored alarm");
+    fireEvent.click(button("Leave out Alarm"));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Stay here" }));
+    expect(grid("Alarm")).toBeTruthy();
+    fireEvent.click(button("Leave out Alarm"));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Yes, leave it out" }));
+    expect(onUnsent).toHaveBeenLastCalledWith(true, 1);
+    fireEvent.click(button("Put Alarm back"));
+    expect(onUnsent).toHaveBeenLastCalledWith(false);
+    refused("The policy", "Policy fee");
+    fireEvent.click(button("Leave out Smallest premium"));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    fireEvent.click(button("Leave out Policy fee"));
+    fireEvent.click(within(screen.getByRole("alertdialog")).getByRole("button", { name: "Yes, leave it out" }));
+    expect(onUnsent).toHaveBeenLastCalledWith(true, 2);
+  });
+});

@@ -12,7 +12,7 @@ import { createRequire } from "node:module";
 // - getOperatorList compiles a Type3 glyph that is drawn as an image mask with DOMMatrix (compileType3Glyph,
 //   legacy/build/pdf.worker.mjs:22050). Without DOMMatrix, pdf.js may skip that part with no error under the default
 //   ignoreErrors. So a future fixture with such a font can give a different result in a test than in the browser.
-// src/ui/ingest/no-native-canvas.test.ts checks that pdf.js loads no file of the real package.
+// src/jobs/submission/no-native-canvas.test.ts checks that pdf.js loads no file of the real package.
 
 // The path of the package as pdfjs-dist resolves it. Undefined when the optional package is not installed: then pdf.js
 // cannot load it, and there is nothing to stub.

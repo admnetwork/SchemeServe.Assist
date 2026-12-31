@@ -5,8 +5,9 @@ import type { UntestedKind } from "../../src/domain/build/rules/result";
 import { given } from "../rule-match";
 import { test } from "../rule-result";
 import { addPage, addQuestion, planReply, questionsReply, sectionReply, type ActBody } from "../spec-build";
-import { PATH_SPEC, pathCore, pathModel } from "../rules-path";
+import { PATH_SPEC, pathCore, pathModel, UNPRICED_SPEC } from "../rules-path";
 import type { BoardState } from "./board";
+import { change as changeRate } from "./rating";
 import { ACCOUNT_ID } from "./scheme";
 import { press, proposal } from "./steps";
 
@@ -192,15 +193,34 @@ async function readRules() {
 
 // The whole way of a small specification (test/rules-path.ts): the decisions, the hand over, and the import.
 async function openPath() {
-  await press(/^Build from a source/);
-  fireEvent.change(await proposal().findByLabelText("Source specification"), { target: { files: [new File([PATH_SPEC], "Kennel scheme.md")] } });
-  await press("Make the page plan", proposal());
-  await press("Confirm the plan and build", proposal());
+  await buildPath(PATH_SPEC);
   await press("Read the rules", proposal());
   await screen.findByRole("list", { name: "Rules to decide" });
+  await readingEnds("Stop the reading");
+}
+
+async function readingEnds(stop: string) {
   await waitFor(() => {
-    if (proposal().queryByRole("button", { name: "Stop the reading" }) !== null) throw new Error("Assist reads the rules.");
+    if (proposal().queryByRole("button", { name: stop }) !== null) throw new Error("Assist reads the specification.");
   });
+}
+
+// The rates of the same scheme (slice 12). The person imports with no rules, changes one rate, and has a value that needs an answer.
+async function openRates() {
+  await buildPath(UNPRICED_SPEC);
+  fireEvent.click(proposal().getByRole("checkbox", { name: "Import with no rules" }));
+  await press("Read the rates", proposal());
+  await proposal().findByRole("grid", { name: "Buildings rate" });
+  await readingEnds("Stop the reading of the rates");
+  await changeRate("Buildings rate", "Thatch", "value", "3.10");
+  await changeRate("Buildings rate", "Tile", "value", "850");
+}
+
+async function buildPath(text: string) {
+  await press(/^Build from a source/);
+  fireEvent.change(await proposal().findByLabelText("Source specification"), { target: { files: [new File([text], "Kennel scheme.md")] } });
+  await press("Make the page plan", proposal());
+  await press("Confirm the plan and build", proposal());
 }
 
 const itemWith = (words: RegExp) => within(proposal().getAllByRole("group").find((one) => one.dataset.rule !== undefined && words.test(one.textContent ?? ""))!);
@@ -236,6 +256,7 @@ const DECIDED = [openPath, decidePath];
 export const RULES_BOARDS: Record<string, BoardState> = {
   RulesReview: { environment: "dev", like: "A04", at: "2026-12-30T10:00:00Z", answers: { "POST /apps/assist/api/act": act }, steps: [buildKennel, readRules] },
   RulesOpen: { ...path, steps: [openPath] },
+  RatesInBuild: { ...path, steps: [openRates] },
   RulesHandOver: { ...path, steps: DECIDED },
   RulesImport: { ...path, steps: [...DECIDED, proposePath] },
 };

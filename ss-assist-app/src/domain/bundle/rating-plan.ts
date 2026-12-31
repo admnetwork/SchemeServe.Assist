@@ -1,4 +1,4 @@
-import { parseRatingRead, type RatingBody } from "../change/rating-names";
+import { parseRatingRead, readsAsPosted, type RatingBody, type RatingRead } from "../change/rating-names";
 import type { QuestionTargets } from "./question-map";
 import { answerTextOf, ratingCsv } from "./rating-csv";
 import { emptyItemWarning, isPostRefused, mappedRating, unmappedRiskGroupWarnings } from "./rating-import";
@@ -107,6 +107,10 @@ export type PlannedRating = {
   post: RatingPost;
   // Slice 12 Task 10d: true when the person keeps the historic tables, so their strip is off.
   kept?: true;
+  // Slice 12 Part B Task 21: true when the person takes the rating as a file, in place of the post.
+  asFile?: true;
+  // True when the scheme of an earlier run has a rating with other content for the group.
+  otherContent?: true;
 };
 
 export type RatingPlanInput = {
@@ -128,13 +132,20 @@ export type RatingPlanInput = {
   // Slice 12 Task 10b: the words for the set of targetNames in a name warning (MappedRatingInput).
   namesSet?: string;
   // Slice 12 Task 6: the live ratings of the target scheme, or the reason that the plan does not know them.
-  targetRatings: { live: readonly TargetRating[] } | { unread: string };
+  // read: the content of the rating, for isEarlierRun.
+  targetRatings: { live: readonly (TargetRating & { read?: RatingRead })[] } | { unread: string };
+  // True for the scheme of an earlier run. A live rating with other content then stays by default, because somebody can have changed it.
+  isEarlierRun?: boolean;
+  // True when the person chose the post over that live rating (postOverKey).
+  postsOver?: (key: string, ratingId: number) => boolean;
   questionNames: QuestionTargets;
   // Slice 12 Task 10: true for a rating of the bundle that the person left out. The post rule counts the First Premium
   // ratings of a group in each batch of the bundle, from the manifest, apart from these.
   leftOut?: (sourceId: SourceId) => boolean;
   // Slice 12 Task 10d: true for the unit key of a rating whose historic tables the person keeps.
   kept?: (key: string) => boolean;
+  // Slice 12 Part B Task 21: true for the unit key of a rating that the person takes as a file.
+  asFile?: (key: string) => boolean;
   // Slice 12 Task 10d: true for a table, from 1, with an IndexLevel name that the person strips (R23). Task 10f: or with
   // an unknown item name.
   indexStrips?: (key: string, table: number) => boolean;
@@ -165,6 +176,8 @@ export const RATING_POST_RULE_TEXT = {
   recordType: (recordType: string) =>
     `Until Core request R21 is fixed, Assist posts only a First Premium rating. This rating is ${recordType === "" ? "of no record type" : recordType}.`,
   blocked: "The rating is blocked, so Assist does not post it.",
+  otherContent: "SchemeServe has a rating with other content for this group. Somebody can have changed it.",
+  asFile: "You take this rating as a file, so Assist does not post it.",
   unknownGroup:
     "Assist does not know the target insurer or risk group of each First Premium rating of the bundle. So it cannot tell if another one has the same group. Assist does not post the rating.",
   noEntry: "The manifest of the bundle does not list this rating, so Assist does not post it.",
@@ -174,6 +187,14 @@ export const RATING_POST_RULE_TEXT = {
   newestOther: (id: number, recordType: string) =>
     `The newest live rating of this group is rating ${id} (${recordType}). A post would delete it, so Assist does not post this rating.`,
 } as const;
+
+// Publish comes before the ratings, so a scheme with each rating in a file has no price for some time.
+export const NO_RATING_TEXT = "The scheme is published with no rating. A case has no price until you upload the file.";
+// True when the target scheme has no live rating of any insurer or risk group. Unread ratings are not known, so they give false.
+export const hasNoLiveRating = (ratings: RatingPlanInput["targetRatings"]): boolean => "live" in ratings && ratings.live.length === 0;
+
+// The choice of the person holds the id of the live rating. A later change of that rating has a new id, so Assist then asks again.
+export const postOverKey = (key: string, ratingId: number): string => JSON.stringify([key, ratingId]);
 
 // Slice 12 Task 10b: the one route of a rating.
 // - post: Assist posts the rating when the import runs.
@@ -263,6 +284,8 @@ function firstPremiumPost(rating: Omit<PlannedRating, "post">, planned: readonly
   if (target.state === "read" && target.replaces && !isFirstPremium(target.replaces.recordType)) {
     return { post: false, reason: RATING_POST_RULE_TEXT.newestOther(target.replaces.id, target.replaces.recordType) };
   }
+  if (rating.otherContent && !(input.postsOver?.(rating.key, target.state === "read" ? (target.replaces?.id ?? 0) : 0) ?? false)) return { post: false, reason: RATING_POST_RULE_TEXT.otherContent };
+  if (rating.asFile) return { post: false, reason: RATING_POST_RULE_TEXT.asFile };
   // Task 10d, review item 3: after the group rule, the person keeps the historic tables, or Core's check refuses the post
   // body.
   if (rating.kept) return { post: false, reason: RATING_STRIP_TEXT.kept };
@@ -293,16 +316,16 @@ export function rateNames(riskGroupIds: readonly number[]): string[] {
 //   and modifier names included (ratingNamesOf in target-scheme.ts). With no saved set, the plan knows no name. The
 //   live ratings come from the read of the scheme.
 // - later: the insurers of the scheme that an earlier run created, when the plan read them. The plan does not know the
-//   names of that set. Assist does not read the live ratings of that scheme, and the person can upload a rating file
-//   after a run. So they are unread.
+//   names of that set. The person can upload a rating file after a run, so the live ratings count as unread until the
+//   panel gives them (readLater in useImportRun.ts).
 // - insurers: a new scheme, with the target ids of its insurers. The scheme does not exist before the run, so it has no
 //   live rating.
 export function ratingTargets(
-  mode: { existing: TargetScheme | undefined } | { later: readonly number[] | undefined } | { insurers: ReadonlySet<number> },
-): Pick<RatingPlanInput, "targetInsurers" | "targetNames" | "targetRatings"> {
+  mode: { existing: TargetScheme | undefined } | { later: readonly number[] | undefined; ratings?: RatingPlanInput["targetRatings"] } | { insurers: ReadonlySet<number> },
+): Pick<RatingPlanInput, "targetInsurers" | "targetNames" | "targetRatings" | "isEarlierRun"> {
   const notRead = { unread: RATING_PLAN_TEXT.ratingsNotRead };
   if ("insurers" in mode) return { targetInsurers: mode.insurers, targetRatings: { live: [] } };
-  if ("later" in mode) return mode.later ? { targetInsurers: new Set(mode.later), targetRatings: notRead } : { targetRatings: notRead };
+  if ("later" in mode) return { ...(mode.later ? { targetInsurers: new Set(mode.later) } : {}), targetRatings: mode.ratings ?? notRead, isEarlierRun: true };
   const scheme = mode.existing;
   if (!scheme) return { targetRatings: notRead };
   return {
@@ -359,7 +382,7 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
     return { target: label === undefined ? { missing: true } : { pending: label }, part };
   };
 
-  const mappingOf = (record: BundleRecord, insurer: RatingTarget, firstPremium: boolean, key: string): { mapping: RatingMapping; kept?: true } => {
+  const mappingOf = (record: BundleRecord, insurer: RatingTarget, firstPremium: boolean, key: string): { mapping: RatingMapping; kept?: true; postBody?: RatingBody } => {
     const waitsFor: string[] = [];
     const refusals: string[] = [];
     // The source id of each placeholder that this rating uses.
@@ -416,6 +439,8 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
     const unmapped = unmappedRiskGroupWarnings(record, input.sourceRiskGroupIds);
     const strip = firstPremium && stripNames !== undefined ? stripOf(result.body, stripNames, key, unmapped) : undefined;
     const kept = strip !== undefined && strip.tables.length > 0 && (input.kept?.(key) ?? false) ? ({ kept: true } as const) : {};
+    // With no placeholder, each id is an id of the target. A pending rating can then wait for the names only.
+    const postBody = sources.size === 0 ? { postBody: strip?.body ?? result.body } : {};
     if (waitsFor.length > 0) {
       const file = ratingCsv(result.body);
       const answerText = answerTextOf(result.body);
@@ -427,11 +452,11 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
         ...(answerText === undefined ? {} : { answerText }),
         ...(isPostRefused(result.body) ? { isRefused: true as const } : {}),
       };
-      if (!strip) return { mapping: pending };
+      if (!strip) return { mapping: pending, ...postBody };
       const { body: _body, ...view } = strip;
-      return { mapping: { ...pending, strip: restoredStrip(view, restored) }, ...kept };
+      return { mapping: { ...pending, strip: restoredStrip(view, restored) }, ...kept, ...postBody };
     }
-    return { mapping: { state: "mapped", body: result.body, ...warned, ...(strip ? { strip } : {}) }, ...kept };
+    return { mapping: { state: "mapped", body: result.body, ...warned, ...(strip ? { strip } : {}) }, ...kept, ...postBody };
   };
 
   // Task 10d: the strip of the body of a First Premium rating, or undefined when the post body is the bundle body and
@@ -453,13 +478,21 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
     return live.length > 0 ? { state: "read", live, replaces: live[0] } : { state: "read", live };
   };
 
+  // A live rating that Assist cannot compare counts as changed.
+  const isChanged = (target: TargetGroupRatings, body: RatingBody | undefined): boolean => {
+    if (!input.isEarlierRun || target.state !== "read" || target.replaces === undefined || !("live" in input.targetRatings)) return false;
+    const read = input.targetRatings.live.find(({ id }) => id === target.replaces?.id)?.read;
+    return read === undefined || body === undefined || !readsAsPosted(read, body);
+  };
+
   const planned = input.records.map(({ key, label, record }) => {
     const scheme = targetAt(record, "schemeId");
     const insurer = targetAt(record, "insurerId");
     const riskGroup = targetAt(record, "riskGroupId");
     const entry = input.entries.find((item) => item.sourceId === record.unit.sourceId);
     const size = sizeOf(record, entry);
-    const { mapping, kept } = mappingOf(record, insurer.target, isFirstPremium(size.recordType), key);
+    const { mapping, kept, postBody } = mappingOf(record, insurer.target, isFirstPremium(size.recordType), key);
+    const target = targetOf(scheme.target, insurer.target, riskGroup.target);
     return {
       key,
       label,
@@ -470,8 +503,10 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
       group: JSON.stringify([scheme.part, insurer.part, riskGroup.part]),
       groupSize: 0,
       mapping,
-      target: targetOf(scheme.target, insurer.target, riskGroup.target),
+      target,
       ...(kept ? { kept } : {}),
+      ...(input.asFile?.(key) ? { asFile: true as const } : {}),
+      ...(isFirstPremium(size.recordType) && isChanged(target, postBody) ? { otherContent: true as const } : {}),
     };
   });
   const sizes = new Map<string, number>();

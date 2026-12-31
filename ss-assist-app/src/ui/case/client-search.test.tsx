@@ -7,7 +7,7 @@ import { deferred, fakeAccessToken, fakeFetch, json, type FetchHandler } from ".
 import { SEARCH_SIZE } from "../../client/schemes";
 import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
-import { clientSearchContext, type ClientSearchState } from "./useClientSearch";
+import { clientSearchContext, type ClientSearchState } from "../../jobs/case/useClientSearch";
 
 // Slice 4 Task 5: the Client name tab of the find panel. Synthetic data only. No value comes from inputs/.
 // The client names are sample names of artboard C02 (design/README.md#sample-data).

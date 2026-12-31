@@ -9,9 +9,10 @@ import { withEntry, type DocumentsState } from "./useDocumentsReview";
 // The rows of the review that need the person: a text to write, an item with no match, and a match that is not certain. A row stays in its
 // place after the decision, and each button keeps its place, so the focus stays.
 
-type State = "open" | "check" | "done" | "correct" | "out";
+type State = "open" | "wording" | "check" | "done" | "correct" | "out";
 const STATES: Readonly<Record<State, { text: string; look: string }>> = {
   open: { text: "Decision needed", look: "choice" },
+  wording: { text: "Wording needed", look: "choice" },
   check: { text: "Check", look: "choice" },
   done: { text: "Done", look: "matched" },
   correct: { text: "Correct", look: "matched" },
@@ -53,7 +54,7 @@ export function WordingRow({ wording, onDocument }: { wording: Wording; onDocume
   return (
     <ReviewRow
       name={subject}
-      state={isOff ? "out" : text === null ? "open" : "done"}
+      state={isOff ? "out" : text === null ? "wording" : "done"}
       notes={[`${DOCUMENT_NAMES[document]}, ${section}. ${asks.length > 0 ? REASON_TEXT.wording : "The specification does not ask for this text. Assist adds it as a default."}`, ...whole.map((ask) => `The specification says: "${ask}"`)]}
     >
       <div className="export-row">
@@ -75,9 +76,12 @@ export function WordingRow({ wording, onDocument }: { wording: Wording; onDocume
   );
 }
 
-type ItemProps = { item: RequestedItem; wasOpen: boolean; choice: DocumentsState["itemChoices"][string]; questions: readonly DocumentQuestion[]; onItem: DocumentsState["changeItem"] };
+// The words before the times of a document. With no rules in the import, nothing makes the document at these times.
+export const timesLead = (withoutRules: boolean) => (withoutRules ? "No rule makes the document, so these times have no effect" : "SchemeServe makes the document at");
 
-export function ItemRow({ item, wasOpen, choice = {}, questions, onItem }: ItemProps) {
+type ItemProps = { item: RequestedItem; wasOpen: boolean; choice: DocumentsState["itemChoices"][string]; questions: readonly DocumentQuestion[]; withoutRules?: boolean; onItem: DocumentsState["changeItem"] };
+
+export function ItemRow({ item, wasOpen, choice = {}, questions, withoutRules = false, onItem }: ItemProps) {
   const { id, text, state, reason, by, isCertain } = item;
   const { use, questions: picked = [], text: written = "" } = choice;
   const [form, setForm] = useState<"pick" | "write" | null>(null);
@@ -98,7 +102,7 @@ export function ItemRow({ item, wasOpen, choice = {}, questions, onItem }: ItemP
   const byKey = new Map(questions.map((question) => [question.key, question.label]));
   const row: State = isOut ? "out" : state === "needs-decision" ? "open" : state === "not-built" ? "out" : !isCertain ? "check" : isAccepted ? "correct" : "done";
   // Each label is here, because a wrong match can be the last one.
-  const found = by.length === 0 || use === "write" ? [] : [`${isProduction ? "SchemeServe makes the document at" : isOut ? "The document still shows" : isCertain ? "In the document" : "Assist matched it with"}: ${sentence(wholeList(by))}`];
+  const found = by.length === 0 || use === "write" ? [] : [`${isProduction ? timesLead(withoutRules) : isOut ? "The document still shows" : isCertain ? "In the document" : "Assist matched it with"}: ${sentence(wholeList(by))}`];
   const lacks = item.missing.length === 0 ? [] : [`The document does not have: ${sentence(wholeList(item.missing))}`];
   return (
     <ReviewRow name={text} state={row} isShort={!wasOpen} notes={[[placeOf(item), ...(reason === null ? [] : [REASON_TEXT[reason]]), ...found, ...lacks].join(" ")]}>

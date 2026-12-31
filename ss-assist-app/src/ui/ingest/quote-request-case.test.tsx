@@ -6,7 +6,7 @@ import { col, page, q, setOf } from "../../../test/property-owners-set";
 import { SEARCH_SIZE } from "../../client/schemes";
 import { QUOTE_PROPOSAL_TEXT } from "../../domain/quote/quote-proposal";
 import { App } from "../App";
-import { quoteRequestRefusalText } from "./SubmissionDrop";
+import { quoteRequestRefusalText } from "../../jobs/submission/drop-words";
 
 // Quote request plan Task 25: an adjustment or a renewal body. The body has a CaseId and no SchemeId. The purpose that
 // the person picks decides the kind, and the CaseId must be the open case. The before values come from the case. Code

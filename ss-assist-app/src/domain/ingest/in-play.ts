@@ -236,7 +236,7 @@ function buildTriggers(set: QuestionSet, scope: QuoteScope, quoteType: QuoteType
 }
 
 // read holds the row suffixes that Core reads, by multi-row question. tableRowZero holds the tables with an answer in
-// "_Row#0", which Core does not read.
+// "_Row#0", which Core does not read, and the tables with no row, whose first row a quote needs.
 type RowIndexes = { read: Map<string, string[]>; tableRowZero: Set<string> };
 
 // The multi-row question that owns a cell name with no row suffix, or undefined. The name is a column name, or a part of
@@ -290,8 +290,8 @@ function multiRowIndexes(scope: QuoteScope, answerNames: readonly string[]): Row
   return { read, tableRowZero };
 }
 
-// The row suffixes of a column whose trigger code evaluates: the rows that Core reads, and "_Row#0" of a table with an
-// answer there. Null stands for the name with no row, which Core uses when it reads no row (IVS:192-263).
+// The row suffixes of a column whose trigger code evaluates: the rows that Core reads, and "_Row#0" of a table in
+// tableRowZero. Null stands for the name with no row, which Core uses when it reads no row (IVS:192-263).
 function rowsOfTrigger(trigger: CoreTrigger, indexes: RowIndexes): (string | null)[] {
   if (!trigger.targetIsMultiRow) return [null];
   const read = indexes.read.get(trigger.parentQuestionName) ?? [null];
@@ -498,7 +498,7 @@ function reasonOf(state: Visibility, built: Built, scoped: ScopedQuestion, row: 
 }
 
 // The row suffixes of a column in the result: each row that Core validates, or the name with no row when Core reads no
-// row (IVS:50-69). A table with an answer in "_Row#0" gives that row too, in place of the name with no row.
+// row (IVS:50-69). A table with an answer in "_Row#0", or with no row, gives that row too, in place of the name with no row.
 function rowsOf(scoped: ScopedQuestion, indexes: RowIndexes): (string | null)[] {
   if (scoped.parent === null) return [null];
   const read = indexes.read.get(scoped.parent);
@@ -547,6 +547,9 @@ function evaluate(set: QuestionSet, answers: Readonly<Record<string, string>>, q
   const built = buildTriggers(set, scope, quoteType);
   const indexes = multiRowIndexes(scope, Object.keys(answers));
   if (!withTableRowZero) indexes.tableRowZero.clear();
+  // A table with no row at all: Core checks the names with no row, but POST /quote drops an answer with such a name, and the
+  // row with it (CaseRecordCreationService.cs, AddMultiRowDataFromRequest). So a caller that writes a quote gets the first row.
+  else for (const [name, type] of scope.multiRow) if (type !== "MultiPage" && !indexes.read.has(name)) indexes.tableRowZero.add(name);
   const state = new Visibility(answers, indexes, now);
   const loadError = built.issues.length > 0;
   // IVS:131-181. A repeated state means that the triggers loop for ever.

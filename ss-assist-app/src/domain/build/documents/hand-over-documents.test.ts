@@ -10,12 +10,12 @@ import { bundleRecords } from "../../bundle/mapping";
 import { base64ToBytes, templateFileOf } from "../../bundle/templates";
 import type { BundleRecord } from "../../bundle/types";
 import { builtBundle, builtContent } from "../built-bundle";
-import { withParts, type AddPart } from "../built-parts";
+import { NO_PARTS, withParts, type AddPart } from "../built-parts";
 import { HAND_OVER_TEXT, handOver } from "../hand-over";
 import { bundleRules } from "../rules/record";
 import { specSections } from "../spec-sections";
 import { DOCUMENTS_HAND_OVER_TEXT, documentsPart } from "./hand-over-documents";
-import { documentDefaults, NO_CHOICES, reviewDocuments, type DocumentChoices } from "./review";
+import { documentDefaults, NO_CHOICES, reviewDocuments, type DocumentChoices, openWork } from "./review";
 import { writeDocument } from "./write";
 
 // The two documents in the built bundle, with the rules that make them. The specification and the set are synthetic (eval/e4).
@@ -64,7 +64,7 @@ describe("the templates", () => {
     expect(parts.templates).toHaveLength(1);
     expect(parts.rules).toHaveLength(1);
     const none = added({ statement: { isOut: true }, schedule: { isOut: true } });
-    expect(none.parts).toEqual({ endorsements: [], templates: [], rules: [], ratings: [] });
+    expect(none.parts).toEqual(NO_PARTS);
     expect(none.reasons).toEqual([]);
     expect(none.notes).toContain(DOCUMENTS_HAND_OVER_TEXT.none);
   });
@@ -132,7 +132,10 @@ describe("the reasons and the notes", () => {
     const { notes } = added();
     expect(notes).toContain(DOCUMENTS_HAND_OVER_TEXT.made("Statement of Fact", ["Quotation", "On Cover"], "All"));
     expect(notes).toContain(DOCUMENTS_HAND_OVER_TEXT.never);
-    const open = reviewOf().items.filter(({ state, reason }) => state === "needs-decision" && reason !== "wording").length;
+    // The list of the review has the same count (openWork). A text to write is no decision, and the note of its document names it.
+    const open = openWork(reviewOf()).decisions.length;
+    expect(open).toBe(reviewOf().items.filter(({ state, reason }) => state === "needs-decision" && reason !== "wording").length);
+    expect(DOCUMENTS_HAND_OVER_TEXT.open(2)).toMatch(/^2 decisions about the documents are open\. They do not block the import\./);
     expect(notes).toContain(DOCUMENTS_HAND_OVER_TEXT.open(open));
     expect(notes).toContain(DOCUMENTS_HAND_OVER_TEXT.uncertain(16));
   });

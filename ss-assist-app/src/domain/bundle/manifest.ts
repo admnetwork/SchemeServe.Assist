@@ -159,8 +159,8 @@ function copySource({ environment, schemeId, schemeName, questionSetVersion, rea
   return { environment, schemeId, schemeName, questionSetVersion, readAt };
 }
 
-function copyOrigin({ kind, file, fileKind, schemeName, reference, builtAt, withoutRules }: BuiltOrigin): BuiltOrigin {
-  return { kind, file, fileKind, schemeName, ...(reference === undefined ? {} : { reference: { bundleId: reference.bundleId, schemeId: reference.schemeId } }), builtAt, ...(withoutRules === true ? { withoutRules } : {}) };
+function copyOrigin({ kind, file, fileKind, schemeName, reference, builtAt, withoutRules, withoutRatings }: BuiltOrigin): BuiltOrigin {
+  return { kind, file, fileKind, schemeName, ...(reference === undefined ? {} : { reference: { bundleId: reference.bundleId, schemeId: reference.schemeId } }), builtAt, ...(withoutRules === true ? { withoutRules } : {}), ...(withoutRatings === true ? { withoutRatings } : {}) };
 }
 
 function copyFrom(from: BundleFrom): BundleFrom {

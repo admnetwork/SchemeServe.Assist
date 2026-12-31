@@ -33,6 +33,7 @@ export const ACT_TASKS = [
   "build-correct",
   "build-suggest",
   "build-rules",
+  "build-ratings",
   "build-sections",
   "build-checklist",
   "write-submission",

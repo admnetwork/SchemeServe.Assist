@@ -13,6 +13,7 @@ import type { QuestionSet } from "../domain/question-set/types";
 import type { OpenBase } from "./scheme-edit-proposal";
 import type { RunNotes, StepOutcome } from "../jobs/useConfirm";
 import { schemeHidden } from "./useOpenScheme";
+import { OFF_TEXT } from "../jobs/off";
 
 // The steps of a scheme edit. Spec: docs/specs/done/slice-2-scheme-edit.md, "The loop", Apply.
 // Plan: docs/specs/done/slice-2-scheme-edit-plan.md, Task 9 (save) and Task 10 (publish). The step runner in
@@ -29,7 +30,7 @@ export const SAVE_TEXT = {
   matches: "SchemeServe saved the set. The read-back matches the new set.",
   differs: "SchemeServe saved the set, but the read-back does not match the new set. Each difference is in the table below.",
   olderBase: "This proposal starts from an earlier load of the scheme. Send the request again.",
-  wait: "Assist is applying another change. Wait for it to finish.",
+  wait: OFF_TEXT.confirmRuns,
   reload: "Load the scheme again before a new save.",
   unknownField: "SchemeServe sent a field that Assist does not know, so Assist does not save, to keep that field.",
   // Slice 15 Task 13, review O1: the Disabled flag gives the place of Publish in a system id change.

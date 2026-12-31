@@ -472,7 +472,7 @@ describe("Export CSV", () => {
     const files: { name: string; text: string; type?: string }[] = [];
     const api = fakeFetch(handler);
     // The option keeps the BOM in the text.
-    const download = (name: string, bytes: Uint8Array, type?: string) => void files.push({ name, text: new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes), type });
+    const download = (name: string, bytes: Uint8Array | Blob, type?: string) => void files.push({ name, text: new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes as Uint8Array), type });
     render(<UsagePage session={usageSession()} fetch={api.fetch} onSessionEnded={() => {}} download={download} />);
     expect(screen.queryByRole("button", { name: "Export CSV" })).toBeNull();
     choose();

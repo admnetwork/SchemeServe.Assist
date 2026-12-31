@@ -3,6 +3,7 @@ import { questionNamesFit } from "../../domain/bundle/import-choices";
 import type { ImportEdits, ImportPlan, ImportStep } from "../../domain/bundle/import-plan";
 import type { TargetItem } from "../../domain/bundle/mapping";
 import { withQuestionName } from "../../domain/bundle/question-map";
+import { postOverKey, type PlannedRating } from "../../domain/bundle/rating-plan";
 import { indexStripKey } from "../../domain/bundle/rating-strip";
 import type { RuleChoice } from "../../domain/bundle/rule-match";
 
@@ -75,6 +76,14 @@ export function withRulePriority(edits: ImportEdits, key: string, text: string):
 // Slice 12 Task 10d: keep the historic tables of a rating, or strip them.
 export function withRatingKept(edits: ImportEdits, key: string, keep: boolean): ImportEdits {
   return { ...edits, keptRatings: toggle(edits.keptRatings ?? [], key, keep) };
+}
+
+// Slice 12 Part B Task 21: take a rating as a file in place of the post, or let Assist post it. A live rating with other content is a
+// file by default, so its choice is the post over that rating.
+export function withRatingAsFile(edits: ImportEdits, { key, otherContent, target }: Pick<PlannedRating, "key" | "otherContent" | "target">, asFile: boolean): ImportEdits {
+  const replaced = otherContent && target.state === "read" ? target.replaces : undefined;
+  if (replaced === undefined) return { ...edits, fileRatings: toggle(edits.fileRatings ?? [], key, asFile) };
+  return { ...edits, fileRatings: toggle(edits.fileRatings ?? [], key, false), postRatings: toggle(edits.postRatings ?? [], postOverKey(key, replaced.id), !asFile) };
 }
 
 // Slice 12 Task 10d: strip one IndexLevel table or one table with an unknown name, or put it back.

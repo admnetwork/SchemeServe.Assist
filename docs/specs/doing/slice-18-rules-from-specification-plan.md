@@ -387,12 +387,18 @@ The join in the app:
 - `useSpecRules` in `src/ui/build/SpecRules.tsx` holds the review above the view, so the hand over and the view use the same review.
 - `useHandedOver` in the same file makes the build that goes in the bundle. It calls `withParts` one time with all the parts. A second call gives an error, because it would lose the reasons of the first.
 - The documents are the last part. Their review needs the set after all the other parts. So `useHandedOver` first makes that set with the same function, and `built-parts.test.ts` proves that both sets are equal.
-- The ratings of slice 12 add one part to `parts` in `useHandedOver`: `ratings: ({ set }) => ...`. A comment marks the place. `prepareSet` must use the set that the part gets, and not the set of `result.build`.
+- The ratings of slice 12 are in the join. `useSpecRatings` in `SpecRatings.tsx` holds the read, the changes, and the choice "Import with no ratings". It has the one call of `ratingsPart`. The rating starts from the set after the rules.
+- The read of the rates starts with a button. The rules and the rates do not read at the same time, because they share the line that shows what the model does. A specification with no rate needs no read.
+- The page has this order: questions, rules, rates, documents, hand over. `rules-import.test.tsx` proves the way from an edited rate to the posted rating, to the rating file, and to a zip that loads again.
+- `ruleFinder` in `ratings/referring-rule.ts` gives the name of the rule that refers a cell. The rule must refer or decline each case of the cell. If not, the cell says that no rule refers it.
+- "Go to the problem" goes to the first part that blocks. In the rating, it goes to the question, the text, or the fault that blocks. Each reason in the list at the end has a button to its part.
+- A reload asks before it drops the rules, the rating, or the documents of a build.
 - A later part must keep the names, the options, the key columns, the triggers, the loadings, and the order of the pages.
 - When the review changes after the hand over, the old bundle goes away, also in the import panel. After a run made something, it stays. A run that Assist refused before its first step does not keep it.
 - The review and the hand over show one count of the decisions, `toMake`. An open `number` and an open `endorsement` block the hand over too, and `rules-import.test.tsx` proves it.
 - A warning in a table can be not required, because SchemeServe would also ask it in a table with no row. The review says that the broker can go on with no answer.
-- "Import with no rules" also changes the notes of the review. The documents stay in the bundle.
+- "Import with no rules" also changes the notes of the review. The documents stay in the bundle, but no rule makes them, and their cards say so. A download then ends the changes of the documents as work in progress. It does not when the person changed a time, because the zip does not have the times.
+- `openWork` in `documents/review.ts` gives the one count of the open decisions of the documents. A text to write is no decision. These decisions do not block the import, and the status and the hand over say so.
 - A warning whose question has no place is an open decision. The person leaves it out. A warning can fit alone and not together with another one. Then both have the open reason `together`, and each one names the other. When the person leaves out one of them, both decisions are closed.
 
 **Dependencies:** Tasks 5, 8a, and 10. **Size:** M.

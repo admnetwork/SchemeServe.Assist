@@ -166,6 +166,30 @@ The report gives these lists:
 
 The report gives the time of each call, their sum, and the time that the person waits. The saved score adds the time that the person waits to the time of the build for the 15-minute mark. The person can use the build before these calls end.
 
+## The ratings
+
+The ratings run reads the rate tables of the specification with the questions of a finished build (slice 12 Part B Task 19). It makes the calls of the product (`src/ui/build/rating-run.ts`) and saves each reply. It is not a score, because nobody approved the answer key of the ratings.
+
+1. Start the eval Worker from the folder of this code: `pnpm eval:worker`.
+2. Stop each other test run. The runner has the guard of E4.
+3. Start the run in a second terminal: `pnpm eval:e4:ratings --build e4-2026-12-26-tablesN1 --effort high`.
+4. Start it again with `--effort max` after the first run ends.
+
+- `--build` takes the folder of a complete run of E4 with the `tables` specification. Code makes the question set again from the saved calls and keeps it in the folder of the ratings run.
+- `--effort` takes `max` or `high`. The product sends no effort for this call, and the default of the model is then `max`.
+- `--out` takes the output folder. The default is `e4-<YYYY-MM-DD>-ratings-<effort>`. For a second run on the same day, give another name. The same name goes on with a run that stopped, and calls only the groups that are not complete.
+- A folder with no "/" is in `inputs/eval-runs/` of the primary checkout, also when the runner starts in a worktree.
+
+Code sends 129 of the 379 units, in 4 groups. A run makes 4 calls, and at most one more for each group with a fault. A call with no sign gets one more try.
+
+The output folder gets three files:
+
+- `e4-ratings.jsonl` holds one line for each call, with the reply, the time, the tokens, the effort, and the hash of the prompt.
+- `e4-ratings-set.json` holds the question set.
+- `e4-ratings-summary.json` holds the report. It has the state of each unit of section 6, and the items with their cells and faults. It has the amounts that no item uses, and the open decisions. It also says if a rating builds from the items, and what is not in the rating. It gives the prices of the draft key (T1, T2, T4, and T8) for the items.
+
+After a change of the code, read the saved replies again with `pnpm eval:e4:ratings --replay <folder>`. It makes no call and writes no file. `--json` gives the whole report.
+
 ## A specification with no heading
 
 When code finds no heading in the specification, the run first makes the call with the case id `sections` (slice 11 Task 35). The product has the same calls and the same code (`src/domain/build/spec-divide.ts`).

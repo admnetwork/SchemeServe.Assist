@@ -223,18 +223,24 @@ export function itemNameHead(name: string): string {
   return name.split(":")[0].trim();
 }
 
+// The name that an action sets, with no case. A lookup action has it in the value (RS:502-516).
+function nameSetBy({ name, parameter, value }: RatingItemBody): string {
+  return ratingNameKey(((VALUE_QUESTION_PART_0.has(itemNameHead(name)) ? value : parameter) ?? "").split("|")[0]);
+}
+
 // The content of a rating in a fixed form: a range of 0 is left out, because the read leaves it out. The items of a row
 // with the same column index are sorted, because the read orders the items by column index only
-// (RA/Models/Rating.cs:117, :120). The tables and the rows keep their order.
+// (RA/Models/Rating.cs:117, :120). Two actions that set the same name keep their order, because the last one gives the value.
+// The tables and the rows keep their order.
 function normal(body: RatingBody): string {
   const item = (value: RatingItemBody) => {
     const { rangeMin, rangeMax, ...rest } = value;
     return { ...rest, ...(rangeMin ? { rangeMin } : {}), ...(rangeMax ? { rangeMax } : {}) };
   };
-  const items = (list: readonly RatingItemBody[]) =>
+  const items = (list: readonly RatingItemBody[], keyOf: (value: RatingItemBody) => string = JSON.stringify) =>
     list
       .map(item)
-      .map((value) => ({ value, key: JSON.stringify(value) }))
+      .map((value) => ({ value, key: keyOf(value) }))
       .sort((a, b) => a.value.columnIndex - b.value.columnIndex || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
       .map(({ value }) => value);
   return JSON.stringify({
@@ -244,7 +250,7 @@ function normal(body: RatingBody): string {
     recordType: body.recordType,
     effectiveFromDate: body.effectiveFromDate ?? null,
     effectiveToDate: body.effectiveToDate ?? null,
-    tables: body.tables.map((table) => table.rows.map((row) => ({ conditions: items(row.conditions), actions: items(row.actions) }))),
+    tables: body.tables.map((table) => table.rows.map((row) => ({ conditions: items(row.conditions), actions: items(row.actions, nameSetBy) }))),
   });
 }
 
@@ -253,6 +259,11 @@ export function sameRatingContent(a: RatingBody, b: RatingBody): boolean {
   return normal(a) === normal(b);
 }
 
+// True when a post of the body gives a rating that reads back as `read`. A post sets the main flag from the risk group
+// (RA/BLL/RatingTranslationService.cs:19), and a rating of another source can have another flag.
+export function readsAsPosted(read: Pick<RatingRead, "isMainRiskGroup" | "body">, body: RatingBody): boolean {
+  return read.isMainRiskGroup === (body.riskGroupId === 0) && sameRatingContent(read.body, body);
+}
 
 // The item names whose parameter part 0 holds a question name. RS:432-460 lists the names that the post checks. The
 // other names come from the grammar comments: AnswerPostcodeArea, AnswerLookup, IncludeEndorsementsFromLookup, and the

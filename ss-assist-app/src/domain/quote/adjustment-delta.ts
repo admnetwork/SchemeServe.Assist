@@ -47,16 +47,23 @@ function recordValues(record: readonly CaseAnswer[]): Map<string, string | null>
 // The answers of the draft that differ from the record. A null record value reads as empty. An unchanged answer is
 // left out. The values compare as the read-back compares them (comparable): "250" equals "250.00", and a date token
 // equals the date of today. today is yyyy-MM-dd. The order is the order of the draft.
-export function adjustmentDelta(record: readonly CaseAnswer[], today: string, draft: QuoteDraft): AdjustmentChange[] {
+// Two draft names of one cell give one change, the last one, as overCase does for the check. Core would take the first.
+// defaults are the answers of :initialise. For a name that the record does not hold, Core takes the default when no answer is
+// sent (CaseRecordCreationService.cs:505-516). So an empty answer over a default with a value is a change too.
+export function adjustmentDelta(record: readonly CaseAnswer[], today: string, draft: QuoteDraft, defaults: readonly QuoteAnswer[] = []): AdjustmentChange[] {
   const values = recordValues(record);
-  const changes: AdjustmentChange[] = [];
+  const defaultValues = recordValues(defaults);
+  const changes = new Map<string, AdjustmentChange>();
   for (const [name, answer] of draft) {
     const key = nameKey(name);
     const before = values.has(key) ? (values.get(key) ?? null) : null;
-    if (comparable(before ?? "", today) === comparable(answer.value, today)) continue;
-    changes.push({ questionName: rowName(name), before, after: answer.value, source: answer.source });
+    changes.delete(key);
+    const byDefault = before === null ? (defaultValues.get(key) ?? "") : "";
+    const overDefault = answer.value === "" && byDefault !== "" && !isPlaceholderValue(byDefault);
+    if (!overDefault && comparable(before ?? "", today) === comparable(answer.value, today)) continue;
+    changes.set(key, { questionName: rowName(name), before, after: answer.value, source: answer.source });
   }
-  return changes;
+  return [...changes.values()];
 }
 
 // The answers of the record as a draft of source case. It leaves out a null value, a placeholder, a rating figure, and
@@ -99,8 +106,8 @@ export function adjustmentCheckAnswers(
 }
 
 // The answers of the write: only the changes (spec A13).
-export function adjustmentWriteAnswers(record: readonly CaseAnswer[], draft: QuoteDraft, today: string): QuoteAnswer[] {
-  return adjustmentDelta(record, today, draft).map((change) => ({ questionName: change.questionName, value: change.after }));
+export function adjustmentWriteAnswers(record: readonly CaseAnswer[], draft: QuoteDraft, today: string, defaults: readonly QuoteAnswer[] = []): QuoteAnswer[] {
+  return adjustmentDelta(record, today, draft, defaults).map((change) => ({ questionName: change.questionName, value: change.after }));
 }
 
 // A date that a fact gives for the effective date. inDelta is true when the fact's answer is a change of the case.

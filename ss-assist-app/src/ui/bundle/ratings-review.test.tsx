@@ -7,7 +7,7 @@ import { encodeBatchFile } from "../../domain/bundle/manifest";
 import { buildMappings, reviewMappings, type MappingChoice } from "../../domain/bundle/mapping";
 import type { RatingBody } from "../../domain/change/rating-names";
 import { RATING_IMPORT_TEXT } from "../../domain/bundle/rating-import";
-import { RATING_PLAN_TEXT, RATING_POST_RULE_TEXT, type PlannedRating, type PlannedStrip } from "../../domain/bundle/rating-plan";
+import { postOverKey, RATING_PLAN_TEXT, RATING_POST_RULE_TEXT, type PlannedRating, type PlannedStrip } from "../../domain/bundle/rating-plan";
 import { indexStripKey, RATING_STRIP_TEXT } from "../../domain/bundle/rating-strip";
 import { ratingRecord } from "../../domain/bundle/ratings";
 import { unitKeyText, type BundleRecord, type Manifest, type ManifestRating, type SourceId } from "../../domain/bundle/types";
@@ -455,6 +455,32 @@ describe("The ratings step in the import proposal", () => {
     expect(covers.getByText(RATINGS_REVIEW_TEXT.coverTable(3, 1))).toBeTruthy();
     fireEvent.click(row.getByRole("button", { name: RATINGS_REVIEW_TEXT.keep("Rating 6101") }));
     expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ keptRatings: [key(6101)] }));
+  });
+
+  // Slice 12 Part B Task 21: "download it and immediately upload it, or have Assist upload it".
+  it("gives a rating that Assist can post as a file in place of the post, and gives the post back", () => {
+    const onEdit = renderWith([makeRating(6101), makeRating(6102, { post: { post: false, reason: RATING_POST_RULE_TEXT.unread } })]);
+    expect(rowOf("Rating 6102").queryByRole("button", { name: RATINGS_REVIEW_TEXT.asFile("Rating 6102") })).toBeNull();
+    fireEvent.click(rowOf("Rating 6101").getByRole("button", { name: RATINGS_REVIEW_TEXT.asFile("Rating 6101") }));
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ fileRatings: [key(6101)] }));
+    cleanup();
+    const edits = { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS, fileRatings: [key(6101)] };
+    const back = renderWith([makeRating(6101, { asFile: true, post: { post: false, reason: RATING_POST_RULE_TEXT.asFile } })], vi.fn(), edits);
+    expect(rowOf("Rating 6101").getByText(RATINGS_REVIEW_TEXT.toFiles(RATING_POST_RULE_TEXT.asFile))).toBeTruthy();
+    fireEvent.click(rowOf("Rating 6101").getByRole("button", { name: RATINGS_REVIEW_TEXT.asPost("Rating 6101") }));
+    expect(back).toHaveBeenCalledWith(expect.objectContaining({ fileRatings: [] }));
+  });
+
+  it("offers the post over a rating that somebody can have changed, and takes the choice back", () => {
+    const target = { state: "read" as const, live: [{ id: 77, insurerId: 1, riskGroupId: 0, recordType: "First Premium" }], replaces: { id: 77, insurerId: 1, riskGroupId: 0, recordType: "First Premium" } };
+    const onEdit = renderWith([makeRating(6101, { otherContent: true, target, post: { post: false, reason: RATING_POST_RULE_TEXT.otherContent } })]);
+    fireEvent.click(rowOf("Rating 6101").getByRole("button", { name: RATINGS_REVIEW_TEXT.asPost("Rating 6101") }));
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ postRatings: [postOverKey(key(6101), 77)] }));
+    cleanup();
+    const edits = { ...NO_EDITS, leftOutUnits: BLOCKED_UNITS, postRatings: [postOverKey(key(6101), 77)] };
+    const back = renderWith([makeRating(6101, { otherContent: true, target, post: { post: true } })], vi.fn(), edits);
+    fireEvent.click(rowOf("Rating 6101").getByRole("button", { name: RATINGS_REVIEW_TEXT.asFile("Rating 6101") }));
+    expect(back).toHaveBeenCalledWith(expect.objectContaining({ postRatings: [] }));
   });
 
   // Review item 1: no table left blocks the post only, so the rating goes in the rating files.

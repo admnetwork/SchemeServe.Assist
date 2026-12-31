@@ -303,6 +303,15 @@ export function reviewDocuments(defaults: DocumentDefaults, choices: ReviewChoic
   return { documents: { statement: documentOf("statement"), schedule: documentOf("schedule") }, items, counts: requestCounts(items), wordings, questions: defaults.questions, leftOut: defaults.leftOut, mentions: defaults.mentions, intros: defaults.intros };
 }
 
+// What the person can still do for the documents. decisions: the items that need a decision. texts: the texts that a person must write. A text
+// is no decision, because the document prints "Wording needed" in its place. The review and the hand over use the same lists.
+export function openWork({ items, wordings, documents }: Pick<DocumentsReview, "items" | "wordings" | "documents">): { decisions: RequestedItem[]; texts: Wording[] } {
+  return {
+    decisions: items.filter((item) => item.state === "needs-decision" && subjectOf(item) === null && !documents[item.document].isOut),
+    texts: wordings.filter(({ text, isOff }) => text === null && !isOff),
+  };
+}
+
 // The questions that share a word with the item, the best first. "Unoccupancy" and "unoccupied" share the start of a word.
 export function likelyQuestions({ text, kind }: DocumentRequest, questions: readonly DocumentQuestion[]): DocumentQuestion[] {
   const words = wordsOf(text).filter((word) => !WEAK.has(word));

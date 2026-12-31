@@ -7,7 +7,7 @@ import type { MadeSet } from "../../domain/synthetic/make-sets";
 import type { WritingStyle } from "../../domain/synthetic/presentation";
 import { isProven, type ProofState } from "../../domain/synthetic/proof";
 import { downloadFile } from "../../jobs/download";
-import type { UnitFailureKind } from "../ingest/mapping-run";
+import type { UnitFailureKind } from "../../jobs/submission/mapping-run";
 import { ViewButton } from "../parts/FileViewer";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";

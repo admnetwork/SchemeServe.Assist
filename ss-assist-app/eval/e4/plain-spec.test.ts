@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { quoteFinder } from "../../src/domain/ingest/facts";
 import { specChecklist } from "../../src/domain/build/spec-checklist";
 import { specSections } from "../../src/domain/build/spec-sections";
-import { readPdf, type PdfJsLib } from "../../src/ui/ingest/pdf-text";
+import { readPdf, type PdfJsLib } from "../../src/jobs/submission/pdf-text";
 import { ANSWER_KEY } from "./answer-key";
 import { prosePdf } from "./plain-pdf";
 import { PLAIN_ACCEPTED, PLAIN_QUOTES, PLAIN_WORDS } from "./plain-trace";

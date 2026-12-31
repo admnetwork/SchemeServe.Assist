@@ -1,7 +1,8 @@
 import type { FetchHandler } from "./fake-fetch";
 import { given } from "./rule-match";
 import { test } from "./rule-result";
-import { addPage, addQuestion, planReply, questionsReply, sectionReply, type ActBody } from "./spec-build";
+import { answers, givenCell, givenItem, unitIdIn } from "./rating-read";
+import { addPage, addQuestion, addTable, item, planReply, questionsReply, sectionReply, type ActBody } from "./spec-build";
 import type { GivenResult } from "../src/domain/build/rules/match-reply";
 
 // A small made-up specification with each kind of rule and the two documents, and the fake model and the fake Core for its whole way: the build, the review of the
@@ -46,6 +47,28 @@ Ask the number of dogs, the number of cats, if a vet visits, if the site has a f
 - Number of dogs
 `;
 
+// The same specification with a rate table on the properties, a rule for one of its cells, and the amounts of the policy.
+export const RATED_SPEC = `${PATH_SPEC.replace("the material of the roof.\n", "the material of the roof. For each property, ask for the cover of the buildings, the sum insured, and the roof.\n").replace("- Refer more than 15 cats\n", "- Refer more than 15 cats\n- Refer a property with a flat roof\n")}
+## 8. Rates
+
+The rate for each £1,000 of the sum insured of the buildings:
+
+| Roof | Rate |
+| --- | --- |
+| Tile | £0.85 |
+| Thatch | £2.40 |
+| Flat | Refer |
+
+- The smallest premium of a policy is £200
+- A new policy has a fee of £35
+- Commission is 20% of the premium
+- IPT is 12%
+`;
+
+// The same again with a cover that the client can choose and that has no rate.
+export const UNPRICED_SPEC = `${RATED_SPEC}- The scheme covers the liability of a vet who visits. An underwriter sets its price
+`;
+
 export const FLAT = "Give the age of the flat roof";
 const VET = "Does a vet visit each month?";
 const refer = (quote: string, one: ReturnType<typeof test>, reason: string, more: Partial<GivenResult> = {}) => given(quote, { anyOf: [[one]], reason, authorityLevel: null, ...more });
@@ -56,6 +79,7 @@ const RESULTS: readonly (readonly [string, GivenResult])[] = [
   ["- Refer when", refer("Refer when no vet visits", test("VetYN", "is", "No"), "No vet visits")],
   ["- Refer a thatch", refer("Refer a thatch roof", test("Roof", "is", "Thatch"), "Thatch roof", { authorityLevel: 5, untested: "A talk with the client", untestedKinds: [] })],
   ["- Refer more than 15", refer("Refer more than 15 cats", test("Cats", "more-than"), "More than 15 cats", { authorityLevel: 5 })],
+  ["- Refer a property", refer("Refer a property with a flat roof", test("MP_Roof", "is", "Flat"), "Flat roof of a property", { authorityLevel: 5 })],
   ["- Warn the broker when", refer("Warn the broker when the roof is flat", test("Roof", "is", "Flat"), FLAT, { kind: "warning" })],
   ["- Warn the broker to", refer("Warn the broker to ask again about the vet", test("VetYN", "is", "No"), VET, { kind: "warning" })],
   ["- Add 0001", given("Add 0001 when the site has no fence", { kind: "endorsement-trigger", anyOf: [[test("FenceYN", "is", "No")]], reason: null, authorityLevel: null, endorsement: "0001" })],
@@ -75,6 +99,36 @@ const BUILT = {
   notBuilt: null,
 };
 
+const ROOFS = ["Tile", "Thatch", "Flat"].map((value) => ({ key: value, value }));
+const PROPERTIES = addTable("PageKennel", "MP", [], {
+  text: "Properties",
+  columns: [
+    item("BuildingsCover", { text: "Do you want cover for the buildings?", controlType: "YesNo" }),
+    item("BuildingsSI", { text: "Sum insured of the buildings", controlType: "Money" }),
+    item("Roof", { text: "Roof of the property", controlType: "DropDown", options: ROOFS }),
+  ],
+});
+
+function ratesOf(units: readonly { id: string; text: string }[]) {
+  const id = unitIdIn(units);
+  const cell = (start: string, label: string, value: string | null) => givenCell(id(start), label, value, [answers(label)]);
+  const one = (start: string, label: string, basis: "minimum" | "fee" | "commission" | "tax", value: string) => givenItem(label, basis, [givenCell(id(start), label, value)]);
+  return {
+    covers: [
+      { name: "Buildings", sumInsured: "MP_BuildingsSI", chosenBy: { question: "MP_BuildingsCover", answer: "Yes" } },
+      ...(units.some(({ text }) => text.includes("liability")) ? [{ name: "Vet liability", sumInsured: null, chosenBy: { question: "VetYN", answer: "Yes" } }] : []),
+    ],
+    items: [
+      givenItem("Buildings rate", "rate-per-1000", [cell("| Tile", "Tile", "0.85"), cell("| Thatch", "Thatch", "2.40"), cell("| Flat", "Flat", null)], { target: "cover", cover: "Buildings", factors: [{ question: "MP_Roof", fact: "The roof" }], alsoFrom: [id("The rate")] }),
+      one("- The smallest", "Smallest premium", "minimum", "200"),
+      one("- A new policy", "Policy fee", "fee", "35"),
+      one("- Commission", "Commission", "commission", "20"),
+      one("- IPT", "IPT", "tax", "12"),
+    ],
+    noRate: units.filter(({ text }) => text.includes("liability")).map(({ id: unitId }) => ({ unitId, reason: "open-point" })),
+  };
+}
+
 export const pathModel: FetchHandler = (_url, init) => {
   const body = JSON.parse(String(init.body)) as ActBody & { units?: { id: string; text: string }[] };
   switch (body.task) {
@@ -84,13 +138,15 @@ export const pathModel: FetchHandler = (_url, init) => {
       return planReply({ pages: [{ title: "Kennel", sectionIds: asks.map(({ id }) => id) }], notUsed: others.map(({ id }) => ({ sectionId: id, reason: "It asks no question." })) });
     }
     case "build-page":
-      return sectionReply(BUILT);
+      return sectionReply(body.section.text.includes("For each property") ? { ...BUILT, operations: [...BUILT.operations, PROPERTIES] } : BUILT);
     case "build-checklist":
       return questionsReply([]);
     case "build-suggest":
       return sectionReply({ suggestions: [], notes: [] });
     case "build-rules":
       return sectionReply({ units: (body.units ?? []).map(({ id, text }) => ({ unitId: id, results: RESULTS.flatMap(([start, result]) => (text.startsWith(start) ? [result] : [])) })) });
+    case "build-ratings":
+      return sectionReply(ratesOf(body.units ?? []));
     default:
       return sectionReply({ questions: [], remove: [], operations: [], conditions: [], reasons: [] });
   }

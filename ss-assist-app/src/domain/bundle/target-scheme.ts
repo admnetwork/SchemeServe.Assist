@@ -236,6 +236,9 @@ export function ratingNamesOf(set: QuestionSet): string[] {
 
 // The live rating of a read of GET /ratings/{id}, when it has the id that Assist asked for and the scheme. Undefined
 // for another form. The rating read is in RatingsApi/Models/Rating.cs:15-19, :37-47.
+// GET /ratings/{id} also gives a deleted rating (RA/Models/Rating.cs:62). It is not live.
+export const isDeletedRating = (data: unknown): boolean => isObject(data) && typeof data.deletedById === "number" && data.deletedById > 0;
+
 export function targetRatingOf(data: unknown, ratingId: number, schemeId: number): TargetRating | undefined {
   if (!isObject(data) || data.ratingId !== ratingId || data.schemeId !== schemeId) return undefined;
   const { insurerId, riskGroupId, recordType } = data;

@@ -1,5 +1,5 @@
 // The local eval Worker of E1, E3, E4, E5, and E6. Only `wrangler dev --config eval/wrangler.toml --remote` runs it. It is never deployed.
-// eval/wrangler.toml gives it no route and no deploy environment, and scripts/copy-files.sh leaves eval/ out of the copy.
+// eval/wrangler.toml gives it no route and no deploy environment, and tools/copy-files.sh leaves eval/ out of the copy.
 //
 // POST /e1 takes { caseId, method, strict? }. The Worker builds the prompt of that case from the bundled E1 set and
 // the shortlist of the bundled E1 lookups for the request. It calls the model through the same adapter as the act
@@ -40,6 +40,8 @@
 // sends made-up lists and values, and scores the matches against the key.
 // POST /rules is the build-rules task of the act route, in the same way (slice 18 Task 6). The runner is
 // eval/e4/rules-run.ts. A GET gives the hash of the prompt, so that the runner refuses a Worker with old code before the first call.
+// POST /ratings is the build-ratings task of the act route, in the same way (slice 12 Part B Task 19). The runner is
+// eval/e4/ratings-run.ts. A GET gives the hash of the prompt, so that the runner refuses a Worker with old code before the first call.
 // POST /summary is the scheme-summary task of the act route, in the same way (slice 13 Task 33). The runner (eval/summary/run.ts)
 // sends made-up schemes, and counts the sentences that code refused.
 // POST /chat-probe streams one chat call with made-up scheme text (slice 13 Task 5). See eval/chat-probe.ts.
@@ -98,6 +100,7 @@ import {
   e4BuildWorkerHash,
   e4ListWorkerHash,
   e4RulesPromptHash,
+  e4RatingsPromptHash,
   e4SectionsPromptHash,
   e4SuggestWorkerHash,
   E5_OUTPUT_NAME,
@@ -141,7 +144,7 @@ import { READ_PAGE_SCHEMA, readPageInput, readPageRequest, VISION_MODEL } from "
 export type EvalEnv = ModelEnv;
 
 // The paths that take one task of the act route.
-const ACT_PATHS: Readonly<Record<string, string>> = { "/submission": "write-submission", "/personal": "find-personal", "/options": "match-options", "/rules": "build-rules", "/summary": "scheme-summary" };
+const ACT_PATHS: Readonly<Record<string, string>> = { "/submission": "write-submission", "/personal": "find-personal", "/options": "match-options", "/rules": "build-rules", "/ratings": "build-ratings", "/summary": "scheme-summary" };
 
 // The paths that take the effort in the address, beside /chat. The effort goes on the request at the binding, so that the code
 // of the product stays as it is.
@@ -614,6 +617,7 @@ const routes = {
       return "stream" in reply ? new Response(reply.stream, { headers: { "content-type": "text/event-stream" } }) : json(reply.body, reply.status);
     }
     if (url.pathname === "/rules" && request.method === "GET") return json({ promptHash: await e4RulesPromptHash() }, 200);
+    if (url.pathname === "/ratings" && request.method === "GET") return json({ promptHash: await e4RatingsPromptHash() }, 200);
     const actTask = Object.hasOwn(ACT_PATHS, url.pathname) ? ACT_PATHS[url.pathname] : undefined;
     if (actTask !== undefined) {
       const raw = await request.text();

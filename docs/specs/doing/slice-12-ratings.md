@@ -1,7 +1,7 @@
 ---
 type: Guide
 title: "Spec: Slice 12, ratings in the bundle and the rating generator"
-description: Part A puts every live rating and every rate of a scheme in the bundle and maps them on import. Until Core R21 is on the target, the import posts only the First Premium ratings and gives mapped rating files for the others. An AdmSuperUser import writes the rates. Part B drafts ratings from the rating section of a specification with the model.
+description: Part A puts every live rating and every rate of a scheme in the bundle and maps them on import. Until Core R21 is on the target, the import posts only the First Premium ratings and gives mapped rating files for the others. An AdmSuperUser import writes the rates. Part B builds the ratings of a specification. The model reads each rate table, and code builds and checks the rating.
 tags: [spec, slice-12, rating, bundle, model]
 timestamp: 2026-12-18T00:00:00Z
 ---
@@ -42,7 +42,7 @@ Part A is Nic's priority. The bundle holds every live rating of the scheme. The 
 Until the Core fix R21 is on the target, the import posts only the First Premium ratings. It gives one mapped CSV file for each other rating, for a manual upload.
 The bundle also holds the rates of the scheme: the values of the Rates & Fees panel, such as Insurer Commission. An AdmSuperUser import writes them.
 
-Part B comes after Part A, and after [Slice 18](slice-18-rules-from-specification.md), because the rules inform the ratings (Nic, 2026-12-26). The model drafts ratings from the rating section of a specification document. Nic checks the first drafts.
+Part B comes after Part A, and after [Slice 18](slice-18-rules-from-specification.md), because the rules inform the ratings (Nic, 2026-12-26). The model reads the rating section of a specification, and code builds the ratings from it. Nic checks the first prices.
 
 Success for Part A: Nic exports a scheme from one labs site and imports it on another labs site. The import posts the First Premium ratings and writes the rates. He downloads the other rating files and uploads them in the admin screens. The new scheme then quotes with the same premium as the source scheme.
 
@@ -61,6 +61,12 @@ Nic's answers of 2026-12-16 and 2026-12-18:
 | Rates | The bundle holds every rate of the scheme (Ben and Nic, 2026-12-18). That is each field of the Rates & Fees panel, for each insurer and risk group. An AdmSuperUser token can write a rate, so an AdmSuperUser import writes them. For an Administrator, the import gives a list of the values to type in. Raise [R22](../../core-issues/r22-rate-write-for-administrators.md) as a feature request. |
 | Target | A new-scheme import and an import into an existing scheme both move the ratings. |
 | Generator source | The rating section of a specification document. Nic checks the first drafts. |
+| Part B: the write | Assist posts the First Premium rating of a built scheme (2026-12-30). |
+| Part B: adjustment and renewal | They come as files that the person uploads, until R21 is done. Nic starts R21 as soon as he can (2026-12-30). |
+| Part B: IPT | IPT on the premium only is the default, "allow the user to switch" (Nic, 2026-12-31). |
+| Part B: the covers of a loading | The default of question 7 is reasonable, "allow the user to do whatever schemeserve allowd them to do" (Nic, 2026-12-31). |
+| Part B: an unclear price | Assist uses a default, shows the effect in pounds, and does not stop (Nic, 2026-12-31). |
+| Part B: change a rating | The person edits the rating in place in Assist. "They can edit it in place in Assist" (Nic, 2026-12-31). Then the person downloads the file and uploads it in the admin screens, or lets Assist upload it. There is no Excel and no file that comes back. See "The editor". |
 
 ## Core facts
 
@@ -247,18 +253,195 @@ Ben asked on 2026-12-18 for the Insurer Commission of each risk group, such as 4
 
 ## Part B: the rating generator
 
-Part B starts after Part A is in use. Its plan fixes the details. This section gives the design.
+The person gives a specification, and the build of [slice 11](slice-11-build-from-specification.md) makes the question set. [Slice 18](slice-18-rules-from-specification.md) adds the rules, the warnings, and the endorsements.
+Part B adds the ratings of the same specification. Then one specification gives a scheme that quotes, and Nic can say what is wrong with each part.
 
-1. **Load.** The question set, the insurers, and the risk groups of the open scheme. The rating section of a specification document, from text, PDF, or DOCX, as in slice 5 and slice 11.
-2. **Vocabulary.** The condition and action names that real ratings use, from queries R1, R2, and R4. Draft only these names, with their real parameter forms. Write the result in `docs/` as names and counts only.
-3. **Act.** GLM 5.3 drafts `RatingBody` JSON. One model call for each insurer, record type, and risk group slot, then for each batch of risk groups. Do not cap tokens, reasoning, or effort below what the model supports.
-4. **Coverage.** Code checks that each part of the rating section maps to a draft, or is listed as not drafted. Never drop a part with no report.
-5. **Check.** The checks of the import plan, step 5, apply to each draft. A failed check goes back to the model once with the reason.
-6. **Apply.** After the person's sign-off, the proposed write is `POST /ratings/drafts` (Core fact 9). It deletes no rating. Open question 2 asks how a person makes a draft live. The step also gives the CSV file of Part A.
-7. **Compare.** Read back the draft. Compare it with the proposal. Show the live rating of the same slot beside the draft, when one exists.
-8. **Evaluation.** A new evaluation set, E7, measures the drafts against the ratings of a finished scheme and its specification. E7 gates the model in the UI. `docs/model-results.md` records each run.
+The first aim is the right price for buildings and contents. Loadings, optional covers, and the files for adjustment and renewal come after it.
 
-Nic checks the first drafts. The UI marks a model draft as a draft until the person signs off.
+### How SchemeServe calculates a price
+
+Core has no source for the rating engine. It is in the package `admSchemeServeDBLib`. On 2026-12-30 an agent read a decompiled copy of version `4.0.0-ci-2026-08-07.1`.
+Core uses the build of 2026-11-02 (`SchemeServe.QuoteApi/SchemeServe.QuoteApi.csproj:26`), which is not on this machine. The stored procedures are not in the package. Nobody tested these facts on dev.
+
+| Fact | Source | Effect on Part B |
+|---|---|---|
+| A rating has tables, a table has rows, and a row has conditions and actions. Each action needs a value. | `RA/Models/Rating.cs:15-190`, [R27](../../core-issues/r27-rating-post-refuses-empty-value.md) | Code builds this shape. An empty cell is not possible in a post. |
+| Tables run in order. A later table can use the results of an earlier table. | `RateTableCollection`, `RateTables` | The order is fixed: reset, cover and rate, loadings, minimums, fee, IPT, commission. |
+| All conditions of a row must match. Each row that matches runs, not only the first one. With no match, nothing changes. | `RateTable.GetActionsToExecute` | Two bands must not overlap. Each table needs a reset before it. |
+| A range includes its two ends. | `RateTable.CheckConditionMatch` | "31 to 90" and "91 to 180" are right. "10,000 to 25,000" and "over 25,000" need a decision about the end value. |
+| A condition on a property column gives the value to that property only. | `RateTable.ExecuteMatches` | One table can give a different rate for each property. |
+| The premium is the cover x the rate / 100. | `Answer.CalculateResult` | A rate of 0.85 for each 1,000 becomes 0.085. Code converts it, not the model. |
+| A fixed amount comes from `SetFee`. It clears the rate. | `Answer.SetFee` | A flat premium and a policy fee use it. |
+| Loadings on a property run in order, each one on the result of the one before. | `MultiRowDataRowRiskGroupModel.CalculateDiscounts` | 25% and then 10% give 37.5%, not 35%. |
+| `SetMinNet` needs a loading with the name `AutoLoad_Total_Main` or one of two equal names. `SetRiskGroupMinNet` needs `AutoLoad_<group name>`. | `Endorsement.SetMinimumNetPremium` | The question set must have these loadings before the rating can use them. |
+| IPT is the net premium x the IPT rate / 100. The policy fee is not in it. | `Endorsement.UpdateTotals` | IPT on a fee needs a formula. See "The switches". |
+| `SetMinNet` also raises a premium of zero. | `Endorsement.SetMinimumNetPremium` | The minimum has the condition that the net premium is 0.01 or more. See "A case with no price". |
+| A new case takes the policy fee and the IPT rate from the scheme. Then the rating can change them. | `QA/BLL/CaseRecordCreationService.cs:688-698` | The rating sets the fee, IPT, and the insurer commission. So Part B needs no write of rates, and [R22](../../core-issues/r22-rate-write-for-administrators.md) does not stop it. |
+| The main risk groups use one rating, with risk group 0. Each add-on group uses its own rating. | `Rating.SetCheapestRates`, `RA/BLL/RatingTranslationService.cs:19` | One file for each insurer covers all main groups. An add-on cover needs one more. |
+| The engine leaves out an insurer with no rating or a price of zero, unless it is the default insurer of the group. | `Rating.SetCheapestRates` | `Main` must have the insurer as its default insurer. |
+| For an adjustment, Core rates the full term, and then takes the difference for the days that remain. With no Adjustment rating, the change is zero. | `QA/BLL/CaseRecordCreationService.cs:727-780` | The Adjustment rating holds the same tables as First Premium, with another fee. |
+
+`QA` is `SchemeServe.QuoteApi`. `RA` is `SchemeServe.RatingsApi`.
+
+### The first test
+
+The test is section 6 of the invented specification of E4, `ss-assist-app/eval/e4/specification.txt:176-307`.
+A "Refer" cell gives no rate. It belongs to the rules of slice 18.
+
+| Part | Possible | Tables and actions | What stays open |
+|---|---|---|---|
+| 6.1 Sections and risk groups | Partly | A risk group for each cover | "Fees", "Commission", and "Tax" are totals in SchemeServe, not risk groups. Accidental damage is a loading, not an "Add-ons" group. |
+| 6.2 Buildings rates | Yes | One table: property type and construction give the rate for each property | Which options of P7 are "standard"? |
+| 6.3 Contents rates | Yes | One table: occupancy gives the rate for each property | "Owner occupied" is an option of P4, but it has no rate. |
+| 6.4 Property owners liability | Partly | One table with a fixed amount for each limit | No question asks for the limit. C3 is a yes or no question. |
+| 6.5 Employers liability | Partly | One table with a fixed amount | No question asks for the kind of employee. |
+| 6.6 Optional covers | Yes, but terrorism only refers | Loss of rent: a formula on the buildings premium, and a group minimum. Accidental damage: a 15% loading on each property. Legal expenses: a fixed amount. | Is the minimum of loss of rent for each property or for the policy? Does the 10% use the premium before or after the loadings? |
+| 6.7 Loadings and discounts | Partly | One table for each factor. Claims use two rows for "or". | Which covers does each loading change? What are "theft-exposed covers"? |
+| 6.8 Minimums, fees, commission, IPT | Partly | `SetMinNet`, `SetFee`, and `SetRate` | A minimum for each property has no action, so it needs a formula. The specification gives no IPT rate. A commission for one broker cannot go in a posted rating ([R23](../../core-issues/r23-rating-post-index-level-names.md)). |
+| 6.9 Adjustment | Yes | The First Premium tables, with the adjustment fee | "Refer when the risk increases" is a rule. |
+| 6.10 Renewal | Partly | The First Premium tables, with the renewal fee | "The current rating guide" and "5% on the expiring premium" are two different prices. Nobody proved that a rating can read the expiring premium. |
+
+### What must exist first
+
+| Item | Today |
+|---|---|
+| Risk groups | The build makes `Main` only (`src/domain/build/new-scheme-set.json`). Part B adds one group for each cover. |
+| Property charges, loadings, and calculation questions | The build makes none (`src/domain/change/apply.ts:105-106`). Part B adds them. |
+| Insurers | A built scheme has none. The person adds them in the import proposal. |
+| Default insurer | It is 0 in the built set. Part B sets it from the insurer that the person chose. |
+| Section names and option values | The build has them. The rating uses the form names and the answers of the built set. |
+| Rates and fees | Not necessary. The rating sets them. |
+| Lookups | Not necessary for the first path. A small table goes in the rating itself. |
+
+### The division of work
+
+The earlier text of Part B let the model write `RatingBody` JSON. This design replaces it.
+
+| | The model writes `RatingBody` | The model reads a neutral structure, and code builds |
+|---|---|---|
+| Coverage | Code cannot tell which cell of the specification a row came from. | Each cell has a state, so code can prove that none is lost. |
+| Right rates | The model converts units and names actions. | Code converts units and names actions. |
+| Order, resets, and minimums | The model must know the engine. | Code always writes the same order. |
+| Review | The person reads SchemeServe actions. | The person reads the table of the specification again. |
+| Adjustment and renewal | Three more large outputs. | Code builds them from the same structure. |
+
+Recommendation: the neutral structure. Each table or sentence with a rate gives one rating item:
+
+- **Target:** the cover that it prices, or the policy.
+- **Basis:** a rate for each 1,000, a percentage, a fixed amount, a loading, a minimum, a fee, a commission, or a tax rate.
+- **Factors:** for each one, the question of the built set, and its answers or its number range.
+- **Cells:** for each combination, the number as the specification writes it, and a state.
+- **Source:** the exact text and its section.
+
+A cell has one of four states: built, refer (slice 18), needs a decision, or not built with a reason.
+
+### The steps
+
+1. **Find.** Code takes the table rows and notes that can hold a rate, as slice 18 does for rules. The input also has the accepted rules of slice 18 Task 15.
+2. **Read.** The model returns rating items. The call goes through the one adapter, streams, and has no limit on tokens. The model never gives an id, an action name, or a converted rate.
+3. **Refuse faults.** Code checks each item against the text and the built set. It refuses a number that is not in the source text, and an unknown question or answer. It also refuses two bands that overlap, and an option with no cell. Only the faults go back to the model, one time.
+4. **Decide.** The person answers each open decision. A missing question goes to the suggestions of slice 11 Task 34, so that the person can add it.
+5. **Prepare the set.** Code adds the risk groups, the charges, the loadings, and the calculation questions to the built set.
+6. **Build.** Code makes the rating from the items. Each row keeps a link to its cell.
+7. **Prove.** Code calculates the price of made-up cases. See the next section.
+8. **Hand over.** The built bundle holds the ratings as Part A records. The import maps the insurer and the risk group ids after Publish, because the ids do not exist before it.
+9. **Write.** After `Confirm`, the import posts the First Premium rating and reads it back. The Adjustment and Renewal ratings go in the rating files of Part A, until [R21](../../core-issues/r21-rating-post-deletes-other-ratings.md) is done.
+
+### The switches
+
+Nic wants each default to have a switch, if SchemeServe can do the other answer (2026-12-31). SchemeServe can do these three. `settings.ts` has the defaults.
+
+| Switch | Default | The other answer in SchemeServe | Limit |
+|---|---|---|---|
+| The covers of a loading | Buildings and contents. An alarm discount changes contents only. | Each loading has its own covers. An item can also name its covers. | None found. |
+| Two loadings | Multiply: each loading is a rate. | Add: each loading is an amount from `SetFee`, such as `[MP_BuildingsSICalc_Result]*25/100`. Each amount uses the premium before the loadings. | Each loading is on the property, also a loading for claims. |
+| IPT | On the premium: IPT is a rate. | On the premium and the policy fee: IPT is an amount from `SetFee`, after the fee. | The person must give the IPT rate. IPT is then an amount. So a change of the premium or the fee by hand on a case does not change it. |
+
+The two price calculations and the hand prices agree for each switch. An agent also ran the forms of the formulas in the formula library of the engine (2026-12-31). Nobody tested them on dev.
+The formula library reads 0.1 as a binary number, which is not exact. So code writes a rate as whole numbers: 7.5% is `75/1000`.
+
+Task 26 uses the current rates and then the uplift, and it offers no switch. Nobody proved that a rating can read the expiring premium.
+
+### A case with no price
+
+A property that only refers has no rate. `SetMinNet` raises a premium of zero, so its net premium was the policy minimum of 250.00.
+The rating can prevent that. The minimum now has the condition `Result:TotalPremiumNet` from 0.01, and the reset puts the loading of the minimum at 0.
+
+SchemeServe can still show the policy fee, and IPT on it, for such a case. So the review shows a state and not an amount (`price-state.ts`):
+
+- **No price:** "Refers, no price." The review shows no amount.
+- **A part of the price:** one property refers and another one has a premium. The review names the part that the price leaves out.
+- **A price:** the review also says when a loading refers.
+
+Each price names what the rating does not have (`notBuilt`), such as the minimum of 75 for each property. A price can then be too low.
+
+### A cover with no price
+
+A cover can have no rate in the specification. SchemeServe adds nothing for it, so a case with this cover gets a price that is too low, with no message. By default, Assist makes a rule that refers a case with this cover (Nic, 2026-12-31). The person can take the rule out in Assist, and an underwriter can take it out later in SchemeServe. Task 26b of the plan has the details.
+
+The scheme setting `AllowZeroPremium` does not replace these rules. It is about the total of the case, and not about one cover:
+
+- It is true or false, and only an `AdmSuperUsers` user can set it (`SchemeServe.SchemesApi/BLL/SchemeSettingsValidator.cs:68`, `:182`).
+- When it is off, SchemeServe refers a case with a net premium of zero, with the authority level 10. It also makes no documents for the case. An adjustment is an exception.
+- When it is on, SchemeServe does neither of these.
+- One cover with a price makes the total more than zero. SchemeServe then does not refer the case, also when another cover has no price.
+
+The behaviour comes from the code of the admin site, and nobody tested it on dev. Assist does not change this setting.
+
+### The editor
+
+The review of the rating is an editor. It has one table for each rating item, and the source cell of the specification is beside each value.
+
+- **What the person can change:** each rate, band, limit, percentage, cover, and switch, and each row. The limit is what SchemeServe can do.
+- **After each change:** the checks and both price calculations run again. The example prices show the effect in pounds.
+- **A changed value:** it has a mark, the value of the specification beside it, and a way back. The checks do not ask for the number in the source text, because the person gave it.
+
+The editor has two levels:
+
+1. **The rating items.** This is the normal way.
+2. **The built tables,** with the conditions and the actions of SchemeServe. This is for a change that the items cannot express. When the calculator does not know the form, Assist says that it has no price for the rating.
+
+An edit of a built table belongs to one table of one item. When that item changes later, the editor keeps the edit and asks which one to use. It never drops the edit with no word.
+
+The download and the post use the same rating record. A built scheme has no SchemeServe ids before Publish. So the file for the admin screens comes after Publish, from the import.
+
+### Live post, not a draft
+
+The First Premium rating goes through `POST /ratings`. For a new scheme this is right:
+
+- An insurer and a risk group with no rating have nothing that the post can delete (`RA/BLL/RatingsService.cs:35`, `:55-58`).
+- A draft cannot price a case. The engine reads live ratings only, and Core has no route that makes a draft live (Core fact 9).
+- An Administrator has the permission (`SchemeServe.BaseApi/PermissionsJson/Administrators.json:1186`).
+- Part A has the post, the read-back, and the rule that protects other ratings.
+
+The post comes before the person uploads the other files. A later post would delete them while R21 is open.
+
+### How Assist proves the price
+
+There are three checks. Each one can find a fault that the others miss.
+
+1. **Two calculations.** A small calculator runs the built rating as the engine does. A second function calculates the price directly from the rating items. Code compares the two for each cell and at each end of each band. This finds a fault of the builder.
+2. **The key of an expert.** The rating part of E4 has made-up cases for T1, T2, T4, and T8. A person calculated the price of each one from the specification. This finds a fault of the reading.
+3. **SchemeServe.** Nic makes the same cases on dev, and compares the prices. This finds a fault of the calculator. It is the final check.
+
+The calculator needs only the part of the engine that the builder uses:
+
+- Conditions on the policy and on a property, and ranges.
+- `SetCover`, `SetRate`, `SetFee`, and `SetMinNet`.
+- Loadings in order, group totals, IPT, and the fee.
+- Rounding of a half away from zero.
+
+It has no general formula reader. It knows only the few formulas that the builder writes. It refuses all other content, and does not give a price for it.
+
+An example with made-up sums and an IPT rate of 12%: a house with standard construction and a buildings sum of 400,000. The premium is 400,000 x 0.085 / 100 = 340.00. IPT is 40.80 and the fee is 50.00, so the total is 430.80.
+With the loadings built, T1 also has the 10% discount for no claims. The premium is then 306.00, IPT is 36.72, and the total is 392.72.
+
+The proposal shows the calculated price as "calculated by Assist", not as a SchemeServe price.
+
+### Evaluation
+
+The evaluation is a part of E4, because it uses the same specification and the same built set. The name E7 is in use for the chat (`ss-assist-app/eval/e7/README.md`).
+An expert approves the key and the pass marks before the first scored run. The score gives right, wrong, invented, and lost cells, each on its own. `docs/model-results.md` records each run.
 
 ## Tech stack
 
@@ -288,15 +471,19 @@ pnpm dev           # http://localhost:5174/apps/assist/
 | `src/ui/bundle/export-ratings.ts` | Keep each rating read for the bundle. |
 | `src/ui/bundle/import-steps.ts` | The `ratings` step: the files now, the post later. |
 | `src/ui/bundle/ImportProposal.tsx` | The ratings list, the marks, and the download. |
-| `src/domain/rating/` | New, Part B. The draft task, the coverage check, and the prompt. |
+| `src/domain/build/ratings/` | New, Part B. The rating items, their checks, the builder, and the price calculator. |
+| `src/domain/build/` | Part B. The risk groups, charges, and loadings of the built set, and the ratings in `built-bundle.ts`. |
+| `src/worker/prompts/build-ratings.ts` | New, Part B. The prompt that reads rating items. |
+| `src/ui/build/` | Part B. The review of the ratings. |
+| `eval/e4/` | Part B. The rating key and its score. |
 | `docs/core-issues/r21-rating-post-deletes-other-ratings.md` | New. Core request R21. |
 
 The plan can change these names. It must keep pure code in `src/domain/` and calls in `src/client/`.
 
 ## Module structure
 
-- `src/client/` holds each SchemeServe call. Part A adds the rates read and the rate write. Part B adds `createDraftRating`.
-- `src/domain/` holds pure code with no call: the slots, the remap, the checks, the CSV builder, and the draft checks.
+- `src/client/` holds each SchemeServe call. Part A adds the rates read and the rate write. Part B adds no call. It uses `createRating` of Part A.
+- `src/domain/` holds pure code with no call: the slots, the remap, the checks, the CSV builder, the rating builder, and the price calculator.
 - `src/ui/` holds the steps and the panels. A step calls the client and the domain code.
 - `src/worker/` holds the model task of Part B, behind the model adapter.
 
@@ -316,14 +503,16 @@ As in [Coding Standards](../../coding-standards.md). Each comment that states a 
 - The First Premium rule: each case of "The post", and a test that the import posts no Adjustment or Renewal rating.
 - Rates: the name of each rate, the risk group id change, and a matched and a missing target row.
 - Rates: the AdmSuperUser write, and a test that an Administrator import sends no rate write.
-- Part B: the coverage check, the draft checks, and the model call with a fake AI binding. E7 runs the real model, one run at a time, after other test runs stop.
+- Part B: each refused fault, each kind of rating item, the order of the tables, and a cell with no state. The model call uses a fake AI binding.
+- Part B: the two calculations agree on each cell and at each end of each band. The calculator refuses an action that it does not know.
+- Part B: the rating part of E4 runs the real model, one run at a time, after other test runs stop.
 
 ## Boundaries
 
 - Always: take before and after values from the record, never from model text. Check each rating before the UI shows it as ready.
 - Always: write with the person's own token, only after the person's sign-off.
 - Ask first: a change to the bundle format version. A new Core request other than R21 and R22.
-- Never: post a rating that the rule of "The post" does not allow. Write a rate with an Administrator token. Write on live. Call SchemeServe from the Worker.
+- Never: post a rating that the rule of "The post" does not allow. Write a rate with an Administrator token. Write to live from local dev. Call SchemeServe from the Worker.
 - Never: call the SchemeServe APIs from an agent session. Nic runs each query.
 
 ## Success criteria
@@ -336,7 +525,10 @@ As in [Coding Standards](../../coding-standards.md). Each comment that states a 
 6. Nic uploads the files in the admin screens. A quote on the new scheme gives the same premium as on the source scheme.
 7. The post step reads back each rating, and reports each rating that Core deleted.
 8. An AdmSuperUser import writes each rate of the source scheme. The Rates & Fees panel of the target shows the source values, such as Insurer Commission 40.0000. An Administrator import gives the list of values.
-9. Part B: E7 passes the bar that Nic sets. Nic checks the first drafts in the UI.
+9. Part B: each cell of section 6 of the test specification is built, refers, needs a decision, or is not built with a reason. None is lost.
+10. Part B: Nic builds the test specification and imports it on dev. The price in SchemeServe of T1, T2, T4, and T8 is the same as in the key.
+11. Part B: Nic uploads the Adjustment and Renewal files. T10 and T11 give the price of the key.
+12. Part B: the worst of three runs passes the marks that the expert set before the runs.
 
 ## Risks
 
@@ -347,6 +539,9 @@ As in [Coding Standards](../../coding-standards.md). Each comment that states a 
 - The admin upload may delete a rating of another record type, as Core fact 4 does. Then an upload after the First Premium post deletes it. Nic checks the first upload on labs.
 - The rate write uses `ServiceAuthorise` routes. A Core change of the permissions can stop the AdmSuperUser write.
 - A large scheme may have many ratings. The export reads each one, so the export takes longer.
+- Part B: the calculator can have the same wrong idea of the engine as the builder. Only a real case on dev finds this, so the first checkpoint has one.
+- Part B: the decompiled package is older than the build that Core uses.
+- Part B: a rating with a wrong rate can still pass each check of Core. The review shows the source text beside each cell.
 
 ## Queries for Nic to run
 
@@ -373,6 +568,8 @@ Result of R5 on 2026-12-18, through the ratings list of the first target scheme 
 - 21 groups have more than one rating. 14 groups have all three record types. 7 groups have First Premium and Renewal.
 - No rating has effective dates. So no rating is expired, and no group has two date versions of one record type.
 - A post of every rating through Core today would keep only 24 of the 59 ratings (Core fact 5). The First Premium post is safe: 23 ratings, one in each group that has one.
+
+Part B does not wait for queries R1 to R4 now, because code writes a small, fixed set of names. The queries can still show that real ratings use the same names.
 
 Query R1 is for Part B. It must prove which condition names real ratings use, and how often.
 
@@ -438,8 +635,17 @@ ORDER BY ActionName, n;
 ## Open questions
 
 1. Where is the code of the admin upload of a rating file? It is not in Core. Does it delete an older rating, as Core fact 4 does? Does it read UTF-8?
-2. Does a draft rating show in the admin screens, and how does a person make it live? Core has no route for this (Core fact 9). Part B needs the answer.
+2. Answered for Part B (2026-12-30): it posts a live rating, so it does not need a draft.
 3. Which delete rule must R21 follow? Must a new date version replace only a rating with the same dates, or also one with overlapping dates? R21 records the question for the Core team.
 4. Can a test case show how the engine selects a rating by record type and dates, in place of the source? Query R5 and a dry run on a case can help.
-5. Which finished scheme and specification give the reference for E7?
+5. Answered (2026-12-30): the invented specification of E4 is the reference for Part B. Question 11 asks who approves its key.
 6. Can the client move wait for Part A, or does it use the ss-query route in the meantime? That route only downloads. A person changes the ids and uploads each file by hand.
+
+For Part B, only Nic or an underwriter can answer these. Nic answered 7 to 10 on 2026-12-31, as each one says. Questions 11 and 12 are open.
+
+7. Which covers does each loading of 6.7 change, and what are "theft-exposed covers"? Recommendation: each loading changes buildings and contents, and the alarm discounts change contents only. Answered (Nic, 2026-12-31): the default is reasonable, "allow the user to do whatever schemeserve allowd them to do".
+8. Do two loadings multiply or add? Recommendation: multiply, as SchemeServe does. Nic did not object to this default (2026-12-31). The person can switch to add.
+9. Must IPT also apply to the policy fee? Recommendation: no. SchemeServe calculates IPT on the premium only, and the specification does not say which fees are taxable. The person gives the IPT rate. Answered (Nic, 2026-12-31): IPT on the premium only is the default, "allow the user to switch".
+10. Is the 5% at renewal on the expiring premium, or on the new price? Recommendation: price the renewal with the current rates, and then add 5%. SchemeServe can do this with a loading. The same rule applies (2026-12-31): the default is the current rates and then 5%, with a switch if SchemeServe can do the other one. This is the decision of the manager from Nic's rule, not Nic's words.
+11. Who approves the rating key and its pass marks? Recommendation: Ben or James, before the first scored run. Open.
+12. Answered by Nic on 2026-12-31: the person edits the rating in place in Assist. See "The editor".

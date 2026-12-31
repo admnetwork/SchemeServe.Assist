@@ -2,8 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { deferred, fakeFetch, json } from "../../../test/fake-fetch";
 import type { MappingContext } from "../../domain/ingest/mapping-context";
 import type { Unit } from "../../domain/ingest/units";
-import { firstFailureText, retryingText, unitFailureText } from "./MappingRunView";
-import { mapUnits, UNIT_RETRY, type MappingCall, type MappingProgress, type UnitJob } from "./mapping-run";
+import { firstFailureText, retryingText, unitFailureText } from "../../jobs/submission/run-words";
+import { mapUnits, UNIT_RETRY, type MappingCall, type MappingProgress, type UnitJob } from "../../jobs/submission/mapping-run";
 
 // Task 9o (Nic, 2026-11-29). The job runner calls a failed unit once more after a wait. Only unavailable, rate-limited,
 // failed, and bad-reply get the second call. The waits are spread, so that a batch of units does not call again at the

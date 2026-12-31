@@ -53,6 +53,9 @@
 // - task "build-rules": the route calls GLM 5.3 once, at its default effort, for the rules in a group of units of a specification (slice
 //   18 Task 6). The body holds the units, the questions of the set, and the conditions that show them. The browser checks each
 //   result with checkResult (src/domain/build/rules/result.ts), and it sends the units with a fault one more time.
+// - task "build-ratings": the route calls GLM 5.3 once, at its default effort, for the rates in a group of units of a specification (slice
+//   12 Part B Task 19). The body holds the units, the questions of the set, the conditions that show them, and for a second call the
+//   items with a fault. The browser makes the rating items and checks them (src/domain/build/ratings/read-item.ts).
 // - task "build-sections": the route calls GLM 5.3 once, at its default effort, for the places where a new subject starts in a
 //   specification with no heading (slice 11 Task 35). The body holds the text of the specification only. The reply has the first
 //   words of each subject and a title, never a copy of the text. The browser finds the words and cuts the text
@@ -68,7 +71,7 @@
 //   parts, and checks each quote against the text (src/domain/privacy/find.ts).
 // - task "match-options": the route calls GLM 5.3 once, at its default effort, for the option of a full list that fits each value
 //   with no match (slice 13 Task 49). The body holds those values, their questions, and the options only. The browser sends it
-//   only with "Use real data", and takes an option only when it is in the list (src/ui/ingest/list-run.ts).
+//   only with "Use real data", and takes an option only when it is in the list (src/jobs/submission/list-run.ts).
 // - task "scheme-summary": the route calls GLM 5.3 once, at its default effort, for the summary of one unit of the facts and
 //   the notes of a scheme (slice 13 Task 33): sentences, and a subject for each rule that refers or declines. The body holds
 //   the texts and the ids that code gave only. The browser makes the units, and it checks the sentences and writes the rules
@@ -113,6 +116,8 @@ import { parseCorrectionReply, type CorrectionReply } from "../../domain/build/s
 import { parseSuggestReply, type SuggestReply } from "../../domain/build/spec-suggest";
 import { parseRulesReply, type RulesReply } from "../../domain/build/rules/match-reply";
 import { buildRulesRequest, readBuildRulesInput } from "../prompts/build-rules";
+import { parseRatingsReply, type RatingsReply } from "../../domain/build/ratings/reply";
+import { buildRatingsRequest, readBuildRatingsInput } from "../prompts/build-ratings";
 import { buildCorrectRequest, readBuildCorrectInput } from "../prompts/build-correct";
 import { parseSubjects, type SubjectStart } from "../../domain/build/spec-divide";
 import { parseListed, type ListedQuestion } from "../../domain/build/spec-checklist-text";
@@ -210,6 +215,10 @@ export type BuildSuggestReply = { reply: SuggestReply | null; model: string; dur
 // with a wrong form has the results null, and a result with a wrong form is null in the list. The browser sends the unit again.
 export type BuildRulesReply = { reply: RulesReply | null; model: string; durationMs: number; issues: Issue[] };
 
+// The reply of the build-ratings task. reply is null when the model reply does not parse, and issues then holds one blocking issue. An
+// item with a wrong form is null in the list. The browser sends its units again.
+export type BuildRatingsReply = { reply: RatingsReply | null; model: string; durationMs: number; issues: Issue[] };
+
 // The reply of the build-sections task. starts is null when the model reply does not parse, and issues then holds one blocking
 // issue. The Worker does not look for the quotes in the text. The browser does.
 export type BuildSectionsReply = { starts: SubjectStart[] | null; general: string[]; changes: string[]; model: string; durationMs: number; issues: Issue[] };
@@ -252,7 +261,7 @@ const MAX_MESSAGE_CHARS = 20_000;
 // limits together.
 export const MAX_SUBMISSION_CHARS = 200_000;
 // The limit of the image of the read-page task, in characters of its data URI (PAGE_IMAGE_MAX_CHARS of page-vision.ts:
-// 6 MiB). The browser renders a page at 1600 pixels on its long side as a JPEG (src/ui/ingest/page-render.ts), which is
+// 6 MiB). The browser renders a page at 1600 pixels on its long side as a JPEG (src/jobs/submission/page-render.ts), which is
 // far under it. The limit and the option words stay under MAX_BODY_BYTES, so a body at the limits never gets 413. A
 // test ties the limits together.
 export const MAX_PAGE_IMAGE_CHARS = PAGE_IMAGE_MAX_CHARS;
@@ -382,6 +391,13 @@ const UNREADABLE_BUILD_RULES: Issue = {
   blocking: true,
 };
 
+const UNREADABLE_BUILD_RATINGS: Issue = {
+  id: "act:unreadable-build-ratings",
+  title: "The model did not give rates that Assist can read",
+  reason: "The reply of the model is not one list of rating items in the expected form. This part of the specification has no rates. Run it again.",
+  blocking: true,
+};
+
 const UNREADABLE_BUILD_SECTIONS: Issue = {
   id: "act:unreadable-build-sections",
   title: "The model did not give sections that Assist can read",
@@ -494,13 +510,14 @@ export async function act(
   if (body.task === "build-correct") return buildCorrectTask(body, model);
   if (body.task === "build-suggest") return buildSuggestTask(body, model);
   if (body.task === "build-rules") return buildRulesTask(body, model);
+  if (body.task === "build-ratings") return buildRatingsTask(body, model);
   if (body.task === "build-sections") return buildSectionsTask(body, model);
   if (body.task === "build-checklist") return buildChecklistTask(body, model);
   if (body.task === "write-submission") return writeSubmission(body, model);
   if (body.task === "find-personal") return findPersonalTask(body, model, observer);
   if (body.task === "match-options") return matchOptionsTask(body, model);
   if (body.task === "scheme-summary") return schemeSummaryTask(body, model);
-  return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, read-page, build-plan, build-page, build-correct, build-suggest, build-rules, build-sections, build-checklist, write-submission, find-personal, match-options, or scheme-summary.");
+  return bad("task must be scheme-edit, rules-request, case-request, case-status, extract-facts, map-submission, choose-option, read-page, build-plan, build-page, build-correct, build-suggest, build-rules, build-ratings, build-sections, build-checklist, write-submission, find-personal, match-options, or scheme-summary.");
 }
 
 // Read the body as text, with its count of bytes. Return null as soon as the byte count passes maxBytes, so that a large
@@ -985,6 +1002,23 @@ async function buildRulesTask(body: Record<string, unknown>, model: Model): Prom
 
   const parsed = parseRulesReply(reply.value);
   const result: BuildRulesReply = { reply: parsed.ok ? parsed.reply : null, model: reply.model, durationMs: reply.durationMs, issues: parsed.ok ? [] : [UNREADABLE_BUILD_RULES] };
+  return { status: 200, body: result };
+}
+
+// The build-ratings task. The body holds task, units, pages, shownWhen, and earlier for a second call. The route sends no effort and no
+// token cap. It keeps no copy and logs no field.
+async function buildRatingsTask(body: Record<string, unknown>, model: Model): Promise<ActResult> {
+  const input = readBuildRatingsInput(body, ["task"]);
+  if (typeof input === "string") return bad(input);
+  const request = buildRatingsRequest(input);
+  if (estimatedTokens(request.messages as ChatMessage[]) > MODEL_WINDOW_TOKENS) {
+    return error(413, "too_large_for_model", "This part of the specification and the question set are too large for one model call.");
+  }
+  const reply = await runModel(model, request);
+  if ("status" in reply) return reply;
+
+  const parsed = parseRatingsReply(reply.value);
+  const result: BuildRatingsReply = { reply: parsed.ok ? parsed.reply : null, model: reply.model, durationMs: reply.durationMs, issues: parsed.ok ? [] : [UNREADABLE_BUILD_RATINGS] };
   return { status: 200, body: result };
 }
 

@@ -178,7 +178,8 @@ export function fakeCore(fail: Failure = () => undefined, { now = () => 0, sessi
       const own = [...ratings.values()].filter((item) => item.schemeId === schemeId);
       const recordTypes: Record<string, { main: Row[]; riskGroups: Record<string, Row[]> }> = {};
       for (const { ratingId, insurerId, riskGroupId, recordType, effectiveFromDate, effectiveToDate } of own) {
-        const ofType = (recordTypes[String(recordType)] ??= { main: [], riskGroups: {} });
+        // The body has "First Premium", and the list has the name of the type with no space.
+        const ofType = (recordTypes[String(recordType).replaceAll(" ", "")] ??= { main: [], riskGroups: {} });
         const list = riskGroupId ? (ofType.riskGroups[String(riskGroupId)] ??= []) : ofType.main;
         list.push({ ratingId, insurerId, effectiveFromDate, effectiveToDate });
       }

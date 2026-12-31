@@ -41,6 +41,8 @@ export type InProgress = Readonly<{
   // The review of the rules of a specification build has results, or Assist reads the rules now (running). decisions counts the
   // decisions of the person.
   rules?: Readonly<{ decisions: number; running?: boolean }>;
+  // The changes to the rating of a build. The rating stays open with the build.
+  ratingEdits?: number;
   // The changes of the person to the documents of a build.
   documents?: number;
   // A read, or a choice of the insurer, in the endorsement file part of the export.
@@ -155,6 +157,7 @@ function itemsOf(work: InProgress, exit: Exit): readonly { from: Exit; item: Ite
       from: "view",
       item: work.rules && rulesItem(work.rules),
     },
+    { from: "view", item: (work.ratingEdits ?? 0) > 0 && { name: `a rating with ${plural(work.ratingEdits!, "change", "changes")}`, line: "Your changes to the rating go. Assist does not keep them." } },
     { from: "view", item: work.documents !== undefined && work.documents > 0 && { name: `${plural(work.documents, "change", "changes")} to the documents`, line: "The texts and the choices for the documents go.", many: work.documents > 1 } },
     { from: "panel", item: work.endorsementExport && { name: "an endorsement file that you did not download", line: "The read of the endorsements and your choice of the insurer go." } },
     { from: "panel", item: work.endorsementLoad !== undefined && work.endorsementLoad > 0 && { name: `an endorsement load with ${plural(work.endorsementLoad, "changed endorsement", "changed endorsements")}`, line: "The file closes, and your changes go." } },
@@ -236,6 +239,18 @@ export function dropFormQuestion(form: "edit" | "leave"): LeaveQuestion {
       : { name: "a reason that you did not use", line: "The form closes, and the reason goes. To use it, press Leave out this row." },
   ]);
 }
+
+// A person leaves out a part of a rating while one of its cells has a text that the rating did not take.
+export const leaveOutQuestion = (label: string): LeaveQuestion => ({
+  title: `You have a value that the rating does not have yet. Leave out ${label}?`,
+  lines: [`${label} goes from the rating, and the text in its open cell goes. You can put ${label} back, but not the text.`],
+  stay: STAY,
+  leave: "Yes, leave it out",
+});
+
+// The list "All questions" of a submission has one open question. The question before a click that closes it, when the person
+// typed an answer and did not save it.
+export const dropAnswerQuestion = (): LeaveQuestion => dropOf("remove", [{ name: "an answer that you did not save", line: "The question closes, and the text that you typed goes. To keep it, press Save." }]);
 
 // The count of the rating files that the question of a load names.
 export const loadNamesFiles = ({ shown, notAskedFiles = 0 }: Pick<ImportWork, "shown" | "notAskedFiles">): number => shown?.ratingFiles || notAskedFiles;

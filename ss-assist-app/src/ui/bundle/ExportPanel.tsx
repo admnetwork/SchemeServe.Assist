@@ -15,6 +15,7 @@ import {
   doneText,
   EXPORT_RESULT_TEXT,
   LOOKUP_FILE_MEGABYTES,
+  makingText,
   manyBatchesText,
   overText,
   partsText,
@@ -107,7 +108,7 @@ export const EXPORT_PANEL_TEXT = {
   itemsNote: "Clear an item to leave it out of the bundle. A cleared lookup goes as a reference only.",
   itemsMoreTitle: "More about the lookups",
   // Slice 10 Task 10: the size of a lookup alone is no reason to clear it.
-  itemsMore: `The lookups come largest first. A held lookup moves with its rows, whatever its size. Import creates a lookup above ${LOOKUP_FILE_MEGABYTES} MB from an uploaded file. Clear a lookup to export it as a reference only: its name and columns, with no rows. Import then uses a lookup with the same name and columns on the target, or creates it empty.`,
+  itemsMore: `The lookups come largest first. A held lookup moves with its rows, whatever its size. Import creates a lookup above ${LOOKUP_FILE_MEGABYTES} MB empty, and you upload its rows in SchemeServe. Clear a lookup to export it as a reference only: its name and columns, with no rows. Import then uses a lookup with the same name and columns on the target, or creates it empty.`,
   deletedParameters: "Assist leaves out each deleted condition and action of a rule. SchemeServe gives no marker for a deleted parameter, so a rule can keep one.",
   building: "Assist is building the cut.",
   limits: "Batch limits",
@@ -293,7 +294,7 @@ function useCardFolds(state: ExportState, done: ExportDone | undefined, keepOpen
 
 export function ExportPanel({ name, settingsLimited = false, onUnsent, ...options }: ExportPanelProps) {
   const choices = useExportChoices(options);
-  const { state, plan, done, busy, building, readOff, limitsOff, downloadOff, kinds, picked, shape, summary } = choices;
+  const { state, plan, done, making, busy, building, readOff, limitsOff, downloadOff, kinds, picked, shape, summary } = choices;
   useUnsent(choices.hasUnsent, onUnsent);
   const { debug } = useDebug();
   const heading = useRef<HTMLHeadingElement>(null);
@@ -732,13 +733,14 @@ export function ExportPanel({ name, settingsLimited = false, onUnsent, ...option
                   type="button"
                   className="primary-button"
                   disabled={downloadOff}
-                  aria-disabled={downloadOff}
+                  aria-disabled={downloadOff || making !== undefined}
                   onClick={choices.download}
                 >
                   {EXPORT_PANEL_TEXT.download}
                 </button>
                 {done?.summaryText !== undefined && <ViewButton label={EXPORT_PANEL_TEXT.viewSummary} file={() => markdownDocument(SUMMARY_FILE, done.summaryText!, "export-summary")} />}
               </div>
+              {making && <WorkingLine text={makingText(making)} className="compare__note" />}
               {done && (
                 <div role="status" className="banner banner--all-done">
                   <strong className="banner__title">{doneText(done, plan)}</strong>

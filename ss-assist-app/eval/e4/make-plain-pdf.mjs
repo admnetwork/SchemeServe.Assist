@@ -21,7 +21,7 @@ const server = await createServer({
 });
 try {
   const { prosePdf } = await server.ssrLoadModule("/eval/e4/plain-pdf.ts");
-  const { readPdf } = await server.ssrLoadModule("/src/ui/ingest/pdf-text.ts");
+  const { readPdf } = await server.ssrLoadModule("/src/jobs/submission/pdf-text.ts");
   const bytes = prosePdf(readFileSync(text, "utf8"));
   const read = await readPdf(new Blob([bytes]), () => import("pdfjs-dist/legacy/build/pdf.mjs"));
   if (!read.ok || read.unread.length > 0) throw new Error("The PDF reader did not read each page.");

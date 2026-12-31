@@ -1,7 +1,7 @@
 # The local e2e Worker of the Playwright tests (slice 5 Task 26). The Playwright web server runs it from e2e/ with
 # `wrangler dev --config wrangler.toml --local --ip 127.0.0.1 --port <port> --infer-origin-from-routes=false`
 # (e2e/playwright.config.ts). Do not deploy it. It has no route, no deploy environment, no workers.dev URL, and no
-# preview URL. scripts/copy-files.sh leaves e2e/ out of the copy to the Workers repo.
+# preview URL. tools/copy-files.sh leaves e2e/ out of the copy to the Workers repo.
 # It has no AI binding and no secret: e2e/worker.ts gives the real Worker entry an env.AI of its own.
 name = "ss-assist-e2e-local"
 main = "worker.ts"

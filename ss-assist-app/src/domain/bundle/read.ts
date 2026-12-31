@@ -24,8 +24,8 @@ export type LoadRefusal = "none" | "kind" | "zip-with-others" | "same-name" | "b
 // The list that is in each zip of rating files. rating-files-step.ts makes the zip.
 export const RATING_LIST_FILE = "rating-files.csv";
 
-// The most bytes that the JSON files of one zip may hold when unzipped. A zip from an export is below 50 MB
-// (ZIP_MAX_BYTES in shape.ts). The limit stops a zip that unzips to more than the browser can hold.
+// The most bytes that the JSON files of one zip may hold when unzipped. The limit stops a zip that unzips to more than the
+// browser can hold. The export recommends the zip up to the same limit (recommendShape in shape.ts).
 export const ZIP_READ_MAX_BYTES = 512 * 1024 * 1024;
 
 export type ReadOptions = { maxZipBytes?: number };

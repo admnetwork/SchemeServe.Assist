@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { FakeAi, choicesReply, platformError, withUsage, type FakeAiStep } from "../test/fake-ai";
-import type { PdfJsLib } from "../src/ui/ingest/pdf-text";
+import type { PdfJsLib } from "../src/jobs/submission/pdf-text";
 import { VISION_MODEL } from "../src/worker/prompts/read-page";
 import { parseVisionArgs, runVision, VISION_LINES_FILE, VISION_SUMMARY_FILE, type VisionDeps, type VisionLine, type VisionSummary } from "./vision-runner";
 import { ACT_SILENCE_LIMIT_MS, ACT_STREAM_TYPE, ACT_WORKING_LINE, actResultLine } from "../src/domain/act-stream";
