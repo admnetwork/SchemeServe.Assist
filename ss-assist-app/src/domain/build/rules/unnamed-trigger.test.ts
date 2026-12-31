@@ -75,12 +75,50 @@ describe("a trigger with no endorsement", () => {
   });
 });
 
+describe("the remark of a trigger with no endorsement", () => {
+  it("is at the item beside the question, also for a trigger that is inside another one", () => {
+    const remark = { untested: "The list comes later.", untestedKinds: ["remark" as const] };
+    const { item, now } = open(["No fence", "Alarm answered No", "No alarm"], { ...E1, "- No fence": [given("No fence", { ...none, anyOf: [[test("FenceYN", "is", "No")]], ...remark })], "- No alarm": [given("No alarm", { ...none, anyOf: [[test("AlarmYN", "is", "No")]], ...remark })] });
+    expect(item("No fence")).toMatchObject({ open: ["endorsement"], sources: [{ untested: "The list comes later.", untestedKinds: ["remark"] }] });
+    expect(item("No fence").remarks).toEqual(["The list comes later."]);
+    expect(item("Alarm answered").remarks).toEqual(["The list comes later."]);
+    expect(now().items.filter(({ open }) => open.includes("untested"))).toEqual([]);
+  });
+});
+
+describe("the insurer of a trigger with no endorsement", () => {
+  const texts = ["Alarm answered No", "No alarm"];
+  const replies = { ...E1, "- No alarm": [given("No alarm", { ...none, anyOf: [[test("AlarmYN", "is", "No")]] })] };
+
+  it("does not go under a trigger for another insurer, and does not name its endorsement first", () => {
+    const { item, act } = open(texts, replies);
+    expect(item("Alarm answered").sources).toHaveLength(2);
+    act({ do: "insurer", id: item("Alarm answered").id, insurerId: 1 });
+    expect(item("No alarm")).toMatchObject({ kind: "rule", open: ["endorsement"], endorsementChoices: ["E1", "E2", "E3"] });
+    act({ do: "insurer", id: item("No alarm").id, insurerId: 2 });
+    expect(item("No alarm").open).toEqual(["endorsement"]);
+  });
+});
+
 describe("the notes of a section", () => {
-  it("has each paragraph with no result of a section with rules, one time", () => {
-    const text = `## 1. Rules\n\nThese apply unless the owner says that they refer.\n\n- No vet\n- No fence\n\n## 3. Purpose\n\nThis is a scheme.\n${ROWS}`;
+  const notesOf = (text: string, replies: Replies) => {
     const sections = specSections(text);
-    const units = matchedUnits(runMatch(sections, { "- No vet": [refer("No vet", "VetYN")] }, set), set);
-    const { notes } = buildReview({ units, set, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (words) => words }, NO_CHOICES);
-    expect(notes.map(({ sectionTitle, text: words }) => [sectionTitle, words])).toEqual([["1. Rules", "These apply unless the owner says that they refer."], ["2. Endorsements", "The texts are examples only."]]);
+    const units = matchedUnits(runMatch(sections, replies, set), set);
+    return buildReview({ units, set, endorsements: specEndorsements(sections), sections, pictures: [], toPlain: (words) => words }, NO_CHOICES).notes;
+  };
+
+  it("has each paragraph and each item with no result of a section with rules, one time", () => {
+    const notes = notesOf(`## 1. Rules\n\nThese apply unless the owner says that they refer.\n\n- No vet\n- No fence\n\n## 3. Purpose\n\nThis is a scheme.\n${ROWS}`, { "- No vet": [refer("No vet", "VetYN")] });
+    expect(notes.map(({ sectionTitle, text: words }) => [sectionTitle, words])).toEqual([["1. Rules", "These apply unless the owner says that they refer."], ["1. Rules", "- No fence"], ["2. Endorsements", "The texts are examples only."]]);
+  });
+
+  it("has the texts of each section above the rules, and not those of a section beside them", () => {
+    const notes = notesOf("## 1. Rules\n\nDecline these risks unless the owner agrees to refer them.\n\n### 1.1 Purpose\n\nThis is a scheme.\n\n### 1.2 Declines\n\n- No vet\n\n## 2. Other\n\nThis is a list.\n", { "- No vet": [refer("No vet", "VetYN")] });
+    expect(notes).toMatchObject([{ sectionTitle: "1. Rules", text: "Decline these risks unless the owner agrees to refer them.", isAboutRules: true }]);
+  });
+
+  it("tells a text about when the rules apply apart from a text that gave no rule", () => {
+    const notes = notesOf("## 1. Rules\n\nThe owner can change each rule.\n\nA kennel with a pool is a high risk.\n\n- No vet\n", { "- No vet": [refer("No vet", "VetYN")] });
+    expect(notes.map(({ isAboutRules }) => isAboutRules)).toEqual([true, false]);
   });
 });
