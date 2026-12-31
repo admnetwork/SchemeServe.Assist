@@ -1,6 +1,7 @@
 import { LOOKUP_POST_MAX_BYTES } from "../../client/data-lookups";
+import { ZIP_READ_MAX_BYTES } from "../../domain/bundle/read";
 import type { ExcludedItem } from "../../domain/bundle/scheme";
-import { SUMMARY_FILE, ZIP_MAX_BYTES } from "../../domain/bundle/shape";
+import { SUMMARY_FILE, type BatchCount } from "../../domain/bundle/shape";
 import { plural } from "../text";
 import type { ExportDone, ExportPlan, PlanBatch } from "./useExport";
 
@@ -49,8 +50,13 @@ export function planText(plan: ExportPlan): string {
 
 export function recommendText(plan: ExportPlan): string {
   const size = `The manifest and the batch files have a total size of ${sizeText(plan.bytes)}.`;
-  if (plan.recommended === "zip") return `${size} Assist recommends the zip, because the size is not more than ${sizeText(ZIP_MAX_BYTES)}.`;
-  return `${size} Assist recommends separate files, because the size is more than ${sizeText(ZIP_MAX_BYTES)}. The browser builds a zip in memory.`;
+  if (plan.recommended === "zip") return `${size} Assist recommends the zip, because the size is not more than ${sizeText(ZIP_READ_MAX_BYTES)}.`;
+  return `${size} Assist recommends separate files, because the size is more than ${sizeText(ZIP_READ_MAX_BYTES)}. Assist cannot load a zip above that size.`;
+}
+
+// The progress of a download, before the browser gets the files.
+export function makingText({ batch, total }: BatchCount): string {
+  return `Assist is making the files. Batch ${batch} of ${total}.`;
 }
 
 export function doneText(done: ExportDone, plan: ExportPlan): string {

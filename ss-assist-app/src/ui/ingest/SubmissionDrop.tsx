@@ -1,6 +1,7 @@
-import { useId, useRef, useState, type DragEvent } from "react";
+import { useId, useRef, useState } from "react";
 import { CONVERT_MIME, SUBMISSION_MAX_CHARACTERS } from "../../domain/ingest/submission";
 import { CLEAN_TEXT } from "../../jobs/submission/clean-rule";
+import { useDropZone } from "../parts/useDropZone";
 import { WorkingLine } from "../parts/WorkingLine";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import { useSubmissionDrop, type SubmissionDropInput } from "../../jobs/submission/useSubmissionDrop";
@@ -71,7 +72,7 @@ export type SubmissionDropProps = Omit<SubmissionDropInput, "resetKey"> & {
 
 export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onSample, convert, adjustment, renewal, jobs, onUnsent, needsClean = false }: SubmissionDropProps) {
   const { converting, refusal, mode, setMode, purpose, setPurpose: setChosen, adjustOffered, renewOffered, takeFiles, takeText } = useSubmissionDrop({ resetKey: schemeName, schemeId, caseId, onSubmission, convert, adjustment, renewal, jobs });
-  const [over, setOver] = useState(false);
+  const { over, zone } = useDropZone((files) => void takeFiles(files));
   const [pasting, setPasting] = useState(false);
   const [pasted, setPasted] = useState("");
   // A file is quick to add again, so only a text needs a question before a leave.
@@ -88,12 +89,6 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
     if (takeText(pasted)) setPasted("");
   }
 
-  function onDrop(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    setOver(false);
-    void takeFiles(event.dataTransfer?.files ?? null);
-  }
-
   const zoneClass = ["submission-drop__zone", over && "submission-drop__zone--over", refusal && "submission-drop__zone--refused"]
     .filter(Boolean)
     .join(" ");
@@ -104,13 +99,7 @@ export function SubmissionDrop({ schemeName, schemeId, caseId, onSubmission, onS
         role="group"
         aria-label="Submission drop"
         className={zoneClass}
-        onDragEnter={(event) => {
-          event.preventDefault();
-          setOver(true);
-        }}
-        onDragOver={(event) => event.preventDefault()}
-        onDragLeave={() => setOver(false)}
-        onDrop={onDrop}
+        {...zone}
       >
         <span className="submission-drop__title">{DROP_TEXT.title}</span>
         <p className="submission-drop__text">{DROP_TEXT.lead(schemeName)}</p>
