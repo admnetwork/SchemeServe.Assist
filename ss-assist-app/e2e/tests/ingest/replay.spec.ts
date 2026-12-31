@@ -84,6 +84,8 @@ test("When the person drops the submission of the entry, Then the model gets the
     if (baseline === null) throw new Error(`${entry.id} has recordings but no baseline.json.`);
     const signature = signatureOf(await ingestion.copyReview());
     expect(diffSignatures(baseline, signature), `the replayed signature of ${entry.id} differs from baseline.json`).toEqual([]);
+    // A model call that started after the first check, for example while the review was copied.
+    expect(await recorder.misses(), `stale recording: a late model call of ${entry.id} has no recording`).toEqual([]);
   }
 
   expect(mockSession.unmocked, "SchemeServe calls with no mock").toEqual([]);

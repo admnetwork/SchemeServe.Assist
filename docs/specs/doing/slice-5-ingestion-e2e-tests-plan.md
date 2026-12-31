@@ -152,7 +152,7 @@ Status: done. Commits `797968fa` (RED), `a1b653ca`, `e7422c63`, review round `a6
 
 #### Task 30: Replay tier: signature and stale recording
 
-Status: done on `feat/slice-5-e2e-replay`, not merged. Nic approved run 1 of 2026-12-30 as the new baseline of `presentation`. `entry.json` names its known problem: the quote check drops three facts of claim 2.
+Status: done. Nic approved run 1 of 2026-12-30 as the new baseline of `presentation`. `entry.json` names its known problem: the quote check drops three facts of claim 2.
 
 Result of the live runs of 2026-12-30 (4 runs):
 - The recordings were stale only because `main` streams each model call. The old replies in the streamed form gave the old baseline, so the later code gave the same result.
@@ -187,7 +187,7 @@ Notes from the Task 28 review: the model adapter turns each error into a fixed m
 
 #### Task 31: Capture, and the two real entries
 
-Status: the tool part is done on `feat/slice-5-e2e-capture`, not merged. Open: the capture and the live runs of both cases, the baselines, the report on the four problems, and `docs/model-results.md`. Each command on a real entry needs `ASSIST_E2E_CORPUS=real`.
+Status: the tool part is done. Open: the capture and the live runs of both cases, the baselines, the report on the four problems, and `docs/model-results.md`. Each command on a real entry needs `ASSIST_E2E_CORPUS=real`.
 
 **Description:** Add `pnpm e2e:capture <entry-id> --env <dev|labs|beta>`. It opens a headed browser on the UI that `pnpm dev` serves. Nic signs in and runs the ingestion. The capture saves each SchemeServe GET reply to `inputs/e2e-corpus/<entry-id>/mocks/` in the Mono shape, aborts each write request, and writes no token, no cookie, and no header. It refuses `live`. The corpus loader reads `inputs/e2e-corpus/` when `ASSIST_E2E_CORPUS` includes `real`. Nic captures case 16837811 and case 16846058. The agent then runs the live tier on each (decision 5 of the spec), and Nic approves each baseline.
 
