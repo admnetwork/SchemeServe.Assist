@@ -30,6 +30,8 @@ describe("readItem", () => {
     if (result.state !== "built") return;
     expect(result.item.cells.map(({ label, state }) => [label, state])).toEqual([["House", "built"], ["Flat", "built"], ["Each other kind", "built"], ["Other", "refer"]]);
     expect(result.item.cells[0]).toMatchObject({ value: "0.85", when: [{ kind: "answers", answers: ["House"] }] });
+    // The editor shows the row of the specification beside its value (Task 20b).
+    expect(result.item.cells[0]).toMatchObject({ source: "| House | £0.85 |" });
     expect(result.item.source).toEqual({ section: "2. Prices", context: "2. Prices\nKind | Rate", text: ["| House | £0.85 |", "| Flat | £0.75 |", "| Each other kind | £1.25 |", "| Other | Ask us |", "The rate for each £1,000 of the building:"].join("\n") });
   });
 

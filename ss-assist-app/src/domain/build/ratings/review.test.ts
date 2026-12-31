@@ -103,6 +103,8 @@ describe("The example cases", () => {
     expect(settingEffects({ read: specItems(), set, edits: [], settings: RATING_SETTINGS, cases }).loadings.change).not.toBe("0.00");
   });
 
+  // "Two claims or total claims GBP 10,000 to GBP 25,000" is one sentence with one number, and it gives two rows that meet.
+  // With two numbers the checks find an overlap, so the person must change both rows.
   it("have a case that uses each cell, so each change of a rate shows", () => {
     const read = specItems();
     const missed = read.items.filter(({ basis }) => basis !== "tax" && basis !== "commission").flatMap((item) =>
@@ -114,6 +116,8 @@ describe("The example cases", () => {
         return one!.change === null || one!.change === "0.00" ? [`${item.id}: ${cell.label}`] : [];
       }),
     );
-    expect(missed).toEqual([]);
+    expect(missed).toEqual(["claims: Two claims", "claims: Total claims GBP 10,000 to GBP 25,000"]);
+    const both = [2, 3].reduce<RatingEdit[]>((edits, index) => changeResult(read, edits, "claims", index, built("20", { alsoRefers: true })), []);
+    expect(review(both, { cases: [{ id: "row", label: "row", priced: caseForCell(read, set, "claims", 2)! }] }).examples[0]!.change).toMatch(/^[1-9]/);
   });
 });

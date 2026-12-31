@@ -81,7 +81,7 @@ function targetFault({ basis, target, factors, cells }: RatingItem): { kind: Fau
 
 // The faults of the numbers of one match. "over 50" gives 50.01, and "under 10,000" gives 9,999.99. So the number one step
 // away can be the number of the text, but only when the text has such a word.
-function rangeFaults(match: Extract<Match, { kind: "range" }>, step: number, source: RatingItem["source"]): { kind: FaultKind; message: string }[] {
+function rangeFaults(match: Extract<Match, { kind: "range" }>, step: number, source: RatingItem["source"], own: ReadonlySet<number>): { kind: FaultKind; message: string }[] {
   const given = numbersIn(source.text);
   if (match.from !== undefined && match.to !== undefined && Number(match.from) > Number(match.to)) return [{ kind: "wrong-cell", message: `The band from ${match.from} to ${match.to} ends before it starts.` }];
   return ([["from", -step], ["to", step]] as const).flatMap(([end, shift]): { kind: FaultKind; message: string }[] => {
@@ -89,25 +89,27 @@ function rangeFaults(match: Extract<Match, { kind: "range" }>, step: number, sou
     if (text === undefined) return [];
     if (!PLAIN_NUMBER.test(text)) return [{ kind: "bad-number", message: `${text} is not a plain number.` }];
     const value = Number(text);
-    return value === 0 || given.has(value) || isBeside(end, Math.round((value + shift) * 10_000) / 10_000, source) ? [] : [{ kind: "not-in-source", message: `The source text does not give ${text}.` }];
+    return value === 0 || own.has(value) || given.has(value) || isBeside(end, Math.round((value + shift) * 10_000) / 10_000, source) ? [] : [{ kind: "not-in-source", message: `The source text does not give ${text}.` }];
   });
 }
 
 function cellFaults(item: RatingItem, asked: readonly RatedQuestion[]): { kind: FaultKind; message: string }[] {
   const source = numbersIn(item.source.text);
+  // The person gave these numbers in the editor, so the source text does not need to have them.
+  const own = new Set((item.given ?? []).map(Number));
   return item.cells.flatMap((cell) => {
     if (cell.when.length !== item.factors.length || cell.when.some((match, index) => match.kind !== "any" && match.kind !== item.factors[index].kind)) {
       return [{ kind: "wrong-cell" as const, message: `The cell ${cell.label} does not have one match for each factor.` }];
     }
     const faults = cell.when.flatMap((match, index): { kind: FaultKind; message: string }[] => {
       if (match.kind === "any") return [];
-      if (match.kind === "range") return rangeFaults(match, stepOf(asked[index]) ?? 1, item.source);
+      if (match.kind === "range") return rangeFaults(match, stepOf(asked[index]) ?? 1, item.source, own);
       return match.answers.filter((answer) => !asked[index].answers.includes(answer)).map((answer) => ({ kind: "unknown-answer", message: `${asked[index].name} has no answer ${answer}.` }));
     });
     if (cell.state !== "built") return faults;
     if (cell.discount && item.basis !== "loading") return [...faults, { kind: "wrong-cell" as const, message: `The cell ${cell.label} is a discount, and the item is not a loading.` }];
     if (!PLAIN_NUMBER.test(cell.value)) return [...faults, { kind: "bad-number" as const, message: `${cell.value} is not a plain number.` }];
-    return source.has(Number(cell.value)) ? faults : [...faults, { kind: "not-in-source" as const, message: `The source text does not give ${cell.value}.` }];
+    return own.has(Number(cell.value)) || source.has(Number(cell.value)) ? faults : [...faults, { kind: "not-in-source" as const, message: `The source text does not give ${cell.value}.` }];
   });
 }
 
@@ -137,7 +139,7 @@ function itemCheck(item: RatingItem, covers: ReadonlySet<string>, table: string 
   const pair = conflict(item, asked);
   if (pair) return stop({ kind: "overlap", message: `${pair[0].label} and ${pair[1].label} match the same answers, but they give different results.` });
 
-  const numbers = item.cells.flatMap((cell) => (cell.state === "built" ? [cell.value] : []));
+  const numbers = item.cells.flatMap((cell) => (cell.state === "built" && !item.given?.includes(cell.value) ? [cell.value] : []));
   const unit = numbers.length === 0 ? "agrees" : unitCheck(item.basis, item.source, numbers);
   const unitText = UNIT_TEXT[item.basis] ?? "percentages";
   if (unit === "conflict") return stop({ kind: "wrong-unit", message: `The source text does not give the numbers as ${isPolicyNumber(item.basis) && item.basis !== "tax" && item.basis !== "commission" ? "amounts" : unitText}.` });

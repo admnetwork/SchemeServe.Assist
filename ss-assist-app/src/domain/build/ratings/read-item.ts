@@ -103,8 +103,8 @@ function matchOf({ answers, from, to }: GivenMatch): Match {
   return { kind: "range", ...(from === null ? {} : { from }), ...(to === null ? {} : { to }) };
 }
 
-function cellOf({ label, when, result, value, isDiscount, alsoRefers, reason }: GivenCell): Cell {
-  const base = { label, when: when.map(matchOf) };
+function cellOf({ label, when, result, value, isDiscount, alsoRefers, reason }: GivenCell, source: string | undefined): Cell {
+  const base = { label, when: when.map(matchOf), ...(source === undefined ? {} : { source }) };
   if (result === "number") return { ...base, state: "built", value: value ?? "", ...(isDiscount ? { discount: true } : {}), ...(alsoRefers ? { alsoRefers: true } : {}) };
   if (result === "refer") return { ...base, state: "refer" };
   return result === "no-change" ? { ...base, state: "not-built", reason: reason ?? NO_CHANGE } : { ...base, state: "decision", reason: reason ?? NOT_DECIDED };
@@ -121,7 +121,7 @@ function itemOf(given: GivenItem, basis: Basis, context: ItemContext, questions:
     ...(priced === undefined || priced.length === 0 ? (given.cover !== null && basis === "loading" ? { covers: [coverOf(context, given.cover)!.name] } : {}) : { covers: priced }),
     ...(basis === "loading" && /\btheft\b/i.test(given.coverWords ?? "") ? { theftExposedOnly: true as const } : {}),
     factors: given.factors.flatMap(({ question }) => (question === null ? [] : [{ question, kind: stepOf(questions.get(question)!) === undefined ? ("answers" as const) : ("range" as const) }])),
-    cells: given.cells.map(cellOf),
+    cells: given.cells.map((cell) => cellOf(cell, context.units.get(cell.unitId)?.text)),
     source: { section: own[0]?.sectionTitle ?? "", text: own.map(({ text }) => text).join("\n"), context: [...new Set(own.flatMap(({ sectionTitle, above = [], before = "", header }) => [sectionTitle, ...above, before, header.join(" | ")]))].filter((text) => text !== "").join("\n") },
   };
 }

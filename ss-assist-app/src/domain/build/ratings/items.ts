@@ -28,7 +28,8 @@ export type CellState =
   | { state: "not-built"; reason: string };
 
 // when has one match for each factor of the item, in the same order.
-export type Cell = { label: string; when: Match[] } & CellState;
+// source: the row or the sentence of the specification that gives the cell. The editor shows it beside the value.
+export type Cell = { label: string; when: Match[]; source?: string } & CellState;
 
 export type RatingItem = {
   // A short id of lower case words with "-" between them. Code makes the names of the loadings from it.
@@ -44,6 +45,8 @@ export type RatingItem = {
   cells: Cell[];
   // context: the title, the line above, and the header of the text. A unit such as "per GBP 1,000" can be there.
   source: { section: string; text: string; context?: string };
+  // The numbers that a person gave in the editor (edits.ts). The source text does not need to have them.
+  given?: string[];
 };
 
 // notBuilt: what the specification asks and no item gives, such as a cover with no rate. Each price names it.
