@@ -1,0 +1,249 @@
+import type { QuestionSet } from "../../question-set/types";
+import { shownWhen } from "../rules/shown-when";
+import type { SpecUnit } from "../rules/units";
+import { specOutline } from "../spec-rule-text";
+import type { SpecSection } from "../spec-sections";
+import { pagesOf, type SetField, type SetPage } from "../spec-suggest";
+import { clashOf } from "./item-clash";
+import type { Cell, NotBuilt, RatingItem, RatingSpec } from "./items";
+import { ratedQuestions } from "./questions";
+import { itemId, pricedCover, readItem, unitsOf, type ItemContext, type ReadItem } from "./read-item";
+import type { GivenCover, GivenItem, NoRate, RatingsInput, RatingsReply } from "./reply";
+import { rateUnits } from "./units";
+
+// The read of the rate tables of a specification (slice 12 Part B Task 19). Each call takes a group of units. Code checks each
+// item, and it sends the items with a fault and the units with no item one more time. The module makes no network call.
+//
+// The state holds what the model gave, and not the checked items. So the items stay when the question set changes, and code
+// checks them against the new set.
+
+// - call-failed: message is the fixed text of the act route.
+// - too-large: a new call fails again.
+export type ReadFailure = { kind: "call-failed"; message: string } | { kind: "too-large" } | { kind: "unreadable" };
+export type ReadOutcome = { reply: RatingsReply } | { failure: ReadFailure };
+
+// pass is the next call of the group: the first one, the one with the faults, or none. unread counts the items of the last reply
+// that code could not read.
+export type RateGroup = { id: string; unitIds: string[]; pass: "first" | "again" | "ended"; failure: ReadFailure | null; hasReply: boolean; covers: GivenCover[]; items: GivenItem[]; noRate: NoRate[]; unread: number };
+type RateUnit = { unit: SpecUnit; above: string[]; before: string };
+// notSent has the units of the sections with no word of a price or no amount.
+export type RatingRead = { groups: RateGroup[]; units: ReadonlyMap<string, RateUnit>; notSent: SpecUnit[] };
+
+export function startRead(sections: readonly SpecSection[]): RatingRead {
+  const { groups, notSent } = rateUnits(sections);
+  const outline = specOutline(sections);
+  const above = new Map(sections.map(({ id }, index) => [id, outline.above(index)]));
+  return {
+    groups: groups.map((units, index) => ({ id: `group-${index + 1}`, unitIds: units.map(({ id }) => id), pass: "first", failure: null, hasReply: false, covers: [], items: [], noRate: [], unread: 0 })),
+    units: new Map(groups.flat().map((unit) => [unit.id, { unit, above: above.get(unit.sectionId) ?? [], before: outline.before(unit.start).trimEnd() }])),
+    notSent,
+  };
+}
+
+const nameKey = (name: string) => name.trim().toLowerCase();
+
+// The covers of all groups. The first one with a sum insured gives the cover, and another sum insured for the same name stays in
+// the list, so that readItem can find it.
+function allCovers({ groups }: RatingRead): GivenCover[] {
+  const found: GivenCover[] = [];
+  for (const cover of groups.flatMap(({ covers }) => covers)) {
+    const at = found.findIndex(({ name }) => nameKey(name) === nameKey(cover.name));
+    if (at === -1) found.push(cover);
+    else if (found[at]!.sumInsured === null) found[at] = { ...cover, name: found[at]!.name };
+    else if (cover.sumInsured !== null && cover.sumInsured !== found[at]!.sumInsured) found.push({ ...cover, name: found[at]!.name });
+  }
+  return found;
+}
+
+type GroupCheck = { group: RateGroup; items: ReadItem[]; missing: string[] };
+
+// Each item of each group, with one id for each item. missing has the units with no item and no reason.
+function checkGroups(read: RatingRead, set: QuestionSet): GroupCheck[] {
+  const covers = allCovers(read);
+  const taken = new Set<string>();
+  return read.groups.map((group) => {
+    const context: ItemContext = { set, covers, units: new Map(group.unitIds.map((id) => {
+      const { unit, above, before } = read.units.get(id)!;
+      return [id, { ...unit, above, before }];
+    })) };
+    const items = group.items.map((given) => {
+      const id = itemId(given.label, taken);
+      taken.add(id);
+      return readItem(given, context, id);
+    });
+    const held = new Set([...group.items.flatMap(unitsOf), ...group.noRate.map(({ unitId }) => unitId)]);
+    return { group, items, missing: group.unitIds.filter((id) => !held.has(id)) };
+  });
+}
+
+const wrongOf = ({ items }: GroupCheck) => items.flatMap((one) => (one.state === "wrong" ? [one] : []));
+const isOpen = (check: GroupCheck) => !check.group.hasReply || check.missing.length > 0 || check.group.unread > 0 || wrongOf(check).length > 0;
+const checkOf = (read: RatingRead, groupId: string, set: QuestionSet) => checkGroups(read, set).find(({ group }) => group.id === groupId);
+
+// The pages with the answers of each question that has no options of its own, such as a YesNo question of a built set. Without them the
+// model cannot know what the question stores.
+function withAnswers(pages: readonly SetPage[], set: QuestionSet): SetPage[] {
+  const questions = ratedQuestions(set);
+  const full = <Field extends SetField>(field: Field): Field => {
+    const answers = field.options === undefined ? (questions.get(field.name)?.answers ?? []) : [];
+    return answers.length === 0 ? field : { ...field, options: answers };
+  };
+  return pages.map((page) => ({ ...page, questions: page.questions.map((question) => ({ ...full(question), ...(question.columns === undefined ? {} : { columns: question.columns.map(full) }) })) }));
+}
+
+// The input of the next call of a group, or null when it needs no call. The second call has only the units of the wrong items and
+// the units with no item. When code cannot name the units of an item that it could not read, the call has each unit again.
+export function readInput(read: RatingRead, groupId: string, set: QuestionSet): RatingsInput | null {
+  const check = checkOf(read, groupId, set);
+  if (check === undefined || check.group.pass === "ended" || !isOpen(check)) return null;
+  const { group, items, missing } = check;
+  const wrong = wrongOf(check);
+  const open = new Set([...missing, ...wrong.flatMap(({ given }) => unitsOf(given))]);
+  const known = group.unitIds.filter((id) => open.has(id));
+  const units = (known.length > 0 ? known : group.unitIds).map((id) => {
+    const { unit, above, before } = read.units.get(id)!;
+    return { id, sectionTitle: unit.sectionTitle, above, before, header: unit.header, text: unit.text };
+  });
+  const earlier = { covers: allCovers(read), done: items.filter(({ state }) => state !== "wrong").map(({ given }) => given.label), wrong: wrong.map(({ given, faults }) => ({ item: given, faults })) };
+  return { units, pages: withAnswers(pagesOf(set), set), shownWhen: shownWhen(set), ...(group.hasReply ? { earlier } : {}) };
+}
+
+// The groups that "Go on" calls. A group that was too large needs "Run again".
+export const openReadGroups = (read: RatingRead, set: QuestionSet): string[] =>
+  checkGroups(read, set).filter((check) => check.group.pass !== "ended" && check.group.failure?.kind !== "too-large" && isOpen(check)).map(({ group }) => group.id);
+
+const withGroup = (read: RatingRead, id: string, change: Partial<RateGroup>): RatingRead => ({ ...read, groups: read.groups.map((group) => (group.id === id ? { ...group, ...change } : group)) });
+
+const subjectOf = ({ basis, appliesTo, target, cover }: GivenItem) => JSON.stringify([basis, appliesTo, target, cover === null ? null : nameKey(cover)]);
+
+// Records the end of a call that had the input of readInput. A failure keeps each good item.
+export function recordRead(read: RatingRead, groupId: string, outcome: ReadOutcome, set: QuestionSet): RatingRead {
+  const check = checkOf(read, groupId, set);
+  if (check === undefined) return read;
+  if ("failure" in outcome) return withGroup(read, groupId, { failure: outcome.failure });
+  const { group, items } = check;
+  const { reply } = outcome;
+  const added = reply.items.flatMap((item) => item ?? []);
+  const good = items.filter(({ state }) => state !== "wrong").map(({ given }) => given);
+  // A good item that comes back is not a new one.
+  const isRepeat = (item: GivenItem) => good.some((one) => subjectOf(one) === subjectOf(item) && unitsOf(item).every((id) => unitsOf(one).includes(id)));
+  const fresh = added.filter((item) => !isRepeat(item));
+  const answered = new Set([...added.flatMap(unitsOf), ...reply.noRate.map(({ unitId }) => unitId)]);
+  // A wrong item with a unit that nothing answers stays, so that a person can see it.
+  const still = wrongOf(check).map(({ given }) => given).filter((item) => !unitsOf(item).every((id) => answered.has(id)));
+  const names = new Set(reply.covers.map(({ name }) => nameKey(name)));
+  const noRate = new Map([...group.noRate, ...reply.noRate].filter(({ unitId }) => group.unitIds.includes(unitId)).map((one) => [one.unitId, one]));
+  const recorded = withGroup(read, groupId, {
+    hasReply: true,
+    covers: [...group.covers.filter(({ name }) => !names.has(nameKey(name))), ...reply.covers],
+    items: [...good, ...fresh, ...still],
+    noRate: [...noRate.values()],
+    unread: reply.items.length - added.length,
+  });
+  const pass = group.pass === "first" && isOpen(checkOf(recorded, groupId, set)!) ? "again" : "ended";
+  return withGroup(recorded, groupId, { pass, failure: null });
+}
+
+// "Run again" of one group: a new call for its open units, and one correction. A group with nothing open stays the same.
+export function runReadAgain(read: RatingRead, groupId: string, set: QuestionSet): RatingRead {
+  const check = checkOf(read, groupId, set);
+  return check === undefined || !isOpen(check) ? read : withGroup(read, groupId, { pass: check.group.pass === "ended" ? "first" : check.group.pass, failure: null });
+}
+
+// The state of a unit:
+// - item: each of its items is built or aside. no-rate: the model gave a reason of the closed list.
+// - not-built: the calls ended, and the unit has a wrong item or no item. problem says why.
+// - failed: the call of the group failed. waiting: a call is still necessary. not-sent: its section can hold no rate.
+// openAmounts has the amounts of the text that no item uses, also of a unit with no rate. A rate can be there that the model did not give.
+export type RateUnitState = { unit: SpecUnit; groupId: string | null; state: "item" | "no-rate" | "not-built" | "failed" | "waiting" | "not-sent"; items: ReadItem[]; reason: NoRate["reason"] | null; problem: string | null; failure: ReadFailure | null; openAmounts: string[] };
+
+export const READ_PROBLEM = { missing: "The model gave no item and no reason for this text.", wrong: "Assist does not use an item with a fault. Compare it with the text." } as const;
+
+const AMOUNTS = /(?:[£€$]|\b(?:GBP|EUR|USD))\s?([0-9][0-9,]*(?:\.[0-9]+)?)|([0-9]+(?:\.[0-9]+)?)\s?%/g;
+
+function openAmounts({ id, text }: SpecUnit, items: readonly ReadItem[]): string[] {
+  const used = items.flatMap(({ given }) => given.cells.filter(({ unitId }) => unitId === id)).flatMap(({ value, when }) => [value, ...when.flatMap(({ from, to }) => [from, to])]).flatMap((number) => (number === null ? [] : [Number(number)]));
+  // The end of a range can be one step from the number of the text (check-items.ts).
+  const isUsed = (amount: number) => used.some((number) => [0, 0.01, 1].some((step) => Math.abs(Math.abs(number - amount) - step) < 0.0001));
+  return [...text.matchAll(AMOUNTS)].filter(([, money, percent]) => !isUsed(Number((money ?? percent)!.replaceAll(",", "")))).map(([all]) => all);
+}
+
+// Each unit of the specification one time.
+export function readUnits(read: RatingRead, set: QuestionSet): RateUnitState[] {
+  const sent = checkGroups(read, set).flatMap(({ group, items, missing }) =>
+    group.unitIds.map((id): RateUnitState => {
+      const { unit } = read.units.get(id)!;
+      const own = items.filter(({ given }) => unitsOf(given).includes(id));
+      const isWrong = own.some(({ state }) => state === "wrong");
+      const isMissing = missing.includes(id);
+      const base = { unit, groupId: group.id, items: own, reason: null, problem: null, failure: null, openAmounts: isMissing ? [] : openAmounts(unit, own) };
+      if (!isWrong && !isMissing) return own.length > 0 ? { ...base, state: "item" } : { ...base, state: "no-rate", reason: group.noRate.find(({ unitId }) => unitId === id)!.reason };
+      const problem = isWrong ? READ_PROBLEM.wrong : group.hasReply ? READ_PROBLEM.missing : null;
+      if (group.failure !== null) return { ...base, state: "failed", problem, failure: group.failure };
+      return { ...base, state: group.pass === "ended" ? "not-built" : "waiting", problem };
+    }),
+  );
+  return [...sent, ...read.notSent.map((unit): RateUnitState => ({ unit, groupId: null, state: "not-sent", items: [], reason: null, problem: null, failure: null, openAmounts: [] }))];
+}
+
+// What the rating of a policy can have one time only.
+const oneTimeKey = ({ basis, target }: RatingItem): string | null => (basis === "loading" ? null : basis === "per-1000" || basis === "percent" ? `rate ${target.kind === "cover" ? target.cover : ""}` : basis);
+
+export type RatingsRead = { spec: RatingSpec; aside: Extract<ReadItem, { state: "aside" }>[]; wrong: Extract<ReadItem, { state: "wrong" }>[] };
+
+// The rating items for prepareSet and buildRating. Two items that give the same thing cannot both be in a rating, because the last one
+// would win with no word. So the first one stays, and the other one goes aside with the reason.
+export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
+  const all = checkGroups(read, set).flatMap(({ items }) => items);
+  const found: RatingsRead = { spec: { covers: [], items: [] }, aside: [], wrong: [] };
+  const taken = new Map<string, RatingItem>();
+  // A second item with the same numbers changes nothing. A specification often gives its fees and its minimum two times.
+  const repeats = new Set<GivenItem>();
+  const numbers = (cells: readonly Cell[]) => cells.flatMap((cell) => (cell.state === "built" ? [`${Number(cell.value)} ${cell.discount === true}`] : []));
+  for (const one of all) {
+    if (one.state === "wrong") found.wrong.push(one);
+    else if (one.state === "aside") found.aside.push(one);
+    else {
+      const key = oneTimeKey(one.item);
+      const first = key === null ? found.spec.items.find((item) => clashOf(item, one.item) === "same") : taken.get(key);
+      if (first !== undefined) {
+        found.aside.push({ state: "aside", given: one.given, reasons: [`${first.label} gives this already. Compare the two.`] });
+        if (numbers(one.item.cells).every((number) => numbers(first.cells).includes(number))) repeats.add(one.given);
+      }
+      else {
+        if (key !== null) taken.set(key, one.item);
+        found.spec.items.push(one.item);
+      }
+    }
+  }
+  // Each part of a new policy that the rating does not have: a cover with no price, an item that Assist cannot build yet, an item with a
+  // fault, and a text with no item. A price without them can be wrong, so the editor and the hand over name each one.
+  const textsOf = (given: GivenItem) => unitsOf(given).flatMap((id) => read.units.get(id)?.unit.text ?? []).join("\n");
+  const named = (given: GivenItem, reasons: readonly string[]) => (given.appliesTo === "new-business" ? [{ label: given.label, reason: reasons.join(" "), source: textsOf(given) }] : []);
+  const states = readUnits(read, set);
+  const lost = states.filter(({ state, items }) => state === "not-built" && items.length === 0);
+  const priced = new Set(found.spec.items.flatMap(({ target }) => (target.kind === "cover" ? [target.cover] : [])));
+  // The model can give a row of a rate table as a rule, because it refers. The item then has no cell for the case of that row.
+  const tableOf = ({ unit }: RateUnitState) => (unit.source === "row" && unit.header.length > 0 ? JSON.stringify([unit.sectionId, unit.header]) : undefined);
+  const rows = states.filter((one) => one.state === "no-rate" && one.reason === "rule").flatMap((one) => {
+    const table = tableOf(one);
+    // A table with one subject in each row, such as a list of limits and fees, has items with no factor.
+    const inTable = table === undefined ? [] : states.filter((other) => other.state === "item" && tableOf(other) === table).flatMap(({ items }) => items);
+    const item = inTable.find(({ given }) => given.factors.length > 0 && given.appliesTo === "new-business");
+    return item === undefined ? [] : [{ label: item.given.label, reason: "No cell of the item has this row of its table.", source: one.unit.text }];
+  });
+  // An item that gives the price of a cover and is not in the rating has its own line.
+  const withItem = new Set([...found.aside, ...found.wrong].flatMap(({ given }) => (given.cover === null || given.basis === "minimum" || given.appliesTo !== "new-business" ? [] : [nameKey(given.cover)])));
+  const notBuilt: NotBuilt[] = [
+    ...allCovers(read).filter(({ name }) => !priced.has(name) && !withItem.has(nameKey(name))).map(({ name }) => ({ label: name, reason: "No rate item gives its price." })),
+    ...found.aside.filter(({ given }) => !repeats.has(given)).flatMap(({ given, reasons }) => named(given, reasons)),
+    ...found.wrong.flatMap(({ given, faults }) => named(given, faults)),
+    ...lost.map(({ unit, problem }) => ({ label: unit.sectionTitle.trim() === "" ? "A part with no title" : unit.sectionTitle, reason: problem ?? READ_PROBLEM.missing, source: unit.text })),
+    ...rows,
+  ];
+  if (notBuilt.length > 0) found.spec.notBuilt = notBuilt;
+  // A loading of a cover with no price has no charge to change. buildRating says so when it then changes no cover.
+  found.spec.items = found.spec.items.map((item) => (item.covers === undefined ? item : { ...item, covers: item.covers.filter((name) => priced.has(name)) }));
+  found.spec.covers = allCovers(read).flatMap((cover) => (priced.has(cover.name) ? (pricedCover(cover) ?? []) : []));
+  return found;
+}

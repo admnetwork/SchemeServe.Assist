@@ -1,0 +1,56 @@
+import { fireEvent, screen, within } from "@testing-library/dom";
+import { useState } from "react";
+import { useRatingEdits } from "../../src/jobs/build/useRatingEdits";
+import { RatingEditor } from "../../src/ui/build/RatingEditor";
+import { kennelSet, kennelSpec } from "../rating-kennel";
+import type { BoardState } from "./board";
+
+// The editor of the rating items (slice 12 Part B Task 20b). No screen shows it before the join with slice 18, so the board
+// shows it alone. The scheme, the names, and the rates are made up.
+
+function Editor() {
+  const [read] = useState(kennelSpec);
+  const [set] = useState(kennelSet);
+  return <RatingEditor job={useRatingEdits({ read, set })} ruleOf={({ item }) => (item.id === "dogs" ? "Refer more than 50 dogs" : undefined)} />;
+}
+
+function cellOf(table: string, row: string, column: string): HTMLElement {
+  const rows = within(screen.getByRole("grid", { name: table })).getAllByRole("row");
+  const cell = rows.find((one) => one.querySelector('[data-column="name"]')?.textContent === row)?.querySelector<HTMLElement>(`[data-column="${column}"]`);
+  if (!cell) throw new Error(`No cell ${column} of ${row} in ${table}.`);
+  return cell;
+}
+
+async function change(table: string, row: string, column: string, text: string) {
+  fireEvent.doubleClick(cellOf(table, row, column));
+  const box = await within(cellOf(table, row, column)).findByRole("textbox");
+  fireEvent.change(box, { target: { value: text } });
+  fireEvent.keyDown(box, { key: "Enter" });
+  await within(cellOf(table, row, column)).findByText(text);
+}
+
+const open = async () => {
+  await screen.findByRole("heading", { name: "Rating" });
+};
+const base = { environment: "dev", like: "E10", at: "2026-12-31T09:00:00Z", answers: {}, view: () => <Editor /> } as const;
+
+export const RATING_BOARDS: Record<string, BoardState> = {
+  // As the read gave it, with its open decisions.
+  Rating: { ...base, steps: [open] },
+  // In a narrow window: one changed rate, and a cell with a text that is not a rate.
+  RatingEdit: {
+    ...base,
+    like: "E18b",
+    steps: [
+      open,
+      () => change("Kennel buildings", "Brick", "value", "1.30"),
+      async () => {
+        fireEvent.doubleClick(cellOf("Kennel buildings", "Timber", "value"));
+        const box = await within(cellOf("Kennel buildings", "Timber", "value")).findByRole("textbox");
+        fireEvent.change(box, { target: { value: "2.4o" } });
+        fireEvent.keyDown(box, { key: "Enter" });
+        await screen.findByRole("alert");
+      },
+    ],
+  },
+};

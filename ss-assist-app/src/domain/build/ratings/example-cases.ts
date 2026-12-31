@@ -1,0 +1,106 @@
+import type { QuestionSet } from "../../question-set/types";
+import type { PriceCase } from "./case";
+import { matches } from "./coverage";
+import type { Cell, Match, RatingItem, RatingSpec } from "./items";
+import { ratedQuestions, type RatedQuestion } from "./questions";
+
+// The made-up cases of the example prices in the editor, slice 12 Part B Task 20. Code makes them from the items and the
+// question set, so each scheme has them. Each case has one property. No value comes from a client.
+
+export type ExampleCase = { id: string; label: string; priced: PriceCase };
+
+// The sums insured are round numbers. The first cover has the large one. SMALL_SUM gives a premium below a policy minimum.
+export const FIRST_SUM = "400000";
+export const OTHER_SUM = "50000";
+const SMALL_SUM = "1000";
+
+type Answers = Record<string, string>;
+
+const answerOf = (question: string, kind: "answers" | "range", answers: Answers) => (kind === "range" ? Number(answers[question] ?? "0") : (answers[question] ?? ""));
+const cellsFor = (item: RatingItem, answers: Answers): Cell[] => item.cells.filter((cell) => cell.when.every((match, index) => matches(match, answerOf(item.factors[index].question, item.factors[index].kind, answers))));
+
+// The lower number is the better case. A rate must have a number. plain: a loading is a cost. loaded: a loading is a gain. both: a
+// loading and a discount are a gain, so the example uses the switches of the two.
+type Wants = "plain" | "loaded" | "both";
+function costOf(spec: RatingSpec, answers: Answers, wants: Wants): number {
+  return spec.items.reduce((cost, item) => {
+    if (item.factors.length === 0) return cost;
+    const found = cellsFor(item, answers);
+    if (item.basis !== "loading") return cost + (found.some(({ state }) => state === "built") ? 0 : 100) + (found.some(({ state }) => state === "refer") ? 50 : 0);
+    const loading = found.find(({ state }) => state === "built");
+    const refers = found.some((cell) => cell.state === "refer" || (cell.state === "built" && cell.alsoRefers));
+    return cost + (refers ? (wants === "plain" ? 10 : 20) : 0) + (loading?.state !== "built" || (loading.discount && wants !== "both") ? 0 : wants === "plain" ? 1 : -30);
+  }, 0);
+}
+
+// The answers to try for each question of a factor: each option, or 0 and each end of a band.
+function choicesOf(spec: RatingSpec, questions: ReadonlyMap<string, RatedQuestion>): Map<string, string[]> {
+  const found = new Map<string, Set<string>>();
+  for (const item of spec.items) {
+    item.factors.forEach(({ question, kind }, index) => {
+      const choices = found.get(question) ?? new Set(kind === "range" ? ["0"] : (questions.get(question)?.answers ?? []));
+      found.set(question, choices);
+      if (kind === "range") for (const { when } of item.cells) for (const end of ends(when[index])) choices.add(end);
+    });
+  }
+  return new Map([...found].map(([question, choices]) => [question, [...choices]]));
+}
+
+const ends = (match: Match | undefined): string[] => (match?.kind === "range" ? [match.from, match.to].flatMap((end) => (end === undefined || !Number.isFinite(Number(end)) ? [] : [end])) : []);
+
+type Wish = { wants: Wants; covers: readonly string[]; fixed?: Answers; sum?: string };
+
+function makeCase(spec: RatingSpec, set: QuestionSet, { wants, covers, fixed = {}, sum }: Wish): PriceCase {
+  const questions = ratedQuestions(set);
+  const answers: Answers = {};
+  spec.covers.forEach(({ name, sumInsured, selectedBy }, index) => {
+    const isOn = covers.includes(name);
+    if (selectedBy) answers[selectedBy.question] = isOn ? selectedBy.answer : (questions.get(selectedBy.question)?.answers.find((answer) => answer !== selectedBy.answer) ?? "");
+    answers[sumInsured] = isOn || selectedBy === undefined ? (sum ?? (index === 0 ? FIRST_SUM : OTHER_SUM)) : "";
+  });
+  Object.assign(answers, fixed);
+  const free = [...choicesOf(spec, questions)].filter(([question]) => !Object.hasOwn(answers, question));
+  for (const [question, [first = ""]] of free) answers[question] = first;
+  // Each question takes its best answer. The second and third round find an answer that needs another question first.
+  for (let round = 0; round < 3; round += 1) {
+    for (const [question, choices] of free) {
+      const costs = choices.map((choice) => costOf(spec, { ...answers, [question]: choice }, wants));
+      const now = costOf(spec, answers, wants);
+      const best = costs.indexOf(Math.min(...costs));
+      if (best !== -1 && costs[best] < now) answers[question] = choices[best];
+    }
+  }
+  const isColumn = (name: string) => questions.get(name)?.table !== undefined;
+  const pick = (wanted: boolean) => Object.fromEntries(Object.entries(answers).filter(([name]) => isColumn(name) === wanted));
+  return { answers: pick(false), properties: [pick(true)] };
+}
+
+export function exampleCases(spec: RatingSpec, set: QuestionSet): ExampleCase[] {
+  const names = spec.covers.map(({ name }) => name);
+  if (names.length === 0) return [];
+  const loaded = makeCase(spec, set, { wants: "loaded", covers: names });
+  const both = makeCase(spec, set, { wants: "both", covers: names });
+  const loadings = spec.items.filter(({ basis }) => basis === "loading");
+  const hasDiscount = loadings.some(({ cells }) => cells.some((cell) => cell.state === "built" && cell.discount));
+  return [
+    { id: "one-cover", label: `One property, ${names[0]} only`, priced: makeCase(spec, set, { wants: "plain", covers: names.slice(0, 1) }) },
+    ...(names.length > 1 ? [{ id: "each-cover", label: "One property, each cover", priced: makeCase(spec, set, { wants: "plain", covers: names }) }] : []),
+    ...(loadings.length > 0 ? [{ id: "loadings", label: "One property, each cover, with loadings", priced: loaded }] : []),
+    ...(hasDiscount && JSON.stringify(both) !== JSON.stringify(loaded) ? [{ id: "loadings-discount", label: "One property, each cover, with loadings and a discount", priced: both }] : []),
+  ];
+}
+
+// A case that uses one row, so that the person sees what a change of the row does. Undefined: the items have no such row.
+export function caseForCell(spec: RatingSpec, set: QuestionSet, itemId: string, cell: number): PriceCase | undefined {
+  const item = spec.items.find(({ id }) => id === itemId);
+  const found = item?.cells[cell];
+  if (item === undefined || found === undefined) return undefined;
+  const fixed = Object.fromEntries(
+    found.when.flatMap((match, index): [string, string][] => {
+      if (match.kind === "any") return [];
+      return [[item.factors[index].question, match.kind === "answers" ? (match.answers[0] ?? "") : (match.from ?? match.to ?? "0")]];
+    }),
+  );
+  const covers = spec.covers.map(({ name }) => name);
+  return makeCase(spec, set, { wants: "plain", covers, fixed, ...(item.basis === "minimum" ? { sum: SMALL_SUM } : {}) });
+}

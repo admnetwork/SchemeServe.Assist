@@ -1,5 +1,5 @@
 import type { RuleItem } from "../bundle/batch";
-import type { BundleRecord, ManifestRating } from "../bundle/types";
+import type { BundleInsurer, BundleRecord, ManifestRating } from "../bundle/types";
 import type { QuestionOption, QuestionSet } from "../question-set/types";
 import type { BuildId } from "./built-bundle";
 import type { HandOverBuild } from "./hand-over";
@@ -16,18 +16,19 @@ import type { HandOverBuild } from "./hand-over";
 // - rules: in the order of the priority. Each one has the source ids of the endorsements and the templates that it names.
 // - ratings: a function, because the record of a rating has the id and the time of the bundle (builtRatingRecord of slice 12). It must give
 //   the same record for the same id, because the key of the content comes from it.
+// - insurers: an insurer that a rating needs and that the scheme record does not have. The mapping review asks for its target.
 export type RatingPart = (id: BuildId) => { record: BundleRecord; entry: ManifestRating };
-export type BuiltParts = { endorsements: BundleRecord[]; templates: BundleRecord[]; rules: RuleItem[]; ratings: RatingPart[] };
+export type BuiltParts = { endorsements: BundleRecord[]; templates: BundleRecord[]; rules: RuleItem[]; ratings: RatingPart[]; insurers: BundleInsurer[] };
 
-export const NO_PARTS: BuiltParts = { endorsements: [], templates: [], rules: [], ratings: [] };
+export const NO_PARTS: BuiltParts = { endorsements: [], templates: [], rules: [], ratings: [], insurers: [] };
 
 // The records of a rating before the bundle has an id.
 export const NO_ID: BuildId = { bundleId: "", builtAt: "" };
 export const partRecords = ({ endorsements, templates, rules, ratings }: BuiltParts): BundleRecord[] => [...endorsements, ...templates, ...rules.map(({ record }) => record), ...ratings.map((rating) => rating(NO_ID).record)];
 
 // What the parts added. handOver() reads the reasons and the notes from the build, so a caller cannot give the records without them.
-// reasons block the import and the download. withoutRules: the person chose to import with no rules.
-export type Added = { parts: BuiltParts; reasons: string[]; notes: string[]; withoutRules?: true };
+// reasons block the import and the download. withoutRules and withoutRatings: the person chose to import with none.
+export type Added = { parts: BuiltParts; reasons: string[]; notes: string[]; withoutRules?: true; withoutRatings?: true };
 
 // The order matters. A rule can test the question of a warning, and it names a column by its place. A rating adds charges and groups to that
 // set, and a document prints the results.
@@ -36,7 +37,7 @@ type PartName = (typeof PART_ORDER)[number];
 
 // A part gets the build with the parts before it, and gives only what it adds. set is the whole set with its additions. withoutRules is true
 // when an earlier part said it, so the documents then add no rule.
-export type AddPart = (build: { set: QuestionSet; parts: BuiltParts; withoutRules: boolean }) => { set?: QuestionSet; parts?: Partial<BuiltParts>; reasons?: readonly string[]; notes?: readonly string[]; withoutRules?: true };
+export type AddPart = (build: { set: QuestionSet; parts: BuiltParts; withoutRules: boolean }) => { set?: QuestionSet; parts?: Partial<BuiltParts>; reasons?: readonly string[]; notes?: readonly string[]; withoutRules?: true; withoutRatings?: true };
 
 export const PARTS_TEXT = {
   none: (kinds: readonly string[]) => `Assist built no ${kinds.join(", and no ")} from the specification.`,
@@ -62,6 +63,7 @@ export function withParts<T extends HandOverBuild>(build: T, given: Partial<Reco
   const reasons: string[] = [];
   const notes: string[] = [];
   let withoutRules = false;
+  let withoutRatings = false;
   for (const name of PART_ORDER) {
     const result: ReturnType<AddPart> | undefined = given[name]?.({ set, parts, withoutRules });
     if (result === undefined) continue;
@@ -74,13 +76,14 @@ export function withParts<T extends HandOverBuild>(build: T, given: Partial<Reco
       if (lost.length > 0) throw new Error(`The part "${name}" changes or takes these out of the question set: ${lost.join(", ")}.`);
       set = result.set;
     }
-    const { endorsements = [], templates = [], rules = [], ratings = [] } = result.parts ?? {};
-    parts = { endorsements: [...parts.endorsements, ...endorsements], templates: [...parts.templates, ...templates], rules: [...parts.rules, ...rules], ratings: [...parts.ratings, ...ratings] };
+    const { endorsements = [], templates = [], rules = [], ratings = [], insurers = [] } = result.parts ?? {};
+    parts = { endorsements: [...parts.endorsements, ...endorsements], templates: [...parts.templates, ...templates], rules: [...parts.rules, ...rules], ratings: [...parts.ratings, ...ratings], insurers: [...parts.insurers, ...insurers] };
     reasons.push(...(result.reasons ?? []));
     notes.push(...(result.notes ?? []));
     withoutRules ||= result.withoutRules === true;
+    withoutRatings ||= result.withoutRatings === true;
   }
   const none = [...(given.ratings === undefined ? ["rating or risk group"] : []), ...(given.documents === undefined ? ["document"] : [])];
   if (none.length > 0) notes.push(PARTS_TEXT.none(none));
-  return { ...build, set, added: { parts, reasons, notes, ...(withoutRules ? { withoutRules: true as const } : {}) } };
+  return { ...build, set, added: { parts, reasons, notes, ...(withoutRules ? { withoutRules: true as const } : {}), ...(withoutRatings ? { withoutRatings: true as const } : {}) } };
 }

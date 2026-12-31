@@ -1,0 +1,123 @@
+import { NO_RATINGS_TEXT } from "../../bundle/origin";
+import type { BundleInsurer } from "../../bundle/types";
+import { NO_ID, type AddPart } from "../built-parts";
+import { builtRatingRecord } from "./bundle-rating";
+import { editPlaceText, editValue } from "./edit-words";
+import { loadingCovers, SOURCE_INSURER_ID } from "./prepare-set";
+import { questionWords } from "./questions";
+import type { RateUnitState } from "./read";
+import { ratingOf, type RatingReview } from "./review";
+import type { RatingSettings } from "./settings";
+
+// What the rating gives to the hand over (slice 12 Part B Task 21): the question set with its groups and charges, one First Premium
+// record, and each reason that blocks. The set starts from the set of the parts before it, so the rating is built again on that set.
+//
+// A decision with no default blocks. A decision with a default is a note, so that the person sees what the rating does: the IPT rate of
+// the scheme, the switches, and each question of the checks.
+
+const list = new Intl.ListFormat("en-GB");
+const many = (count: number, one: string, more: string) => `${count} ${count === 1 ? one : more}`;
+
+export const RATINGS_HAND_OVER_TEXT = {
+  notRead: "Assist did not read the rates yet. Read the rates, or choose to import with no ratings.",
+  waiting: (places: readonly string[]) => `Assist did not read the rates of these parts of the specification yet: ${list.format(places)}. Go on with the rates.`,
+  failed: (places: readonly string[]) => `The call for the rates failed for these parts of the specification: ${list.format(places)}. Run them again.`,
+  decision: (place: string, reason: string) => `The rating needs a decision for ${place}. ${reason}`,
+  gone: (place: string) => `Your change of ${place} has no place in the rating now. Remove the change, or make it again.`,
+  fault: (reason: string) => `The rating: ${reason}`,
+  // The name of the insurer in the mapping review. SchemeServe never gets it, because the person chooses the insurer there.
+  insurer: "Insurer of the new rating",
+  built: (tables: number, rows: number) => `The bundle has one First Premium rating with ${many(tables, "table", "tables")} and ${many(rows, "row", "rows")}. Choose its insurer in the mapping review.`,
+  route: "Assist posts the rating after Publish, because SchemeServe gives the ids only then. In the import proposal, you can take the rating as a file in place of the post, and upload it yourself.",
+  firstPremiumOnly: "The bundle has no rating for an adjustment or a renewal. Assist does not build them yet.",
+  noRate: "Assist found no rate in the specification, so the bundle has no rating.",
+  noItem: (places: readonly string[]) => `Assist gives no rate for these parts of the specification: ${list.format(places)}. Compare them with the rating.`,
+  noIpt: "The specification gives no IPT rate, so the rating sets none. A new case takes the IPT rate of the scheme.",
+  ipt: (isOnFee: boolean) => `IPT is on ${isOnFee ? "the premium and the policy fee" : "the premium only"}.`,
+  loadings: (how: RatingSettings["loadings"]) => (how === "multiply" ? "Two loadings on one case multiply." : "Two loadings on one case add."),
+  covers: (label: string, covers: readonly string[]) => `The specification names no cover for ${label}. It changes ${covers.length === 0 ? "no cover" : list.format(covers)}.`,
+  asked: (place: string, reason: string) => `Assist used its default for ${place}. ${reason}`,
+  changed: (place: string, now: string, was: string | null) => `You changed ${place}: ${now}. The specification has ${was ?? "no value"}.`,
+  absent: (label: string, reason: string) => `${label} is not in the rating. ${reason}`,
+} as const;
+
+export type RatingsHandOver = {
+  review: Pick<RatingReview, "read" | "spec" | "places" | "open" | "notBuilt" | "iptRate">;
+  settings: RatingSettings;
+  // The units of the read (readUnits).
+  units: readonly Pick<RateUnitState, "state" | "unit">[];
+};
+
+const NO_INSURER: Omit<BundleInsurer, "sourceId" | "name"> = { prefix: "", policyRefPrefix: "", fullname: "", regulator: null, tradeDeclaration: null };
+
+// given is undefined before the read. withoutRatings is the choice of the person to import with no ratings.
+export function ratingsPart(given: RatingsHandOver | undefined, { withoutRatings = false }: { withoutRatings?: boolean } = {}): AddPart {
+  if (withoutRatings) return () => ({ withoutRatings: true, notes: [NO_RATINGS_TEXT] });
+  if (given === undefined) return () => ({ reasons: [RATINGS_HAND_OVER_TEXT.notRead] });
+  return ({ set }) => {
+    const { say } = questionWords(set);
+    const { reasons = [], notes = [], ...part } = partOf(given, set);
+    return { ...part, reasons: reasons.map(say), notes: notes.map(say) };
+  };
+}
+
+function partOf({ review, settings, units }: RatingsHandOver, set: Parameters<AddPart>[0]["set"]): ReturnType<AddPart> {
+  const TEXT = RATINGS_HAND_OVER_TEXT;
+  const { read, spec, places, open, notBuilt, iptRate } = review;
+  const titles = (state: RateUnitState["state"]) => [...new Set(units.filter((one) => one.state === state).map(({ unit }) => (unit.sectionTitle.trim() === "" ? "a part with no title" : `"${unit.sectionTitle}"`)))];
+  const some = (found: readonly string[], text: (places: readonly string[]) => string) => (found.length === 0 ? [] : [text(found)]);
+  const itemOf = (id: string) => read.items.find((item) => item.id === id);
+  const placeOf = ({ item, label }: { item: string; label: string }) => {
+    const own = itemOf(item)?.label;
+    return own === undefined || own === label ? label : `${own}, ${label}`;
+  };
+
+  const unread = [...some(titles("waiting"), TEXT.waiting), ...some(titles("failed"), TEXT.failed)];
+  const missing = some(titles("not-built"), TEXT.noItem);
+  if (read.items.length === 0) return { reasons: unread, notes: [TEXT.noRate, ...missing, ...notBuilt.map(({ label, reason }) => TEXT.absent(label, reason))] };
+
+  const blocking = [
+    ...unread,
+    ...open.filter(({ kind }) => kind === "cell").map((one) => TEXT.decision(placeOf(one), one.reason)),
+    ...places.filter(({ state }) => state === "gone").map(({ edit }) => TEXT.gone(editPlaceText(edit, itemOf(edit.item)))),
+  ];
+  const { rating, prepared } = ratingOf(spec, set, settings, iptRate);
+  if (!rating.ok || prepared === undefined) return { reasons: [...blocking, ...(rating.ok ? [] : rating.reasons).map(TEXT.fault)], notes: missing };
+  const { body, rows } = rating.built;
+  const record = builtRatingRecord(body, prepared, NO_ID);
+  if (!record.ok) return { reasons: [...blocking, TEXT.fault(record.reason)], notes: missing };
+
+  const loadings = spec.items.filter(({ basis }) => basis === "loading");
+  return {
+    set: prepared.set,
+    parts: {
+      ratings: [
+        (id) => {
+          const made = builtRatingRecord(body, prepared, id);
+          if (!made.ok) throw new Error(made.reason);
+          return made;
+        },
+      ],
+      // A set of a reference scheme can have its own insurer, and the bundle then holds it already.
+      insurers: prepared.insurerId === SOURCE_INSURER_ID ? [{ sourceId: SOURCE_INSURER_ID, name: TEXT.insurer, ...NO_INSURER }] : [],
+    },
+    reasons: blocking,
+    notes: [
+      TEXT.built(body.tables.length, rows.length),
+      TEXT.route,
+      TEXT.firstPremiumOnly,
+      ...missing,
+      ...(iptRate === undefined ? [TEXT.noIpt] : []),
+      TEXT.ipt(settings.iptOnFee),
+      ...(loadings.length > 1 ? [TEXT.loadings(settings.loadings)] : []),
+      ...loadings.filter(({ covers }) => covers === undefined).map((item) => TEXT.covers(item.label, loadingCovers(item, spec, settings))),
+      ...open.filter(({ kind }) => kind === "check").map((one) => TEXT.asked(placeOf(one), one.reason)),
+      ...places.flatMap(({ state, edit }) => {
+        if (state === "gone" || !("to" in edit)) return [];
+        const isOpen = edit.kind === "result" && edit.was.state === "decision";
+        return [TEXT.changed(editPlaceText(edit, itemOf(edit.item)), editValue(edit, edit.to), isOpen ? null : editValue(edit, edit.was))];
+      }),
+      ...[...notBuilt, ...rating.noRow].map(({ label, reason }) => TEXT.absent(label, reason)),
+    ],
+  };
+}

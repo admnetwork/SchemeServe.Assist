@@ -1,0 +1,122 @@
+import { useCallback, useMemo, useState } from "react";
+import { agree, bandFromText, changeBand, changeCovers, changeResult, keepEdit, leaveOut, resultFromText, stateOf, undoEdit, undoPart, type BandEnd, type RatingEdit } from "../../domain/build/ratings/edits";
+import { caseForCell, exampleCases } from "../../domain/build/ratings/example-cases";
+import type { Basis, CellState, RatingSpec } from "../../domain/build/ratings/items";
+import { questionWords } from "../../domain/build/ratings/questions";
+import { coversOf, reviewRating, settingEffects, specPrices, withoutLeaveOut, withTax } from "../../domain/build/ratings/review";
+import { RATING_SETTINGS, type RatingSettings } from "../../domain/build/ratings/settings";
+import type { QuestionSet } from "../../domain/question-set/types";
+
+// The state of the rating editor (slice 12 Part B Task 20): the changes of the person and the switches. The job holds no view,
+// so each design of the UI can use it. It stays in React state only, and no browser storage gets it.
+
+export type RatingRow = { item: string; cell: number };
+export type SwitchKey = "loadings" | "iptOnFee" | "loadingCovers" | "theftExposedCovers";
+const SWITCHES: readonly SwitchKey[] = ["loadings", "iptOnFee", "loadingCovers", "theftExposedCovers"];
+
+export const ROW_CASE = "row";
+
+type Options = {
+  // The items that Assist read (ratingSpecOf). A new read gives a new value, and the changes stay. Keep the same value between renders.
+  read: RatingSpec;
+  set: QuestionSet;
+};
+
+const sorted = (value: unknown) => JSON.stringify(Array.isArray(value) ? [...value].sort() : value);
+
+export function useRatingEdits({ read, set }: Options) {
+  const [edits, setEdits] = useState<readonly RatingEdit[]>([]);
+  const [settings, setAll] = useState<RatingSettings>(RATING_SETTINGS);
+  // The row that the person is in, and the row of the last change. Enter moves the person to the next row, and the example must still show
+  // what the change did. So the changed row stays until the next change.
+  const [focused, setFocused] = useState<RatingRow | null>(null);
+  const [changed, setChanged] = useState<RatingRow | null>(null);
+  const row = changed ?? focused;
+  const words = useMemo(() => questionWords(set), [set]);
+  const source = useMemo(() => withTax(read), [read]);
+  // The cases come from the specification, so a change of the person does not change the case that shows its effect.
+  const cases = useMemo(() => exampleCases(source, set), [source, set]);
+  const before = useMemo(() => specPrices(source, set, cases), [source, set, cases]);
+  const review = useMemo(() => {
+    const priced = row === null ? undefined : caseForCell(withoutLeaveOut(source, edits), set, row.item, row.cell);
+    if (row === null || priced === undefined) return reviewRating({ read: source, set, edits, settings, cases }, before);
+    const label = source.items.find(({ id }) => id === row.item)?.cells[row.cell]?.label ?? "";
+    const own = { id: ROW_CASE, label, priced };
+    return reviewRating({ read: source, set, edits, settings, cases: [...cases, own] }, [...before, ...specPrices(source, set, [own])]);
+  }, [source, set, edits, settings, cases, before, row]);
+  const effects = useMemo(() => settingEffects({ read: source, set, edits, settings, cases }), [source, set, edits, settings, cases]);
+  const switched = useMemo(() => SWITCHES.filter((key) => sorted(settings[key]) !== sorted(RATING_SETTINGS[key])), [settings]);
+
+  // Gives the message of a text that the cell cannot take.
+  const typeResult = (item: string, cell: number, text: string): string | undefined => {
+    const now = cellOf(review.shown, item, cell);
+    if (now === undefined) return undefined;
+    const typed = resultFromText(text, now.basis, now.state, cellOf(source, item, cell)?.state);
+    if (!typed.ok) return typed.message;
+    setEdits((old) => changeResult(source, old, item, cell, typed.to));
+    setChanged({ item, cell });
+    return undefined;
+  };
+  const typeBand = (item: string, cell: number, factor: number, end: BandEnd, text: string): string | undefined => {
+    const typed = bandFromText(text);
+    if (!typed.ok) return typed.message;
+    setEdits((old) => changeBand(source, old, item, cell, factor, end, typed.to));
+    setChanged({ item, cell });
+    return undefined;
+  };
+  const undoAll = useCallback(() => {
+    setEdits([]);
+    setAll(RATING_SETTINGS);
+    setChanged(null);
+  }, []);
+
+  return {
+    review,
+    settings,
+    // What the other choice of each switch does.
+    effects,
+    // The switches that are not at their default.
+    switched,
+    // The number of the changes that a leave drops.
+    changes: review.places.filter(({ edit }) => edit.kind !== "agree").length + review.agreed.length + switched.length,
+    // The words of the questions of the set.
+    ...words,
+    typeResult,
+    typeBand,
+    setDiscount: (item: string, cell: number, isDiscount: boolean) => {
+      const now = cellOf(review.shown, item, cell);
+      if (now?.state.state !== "built") return;
+      const { discount: _, ...state } = now.state;
+      setEdits((old) => changeResult(source, old, item, cell, isDiscount ? { ...state, discount: true } : state));
+      setChanged({ item, cell });
+    },
+    setCovers: (item: string, covers: string[]) => {
+      const isExposed = source.items.find(({ id }) => id === item)?.theftExposedOnly;
+      const defaults = coversOf(isExposed ? settings.theftExposedCovers : settings.loadingCovers, source.covers.map(({ name }) => name));
+      setEdits((old) => changeCovers(source, old, item, covers, defaults));
+    },
+    leaveOut: (item: string) => setEdits((old) => leaveOut(source, old, item)),
+    agree: (item: string, reason: string, label?: string) => setEdits((old) => agree(old, item, reason, label)),
+    keep: (key: string) => setEdits((old) => keepEdit(source, old, key)),
+    // The way back of one column of a cell.
+    undoPart: (item: string, cell: number, part: "value" | "direction") => {
+      setEdits((old) => undoPart(source, old, item, cell, part));
+      setChanged({ item, cell });
+    },
+    undo: (key: string) => setEdits((old) => undoEdit(old, key)),
+    undoAll,
+    setSettings: (change: Partial<Pick<RatingSettings, SwitchKey>>) => setAll((old) => ({ ...old, ...change })),
+    // The row that the person is in. The last example uses it before the first change.
+    showRow: useCallback((next: RatingRow | null) => setFocused((old) => (old?.item === next?.item && old?.cell === next?.cell ? old : next)), []),
+  };
+}
+
+export type RatingEdits = ReturnType<typeof useRatingEdits>;
+
+// The cell with its change, and the basis of its item.
+function cellOf(shown: RatingSpec, itemId: string, cell: number): { basis: Basis; state: CellState } | undefined {
+  const item = shown.items.find(({ id }) => id === itemId);
+  const found = item?.cells[cell];
+  if (item === undefined || found === undefined) return undefined;
+  return { basis: item.basis, state: stateOf(found) };
+}

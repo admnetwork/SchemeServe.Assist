@@ -3,7 +3,7 @@ import type { TargetItem } from "../../domain/bundle/mapping";
 import { answerTextOf, RATING_CSV_TEXT } from "../../domain/bundle/rating-csv";
 import { fileReasonsOf, RATING_PLAN_TEXT, stripApplies, type PlannedRating } from "../../domain/bundle/rating-plan";
 import type { EnvironmentName } from "../../domain/environments";
-import { withRatingKept, withTableStripped, withUnitsLeftOut } from "../../jobs/import/edits";
+import { withRatingAsFile, withRatingKept, withTableStripped, withUnitsLeftOut } from "../../jobs/import/edits";
 import { canStripToPost, expectedRoute, expectedRouteCounts, isRefusalExpected, ratingFactsText, RATINGS_RESULT_TEXT, ratingWarningText, strippedTables } from "../../jobs/import/ratings-words";
 
 // The ratings step in the import proposal, slice 12 Task 7. Plan: docs/specs/doing/slice-12-ratings-plan.md, Task 7.
@@ -38,6 +38,8 @@ export const RATINGS_REVIEW_TEXT = {
   stripIndex: (label: string, table: number) => `Strip table ${table} of ${label}`,
   keepIndex: (label: string, table: number) => `Put back table ${table} of ${label}`,
   leaveOut: (label: string) => `Leave out ${label}`,
+  asFile: (label: string) => `Take ${label} as a file, do not post it`,
+  asPost: (label: string) => `Let Assist post ${label}`,
   leaveOutExpired: (count: number) => (count === 1 ? "Leave out the expired rating" : `Leave out the ${count} expired ratings`),
 } as const;
 
@@ -190,9 +192,9 @@ function StripFacts({ rating, onKeep, onIndex }: { rating: PlannedRating } & Str
   );
 }
 
-type RowProps = { rating: PlannedRating; environment: string; targetInsurers: readonly TargetItem[]; posted: number; onLeaveOut: (keys: readonly string[]) => void } & StripChoices;
+type RowProps = { rating: PlannedRating; onAsFile: (key: string, asFile: boolean) => void; environment: string; targetInsurers: readonly TargetItem[]; posted: number; onLeaveOut: (keys: readonly string[]) => void } & StripChoices;
 
-function RatingRow({ rating, environment, targetInsurers, posted, onLeaveOut, onKeep, onIndex }: RowProps) {
+function RatingRow({ rating, environment, targetInsurers, posted, onLeaveOut, onAsFile, onKeep, onIndex }: RowProps) {
   const { mapping } = rating;
   const notMoved = expectedRoute(rating) === "not moved";
   // Task 10d: when the strip applies, the warnings are of the post body (strip.warnings).
@@ -239,6 +241,11 @@ function RatingRow({ rating, environment, targetInsurers, posted, onLeaveOut, on
       )}
       <TargetFacts rating={rating} environment={environment} posted={posted} />
       <div className="export-row">
+        {(rating.asFile || expectedRoute(rating) === "post") && (
+          <button type="button" className="small-button" onClick={() => onAsFile(rating.key, !rating.asFile)}>
+            {rating.asFile ? RATINGS_REVIEW_TEXT.asPost(rating.label) : RATINGS_REVIEW_TEXT.asFile(rating.label)}
+          </button>
+        )}
         <button type="button" className="small-button" onClick={() => onLeaveOut([rating.key])}>
           {RATINGS_REVIEW_TEXT.leaveOut(rating.label)}
         </button>
@@ -258,6 +265,7 @@ export function RatingsReview({ ratings, environment, targetInsurers, edits, onE
   const expired = ratings.filter((rating) => rating.expired).map(({ key }) => key);
   const leaveOut = (keys: readonly string[]) => onEdit(withUnitsLeftOut(edits, keys));
   const onKeep = (key: string, keep: boolean) => onEdit(withRatingKept(edits, key, keep));
+  const onAsFile = (key: string, asFile: boolean) => onEdit(withRatingAsFile(edits, key, asFile));
   const onIndex = (key: string, table: number, strip: boolean) => onEdit(withTableStripped(edits, key, table, strip));
   return (
     <>
@@ -277,7 +285,7 @@ export function RatingsReview({ ratings, environment, targetInsurers, edits, onE
       )}
       <ul className="mapping-list" aria-label="Ratings">
         {ratings.map((rating) => (
-          <RatingRow key={rating.key} rating={rating} environment={environment} targetInsurers={targetInsurers} posted={posted.get(rating.group) ?? 0} onLeaveOut={leaveOut} onKeep={onKeep} onIndex={onIndex} />
+          <RatingRow key={rating.key} rating={rating} environment={environment} targetInsurers={targetInsurers} posted={posted.get(rating.group) ?? 0} onLeaveOut={leaveOut} onAsFile={onAsFile} onKeep={onKeep} onIndex={onIndex} />
         ))}
       </ul>
     </>

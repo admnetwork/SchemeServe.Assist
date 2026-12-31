@@ -5,6 +5,8 @@ import "./shell.css";
 import "./layout.css";
 import "./parts.css";
 import "./parts/file-viewer.css";
+import "./parts/edit-table.css";
+import "./build/rating-editor.css";
 import "./rules/rules.css";
 import "./rules/rule-words.css";
 import "./rules/rules-view.css";

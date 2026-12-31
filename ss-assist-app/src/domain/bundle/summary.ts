@@ -1,7 +1,7 @@
 import { batchOverLimit } from "./batch";
 import { HISTORIC_SIGNALS, HISTORIC_TEXT } from "./historic";
 import { isUndefinedSettingKey, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
-import { NO_RULES_TEXT, sourceSchemeName } from "./origin";
+import { NO_RATINGS_TEXT, NO_RULES_TEXT, sourceSchemeName } from "./origin";
 import type { BuiltFileKind, BundleFrom, BundleKind, CutItem, LookupFrom, Manifest, ManifestRating, ReferenceKind, SourceId, UnitKey, UnitKind, UnmovedItem } from "./types";
 
 // summary.md: the cut, the counts, the references, and the unmoved list in words, for a person who reviews a bundle
@@ -191,6 +191,7 @@ export function bundleSummary(manifest: Manifest): string {
     "",
     fromLine(manifest),
     ...(manifest.origin?.withoutRules ? [NO_RULES_TEXT] : []),
+    ...(manifest.origin?.withoutRatings ? [NO_RATINGS_TEXT] : []),
     `Bundle id: ${escapeMarkdown(manifest.bundleId)}.`,
     "",
     SUMMARY_TEXT.names,

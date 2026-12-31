@@ -1,0 +1,60 @@
+// The rating items of a specification, slice 12 Part B Task 15. Spec: docs/specs/doing/slice-12-ratings.md, "The
+// division of work". A rating item is one table or one sentence that gives a rate. It holds the numbers as the
+// specification writes them. It names no SchemeServe action, no id, and no converted rate: code makes those.
+
+// The question name is the name that a rating uses: "Question", or "Question_Column" for a column of a table question.
+export type QuestionName = string;
+
+// A cover with a price. selectedBy: the answer that means that the client wants the cover. With none, each property has it.
+export type Cover = { name: string; sumInsured: QuestionName; selectedBy?: { question: QuestionName; answer: string } };
+
+// - per-1000: a rate for each 1,000 of the sum insured. percent: a percentage of the sum insured.
+// - fixed: a flat premium.
+// - loading: a percentage on the premium. A cell with `discount` takes it off.
+// - minimum, fee, commission, tax: one number for the policy.
+export type Basis = "per-1000" | "percent" | "fixed" | "loading" | "minimum" | "fee" | "commission" | "tax";
+
+export type Factor = { question: QuestionName; kind: "answers" | "range" };
+
+// What an answer must be. A range includes its two ends. A range with no `from` or no `to` is open at that end.
+export type Match = { kind: "any" } | { kind: "answers"; answers: string[] } | { kind: "range"; from?: string; to?: string };
+
+export type CellState =
+  // value is the number as the specification writes it. alsoRefers: the cell has a number, and it refers too.
+  | { state: "built"; value: string; discount?: true; alsoRefers?: true }
+  // Refer belongs to the rules of slice 18, so the rating has no row for it.
+  | { state: "refer" }
+  | { state: "decision"; reason: string }
+  | { state: "not-built"; reason: string };
+
+// when has one match for each factor of the item, in the same order.
+// source: the row or the sentence of the specification that gives the cell. The editor shows it beside the value.
+// edited: a person changed the cell, so it does not need to agree with the source.
+export type Cell = { label: string; when: Match[]; source?: string; edited?: true } & CellState;
+
+export type RatingItem = {
+  // A short id of lower case words with "-" between them. Code makes the names of the loadings from it.
+  id: string;
+  label: string;
+  basis: Basis;
+  target: { kind: "cover"; cover: string } | { kind: "policy" };
+  // For a loading only: the covers that it changes. Undefined: the covers of the settings (settings.ts, question 7).
+  covers?: string[];
+  // For a loading only: the specification says that it changes the theft-exposed covers.
+  theftExposedOnly?: true;
+  // For a loading only: other words of the specification for its covers. Nobody said yet which covers they are.
+  coverWords?: string;
+  factors: Factor[];
+  cells: Cell[];
+  // context: the title, the line above, and the header of the text. A unit such as "per GBP 1,000" can be there. header: the header of
+  // each table, with "|" between its columns.
+  source: { section: string; text: string; context?: string; header?: string[] };
+  // The numbers that a person gave in the editor (edits.ts). The source text does not need to have them.
+  given?: string[];
+};
+
+// What the specification asks and the rating does not have, such as a cover with no rate, or a loading with a fault. source is its text.
+// item: the id of an item that the person left out.
+export type NotBuilt = { label: string; reason: string; source?: string; item?: string };
+// Each price names what notBuilt has.
+export type RatingSpec = { covers: Cover[]; items: RatingItem[]; notBuilt?: NotBuilt[] };

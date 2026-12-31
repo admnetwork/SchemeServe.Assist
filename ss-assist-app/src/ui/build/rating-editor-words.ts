@@ -1,0 +1,71 @@
+import { DISCOUNT, LOADING } from "../../domain/build/ratings/edit-words";
+import type { Basis, CellState, Match } from "../../domain/build/ratings/items";
+import type { OpenQuestion, PriceView, SettingEffect } from "../../domain/build/ratings/review";
+import { EXAMPLE_IPT_RATE } from "../../domain/build/ratings/review";
+
+// The words of the rating editor (slice 12 Part B Task 20b).
+
+export { editPlaceText, editValue, valueText } from "../../domain/build/ratings/edit-words";
+
+export const RATING_TEXT = {
+  title: "Rating",
+  lead: "These are the rates that Assist read. Change a value in its cell. Nothing goes to SchemeServe before Confirm.",
+  goBack: "Go back to the specification",
+  decisions: "Decisions",
+  notBuilt: "Assist cannot build the rating with these values:",
+  prices: "Example prices",
+  calculated: "Calculated by Assist",
+  pricesNote: "The cases are made up. The price of SchemeServe can differ until a person checks it in SchemeServe.",
+  examplesIpt: `The example prices use ${EXAMPLE_IPT_RATE}%, the standard rate in the UK.`,
+  useIpt: `Use ${EXAMPLE_IPT_RATE}%`,
+  removeChange: "Remove the change",
+  switches: "Switches",
+  noChange: "No change",
+  noExample: "No example uses this.",
+  noRow: "The specification no longer has this row.",
+  multiply: "25% and then 10% give 37.5%.",
+  add: "25% and 10% give 35%.",
+  policy: "The policy",
+  source: "In the specification",
+  absent: "Not in the rating",
+  absentNote: "A price without these can be wrong.",
+  refers: "Refers",
+  noRule: "No rule refers this case.",
+  loading: LOADING,
+  discount: DISCOUNT,
+} as const;
+
+export const VALUE_HEAD: Record<Basis, string> = {
+  "per-1000": "Rate for each £1,000",
+  percent: "Percentage of the sum insured",
+  fixed: "Premium in pounds",
+  loading: "Percentage",
+  minimum: "Amount in pounds",
+  fee: "Amount in pounds",
+  commission: "Percentage",
+  tax: "Percentage",
+};
+const UNIT_NOTE: Partial<Record<Basis, string>> = { minimum: "pounds", fee: "pounds", commission: "% of the premium", tax: "%" };
+export const unitNote = (basis: Basis): string | undefined => UNIT_NOTE[basis];
+
+const withCommas = (amount: string) => amount.replace(/\B(?=(\d{3})+(?!\d)(?=\.|$))/g, ",");
+export const pounds = (amount: string): string => `£${withCommas(amount)}`;
+export const signedPounds = (change: string): string => (Number(change) === 0 ? RATING_TEXT.noChange : change.startsWith("-") ? `-${pounds(change.slice(1))}` : `+${pounds(change)}`);
+export const effectText = (effect: SettingEffect): string | undefined => (effect === null ? undefined : Number(effect.change) === 0 ? RATING_TEXT.noExample : `The other choice: ${signedPounds(effect.change)} (${effect.example})`);
+export const absentText = (count: number): string => `${count} ${count === 1 ? "part" : "parts"} of the specification ${count === 1 ? "is" : "are"} not in these prices. See "${RATING_TEXT.absent}".`;
+
+// The button of a question of the checks. It says what the rating then does.
+export const agreeText = ({ does }: Pick<OpenQuestion, "does">, basis: Basis | undefined): string => does ?? (basis === "loading" ? "Use the percentage" : basis === undefined ? "Use it" : basis === "per-1000" || basis === "percent" || basis === "fixed" ? "Use the rate" : "Use the value");
+
+// The text of the box when a cell opens. A cell with no value starts empty.
+export const startText = (state: CellState): string => (state.state === "built" ? state.value : state.state === "refer" ? "Refer" : "");
+export const directionText = (state: CellState): string => (state.state !== "built" ? "" : state.discount ? RATING_TEXT.discount : RATING_TEXT.loading);
+
+export const matchText = (match: Match | undefined): string => (match?.kind === "answers" ? match.answers.join(" or ") : "Any answer");
+export const bandText = (match: Match | undefined, end: "from" | "to"): string => (match?.kind === "range" ? (match[end] ?? "") : "");
+// The row of the specification with no "|" at its ends.
+export const sourceText = (source: string | undefined): string => (source ?? "").trim().replace(/^\|\s*|\s*\|$/g, "");
+
+export const changesText = (count: number): string => `${count} ${count === 1 ? "change" : "changes"}`;
+
+export const priceText = (price: PriceView): string => ("amounts" in price ? pounds(price.amounts.total) : price.text);

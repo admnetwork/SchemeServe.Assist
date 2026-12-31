@@ -125,6 +125,8 @@ export type BuiltOrigin = {
   builtAt: string;
   // Slice 18 Task 9: the person chose to import with no rules of the specification.
   withoutRules?: true;
+  // Slice 12 Part B Task 21: the person chose to import with no ratings of the specification.
+  withoutRatings?: true;
 };
 
 // Each bundle has one of the two: an export has `source`, and a built bundle has `origin`.

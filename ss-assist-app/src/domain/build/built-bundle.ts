@@ -35,7 +35,8 @@ export function builtContent({ build, reference, file, fileKind = "acturis", sch
   const { records } = questionSetRecords(build.set);
   const parts = build.added?.parts ?? NO_PARTS;
   const riskGroups = [...riskGroupIdsOf(build.set)];
-  const scheme = reference?.scheme ?? NO_SCHEME_RECORD;
+  const base = reference?.scheme ?? NO_SCHEME_RECORD;
+  const scheme = parts.insurers.length === 0 ? base : { ...base, insurers: [...base.insurers, ...parts.insurers] };
   const lookups = [...build.lookups.map((lookup) => lookup.record), ...((fileKind === "acturis" ? reference?.lookups : reference?.setLookups) ?? [])];
   return {
     origin: {
@@ -45,6 +46,7 @@ export function builtContent({ build, reference, file, fileKind = "acturis", sch
       schemeName: schemeName.trim(),
       ...(reference === undefined ? {} : { reference: { bundleId: reference.source.bundleId, schemeId: reference.source.schemeId } }),
       ...(build.added?.withoutRules ? { withoutRules: true as const } : {}),
+      ...(build.added?.withoutRatings ? { withoutRatings: true as const } : {}),
     },
     scheme,
     questionSet: records,
