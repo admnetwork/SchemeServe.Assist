@@ -9,6 +9,7 @@ import { plainCell } from "../jobs/scheme/plain-read-back";
 import { Banner } from "./parts/Banner";
 import { ConfirmBox, type ConfirmState, type PublishInBox } from "./parts/ConfirmBox";
 import { IssueRow } from "./parts/IssueRow";
+import { SignOffLine } from "./parts/SignOffLine";
 import { MethodBadge } from "./parts/MethodBadge";
 import { PanelHeader } from "./parts/PanelHeader";
 import type { ModelProgress } from "../jobs/usage/model-progress";
@@ -32,6 +33,8 @@ import {
   stepOrderText,
 } from "./SchemeEditParts";
 import type { ConfirmProgress } from "../jobs/useConfirm";
+import type { SignOff } from "../jobs/run-result";
+import type { CaseLoad } from "../jobs/case/case-view";
 import { WorkingLine } from "./parts/WorkingLine";
 import type { FromChat } from "./useLoop";
 import { OFF_TEXT, proposalConfirmOffReason } from "../jobs/off";
@@ -68,7 +71,12 @@ type ProposalViewProps = {
   // A reason that blocks Confirm for now, such as another run that is going. It applies after the issue checks.
   waitReason?: string;
   // The count of the sources in Context, when Context is not that of the proposal, such as an open case.
-  sourceCount?: number;
+  // "reading" and "not open" are for a case that Assist reads again or that is not open now.
+  sourceCount?: CaseLoad;
+  // The person and the time of Confirm, for part 4.
+  signOff?: SignOff;
+  // The status of the record read again after a held status change, for the strip.
+  landed?: string;
   // The plain words of a scheme edit. With them and Debug off, the view shows the change in plain words, as design
   // A02 does, and keeps the model reply, the raw diff, and the targets for Debug.
   plain?: PlainEdit;
@@ -457,6 +465,8 @@ export function ProposalView({
   getQuote,
   waitReason,
   sourceCount,
+  signOff,
+  landed,
   plain,
   coverage,
   planned,
@@ -474,7 +484,7 @@ export function ProposalView({
   const malformed = issues.some((issue) => issue.id === "validate:shape");
   if (malformed) return <MalformedProposal number={number} issues={issues} readOnly={readOnly} />;
 
-  const { shownIssues, blocked, isIncluded, included, result, stopped, publishToCheck, publishPassed, dependsOnLeftOut } = proposalView({ proposal, issues, leftOut, plain, progress });
+  const { shownIssues, blocked, isIncluded, included, result, stopped, banner, publishToCheck, publishPassed, dependsOnLeftOut } = proposalView({ proposal, issues, leftOut, plain, progress, landed });
   const checks = proposal.action.checks;
   const steps = proposal.change.steps;
   const include = (n: number, value: boolean) => onInclude?.(n, value);
@@ -500,6 +510,8 @@ export function ProposalView({
           : issues.length > 0
             ? "blocked"
             : "waiting for Confirm";
+
+  const load = sourceCount ?? proposal.context.sources.length;
 
   const applyState: Stage["state"] = stopped ? "stopped" : readOnly || included === 0 ? "none" : progress?.kind === "running" ? "busy" : issues.length > 0 ? "blocked" : undefined;
 
@@ -528,7 +540,11 @@ export function ProposalView({
   };
 
   const stages: Stage[] = [
-    { name: "Load", status: `${plural(sourceCount ?? proposal.context.sources.length, "source")} read`, done: true, current: false },
+    load === "reading"
+      ? { name: "Load", status: "reading the case again", done: false, current: false, state: "busy" }
+      : load === "not open"
+        ? { name: "Load", status: "no case is open", done: false, current: false }
+        : { name: "Load", status: `${plural(load, "source")} read`, done: true, current: false },
     // A scheme edit counts business changes. Save and Publish are its steps.
     { name: "Act", status: `${plural(plain ? changeCount(plain.change) : steps.length, "change")} drafted`, done: true, current: false },
     { name: "Apply", status: applyStatus, done: result !== null && !stopped, current: result === null, state: applyState },
@@ -636,10 +652,12 @@ export function ProposalView({
           <p className="proposal-part__text">Not run</p>
         ) : (
           <>
+            {banner && <Banner kind={banner.tone} message={banner.text} />}
+            {signOff && <SignOffLine signOff={signOff} environment={proposal.environment} included={included} of={steps.length} unit={plain ? "step" : "change"} />}
             {plain && <ResultSummary results={result.steps} />}
             <ol className="step-list" aria-label="Results">
               {result.steps.map((stepResult, index) => (
-                <ResultRow key={index} result={stepResult} step={steps.find((step) => step.n === stepResult.n)} />
+                <ResultRow key={index} result={stepResult} step={steps.find((step) => step.n === stepResult.n)} inBanner={steps.length === 1} />
               ))}
             </ol>
             {resultDetail}
@@ -746,7 +764,8 @@ const CHECK_LABEL: Readonly<Record<NonNullable<StepResult["check"]>, string>> = 
 
 // One step result in part 4: its state, its message lines, and its read-back result. Text from Core shows as plain
 // text only. The first message line is the result. Each other line is a detail, such as one error from Core.
-function ResultRow({ result, step }: { result: StepResult; step: Step | undefined }) {
+// With one step, the banner has the first line, so the row does not say it again.
+function ResultRow({ result, step, inBanner }: { result: StepResult; step: Step | undefined; inBanner: boolean }) {
   const label = step ? (OPERATION_LABEL[step.operation] ?? step.operation) : "";
   const [first, ...details] = result.message ? result.message.split("\n") : [];
   return (
@@ -757,7 +776,7 @@ function ResultRow({ result, step }: { result: StepResult; step: Step | undefine
         <span className={`step-result__state step-result__state--${result.state.replace(" ", "-")}`}>{result.state}</span>
         {result.newId && <code>{result.newId}</code>}
       </div>
-      {first !== undefined && <p className="step-result__message">{first}</p>}
+      {first !== undefined && !inBanner && <p className="step-result__message">{first}</p>}
       {details.length > 0 && (
         <ul className="step-result__details" aria-label={`Details of step ${result.n}`}>
           {details.map((line, index) => (

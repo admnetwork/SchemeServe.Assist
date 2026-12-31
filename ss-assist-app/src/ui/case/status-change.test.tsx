@@ -264,6 +264,18 @@ async function result() {
   return within(part("Result").getByRole("listitem", { name: "Step 1: Set the case status" }));
 }
 
+// The banner of the result, with the look that it has.
+function banner() {
+  const element = proposalPanel().getByRole("region", { name: "Result" }).querySelector<HTMLElement>(".banner");
+  return { look: element?.className.replace("banner banner--", ""), text: element?.textContent };
+}
+
+function strip(index: number) {
+  return proposalPanel().getByRole("list", { name: "The loop" }).children[index]?.textContent;
+}
+
+const sourceCount = () => screen.getAllByRole("list", { name: "Sources" })[0]?.querySelectorAll(":scope > li time").length;
+
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
@@ -370,13 +382,40 @@ describe("Confirm and the read-back", () => {
     fireEvent.click(confirmButton());
     const row = await result();
     expect(row.getByText("done")).toBeTruthy();
-    expect(row.getByText("The record read again has the status User Saved.")).toBeTruthy();
+    expect(banner()).toEqual({ look: "all-done", text: expect.stringMatching(/^1 of 1 change done on (dev|live)\. The record read again has the status User Saved\.$/) as string });
     const after = callsAfter(api, count);
     expect(after.slice(0, 2)).toEqual([`GET ${CASE_PATH}`, `POST ${SET_STATUS_PATH}`]);
     expect(after.slice(2, 4).sort()).toEqual([`GET ${CASE_PATH}`, `GET ${HISTORY_PATH}`].sort());
     expect(setStatusCalls(api)).toHaveLength(1);
     expect(JSON.parse(String(setStatusCalls(api)[0].init.body))).toEqual({ status: "User Saved" });
     expect(within(screen.getByRole("log")).getByText("Done. I read the record again and it is at User Saved. I cannot see which documents went out, so check the case screen.")).toBeTruthy();
+  });
+
+  it("counts in the strip the sources that Context lists, before the run, during the new read of the case, and after it", async () => {
+    let hold: ReturnType<typeof deferred<Response>> | undefined;
+    const api = server({ extra: { [`${BASES.dev}${ANSWERS_PATH}`]: () => (hold ? hold.promise : json(200, JSON.parse(answersRaw))) } });
+    await caseOnScheme(api);
+    await pick("User Saved");
+    expect(sourceCount()).toBeGreaterThan(3);
+    await waitFor(() => expect(strip(0)).toBe(`1 Load${sourceCount()} sources read`));
+    hold = deferred<Response>();
+    fireEvent.click(confirmButton());
+    await result();
+    await waitFor(() => expect(strip(0)).toBe("1 Loadreading the case again"));
+    hold.resolve(json(200, JSON.parse(answersRaw)));
+    await waitFor(() => expect(sourceCount()).toBeGreaterThan(3));
+    expect(strip(0)).toBe(`1 Load${sourceCount()} sources read`);
+  });
+
+  it("shows first how the change ended, then who confirmed it, when, and where", async () => {
+    const api = server();
+    await caseOnScheme(api);
+    await pick("User Saved");
+    fireEvent.click(confirmButton());
+    await result();
+    const body = proposalPanel().getByRole("region", { name: "Result" }).querySelector(".proposal-part__body");
+    expect(body?.children[0]?.className).toContain("banner--all-done");
+    expect(body?.children[1]?.textContent).toMatch(/^Confirmed by Test Person at \d\d:\d\d:\d\d on dev\. 1 of 1 change was included\.$/);
   });
 
   it("shows done for a referred record that changed and stayed referred, as on dev", async () => {
@@ -400,7 +439,8 @@ describe("Confirm and the read-back", () => {
     fireEvent.click(confirmButton());
     const row = await result();
     expect(row.getByText("held")).toBeTruthy();
-    expect(row.getByText("SchemeServe accepted the change, but the record read again has the status Quotation, not User Saved.")).toBeTruthy();
+    expect(banner()).toEqual({ look: "warning", text: "Held. SchemeServe accepted the change, but the record read again has the status Quotation, not User Saved." });
+    expect(strip(2)).toBe("3 Applyheld at Quotation");
   });
 
   it("shows failed with the reply status when SchemeServe refuses and the record keeps the status before", async () => {
@@ -410,7 +450,8 @@ describe("Confirm and the read-back", () => {
     fireEvent.click(confirmButton());
     const row = await result();
     expect(row.getByText("failed")).toBeTruthy();
-    expect(row.getByText(READ_BACK_TEXT.refusedNoChange(400))).toBeTruthy();
+    expect(banner()).toEqual({ look: "stop", text: `Failed. ${READ_BACK_TEXT.refusedNoChange(400)}` });
+    expect(strip(2)).toBe("3 Applyfailed at step 1");
     // Core's message shows after the status sentence. The outcome still comes from the read.
     expect(row.getByText("SchemeServe said: Synthetic refusal")).toBeTruthy();
   });
@@ -422,7 +463,8 @@ describe("Confirm and the read-back", () => {
     fireEvent.click(confirmButton());
     const row = await result();
     expect(row.getByText("outcome unknown")).toBeTruthy();
-    expect(row.getByText(READ_BACK_TEXT.errorNoChange(500))).toBeTruthy();
+    expect(banner()).toEqual({ look: "unknown-outcome", text: `Outcome unknown. ${READ_BACK_TEXT.errorNoChange(500)}` });
+    expect(strip(2)).toBe("3 Applyoutcome unknown at step 1");
   });
 
   it("lists a new record in the history as a side effect", async () => {
@@ -547,7 +589,7 @@ describe("the case on live with a cookie session", () => {
     fireEvent.click(confirmButton());
     const row = await result();
     expect(row.getByText("done")).toBeTruthy();
-    expect(row.getByText("The record read again has the status User Saved.")).toBeTruthy();
+    expect(banner()).toEqual({ look: "all-done", text: expect.stringMatching(/^1 of 1 change done on (dev|live)\. The record read again has the status User Saved\.$/) as string });
     expect(setStatusCalls(api).map((call) => [call.init.method, call.url])).toEqual([["POST", `https://api.schemeserve.com${SET_STATUS_PATH}`]]);
     expect(JSON.parse(String(setStatusCalls(api)[0].init.body))).toEqual({ status: "User Saved" });
   });

@@ -38,7 +38,7 @@ import type { FoundCase } from "../jobs/find/search";
 import { useFind } from "../jobs/find/useFind";
 import { FIND_WORDS } from "../jobs/find/words";
 import { CaseColumn, CaseContext } from "./case/CaseContext";
-import { caseSourceCount } from "../jobs/case/case-view";
+import { caseLoad } from "../jobs/case/case-view";
 import { caseSchemeSet, useCaseQuestions } from "../jobs/case/useCaseQuestions";
 import { FindCase, FindContext } from "./case/FindCase";
 import { findContextCounts, type FindTab } from "../jobs/case/find-view";
@@ -357,7 +357,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   // The compare reads its own sets. It reads the lookups and insurers of the edit base, and never changes the base.
   const versions = useCompareVersions({ session, fetch, onSessionEnded, base: scheme.editBase });
   // The runs of Confirm live here, above Workspace, so a result stays when the person selects another proposal.
-  const stepRunner = useConfirm(session.identity, session);
+  const stepRunner = useConfirm(session.identity, session, userName);
   // The answer sets of the open scheme (slice 13 Task 37). They stay in its React state only. It writes nothing.
   const generator = useGenerator({ session, fetch, onSessionEnded, scheme: scheme.openChoice(), openId: scheme.openCount() });
   // The presentations of those answer sets (slice 13 Task 38). They stay in its React state only, and go with their set.
@@ -1862,7 +1862,9 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         onConfirm={onConfirm}
         progress={confirmer.runs.get(proposalId)}
         waitReason={statusConfirmOffReason({ ...offFacts, outdated: blockReason })}
-        sourceCount={cases.openCase ? caseSourceCount(cases.openCase, caseQuestions) : undefined}
+        sourceCount={caseLoad(cases.state, caseQuestions)}
+        signOff={confirmer.signOffs.get(proposalId)}
+        landed={statusDetail?.result.kind === "held" ? statusDetail.result.landed : undefined}
         resultDetail={statusDetail ? <StatusResult detail={statusDetail} /> : undefined}
         consequences={
           consequencesView ? (
@@ -1970,6 +1972,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         // The old note of a new question is a warning for the person. It is not a part of the proposal that Confirm runs.
         proposal={withIssues(shownProposal, noteWarnings)}
         sourceCount={shownSources.length}
+        signOff={confirmer.signOffs.get(proposalId)}
         number={shown.number}
         session={items}
         onSelect={select}

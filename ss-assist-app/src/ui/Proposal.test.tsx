@@ -327,6 +327,7 @@ describe("ProposalView Confirm and part 4", () => {
     [["done", "failed"], "3 Applyfailed at step 2", "stopped"],
     [["outcome unknown", "not run"], "3 Applyoutcome unknown at step 1", "stopped"],
     [["held", "not run"], "3 Applyheld at step 1", "stopped"],
+    [["done"], "3 Applynot run at step 2", "stopped"],
   ] as const)("shows in the strip how Apply ended: %j", (states, text, mark) => {
     const progress: ConfirmProgress = {
       kind: "finished",
@@ -336,6 +337,27 @@ describe("ProposalView Confirm and part 4", () => {
     const stage = within(screen.getByRole("list", { name: "The loop" })).getAllByRole("listitem")[2];
     expect(stage.textContent).toBe(text);
     expect(stage.querySelector(".loop-strip__icon")?.getAttribute("data-state")).toBe(mark);
+    // The banner has the look of a success only when the strip says done.
+    expect(document.querySelector(".banner--all-done") !== null).toBe(mark === "done");
+  });
+
+  it("names the status where a held case stays", () => {
+    const held: ConfirmProgress = { kind: "finished", run: { loadAgain: false, result: { steps: [{ n: 1, state: "held", message: "Synthetic hold.", check: "differs" }], readBack: [], sideEffects: [] } } };
+    render(<ProposalView proposal={makeProposal({ change: { steps: steps.slice(0, 1) } })} number={1} session={session} readOnly={false} onConfirm={vi.fn()} progress={held} landed="Quotation" />);
+    expect(within(screen.getByRole("list", { name: "The loop" })).getAllByRole("listitem")[2].textContent).toBe("3 Applyheld at Quotation");
+    expect(document.querySelector(".banner--warning")?.textContent).toBe("Held. Synthetic hold.");
+    expect(screen.getAllByText("Synthetic hold.")).toHaveLength(1);
+  });
+
+  it("shows the banner first in the result, then who confirmed", () => {
+    const progress: ConfirmProgress = {
+      kind: "finished",
+      run: { loadAgain: false, result: { steps: [{ n: 1, state: "done", message: "Synthetic." }, { n: 2, state: "not run", message: "Left out." }], readBack: [], sideEffects: [] } },
+    };
+    render(<ProposalView proposal={makeProposal({ change: { steps } })} number={1} session={session} readOnly={false} onConfirm={vi.fn()} progress={progress} leftOut={new Set([2])} signOff={{ by: "Ada Test", at: "2026-12-31T10:00:00Z" }} />);
+    const body = part("Result").querySelector(".proposal-part__body");
+    expect(body?.children[0].textContent).toBe("1 of 2 changes done on dev. You left out step 2, so it did not run.");
+    expect(body?.children[1].textContent).toMatch(/^Confirmed by Ada Test at \d\d:\d\d:\d\d on dev\. 1 of 2 changes were included\.$/);
   });
 
   it("says done in the strip when the only step that did not run is one that the person left out", () => {
@@ -350,6 +372,14 @@ describe("ProposalView Confirm and part 4", () => {
   it("counts the sources that Context shows, when Context is not that of the proposal", () => {
     render(<ProposalView proposal={makeProposal({ change: { steps } })} number={1} session={session} readOnly={false} sourceCount={4} />);
     expect(within(screen.getByRole("list", { name: "The loop" })).getAllByRole("listitem")[0].textContent).toBe("1 Load4 sources read");
+  });
+
+  it.each([
+    ["reading", "1 Loadreading the case again"],
+    ["not open", "1 Loadno case is open"],
+  ] as const)("gives no count of sources when the case is %s", (load, text) => {
+    render(<ProposalView proposal={makeProposal({ change: { steps } })} number={1} session={session} readOnly={false} sourceCount={load} />);
+    expect(within(screen.getByRole("list", { name: "The loop" })).getAllByRole("listitem")[0].textContent).toBe(text);
   });
 
   it("shows each step state, each message line, the read-back rows, and Load again in part 4", () => {

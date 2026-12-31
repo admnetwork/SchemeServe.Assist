@@ -5,6 +5,7 @@ import { validateProposal } from "../domain/validate-proposal";
 import type { Session } from "../client/session";
 import { startLine } from "../client/session-log";
 import type { ErrorCode } from "../domain/session-log/log";
+import type { SignOff } from "./run-result";
 
 // The step runner of Apply. Plan: docs/specs/done/slice-2-scheme-edit-plan.md, "Architecture decisions".
 // It runs the included steps of one proposal in order, and records one StepResult for each step. It knows nothing
@@ -113,7 +114,9 @@ export async function runSteps(steps: readonly Step[], runs: readonly StepFn[], 
 
 // The runs of this session, keyed by proposal id. The state lives in memory only.
 // readOnly is that of the session. A read-only session runs no step. With session, the steps go in its log.
-export function useConfirm({ readOnly }: { readOnly: boolean }, session?: Session) {
+// userName is the name that the page read for the signed-in user. The sign-off of each run has it with the time of Confirm.
+export function useConfirm({ readOnly }: { readOnly: boolean }, session?: Session, userName?: string) {
+  const [signOffs, setSignOffs] = useState<ReadonlyMap<string, SignOff>>(() => new Map());
   const [runs, setRuns] = useState<ReadonlyMap<string, ConfirmProgress>>(() => new Map());
   // A ref, so a second click before the next render finds the first run.
   const started = useRef(new Set<string>());
@@ -160,6 +163,8 @@ export function useConfirm({ readOnly }: { readOnly: boolean }, session?: Sessio
       if (readOnly || validateProposal(proposal, { readOnly }).length > 0) return undefined;
       active.current = true;
       started.current.add(proposal.id);
+      const signOff: SignOff = { at: new Date().toISOString(), ...(userName === undefined ? {} : { by: userName }) };
+      if (mounted.current) setSignOffs((current) => new Map(current).set(proposal.id, signOff));
       record(proposal.id, { kind: "running" });
       let run: ConfirmRun | undefined;
       try {
@@ -172,11 +177,11 @@ export function useConfirm({ readOnly }: { readOnly: boolean }, session?: Sessio
         if (cleanup) cleaning.current = cleanAfter(proposal.id, cleanup, run);
       }
     },
-    [readOnly, record, cleanAfter, session],
+    [readOnly, record, cleanAfter, session, userName],
   );
 
   // True while a run is going. The UI blocks Confirm on every proposal then.
   const running = [...runs.values()].some((progress) => progress.kind === "running");
 
-  return { runs, running, confirm };
+  return { runs, running, confirm, signOffs };
 }
