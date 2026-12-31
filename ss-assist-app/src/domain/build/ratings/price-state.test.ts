@@ -31,14 +31,19 @@ describe("priceState", () => {
 
   it("has no price when the specification gives no rate for the answer", () => {
     const contents = house({ BuildingsCover: "No", ContentsCover: "Yes", ContentsSI: "20000", Occupancy: "Owner occupied" });
-    expect(state(caseOf([contents]))).toMatchObject({ kind: "none", text: "No price. The specification does not give a rate.", reasons: ["Property 1: Owner occupied"] });
-    expect(state(caseOf([house(), contents]))).toMatchObject({ kind: "part", text: "The price leaves out a part of the case, because the specification does not give a rate." });
+    expect(state(caseOf([contents]))).toMatchObject({ kind: "none", text: "No price. A rate or a sum insured is missing.", reasons: ["Property 1: Owner occupied"] });
+    expect(state(caseOf([house(), contents]))).toMatchObject({ kind: "part", text: "The price leaves out a part of the case, because a rate or a sum insured is missing." });
   });
 
   it("names each minimum that the rating does not have", () => {
     const small = house({ PropertyType: "Flat", BuildingsSI: "40000" });
     // The house gives 340.00 and the flat 30.00. The specification has 75 for each property, so its price is 415.00.
     expect(state(caseOf([house(), small], { ClaimCount: "1", TotalClaims: "500" })).notBuilt).toEqual(["Minimum property premium: SchemeServe has no action for a minimum for each property."]);
+  });
+
+  it("has a part of the price when a sum insured is blank, and keeps the notes", () => {
+    expect(state(caseOf([house({ ContentsCover: "Yes", ContentsSI: "" })]))).toMatchObject({ kind: "part", reasons: ["Property 1: The sum insured of Contents is blank."] });
+    expect(state(caseOf([house({ Empty: "Yes", EmptyDays: "200" })]))).toMatchObject({ kind: "price", notes: ["Property 1: Unoccupied property has no loading above 180."] });
   });
 
   it("has no price when no cover is selected, and no minimum", () => {

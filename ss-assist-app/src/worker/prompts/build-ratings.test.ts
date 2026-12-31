@@ -27,6 +27,8 @@ describe("the fixed part", () => {
     ["forbids a guess of the covers", /Never guess the covers/],
     ["asks for the question that shows a hidden one", /add the question that shows it as a factor/],
     ["keeps the numbers of a renewal and an adjustment apart", /"renewal" when it is only for a renewal/],
+    // A cell with null for the other question has the same answers as another cell, and check-items.ts refuses that.
+    ["keeps the two cells of an \"or\" apart from each other cell", /the other question has only the answers that no cell with another result has/],
     ["says what a second call needs", /Give each wrong item again as a whole/],
   ])("%s", (_name, words) => {
     expect(fixed).toMatch(words);

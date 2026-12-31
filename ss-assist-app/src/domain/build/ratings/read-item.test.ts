@@ -30,7 +30,7 @@ describe("readItem", () => {
     if (result.state !== "built") return;
     expect(result.item.cells.map(({ label, state }) => [label, state])).toEqual([["House", "built"], ["Flat", "built"], ["Each other kind", "built"], ["Other", "refer"]]);
     expect(result.item.cells[0]).toMatchObject({ value: "0.85", when: [{ kind: "answers", answers: ["House"] }] });
-    expect(result.item.source).toEqual({ section: "2. Prices", context: "2. Prices\nKind | Rate", text: ["| House | £0.85 |", "| Flat | £0.75 |", "| Each other kind | £1.25 |", "| Other | Ask us |", "The rate for each £1,000 of the building:"].join("\n") });
+    expect(result.item.source).toEqual({ section: "2. Prices", header: ["Kind | Rate"], context: "2. Prices\nKind | Rate", text: ["| House | £0.85 |", "| Flat | £0.75 |", "| Each other kind | £1.25 |", "| Other | Ask us |", "The rate for each £1,000 of the building:"].join("\n") });
   });
 
   it("keeps a loading with a referral, and says when a cell has no loading or no decision", () => {
@@ -39,11 +39,12 @@ describe("readItem", () => {
   });
 
   it("gives the covers of a loading, and finds the words for theft", () => {
-    expect(read({ ...gradeItem(id), covers: ["buildings", "Liability"] })).toMatchObject({ item: { covers: ["Buildings"] } });
-    expect(read({ ...gradeItem(id), target: "cover", cover: "Buildings" })).toMatchObject({ item: { covers: ["Buildings"], target: { kind: "policy" } } });
+    const named = new Map(units.map((unit) => [unit.id, { ...unit, text: unit.id === id("- Grade II") ? "- Grade II: we look at the case, and buildings and liability cost 10% more" : unit.text }]));
+    expect(read({ ...gradeItem(id), covers: ["buildings", "Liability"] }, { units: named })).toMatchObject({ item: { covers: ["Buildings"] } });
+    expect(read({ ...gradeItem(id), target: "cover", cover: "Buildings" }, { units: named })).toMatchObject({ item: { covers: ["Buildings"], target: { kind: "policy" } } });
     const theft = "- Theft covers get 10% off";
     const own = new Map(units.map((unit) => [unit.id, { ...unit, text: unit.id === id("- Grade II") ? theft : unit.text }]));
-    expect(read({ ...gradeItem(id), coverWords: "Theft covers" }, { units: own })).toMatchObject({ item: { theftExposedOnly: true } });
+    expect(read({ ...gradeItem(id), cells: gradeItem(id).cells.map((cell, index) => (index === 0 ? { ...cell, isDiscount: true } : cell)), coverWords: "Theft covers" }, { units: own })).toMatchObject({ item: { theftExposedOnly: true } });
   });
 
   it.each<[string, GivenItem, string]>([

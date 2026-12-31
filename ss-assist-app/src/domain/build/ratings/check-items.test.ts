@@ -153,13 +153,15 @@ describe("checkItems", () => {
   });
 
   it("accepts one step for over and under in the text or its header, and not for not more than", () => {
-    const roof = (text: string, context?: string) => kinds((spec) => {
+    const roof = (text: string, header?: string[]) => kinds((spec) => {
       item(spec, "flat-roof").cells.splice(0, 1);
-      item(spec, "flat-roof").source = { section: "6.7", text, ...(context === undefined ? {} : { context }) };
+      item(spec, "flat-roof").source = { section: "6.7", text, ...(header === undefined ? {} : { header }) };
       Object.assign(item(spec, "flat-roof").cells[0], { state: "built", value: "10" });
     });
     expect(roof("Flat roof more than 50%: 10%")).toEqual([]);
-    expect(roof("| 50 | 10% |", "Over | Loading")).toEqual([]);
+    expect(roof("| 50 | 10% |", ["Over | Loading"])).toEqual([]);
+    // A word far above the table is not beside the number.
+    expect(kinds((spec) => { item(spec, "unoccupied").source.context = "Replace the rates before live use"; item(spec, "unoccupied").cells[2].when[1] = { kind: "range", from: "91", to: "179" }; })).toEqual(["unoccupied: not-in-source"]);
     expect(roof("Flat roof 50% or more: 10%")).toEqual(["flat-roof: not-in-source"]);
     expect(roof("Flat roof not more than 50%: 10%")).toEqual(["flat-roof: not-in-source"]);
   });

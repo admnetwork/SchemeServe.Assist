@@ -30,6 +30,11 @@ describe("ratingsReplySchema", () => {
     expect(schema).toContain('"enum":["unit-0000000a"]');
   });
 
+  it("asks for one cell or more in each item, as the reader does", () => {
+    const { properties } = ratingsReplySchema(["unit-0000000a"]) as { properties: { items: { items: { properties: { cells: { minItems?: number } } } } } };
+    expect(properties.items.items.properties.cells.minItems).toBe(1);
+  });
+
   it("has no action name, no id, and no rate of SchemeServe", () => {
     expect(schema).not.toMatch(/SetRate|SetCover|SetFee|SetMinNet|insurerId|riskGroup|schemeId/i);
   });
