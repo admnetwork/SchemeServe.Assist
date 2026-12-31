@@ -550,3 +550,14 @@
   font-weight: 700;
   color: var(--accent-ink);
 }
+
+/* The question card has the light purple look of artboard R05 here. The case keeps the shared look. */
+.rules-column .question-card {
+  border: 1px solid var(--accent-soft-border);
+  background: var(--accent-soft);
+}
+
+.rules-column .question-card__label,
+.rules-column .question-card > svg {
+  color: var(--accent-ink);
+}
