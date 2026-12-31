@@ -14,6 +14,42 @@ description: Run a heavy command of Assist, such as the full gate, on Nic's seco
 - **Use the laptop only when it is idle** and is the better place for the work. Look at `run.sh status` first. Keep a check of some seconds on this machine. If the laptop is busy, wait or use the queue here.
 - On 2026-12-31, all 25,581 unit tests took 203 s there, with the laptop idle.
 
+## What runs where
+
+Nic, 2026-12-31: this machine stays light, so that 4 or 5 sessions can work on it at the same time. The laptop does the heavy work and nothing else.
+
+- **On this machine:** the sessions, edits, named test files, one queued typecheck, the primary checkout with `pnpm dev`, and previews.
+- **On the laptop:** the full gate, full suites, builds, and e2e. A full run on this machine is permitted when the laptop is off or busy. Tell Nic then.
+
+## Land a branch on main
+
+Land only work that is reviewed and that Nic agreed to put on main. All finished work goes in one run.
+
+1. Merge `main` into the branch, commit, and push the branch.
+2. `run.sh land <branch>`, then `run.sh wait land` in a background command. The laptop runs the full gate. Only after a pass, it pushes that exact commit to `origin/main`, with no force. After a failure, or if `main` moved, `main` does not change.
+3. `run.sh sync`. It brings the primary checkout to `origin/main` and copies the build that the laptop made. The page of Nic on 5174 can reload.
+4. Tell Nic and the other sessions the commit.
+
+**Hold:** when Nic tests, run `run.sh hold "<reason>"`. Then `sync` changes nothing. Run `run.sh release` only after Nic says that the test is finished. `land` can still move `origin/main` during a hold.
+
+Do not push to `main` in another way. The script is the only guard, because GitHub does not check it.
+
+## Preview a worktree
+
+Do this only when Nic asks to see a branch before it lands. It runs on this machine, beside the primary checkout. In `ss-assist-app/` of the worktree:
+
+```bash
+fish -c 'nvm use 22 >/dev/null; and pnpm install --frozen-lockfile'
+../.agent/tools/run-heavy.sh -- fish -c 'nvm use 22 >/dev/null; and pnpm build'
+# In a background command:
+fish -c 'nvm use 22 >/dev/null; and env ASSIST_PORT=5184 ASSIST_WORKER_PORT=8798 pnpm dev'
+```
+
+- Give Nic the full address: `http://localhost:5184/apps/assist/`. For a second preview, use 5194 and 8808.
+- The page writes to the same SchemeServe environments as the primary checkout.
+- The browser keeps the saved state of each port apart. So an import map or a history from 5174 is not in the preview. Finish an import on the port where it started.
+- Stop the preview when Nic is finished with it.
+
 ## Settings
 
 The host, the user, and the path of the repo are in `~/.config/assist/laptop.env` on this machine. They never go in the repo, a commit, a ticket, or a message to an outside service.
