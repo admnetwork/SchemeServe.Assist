@@ -23,7 +23,7 @@ function View() {
 const BOARD = { environment: "dev", like: "A04", at: "2026-12-31T10:00:00Z", answers: {}, view: () => <View /> } as const;
 
 async function decide() {
-  await press("Choose a question: Unoccupancy status");
+  await press("Choose a question: Material disclosures");
   await press("Write the text: claims notification");
   await press("Leave out: cancellation wording");
 }
