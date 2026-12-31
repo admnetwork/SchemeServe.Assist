@@ -5,7 +5,7 @@ import { buildJobs } from "../../../test/build-hand-over";
 import { json } from "../../../test/fake-fetch";
 import { SPEC, REPLIES, sectionReply, specAct } from "../../../test/spec-build";
 import { buildIds } from "../../domain/build/built-bundle";
-import { notCovered } from "./spec-not-covered";
+import { notCovered, openPartsOf } from "./spec-not-covered";
 import { faultsToCheck, openPointsOf } from "./spec-outcome";
 import { pageList, totalsOf } from "./spec-page-list";
 import { openSuggestions } from "./spec-progress";
@@ -85,9 +85,9 @@ it("counts each failed section one time as an open point, although one reason na
   expect(reasons.filter((text) => text.includes("2 sections failed"))).toHaveLength(1);
   const { sections } = view.lists().missing;
   expect(sections.filter(({ blocks }) => blocks)).toHaveLength(2);
-  const points = (reasonCount: number) => openPointsOf(job.spec, { canGo: false, reasons: reasonCount, notCovered: sections.length }, { missingFaults: 0, documents: 0 });
-  const others = points(1) - sections.length;
-  expect(others).toBe(openSuggestions(job.spec) + job.spec.notCheckedCounts.decide + faultsToCheck(job.spec));
+  const points = (reasonCount: number) => openPointsOf(job.spec, { reasons: reasonCount, missing: sections, pages: [], unread: 0, notRead: 0, documents: 0 });
+  const parts = sections.reduce((sum, one) => sum + openPartsOf(one), 0);
+  expect(points(1)).toBe(parts + openSuggestions(job.spec) + job.spec.notCheckedCounts.decide + faultsToCheck(job.spec));
   // Each more reason, such as rules that Assist did not read, is one more point.
   expect(points(3)).toBe(points(1) + 2);
 });

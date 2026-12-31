@@ -36,3 +36,7 @@ it.each([":root", ':root[data-theme="dark"]', '  :root:not([data-theme="light"])
   const channels = (hex: string) => [1, 3, 5].map((at) => Number.parseInt(hex.slice(at, at + 2), 16));
   for (const name of ["--quote-surface", "--quote-border"]) expect(Math.max(...channels(colour(name))) - Math.min(...channels(colour(name)))).toBeLessThanOrEqual(4);
 });
+
+it("gives a banner with no kind an icon, and not a full square", () => {
+  expect(valueOf(blockOf(css("./parts.css"), ".banner::before"), "clip-path")).toMatch(/^path\(/);
+});

@@ -48,10 +48,10 @@ const countBy = (ids: readonly string[]) => ids.reduce((counts, id) => counts.se
 
 const counted = (kind: "questions" | "conditions", count: number): MissingPart[] => (count === 0 ? [] : [{ kind, count }]);
 
-// The faults that the correction left, by section. They change during the correction, so they count from its end. The questions to
-// decide are in decideSections of the build.
-export function faultsOf({ corrections }: Pick<SpecBuildState, "corrections">): { missing: Map<string, number>; other: Map<string, number> } {
-  const open = corrections === undefined || corrections.next !== null ? [] : openFaults(corrections).filter((fault) => !isToDecide(fault));
+// The faults that the correction left, by section. They change during the correction, so they count when no build runs, also after a stop.
+// The questions to decide are in decideSections of the build.
+export function faultsOf({ corrections, work }: Pick<SpecBuildState, "corrections" | "work">): { missing: Map<string, number>; other: Map<string, number> } {
+  const open = corrections === undefined || isBuilding(work) ? [] : openFaults(corrections).filter((fault) => !isToDecide(fault));
   const isMissing = ({ id }: { id: string }) => id.startsWith("missing:");
   return { missing: countBy(open.filter(isMissing).map(({ sectionId }) => sectionId)), other: countBy(open.filter((fault) => !isMissing(fault)).map(({ sectionId }) => sectionId)) };
 }
@@ -81,5 +81,5 @@ export function notCovered(spec: SpecBuildState, sections: readonly SpecSection[
   return { sections: listed, noPage: { rules, noBuild: later.length - rules } };
 }
 
-// How many points one section has open.
-export const pointsOf = ({ parts }: Pick<NotCoveredSection, "parts">): number => parts.reduce((sum, part) => sum + ("count" in part ? part.count : 1), 0);
+// How many points one section has open. A reason of the person closes them, and the section stays in the list.
+export const openPartsOf = ({ parts }: Pick<NotCoveredSection, "parts">): number => (parts.some(({ kind }) => kind === "left-out") ? 0 : parts.reduce((sum, part) => sum + ("count" in part ? part.count : 1), 0));

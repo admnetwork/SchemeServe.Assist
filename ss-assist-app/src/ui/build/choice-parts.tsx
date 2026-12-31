@@ -92,13 +92,15 @@ export function ReasonForm({ of, onReason, input, submit: submitText = "Do not b
 
 // The two steps of an item that the build leaves out (BU11 of slice 19): a button, and then the reason. actions are the other buttons of the
 // item, in the same row. The form stays on the page from its first use, so a run or a second press drops no typed word.
-export function ReasonStep({ of, label = "Do not build", disabled, onReason, actions, button }: { of: string; label?: string; disabled: boolean; onReason: (reason: string) => void; actions?: ReactNode; button?: Ref<HTMLButtonElement> }) {
+// onOpen tells the caller that the form is in use, so the caller keeps the step while it can have typed words.
+export function ReasonStep({ of, label = "Do not build", disabled, onReason, onOpen, actions, button }: { of: string; label?: string; disabled: boolean; onReason: (reason: string) => void; onOpen?: () => void; actions?: ReactNode; button?: Ref<HTMLButtonElement> }) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [used, setUsed] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   const toggle = () => {
     setUsed(true);
+    onOpen?.();
     setOpen(!open);
   };
   useEffect(() => {

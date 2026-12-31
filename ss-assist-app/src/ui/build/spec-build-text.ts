@@ -30,6 +30,7 @@ export const SPEC_BUILD_TEXT = {
   lostParts: (count: number, sections: number) => `${plural(count, "part", "parts")} of ${plural(sections, "section", "sections")} ${count === 1 ? "is" : "are"} not in the build. "What to check" names ${sections === 1 ? "the section" : "the sections"}.`,
   blocked: (count: number) => `${plural(count, "problem blocks", "problems block")} the import.`,
   ready: "Nothing blocks the import.",
+  openPoints: (count: number) => `${plural(count, "open point waits", "open points wait")} for you.`,
   againLater: (count: number) => `${plural(count, "section needs", "sections need")} one more call. Go on with the build to make ${count === 1 ? "it" : "them"}.`,
   can: (actions: readonly string[]) => `You can ${actions.join(", and ")}.`,
   documents: (count: number) => `${plural(count, "decision about the documents is", "decisions about the documents are")} open. ${count === 1 ? "It does" : "They do"} not block the import.`,

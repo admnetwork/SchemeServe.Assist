@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef } from "react";
 import type { BuiltItem, SectionFailure, SectionState, SkippedPart } from "../../domain/build/spec-build";
 import type { LeftOutCondition } from "../../domain/build/spec-compare";
 import { testedAnswers, type ConditionRecord } from "../../domain/build/spec-conditions";
@@ -6,6 +6,7 @@ import { testWords } from "../../domain/build/spec-fault-words";
 import { nowInBuild, type NowInBuild } from "../../domain/build/spec-old-note";
 import { isOpenSection, itemsOf } from "../../domain/build/spec-result";
 import type { SpecSection } from "../../domain/build/spec-sections";
+import type { WordsTarget } from "../../domain/build/spec-words";
 import { ALL_CHECKS } from "../../domain/checks/run-checks";
 import type { Question, QuestionSet, TableColumn } from "../../domain/question-set/types";
 import { callFailureText } from "../../jobs/build/spec-calls";
@@ -50,12 +51,14 @@ export function oldNoteTexts(state: SectionState, corrections: SpecBuildState["c
   }
 }
 
-type RowProps = { section: SpecSection; state: SectionState; asked: readonly string[]; leftOut: readonly LeftOutCondition[]; set: QuestionSet; withOptions: ReadonlySet<string>; changedLater: boolean; nowTexts: readonly string[]; openConditions: readonly ConditionRecord[]; running: boolean; notes: ReactNode; off: boolean; cannotRun: boolean; firstStays: string | undefined; given: string | undefined; onReason: (reason: string | undefined) => void; onRunAgain: () => void };
+// What a row shows, as plain data. SpecPageList.tsx compares it, so a result renders only the pages that it changes.
+// items: the built items in words. given is the reason of the person for a section that the build leaves out. A section that is built in full
+// keeps its result, so it has no "Run again". firstStays says why the last "Run again" of a section that is built in part changed nothing.
+// cannotRun turns "Run again" off, and notes then says why.
+export type SectionRowData = { section: SpecSection; state: SectionState; asked: readonly string[]; leftOut: readonly LeftOutCondition[]; items: readonly { text: string; words?: WordsTarget }[]; changedLater: boolean; nowTexts: readonly string[]; openConditions: readonly ConditionRecord[]; running: boolean; notes: readonly string[]; cannotRun: boolean; firstStays: string | undefined; given: string | undefined };
+type RowProps = SectionRowData & { off: boolean; onReason: (reason: string | undefined) => void; onRunAgain: () => void };
 
-// withOptions has the names of the questions with options of the person.
-// given is the reason of the person for a section that the build leaves out. A section that is built in full keeps its result, so it has
-// no "Run again". firstStays says why the last "Run again" of a section that is built in part changed nothing. cannotRun turns "Run again" off, and notes then says why.
-export function SectionRow({ section, state, asked, leftOut, set, withOptions, changedLater, nowTexts: now, openConditions, running, notes, off, cannotRun, firstStays, given, onReason, onRunAgain }: RowProps) {
+export function SectionRow({ section, state, asked, leftOut, items, changedLater, nowTexts: now, openConditions, running, notes, off, cannotRun, firstStays, given, onReason, onRunAgain }: RowProps) {
   const leave = useRef<HTMLButtonElement>(null);
   const setBack = useRef<HTMLButtonElement>(null);
   // The two buttons replace each other, so the focus goes to the one that comes.
@@ -72,7 +75,6 @@ export function SectionRow({ section, state, asked, leftOut, set, withOptions, c
   const isInPart = state.state === "built" && state.skipped !== undefined;
   const shown = running ? "running" : given !== undefined ? "not-built" : isInPart || (state.state === "built" && state.notBuilt !== null) ? "built-in-part" : state.state;
   const tone = shown === "built" ? "matched" : shown === "not-built" || shown === "built-in-part" ? "choice" : shown === "failed" ? "unresolved" : "";
-  const items = itemsOf(state);
   const isProblem = !running && given === undefined && isOpenSection(state);
   const hasNote = (!running && state.state === "not-built") || (state.state === "built" && (state.notBuilt !== null || isInPart));
   const canRunAgain = state.state === "failed" || state.state === "not-built" || isInPart;
@@ -84,7 +86,7 @@ export function SectionRow({ section, state, asked, leftOut, set, withOptions, c
   return (
     <li className={`mapping-row${tone === "" ? "" : ` mapping-row--${tone}`}`} aria-label={title}>
       <div className="mapping-row__head">
-        <span className="mapping-row__name" tabIndex={isProblem || isInPart ? -1 : undefined} data-section={section.id} data-problem={isProblem ? "" : undefined}>
+        <span className="mapping-row__name" tabIndex={-1} data-section={section.id} data-problem={isProblem ? "" : undefined}>
           {title}
         </span>
         <span className={`mapping-pill${tone === "" ? "" : ` mapping-pill--${tone}`}`}>{SPEC_BUILD_TEXT.states[shown]}</span>
@@ -109,7 +111,11 @@ export function SectionRow({ section, state, asked, leftOut, set, withOptions, c
             {text}
           </p>
         ))}
-      {notes}
+      {notes.map((text) => (
+        <p key={text} className="compare__note">
+          {text}
+        </p>
+      ))}
       {openConditions.map((record) => (
         <p key={record.id} className="compare__note">
           {recordText(record)}
@@ -121,10 +127,10 @@ export function SectionRow({ section, state, asked, leftOut, set, withOptions, c
           <Disclosure label={`the ${plural(items.length, "built item", "built items")}`} of={title}>
             {() => (
               <ul className="build-limits">
-                {items.map((item, index) => (
+                {items.map(({ text, words }, index) => (
                   <li key={index}>
-                    {itemText(item, set, withOptions)}
-                    {item.kind !== "page" && <SpecWords target={{ sectionId: item.sectionId, about: [item.kind === "column" ? `${item.formName}_${item.column}` : item.formName] }} of={itemText(item, set, withOptions)} />}
+                    {text}
+                    {words !== undefined && <SpecWords target={words} of={text} />}
                   </li>
                 ))}
               </ul>
@@ -209,15 +215,25 @@ function controlText({ text, formName, controlType, options }: Question | TableC
   return `"${text ?? ""}" (${formName ?? ""}, ${controlType ?? ""})${answers === "" ? "" : `, with the answers: ${answers}${isGiven ? ` ${SPEC_BUILD_TEXT.givenOptions}` : ""}`}`;
 }
 
-// One built item, with the values of the built set.
-function itemText(item: BuiltItem, set: QuestionSet, withOptions: ReadonlySet<string>): string {
-  const onPage = (pageId: string) => `on the page "${set.questionPages.find((page) => page.questionPageId === pageId)?.pageTitle ?? pageId}"`;
-  if (item.kind === "page") return `New page "${set.questionPages.find((page) => page.questionPageId === item.pageId)?.pageTitle ?? item.pageId}"`;
-  const question = set.questionPages.flatMap((page) => page.questions).find(({ formName }) => formName === item.formName);
+// The pages and the questions of the built set by their ids, so the words of 40 pages need one search.
+export type SetIndex = { pages: ReadonlyMap<string | null | undefined, string | null | undefined>; questions: ReadonlyMap<string | null | undefined, Question> };
+export const setIndex = (set: QuestionSet): SetIndex => ({
+  pages: new Map(set.questionPages.map((page) => [page.questionPageId, page.pageTitle])),
+  questions: new Map([...set.questionPages.flatMap((page) => page.questions)].reverse().map((question) => [question.formName, question])),
+});
+
+// The built items of a section, with the values of the built set. withOptions has the names of the questions with options of the person.
+export const itemTexts = (state: SectionState, index: SetIndex, withOptions: ReadonlySet<string>): SectionRowData["items"] =>
+  itemsOf(state).map((item) => ({ text: itemText(item, index, withOptions), ...(item.kind === "page" ? {} : { words: { sectionId: item.sectionId, about: [item.kind === "column" ? `${item.formName}_${item.column}` : item.formName] } }) }));
+
+function itemText(item: BuiltItem, { pages, questions }: SetIndex, withOptions: ReadonlySet<string>): string {
+  const titleOf = (pageId: string) => pages.get(pageId) ?? pageId;
+  if (item.kind === "page") return `New page "${titleOf(item.pageId)}"`;
+  const question = questions.get(item.formName);
   if (question === undefined) return item.formName;
   if (item.kind === "option") return `Option "${item.key}" of the question ${item.formName}`;
-  if (item.kind === "question") return `Question ${controlText(question, withOptions.has(item.formName))}, ${onPage(item.pageId)}`;
-  if (item.kind === "table") return `Table ${controlText(question)}, ${onPage(item.pageId)}`;
+  if (item.kind === "question") return `Question ${controlText(question, withOptions.has(item.formName))}, on the page "${titleOf(item.pageId)}"`;
+  if (item.kind === "table") return `Table ${controlText(question)}, on the page "${titleOf(item.pageId)}"`;
   const column = question.columns.find(({ formName }) => formName === item.column);
   return `Column of the table ${item.formName}: ${column === undefined ? item.column : controlText(column, withOptions.has(`${item.formName}_${item.column}`))}`;
 }

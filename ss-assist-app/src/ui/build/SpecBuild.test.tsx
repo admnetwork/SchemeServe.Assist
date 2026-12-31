@@ -645,7 +645,7 @@ describe("the status and the notes of a section", () => {
   it("leaves out each count of 0, and does not call a section on no page not built", async () => {
     await toBuild();
     await finished();
-    expect(status()).toBe("The build ended. 3 sections built. 1 section is on no page. The build does not cover 2 parts of the specification. Nothing blocks the import.");
+    expect(status()).toBe("The build ended. 3 sections built. 1 section is on no page. The build does not cover 2 parts of the specification. Nothing blocks the import. 5 open points wait for you.");
   });
 
   it("counts the failed sections, and goes to the first one", async () => {

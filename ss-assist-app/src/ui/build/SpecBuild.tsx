@@ -13,6 +13,7 @@ import { NumberedPart } from "../parts/NumberedPart";
 import { ProgressBar } from "../parts/UnitProgress";
 import { useStepFold } from "../bundle/useStepFold";
 import type { Stage } from "../Proposal";
+import { holdPlace } from "./hold-place";
 import { plural } from "../text";
 import { SpecPicturesProvider } from "./SpecPictures";
 import { SpecWordsProvider } from "./SpecWords";
@@ -23,7 +24,7 @@ import type { ModelProgress } from "../../jobs/usage/model-progress";
 import type { OpenCalls } from "../../jobs/build/open-calls";
 import { useLongCall } from "../../jobs/build/useLongCall";
 import { completeOf, countOnPage, countsOf, openSuggestions, sectionMarks, sectionsOf, stepProgress, type Counts } from "../../jobs/build/spec-progress";
-import { faultsToCheck, openPointsOf, type SpecOutcome } from "../../jobs/build/spec-outcome";
+import { buildState, faultsToCheck, openPointsOf, toneOf, type BuildState, type SpecOutcome, type Tone } from "../../jobs/build/spec-outcome";
 import { usePageFolds } from "../../jobs/build/usePageFolds";
 import { useSpecHandOver } from "../../jobs/build/useSpecHandOver";
 import { useSpecLists } from "../../jobs/build/useSpecLists";
@@ -52,8 +53,8 @@ export { SPEC_BUILD_TEXT };
 // and the hand-over of Task 15. Part 4 is in the import. The words of the model have the label "Assist says". A build that the domain code
 // did not accept never shows as ready: handOver() gives the one answer.
 
-function actText(spec: SpecBuildState, isDone: boolean): string {
-  const { plan, build, work } = spec;
+function actText(spec: SpecBuildState, state: BuildState): string {
+  const { work } = spec;
   switch (work?.step) {
     case "divide":
       return "finding the sections";
@@ -68,40 +69,42 @@ function actText(spec: SpecBuildState, isDone: boolean): string {
       return `building ${work.n} of ${work.of}`;
     case "sections":
       return `building, ${completeOf(spec).done} of ${completeOf(spec).of} complete`;
+    case "suggest":
+      return "built, looking for missing questions";
     default:
-      return isDone ? "built" : build !== undefined ? "not complete" : plan !== undefined ? "plan ready" : "not started";
+      return state === "not-complete" ? "not complete" : state === "plan-ready" ? "plan ready" : spec.build === undefined ? "not started" : "built";
   }
 }
 
-const isDoneOf = (spec: SpecBuildState): boolean => {
-  const counts = countsOf(spec);
-  return spec.build !== undefined && !isBuilding(spec.work) && !spec.canGoOn && counts.failed + counts.notRun === 0;
-};
+const ofParts = (count: number) => (count === 0 ? "" : `, ${plural(count, "part", "parts")} not covered`);
 
-const notCoveredText = (count: number) => (count === 0 ? "" : `, ${plural(count, "part", "parts")} not covered`);
+// What is still open of a build that ended. The parts that are not covered come first, because they are the worst.
+const openText = (state: BuildState, outcome: SpecOutcome | undefined) =>
+  outcome === undefined || (state !== "open" && state !== "blocked") ? "" : outcome.notCovered > 0 ? ofParts(outcome.notCovered) : state === "open" && outcome.openPoints > 0 ? `, ${plural(outcome.openPoints, "open point", "open points")}` : "";
 
 // The import can take the build only when nothing blocks. outcome is absent before the build.
-const applyText = (spec: SpecBuildState, outcome: SpecOutcome | undefined) => (outcome === undefined || isBuilding(spec.work) ? "nothing to apply" : outcome.canGo ? "ready to import" : "blocked");
+const applyText = (state: BuildState, outcome: SpecOutcome | undefined) => (outcome === undefined || state === "working" ? "nothing to apply" : outcome.canGo ? "ready to import" : "blocked");
+
+const ACT_STAGE: Partial<Record<BuildState, NonNullable<Stage["state"]>>> = { working: "busy", looking: "busy", "not-complete": "stopped", blocked: "differs", open: "differs" };
 
 // The loop strip of the panel for a specification.
 export function specStages(spec: SpecBuildState, outcome?: SpecOutcome): Stage[] {
-  const { build, work } = spec;
-  const isDone = isDoneOf(spec);
-  const notCovered = outcome?.notCovered ?? 0;
-  const apply = applyText(spec, outcome);
-  const act = actText(spec, isDone);
+  const state = buildState(spec, outcome);
+  const apply = applyText(state, outcome);
+  // Before the build, the clock of a stage that waits.
+  const stage = spec.build === undefined && state !== "working" ? undefined : toneOf(state, outcome) === "open" ? "differs" : ACT_STAGE[state];
   return [
     { name: "Load", status: `${plural(spec.sections.length, "section", "sections")} read`, done: true, current: false },
-    { name: "Act", status: isDone ? `${act}${notCoveredText(notCovered)}` : act, done: isDone && notCovered === 0, current: true, ...(isBuilding(work) ? { state: "busy" as const } : build === undefined ? {} : { state: isDone ? ("differs" as const) : ("stopped" as const) }) },
+    { name: "Act", status: `${actText(spec, state)}${openText(state, outcome)}`, done: state === "complete", current: true, ...(stage === undefined ? {} : { state: stage }) },
     { name: "Apply", status: apply, done: false, current: apply === "ready to import", ...(apply === "blocked" ? { state: "blocked" as const } : {}) },
   ];
 }
 
 // The title of the panel: the file and the state of its build (BU8 of slice 19).
 export function specTitle(file: string, spec: SpecBuildState, outcome?: SpecOutcome): string {
-  const isDone = isDoneOf(spec);
-  const state = spec.build === undefined && spec.work === undefined && spec.plan === undefined ? "no plan yet" : isDone && outcome !== undefined ? `${applyText(spec, outcome)}${notCoveredText(outcome.notCovered)}` : actText(spec, isDone);
-  return `Build from ${file}: ${state}`;
+  const state = buildState(spec, outcome);
+  const isEnded = outcome !== undefined && (state === "blocked" || state === "open" || state === "complete");
+  return `Build from ${file}: ${state === "not-started" ? "no plan yet" : isEnded ? `${applyText(state, outcome)}${openText(state, outcome)}` : actText(spec, state)}`;
 }
 
 type Props = {
@@ -192,11 +195,10 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   const { state, baseFails, missing, review, notes } = useSpecHandOver({ spec, handedOver, reading, name, reference });
   const lists = useSpecLists({ spec, source, set: handedOver?.set, conditions: review?.conditions });
   const isRunning = isBuilding(work);
-  const list = useRef<HTMLDivElement>(null);
   const folds = usePageFolds(
     lists.pages.filter(({ needsPerson }) => needsPerson).map(({ key }) => key),
     isRunning,
-    () => list.current?.contains(document.activeElement) ?? false,
+    () => holdPlace(top.current, status.current),
   );
   // The page of the section opens first, because a closed page has no row to go to.
   const goToSection = (sectionId: string) => {
@@ -211,10 +213,11 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
   const goToProblem = () => (blockingSection === undefined ? goTo(problemOf(state?.reasons ?? [], partReasons)) : goToSection(blockingSection));
   // From its values, because the state can be a new object at each render. A new outcome for the same values makes the panel render again and again.
   const [canGo, reasonCount] = [state?.canGo ?? false, state?.reasons.length];
-  const outcome = useMemo((): SpecOutcome | undefined => (reasonCount === undefined ? undefined : { canGo, reasons: reasonCount, notCovered: lists.count }), [canGo, reasonCount, lists.count]);
+  const documentsOpen = openWork(documents.review);
+  const openPoints = openPointsOf(spec, { reasons: reasonCount ?? 0, missing: lists.missing.sections, pages: lists.pages, unread: source.read.unread.length, notRead: notReadOf(spec), documents: documentsOpen.decisions.length + documentsOpen.texts.length });
+  const outcome = useMemo((): SpecOutcome | undefined => (reasonCount === undefined ? undefined : { canGo, reasons: reasonCount, notCovered: lists.count, openPoints }), [canGo, reasonCount, lists.count, openPoints]);
   // Before the paint, so the title and the status never disagree.
   useLayoutEffect(() => onOutcome?.(outcome), [outcome, onOutcome]);
-  const documentsOpen = openWork(documents.review);
   const readFold = useStepFold({
     canFold: plan !== undefined || build !== undefined,
     startsFolded: build !== undefined,
@@ -315,8 +318,8 @@ function BuildSteps({ source, spec, reference, reading, name, suggested, onName,
             <SpecReview review={review} notes={notes} sections={sections} inPart={skippedParts(build)} onSection={goToSection} />
           </NumberedPart>
           <NumberedPart n={3} title="Change" subtitle="the new scheme: its question set, and then the import" className="build-part">
-            <BuildCounts totals={lists.totals} openPoints={openPointsOf(spec, outcome, { missingFaults: lists.missingFaults, documents: documentsOpen.decisions.length + documentsOpen.texts.length })} />
-            <div ref={list} className="export-card">
+            <BuildCounts totals={lists.totals} openPoints={outcome.openPoints} />
+            <div className="export-card">
               <h4 className="export-card__title">{SPEC_BUILD_TEXT.pages}</h4>
               <p className="compare__note">{SPEC_BUILD_TEXT.pagesLead}</p>
               <SpecPageList
@@ -377,6 +380,8 @@ function problemOf(reasons: readonly string[], parts: PartReasons): string {
   return [...new Set(reasons.map((reason) => placeOfReason(reason, parts)?.selector ?? "[data-problem]"))].join(", ") || "[data-problem]";
 }
 
+const BOX: Record<Tone, string> = { working: "spec-status--working", waiting: "spec-status--waiting", stop: "banner--stop", open: "banner--unknown-outcome", done: "banner--all-done" };
+
 // The one line that tells the state. It stays in view while the person scrolls, with the button that stops the work.
 function Status({ progress, spec, sections, outcome, focus, off, onStop, onGoOn, onProblem, onDecide, onSuggestions, onNotCovered, onPlan, onCallAgain, openDocuments, onDocuments }: StatusProps) {
   const { work, plan, planProblems, build } = spec;
@@ -385,15 +390,13 @@ function Status({ progress, spec, sections, outcome, focus, off, onStop, onGoOn,
   const notCovered = outcome?.notCovered ?? 0;
   const canGoTo = build !== undefined && !off;
   const hasToDecide = build !== undefined && spec.notCheckedCounts.decide > 0;
-  const isStop = build === undefined ? planProblems.length > 0 : reasons !== 0;
-  // Green says that Assist found nothing to do, so each open point makes the state amber.
-  const hasPoints = hasToDecide || notCovered > 0 || faultsToCheck(spec) > 0;
+  const tone = toneOf(buildState(spec, outcome), outcome);
   const steps = stepProgress(spec);
   const percent = work === undefined || steps === null ? null : Math.floor((steps.done / steps.of) * 100);
   const stops = work !== undefined && isBuilding(work) && build !== undefined;
   return (
     <div ref={focus} tabIndex={-1} className="build-status">
-      <div className={`banner spec-status ${work !== undefined ? "spec-status--working" : build === undefined && planProblems.length === 0 ? "spec-status--waiting" : isStop ? "banner--stop" : hasPoints ? "banner--unknown-outcome" : "banner--all-done"}`}>
+      <div className={`banner spec-status ${BOX[tone]}`}>
         <div role="status" aria-label={SPEC_BUILD_TEXT.statusLabel}>
           {work !== undefined ? (
             <WorkingLine
@@ -406,7 +409,7 @@ function Status({ progress, spec, sections, outcome, focus, off, onStop, onGoOn,
               text={(atWork) => `${workText(spec, work, sections, atWork, reasons)}${spec.tryingAgain ? ` ${SPEC_BUILD_TEXT.tryingAgain(spec.tryingAgain)}` : ""}`}
             />
           ) : (
-            statusText(spec, counts, reasons, notCovered)
+            statusText(spec, counts, outcome)
           )}
         </div>
         {percent !== null && (
@@ -505,22 +508,26 @@ function workText(spec: SpecBuildState, work: SpecWork, sections: readonly SpecS
 
 const readingText = (reading: Reading | undefined, atWork?: string) => (reading === undefined ? "" : ` ${SPEC_BUILD_TEXT.reading(reading.done, reading.of, atWork)}`);
 
+// The sections whose text the last run for the missing questions did not read. While the calls run, none of them is lost.
+const notReadOf = ({ build, suggest, work }: SpecBuildState) => (work === undefined && build !== undefined && suggest !== undefined && isLastRun(suggest, build.set) ? sectionCount(failedParts(suggest)) : 0);
+
 // The result, then what blocks the import, then what the person can do. A list with no options blocks the import, so it is not
 // also one of the faults to check.
-function statusText(spec: SpecBuildState, counts: Counts, reasons = 0, notCovered = 0): string {
+function statusText(spec: SpecBuildState, counts: Counts, outcome: SpecOutcome | undefined): string {
   const { plan, planProblems, build } = spec;
+  const { reasons = 0, notCovered = 0, openPoints = 0 } = outcome ?? {};
   if (build === undefined) return plan !== undefined ? SPEC_BUILD_TEXT.planReady : planProblems.length > 0 ? SPEC_BUILD_TEXT.noUsablePlan : SPEC_BUILD_TEXT.noPlan;
   const open = openSuggestions(spec);
   const faults = faultsToCheck(spec);
   const actions = [...(faults === 0 ? [] : [CORRECTION_TEXT.canCheck(faults)]), ...(open === 0 ? [] : [SUGGEST_TEXT.canAccept(open)])];
-  const notRead = spec.suggest !== undefined && isLastRun(spec.suggest, build.set) ? sectionCount(failedParts(spec.suggest)) : 0;
+  const notRead = notReadOf(spec);
   const parts = spec.notCheckedCounts;
   const toCheck = parts.decide + parts.compare === 0 ? "" : ` ${CORRECTION_TEXT.notCheckedStatus(parts.decide, parts.compare)}`;
   const added = spec.optionsAdded === undefined ? "" : `${CORRECTION_TEXT.optionsAdded(spec.optionsAdded.question, spec.optionsAdded.count)} `;
   const importWords = `${notCovered === 0 ? "" : ` ${SPEC_BUILD_TEXT.notCovered(notCovered)}`} ${reasons === 0 ? SPEC_BUILD_TEXT.ready : SPEC_BUILD_TEXT.blocked(reasons)}`;
   // What the person must decide comes before the fact that nothing blocks the import.
   const isFirst = reasons === 0 && parts.decide > 0;
-  return `${added}${leadText(spec, counts)}${isFirst ? `${toCheck}${importWords}` : importWords}${actions.length === 0 ? "" : ` ${SPEC_BUILD_TEXT.can(actions)}`}${isFirst ? "" : toCheck}${notRead === 0 ? "" : ` ${SUGGEST_TEXT.notRead(notRead)}`}`;
+  return `${added}${leadText(spec, counts)}${isFirst ? `${toCheck}${importWords}` : importWords}${actions.length === 0 ? "" : ` ${SPEC_BUILD_TEXT.can(actions)}`}${isFirst ? "" : toCheck}${notRead === 0 ? "" : ` ${SUGGEST_TEXT.notRead(notRead)}`}${reasons === 0 && openPoints > 0 ? ` ${SPEC_BUILD_TEXT.openPoints(openPoints)}` : ""}`;
 }
 
 // How far the build is, for the compare view (Task 17).

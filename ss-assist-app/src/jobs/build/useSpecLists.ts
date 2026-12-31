@@ -2,7 +2,7 @@ import { useMemo } from "react";
 import type { HandOverBuild } from "../../domain/build/hand-over";
 import type { ConditionRecord } from "../../domain/build/spec-conditions";
 import type { SpecSource, SpecBuildState } from "./useSpecBuild";
-import { faultsOf, notCovered } from "./spec-not-covered";
+import { notCovered } from "./spec-not-covered";
 import { pageList, totalsOf } from "./spec-page-list";
 
 // The lists that a view of a specification build shows: the pages, their size, and what the build does not cover (slice 19 Task 16). Code
@@ -19,7 +19,6 @@ export function useSpecLists({ spec, source, set, conditions = NO_CONDITIONS }: 
       missing,
       // The pages of the PDF that Assist could not read are not in the build either.
       count: missing.sections.length + source.read.unread.length,
-      missingFaults: [...faultsOf(spec).missing.values()].reduce((sum, count) => sum + count, 0),
       pages: set === undefined ? [] : pageList({ spec, set, missing: missing.sections, conditions }),
       totals: set === undefined ? undefined : totalsOf(set, conditions),
     };
