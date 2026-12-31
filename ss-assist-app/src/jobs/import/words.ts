@@ -10,6 +10,7 @@ import type { SplitLookup } from "../../domain/bundle/read";
 import type { TargetScheme } from "../../domain/bundle/target-scheme";
 import { unitKeyText, type CutItem, type IdKind, type Manifest, type UnitKind } from "../../domain/bundle/types";
 import type { EnvironmentName } from "../../domain/environments";
+import { sameContent } from "../../domain/same-content";
 import { isNotesLookupName } from "../../domain/notes/table";
 import type { Source } from "../../domain/proposal";
 import { plural } from "../text";
@@ -395,7 +396,7 @@ export function openNeedsText(blocked: readonly Pick<BlockedUnit, "open">[]): st
   return kinds.size === 0 ? undefined : `${and([...kinds].map(([kind, keys]) => plural(keys.size, ...ID_KIND_TEXT[kind])))} not resolved.`;
 }
 
-const RUN_STATE_TEXT: Readonly<Record<RunStepState, string>> = { ...STEP_STATE_TEXT, running: "Running", waits: "Waits", "left out": "Left out" };
+const RUN_STATE_TEXT: Readonly<Record<RunStepState, string>> = { ...STEP_STATE_TEXT, running: "Running", waits: "Waits", "left out": "Left out", "files to upload": "Files to upload", "not all moved": "Not all moved" };
 
 export const runStateText = (state: RunStepState): string => RUN_STATE_TEXT[state];
 
@@ -409,20 +410,29 @@ export function createdList(message: string): { title: string; list: string; res
   return count > 5 ? { title: `Created ${count} items`, list, rest: message.slice(list.length).trim() } : undefined;
 }
 
-// True when the plan has the steps that the run had. A later batch, or an edit of the steps, gives other steps.
-export function isPlanOfRun(plan: Pick<ImportPlan, "steps">, ran: Pick<ImportPlan, "steps"> | undefined): boolean {
-  const text = ({ steps }: Pick<ImportPlan, "steps">) => JSON.stringify(steps.map(({ key, title, included }) => [key, title, included]));
-  return ran === undefined || ran === plan || text(ran) === text(plan);
+// True when the plan has the full content that the run had. A later batch, another bundle, or an edit gives another plan.
+export function isPlanOfRun(plan: ImportPlan, ran: ImportPlan | undefined): boolean {
+  return ran === undefined || sameContent(plan, ran);
 }
+
+const bundleText = (schemeName: string, bundleId: string) => `the bundle of ${schemeName} (${bundleId})`;
 
 // What the person must still do after a run that gave rating files.
 export const NOT_FINISHED_TEXT = {
   title: (files: number) => `Not finished: upload ${plural(files, "rating file", "rating files")} in the admin site`,
+  bundle: (schemeName: string, bundleId: string) => `These files are of ${bundleText(schemeName, bundleId)}, not of the proposal above.`,
   steps: (environment: string): readonly string[] => [
     "Download the rating files. The zip has the files and a list of the files.",
     `Open the ratings screen of the insurer in the admin site of ${environment}. The list names the insurer of each file.`,
     "Upload each file at its record type and its risk group. Do this only after the last batch of the import.",
   ],
+} as const;
+
+// The ratings that neither a post nor a file moved.
+export const NOT_MOVED_TEXT = {
+  title: (count: number) => `${plural(count, "rating", "ratings")} did not move`,
+  why: (labels: readonly string[], environment: string) =>
+    `${and([...labels])}: Assist did not post ${labels.length === 1 ? "it" : "them"}, and no rating file holds ${labels.length === 1 ? "it" : "them"}. The result of the ratings step gives each reason. Add ${labels.length === 1 ? "the rating" : "the ratings"} in the admin site of ${environment}.`,
 } as const;
 
 // What the folded line of the target says (slice 19 Task 8).
@@ -493,6 +503,9 @@ export const PROPOSAL_RESULT_TEXT = {
     `The zip holds ${plural(files, "rating file", "rating files")} and the list of files. Upload each file in the admin site of ${environment}. The ratings screen of an insurer has one upload for each record type and risk group. The browser built the zip, and Assist did not store it.`,
   nothingWritten: "This proposal has written nothing.",
   otherPlan: "This is the result of the last run. The proposal above changed after it.",
+  otherBundle: (schemeName: string, bundleId: string) => `This is the result of the last run, for ${bundleText(schemeName, bundleId)}. The proposal above is for another bundle.`,
+  confirmed: (environment: string, included: number, steps: number) => `Confirmed on ${environment}. ${included} of ${plural(steps, "step was", "steps were")} included.`,
+  nothingLeft: "The run finished each included step, so a Confirm has nothing left to write. An edit of the proposal gives the button back.",
   noWrite: "Confirm writes nothing yet. The import steps come in a later task. Assist sends no write.",
   ready: "Ready. Every id that a kept unit needs has a mapping, and every check passed.",
   // Slice 12 Task 10b: the ready text of a plan with ratings gives the count of each route of the ratings.

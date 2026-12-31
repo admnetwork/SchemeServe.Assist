@@ -11,7 +11,7 @@ import { problemView, REFUSAL_TEXT } from "../../jobs/import/problem-words";
 import type { ImportChecked } from "../../jobs/import/useImport";
 import { useImportChoices, type ImportChoicesInput } from "../../jobs/import/useImportChoices";
 import { blockedText, bundleLine, countsList, cutText, IMPORT_RESULT_TEXT, openKindsText, refusedBundleText, reviewLine, splitText, targetLine } from "../../jobs/import/words";
-import { closeImportQuestion, loadImportQuestion, type ImportWork } from "../../jobs/leave";
+import { closeImportQuestion, loadImportQuestion, loadNamesFiles, type ImportWork } from "../../jobs/leave";
 import { useLeave } from "../../jobs/useLeave";
 import { Chevron, JobIcon, StageIcon } from "../icons";
 import { LoopStrip, type Stage } from "../Proposal";
@@ -352,7 +352,8 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
     const list = files ? Array.from(files) : [];
     asker.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     leaving.ask(runGoing ? undefined : loadImportQuestion({ ...work, kept: areChoicesKept?.() ?? true }), () => {
-      job.agreeToLoad();
+      // Without a question that names the files, the person agreed to nothing.
+      if (!runGoing && loadNamesFiles(work) > 0) job.agreeToLoad();
       onLoad(list);
     });
   }

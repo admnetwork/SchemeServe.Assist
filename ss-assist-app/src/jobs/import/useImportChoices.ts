@@ -10,12 +10,12 @@ import type { EnvironmentName } from "../../domain/environments";
 import { validateProposal } from "../../domain/validate-proposal";
 import type { ImportWork } from "../leave";
 import { countEdits, withUnitsBack } from "./edits";
-import type { MissingItem } from "./import-steps";
+import { STEP_TEXT, type MissingItem } from "./import-steps";
 import type { ImportState } from "./useImport";
 import { useImportReview, type ImportTarget } from "./useImportReview";
 import type { ImportRunner, ImportRunState, ResultFile } from "./useImportRun";
 import type { MappingRead } from "./useMapping";
-import { buildOffReason } from "./words";
+import { buildOffReason, isPlanOfRun } from "./words";
 
 // The choices of an import and the proposal that they give (slice 19 Task 7): the target, the batches, the settings, the
 // edits, the plan, and Confirm. useImportJob gives the input. The state of this hook lives as long as the panel that calls
@@ -47,7 +47,7 @@ export type ImportChoicesInput = {
   settingsReadable?: boolean;
   // The run of the proposal (Task 10). Without it, Confirm stays off.
   runner?: Pick<ImportRunner, "state" | "map" | "saved" | "missing" | "mapFile" | "later" | "show" | "readLater" | "start" | "recreate" | "download" | "downloadResult" | "forget"> &
-    Partial<Pick<ImportRunner, "resultFile" | "ratingFiles" | "isResultDownloaded" | "areRatingFilesDownloaded" | "areRatingFilesOfLastRun" | "downloadRatingFiles">>;
+    Partial<Pick<ImportRunner, "resultFile" | "ratingFiles" | "ratingFilesBundle" | "isResultDownloaded" | "areRatingFilesDownloaded" | "areRatingFilesOfLastRun" | "downloadRatingFiles">>;
   // The choice and the read of an existing target scheme (slice 10 Task 4). Without it, the import creates a new scheme.
   target?: ImportTarget;
   // Slice 2a Task 18: close the import. The caller drops the bundle, the review, and the kept choices, and writes nothing.
@@ -59,6 +59,10 @@ export type ImportChoicesInput = {
 // The run of the proposal: its state, the import map, and the actions of the person.
 export type ImportRunView = {
   state: ImportRunState;
+  // True when the proposal is still the one of the last run.
+  isPlanOfRun?: boolean;
+  // True when a Confirm has nothing left to write (isRunComplete).
+  isComplete?: boolean;
   map: ImportMap | undefined;
   saved: boolean;
   onConfirm: () => void;
@@ -74,7 +78,7 @@ export type ImportRunView = {
   // Start a new import map: the stored map becomes empty (re-review 2).
   onForget?: () => void;
   // Slice 12 Task 9: the rating files of the last run, and their download.
-  ratingFiles?: { files: number; isOfLastRun?: boolean; isDownloaded?: boolean };
+  ratingFiles?: { files: number; bundle?: { id: string; schemeName: string }; isOfLastRun?: boolean; isDownloaded?: boolean };
   onDownloadRatingFiles?: () => void;
 };
 
@@ -82,6 +86,14 @@ export type ImportRunView = {
 export type EarlierUnits = { count: number; disabled: boolean; onPutBack: () => void };
 
 const NONE_EARLIER: readonly string[] = [];
+
+// True when a run wrote all of its plan, so another Confirm has nothing left to write. A step that is left out does not count.
+// A run that created one missing item again did not run the other steps.
+function isRunComplete({ state, missing }: Pick<ImportRunner, "state" | "missing">): boolean {
+  if (state.status !== "finished" || !state.plan || missing.length > 0) return false;
+  const results = new Map(state.run.result.steps.map((step) => [step.n, step]));
+  return state.plan.steps.every(({ n, included }) => !included || (results.get(n)?.state === "done" && results.get(n)?.message !== STEP_TEXT.onlyOther));
+}
 
 export function useImportChoices({
   environment,
@@ -218,15 +230,30 @@ export function useImportChoices({
 
   const ready = plan !== undefined && plan.ready && issues.length === 0;
   const running = runner?.state.status === "running";
-  const confirmOff = !ready || !runner || running;
+  // What the person can change. A run changes the import map, and the review of an existing scheme follows the map. So the plan
+  // is still the one of the run when nothing here changed.
+  const inputs = [edits, choices, manifest, environment, planMap, onlyLoaded, settingsChosen, targetScheme];
+  const confirmed = useRef<{ plan: ImportPlan; inputs: readonly unknown[] } | undefined>(undefined);
+  const isRunEnded = runner?.state.status === "finished";
+  const ran = runner?.state.status === "finished" ? runner.state.plan : undefined;
+  const isSamePlan = useMemo(() => {
+    if (!plan || !isRunEnded) return false;
+    const last = confirmed.current;
+    return (last?.plan === ran && last.inputs.every((input, index) => input === inputs[index])) || isPlanOfRun(plan, ran);
+  }, [plan, isRunEnded, ran, ...inputs]);
+  const isComplete = isSamePlan && runner !== undefined && isRunComplete(runner);
+  const confirmOff = !ready || !runner || running || isComplete;
   const confirm = () => {
     if (confirmOff || !plan || !proposal || !manifest || !review || mapping.status !== "ready") return;
+    confirmed.current = { plan, inputs };
     void runner.start({ plan, proposal, manifest, records, review, target: { insurers: mapping.target.insurers, lookups: mapping.target.lookups } });
   };
   const run: ImportRunView | undefined =
     runner && manifest && review && proposal && mapping.status === "ready"
       ? {
           state: runner.state,
+          isPlanOfRun: isSamePlan,
+          isComplete,
           map: runner.map,
           saved: runner.saved,
           missing: runner.missing,
@@ -235,7 +262,7 @@ export function useImportChoices({
           onRecreate: (key) => void runner.recreate(key),
           onDownloadResult: runner.downloadResult,
           ...(runner.resultFile ? { resultFile: runner.resultFile } : {}),
-          ...(runner.ratingFiles && runner.downloadRatingFiles ? { ratingFiles: { files: runner.ratingFiles.files, isOfLastRun: runner.areRatingFilesOfLastRun, isDownloaded: runner.areRatingFilesDownloaded }, onDownloadRatingFiles: runner.downloadRatingFiles } : {}),
+          ...(runner.ratingFiles && runner.downloadRatingFiles ? { ratingFiles: { files: runner.ratingFiles.files, ...(runner.ratingFilesBundle ? { bundle: runner.ratingFilesBundle } : {}), isOfLastRun: runner.areRatingFilesOfLastRun, isDownloaded: runner.areRatingFilesDownloaded }, onDownloadRatingFiles: runner.downloadRatingFiles } : {}),
           onForget: runner.forget,
         }
       : undefined;

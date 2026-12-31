@@ -1,4 +1,4 @@
-import { useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { SCHEME_NAME_MAX, type ImportEdits, type ImportPlan } from "../../domain/bundle/import-plan";
 import type { MappingChoice, ReviewedMapping, TargetItem } from "../../domain/bundle/mapping";
 import type { EnvironmentName } from "../../domain/environments";
@@ -255,7 +255,7 @@ function ImportConfirm({ plan, environment, ready, run }: { plan: ImportPlan; en
         )}
         <div className="confirm-box__step">
           <p id={noteId} className="confirm-box__step-text">
-            {run ? IMPORT_PROPOSAL_TEXT.writes(environment, plan.steps) : IMPORT_PROPOSAL_TEXT.noWrite}
+            {run?.isComplete ? IMPORT_PROPOSAL_TEXT.nothingLeft : run ? IMPORT_PROPOSAL_TEXT.writes(environment, plan.steps) : IMPORT_PROPOSAL_TEXT.noWrite}
           </p>
           {!ready && (
             <p id={blockId} className="confirm-box__reason">
@@ -263,9 +263,15 @@ function ImportConfirm({ plan, environment, ready, run }: { plan: ImportPlan; en
             </p>
           )}
         </div>
-        <button type="button" className="primary-button" disabled={!ready || !run || run.state.status === "running"} aria-describedby={describedBy} onClick={run?.onConfirm}>
-          {`Confirm ${plural(included, "step", "steps")} on ${environment}`}
-        </button>
+        {run?.isComplete ? (
+          <p className="confirm-box__confirmed" role="status">
+            {IMPORT_PROPOSAL_TEXT.confirmed(environment, included, plan.steps.length)}
+          </p>
+        ) : (
+          <button type="button" className="primary-button" disabled={!ready || !run || run.state.status === "running"} aria-describedby={describedBy} onClick={run?.onConfirm}>
+            {`Confirm ${plural(included, "step", "steps")} on ${environment}`}
+          </button>
+        )}
       </div>
       <p className="confirm-box__note">{TYPED_REPLY_NOTE}</p>
     </div>
@@ -281,16 +287,27 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
   const blockedText = `Blocked: ${issues.map(({ title }) => title).join(". ")}.`;
   // The result of a run is in this card, so the card cannot fold while it shows.
   const isRunShown = run !== undefined && run.state.status !== "idle";
-  const isSignedOff = run?.state.status === "running" || (run?.state.status === "finished" && isPlanOfRun(plan, run.state.plan));
+  const isSamePlan = run?.isPlanOfRun ?? (run?.state.status === "finished" && isPlanOfRun(plan, run.state.plan));
+  const isSignedOff = run?.state.status === "running" || isSamePlan;
   const { fold } = useStepFold({ line: proposalLine(plan, ready), problem: ready ? undefined : blockedText });
+  // An open item goes when the person resolves it, with the button that had the focus. The focus then goes to the box, or to the
+  // ready line when nothing is open.
+  const box = useRef<HTMLDivElement>(null);
+  const readyLine = useRef<HTMLParagraphElement>(null);
+  const openCount = new Set(plan.blocked.flatMap(({ open }) => open.map(({ key }) => key))).size;
+  const lastCount = useRef(openCount);
+  useEffect(() => {
+    if (openCount < lastCount.current && document.activeElement === document.body) (box.current ?? readyLine.current)?.focus();
+    lastCount.current = openCount;
+  }, [openCount]);
   const checks = plan.blocked.length > 0 ? plan.checks.filter(({ id }) => id !== MAPPING_CHECK) : plan.checks;
   return (
     <Card title={`Import proposal: ${plan.schemeName || "a new scheme"} to ${environment}`} fold={isRunShown ? undefined : fold}>
       <ProposalPart n={2} title="Action" subtitle="bundle checks and the mapping">
         {ready ? (
-          <p className="banner banner--all-done">{readyText(plan)}</p>
+          <p ref={readyLine} tabIndex={-1} className="banner banner--all-done">{readyText(plan)}</p>
         ) : (
-          <ImportBlock plan={plan} text={blockedText} environment={environment} edits={edits} onEdit={onEdit} mappings={mappings} onChoose={onChoose} lists={lists} onOpenReview={onOpenReview} />
+          <ImportBlock boxRef={box} plan={plan} text={blockedText} environment={environment} edits={edits} onEdit={onEdit} mappings={mappings} onChoose={onChoose} lists={lists} onOpenReview={onOpenReview} />
         )}
         {earlier && <EarlierLeftOut {...earlier} />}
         <h4 className="export-card__label">Checks</h4>
@@ -322,7 +339,7 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
       </ProposalPart>
 
       <ProposalPart n={4} title="Result" subtitle="what happened">
-        {run ? <ImportRunResult plan={plan} run={run} environment={environment} mapApart={mapApart} /> : <p className="compare__note">{IMPORT_PROPOSAL_TEXT.nothingWritten}</p>}
+        {run ? <ImportRunResult plan={plan} isSamePlan={isSamePlan} run={run} environment={environment} mapApart={mapApart} /> : <p className="compare__note">{IMPORT_PROPOSAL_TEXT.nothingWritten}</p>}
       </ProposalPart>
     </Card>
   );

@@ -6,9 +6,9 @@ import { markdownDocument } from "../../domain/office/file-document";
 import type { ReadBackRow, StepResult } from "../../domain/proposal";
 import type { MissingItem } from "../../jobs/import/import-steps";
 import { publishWarning } from "../../jobs/import/publish-warning";
-import { runPercent, type RunStep, type RunStepState } from "../../jobs/import/run-progress";
+import { resultStep, runPercent, type RunStep, type RunStepState } from "../../jobs/import/run-progress";
 import type { ImportRunView } from "../../jobs/import/useImportChoices";
-import { createdList, importMapOriginText, importMapText, isPlanOfRun, missingText, NOT_FINISHED_TEXT, progressText, PROPOSAL_RESULT_TEXT, readBackText, runStateText } from "../../jobs/import/words";
+import { createdList, importMapOriginText, importMapText, missingText, NOT_FINISHED_TEXT, NOT_MOVED_TEXT, progressText, PROPOSAL_RESULT_TEXT, readBackText, runStateText } from "../../jobs/import/words";
 import { liveNote } from "../parts/ConfirmBox";
 import { ViewButton } from "../parts/FileViewer";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -107,6 +107,8 @@ const STATE_PILL: Readonly<Record<RunStepState, string>> = {
   running: "create",
   waits: "quiet",
   "left out": "quiet",
+  "files to upload": "choice",
+  "not all moved": "choice",
 };
 
 const RunPill = ({ state }: { state: RunStepState }) => <span className={`mapping-pill mapping-pill--${STATE_PILL[state]}`}>{runStateText(state)}</span>;
@@ -155,7 +157,8 @@ function MessageLine({ line, isDone }: { line: string; isDone: boolean }) {
   );
 }
 
-function ResultRow({ step, title }: { step: StepResult; title: string }) {
+function ResultRow({ step, title, steps }: { step: StepResult; title: string; steps: readonly RunStep[] | undefined }) {
+  const { state, count } = resultStep(step, steps);
   // Slice 12 Task 10d: each line of a message, such as one rating of the ratings step, shows apart.
   const lines = (step.message ? step.message.split("\n") : []).map((line, index) => <MessageLine key={index} line={line} isDone={step.state === "done"} />);
   const isProblem = step.state === "failed" || step.state === "outcome unknown";
@@ -165,7 +168,8 @@ function ResultRow({ step, title }: { step: StepResult; title: string }) {
         <span className="step-line__number mono">{step.n}</span>
         <span className="map-row__name">{title}</span>
         <span className="map-row__end">
-          <RunPill state={step.state} />
+          {count !== undefined && <span className="map-row__note mono">{count}</span>}
+          <RunPill state={state} />
         </span>
       </div>
       {lines.length > 0 && <div className="map-row__body">{lines}</div>}
@@ -224,14 +228,29 @@ function ReadBack({ rows, environment }: { rows: readonly ReadBackRow[]; environ
   );
 }
 
-// The end of the result, when the person must still upload the rating files.
-function NotFinished({ files, environment, onDownload }: { files: number; environment: EnvironmentName; onDownload: () => void }) {
+// The ratings that neither a post nor a file moved.
+function NotMoved({ labels, environment }: { labels: readonly string[]; environment: EnvironmentName }) {
+  const id = useId();
+  return (
+    <section className="not-finished" aria-labelledby={id}>
+      <h4 id={id} className="not-finished__title">
+        {NOT_MOVED_TEXT.title(labels.length)}
+      </h4>
+      <p className="map-row__text">{NOT_MOVED_TEXT.why(labels, environment)}</p>
+    </section>
+  );
+}
+
+// The end of the result, when the person must still upload the rating files. bundle: the bundle of the files, when the proposal
+// has another one.
+function NotFinished({ files, bundle, environment, onDownload }: { files: number; bundle: { id: string; schemeName: string } | undefined; environment: EnvironmentName; onDownload: () => void }) {
   const id = useId();
   return (
     <section className="not-finished" aria-labelledby={id}>
       <h4 id={id} className="not-finished__title">
         {NOT_FINISHED_TEXT.title(files)}
       </h4>
+      {bundle && <p className="map-row__text">{NOT_FINISHED_TEXT.bundle(bundle.schemeName, bundle.id)}</p>}
       <ol className="not-finished__steps">
         {NOT_FINISHED_TEXT.steps(environment).map((step) => (
           <li key={step}>{step}</li>
@@ -245,10 +264,13 @@ function NotFinished({ files, environment, onDownload }: { files: number; enviro
   );
 }
 
-export function ImportRunResult({ plan, run, environment, mapApart }: { plan: ImportPlan; run: ImportRunView; environment: EnvironmentName; mapApart: boolean }) {
+export function ImportRunResult({ plan, isSamePlan, run, environment, mapApart }: { plan: ImportPlan; isSamePlan: boolean; run: ImportRunView; environment: EnvironmentName; mapApart: boolean }) {
   const { state, map, resultFile } = run;
   // The proposal can have other steps now, so the result uses the plan of the run.
   const ran = (state.status === "finished" ? state.plan : undefined) ?? plan;
+  const steps = state.status === "finished" ? state.steps : undefined;
+  const notMoved = (steps ?? []).flatMap((step) => step.notMoved ?? []);
+  const { ratingFiles } = run;
   const titleOf = (n: number) => ran.steps.find((step) => step.n === n)?.title ?? `Step ${n}`;
   const warning = state.status === "finished" ? publishWarning({ plan: ran, run: state.run, map, missing: run.missing.map(({ key }) => key), hasRatingFiles: run.ratingFiles !== undefined && run.ratingFiles.isOfLastRun !== false }) : undefined;
   return (
@@ -262,7 +284,7 @@ export function ImportRunResult({ plan, run, environment, mapApart }: { plan: Im
       )}
       {state.status === "finished" && (
         <>
-          {!isPlanOfRun(plan, ran) && <p className="compare__note">{PROPOSAL_RESULT_TEXT.otherPlan}</p>}
+          {!isSamePlan && <p className="compare__note">{ran.bundleId === plan.bundleId ? PROPOSAL_RESULT_TEXT.otherPlan : PROPOSAL_RESULT_TEXT.otherBundle(ran.schemeName, ran.bundleId)}</p>}
           {warning !== undefined && (
             <p className="export-panel__flag export-panel__flag--warning" role="alert">
               {warning}
@@ -270,7 +292,7 @@ export function ImportRunResult({ plan, run, environment, mapApart }: { plan: Im
           )}
           <ol className="map-list" aria-label="Result">
             {state.run.result.steps.map((step) => (
-              <ResultRow key={step.n} step={step} title={titleOf(step.n)} />
+              <ResultRow key={step.n} step={step} title={titleOf(step.n)} steps={steps} />
             ))}
           </ol>
           <p className="compare__note">{readBackText(state.run)}</p>
@@ -309,7 +331,8 @@ export function ImportRunResult({ plan, run, environment, mapApart }: { plan: Im
           <ImportMapPart map={map} saved={run.saved} running={state.status === "running"} waitingFiles={run.ratingFiles?.isDownloaded ? 0 : run.ratingFiles?.files} onDownload={run.onDownload} {...(run.onForget ? { onForget: run.onForget } : {})} />
         </>
       )}
-      {state.status !== "running" && run.ratingFiles && run.onDownloadRatingFiles && <NotFinished files={run.ratingFiles.files} environment={environment} onDownload={run.onDownloadRatingFiles} />}
+      {notMoved.length > 0 && <NotMoved labels={notMoved} environment={environment} />}
+      {state.status !== "running" && ratingFiles && run.onDownloadRatingFiles && <NotFinished files={ratingFiles.files} bundle={ratingFiles.bundle?.id === plan.bundleId ? undefined : ratingFiles.bundle} environment={environment} onDownload={run.onDownloadRatingFiles} />}
     </>
   );
 }

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState, type Ref } from "react";
 import type { ImportEdits, ImportPlan, NeededId } from "../../domain/bundle/import-plan";
 import type { MappingChoice, ReviewedMapping, TargetItem } from "../../domain/bundle/mapping";
 import type { EnvironmentName } from "../../domain/environments";
@@ -29,6 +29,8 @@ export type ImportBlockProps = {
   onChoose?: ((key: string, choice: MappingChoice) => void) | undefined;
   lists?: TargetLists | undefined;
   onOpenReview?: (() => void) | undefined;
+  // The box takes the focus when an item goes (ImportProposal.tsx).
+  boxRef?: Ref<HTMLDivElement>;
 };
 
 // More candidates than this need the list with a search.
@@ -109,8 +111,7 @@ function BlockedItem({ need, units, ...props }: { need: NeededId; units: readonl
 }
 
 export function ImportBlock(props: ImportBlockProps) {
-  const { plan, text, onOpenReview } = props;
-  const box = useRef<HTMLDivElement>(null);
+  const { plan, text, onOpenReview, boxRef } = props;
   const groups = new Map<string, { need: NeededId; units: Unit[] }>();
   for (const { key, label, open } of plan.blocked) {
     for (const need of open) {
@@ -119,15 +120,9 @@ export function ImportBlock(props: ImportBlockProps) {
       groups.set(need.key, group);
     }
   }
-  // An item goes when the person resolves it. The focus then stays in the box.
   const count = groups.size;
-  const last = useRef(count);
-  useEffect(() => {
-    if (count < last.current && document.activeElement === document.body) box.current?.focus();
-    last.current = count;
-  }, [count]);
   return (
-    <div ref={box} tabIndex={-1} className="import-block">
+    <div ref={boxRef} tabIndex={-1} className="import-block">
       <div className="import-block__head">
         {count > 0 && <BlocksSignOff />}
         <p className="import-block__text">{text}</p>

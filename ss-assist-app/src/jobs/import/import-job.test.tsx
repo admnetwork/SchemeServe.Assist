@@ -182,6 +182,48 @@ describe("an import with the hooks of the job only", () => {
   });
 });
 
+// Slice 19 Task 9, R1 and R3.
+describe("a complete run", () => {
+  async function readyToRun(core = fakeCore()) {
+    const page = open(core);
+    await loadAndMap(page);
+    act(() => page.now().job.onChoose(keyOf("insurer", 9), { kind: "create" }));
+    act(() => page.now().job.onChoose(keyOf("lookup", 14), { kind: "create" }));
+    act(() => page.now().job.onChoose(keyOf("insurer", 12), { kind: "use", target: { id: 1007, name: "Synth Insurer" } }));
+    act(() => page.now().panel.build());
+    expect(page.now().panel.confirmOff).toBe(false);
+    return page;
+  }
+
+  it("takes Confirm off, sends nothing more, and gives Confirm back after an edit", async () => {
+    const page = await readyToRun();
+    const { core, now } = page;
+    act(() => now().panel.confirm());
+    expect(new Set(await finished(page))).toEqual(new Set(["done", "not run"]));
+    expect([now().panel.confirmOff, now().panel.run?.isComplete, now().panel.run?.isPlanOfRun]).toEqual([true, true, true]);
+    const sent = core.posts.length;
+    act(() => now().panel.confirm());
+    expect(now().job.runner.state.status).toBe("finished");
+    expect(core.posts).toHaveLength(sent);
+
+    const edits = now().panel.edits;
+    act(() => now().panel.setEdits({ ...edits, schemeName: "Synth Other" }));
+    expect([now().panel.confirmOff, now().panel.run?.isComplete, now().panel.run?.isPlanOfRun]).toEqual([false, false, false]);
+    act(() => now().panel.setEdits({ ...edits }));
+    expect([now().panel.confirmOff, now().panel.run?.isPlanOfRun]).toEqual([true, true]);
+    const rules = now().panel.plan!.steps.find(({ kind }) => kind === "rules")!;
+    act(() => now().panel.setEdits(withStep(edits, rules, false)));
+    expect(now().panel.confirmOff).toBe(false);
+  }, 60000);
+
+  it("keeps Confirm after a run with a step that is not clear", async () => {
+    const page = await readyToRun(fakeCore((method, path) => (method === "POST" && path === "/endorsements/" ? json500() : undefined)));
+    act(() => page.now().panel.confirm());
+    expect(await finished(page)).toContain("outcome unknown");
+    expect([page.now().panel.confirmOff, page.now().panel.run?.isComplete, page.now().panel.run?.isPlanOfRun]).toEqual([false, false, true]);
+  }, 60000);
+});
+
 function json500(): Response {
   return new Response("{}", { status: 500, headers: { "content-type": "application/json" } });
 }

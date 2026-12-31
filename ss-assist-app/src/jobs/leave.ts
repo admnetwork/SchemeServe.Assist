@@ -207,10 +207,13 @@ export function dropFormQuestion(form: "edit" | "leave"): LeaveQuestion {
   ]);
 }
 
+// The count of the rating files that the question of a load names.
+export const loadNamesFiles = ({ shown, notAskedFiles = 0 }: Pick<ImportWork, "shown" | "notAskedFiles">): number => shown?.ratingFiles || notAskedFiles;
+
 // A load of a bundle over a result or rating files that the person did not download, or over choices that browser storage
 // refused. Rating files that do not show have a question too, one time. The load does not know the new bundle yet, so the words name both cases.
-export function loadImportQuestion({ run, choices, notKept, shown, notAskedFiles = 0, kept }: NonNullable<InProgress["import"]>): LeaveQuestion | undefined {
-  const held = shown?.ratingFiles || notAskedFiles;
+export function loadImportQuestion({ run, choices, notKept, shown, notAskedFiles, kept }: NonNullable<InProgress["import"]>): LeaveQuestion | undefined {
+  const held = loadNamesFiles({ shown, notAskedFiles });
   const files = held > 0 ? ratingFilesItem(held) : undefined;
   // The choices of notKept never go to browser storage, and they take a few seconds.
   const refused = kept || run === "complete" ? 0 : choices - notKept.length;

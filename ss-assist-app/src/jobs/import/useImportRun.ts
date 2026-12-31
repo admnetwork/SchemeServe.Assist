@@ -16,8 +16,8 @@ import { downloadFile } from "../download";
 import { WRITE_PAUSE_MS } from "../write-pause";
 import { importResultMarkdown } from "./import-result";
 import { importRuns, readSchemeInsurers, type ImportProgress, type MissingItem } from "./import-steps";
-import { runSteps, type PlannedStep, type RunStep, type StepCount } from "./run-progress";
-import { mergeRatingFiles, settleRatingFiles, type RatingFiles } from "./rating-files-step";
+import { runSteps, type RatingSplit, type RunStep, type StepCount } from "./run-progress";
+import { mergeRatingFiles, settleRatingFiles, type RatingFiles, type RatingResults } from "./rating-files-step";
 import { browserLocks, withRunLock, type LockManagerLike } from "../run-lock";
 
 // The run of an import proposal, slice 7 Task 10. Only the person's Confirm calls start. It loads the import map of
@@ -34,7 +34,8 @@ export type ImportRunState =
   // steps: the state and the count of each step, from the results so far.
   | { status: "running"; progress?: ImportProgress; steps?: RunStep[] }
   // plan: the plan of the run. The proposal can have another plan now.
-  | { status: "finished"; run: ConfirmRun; plan?: ImportPlan }
+  // steps: the steps of the run at its end, with where the ratings went.
+  | { status: "finished"; run: ConfirmRun; plan?: ImportPlan; steps?: RunStep[] }
   | { status: "refused"; reason: string };
 
 export type ImportStart = {
@@ -48,7 +49,8 @@ export type ImportStart = {
 
 export type ResultFile = { name: string; text: string };
 
-type HeldRatingFiles = { files: RatingFiles; source: string; isDownloaded: boolean; isOfLastRun: boolean };
+// bundle: the bundle that the files are of.
+type HeldRatingFiles = { files: RatingFiles; source: string; bundle: { id: string; schemeName: string }; isDownloaded: boolean; isOfLastRun: boolean };
 
 type Options = {
   session: Session;
@@ -92,14 +94,35 @@ export const RUN_TEXT = {
 } as const;
 
 // The marks of one run. `watch` gives the same step functions, and it notes the start and the result of each one.
-function runMarks(plan: readonly PlannedStep[], onChange: (steps: RunStep[]) => void) {
+function runMarks({ steps: plan, ratings, unitSteps }: ImportPlan, onChange: (steps: RunStep[]) => void) {
   let started = 0;
   const ended = new Map<number, StepState>();
   const counts = new Map<number, StepCount>();
-  const steps = () => runSteps(plan, { started, ended, counts });
+  // The posts and the files of each ratings step. A step that stopped in its posts gives no files, and it did not come to each
+  // rating. A step that did not stop gives its last count after the posts.
+  const posts = new Map<number, { accepted: ReadonlySet<string>; files: ReadonlySet<string>; isPastPosts: boolean }>();
+  const splits = () =>
+    new Map(
+      [...posts].map(([n, { accepted, files, isPastPosts }]): [number, RatingSplit] => {
+        const own = (ratings ?? []).filter(({ key }) => unitSteps[key]?.includes(n));
+        const open = own.filter(({ key }) => !accepted.has(key));
+        const inFiles = open.filter(({ key }) => files.has(key));
+        return [n, { posted: own.length - open.length, total: own.length, files: inFiles.length, notMoved: isPastPosts ? open.filter(({ key }) => !files.has(key)).map(({ label }) => label) : [] }];
+      }),
+    );
+  const steps = () => runSteps(plan, { started, ended, counts, ratings: splits() });
   return {
     steps,
-    count: ({ n, done, total }: ImportProgress) => void counts.set(n, { done, total }),
+    count: ({ n, done, total }: ImportProgress) => {
+      counts.set(n, { done, total });
+      const post = posts.get(n);
+      if (post) posts.set(n, { ...post, isPastPosts: true });
+    },
+    posted: ({ accepted }: RatingResults) => void posts.set(started, { accepted, files: new Set(), isPastPosts: false }),
+    files: ({ parts }: RatingFiles) => {
+      const post = posts.get(started);
+      if (post) posts.set(started, { ...post, files: new Set(parts.map(({ key }) => key)) });
+    },
     watch: (runs: readonly StepFn[]): StepFn[] =>
       runs.map((fn, at) => ({
         ...fn,
@@ -264,7 +287,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
           const stored = loadImportMap(storage, manifest.bundleId, plan.environment);
           const current = (savedRef.current ? (stored ?? own) : (own ?? stored)) ?? emptyImportMap(manifest.bundleId, plan.environment);
           const found: MissingItem[] = [];
-          const marks = runMarks(plan.steps, (steps) => setState({ status: "running", steps }));
+          const marks = runMarks(plan, (steps) => setState({ status: "running", steps }));
           // A run that creates one item again builds no rating file, so it changes nothing here.
           const source = `${plan.environment}.${manifest.bundleId}`;
           if (!only) setHeld((now) => (now && now.source === source && !now.isDownloaded ? { ...now, isOfLastRun: false } : undefined));
@@ -297,12 +320,17 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
               setState({ status: "running", progress, steps: marks.steps() });
             },
             onMissing: (item) => found.push(item),
-            onRatingFiles: (next) => setHeld((now) => ({ files: mergeRatingFiles(now?.files, next), source, isDownloaded: false, isOfLastRun: true })),
-            onRatingResults: (results) =>
+            onRatingFiles: (next) => {
+              marks.files(next);
+              setHeld((now) => ({ files: mergeRatingFiles(now?.files, next), source, bundle: { id: plan.bundleId, schemeName: plan.schemeName }, isDownloaded: false, isOfLastRun: true }));
+            },
+            onRatingResults: (results) => {
+              marks.posted(results);
               setHeld((now) => {
                 const files = settleRatingFiles(now?.files, results);
                 return now && files && { ...now, files };
-              }),
+              });
+            },
             // Core shows the scheme settings to AdmSuperUsers only (Task 10a). The claim decides a message, never access.
             settingsReadable: isAdmSuperUser(session.identity.accessGroup),
             // Slice 12 Task 10: the post reads the live ratings only of a scheme of this account.
@@ -328,7 +356,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
           failed = result.result.steps.some(({ state }) => state === "failed" || state === "outcome unknown");
           setMap(built.map());
           setMissing(found);
-          setState({ status: "finished", run: result, plan });
+          setState({ status: "finished", run: result, plan, steps: marks.steps() });
           return result;
         });
         if (!locked.ok) {
@@ -368,7 +396,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
   const resultFile = useCallback((): ResultFile | undefined => {
     const plan = lastPlan.current;
     if (state.status !== "finished" || !plan) return undefined;
-    return { name: `import-result-${plan.bundleId.replace(/[^A-Za-z0-9_-]/g, "_")}-${plan.environment}.md`, text: importResultMarkdown(plan, state.run, map) };
+    return { name: `import-result-${plan.bundleId.replace(/[^A-Za-z0-9_-]/g, "_")}-${plan.environment}.md`, text: importResultMarkdown(plan, state.run, map?.bundleId === plan.bundleId ? map : undefined, state.steps) };
   }, [state, map]);
 
   const downloadResult = useCallback(() => {
@@ -412,7 +440,7 @@ export function useImportRun({ session, fetch, confirmer, storage, pauseMs = WRI
     last.current = undefined;
   }, []);
 
-  return { running: runningNow, state, map, saved, missing, mapFile, later, show, mapFor, readLater, loadMapFile, start, recreate, download, resultFile, downloadResult, forget, clear, ratingFiles, isResultDownloaded: state.status === "finished" && state.run === savedRun, areRatingFilesDownloaded: held?.isDownloaded === true, areRatingFilesOfLastRun: held?.isOfLastRun === true, downloadRatingFiles };
+  return { running: runningNow, state, map, saved, missing, mapFile, later, show, mapFor, readLater, loadMapFile, start, recreate, download, resultFile, downloadResult, forget, clear, ratingFiles, ratingFilesBundle: held?.bundle, isResultDownloaded: state.status === "finished" && state.run === savedRun, areRatingFilesDownloaded: held?.isDownloaded === true, areRatingFilesOfLastRun: held?.isOfLastRun === true, downloadRatingFiles };
 }
 
 export type ImportRunner = ReturnType<typeof useImportRun>;
