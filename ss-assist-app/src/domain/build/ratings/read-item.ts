@@ -15,6 +15,7 @@ import { referUnnamed, type SpecText } from "./no-rate";
 import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
 import { toCome } from "./to-come";
 import { isProse, sentencesFor } from "./sentences";
+import { areSlices, saysSlices } from "./slices";
 import { coverPhrase, hasWords, wordsOf } from "./source-words";
 
 // One item of a reply as a rating item, with its checks (slice 12 Part B Task 19).
@@ -139,13 +140,27 @@ const AGE = /\b(?:ages?|aged|date of birth|birthday|years? old)\b/i;
 const hasDate = ({ questionPages }: QuestionSet) => questionPages.flatMap(({ questions }) => questions).flatMap((question) => [question, ...question.columns]).some(({ controlType }) => DATE_QUESTION_TYPES.some((type) => type !== "InceptionDate" && type === parseControlType(controlType ?? "")));
 const unaskedText = (fact: string, set: QuestionSet) => (AGE.test(fact) && hasDate(set) ? "It depends on an age. Assist cannot use an age from a date in a rating yet." : `No question asks this: ${fact}`);
 
-// Words for a rate on one slice of a sum: "the first £20,000", and then another rate. Two bands of the sum with one rate on all of it give
-// another price, and both calculations agree on it. SchemeServe has the bands only.
-const SLICE = /\b(?:first|next|remainder|balance|thereafter)\b|\babove that\b/i;
+const saidSlices = (given: GivenItem, units: ItemContext["units"]) => saysSlices(unitsOf(given).flatMap((id) => { const unit = units.get(id); return unit === undefined ? [] : [unit.text, ...unit.header]; }));
+const bandsOf = (given: GivenItem) => ({
+  factors: given.factors.map(({ question }) => ({ question: question ?? "", kind: "range" as const })),
+  cells: given.cells.map((cell): Cell => ({ label: cell.label, when: cell.when.map(matchOf), ...(cell.result === "number" ? { state: "built", value: cell.value ?? "" } : { state: "refer" }) })),
+});
+
+// A rate that has the sum of its own cover as a question. Two bands with one rate on the full sum would give another price than two slices,
+// and both calculations would agree on it.
+const isOnSum = (given: GivenItem, cover: GivenCover | undefined) => NEEDS_SUM.includes(given.basis) && cover != null && cover.sumInsured !== null && given.factors.some(({ question }) => question === cover.sumInsured);
 function sliceReasons(given: GivenItem, cover: GivenCover | undefined, { units }: ItemContext): string[] {
-  if (!NEEDS_SUM.includes(given.basis) || cover === undefined || cover.sumInsured === null || !given.factors.some(({ question }) => question === cover.sumInsured)) return [];
-  const isSliced = unitsOf(given).some((id) => { const { text, header } = units.get(id)!; return SLICE.test([text, ...header].join("\n")); });
-  return isSliced ? ["Each rate is for one slice of the sum insured, and Assist can build one rate for the full sum only."] : [];
+  const said = saidSlices(given, units);
+  if (!isOnSum(given, cover) || said === "no") return [];
+  if (said === "maybe") return ["The text can mean a rate for each slice of the sum insured, and it gives no amount for a slice."];
+  return areSlices(bandsOf(given), cover?.sumInsured ?? "") ? [] : ["The rates are for slices of the sum insured, and the slices do not follow each other from 0."];
+}
+
+// The money question of the slices of a rate. The rate is on that amount, also when the model names no sum insured for the cover.
+export function slicedSum(given: GivenItem, units: ItemContext["units"], questions: ReadonlyMap<string, RatedQuestion>): string | undefined {
+  if (!NEEDS_SUM.includes(given.basis) || saidSlices(given, units) !== "yes" || given.cells.some(({ when }) => when.length !== given.factors.length)) return undefined;
+  const [sum, ...others] = given.factors.flatMap(({ question }, index) => (question !== null && questions.get(question)?.controlType === "Money" && given.cells.some(({ when }) => when[index]!.from !== null || when[index]!.to !== null) ? [question] : []));
+  return sum !== undefined && others.length === 0 && areSlices(bandsOf(given), sum) ? sum : undefined;
 }
 
 function asideReasons(given: GivenItem, isCounted: boolean, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>): string[] {
@@ -283,7 +298,7 @@ function readGiven(given: GivenItem, each: string | undefined, context: ItemCont
   if (share !== undefined && "reason" in share) return { state: "aside", given, reasons: [share.reason] };
   const basis = BASES[given.basis];
   if (reasons.length > 0 || (basis === undefined && share === undefined)) return { state: "aside", given, reasons };
-  const made: RatingItem = share !== undefined || basis === undefined ? share!.item : { ...itemOf(plain.given, basis, context, questions, id), ...(plain.isUnasked ? choiceOf(given, plain.given, context) : {}), ...(normal === undefined ? {} : { otherCases: normal.others }), ...(each === undefined ? {} : { each }) };
+  const made: RatingItem = share !== undefined || basis === undefined ? share!.item : { ...itemOf(plain.given, basis, context, questions, id), ...(plain.isUnasked ? choiceOf(given, plain.given, context) : {}), ...(normal === undefined ? {} : { otherCases: normal.others }), ...(each === undefined ? {} : { each }), ...(isOnSum(plain.given, coverOf(context, given.cover ?? "")) && saidSlices(plain.given, context.units) === "yes" ? { slices: true as const } : {}) };
   // The other rows of its table too, because the model can give one of them as a rule.
   const own = unitsOf(given).flatMap((unitId) => context.units.get(unitId) ?? []);
   const isOfTable = (unit: PlacedUnit) => own.some((one) => one.source === "row" && unit.source === "row" && one.sectionId === unit.sectionId && one.header.join("|") === unit.header.join("|"));

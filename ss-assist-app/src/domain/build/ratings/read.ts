@@ -11,7 +11,7 @@ import { factOf } from "./choice";
 import { itemIds } from "./item-id";
 import { hasNumber, hasOneNumber, otherText } from "./normal-rate";
 import { openWords } from "./price-text";
-import { fixedCoversOf, NEEDS_SUM, pricedCover, readItem, unitsOf, type ItemContext, type ReadItem } from "./read-item";
+import { fixedCoversOf, NEEDS_SUM, pricedCover, readItem, slicedSum, unitsOf, type ItemContext, type ReadItem } from "./read-item";
 import { isUplift } from "./quote-types";
 import type { GivenCover, GivenItem, NoRate, RatingsInput, RatingsReply } from "./reply";
 import { quoteOf } from "./sentences";
@@ -63,11 +63,23 @@ function allCovers({ groups }: RatingRead): GivenCover[] {
   return found;
 }
 
+// The covers with the sum that the slices of their rate name, when the model gives no sum insured (slices.ts).
+function ratedCovers(read: RatingRead, set: QuestionSet): GivenCover[] {
+  const questions = ratedQuestions(set);
+  const units = new Map([...read.units].map(([id, { unit }]) => [id, unit]));
+  const items = read.groups.flatMap((group) => group.items);
+  return allCovers(read).map((cover) => {
+    if (cover.sumInsured !== null) return cover;
+    const sums = [...new Set(items.flatMap((item) => (item.cover !== null && nameKey(item.cover) === nameKey(cover.name) ? (slicedSum(item, units, questions) ?? []) : [])))];
+    return sums.length === 1 ? { ...cover, sumInsured: sums[0]! } : cover;
+  });
+}
+
 type GroupCheck = { group: RateGroup; items: ReadItem[]; missing: string[] };
 
 // Each item of each group, with the id that item-id.ts gives. missing has the units with no item and no reason.
 function checkGroups(read: RatingRead, set: QuestionSet): GroupCheck[] {
-  const covers = allCovers(read);
+  const covers = ratedCovers(read, set);
   const fixedCovers = fixedCoversOf(read.groups.flatMap(({ items }) => items));
   const rules = new Set(read.groups.flatMap(({ noRate }) => noRate.flatMap(({ unitId, reason }) => (reason === "rule" ? [unitId] : []))));
   // The covers that already have the text. A text of another cover gives no price for this one.
@@ -330,6 +342,6 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
   if (noItemTexts.length > 0) found.spec.noItemTexts = noItemTexts;
   const notSent = notSentTitles(read.notSent);
   if (notSent.length > 0) found.spec.notSent = notSent;
-  found.spec.covers = allCovers(read).flatMap((cover) => (priced.has(cover.name) ? (pricedCover(cover, { fixedCovers }) ?? []) : []));
+  found.spec.covers = ratedCovers(read, set).flatMap((cover) => (priced.has(cover.name) ? (pricedCover(cover, { fixedCovers }) ?? []) : []));
   return found;
 }

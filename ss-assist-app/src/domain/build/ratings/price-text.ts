@@ -1,6 +1,7 @@
 import type { QuestionSet } from "../../question-set/types";
 import type { Cell, LeftText, OpenWords, RatingItem } from "./items";
 import { eachParts, limitOf, limitWords, numberWords, oneParts, periodWords, sentencesOf, timesWords } from "./left-over";
+import { SLICE_WORDS } from "./slices";
 import { contentWords, HEADING_STEMS, isFree, minimumWords, namesIt, stemsOf } from "./price-words";
 import { isUplift } from "./quote-types";
 import type { GivenItem } from "./reply";
@@ -93,7 +94,7 @@ function usesOf({ item, given }: HeldItem, set: QuestionSet, units: ReadonlyMap<
   const answers = [...item.factors.map(({ question }) => question), ...(item.each === undefined ? [] : [item.each])].flatMap((question) => [textOf(question), question.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replaceAll("_", " "), ...(questions.get(question)?.answers ?? [])]);
   const values = item.cells.flatMap((cell) => (cell.state === "built" ? [Number(cell.value)] : []));
   const refers = item.cells.some((cell) => cell.state === "refer" || (cell.state === "built" && cell.alsoRefers)) ? ["refer refers referred referral underwriter approval approve look looks review contact ask check discuss"] : [];
-  const kind = [KIND[item.basis] ?? "", ...(item.basis === "fixed" && values.includes(0) ? ["included inclusive free nil no"] : []), ...(item.choice === undefined ? [] : ["choice choose selection"]), TYPE[item.appliesTo ?? "new-business"], ...(asks || item.share !== undefined ? ["no none not"] : []), ...(item.factors.some((one) => one.kind === "range") ? [RANGE] : []), ...(item.share?.on === undefined ? [] : [`before after with including ${LOADING}`])];
+  const kind = [KIND[item.basis] ?? "", item.slices ? SLICE_WORDS : "", ...(item.basis === "fixed" && values.includes(0) ? ["included inclusive free nil no"] : []), ...(item.choice === undefined ? [] : ["choice choose selection"]), TYPE[item.appliesTo ?? "new-business"], ...(asks || item.share !== undefined ? ["no none not"] : []), ...(item.factors.some((one) => one.kind === "range") ? [RANGE] : []), ...(item.share?.on === undefined ? [] : [`before after with including ${LOADING}`])];
   // The names of the properties of a rate or a loading.
   const tables = item.basis === "fixed" ? [] : set.questionPages.flatMap(({ questions: all }) => all).filter(({ controlType }) => controlType === "MultiPage").flatMap(({ text, formName }) => [text ?? "", formName ?? "", "property"]);
   const phrase = item.theftExposedOnly || item.coverWords !== undefined ? unitIds.flatMap((id) => coverPhrase(units.get(id)?.text ?? "") ?? []) : [];

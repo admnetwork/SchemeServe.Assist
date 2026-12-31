@@ -137,6 +137,28 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
     return rate ?? ZERO;
   };
 
+  // The premium with a rate for each slice: each slice that starts below the sum takes its rate on its own part of the sum.
+  const slicesOf = (cover: Cover, property: number, insured: Fraction): Fraction | undefined => {
+    const item = spec.items.find(({ slices, target }) => slices && target.kind === "cover" && target.cover === cover.name);
+    if (item === undefined) return undefined;
+    const { sumInsured = "" } = cover;
+    const place = item.factors.findIndex(({ question }) => question === sumInsured);
+    const parts = item.cells.flatMap((cell) => {
+      const band = cell.when[place];
+      return band?.kind === "range" && fits(item, { ...cell, when: cell.when.map((match, index) => (index === place ? { kind: "any" } : match)) }, priced, property) ? [{ cell, end: band.to === undefined ? undefined : (toFraction(band.to) ?? ZERO) }] : [];
+    });
+    parts.sort((a, b) => (a.end === undefined ? 1 : b.end === undefined ? -1 : less(a.end, b.end) ? -1 : 1));
+    let premium = ZERO;
+    let start = ZERO;
+    for (const { cell, end } of parts) {
+      if (!less(start, insured)) break;
+      const stop = end !== undefined && less(end, insured) ? end : insured;
+      premium = add(premium, times(add(stop, [-start[0], start[1]]), over(builtNumber(cell), item.basis === "per-1000" ? 1000n : 100n)));
+      start = stop;
+    }
+    return premium;
+  };
+
   // The one amount of a cover with no sum insured.
   const fixedOf = (cover: Cover): Fraction => {
     let amount: Fraction | undefined;
@@ -214,7 +236,8 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
       if (text.trim() === "") open.add(`${isOfPolicy(cover) ? "" : `Property ${property + 1}: `}The sum insured of ${cover.name} is blank.`);
       const insured = text.trim() === "" ? ZERO : toFraction(text);
       if (insured === undefined) throw new Unanswered(`${sumInsured} has the answer ${text}, and it is not a plain number.`);
-      premium = add(premium, times(times(insured, rateOf(cover, property)), loadingFactor(cover, property)));
+      const rate = rateOf(cover, property);
+      premium = add(premium, times((less(ZERO, rate) ? slicesOf(cover, property, insured) : undefined) ?? times(insured, rate), loadingFactor(cover, property)));
     });
     exact = add(exact, premium);
     return [cover.name, pence(premium)];

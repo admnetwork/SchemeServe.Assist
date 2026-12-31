@@ -55,19 +55,6 @@ describe("A sum insured of the policy", () => {
     const { wrong } = school(undefined, undefined, COVERS.map((one) => (one.name === "Saddles" ? { ...one, sumInsured: "Horses" } : one)));
     expect(wrong.map(({ faults }) => faults)).toEqual([["Saddles: Horses is not a money question."]]);
   });
-
-  // 30,000 of sales: 20 x 3.00 + 10 x 1.00 = 70, and one rate on the full sum gives 30.
-  it("does not price a rate for each slice of the sum as one rate on the full sum", () => {
-    const text = "- Ticket income: £3.00 for each £1,000 of the first £20,000 of the ticket sales, and £1.00 for each £1,000 above that";
-    const bands = (id: UnitId) =>
-      rate("Tickets", "rate-per-1000", id("- Ticket"), "3.00", {
-        factors: [{ question: "TicketSales", fact: "The sales" }],
-        cells: [givenCell(id("- Ticket"), "First", "3.00", [{ answers: null, from: null, to: "20000" }]), givenCell(id("- Ticket"), "Above", "1.00", [{ answers: null, from: "20000.01", to: null }])],
-      });
-    const { spec, aside } = school((items, id) => items.map((item) => (item.label === "Tickets" ? bands(id) : item)), text);
-    expect(aside.map(({ reasons }) => reasons)).toEqual([["Each rate is for one slice of the sum insured, and Assist can build one rate for the full sum only."]]);
-    expect(spec.covers.map(({ name }) => name)).toEqual(["Stables", "Saddles"]);
-  });
 });
 
 describe("The second reply of a group", () => {

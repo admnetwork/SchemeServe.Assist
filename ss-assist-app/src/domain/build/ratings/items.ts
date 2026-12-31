@@ -73,6 +73,8 @@ export type RatingItem = {
   choice?: { fact: string; used: string | null; source?: string; asks?: true; byPerson?: true };
   // For a fixed price only: the amount is for each one of the things that this number question counts (each-thing.ts).
   each?: QuestionName;
+  // For a rate only: each rate is for its own slice of the sum insured, and the premium adds the slices (slices.ts).
+  slices?: true;
   // The words of the specification that the item does not use (price-text.ts). The import waits until the person agrees.
   openWords?: OpenWords[];
   // The other texts with words that the item does not use. They are in one question for the scheme.

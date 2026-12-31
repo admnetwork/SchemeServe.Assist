@@ -11,6 +11,7 @@ import { itemsFor, QUOTE_TYPE_LIST } from "./quote-types";
 import { ratedQuestions, stepOf, type RatedQuestion } from "./questions";
 import { coverQuestions, rowChecks } from "./row-checks";
 import { isFree } from "./price-words";
+import { areSlices, sliceFormula, sliceNumbers } from "./slices";
 import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
 import { headerNumbers, isBeside, unitCheck } from "./source-units";
 
@@ -109,10 +110,12 @@ function rangeFaults(match: Extract<Match, { kind: "range" }>, step: number, sou
   });
 }
 
-function cellFaults(item: RatingItem, asked: readonly RatedQuestion[]): { kind: FaultKind; message: string }[] {
+function cellFaults(item: RatingItem, asked: readonly RatedQuestion[], sum: string | undefined): { kind: FaultKind; message: string }[] {
   const source = numbersIn(item.source.text);
   // The person gave these numbers in the editor, so the source text does not need to have them.
-  const own = new Set((item.given ?? []).map(Number));
+  const given = new Set((item.given ?? []).map(Number));
+  // The band of a slice can start or end at a number that only the other slices give.
+  const own = item.slices && sum !== undefined ? new Set([...given, ...sliceNumbers(item, sum, new Set([...source, ...numbersIn((item.source.header ?? []).join("\n")), ...given]))]) : given;
   return item.cells.flatMap((cell) => {
     const range = cell.when.findIndex((match, index) => match.kind === "range" && item.factors[index]?.kind === "answers");
     if (range !== -1) return [{ kind: "wrong-cell" as const, message: `The cell ${cell.label} gives a range for ${asked[range].name}. Its answers are: ${asked[range].answers.join(", ")}.` }];
@@ -132,7 +135,7 @@ function cellFaults(item: RatingItem, asked: readonly RatedQuestion[]): { kind: 
     if (cell.discount && item.basis !== "loading") return [...faults, { kind: "wrong-cell" as const, message: `The cell ${cell.label} is a discount, and the item is not a loading.` }];
     if (!PLAIN_NUMBER.test(cell.value)) return [...faults, { kind: "bad-number" as const, message: `${cell.value} is not a plain number.` }];
     if (Number(cell.value) === 0 && item.basis === "fixed" && isFree(cell.source ?? item.source.text, item.target.kind === "cover" ? item.target.cover : "")) return faults;
-    return own.has(Number(cell.value)) || source.has(Number(cell.value)) ? faults : [...faults, { kind: "not-in-source" as const, message: `The source text does not give ${cell.value}.` }];
+    return given.has(Number(cell.value)) || source.has(Number(cell.value)) ? faults : [...faults, { kind: "not-in-source" as const, message: `The source text does not give ${cell.value}.` }];
   });
 }
 
@@ -184,8 +187,14 @@ function itemCheck(item: RatingItem, all: readonly Cover[], table: string | unde
     const count = questions.get(item.each);
     if (item.basis !== "fixed" || count?.controlType !== "Number" || count.table !== undefined) return stop({ kind: "wrong-factor", message: `${item.each} is not a number question of the policy, so no fixed price can be for each one.` });
   }
-  const faults = cellFaults(item, asked);
+  const sum = cover?.sumInsured;
+  const faults = cellFaults(item, asked, sum);
   if (faults.length > 0) return stop(...faults);
+  if (item.slices) {
+    if (sum === undefined || !item.factors.some(({ question }) => question === sum) || !areSlices(item, sum)) return stop({ kind: "wrong-cell", message: "The slices of the sum insured do not follow each other from 0." });
+    const open = item.cells.find((cell, index) => cell.state === "built" && sliceFormula(item, index, sum) === undefined);
+    if (open !== undefined) return stop({ kind: "wrong-cell", message: `${open.label} needs a rate for each slice below it.` });
+  }
   const pair = conflict(item, asked);
   if (pair) return stop({ kind: "overlap", message: `${pair[0].label} and ${pair[1].label} match the same answers, but they give different results.` });
 
@@ -204,6 +213,7 @@ function itemCheck(item: RatingItem, all: readonly Cover[], table: string | unde
       ...item.cells.flatMap((cell) => (cell.state === "decision" ? [{ item: item.id, label: cell.label, reason: cell.reason }] : [])),
       ...gaps.map((text) => ({ item: item.id, label: item.label, reason: gapText(item, text), does: item.basis === "loading" ? "Give no loading" : "Give no rate" })),
       ...[choiceText(item, cover?.name ?? "")].flatMap((one) => (one === undefined ? [] : [{ item: item.id, label: item.label, ...one }])),
+      ...(item.slices ? [{ item: item.id, label: item.label, reason: "Each rate is for its own slice of the sum insured. The premium adds the slices.", does: "Add the slices" }] : []),
       ...(item.each === undefined ? [] : [{ item: item.id, label: item.label, reason: `The specification gives this premium for each one. The rating multiplies it by the answer of ${item.each}.`, does: "Use this number" }]),
       // The commission changes no price of the client, so its other case does not stop the import. The other items are in the list of left-texts.ts.
       ...(item.basis === "commission" && item.otherCases !== undefined && item.cells.some(({ state }) => state === "built") ? [{ item: item.id, label: item.label, reason: `The specification says: "${sentenceOf(item.source.text)}". ${otherCasesText(item)}`, does: "Use one rate for each case" }] : []),
