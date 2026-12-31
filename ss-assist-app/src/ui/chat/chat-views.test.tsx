@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { findCase, listCases } from "../../../test/find";
 import { callOf, done, reply, say, storedChoice, turnChatOn } from "../../../test/chat-page";
 import { dataOf, noteOf, rawRule } from "../../../test/chat-reads";
 import { deferred, fakeAccessToken, fakeFetch, json, type FakeFetch } from "../../../test/fake-fetch";
@@ -92,16 +93,14 @@ async function send(text: string) {
 async function openScheme() {
   press("Open or find");
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   press("Find");
   fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 40055" }));
   await panel().findByRole("heading", { name: /Open Synthetic cargo/ });
 }
 
 async function openCase() {
-  press("Open or find");
-  fireEvent.click(await panel().findByRole("button", { name: "Case id" }));
-  fireEvent.change(panel().getByLabelText("Case id"), { target: { value: "620001" } });
-  fireEvent.click(panel().getByRole("button", { name: "Open case" }));
+  await findCase(620001);
   await panel().findByRole("heading", { name: "Case 620001: no proposal open" });
   await waitFor(() => expect(button(/^Can see: scheme/)).not.toBeNull());
 }
@@ -409,7 +408,7 @@ describe("the receiver of the message box", () => {
     const api = server([[say("Made-up answer."), done()]]);
     await start(api);
     await openScheme();
-    press("Open or find");
+    listCases();
     await panel().findByRole("heading", { name: /^Find a case/ });
     await send("yes");
     expect(within(screen.getByRole("log", { name: "Messages" })).getByText("Made-up answer.")).toBeTruthy();

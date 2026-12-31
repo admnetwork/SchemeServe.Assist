@@ -27,14 +27,14 @@ const TEXTS = {
   },
   scheme: {
     what: "Find a scheme, open it, and read its questions, endorsements, lookups, and ratings.",
-    where: '"Open or find" at the top finds and opens a scheme by its name or its id. The name of the open scheme is at the top, with the buttons "Saved" and "Published" for its version.',
+    where: '"Open or find" at the top finds and opens a scheme by its name or its id. It opens the published version, unless the person selects "Saved". The name of the open scheme is at the top, with the buttons "Saved" and "Published" for its version.',
     tools: ["find_scheme", "open_scheme", "read_open_scheme", "read_question_set", "search_scheme", "read_endorsements", "read_lookups", "read_ratings", "read_checks"],
     views: [],
   },
   change: {
     what: "A change of the open scheme from words, as a proposal that the person checks.",
     // domain/chat/tools/propose-scheme.ts: the Published version blocks a proposal. TopBar.tsx: the history.
-    where: 'The person writes the change in the chat, with the Saved version open, and a proposal opens in the page. Its part "Change" has the exact change and Confirm. Its part "Result" shows what happened. The history at the top has the proposals of this session.',
+    where: 'The person writes the change in the chat, with the Saved version open, and a proposal opens in the page. With the Published version open, the chat gives the button "Open the Saved version". Its part "Change" has the exact change and Confirm. Its part "Result" shows what happened. The history at the top has the proposals of this session.',
     person: [CONFIRM, NO_INSURER_ADD].filter(Boolean).join(" "),
     tools: ["propose_scheme_change"],
     views: ["proposal"],

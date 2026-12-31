@@ -1,3 +1,4 @@
+import { DEFAULT_VERSION, VERSION_TEXT } from "../../scheme-version";
 import type { ParseIssue } from "../../question-set/parse";
 import type { ChatTurnMessage } from "../request";
 import { schemeData, sourceText } from "../source-text";
@@ -53,14 +54,14 @@ export const findScheme: ChatTool<{ text: string }> = {
   },
 };
 
-export const openScheme: ChatTool<{ schemeId: number; version: OpenScheme["version"] }> = {
+export const openScheme: ChatTool<{ schemeId: number; version?: OpenScheme["version"] }> = {
   name: "open_scheme",
   class: "read",
   source: "scheme",
   inAddress: true,
   description:
-    "Open one scheme by its id, so that the person sees it and other tools can read it. Take the id from find_scheme or from the person. version is saved or published. Without a version, the Saved version opens.",
-  help: "Opens a scheme by its id, in the Saved or the Published version.",
+    "Open one scheme by its id, so that the person sees it and other tools can read it. Take the id from find_scheme or from the person. version is saved or published. Without a version, the Published version opens. A change needs the Saved version.",
+  help: "Opens a scheme by its id, in the Published version, or in the Saved version when you ask for it.",
   schema: {
     type: "object",
     properties: {
@@ -78,16 +79,19 @@ export const openScheme: ChatTool<{ schemeId: number; version: OpenScheme["versi
     const schemeId = wholeNumber(read.fields.schemeId);
     const isId = schemeId !== undefined && schemeId >= 1 && schemeId <= MAX_ID;
     if (!isId) issues.push({ path: "$.schemeId", message: `expected an integer from 1 to ${MAX_ID}` });
-    const version = given === undefined ? "saved" : VERSIONS.find((name) => name === given);
-    if (version === undefined) issues.push({ path: "$.version", message: `expected one of ${VERSIONS.join(", ")}` });
-    return isId && version !== undefined ? { ok: true, args: { schemeId, version } } : { ok: false, issues };
+    const version = given === undefined ? undefined : VERSIONS.find((name) => name === given);
+    const isVersion = given === undefined || version !== undefined;
+    if (!isVersion) issues.push({ path: "$.version", message: `expected one of ${VERSIONS.join(", ")}` });
+    return isId && isVersion ? { ok: true, args: version === undefined ? { schemeId } : { schemeId, version } } : { ok: false, issues };
   },
   // The run looks at openBlocked, because a call for the scheme that is open drops nothing.
   blocked: () => "",
-  async run({ schemeId, version }, { environment, scheme: open, openBlocked }, { reads, views }) {
-    const opened = (scheme: OpenScheme): ToolResult => ({
+  async run({ schemeId, version: asked }, { environment, scheme: open, openBlocked }, { reads, views }) {
+    // With no version, the open scheme keeps its version. So the chat does not leave a Saved set that the person opened.
+    const version = asked ?? (open?.schemeId === schemeId ? open.version : DEFAULT_VERSION);
+    const opened = (scheme: OpenScheme, note = "The scheme is open."): ToolResult => ({
       state: "done",
-      text: sourceText({ source: "the scheme record", environment, note: "The scheme is open.", data: scheme }),
+      text: sourceText({ source: "the scheme record", environment, note, data: scheme }),
       line: `Opened scheme ${schemeId}`,
     });
     if (open?.schemeId === schemeId && open.version === version) return opened(open);
@@ -104,8 +108,10 @@ export const openScheme: ChatTool<{ schemeId: number; version: OpenScheme["versi
     if (!record.ok) return failed("Assist could not read the scheme.", record);
     if (record.data.schemeId !== schemeId) return failed("Assist could not read the scheme.", { kind: "bad-json" });
     const scheme: OpenScheme = { schemeId, name: typeof record.data.name === "string" ? record.data.name : "", version };
-    if (!(await views.openScheme(scheme))) return failed("The scheme did not open.", { kind: "not-opened" });
-    return opened(scheme);
+    const result = await views.openScheme(scheme);
+    if (!result) return failed("The scheme did not open.", { kind: "not-opened" });
+    // The result names the version that is open, and not the one that the call asked for.
+    return opened(result === "saved" ? { ...scheme, version: "saved" } : scheme, result === "saved" ? VERSION_TEXT.noPublished : undefined);
   },
 };
 

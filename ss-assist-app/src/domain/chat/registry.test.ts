@@ -13,7 +13,7 @@ function call(name: string, args: unknown): ToolCall {
 }
 
 // The reads and the views of a chat, with a record of each use. By default, scheme 12 is the one scheme.
-function ports(options: { found?: ReadResult<FoundSchemes>; scheme?: ReadResult<Record<string, unknown>>; set?: ReadResult<unknown>; opens?: boolean } = {}) {
+function ports(options: { found?: ReadResult<FoundSchemes>; scheme?: ReadResult<Record<string, unknown>>; set?: ReadResult<unknown>; opens?: boolean | "saved" } = {}) {
   const used: unknown[] = [];
   const reads: ChatReads = {
     ...NO_READS,
@@ -284,13 +284,20 @@ describe("find_scheme", () => {
 });
 
 describe("open_scheme", () => {
-  it("reads the scheme, opens the Saved version, and gives the id, the name, and the version only", async () => {
+  it("reads the scheme, opens the Published version, and gives the id, the name, and the version only", async () => {
     const { ports: given, used } = ports();
     const outcome = await runCall(call("open_scheme", { schemeId: 12 }), STATE, given);
-    const scheme = { schemeId: 12, name: "Synthetic motor", version: "saved" };
+    const scheme = { schemeId: 12, name: "Synthetic motor", version: "published" };
     expect(used).toEqual([["getScheme", 12], ["openScheme", scheme]]);
     expect(outcome).toMatchObject({ state: "done", line: "Opened scheme 12" });
     expect(dataOf(outcome.text)).toEqual(scheme);
+  });
+
+  it("gives the Saved version when the scheme has no published set", async () => {
+    const { ports: given } = ports({ opens: "saved" });
+    const outcome = await runCall(call("open_scheme", { schemeId: 12 }), STATE, given);
+    expect(outcome.text).toContain("no published question set");
+    expect(dataOf(outcome.text)).toMatchObject({ version: "saved" });
   });
 
   // GLM 5.3 sent ids as text in E6.

@@ -1,3 +1,5 @@
+import { PUBLISHED_OPEN } from "../../domain/chat/tools/propose-scheme";
+import { OpenSavedButton } from "../OpenSavedButton";
 import { useId, useState } from "react";
 import type { ToolPart } from "./chat-reply";
 
@@ -77,6 +79,7 @@ export function ToolLine({ part }: { part: ToolPart }) {
       <button type="button" className="chat-tool__line" aria-expanded={open} aria-controls={open ? detailsId : undefined} onClick={() => setOpen(!open)}>
         {lineOf(part)}
       </button>
+      {part.state === "refused" && part.line === PUBLISHED_OPEN && <OpenSavedButton />}
       {open && (
         <div id={detailsId} className="chat-tool__details">
           <p>{part.hidden ? HIDDEN_TEXT.sent : "Sent by the model:"}</p>

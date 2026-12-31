@@ -87,20 +87,20 @@ describe("FindDialog: the schemes", () => {
     expect(schemeCalls().map((call) => [call.init.method, call.url])).toEqual([["GET", `${DEV}/schemes/4321`]]);
   });
 
-  it("opens the chosen row with Saved by default", async () => {
+  it("opens the chosen row with Published by default", async () => {
     const { onOpen } = renderPanel(() => json(200, page([item(7, "Synthetic fleet")])));
-    expect((screen.getByRole("radio", { name: "Saved" }) as HTMLInputElement).checked).toBe(true);
+    expect((screen.getByRole("radio", { name: "Published" }) as HTMLInputElement).checked).toBe(true);
     find("fleet");
     fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic fleet, id 7" }));
-    expect(onOpen).toHaveBeenCalledWith({ schemeId: 7, name: "Synthetic fleet", version: "saved" });
+    expect(onOpen).toHaveBeenCalledWith({ schemeId: 7, name: "Synthetic fleet", version: "published" });
   });
 
-  it("opens the chosen row with Published when the person chooses it", async () => {
+  it("opens the chosen row with Saved when the person chooses it", async () => {
     const { onOpen } = renderPanel(() => json(200, page([item(8, "Synthetic yacht")])));
     find("yacht");
-    fireEvent.click(screen.getByRole("radio", { name: "Published" }));
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic yacht, id 8" }));
-    expect(onOpen).toHaveBeenCalledWith({ schemeId: 8, name: "Synthetic yacht", version: "published" });
+    expect(onOpen).toHaveBeenCalledWith({ schemeId: 8, name: "Synthetic yacht", version: "saved" });
   });
 
   it("says that a full page of 100 has more", async () => {

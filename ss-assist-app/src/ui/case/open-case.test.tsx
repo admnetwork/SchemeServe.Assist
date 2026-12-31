@@ -184,6 +184,7 @@ function contextPanel() {
 async function openScheme() {
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
   await proposalPanel().findByRole("heading", { name: `Proposal 1: Open ${SCHEME_NAME}` });
@@ -674,6 +675,7 @@ describe("open a case by its case id", () => {
     // The scheme open runs, so Open or find opens the scheme search. Pick the first scheme again.
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));
     await waitFor(() => expect(screen.queryByRole("group", { name: "Open case" })).toBeNull());
@@ -732,6 +734,7 @@ describe("answers with question text", () => {
   async function openScheme(version: "Saved" | "Published" = "Saved") {
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(screen.getByRole("radio", { name: version }));
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     fireEvent.click(await screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }));

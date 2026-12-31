@@ -2,6 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { localToday } from "../case/useCaseRequest";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { findCase } from "../../../test/find";
 import { callOf, done, openReply, reply, say, storedChoice, turnChatOn, type OpenReply } from "../../../test/chat-page";
 import { deferred, fakeAccessToken, fakeFetch, json, tokenResponse, type FakeFetch, type FetchCall, type FetchHandler } from "../../../test/fake-fetch";
 import { dataOf } from "../../../test/chat-reads";
@@ -90,6 +91,7 @@ async function openByHand() {
   const change = screen.queryByRole("button", { name: "Change scheme" });
   if (change) fireEvent.click(change);
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 55" }));
   await panel().findByRole("heading", { name: /Open Synthetic cargo/ });
@@ -104,17 +106,14 @@ async function addSubmission() {
   await waitFor(() => expect(panel().queryByLabelText("Submission text")).toBeNull());
 }
 
-const CASE_ROW = { caseRecordId: 790001, caseId: 620001, schemeId: 55, clientId: 5, status: "Quotation", type: "First Premium", masterAccountId: 7 };
+const CASE_ROW = { caseRecordId: 790001, caseId: 620001, schemeId: 55, clientId: 5, status: "Quotation", type: "First Premium", masterAccountId: 7, referred: false, totalPremium: 120, inceptionDate: "2026-01-01T00:00:00", expiryDate: "2026-12-31T00:00:00", createdDate: "2026-01-01T00:00:00", caseRecordRiskGroups: [], tags: [] };
 const CASE_ROUTES: Record<string, FetchHandler> = {
   [`${DEV}/cases/caserecords/`]: () => json(200, page([CASE_ROW])),
   [`${DEV}/cases/caserecords/790001`]: () => json(200, { ...CASE_ROW, lcid: 2057, questionSetId: 9, caseRecordRiskGroups: [], tags: [], agentId: 6, schemeSiteId: 1, referred: false, totalPremium: 120, inceptionDate: "2026-01-01T00:00:00", expiryDate: "2026-12-31T00:00:00" }),
 };
 
 async function openCase() {
-  if (!panel().queryByRole("button", { name: "Case id" })) fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
-  fireEvent.click(await panel().findByRole("button", { name: "Case id" }));
-  fireEvent.change(panel().getByLabelText("Case id"), { target: { value: "620001" } });
-  fireEvent.click(panel().getByRole("button", { name: "Open case" }));
+  await findCase(620001);
   await panel().findByRole("heading", { name: "Case 620001: no proposal open" });
 }
 
@@ -397,6 +396,7 @@ describe("an open by hand that did not end yet", () => {
     await waitFor(() => expect(replies).toHaveLength(1));
     fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
     fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+    fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
     fireEvent.click(screen.getByRole("button", { name: "Find" }));
     fireEvent.click(await screen.findByRole("button", { name: "Open Synthetic cargo, id 55" }));
     await waitFor(() => expect(api.calls.some((call) => call.url === `${DEV}/questionsets/scheme/55/saved`)).toBe(true));

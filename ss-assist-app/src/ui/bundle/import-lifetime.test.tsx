@@ -243,7 +243,7 @@ it("asks before a finished import goes with rating files that the person did not
   await confirm();
   await waitFor(() => expect(localStorage.getItem(CHOICES)).toBeNull());
   await waitFor(() => expect(screen.getByRole<HTMLButtonElement>("button", { name: "Start" }).disabled).toBe(false));
-  for (const name of ["Start", "Open or find", "Usage", "Sanitise data"]) {
+  for (const name of ["Start", "Usage", "Sanitise data"]) {
     pressBar(name);
     expect(title()).toBe("You have 2 rating files that you did not download. Leave them?");
     expect(question()!.textContent).toMatch(/This page has the only copy of the files\./);

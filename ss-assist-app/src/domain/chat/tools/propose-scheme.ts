@@ -47,10 +47,13 @@ const openProposal = (draft: number): [string, string] => [
   `Not done: the chat did not say if your message adds to proposal ${draft}.`,
 ];
 
+// The tool line with this text has the button that opens the Saved version (ui/chat/ToolLine.tsx).
+export const PUBLISHED_OPEN = "The Published version is open. To make a change, the person must open the Saved version.";
+
 function proposeBlocked(state: ChatState): string {
   const reason = needsScheme(state);
   if (reason !== "") return reason;
-  if (state.scheme?.version === "published") return "The Published version is open. To make a change, the person must open the Saved version.";
+  if (state.scheme?.version === "published") return PUBLISHED_OPEN;
   if (state.proposed !== undefined) return `Proposal ${state.proposed} is already open for this message. Wait for the next message of the person.`;
   return yesBeside(state) || viewBlocked(state);
 }

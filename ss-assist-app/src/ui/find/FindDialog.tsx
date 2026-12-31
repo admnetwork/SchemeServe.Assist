@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import type { QuestionSetVersion } from "../../client/schemes";
+import { DEFAULT_VERSION } from "../../domain/scheme-version";
 import { findableKinds, type FindKind, type FindPurpose } from "../../jobs/find/kinds";
 import { VERSIONS, type SchemeChoice } from "../../jobs/find/scheme-choice";
 import type { FindGroup, FoundCase, Listed } from "../../jobs/find/search";
@@ -39,7 +40,7 @@ export function FindDialog({ id, find, purpose, openSchemeId, casesOff, onScheme
   const ids = useId();
   const kinds = findableKinds(purpose);
   const [text, setText] = useState(state.text);
-  const [version, setVersion] = useState<QuestionSetVersion>("saved");
+  const [version, setVersion] = useState<QuestionSetVersion>(DEFAULT_VERSION);
   // The chat can start a search too. The box then shows the text of that search.
   const seen = useRef(state.search);
   useEffect(() => {
@@ -116,7 +117,7 @@ export function FindDialog({ id, find, purpose, openSchemeId, casesOff, onScheme
         <p className="visually-hidden" role="status">
           {searchSummary(state)}
         </p>
-        {state.kinds.map((kind) => {
+        {state.kinds.filter((kind) => kinds.includes(kind)).map((kind) => {
           const group = state.groups[kind];
           return (
             group && (

@@ -176,8 +176,8 @@ export type ChatProposal = Readonly<{ number: number; state: "open" | "saved" | 
 export type SentCheck = (sent: Readonly<Record<string, unknown>>) => string | undefined;
 
 export type ChatViews = Readonly<{
-  // True when the view opened the scheme.
-  openScheme(scheme: OpenScheme): Promise<boolean>;
+  // True when the view opened the scheme. "saved" when it has no published set, so its Saved version opened.
+  openScheme(scheme: OpenScheme): Promise<boolean | "saved">;
   showRules(request: RulesActionRequest): Promise<Shown<RulesShown>>;
   testRules(choices: Omit<TestRequest, "kind" | "caseId">): Promise<Shown<RuleTestShown>>;
   compareVersions(from: VersionRef, to: VersionRef): Promise<Shown<VersionsShown>>;

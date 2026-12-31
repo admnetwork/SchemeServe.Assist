@@ -81,6 +81,7 @@ async function start(api = routes()) {
 function openScheme() {
   fireEvent.click(screen.getByRole("button", { name: "Open or find" }));
   fireEvent.change(screen.getByLabelText("Scheme name or id"), { target: { value: "Synthetic" } });
+  fireEvent.click(screen.getByRole("radio", { name: "Saved" }));
   fireEvent.click(screen.getByRole("button", { name: "Find" }));
   return screen.findByRole("button", { name: `Open ${SCHEME_NAME}, id ${SCHEME_ID}` }).then((button) => fireEvent.click(button));
 }

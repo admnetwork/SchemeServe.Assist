@@ -1,3 +1,5 @@
+import { DEFAULT_VERSION } from "../domain/scheme-version";
+import { OpenSavedContext, type OpenSaved } from "./open-saved";
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { markCurrentSaved } from "./planned-changes";
 import type { ApiClient } from "../client/api";
@@ -662,7 +664,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
       case "read-again": {
         const { loaded } = leave;
         if (loaded !== undefined) setLoadedAgain((current) => new Set(current).add(loaded));
-        void scheme.open({ ...leave.scheme, version: leave.version });
+        void scheme.open({ ...leave.scheme, version: leave.version }, undefined, { exact: true });
         return;
       }
       case "edit":
@@ -725,7 +727,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   }
   // The control of a refused case: open the case's scheme by the open path of the subject bar, then read its rules.
   async function openSchemeRules(schemeId: number, name: string | null) {
-    const opened = await scheme.open({ schemeId, name: name ?? "", version: scheme.subject?.version ?? "published" });
+    const opened = await scheme.open({ schemeId, name: name ?? "", version: scheme.subject?.version ?? DEFAULT_VERSION });
     if (opened) await rules.open(opened);
   }
   // Opens a case that the person asked for. Only the read shows the scheme of the case, so the question comes after the read and
@@ -768,7 +770,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     }
     if (result.kind !== "open") return undefined;
     const { otherScheme } = result;
-    if (otherScheme) await scheme.open({ schemeId: otherScheme.schemeId, name: otherScheme.name ?? "", version: "published" }, options.client);
+    if (otherScheme) await scheme.open({ schemeId: otherScheme.schemeId, name: otherScheme.name ?? "", version: DEFAULT_VERSION }, options.client);
     // A later open of another case replaced this one while its scheme opened. That open says what it read.
     if (!cases.isOpen(result.openCase.openId)) return undefined;
     if (options.quiet) return result.openCase;
@@ -1198,7 +1200,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         signal.removeEventListener("abort", cancel);
         // The next call reads the state of the page, so let the page render the open scheme first.
         await new Promise((resolve) => setTimeout(resolve, 0));
-        return opened !== undefined;
+        if (opened === undefined) return false;
+        return scheme.openChoice()?.version === choice.version ? true : "saved";
       });
     },
     viewsFor: (client, signal, isCurrent, used) => chatViews(() => chatPage.current as ChatPage, client, signal, isCurrent, used),
@@ -2034,6 +2037,8 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     />
   ) : null;
 
+  // A change starts from the Saved set only. So a place that needs it has a button that opens the Saved version.
+  const openSaved: OpenSaved | undefined = scheme.subject?.version === "published" ? { open: () => askLeaveTo({ to: "version", version: "saved" }), off: versionOffReason(offFacts) } : undefined;
   return (
     <>
       {/* The chat says here when a reply starts and ends. The text of the reply is not live. */}
@@ -2081,39 +2086,41 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
       <LeaveBox leaving={leaving} onNoOpener={() => focusTitle(headingInView())} />
       <NotesProvider value={notes.view}>
         <FindLayer button={findButton} picked={findPicked} dialog={findDialog}>
-          <Workspace
-            width={width}
-            storage={storage}
-            conversation={
-              <Conversation environment={environment} messages={loop.messages} chat={chatOn} working={caseRequest.busy ? caseJobs.progress : requests.busy ? requests.progress : undefined} />
-            }
-            composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, reset: chat.reset && newConversation, offerOff: chatSettings.data === undefined, settings: { ...chatSettings, asks: (next) => (next === "real" && ingest.cleanToLose() ? CLEAN_TEXT.asks : undefined), onAgreed: ingest.dropClean }, sources: { items: sourceItems, set: sources.set, shareAll: sources.shareAll }, feedback, report } : undefined} />}
-            lastReply={lastReply}
-            messageCount={1 + loop.messages.length}
-            context={context === undefined ? undefined : (
-              // Task 9af: a source card of Context reads its content with the session of this page, on demand.
-              <SourceReaderProvider session={session} fetch={fetch} onSessionEnded={onSessionEnded}>
-                <RulesControlProvider value={rulesControl}>{context}</RulesControlProvider>
-              </SourceReaderProvider>
-            )}
-            contextRail={contextRail}
-            viewKey={loop.view.kind === "proposal" ? `proposal:${loop.view.id}` : loop.view.kind}
-            proposal={
-              <div ref={panel}>
-                {notes.editing && (
-                  <NoteEditor key={notes.editing.key} notes={notes} editing={notes.editing} session={session} fetch={fetch} author={userName} voice={noteVoice} writing={chatWriting ?? (notesHeld ? MOVE_NOTES_TEXT.finishFirst : undefined)} />
-                )}
-                {resumePanel}
-                <NotesFilePanel files={notesFiles} />
-                {buildOpen && canImport && (
-                  <div hidden={!buildShown}>
-                    <BuildPanel isKept={isBuildKept} handOver={buildActions} jobs={buildJobs} onSessionEnded={onSessionEnded} shown={buildShown} onActivity={setActivity} />
-                  </div>
-                )}
-                {proposal}
-              </div>
-            }
-          />
+          <OpenSavedContext.Provider value={openSaved}>
+            <Workspace
+              width={width}
+              storage={storage}
+              conversation={
+                <Conversation environment={environment} messages={loop.messages} chat={chatOn} working={caseRequest.busy ? caseJobs.progress : requests.busy ? requests.progress : undefined} />
+              }
+              composer={<Composer voice={chatOn ? voice : undefined} draft={loop.draft} busy={composerBusy} onDraft={loop.setDraft} onSend={composer.onSend} note={composer.note} chat={chatOn ? { ...chat, reset: chat.reset && newConversation, offerOff: chatSettings.data === undefined, settings: { ...chatSettings, asks: (next) => (next === "real" && ingest.cleanToLose() ? CLEAN_TEXT.asks : undefined), onAgreed: ingest.dropClean }, sources: { items: sourceItems, set: sources.set, shareAll: sources.shareAll }, feedback, report } : undefined} />}
+              lastReply={lastReply}
+              messageCount={1 + loop.messages.length}
+              context={context === undefined ? undefined : (
+                // Task 9af: a source card of Context reads its content with the session of this page, on demand.
+                <SourceReaderProvider session={session} fetch={fetch} onSessionEnded={onSessionEnded}>
+                  <RulesControlProvider value={rulesControl}>{context}</RulesControlProvider>
+                </SourceReaderProvider>
+              )}
+              contextRail={contextRail}
+              viewKey={loop.view.kind === "proposal" ? `proposal:${loop.view.id}` : loop.view.kind}
+              proposal={
+                <div ref={panel}>
+                  {notes.editing && (
+                    <NoteEditor key={notes.editing.key} notes={notes} editing={notes.editing} session={session} fetch={fetch} author={userName} voice={noteVoice} writing={chatWriting ?? (notesHeld ? MOVE_NOTES_TEXT.finishFirst : undefined)} />
+                  )}
+                  {resumePanel}
+                  <NotesFilePanel files={notesFiles} />
+                  {buildOpen && canImport && (
+                    <div hidden={!buildShown}>
+                      <BuildPanel isKept={isBuildKept} handOver={buildActions} jobs={buildJobs} onSessionEnded={onSessionEnded} shown={buildShown} onActivity={setActivity} />
+                    </div>
+                  )}
+                  {proposal}
+                </div>
+              }
+            />
+          </OpenSavedContext.Provider>
         </FindLayer>
       </NotesProvider>
     </>
