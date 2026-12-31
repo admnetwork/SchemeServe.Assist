@@ -390,7 +390,10 @@ Status: built on 2026-12-31. The merge to `main` is open. The review of the rule
 Make only the fixes that Nic marks for V1.
 
 - [ ] Each row with the mark "fix" is complete.
+- [x] The person can say "I have compared this page", so a build that they checked can be green (Nic, 2026-12-31).
 - [ ] Nic builds from one specification.
+
+The tick covers only the points that a compare can close. A part that the build does not have stays open. So does a suggestion, or a point of the rules, the rates, or the documents. A change of the page removes the tick. Assist keeps the ticks only until the page reloads, the same as the build.
 
 **Dependencies:** Task 3, Task 14, Task 15. **Size:** S.
 

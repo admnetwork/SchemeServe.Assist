@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type FormEvent } from "react";
+import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import type { Unsure } from "../../domain/build/spec-compare";
 import type { CorrectionChange, FieldView, NotKept, Refused } from "../../domain/build/spec-correct";
 import type { TwiceGroup } from "../../domain/build/spec-asked-twice";
@@ -308,13 +308,13 @@ function notUsedTexts(notKept: NotKept | null, refused: readonly Refused[], text
   return [...reasons, ...refusedTexts(refused, textOf, texts)];
 }
 
-// twice: the questions that two sections built. They have their own list (SpecAskedTwice.tsx).
-type Props = { corrections: CorrectionState; sections: readonly SpecSection[]; twice?: readonly TwiceGroup[]; off: boolean; canCorrectAgain: boolean; onCorrectAgain: () => void; canReadAgain: boolean; onReadAgain: () => void; onAddOptions: AddOptions };
+// twice: the questions that two sections built. They have their own list (SpecAskedTwice.tsx). children: what the person does after the last list.
+type Props = { corrections: CorrectionState; sections: readonly SpecSection[]; twice?: readonly TwiceGroup[]; off: boolean; canCorrectAgain: boolean; onCorrectAgain: () => void; canReadAgain: boolean; onReadAgain: () => void; onAddOptions: AddOptions; children?: ReactNode };
 
 // Adds the options to the question with this form name, or gives why SchemeServe does not take them.
 type AddOptions = (name: string, question: string, options: string[]) => NotKept | null;
 
-export function SpecCorrection({ corrections, sections, twice = [], off, canCorrectAgain, onCorrectAgain, canReadAgain, onReadAgain, onAddOptions }: Props) {
+export function SpecCorrection({ corrections, sections, twice = [], off, canCorrectAgain, onCorrectAgain, canReadAgain, onReadAgain, onAddOptions, children }: Props) {
   const id = useId();
   const { texts: givenTexts, required, moves, given, changes, problems, build, checklist } = corrections;
   const { faults, open, texts, hasUnlisted, models, placeOnly, unsure: unsureParts, parts, emptyLists, unchecked: notChecked, textLeft: leftTexts, notMoved, stayed } = useSpecFaults(corrections, sections, twice);
@@ -478,6 +478,7 @@ export function SpecCorrection({ corrections, sections, twice = [], off, canCorr
           )
         );
       })}
+      {children}
     </section>
   );
 }

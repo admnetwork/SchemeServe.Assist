@@ -11,6 +11,7 @@ import type { SpecBuildState } from "../../jobs/build/useSpecBuild";
 import { Chevron } from "../icons";
 import { plural } from "../text";
 import { lookupNames, QuestionTables, SET_TEXT, SetChecks } from "./BuiltSetView";
+import { COMPARED_TEXT, ComparedTick } from "./ComparedTick";
 import { ReasonStep, type ReasonUse } from "./choice-parts";
 import { SPEC_BUILD_TEXT } from "./spec-build-text";
 import { TextList } from "./SpecCorrection";
@@ -31,6 +32,7 @@ export const PAGE_TEXT = {
     open: (count: number) => plural(count, "open point", "open points"),
     empty: () => "No question",
     "left-out": (count: number) => `${count} left out`,
+    compared: () => "Compared by you",
     built: () => "Built",
     "from-start": () => "Not from the specification",
   } satisfies Record<PageView["state"], (count: number) => string>,
@@ -56,7 +58,7 @@ export const PAGE_TEXT = {
   totals: "Size of the build",
 } as const;
 
-const TONES: Record<PageView["state"], string> = { failed: "unresolved", "not-started": "unresolved", running: "running", waiting: "", open: "choice", empty: "choice", "left-out": "choice", built: "matched", "from-start": "" };
+const TONES: Record<PageView["state"], string> = { failed: "unresolved", "not-started": "unresolved", running: "running", waiting: "", open: "choice", empty: "choice", "left-out": "choice", compared: "matched", built: "matched", "from-start": "" };
 
 // openPoints: the points that the views of the build can count (openPointsOf in spec-outcome.ts).
 export function BuildCounts({ totals: { pages, questions, columns, conditions }, openPoints }: { totals: BuildTotals; openPoints: number }) {
@@ -93,7 +95,7 @@ type Props = {
 
 // What the body of a page shows, as plain data. open has the sections that wait for a reason of the person.
 type PageBody = { rows: readonly SectionRowData[]; open: readonly string[]; note: string; lookups: readonly (readonly [string, string])[]; off: boolean };
-type Actions = Pick<Props, "onOpen" | "onRunAgain" | "onCompare"> & { onReason: (sectionIds: readonly string[], reason: string | undefined) => void };
+type Actions = Pick<Props, "onOpen" | "onRunAgain" | "onCompare"> & { onCompared: SpecBuildState["setCompared"]; onReason: (sectionIds: readonly string[], reason: string | undefined) => void };
 
 export function SpecPageList({ spec, pages, build, conditions, sections, off, isOpen, onOpen, onRunAgain, onCompare, noteOf }: Props) {
   const byId = useMemo(() => new Map(sections.map((section) => [section.id, section])), [sections]);
@@ -104,12 +106,13 @@ export function SpecPageList({ spec, pages, build, conditions, sections, off, is
   const bodyOf = usePageBodies({ spec, build, conditions, byId, off });
   // One object for all renders. The actions of a page are then no reason to render it again.
   const latest = useRef<Actions>();
-  latest.current = { onOpen, onRunAgain, onCompare, onReason: spec.leaveOut };
+  latest.current = { onOpen, onRunAgain, onCompare, onReason: spec.leaveOut, onCompared: spec.setCompared };
   const [actions] = useState<Actions>(() => ({
     onOpen: (...given) => latest.current?.onOpen(...given),
     onRunAgain: (...given) => latest.current?.onRunAgain(...given),
     onCompare: () => latest.current?.onCompare(),
     onReason: (...given) => latest.current?.onReason(...given),
+    onCompared: (...given) => latest.current?.onCompared(...given),
   }));
   return (
     <>
@@ -193,6 +196,8 @@ const PageRow = memo(function PageRow({ view, open, body, actions }: RowProps) {
               <QuestionTables page={view.page} lookups={new Map(body.lookups)} startsOpen={!view.needsPerson} />
             </>
           )}
+          {/* Last, because the person first reads the page. */}
+          {view.toCompare !== undefined && <ComparedTick item={view.toCompare} label={COMPARED_TEXT.page} of={view.title} off={body.off} onCompared={actions.onCompared} />}
         </div>
       )}
     </li>
