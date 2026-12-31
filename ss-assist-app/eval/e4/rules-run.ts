@@ -349,6 +349,15 @@ export async function replayedRules(folder: string, read: (path: string) => stri
   return reportOf(lines, JSON.parse(held) as RulesBuild);
 }
 
+// The units of a saved run with their results, for another evaluation that starts from the rules.
+export async function savedMatch(folder: string, read: (path: string) => string | undefined): Promise<{ units: MatchedUnit[]; set: QuestionSet; sections: readonly SpecSection[] }> {
+  const [text, held] = [read(inFolder(folder, RULES_FILE)), read(inFolder(folder, RULES_SET_FILE))];
+  if (held === undefined || text === undefined) throw new Error(`The folder ${folder} has no saved rules run.`);
+  const { sections } = loadE4();
+  const { set } = JSON.parse(held) as RulesBuild;
+  return { units: matchedUnits((await replay(readRulesLines(text), sections, set)).match, set), set, sections };
+}
+
 // The hash of the prompt in the eval Worker. It makes no model call.
 async function checkWorker(base: string, promptHash: string, io: RulesIo): Promise<void> {
   const body: unknown = await io.fetch(`${base}/rules`, {}).then(

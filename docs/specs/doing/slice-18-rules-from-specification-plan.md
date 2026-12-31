@@ -616,6 +616,23 @@ Changes after the first run of the commercial combined specification (2026-12-31
   - Two reasons that differ only in the sign at the end are one reason.
   - Two reasons can each have a number or a name that the other one does not have. The review then asks if it is one rule. Examples are two levels, or two insurers. A name at the start of a reason, or a name of one letter, is not found. In 16 saved runs, this question came two times, both in one run.
 - **Not done.** A question with its own check can stop one cover exactly. Core reads the text of a check from `WarningText`, and it does not check a hidden question (`SchemeServe.QuoteApi/DAL/ValidationData.cs`, `BLL/InternalValidationServiceDataProcessor.cs`). Assist does not build such a check yet.
+- **A text that disagrees with a rule.** The match reads the specification in small groups. So no call sees that a text of one section permits what a rule of another section declines. The first design had a list of words for this. We removed the list, because it only finds the words that we already know.
+  - One more call gets the words of each decline and referral with the whole specification (`rules/opposite.ts`, the task `build-opposites`). It finds two kinds of text: another outcome for the same case, and another amount for the same limit.
+  - Code checks each quote. The words must be in the specification, and they must not be the words of the rule. Another amount must have a number that the rule does not have. The page shows the words of the specification, and never those of the reply.
+  - The call starts after the reading of the rules, and the person works while it runs. A new reading makes a call only for the rules with new words. A rule that the person accepted opens again only when Assist finds such a text later. The page gives the reason.
+  - It is an extra check and not a gate. The import says that the check still runs, or that it failed. A failed call does not start again by itself, and the page has a button for it. A text that it finds is a decision, and it blocks the import as each other decision does.
+  - There is no second question when the review already has a pair for the two rules.
+  - It is off (`CHECKS_OPPOSITES`). The numbers of the first real runs decide it. Nic chooses the effort from the same runs (`OPPOSITES_EFFORT`, now the default of the model). `eval/e4/README.md`, "The texts that disagree", has the steps.
+  - **Limits.** A specification of more than 40,000 characters goes in parts, each one with all the rules. The call has only the rules with a condition that Assist can build. It does not have the warnings, the endorsements, or the prices.
+- **Open.** We did not build these points:
+  - U14: a referral for a large change of the total sums insured, on an adjustment only.
+  - U15: a referral for a large increase of the premium, at renewal only.
+  - W3: a warning about an absent employer reference number, for a firm that is not exempt.
+  - W4: a warning when the parts of an amount do not agree with its total.
+  - L1: a check on the start date, such as a maximum number of days ahead.
+  - L3: a cover that the client can buy only with another cover for the same property.
+  - L6: a cover that is necessary after one answer.
+  - F3: a question to the underwriter about a term that the specification does not explain.
 
 ### Task 11: The endorsement rules
 

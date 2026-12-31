@@ -422,6 +422,28 @@ The report also counts the choices of the person, with a group as one choice. It
 
 After a change of the code, read the saved replies again with `pnpm eval:e4:rules --replay <folder>`. It makes no call and writes no file. `--json` gives the whole report. When the change gives other units or groups, the replies do not fit, and a new run is necessary.
 
+## The texts that disagree
+
+One more call gets the words of each decline and referral with the whole specification. It finds the texts that do not agree with a rule. `src/domain/build/rules/opposite.ts` has the checks of the reply. The product does not make this call while `CHECKS_OPPOSITES` is false.
+
+This run compares the efforts `max` and `high` with the calls of the product.
+
+1. Start the eval Worker from the folder of this code: `pnpm eval:worker`.
+2. Stop each other test run. The runner has the guard of E4.
+3. Start the run in a second terminal: `pnpm eval:e4:opposites --rules <folder> --rules <folder>`.
+
+- `--rules` takes the folder of a saved rules run of the `tables` specification. The rules of that run go in the call.
+- `--effort` takes `max` or `high`. With no `--effort`, the run has both.
+- `--out` takes the output folder. The default is `e4-<YYYY-MM-DD>-opposites`. The same folder goes on with a run that stopped.
+- `--dry-run` prints each run with its size. It makes no call and writes no file.
+
+The run makes one call at a time, in two steps:
+
+1. **The kennels.** `opposites/kennels.txt` is a made-up text with 8 rules. It disagrees with itself at two places. Each effort runs three times. If an effort does not find one of the places in two or more of its runs, the script stops here. It names the effort. Another pair in this text is a false question.
+2. **The specification.** Each effort runs one time for each rules run. No answer key says which pairs are right. A person reads `e4-opposites-pairs.txt`, which does not name the effort.
+
+`e4-opposites.jsonl` has one line for each run, with the replies, the tokens, and the time. `e4-opposites-summary.json` has the report. The report gives the dropped quotes with the reason, the rules with no entry, and each pair with both texts.
+
 ## The report
 
 | Field | Contents |
