@@ -112,8 +112,14 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
       )}
       {short.length > 0 && (
         <ul className="rule-lines" aria-label={words.name}>
-          {short.map((member) => (
-            <Line key={member.id} member={member} rows={rows} isNew={again?.added.has(member.id) ?? false} elsewhere={isOneByOne ? GROUP_TEXT.elsewhere[member.itemIds.some((itemId) => listed.has(itemId)) ? "list" : "group"] : null} />
+          {byText(short, rows).map((own) => (
+            <Line
+              key={own[0]?.id}
+              members={own}
+              rows={rows}
+              isNew={own.some((member) => again?.added.has(member.id))}
+              elsewhere={isOneByOne ? GROUP_TEXT.elsewhere[own.some(({ itemIds }) => itemIds.some((itemId) => listed.has(itemId))) ? "list" : "group"] : null}
+            />
           ))}
         </ul>
       )}
@@ -121,21 +127,33 @@ export function DecisionGroupView({ group, entries, rows, pairs, remembered, lis
   );
 }
 
-// One short line for each rule: its words, the quoted words of each text with the place, and what no question tests.
-function Line({ member: { itemIds, isOpen, untested }, rows, isNew, elsewhere }: { member: GroupMember; rows: ReadonlyMap<string, Row>; isNew: boolean; elsewhere: string | null }) {
-  const texts = new Map(untested.map(({ text, kinds }) => [text, kinds.length > 0 && kinds.every((kind) => kind === "remark")]));
+// The members of one text go together, with their text one time. A pair of limits stays alone.
+function byText(members: readonly GroupMember[], rows: ReadonlyMap<string, Row>): GroupMember[][] {
+  const lines = new Map<string, GroupMember[]>();
+  for (const member of members) {
+    const id = (member.itemIds.length === 1 ? rows.get(member.id)?.textId : null) ?? `member ${member.id}`;
+    lines.set(id, [...(lines.get(id) ?? []), member]);
+  }
+  return [...lines.values()];
+}
+
+// One short line for each text: the words of its rules, the quoted words of each text with the place, and what no question tests.
+function Line({ members, rows, isNew, elsewhere }: { members: readonly GroupMember[]; rows: ReadonlyMap<string, Row>; isNew: boolean; elsewhere: string | null }) {
+  const texts = new Map(members.flatMap(({ untested }) => untested).map(({ text, kinds }) => [text, kinds.length > 0 && kinds.every((kind) => kind === "remark")]));
   return (
     <li data-member="" className="rule-lines__item">
-      {itemIds.map((itemId) => {
+      {members.flatMap(({ itemIds, isOpen }) => itemIds.map((itemId) => ({ itemId, isOpen }))).map(({ itemId, isOpen }, index, all) => {
         const row = rows.get(itemId);
         if (row === undefined) return null;
+        // The next rule is of the same text, so the words come after the last one.
+        const hasNext = members.length > 1 && index < all.length - 1;
         return (
           <div key={itemId}>
             <span className="rule-lines__name">{nameOf(row)}</span>
             {!isOpen && ` ${RULES_TEXT.states[row.state]}.`}
             {row.rowsOf.length > 0 && <p className="compare__note">{RULES_TEXT.eachRow(row.rowsOf.map(({ text }) => text))}</p>}
             {row.sources
-              .filter(({ isCovered }) => !isCovered)
+              .filter(({ isCovered }, at) => !isCovered && !(hasNext && at === 0))
               .map((source) => {
                 const quoted = quotedOf(row, source);
                 return (

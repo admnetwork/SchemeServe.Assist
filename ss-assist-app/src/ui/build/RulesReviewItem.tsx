@@ -39,10 +39,11 @@ export type ItemContext = Pick<RulesReview, "accept" | "leaveOut" | "setBack" | 
 const LEVELS = Array.from({ length: 10 }, (_, index) => index + 1);
 
 // label is the name of the item for a screen reader. No other item has it.
-type Props = { row: Row; label: string; isBroken: boolean; context: ItemContext };
+// isQuoted: the block of the item shows its first text already.
+type Props = { row: Row; label: string; isBroken: boolean; isQuoted?: boolean; context: ItemContext };
 
 export const RulesReviewItem = memo(
-  function RulesReviewItem({ row, label, isBroken, context }: Props) {
+  function RulesReviewItem({ row, label, isBroken, isQuoted = false, context }: Props) {
     const { state, open, kind, reason, rule, words, sources, hidden, formulas, choice, endorsement, refused, wrong } = row;
     const [isOpen, setOpen] = useState(false);
     const detailsId = useId();
@@ -70,7 +71,6 @@ export const RulesReviewItem = memo(
         )}
         {words.length === 1 && words[0] === null && <Note>{RULES_TEXT.noWords}</Note>}
         {row.rowsOf.length > 0 && <Note>{RULES_TEXT.eachRow(row.rowsOf.map(({ text }) => text))}</Note>}
-        {row.textId !== null && <Note>{RULES_TEXT.sameText}</Note>}
         {/* The question of a pair is below its two rules. */}
         {open
           .filter((one) => one !== reason && one !== "pair")
@@ -93,18 +93,20 @@ export const RulesReviewItem = memo(
         {wrong !== undefined && <Lines texts={[...new Set(wrong.faults.map(({ kind }) => RULES_TEXT.faults[kind]))]} />}
         {endorsement?.needsWording && <Note>{RULES_TEXT.needsWording}</Note>}
         {isText && sources.map((source) => <Source key={source.id} source={source} of={label} isWhole />)}
-        <ul className="rule-sources" aria-label={RULES_TEXT.sources}>
-          {sources.map((source) => {
-            const quoted = quotedOf(row, source);
-            return (
-              <li key={source.id}>
-                {quoted !== null && <span className="rule-sources__words">{`“${quoted}”. `}</span>}
-                {RULES_TEXT.source(RULES_TEXT.place(source.unit.sectionTitle, source.reference), source.isCovered ? source.authorityLevel : (levels.get(source.id) ?? null))}
-                {source.isCovered && <Covered row={row} source={source} label={label} context={context} />}
-              </li>
-            );
-          })}
-        </ul>
+        {sources.length > (isQuoted ? 1 : 0) && (
+          <ul className="rule-sources" aria-label={RULES_TEXT.sources}>
+            {sources.slice(isQuoted ? 1 : 0).map((source) => {
+              const quoted = quotedOf(row, source);
+              return (
+                <li key={source.id}>
+                  {quoted !== null && <span className="rule-sources__words">{`“${quoted}”. `}</span>}
+                  {RULES_TEXT.source(RULES_TEXT.place(source.unit.sectionTitle, source.reference), source.isCovered ? source.authorityLevel : (levels.get(source.id) ?? null))}
+                  {source.isCovered && <Covered row={row} source={source} label={label} context={context} />}
+                </li>
+              );
+            })}
+          </ul>
+        )}
         {points > 0 && !isOpen && <Note>{RULES_TEXT.toCheck(points)}</Note>}
         {state === "left-out" && !choice.isLeftOut && <Note>{isText ? RULES_TEXT.wasRead : RULES_TEXT.lostPair}</Note>}
         {state !== "left-out" && choice.isAccepted && <Note>{RULES_TEXT.accepted}</Note>}
@@ -123,7 +125,7 @@ export const RulesReviewItem = memo(
       </div>
     );
   },
-  (a, b) => a.label === b.label && a.isBroken === b.isBroken && a.context === b.context && sameRow(a.row, b.row),
+  (a, b) => a.label === b.label && a.isBroken === b.isBroken && a.isQuoted === b.isQuoted && a.context === b.context && sameRow(a.row, b.row),
 );
 
 // A narrower rule that the item includes. The person sees what goes away, and can make a rule of it.

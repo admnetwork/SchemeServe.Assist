@@ -90,7 +90,7 @@ export const RULES_TEXT = {
   toCheck: (count: number) => `${plural(count, "point", "points")} to check in the details.`,
   noWords: "Assist has no words for this rule.",
   eachRow: (tables: readonly string[]) => `This rule works for each row of ${tables.map((text) => `"${text}"`).join(" and ")}, and not for the full policy.`,
-  sameText: "The same text gives another rule with the same action.",
+  sameText: (count: number) => `${count} rules from one text`,
   eachRule: "Assist makes one rule for each of these lines:",
   reason: (reason: string) => `Reason on the case: ${reason}`,
   warningText: (text: string) => `Text of the warning: ${text}`,

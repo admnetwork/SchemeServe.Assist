@@ -254,6 +254,7 @@ Result of the view of Task 8c:
 
 - `RulesReviewGroups.tsx` draws the groups, and `rules-review-groups.ts` has the pure part. The words are in `rules-groups-text.ts`.
 - Each rule has its actions at one place: in the lists, or in the first group that the person opened with "One by one". In another group, it is a short line.
+- The rules of one text (`textId`) are one block, with the quoted text one time. A rule with `rowsOf` says that it works for each row of the table, and not for the full policy.
 - A group with one member shows as an item in the lists. The groups `remark`, `remark-referral`, and `default` always show as groups.
 - A group shows each rule, and it is never cut. After the choice, the lines close, except for a remark.
 - The number of the rules that a choice changes comes from `actsOn(group, choice)`.

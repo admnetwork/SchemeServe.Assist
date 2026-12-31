@@ -152,7 +152,7 @@ export function seenNow(old: Seen, units: readonly MatchedUnit[], items: readonl
 
 export const isBroken = ({ wrong }: Row, { good }: Seen): boolean => wrong !== undefined && good.has(wrong.given);
 
-// One place in the list: an item, or the items that pairs link, which show side by side.
+// One place in the list: an item, or the items that pairs or one text link.
 export type Entry = { key: string; items: Row[]; pairs: ReviewPair[] };
 
 export function entriesOf(items: readonly Row[], pairs: readonly ReviewPair[]): Entry[] {
@@ -161,21 +161,17 @@ export function entriesOf(items: readonly Row[], pairs: readonly ReviewPair[]): 
     linked.set(a, [...(linked.get(a) ?? []), b]);
     linked.set(b, [...(linked.get(b) ?? []), a]);
   }
+  const byText = new Map<string, string[]>();
+  for (const { id, textId } of items) if (textId !== null) byText.set(textId, [...(byText.get(textId) ?? []), id]);
+  for (const ids of byText.values()) for (const id of ids) linked.set(id, [...(linked.get(id) ?? []), ...ids.filter((other) => other !== id)]);
   const placed = new Set<string>();
-  const entries = items.flatMap(({ id }): Entry[] => {
+  return items.flatMap(({ id }): Entry[] => {
     if (placed.has(id)) return [];
     const all = new Set([id]);
     for (const one of all) for (const other of linked.get(one) ?? []) all.add(other);
     for (const one of all) placed.add(one);
     return [{ key: id, items: items.filter((item) => all.has(item.id)), pairs: pairs.filter(({ itemIds }) => all.has(itemIds[0])) }];
   });
-  // The rules of one text go together, at the place of the first one.
-  const byText = new Map<string, Entry[]>();
-  for (const entry of entries) {
-    const id = entry.items[0]?.textId ?? `entry ${entry.key}`;
-    byText.set(id, [...(byText.get(id) ?? []), entry]);
-  }
-  return [...byText.values()].flat();
 }
 
 export type Filters = { state: StateFilter; kind: RowKind | "all"; search: string };
