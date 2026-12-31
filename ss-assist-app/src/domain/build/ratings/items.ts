@@ -71,6 +71,8 @@ export type RatingItem = {
   // For a fixed price only: the cells depend on a fact that no question asks, so the rating uses the cell with the label of used (choice.ts).
   // null: each case with the cover refers. source: the sentence of the specification that gives the default. asks: it has words that the rating does not use.
   choice?: { fact: string; used: string | null; source?: string; asks?: true; byPerson?: true };
+  // For a fixed price only: the amount is for each one of the things that this number question counts (each-thing.ts).
+  each?: QuestionName;
   // The words of the specification that the item does not use (price-text.ts). The import waits until the person agrees.
   openWords?: OpenWords[];
   // The other texts with words that the item does not use. They are in one question for the scheme.

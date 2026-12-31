@@ -18,6 +18,8 @@ export const ROW_CASE = "row";
 export const FIRST_SUM = "400000";
 export const OTHER_SUM = "50000";
 const SMALL_SUM = "1000";
+// How many things an example has, for an amount for each one.
+const COUNT = "3";
 
 type Answers = Record<string, string>;
 
@@ -71,6 +73,7 @@ function makeCase(spec: RatingSpec, set: QuestionSet, { wants, covers, fixed = {
     if (selectedBy) answers[selectedBy.question] = isOn ? selectedBy.answer : (questions.get(selectedBy.question)?.answers.find((answer) => answer !== selectedBy.answer) ?? "");
     if (sumInsured !== undefined) answers[sumInsured] = isOn || selectedBy === undefined ? (sum ?? (index === 0 ? FIRST_SUM : OTHER_SUM)) : "";
   });
+  for (const { each } of spec.items) if (each !== undefined) answers[each] = COUNT;
   Object.assign(answers, fixed);
   const free = [...choicesOf(spec, questions)].filter(([question]) => !Object.hasOwn(answers, question));
   for (const [question, [first = ""]] of free) answers[question] = first;

@@ -39,6 +39,13 @@ export function per1000ToPercent(rate: string): string {
   return moved.replace(/^0+(?=[0-9])/, "").replace(/\.?0+$/, "") || "0";
 }
 
+// An amount for each thing as a rate: value x rate / 100 gives number x amount (F34). It is text work, so it loses no decimal.
+export function asRate(amount: string): string {
+  const [whole, decimals = ""] = amount.split(".");
+  const digits = decimals.padEnd(2, "0");
+  return `${whole}${digits.slice(0, 2)}.${digits.slice(2)}`.replace(/^0+(?=[0-9])/, "").replace(/\.?0*$/, (end) => (end.startsWith(".") ? "" : end));
+}
+
 // A percentage as a fraction for a formula: "7.5" gives "75/1000". The engine reads a decimal number in a formula as a
 // binary one, so 0.1 is not exact there. A whole number is exact.
 export function asFraction(percent: string): string {
@@ -105,7 +112,7 @@ function tablesOf(spec: RatingSpec, prepared: PreparedSet, iptRate: string | und
     const group = groups.find((found) => found.cover === cover.name);
     if (group === undefined) return [];
     // The rating tests the choice of the client here, because a fixed premium has no sum insured that can be 0.
-    if (group.isFixed) return spec.items.filter(({ basis, target }) => basis === "fixed" && target.kind === "cover" && target.cover === cover.name).map((item) => cellTable(item, ({ value }) => [set("SetFee", group.charge, value)], chosen(cover)));
+    if (group.isFixed) return spec.items.filter(({ basis, target }) => basis === "fixed" && target.kind === "cover" && target.cover === cover.name).map((item) => cellTable(item, ({ value }) => (item.each === undefined ? [set("SetFee", group.charge, value)] : [set("SetCover", group.charge, `[${item.each}_Cover]`), set("SetRate", group.charge, asRate(value))]), chosen(cover)));
     const rates = spec.items.filter(({ basis, target }) => (basis === "per-1000" || basis === "percent") && target.kind === "cover" && target.cover === cover.name);
     return [sumTable(cover, group), ...rates.map((item) => cellTable(item, ({ value }) => [set("SetRate", group.charge, item.basis === "per-1000" ? per1000ToPercent(value) : value)]))];
   });

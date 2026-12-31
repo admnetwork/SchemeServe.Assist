@@ -12,7 +12,7 @@ import { LeaveBox } from "../parts/LeaveBox";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 import { NoRateRows } from "./NoRateRows";
 import { BLOCKS, RatingDecisions } from "./RatingDecisions";
-import { bandText, changesText, directionText, matchText, pounds, RATING_TEXT, REFER_EACH, sourceText, startText, unitNote, VALUE_HEAD, valueText } from "./rating-editor-words";
+import { bandText, changesText, directionText, matchText, pounds, RATING_TEXT, REFER_EACH, sourceText, startText, unitNote, valueHead, valueText } from "./rating-editor-words";
 import { RatingReferrals } from "./RatingReferrals";
 import { PriceTable, RatingPrices } from "./RatingPrices";
 import { RatingSwitches } from "./RatingSwitches";
@@ -48,7 +48,7 @@ function valueCell(job: RatingEdits, item: RatingItem, index: number): EditTable
     text: valueText(cell),
     note: (isOfPolicy(item) || isOther(item)) && cell.state === "built" ? (cell.discount ? "% off the premium" : unitNote(item.basis)) : undefined,
     isQuiet: cell.state !== "built",
-    edit: { label: `${isOfPolicy(item) ? "Value" : VALUE_HEAD[item.basis]} of ${cell.label}`, start: startText(cell), onCommit: (text) => job.typeResult(item.id, index, text) },
+    edit: { label: `${isOfPolicy(item) ? "Value" : valueHead(item)} of ${cell.label}`, start: startText(cell), onCommit: (text) => job.typeResult(item.id, index, text) },
     ...(isChanged ? { change: { was: valueText(was), backLabel: `Go back to ${valueText(was)} for ${cell.label}`, onBack: () => job.undoPart(item.id, index, "value") } } : {}),
   };
 }
@@ -206,7 +206,7 @@ function ItemTable({ job, item, ruleOf, drafts, onDraft, leaving }: TableProps &
       const head = job.textOf(question);
       return kind === "range" ? [{ id: `from-${index}`, head: `${head}, from`, isNumber: true }, { id: `to-${index}`, head: `${head}, to`, isNumber: true }] : [{ id: `factor-${index}`, head }];
     }),
-    { id: "value", head: VALUE_HEAD[item.basis], isNumber: true },
+    { id: "value", head: valueHead(item), isNumber: true },
     { id: "source", head: RATING_TEXT.source },
     ...(item.basis === "loading" ? [{ id: "effect", head: "Loading or discount" }] : []),
     { id: "referral", head: "Referral" },

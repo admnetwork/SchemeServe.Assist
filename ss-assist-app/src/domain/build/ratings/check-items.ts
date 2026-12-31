@@ -180,6 +180,10 @@ function itemCheck(item: RatingItem, all: readonly Cover[], table: string | unde
     asked.push(found);
   }
 
+  if (item.each !== undefined) {
+    const count = questions.get(item.each);
+    if (item.basis !== "fixed" || count?.controlType !== "Number" || count.table !== undefined) return stop({ kind: "wrong-factor", message: `${item.each} is not a number question of the policy, so no fixed price can be for each one.` });
+  }
   const faults = cellFaults(item, asked);
   if (faults.length > 0) return stop(...faults);
   const pair = conflict(item, asked);
@@ -200,6 +204,7 @@ function itemCheck(item: RatingItem, all: readonly Cover[], table: string | unde
       ...item.cells.flatMap((cell) => (cell.state === "decision" ? [{ item: item.id, label: cell.label, reason: cell.reason }] : [])),
       ...gaps.map((text) => ({ item: item.id, label: item.label, reason: gapText(item, text), does: item.basis === "loading" ? "Give no loading" : "Give no rate" })),
       ...[choiceText(item, cover?.name ?? "")].flatMap((one) => (one === undefined ? [] : [{ item: item.id, label: item.label, ...one }])),
+      ...(item.each === undefined ? [] : [{ item: item.id, label: item.label, reason: `The specification gives this premium for each one. The rating multiplies it by the answer of ${item.each}.`, does: "Use this number" }]),
       // The commission changes no price of the client, so its other case does not stop the import. The other items are in the list of left-texts.ts.
       ...(item.basis === "commission" && item.otherCases !== undefined && item.cells.some(({ state }) => state === "built") ? [{ item: item.id, label: item.label, reason: `The specification says: "${sentenceOf(item.source.text)}". ${otherCasesText(item)}`, does: "Use one rate for each case" }] : []),
       // An item that only refers has no price that the words can change.

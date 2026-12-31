@@ -7,6 +7,7 @@ import type { Basis, Cell, Cover, Match, RatingItem, ShareOn } from "./items";
 import { questionWords, ratedQuestions, stepOf, type RatedQuestion } from "./questions";
 import type { GivenCell, GivenCover, GivenItem, GivenMatch } from "./reply";
 import { defaultOf, factOf } from "./choice";
+import { countedOf } from "./each-thing";
 import { eachThing } from "./left-over";
 import { isFree } from "./price-words";
 import { givenRates, hasOneNumber, normalRate } from "./normal-rate";
@@ -99,12 +100,17 @@ const QUOTE_TEXT = { adjustment: "It is for an adjustment.", renewal: "It is for
 // A line above the price that says what each price of the list is for. A paragraph above it has its own prices.
 const PRICE_LINE = /\b(?:premiums?|prices?|costs?|charges?|amounts?|rates?)\b/i;
 
-function fixedReasons(given: GivenItem, cover: GivenCover | undefined, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>): string[] {
+// What each fixed price of the item is for, such as "horse" of "£15 for each horse".
+function thingsOf(given: GivenItem, { units }: ItemContext): string[] {
+  const texts = given.cells.flatMap(({ unitId, value }) => (value === null ? [] : [units.get(unitId)!])).flatMap(({ text, header, before = "" }) => [sentencesFor(text, given) ?? text, ...header, ...before.split("\n").filter((line) => PRICE_LINE.test(line) && !line.includes("|") && !isProse(line))]);
+  return texts.flatMap((text) => eachThing(text) ?? []);
+}
+
+function fixedReasons(given: GivenItem, isCounted: boolean, cover: GivenCover | undefined, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>): string[] {
   if (given.basis !== "flat-premium" || cover === undefined) return [];
   const own = pricedCover(cover, context);
   if (own?.sumInsured !== undefined || own === undefined) return [`${cover.name} has a rate for its sum insured too. Assist can use one price for each cover.`];
-  const texts = given.cells.flatMap(({ unitId, value }) => (value === null ? [] : [context.units.get(unitId)!])).flatMap(({ text, header, before = "" }) => [sentencesFor(text, given) ?? text, ...header, ...before.split("\n").filter((line) => PRICE_LINE.test(line) && !line.includes("|") && !isProse(line))]);
-  const each = texts.flatMap((text) => eachThing(text) ?? [])[0];
+  const [each] = isCounted ? [] : thingsOf(given, context);
   if (each !== undefined) return [`The specification gives this premium for each ${each}, and Assist can build a fixed premium for the policy only.`];
   const asked = [...given.factors.map(({ question }) => question), own.selectedBy?.question ?? null];
   const table = asked.flatMap((question) => (question === null ? [] : (questions.get(question)?.table ?? [])))[0];
@@ -142,7 +148,7 @@ function sliceReasons(given: GivenItem, cover: GivenCover | undefined, { units }
   return isSliced ? ["Each rate is for one slice of the sum insured, and Assist can build one rate for the full sum only."] : [];
 }
 
-function asideReasons(given: GivenItem, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>): string[] {
+function asideReasons(given: GivenItem, isCounted: boolean, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>): string[] {
   const cover = given.cover === null ? undefined : coverOf(context, given.cover);
   const changes = given.covers?.flatMap((name) => coverOf(context, name) ?? []);
   return [
@@ -154,7 +160,7 @@ function asideReasons(given: GivenItem, context: ItemContext, questions: Readonl
     ...(NEEDS_SUM.includes(given.basis) && cover?.sumInsured === null ? [`No question gives the sum insured of ${cover.name}.`] : []),
     ...(given.basis === "loading" && changes !== undefined && changes.length > 0 && changes.every((one) => pricedCover(one, context) === undefined) ? ["It changes only covers that Assist cannot price yet."] : []),
     ...sliceReasons(given, cover, context),
-    ...fixedReasons(given, cover, context, questions),
+    ...fixedReasons(given, isCounted, cover, context, questions),
     ...given.factors.flatMap(({ question, fact }) => (question === null ? [unaskedText(fact, context.set)] : [])),
   ];
 }
@@ -256,20 +262,28 @@ function choiceOf(given: GivenItem, plain: GivenItem, context: ItemContext): Pic
 }
 
 // id is the id that code made for the item.
-export function readItem(given: GivenItem, all: ItemContext, id: string): ReadItem {
-  const context: ItemContext = { ...all, fixedCovers: all.fixedCovers ?? fixedCoversOf([given]) };
+export function readItem(source: GivenItem, all: ItemContext, id: string): ReadItem {
+  const context: ItemContext = { ...all, fixedCovers: all.fixedCovers ?? fixedCoversOf([source]) };
   const questions = ratedQuestions(context.set);
-  const faults = formFaults(given, context, questions);
-  if (faults.length > 0) return { state: "wrong", given, faults };
+  const wrong = formFaults(source, context, questions);
+  if (wrong.length > 0) return { state: "wrong", given: source, faults: wrong };
+  const counted = countedOf(source, thingsOf(source, context), context.set, questions);
+  const each = counted?.each;
+  const own = readGiven(counted?.given ?? source, each, context, questions, id);
+  // The state keeps what the model gave.
+  return { ...own, given: source };
+}
+
+function readGiven(given: GivenItem, each: string | undefined, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>, id: string): ReadItem {
   const normal = normalRate(given, unitsOf(given).map((unitId) => context.units.get(unitId)?.text ?? ""));
   const plain = normal !== undefined ? { given: normal.given, isUnasked: false } : given.basis === "flat-premium" ? plainFixed(given, coverOf(context, given.cover ?? "")) : { given, isUnasked: false };
   if (plain === undefined) return { state: "aside", given, reasons: ["It gives a price for an answer that does not choose the cover."] };
-  const reasons = asideReasons(plain.given, context, questions);
+  const reasons = asideReasons(plain.given, each !== undefined, context, questions);
   const share = given.basis === "percent-of-premium" && reasons.length === 0 ? shareOf(given, context, questions, id) : undefined;
   if (share !== undefined && "reason" in share) return { state: "aside", given, reasons: [share.reason] };
   const basis = BASES[given.basis];
   if (reasons.length > 0 || (basis === undefined && share === undefined)) return { state: "aside", given, reasons };
-  const made: RatingItem = share !== undefined || basis === undefined ? share!.item : { ...itemOf(plain.given, basis, context, questions, id), ...(plain.isUnasked ? choiceOf(given, plain.given, context) : {}), ...(normal === undefined ? {} : { otherCases: normal.others }) };
+  const made: RatingItem = share !== undefined || basis === undefined ? share!.item : { ...itemOf(plain.given, basis, context, questions, id), ...(plain.isUnasked ? choiceOf(given, plain.given, context) : {}), ...(normal === undefined ? {} : { otherCases: normal.others }), ...(each === undefined ? {} : { each }) };
   // The other rows of its table too, because the model can give one of them as a rule.
   const own = unitsOf(given).flatMap((unitId) => context.units.get(unitId) ?? []);
   const isOfTable = (unit: PlacedUnit) => own.some((one) => one.source === "row" && unit.source === "row" && one.sectionId === unit.sectionId && one.header.join("|") === unit.header.join("|"));

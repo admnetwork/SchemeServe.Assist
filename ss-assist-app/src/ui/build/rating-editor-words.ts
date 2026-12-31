@@ -80,6 +80,7 @@ export const VALUE_HEAD: Record<Basis, string> = {
   commission: "Percentage",
   tax: "Percentage",
 };
+export const valueHead = ({ basis, each }: Pick<RatingItem, "basis" | "each">): string => (each === undefined ? VALUE_HEAD[basis] : `${VALUE_HEAD[basis]} for each one`);
 const UNIT_NOTE: Partial<Record<Basis, string>> = { loading: "% on the premium", minimum: "pounds", fee: "pounds", commission: "% of the premium", tax: "%" };
 export const unitNote = (basis: Basis): string | undefined => UNIT_NOTE[basis];
 

@@ -147,6 +147,13 @@ function calculate(spec: RatingSpec, priced: PriceCase, iptRate: string | undefi
       if (priceCell && amount !== undefined) throw new Unanswered(`${cover.name} has two prices for the same case.`);
       if (priceCell) {
         amount = builtNumber(priceCell);
+        if (item.each !== undefined) {
+          const text = given(item.each, priced, 0).trim();
+          const count = text === "" ? ZERO : toFraction(text);
+          if (count === undefined) throw new Unanswered(`${item.each} has the answer ${text}, and it is not a plain number.`);
+          if (text === "") open.add(`The number for ${cover.name} is blank.`);
+          amount = times(amount, count);
+        }
         const assumed = assumedText(item);
         if (assumed !== undefined) notes.add(`${cover.name}: ${assumed}.`);
       } else if (found.length === 0) open.add(`${item.label} has no cell for the answers.`);
