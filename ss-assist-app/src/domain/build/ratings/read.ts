@@ -19,6 +19,7 @@ import { chargeTexts } from "./no-base-price";
 import { notSentTitles, unusedTables, refusalOf } from "./unused-tables";
 import { rateUnits } from "./units";
 import { amountOf } from "./unpriced";
+import { changedCovers } from "./absent-charges";
 
 // The read of the rate tables of a specification (slice 12 Part B Task 19). Each call takes a group of units. Code checks each
 // item, and it sends the items with a fault and the units with no item one more time. The module makes no network call.
@@ -260,8 +261,11 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
   const allGiven = all.map((one) => one.given);
   const quotesOf = (one: GivenItem) => unitsOf(one).flatMap((id) => { const text = read.units.get(id)?.unit.text; return text === undefined ? [] : [quoteOf(text, one, allGiven.filter((other) => unitsOf(other).includes(id)))]; }).join("\n");
   const OTHER_TYPE = { adjustment: "It is for an adjustment.", renewal: "It is for a renewal." } as const;
+  // A cover with a percentage of other premiums has its price in the premiums of the other covers.
+  const priced = new Set(found.spec.items.filter(({ appliesTo }) => appliesTo === undefined).flatMap(({ target, share }) => (target.kind === "cover" ? [target.cover] : share === undefined ? [] : [share.cover])));
+  const changesOf = (given: GivenItem): Pick<NotBuilt, "changes"> => { const changes = changedCovers(given, priced); return changes.length === 0 ? {} : { changes }; };
   const named = (given: GivenItem, reasons: readonly string[]): NotBuilt[] => [
-    { label: given.label, source: quotesOf(given), ...(given.appliesTo === "new-business" ? { reason: reasons.join(" ") } : { reason: [OTHER_TYPE[given.appliesTo], ...reasons].join(" "), isOtherType: true as const }) },
+    { ...changesOf(given), label: given.label, source: quotesOf(given), ...(given.appliesTo === "new-business" ? { reason: reasons.join(" ") } : { reason: [OTHER_TYPE[given.appliesTo], ...reasons].join(" "), isOtherType: true as const }) },
   ];
   for (const one of empty) {
     const text = otherText(one.given, textsOf(one.given));
@@ -278,8 +282,6 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
   // Such as a default limit that the insurer must confirm.
   const openPoints = states.filter((one) => one.state === "no-rate" && one.reason === "open-point" && one.openAmounts.length > 0 && !defaults.some((text) => one.unit.text.includes(text)));
   const lost = states.filter(({ state, items }) => state === "not-built" && items.length === 0);
-  // A cover with a percentage of other premiums has its price in the premiums of the other covers.
-  const priced = new Set(found.spec.items.filter(({ appliesTo }) => appliesTo === undefined).flatMap(({ target, share }) => (target.kind === "cover" ? [target.cover] : share === undefined ? [] : [share.cover])));
   // The model can give a row of a rate table as a rule, because it refers. The item then has no cell for the case of that row.
   const tableOf = ({ unit }: RateUnitState) => (unit.source === "row" && unit.header.length > 0 ? JSON.stringify([unit.sectionId, unit.header]) : undefined);
   const rowRules = states.filter((one) => one.state === "no-rate" && one.reason === "rule");

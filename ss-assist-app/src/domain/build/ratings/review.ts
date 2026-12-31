@@ -7,6 +7,7 @@ import { amountOf, eachCaseRefers, hasCover, unpricedViews, type UnpricedCover }
 import { referCells, type ReferCellView } from "../rules/refer-cells";
 import { emptyNumbers } from "./empty-number";
 import { buildRating, type BuildRatingResult } from "./build-rating";
+import { absentCharges } from "./absent-charges";
 import { inUse } from "./choice";
 import { checkItems, type ItemFault, type OpenDecision } from "./check-items";
 import { priceDifferences } from "./compare-prices";
@@ -229,7 +230,7 @@ function openQuestions(spec: RatingSpec, set: QuestionSet, settings: RatingSetti
   const agreementOf = ({ item, label, reason, texts }: OpenDecision) =>
     edits.find((edit) => edit.kind === "agree" && edit.item === item && (edit.reason === reason || (texts !== undefined && texts.every((text) => edit.reason.includes(leftLine(text))))) && (edit.label ?? label) === label);
   const isCell = (one: OpenDecision) => undecided.some(({ item, label, reason }) => item === one.item && label === one.label && reason === one.reason);
-  const asked = [...checkItems(withoutTested(spec, set, accepted), set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...sumsToAsk(spec), ...sharesToAsk(spec, settings), ...optionsWithNoRate(spec), ...ratesToCome(spec), ...eachCaseRefers(noPrice, inEachCase(spec)), ...noBasePrice(noPrice, openCharges(spec, set)), ...leftOutOfPrice(noPrice), ...cellsWithNoRule(cells)];
+  const asked = [...checkItems(withoutTested(spec, set, accepted), set).decisions.filter((one) => !isCell(one)), ...strangeValues(spec), ...sumsToAsk(spec), ...sharesToAsk(spec, settings), ...optionsWithNoRate(spec), ...ratesToCome(spec), ...eachCaseRefers(noPrice, inEachCase(spec)), ...noBasePrice(noPrice, openCharges(spec, set)), ...leftOutOfPrice(noPrice), ...cellsWithNoRule(cells), ...absentCharges(spec)];
   const checks = asked.filter((one) => agreementOf(one) === undefined).map((one): OpenQuestion => ({ ...one, kind: "check" }));
   const order = { ipt: 0, cell: 1, check: 2 } as const;
   return {

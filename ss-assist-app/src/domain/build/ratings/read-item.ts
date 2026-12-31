@@ -89,12 +89,15 @@ function formFaults(given: GivenItem, context: ItemContext, questions: ReadonlyM
   const text = unitsOf(given).map((id) => context.units.get(id)?.text ?? "").join("\n");
   const named = [...(given.cover === null ? [] : [given.cover]), ...(given.covers ?? [])];
   const used = named.flatMap((name) => coverOf(context, name) ?? []);
+  const faults = used.map((cover) => coverFaults(cover, context));
+  // A loading stays on its good covers. The rate of the cover with the fault names the fault, and that cover then has no price.
+  const isPartOnly = given.basis === "loading" && used.some((cover, index) => faults[index]?.length === 0 && pricedCover(cover, context) !== undefined);
   return [
     ...given.alsoFrom.filter((id) => !context.units.has(id)).map((id) => `${id} is not a unit of the call.`),
     ...given.cells.flatMap((cell) => cellFaults(cell, given, context)),
     ...given.factors.flatMap(({ question }) => (question === null || questions.has(question) ? [] : [`The question set has no question ${question}.`])),
     ...named.filter((name) => coverOf(context, name) === undefined).map((name) => `The list "covers" of the reply has no cover ${name}.`),
-    ...new Set(used.flatMap((cover) => coverFaults(cover, context))),
+    ...(isPartOnly ? [] : new Set(faults.flat())),
     ...((given.target === "cover") === (given.cover !== null) ? [] : ['"cover" must have a name when the target is cover, and only then.']),
     ...(ON_COVER.includes(given.basis) && given.target !== "cover" ? [`The basis ${given.basis} needs the target cover.`] : []),
     ...(given.coverWords === null || specQuoteFinder(text)(given.coverWords) !== null ? [] : [`The text of the units does not have the words "${given.coverWords}".`]),
