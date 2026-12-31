@@ -11,11 +11,12 @@ import { isDateMeasure, isForEach, isOnRow, type CheckedResult, type RuleTest } 
 import { decidingKeys, type Choice, type ReviewChoices, type RiskAction } from "./review-choice";
 import type { DoubtfulNumber } from "./quote-numbers";
 import { draftsOf, sameIdentifier, type Draft, type ReviewInput, type ReviewSource } from "./review-items";
+import { isSumInParts } from "./sum-in-parts";
 import { tooWideFinder } from "./too-wide";
 import { wordingKey } from "./typed-wording";
 import type { SpecUnit } from "./units";
 import { answerFor, withWarnings, type AcceptedWarning, type WarningAnswer, type WarningQuestion } from "./warning-questions";
-import { isSettled, untestedQuestion, type UntestedQuestion } from "./untested-question";
+import { isSettled, orSum, untestedQuestion, type UntestedQuestion } from "./untested-question";
 import { formulaOptions, hiddenFinder, resultWords, ruleTexts } from "./review-signs";
 
 export type { ItemKind, NotBuiltReason, ReviewInput, ReviewSource } from "./review-items";
@@ -347,7 +348,9 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
     // The compare already put in the date that the person chose.
     const lacksDate = isRule && [...rule!.sources, ...rule!.covers].some(({ result }) => result.rules.flat().some(({ measuredAt }) => measuredAt === "not-said"));
     const untested = sources.some((source) => source.decides && source.untested !== null);
-    const question = isBuildable ? untestedQuestion(sources.filter((source) => !joined.has(source.id)), { kind: needsRules ? rule!.result.kind : null, hasRules: hasRules || !needsRules, isWide: isRule && untested && isWide(rule!.result), isAlways: isRule && isForEach(rule!.result) }) : null;
+    const asked = isBuildable ? untestedQuestion(sources.filter((source) => !joined.has(source.id)), { kind: needsRules ? rule!.result.kind : null, hasRules: hasRules || !needsRules, isWide: isRule && untested && isWide(rule!.result), isAlways: isRule && isForEach(rule!.result) }) : null;
+    const isSum = isRule && isBuildable && isSumInParts(rule!.result, deciding.map(({ quote, unit }) => (quote === null ? unit.text : unit.text.slice(quote.start, quote.end))), deciding.flatMap(({ untested: text }) => text ?? []));
+    const question = orSum(asked, isSum);
     const isDone = isOut(one) || (isMissing && choice.isAccepted === true);
     const open = isDone
       ? []
@@ -412,7 +415,7 @@ export function buildReview(input: ReviewInput, choices: ReviewChoices): Review 
         answer: warning !== undefined && isBuildable,
         divide: isRule && (own.length > 1 || sources.some(({ isCovered }) => isCovered)),
         join: parts.length > 0 || (isRule && choice.isAlone === true && sources.length === 1),
-        question: (needsRules && isBuildable && untested && question !== "always") || (wrong?.faults.some((fault) => fault.kind === "question") ?? false),
+        question: (needsRules && isBuildable && (untested || question === "sum") && question !== "always") || (wrong?.faults.some((fault) => fault.kind === "question") ?? false),
       },
     };
   });

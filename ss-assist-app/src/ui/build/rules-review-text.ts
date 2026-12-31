@@ -171,6 +171,7 @@ export const RULES_TEXT = {
   // The rule has no other condition, so Assist cannot build it without that part.
   untestedOnly: "Do you add a question, or leave the rule out? No question of the build tests it.",
   always: "This endorsement has no condition, so it goes on every case. Does the text say that?",
+  sum: "SchemeServe cannot add these answers in a rule. Each line above tests one of them alone, so no line finds a case where only the total passes the limit. Do you add one question for the total?",
   notBuilt: {
     refused: "Assist cannot build this endorsement:",
     "no-record": "The specification names this endorsement, and gives no wording. Type or paste it here, or add the endorsement by hand after the import.",
@@ -218,6 +219,7 @@ export const RULES_TEXT = {
   acceptRows: "Build it for each row",
   rowsNote: "“Build it for each row” applies the rule when one or more rows match, also when the other rows do not match. With no rows, or with an empty answer, this rule does nothing.",
   acceptAlways: "Add it to every case",
+  acceptSum: "Build it for each answer alone",
   acceptWide: { refer: "Refer each case with these answers", decline: "Decline each case with these answers" },
   acceptNumber: "Accept the number",
   acceptNumberWithout: "Accept the number, and build it without that part",

@@ -19,7 +19,7 @@ import type { UntestedQuestion } from "./untested-question";
 // - measured-at: the rules on an age or a period whose text does not say up to which date it counts.
 // - no-wording: the rules that add an endorsement whose wording the specification does not give.
 // - The others: see untested-question.ts. The groups "default" and "remark-referral" are never open.
-export type GroupKind = Exclude<UntestedQuestion, "other" | "too-wide" | "always"> | "missing-fact" | "limits" | "level" | "measured-at" | "no-wording";
+export type GroupKind = Exclude<UntestedQuestion, "other" | "too-wide" | "always" | "sum"> | "missing-fact" | "limits" | "level" | "measured-at" | "no-wording";
 // add-question is not for decideGroup, because it needs the build. The hook has it.
 export type GroupAnswer = "build-all" | "refer-all" | "decline-all" | "leave-out-all" | "keep-all" | "add-question" | "set-level" | "at-start-all" | "at-today-all";
 export type GroupChoice = Exclude<GroupAnswer, "set-level"> | { level: number };

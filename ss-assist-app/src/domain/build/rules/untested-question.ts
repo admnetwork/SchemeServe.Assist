@@ -1,7 +1,7 @@
 import type { ResultKind, UntestedKind } from "./result";
 
-// The question that the "untested" texts of an item make (slice 18). The kinds come from the model (result.ts). Code never reads the words
-// of a text to sort it.
+// The question that the "untested" texts of an item make (slice 18). The kinds come from the model (result.ts). Code does not
+// read the words of a text to sort it, apart from a sum.
 //
 // - default: only an acceptance of a declared answer. The specification of slice 18 gives a rule as the default (Nic, 2026-12-26), so the
 //   item is built, and the person can change it.
@@ -14,9 +14,14 @@ import type { ResultKind, UntestedKind } from "./result";
 // - exception, partly-tested: the rule has conditions, and they do not test an exception, or another part of the text.
 // - too-wide: a fact is missing for each text of the rule, and one of its conditions has only yes or no answers, or tests that each case
 //   passes (too-wide.ts). So the rule refers or declines, for example, each case with a cover. No choice for a group can build it.
+// - sum: the text has a limit for two answers together, and the rule tests each one alone (sum-in-parts.ts).
 // - underwriter-decision, process: the rule depends only on a decision, or on a step of the policy.
 // - other: no kind, a doubt about a decline or a trigger, or kinds that do not go together. The item has a question of its own.
-export type UntestedQuestion = "default" | "always" | "remark-referral" | "remark" | "missing-question" | "no-action" | "exception" | "partly-tested" | "too-wide" | "underwriter-decision" | "process" | "other";
+export type UntestedQuestion = "default" | "always" | "remark-referral" | "remark" | "missing-question" | "no-action" | "exception" | "partly-tested" | "too-wide" | "sum" | "underwriter-decision" | "process" | "other";
+
+// The sum is the clearest question of these. Another one, such as a missing action, comes first.
+export const orSum = (question: UntestedQuestion | null, isSum: boolean): UntestedQuestion | null =>
+  isSum && (isSettled(question) || question === "partly-tested" || question === "too-wide" || question === "remark") ? "sum" : question;
 
 // These make no question.
 export const isSettled = (question: UntestedQuestion | null) => question === null || question === "default" || question === "remark-referral";

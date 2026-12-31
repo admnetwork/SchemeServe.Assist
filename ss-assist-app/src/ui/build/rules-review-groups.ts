@@ -118,4 +118,4 @@ export function openedAgain({ id, isOpen, members }: DecisionGroup, { answered }
 
 // The rules that need a fact, and that one more question can help. A rule that only the underwriter or a step decides gets no question.
 export const needsFact = ({ can, question, state, sources }: Row): boolean =>
-  can.question && (state === "decision" || state === "not-built") && question !== "underwriter-decision" && question !== "process" && (!can.accept || sources.some(({ untestedKinds }) => untestedKinds.includes("missing-fact")));
+  can.question && (state === "decision" || state === "not-built") && question !== "underwriter-decision" && question !== "process" && (!can.accept || question === "sum" || sources.some(({ untestedKinds }) => untestedKinds.includes("missing-fact")));

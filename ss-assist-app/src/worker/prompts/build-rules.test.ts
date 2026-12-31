@@ -58,6 +58,7 @@ describe("the fixed part", () => {
     ["names the conditions that a result cannot have as a missing fact", /"missing-fact"[^\n]*rule 24[^]*"all-rows"[^\n]*rule 18/],
     ["asks for one result for a rule about many answers", /one result with six entries, and not six results/],
     ["gives an endorsement for every policy one entry with no condition", /endorsement for every policy[^.]*one entry with no condition: \[\[\]\]/],
+    ["gives no condition for each part of a sum", /No condition can add[^]*do not test each one alone[^]*"missing-fact"/],
     ["asks for the condition of a cover when the section is about that cover", /about one cover[^]*add the condition that this cover is selected[^]*name it in "untested"/],
     ["asks for no condition when a trigger depends only on a decision", /names only a decision[^.]*empty "anyOf"/],
     ["keeps the condition of a declared answer that somebody then accepts", /also names a fact of the case[^.]*test that fact/],

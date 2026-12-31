@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { specEndorsements } from "../../domain/build/rules/endorsement-record";
 import { buildReview, inOrder, promoted, type Review, type ReviewItem } from "../../domain/build/rules/review";
+import { SUM_FACT } from "../../domain/build/rules/sum-in-parts";
 import { decide, draftKey, NO_CHOICES, otherIdentifiers, type ReviewAction, type ReviewChoices, type RiskAction } from "../../domain/build/rules/review-choice";
 import { withWarnings, type WarningAnswer, type WithWarnings } from "../../domain/build/rules/warning-questions";
 import { decideGroup, decisionGroups, stillSame, type Decisions, type DecisionGroup, type GroupChoice } from "../../domain/build/rules/decision-groups";
@@ -213,8 +214,8 @@ export function useRulesReview({ pictures, suggested, ...options }: Options): Ru
   const facts = useMemo(() => {
     const lacking = review.items.filter((item) => item.kind === "rule" && item.open.includes("untested") && item.can.question && suggestionsFor(item, suggestions).length === 0);
     const isDecline = ({ rule }: ReviewItem) => rule?.result.kind === "decline";
-    return [...lacking.filter(isDecline), ...lacking.filter((item) => !isDecline(item))].flatMap(({ sources }) =>
-      sources.flatMap(({ decides, unit, lead, untested, untestedKinds }) => (decides && untested !== null && untestedKinds.includes("missing-fact") ? [{ id: unit.id, text: unit.text, sectionTitle: unit.sectionTitle, lead, start: unit.start, fact: untested }] : [])),
+    return [...lacking.filter(isDecline), ...lacking.filter((item) => !isDecline(item))].flatMap(({ question, sources }) =>
+      sources.flatMap(({ decides, unit, lead, untested, untestedKinds }) => (decides && ((untested !== null && untestedKinds.includes("missing-fact")) || question === "sum") ? [{ id: unit.id, text: unit.text, sectionTitle: unit.sectionTitle, lead, start: unit.start, fact: untested ?? SUM_FACT }] : [])),
     );
   }, [review, suggestions]);
   const askFacts = useCallback(
