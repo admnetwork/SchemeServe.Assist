@@ -23,7 +23,7 @@ const FULL = reviewSet();
 const without = (name: string): QuestionSet => ({ ...FULL, questionPages: FULL.questionPages.map((page) => ({ ...page, questions: page.questions.filter(({ formName }) => formName !== name) })) });
 const VET: Suggestion = { id: "vet", at: 0, text: "Does a vet visit?" } as Suggestion;
 
-type Answer = (body: RulesInput, call: number) => Replies | Response | Promise<Response>;
+type Answer = (body: RulesInput, call: number) => Replies | Response | Promise<Replies | Response>;
 type Options = { answer?: Answer; set?: QuestionSet; insurers?: { id: number; name: string }[]; suggestions?: Suggestion[]; isReady?: boolean; fits?: boolean; pictures?: { page: number; start: number; end: number }[] };
 
 // The build has the question VetYN only after the person accepts the suggestion, when the set has no such question.
