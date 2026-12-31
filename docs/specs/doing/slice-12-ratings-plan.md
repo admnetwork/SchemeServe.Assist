@@ -803,13 +803,18 @@ The next three forms follow one rule. Assist builds the form with no blocking qu
 
 An amount for each thing (`each-thing.ts`, F34). `SetCover` takes the answer of a number question, and `SetRate` takes 100 times the amount. It works together with a limit:
 
-- Each price must name the thing directly after its amount. If nothing comes after the amount, a header or a line above must name it.
-- When one price has another text, such as "for the policy", the item stays out of the rating.
+- Each price must name the thing directly after its amount. If nothing comes after the amount, the header of its own column or a line above must name it.
+- A header or a line above does not name the thing when a text of the item speaks of the policy, the whole, or one premium. The item then stays out of the rating.
+- When a later sentence of the section speaks of the policy, the person decides, and the import waits.
 - The number question must count that thing. When it has a word that the text of the prices does not have, the person decides.
 
 A rate for each slice of a sum (`slices.ts`, F35). The row of each band sets the premium with one formula of whole numbers:
 
-- The clear form is "the first £N", then "the next £N" for each slice in the middle. The code adds the sizes to get the end of each slice.
+- The clear form is "the first £N", then "the next £N" for each slice in the middle. The code adds the sizes to get the end of each slice. Each case has its own list of slices.
+- There are two other clear forms: "for each additional £1,000", and "of the amount above £N". Each slice after the first one must have it.
+- When each rate says "of the full sales", or a similar text, the rate is on the full sum, and there is no question.
+- Each price must have its own unit (`price-places.ts`). In "£60 for the first £20,000, and £1.00 for each £1,000 above that", £60 is not a rate. The item then stays out of the rating.
+- Slices of the total of all the properties stay out of the rating, because a charge uses the sum of each property only.
 - Each other rate with bands on its own sum gives a question. Is the rate on the full sum, or on the part in the band? The question gives an example price for each answer, and the rating can use each answer.
 - "No charge above that" is a slice with the rate 0. When the text gives no last slice, the person types its rate or uses Refer.
 - The rows also test the question that chooses the cover. A formula reads the sum also when the client does not take the cover.
@@ -836,8 +841,10 @@ The numbers above the last band of a loading (`higher-numbers.ts`). The rule is 
 
 - The loading rises with the number: a higher number refers by default. "No change" or a discount at the low end is a part of the rise.
 - The loading falls, or the discount grows: a higher number gets no loading. The person sees it in the group that does not block.
-- One band with a limit in the text, such as "less than three years": a higher number gets no loading. There is no question.
-- One exact number, such as "one claim": a higher number refers.
+- One loading with "less than" or "under", such as "less than three years": a higher number gets no loading. There is no question.
+- One other loading, such as "one claim", "1 to 3 claims", or "up to three claims": a higher number refers.
+
+The direction of a percentage comes from the words in its clause (`source-words.ts`). "Add 20%" is a loading. "Add 20% discount" is a discount, because the word comes directly after the number. "Add 20% to the discounted premium" is not clear, so the person decides.
 
 After Publish, the import reads the published set and the risk groups (`fixed-premium-check.ts`). It compares the risk group of each fixed premium. A difference stops the import before the post of the rating.
 

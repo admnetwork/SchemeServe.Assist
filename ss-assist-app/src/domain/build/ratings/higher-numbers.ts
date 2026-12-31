@@ -8,7 +8,8 @@ import { numbersIn } from "./source-numbers";
 // - The loading rises with the number: a higher number is a higher risk, so the case refers by default.
 // - The loading falls, or the discount grows: the case gets no loading, and the person sees it.
 // - One band with a limit in the text, such as "less than three years": a higher number has no loading, and nobody needs to see it.
-// - One exact number, such as "one claim": a higher number refers.
+// - One other band of a loading, such as "one claim", "1 to 3 claims", and "up to three claims": a higher number refers. The text gives no
+//   loading for it, and it is a higher risk.
 // The person can type a loading in each such cell. Only a loading has them: a rate with no band for a number has a check of its own.
 
 type Range = Extract<Match, { kind: "range" }>;
@@ -32,10 +33,12 @@ function sizeOf(cell: Cell): number {
   return cell.state === "refer" ? Infinity : cell.state === "not-built" ? 0 : NaN;
 }
 
-// Words that end a band directly before its number: "less than three", "up to 4".
-const LIMIT = /\b(?:(?:less|fewer|lower|younger|no more|not more) than|under|below|up to|at most|(?:a )?maximum of)\b([^.;|\n]{0,12})/gi;
-const hasLimit = ({ cell, to }: Band, { source }: RatingItem, step: number) =>
-  [...[cell.source ?? source.text, ...(source.header ?? [])].join("\n").matchAll(LIMIT)].some(([, after = ""]) => { const [first] = numbersIn(after); return first !== undefined && [to, round(to + step), round(to + 1)].includes(first); });
+// Words that say directly before the number of a band that a higher number is another case: "less than three".
+const LIMIT = /(?<!\b(?:no|not) )\b(?:(?:less|fewer|lower|younger) than|under|below)\b([^.;|\n]{0,12})/gi;
+// For a discount, these words say the same: "up to 5 staff, 10% discount" gives no discount to a sixth.
+const UP_TO = /\b(?:(?:no more|not more) than|up to|at most|(?:a )?maximum of)\b([^.;|\n]{0,12})/gi;
+const hasLimit = (words: RegExp, { cell, to }: Band, { source }: RatingItem, step: number) =>
+  [...[cell.source ?? source.text, ...(source.header ?? [])].join("\n").matchAll(words)].some(([, after = ""]) => { const [first] = numbersIn(after); return first !== undefined && [to, round(to + step), round(to + 1)].includes(first); });
 
 type Above = "refer" | "no-loading" | "nothing";
 function aboveOf(bands: readonly Band[], item: RatingItem, step: number): Above {
@@ -43,10 +46,9 @@ function aboveOf(bands: readonly Band[], item: RatingItem, step: number): Above 
   const [first, last] = [bands[0], bands.at(-1)];
   if (first === undefined || last === undefined || sizes.every((size) => size === 0)) return "nothing";
   if (sizes.every((size) => size === first.size)) {
-    if (hasLimit(last, item, step)) return "nothing";
     // Nothing at all, such as "no claims", is the whole of what a discount for none is for.
-    if (first.size < 0) return last.to === 0 ? "nothing" : "no-loading";
-    return first.from === last.to ? "refer" : "no-loading";
+    if (first.size < 0) return last.to === 0 || hasLimit(LIMIT, last, item, step) || hasLimit(UP_TO, last, item, step) ? "nothing" : "no-loading";
+    return hasLimit(LIMIT, last, item, step) ? "nothing" : "refer";
   }
   return sizes.every((size, index) => index === 0 || size >= sizes[index - 1]!) ? "refer" : "no-loading";
 }
