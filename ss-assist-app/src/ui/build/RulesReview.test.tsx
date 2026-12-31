@@ -24,10 +24,10 @@ const without = (name: string): QuestionSet => ({ ...FULL, questionPages: FULL.q
 const VET: Suggestion = { id: "vet", at: 0, text: "Does a vet visit?" } as Suggestion;
 
 type Answer = (body: RulesInput, call: number) => Replies | Response | Promise<Response>;
-type Options = { answer?: Answer; set?: QuestionSet; insurers?: { id: number; name: string }[]; suggestions?: Suggestion[]; isReady?: boolean; fits?: boolean };
+type Options = { answer?: Answer; set?: QuestionSet; insurers?: { id: number; name: string }[]; suggestions?: Suggestion[]; isReady?: boolean; fits?: boolean; pictures?: { page: number; start: number; end: number }[] };
 
 // The build has the question VetYN only after the person accepts the suggestion, when the set has no such question.
-async function open(text: string, replies: Replies = {}, { answer = () => replies, set = FULL, insurers = [], suggestions = [], isReady = true, fits = true }: Options = {}, start = true) {
+async function open(text: string, replies: Replies = {}, { answer = () => replies, set = FULL, insurers = [], suggestions = [], isReady = true, fits = true, pictures = [] }: Options = {}, start = true) {
   const bodies: RulesInput[] = [];
   const api = fakeFetch(async (_url, init) => {
     const body = JSON.parse(String(init.body)) as RulesInput;
@@ -44,7 +44,7 @@ async function open(text: string, replies: Replies = {}, { answer = () => replie
       () => ({ suggestions, accepted, added: fits ? accepted.map((id) => ({ id, name: "VetYN" })) : [], canAccept: true, accept: (id: string) => setAccepted((old) => [...old, id]) }),
       [accepted],
     );
-    return <RulesReview sections={sections} set={fits && accepted.length > 0 ? FULL : given} pictures={[]} suggested={suggested} insurers={insurers} isReady={isReady} calls={calls} />;
+    return <RulesReview sections={sections} set={fits && accepted.length > 0 ? FULL : given} pictures={pictures} suggested={suggested} insurers={insurers} isReady={isReady} calls={calls} />;
   }
   const view = render(<Page given={set} isReady={isReady} />);
   if (start) {
@@ -71,6 +71,7 @@ const pressIn = (name: string | RegExp, action: string) => {
 const choose = (name: string | RegExp, value: string) => fireEvent.change(screen.getByRole("combobox", { name }), { target: { value } });
 // Opens the details of an item: the source, the reason on the case, and the points to check.
 const details = (name: string | RegExp) => fireEvent.click(row(name).getByRole("button", { name: new RegExp(`^${RULES_TEXT.details(false)}`) }));
+const sourceLines = (name: string | RegExp) => within(row(name).getByRole("list", { name: RULES_TEXT.sources })).getAllByRole("listitem").map(({ textContent }) => textContent);
 const facts = () => [...screen.getByRole("group", { name: RULES_TEXT.counts }).querySelectorAll("dd")].map(({ textContent }) => Number(textContent));
 // Each count is 0 or more, and all of them give the last one, which is the total.
 const expectSum = () => {
@@ -124,8 +125,8 @@ it("shows the rule in words, its text with the place and the marked words, the l
   press(RULES_TEXT.openGroup(RULES_TEXT.groups.refer, false));
   const item = row(/The Dogs.+20/);
   expect(item.getByText(RULES_TEXT.states.built)).toBeTruthy();
-  // The place shows at once, and the text of it opens on a click.
-  expect(item.getByText(`${RULES_TEXT.level(5)} ${RULES_TEXT.places(['"3. Limits", K1'])}`)).toBeTruthy();
+  // The quoted words and their place show at once, and the text of them opens on a click.
+  expect(sourceLines(/The Dogs.+20/)).toEqual(['“Refer over 20”. From the section "3. Limits", K1. Authority level 5.']);
   expect(item.queryByText("Refer over 20")).toBeNull();
   expect(item.queryByText(/More than 20 dogs/)).toBeNull();
   details(/The Dogs.+20/);
@@ -473,7 +474,7 @@ it("has a compact decision: the rule, the question, the place, and the actions",
   const item = row(DECLINES_VET);
   expect(item.getByText(RULES_TEXT.why.untested)).toBeTruthy();
   expect(item.getByText("An earlier agreement")).toBeTruthy();
-  expect(item.getByText(RULES_TEXT.places(['"1. Rules"']))).toBeTruthy();
+  expect(sourceLines(DECLINES_VET)).toEqual(['“Decline a dog”. From the section "1. Rules".']);
   expect(item.queryByText(/Has a vet/)).toBeNull();
   details(DECLINES_VET);
   expect(item.getByText(/Has a vet/)).toBeTruthy();
@@ -509,4 +510,84 @@ it("has one number for the decisions that the person must make, and names the ot
   expect(screen.getByText(RULES_TEXT.countsNote).textContent).toMatch(/^Count of the texts\./);
   expect(count("Texts with an open decision")).toBe("2");
   expect(document.body.textContent).not.toMatch(/Needs? a decision:? ?\(?\d/);
+});
+
+// The second review.
+
+it("shows the quoted words in the closed item, so that the person sees a wrong limit, and counts a text from a picture", async () => {
+  const text = listSpec("Refer over 30 dogs");
+  const wrong = given("Refer over 30 dogs", { anyOf: [[test("Dogs", "more-than", "20")]], reason: "Over 30", authorityLevel: 9 });
+  await open(text, { "- Refer": [wrong] }, { pictures: [{ page: 4, start: 0, end: text.length }] });
+  press(RULES_TEXT.openGroup(RULES_TEXT.groups.refer, false));
+  expect(sourceLines(/The Dogs.+20/)).toEqual(['“Refer over 30 dogs”. From the section "1. Rules". Authority level 9.']);
+  expect(row(/The Dogs.+20/).getByText(RULES_TEXT.toCheck(1))).toBeTruthy();
+});
+
+it("says which text gives which level", async () => {
+  await open(listSpec("Refer no vet", "Refer a missing vet"), { "- Refer no vet": [refer("Refer no vet", "VetYN", { authorityLevel: 3 })], "- Refer a": [refer("Refer a missing vet", "VetYN", { authorityLevel: 5 })] });
+  expect(sourceLines(NO_VET)).toEqual(['“Refer no vet”. From the section "1. Rules". Authority level 3.', '“Refer a missing vet”. From the section "1. Rules". Authority level 5.']);
+});
+
+async function readAgain(reply: Replies) {
+  const gate = deferred<void>();
+  const text = listSpec("Decline no vet", "Refer no fence");
+  const first = decline("Decline no vet", "FenceYN", { untested: "If a vet visits" });
+  const answer: Answer = async (body, call) => {
+    if (call === 1) return { "- Decline": [first], "- Refer": [refer("Refer no fence", "AlarmYN")] };
+    await gate.promise;
+    return json(200, { reply: replyFor(body.units, reply), model: "synth-model", durationMs: 1, issues: [] });
+  };
+  await open(text, {}, { answer, set: without("VetYN"), suggestions: [{ ...VET, at: text.indexOf("Decline no vet") }] });
+  press(new RegExp(`^${RULES_TEXT.addQuestion}`));
+  press(new RegExp(`^${RULES_TEXT.askAgain}`));
+  await screen.findByRole("button", { name: RULES_TEXT.stop });
+  return async () => {
+    gate.resolve();
+    await waitFor(() => expect(screen.queryByRole("button", { name: RULES_TEXT.stop })).toBeNull());
+  };
+}
+
+it("moves the focus to the new result of the text that got a question", async () => {
+  const end = await readAgain({ "- Decline": [decline("Decline no vet", "VetYN")] });
+  await end();
+  await waitFor(() => expect(document.activeElement?.textContent).toBe(DECLINES_VET));
+});
+
+it("moves the focus to the status when the text gives no rule now", async () => {
+  const end = await readAgain({ "- Decline": [] });
+  await end();
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole("status", { name: RULES_TEXT.statusLabel })));
+});
+
+it("does not move the focus of a person who works at another place", async () => {
+  const end = await readAgain({ "- Decline": [decline("Decline no vet", "VetYN")] });
+  const search = screen.getByRole("searchbox");
+  search.focus();
+  await end();
+  await screen.findByRole("group", { name: DECLINES_VET });
+  expect(document.activeElement).toBe(search);
+});
+
+it("has one number for the texts that Assist did not read, also for a text with an open decision", async () => {
+  await readAgain({});
+  expect(status()).not.toContain(RULES_TEXT.noDecision);
+  press(RULES_TEXT.stop);
+  expect(status()).toContain(RULES_TEXT.unfinished(1));
+  expect(count(RULES_TEXT.count.notRead)).toBe("1");
+  expectSum();
+});
+
+it("keeps open details when the person goes to the first open decision", async () => {
+  await open(KENNEL_SPEC);
+  details(/The Dogs/);
+  press(RULES_TEXT.toFirst);
+  expect(row(/The Dogs/).getByRole("button", { name: new RegExp(`^${RULES_TEXT.details(true)}`) })).toBeTruthy();
+  press(RULES_TEXT.toFirst);
+  expect(row(/The Dogs/).getByRole("button", { name: new RegExp(`^${RULES_TEXT.details(true)}`) })).toBeTruthy();
+});
+
+it("lets a keyboard user scroll a long text, and adds no stop for a short one", async () => {
+  await open(listSpec(`Refer no vet ${"x ".repeat(300)}`, "Refer it"), { "- Refer": null });
+  const texts = screen.getAllByRole("region", { name: new RegExp(`^${RULES_TEXT.wholeText}`) });
+  expect(texts.map(({ tabIndex }) => tabIndex)).toEqual([0]);
 });

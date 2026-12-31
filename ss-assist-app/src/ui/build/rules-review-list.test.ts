@@ -88,6 +88,9 @@ it("counts each text one time, also a text that waits with an earlier result", (
   expect(countsOf(reviewOf(text, units))).toEqual({ needsDecision: 1, built: 1, leftOut: 0, notBuilt: 0, notRead: 0, noRule: 1, total: 3 });
   const again = units.map((one, index): MatchedUnit => (index === 0 ? { ...one, state: "waiting" } : one));
   expect(countsOf(reviewOf(text, again))).toEqual({ needsDecision: 1, built: 0, leftOut: 0, notBuilt: 0, notRead: 1, noRule: 1, total: 3 });
+  // A text that waits with an open decision is not read, and it counts one time.
+  const open = unitsOf(text, { "- Refer no vet": [refer("Refer no vet", "VetYN", { authorityLevel: null })], "- Refer no fence": null }).map((one, index): MatchedUnit => (index === 0 ? { ...one, state: "waiting" } : one));
+  expect(countsOf(reviewOf(text, open))).toEqual({ needsDecision: 1, built: 0, leftOut: 0, notBuilt: 0, notRead: 1, noRule: 1, total: 3 });
 });
 
 it("knows an item with the same content, so that only a changed item draws again", () => {

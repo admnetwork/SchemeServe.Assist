@@ -67,9 +67,9 @@ describe.each([
     expect(part.getByText(/Refer a wolf/)).toBeTruthy();
   });
 
-  it("keep the reason of the plan for a section in a part", () => {
+  it("do not say in a part that its section asks no question, because the rules part reads it", () => {
     show();
-    expect(within(screen.getByRole("listitem", { name: /^Referral rules/ })).getByText("No question in section-4.")).toBeTruthy();
+    expect(within(screen.getByRole("listitem", { name: /^Referral rules/ })).queryByText("No question in section-4.")).toBeNull();
   });
 
   it("do not tell the person to make the plan again for a part that a new plan cannot build", () => {
