@@ -44,7 +44,7 @@ export const ENDORSEMENT_ROW_TEXT = {
 
 // The rule engine splits the EndorsementValue of a rule on these two characters (bundle/rules.ts:49-50). Core has no code for that value.
 // Core has no check of the characters, only the limit of 25 (EndorsementsApi/Models/EndorsementLibs.cs:55-57), which checkIdentifier has.
-const SPLITS = /[,/]/;
+export const SPLITS = /[,/]/;
 
 // The Endorsements tab of the admin screen shows only this type (SchemeServe.Frontend.Mono apps/endorsements/src/dataLayer/types.ts:5).
 const DEFAULT_TYPE = "Memorandum";
@@ -212,6 +212,14 @@ export function specEndorsements(sections: readonly SpecSection[]): SpecEndorsem
   });
   return { built, refused, unread };
 }
+
+// The record of an endorsement whose wording comes from the person. The person says that the wording is complete, so it has no mark.
+export const writtenEndorsement = (row: EndorsementRow, id: number): BuiltEndorsement => ({
+  ...row,
+  record: recordOf({ identifier: row.identifier, title: row.title, type: DEFAULT_TYPE, insurerId: 0, body: markdownToHtml(row.text) }, id),
+  needsWording: false,
+  warnings: [],
+});
 
 // The scheme id is 0 until withSchemeId (record.ts) gives it. endorsementRecord makes no slot for 0, so this adds the slot.
 function recordOf(endorsement: Endorsement, id: number): BundleRecord {

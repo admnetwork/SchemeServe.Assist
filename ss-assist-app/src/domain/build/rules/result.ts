@@ -3,6 +3,8 @@ import { isMultiRow, parseControlType } from "../../question-set/control-types";
 import type { ParseIssue } from "../../question-set/parse";
 import type { DisplayTriggerAction, QuestionSet, Rule } from "../../question-set/types";
 import type { RuleOperator } from "../../rules/types";
+import type { MeasuredAt } from "../../rules/date-limit";
+import { isDateType } from "../spec-answer-types";
 import { CONDITION_REASON, controlsOf, findControl, isListType, isTickWord, listAnswers, plainNumbers, type Control } from "../spec-conditions";
 
 // The result of the model for one unit of a specification (slice 18 Task 5), and the faults that code refuses. record.ts makes the
@@ -13,8 +15,16 @@ import { CONDITION_REASON, controlsOf, findControl, isListType, isTickWord, list
 export const RESULT_KINDS = ["refer", "decline", "warning", "endorsement", "endorsement-trigger", "none"] as const;
 export type ResultKind = (typeof RESULT_KINDS)[number];
 
-// What a condition reads: the answer of a question, the number of rows of a table, or the total of a column.
-export const MEASURES = ["answer", "row-count", "total"] as const;
+// What a condition reads: the answer of a question, the number of rows of a table, the total of a column, or the time from a date answer.
+// - age: the age in full years, as on a birthday. So "over 70" is 71 or more.
+// - years-since, months-since, days-since: the exact time from the date. So "more than 5 years" starts one day after 5 years.
+export const DATE_MEASURES = ["age", "years-since", "months-since", "days-since"] as const;
+const ANSWER_MEASURES = ["answer", "row-count", "total"] as const;
+export const MEASURES = [...ANSWER_MEASURES, ...DATE_MEASURES] as const;
+type Measure = (typeof MEASURES)[number];
+export const isDateMeasure = (measure: Measure): boolean => (DATE_MEASURES as readonly string[]).includes(measure);
+// The date up to which a period counts. not-said: the text does not say it, so the person chooses (review.ts).
+export const MEASURED_AT = ["start", "today", "not-said"] as const satisfies readonly (MeasuredAt | "not-said")[];
 // Why the conditions do not test a part of the text. The review makes one question for the items of a kind (untested-question.ts).
 // - exception: an agreement or an arrangement that no question gives. missing-fact: another fact that the rule needs.
 // - acceptance: the underwriter accepts a declared answer, with no other term. underwriter-decision: another decision of the underwriter.
@@ -28,7 +38,8 @@ export const RESULT_TESTS = ["is", "is-not", "more-than", "at-least", "less-than
 export type ResultTest = (typeof RESULT_TESTS)[number];
 
 // question is a form name, or "<table>_<column>". More than one answer means "one of these" for "is", and "none of these" for "is-not".
-export type RuleResultCondition = { question: string; measure: (typeof MEASURES)[number]; test: ResultTest; answers: string[] };
+// measuredAt is there for a measure of a date only.
+export type RuleResultCondition = { question: string; measure: Measure; test: ResultTest; answers: string[]; measuredAt?: (typeof MEASURED_AT)[number] };
 
 // - anyOf: each entry is a list of conditions that must all be true. One true entry is sufficient, so each one becomes a rule.
 // - reason: the reason of a referral or a decline, or the text of a warning.
@@ -60,12 +71,22 @@ export function ruleResultSchema(): Record<string, unknown> {
   // of some replies (E4, 2026-12-31): it writes a number with no quote marks, and the schema then permits only the end of the list.
   const subject = {
     question: { type: "string", minLength: 1, description: "The form name of a question or a table, or <table>_<column> for a column." },
-    measure: { type: "string", enum: [...MEASURES], description: "answer: the answer. row-count: the number of rows of a table. total: the total of a number column over all rows." },
+    measure: { type: "string", enum: [...ANSWER_MEASURES], description: "answer: the answer. row-count: the number of rows of a table. total: the total of a number column over all rows." },
+  };
+  const dateSubject = {
+    question: { type: "string", minLength: 1, description: "The form name of a date question, or <table>_<column> for a date column." },
+    measure: { type: "string", enum: [...DATE_MEASURES], description: "age: the age in full years. years-since, months-since, days-since: the time from the date." },
   };
   const condition = {
     anyOf: [
       object({ ...subject, test: { type: "string", enum: [...RESULT_TESTS] }, number: { type: "number", description: "The number of the limit, the count, or the total, as a plain number." } }),
       object({ ...subject, test: { type: "string", enum: ["is", "is-not"] }, answers: { type: "array", items: { type: "string", minLength: 1 }, description: "For is: one of these answers. For is-not: none of these answers." } }),
+      object({
+        ...dateSubject,
+        test: { type: "string", enum: [...RESULT_TESTS] },
+        number: { type: "integer", description: "The number of years, months, or days of the measure." },
+        measuredAt: { type: "string", enum: [...MEASURED_AT], description: "start: at the start of the policy. today: on the day of the quote. not-said: the text does not say it." },
+      }),
     ],
   };
   return object({
@@ -84,9 +105,13 @@ const isObject = (value: unknown): value is Record<string, unknown> => typeof va
 const hasOnly = (value: unknown, keys: readonly string[]): value is Record<string, unknown> => isObject(value) && Object.keys(value).length === keys.length && keys.every((key) => Object.hasOwn(value, key));
 const isOneOf = (list: readonly string[], value: unknown) => typeof value === "string" && list.includes(value);
 
-// The condition with its number as a text, or the value itself.
-function withAnswers(value: unknown): unknown {
-  if (!hasOnly(value, NUMBER_KEYS) || typeof value.number !== "number" || !Number.isFinite(value.number)) return value;
+// The date of the measure goes with a measure of a date only.
+const keysOf = (value: unknown, keys: readonly string[]) => (isObject(value) && isOneOf(DATE_MEASURES, value.measure) ? [...keys, "measuredAt"] : keys);
+
+// The condition with its number as a text, or the value itself. A date measure with no date is one whose text does not say it.
+function withAnswers(given: unknown): unknown {
+  const value = isObject(given) && isOneOf(DATE_MEASURES, given.measure) && !Object.hasOwn(given, "measuredAt") ? { ...given, measuredAt: "not-said" } : given;
+  if (!hasOnly(value, keysOf(value, NUMBER_KEYS)) || typeof value.number !== "number" || !Number.isFinite(value.number)) return value;
   const { number, ...condition } = value;
   return { ...condition, answers: [String(number)] };
 }
@@ -111,13 +136,15 @@ export function readRuleResult(given: unknown, path: string): { ok: true; result
     need(Array.isArray(entry), `anyOf[${index}]`, "expected a list of conditions");
     for (const [place, condition] of (Array.isArray(entry) ? entry : []).entries()) {
       const at = `anyOf[${index}][${place}]`;
-      if (!hasOnly(condition, CONDITION_KEYS)) {
-        need(false, at, `expected an object with only ${CONDITION_KEYS.join(", ")}`);
+      const keys = keysOf(condition, CONDITION_KEYS);
+      if (!hasOnly(condition, keys)) {
+        need(false, at, `expected an object with only ${keys.join(", ")}`);
         continue;
       }
       need(typeof condition.question === "string", `${at}.question`, "expected a form name");
       need(isOneOf(MEASURES, condition.measure), `${at}.measure`, `expected one of: ${MEASURES.join(", ")}`);
       need(isOneOf(RESULT_TESTS, condition.test), `${at}.test`, `expected one of: ${RESULT_TESTS.join(", ")}`);
+      if (keys.includes("measuredAt")) need(isOneOf(MEASURED_AT, condition.measuredAt), `${at}.measuredAt`, `expected one of: ${MEASURED_AT.join(", ")}`);
       need(Array.isArray(condition.answers) && condition.answers.every((answer) => typeof answer === "string"), `${at}.answers`, "expected a list of texts");
     }
   }
@@ -144,7 +171,11 @@ export const RULE_FAULT = {
   noAnswer: (name: string) => `The condition on ${name} has an empty value.`,
   rowCount: (name: string) => `${name} has no rows to count. Only a table has rows.`,
   total: (name: string) => `${name} is not a column of a table that holds a number, so it has no total.`,
-  noKey: (table: string) => `The table ${table} has no key column, so SchemeServe can match two conditions with different rows. A test with "is-not", "less-than", or "at-most" counts as two, because code also tests that the answer is not empty.`,
+  date: (name: string) => `${name} holds a date, and SchemeServe can work out an age or a period from it. Use the measure "age", "years-since", "months-since", or "days-since", with a number and "measuredAt".`,
+  notDate: (name: string) => `${name} does not hold a date, so it gives no age and no period.`,
+  wholePeriod: (name: string) => `The age or the period of ${name} must be a whole number, and not less than 0. Use a smaller unit, such as "months-since".`,
+  sameDate: (name: string) => `${name} is the start of the policy, so the time from it to the start is always 0. Use "measuredAt" "today".`,
+  noKey: (table: string) => `The table ${table} has no key column, so SchemeServe can match two conditions with different rows. A test with "is-not", "less-than", or "at-most" counts as two, because code also tests that the answer is not empty. On a date, "at-least", "more-than", and "is" count as two.`,
   twoTables: "The conditions read the rows of two tables, or the rows and a total. SchemeServe can then match the wrong row.",
   hiddenTick: (name: string, controllers: readonly string[]) => `SchemeServe can hide the tick box ${name}, and a hidden box also has no tick. Add a condition on ${controllers.join(controllers.some((names) => names.includes(" and ")) ? ", or " : " or ")} to the same entry, with the answer that shows the box, so that the rule applies only then.`,
   always: (name: string) => `Two entries test ${name} with "is-not" and with different answers, so one of them is true for each answer. Write one condition with "is-not" and all the answers.`,
@@ -162,7 +193,11 @@ export const RULE_FAULT = {
 export type RuleFault = { kind: keyof typeof RULE_FAULT; text: string; question?: string };
 
 // One condition of a rule. question is the form name of the table when column is a column. An empty testValue tests for an empty answer.
-export type RuleTest = { measure: RuleResultCondition["measure"]; question: string; column: string | null; operator: RuleOperator; testValue: string };
+// years-since comes here as months-since, so that code compares the two. The operator is the one of the age or the period, and record.ts
+// makes the condition on the date from it.
+export type RuleTest = { measure: Measure; question: string; column: string | null; operator: RuleOperator; testValue: string; measuredAt?: RuleResultCondition["measuredAt"] };
+// True for a test on the answer in one row of a table.
+export const isOnRow = ({ measure, column }: RuleTest): boolean => column !== null && measure !== "total";
 
 // A result with no fault. All tests of a rule must be true. rules is empty for a unit that gives no rule.
 export type CheckedResult = Omit<RuleResult, "anyOf"> & { rules: RuleTest[][] };
@@ -196,10 +231,12 @@ function valuesOf({ name, field }: Control, { measure, test, answers }: RuleResu
     if (wrongSign !== null && given.some((answer) => answer.includes(wrongSign))) return { fault: { kind: "unit", text: RULE_FAULT.unit(name, field.controlType ?? "") } };
     const numbers = plainNumbers(given);
     const values = numbers === null ? null : [...new Set(numbers.map(oneForm))];
-    const isOne = values?.length === 1 || test === "is" || test === "is-not";
+    const isOne = values?.length === 1 || (!isDateMeasure(measure) && (test === "is" || test === "is-not"));
+    if (isDateMeasure(measure) && values?.some((value) => !Number.isSafeInteger(Number(value)) || Number(value) < 0)) return { fault: { kind: "wholePeriod", text: RULE_FAULT.wholePeriod(name) } };
     return values === null || !isOne ? { fault: { kind: "number", text: RULE_FAULT.number(name, test, values?.length) } } : { values };
   }
   const isList = isListType(field.controlType);
+  if (isDateType(type)) return { fault: { kind: "date", text: RULE_FAULT.date(name) } };
   const { options, found } = isList ? listAnswers(field, answers) : { options: [], found: [] };
   if (test !== "is" && test !== "is-not") return { fault: { kind: "notNumber", text: RULE_FAULT.notNumber(name, options) } };
   // A tick box holds "checked" (see spec-conditions.ts).
@@ -224,6 +261,17 @@ export function replyCondition(condition: RuleResultCondition): Record<string, u
   return isLimit ? { ...rest, number: Number(plainNumbers(answers.map(withPound))![0]) } : { ...condition };
 }
 
+// The tests of an age or a period. record.ts turns each operator around, because an older date gives a longer period. An empty answer is no
+// date. SchemeServe then compares it as a text, and it is before each date. So a test that a long period passes also needs an answer.
+function periodWays({ name, own, table }: Control, { measure, test, measuredAt }: RuleResultCondition, number: number): RuleTest[][] {
+  const testOf = (operator: RuleOperator, value: string): RuleTest => ({ measure: measure === "years-since" ? "months-since" : measure, question: table?.formName ?? name, column: table === null ? null : own, operator, testValue: value, measuredAt });
+  const [limit, answered] = [String(measure === "years-since" ? number * 12 : number), testOf("Not_Equal_To", "")];
+  const long = (operator: RuleOperator) => [testOf(operator, limit), answered];
+  if (test === "is") return [[...long("Greater_Than_Or_EqualTo"), testOf("Less_Than_Or_Equal_To", limit)]];
+  if (test === "is-not") return [[testOf("Less_Than", limit)], long("Greater_Than")];
+  return [test === "more-than" || test === "at-least" ? long(OPERATORS[test]) : [testOf(OPERATORS[test], limit)]];
+}
+
 function waysOf(controls: readonly Control[], condition: RuleResultCondition): Ways {
   const { question: asked, measure, test, answers } = condition;
   const control = findControl(controls, asked);
@@ -232,8 +280,11 @@ function waysOf(controls: readonly Control[], condition: RuleResultCondition): W
   if (measure === "row-count" && !isMultiRow(field.controlType)) return { fault: { kind: "rowCount", text: RULE_FAULT.rowCount(name) } };
   if (measure === "total" && (table === null || !isNumberControl(field.controlType))) return { fault: { kind: "total", text: RULE_FAULT.total(name) } };
   if (answers.length === 0 || answers.some(isBlank)) return measure !== "answer" || isNumberControl(field.controlType) ? { fault: { kind: "number", text: RULE_FAULT.number(name, test) } } : { fault: { kind: "noAnswer", text: RULE_FAULT.noAnswer(name) } };
+  if (isDateMeasure(measure) && !isDateType(parseControlType(field.controlType))) return { fault: { kind: "notDate", text: RULE_FAULT.notDate(name) } };
+  if (isDateMeasure(measure) && parseControlType(field.controlType) === "InceptionDate" && condition.measuredAt !== "today") return { fault: { kind: "sameDate", text: RULE_FAULT.sameDate(name) } };
   const read = valuesOf(control, condition);
   if ("fault" in read) return read;
+  if (isDateMeasure(measure)) return { ways: periodWays(control, condition, Number(read.values[0])) };
   const testOf = (operator: RuleOperator, testValue: string): RuleTest => ({ measure, question: table?.formName ?? name, column: table === null ? null : own, operator, testValue });
   const tests = read.values.map((value) => testOf(OPERATORS[test], value));
   if (test === "is") return { ways: tests.map((item) => [item]) };
@@ -247,9 +298,9 @@ function waysOf(controls: readonly Control[], condition: RuleResultCondition): W
 // its own question, so it needs no key. It cannot read a row of another table (otherTable in spec-conditions.ts).
 function rowFault(tests: readonly RuleTest[], set: QuestionSet, isRule: boolean): RuleFault[] {
   const onRows = tests.filter(({ column }) => column !== null);
-  if (new Set(onRows.map(({ measure, question }) => `${measure} ${question}`)).size > 1) return [{ kind: "twoTables", text: RULE_FAULT.twoTables }];
+  if (new Set(onRows.map((test) => `${isOnRow(test)} ${test.question}`)).size > 1) return [{ kind: "twoTables", text: RULE_FAULT.twoTables }];
   const [first, second] = onRows;
-  if (first === undefined || second === undefined || !isRule || first.measure === "total") return [];
+  if (first === undefined || second === undefined || !isRule || !isOnRow(first)) return [];
   const table = set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === first.question);
   return table?.columns.some(({ key }) => key === true) ? [] : [{ kind: "noKey", text: RULE_FAULT.noKey(first.question) }];
 }
@@ -292,7 +343,7 @@ function tickFaults(controls: readonly Control[], set: QuestionSet, entry: reado
   });
 }
 
-const subjectOf = ({ measure, question, column }: RuleTest) => JSON.stringify([measure, question, column]);
+const subjectOf = ({ measure, question, column, measuredAt }: RuleTest) => JSON.stringify([measure, question, column, measuredAt === "today"]);
 const nameOf = ({ question, column }: RuleTest) => (column === null ? question : `${question}_${column}`);
 const keyOf = (tests: readonly RuleTest[]) => JSON.stringify(tests.map((test) => JSON.stringify(test)).sort());
 const onceBy = <T>(items: readonly T[], key: (item: T) => string): T[] => {

@@ -3,9 +3,10 @@ import { cleanup, configure, fireEvent, screen, waitFor, within } from "@testing
 import { afterEach, expect, it } from "vitest";
 import { deferred, json } from "../../../test/fake-fetch";
 import { given, replyFor } from "../../../test/rule-match";
+import { age, datedSet } from "../../../test/rule-dates";
 import { test } from "../../../test/rule-result";
 import { adds, decline, listSpec, refer, type Replies } from "../../../test/rules-review";
-import { count, open, press, pressIn, row, rows, sourceLines, status, VET, without, type Answer } from "../../../test/rules-review-view";
+import { choose, count, open, press, pressIn, row, rows, sourceLines, status, VET, without, type Answer } from "../../../test/rules-review-view";
 import type { UntestedKind } from "../../domain/build/rules/result";
 import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
@@ -432,4 +433,31 @@ it("says what the person must do for a decision of the underwriter, and has good
   expect(kinds.exception.title(1, "")).toBe("1 rule has an exception that no question tests. Do you build it without the exception?");
   expect(kinds.level.title(1, "")).toBe("Which authority level does 1 referral get?");
   expect([RULES_TEXT.setBack, RULES_TEXT.acceptNotBuilt]).toEqual(["Undo my answer", "Continue without this rule"]);
+});
+
+const underAge = (number: number, kind: "refer" | "decline") =>
+  given(`${kind === "refer" ? "Refer" : "Decline"} a keeper under ${number}`, { kind, authorityLevel: kind === "refer" ? 3 : null, reason: `A keeper is under ${number}`, anyOf: [[age("less-than", number, "not-said")]] });
+const AGE = /^On which date do the ages and the periods of 2 rules count/;
+
+it("asks one time on which date the ages count, shows each rule with its age, and keeps the answer", async () => {
+  const [send, stop] = [underAge(21, "refer"), underAge(18, "decline")];
+  await open(listSpec(send.quote, stop.quote), { "- Refer": [send], "- Decline": [stop] }, { set: datedSet() });
+  expect(status()).toContain("1 decision is open");
+  expect(lines(AGE)[1]!.textContent).toContain("Declines when the age from “Date of birth” in “Keepers” is under 18 at the start of the policy");
+  pressOf(AGE, /^Use the start of the policy for all/);
+  expect(status()).toContain("No decision is open");
+  expect(count(RULES_TEXT.count.built)).toBe("2");
+  expect(group(AGE).getByText("Your answer: the start of the policy for 2.")).toBeTruthy();
+  pressOf(AGE, /^Change/);
+  pressOf(AGE, /^Use the day of the quote for all/);
+  expect(group(AGE).getByText("Your answer: the day of the quote for 2.")).toBeTruthy();
+});
+
+it("asks for the date at the rule when only one rule needs it", async () => {
+  const stop = underAge(18, "decline");
+  await open(listSpec(stop.quote), { "- Decline": [stop] }, { set: datedSet() });
+  expect(screen.getByText(RULES_TEXT.why["measured-at"])).toBeTruthy();
+  choose(/^Date of the age or the period/, "today");
+  expect(status()).toContain("No decision is open");
+  expect(row(/^Declines when the age from/).getByText(/is under 18 today/)).toBeTruthy();
 });

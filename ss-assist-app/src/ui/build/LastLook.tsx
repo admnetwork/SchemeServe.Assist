@@ -73,8 +73,8 @@ export function LastLook({ leftOut, unbuilt, byHand, insurers }: Props) {
             {RULES_TEXT.byHand(byHand.length)}
           </p>
           <ul className="build-limits" aria-labelledby={`${id}-hand`}>
-            {byHand.map((one) => (
-              <li key={one.identifier}>{byHandLine(one, insurerName)}</li>
+            {byHand.map((one, index) => (
+              <li key={`${one.identifier} ${index}`}>{byHandLine(one, insurerName)}</li>
             ))}
           </ul>
         </div>
@@ -84,5 +84,7 @@ export function LastLook({ leftOut, unbuilt, byHand, insurers }: Props) {
 }
 
 // The review and the last look use the same line.
-export const byHandLine = ({ identifier, title, isRuleLeftOut, onlyFor }: EndorsementByHand, insurerName: (id: number) => string) =>
-  `${RULES_TEXT.endorsement(identifier, title)}. ${onlyFor !== undefined ? RULES_TEXT.byHandFor(onlyFor.map(insurerName)) : RULES_TEXT.byHandWhy[isRuleLeftOut ? "leftOut" : "none"]}`;
+export const byHandLine = ({ identifier, title, isRuleLeftOut, onlyFor, when }: EndorsementByHand, insurerName: (id: number) => string) =>
+  when !== undefined
+    ? `${identifier === "" ? RULES_TEXT.byHandNoName : RULES_TEXT.endorsement(identifier, title)}. ${RULES_TEXT.byHandNoWording(when)}`
+    : `${RULES_TEXT.endorsement(identifier, title)}. ${onlyFor !== undefined ? RULES_TEXT.byHandFor(onlyFor.map(insurerName)) : RULES_TEXT.byHandWhy[isRuleLeftOut ? "leftOut" : "none"]}`;

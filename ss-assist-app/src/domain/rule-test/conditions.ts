@@ -5,6 +5,7 @@
 // A reason names questions and parameters of the rule. It never holds a case value.
 import { evaluate, type AgentAnswers, type FormulaValue } from "../formula/evaluate";
 import { parseFormula } from "../formula/parse";
+import { readDateLimit } from "../rules/date-limit";
 import type { RuleCondition } from "../rules/types";
 import { rowAnswerName, type Fact, type Facts } from "./facts";
 import { compare, operatorReason, type Comparison } from "./operators";
@@ -84,6 +85,10 @@ function answerText(fact: Fact<string | null>, what: string): string | NotEvalua
 
 const testValue = (condition: RuleCondition): FormulaValue => text(condition.testValue ?? "");
 
+// The rule engine works out this test value before it compares, so a compare with its text gives a wrong outcome.
+const compareAnswer = (condition: RuleCondition, value: string): Comparison =>
+  readDateLimit(condition.testValue) === null ? compare(condition.operator, text(value), testValue(condition)) : notEvaluated("The condition tests an age or a period from a date. Assist does not work it out here. Test it on a quote in SchemeServe.");
+
 // Reading GET_ANSWER.
 function getAnswer(condition: RuleCondition, facts: Facts, parameters: Parameters, _context: ConditionContext, seen: Seen): ConditionOutcome {
   const name = required(parameters, "QuestionName");
@@ -91,7 +96,7 @@ function getAnswer(condition: RuleCondition, facts: Facts, parameters: Parameter
   const value = answerText(facts.answer(name), name);
   if (isNotEvaluated(value)) return value;
   seen({ kind: "answer", value });
-  return compare(condition.operator, text(value), testValue(condition));
+  return compareAnswer(condition, value);
 }
 
 // Reading ROW_COUNT_MISSING: a table with answers and no count answer. The engine walks the rows from 0, and stops at the
@@ -176,7 +181,7 @@ function rowsOutcome(
 function rowCell(condition: RuleCondition, row: number, name: string, fact: Fact<string | null>): RowCell {
   const value = answerText(fact, rowAnswerName(name, row));
   if (isNotEvaluated(value)) return { row, value: null, outcome: value };
-  return { row, value, outcome: compare(condition.operator, text(value), testValue(condition)) };
+  return { row, value, outcome: compareAnswer(condition, value) };
 }
 
 // Reading ROW_COLUMN_BY_NAME: the cell of row n is the answer <parent>_<child>_Row#n.

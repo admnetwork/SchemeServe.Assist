@@ -84,6 +84,13 @@ The scheme is not intended for:
 - Add 0001 when the underwriter accepted a site with no night guard
 - A site with no fence needs an endorsement
 - A kennel with a thatch roof needs an endorsement
+- Add the Night noise clause when a road is near
+- Add the Water clause when there is a pond
+
+## 7. The manager
+
+- Refer a manager under 21
+- Decline a manager under 18
 `;
 
 const more = (quote: string, limit: string) => given(quote, { anyOf: [[test("Dogs", "more-than", limit)]], reason: `More than ${limit} dogs`, authorityLevel: null });
@@ -94,6 +101,8 @@ const lacks = (untested: string, ...untestedKinds: UntestedKind[]) => ({ unteste
 const limits = (quote: string, ...tests: ReturnType<typeof test>[]) => given(quote, { anyOf: [tests], reason: quote.replace("Refer ", ""), authorityLevel: 5 });
 const never = (quote: string, untested: string, kind: UntestedKind) => given(quote, { ...DECLINE, anyOf: [], reason: quote, ...lacks(untested, kind) });
 const UNNAMED = { kind: "endorsement-trigger", reason: null, authorityLevel: null, endorsement: null } as const;
+const young = (quote: string, number: number, fields: Partial<GivenResult>) => given(quote, { anyOf: [[{ question: "BornOn", measure: "age", test: "less-than", answers: [String(number)], measuredAt: "not-said" }]], reason: `The manager is under ${number}`, authorityLevel: 5, ...fields });
+const adds = (quote: string, name: string, endorsement: string) => yes(quote, name, "", { ...UNNAMED, endorsement });
 const RESULTS: readonly (readonly [string, GivenResult])[] = [
   ["| R1", more("Refer more than 20 dogs", "20")],
   ["| R2", more("Refer more than 30 dogs", "30")],
@@ -134,6 +143,11 @@ const RESULTS: readonly (readonly [string, GivenResult])[] = [
   // The model gives no number, and two texts name no endorsement.
   ["| R10", given("Refer more than 12 cats", { anyOf: [[test("Cats", "more-than")]], reason: "Many cats", authorityLevel: 5 })],
   ["| R11", yes("Refer when the buildings are empty", "EmptyYN", "Empty buildings", lacks("If all the buildings are empty, or only some of them", "all-rows"))],
+  // The specification gives no wording for these two, and it does not say on which date an age counts.
+  ["- Add the Night", adds("Add the Night noise clause when a road is near", "RoadYN", "Night noise clause")],
+  ["- Add the Water", adds("Add the Water clause when there is a pond", "PondYN", "Water clause")],
+  ["- Refer a manager", young("Refer a manager under 21", 21, {})],
+  ["- Decline a manager", young("Decline a manager under 18", 18, DECLINE)],
   ["- A site with", no("A site with no fence needs an endorsement", "FenceYN", "", UNNAMED)],
   ["- A kennel with a thatch", given("A kennel with a thatch roof needs an endorsement", { ...UNNAMED, anyOf: [[test("Roof", "is", "Thatch")]] })],
   ["- Add 0001 when the underwriter", no("Add 0001 when the underwriter accepted a site with no night guard", "GuardYN", "", { kind: "endorsement-trigger", reason: null, authorityLevel: null, endorsement: "0001", ...lacks("The underwriter accepted the site", "acceptance") })],
@@ -166,6 +180,7 @@ const BUILT = {
     question("RoadYN", "Is the kennel beside a busy road?", "YesNo"),
     question("MillYN", "Is the kennel in an old mill?", "YesNo"),
     question("FarmYN", "Is the kennel on a farm?", "YesNo"),
+    question("BornOn", "What is the date of birth of the manager?", "DatePicker"),
     question("Roof", "What is the material of the roof?", "DropDown", "Tile", "Thatch", "Flat"),
   ],
   notBuilt: null,
@@ -207,6 +222,9 @@ async function readRules() {
   await screen.findByRole("list", { name: "Rules to decide" });
   // One group with its answer.
   fireEvent.click(proposal().getByRole("button", { name: /^Leave all out: rules that apply at a step/ }));
+  // The form for a wording.
+  fireEvent.click(proposal().getByRole("button", { name: /^Decide each rule: rules with no wording/ }));
+  fireEvent.click(await proposal().findByRole("button", { name: /^Type or paste the wording: Adds endorsement Night/ }));
   // The two rules of one text are ready to build, so their list is closed.
   fireEvent.click(proposal().getByRole("button", { name: "Open the list: Declines" }));
   fireEvent.click(proposal().getByRole("button", { name: "Open the list: Rules that add an endorsement" }));

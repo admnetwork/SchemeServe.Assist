@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, configure, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { decline, listSpec, refer, type Replies } from "../../../test/rules-review";
+import { adds, decline, listSpec, refer, type Replies } from "../../../test/rules-review";
 import { open, press, pressIn, row, status, suggestionFor, without } from "../../../test/rules-review-view";
 import type { UntestedKind } from "../../domain/build/rules/result";
 import { RULES_TEXT } from "./rules-review-text";
@@ -140,4 +140,34 @@ it("shows the sentence above the list in the group with no action, and in the gr
   // The two rules with no action are also in the group about the authority level.
   expect(all).toHaveLength(6);
   for (const line of all) expect(line).toContain("Above the list: “The scheme is not intended for:”");
+});
+
+const VET_CLAUSE = "Add the Visiting vet clause when there is no alarm";
+const NO_WORDING: [string, Replies] = [listSpec(VET_CLAUSE), { [`- ${VET_CLAUSE}`]: [adds(VET_CLAUSE, "Visiting vet clause")] }];
+const CLAUSE = /^Adds endorsement (Visiting vet clause|VET-1) when/;
+const type = (label: RegExp, value: string) => fireEvent.change(row(CLAUSE).getByLabelText(label), { target: { value } });
+
+it("lets the person paste the wording of an endorsement at its rule, and the rule is then ready", async () => {
+  await open(...NO_WORDING);
+  expect(row(CLAUSE).getByText(RULES_TEXT.noWording)).toBeTruthy();
+  pressIn(CLAUSE, RULES_TEXT.typeWording);
+  // Assist writes no wording. The name of the text is a start for the identifier and the title.
+  expect(row(CLAUSE).getByLabelText<HTMLTextAreaElement>(/^Wording/).value).toBe("");
+  expect(row(CLAUSE).getByLabelText<HTMLInputElement>(/^Title/).value).toBe("Visiting vet clause");
+  pressIn(CLAUSE, RULES_TEXT.saveWording);
+  expect(row(CLAUSE).getByRole("alert").textContent).toMatch(/no wording/i);
+  expect(document.activeElement).toBe(row(CLAUSE).getByLabelText(/^Wording/));
+  type(/^Identifier/, "VET-1");
+  type(/^Wording/, "The vet must visit each month.");
+  pressIn(CLAUSE, RULES_TEXT.saveWording);
+  expect(status()).toContain("No decision is open");
+  expect(row(CLAUSE).queryByText(RULES_TEXT.noWording)).toBeNull();
+});
+
+it("puts an endorsement with no wording in the list to add by hand, with the answers that need it", async () => {
+  await open(...NO_WORDING);
+  pressIn(CLAUSE, RULES_TEXT.leaveOut);
+  const line = screen.getAllByRole("listitem").map(({ textContent }) => textContent).find((text) => text?.startsWith("Endorsement Visiting vet clause"));
+  expect(line).toContain("The import does not create it, because it has no wording.");
+  expect(line).toContain("when the answer to “The AlarmYN” is No");
 });

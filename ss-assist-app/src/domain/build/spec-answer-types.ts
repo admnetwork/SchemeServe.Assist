@@ -13,6 +13,7 @@ const ONE_LINE: readonly ControlType[] = ["Text", "TextCapitalized", ...NAMES];
 const TICK: readonly ControlType[] = ["CheckBox"];
 const SEVERAL: readonly ControlType[] = ["CheckBox"];
 const DATES: readonly ControlType[] = ["DatePicker", "InceptionDate", "ExpiryDate", "Client.DOB"];
+export const isDateType = (type: ControlType | null): boolean => type !== null && DATES.includes(type);
 const EMAILS: readonly ControlType[] = ["Client.Email", "Client.EmailAndPassword"];
 const PHONES: readonly ControlType[] = ["Client.Phone", "Client.MobilePhone"];
 const ADDRESSES: readonly ControlType[] = ["Address", "Client.Address", "AddressNoPostCode", "Client.AddressNoPostCode", "ePostcode_Address_Lookup"];

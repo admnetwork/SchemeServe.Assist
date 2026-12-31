@@ -176,7 +176,7 @@ export const placeOf = ({ unit, reference, proposed }: ReviewSource, level: numb
   [RULES_TEXT.source(RULES_TEXT.place(unit.sectionTitle, reference), level), ...(proposed === null ? [] : [RULES_TEXT.tookNumber([proposed.number])])].join(" ");
 
 // One choice of the person, for one item or for all the items of a group. ids has the items, or the pairs.
-export type Made = { about: "build" | "level" | "insurer" | "endorsement" | "pair"; ids: readonly string[] };
+export type Made = { about: "build" | "level" | "measured-at" | "insurer" | "endorsement" | "pair"; ids: readonly string[] };
 
 // A later choice about the same thing takes the place of the earlier one, only for its own items.
 export const withMade = (made: readonly Made[], next: Made): Made[] => [...made.map((one) => (one.about === next.about ? { ...one, ids: one.ids.filter((id) => !next.ids.includes(id)) } : one)).filter(({ ids }) => ids.length > 0), next];

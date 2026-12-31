@@ -7,6 +7,7 @@ import { AssistSays } from "../SchemeEditParts";
 import { cellsOf, coveredText, allRowsText, isJoined, placeOf, quotedOf, sameRow, titleOf, untestedOf, type Row } from "./rules-review-list";
 import { GROUP_TEXT } from "./rules-groups-text";
 import { RULES_TEXT } from "./rules-review-text";
+import { EndorsementWording } from "./EndorsementWording";
 import { PICTURE_TEXT } from "./SpecPictures";
 import { SpecWords } from "./SpecWords";
 import { WarningQuestionLine } from "./RulesReviewWarning";
@@ -25,7 +26,7 @@ export type SuggestedText = { id: string; text: string; rules: readonly { sectio
 // - groupOf has the group of calls of each text, for "Read this text again".
 // - suggestions has all the suggested questions. notAdded has the accepted ones that do not fit the build.
 // - canAsk: a question can go in the build now. canRead: a call can start now.
-export type ItemContext = Pick<RulesReview, "accept" | "setAction" | "leaveOut" | "setBack" | "setLevel" | "setInsurer" | "setEndorsement" | "choosePair" | "divide" | "join" | "setAnswer"> & {
+export type ItemContext = Pick<RulesReview, "accept" | "setAction" | "leaveOut" | "setBack" | "setLevel" | "setMeasuredAt" | "setInsurer" | "setEndorsement" | "setWording" | "removeWording" | "wordingFaults" | "choosePair" | "divide" | "join" | "setAnswer"> & {
   run: (row: Row, words: string, action: () => void) => void;
   // Reads the group of calls of the item again.
   readAgain: (row: Row, groupId: string) => void;
@@ -83,7 +84,7 @@ export const RulesReviewItem = memo(
           .filter((one) => one !== reason && one !== "pair")
           .map((one) => (
             <p key={one} className="rule-question">
-              {one === "levels" ? RULES_TEXT.levels(rule?.levels ?? []) : one === "untested" && row.can.action ? RULES_TEXT.noAction : one === "untested" && !row.can.accept ? RULES_TEXT.untestedOnly : one === "untested" && row.question === "too-wide" ? RULES_TEXT.tooWide[rule?.result.kind === "decline" ? "decline" : "refer"] : RULES_TEXT.why[one]}
+              {one === "levels" ? RULES_TEXT.levels(rule?.levels ?? []) : one === "record" && row.can.wording ? RULES_TEXT.noWording : one === "untested" && row.can.action ? RULES_TEXT.noAction : one === "untested" && !row.can.accept ? RULES_TEXT.untestedOnly : one === "untested" && row.question === "too-wide" ? RULES_TEXT.tooWide[rule?.result.kind === "decline" ? "decline" : "refer"] : RULES_TEXT.why[one]}
             </p>
           ))}
         <WarningQuestionLine row={row} label={label} context={context} />
@@ -317,6 +318,28 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
             </select>
           </label>
         )}
+        {can.measuredAt && (
+          <label>
+            {`${RULES_TEXT.measuredAtLabel} `}
+            <select
+              aria-label={`${RULES_TEXT.measuredAtLabel}: ${label}`}
+              value={choice.measuredAt ?? ""}
+              onChange={({ target }) => {
+                const at = target.value === "today" ? "today" : "start";
+                run(row, done.measuredAt[at](label), () => context.setMeasuredAt([id], at));
+              }}
+            >
+              <option value="" disabled>
+                {RULES_TEXT.chooseDate}
+              </option>
+              {(["start", "today"] as const).map((at) => (
+                <option key={at} value={at}>
+                  {RULES_TEXT.measuredAt[at]}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {can.insurer && insurers.length > 0 && (
           <label>
             {`${RULES_TEXT.insurerLabel} `}
@@ -347,6 +370,7 @@ function Actions({ row, label, context, children }: { row: Row; label: string; c
         {can.join && button(RULES_TEXT.join, done.join(label), () => context.join(id))}
         {children}
       </div>
+      {can.wording && <EndorsementWording row={row} label={label} context={context} />}
       {group !== undefined && (
         <div className="export-row">
           <button type="button" className="small-button" disabled={!canRead} aria-label={`${RULES_TEXT.readAgain}: ${label}`} onClick={() => context.readAgain(row, group)}>

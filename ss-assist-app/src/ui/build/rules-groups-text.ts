@@ -61,6 +61,16 @@ const KINDS: Record<GroupKind, Words> = {
     note: "The specification gives no level.",
     name: "referrals with no level",
   },
+  "measured-at": {
+    title: (count) => `On which date ${count === 1 ? "does the age or the period" : "do the ages and the periods"} of ${rules(count)} count?`,
+    note: "The specification does not say it. SchemeServe works out each age or period from the date in the answers, so nobody types it. With the start of the policy, a birthday between the quote and the start counts.",
+    name: "rules on an age or a period",
+  },
+  "no-wording": {
+    title: (count) => `${rules(count)} ${count === 1 ? "adds an endorsement that has" : "add endorsements that have"} no wording. Do you leave ${count === 1 ? "it" : "them"} out?`,
+    note: "The specification names these endorsements, and gives no wording. To type or paste a wording, use “Decide each rule”. One wording is for each rule of its endorsement. If you leave a rule out, its endorsement goes to the list to add by hand, with its rule.",
+    name: "rules with no wording for the endorsement",
+  },
   default: {
     title: (count) => `${rules(count)} ${count === 1 ? "adds" : "add"} an endorsement for something that the underwriter accepted`,
     note: "",
@@ -86,10 +96,12 @@ const CHOICES: Record<Exclude<GroupAnswer, "set-level">, (kind: GroupKind, count
   "decline-all": (_kind, count, all) => `Decline ${some(count, all)}`,
   "leave-out-all": (_kind, count, all) => `Leave ${some(count, all)} out`,
   "keep-all": (_kind, count, all) => `Keep ${some(count, all)}`,
+  "at-start-all": (_kind, count, all) => `Use the start of the policy for ${some(count, all)}`,
+  "at-today-all": (_kind, count, all) => `Use the day of the quote for ${some(count, all)}`,
   "add-question": (_kind, count) => `Add the question and read ${plural(count, "text", "texts")} again`,
 };
 
-export type Answer = { built: number; referred: number; declined: number; leftOut: number; keptBoth: number; keptOne: number; levels: ReadonlyMap<number, number> };
+export type Answer = { built: number; referred: number; declined: number; leftOut: number; keptBoth: number; keptOne: number; atStart: number; atToday: number; levels: ReadonlyMap<number, number> };
 
 export const GROUP_TEXT = {
   kinds: KINDS,
@@ -97,13 +109,15 @@ export const GROUP_TEXT = {
   listOf: (name: string) => `Each of the ${name}`,
   // The choice does not change each rule of the group.
   changes: (count: number, all: number, unit: "rules" | "pairs") => `This choice changes ${count} of the ${all} ${unit}. The other ones keep your answer.`,
-  answer: ({ built, referred, declined, leftOut, keptBoth, keptOne, levels }: Answer) => {
+  answer: ({ built, referred, declined, leftOut, keptBoth, keptOne, atStart, atToday, levels }: Answer) => {
     const parts = [
       ...(built > 0 ? [`build ${built}`] : []),
       ...(referred > 0 ? [`refer ${referred}`] : []),
       ...(declined > 0 ? [`decline ${declined}`] : []),
       ...(keptBoth > 0 ? [`keep both rules in ${plural(keptBoth, "pair", "pairs")}`] : []),
       ...(keptOne > 0 ? [`keep one rule in ${plural(keptOne, "pair", "pairs")}`] : []),
+      ...(atStart > 0 ? [`the start of the policy for ${atStart}`] : []),
+      ...(atToday > 0 ? [`the day of the quote for ${atToday}`] : []),
       ...[...levels].sort(([a], [b]) => a - b).map(([level, count]) => `authority level ${level} for ${count}`),
       ...(leftOut > 0 ? [`leave out ${leftOut}`] : []),
     ];

@@ -4,7 +4,7 @@ import { checksOf, newFailures } from "../spec-build";
 import { CONDITION_REASON, controlsOf, recordsOf, testedAnswers, withConditions, type AskedCondition, type Control, type TestedAnswer } from "../spec-conditions";
 import { addField, nameFor } from "../spec-suggest";
 import { plainWords } from "../spec-texts";
-import type { CheckedResult, ResultTest, RuleTest } from "./result";
+import { isDateMeasure, type CheckedResult, type ResultTest, type RuleTest } from "./result";
 
 // The question of each accepted warning of a specification (slice 18 Task 13). The broker sees it when the condition of the warning is
 // true, and must answer it. The text of the warning is the text of the question.
@@ -53,6 +53,7 @@ export const WARNING_REASON = {
   // SchemeServe.QuoteApi/BLL/MultiRowIterator.cs:130-142: a table that comes from the API has no answer with its number of rows.
   count: (table: string) => `SchemeServe does not always store the number of rows of "${table}" as an answer, so a question cannot depend on it.`,
   // SchemeServe.QuoteApi/BLL/RuleEvaluationService.cs:23-86: a trigger tests one answer at a time.
+  period: (text: string) => `Assist cannot show a question from an age or a period. It can only use an answer, and "${text}" is a date.`,
   total: (text: string) => `A question can depend on the answers of one row only, and not on the total of "${text}".`,
   asked: (text: string) => `The question set already has the question "${text}".`,
   hiddenPage: "SchemeServe can hide the page of the answer. It would then still ask for the question, and the broker could not continue.",
@@ -137,6 +138,7 @@ function addWarning(set: QuestionSet, first: QuestionSet, { id, result: { rules,
   const because = (cause: string, isPart: boolean) => ({ reason: isPart ? WARNING_REASON.part(cause) : cause });
   const isMeasured = ({ measure }: RuleTest) => measure !== "answer";
   const measured = rules.flat().find(isMeasured);
+  if (measured !== undefined && isDateMeasure(measured.measure)) return because(WARNING_REASON.period(textOf(nameOf(measured))), rules.some((rule) => !rule.some(isMeasured)));
   if (measured !== undefined) return because(measured.measure === "row-count" ? WARNING_REASON.count(textOf(measured.question)) : WARNING_REASON.total(textOf(nameOf(measured))), rules.some((rule) => !rule.some(isMeasured)));
   let current = set;
   const added: WarningQuestion[] = [];
