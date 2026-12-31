@@ -187,7 +187,7 @@ export function readUnits(read: RatingRead, set: QuestionSet): RateUnitState[] {
 }
 
 // What the rating of one type of quote can have one time only.
-const oneTimeKey = ({ basis, target, appliesTo = "new-business" }: RatingItem): string | null => (basis === "loading" ? null : `${appliesTo} ${basis === "per-1000" || basis === "percent" ? `rate ${target.kind === "cover" ? target.cover : ""}` : basis}`);
+const oneTimeKey = ({ basis, target, appliesTo }: RatingItem): string | null => (basis === "loading" ? null : `${appliesTo ?? "new-business"} ${basis === "per-1000" || basis === "percent" ? `rate ${target.kind === "cover" ? target.cover : ""}` : basis}`);
 
 export type RatingsRead = { spec: RatingSpec; aside: Extract<ReadItem, { state: "aside" }>[]; wrong: Extract<ReadItem, { state: "wrong" }>[] };
 
