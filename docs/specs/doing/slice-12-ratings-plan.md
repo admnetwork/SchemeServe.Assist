@@ -861,9 +861,28 @@ The numbers above the last band of a loading (`higher-numbers.ts`). The rule is 
 
 - The loading rises with the number: a higher number refers by default. "No change" or a discount at the low end is a part of the rise.
 - The loading falls, or the discount grows: a higher number gets no loading. The person sees it in the group that does not block.
-- One loading with "less than" or "under", such as "less than three years": a higher number gets no loading. There is no question.
+- One loading with "less than", "under", or "before", such as "less than three years": a higher number gets no loading. There is no question.
 - When the number counts claims, losses, accidents, or convictions, a higher number refers also after "less than" and "under".
-- One other loading, such as "one claim", "1 to 3 claims", or "up to three claims": a higher number refers.
+- One other loading on a count, such as "one claim", "1 to 3 claims", or "up to three claims": a higher number refers.
+- One other loading on a year, a period, or an amount: a higher number gets no loading. The person sees it in the group that does not block.
+- The last count can have no end in the reply, and no word such as "or more" in the text. Then the count gets its own number only, and a higher number refers.
+
+These forms came from the second run of a commercial combined specification (2026-12-31):
+
+- A loading stays on its good covers when one other cover has a fault. Each charge that changes a priced cover and is not in the rating gives a question that blocks (`absent-charges.ts`).
+- An optional question and a required question can ask the same thing. The rating then uses the required one (`same-question.ts`).
+- The model can name a list of limits as the sum insured. The rating then uses the money question of the slices of the rate.
+- "Multiply by 1.15" is a loading of 15%, and "x 0.80" is a discount of 20% (`factor-words.ts`). Each number of the item must have such a word. A column "Factor" with 100% or more is the same.
+- A fixed price for each thing can have no number question in the reply. The rating uses the only question that counts the thing, and it asks a question that blocks.
+- A rate for each kind of a thing can have one money question for each kind. Each row then becomes a part of the cover (`cover-parts.ts`). A row with no match, or with two, makes the cover refer.
+- A cover can have the rate of another cover. The rating copies the rate, and it asks a question that blocks.
+- An example names the covers that it leaves out, because they have no price. It also says when the smallest premium of the policy applies (`example-notes.ts`).
+
+Known limits of these forms:
+
+- An optional question of the specification keeps its setting, also when a price uses it. The hand over names it.
+- A smallest premium for one cover, and a second rate of one cover, are not in the rating. Each one gives a question that blocks.
+- "1.1 times the premium" is not a factor. The item stays out of the rating, and the person sees it.
 
 The direction of a percentage comes from the words in its clause (`source-words.ts`). "Add 20%" is a loading. "Add 20% discount" is a discount, because the word comes directly after the number. "Add 20% to the discounted premium" is not clear, so the person decides.
 
