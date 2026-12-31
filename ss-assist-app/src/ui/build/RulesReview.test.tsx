@@ -133,7 +133,7 @@ it("shows two rules that disagree side by side, with one choice for the two", as
   expect(document.activeElement).toBe(keep);
   expect(row(NO_VET).getByText(RULES_TEXT.states["left-out"])).toBeTruthy();
   expect(row(NO_VET).getByText(RULES_TEXT.lostPair)).toBeTruthy();
-  fireEvent.click(choice.getByRole("button", { name: RULES_TEXT.keepBothOf([NO_VET, DECLINES_VET]) }));
+  fireEvent.click(choice.getByRole("button", { name: RULES_TEXT.keepBothOf([DECLINES_VET, NO_VET]) }));
   expect(count(RULES_TEXT.count.built)).toBe("2");
 });
 
