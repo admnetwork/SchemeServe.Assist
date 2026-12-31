@@ -9,6 +9,7 @@ import { leftTexts } from "./left-texts";
 import type { Basis, Cover, LeftText, Match, RatingItem, RatingSpec } from "./items";
 import { itemsFor, QUOTE_TYPE_LIST } from "./quote-types";
 import { ratedQuestions, stepOf, type RatedQuestion } from "./questions";
+import { closedText } from "./band-gaps";
 import { coverQuestions, rowChecks } from "./row-checks";
 import { isFree } from "./price-words";
 import { countAsk } from "./row-count";
@@ -121,7 +122,7 @@ function cellFaults(item: RatingItem, asked: readonly RatedQuestion[]): { kind: 
   // The person gave these numbers in the editor, so the source text does not need to have them.
   const given = new Set((item.given ?? []).map(Number));
   // The band of a slice can start or end at a number that only the other slices give.
-  const own = new Set([...given, ...(item.bands?.used === "slices" ? (item.bands.ends ?? []).flatMap((end) => [end, Math.round((end + 0.01) * 100) / 100]) : [])]);
+  const own = new Set([...given, ...(item.closedGaps ?? []).map(({ from }) => Number(from)), ...(item.bands?.used === "slices" ? (item.bands.ends ?? []).flatMap((end) => [end, Math.round((end + 0.01) * 100) / 100]) : [])]);
   return item.cells.flatMap((cell) => {
     const range = cell.when.findIndex((match, index) => match.kind === "range" && item.factors[index]?.kind === "answers");
     if (range !== -1) return [{ kind: "wrong-cell" as const, message: `The cell ${cell.label} gives a range for ${asked[range].name}. Its answers are: ${asked[range].answers.join(", ")}.` }];
@@ -217,7 +218,8 @@ function itemCheck(item: RatingItem, all: readonly Cover[], table: string | unde
     faults: missing.map((text) => ({ item: item.id, kind: "no-cell", message: `No cell covers ${text}.` })),
     decisions: [
       ...item.cells.flatMap((cell) => (cell.state === "decision" ? [{ item: item.id, label: cell.label, reason: cell.reason }] : [])),
-      ...gaps.map((text) => ({ item: item.id, label: item.label, reason: gapText(item, text), does: item.basis === "loading" ? "Give no loading" : "Give no rate" })),
+      ...gaps.map((text) => ({ item: item.id, label: item.label, reason: gapText(item, text), does: item.basis === "loading" ? "Give no loading" : "Give no rate", blocks: true as const })),
+      ...[closedText(item)].flatMap((reason) => (reason === undefined ? [] : [{ item: item.id, label: item.label, reason, does: "Use the next band" }])),
       ...[choiceText(item, cover?.name ?? "")].flatMap((one) => (one === undefined ? [] : [{ item: item.id, label: item.label, ...one }])),
       ...[bandsAsk(item, sum, sentenceOf(item.source.text))].flatMap((one) => (one === undefined ? [] : [{ item: item.id, label: item.label, ...one }])),
       ...(item.bands?.used === "slices" && !item.bands.byPerson ? [{ item: item.id, label: item.label, reason: "Each rate is for its own slice of the sum insured. The premium adds the slices.", does: "Add the slices" }] : []),

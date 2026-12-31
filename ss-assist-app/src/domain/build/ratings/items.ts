@@ -92,6 +92,9 @@ export type RatingItem = {
   eachAsk?: string;
   // For a rate with bands on its own sum only (slices.ts).
   bands?: BandRates;
+  // The gaps between two bands in whole pounds that code closed (band-gaps.ts). after: the end of the band before. to: the start of the next band
+  // in the text. from: its start in the rating.
+  closedGaps?: { after: string; to: string; from: string }[];
   // The words of the specification for the number of rows of a table that a factor uses (row-count.ts).
   counted?: string;
   // The words of the specification that the item does not use (price-text.ts). The import waits until the person agrees.

@@ -7,6 +7,7 @@ import type { BandRates, Basis, Cell, Cover, Match, RatingItem, ShareOn } from "
 import { questionWords, ratedQuestions, stepOf, type RatedQuestion } from "./questions";
 import type { GivenCell, GivenCover, GivenItem, GivenMatch } from "./reply";
 import { defaultOf, factOf } from "./choice";
+import { closeSmallGaps } from "./band-gaps";
 import { countedOf, OF_WHOLE, type PriceText } from "./each-thing";
 import { eachThing, sentencesOf } from "./left-over";
 import { columnHeader, hasMixedUnits } from "./price-places";
@@ -344,7 +345,7 @@ function readGiven(given: GivenItem, { each, eachAsk, counted, calculated }: { e
   const isOfTable = (unit: PlacedUnit) => own.some((one) => one.source === "row" && unit.source === "row" && one.sectionId === unit.sectionId && one.header.join("|") === unit.header.join("|"));
   const table = [...new Set([...own, ...[...context.units.values()].filter(isOfTable)])];
   const isOfOther = ({ covers }: SpecText) => covers.length > 0 && covers.every((name) => name !== null && given.cover !== null && !sameName(name, given.cover));
-  const item = toCome(referHigherNumbers(referUnnamed(made, table, context.set, (context.texts ?? []).filter((text) => !table.some(({ id: unit }) => unit === text.id) && !isOfOther(text))), context.set), own.map(({ text }) => text));
+  const item = toCome(referHigherNumbers(referUnnamed(closeSmallGaps(made, questions), table, context.set, (context.texts ?? []).filter((text) => !table.some(({ id: unit }) => unit === text.id) && !isOfOther(text))), context.set), own.map(({ text }) => text));
   const covers = context.covers.flatMap((cover) => pricedCover(cover, context) ?? []);
   const found = checkItems({ covers, items: [item] }, context.set).faults.filter((fault) => fault.item === id && fault.kind !== "no-rate");
   return found.length > 0 ? { state: "wrong", given, faults: found.map(({ message }) => message) } : { state: "built", given, item };
