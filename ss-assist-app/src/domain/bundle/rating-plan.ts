@@ -105,6 +105,9 @@ export type PlannedRating = {
   target: TargetGroupRatings;
   // Slice 12 Task 10: the First Premium post rule.
   post: RatingPost;
+  // The live rating that an earlier run posted for this rating, from the import map. The run does not post it again, so no
+  // route applies to it.
+  posted?: number;
   // Slice 12 Task 10d: true when the person keeps the historic tables, so their strip is off.
   kept?: true;
 };
@@ -129,6 +132,8 @@ export type RatingPlanInput = {
   namesSet?: string;
   // Slice 12 Task 6: the live ratings of the target scheme, or the reason that the plan does not know them.
   targetRatings: { live: readonly TargetRating[] } | { unread: string };
+  // The id of the new rating that an earlier run posted for a source rating, from the import map.
+  postedId?: (sourceId: SourceId) => number | undefined;
   questionNames: QuestionTargets;
   // Slice 12 Task 10: true for a rating of the bundle that the person left out. The post rule counts the First Premium
   // ratings of a group in each batch of the bundle, from the manifest, apart from these.
@@ -465,6 +470,9 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
     const entry = input.entries.find((item) => item.sourceId === record.unit.sourceId);
     const size = sizeOf(record, entry);
     const { mapping, kept } = mappingOf(record, insurer.target, isFirstPremium(size.recordType), key);
+    const target = targetOf(scheme.target, insurer.target, riskGroup.target);
+    const mapId = input.postedId?.(record.unit.sourceId);
+    const isPosted = mapId !== undefined && target.state === "read" && target.live.some(({ id }) => id === mapId);
     return {
       key,
       label,
@@ -475,7 +483,8 @@ export function planRatings(input: RatingPlanInput): PlannedRating[] {
       group: JSON.stringify([scheme.part, insurer.part, riskGroup.part]),
       groupSize: 0,
       mapping,
-      target: targetOf(scheme.target, insurer.target, riskGroup.target),
+      target,
+      ...(isPosted ? { posted: mapId } : {}),
       ...(kept ? { kept } : {}),
     };
   });

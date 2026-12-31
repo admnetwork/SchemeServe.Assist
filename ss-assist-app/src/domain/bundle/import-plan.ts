@@ -6,7 +6,7 @@ import { ADD_PAGES_TEXT, addedPageKey, pageIdOfRecord, pageTriggerRecords, planA
 import { endorsementLabel } from "./endorsement-label";
 import { endorsementCreateOpen } from "./endorsement-create-check";
 import { endorsementMatchesOf, endorsementOpenOf, importMapTarget, withEndorsementMatches, type EndorsementMatch } from "./endorsement-update";
-import { emptyImportMap, entryOf, type ImportMap } from "./import-map";
+import { emptyImportMap, entryOf, postedRatingOf, type ImportMap } from "./import-map";
 import { firstSaveOf } from "./import-set";
 import { LARGE_LOOKUP_TEXT, largeLookupOf, type LargeLookup } from "./large-lookups";
 import { createdScheme, doneBatches, earlierBatchProblems, laterScheme } from "./later-batch";
@@ -1396,6 +1396,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           ),
           // Slice 12 Task 10b: a name warning names the set of the existing target scheme.
           ...(existing ? { namesSet: RATING_IMPORT_TEXT.savedSet(existing.schemeId) } : {}),
+          ...(ownMap ? { postedId: (sourceId: SourceId) => postedRatingOf(ownMap, sourceId) } : {}),
           questionNames: questionTargets,
           // Slice 12 Task 10: the post rule does not count a rating that the person left out.
           leftOut: (sourceId) => left.has(planUnitKey({ kind: "rating", sourceId })),

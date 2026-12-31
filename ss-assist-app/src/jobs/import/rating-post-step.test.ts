@@ -929,7 +929,7 @@ describe("the First Premium post of a continued import", () => {
     return isBatchDone ? addDoneBatch(map, { file: "rules-1.json", sha256: "b".repeat(64) }) : map;
   }
 
-  function continued(schemeRatings: TargetRatingsRead | undefined, isBatchDone = true) {
+  function continued(schemeRatings: TargetRatingsRead | undefined, isBatchDone = true, posted: readonly { sourceId: number; targetId: number }[] = []) {
     const base = manifestOf(RATINGS);
     const manifest: Manifest = {
       ...base,
@@ -938,7 +938,7 @@ describe("the First Premium post of a continued import", () => {
     };
     const records = RATINGS.map(({ record }) => record);
     const review = reviewMappings(buildMappings(manifest, records, TARGET), new Map(), TARGET);
-    const map = mapOf(isBatchDone);
+    const map = posted.reduce(addPostedRating, mapOf(isBatchDone));
     const plan = buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, onlyLoaded: true }, map, schemeInsurers: [7 + OFFSET], ...(schemeRatings ? { schemeRatings } : {}) });
     const proposal = importProposal(plan, { manifest, accountId: ACCOUNT, sources: [], notRead: [] });
     return { built: { plan, proposal, review, manifest, records }, map };
@@ -990,6 +990,18 @@ describe("the First Premium post of a continued import", () => {
     const { files } = await run(built, core, { map });
     expect(posts(core)).toEqual([]);
     expect(files[0].files).toBe(2);
+  });
+
+  it("marks a rating that an earlier run posted and that is live, and the run posts nothing for it", async () => {
+    const own = liveRating(900, GROUP, "First Premium");
+    const { built, map } = continued(readOf([own]), true, [{ sourceId: 6101, targetId: 900 }]);
+    expect(built.plan.ratings?.map(({ posted }) => posted)).toEqual([900, undefined]);
+    const core = fakeCore({ live: [own] });
+    const { step } = await run(built, core, { map });
+    expect(posts(core)).toEqual([]);
+    expect(step?.message).toContain(RATING_POST_TEXT.already("Rating 6101", 900));
+    // The rating of the map is not live now, so the mark goes.
+    expect(continued(readOf([]), true, [{ sourceId: 6101, targetId: 900 }]).built.plan.ratings?.[0].posted).toBeUndefined();
   });
 
   it("does not say that the scheme of the import map has no rating when no batch of the scheme is done", () => {
