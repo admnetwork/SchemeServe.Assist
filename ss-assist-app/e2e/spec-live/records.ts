@@ -10,15 +10,52 @@ export type SentDocument = { name: string; text: string };
 export type RecordCounts = { schemes: number; questions: number; questionsByPage: Record<string, number>; rules: number; rulesByAction: Record<string, number>; rulesThatMakeADocument: number; endorsements: number; templates: number; wordingNeeded: Record<string, number>; ratings: number; paths: Record<string, number> };
 
 // The fake Core has the types of dev.
-const NAMES = new Map(DEV_TYPE_TABLE.filter(({ kind }) => kind === "action-type").map(({ id, name }) => [id, name]));
-const actionName = (id: number) => NAMES.get(id) ?? `type ${id}`;
+const NAMES = new Map(DEV_TYPE_TABLE.map(({ id, name, kind }) => [`${kind} ${id}`, name]));
+const actionName = (id: number) => NAMES.get(`action-type ${id}`) ?? `type ${id}`;
 const listOf = (value: unknown): Row[] => (Array.isArray(value) ? (value as Row[]) : []);
 const tally = (names: readonly string[]) => names.reduce<Record<string, number>>((all, name) => ({ ...all, [name]: (all[name] ?? 0) + 1 }), {});
 
+// The import can save the set more than one time. The last one is the set of the scheme.
+const savedSet = (posts: readonly Post[]) => posts.filter(({ path }) => /^\/questionsets\/scheme\/\d+\/$/.test(path)).at(-1)?.body;
+
+const OPERATORS: Readonly<Record<string, string>> = { Equal_To: "is", Not_Equal_To: "is not", Greater_Than: "is over", Greater_Than_Or_EqualTo: "is at least", Less_Than: "is under", Less_Than_Or_Equal_To: "is at most" };
+
+// One line for each rule that the import wrote, in the order of the priority: priority, type of case, status, conditions, action, level, and
+// message. A question has its text and its name in SchemeServe.
+export function ruleLines(posts: readonly Post[]): string[] {
+  const questions = listOf(savedSet(posts)?.questionPages).flatMap((page) => listOf(page.questions));
+  const texts = new Map(questions.map((one) => [String(one.formName), String(one.text)]));
+  const columns = new Map(questions.flatMap((one) => listOf(one.columns).map((column) => [`${String(one.formName)}.${String(column.formName)}`, String(column.text)])));
+  const named = (name: string, text: string | undefined) => (text === undefined ? name : `"${text}" (${name})`);
+  const conditionOf = ({ conditionTypeId, operator, testValue, parameters }: Row) => {
+    const type = NAMES.get(`condition-type ${String(conditionTypeId)}`) ?? `type ${String(conditionTypeId)}`;
+    if (type === "Always Run") return "always";
+    const given = new Map(listOf(parameters).map(({ name, value }) => [String(name), String(value)]));
+    const [question, column] = [given.get("QuestionName") ?? "", given.get("ColumnName")];
+    const subject = [
+      ...(column === undefined ? [] : [`${named(column, columns.get(`${question}.${column}`))} in`]),
+      ...(question === "" ? [] : [named(question, texts.get(question))]),
+      ...[...given].filter(([name]) => name !== "QuestionName" && name !== "ColumnName").map(([name, value]) => `${name} ${value}`),
+    ];
+    const value = String(testValue ?? "");
+    // The two types that read one answer need no name of their type.
+    return `${/^Get (Answer|Multipage Child \(by name\))$/.test(type) ? "" : `${type} of `}${subject.join(" ") || "the case"} ${OPERATORS[String(operator)] ?? String(operator)} ${value === "" ? "(empty)" : value}`;
+  };
+  return posts
+    .filter(({ path }) => path === "/rules/")
+    .map(({ body }) => body)
+    .sort((a, b) => Number(a.priority) - Number(b.priority))
+    .map(({ priority, caseRecordType, caseRecordStatus, conditions, actions }) => {
+      const all = listOf(actions).map(({ actionTypeId, parameters }) => ({ name: actionName(actionTypeId as number), given: new Map(listOf(parameters).map(({ name, value }) => [String(name), String(value)])) }));
+      const others = ({ name, given }: (typeof all)[number]) => [name, ...[...given].filter(([key]) => key !== "AuthLevel" && key !== "Reason").map(([key, value]) => `${key} ${value}`)].join(" ");
+      const valuesOf = (key: string) => all.flatMap(({ given }) => given.get(key) ?? []).join(", ");
+      return [priority, caseRecordType, caseRecordStatus, listOf(conditions).map(conditionOf).join(" AND "), all.map(others).join(", "), `level ${valuesOf("AuthLevel") || "none"}`, valuesOf("Reason") || "no message"].map((part) => String(part).replace(/\s+/g, " ")).join(" | ");
+    });
+}
+
 export function recordCounts(posts: readonly Post[], documents: readonly SentDocument[] = []): RecordCounts {
   const own = (pattern: RegExp) => posts.filter(({ path }) => pattern.test(path));
-  // The import can save the set more than one time. The last one is the set of the scheme.
-  const set = own(/^\/questionsets\/scheme\/\d+\/$/).at(-1)?.body;
+  const set = savedSet(posts);
   const pages = listOf(set?.questionPages).map((page) => ({ title: String(page.pageTitle ?? page.questionPageId), count: listOf(page.questions).length }));
   const actions = own(/^\/rules\/$/).flatMap(({ body }) => listOf(body.actions).map(({ actionTypeId }) => actionTypeId as number));
   return {

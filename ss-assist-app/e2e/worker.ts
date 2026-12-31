@@ -12,15 +12,16 @@
 // mode, or a recorder URL that is not http on 127.0.0.1, gives refuse. pnpm e2e sets no mode, so each model call is
 // refused, and the run in the browser stops after the extract-facts request.
 
-import api, { type Env } from "../src/worker/index";
+import api, { type Env, type WaitContext } from "../src/worker/index";
 import ui, { type UiEnv } from "../src/worker/ui";
 import { chooseAi } from "./ai-mode";
 
 export type E2eEnv = Env & Pick<UiEnv, "ASSETS"> & { E2E_AI_MODE?: string; E2E_RECORDER_URL?: string };
 
 export default {
-  fetch(request: Request, env: E2eEnv): Promise<Response> {
-    const apiEnv: Env = { ...env, AI: chooseAi(env) };
+  // The API entry gets no context, as before. Only the watch mode holds the request, for the counts of its calls.
+  fetch(request: Request, env: E2eEnv, ctx?: WaitContext): Promise<Response> {
+    const apiEnv: Env = { ...env, AI: chooseAi(env, undefined, (task) => ctx?.waitUntil(task)) };
     return ui.fetch(request, { ...env, API: { fetch: (forwarded) => api.fetch(forwarded, apiEnv) } });
   },
 };

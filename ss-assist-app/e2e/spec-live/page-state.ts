@@ -1,16 +1,22 @@
 // What the start-to-end run of "Build from a specification" reads from the page (steps.ts). readPage runs in the page, so it uses nothing
 // from outside itself. A button, a list, and a field have their place in the document, so that the run can use exactly that one.
 
-// isToggle: the button opens or closes a part of the page, so it is no answer.
-export type PageButton = { index: number; name: string; isOff: boolean; isToggle: boolean };
+// isToggle: the button opens or closes a part of the page, so it is no answer. isOpen: that part is open.
+export type PageButton = { index: number; name: string; isOff: boolean; isToggle: boolean; isOpen: boolean };
+export type PageSwitch = { index: number; name: string; isOn: boolean };
+// A suggested question that the person did not accept. isAsked: the build has a question that can be the same.
+export type PageSuggestion = { text: string; isAsked: boolean; button: PageButton };
 // - group: one question for more than one rule. pair: two rules to compare. item: one rule or one text.
+// - question: the suggested question that comes from the text, when its form is open. It can be in the build already.
 // - list: the first list with no value, such as the authority levels or the endorsements, with its place and its values.
-export type PageDecision = { kind: "group" | "pair" | "item"; key: string; text: string; buttons: PageButton[]; list: { at: number; name: string; values: string[] } | null };
+export type PageDecision = { kind: "group" | "pair" | "item"; key: string; text: string; buttons: PageButton[]; question: string | null; list: { at: number; name: string; values: string[] } | null };
 // What the page shows as open, missing, or limited, by the title of its part.
 export type OpenPoint = { place: string; text: string };
 export type PageState = {
   text: string;
   buttons: PageButton[];
+  switches: PageSwitch[];
+  suggestions: PageSuggestion[];
   // The titles of the sections that need a reason, each with its field and its button.
   leftSections: { title: string; fieldAt: number; button: PageButton }[];
   decisions: PageDecision[];
@@ -32,22 +38,27 @@ export function readPage(): PageState {
   const allButtons = [...document.querySelectorAll("button")];
   const allSelects = [...document.querySelectorAll("select")];
   const allInputs = [...document.querySelectorAll("input")];
-  const buttonOf = (one: HTMLButtonElement): PageButton => ({ index: allButtons.indexOf(one), name: nameOf(one), isOff: one.disabled, isToggle: one.hasAttribute("aria-expanded") });
+  const buttonOf = (one: HTMLButtonElement): PageButton => ({ index: allButtons.indexOf(one), name: nameOf(one), isOff: one.disabled, isToggle: one.hasAttribute("aria-expanded"), isOpen: one.getAttribute("aria-expanded") === "true" });
   const buttonsIn = (box: ParentNode) => [...box.querySelectorAll("button")].filter(isShown).map(buttonOf);
   const listIn = (box: ParentNode) => {
     const list = [...box.querySelectorAll("select")].find((one) => one.value === "");
     return list === undefined ? null : { at: allSelects.indexOf(list), name: nameOf(list), values: [...list.options].filter((one) => !one.disabled && one.value !== "").map((one) => one.value) };
   };
   const shown = (selector: string) => [...document.querySelectorAll<HTMLElement>(selector)].filter(isShown);
-  const groups = shown(".rule-group--open[data-group]").map((box) => ({ kind: "group" as const, key: box.dataset.group ?? "", text: clean(box.querySelector("[data-group-title]")?.textContent), buttons: buttonsIn(box), list: listIn(box) }));
+  const questionIn = (box: Element) => {
+    if (clean(box.textContent).includes("No suggested question comes from this text.")) return null;
+    const list = [...box.querySelectorAll("select")].find((one) => nameOf(one).startsWith("Question"));
+    return clean(list?.selectedOptions[0]?.textContent) || null;
+  };
+  const groups = shown(".rule-group--open[data-group]").map((box) => ({ kind: "group" as const, key: box.dataset.group ?? "", text: clean(box.querySelector("[data-group-title]")?.textContent), buttons: buttonsIn(box), question: null, list: listIn(box) }));
   const pairs = shown(".rule-pair__choice")
     .filter((box) => box.querySelector('[aria-pressed="true"]') === null)
-    .map((box) => ({ kind: "pair" as const, key: buttonsIn(box).map(({ name }) => name).join(" | "), text: clean(box.textContent), buttons: buttonsIn(box), list: null }));
+    .map((box) => ({ kind: "pair" as const, key: buttonsIn(box).map(({ name }) => name).join(" | "), text: clean(box.textContent), buttons: buttonsIn(box), question: null, list: null }));
   // The question of a pair is not at its two rules, so an open rule can have no question of its own.
   const items = shown("[data-rule]")
     .filter((box) => ["Needs a decision", "Not built"].includes(clean(box.querySelector(".mapping-pill")?.textContent)) && box.closest(".rule-pair")?.querySelector(".rule-pair__choice:not(:has([aria-pressed='true']))") == null)
-    .map((box) => ({ kind: "item" as const, key: box.dataset.rule ?? "", text: clean(`${box.querySelector("[data-rule-name]")?.textContent ?? ""} ${[...box.querySelectorAll(".rule-question")].map((one) => one.textContent).join(" ")}`), buttons: buttonsIn(box), list: listIn(box) }));
-  const ratings = shown(".rating-decisions li").map((box) => ({ kind: "item" as const, key: clean(box.querySelector("span")?.textContent), text: clean(box.querySelector("span")?.textContent), buttons: buttonsIn(box), list: null }));
+    .map((box) => ({ kind: "item" as const, key: box.dataset.rule ?? "", text: clean(`${box.querySelector("[data-rule-name]")?.textContent ?? ""} ${[...box.querySelectorAll(".rule-question")].map((one) => one.textContent).join(" ")}`), buttons: buttonsIn(box), question: questionIn(box), list: listIn(box) }));
+  const ratings = shown(".rating-decisions li").map((box) => ({ kind: "item" as const, key: clean(box.querySelector("span")?.textContent), text: clean(box.querySelector("span")?.textContent), buttons: buttonsIn(box), question: null, list: null }));
   const listed = (label: string) => shown(`[aria-label="${label}"] > li`).map((one) => clean(one.textContent));
   const placeOf = (box: Element) => {
     const part = box.closest("section, [role='region']");
@@ -68,6 +79,11 @@ export function readPage(): PageState {
     openPoints: openPoints.filter((one, at) => openPoints.findIndex(({ place, text }) => place === one.place && text === one.text) === at),
     text: typeof document.body.innerText === "string" ? document.body.innerText : clean(document.body.textContent),
     buttons: buttonsIn(document),
+    switches: allInputs.flatMap((one, index) => (one.type === "checkbox" && isShown(one) && !one.disabled ? [{ index, name: nameOf(one), isOn: one.checked }] : [])),
+    suggestions: shown("section:has([data-suggestions]) .mapping-list > li").flatMap((row) => {
+      const button = buttonsIn(row).find(({ name }) => name.startsWith("Accept: "));
+      return button === undefined ? [] : [{ text: nameOf(row), isAsked: clean(row.textContent).includes('The build asks "'), button }];
+    }),
     leftSections: shown('input[aria-label^="Reason not to build "]').flatMap((field) => {
       const button = field.closest("form")?.querySelector("button");
       return button ? [{ title: nameOf(field).slice("Reason not to build ".length), fieldAt: allInputs.indexOf(field as HTMLInputElement), button: buttonOf(button) }] : [];

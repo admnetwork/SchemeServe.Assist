@@ -34,10 +34,10 @@ export function aiModeOf(vars: E2eAiVars): AiMode {
   return recorder === undefined ? { mode: "refuse", reason: "recorder-url-refused" } : { mode, recorder };
 }
 
-export function chooseAi(vars: E2eAiVars, fetcher?: RecorderFetch): AiBinding {
+export function chooseAi(vars: E2eAiVars, fetcher?: RecorderFetch, hold?: (task: Promise<unknown>) => void): AiBinding {
   const chosen = aiModeOf(vars);
   if (chosen.mode === "record") return recordingAi(vars.AI, new URL(chosen.recorder), fetcher);
-  if (chosen.mode === "watch") return watchingAi(vars.AI, new URL(chosen.recorder), fetcher);
+  if (chosen.mode === "watch") return watchingAi(vars.AI, new URL(chosen.recorder), fetcher, undefined, hold);
   if (chosen.mode === "replay") return replayingAi(new URL(chosen.recorder), fetcher);
   return refusingAi();
 }

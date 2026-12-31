@@ -15,6 +15,8 @@ export type SpecCore = {
   posts: { path: string; body: Row }[];
   // The files that the import attached to the document templates.
   documents: () => SentDocument[];
+  // How many schemes have a published question set.
+  published: () => number;
   // "<METHOD> <URL>" of each refused request.
   refused: string[];
 };
@@ -49,6 +51,7 @@ export function specCore(): SpecCore {
   return {
     posts: core.posts,
     refused,
+    published: () => core.publishedSets.size,
     documents: () => [...core.templates.values()].flatMap(({ name, file }) => (file instanceof Uint8Array ? [{ name: String(name), text: new TextDecoder().decode(file) }] : [])),
     answer: (request) => {
       const next = last.then(() => answer(request));

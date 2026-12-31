@@ -52,14 +52,18 @@ One full suite at a time can run on this machine. When each task ran the full su
 
 ## The start-to-end run of "Build from a specification"
 
-`pnpm e2e:spec-live [<file>] [--ratings]` builds a scheme from a specification in Chromium, with the real model and a fake SchemeServe. It finds faults before a person tests. It gives no score.
+`pnpm e2e:spec-live [<file>] [--ratings] [--first-answers] [--queue-build-only]` builds a scheme from a specification in Chromium, with the real model and a fake SchemeServe. It finds faults before a person tests. It gives no score.
 
 - The default file is `inputs/Property Owners Spec - fake.txt` of the primary checkout. The results go to `inputs/eval-runs/spec-live-<date>-<n>` there.
 - It uses one Vite build in `e2e/.dist`, one Chromium, and the ports 8791 and 8792 of 127.0.0.1. It needs the token in the keychain, and each model call costs money. Only one e2e run can use the ports.
-- Start it in the queue, from `ss-assist-app/`: `../.agent/tools/run-heavy.sh -- fish -c 'nvm use 22 >/dev/null; and pnpm e2e:spec-live'`. The run has no time limit, and it holds the queue until its end.
-- Each step saves a picture and the text of the page. The preview of each document also has a picture, and its file is saved. `run.json` has the time, the errors, the tokens, the cost, and the counts. `posts.json` has the records that the import wrote.
+- Start it in the queue, from `ss-assist-app/`: `../.agent/tools/run-heavy.sh -- fish -c 'nvm use 22 >/dev/null; and pnpm e2e:spec-live'`. The run stops after 30 minutes, and it holds the queue until its end.
+- `--queue-build-only` holds the queue only for the build of the page. Start the run with no queue then. Chromium and the Worker run outside the queue, and `playwright test` is a heavy command in the harness config. So use the option only when Nic agreed to it.
+- Each step saves a picture and the text of the page. The preview of each document also has a picture, and its file is saved. `run.json` has the time, the errors, the tokens, the cost, and the counts. It also has one line for each model call, with its task, effort, start, and time. `posts.json` has the records that the import wrote. `rules.txt` has one line for each rule.
+- The run opens each closed list before it saves the text, and closes it again. The details of one rule stay closed.
 - The page can reach only its own Worker and the fake SchemeServe in `e2e/spec-live/core.ts`. A request that the fake does not know stops the run. For a new route, add it to `test/fake-core.ts`.
-- The choices are a fixed policy in `e2e/spec-live/policy.ts`. The run writes each choice in `run.json`. The policy reads the buttons and the lists of the page. It takes the first answer of a group, and the first endorsement of a list.
+- The choices are a fixed policy in `e2e/spec-live/policy.ts`. The run writes each choice in `run.json`. The policy reads the buttons and the lists of the page. It takes the first endorsement of a list.
+- The default policy acts as a careful person. It accepts the suggested questions before the reading of the rules, and decides each rule that tests only a part of its text. `--first-answers` takes the first answer of each group, and adds no question.
+- The import publishes the saved question set, because a rating needs it.
 - The documents keep the defaults of Assist, so their decisions stay open. `stillOpen` in `run.json` lists each open or missing point after the hand over and after the import.
 - `--ratings` adds the step for the rating editor. Keep it off until the build page has that editor. The step uses the default IPT rate, and names each decision with no default.
 - To add a step, add it to `STEPS` in `e2e/spec-live/steps.ts`. The unit test `e2e/spec-live/run.test.ts` runs the same steps in jsdom with a fake model. Run it after a change to the words of the build page.

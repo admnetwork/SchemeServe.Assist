@@ -5,7 +5,8 @@ import { neuronsOf, usdOf } from "../../src/domain/usage/rates";
 // posts the start, a sign, and the end of each call to it, with counts only: no text of a request or of a reply.
 
 export type Usage = { promptTokens?: number; cachedPromptTokens?: number; completionTokens?: number };
-export type ModelCall = { id: string; model: string; startedAt: number; endedAt?: number; usage?: Usage; error?: string };
+// task is the name of the output schema. With no effort, the model uses its default.
+export type ModelCall = { id: string; model: string; task?: string; effort?: string; startedAt: number; endedAt?: number; usage?: Usage; error?: string };
 export type CallTotals = { calls: number; open: number; failed: number; promptTokens: number; cachedPromptTokens: number; completionTokens: number; usd: number; withoutUsage: number };
 
 export function totalsOf(calls: readonly ModelCall[]): CallTotals {
@@ -23,6 +24,18 @@ export function totalsOf(calls: readonly ModelCall[]): CallTotals {
   };
 }
 
+// One line for each call, with its start and its time in seconds from the start of the run.
+export type CallLine = { task: string; effort: string; startedAt: number; seconds: number | null; usage?: Usage; error?: string };
+export const callLines = (calls: readonly ModelCall[], start: number): CallLine[] =>
+  calls.map(({ task = "", effort = "default", startedAt, endedAt, usage, error }) => ({
+    task,
+    effort,
+    startedAt: Math.round((startedAt - start) / 100) / 10,
+    seconds: endedAt === undefined ? null : Math.round((endedAt - startedAt) / 100) / 10,
+    ...(usage === undefined ? {} : { usage }),
+    ...(error === undefined ? {} : { error }),
+  }));
+
 export type ModelCalls = { url: string; calls: ModelCall[]; signs: () => number; stop: () => Promise<void> };
 
 const LIMIT = 10_000;
@@ -31,18 +44,19 @@ export async function collectModelCalls(port: number, now: () => number = Date.n
   const calls: ModelCall[] = [];
   let signs = 0;
   const take = (path: string | undefined, body: Record<string, unknown>): number => {
-    const { id, model, usage, error } = body;
+    const { id, model, task, effort, usage, error } = body;
     if (typeof id !== "string") return 400;
     signs += 1;
     if (path === "/start") {
       if (typeof model !== "string") return 400;
-      calls.push({ id, model, startedAt: now() });
+      calls.push({ id, model, ...(typeof task === "string" ? { task } : {}), ...(typeof effort === "string" ? { effort } : {}), startedAt: now() });
       return 200;
     }
     const call = calls.find((one) => one.id === id);
     if (call === undefined) return 404;
     if (path === "/sign") return 200;
     if (path !== "/end") return 404;
+    if (call.endedAt !== undefined) return 200;
     call.endedAt = now();
     if (typeof usage === "object" && usage !== null) call.usage = usage;
     if (typeof error === "string") call.error = error;

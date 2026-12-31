@@ -1,7 +1,7 @@
 import type { SpecCore } from "./core";
-import type { PageState } from "./page-state";
-import { nextMove, type Move } from "./policy";
-import { recordCounts } from "./records";
+import type { PageState, PageSwitch } from "./page-state";
+import { memoryKey, nextMove, nextSuggestion, type Memory, type Move, type PolicyName } from "./policy";
+import { recordCounts, ruleLines } from "./records";
 
 // The steps of the start-to-end run of "Build from a specification". Each step uses only the page, so a unit test runs the same steps on
 // the app in jsdom, with a fake model. To add a step, put it in STEPS.
@@ -12,8 +12,9 @@ export type Screen = {
   read(): Promise<PageState>;
   // The page can change between a read and a press. So a press by place also checks the name, and throws when it is another button.
   press(button: { index: number; name: string }): Promise<void>;
-  // choose gives a value to a list, and fill to a field, by its place in the document.
+  // choose gives a value to a list, fillAt to a field, and toggle presses a switch, by its place in the document.
   choose(at: number, value: string): Promise<void>;
+  toggle(at: number): Promise<void>;
   fillAt(at: number, value: string): Promise<void>;
   fill(label: string, value: string): Promise<void>;
   has(label: string): Promise<boolean>;
@@ -27,6 +28,8 @@ export type StepContext = {
   credentials: { username: string; password: string; accountId: number };
   // A number that changes at each sign of the model.
   signs: () => number;
+  policy: PolicyName;
+  memory: Memory;
   // Throws when a request had no place to go. Each look at the page calls it.
   check: () => void;
   note: (name: string, value: unknown) => void;
@@ -143,20 +146,49 @@ const buildPages: Step = {
   },
 };
 
+// Only for the careful policy. The questions are then in the build before the rules are read, so Assist reads each text one time.
+const acceptQuestions: Step = {
+  name: "accept the suggested questions",
+  run: async (context) => {
+    const { accepted } = context.memory;
+    context.note("accepted questions", accepted);
+    for (;;) {
+      context.check();
+      const { suggestions } = await context.screen.read();
+      const next = nextSuggestion(suggestions);
+      if (next === undefined) {
+        context.note("questions that can repeat another one", suggestions.map(({ text }) => text));
+        return;
+      }
+      if (accepted.includes(next.text) || accepted.length > MOST_MOVES) throw new Error(`The accept has no effect: "${next.text}".`);
+      accepted.push(next.text);
+      await context.screen.press(next.button);
+    }
+  },
+};
+
+const RULES_JOB = { stop: "Stop the reading", goOn: "Go on with the reading" };
+
 const readRules: Step = {
   name: "read the rules",
   run: async (context) => {
     await press(context, "Read the rules");
     // The counts show from the start, so the end is the status with no more texts to read.
-    const { text } = await finish(context, { stop: "Stop the reading", goOn: "Go on with the reading", isDone: (page) => /\bdecisions? (is|are) open\.|No decision is open\b/.test(page.text) });
+    const { text } = await finish(context, { ...RULES_JOB, isDone: (page) => /\bdecisions? (is|are) open\.|No decision is open\b/.test(page.text) });
     // The policy leaves out such a text later, so the report must name it.
     context.note("texts that Assist did not read", count(text, /Assist did not read (\d+) texts?\./g));
   },
 };
 
-async function makeMove({ screen }: StepContext, { choose, press: button }: Move): Promise<void> {
+async function makeMove(context: StepContext, { decision, choose, press: button, adds }: Move): Promise<void> {
+  const { screen, pause, memory } = context;
   if (choose !== undefined) await screen.choose(choose.at, choose.value);
   if (button !== undefined) await screen.press(button);
+  if (adds !== true) return;
+  memory.asked.add(memoryKey(decision));
+  // The new question goes in the build first, and the reading starts after it.
+  await pause(POLL_MS);
+  await finish(context, { ...RULES_JOB, isDone: () => true });
 }
 
 // Makes each choice of the policy until no open decision is left. more puts other decisions on the page, and gives false when there are none.
@@ -167,18 +199,18 @@ async function makeAll(context: StepContext, decisionsOf: (state: PageState) => 
   for (;;) {
     context.check();
     const state = await context.screen.read();
-    const move = nextMove(decisionsOf(state));
+    const move = nextMove(decisionsOf(state), context.policy, context.memory);
     if (move === undefined) {
       if (!(await more(state))) return;
       const next = decisionsOf(await context.screen.read());
-      if (nextMove(next) !== undefined) continue;
+      if (nextMove(next, context.policy, context.memory) !== undefined) continue;
       throw new Error(`The policy has no choice for: ${next.map(({ text }) => text).join(" / ") || "a decision that the page does not show"}`);
     }
     const { kind, key, text } = move.decision;
     const id = `${kind} ${key} ${move.words}`;
     const times = (seen.get(id) ?? 0) + 1;
     seen.set(id, times);
-    moves.push({ kind, decision: text, choice: move.words });
+    if (move.opens !== true) moves.push({ kind, decision: text, choice: move.words });
     if (times > MOVES_EACH || moves.length > MOST_MOVES) throw new Error(`The same choice has no effect: "${move.words}" for "${text}".`);
     await makeMove(context, move);
   }
@@ -200,7 +232,7 @@ const makeChoices: Step = {
       },
     );
     // A choice can start a call, such as a question that the build then has.
-    await waitFor(context, "the end of each call", (page) => buttonOf(page, "Stop the reading") === undefined);
+    await waitFor(context, "the end of each call", (page) => buttonOf(page, RULES_JOB.stop) === undefined);
   },
 };
 
@@ -258,6 +290,8 @@ const handOver: Step = {
   },
 };
 
+const isPublish = ({ name }: PageSwitch) => name.startsWith("Publish the saved question set");
+
 const mapToDev: Step = {
   name: "map to dev",
   run: async (context) => {
@@ -271,6 +305,10 @@ const mapToDev: Step = {
     }
     if (await context.screen.has("Category id on dev")) await context.screen.fill("Category id on dev", "4");
     await press(context, "Build the proposal");
+    // A rating needs the published set. Assist leaves this step out until the person turns it on.
+    const publish = (await waitFor(context, "the switch to publish", ({ switches }) => switches.some(isPublish))).switches.find(isPublish)!;
+    if (!publish.isOn) await context.screen.toggle(publish.index);
+    await waitFor(context, "the step to publish", ({ switches }) => switches.some((one) => isPublish(one) && one.isOn), SHORT_MS);
     await waitFor(context, "the button to confirm", (page) => canPress(page, /^Confirm \d+ steps? on dev$/));
     if (context.core.posts.length > 0) throw new Error("Assist wrote to SchemeServe before the person confirmed.");
   },
@@ -284,12 +322,15 @@ const confirmImport: Step = {
     context.note("results", state.results);
     context.note("reads that differ", state.differs);
     context.note(STILL_OPEN, [...state.openPoints, ...state.differs.map((text) => ({ place: "Read-back", text }))]);
+    context.save("rules.txt", `${ruleLines(context.core.posts).join("\n")}\n`);
+    context.note("published question sets", context.core.published());
     context.note("records", recordCounts(context.core.posts, context.core.documents()));
     for (const { name, text } of context.core.documents()) context.save(`document-${name.replace(/[^\w-]+/g, "-")}.html`, text);
   },
 };
 
-export const STEPS: readonly Step[] = [signIn, chooseFile, makePlan, buildPages, readRules, makeChoices, readDocuments, handOver, mapToDev, confirmImport];
+export const STEPS: readonly Step[] = [signIn, chooseFile, makePlan, buildPages, acceptQuestions, readRules, makeChoices, readDocuments, handOver, mapToDev, confirmImport];
 
 // The step of the rating stays out until the build view has the rating editor.
-export const stepsOf = ({ hasRatings }: { hasRatings: boolean }): readonly Step[] => (hasRatings ? STEPS.flatMap((step) => (step === handOver ? [makeRatings, step] : [step])) : STEPS);
+export const stepsOf = ({ hasRatings, policy = "careful" }: { hasRatings: boolean; policy?: PolicyName }): readonly Step[] =>
+  STEPS.flatMap((step) => (step === acceptQuestions && policy === "first" ? [] : step === handOver && hasRatings ? [makeRatings, step] : [step]));

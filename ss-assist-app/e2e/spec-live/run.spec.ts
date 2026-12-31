@@ -6,6 +6,7 @@ import { browserScreen, fullPicture, guardTraffic } from "./browser";
 import { CREDENTIALS, specCore } from "./core";
 import { collectModelCalls } from "./model-calls";
 import { reportText, runSteps } from "./runner";
+import type { PolicyName } from "./policy";
 import { QUIET_MS, stepsOf } from "./steps";
 
 // "Build from a specification" from start to end, with the real model and a fake SchemeServe. Only pnpm e2e:spec-live runs it
@@ -19,11 +20,13 @@ const required = (name: string): string => {
 
 test("builds and imports a scheme from a specification", async ({ page, context, baseURL }) => {
   const [file, folder] = [required("ASSIST_E2E_SPEC_FILE"), required("ASSIST_E2E_SPEC_DIR")];
+  const policy: PolicyName = process.env.ASSIST_E2E_SPEC_POLICY === "first" ? "first" : "careful";
   const core = specCore();
   const collector = await collectModelCalls(Number(new URL(recorderUrlOf(process.env)).port));
   try {
     const traffic = await guardTraffic(context, page, new URL(baseURL!).origin, core);
-    const report = await runSteps(stepsOf({ hasRatings: process.env.ASSIST_E2E_SPEC_RATINGS === "1" }), {
+    const report = await runSteps(stepsOf({ hasRatings: process.env.ASSIST_E2E_SPEC_RATINGS === "1", policy }), {
+      policy,
       screen: browserScreen(page, "/apps/assist/"),
       file,
       core,

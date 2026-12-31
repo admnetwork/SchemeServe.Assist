@@ -30,6 +30,9 @@ export async function guardTraffic(context: BrowserContext, page: Page, origin: 
   });
   page.on("pageerror", (error) => traffic.consoleErrors.push(`${error.name}: ${error.message}`));
   page.on("requestfailed", (request) => {
+    // Assist closes the request of a model call when it has the result, and Chromium reports that as an abort. The collector of the model
+    // calls has each call that failed or that stopped before its end.
+    if (request.url() === `${origin}/apps/assist/api/act` && request.failure()?.errorText === "net::ERR_ABORTED") return;
     if (!FONTS.test(request.url())) traffic.failedRequests.push(`${request.method()} ${request.url()}: ${request.failure()?.errorText ?? "no reason"}`);
   });
   page.on("response", (response) => {
@@ -73,6 +76,7 @@ export function browserScreen(page: Page, address: string): Screen {
     choose: async (at, value) => {
       await page.locator("select").nth(at).selectOption(value, { timeout: PRESS_MS });
     },
+    toggle: (at) => page.locator("input").nth(at).click({ timeout: PRESS_MS }),
     fillAt: (at, value) => page.locator("input").nth(at).fill(value, { timeout: PRESS_MS }),
     fill: (label, value) => page.getByLabel(label, { exact: true }).first().fill(value, { timeout: PRESS_MS }),
     has: async (label) => (await page.getByLabel(label, { exact: true }).count()) > 0,

@@ -1,31 +1,42 @@
-import { totalsOf, type CallTotals, type ModelCall } from "./model-calls";
+import { closeLists, openLists } from "./closed-lists";
+import { callLines, totalsOf, type CallLine, type CallTotals, type ModelCall } from "./model-calls";
 import type { OpenPoint } from "./page-state";
+import { newMemory, type PolicyName } from "./policy";
 import { STILL_OPEN, type Step, type StepContext } from "./steps";
 
 // Runs the steps in order, and saves what each one left: the picture and the text of the page, the console errors, the failed requests,
 // the time, and the calls of the model. It saves run.json after each step, so a run that breaks keeps what it has.
 
 export type StepReport = { step: string; ok: boolean; error?: string; seconds: number; model: CallTotals; consoleErrors: string[]; failedRequests: string[]; notes: Record<string, unknown> };
-export type RunReport = { file: string; startedAt: string; ok: boolean; failedStep: string | null; seconds: number; model: CallTotals; refusedRequests: string[]; stillOpen: (OpenPoint & { step: string })[]; steps: StepReport[] };
+export type RunReport = { file: string; startedAt: string; ok: boolean; failedStep: string | null; seconds: number; model: CallTotals; policy: PolicyName; calls: CallLine[]; refusedRequests: string[]; stillOpen: (OpenPoint & { step: string })[]; steps: StepReport[] };
 
-export type RunnerDeps = Omit<StepContext, "note" | "picture"> & {
+export type RunnerDeps = Omit<StepContext, "note" | "picture" | "memory"> & {
   calls: readonly ModelCall[];
   // The lists grow during the run. Each step gets its own part.
   consoleErrors: readonly string[];
   failedRequests: readonly string[];
+  // The limit for the full run. The model calls cost money, so a run must not go on with no end.
+  limitMs?: number;
   picture: (name: string) => Promise<void>;
   log: (text: string) => void;
 };
+
+export const LIMIT_MS = 30 * 60_000;
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const secondsOf = (ms: number) => Math.round(ms / 100) / 10;
 const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
 
 export async function runSteps(steps: readonly Step[], deps: RunnerDeps): Promise<RunReport> {
-  const { calls, consoleErrors, failedRequests, picture, log, ...context } = deps;
-  const { now, core, screen, check, save } = context;
+  const { calls, consoleErrors, failedRequests, picture, log, limitMs = LIMIT_MS, ...given } = deps;
+  const { now, core, screen, save } = given;
   const start = now();
-  const report: RunReport = { file: context.file.split(/[\\/]/).at(-1) ?? "", startedAt: new Date(start).toISOString(), ok: false, failedStep: null, seconds: 0, model: totalsOf([]), refusedRequests: [], stillOpen: [], steps: [] };
+  const check = () => {
+    given.check();
+    if (now() - start > limitMs) throw new Error(`The run reached its limit of ${Math.round(limitMs / 60_000)} minutes.`);
+  };
+  const context = { ...given, check, memory: newMemory() };
+  const report: RunReport = { file: context.file.split(/[\\/]/).at(-1) ?? "", startedAt: new Date(start).toISOString(), ok: false, failedStep: null, seconds: 0, model: totalsOf([]), policy: given.policy, calls: [], refusedRequests: [], stillOpen: [], steps: [] };
   for (const [index, { name, run }] of steps.entries()) {
     const [from, errorsAt, requestsAt] = [now(), consoleErrors.length, failedRequests.length];
     const callsBefore = calls.length;
@@ -43,13 +54,21 @@ export async function runSteps(steps: readonly Step[], deps: RunnerDeps): Promis
     const { [STILL_OPEN]: open = [], ...others } = notes;
     report.stillOpen.push(...(open as OpenPoint[]).map((one) => ({ step: name, ...one })));
     // A page that is broken must not hide the reason of the failure.
-    for (const keep of [() => picture(`${fileName}.png`), async () => save(`${fileName}.txt`, (await screen.read()).text)]) {
+    // The picture shows the page of the person. The text has the closed lists too, and the next step gets the page with these lists closed.
+    let opened: string[] = [];
+    const parts = [
+      () => picture(`${fileName}.png`),
+      async () => void (opened = await openLists(screen)),
+      async () => save(`${fileName}.txt`, (await screen.read()).text),
+      () => closeLists(screen, opened),
+    ];
+    for (const keep of parts) {
       await keep().catch((failure: unknown) => {
         others["not saved"] = messageOf(failure);
       });
     }
     report.steps.push({ step: name, ok: error === undefined, ...(error === undefined ? {} : { error }), seconds, model: totalsOf(calls.slice(callsBefore)), consoleErrors: consoleErrors.slice(errorsAt), failedRequests: failedRequests.slice(requestsAt), notes: others });
-    Object.assign(report, { ok: error === undefined && index === steps.length - 1, failedStep: error === undefined ? null : name, seconds: secondsOf(now() - start), model: totalsOf(calls), refusedRequests: [...core.refused] });
+    Object.assign(report, { ok: error === undefined && index === steps.length - 1, failedStep: error === undefined ? null : name, seconds: secondsOf(now() - start), model: totalsOf(calls), calls: callLines(calls, start), refusedRequests: [...core.refused] });
     save("run.json", json(report));
     save("posts.json", json(core.posts));
     if (error !== undefined) {

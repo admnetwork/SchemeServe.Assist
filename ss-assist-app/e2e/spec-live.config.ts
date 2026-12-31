@@ -16,8 +16,8 @@ export default defineConfig({
   testMatch: "run.spec.ts",
   // Playwright empties this folder at the start, so it is not the folder of the results.
   outputDir: "./test-results/spec-live",
-  // A full run takes many minutes. Each wait looks at the progress of the page and stops when nothing changes (spec-live/steps.ts).
-  timeout: 0,
+  // The run stops itself after 30 minutes and saves its report (LIMIT_MS in spec-live/runner.ts). This limit is only for a run that cannot.
+  timeout: 35 * 60_000,
   retries: 0,
   workers: 1,
   reporter: [["list"]],

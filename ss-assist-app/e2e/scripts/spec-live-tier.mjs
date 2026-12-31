@@ -7,14 +7,16 @@ import { basename, dirname, isAbsolute, join, resolve } from "node:path";
 import { SANDPIT_ACCOUNT_ID } from "../../scripts/dev-env.mjs";
 import { checkRunsDir, childEnv, localDate, NO_TOKEN_TEXT } from "./live-tier.mjs";
 
-export const SPEC_LIVE_USAGE = "Usage: pnpm e2e:spec-live [<file>] [--ratings]";
+export const SPEC_LIVE_USAGE = "Usage: pnpm e2e:spec-live [<file>] [--ratings] [--first-answers] [--queue-build-only]";
+const OPTIONS = ["--ratings", "--first-answers", "--queue-build-only"];
 const DEFAULT_FILE = "Property Owners Spec - fake.txt";
 
-// The file, or undefined for the default. --ratings adds the step of the rating. pnpm gives a "--" before the arguments of some calls.
+// The file, or undefined for the default. --ratings adds the step of the rating. --first-answers takes the first answer of each
+// decision (spec-live/policy.ts). --queue-build-only takes a place in the queue of heavy commands for the build of the page only. pnpm gives a "--" before the arguments of some calls.
 export function parseSpecArgs(args) {
-  const files = args.filter((one) => one !== "--" && one !== "--ratings");
+  const files = args.filter((one) => one !== "--" && !OPTIONS.includes(one));
   if (files.length > 1 || files.some((one) => one.startsWith("-"))) throw new Error(`Give one file, or no file. ${SPEC_LIVE_USAGE}`);
-  return { file: files[0], hasRatings: args.includes("--ratings") };
+  return { file: files[0], hasRatings: args.includes("--ratings"), policy: args.includes("--first-answers") ? "first" : "careful", isQueued: args.includes("--queue-build-only") };
 }
 
 export function nextFolder(names, date) {
@@ -34,13 +36,12 @@ export async function mainSpecLive(deps) {
   }
   let file;
   let folder;
-  let hasRatings;
+  let given;
   try {
     const common = gitCommonDir();
     if (!isAbsolute(common)) throw new Error("The common git folder must be an absolute path.");
     const inputs = join(dirname(common), "inputs");
-    const given = parseSpecArgs(args);
-    ({ hasRatings } = given);
+    given = parseSpecArgs(args);
     file = given.file === undefined ? join(inputs, DEFAULT_FILE) : resolve(cwd, given.file);
     if (!existsSync(file) || !statSync(file).isFile()) throw new Error(`No file at ${file}. ${SPEC_LIVE_USAGE}`);
     const root = join(inputs, "eval-runs");
@@ -55,7 +56,9 @@ export async function mainSpecLive(deps) {
   const bin = (name) => join(packageDir, "node_modules", ".bin", name);
   const plain = childEnv(env);
   log(`Start-to-end run on ${basename(file)}. The results go to ${folder}.`);
-  const built = await run(bin("vite"), ["build", "--outDir", "e2e/.dist", "--emptyOutDir"], plain);
+  const build = [bin("vite"), "build", "--outDir", "e2e/.dist", "--emptyOutDir"];
+  const [command, ...rest] = given.isQueued ? [join(packageDir, "..", ".agent", "tools", "run-heavy.sh"), "--", ...build] : build;
+  const built = await run(command, rest, plain);
   if (built !== 0) return built;
   const xdg = join(packageDir, ".wrangler", "xdg");
   mkdirSync(xdg, { recursive: true });
@@ -64,7 +67,8 @@ export async function mainSpecLive(deps) {
     ASSIST_E2E_AI_MODE: "watch",
     ASSIST_E2E_SPEC_FILE: file,
     ASSIST_E2E_SPEC_DIR: folder,
-    ASSIST_E2E_SPEC_RATINGS: hasRatings ? "1" : "",
+    ASSIST_E2E_SPEC_RATINGS: given.hasRatings ? "1" : "",
+    ASSIST_E2E_SPEC_POLICY: given.policy,
     ASSIST_E2E_LIVE_TOKEN: token,
     ASSIST_E2E_LIVE_ACCOUNT: SANDPIT_ACCOUNT_ID,
     ASSIST_E2E_LIVE_XDG: xdg,
