@@ -96,7 +96,10 @@ export function garageReply(id: UnitId, limit: string | null = null): Reply {
     noRate: [{ unitId: id("The standard"), reason: "open-point" }],
   };
 }
-export const garage = (set = garageSet(), limit: string | null = null) => readOf(GARAGE_TEXT, set, (id) => garageReply(id, limit));
+// lines: other words for a line of the text, by the start of the line. A text with more lines adds units that the reply does not have.
+const withLines = (text: string, lines: Record<string, string>) => text.split("\n").map((line) => Object.entries(lines).find(([start]) => line.startsWith(start))?.[1] ?? line).join("\n");
+export const garage = (set = garageSet(), limit: string | null = null, lines: Record<string, string> = {}, change = (reply: Reply): Reply => reply) =>
+  readOf(withLines(GARAGE_TEXT, lines), set, (id) => change(garageReply(id, limit)));
 
 // The guest house: the limit has no default in the text, and a row of the staff table can be lost.
 export const GUEST_TEXT = [
@@ -156,7 +159,9 @@ export const guestHouse = (options: { staff?: string | null; isLost?: boolean } 
 
 // The workshop: glass is a percentage of the premium of two other covers, for each property. order: words of the specification for the
 // place of the percentage among the loadings.
-export const workshopText = (order = "") =>
+// transit: other words for the premium of the goods in transit, which has a minimum of its own.
+const TRANSIT = { text: "- Goods in transit costs 8% of the tools premium, subject to a minimum of £40", value: "8" };
+export const workshopText = (order = "", transit = TRANSIT) =>
   [
     "# Workshop Scheme",
     "",
@@ -165,7 +170,7 @@ export const workshopText = (order = "") =>
     "- The rate for the building is £2.00 for each £1,000 of its value",
     "- The rate for the tools is £4.00 for each £1,000 of their value",
     `- Glass cover costs 20% of the building and tools premium${order}`,
-    "- Goods in transit costs 8% of the tools premium, subject to a minimum of £40",
+    transit.text,
     "",
     "## 2. Changes to the premium",
     "",
@@ -183,8 +188,8 @@ export function workshopSet(): QuestionSet {
   return { ...set, questionPages: [{ ...first!, questions: [{ ...places!, columns: [...places!.columns, ...more] }, ...others] }, ...rest] };
 }
 
-export const workshop = (order?: string) =>
-  readOf(workshopText(order), workshopSet(), (id) => {
+export const workshop = (order?: string, transit = TRANSIT) =>
+  readOf(workshopText(order, transit), workshopSet(), (id) => {
     const rate = (cover: string, start: string, value: string) => givenItem(cover, "rate-per-1000", [givenCell(id(start), cover, value)], { target: "cover", cover });
     const part = (cover: string, start: string, value: string) => givenItem(cover, "percent-of-premium", [givenCell(id(start), cover, value)], { target: "cover", cover });
     const loading = (label: string, start: string, value: string, question: string, answer: string, other: string, isDiscount: boolean) =>
@@ -195,7 +200,7 @@ export const workshop = (order?: string) =>
         rate("Building", "- The rate for the b", "2.00"),
         rate("Tools", "- The rate for the t", "4.00"),
         part("Glass", "- Glass", "20"),
-        part("Goods in transit", "- Goods", "8"),
+        part("Goods in transit", "- Goods", transit.value),
         loading("Previous claims", "- Previous", "10", "ClaimsYN", "Yes", "No", false),
         loading("Fitted alarm", "- Fitted", "5", "MP_Alarm", "Fitted", "None", true),
       ],

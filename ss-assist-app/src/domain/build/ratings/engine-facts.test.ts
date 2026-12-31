@@ -16,6 +16,14 @@ describe("ENGINE_FACTS", () => {
     for (const id of named) expect(ENGINE_FACTS.some((fact) => fact.id === id), id).toBe(true);
   });
 
+  it("names the Publish code for a fixed premium, and the setting that stops the calculation for the days", () => {
+    const [group, days] = ["F31", "F32"].map((id) => ENGINE_FACTS.find((fact) => fact.id === id)!);
+    expect(group!.source).toContain("QuestionSetsData.cs:478-495, :551-577");
+    expect(group!.source).toContain("add-on");
+    expect(group!.fact).toContain("group 0");
+    expect(days!.fact).toContain("DoNotProRataMTA");
+  });
+
   it("says that nobody tested a fact on dev", () => {
     expect(ENGINE_FACTS.filter(({ confirmedOnDev }) => confirmedOnDev)).toEqual([]);
   });

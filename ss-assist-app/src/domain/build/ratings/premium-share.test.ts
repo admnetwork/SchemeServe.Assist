@@ -9,7 +9,7 @@ import { RATING_SETTINGS, type RatingSettings } from "./settings";
 
 const set = workshopSet();
 const { spec: read, aside } = workshop();
-const property = (glass: string) => ({ MP_BuildingSI: "100000", MP_ToolsSI: "50000", MP_GlassYN: glass, MP_TransitYN: "No", MP_Alarm: "Fitted" });
+const property = (glass: string, transit = "No") => ({ MP_BuildingSI: "100000", MP_ToolsSI: "50000", MP_GlassYN: glass, MP_TransitYN: transit, MP_Alarm: "Fitted" });
 type Own = { settings?: Partial<RatingSettings>; spec?: RatingSpec; edits?: (spec: RatingSpec) => RatingEdit[]; properties?: ReturnType<typeof property>[]; claims?: string };
 function inputOf({ settings, spec = read, edits, properties = [property("Yes")], claims = "Yes" }: Own = {}) {
   const all = withTax(spec);
@@ -64,5 +64,57 @@ describe("A percentage of the premium of other covers", () => {
   it("refers the cover again when the person leaves the percentage out", () => {
     const own = review({ edits: (spec) => leaveOut(spec, [], glass(spec)) });
     expect(own.noPrice.map(({ cover, state }) => [cover, state])).toEqual([["Goods in transit", "refers"], ["Glass", "refers"]]);
+  });
+});
+
+describe("Two percentages of the same premiums", () => {
+  const { spec } = workshop(undefined, { text: "- Goods in transit costs 10% of the building and tools premium", value: "10" });
+  const both = { spec, properties: [property("Yes", "Yes")] };
+
+  it("adds them, because one is not on the other", () => {
+    // No claims and no alarm: 200.00 + 40.00 + 20.00 = 260.00 for each of the two covers.
+    expect(net({ ...both, claims: "No", properties: [{ ...property("Yes", "Yes"), MP_Alarm: "None" }] })).toBe("520.00");
+  });
+
+  // The claims and the alarm make 209.00 of each 200.00, or 210.00 when the loadings add. The two percentages are 30%.
+  it.each<[string, Partial<RatingSettings>, string]>([
+    ["209.00 x 1.30 = 271.70", {}, "543.40"],
+    ["209.00 + 60.00 = 269.00", { shareOn: "base" }, "538.00"],
+    ["210.00 x 1.30 = 273.00", { loadings: "add" }, "546.00"],
+    ["210.00 + 60.00 = 270.00", { loadings: "add", shareOn: "base" }, "540.00"],
+  ])("has the hand price: %s", (_, settings, price) => {
+    expect(net({ ...both, settings })).toBe(price);
+    // With one of the two, the other one is zero: 209.00 x 1.20.
+    if (Object.keys(settings).length === 0) expect(net({ spec })).toBe("501.60");
+  });
+
+  it("puts a percentage with its loadings before one without them", () => {
+    const one = structuredClone(spec);
+    one.items.find(({ label }) => label === "Glass")!.share!.on = "base";
+    // 209.00 x 1.10 = 229.90, and 20% of 200.00 is 40.00.
+    expect(net({ ...both, spec: one })).toBe("539.80");
+  });
+
+  it("says it in the question", () => {
+    expect(review(both).open.find(({ label }) => label === "Glass")?.reason).toContain("It is not on the percentage of Goods in transit.");
+  });
+});
+
+describe("The words that the percentage did not use", () => {
+  it.each([
+    [", or £30, whichever is greater", "£30"],
+    [", but not the tools premium", "not"],
+    ["\n- The smallest premium for glass is £15", "£15"],
+    [" and £10 on top", "£10"],
+  ])("asks about%s, and blocks", (words, left) => {
+    const { spec } = workshop(words);
+    const asked = review({ spec }).open.filter(({ label, blocks }) => label === "Glass" && blocks);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]!.reason).toContain(`"${left}"`);
+    expect(asked[0]!.reason).toContain(words.replace(/^\n- /, ""));
+  });
+
+  it("does not ask about a text that the rating uses", () => {
+    expect(review().open.filter(({ blocks }) => blocks)).toEqual([]);
   });
 });

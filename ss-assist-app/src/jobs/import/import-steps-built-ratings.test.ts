@@ -18,6 +18,8 @@ import { buildMappings, bundleRecords, mappingKey, reviewMappings, type MappingC
 import { questionSetRecords, questionSetReferences } from "../../domain/bundle/question-set";
 import { ratingRecord } from "../../domain/bundle/ratings";
 import type { BundleRecord, BundleScheme, ManifestRating } from "../../domain/bundle/types";
+import { garage, garageSet } from "../../../test/rating-fixed";
+import { inUse } from "../../domain/build/ratings/choice";
 import { kennelSet, kennelSpecOthers } from "../../../test/rating-kennel";
 import { builtBundle as bundleOf, builtContent } from "../../domain/build/built-bundle";
 import { withParts } from "../../domain/build/built-parts";
@@ -85,9 +87,8 @@ function handMade(): Source {
 }
 
 // The set and the rating as the build makes them from the rating items (Tasks 16 and 17).
-function fromItems(): Source {
-  const spec = specItems();
-  const prepared = prepareSet(specSet(), spec);
+function fromItems(spec = specItems(), set = specSet()): Source {
+  const prepared = prepareSet(set, spec);
   if (!prepared.ok) throw new Error(prepared.reason);
   const built = buildRating(spec, prepared.prepared, { iptRate: "12" });
   if (!built.ok) throw new Error(built.reasons.join(" "));
@@ -232,6 +233,40 @@ describe("a built bundle with ratings, into a new scheme", () => {
     for (const { path, body } of core.posts) expect(JSON.stringify(body), path).not.toMatch(MADE_UP);
     // No name of the rating is missing from the saved set: the plan has no warning about a name.
     expect(plan.ratings?.[0].mapping).not.toHaveProperty("warnings");
+  });
+});
+
+// Slice 12 Task 24: a fixed premium is a question with a risk group. Publish finds the group by its name, and a name that it does not find
+// gives group 0 with no error (QuestionSetsApi/DAL/QuestionSetsData.cs:551-577). The amount is then in no total.
+describe("a fixed premium after Publish", () => {
+  const source = () => fromItems(inUse(garage().spec), garageSet());
+  type Read = { questionPages: { questions: { formName: string; riskGroup: string | null }[] }[] };
+  function worldWith(change: (path: string, data: unknown) => unknown) {
+    const world = coreWithRatings();
+    const { get } = world.reads;
+    const reads = { ...world.reads, get: async (path: string, ...rest: unknown[]) => {
+      const result = await (get as (path: string, ...rest: unknown[]) => Promise<ApiResult<unknown>>)(path, ...rest);
+      return result.ok ? { ...result, data: change(path, structuredClone(result.data)) } : result;
+    } } as typeof world.reads;
+    return { ...world, reads };
+  }
+  const run = async (world = coreWithRatings()) => runBundle(await builtBundle(source()), CHOSEN, {}, { world });
+
+  it("posts the rating when each question has its risk group", async () => {
+    const { result, posted } = await run();
+    expect(result.steps.filter(({ state }) => state !== "done")).toEqual([]);
+    expect(posted).toHaveLength(1);
+  });
+
+  it.each([["no risk group", null], ["another risk group", "Stock"]])("stops before the post when a question has %s in the published set", async (_, group) => {
+    const world = worldWith((path, data) => {
+      if (path.endsWith("/published")) for (const question of (data as Read).questionPages.flatMap(({ questions }) => questions)) if (question.formName === "BreakdownCalc") question.riskGroup = group;
+      return data;
+    });
+    const { result, posted } = await run(world);
+    expect(posted).toEqual([]);
+    const stopped = result.steps.find(({ state }) => state === "failed");
+    expect(stopped && "message" in stopped ? stopped.message : "").toContain("BreakdownCalc");
   });
 });
 
