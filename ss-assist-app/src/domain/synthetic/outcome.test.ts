@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { answerIs, DECLINE, formulaIs, propertyOwnersSet, REFER, schemeRule, setup, smallSet } from "../../../test/outcome-scheme";
 import { makeScenario } from "../../../test/synthetic";
-import { col, q, page, setOf, yesNo } from "../../../test/property-owners-set";
+import { col, q, page, rule, setOf, show, yesNo } from "../../../test/property-owners-set";
 import { columnsOf, keyColumnsOf, runRuleTest } from "../rule-test/run";
 import { generateAnswers } from "./answers";
 import { syntheticCase } from "./case";
@@ -76,6 +76,14 @@ describe("reachOutcome", () => {
     const result = await reach([both], { kind: "refer" }, { set, scenario: makeScenario({ fixed, rows: { Stock: 2 } }) });
     expect(result.state).toBe("not reached");
     expect(result.blockers).toEqual(both.conditions.map(({ conditionId }) => ({ kind: "condition", ruleId: 15, conditionId, state: "conflict" })));
+  });
+
+  it("changes the count of the rows and the total of a column that a formula reads", async () => {
+    const rules = [schemeRule(1, [formulaIs("IF([Stock_RowCount]>3 AND [Stock_Value_Total]>5000,1,2)", "1")], [REFER])];
+    const refer = await reach(rules, { kind: "refer" });
+    expect(refer).toMatchObject({ state: "reached", answers: { verdict: "valid" } });
+    expect(Number(refer.scenario.rows?.Stock)).toBeGreaterThan(3);
+    expect(await reach(rules, { kind: "clean" })).toMatchObject({ state: "reached", answers: { verdict: "valid" } });
   });
 
   it("takes a lookup entry that the rule names", async () => {
@@ -198,6 +206,51 @@ describe("reachOutcome", () => {
     expect(stopped).toMatchObject({ stop: "stopped", tries: 1 });
   });
 
+  describe("a rule that no answer can settle", () => {
+    // Assist does not evaluate the condition type Site Url.
+    const SITE = schemeRule(9, [{ type: "Site Url", operator: "Contains", test: "made-up" }], [DECLINE]);
+
+    it.each(["a", "b", "c"])("does not keep the search from the plain rules, with the seed %s", async (seed) => {
+      const set = setOf([page("Page1", [q("Works", "Radio", { required: true, options: yesNo() }), q("Local", "Radio", { required: true, options: yesNo() }), q("Shop", "CheckBox"), q("Flats", "CheckBox")])]);
+      const rules = [SITE, schemeRule(1, [answerIs("Works", "Yes")], [DECLINE]), schemeRule(2, [answerIs("Local", "No")], [REFER]), schemeRule(3, [answerIs("Shop", "checked")], [DECLINE]), schemeRule(4, [answerIs("Flats", "checked")], [DECLINE])];
+      const result = await reach(rules, { kind: "clean" }, { set }, {}, seed);
+      expect(result).toMatchObject({ state: "not sure", answers: { verdict: "valid" } });
+      expect(firedIds(result)).toEqual([]);
+      expect(result.blockers).toEqual([expect.objectContaining({ ruleId: 9, state: "not evaluated" })]);
+    });
+
+    it("leaves a question alone when no answer brings it into play", async () => {
+      // No option has the value of the trigger, so the page never shows Version.
+      const set = setOf([page("Page1", [q("Works", "Radio", { required: true, options: yesNo() }), q("Version", "Number")], [show("Version", rule("Works", "EQUAL", "String", "NEVER"))])]);
+      const result = await reach([schemeRule(1, [answerIs("Version", "4", "Less_Than")], [DECLINE]), schemeRule(2, [answerIs("Works", "Yes")], [DECLINE])], { kind: "clean" }, { set });
+      expect(result).toMatchObject({ state: "not sure", answers: { verdict: "valid", fixedIssues: [] } });
+      expect(firedIds(result)).toEqual([]);
+      expect(result.steered).not.toContain("Version");
+    });
+  });
+
+  it("fills a question that a rule orders, so that the rule is evaluated", async () => {
+    const result = await reach([schemeRule(1, [answerIs("ClaimCount", "500", "Greater_Than")], [REFER])], { kind: "clean" }, {}, {}, "z");
+    expect(result).toMatchObject({ state: "reached", answers: { verdict: "valid" } });
+    expect(Number(valueOf(result, "ClaimCount"))).toBeLessThanOrEqual(500);
+  });
+
+  it("takes a table out of play when each count of its rows makes a rule fire", async () => {
+    const set = setOf([page("Page1", [q("LossYN", "Radio", { required: true, options: yesNo() }), q("Losses", "TableControl", { columns: [col("Amount", "Money", { required: true })] })], [show("Losses", rule("LossYN", "EQUAL", "String", "Yes"))])]);
+    for (const seed of ["a", "b", "c", "d"]) {
+      const result = await reach([schemeRule(1, [formulaIs("[Losses_RowCount]>=1")], [REFER])], { kind: "clean" }, { set }, {}, seed);
+      expect(result).toMatchObject({ state: "reached", answers: { verdict: "valid" } });
+      expect(valueOf(result, "LossYN")).toBe("No");
+    }
+  });
+
+  it("gives the text of a contact name when a rule reads the name of the question", async () => {
+    const set = setOf([page("Page1", [q("Contact", "Client.ContactName", { required: true })])]);
+    const result = await reach([schemeRule(1, [answerIs("Contact", "")], [REFER])], { kind: "clean" }, { set });
+    expect(result).toMatchObject({ state: "reached", answers: { verdict: "valid" } });
+    expect(valueOf(result, "Contact")).toBe(["Title", "Firstname", "Surname"].map((part) => valueOf(result, `Contact_${part}`)).join(" "));
+  });
+
   it("does not say that a set is clean when a rule that can refer is not evaluated", async () => {
     const matrix = schemeRule(8, [formulaIs("[BuildingSum_Cover] > 10")], [REFER]);
     const result = await reach([matrix], { kind: "clean" });
@@ -296,6 +349,18 @@ describe("syntheticCase", () => {
     ];
     const { trace } = runRuleTest(rules, read, { status: "Quotation", insurerId: null, insurerName: null, now: new Date("2026-12-26T00:00:00Z"), columns: columnsOf(set), hasKeyColumn: keyColumnsOf(set) });
     expect(trace.map(({ outcome }) => outcome.kind)).toEqual(["fired", "fired", "fired"]);
+  });
+
+  // Core adds the cells of a numeric column, and a cell with no number counts as 0 (CRS:1475-1521).
+  it("stores the total of each numeric column", () => {
+    const totals = (answers: { questionName: string; value: string }[]) =>
+      syntheticCase(smallSet(), answers, makeScenario(), "Quotation").answers.filter(({ questionName }) => questionName.endsWith("_Total"));
+    expect(totals([])).toEqual([{ questionName: "Stock_Value_Total", value: "0" }]);
+    expect(totals([
+      { questionName: "Stock_Value_Row#0", value: "0.1" },
+      { questionName: "Stock_Value_Row#1", value: "0.2" },
+      { questionName: "Stock_Value_Row#2", value: "" },
+    ])).toEqual([{ questionName: "Stock_Value_Total", value: "0.3" }]);
   });
 
   it("does not know the endorsements of an earlier record", () => {

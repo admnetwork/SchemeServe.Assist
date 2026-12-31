@@ -91,6 +91,11 @@ describe("evaluate: references", () => {
     expect(run("[SynthTrade]", { answers: { SynthTrade: "Baker" } })).toEqual({ kind: "text", value: "Baker" });
   });
 
+  it("gives the count of the rows of a table, and does not evaluate a case with no count", () => {
+    expect(run("[SynthTable_RowCount] > 1", { answers: { SynthTable_RowCount: "2" } })).toEqual({ kind: "boolean", value: true });
+    expect(run("[SynthTable_RowCount] > 1", { answers: {} })).toMatchObject({ kind: "not evaluated", reason: "The case has no answer to [SynthTable_RowCount]." });
+  });
+
   it("gives the matrix cover, result, and rate as numbers", () => {
     const data = { matrix: { SynthSum: { cover: 1000, result: 25, rate: 0.5 } } };
     expect(run("[SynthSum_Cover]", data)).toEqual({ kind: "number", value: 1000 });
@@ -492,6 +497,7 @@ describe("evaluate: never throws", () => {
     { kind: "reference", reference: { kind: "row", name: "SynthA_SynthB", row: 0, column: "Value" } },
     { kind: "reference", reference: { kind: "row", name: "SynthA_SynthB", row: 0, column: "Rate" } },
     { kind: "reference", reference: { kind: "bare", name: "SynthA" } },
+    { kind: "reference", reference: { kind: "row-count", name: "SynthA" } },
     { kind: "reference", reference: { kind: "record", field: "InceptionDate" } },
     { kind: "reference", reference: { kind: "now" } },
     { kind: "reference", reference: { kind: "risk-group-insurer", riskGroup: 1 } },
