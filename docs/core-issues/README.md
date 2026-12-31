@@ -1,7 +1,7 @@
 ---
 type: Reference
 title: Core Requests
-description: The index of backend changes that Assist asks of SchemeServe.Core, R1 to R27, with a link to the detail of each.
+description: The index of backend changes that Assist asks of SchemeServe.Core, R1 to R28, with a link to the detail of each.
 tags: [api, reference]
 timestamp: 2026-12-01T00:00:00Z
 ---
@@ -40,3 +40,4 @@ Give the next request the next free number.
 | R25 | A lookup answer with the character "/" passes the check of a quote. | [R25](/docs/core-issues/r25-lookup-answer-with-slash.md) | Ready to raise. Nic raises it. It blocks a default answer of scheme 2313 on labs. 4 of the 6 lookups of the Acturis workbooks have such answers. |
 | R26 | `POST /quote/{id}:proceed` checks the present status before it sets Pending. Possible security gap. | [R26](/docs/core-issues/r26-proceed-no-status-check.md) | Stub. Not raised yet. Not proved with a call. |
 | R27 | `POST /ratings` accepts an empty value and the condition name `Value`, as live ratings hold them. | [R27](/docs/core-issues/r27-rating-post-refuses-empty-value.md) | Stub. Not raised yet. The empty value is proved on dev. |
+| R28 | `POST /datalookups/fromfile` creates a lookup of millions of rows, or a route adds rows in parts. | [R28](/docs/core-issues/r28-large-lookup-fromfile-500.md) | Stub. Not raised yet. The Arden log of three 500s on dev is not read yet. Until then, the person uploads such lookups by hand. |

@@ -1,4 +1,4 @@
-import { LOOKUP_POST_MAX_BYTES } from "../../client/data-lookups";
+import { LOOKUP_POST_MAX_BYTES } from "../../domain/bundle/large-lookups";
 import { ZIP_READ_MAX_BYTES } from "../../domain/bundle/read";
 import type { ExcludedItem } from "../../domain/bundle/scheme";
 import { SUMMARY_FILE, type BatchCount } from "../../domain/bundle/shape";
@@ -8,7 +8,7 @@ import type { ExportDone, ExportPlan, PlanBatch } from "./useExport";
 // The words of the results, the warnings, and the reasons of the export (slice 19 Task 5). Each UI shows the same words. The
 // labels of the layout are in the view. The words of a failed read are in EXPORT_TEXT (useExport.ts).
 
-// Import creates a lookup above this size, in megabytes, from an uploaded file.
+// Import creates a lookup above this size, in megabytes, empty. The person uploads its rows (slice 19 Task 28).
 export const LOOKUP_FILE_MEGABYTES = LOOKUP_POST_MAX_BYTES / (1024 * 1024);
 
 export const EXPORT_RESULT_TEXT = {

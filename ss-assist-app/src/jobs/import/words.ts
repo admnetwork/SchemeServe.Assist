@@ -5,6 +5,7 @@ import type { BrokenCause, MappingReview, MappingState, ReviewedMapping } from "
 import { QUESTION_MAP_TEXT, type QuestionNameRow } from "../../domain/bundle/question-map";
 import { RISK_GROUP_TEXT } from "../../domain/bundle/risk-group-map";
 import type { RatingRouteCounts } from "../../domain/bundle/rating-plan";
+import { lookupSizeText } from "../../domain/bundle/large-lookups";
 import type { CheckResult } from "../../domain/checks/types";
 import type { SplitLookup } from "../../domain/bundle/read";
 import type { TargetScheme } from "../../domain/bundle/target-scheme";
@@ -188,8 +189,9 @@ const BROKEN_CAUSE_TEXT: Readonly<Record<BrokenCause, string>> = {
   "other-insurer": "only under another insurer on the source",
 };
 
+// `group` is the text that counts a note with others, when its own text has a value of the item.
 // `isCaution` marks a note that the folded line of the review counts, because the person can need it before Confirm.
-export type MappingNote = { text: string; tone: "quiet" | "warning" | "danger"; isCaution?: true };
+export type MappingNote = { text: string; tone: "quiet" | "warning" | "danger"; isCaution?: true; group?: string };
 
 // Why an item has no target, in a few words. Each text is true for its reason (the reasons of mapping.ts, risk-group-map.ts,
 // and endorsement-update.ts). Undefined when the row is open and its full text says more.
@@ -233,6 +235,10 @@ export function mappingNote(mapping: ReviewedMapping, environment: EnvironmentNa
     return isReusedLookup(mapping, inMap) ? { text: "reused, rows not compared", tone: "quiet", isCaution: true } : undefined;
   }
   if (state === "create") {
+    if (create?.kind === "empty-lookup" && create.manual) {
+      const size = lookupSizeText({ rows: mapping.rowCount ?? 0, bytes: mapping.tooLarge?.bytes ?? 0 });
+      return { text: `too large to send (${size}): created empty, you upload the rows`, group: "too large to send: created empty, you upload the rows", tone: "warning", isCaution: true };
+    }
     if (create?.kind === "empty-lookup") return { text: "empty, with no rows", tone: "warning", isCaution: true };
     if (mapping.sameName && mapping.sameName.length > 0) return { text: "a second insurer with this name", tone: "warning", isCaution: true };
     if (create?.kind === "insurer" && create.fields.name !== mapping.name) return { text: `with the name ${create.fields.name}`, tone: "quiet" };
@@ -250,7 +256,7 @@ export function isReusedLookup(mapping: ReviewedMapping, inMap?: ReadonlySet<str
 // The notes of many items, each with its count.
 function countNotes(notes: readonly MappingNote[]): string[] {
   const counts = new Map<string, number>();
-  for (const { text } of notes) counts.set(text, (counts.get(text) ?? 0) + 1);
+  for (const { text, group = text } of notes) counts.set(group, (counts.get(group) ?? 0) + 1);
   return [...counts].map(([text, count]) => `${count} ${text}`);
 }
 

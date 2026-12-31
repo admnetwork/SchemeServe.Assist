@@ -1,4 +1,5 @@
 import { memo, useEffect, useId, useRef, useState } from "react";
+import { LARGE_LOOKUP_TEXT } from "../../domain/bundle/large-lookups";
 import { heldCreateText, INSURER_FIELDS, type InsurerFields, type MappingChoice, type ReviewedMapping, type TargetItem } from "../../domain/bundle/mapping";
 import { needsTemplatePick, pickValue, TEMPLATE_PICK_TEXT, type TemplatePickItem } from "../../domain/bundle/template-pick";
 import type { EnvironmentName } from "../../domain/environments";
@@ -307,7 +308,7 @@ function textsOf(mapping: ReviewedMapping, environment: EnvironmentName, inMap: 
   if (create?.kind === "insurer" && mapping.sameName && mapping.sameName.length > 0) texts.push({ text: MAPPING_RESULT_TEXT.sameName(environment, mapping.sameName), isWarning: true });
   if (mapping.held && chosen && create?.kind === "lookup") texts.push({ text: heldCreateText(mapping.rowCount) });
   if (isReusedLookup(mapping, inMap)) texts.push({ text: reusedLookupText(environment), isWarning: true });
-  if (create?.kind === "empty-lookup") texts.push({ text: MAPPING_RESULT_TEXT.emptyLookup, isWarning: true });
+  if (create?.kind === "empty-lookup") texts.push({ text: create.manual ? LARGE_LOOKUP_TEXT.plan({ rows: mapping.rowCount ?? 0, bytes: mapping.tooLarge?.bytes ?? 0 }) : MAPPING_RESULT_TEXT.emptyLookup, isWarning: true });
   return texts;
 }
 

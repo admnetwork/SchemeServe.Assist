@@ -108,7 +108,7 @@ export const EXPORT_PANEL_TEXT = {
   itemsNote: "Clear an item to leave it out of the bundle. A cleared lookup goes as a reference only.",
   itemsMoreTitle: "More about the lookups",
   // Slice 10 Task 10: the size of a lookup alone is no reason to clear it.
-  itemsMore: `The lookups come largest first. A held lookup moves with its rows, whatever its size. Import creates a lookup above ${LOOKUP_FILE_MEGABYTES} MB from an uploaded file. Clear a lookup to export it as a reference only: its name and columns, with no rows. Import then uses a lookup with the same name and columns on the target, or creates it empty.`,
+  itemsMore: `The lookups come largest first. A held lookup moves with its rows, whatever its size. Import creates a lookup above ${LOOKUP_FILE_MEGABYTES} MB empty, and you upload its rows in SchemeServe. Clear a lookup to export it as a reference only: its name and columns, with no rows. Import then uses a lookup with the same name and columns on the target, or creates it empty.`,
   deletedParameters: "Assist leaves out each deleted condition and action of a rule. SchemeServe gives no marker for a deleted parameter, so a rule can keep one.",
   building: "Assist is building the cut.",
   limits: "Batch limits",

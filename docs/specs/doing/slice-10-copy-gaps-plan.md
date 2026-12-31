@@ -285,6 +285,8 @@ Status: done. Branch `feat/slice-10-t9-endorsement-update` at `75c57c7`, merged 
 
 Status: done. Branch `feat/slice-10-t10-lookup-file` at `5fb53b1`, merged to `main` on 2026-12-04. Nic's manual check is still open. The upload waits up to 10 minutes. A short row count fails the step after every lookup of the step is written. Nic's first import of a large lookup on a dev test scheme replaces probe 3.
 
+Replaced on 2026-12-31. That import gave a 500 for each large lookup ([R28](/docs/core-issues/r28-large-lookup-fromfile-500.md)). Import does not use the file route now ([slice 19 Task 28](/docs/specs/doing/slice-19-v1-design-match-plan.md)). The client function stays, with its tests.
+
 **Description:** A held lookup whose joined create body exceeds `LOOKUP_POST_MAX_BYTES` (25 MB) uses the file route. Assist uploads the JSON body through `POST /fileuploads/upload`. Then it sends `POST /datalookups/fromfile` with the upload ids. On a 400 with "File hasn't finished uploading yet", Assist waits and sends `fromfile` again, up to five times. The read-back compares the columns and the row count. The export panel no longer recommends "Reference only" for a lookup because of its size alone.
 
 **Acceptance criteria:**
