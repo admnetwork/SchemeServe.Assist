@@ -7,7 +7,7 @@ import { buildReview, keepDecisions, openFactIds } from "../../domain/ingest/rev
 import { optionLabels } from "../../domain/ingest/set-behaviour";
 import type { QuoteDraft } from "../../domain/quote/quote-answers";
 import { reviewText } from "./review-text";
-import { decisionView } from "./useIngest";
+import { decisionView } from "./decision-view";
 
 // Task 9aa (Nic, 2026-11-30): a fact with more than one disposition that code cannot prove becomes one decision of the
 // kind "Answers". Each proposed answer is a row that the person accepts or declines. No answer of the fact goes to the

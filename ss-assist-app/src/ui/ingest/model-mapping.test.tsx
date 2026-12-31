@@ -17,7 +17,7 @@ import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
 import { syntheticDocx } from "../../../test/convert-fixtures";
 import { FIXTURE, presentationPdf, smallFormPdf } from "../../../test/pdf-fixture";
-import { INGEST_TEXT } from "./useIngest";
+import { INGEST_TEXT } from "../../jobs/submission/useIngest";
 import { visionHeader } from "../../domain/ingest/page-vision";
 import { VISION_NOTE_TEXT } from "./UnreadPagesNote";
 
@@ -27,13 +27,13 @@ import { VISION_NOTE_TEXT } from "./UnreadPagesNote";
 const vision = vi.hoisted(() => ({ readThrows: false }));
 // The automatic retry of a failed unit waits 5 s (Task 9o). The tests here run with no wait: runMapping gets the waits 0
 // through its input. unit-retry.test.ts tests the real waits with fake timers.
-vi.mock("./mapping-run", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./mapping-run")>();
+vi.mock("../../jobs/submission/mapping-run", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../jobs/submission/mapping-run")>();
   return { ...actual, runMapping: (input: Parameters<typeof actual.runMapping>[0]) => actual.runMapping({ ...input, retryWaits: { firstDelayMs: 0, stepMs: 0 } }) };
 });
-vi.mock("./pdf-js", () => ({ loadPdfJs: () => import("pdfjs-dist/legacy/build/pdf.mjs") }));
-vi.mock("./page-render", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./page-render")>();
+vi.mock("../../jobs/submission/pdf-js", () => ({ loadPdfJs: () => import("pdfjs-dist/legacy/build/pdf.mjs") }));
+vi.mock("../../jobs/submission/page-render", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../jobs/submission/page-render")>();
   return {
     ...actual,
     openPageImages: async (file: Blob) => {

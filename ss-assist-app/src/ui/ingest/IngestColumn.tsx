@@ -15,17 +15,17 @@ import { MAP_BUTTON } from "../../domain/chat/tools/ingest";
 import { addValueOf } from "./AddLookupValue";
 import { DecisionRow } from "./DecisionRow";
 import { FactsReview, reviewDecisionId } from "./FactsReview";
-import { SubmissionDrop, type Purpose } from "./SubmissionDrop";
-import type { AdjustTarget, CheckState, Ingest } from "./useIngest";
-import type { MappingProgress } from "./mapping-run";
-import { CLEAN_TEXT, unreadPagesText } from "./clean-rule";
+import { SubmissionDrop } from "./SubmissionDrop";
+import type { CheckState, Ingest } from "../../jobs/submission/useIngest";
+import type { MappingProgress } from "../../jobs/submission/mapping-run";
+import { CLEAN_TEXT, unreadPagesText } from "../../jobs/submission/clean-rule";
 import { MappingRunDetails, MappingRunNotes, retryingText } from "./MappingRunView";
 import { UnreadPagesNote } from "./UnreadPagesNote";
 import { WorkingLine } from "../parts/WorkingLine";
 import { QuoteChange, QuoteResultPart } from "./QuoteProposal";
-import { isQuoteWritten, type QuoteWrite } from "./useQuoteWrite";
+import { isQuoteWritten, type QuoteWrite } from "../../jobs/submission/useQuoteWrite";
 import type { ManualRow } from "../../domain/ingest/manual-rows";
-import { offerView, type AdjustmentOffer } from "./adjustment-offer";
+import { caseTarget, offerView, type AdjustmentOffer } from "../../jobs/submission/adjustment-offer";
 import { COVER_KEYS, ID_KEYS, requestNote, type RequestIssue } from "../../domain/quote/quote-request";
 import type { ReportUnsent } from "../useUnsent";
 
@@ -337,13 +337,6 @@ export type IngestColumnProps = {
   // The step that makes a clean copy, while the ingestion waits for one (slice 13 Task 44).
   clean?: ReactNode;
 };
-
-// The case of the purpose: the target of an offered adjustment or renewal, or null for new business.
-function caseTarget(purpose: Purpose, adjustment: AdjustmentOffer | undefined, renewal: AdjustmentOffer | undefined): AdjustTarget | null {
-  if (purpose === "adjustment" && adjustment?.offered) return adjustment.target;
-  if (purpose === "renewal" && renewal?.offered) return renewal.target;
-  return null;
-}
 
 // The Apply stage of the loop strip.
 function applyStatus(quote: QuoteWrite | undefined): string {

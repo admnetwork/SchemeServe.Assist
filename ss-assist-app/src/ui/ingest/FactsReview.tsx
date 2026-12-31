@@ -8,9 +8,9 @@ import { DecisionRow } from "./DecisionRow";
 import { FactRow } from "./FactRow";
 import { showFactRow } from "./show-fact";
 import { QuotePlaces } from "./QuotePlaces";
-import { doneLine, reviewText } from "./review-text";
+import { doneLine, reviewText } from "../../jobs/submission/review-text";
 import { VisionMarks } from "./VisionMarks";
-import type { Ingest, ReviewRow } from "./useIngest";
+import type { Ingest, ReviewRow } from "../../jobs/submission/useIngest";
 
 // The facts review in part 2 Action, artboards S03 and S04 and the canvas note factsreview. The order: the summary
 // line with counts as links, the decisions D1 to Dn, the facts with an issue, the mapped facts folded by page, then

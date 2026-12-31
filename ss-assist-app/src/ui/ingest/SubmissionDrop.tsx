@@ -18,9 +18,10 @@ import { parseQuoteRequest, type QuoteRequestRefusal } from "../../domain/quote/
 import type { JobOutcome } from "../../domain/usage/event";
 import type { BrowserInput, JobContext } from "../../domain/usage/job-context";
 import { openJob, type Jobs } from "../../jobs/usage/job";
-import { CLEAN_TEXT } from "./clean-rule";
-import type { ConvertRefusal, ConvertResult } from "./convert-file";
-import { readBundle, wantsBundle } from "./read-bundle";
+import type { AdjustmentOfferView, Purpose } from "../../jobs/submission/adjustment-offer";
+import { CLEAN_TEXT } from "../../jobs/submission/clean-rule";
+import type { ConvertRefusal, ConvertResult } from "../../jobs/submission/convert-file";
+import { readBundle, wantsBundle } from "../../jobs/submission/read-bundle";
 import { WorkingLine } from "../parts/WorkingLine";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
 
@@ -166,12 +167,6 @@ export type DropMode = ReadMode | "request";
 function pagesOf(result: ConvertResult): number {
   return result.ok ? (result.pages ?? 0) : (result.unread?.length ?? 0);
 }
-
-// What the submission is for.
-export type Purpose = "new-business" | "adjustment" | "renewal";
-
-// Whether the adjustment or the renewal is offered: the text that names the case, or the reason that it is off.
-export type AdjustmentOfferView = { offered: true; text: string } | { offered: false; reason: string };
 
 export type SubmissionDropProps = {
   schemeName: string;

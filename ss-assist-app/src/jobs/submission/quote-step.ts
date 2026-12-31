@@ -2,13 +2,12 @@ import type { ApiClient } from "../../client/api";
 import { getAnswers, getReferrals } from "../../client/cases";
 import { getClientDetail } from "../../client/clients";
 import { createAdjustment, createQuote, createRenewal, type CreateQuoteResult, type NewAdjustment, type NewQuote, type NewRenewal } from "../../client/quote";
-import { referralReasons } from "../../domain/case/referrals";
+import { referralReasons, type ParsedReferrals, type ReferralReasons } from "../../domain/case/referrals";
 import type { ReadBackRow } from "../../domain/proposal";
 import { ADJUSTMENT_TEXT, compareClient, compareQuote, QUOTE_TEXT, RENEWAL_TEXT, type QuoteReadBack, type QuoteResult, type QuoteSendReply } from "../../domain/quote/quote-read-back";
 import type { QuoteAnswer } from "../../domain/quote/quote-answers";
 import type { ProposedClientField, ProposedClientResult } from "../../domain/quote/proposed-client";
-import type { StatusRunDetail } from "../case/status-step";
-import type { StepOutcome } from "../../jobs/useConfirm";
+import type { StepOutcome } from "../useConfirm";
 
 // The step of a new business quote. Spec: docs/specs/doing/slice-5-ingestion-and-quotes.md, "The loop", Write.
 // Plan Task 14. The step runner in useConfirm calls it after the person's Confirm, and only then.
@@ -37,7 +36,7 @@ export type QuoteRunDetail = {
   result: QuoteResult;
   // The count of the draft answers that the read-back compared.
   compared: number;
-  referrals?: NonNullable<StatusRunDetail["referrals"]>;
+  referrals?: { ok: true; parsed: ParsedReferrals; reasons: ReferralReasons } | { ok: false };
   // The read-back of the client that the quote created (slice 5 Task 20): the fields that differ from the proposed
   // client, or ok false when Assist could not read the client. Absent when the quote created no client.
   client?: { ok: true; differences: ProposedClientField[] } | { ok: false };

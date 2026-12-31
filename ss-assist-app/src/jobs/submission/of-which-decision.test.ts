@@ -7,7 +7,7 @@ import { buildReview, openFactIds } from "../../domain/ingest/review";
 import { optionLabels } from "../../domain/ingest/set-behaviour";
 import type { QuoteDraft } from "../../domain/quote/quote-answers";
 import { reviewText } from "./review-text";
-import { decisionView } from "./useIngest";
+import { decisionView } from "./decision-view";
 
 // Task 9w (Nic, 2026-11-30): a number answer that the "of which" check of Task 9r blocks becomes a decision on the
 // question of the whole. When the next fact is an "of which" part with one amount, code preselects the whole less the

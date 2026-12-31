@@ -1,7 +1,7 @@
 import { NOT_SENT_FAILURES, type ApiClient, type ApiFailureKind } from "../../client/api";
 import { ATTACH_WAIT_MS, attachToCaseRecord, PASTED_FILE_NAME, uploadFile, uploadFileName, type AttachResult, type UploadFile, type UploadIds } from "../../client/documents";
 import { PASTED_REQUEST_NAME, type OriginalFile, type Submission } from "../../domain/ingest/submission";
-import type { StepOutcome } from "../../jobs/useConfirm";
+import type { StepOutcome } from "../useConfirm";
 
 // Step 2 of a new business proposal: attach the submission to the new case record (plan Task 15, artboards S06 and
 // S08). The step runner calls it after the person's Confirm, and only when step 1 is "done" or "held": a held quote has

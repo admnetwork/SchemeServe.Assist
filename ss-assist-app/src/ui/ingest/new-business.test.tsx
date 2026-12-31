@@ -11,11 +11,11 @@ import { App } from "../App";
 import { LoopWorkspace } from "../LoopWorkspace";
 import { EMAIL_OPERATIONS } from "../Proposal";
 import { INGEST_COLUMN_TEXT } from "./IngestColumn";
-import { QUOTE_WRITE_TEXT } from "./useQuoteWrite";
+import { QUOTE_WRITE_TEXT } from "../../jobs/submission/useQuoteWrite";
 
 // The attach waits ATTACH_WAIT_MS after a not-ready 503. The tests do not wait.
 // The tests run the legacy build of pdf.js in Node (slice 5 Task 18b). The page loads the browser build.
-vi.mock("./pdf-js", () => ({ loadPdfJs: () => import("pdfjs-dist/legacy/build/pdf.mjs") }));
+vi.mock("../../jobs/submission/pdf-js", () => ({ loadPdfJs: () => import("pdfjs-dist/legacy/build/pdf.mjs") }));
 vi.mock("../../client/documents", async (importOriginal) => ({ ...(await importOriginal<typeof import("../../client/documents")>()), ATTACH_WAIT_MS: 0 }));
 
 // Slice 5 Task 14: the new business proposal. With the check Valid, part 3 shows the client and agent picks, one step

@@ -7,7 +7,7 @@ import type { Submission } from "../../domain/ingest/submission";
 import type { AnswerSource, SourcedAnswer } from "../../domain/quote/quote-answers";
 import { plainText } from "../plain-text";
 import { repairedFacts, repairedText, repairedTexts, type DropCount, type DropReason, type DroppedFact, type MappingCall, type RepairedFact } from "./mapping-run";
-import { becauseLines, issueFactLines, KIND_LABEL, statusText, type DecisionView, type PickRow } from "./DecisionRow";
+import { becauseLines, issueFactLines, KIND_LABEL, statusText, type DecisionView, type PickRow } from "./decision-words";
 import {
   REVIEW_DATA_MARKER,
   REVIEW_DATA_VERSION,

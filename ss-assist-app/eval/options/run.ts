@@ -1,8 +1,8 @@
 import { ACT_ACCEPT } from "../../src/domain/act-stream";
 import type { FetchLike } from "../../src/client/auth";
 import { UNIT_OUTPUT_RESERVE_TOKENS, UNIT_RESERVED_TOKENS } from "../../src/domain/ingest/units";
-import { runLists } from "../../src/ui/ingest/list-run";
-import type { RetryWaits } from "../../src/ui/ingest/mapping-run";
+import { runLists } from "../../src/jobs/submission/list-run";
+import type { RetryWaits } from "../../src/jobs/submission/mapping-run";
 import { costsOf, measuredCall, seconds, type MeasuredCall } from "../measures";
 import { LISTS } from "./lists";
 import { scoreList } from "./score";

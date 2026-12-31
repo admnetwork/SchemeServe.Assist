@@ -3,7 +3,7 @@ import type { WrittenSection } from "../../domain/synthetic/document";
 import { parseBlocks, type SectionBlock, type WritingStyle } from "../../domain/synthetic/presentation";
 import { isProven, proveSection, type AnswerProof, type Extra } from "../../domain/synthetic/proof";
 import type { SubmissionPlan, SubmissionSection } from "../../domain/synthetic/submission-items";
-import { callUnits, failureOf, sendAct, UNIT_RETRY_KINDS, type RetryWaits, type UnitFailureKind } from "../ingest/mapping-run";
+import { callUnits, failureOf, sendAct, UNIT_RETRY_KINDS, type RetryWaits, type UnitFailureKind } from "../../jobs/submission/mapping-run";
 
 // The calls of a made-up presentation (slice 13 Task 38): one call for each section, and at most one more. The second call
 // goes out after a failed call, or when the proof found a miss. Then the section has a failed mark.

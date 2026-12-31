@@ -81,7 +81,7 @@ export class Ingestion {
     return this.stopOnFailure(waitForRunEnd({ ...options, reviewOpen: () => this.factsReview.actions.isOpen(), now: () => Date.now(), sleep: pause }));
   }
 
-  // The copy of the review as text, with its data block (src/ui/ingest/review-text.ts).
+  // The copy of the review as text, with its data block (src/jobs/submission/review-text.ts).
   async copyReview(): Promise<string> {
     return this.stopOnFailure(this.factsReview.actions.copyAsText());
   }

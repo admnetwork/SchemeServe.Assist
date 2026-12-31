@@ -5,7 +5,7 @@ import { SYNTHETIC_CORPUS, readEntry } from "../helpers/corpus";
 import { findMock } from "../helpers/mocks";
 
 // The SchemeServe calls that the presentation entry makes after the review opens (first live run, 2026-12-02):
-// - the check by itself, POST /quote/{requestId}:validate-all (src/ui/ingest/useIngest.ts);
+// - the check by itself, POST /quote/{requestId}:validate-all (src/jobs/submission/useIngest.ts);
 // - the client search with the client name that the model extracted, GET /clients/?search=... (useQuoteWrite.ts, the
 //   search that goes once when the proposal shows). The search term is model output, so the mock has no query and
 //   matches any term. It gives no client, so no record read follows and the proposal keeps the new client.

@@ -15,9 +15,9 @@ import { RESULT_LABEL } from "../SchemeEditParts";
 import { plainCell } from "../plain-read-back";
 import { EMPTY } from "../plain-values";
 import { plural } from "../text";
-import { CLEAN_TEXT } from "./clean-rule";
+import { CLEAN_TEXT } from "../../jobs/submission/clean-rule";
 import { ClientAgentPick } from "./ClientAgentPick";
-import type { QuoteWrite } from "./useQuoteWrite";
+import type { QuoteWrite } from "../../jobs/submission/useQuoteWrite";
 import { WorkingLine } from "../parts/WorkingLine";
 
 // Parts 3 and 4 of a submission for new business, artboards S06 (the proposal), S08 (done), and S09 (held and failed).

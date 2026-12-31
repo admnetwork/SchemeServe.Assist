@@ -23,7 +23,7 @@ import { COMPARE_TEXT, CompareVersions } from "./CompareVersions";
 import { ClientAgentPick } from "./ingest/ClientAgentPick";
 import { QuoteResultPart } from "./ingest/QuoteProposal";
 import { UnreadPagesNote, VISION_NOTE_TEXT } from "./ingest/UnreadPagesNote";
-import type { QuoteWrite } from "./ingest/useQuoteWrite";
+import type { QuoteWrite } from "../jobs/submission/useQuoteWrite";
 import { LoopProgress } from "./Proposal";
 import { RuleTest } from "./rules/RuleTest";
 import type { RulesData } from "./rules/useRules";

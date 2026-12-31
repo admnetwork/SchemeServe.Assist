@@ -8,7 +8,7 @@ import { openCookieSession } from "../../client/cookie-session";
 import { openSession, StaleSessionError, type Session } from "../../client/session";
 import type { StepState } from "../../domain/proposal";
 import type { DraftAnswer } from "../../domain/quote/quote-answers";
-import type { ConfirmProgress, StepFn, useConfirm } from "../../jobs/useConfirm";
+import type { ConfirmProgress, StepFn, useConfirm } from "../useConfirm";
 import type { CheckState, QuoteInput } from "./useIngest";
 import { isQuoteWritten, previousRunText, useQuoteWrite } from "./useQuoteWrite";
 

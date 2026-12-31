@@ -1,5 +1,5 @@
 import type { UnreadPage } from "../../domain/ingest/pdf-layout";
-import type { PageRead, UncheckedReason, VisionFailure } from "./page-vision-run";
+import type { PageRead, UncheckedReason, VisionFailure } from "../../jobs/submission/page-vision-run";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { WorkingLine } from "../parts/WorkingLine";
 

@@ -1,6 +1,6 @@
 import { CLEAN_BUTTON } from "../../domain/chat/tools/ingest";
 import type { Submission } from "../../domain/ingest/submission";
-import type { DataChoice } from "../chat/chat-settings";
+import type { DataChoice } from "../data-choice";
 
 // The one place with the rule of slice 13 Task 44: with "Hide personal data", the submission panel and the chat map a
 // submission from a clean copy only, and no page image goes to a model. To give the page its old button back as an exception,

@@ -6,8 +6,8 @@ import type { Disposition, Fact } from "../../domain/ingest/facts";
 import { resolveDecisions } from "../../domain/ingest/resolve";
 import { optionLabels } from "../../domain/ingest/set-behaviour";
 import { shownBecauseOf, withShownBecause } from "../../domain/ingest/shown-because";
-import { becauseLines } from "./DecisionRow";
-import { decisionView } from "./useIngest";
+import { becauseLines } from "./decision-words";
+import { decisionView } from "./decision-view";
 
 // Review of T9f: an accepted derived value can go stale when the inception date changes after the accept. The row
 // says what code works out now, and the decision opens again. Code does not change the value. All values are synthetic.

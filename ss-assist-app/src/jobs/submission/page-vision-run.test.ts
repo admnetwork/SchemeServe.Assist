@@ -4,7 +4,7 @@ import { bundleText, fileSections, type BundlePart } from "../../domain/ingest/f
 import { visionHeader } from "../../domain/ingest/page-vision";
 import { unreadBlock, type UnreadPage } from "../../domain/ingest/pdf-layout";
 import { SUBMISSION_MAX_CHARACTERS, type Submission } from "../../domain/ingest/submission";
-import { ACT_ROUTE } from "../useLoop";
+import { ACT_ROUTE } from "../../ui/useLoop";
 import type { PageImages, RenderedPage } from "./page-render";
 import { readUnreadPages, VISION_PARALLEL_LIMIT, wantsVision, type PageRead } from "./page-vision-run";
 

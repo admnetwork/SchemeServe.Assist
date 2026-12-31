@@ -3,7 +3,7 @@ import { formatDuration, MethodBadge } from "../parts/MethodBadge";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
-import { repairedFacts, repairedText, UNIT_RETRY_KINDS, type DroppedFact, type RepairedFact, type MappingCall, type MappingResult, type UnitFailure, type UnitFailureKind } from "./mapping-run";
+import { repairedFacts, repairedText, UNIT_RETRY_KINDS, type DroppedFact, type RepairedFact, type MappingCall, type MappingResult, type UnitFailure, type UnitFailureKind } from "../../jobs/submission/mapping-run";
 
 // The model job of a review (slice 5 Task 11): the notes before the review, and the coverage and the model calls after
 // it. Every text is fixed, with names and counts only. The one exception is the list of dropped facts in the notes

@@ -21,10 +21,9 @@ import {
   type NewBusinessInput,
   type RenewalInput,
 } from "../../domain/quote/quote-proposal";
-import { useClientSearch } from "../../jobs/case/useClientSearch";
+import { useClientSearch } from "../case/useClientSearch";
 import { failureReason } from "../text";
-import type { StepFn, useConfirm } from "../../jobs/useConfirm";
-import type { Loop } from "../useLoop";
+import type { StepFn, useConfirm } from "../useConfirm";
 import { attachStep, submissionFile } from "./attach-step";
 import { QUOTE_STEP_TEXT, quoteStep, type QuoteRunDetail, type QuoteWriteRequest } from "./quote-step";
 import type { Ingest } from "./useIngest";
@@ -155,7 +154,8 @@ type Options = {
   session: Session;
   fetch: FetchLike;
   onSessionEnded: () => void;
-  loop: Pick<Loop, "say">;
+  // Adds a line of Assist to the conversation.
+  loop: { say: (speaker: "assist", text: string) => void };
   confirmer: ReturnType<typeof useConfirm>;
   ingest: Pick<Ingest, "quote" | "check"> & Partial<Pick<Ingest, "runAgain" | "beginWrite" | "outdated">>;
 };

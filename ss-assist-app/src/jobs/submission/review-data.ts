@@ -1,7 +1,7 @@
 import type { ClosedBy, DecisionKind } from "../../domain/ingest/resolve";
 import type { ReviewCounts, UnusedFact } from "../../domain/ingest/review";
 import type { AnswerSource } from "../../domain/quote/quote-answers";
-import type { DecisionStatus } from "./DecisionRow";
+import type { DecisionStatus } from "./decision-words";
 import type { DropReason, UnitFailureKind } from "./mapping-run";
 
 // The data block of the copy of the facts review (slice 5 Task 35, spec decision 10). After the text for people, the
