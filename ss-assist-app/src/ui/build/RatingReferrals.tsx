@@ -3,6 +3,7 @@ import type { NoPriceView } from "../../domain/build/rules/no-price-rules";
 import type { ReferCellView } from "../../domain/build/rules/refer-cells";
 import type { RatingEdits } from "../../jobs/build/useRatingEdits";
 import { BLOCKS } from "./RatingDecisions";
+import { More } from "./RatingMore";
 import { cellLine, noPriceLine, RATING_TEXT } from "./rating-editor-words";
 
 // The covers with no price and the cells that refer (slice 12 Part B Tasks 26b and 26c). By default, each such case refers to an
@@ -54,6 +55,7 @@ function Covers({ job: { review, settings, setSettings } }: { job: RatingEdits }
     <>
       <h4 className="export-card__label">{RATING_TEXT.noPrice}</h4>
       <p className="compare__note">{RATING_TEXT.noPriceNote}</p>
+      <More label={RATING_TEXT.aboutRules}>{RATING_TEXT.noPriceMore}</More>
       {review.noPrice.map((view) => (
         <div key={view.cover}>
           {hasSwitch(view) ? (
@@ -85,7 +87,7 @@ function Cells({ job: { review, settings, setSettings, say } }: { job: RatingEdi
     <>
       <h4 className="export-card__label">{RATING_TEXT.cells}</h4>
       <p className="compare__note">
-        {RATING_TEXT.cellsNote} {level !== undefined && RATING_TEXT.cellsLevel(level)}
+        {RATING_TEXT.cellsNote} {level !== undefined && RATING_TEXT.cellsLevel(level)} {RATING_TEXT.cellsMore}
       </p>
       {[...items].map(([item, views]) => (
         <fieldset key={item} className="rating-switch rating-switch--row">

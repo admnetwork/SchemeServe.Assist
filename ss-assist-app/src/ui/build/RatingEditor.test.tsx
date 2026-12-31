@@ -413,6 +413,11 @@ describe("The words that are not in the rating", () => {
     expect(question.hasAttribute("data-rating-problem")).toBe(true);
     fireEvent.click(within(question).getByRole("button", { name: "They change no price" }));
     expect(list()).toBeNull();
+    // After the answer, the list is closed, with its count.
+    const answered = screen.getByRole("button", { name: "Ask again: Texts that change no price" }).closest("li")!;
+    expect(answered.textContent).toContain("Texts that change no price (1): You chose: They change no price.");
+    expect(answered.querySelector("details")!.open).toBe(false);
+    expect(answered.querySelector("details")!.textContent).toContain("The limit is £8,000 for any one tow");
     fireEvent.click(screen.getByRole("button", { name: "Ask again: Texts that change no price" }));
     fireEvent.click(within(list()!).getByRole("button", { name: /^This changes the price/ }));
     expect(list()).toBeNull();
