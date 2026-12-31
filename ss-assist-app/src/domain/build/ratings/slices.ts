@@ -17,6 +17,10 @@ const SIZE = /\b(first|next)\s+(?:£|GBP\s?)?([0-9][0-9,]*(?:\.[0-9]+)?)(?![0-9]
 const ON_FULL = /\b(?:full|whole|entire|total|all)\b/i;
 // "£1.00 for each £1,000 of the full sales".
 const EACH_FULL = /\b(?:of|on)\s+(?:all\b|(?:the\s+)?(?:full|whole|entire|total)\b)/i;
+// "The total sales up to £20,000" is a part of the sum, so a limit in the same clause, or directly after it, takes the full sum away.
+const LIMIT = String.raw`(?:up to|above|over|below|under|beyond|between|from|exceeding|in excess of|(?:more|less) than)\b`;
+const FULL_TO_LIMIT = new RegExp(String.raw`${EACH_FULL.source}(?:(?!\band\b|[.;:]|,\s).)*(?:,\s+)?\b${LIMIT}`, "i");
+const saysFull = (words: string) => EACH_FULL.test(words) && !FULL_TO_LIMIT.test(words);
 // Two more clear forms for a part of the sum: "for each additional £1,000", and "of the amount above £20,000".
 const EACH_PART = /\b(?:each|every|per)\s+additional\s+(?:£|GBP\s?)?1[, ]?000\b|\bof the amount (?:above|over)\s+(?:£|GBP\s?)?\d/i;
 const NO_CHARGE = /(?:£|\bGBP\s?)0(?:\.0+)?(?![0-9.])|\bno (?:further |extra |additional |more )?(?:charge|premium|cost)\b/i;
@@ -49,7 +53,7 @@ function saidOf(given: GivenItem, place: number, cells: number[], textOf: (cell:
   const values = all.flatMap(({ value }) => (value === null ? [] : [Number(value)]));
   const words = all.map((cell) => (cell.value === null ? [] : priceWords(textOf(cell)[0] ?? "", Number(cell.value), values).after));
   if (words.some((own) => own.length !== 1) || all.some((cell) => textOf(cell).some((text) => text.search(SIZE) !== -1))) return undefined;
-  if (words.every(([own]) => EACH_FULL.test(own!))) return "full";
+  if (words.every(([own]) => saysFull(own!))) return "full";
   if (words.length < 2 || !words.every(([own], index) => EACH_PART.test(own!) === (index > 0)) || all.some((cell) => textOf(cell).some((text) => ON_FULL.test(text)))) return undefined;
   const bands = all.map(({ when }) => when[place]!);
   const ends = bands.flatMap(({ to }) => (to === null ? [] : [Number(to)]));

@@ -784,8 +784,10 @@ A cover with no number in the specification refers by default (`to-come.ts`).
 
 A rating can have no price that each case pays (`no-base-price.ts`). A normal case then gets a price of zero, or only the minimum. So each case refers by default, with the question "Each case refers" and a switch.
 - Code needs a sign, which is a sentence that names a charge and gives no number. Examples are "Each driver adds a charge" and "The rates will follow".
-- With no such sentence, there is no referral. A client can choose one or more of several covers that all have a price.
+- A price label or a price column with no amount is also a sign. Examples are "Base premium: TBC" and an empty column "Premium".
+- With no such sign, there is no referral. A client can choose one or more of several covers that all have a price.
 - A sentence about a cover with a price is not a sign. A sentence about a cover with its own yes or no question refers only that cover.
+- A column counts only when no row has an amount in a price column. The other rows of a table with prices have their own checks.
 - The forms of these sentences are a short list. A sentence in another form gives no referral, but it stays in the list of the unused texts.
 
 An item can have a number for the normal case, and another case with no number (`normal-rate.ts`). An example is a commission of 25%, unless an agreement with the broker applies.
@@ -812,7 +814,7 @@ The next three forms follow one rule. Assist builds the form with no blocking qu
 An amount for each thing (`each-thing.ts`, F34). `SetCover` takes the answer of a number question, and `SetRate` takes 100 times the amount. It works together with a limit:
 
 - Each price must name the thing directly after its amount. If nothing comes after the amount, the header of its own column or a line above must name it.
-- A text of the item can speak of the policy, the whole, or one premium. A header or a line above then does not name the thing, and the item stays out of the rating.
+- A text of the item can speak of the policy, the whole, or one premium. A header or a line above then does not name the thing, and the item stays out of the rating. The words "flat", "fixed", and "any number of" do the same.
 - When a later sentence of the section speaks of the policy, the person decides, and the import waits.
 - The number question must count that thing. When it has a word that the text of the prices does not have, the person decides.
 
@@ -820,9 +822,10 @@ A rate for each slice of a sum (`slices.ts`, F35). The row of each band sets the
 
 - The clear form is "the first £N", then "the next £N" for each slice in the middle. The code adds the sizes to get the end of each slice. Each case has its own list of slices.
 - There are two other clear forms: "for each additional £1,000", and "of the amount above £N". Each slice after the first one must have it.
-- When each rate says "of the full sales", or a similar text, the rate is on the full sum, and there is no question.
+- When each rate says "of the full sales", or a similar text, the rate is on the full sum, and there is no question. "Of the total sales up to £20,000" is not clear, so the person decides.
 - Each price must have its own unit (`price-places.ts`). In "£60 for the first £20,000, and £1.00 for each £1,000 above that", £60 is not a rate. The item then stays out of the rating.
-- Slices of the total of all the properties stay out of the rating, because a charge uses the sum of each property only.
+- "£2.00 for the next £30,000" in the middle has the unit of the first and the last rate. The two units must be equal, and the rate must be between the two others.
+- Slices of the total of all the properties stay out of the rating, because a charge uses the sum of each property only. Code reads the text, the lines above, and the title of the section.
 - Each other rate with bands on its own sum gives a question. Is the rate on the full sum, or on the part in the band? The question gives an example price for each answer, and the rating can use each answer.
 - "No charge above that" is a slice with the rate 0. When the text gives no last slice, the person types its rate or uses Refer.
 - The rows also test the question that chooses the cover. A formula reads the sum also when the client does not take the cover.
@@ -850,9 +853,19 @@ The numbers above the last band of a loading (`higher-numbers.ts`). The rule is 
 - The loading rises with the number: a higher number refers by default. "No change" or a discount at the low end is a part of the rise.
 - The loading falls, or the discount grows: a higher number gets no loading. The person sees it in the group that does not block.
 - One loading with "less than" or "under", such as "less than three years": a higher number gets no loading. There is no question.
+- When the number counts claims, losses, accidents, or convictions, a higher number refers also after "less than" and "under".
 - One other loading, such as "one claim", "1 to 3 claims", or "up to three claims": a higher number refers.
 
 The direction of a percentage comes from the words in its clause (`source-words.ts`). "Add 20%" is a loading. "Add 20% discount" is a discount, because the word comes directly after the number. "Add 20% to the discounted premium" is not clear, so the person decides.
+
+Known limits of these forms, from the review of 2026-12-31:
+
+- The model can give the rates of two slices in the wrong order. The two calculations use the same cells, so they do not find it.
+- "The first £20,000 is free" can stay out of the rating.
+- "One year in business: add 10%" refers each higher number of years.
+- "Rates are based on the postcode" is a sign of an absent price. It can refer each case in a scheme that has all its prices. The switch takes the rule out.
+- "Sets are £45 each" has no word for a charge. The section does not go to the model when it has no other price word.
+- "The policy covers legal costs up to £50,000" gives a blocking line, because "costs" is a word for a charge.
 
 After Publish, the import reads the published set and the risk groups (`fixed-premium-check.ts`). It compares the risk group of each fixed premium. A difference stops the import before the post of the rating.
 

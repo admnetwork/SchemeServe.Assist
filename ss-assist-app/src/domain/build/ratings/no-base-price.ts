@@ -41,10 +41,39 @@ function chargeOf(sentence: string): { isCharge: boolean; from?: string } {
   return { isCharge: thing !== undefined && contentWords(thing, TAKING).length > 0 };
 }
 
+// A price label or a price column with no amount: "Base premium: TBC", or an empty column "Premium".
+const EMPTY = String.raw`(?:[-–—]+|£|GBP|\?+|t\.?b\.?[cad]\.?|to follow|to come|pending|to be (?:confirmed|agreed|advised|sent|supplied|provided))`;
+const IS_EMPTY = new RegExp(String.raw`^\s*${EMPTY}?\s*$`, "i");
+const LABEL = new RegExp(String.raw`^([^:|]*\b${CHARGE}\b[^:|]{0,30}?)\s*(?::\s*|\s[-–—]\s*|\s(?=£))${EMPTY}\s*$`, "i");
+const PRICE_NAME = new RegExp(String.raw`\b${CHARGE}\b`, "i");
+const NO_BASE = /\b(?:loadings?|discounts?|surcharges?)\b/i;
+const isPriceName = (text: string) => PRICE_NAME.test(text) && !OTHER_PART.test(text) && !NO_BASE.test(text);
+
+type Unit = Pick<SpecUnit, "text" | "sectionTitle" | "sectionId" | "source" | "cells" | "header">;
+// A column with an amount in one row is a table of prices, and its other rows have their own checks. So each row must have no amount.
+function emptyColumns(units: readonly Unit[]): ChargeText[] {
+  const tables = new Map<string, Unit[]>();
+  for (const unit of units) if (unit.source === "row") { const key = JSON.stringify([unit.sectionId, unit.header]); tables.set(key, [...(tables.get(key) ?? []), unit]); }
+  return [...tables].flatMap(([table, rows]) => {
+    const { header } = rows[0]!;
+    // The column "Premium" beside a filled column "Rate" is for the result.
+    const columns = header.flatMap((title, at) => (at > 0 && isPriceName(title) ? [at] : []));
+    const isColumn = columns.length > 0 && rows.every(({ cells }) => columns.every((at) => IS_EMPTY.test(cells[at] ?? "")));
+    return rows.flatMap(({ cells, sectionTitle }): ChargeText[] => {
+      const [label = "", ...others] = cells;
+      // "| Premiums | |" is a title in a table.
+      const isRow = others.length > 0 && isPriceName(label) && others.every((cell) => IS_EMPTY.test(cell)) && (others.some((cell) => cell.trim() !== "") || !/s\s*$/i.test(label));
+      const name = cells.map((cell) => cell.trim()).filter((cell) => cell !== "").join(" | ");
+      return isColumn ? [{ section: sectionTitle.trim(), text: `${header.join(" | ")}: ${name}`, isLabel: true, table }] : isRow ? [{ section: sectionTitle.trim(), text: name, isLabel: true }] : [];
+    });
+  });
+}
+
 const cleaned = (text: string) => { const cells = rowCells(text); return cells.length > 0 ? cells.join(" | ") : text.replace(/^[-*\s]+/, "").replace(/\.$/, "").trim(); };
-export function chargeTexts(units: readonly Pick<SpecUnit, "text" | "sectionTitle">[]): ChargeText[] {
+export function chargeTexts(units: readonly Unit[]): ChargeText[] {
   const all = units.flatMap(({ text, sectionTitle }) => sentencesOf(text).flatMap((sentence) => (chargeOf(sentence).isCharge ? [{ section: sectionTitle.trim(), text: cleaned(sentence) }] : [])));
-  return [...new Map(all.map((one) => [JSON.stringify([one.section, one.text]), one])).values()];
+  const labels = units.flatMap(({ source, text, sectionTitle }) => (source === "row" ? [] : text.split("\n")).map(cleaned).flatMap((line): ChargeText[] => { const label = LABEL.exec(line)?.[1]; return label !== undefined && isPriceName(label) ? [{ section: sectionTitle.trim(), text: line, isLabel: true }] : []; }));
+  return [...new Map([...labels, ...emptyColumns(units), ...all].map((one) => [JSON.stringify([one.section, one.text]), one] as const)).values()];
 }
 
 const isBuilt = ({ appliesTo, cells }: RatingItem) => appliesTo === undefined && cells.some(({ state }) => state === "built");
@@ -57,7 +86,9 @@ export function openCharges({ items, chargeTexts: all = [] }: RatingSpec, set: Q
   const built = items.filter(isBuilt);
   const priced = built.flatMap((item) => { const cover = coverOf(item); return cover === undefined ? [] : [cover, item.label]; });
   const known = new Set(built.filter(({ basis }) => basis === "loading").flatMap(({ label, factors }) => [label, ...factors.map(({ question }) => textOf(question))]).flatMap(stemsOf));
-  return all.filter(({ text }) => {
+  return all.filter(({ text, section, isLabel }) => {
+    // "Premium: TBC" in the section of a cover is the premium of that cover.
+    if (isLabel) return !priced.some((name) => names(`${section} ${text}`, name));
     const { from } = chargeOf(text);
     return !priced.some((name) => names(text, name)) && !(from !== undefined && contentWords(from, TAKING).every((word) => stemsOf(word).every((one) => known.has(one))));
   });
@@ -83,12 +114,21 @@ export function chargesWithNoPrice(spec: RatingSpec, set: QuestionSet, noPrice: 
 }
 
 // A text about a cover with no price refers that cover only.
-const baseTexts = (spec: RatingSpec, set: QuestionSet, noPrice: readonly UnpricedCover[]) => openCharges(spec, set).filter(({ text }) => !noPrice.some(({ name }) => names(text, name)));
+const baseTexts = (spec: RatingSpec, set: QuestionSet, noPrice: readonly UnpricedCover[]) => openCharges(spec, set).filter(({ text, section, isLabel }) => !noPrice.some(({ name }) => names(isLabel ? `${section} ${text}` : text, name)));
 
+// One line for each text, and one for all the rows of a table.
+export function chargeLines(texts: readonly ChargeText[]): string[] {
+  return texts.flatMap((one, index) => {
+    if (one.table === undefined) return [chargeLine(one)];
+    const rows = texts.filter(({ table }) => table === one.table);
+    if (rows[0] !== one || texts.indexOf(one) !== index) return [];
+    return [chargeLine(rows.length === 1 ? one : { ...one, text: `${one.text}, with no amount in ${rows.length} rows` })];
+  });
+}
 export const chargeLine = ({ section, text }: ChargeText): string => `"${text}"${section === "" ? "" : ` (${section})`}`;
 
 // The same question as for a cover that is in each case (unpriced.ts), with the texts as the reason.
 export function noBasePrice(views: readonly NoPriceView[], texts: readonly ChargeText[]): OpenDecision[] {
   if (!views.some(({ cover, state }) => cover === BASE_PRICE && (state === "refers" || state === "needs-level"))) return [];
-  return [{ item: EACH_CASE, label: EACH_CASE, reason: `Each case of this scheme refers to an underwriter, because the rating has no price that each case pays. The specification says: ${texts.map(chargeLine).join(" ")}. You can take out this rule.`, does: "Refer each case" }];
+  return [{ item: EACH_CASE, label: EACH_CASE, reason: `Each case of this scheme refers to an underwriter, because the rating has no price that each case pays. The specification says: ${chargeLines(texts).join(" ")}. You can take out this rule.`, does: "Refer each case" }];
 }

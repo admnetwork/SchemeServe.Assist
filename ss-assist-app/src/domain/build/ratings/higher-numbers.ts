@@ -8,6 +8,7 @@ import { numbersIn } from "./source-numbers";
 // - The loading rises with the number: a higher number is a higher risk, so the case refers by default.
 // - The loading falls, or the discount grows: the case gets no loading, and the person sees it.
 // - One band with a limit in the text, such as "less than three years": a higher number has no loading, and nobody needs to see it.
+//   This is not so when the number counts claims, losses, accidents, or convictions: four claims are a higher risk than three.
 // - One other band of a loading, such as "one claim", "1 to 3 claims", and "up to three claims": a higher number refers. The text gives no
 //   loading for it, and it is a higher risk.
 // The person can type a loading in each such cell. Only a loading has them: a rate with no band for a number has a check of its own.
@@ -40,15 +41,19 @@ const UP_TO = /\b(?:(?:no more|not more) than|up to|at most|(?:a )?maximum of)\b
 const hasLimit = (words: RegExp, { cell, to }: Band, { source }: RatingItem, step: number) =>
   [...[cell.source ?? source.text, ...(source.header ?? [])].join("\n").matchAll(words)].some(([, after = ""]) => { const [first] = numbersIn(after); return first !== undefined && [to, round(to + step), round(to + 1)].includes(first); });
 
+// "Claims in the last five years" counts claims, and "Years since the last claim" counts years.
+const PERIOD = /\b(?:last|past|previous)\s+(?:\w+\s+)?(?:years?|months?)\b/gi;
+const countsLosses = (text: string) => /\b(?:claims?|loss(?:es)?|accidents?|convictions?)\b/i.test(text) && !/\b(?:years?|months?|days?|ages?|experience|how long)\b/i.test(text.replace(PERIOD, " "));
+
 type Above = "refer" | "no-loading" | "nothing";
-function aboveOf(bands: readonly Band[], item: RatingItem, step: number): Above {
+function aboveOf(bands: readonly Band[], item: RatingItem, step: number, isLosses: boolean): Above {
   const sizes = bands.map(({ size }) => size);
   const [first, last] = [bands[0], bands.at(-1)];
   if (first === undefined || last === undefined || sizes.every((size) => size === 0)) return "nothing";
   if (sizes.every((size) => size === first.size)) {
     // Nothing at all, such as "no claims", is the whole of what a discount for none is for.
     if (first.size < 0) return last.to === 0 || hasLimit(LIMIT, last, item, step) || hasLimit(UP_TO, last, item, step) ? "nothing" : "no-loading";
-    return hasLimit(LIMIT, last, item, step) ? "nothing" : "refer";
+    return !isLosses && hasLimit(LIMIT, last, item, step) ? "nothing" : "refer";
   }
   return sizes.every((size, index) => index === 0 || size >= sizes[index - 1]!) ? "refer" : "no-loading";
 }
@@ -58,6 +63,7 @@ function forFactor(item: RatingItem, at: number, set: QuestionSet): RatingItem {
   const asked = ratedQuestions(set).get(factor?.question ?? "");
   const step = asked === undefined ? undefined : stepOf(asked);
   if (factor?.kind !== "range" || asked === undefined || step === undefined) return item;
+  const isLosses = asked.controlType === "Number" && countsLosses(questionWords(set).textOf(asked.rowsOf ?? asked.name));
   const others = (when: readonly Match[]) => when.filter((_, index) => index !== at);
   const lines = new Map(item.cells.filter(({ when }) => when[at]?.kind === "range").flatMap(({ when }) => single(others(when))).map((when) => [JSON.stringify(when), when]));
   const open = [...lines.values()].flatMap((line) => {
@@ -67,7 +73,7 @@ function forFactor(item: RatingItem, at: number, set: QuestionSet): RatingItem {
     if (ranges.length < cells.length || ranges.some(({ match }) => match.to === undefined)) return [];
     const bands = ranges.map(({ cell, match }: { cell: Cell; match: Range }): Band => ({ cell, from: Number(match.from ?? 0), to: Number(match.to), size: sizeOf(cell) })).sort((a, b) => a.from - b.from);
     const from = round(Math.max(...bands.map(({ to }) => to)) + step);
-    const above = asked.controlType === "Percentage" && from > 100 ? "nothing" : aboveOf(bands, item, step);
+    const above = asked.controlType === "Percentage" && from > 100 ? "nothing" : aboveOf(bands, item, step, isLosses);
     return above === "nothing" ? [] : [{ line, from: String(from), above }];
   });
   const { textOf } = questionWords(set);

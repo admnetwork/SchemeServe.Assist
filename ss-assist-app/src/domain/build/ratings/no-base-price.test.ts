@@ -45,6 +45,47 @@ describe("A rating with no price that each case pays", () => {
     expect(ratingReferrals(found).filter(({ result }) => result.rules.some((tests) => tests.length === 0))).toHaveLength(1);
   });
 
+  const table = (header: string, ...rows: string[]) => `\n## 9. Ponies\n\n| ${header} |\n| --- | --- |\n${rows.map((row) => `| ${row} |`).join("\n")}\n`;
+  it.each([
+    ["an empty column", table("Pony | Base premium", "Small | ", "Large | ")],
+    ["TBC", table("Pony | Premium", "Small | TBC", "Large | tbc")],
+    ["to follow", table("Pony | Rate", "Small | to follow")],
+    ["a line", table("Pony | Price", "Small | -", "Large | -")],
+    ["a sign only", table("Pony | Charge", "Small | £", "Large | £")],
+    ["a row with a price label", table("Item | Amount", "Base premium | TBC")],
+    ["an empty cell beside a price label", table("Item | Amount", "Base premium | ")],
+    ["a label with a sign", "\n## 9. Ponies\n\nBase premium: £\n"],
+    ["a label with TBC", "\n## 9. Ponies\n\n- Base premium: TBC\n"],
+    ["a label with to be confirmed", "\n## 9. Ponies\n\n- Base premium: to be confirmed\n"],
+  ])("refers each case for a price with no amount: %s", (_, more) => {
+    const found = review(read("", schoolSet, more));
+    expect(views(found)).toEqual([["The base premium", "refers", true]]);
+    expect(asked(found)).toHaveLength(1);
+    expect(asked(found)[0]!.reason).toContain("(9. Ponies)");
+  });
+
+  it("names a table one time", () => {
+    expect(asked(review(read("", schoolSet, table("Pony | Base premium", "Small | ", "Large | ", "Tall | "))))[0]!.reason).toContain('The specification says: "Pony | Base premium: Small, with no amount in 3 rows" (9. Ponies). You');
+  });
+
+  it.each([
+    ["a table with a price in another row", table("Pony | Premium", "Small | £15", "Large | -")],
+    ["a table of a cover with a price", table("Tickets | Premium", "Small | TBC")],
+    ["a section of a cover with a price", table("Zone | Premium", "North | TBC").replace("9. Ponies", "9. Tickets")],
+    ["an empty result beside a filled rate", "\n## 9. Ponies\n\n| Pony | Rate | Premium |\n| --- | --- | --- |\n| Small | 0.5% | |\n| Large | 0.7% | |\n"],
+    ["a table with no price column", table("Pony | Note", "Small | -")],
+    ["a minimum", table("Pony | Minimum premium", "Small | TBC")],
+    ["a loading", "\n## 9. Ponies\n\n- Loading rate: TBC\n"],
+    ["a line before a list", "\n## 9. Ponies\n\nPremiums:\n\n- Ponies are small\n"],
+    ["a title in a table", table("Item | Note", "Premiums | ", "Ponies | small")],
+  ])("refers no case for %s", (_, more) => {
+    expect(views(review(read("", schoolSet, more)))).toEqual([]);
+  });
+
+  it("refers only the cover when the row names one with its own question", () => {
+    expect(views(review(read("", trophies, table("Cover | Premium", "Trophies | TBC")), trophies))).toEqual([["Trophies", "refers", false]]);
+  });
+
   it("gives a price when the person takes the rule out", () => {
     const found = review(read("- Each pony adds a charge of its own"), schoolSet, { pricedWithout: ["The base premium"] });
     expect([views(found), asked(found)]).toEqual([[["The base premium", "without", true]], []]);

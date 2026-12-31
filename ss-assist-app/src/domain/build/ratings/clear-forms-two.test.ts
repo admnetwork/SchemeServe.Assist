@@ -45,6 +45,9 @@ describe("A line above that names the thing", () => {
     ["the name of a row", `${LINE}| Vet limit | Premium |\n| --- | --- |\n| Low | £15 |\n| High (whole policy) | £40 |`, ROWS],
     ["the note of a row", `${LINE}| Vet limit | Premium | Note |\n| --- | --- | --- |\n| Low | £15 | |\n| High | £40 | One premium for the policy |`, ROWS],
     ["a nearer line", `${LINE}- Low limit: £15\n\nPremium for the policy:\n\n- High limit: £40`, LIST],
+    ["the word flat", `${LINE}- Low limit: £15\n- High limit, flat price: £40`, LIST],
+    ["the word fixed", `${LINE}- Low limit: £15\n- High limit (fixed): £40`, LIST],
+    ["any number", `${LINE}- Low limit: £15\n- High limit, any number of horses: £40`, LIST],
     ["the words after the amount", `${LINE}- Low limit: £15\n- High limit: £40 for the policy`, LIST],
   ])("does not name it when %s speaks of the policy", (_, text, starts) => {
     expect(asideOf(read(text, starts).got)).toEqual(["Vets"]);
@@ -93,12 +96,58 @@ describe("The unit of each band", () => {
   });
 });
 
+describe("A slice in the middle with no unit", () => {
+  const three = (value: string) => (id: UnitId) => rate("Tickets", "rate-per-1000", "", "3.00", { factors: [SALES], cells: ([["3.00", null, "20000"], [value, "20000.01", "50000"], ["1.00", "50000.01", null]] as const).map(([own, from, to], at) => givenCell(id("- Ticket"), `Slice ${at + 1}`, own, [band(from, to)])) });
+  const line = (middle: string, last = "£1.00 for each £1,000 above that") => `£3.00 for each £1,000 of the first £20,000, ${middle}, and ${last}`;
+
+  it("has the unit of the first and the last one", () => {
+    const got = readTickets(line("£2.00 for the next £30,000"), three("2.00"));
+    const found = review(got, schoolSet, [{ TicketSales: "60000" }]);
+    expect([got.aside, got.wrong, found.notEqual, found.open.filter(({ bands }) => bands)]).toEqual([[], [], [], []]);
+    // 400 + 20 x 3 + 30 x 2 + 10 x 1
+    expect(netsOf(found)).toEqual(["530.00"]);
+  });
+
+  it.each([["a fixed £2.00 for the next £30,000", "2.00"], ["£2.00 flat for the next £30,000", "2.00"], ["£2.00 for the next £30,000 for each stable", "2.00"], ["£60 for the next £30,000", "60"]])("stays aside for: %s", (middle, value) => {
+    expect(asideOf(readTickets(line(middle), three(value)))).toEqual(["Tickets"]);
+  });
+
+  it("stays aside when the two units are different", () => {
+    expect(asideOf(readTickets(line("£2.00 for the next £30,000", "£1.00 for each £100 above that"), three("2.00")))).toEqual(["Tickets"]);
+  });
+});
+
 describe("Slices of a sum of each property", () => {
   const two = [{ Yard_StableSI: "20000", Yard_Alarm: "None" }, { Yard_StableSI: "20000", Yard_Alarm: "None" }];
   const read = (text: string) => school((items, id) => [{ ...tickets()(id), label: "Stables", cover: "Stables", factors: [{ question: "Yard_StableSI", fact: "The value" }] }, ...items.filter(({ basis }) => basis === "fee" || basis === "commission")], `- Ticket income: ${text}`, COVERS.slice(0, 1));
 
   it.each(["of the total sum insured", "of the total value of all stables", "of the value of the stables together"])("stay aside when the text says %s", (end) => {
     expect(asideOf(read(`£3.00 for each £1,000 of the first £20,000 ${end}, and £1.00 for each £1,000 above that`))).toEqual(["Stables"]);
+  });
+
+  const cases = [{ id: "a", label: "", priced: caseOf({}, two) }];
+  const under = (title: string, line: string, words: [string, string]) =>
+    readOf(`# Riding School Scheme\n\n## 1. ${title}\n\n${line}\n\n- ${words[0]} £20,000: £3.00\n- ${words[1]}: £1.00${FOOT}`, schoolSet, (id) => ({
+      covers: COVERS.slice(0, 1),
+      items: [...plainItems((start) => (start === "- Stables" ? "" : id(start))).slice(1), rate("Stables", "rate-per-1000", "", "3.00", { factors: [{ question: "Yard_StableSI", fact: "The value" }], cells: [givenCell(id(`- ${words[0]}`), "Low", "3.00", [band(null, "20000")]), givenCell(id(`- ${words[1]}`), "High", "1.00", [band("20000.01", null)])] })],
+    }));
+
+  // The right price is 80.00, and the sum of each property gives 120.00 or 80.00 only by accident.
+  it.each<[string, string, [string, string]]>([
+    ["Rates", "Stables, rates for each £1,000 of the total sum insured:", ["First", "Above that"]],
+    ["Rates", "Stables, rates for each £1,000 of the total sum insured:", ["Up to", "Above £20,000"]],
+    ["Rates", "Stables: add the values of the properties together and use these rates for each £1,000.", ["First", "Above that"]],
+    ["Rates on the total value", "Stables, rates for each £1,000:", ["First", "Above that"]],
+    ["Rates", "Stables, rates for each £1,000 of the aggregate value:", ["First", "Above that"]],
+  ])("stay aside when a title or a line above says it: %s, %s %s", (title, line, words) => {
+    expect(asideOf(under(title, line, words))).toEqual(["Stables"]);
+  });
+
+  it("are for each property when the line above says nothing of a total", () => {
+    const got = under("Rates for all covers", "Stables, rates for each £1,000 of the sum insured:", ["First", "Above that"]);
+    expect([got.aside, got.wrong]).toEqual([[], []]);
+    // 2 x 20 x 3
+    expect(netsOf(reviewRating({ read: withTax(got.spec), set: schoolSet, edits: [], settings: RATING_SETTINGS, cases, rules: { levels: [7] } }))).toEqual(["120.00"]);
   });
 
   it("are for each property with no such word", () => {
@@ -139,8 +188,15 @@ describe("One band of a loading with an upper end", () => {
     expect(above(text, from)).toEqual([["4 or more", "refer"]]);
   });
 
-  it.each(["less than four claims, add 10%", "under four claims, add 10%"])("gives no loading to a higher number for: %s", (text) => {
-    expect(above(text, null)).toEqual([]);
+  it.each(["less than four claims, add 10%", "under four claims, add 10%"])("refers a higher number of claims for: %s", (text) => {
+    expect(above(text, null)).toEqual([["4 or more", "refer"]]);
+  });
+
+  it.each([["Number of losses in the last five years", 1], ["In the last five years, how many accidents?", 1], ["Convictions", 1], ["Years since the last claim", 0], ["Years of experience", 0], ["Age of the youngest rider", 0]] as const)("looks at what the number counts: %s", (text, right) => {
+    const own = withQuestions({ ...question("Count", "Number"), text });
+    const got = school((items, id) => [...items, givenItem("Count", "loading", [givenCell(id("- The count"), "Band", "10", [band(null, "3")])], { factors: [{ question: "Count", fact: "The count" }] })], "- Ticket income: £3.00 for each £1,000 of the ticket sales\n- The count: less than four of these add 10%", COVERS, own);
+    expect([got.aside, got.wrong]).toEqual([[], []]);
+    expect(got.spec.items.find(({ label }) => label === "Count")!.cells.filter(({ state }) => state === "refer")).toHaveLength(right);
   });
 });
 
@@ -170,6 +226,15 @@ describe("Other clear words for the bands", () => {
     ["sales up to £20,000 have a rate of £3.00 for each £1,000 of the full sales, and sales above £20,000 have a rate of £1.00 for each £1,000 of the full sales", "430.00"],
   ])("ask nothing for: %s", (text, right) => {
     expect(priced(text)).toEqual([[], [], [], [], 0, [right]]);
+  });
+
+  // The full sum gives 430, and the parts give 470.
+  it.each([
+    "£3.00 for each £1,000 of the total sales up to £20,000, and £1.00 for each £1,000 of the total sales over £20,000",
+    "£3.00 for each £1,000 of all sales up to £20,000, and £1.00 for each £1,000 of all sales above £20,000",
+    "£3.00 for each £1,000 of the total sales, up to £20,000, and £1.00 for each £1,000 of the total sales, above £20,000",
+  ])("ask when a limit comes after the full sum: %s", (text) => {
+    expect(priced(text)[4]).toBe(1);
   });
 
   it.each(["of the total sales", "of all of the sales"])("ask when only the last band is %s", (end) => {
