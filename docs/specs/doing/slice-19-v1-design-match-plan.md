@@ -208,9 +208,11 @@ One function decides who can edit, from the access group and the place of the fi
 - The files of "Build a scheme" have the `View` of Task 25 only. They have no `Use edits`, and some loaded files there have no `View`. Another builder had that folder.
 - "Sanitise data" shows the text of a PDF or a Word file, and not the original. Assist does not keep the original there.
 
-Nobody looked at the viewer in a real browser. Assist draws a PDF with pdf.js, because the security policy of the page does not let a frame show a file.
+`pnpm designs` gives a picture of each kind in Chromium, in light and in dark: `ViewMarkdown`, `ViewCsv`, `ViewJson`, `ViewPdf`, and the same names with `Dark`. Assist draws a PDF with pdf.js, because the security policy of the page does not let a frame show a file. When a PDF does not hold its Wingdings font, a tick box shows as a letter, such as T or o.
 
 `Use edits` is on a submission, on a document of "Sanitise data", and on a rating file of an export. A submission with an unread page, or with more than one file, does not have it. The marks of such a submission hold places in the text.
+
+The case gets the original of an edited submission, and not the edits. The proposal says so. Used edits count as work of the person, so a click that drops them asks first. An edit of a CSV changes only the bytes of that cell. A CSV above 100 columns is read only.
 
 **Question for Nic: who can edit in each place?** The code has the default now. The table is `FILE_EDITORS` in `src/domain/office/file-access.ts`. A change is one row.
 

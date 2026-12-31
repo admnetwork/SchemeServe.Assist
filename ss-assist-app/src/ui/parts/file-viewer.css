@@ -29,9 +29,13 @@
   display: flex;
   flex: none;
   align-items: flex-start;
-  justify-content: space-between;
   gap: 12px;
   padding: 14px 20px 8px;
+}
+
+/* The pill stays beside the name. */
+.file-viewer__head .mapping-pill {
+  margin-left: 0;
 }
 
 .file-viewer__title {
@@ -172,6 +176,11 @@
   overflow-wrap: anywhere;
 }
 
+/* A text box is higher than a line of text, so the row number and the crosses are in the middle beside it. */
+.file-grid :is(th, td:has(input)) {
+  vertical-align: middle;
+}
+
 .file-grid thead th {
   position: sticky;
   top: 0;
@@ -199,7 +208,7 @@
 
 .file-grid__head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 4px;
 }
 
@@ -229,6 +238,7 @@
   min-width: 24px;
   min-height: 24px;
   padding: 0;
+  vertical-align: middle;
   border: 0;
   border-radius: 3px;
   background: none;
