@@ -6,7 +6,7 @@ import { MAX_PART_CHARS } from "../spec-suggest-parts";
 // of slice 18 (rules/units.ts).
 //
 // Code sends whole sections. A section goes in a call when its title has a word of a price, or when its text has such a word and
-// an amount. The person sees each unit that is not sent, so nothing drops silently.
+// an amount. The person sees the title of each section that is not sent and that has an amount (unused-tables.ts).
 
 // The size of a group sets how long the person waits, and what one failed call loses. The numbers are our choice until the
 // first evaluation.
@@ -14,6 +14,7 @@ export const MAX_GROUP_UNITS = 40;
 export const MAX_GROUP_CHARS = MAX_PART_CHARS;
 
 const PRICE_WORD = /\b(?:rat(?:e|es|ed|ing)|premiums?|loadings?|discounts?|commissions?|fees?|surcharges?|uplifts?|ipt|tax(?:es|able)?)\b/i;
+export const hasPriceWord = (text: string): boolean => PRICE_WORD.test(text);
 const AMOUNT = /(?:[£€$]|\b(?:GBP|EUR|USD))\s?\d|\d\s?%|\d\s?per ?cent\b|[‰]/i;
 
 function canHoldRate({ title, text }: SpecSection, units: readonly SpecUnit[]): boolean {

@@ -1,9 +1,10 @@
+import { DATE_QUESTION_TYPES, parseControlType } from "../../question-set/control-types";
 import type { QuestionSet } from "../../question-set/types";
 import type { SpecUnit } from "../rules/units";
 import { specQuoteFinder } from "../spec-quote";
 import { checkItems } from "./check-items";
 import type { Basis, Cell, Cover, Match, RatingItem, ShareOn } from "./items";
-import { ratedQuestions, stepOf, type RatedQuestion } from "./questions";
+import { questionWords, ratedQuestions, stepOf, type RatedQuestion } from "./questions";
 import type { GivenCell, GivenCover, GivenItem, GivenMatch } from "./reply";
 import { defaultOf, factOf } from "./choice";
 import { eachThing } from "./left-over";
@@ -11,6 +12,8 @@ import { isFree } from "./price-words";
 import { givenRates, hasOneNumber, normalRate } from "./normal-rate";
 import { referUnnamed, type SpecText } from "./no-rate";
 import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
+import { toCome } from "./to-come";
+import { isProse, sentencesFor } from "./sentences";
 import { coverPhrase, hasWords, wordsOf } from "./source-words";
 
 // One item of a reply as a rating item, with its checks (slice 12 Part B Task 19).
@@ -93,18 +96,19 @@ function formFaults(given: GivenItem, context: ItemContext, questions: ReadonlyM
 }
 
 const QUOTE_TEXT = { adjustment: "It is for an adjustment.", renewal: "It is for a renewal." } as const;
-// A line above the price that says what each price of the list is for.
+// A line above the price that says what each price of the list is for. A paragraph above it has its own prices.
 const PRICE_LINE = /\b(?:premiums?|prices?|costs?|charges?|amounts?|rates?)\b/i;
 
 function fixedReasons(given: GivenItem, cover: GivenCover | undefined, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>): string[] {
   if (given.basis !== "flat-premium" || cover === undefined) return [];
   const own = pricedCover(cover, context);
   if (own?.sumInsured !== undefined || own === undefined) return [`${cover.name} has a rate for its sum insured too. Assist can use one price for each cover.`];
-  const texts = given.cells.flatMap(({ unitId, value }) => (value === null ? [] : [context.units.get(unitId)!])).flatMap(({ text, header, before = "" }) => [text, ...header, ...before.split("\n").filter((line) => PRICE_LINE.test(line) && !line.includes("|"))]);
+  const texts = given.cells.flatMap(({ unitId, value }) => (value === null ? [] : [context.units.get(unitId)!])).flatMap(({ text, header, before = "" }) => [sentencesFor(text, given) ?? text, ...header, ...before.split("\n").filter((line) => PRICE_LINE.test(line) && !line.includes("|") && !isProse(line))]);
   const each = texts.flatMap((text) => eachThing(text) ?? [])[0];
   if (each !== undefined) return [`The specification gives this premium for each ${each}, and Assist can build a fixed premium for the policy only.`];
   const asked = [...given.factors.map(({ question }) => question), own.selectedBy?.question ?? null];
-  return asked.some((question) => question !== null && questions.get(question)?.table !== undefined) ? ["It depends on an answer of each property, and Assist can build a fixed premium for the policy only."] : [];
+  const table = asked.flatMap((question) => (question === null ? [] : (questions.get(question)?.table ?? [])))[0];
+  return table === undefined ? [] : [`It depends on an answer of each row of "${questionWords(context.set).textOf(table)}", and Assist can build a fixed premium for the policy only.`];
 }
 
 // A fixed price without the question that chooses its cover, and without a fact that no question asks. The first one is a condition of the
@@ -124,6 +128,11 @@ function plainFixed(given: GivenItem, cover: GivenCover | undefined): { given: G
   return { given: without(next, () => true), isUnasked: next.factors.length > 0 || next.cells.length > 1 };
 }
 
+// A date question gives an age, so no question is absent. The rating of SchemeServe cannot use it as Assist builds the rating now.
+const AGE = /\b(?:ages?|aged|date of birth|birthday|years? old)\b/i;
+const hasDate = ({ questionPages }: QuestionSet) => questionPages.flatMap(({ questions }) => questions).flatMap((question) => [question, ...question.columns]).some(({ controlType }) => DATE_QUESTION_TYPES.some((type) => type !== "InceptionDate" && type === parseControlType(controlType ?? "")));
+const unaskedText = (fact: string, set: QuestionSet) => (AGE.test(fact) && hasDate(set) ? "It depends on an age. Assist cannot use an age from a date in a rating yet." : `No question asks this: ${fact}`);
+
 function asideReasons(given: GivenItem, context: ItemContext, questions: ReadonlyMap<string, RatedQuestion>): string[] {
   const cover = given.cover === null ? undefined : coverOf(context, given.cover);
   const changes = given.covers?.flatMap((name) => coverOf(context, name) ?? []);
@@ -136,7 +145,7 @@ function asideReasons(given: GivenItem, context: ItemContext, questions: Readonl
     ...(NEEDS_SUM.includes(given.basis) && cover?.sumInsured === null ? [`No question gives the sum insured of ${cover.name}.`] : []),
     ...(given.basis === "loading" && changes !== undefined && changes.length > 0 && changes.every((one) => pricedCover(one, context) === undefined) ? ["It changes only covers that Assist cannot price yet."] : []),
     ...fixedReasons(given, cover, context, questions),
-    ...given.factors.flatMap(({ question, fact }) => (question === null ? [`No question asks this: ${fact}`] : [])),
+    ...given.factors.flatMap(({ question, fact }) => (question === null ? [unaskedText(fact, context.set)] : [])),
   ];
 }
 
@@ -256,7 +265,7 @@ export function readItem(given: GivenItem, all: ItemContext, id: string): ReadIt
   const isOfTable = (unit: PlacedUnit) => own.some((one) => one.source === "row" && unit.source === "row" && one.sectionId === unit.sectionId && one.header.join("|") === unit.header.join("|"));
   const table = [...new Set([...own, ...[...context.units.values()].filter(isOfTable)])];
   const isOfOther = ({ covers }: SpecText) => covers.length > 0 && covers.every((name) => name !== null && given.cover !== null && !sameName(name, given.cover));
-  const item = referUnnamed(made, table, context.set, (context.texts ?? []).filter((text) => !table.some(({ id: unit }) => unit === text.id) && !isOfOther(text)));
+  const item = toCome(referUnnamed(made, table, context.set, (context.texts ?? []).filter((text) => !table.some(({ id: unit }) => unit === text.id) && !isOfOther(text))), own.map(({ text }) => text));
   const covers = context.covers.flatMap((cover) => pricedCover(cover, context) ?? []);
   const found = checkItems({ covers, items: [item] }, context.set).faults.filter((fault) => fault.item === id && fault.kind !== "no-rate");
   return found.length > 0 ? { state: "wrong", given, faults: found.map(({ message }) => message) } : { state: "built", given, item };

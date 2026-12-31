@@ -18,9 +18,13 @@ timestamp: 2026-12-18T00:00:00Z
 - **Done:** the targeted tests of these parts pass. The full suite did not run on this branch.
 - **Done:** the changes after the review of `45e9fede`. Each word of a price that the reading did not use now goes to the person (`price-words.ts`, `price-text.ts`, `left-texts.ts`).
 - **Done:** the last round after the review of `a48ff675`. The header, the line above, and the title of each price now go to the person too.
+- **Done:** a specification with its prices in prose, and with its rate table in another file (`sentences.ts`, `to-come.ts`, Task 24). These commits are after `c124b7a2`, and they are not in `feat/build-join-all` yet.
 - **Open:** the words that still pass with no question ("Words that wait", Task 24).
+- **Open:** a full rate table that a person types in place. Now the person can type one price for the cover.
 - **Open:** loss of rent with its own minimum, and a rating for an add-on group (Task 24). A guessed price waits for an answer from Nic (Task 24b).
 - **Not proved:** nobody posted a rating with a fixed premium to dev. F31 and F32 in `engine-facts.ts` need that test.
+- **Dev check, one `Always Run` referral:** post one, and make a new business quote, an adjustment, and a renewal. Each one must refer.
+- **Dev check, a cancellation:** cancel a case of that scheme, and see if the `Always Run` rule also refers the cancellation.
 - **Next step:** the full gate on `feat/build-join-all`.
 
 Status: draft for Nic, 2026-12-18.
@@ -756,6 +760,25 @@ Words that wait. A word list never becomes complete, so the text beside each pri
 - "Or more" gives an entry only directly after a price of the item. "Or above" and "or higher" have no check of their own.
 - In a row that an answer chooses, "one claim" is the answer. Only "for one claim" gives a question there.
 - A title or a header of a table can give an entry that changes no price, such as "Rating basis". The two saved runs have three of these.
+
+A specification can give all its prices in one paragraph (`sentences.ts`).
+- A sentence belongs to the item with its number and a word of its name. Without a number, the words of the name decide.
+- A sentence of an item that is "not built" gives no entry for its own price, because the item has its own line. Each other number or multiplier in that sentence gives an entry.
+- In a section with prices, each sentence that no item uses gives an entry with the name of the section. This is also true for a paragraph of its own. Only a sentence with general words alone gives none.
+- The list has two parts and one answer. The sentences with a number, a multiplier, a period, or a price word come first. The others come under "Other sentences of this section".
+- A table with an amount or a percentage gives one entry when no item uses a row (`unused-tables.ts`). The entry has the section, the header, the count of rows, and the reason of the model.
+- That table gives no entry when each of its rows with an amount gave an accepted rule. Code compares the unit id only. Equal numbers or equal words are no proof, so a table of limits can keep its entry.
+- A row can be a rule and a price, such as "25% loading, referral". So a table keeps its entry when a price word is in a row with an amount, in the header, or in the section title.
+- When Assist built no item, the page and the hand over show the same lines (`no-rating.test.ts`). They show each table, each sentence with a price, each item that Assist cannot build, and the sections that were not sent. Each line has the reason.
+- Both say that SchemeServe gives no price for the scheme before it has a rating. When the specification has prices, the person accepts this one time before the import. The titles of the sections that were not sent do not block.
+- A section with an amount and no word of a price does not go to the model. The rating page and the hand over give the titles of these sections. They do not block.
+- The line of an item that is "not built" quotes its own sentences, on the rating page and in the hand over.
+
+A cover with no number in the specification refers by default (`to-come.ts`).
+- A question that does not block says that the rate table is still to come. The person can type one price in place.
+- With no question that chooses the cover, the rule has the condition `Always Run`, so it also refers a case with an empty answer.
+- Core permits such a case. It checks a required question only on a page that shows for the type of quote (`SchemeServe.QuoteApi/DAL/ValidationData.cs:75-112`). A cancellation runs the rules with no check (`BLL/CaseRecordCreationService.cs:343-355`).
+- With a number in its text, also in words, the cover stops the import, and its question quotes the text.
 
 An item can have a number for the normal case, and another case with no number (`normal-rate.ts`). An example is a commission of 25%, unless an agreement with the broker applies.
 - The commission, a fee, and a minimum keep the normal number for each case. A renewal uplift and a fixed price do the same when no question asks for the fact.

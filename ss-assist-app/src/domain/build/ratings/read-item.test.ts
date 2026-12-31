@@ -74,7 +74,7 @@ describe("readItem", () => {
 
   it.each<[string, GivenItem, string]>([
     ["a tax of a renewal", givenItem("Tax", "tax", [givenCell(id("- Grade II"), "Tax", "10")], { appliesTo: "renewal" }), "Assist uses one IPT rate for each type of quote."],
-    ["a fixed premium that depends on a property", givenItem("Flat", "flat-premium", [givenCell(id("- A new"), "Flat", "50", [answers("House")])], { target: "cover", cover: "Liability", factors: [{ question: "MP_PropertyType", fact: "The kind" }] }), "It depends on an answer of each property, and Assist can build a fixed premium for the policy only."],
+    ["a fixed premium that depends on a property", givenItem("Flat", "flat-premium", [givenCell(id("- A new"), "Flat", "50", [answers("House")])], { target: "cover", cover: "Liability", factors: [{ question: "MP_PropertyType", fact: "The kind" }] }), "It depends on an answer of each row of \"Shop name\", and Assist can build a fixed premium for the policy only."],
     ["a minimum for each property", givenItem("Low", "minimum", [givenCell(id("- The smallest"), "Low", "250")], { target: "property" }), "SchemeServe has no action for a minimum for each property."],
     ["a cover with no sum insured", { ...rate, cover: "Liability" }, "No question gives the sum insured of Liability."],
     ["a fact that no question asks", { ...rate, factors: [{ question: null, fact: "The colour" }] }, "No question asks this: The colour"],

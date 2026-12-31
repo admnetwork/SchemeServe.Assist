@@ -155,6 +155,7 @@ export function documentRules(documents: readonly { name: string; status: string
   );
 }
 
+// A list with no test is a rule that always applies (no-price-rules.ts).
 // The items in the order of the units. The priority of a rule is its place in the list, from 1. The order has no effect on a referral or
 // a decline, because a decline does not stop the later rules.
 export function ruleItems(sources: readonly RuleSource[], { set, authorityLevel }: RuleOptions, make = ruleMaker()): RuleItem[] {

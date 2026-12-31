@@ -1,3 +1,4 @@
+import { NO_PRICE_TEXT } from "../../domain/build/ratings/left-texts";
 import type { ReadFailure } from "../../domain/build/ratings/read";
 import { plural } from "../text";
 
@@ -9,8 +10,8 @@ export const RATING_READ_TEXT = {
   start: "Read the rates",
   startNote: "The model gets the parts of the specification that can have a rate, with the questions of the build.",
   notReady: "Assist can read the rates when the build is complete and no other model call runs.",
-  nothing: "Assist found no part with a rate in the specification, so there is nothing to read. The import creates no rating.",
-  noItem: "Assist found no rate that it can use in the texts that it read. The import creates no rating.",
+  nothing: `Assist found no part with a rate in the specification, so there is nothing to read. The import creates no rating. ${NO_PRICE_TEXT}`,
+  noItem: `Assist built no rate from the texts that it read. The import creates no rating. ${NO_PRICE_TEXT}`,
   working: (done: number, of: number, atWork: string) => `Assist reads the rates: ${done} of ${of} texts complete${atWork}.`,
   tryingAgain: (count: number) => ` The model gave no sign for ${plural(count, "call", "calls")}. Assist makes ${count === 1 ? "it" : "each one"} one more time.`,
   keepOpen: "Keep this page open. If you close or reload it, Assist loses the rates and your changes.",

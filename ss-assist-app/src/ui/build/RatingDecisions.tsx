@@ -1,4 +1,5 @@
 import type { RatingEdits, RatingRow } from "../../jobs/build/useRatingEdits";
+import { NO_RATING } from "../../domain/build/ratings/left-texts";
 import { EXAMPLE_IPT_RATE } from "../../domain/build/ratings/review";
 import { agreeText, editPlaceText, editValue, markedParts, RATING_TEXT, usesText, whenText } from "./rating-editor-words";
 
@@ -103,18 +104,20 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
           return (
             <li key={`${kind} ${item} ${label} ${reason}`} {...(kind === "cell" || blocks ? BLOCKS : {})}>
               <span>
-                <strong>{nameOf(item, label)}</strong>: {texts === undefined ? job.say(reason) : RATING_TEXT.leftTexts} {kind === "ipt" && RATING_TEXT.examplesIpt}
+                <strong>{nameOf(item, label)}</strong>: {item === NO_RATING ? RATING_TEXT.noRating : texts === undefined ? job.say(reason) : RATING_TEXT.leftTexts} {kind === "ipt" && RATING_TEXT.examplesIpt}
               </span>
-              {texts !== undefined && (
+              {texts?.some(({ isPlain }) => !isPlain) && (
                 <ul className="rating-decisions__texts" aria-label={label}>
-                  {texts.map((one) => (
+                  {texts.filter(({ isPlain }) => !isPlain).map((one) => (
                     <li key={`${one.item} ${one.text}`}>
                       <span>
-                        <strong>{one.label}</strong>: {one.notes === undefined ? <>"<Marked text={one.text} words={one.words} />"</> : "the notes of the table"}{one.section === "" ? "" : ` (${one.section})`}{one.notes === undefined && `. ${usesText(itemOf(one.item), one.cells)}`}{one.note !== undefined && ` ${one.note}`}
+                        <strong>{one.label}</strong>: {one.table !== undefined ? <Marked text={one.text} words={one.words} /> : one.notes === undefined ? <>"<Marked text={one.text} words={one.words} />"</> : "the notes of the table"}{one.section === "" ? "" : ` (${one.section})`}{one.notes === undefined && one.table === undefined && `. ${itemOf(one.item) === undefined ? RATING_TEXT.noItemText : usesText(itemOf(one.item), one.cells)}`}{one.note !== undefined && ` ${one.note}`}
                       </span>{" "}
-                      <button type="button" className="small-button" onClick={() => goTo({ item: one.item, cell: 0 })}>
-                        Go to {one.label}
-                      </button>
+                      {itemOf(one.item) !== undefined && (
+                        <button type="button" className="small-button" onClick={() => goTo({ item: one.item, cell: 0 })}>
+                          Go to {one.label}
+                        </button>
+                      )}
                       {one.notes !== undefined && (
                         <ul className="rating-decisions__notes" aria-label={`Notes of ${one.label}`}>
                           {one.notes.map(({ row, note, cells }) => (
@@ -129,6 +132,18 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
                     </li>
                   ))}
                 </ul>
+              )}
+              {texts?.some(({ isPlain }) => isPlain) && (
+                <div className="rating-decisions__plain">
+                  <span>{RATING_TEXT.plainTexts}</span>
+                  <ul aria-label={RATING_TEXT.plainTexts}>
+                    {texts.filter(({ isPlain }) => isPlain).map((one, index) => (
+                      <li key={`${index} ${one.text}`}>
+                        {one.label}: "{one.text}"
+                      </li>
+                    ))}
+                  </ul>
+                </div>
               )}
               {kind === "ipt" && cell !== undefined && (
                 <button type="button" className="primary-button primary-button--small" onClick={() => void job.typeResult(item, cell, EXAMPLE_IPT_RATE)}>
