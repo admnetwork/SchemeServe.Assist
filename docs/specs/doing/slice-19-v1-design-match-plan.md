@@ -252,7 +252,7 @@ Nic tried this on an imported scheme on 2026-12-31. The answer maker gave "Not v
 Nic asked for this on 2026-12-31. No new design is necessary.
 
 - [ ] "Open or find" fills the area below the subject bar, with the search at the front and centre. The other columns come back with their state after a close.
-- [ ] One search finds a scheme by name or id, and a case by case id, case record id, client name, or agent name. A search that SchemeServe has no route for is not offered, and the report says so.
+- [ ] One search finds a scheme by name or id. It finds a case by case id, case record id, client name, or agent name. A search that SchemeServe has no route for is not offered, and the report says so.
 - [ ] A result opens the right place. The chat finds the same things.
 - [ ] A person who can open only a part sees only that part. For now that is each administrator.
 - [ ] A scheme opens at Published by default (Nic, 2026-12-31). A scheme with no published set opens at Saved, and the page says so. An edit still starts from the saved set.
