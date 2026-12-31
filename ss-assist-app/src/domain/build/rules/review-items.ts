@@ -68,6 +68,7 @@ export type ReviewSource = {
 // - parts: the keys of the sources of the whole item, for a part of a divided one.
 // - typed, wordingFor: the wording that the person gave for this endorsement, and the name that the specification has for it.
 // - near: the endorsements that a trigger with no endorsement can mean, the best first (compare.ts).
+// - narrower: the texts that already refer some of the cases of a referral with no level, each with its level.
 export type Draft = {
   id: string;
   kind: ItemKind;
@@ -76,6 +77,7 @@ export type Draft = {
   sources: ReviewSource[];
   parts: string[];
   near: string[];
+  narrower: { level: number; source: ReviewSource }[];
   rule?: ComparedItem;
   endorsement?: BuiltEndorsement;
   typed?: TypedWording;
@@ -135,8 +137,8 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
   const given = new Map(found.map(({ id, result }) => [id, { key: keyOf(id, result), lacksAction: result.kind === "refer" && result.untestedKinds.includes("doubt"), asksDate: result.rules.flat().some(({ measuredAt }) => measuredAt === "not-said") }]));
   const keyOfResult = ({ id }: ItemSource) => given.get(id)!.key;
   const resultSource = (source: ItemSource, more: Partial<ReviewSource> = {}) =>
-    sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { key: keyOfResult(source), quote: source.quote, reference: source.reference, untested: source.result.untested, untestedKinds: source.result.untestedKinds, reason: source.result.reason, authorityLevel: source.result.authorityLevel, isUnnamed: isUnnamed(source.result), lacksAction: given.get(source.id)!.lacksAction, asksDate: given.get(source.id)!.asksDate, proposed: source.proposed ?? null, doubtful: source.doubtful ?? [], ...more });
-  const draft = (id: string, kind: ItemKind, reason: NotBuiltReason | null, sources: ReviewSource[], more: Partial<Draft> = {}): Draft => ({ id, kind, reason, isMissing: false, sources, parts: [], near: [], ...more });
+    sourceOf(byId.get(source.unitId)!.unit, source.id, source.result, { key: keyOfResult(source), quote: source.quote, reference: source.reference, untested: source.result.untested, untestedKinds: source.result.untestedKinds, reason: source.result.reason, authorityLevel: source.result.authorityLevel, isUnnamed: isUnnamed(source.result) || source.isNamedByPerson === true, lacksAction: given.get(source.id)!.lacksAction, asksDate: given.get(source.id)!.asksDate, proposed: source.proposed ?? null, doubtful: source.doubtful ?? [], ...more });
+  const draft = (id: string, kind: ItemKind, reason: NotBuiltReason | null, sources: ReviewSource[], more: Partial<Draft> = {}): Draft => ({ id, kind, reason, isMissing: false, sources, parts: [], near: [], narrower: [], ...more });
 
   // The results, with the choices of the person that change what is the same.
   const choiceOf = (source: ItemSource) => choices.items.get(keyOfResult(source))?.choice;
@@ -152,6 +154,10 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
     const at = choiceOf(source)?.measuredAt;
     return at === undefined ? [] : [[source.id, at] as const];
   }));
+  const endorsementsChosen = new Map(found.flatMap((source) => {
+    const endorsement = choiceOf(source)?.endorsement;
+    return endorsement === undefined ? [] : [[source.id, endorsement] as const];
+  }));
   // A rule that the person left out, or that lost a pair, covers no other rule.
   const lost = new Set([...choices.pairs.values()].flatMap((entry) => entry.lost));
   const idsWith = (test: (source: ItemSource) => boolean | undefined) => new Set(found.filter(test).map(({ id }) => id));
@@ -161,8 +167,8 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
   // A rule with a choice of its own stays an item, and also a new result in the place of one with a choice.
   const present = new Set(found.map(keyOfResult));
   const isNew = (source: ItemSource) => [...choices.items].some(([key, { unitId, beside }]) => unitId === source.unitId && !present.has(key) && !beside.includes(keyOfResult(source)));
-  const notCovered = idsWith((source) => isProposed(source) || Object.keys(choiceOf(source) ?? {}).some((name) => name !== "insurerId" && name !== "measuredAt") || lost.has(keyOfResult(source)) || isNew(source));
-  const compared = compareUnits(units, { set, insurers, actions, measuredAt, notWide, notCovered });
+  const notCovered = idsWith((source) => isProposed(source) || Object.keys(choiceOf(source) ?? {}).some((name) => !["insurerId", "measuredAt", "endorsement"].includes(name)) || lost.has(keyOfResult(source)) || isNew(source));
+  const compared = compareUnits(units, { set, insurers, actions, endorsements: endorsementsChosen, measuredAt, notWide, notCovered });
   // The parts of a divided item: each source that is alone, and the other ones together.
   const divided = new Map(compared.items.map((item): [string, ComparedItem[]] => {
     const alone = item.sources.length < 2 ? [] : item.sources.filter((source) => choiceOf(source)?.isAlone);
@@ -172,18 +178,18 @@ export function draftsOf({ units, set, endorsements, sections, pictures, asking 
     return [item.id, lists.map((list) => itemOf(list, item.insurerId))];
   }));
   const isRule = ({ result }: ComparedItem) => RULE_KINDS.includes(result.kind);
+  const byItem = new Map(compared.items.map((item) => [item.id, item]));
   const results = compared.items.flatMap((whole) =>
-    divided.get(whole.id)!.map((item) => ({ item, near: compared.near.get(whole.id) ?? [], parts: divided.get(whole.id)!.length === 1 ? [] : whole.sources.map(keyOfResult) })),
+    divided.get(whole.id)!.map((item) => ({ item, near: compared.near.get(whole.id) ?? [], narrower: (compared.narrower.get(whole.id) ?? []).flatMap((id) => byItem.get(id)!.sources.flatMap((source) => (source.result.authorityLevel === null ? [] : [{ level: source.result.authorityLevel, source: resultSource(source) }]))), parts: divided.get(whole.id)!.length === 1 ? [] : whole.sources.map(keyOfResult) })),
   );
   // An endorsement has no pair here, because it gives no rule.
-  const byItem = new Map(compared.items.map((item) => [item.id, item]));
   const pairs = compared.pairs.filter(({ itemIds }) => itemIds.every((id) => isRule(byItem.get(id)!)));
   const split = pairs.flatMap(({ itemIds: [a, b], ...pair }) => divided.get(a)!.flatMap((one) => divided.get(b)!.map((other): ItemPair => ({ ...pair, itemIds: [one.id, other.id] }))));
 
-  const drafts = results.flatMap(({ item, near, parts }) => {
+  const drafts = results.flatMap(({ item, near, narrower, parts }) => {
     if (item.result.kind === "endorsement") return [];
     const isWarning = item.result.kind === "warning";
-    return [draft(item.id, isWarning ? "warning" : "rule", null, [...item.sources.map((one) => resultSource(one)), ...item.covers.map((one) => resultSource(one, { decides: false, isCovered: true }))], { rule: item, parts, near })];
+    return [draft(item.id, isWarning ? "warning" : "rule", null, [...item.sources.map((one) => resultSource(one)), ...item.covers.map((one) => resultSource(one, { decides: false, isCovered: true }))], { rule: item, parts, near, narrower })];
   });
 
   // The endorsement records. A result of the model for the same endorsement is one more source of the record.

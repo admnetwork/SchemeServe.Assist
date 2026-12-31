@@ -29,6 +29,7 @@ import { shownWhen, type ShownWhen } from "./shown-when";
 //   (docs/rule-engine.md), so the wider rule then acts on the case, and not on the property
 // - it is a referral with its own reason, and the wider item has no authority level. The underwriter then loses the exact reason
 // - it has another limit of a number than the wider rule, or a pair, because the person then has a question
+// - it is a trigger that also tests a question that the wider one does not, because the person then has a question (the pair "wider")
 // - it is a warning, because the person who types the answers reads its text.
 //
 // A trigger whose text names no endorsement goes under the one endorsement that has a trigger for each of its cases, also with another limit.
@@ -39,6 +40,9 @@ import { shownWhen, type ShownWhen } from "./shown-when";
 //   A decline with a stricter limit than the referral is not a conflict, such as "refer over 50, decline over 75". For a question of the type Number, "over 5" and "6 or more" are the same limit.
 // - limits: two units give the same action and insurer with another limit, and the same level or none. Also when the stricter limit has the
 //   lower level.
+// - wider: two units add the same endorsement, and one of them also tests another question, such as "empty" and "empty for more than 30 days".
+//   With both, the narrower rule does nothing, so the person says which text is right. A rule that is inside another one of the same side
+//   makes no question of its own.
 // - maybe-same: code cannot prove that the two are the same. Examples: "over 30" and "31 or more", a condition on a controlling question that
 //   only one of them has, two rules that each have a different condition on a controlling question, the same rule for any insurer and for
 //   one insurer, one trigger with two warning texts, and one endorsement with two wordings.
@@ -57,7 +61,8 @@ import { shownWhen, type ShownWhen } from "./shown-when";
 
 // id is the same for the same unit, quote, and kind. So Task 8 can keep a choice of the person when the results of another unit change.
 // quote is the place of the words in the text of the unit.
-export type ItemSource = { id: string; unitId: string; result: CheckedResult; reference: string | null; quote: { start: number; end: number }; proposed?: ProposedNumber; doubtful?: DoubtfulNumber[] };
+// isNamedByPerson: the text names no endorsement, and the result has the one that the person chose.
+export type ItemSource = { id: string; unitId: string; result: CheckedResult; reference: string | null; quote: { start: number; end: number }; proposed?: ProposedNumber; doubtful?: DoubtfulNumber[]; isNamedByPerson?: true };
 
 // One item of the review. ruleItems (record.ts) takes the items as they are.
 // - id: the id of the first source.
@@ -68,18 +73,21 @@ export type ItemSource = { id: string; unitId: string; result: CheckedResult; re
 // - needsDecision: true for more than one level, for an untested text, and for an item of a pair.
 export type ComparedItem = RuleSource & { id: string; insurerId: number; sources: ItemSource[]; covers: ItemSource[]; levels: number[]; untested: string[]; isCompared: boolean; needsDecision: boolean };
 // isClosedInside: true for "limits" when each other limit is a closed range inside the wider rule, such as "31 to 90" and "over 30".
-export type ItemPair = { kind: "conflict" | "limits" | "maybe-same"; itemIds: [string, string]; isClosedInside: boolean };
+export type ItemPair = { kind: "conflict" | "limits" | "wider" | "maybe-same"; itemIds: [string, string]; isClosedInside: boolean };
 
 // units has each unit one time, also a unit with no result, so that the counts of the review add up.
 // near has the endorsements that a trigger with no endorsement can mean, by the id of its item: first the ones with a trigger for the same
 // answers, and then the ones with a trigger that a case can match together with it.
-export type Comparison = { near: ReadonlyMap<string, string[]>; items: ComparedItem[]; pairs: ItemPair[]; units: { unitId: string; itemIds: string[] }[] };
+// narrower has, by the id of a referral with no level, the ids of the referrals with a level that refer only some of its cases. This is no question,
+// because the two can be right. But the person must see the narrower text before the choice of a level.
+export type Comparison = { near: ReadonlyMap<string, string[]>; narrower: ReadonlyMap<string, string[]>; items: ComparedItem[]; pairs: ItemPair[]; units: { unitId: string; itemIds: string[] }[] };
 
 // set is the set that checked the results. insurers has the choice of the person by the id of a source. No choice means any insurer.
 // actions has the action that the person chose for a text that gives none, by the id of a source.
+// endorsements has the endorsement that the person chose for a trigger that names none, by the id of a source.
 // measuredAt has the date that the person chose for the ages and the periods of a text that does not say it, by the id of a source.
 // notWide and notCovered have the ids of sources. The first ones cover no other rule, and the second ones are always in an item.
-export type CompareOptions = { set: QuestionSet; insurers?: ReadonlyMap<string, number>; actions?: ReadonlyMap<string, "refer" | "decline">; measuredAt?: ReadonlyMap<string, MeasuredAt>; notWide?: ReadonlySet<string>; notCovered?: ReadonlySet<string> };
+export type CompareOptions = { set: QuestionSet; insurers?: ReadonlyMap<string, number>; actions?: ReadonlyMap<string, "refer" | "decline">; endorsements?: ReadonlyMap<string, string>; measuredAt?: ReadonlyMap<string, MeasuredAt>; notWide?: ReadonlySet<string>; notCovered?: ReadonlySet<string> };
 
 // The numbers that make a condition true. not has the numbers between the limits that do not.
 type Range = { low: number; hasLow: boolean; high: number; hasHigh: boolean; not: number[]; isWhole: boolean };
@@ -345,18 +353,21 @@ const canMeet = (a: Parts, b: Parts) => [...a.keys()].some((subject) => b.has(su
 // The items with a trigger that names an endorsement, for one that names none. same: each case of the unnamed one also gets the endorsement
 // of the item, also with another limit. meets: only some cases do.
 // A trigger for one insurer does nothing for a case of another one. The insurer 0 is any insurer.
+// A text must name the endorsement. So the choice of the person for one trigger does not move the others, or open a question about them.
 function namedFor({ item: { insurerId }, rules }: Group, groups: readonly Group[]): { same: Group[]; meets: Group[] } {
-  const named = groups.filter(({ item }) => item.result.kind === "endorsement-trigger" && item.result.endorsement !== null && (item.insurerId === 0 || item.insurerId === insurerId));
+  const named = groups.filter(({ item }) => item.result.kind === "endorsement-trigger" && item.sources.some(({ result, isNamedByPerson }) => result.endorsement !== null && !isNamedByPerson) && (item.insurerId === 0 || item.insurerId === insurerId));
   const same = named.filter((other) => rules.length > 0 && rules.every((one) => other.rules.some((wide) => isFit(one, wide))));
   return { same, meets: named.filter((other) => !same.includes(other) && rules.some((one) => other.rules.some((wide) => canMeet(one, wide)))) };
 }
 
 const isOnlyRemark = ({ untested, untestedKinds }: CheckedResult) => untested === null || (untestedKinds.length > 0 && untestedKinds.every((kind) => kind === "remark"));
-const isWhole = ({ item }: Group) => item.sources.every(({ result }) => result.untested === null || isOnlyOption(result));
+// A remark of a text that names no endorsement says only that, and the person chose the endorsement.
+const hasNoOpenText = ({ result, isNamedByPerson }: ItemSource) => result.untested === null || isOnlyOption(result) || (isNamedByPerson === true && isOnlyRemark(result));
+const isWhole = ({ item }: Group) => item.sources.every(hasNoOpenText);
 
 function isCovered({ item: narrow, rules }: Group, { item: wide, rules: wideRules }: Group): boolean {
   if (narrow.result.kind !== wide.result.kind || narrow.result.kind === "warning" || narrow.result.endorsement !== wide.result.endorsement || narrow.insurerId !== wide.insurerId) return false;
-  if (![...narrow.sources, ...wide.sources].every(({ result }) => result.untested === null || isOnlyOption(result))) return false;
+  if (![...narrow.sources, ...wide.sources].every(hasNoOpenText)) return false;
   const reasonsOf = ({ sources }: ComparedItem) => sources.map(({ result }) => plain(result.reason));
   if (narrow.result.kind === "refer" && wide.levels.length === 0 && !reasonsOf(narrow).every((reason) => reasonsOf(wide).includes(reason))) return false;
   const hasSameLevel = narrow.levels.length === 0 || (narrow.levels.length === 1 && wide.levels.length === 1 && narrow.levels[0] === wide.levels[0]);
@@ -395,6 +406,10 @@ function isClosedInside(narrow: Group, wide: Group): boolean {
   }));
 }
 
+// True when each case of the narrow item is also a case of the wide one, and each of its rules also tests another question.
+const isWiderFor = (wide: Group, narrow: Group) => narrow.rules.length > 0 && narrow.rules.every((one) => wide.rules.some((other) => isFit(one, other) && testsMore(one, other)));
+const pairKey = (itemIds: readonly string[]) => JSON.stringify([...itemIds].sort());
+
 const hasOne = ({ item }: Group, ids: ReadonlySet<string> | undefined) => item.sources.some(({ id }) => ids?.has(id));
 
 // The wider item of each item that is inside one, by id. inPair has the items that the person has a question about.
@@ -421,18 +436,22 @@ function widerItems(groups: readonly Group[], inPair: ReadonlySet<string>, level
 }
 
 // The items are in the order of their first source.
-export function compareUnits(units: readonly ComparedUnit[], { set, insurers, actions, measuredAt, ...apart }: CompareOptions): Comparison {
+export function compareUnits(units: readonly ComparedUnit[], { set, insurers, actions, endorsements, measuredAt, ...apart }: CompareOptions): Comparison {
   const reader = readerOf(set);
   const withAction = (source: ItemSource): ItemSource => {
     const kind = actions?.get(source.id);
     return kind === undefined ? source : { ...source, result: { ...source.result, kind, ...(kind === "decline" ? { authorityLevel: null } : {}) } };
+  };
+  const withEndorsement = (source: ItemSource): ItemSource => {
+    const endorsement = endorsements?.get(source.id);
+    return endorsement === undefined || !isUnnamed(source.result) ? source : { ...source, isNamedByPerson: true, result: { ...source.result, endorsement } };
   };
   const withDate = (source: ItemSource): ItemSource => {
     const at = measuredAt?.get(source.id);
     if (at === undefined) return source;
     return { ...source, result: { ...source.result, rules: source.result.rules.map((tests) => tests.map((test) => (test.measuredAt === "not-said" ? { ...test, measuredAt: at } : test))) } };
   };
-  const reads = sourcesOf(units).map(withAction).map(withDate).map((source): Read => ({ source, insurerId: insurers?.get(source.id) ?? 0, rules: reader.rulesOf(source.result) }));
+  const reads = sourcesOf(units).map(withAction).map(withEndorsement).map(withDate).map((source): Read => ({ source, insurerId: insurers?.get(source.id) ?? 0, rules: reader.rulesOf(source.result) }));
   const byKey = new Map<string, Read[]>();
   for (const read of reads) {
     const { kind, endorsement, reason } = read.source.result;
@@ -469,15 +488,28 @@ export function compareUnits(units: readonly ComparedUnit[], { set, insurers, ac
     // Two levels that go up with the limits are a scale, and one unit that gives two limits does so on purpose.
     const isScale = one.levels.length > 0 && two.levels.length > 0 && !one.levels.some((level) => two.levels.includes(level)) && !goesDown(a, b) && !goesDown(b, a);
     const isOneUnit = one.sources.some(({ unitId }) => two.sources.some((other) => other.unitId === unitId));
+    if (kinds[0] === "endorsement-trigger" && !isOneUnit && (isWiderFor(a, b) || isWiderFor(b, a))) return "wider";
     return kinds[0] !== "warning" && !isScale && !isOneUnit && anyRule(hasOtherLimit) ? "limits" : null;
   }
 
-  const asked = groups.flatMap((a, index) =>
+  const compared = groups.flatMap((a, index) =>
     groups.slice(index + 1).flatMap((b): ItemPair[] => {
       const kind = pairKind(a, b);
       return kind === null ? [] : [{ kind, itemIds: [a.item.id, b.item.id], isClosedInside: kind === "limits" && (isClosedInside(a, b) || isClosedInside(b, a)) }];
     }),
   );
+  const byId = new Map(groups.map((group) => [group.item.id, group]));
+  const wides = compared.flatMap(({ kind, itemIds: [one, two] }) => {
+    if (kind !== "wider") return [];
+    const [a, b] = [byId.get(one)!, byId.get(two)!];
+    return [isWiderFor(a, b) ? { wide: a, narrow: b } : { wide: b, narrow: a }];
+  });
+  const inOther = new Set(compared.flatMap(({ kind, itemIds }) => (kind === "wider" ? [] : itemIds)));
+  const goesUnder = (group: Group, other: Group) => !inOther.has(group.item.id) && !hasOne(group, apart.notCovered) && !hasOne(other, apart.notWide) && isCovered(group, other);
+  const isRepeated = ({ wide, narrow }: { wide: Group; narrow: Group }) =>
+    wides.some((other) => (other.narrow === narrow && other.wide !== wide && goesUnder(wide, other.wide)) || (other.wide === wide && other.narrow !== narrow && goesUnder(narrow, other.narrow)));
+  const repeated = new Set(wides.filter(isRepeated).map(({ wide, narrow }) => pairKey([wide.item.id, narrow.item.id])));
+  const asked = compared.filter(({ kind, itemIds }) => kind !== "wider" || !repeated.has(pairKey(itemIds)));
   const inConflict = new Set(asked.flatMap(({ kind, itemIds }) => (kind === "conflict" ? itemIds : [])));
   // The answer to a conflict puts the referral in notCovered. It must not open a question about the limits.
   const withHome = new Map(groups.flatMap((group) => {
@@ -496,9 +528,15 @@ export function compareUnits(units: readonly ComparedUnit[], { set, insurers, ac
     const untested = unique([...item.untested, ...covers.flatMap(({ result }) => (isUnnamed(result) ? [] : (result.untested ?? [])))]);
     return [{ ...item, covers, untested, needsDecision: item.needsDecision || isUnnamed(item.result) || item.sources.every(({ proposed }) => proposed !== undefined) || item.sources.some(({ doubtful }) => doubtful !== undefined) || untested.length > 0 || inPair.has(item.id) }];
   });
-  const near = new Map(groups.filter(({ item }) => isUnnamed(item.result)).map((group) => {
+  // An endorsement that the person chose does not change what is near.
+  const near = new Map(groups.filter(({ item }) => isUnnamed(item.result) || item.sources.every(({ isNamedByPerson }) => isNamedByPerson)).map((group) => {
     const { same, meets } = namedFor(group, groups);
     return [group.item.id, unique([...same, ...meets].flatMap(({ item }) => item.result.endorsement ?? []))] as const;
   }));
-  return { near, items, pairs, units: units.map(({ unit }) => ({ unitId: unit.id, itemIds: items.filter(({ sources, covers }) => [...sources, ...covers].some(({ unitId }) => unitId === unit.id)).map(({ id }) => id) })) };
+  const shown = groups.filter(({ item }) => !wider.has(item.id) && item.result.kind === "refer");
+  const narrower = new Map(shown.filter(({ item }) => item.levels.length === 0).flatMap((wide) => {
+    const own = shown.filter((other) => other.item.levels.length > 0 && other.item.insurerId === wide.item.insurerId && isWiderFor(wide, other)).map(({ item }) => item.id);
+    return own.length === 0 ? [] : [[wide.item.id, own] as const];
+  }));
+  return { near, narrower, items, pairs, units: units.map(({ unit }) => ({ unitId: unit.id, itemIds: items.filter(({ sources, covers }) => [...sources, ...covers].some(({ unitId }) => unitId === unit.id)).map(({ id }) => id) })) };
 }
