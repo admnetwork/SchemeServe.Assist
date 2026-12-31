@@ -14,7 +14,7 @@ import { isNotesLookupName } from "../notes/table";
 import { isOwnSlot, mappingKey, namedByRule, NOTES_LOOKUP_TEXT, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
 import { isSchemeField, SCHEME_LEFT_OUT_TEXT } from "./scheme-record";
 import { mapResolver } from "./remap";
-import { REMOVED_TEXT, removedIdentifiers } from "./removed-endorsements";
+import { includedIdentifiers, NO_INCLUDE_TEXT, REMOVED_TEXT, removedIdentifiers, STAYS_TEXT } from "./removed-endorsements";
 import { needsWordingMark, WORDING_NEEDED } from "./wording-needed";
 import { planRuleMatch, RULE_MATCH_TEXT, type RuleChoice, type RuleMatchRow } from "./rule-match";
 import { keptSchemeSettings, leaveOutSettings, leftOutSettingNote, type LeftOutSetting } from "./settings-access";
@@ -728,6 +728,9 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     const mapping = byKey.get(key);
     return inMap(key)?.targetId ?? (mapping?.state === "matched" ? mapping.target?.id : undefined);
   };
+  // The endorsements that each rule of a built bundle removes or adds.
+  const ruleRecords = manifest.origin ? records.filter(({ unit }) => unit.kind === "rule").map((record) => ({ key: planUnitKey(record.unit), removes: removedIdentifiers([record]), adds: includedIdentifiers([record]) })) : [];
+  const allRulesLoaded = manifest.units.every((unit) => unit.kind !== "rule" || units.has(planUnitKey(unit)));
   // Left-out units, to a fixed point. `match` gives the rules that the rule match skips. A page never depends on a
   // rule, so the left-out pages are the same with or without it (slice 10 Task 18, review R1).
   const leftOf = (match: ReturnType<typeof planRuleMatch> | undefined): Map<string, LeftState> => {
@@ -805,6 +808,17 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
         const cause = left.get(gone.key);
         left.set(unit.key, { by: "dependency", reason: gone.reason ?? PLAN_TEXT.needs(gone.label), causes: cause ? cause.causes : [] });
         changed = true;
+      }
+    }
+    // Slice 18 Task 11: in a built bundle, a rule that removes an endorsement goes out when each rule that adds it is out. A rule that the
+    // target has already still counts, and so does a rule that is not loaded. Nothing depends on a rule, so one pass is enough.
+    if (manifest.origin && allRulesLoaded) {
+      const isGone = (key: string) => left.has(key) && !["target", "match"].includes(left.get(key)!.by);
+      const added = new Set(ruleRecords.filter(({ key }) => !isGone(key)).flatMap(({ adds }) => adds));
+      for (const { key, removes } of ruleRecords) {
+        if (removes.length === 0 || left.has(key) || removes.some((identifier) => added.has(identifier))) continue;
+        const causes = ruleRecords.filter(({ adds }) => adds.some((identifier) => removes.includes(identifier))).flatMap((rule) => left.get(rule.key)?.causes ?? []);
+        left.set(key, { by: "dependency", reason: NO_INCLUDE_TEXT(removes), causes: [...new Set(causes)] });
       }
     }
     return left;
@@ -1173,6 +1187,9 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           // Slice 18 Task 11. An export has the rules of its own scheme, so only a built bundle gets the note.
           const removed = manifest.origin ? removedIdentifiers(records.filter(({ unit }) => keptKeys.has(planUnitKey(unit)))) : [];
           if (removed.length > 0) notes.push(REMOVED_TEXT(removed));
+          const added = new Set(ruleRecords.filter(({ key }) => keptKeys.has(key)).flatMap(({ adds }) => adds));
+          const stays = [...new Set(ruleRecords.filter(({ key }) => left.has(key) && left.get(key)!.by !== "match").flatMap(({ removes }) => removes))].filter((identifier) => added.has(identifier));
+          if (stays.length > 0) notes.push(STAYS_TEXT(stays));
           if (notes.length > 0) step.notes = notes;
         }
         break;

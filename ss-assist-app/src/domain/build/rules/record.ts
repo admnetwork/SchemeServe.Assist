@@ -91,13 +91,14 @@ function ruleMaker() {
 // takes the endorsement off. They never name an endorsement with no trigger, because only a person adds that one.
 //
 // SchemeServe removes an endorsement from the case or from the matched rows of a multi-page question, and one rule does only one of them
-// (docs/rule-engine.md). So the first rule always runs, and each multi-page question with a key column that a trigger reads gets its own
-// rule. Its condition is true for each row: the key column has an answer on each row, and each text is at least the empty text.
+// (docs/rule-engine.md). So the first rules always run, and each multi-page question with a key column that a trigger reads gets its own
+// rules. Their condition is true for each row: the key column has an answer on each row, and each text is at least the empty text.
+//
+// Each rule names one endorsement. So a choice at the import about one endorsement never stops the removal of another one.
 function removeParts(sources: readonly RuleSource[], set: QuestionSet): RuleParts[] {
   const triggers = sources.flatMap(({ result }) => (result.kind === "endorsement-trigger" && result.rules.length > 0 ? [result] : []));
-  const removes = (results: readonly CheckedResult[]) =>
-    [...new Set(results.map(({ endorsement }) => endorsement ?? ""))].map((identifier) => ({ actionTypeId: typeOf("action-type", REMOVE), actionTypeName: REMOVE, parameters: [["EndorsementValue", identifier]] as Parameters }));
-  if (triggers.length === 0) return [];
+  const removing = (results: readonly CheckedResult[], condition: RuleParts["conditions"][number]): RuleParts[] =>
+    [...new Set(results.map(({ endorsement }) => endorsement ?? ""))].map((identifier) => ({ insurerId: 0, conditions: [condition], actions: [{ actionTypeId: typeOf("action-type", REMOVE), actionTypeName: REMOVE, parameters: [["EndorsementValue", identifier]] }] }));
   const always = { conditionTypeId: typeOf("condition-type", "Always Run"), conditionTypeName: "Always Run", operator: "Equal_To" as const, testValue: "true", parameters: [] };
   const ofRows = set.questionPages
     .flatMap(({ questions }) => questions)
@@ -107,13 +108,17 @@ function removeParts(sources: readonly RuleSource[], set: QuestionSet): RulePart
       if (formName === null || !key || parseControlType(controlType) !== "MultiPage" || adding.length === 0) return [];
       const name = "Get Multipage Child (by name)";
       const eachRow = { conditionTypeId: typeOf("condition-type", name), conditionTypeName: name, operator: "Greater_Than_Or_EqualTo" as const, testValue: "", parameters: [["QuestionName", formName], ["ColumnName", key]] as Parameters };
-      return [{ insurerId: 0, conditions: [eachRow], actions: removes(adding) }];
+      return removing(adding, eachRow);
     });
-  return [{ insurerId: 0, conditions: [always], actions: removes(triggers) }, ...ofRows];
+  return [...removing(triggers, always), ...ofRows];
 }
 
 // The rules of a bundle: the rules that remove the endorsements, then the rules of the items.
 export function bundleRules(sources: readonly RuleSource[], options: RuleOptions): BuiltRule[] {
+  // SchemeServe reads a comma or a slash as the end of an identifier (docs/rule-engine.md), so the rules would name other endorsements. The
+  // review asks about such a trigger, so it never comes here.
+  const split = sources.find(({ result: { kind, endorsement } }) => kind === "endorsement-trigger" && /[,/]/.test(endorsement ?? ""));
+  if (split !== undefined) throw new Error(`The identifier "${split.result.endorsement}" has a comma or a slash.`);
   const make = ruleMaker();
   const removing = removeParts(sources, options.set).map(make);
   return [...removing, ...ruleItems(sources, options, make).flatMap(({ rules }) => rules)];

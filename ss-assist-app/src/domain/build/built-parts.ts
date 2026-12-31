@@ -1,6 +1,6 @@
 import type { RuleItem } from "../bundle/batch";
 import type { BundleRecord, ManifestRating } from "../bundle/types";
-import type { QuestionSet } from "../question-set/types";
+import type { QuestionOption, QuestionSet } from "../question-set/types";
 import type { BuildId } from "./built-bundle";
 import type { HandOverBuild } from "./hand-over";
 
@@ -40,16 +40,21 @@ export const PARTS_TEXT = {
   none: (kinds: readonly string[]) => `Assist built no ${kinds.join(", and no ")} from the specification.`,
 } as const;
 
-// Each name of a set that a later part must keep. A column has its place, because a rule names it by its place.
-function namesOf({ questionPages, riskGroups }: QuestionSet): string[] {
+// What a later part must keep: each name, option, key column, trigger, and loading. A column has its place, because a rule names it by its
+// place. withParts also keeps the order of the pages, because it is the order of the quote.
+function namesOf({ questionPages, pageTriggers, riskGroups }: QuestionSet): string[] {
+  const optionsOf = (name: string, options: readonly QuestionOption[] = []) => options.map(({ key, value }) => `option ${JSON.stringify([key, value])} of ${name}`);
   const questions = questionPages.flatMap((page) => page.questions);
   return [
-    ...questions.flatMap(({ formName, columns, charges }) => [`question ${formName}`, ...columns.map((column, index) => `column ${index} of ${formName}: ${column.formName}`), ...charges.map((charge) => `charge ${charge.formName} of ${formName}`)]),
-    ...riskGroups.map(({ name }) => `risk group ${name}`),
+    ...questions.flatMap(({ formName, options, columns, charges }) => [`question ${formName}`, ...columns.map((column, index) => `column ${index} of ${formName}: ${column.formName}${column.key === true ? ", key" : ""}`), ...optionsOf(`${formName}`, options), ...columns.flatMap((column) => optionsOf(`${formName}_${column.formName}`, column.options)), ...charges.map((charge) => `charge ${charge.formName} of ${formName}`)]),
+    ...riskGroups.flatMap(({ name, modifiers }) => [`risk group ${name}`, ...modifiers.map((modifier) => `loading ${modifier.formName} of ${name}`)]),
+    ...pageTriggers.map((trigger) => `trigger ${JSON.stringify(trigger)}`),
+    ...questionPages.flatMap(({ questionTriggers }) => questionTriggers.map((trigger) => `trigger ${JSON.stringify(trigger)}`)),
   ];
 }
 
 export function withParts<T extends HandOverBuild>(build: T, given: Partial<Record<PartName, AddPart>>): T & { added: Added } {
+  if (build.added !== undefined) throw new Error("The build has its parts already. Give all the parts in one call.");
   let { set } = build;
   let parts = NO_PARTS;
   const reasons: string[] = [];
@@ -61,7 +66,10 @@ export function withParts<T extends HandOverBuild>(build: T, given: Partial<Reco
     if (result.set !== undefined && result.set !== set) {
       const kept = new Set(namesOf(result.set));
       const lost = namesOf(set).filter((item) => !kept.has(item));
-      if (lost.length > 0) throw new Error(`The part "${name}" takes these out of the question set: ${lost.join(", ")}.`);
+      const pageIds = set.questionPages.map(({ questionPageId }) => questionPageId);
+      const order = result.set.questionPages.map(({ questionPageId }) => questionPageId).filter((id) => pageIds.includes(id));
+      if (order.join("\n") !== pageIds.join("\n")) lost.push("the order of the pages");
+      if (lost.length > 0) throw new Error(`The part "${name}" changes or takes these out of the question set: ${lost.join(", ")}.`);
       set = result.set;
     }
     const { endorsements = [], rules = [], ratings = [] } = result.parts ?? {};

@@ -1,11 +1,13 @@
-import { fireEvent, screen, within } from "@testing-library/dom";
+import { fireEvent, screen, waitFor, within } from "@testing-library/dom";
 import type { GivenResult } from "../../src/domain/build/rules/match-reply";
 import type { FetchHandler } from "../fake-fetch";
 import type { UntestedKind } from "../../src/domain/build/rules/result";
 import { given } from "../rule-match";
 import { test } from "../rule-result";
 import { addPage, addQuestion, planReply, questionsReply, sectionReply, type ActBody } from "../spec-build";
+import { PATH_SPEC, pathCore, pathModel } from "../rules-path";
 import type { BoardState } from "./board";
+import { ACCOUNT_ID } from "./scheme";
 import { press, proposal } from "./steps";
 
 // The review of the rules of a specification (slice 18 Task 8b). No artboard shows it, so the picture stands beside a build. All values are
@@ -170,6 +172,47 @@ async function readRules() {
   fireEvent.click(proposal().getAllByRole("button", { name: /^Open details/ })[0]!);
 }
 
+// The whole way of a small specification (test/rules-path.ts): the decisions, the hand over, and the import.
+async function openPath() {
+  await press(/^Build from a source/);
+  fireEvent.change(await proposal().findByLabelText("Source specification"), { target: { files: [new File([PATH_SPEC], "Kennel scheme.md")] } });
+  await press("Make the page plan", proposal());
+  await press("Confirm the plan and build", proposal());
+  await press("Read the rules", proposal());
+  await screen.findByRole("list", { name: "Rules to decide" });
+}
+
+const itemWith = (words: RegExp) => within(proposal().getAllByRole("group").find((one) => one.dataset.rule !== undefined && words.test(one.textContent ?? ""))!);
+
+async function decidePath() {
+  const level = proposal().getByRole("combobox", { name: /^Authority level: .*no level/ });
+  fireEvent.change(level, { target: { value: "4" } });
+  fireEvent.submit(level.closest("form")!);
+  fireEvent.click(itemWith(/Thatch/).getByRole("button", { name: /^Build it without that part/ }));
+  fireEvent.click(itemWith(/ask again about the vet/).getByRole("button", { name: /^Leave out/ }));
+  await waitFor(() => {
+    if (proposal().getByRole("button", { name: "Import as a new scheme" }).matches(":disabled")) throw new Error("The import is off.");
+  });
+  fireEvent.click(proposal().getByRole("button", { name: "Open the list: Warnings" }));
+}
+
+async function proposePath() {
+  await press("Import as a new scheme", proposal());
+  await press("Map to dev", proposal());
+  await proposal().findByRole("heading", { name: /^Mapping review/ });
+  fireEvent.change(await proposal().findByLabelText("Category id on dev"), { target: { value: "4" } });
+  await press("Build the proposal", proposal());
+  const step = (await proposal().findByText(/^Create \d+ rules/)).closest("li")!;
+  fireEvent.click(within(step).getByRole("button", { name: /^Show the details/ }));
+  await within(step).findByRole("list", { name: /^Rules of step/ });
+}
+
+const path = { environment: "dev", like: "A04", at: "2026-12-31T10:00:00Z", answers: { "POST /apps/assist/api/act": pathModel }, target: () => pathCore(ACCOUNT_ID).answer } as const;
+const DECIDED = [openPath, decidePath];
+
 export const RULES_BOARDS: Record<string, BoardState> = {
   RulesReview: { environment: "dev", like: "A04", at: "2026-12-30T10:00:00Z", answers: { "POST /apps/assist/api/act": act }, steps: [buildKennel, readRules] },
+  RulesOpen: { ...path, steps: [openPath] },
+  RulesHandOver: { ...path, steps: DECIDED },
+  RulesImport: { ...path, steps: [...DECIDED, proposePath] },
 };

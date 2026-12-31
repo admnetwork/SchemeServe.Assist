@@ -331,9 +331,9 @@ Notes for Task 9:
 `built-bundle.ts` holds the rules that the person accepted. The import writes them.
 
 - [x] The import proposal shows each rule in words before `Confirm`.
-- [ ] An open decision blocks the hand over and says which one.
+- [x] An open decision blocks the hand over and says which one.
 - [x] A bundle with no rules stays the same as today.
-- [ ] The built bundle has each endorsement that the person accepted, and the review shows the mark "Wording needed".
+- [x] The built bundle has each endorsement that the person accepted, and the review shows the mark "Wording needed".
 
 Notes from Task 6:
 
@@ -362,12 +362,14 @@ The known Core requests, and what they mean for this import:
 - [R3](/docs/core-issues/r3-rule-post-insurer-zero.md): most built rules are for any insurer. Each environment accepts them now. If one does not, the import lists each such rule as not created.
 - R9 in the [Core requests](/docs/core-issues/README.md): a new scheme has only live conditions, so the read-back is correct. The summary of a built bundle does not have the note of an export about R9.
 
-To join in `SpecBuild.tsx` (the second and the fourth criterion wait for this):
+The join in the app:
 
-1. `const [withoutRules, setWithoutRules] = useState(false)`.
-2. `const handedOver = useMemo(() => withParts(result.build, rulesParts(review, { withoutRules })), [result, review.items, review.open, review.units, review.accepted, withoutRules])`. Keep the `useMemo`, because `HandOverStep` drops a bundle when the build object changes.
-3. Give `{ ...result, build: handedOver }` to `handOver`. Give `handedOver` and `withoutRules={{ chosen: withoutRules, onChange: setWithoutRules }}` to `HandOverStep`. The options of `useRulesReview` still get the set of `result.build`.
-4. The ratings of slice 12 add one part: `{ ...rulesParts(review, { withoutRules }), ratings: ({ set }) => ... }`. `prepareSet` must get the set that the part gets, and not the set of `result.build`.
+- `useSpecRules` in `src/ui/build/SpecRules.tsx` holds the review above the view, so the hand over and the view use the same review.
+- `useHandedOver` in the same file makes the build that goes in the bundle. It calls `withParts` one time with all the parts. A second call gives an error, because it would lose the reasons of the first.
+- The ratings of slice 12 and the documents each add one part in that call: `ratings: ({ set }) => ...` and `documents: ...`. `prepareSet` must use the set that the part gets, and not the set of `result.build`.
+- A later part must keep the names, the options, the key columns, the triggers, the loadings, and the order of the pages.
+- When the review changes after the hand over, the old bundle goes away, also in the import panel. After a run started, it stays.
+- A warning whose question has no place is an open decision. The person leaves it out. A warning can fit alone and not together with another one. The review does not mark it, but the hand over blocks and gives its text.
 
 **Dependencies:** Tasks 5, 8a, and 10. **Size:** M.
 
@@ -422,7 +424,7 @@ Each trigger of section 8.1 becomes a rule that adds the endorsement. One earlie
 
 - [x] The check `include-without-remove` of slice 3 finds no problem.
 - [x] The rule that removes does not name an endorsement that only a person adds.
-- [ ] Each trigger that says "accepted" or "restricted" asks the person.
+- [x] Each trigger that says "accepted" or "restricted" asks the person, or shows as a default that the person can change.
 - [x] The import writes the endorsements before the rules.
 
 Decided by Nic on 2026-12-31: build the design of the spec. A colleague showed him that a rule can remove an endorsement and another rule can add it again. So we do not read the stored procedure, we make no manual twins, and we do not wait for Core (R4).
@@ -430,10 +432,12 @@ Decided by Nic on 2026-12-31: build the design of the spec. A colleague showed h
 How it works:
 
 - `bundleRules` in `rules/record.ts` puts the rules that remove before all other rules. They are for any insurer and record type `All`.
-- The first rule has priority 1 and `Always Run`. It removes each endorsement that a trigger adds.
-- An endorsement of one property needs a second rule. SchemeServe removes an endorsement from the case or from the matched rows, and one rule does only one of them ([Rule Engine](/docs/rule-engine.md#actions)). So each multi-page question that a trigger reads gets its own rule.
+- The first rules are `Always Run`. Each one removes one endorsement that a trigger adds. So when a person leaves out one endorsement at the import, the other removals stay.
+- An endorsement of one property needs a second rule. SchemeServe removes an endorsement from the case or from the matched rows, and one rule does only one of them ([Rule Engine](/docs/rule-engine.md#actions)). So each multi-page question that a trigger reads gets its own rule for each endorsement.
 - The condition of that rule is true for each row: the key column is at least the empty text. An exported scheme uses the same condition.
-- The rules name only an endorsement that a trigger in the bundle adds. If a person leaves out the trigger, no rule names the endorsement.
+- The rules name only an endorsement that a trigger in the bundle adds. If a person leaves out the trigger, no rule names the endorsement. The import does the same: when each rule that adds an endorsement is out, the rule that removes it goes out too.
+- When a person leaves out only the removal, the proposal says that the endorsement can stay on the case.
+- A property that is taken off the case can stop the rule that adds an endorsement to a later property ([Rule Engine](/docs/rule-engine.md#what-is-not-known)). Checkpoint 3 tests it.
 - The hand over and the import name each endorsement that the rules remove. They say that we did not test one that an underwriter added by hand.
 
 **Dependencies:** Tasks 9 and 10. **Size:** M.
@@ -445,6 +449,7 @@ How it works:
 - [ ] A trigger about a property adds an endorsement to two properties. A second quote changes the answer of one property. The endorsement goes from that property and stays on the other.
 - [ ] On dev, an underwriter adds an endorsement of a trigger by hand, and the trigger is false. Quote again, and write down if the endorsement stays. This does not block the slice.
 - [ ] On dev, an underwriter adds an endorsement with no trigger by hand. Quote again. The endorsement stays.
+- [ ] On dev, a trigger about a property is true for property 1 and property 2. Take property 1 off, and quote again. Write down if the endorsement of property 2 stays. From the code of the engine, it goes away (`docs/rule-engine.md`, "What is not known").
 - [ ] Ben or James uses the endorsements in the app and says what is wrong or missing.
 
 ## Phase 4: Warnings
@@ -484,7 +489,7 @@ What Task 13 decided:
 
 - `withWarnings` in `rules/warning-questions.ts` puts the questions on the finished set each time, as `withAccepted` does for the suggestions. They are never a part of `SpecBuild`. So the compare and the correction of slice 11 do not see them.
 - The match and the review must use the set with no warnings. Only the hand over uses `withWarnings.set` of `useRulesReview`.
-- A warning that a question can have is now `built` in the review. `accepted.warnings` has the warnings with their kind of answer.
+- A warning that a question can have is `built` in the review. `accepted.warnings` has the warnings with their kind of answer.
 - One warning gives one question for each table and one for the policy. "Claims declared" gives two.
 - The words of the warning give the first kind of answer. A warning that asks for facts, or that names things with no statement about them, gives a text box. Each other warning gives a tick. The rule is our own. The action `answer` changes it.
 - A TableControl permits no tick box, so a warning there always gets a text box.
@@ -503,7 +508,7 @@ Known limits of Task 13:
 Notes for Task 9 and the view:
 
 - Give `review.withWarnings.set` to the hand over, not `result.build.set`. Show `withWarnings.notAdded` when it is not empty.
-- The view shows `item.question`: the kind of answer, the places in `added`, and `reason` for a warning that is not built. `can.answer` permits `setAnswer`.
+- The view shows `item.warning`: the kind of answer, the places in `added`, and `reason` for a warning that has no place. `can.answer` permits `setAnswer`.
 
 **Dependencies:** Tasks 6, 8b, and 12. **Size:** M.
 

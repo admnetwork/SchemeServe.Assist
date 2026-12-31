@@ -82,10 +82,17 @@ function StepRow({ step, edits, onEdit, scheme, rules }: StepProps) {
     <li className={`map-row step-line${hasProblem ? " map-row--unresolved" : ""}${step.included ? "" : " step-line--out"}`} aria-label={`Step ${step.n}`}>
       <div className="map-row__head">
         <span className="step-line__number mono">{step.n}</span>
-        <button type="button" className="export-link" aria-expanded={open} aria-controls={id} aria-label={`${open ? "Hide" : "Show"} the details of step ${step.n}`} onClick={() => {
+        <button
+          type="button"
+          className="export-link"
+          aria-expanded={open}
+          aria-controls={id}
+          aria-label={`${open ? "Hide" : "Show"} the details of step ${step.n}`}
+          onClick={() => {
             setOpen(!open);
             setWasOpen(true);
-          }}>
+          }}
+        >
           <Chevron open={open} size={13} />
         </button>
         <span className="step-line__main">
