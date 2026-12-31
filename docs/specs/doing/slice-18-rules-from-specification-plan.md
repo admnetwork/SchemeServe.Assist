@@ -598,6 +598,17 @@ Changes after the first run of the commercial combined specification (2026-12-31
 - **Limit of the sentences.** When a semicolon joins a period and another rule in one sentence, code takes the whole sentence as that rule. The period then does not keep other rules out of the group.
 - In the saved results, it asks one question for 5 rules of the commercial combined specification. One more rule asks alone, because a sentence above it gives a period. It asks none for the motor trade and the property specification.
 
+### Changes after the second run of the commercial combined specification (2026-12-31)
+
+- **A text that stops one cover only.** The model gave a decline for "not available" texts, and the rule then stopped the whole case. SchemeServe has no action that stops one cover (`rules/one-cover.ts`).
+  - Code makes such a result a referral with an open question. It never declines the case without an answer of the person.
+  - Code knows two forms. The text says that the rest of the quote goes on. Or it says that something is not available, and the rule also tests that the client wants it.
+  - The second form needs a text, a title, and a header with no word for a decline. Each other text stays the decline of the model.
+  - The group question gives three answers: refer, leave out, or decline.
+- **An endorsement for every policy with an exception.** The model gives one entry with no condition and the kind `exception`. This is now a rule that always runs, and the question shows the exception. Each other kind of open text beside no condition is still a fault.
+- **The same rule from two texts.** A rule that is exactly a rule of another item goes under that item, also with another reason. The action, the insurer, and the level must be equal. The level can be a choice of the person. The view shows both quotes.
+- **Not done.** A question with its own check can stop one cover exactly. Core reads the text of a check from `WarningText`, and it does not check a hidden question (`SchemeServe.QuoteApi/DAL/ValidationData.cs`, `BLL/InternalValidationServiceDataProcessor.cs`). Assist does not build such a check yet.
+
 ### Task 11: The endorsement rules
 
 Each trigger of section 8.1 becomes a rule that adds the endorsement. One earlier rule removes them.
