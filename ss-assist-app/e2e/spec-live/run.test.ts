@@ -112,16 +112,17 @@ it("goes from the sign-in to the records of the import, and saves each step", as
   expect(report).toMatchObject({ ok: true, failedStep: null, refusedRequests: [] });
   const notes = notesOf(report);
   // The two referrals with no level are one choice. The policy builds the thatch roof without the talk, and leaves out the warning with no place.
-  expect((notes.choices as { choice: string }[]).map(({ choice }) => choice.replace(/: \D.*/, ""))).toEqual(["Authority level: 1", "Build it without that part", "Accept the number", "Leave out", "Endorsement: 0001"]);
+  // No endorsement of the list has the words of the tiled roof, so it gets a test wording.
+  expect((notes.choices as { choice: string }[]).map(({ choice }) => choice.replace(/: \D.*/, ""))).toEqual(["Authority level: 1", "Build it without that part", "Accept the number", "Leave out", "Type a test wording"]);
   expect(notes["warnings with a question on a page"]).toBe(1);
   // The Kennel page also has the question of the warning. The other pages come with each new set.
   expect(notes.records).toMatchObject({
     schemes: 1,
     questionsByPage: { Kennel: 6 },
-    rules: 10,
-    rulesByAction: { Refer: 4, "Include Endorsement": 2, "Remove Endorsement": 1, "Generate Document": 3 },
+    rules: 11,
+    rulesByAction: { Refer: 4, "Include Endorsement": 2, "Remove Endorsement": 2, "Generate Document": 3 },
     rulesThatMakeADocument: 3,
-    endorsements: 1,
+    endorsements: 2,
     templates: 2,
     wordingNeeded: { "Statement of Fact": 1, "Policy Schedule": 2, endorsements: 1 },
     ratings: 0,
@@ -143,7 +144,7 @@ it("goes from the sign-in to the records of the import, and saves each step", as
   expect(notes["how Assist made the sections"]).toBe("Assist used the text as it is.");
   // What a person compares with the specification.
   const overview = saved.get("overview.txt")!;
-  expect(overview).toMatch(/WHAT WAS BUILT[^]+Page "Kennel": 6\n  How many dogs are there\? \(Dogs\), Number[^]+Rules .+: 10\n[^]+More than 20 dogs[^]+Endorsements: 1\n  0001 Fence condition/);
+  expect(overview).toMatch(/WHAT WAS BUILT[^]+Page "Kennel": 6\n  How many dogs are there\? \(Dogs\), Number[^]+Rules .+: 11\n[^]+More than 20 dogs[^]+Endorsements: 2\n[^]*  0001 Fence condition/);
   expect(overview).toMatch(/WHAT WAS LEFT OUT[^]+Sections on no page: 7\. Policy Schedule: It asks no question\.[^]+Rules that lose a part: .+Thatch[^]+You left out 1 item of the rules.+: Warning: “Warn the broker to ask again about the vet”[^]+WHAT IS OPEN\n  .+[^]+THE CHOICES OF THE RUN/);
   expect(overview).toContain("Nothing compares it with an answer key.");
   // The set is published for a rating.
@@ -152,7 +153,7 @@ it("goes from the sign-in to the records of the import, and saves each step", as
   expect(saved.get("07-make-the-choices.txt")).toContain("Warn the broker to ask again about the vet");
   expect(readPage().buttons.filter(({ name, isToggle, isOpen }) => isToggle && isOpen && name.startsWith("Close the list"))).toEqual([]);
   const rules = saved.get("rules.txt")!.trimEnd().split("\n");
-  expect(rules).toHaveLength(10);
+  expect(rules).toHaveLength(11);
   expect(rules.filter((line) => line.includes("More than 20 dogs"))).toEqual([expect.stringMatching(/^\d+ \| All \| Quotation \| "How many dogs are there\?" \(Dogs\) is over 20 \| Refer \| level 1 \| More than 20 dogs$/)]);
   expect(JSON.parse(saved.get("run.json")!)).toEqual(report);
   expect(JSON.parse(saved.get("posts.json")!)).toHaveLength(core.posts.length);
@@ -211,12 +212,12 @@ it("types a test wording, uses the start of the policy for a period, and names e
   const report = await runSteps(STEPS, own);
   expect(report.steps.find(({ ok }) => !ok)).toBeUndefined();
   const choices = (notesOf(report).choices as { choice: string }[]).map(({ choice }) => choice);
-  expect(choices).toEqual(expect.arrayContaining(["Date of the age or the period: start", "Endorsement: 0001", "Type a test wording: Night noise clause", expect.stringMatching(/^Type a test wording: TEST-/)]));
+  expect(choices).toEqual(expect.arrayContaining(["Date of the age or the period: start", "Type a test wording: Night noise clause", expect.stringMatching(/^Type a test wording: TEST-/)]));
   expect(notesOf(report)["endorsements with a test wording"]).toEqual(expect.arrayContaining(["Night noise clause", expect.stringMatching(/^TEST-\d$/)]));
   // The run writes one question for the decline. The next reading gives the same result, so the decline goes out.
   expect(choices.filter((choice) => choice.startsWith("Write a question"))).toEqual(["Write a question: Is this true for the case: a site on an island?"]);
-  // The two endorsements and their rules go to SchemeServe with the test wording.
-  expect(core.posts.filter(({ path, body }) => path === "/endorsements/" && JSON.stringify(body).includes(TEST_WORDING))).toHaveLength(2);
+  // The three endorsements and their rules go to SchemeServe with the test wording. The third one is the tiled roof, which names none.
+  expect(core.posts.filter(({ path, body }) => path === "/endorsements/" && JSON.stringify(body).includes(TEST_WORDING))).toHaveLength(3);
   expect(saved.get("rules.txt")).toMatch(/Include Endorsement EndorsementValue Night noise clause/);
   const overview = saved.get("overview.txt")!;
   expect(overview.slice(0, overview.indexOf("WHAT WAS BUILT"))).toMatch(/DECLINES OF THE SPECIFICATION THAT THE BUILD DOES NOT HAVE\n  Left out: “Decline a site on an island” \(2\. Referral rules\)\n\nENDORSEMENTS WITH A TEST WORDING\n  .*Night noise clause: "TEST WORDING[^]+TEST-\d: "TEST WORDING/);
