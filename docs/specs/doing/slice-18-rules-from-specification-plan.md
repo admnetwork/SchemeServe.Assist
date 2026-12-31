@@ -351,9 +351,16 @@ What Task 13 decided:
 - The words of the warning give the first kind of answer. A warning that asks for facts, or that names things with no statement about them, gives a text box. Each other warning gives a tick. The rule is our own. The action `answer` changes it.
 - A TableControl permits no tick box, so a warning there always gets a text box.
 - For a list, "is-not" is a trigger for each other answer. For a number, "is-not" and "at-most" also test that the answer is not empty.
-- Not built, each with a plain reason: a count of rows, a total, "is-not" on a tick box, and a number that equals 0.
+- Code marks its own conditions with `and`, also as an empty list. Such a condition can have the limit 0, because its trigger also tests that the answer is not empty. A condition of slice 11 still cannot.
+- "Is-not" on a tick box needs another condition in the same entry that a person answers first. If not, the question would show from the start.
+- Not built, each with a plain reason: a count of rows, a total, and "is-not" on a tick box alone.
 - Not built, with a plain reason: a warning whose answers are all on a page that can hide. SchemeServe would still ask for the question on the hidden page.
-- When one entry of a warning cannot be built, the whole warning is not built.
+- When one entry of a warning cannot be built, the whole warning is not built. The reason says that one part stops it, and it gives the cause. It uses the text of a question, not its form name.
+
+Known limits of Task 13:
+
+- An old answer on a hidden page can show a warning on another page. Example: "VetYN is Yes, or LateYN is Yes", with LateYN on a page that LicenceYN=No hides, and an old LateYN=Yes. The question shows on the first page. The broker can answer it, so the quote does not stop. A tick box on a hidden page can do the same, because it has no tick.
+- A form name can change when the person leaves out another warning. With three warnings of the same text, the second one ends with `Repair2`. After the person leaves out the first one, it ends with `Repair`. This has an effect only when a person hands over again after an import.
 
 Notes for Task 9 and the view:
 
