@@ -9,6 +9,7 @@ import {
   coverageOf,
   estimateTokens,
   joinUnits,
+  UNKNOWN_QUESTION,
   runUnits,
   sliceForModel,
   UNIT_OUTPUT_RESERVE_TOKENS,
@@ -404,6 +405,60 @@ describe("joinUnits", () => {
     expect(joined.mapping.dispositions.every((d) => d.state === "not mapped")).toBe(true);
     // The report holds ids and places only, never a value of the submission.
     expect(JSON.stringify(joined.reports)).not.toContain("value");
+  });
+
+  // The live runs of 2026-12-31: the model wrote "Indemnity_period" for "IndemnityPeriod" in 1 of 327 names. Code dropped
+  // the answer, so the quote got the default of the question with no decision.
+  describe("a question name that the model wrote in another way", () => {
+    const named: MappingContext = {
+      pages: [
+        pageWith("P1", [question("P1", "77IndemnityPeriod"), question("P1", "Cover_A"), question("P1", "CoverA"), question("P1", "MP", "MultiPage"), question("P1", "MP_RoofType", "DropDown", "MP")]),
+        pageWith("P2", [question("P2", "Stock_Limit"), ...Array.from({ length: 39 }, (_v, i) => question("P2", `P2_Fill${i}`))]),
+      ],
+      lookups: {},
+    };
+    const two = sliceForModel(named, SUBMISSION, LARGE_WINDOW, 40);
+    if (!two.ok) throw new Error("The slice failed.");
+    const joinOne = (disposition: Disposition, other: Disposition[] = []) =>
+      joinUnits([fact(1)], two, [
+        { unitId: "unit-1", outcome: "done", dispositions: [disposition] },
+        { unitId: "unit-2", outcome: "done", dispositions: other },
+      ]);
+    const mapped = (destination: Destination): Disposition => ({ factId: "fact-1", state: "mapped", destination, value: "24 months", conversion: "x" });
+
+    it("goes to the one question of the unit with the same name when case and underscores do not count", () => {
+      for (const name of ["77Indemnity_period", "77INDEMNITYPERIOD", "77_Indemnity_Period"]) {
+        const joined = joinOne(mapped({ kind: "question", name }));
+        expect(joined.mapping.dispositions, name).toEqual([mapped({ kind: "question", name: name === "77INDEMNITYPERIOD" ? name : "77IndemnityPeriod" })]);
+        expect(joined.reports, name).toEqual([]);
+      }
+      const cell = joinOne(mapped({ kind: "cell", table: "mp", column: "Roof_Type", row: 0 }));
+      expect(cell.mapping.dispositions).toEqual([mapped({ kind: "cell", table: "MP", column: "RoofType", row: 0 })]);
+      const part = joinOne(mapped({ kind: "part", name: "77Indemnity_Period", part: "Postcode" }));
+      expect(part.mapping.dispositions).toEqual([mapped({ kind: "part", name: "77IndemnityPeriod", part: "Postcode" })]);
+    });
+
+    it("stays open for the person when two questions fit, or none", () => {
+      for (const name of ["Cover__A", "77IndemnityMonths"]) {
+        const joined = joinOne(mapped({ kind: "question", name }));
+        expect(joined.mapping.dispositions, name).toEqual([{ factId: "fact-1", state: "needs clarification", question: UNKNOWN_QUESTION }]);
+        expect(joined.reports, name).toEqual([{ kind: "outside-pages", unitId: "unit-1", index: 0, factId: "fact-1" }]);
+      }
+    });
+
+    it("keeps the question of the model in a clarification with an unknown name", () => {
+      const joined = joinOne({ factId: "fact-1", state: "needs clarification", question: "Which limit?", destination: { kind: "question", name: "Other" } });
+      expect(joined.mapping.dispositions).toEqual([{ factId: "fact-1", state: "needs clarification", question: "Which limit?" }]);
+    });
+
+    it("does not change an answer of another unit, and does not take a question of another unit", () => {
+      const good: Disposition = mapped({ kind: "question", name: "Stock_Limit" });
+      expect(joinOne(mapped({ kind: "question", name: "77IndemnityMonths" }), [good]).mapping.dispositions).toEqual([good]);
+      // The question is on a page of unit 2, which gives its own answer or none.
+      for (const name of ["Stock_Limit", "StockLimit"]) {
+        expect(joinOne(mapped({ kind: "question", name })).mapping.dispositions, name).toEqual([{ factId: "fact-1", state: "not mapped", reason: expect.any(String) }]);
+      }
+    });
   });
 
   it("keeps a client destination in the unit that holds the client question, and a cover date in the unit that holds the date question", () => {
