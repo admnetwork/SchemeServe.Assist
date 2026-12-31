@@ -2,8 +2,9 @@ import { delimiter } from "node:path";
 import { startRecorder, type RecorderOptions } from "./recorder/server";
 
 // The Playwright global setup of the e2e tests (slice 5 Task 28). It starts the recorder when the mode needs it, and gives
-// Playwright a teardown that stops it. In refuse mode, the mode of pnpm e2e, it does nothing. The environment of the
-// Playwright process chooses the mode:
+// Playwright a teardown that stops it. In refuse mode it does nothing. The environment of the Playwright process, plus the
+// mode that the config chose in its metadata (pnpm e2e: replay when an entry has recordings, slice 5 Task 30), chooses
+// the mode:
 // - ASSIST_E2E_AI_MODE: refuse (the default), record, replay, or watch. Watch needs no recorder, because the start-to-end run
 //   (e2e/spec-live) collects the calls itself, on the same port.
 // - ASSIST_E2E_RECORDER_PORT: the port of the recorder on 127.0.0.1. The default is 8792.
@@ -60,8 +61,16 @@ export function workerVarFlags(env: ProcessEnv): string {
   return mode === "refuse" ? "" : ` --var E2E_AI_MODE:${mode} --var E2E_RECORDER_URL:${recorderUrlOf(env)}`;
 }
 
-export default async function globalSetup(_config?: unknown, env: ProcessEnv = process.env): Promise<(() => Promise<void>) | undefined> {
-  const options = recorderOptionsOf(env);
+// The values that the config chose for the mode (playwright.config.ts, metadata.aiEnv), added to the env.
+function withConfigMode(config: unknown, env: ProcessEnv): ProcessEnv {
+  const metadata = typeof config === "object" && config !== null ? (config as { metadata?: { aiEnv?: unknown } }).metadata : undefined;
+  const aiEnv = metadata?.aiEnv;
+  if (typeof aiEnv !== "object" || aiEnv === null) return env;
+  return { ...env, ...(aiEnv as Record<string, string>) };
+}
+
+export default async function globalSetup(config?: unknown, env: ProcessEnv = process.env): Promise<(() => Promise<void>) | undefined> {
+  const options = recorderOptionsOf(withConfigMode(config, env));
   if (options === undefined) return undefined;
   const recorder = await startRecorder(options);
   return () => recorder.stop();

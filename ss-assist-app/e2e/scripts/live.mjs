@@ -1,9 +1,10 @@
-// pnpm e2e:live <entry-id> [--runs <n>]: the live tier on one corpus entry (slice 5 Task 29). See live-tier.mjs.
-// It runs the real model N times, one run at a time. Run it at low load, after other test runs stop.
+// pnpm e2e:live <entry-id> [--runs <n>] [--update-recordings [--from-runs <folder>]]: the live tier on one corpus entry
+// (slice 5 Tasks 29 and 30). See live-tier.mjs. It runs the real model N times, one run at a time. Run it at low load,
+// after other test runs stop. With --from-runs it makes no model call and only copies recordings.
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { lookupToken } from "../../scripts/dev-env.mjs";
-import { gitCommonDir, isIgnored, workTreeRoots } from "./git-roots.mjs";
+import { gitCommonDirOf, isIgnored, workTreeRootsOf } from "./corpus-dirs.mjs";
 import { mainLive } from "./live-tier.mjs";
 
 const packageDir = fileURLToPath(new URL("../..", import.meta.url));
@@ -24,12 +25,14 @@ process.exitCode = await mainLive({
   args: process.argv.slice(2),
   env: process.env,
   lookup: () => lookupToken(),
-  gitCommonDir: () => gitCommonDir(packageDir),
-  workTreeRoots: () => workTreeRoots(packageDir),
+  gitCommonDir: () => gitCommonDirOf(packageDir),
+  workTreeRoots: () => workTreeRootsOf(packageDir),
   isIgnored,
   now: () => new Date(),
   packageDir,
   corpusDir: fileURLToPath(new URL("../corpus", import.meta.url)),
+  // pnpm runs the script in the package folder, and gives the folder of the shell as INIT_CWD.
+  cwd: process.env.INIT_CWD || process.cwd(),
   run,
   log: (text) => console.log(text),
   error: (text) => console.error(text),

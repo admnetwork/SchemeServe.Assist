@@ -80,6 +80,9 @@ export function priceSigns(sentence: string): string[] {
 export const givesPrice = (sentence: string): boolean =>
   /[£€$%‰]|\b(?:GBP|EUR|USD|per ?cent)\b/i.test(sentence) ? hasAnyNumber(sentence) : (hasPriceWord(sentence) || sentence.search(PRICE_WORDS) !== -1) && (hasAnyNumber(sentence) || timesWords(sentence).length > 0 || eachParts(sentence).length > 0);
 
+// True when the words that no price uses have an amount, and the sentence is about a charge.
+export const namesCharge = (sentence: string, words: readonly string[]): boolean => sentence.search(PRICE_WORDS) !== -1 && words.some((word) => /[£€$%‰]|\b(?:GBP|EUR|USD|per ?cent)\b/i.test(word));
+
 // True when a sentence says nothing: it has no number, and each word is a general one. "Default rules:" is a heading.
 export const saysNothing = (sentence: string): boolean => !hasAnyNumber(sentence) && timesWords(sentence).length === 0 && periodWords(sentence).length === 0 && oneParts(sentence, false).length === 0 && eachParts(sentence).length === 0 && contentWords(sentence, new Set(sentence.endsWith(":") ? HEADING_STEMS : [])).length === 0;
 

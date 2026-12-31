@@ -22,7 +22,7 @@ const read = withTax(
               cells: [givenCell(id("- Ticket"), "Low", "3.00", [{ answers: null, from: null, to: "20000" }]), givenCell(id("- Ticket"), "High", "1.00", [{ answers: null, from: "20000.01", to: null }])],
             }),
       ),
-    "- Ticket income: £3.00 for each £1,000 up to £20,000 plus £1.00 for each additional £1,000 over £20,000",
+    "- Ticket income: £3.00 for each £1,000 up to £20,000 plus £1.00 for each £1,000 over £20,000",
   ).spec,
 );
 const Page = () => <RatingEditor job={useRatingEdits({ read, set })} />;

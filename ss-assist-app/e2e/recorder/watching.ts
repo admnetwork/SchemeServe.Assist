@@ -1,10 +1,10 @@
 import type { AiBinding } from "../../src/worker/model";
-import { replyOf, type RecorderFetch } from "./bindings";
+import { replyOf, type KeepAlive, type RecorderFetch } from "./bindings";
 import { errorText } from "./errorText";
 
 // The binding of the watch mode, for the start-to-end run on the real model (e2e/spec-live). It gives the stream of the model to the
-// adapter at once, part by part, as in production. The record binding cannot do that: it reads a full reply first, and the adapter stops
-// a call with no sign for 2 minutes. It posts the start, a sign, and the end of each call to the collector on 127.0.0.1, with counts only.
+// adapter at once, part by part, as in production. The record binding does that too, but it gives no sign of a call that runs, no time,
+// usage, or effort, and it keeps no reply that broke. It also cannot mix saved replies with the model. This one posts the start, a sign, and the end of each call to the collector on 127.0.0.1, with counts only.
 // Before the end it posts the request and the reply, so that the results folder has them for a replay. It never has a header or a token.
 // When the collector does not answer the start, no model call goes out. A collector that has the replies of an earlier run says so in its
 // answer. The binding then asks it for the reply of the same request, and the model gets only a request that has none.
@@ -14,7 +14,6 @@ import { errorText } from "./errorText";
 
 const SIGN_MS = 10_000;
 
-type Hold = (task: Promise<unknown>) => void;
 type Post = (path: string, body: Record<string, unknown>) => Promise<boolean>;
 type Ask = (path: string, body: Record<string, unknown>) => Promise<Record<string, unknown> | undefined>;
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
@@ -61,7 +60,7 @@ function usageReader() {
 
 type Keep = (reply: unknown, isComplete: boolean) => Promise<unknown>;
 
-function watched(stream: ReadableStream<Uint8Array>, id: string, post: Post, keep: Keep, hold: Hold, now: () => number): ReadableStream<Uint8Array> {
+function watched(stream: ReadableStream<Uint8Array>, id: string, post: Post, keep: Keep, hold: KeepAlive, now: () => number): ReadableStream<Uint8Array> {
   const reader = stream.getReader();
   const counts = usageReader();
   let signedAt = now();
@@ -97,7 +96,7 @@ function watched(stream: ReadableStream<Uint8Array>, id: string, post: Post, kee
   });
 }
 
-export function watchingAi(real: AiBinding | undefined, collector: URL, fetcher: RecorderFetch = (url, init) => fetch(url, init), now: () => number = Date.now, hold: Hold = () => {}): AiBinding {
+export function watchingAi(real: AiBinding | undefined, collector: URL, fetcher: RecorderFetch = (url, init) => fetch(url, init), now: () => number = Date.now, hold: KeepAlive = () => {}): AiBinding {
   const send = (path: string, body: Record<string, unknown>) => fetcher(new URL(path, collector).href, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const post: Post = (path, body) =>
     send(path, body).then(

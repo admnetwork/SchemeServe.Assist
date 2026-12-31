@@ -62,6 +62,17 @@ describe("chooseAi", () => {
     expect(real.calls).toEqual([]);
   });
 
+  it("in record mode gives the binding the waitUntil of the Worker", async () => {
+    const recorder = await startRecorder({ mode: "record", outDir: folder(), port: 0 });
+    recorders.push(recorder);
+    const kept: Promise<unknown>[] = [];
+    const binding = chooseAi({ AI: new FakeAi([{ whole: { answers: {} } }]), E2E_AI_MODE: "record", E2E_RECORDER_URL: recorder.url }, undefined, (work) => kept.push(work));
+    await binding.run("@cf/synthetic/model", {});
+    expect(kept).toHaveLength(1);
+    await Promise.all(kept);
+    expect(recorder.status()).toMatchObject({ attempts: 1, recorded: 1, failed: 0 });
+  });
+
   it("in replay mode returns the recorded reply and never calls the real binding", async () => {
     const out = folder();
     const reply = choicesReply('{"facts":[]}');

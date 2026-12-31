@@ -1,4 +1,5 @@
 import type { BandRates, RatingItem } from "./items";
+import { priceWords } from "./price-places";
 import type { GivenCell, GivenItem } from "./reply";
 
 // A rate for each slice of a sum: "£3.00 for each £1,000 of the first £20,000, and £1.00 above that" (slice 12 Part B Task 24).
@@ -7,13 +8,17 @@ import type { GivenCell, GivenItem } from "./reply";
 // the second slice of the example gives (S x 1 + 40,000) / 1,000. The formula has whole numbers only (F35).
 //
 // A rate with bands on its own sum can also be one rate on the full sum. Most texts do not say which one. So code decides only for the clear
-// form below, and the person answers for each other text.
+// forms below, and the person answers for each other text.
 
 // The words of a slice, for the check of the words that the rating does not use.
 export const SLICE_WORDS = "first next remainder remaining balance thereafter above over part slice then rest up";
 // The clear form: "the first £20,000", then "the next £30,000" for each slice in the middle, and a last slice with no end.
 const SIZE = /\b(first|next)\s+(?:£|GBP\s?)?([0-9][0-9,]*(?:\.[0-9]+)?)(?![0-9]|\s*(?:%|k\b|m\b|thousand|million))/gi;
-const ON_FULL = /\b(?:full|whole|entire)\b/i;
+const ON_FULL = /\b(?:full|whole|entire|total|all)\b/i;
+// "£1.00 for each £1,000 of the full sales".
+const EACH_FULL = /\b(?:of|on)\s+(?:all\b|(?:the\s+)?(?:full|whole|entire|total)\b)/i;
+// Two more clear forms for a part of the sum: "for each additional £1,000", and "of the amount above £20,000".
+const EACH_PART = /\b(?:each|every|per)\s+additional\s+(?:£|GBP\s?)?1[, ]?000\b|\bof the amount (?:above|over)\s+(?:£|GBP\s?)?\d/i;
 const NO_CHARGE = /(?:£|\bGBP\s?)0(?:\.0+)?(?![0-9.])|\bno (?:further |extra |additional |more )?(?:charge|premium|cost)\b/i;
 export const saysNoCharge = (text: string): boolean => NO_CHARGE.test(text);
 
@@ -38,6 +43,20 @@ function clearLine(given: GivenItem, place: number, cells: number[], textOf: (ce
   return isEnd && isStart ? { cells, ends, sizes: sizes.map(({ size }) => size) } : undefined;
 }
 
+// What the words of each price say about its band, when no band has the words "first" and "next". Undefined: the words are not clear.
+function saidOf(given: GivenItem, place: number, cells: number[], textOf: (cell: GivenCell) => readonly string[]): "full" | Line | undefined {
+  const all = cells.map((index) => given.cells[index]!);
+  const values = all.flatMap(({ value }) => (value === null ? [] : [Number(value)]));
+  const words = all.map((cell) => (cell.value === null ? [] : priceWords(textOf(cell)[0] ?? "", Number(cell.value), values).after));
+  if (words.some((own) => own.length !== 1) || all.some((cell) => textOf(cell).some((text) => text.search(SIZE) !== -1))) return undefined;
+  if (words.every(([own]) => EACH_FULL.test(own!))) return "full";
+  if (words.length < 2 || !words.every(([own], index) => EACH_PART.test(own!) === (index > 0)) || all.some((cell) => textOf(cell).some((text) => ON_FULL.test(text)))) return undefined;
+  const bands = all.map(({ when }) => when[place]!);
+  const ends = bands.flatMap(({ to }) => (to === null ? [] : [Number(to)]));
+  const follow = bands.every(({ from }, index) => (index === 0 ? Number(from ?? 0) === 0 : [0, 0.01, 1].some((more) => step(Number(from ?? NaN) - (ends[index - 1] ?? NaN)) === more)));
+  return follow ? { cells, ends, sizes: [] } : undefined;
+}
+
 // The bands of a rate on its own sum, and the item with the ends of the slices. Undefined: the item has one rate for each case, or only the
 // first band has a rate, and the two answers then give one price.
 export function readBands(given: GivenItem, sum: string, textOf: (cell: GivenCell) => readonly string[]): { given: GivenItem; bands: BandRates } | undefined {
@@ -52,7 +71,9 @@ export function readBands(given: GivenItem, sum: string, textOf: (cell: GivenCel
   const start = (index: number) => Number(given.cells[index]!.when[place]!.from ?? 0);
   const all = [...lines.values()].map((cells) => [...cells].sort((a, b) => start(a) - start(b)));
   if (all.length === 0) return undefined;
-  const clear = all.flatMap((cells) => clearLine(given, place, cells, textOf) ?? []);
+  const said = all.map((cells) => clearLine(given, place, cells, textOf) ?? saidOf(given, place, cells, textOf));
+  if (said.every((one) => one === "full")) return { given, bands: { used: "full" } };
+  const clear = said.flatMap((one) => (one === undefined || one === "full" ? [] : [one]));
   if (clear.length < all.length) {
     // A band with no price above the first one gives no other answer.
     const isPriced = ({ result, value }: GivenCell) => result === "number" && Number(value) !== 0;

@@ -4,7 +4,7 @@
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { lookupToken } from "../../scripts/dev-env.mjs";
-import { gitCommonDir, isIgnored, workTreeRoots } from "./git-roots.mjs";
+import { gitCommonDirOf, isIgnored, workTreeRootsOf } from "./corpus-dirs.mjs";
 import { mainSpecLive } from "./spec-live-tier.mjs";
 
 const packageDir = fileURLToPath(new URL("../..", import.meta.url));
@@ -27,8 +27,8 @@ process.exitCode = await mainSpecLive({
   // pnpm gives the folder of the shell as INIT_CWD, because it runs the script in the package folder.
   cwd: process.env.INIT_CWD ?? process.cwd(),
   lookup: () => lookupToken(),
-  gitCommonDir: () => gitCommonDir(packageDir),
-  workTreeRoots: () => workTreeRoots(packageDir),
+  gitCommonDir: () => gitCommonDirOf(packageDir),
+  workTreeRoots: () => workTreeRootsOf(packageDir),
   isIgnored,
   now: () => new Date(),
   packageDir,

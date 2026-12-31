@@ -88,4 +88,12 @@ describe("globalSetup", () => {
     await teardown?.();
     await expect(fetch(`http://127.0.0.1:${port}/misses`)).rejects.toThrow();
   });
+
+  it("takes the mode that the config chose from the metadata, so pnpm e2e starts the replay recorder", async () => {
+    const port = await freePort();
+    const teardown = await globalSetup({ metadata: { aiEnv: { ASSIST_E2E_AI_MODE: "replay", ASSIST_E2E_RECORDINGS_DIR: folder() } } }, { ASSIST_E2E_RECORDER_PORT: String(port) });
+    expect(typeof teardown).toBe("function");
+    expect((await fetch(`http://127.0.0.1:${port}/status`)).status).toBe(200);
+    await teardown?.();
+  });
 });
