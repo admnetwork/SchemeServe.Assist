@@ -111,6 +111,9 @@ function rangeFaults(match: Extract<Match, { kind: "range" }>, step: number, sou
   });
 }
 
+// The count after each band. The cell for the counts above the last band starts there (higher-counts.ts), and no text gives that number.
+const countsAfter = ({ cells }: RatingItem, at: number) => cells.flatMap(({ when }) => { const match = when[at]; return match?.kind === "range" && match.to !== undefined ? [Number(match.to) + 1] : []; });
+
 function cellFaults(item: RatingItem, asked: readonly RatedQuestion[], sum: string | undefined): { kind: FaultKind; message: string }[] {
   const source = numbersIn(item.source.text);
   // The person gave these numbers in the editor, so the source text does not need to have them.
@@ -129,7 +132,7 @@ function cellFaults(item: RatingItem, asked: readonly RatedQuestion[], sum: stri
     }
     const faults = cell.when.flatMap((match, index): { kind: FaultKind; message: string }[] => {
       if (match.kind === "any") return [];
-      if (match.kind === "range") return rangeFaults(match, stepOf(asked[index]) ?? 1, item.source, own, headerNumbers(item.source, cell.source ?? "", cell.state === "built" ? cell.value : undefined));
+      if (match.kind === "range") return rangeFaults(match, stepOf(asked[index]) ?? 1, item.source, asked[index].rowsOf === undefined ? own : new Set([...own, ...countsAfter(item, index)]), headerNumbers(item.source, cell.source ?? "", cell.state === "built" ? cell.value : undefined));
       return match.answers.filter((answer) => !asked[index].answers.includes(answer)).map((answer) => ({ kind: "unknown-answer", message: `${asked[index].name} has no answer ${answer}.` }));
     });
     if (cell.state !== "built") return faults;

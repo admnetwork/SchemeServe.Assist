@@ -811,7 +811,8 @@ A loading by the number of rows of a table (`row-count.ts`, F36). The condition 
 
 - Exactly one table question must have the thing that the specification counts.
 - When the text of the table has the same period as the specification, there is no question. If not, the person decides, and the import waits.
-- A cell that refers for a count has no rule yet, and one question stops the import. The rule needs the measure `row-count` in `rules/refer-cells.ts`.
+- A cell that refers for a count gets a rule with the measure `row-count` (`rules/refer-cells.ts`). When a rule of the specification already refers each of those cases, there is no second rule.
+- A count above the last band refers by default (`higher-counts.ts`). The person can type a loading, or take the rule out. The number bands of other loadings do not do this: the price then has no loading, and only a note under the price says so.
 - The rows of a MultiPage are not counted.
 
 After Publish, the import reads the published set and the risk groups (`fixed-premium-check.ts`). It compares the risk group of each fixed premium. A difference stops the import before the post of the rating.

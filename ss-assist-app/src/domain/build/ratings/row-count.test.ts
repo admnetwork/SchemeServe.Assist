@@ -4,6 +4,8 @@ import { yesNo } from "../../../../test/rating-fixed";
 import { answers, anyAnswer, givenCell, givenItem, type UnitId } from "../../../../test/rating-read";
 import { caseOf, netsOf, review, school, set as schoolSet } from "../../../../test/rating-school";
 import type { QuestionSet } from "../../question-set/types";
+import { checkResult } from "../rules/result";
+import { changeResult } from "./edits";
 import type { GivenItem, GivenMatch } from "./reply";
 import { ratingOf, reviewRating, withTax } from "./review";
 import { RATING_SETTINGS } from "./settings";
@@ -73,5 +75,58 @@ describe("A loading by the number of rows of a table", () => {
   ])("stays out of the rating when %s", (_, set, fact) => {
     const got = read(set, (id) => accidents(id, { factors: [{ question: "AccidentsYN", fact: "Any accidents" }, { question: null, fact }] }));
     expect(got.aside.map(({ reasons }) => reasons)).toEqual([[`No question asks this: ${fact}`]]);
+  });
+});
+
+describe("A count above the last band", () => {
+  const higher = (item: ReturnType<typeof read>["spec"]["items"][number] | undefined) => item?.cells.filter(({ noRate }) => noRate !== undefined);
+  const accidentsOf = (got: ReturnType<typeof read>) => got.spec.items.find(({ label }) => label === "Accidents");
+  const withCells = (change: (cells: GivenItem["cells"], id: UnitId) => GivenItem["cells"], text = TEXT) => read(SAME, (id) => { const item = accidents(id); return { ...item, cells: change(item.cells, id) }; }, text);
+
+  it("refers by default, with a rule that counts the rows", () => {
+    const got = read();
+    expect(higher(accidentsOf(got))).toEqual([expect.objectContaining({ label: "3 or more", state: "refer", when: [{ kind: "answers", answers: ["Yes"] }, { kind: "range", from: "3" }], noRate: 'The specification gives no loading for 3 or more rows of "Details of each accident in the last 3 years".' })]);
+    const found = own(got);
+    expect([found.faults, found.notEqual]).toEqual([[], []]);
+    expect(found.referCells.filter(({ itemLabel }) => itemLabel === "Accidents")).toMatchObject([{ label: "3 or more", state: "refers", level: 7 }]);
+    expect(found.open.filter(({ reason }) => reason.includes("3 or more"))).toEqual([expect.objectContaining({ does: "Refer these cases" })]);
+    const at = (rows: string) => caseOf({ SaddlesYN: "No", TicketsYN: "No", AccidentsYN: "Yes", [COUNT]: rows });
+    expect(review([at("2"), at("4")], got, RATING_SETTINGS, SAME).examples.map(({ now }) => now.text)).toEqual([null, "Refers."]);
+  });
+
+  it("takes a loading that the person types", () => {
+    const text = TEXT.replace(" in the last three years", "");
+    const got = read(SAME, (id) => accidents(id, { factors: [{ question: "AccidentsYN", fact: "Any accidents" }, { question: null, fact: "The number of accidents" }] }), text);
+    const all = withTax(got.spec);
+    const item = accidentsOf({ ...got, spec: all })!;
+    const edits = changeResult(all, [], item.id, item.cells.length - 1, { state: "built", value: "35" });
+    const found = reviewRating({ read: all, set: SAME, edits, settings: RATING_SETTINGS, cases: [{ id: "a", label: "", priced: caseOf({ SaddlesYN: "No", TicketsYN: "No", AccidentsYN: "Yes", [COUNT]: "4" }) }], rules: { levels: [7] } });
+    expect([found.faults, found.notEqual]).toEqual([[], []]);
+    // 400 x 1.35
+    expect(netsOf(found)).toEqual(["540.00"]);
+  });
+
+  it("is not there when a cell of the specification covers it", () => {
+    const text = `${TEXT}. Three or more accidents refer`;
+    const got = withCells((cells, id) => [...cells, givenCell(id("- Accidents"), "Three or more", null, [answers("Yes"), count("3", null)], { result: "refer" })], text);
+    expect([got.aside, got.wrong, higher(accidentsOf(got))]).toEqual([[], [], []]);
+    const open = withCells((cells) => cells.map((cell) => (cell.label === "Two" ? { ...cell, when: [answers("Yes"), count("2", null)] } : cell)));
+    expect(higher(accidentsOf(open))).toEqual([]);
+  });
+
+  it("is for each other answer by itself", () => {
+    const text = "- Ticket income: £3.00 for each £1,000 of the ticket sales\n- Accidents in the last three years. For dressage, one accident adds 10%. For jumping, up to two accidents add 20%";
+    const got = read(SAME, (id) => accidents(id, {
+      factors: [{ question: "Discipline", fact: "The kind" }, { question: null, fact: "The number of accidents in the last three years" }],
+      cells: [givenCell(id("- Accidents"), "Dressage", "10", [answers("Dressage"), count("1")]), givenCell(id("- Accidents"), "Jumping", "20", [answers("Jumping"), count("1", "2")])],
+    }), text);
+    expect(higher(accidentsOf(got))?.map(({ label, when }) => [label, when[0]])).toEqual([["Dressage, 2 or more", { kind: "answers", answers: ["Dressage"] }], ["Jumping, 3 or more", { kind: "answers", answers: ["Jumping"] }]]);
+  });
+
+  it("gets no second rule when the specification refers it in a rule", () => {
+    const checked = checkResult({ unitId: "u", kind: "refer", anyOf: [[{ question: "Accidents", measure: "row-count", test: "more-than", answers: ["2"] }]], reason: "r", authorityLevel: 5, endorsement: null, untested: null, untestedKinds: [] }, { set: SAME, endorsements: [] });
+    if (!checked.ok) throw new Error(JSON.stringify(checked.faults));
+    const found = reviewRating({ read: withTax(read().spec), set: SAME, edits: [], settings: RATING_SETTINGS, cases: [], rules: { levels: [7], accepted: [{ result: checked.result, reference: "R8" }] } });
+    expect(found.referCells.filter(({ itemLabel }) => itemLabel === "Accidents")).toMatchObject([{ state: "refers-already", references: ["R8"] }]);
   });
 });
