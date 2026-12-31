@@ -160,9 +160,9 @@
     --state-warning: #fbd69d;
     --state-success: #addcb3;
     /* A quote of the submission: paper, its line, and its ink. */
-    --quote-surface: #26241f;
-    --quote-border: #4a463c;
-    --quote-text: #f2ecdd;
+    --quote-surface: #272628;
+    --quote-border: #4b494b;
+    --quote-text: #ebe8e2;
   }
 }
 
@@ -211,9 +211,9 @@
   --state-warning: #fbd69d;
   --state-success: #addcb3;
   /* A quote of the submission: paper, its line, and its ink. */
-  --quote-surface: #26241f;
-  --quote-border: #4a463c;
-  --quote-text: #f2ecdd;
+  --quote-surface: #272628;
+  --quote-border: #4b494b;
+  --quote-text: #ebe8e2;
 }
 
 /* The one highlight of the app, in place of the bright yellow of the browser. */

@@ -4,7 +4,7 @@ import { getClientDetail } from "../../client/clients";
 import { createAdjustment, createQuote, createRenewal, type CreateQuoteResult, type NewAdjustment, type NewQuote, type NewRenewal } from "../../client/quote";
 import { referralReasons, type ParsedReferrals, type ReferralReasons } from "../../domain/case/referrals";
 import type { ReadBackRow } from "../../domain/proposal";
-import { ADJUSTMENT_TEXT, compareClient, compareQuote, QUOTE_TEXT, RENEWAL_TEXT, type QuoteReadBack, type QuoteResult, type QuoteSendReply } from "../../domain/quote/quote-read-back";
+import { ADJUSTMENT_TEXT, compareClient, comparedAnswers, compareQuote, QUOTE_TEXT, RENEWAL_TEXT, type QuoteReadBack, type QuoteResult, type QuoteSendReply } from "../../domain/quote/quote-read-back";
 import type { QuoteAnswer } from "../../domain/quote/quote-answers";
 import type { ProposedClientField, ProposedClientResult } from "../../domain/quote/proposed-client";
 import type { StepOutcome } from "../useConfirm";
@@ -109,12 +109,19 @@ async function readClient(api: ApiClient, clientId: number, proposed: ProposedCl
   }
 }
 
-function readBackRows(result: QuoteResult): ReadBackRow[] {
-  if ((result.kind !== "done" && result.kind !== "held") || result.differences === null) return [];
-  return result.differences.map((difference) => ({ field: difference.questionName, intended: difference.sent, readBack: difference.stored, matches: false }));
+// Each compared answer, the matches too (Q11 of slice 19). Empty when Assist did not read the answers of the record.
+function readBackRows(readBack: QuoteReadBack | null, sent: readonly QuoteAnswer[], today: string): ReadBackRow[] {
+  if (readBack === null || !readBack.ok) return [];
+  return comparedAnswers(sent, readBack.answers, today).map((answer) => ({ field: answer.questionName, intended: answer.sent, readBack: answer.stored, matches: answer.matches }));
 }
 
-function outcomeOf(result: QuoteResult, compared: number, what: string): StepOutcome {
+// The line of the read-back. differences is null when Assist could not read the answers of the record.
+export function readBackText(differences: readonly unknown[] | null, compared: number, what: "draft" | "change"): string {
+  if (differences === null) return QUOTE_STEP_TEXT.notRead;
+  return differences.length === 0 ? QUOTE_STEP_TEXT.matches(compared, what) : QUOTE_STEP_TEXT.differs(differences.length, compared, what);
+}
+
+function outcomeOf(result: QuoteResult, compared: number, what: "draft" | "change", rows: ReadBackRow[]): StepOutcome {
   switch (result.kind) {
     case "done":
     case "held": {
@@ -122,10 +129,8 @@ function outcomeOf(result: QuoteResult, compared: number, what: string): StepOut
       const lines = [QUOTE_STEP_TEXT.made(record.caseId, record.caseRecordId, record.recordStatus)];
       if (record.referred) lines.push(QUOTE_STEP_TEXT.referred);
       if (record.recordStatus === "Declined") lines.push(QUOTE_STEP_TEXT.declined);
-      if (differences === null) lines.push(QUOTE_STEP_TEXT.notRead);
-      else if (differences.length === 0) lines.push(QUOTE_STEP_TEXT.matches(compared, what));
-      else lines.push(QUOTE_STEP_TEXT.differs(differences.length, compared, what));
-      const outcome: StepOutcome = { state: result.kind, message: lines.join("\n"), readBack: readBackRows(result) };
+      lines.push(readBackText(differences, compared, what));
+      const outcome: StepOutcome = { state: result.kind, message: lines.join("\n"), readBack: rows };
       if (differences !== null) outcome.check = differences.length === 0 ? "matches" : "differs";
       return outcome;
     }
@@ -156,5 +161,5 @@ export async function quoteStep({ api, write, sent, today, newClient, onDetail }
     detail.client = await readClient(api, result.record.clientId, newClient);
   }
   onDetail(detail);
-  return outcomeOf(result, sent.length, write.kind === "quote" ? "draft" : "change");
+  return outcomeOf(result, sent.length, write.kind === "quote" ? "draft" : "change", readBackRows(readBack, sent, today));
 }

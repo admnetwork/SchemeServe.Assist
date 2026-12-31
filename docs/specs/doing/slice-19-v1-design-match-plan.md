@@ -299,6 +299,12 @@ Match these views to `S06` to `S11`, `A06`, and `A07`.
 - [ ] The pictures of these artboards, `S14b`, and `S15b` agree with the marked list.
 - [ ] Nic gets one quote on dev.
 
+Status: built on 2026-12-31. The merge to `main` is open. The views match the rows Q2 to Q9 and Q11 of the marked list. Nic also asked for three changes, and the branch has them:
+
+- A line with `Change` shows for the last answered decision.
+- The quotes are more neutral in the dark theme.
+- The result shows the case id first.
+
 **Dependencies:** Task 12. **Size:** M.
 
 ## Phase 4: Build from a specification

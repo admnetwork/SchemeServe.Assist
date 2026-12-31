@@ -358,10 +358,10 @@ describe("the new business proposal", () => {
     await toValid();
     const who = within(proposalPanel().getByRole("group", { name: "Who the quote is for" }));
     // Slice 5 Task 20: with no pick, the row shows the client that Confirm creates. The search finds a possible match.
-    expect(await who.findByText("None picked. Confirm creates this client:")).toBeTruthy();
+    expect(await who.findByText("Confirm creates this client:")).toBeTruthy();
     expect(within(who.getByRole("group", { name: "New client" })).getByText(INSURED)).toBeTruthy();
     expect(who.getByText("This scheme sells through agents.")).toBeTruthy();
-    expect(who.getByText("None picked. The platform uses your account as the agent.")).toBeTruthy();
+    expect(who.getByText("The platform uses your account as the agent.")).toBeTruthy();
     const step = within(await proposalPanel().findByRole("listitem", { name: "Step 1: Create the quote" }));
     expect(step.getByText("New business quote with 7 answers")).toBeTruthy();
     expect(confirmButton()).toBeTruthy();
@@ -384,7 +384,7 @@ describe("the new business proposal", () => {
   it("does not say that the scheme sells through agents when it does not", async () => {
     await toValid(routes({ viaAgent: false }));
     expect(proposalPanel().queryByText("This scheme sells through agents.")).toBeNull();
-    expect(proposalPanel().getByText("None picked. The platform uses your account as the agent.")).toBeTruthy();
+    expect(proposalPanel().getByText("The platform uses your account as the agent.")).toBeTruthy();
   });
 
   it("Confirm, then done with the read-back of the draft answers only", async () => {
@@ -395,11 +395,25 @@ describe("the new business proposal", () => {
     expect(body.schemeId).toBe(SCHEME_ID);
     expect(Object.keys(body)).toEqual(["schemeId", "answers"]);
     expect(body.answers.find((answer) => answer.questionName === "PolicyholderType")?.value).toBe("Company");
-    expect(result().getByText(`Case ${CASE_ID}, record ${RECORD_ID}, at Quotation.`)).toBeTruthy();
+    const banner = result().getByRole("status");
+    expect(banner.className).toContain("banner--all-done");
+    expect(banner.textContent).toBe(`2 of 2 changes done on dev. The new case is ${CASE_ID}.`);
+    // Nic searched for the record id as a case id. So the case is the main thing, and a line says what the record id is.
+    const ids = within(result().getByRole("group", { name: "Where the quote is" }));
+    expect(ids.getByText(`Case ${CASE_ID}`).tagName).toBe("STRONG");
+    expect(ids.getByRole("button", { name: `Open case ${CASE_ID}` })).toBeTruthy();
+    expect(ids.getByText(`Its new record has the record id ${RECORD_ID}. To find the case, use the case id.`)).toBeTruthy();
+    for (const chip of ["Quotation", "Not referred"]) expect(result().getByText(chip)).toBeTruthy();
     expect(result().getByText("Total premium 512.50 GBP")).toBeTruthy();
     // The broker name came back changed by a rule. It is a default, not a draft answer, so it is not a difference.
     expect(result().getByText("Read-back: the record holds the 3 answers of the draft with the same values.")).toBeTruthy();
-    expect(proposalPanel().queryByRole("table", { name: "Read-back differences" })).toBeNull();
+    // Q11 of slice 19: the matches are behind a control.
+    expect(result().queryByRole("table", { name: "Answers sent and stored" })).toBeNull();
+    fireEvent.click(result().getByRole("button", { name: "Show the 3 answers that match" }));
+    const sent = within(result().getByRole("table", { name: "Answers sent and stored" }));
+    expect(sent.getAllByText("Matches")).toHaveLength(3);
+    expect(sent.queryByText("Differs")).toBeNull();
+    expect(result().getByText(/^Assist sent \d+ other answers at the scheme default\./)).toBeTruthy();
     // Assist read the answers of the new record, with GET.
     const reads = api.calls.filter((call) => call.url === `${DEV}/cases/caserecords/${RECORD_ID}/answers`);
     expect(reads).toHaveLength(1);
@@ -426,7 +440,11 @@ describe("the new business proposal", () => {
     await toValid(custom as Api);
     fireEvent.click(confirmButton()!);
     await resultShows("Done");
-    const table = within(await proposalPanel().findByRole("table", { name: "Read-back differences" }));
+    const table = within(await proposalPanel().findByRole("table", { name: "Answers sent and stored" }));
+    // The quote is made, but the record holds another value. The banner says so and is not green.
+    expect(result().getByRole("status").className).toContain("banner--warning");
+    expect(result().getByRole("status").textContent).toContain("The record does not hold each value that Assist sent.");
+    expect(table.getAllByRole("row")).toHaveLength(2);
     const cells = within(table.getByRole("row", { name: /PolicyholderType/ }));
     expect(cells.getByText("Company")).toBeTruthy();
     expect(cells.getByText("Individual")).toBeTruthy();
@@ -440,6 +458,10 @@ describe("the new business proposal", () => {
     expect(result().getByText("Synthetic property near water")).toBeTruthy();
     expect(result().getByText("Total premium not shown while the record is referred.")).toBeTruthy();
     expect(result().queryByText(/^Total premium 0/)).toBeNull();
+    const banner = result().getByRole("status");
+    expect(banner.className).toContain("banner--warning");
+    expect(banner.textContent).toBe(`Held. SchemeServe made the quote and referred it. The new case is ${CASE_ID}.`);
+    expect(result().queryByText(/changes? done/)).toBeNull();
   });
 
   it("Confirm, then failed with each validationErrors entry", async () => {
@@ -454,6 +476,9 @@ describe("the new business proposal", () => {
     const list = within(result().getByRole("list", { name: "Errors from the platform" }));
     expect(list.getByText("PolicyholderType: Synthetic message one")).toBeTruthy();
     expect(list.getByText("PropertyType: Synthetic message two")).toBeTruthy();
+    expect(list.getByText("Message 2 of 2 from the platform")).toBeTruthy();
+    expect(result().getByRole("alert").textContent).toBe("Failed. SchemeServe did not make the quote. It found errors in the answers.");
+    expect(result().queryByRole("button", { name: /^Open case/ })).toBeNull();
     // No record, so Assist reads nothing again.
     expect(api.calls.slice(before).some((call) => call.url.includes("/cases/caserecords/"))).toBe(false);
   });
@@ -504,7 +529,7 @@ describe("the client and agent picks", () => {
     fireEvent.click(who.getByRole("button", { name: "Search clients" }));
     fireEvent.click(await who.findByRole("button", { name: `Pick Synthetic Trading Ltd, client ${CLIENT_ID}` }));
     fireEvent.click(await who.findByRole("button", { name: "Remove the client" }));
-    await who.findByText("None picked. Confirm creates this client:");
+    await who.findByText("Confirm creates this client:");
     fireEvent.click(confirmButton()!);
     await resultShows("Done");
     expect("clientId" in quoteBody(api)).toBe(false);
@@ -649,6 +674,7 @@ describe("the no-repeat rule", () => {
     fireEvent.click(confirmButton()!);
     await resultShows("Done");
     // A change of an answer re-renders the column and runs the check again.
+    fireEvent.click(proposalPanel().getByRole("button", { name: SHOW_WORK }));
     fireEvent.click(row("D1 PolicyholderType").getByRole("button", { name: "Individual" }));
     await waitFor(() => expect(checkBodies(api).length).toBeGreaterThan(2));
     await settle();
@@ -708,8 +734,8 @@ describe("the attach step", () => {
     await toValid();
     const step = attachStep();
     expect(step.getByText("The submission, to the new case")).toBeTruthy();
-    expect(step.getByText(FILE_NAME)).toBeTruthy();
-    expect(step.getByText(`${SUBMISSION_TEXT.length} bytes`)).toBeTruthy();
+    expect(step.getByText(`File: ${FILE_NAME}`)).toBeTruthy();
+    expect(step.getByText(`Size: ${SUBMISSION_TEXT.length} bytes`)).toBeTruthy();
     expect(step.getByText("Depends on step 1")).toBeTruthy();
     expect((step.getByLabelText("Visible to agents and clients") as HTMLInputElement).checked).toBe(true);
     expect((step.getByLabelText("Include step 2") as HTMLInputElement).checked).toBe(true);
@@ -795,6 +821,88 @@ describe("the attach step", () => {
   });
 });
 
+const SHOW_WORK = "Show the facts, the decisions, and the check";
+
+// Q2 and Q4 of slice 19, artboards S08 and S09.
+describe("the page after the write", () => {
+  const parts = () => proposalPanel().getAllByRole("heading", { level: 2 }).map(({ textContent }) => textContent);
+
+  it("puts the result first and folds Action to one line that opens again", async () => {
+    await toValid();
+    expect(parts()).toEqual(["Action", "Change"]);
+    expect(proposalPanel().queryByRole("button", { name: SHOW_WORK })).toBeNull();
+    fireEvent.click(confirmButton()!);
+    await resultShows("Done");
+    expect(parts()).toEqual(["Result", "Action", "Change"]);
+    expect(proposalPanel().getByText(/^The check was Valid at .+, before Confirm\.$/)).toBeTruthy();
+    expect(proposalPanel().queryByRole("group", { name: "D1 PolicyholderType" })).toBeNull();
+    const show = proposalPanel().getByRole("button", { name: SHOW_WORK });
+    expect(show.getAttribute("aria-expanded")).toBe("false");
+    expect(proposalPanel().getByRole("button", { name: "Remove the submission" })).toBeTruthy();
+    fireEvent.click(show);
+    expect(proposalPanel().getByRole("group", { name: "D1 PolicyholderType" })).toBeTruthy();
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Hide the facts, the decisions, and the check" }));
+    expect(proposalPanel().queryByRole("group", { name: "D1 PolicyholderType" })).toBeNull();
+  });
+
+  it("gives the focus to the result, because the Confirm button is gone", async () => {
+    await toValid();
+    confirmButton()!.focus();
+    fireEvent.click(confirmButton()!);
+    await resultShows("Done");
+    expect(document.activeElement?.textContent).toBe("Result");
+  });
+
+  it("does not move the focus from a control that has it", async () => {
+    await toValid();
+    fireEvent.click(confirmButton()!);
+    const other = screen.getByRole("button", { name: "Open or find" });
+    other.focus();
+    await resultShows("Done");
+    expect(document.activeElement).toBe(other);
+  });
+
+  it("puts the result of a failed quote first, and keeps Action open for the correction", async () => {
+    await toValid(routes({ quote: () => json(200, { validationErrors: [{ questionName: "PropertyType", errorMessage: "Synthetic" }] }) }));
+    fireEvent.click(confirmButton()!);
+    await resultShows("Failed");
+    expect(parts()[0]).toBe("Result");
+    expect(proposalPanel().queryByRole("button", { name: SHOW_WORK })).toBeNull();
+    expect(proposalPanel().getByRole("group", { name: "D1 PolicyholderType" })).toBeTruthy();
+  });
+
+  it("names the person and the time of Confirm, and opens the new case on a press only", async () => {
+    const api = await toValid();
+    fireEvent.click(confirmButton()!);
+    await resultShows("Done");
+    expect(result().getByText(/^Confirmed by Test Person at \d\d:\d\d.* on dev\. 2 of 2 changes were included\.$/)).toBeTruthy();
+    const reads = () => api.calls.filter(({ url }) => new RegExp(`/cases/${CASE_ID}(/|\\?|$)|/cases/caserecords/\\?.*${CASE_ID}`).test(url)).length;
+    const before = reads();
+    fireEvent.click(result().getByRole("button", { name: `Open case ${CASE_ID}` }));
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    expect(quoteCalls(api)).toHaveLength(1);
+  });
+
+  it("does not show a green banner when the attach failed", async () => {
+    await toValid(routes({ upload: () => json(400, { title: "Synthetic upload refusal" }) }));
+    fireEvent.click(confirmButton()!);
+    await attachShows("Failed");
+    const banner = result().getByRole("status");
+    expect(banner.className).toContain("banner--warning");
+    expect(banner.textContent).toContain("1 of 2 changes done on dev.");
+    expect(banner.textContent).toContain("The attach failed, so no file is on the case.");
+    expect(proposalPanel().queryByRole("button", { name: SHOW_WORK })).toBeNull();
+  });
+
+  it("masks each new place that can show client data", async () => {
+    await toValid();
+    expect(proposalPanel().getByRole("group", { name: "Who the quote is for" }).getAttribute("data-clarity-mask")).toBe("true");
+    fireEvent.click(confirmButton()!);
+    await resultShows("Done");
+    for (const name of ["Quote result", "Attach result"]) expect((await proposalPanel().findByRole("group", { name })).getAttribute("data-clarity-mask")).toBe("true");
+  });
+});
+
 describe("leaving out the attach", () => {
   it("does not change step 1, and sends no upload and no attach", async () => {
     const api = await toValid();
@@ -813,11 +921,21 @@ describe("leaving out the attach", () => {
     expect(quoteBody(api).answers).toEqual(bodies[bodies.length - 1]!.answers);
   });
 
-  it("locks the include and visible boxes after Confirm", async () => {
-    await toValid();
+  // Q9 of slice 19: a step has one switch before the result, and the state of the result after it.
+  it("has one switch for each step, locks the switch and the visible box after Confirm, and then shows the result", async () => {
+    let reply = () => {};
+    const hold = new Promise<void>((resolve) => (reply = resolve));
+    await toValid(routes({ quote: async () => (await hold, json(200, { caseRecord: caseRecord() })) }));
+    const first = () => within(proposalPanel().getByRole("listitem", { name: "Step 1: Create the quote" }));
+    const switches = () => [first().getByRole("checkbox"), attachStep().getByLabelText("Include step 2")] as HTMLInputElement[];
+    expect(switches().map(({ checked, disabled }) => [checked, disabled])).toEqual([[true, true], [true, false]]);
+    expect(attachStep().getAllByText("Included")).toHaveLength(1);
     fireEvent.click(confirmButton()!);
+    await waitFor(() => expect(switches()[1]!.disabled).toBe(true));
+    reply();
     await resultShows("Done");
-    expect((attachStep().getByLabelText("Include step 2") as HTMLInputElement).disabled).toBe(true);
+    expect(first().getByText("Done")).toBeTruthy();
+    expect(attachStep().queryByLabelText("Include step 2")).toBeNull();
     expect((attachStep().getByLabelText("Visible to agents and clients") as HTMLInputElement).disabled).toBe(true);
   });
 });
@@ -860,7 +978,7 @@ describe("pasted text", () => {
     fireEvent.click(proposalPanel().getByRole("button", { name: "Use this text" }));
     await answerAll();
     const { PASTED_FILE_NAME } = await import("../../client/documents");
-    expect(attachStep().getByText(PASTED_FILE_NAME)).toBeTruthy();
+    expect(attachStep().getByText(`File: ${PASTED_FILE_NAME}`)).toBeTruthy();
     fireEvent.click(confirmButton()!);
     await attachShows(/^File .* is on record/);
     expect(new Headers(uploadCalls(api)[0]!.init.headers).get("file-name")).toBe(PASTED_FILE_NAME);
@@ -951,8 +1069,8 @@ describe("the attach of a converted file", () => {
     await openScheme();
     await dropFile(pdfFile());
     await answerAll();
-    expect(attachStep().getByText(PDF_NAME)).toBeTruthy();
-    expect(attachStep().getByText(`${Math.ceil(PDF_BYTES.length / 1024)} KB`)).toBeTruthy();
+    expect(attachStep().getByText(`File: ${PDF_NAME}`)).toBeTruthy();
+    expect(attachStep().getByText(`Size: ${Math.ceil(PDF_BYTES.length / 1024)} KB`)).toBeTruthy();
     fireEvent.click(confirmButton()!);
     await attachShows(/^File .* is on record/);
     const upload = uploadCalls(api)[0]!;

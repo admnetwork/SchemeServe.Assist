@@ -191,31 +191,29 @@ function nameKey(name: string): string {
   return rowName(name).toLowerCase();
 }
 
-// Each sent answer that the stored answers do not hold with the same value. A null stored value reads as empty: an
-// unticked CheckBox is stored as an empty value (request 10b of 2026-11-27). Other values compare as exact text.
-// A stored answer that was not sent is not a difference.
-export function compareAnswers(sent: readonly QuoteAnswer[], stored: readonly CaseAnswer[], today: string): AnswerDifference[] {
+// Each sent answer beside the answer that the record stores, in the order of the send. A null stored value reads as empty: an
+// unticked CheckBox is stored as an empty value (request 10b of 2026-11-27). Other values compare as exact text. A record
+// with no answer for a box that is not ticked holds the same state. A stored answer that was not sent is not in the list.
+export type ComparedAnswer = AnswerDifference & { matches: boolean };
+
+export function comparedAnswers(sent: readonly QuoteAnswer[], stored: readonly CaseAnswer[], today: string): ComparedAnswer[] {
   if (!ISO_DATE.test(today)) throw new Error("today must be a yyyy-MM-dd date.");
   const byName = new Map<string, string | null>();
   for (const answer of stored) {
     const key = nameKey(answer.questionName);
     if (!byName.has(key)) byName.set(key, answer.value);
   }
-  const differences: AnswerDifference[] = [];
-  for (const answer of sent) {
-    const key = nameKey(answer.questionName);
-    if (!byName.has(key)) {
-      // A record with no answer for a box that is not ticked holds the same state.
-      if (answer.value === "") continue;
-      differences.push({ questionName: answer.questionName, sent: answer.value, stored: null });
-      continue;
-    }
-    const value = byName.get(key) ?? null;
-    if (comparable(answer.value, today) !== comparable(value ?? "", today)) {
-      differences.push({ questionName: answer.questionName, sent: answer.value, stored: value });
-    }
-  }
-  return differences;
+  return sent.map(({ questionName, value }) => {
+    const key = nameKey(questionName);
+    const own = byName.get(key) ?? null;
+    const matches = byName.has(key) ? comparable(value, today) === comparable(own ?? "", today) : value === "";
+    return { questionName, sent: value, stored: own, matches };
+  });
+}
+
+// Each sent answer that the stored answers do not hold with the same value.
+export function compareAnswers(sent: readonly QuoteAnswer[], stored: readonly CaseAnswer[], today: string): AnswerDifference[] {
+  return comparedAnswers(sent, stored, today).flatMap(({ matches, ...answer }) => (matches ? [] : [answer]));
 }
 
 // 1. A call that the client did not send is failed.

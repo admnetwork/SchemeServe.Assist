@@ -515,7 +515,7 @@ describe("Confirm", () => {
     fireEvent.click(confirmButton()!);
     await resultShows("Done");
     const result = within(proposalPanel().getByRole("group", { name: "Renewal result" }));
-    expect(result.getByText(`Case ${CASE_ID}, record ${NEW_RECORD_ID}, at Quotation.`)).toBeTruthy();
+    expect(result.getByText(`The new record of case ${CASE_ID} is ${NEW_RECORD_ID}.`)).toBeTruthy();
     expect(result.getByText("Read-back: the record holds the 2 answers of the change with the same values.")).toBeTruthy();
     const reads = api.calls.filter((call) => call.url === `${DEV}/cases/caserecords/${NEW_RECORD_ID}/answers`);
     expect(reads).toHaveLength(1);
@@ -538,7 +538,7 @@ describe("Confirm", () => {
     fireEvent.click(confirmButton()!);
     await resultShows("Failed");
     expect(proposalPanel().getByText("SchemeServe refused the renewal. The reply status was 400. It did not change the case.")).toBeTruthy();
-    expect(proposalPanel().getByText("SchemeServe said: Case record must be on cover.")).toBeTruthy();
+    expect(within(proposalPanel().getByRole("list", { name: "Errors from the platform" })).getByText("Case record must be on cover.")).toBeTruthy();
     expect(renewalCalls(api)).toHaveLength(1);
     expect(api.calls.some((call) => call.url === `${DEV}/documents/`)).toBe(false);
   });

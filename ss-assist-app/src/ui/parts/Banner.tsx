@@ -1,6 +1,6 @@
 // The banner above the proposal. Only a read-only session shows the read only kind. That is the own login on live, and
 // the own login exists only in local dev (slice 13 spec, "Writes on live").
-export type BannerKind = "read-only" | "stop" | "unknown-outcome" | "all-done";
+export type BannerKind = "read-only" | "stop" | "unknown-outcome" | "warning" | "all-done";
 
 const DEFAULT_MESSAGE: Partial<Record<BannerKind, string>> = {
   "read-only": "Local dev does not write to live, so Assist cannot apply a change here.",

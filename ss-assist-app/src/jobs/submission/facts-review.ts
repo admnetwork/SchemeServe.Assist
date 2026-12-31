@@ -3,7 +3,7 @@ import type { Decision, DecisionKind } from "../../domain/ingest/resolve";
 import type { IssueFact, ReviewModel } from "../../domain/ingest/review";
 import type { ManualRow } from "../../domain/ingest/manual-rows";
 import type { LookupState, PickActions } from "./decision-words";
-import { doneLine, reviewText } from "./review-text";
+import { answeredText, doneLine, reviewText } from "./review-text";
 import type { ReviewRow } from "./submission-state";
 import type { Ingest } from "./useIngest";
 
@@ -53,6 +53,23 @@ export function groupCounts(total: number, marked = 0): string {
 // The line of a closed decision.
 export function doneLineOf({ decision, view }: ReviewRow): string {
   return doneLine(decision, view) ?? `D${decision.number} ${view.name}`;
+}
+
+// The key of the decision that the person just closed, from the places of the decisions before and now (true is done). focused is
+// the key of the decision that has the focus. Undefined when no answer of the person closed a decision, because code and Clef can
+// close one too. Null when the person closed more than one with one press.
+export function lastAnswered(rows: readonly ReviewRow[], before: ReadonlyMap<string, boolean>, now: ReadonlyMap<string, boolean>, focused: string | null): string | null | undefined {
+  const answered = rows.filter(({ decision: { key, closed } }) => before.get(key) === false && now.get(key) === true && closed?.source === "person");
+  const [first] = answered;
+  if (first === undefined) return undefined;
+  if (answered.some(({ decision }) => decision.key === focused)) return focused;
+  // One answer can close two decisions of the same question.
+  return answered.every(({ view }) => view.name === first.view.name) ? first.decision.key : null;
+}
+
+// The line in the place of the last answered decision.
+export function answeredLine({ decision, view }: ReviewRow): string {
+  return `D${decision.number} answered: ${answeredText(decision, view) ?? ""}`;
 }
 
 // The options of the data lookup of a decision or a row. Undefined for a control with no lookup.

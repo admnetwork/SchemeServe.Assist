@@ -458,7 +458,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   // The new business proposal of the submission (slice 5 Task 14). It uses the one step runner of the workspace, so
   // one run goes at a time. Only its Confirm button writes.
   // A "Continue" of a stopped write can publish, so Confirm waits for it too.
-  const quoteWrite = useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer: { ...confirmer, running: confirmer.running || resume.continuing }, ingest });
+  const quoteWrite = useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer: { ...confirmer, running: confirmer.running || resume.continuing }, ingest, userName });
   // The export of the open scheme. It only reads. The bundle stays in memory until the download starts.
   const exporter = useExport({ session, fetch, onSessionEnded });
   // The import of a bundle (slice 7 Task 6). It is offered only in a session that can write, with no scheme open. The
@@ -752,8 +752,15 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
   // case, the reason of a failed open, or undefined.
   async function openCaseById(
     caseId: number,
-    options: { method?: Method; quiet?: boolean; client?: ApiClient; byChat?: boolean; agreed?: number } = {},
+    options: { method?: Method; quiet?: boolean; client?: ApiClient; byChat?: boolean; agreed?: number; focus?: boolean } = {},
   ): Promise<OpenCase | { failed: string } | { stayed: true } | undefined> {
+    // With focus, the button that opened the case goes away. So the focus goes to the heading, and again when the heading of the
+    // open case replaces it. It does not move when the person put it in another place.
+    const focusCase = () => {
+      const { activeElement } = document;
+      if (options.focus && (activeElement === null || activeElement === document.body || activeElement === headingInView())) focusHeading.current = true;
+    };
+    if (options.focus) focusHeading.current = true;
     loop.showCase();
     const open = options.byChat ? cases.open : openCaseAsking;
     const result = await open(caseId, { openSchemeId: scheme.subject?.schemeId, otherScheme: "open" }, options.client, options.agreed);
@@ -765,6 +772,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
       return { stayed: true };
     }
     if (result.kind === "failed") {
+      focusCase();
       if (!options.quiet) loop.say("assist", result.text, undefined, options.method);
       return { failed: result.text };
     }
@@ -774,6 +782,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
     // A later open of another case replaced this one while its scheme opened. That open says what it read.
     if (!cases.isOpen(result.openCase.openId)) return undefined;
     if (options.quiet) return result.openCase;
+    focusCase();
     loop.showCase(openCaseReply(result.openCase, readOnly), options.method);
     return result.openCase;
   }
@@ -1663,6 +1672,7 @@ export function LoopWorkspace({ session, fetch, onSessionEnded, askLeave, onHist
         adjustment={adjustmentOffer(cases.openCase, scheme.subject.schemeId)}
         renewal={renewalOffer(cases.openCase, scheme.subject.schemeId, renewable)}
         caseId={cases.openCase?.caseId}
+        onOpenCase={(caseId) => void openCaseById(caseId, { focus: true })}
         onUnsent={reportUnsent.submission}
         score={ingestScore.score && <IngestScore score={ingestScore.score} />}
         clean={ingest.state.kind === "cleaning" && <CleanSubmission submission={ingest.state.submission} session={session} fetch={fetch} onSessionEnded={onSessionEnded} onUnsent={reportUnsent.submission} onUse={ingest.mapClean} onWork={ingest.onCleanWork} />}
