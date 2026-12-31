@@ -171,7 +171,7 @@ async function toProposal(api: Api) {
   await openScheme(SCHEME_NAME, SCHEME_ID, 1);
   fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: REQUEST } });
   fireEvent.click(screen.getByRole("button", { name: "Send" }));
-  await panel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
+  await panel().findByRole("heading", { name: /^Proposal 2: / });
 }
 
 async function publish(api: Api) {
@@ -200,7 +200,7 @@ async function answerForm() {
 function backToPublish() {
   fireEvent.click(screen.getByRole("button", { name: /History/ }));
   const list = within(screen.getByRole("list", { name: "Proposals of this session" }));
-  fireEvent.click(list.getByRole("button", { name: new RegExp(REQUEST) }));
+  fireEvent.click(list.getByRole("button", { name: /^Proposal 2(?!\d)/ }));
 }
 
 beforeEach(() => {
@@ -343,7 +343,7 @@ describe("Get quote after a Publish", { timeout: TIME_LIMIT }, () => {
     expect(getQuote()).not.toBeNull();
     await openScheme(OTHER_NAME, OTHER_ID, 3);
     backToPublish();
-    await panel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
+    await panel().findByRole("heading", { name: /^Proposal 2: / });
     expect(getQuote()).toBeNull();
   });
 
@@ -427,7 +427,7 @@ describe("a Publish while a form or a submission is open", { timeout: TIME_LIMIT
   async function publishAgain(api: Api, n = 3) {
     fireEvent.change(screen.getByLabelText("Message to Assist"), { target: { value: SECOND } });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    await panel().findByRole("heading", { name: `Proposal ${n}: ${SECOND}` });
+    await panel().findByRole("heading", { name: new RegExp(`^Proposal ${n}: (?!Open )`) });
     fireEvent.click(panel().getByRole("button", { name: /^Confirm/ }));
     await panel().findByRole("list", { name: "Results" });
     await act(async () => {
@@ -592,7 +592,7 @@ describe("the chat with a form open", { timeout: TIME_LIMIT }, () => {
       fireEvent.keyDown(screen.getByLabelText("Message to Assist"), { key: "Enter" });
     };
     send(REQUEST);
-    await panel().findByRole("heading", { name: `Proposal 2: ${REQUEST}` });
+    await panel().findByRole("heading", { name: /^Proposal 2: / });
     await screen.findByText("Made-up end.");
     await waitFor(() => expect(screen.queryByRole("button", { name: "Stop" })).toBeNull());
     fireEvent.click(panel().getByRole("button", { name: /^Confirm/ }));

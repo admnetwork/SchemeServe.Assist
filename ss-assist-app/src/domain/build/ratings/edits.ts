@@ -23,7 +23,8 @@ export type RatingEdit = { itemLabel?: string } & (
   | { kind: "bands"; item: string; was: "full" | "slices" | null; to: "full" | "slices" }
   // What the limits of the slices are for (slice-sums.ts).
   | { kind: "sum-of"; item: string; was: "each" | null; to: SumOf }
-  | { kind: "leave-out"; item: string }
+  // refers: each case with the cover of the item refers, so each other price of the cover goes too.
+  | { kind: "leave-out"; item: string; refers?: true }
   // The person accepts what Assist does about an open question of the checks.
   // label: the row of the question, because two rows can have one reason.
   | { kind: "agree"; item: string; reason: string; label?: string }
@@ -153,10 +154,21 @@ export function changeBands(read: RatingSpec, edits: readonly RatingEdit[], item
   return bands === undefined ? [...edits] : place(read, edits, { kind: "bands", ...nameOf(read, itemId), was: bands.used, to }, bands.used === to);
 }
 
-// One answer can be for more than one item.
+// The case with this cover refers. An item for one type of quote comes in place of the item of a new policy, so with no such item the rate of a
+// new policy gives the price. Its cells refer then, and each rule is for that type of quote only (rules/refer-cells.ts).
+export function referCover(read: RatingSpec, edits: readonly RatingEdit[], itemId: string): RatingEdit[] {
+  const item = read.items.find(({ id }) => id === itemId);
+  if (item === undefined) return [...edits];
+  if (item.appliesTo === undefined) return place(read, edits, { kind: "leave-out", ...nameOf(read, itemId), refers: true }, false);
+  const own = read.items.filter((other) => other === item || (other.appliesTo === item.appliesTo && item.target.kind === "cover" && other.target.kind === "cover" && other.target.cover === item.target.cover));
+  return own.reduce<RatingEdit[]>((every, { id, cells }) => cells.reduce<RatingEdit[]>((all, _, index) => changeResult(read, all, id, index, { state: "refer" }), every), [...edits]);
+}
+
+// One answer can be for more than one item. Assist cannot use the total, so the cover refers.
 export function changeSumOf(read: RatingSpec, edits: readonly RatingEdit[], itemIds: readonly string[], to: SumOf): RatingEdit[] {
   return itemIds.reduce<RatingEdit[]>((all, id) => {
-    const sum = read.items.find((item) => item.id === id)?.bands?.sum;
+    const { appliesTo, bands: { sum } = {} } = read.items.find((item) => item.id === id) ?? {};
+    if (sum !== undefined && to === "total" && appliesTo !== undefined) return referCover(read, all, id);
     return sum === undefined ? all : place(read, all, { kind: "sum-of", ...nameOf(read, id), was: sum.of, to }, sum.of === to);
   }, [...edits]);
 }
@@ -208,6 +220,7 @@ export function applyEdits(read: RatingSpec, edits: readonly RatingEdit[]): Appl
   const spec = structuredClone(read);
   const left = new Set<string>();
   const totals = new Set<string>();
+  const referred = new Set<string>();
   const places = edits.flatMap((edit): EditPlace[] => {
     const key = placeOf(edit);
     const now = valueAt(read, edit);
@@ -219,6 +232,7 @@ export function applyEdits(read: RatingSpec, edits: readonly RatingEdit[]): Appl
     let row: { row?: number } = {};
     let whenNow: Match[] | undefined;
     if (edit.kind === "leave-out") left.add(edit.item);
+    if (edit.kind === "leave-out" && edit.refers) referred.add(edit.item);
     if (edit.kind === "covers") item.covers = [...edit.to];
     if (edit.kind === "choice" && item.choice !== undefined) item.choice = { fact: item.choice.fact, used: edit.to, byPerson: true };
     if (edit.kind === "bands" && item.bands !== undefined) item.bands = { ...item.bands, used: edit.to, byPerson: true };
@@ -235,11 +249,11 @@ export function applyEdits(read: RatingSpec, edits: readonly RatingEdit[]): Appl
     }
     return ["was" in edit && (whenNow !== undefined || !same(now, edit.was)) ? { key, edit, ...row, state: "spec-changed", now, ...(whenNow === undefined ? {} : { whenNow }) } : { key, edit, ...row, state: "applied" }];
   });
-  // A cover refers when its only price goes: the person left it out, or its limits are for the total.
+  // A cover refers when the person chose it, when its limits are for the total, or when the person left out its only price.
   const isPrice = ({ appliesTo }: RatingItem) => appliesTo === undefined;
   const coverOf = ({ target }: RatingItem) => (target.kind === "cover" ? target.cover : undefined);
   const removed = spec.items.filter((item) => isPrice(item) && (left.has(item.id) || totals.has(item.id)));
-  const names = new Set(removed.flatMap((item) => { const name = coverOf(item); return name === undefined || spec.items.some((other) => !removed.includes(other) && isPrice(other) && coverOf(other) === name) ? [] : [name]; }));
+  const names = new Set(removed.flatMap((item) => { const name = coverOf(item); return name === undefined || (!referred.has(item.id) && !totals.has(item.id) && spec.items.some((other) => !removed.includes(other) && isPrice(other) && coverOf(other) === name)) ? [] : [name]; }));
   if (left.size > 0) {
     // A price without the item names it.
     spec.notBuilt = [...(spec.notBuilt ?? []), ...spec.items.filter(({ id }) => left.has(id)).map(({ id, label }) => ({ label, reason: LEFT_OUT, item: id }))];

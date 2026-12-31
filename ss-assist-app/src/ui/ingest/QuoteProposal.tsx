@@ -15,7 +15,7 @@ import { plainCell } from "../../jobs/scheme/plain-read-back";
 import { EMPTY } from "../../jobs/scheme/plain-values";
 import { CLEAN_TEXT } from "../../jobs/submission/clean-rule";
 import { ReadBackTable } from "../parts/ReadBackTable";
-import { formatTime } from "../parts/SourceRow";
+import { SignOffLine } from "../parts/SignOffLine";
 import { noteOfAnswer, type AnswerNote, type AnswerNotes } from "../../jobs/submission/answer-notes";
 import { notComparedCount, RESULT_VIEW_TEXT, resultView, type RecordView } from "../../jobs/submission/result-view";
 import { ClientAgentPick } from "./ClientAgentPick";
@@ -251,7 +251,7 @@ function QuoteResultView({ write, onOpenCase }: { write: QuoteWrite; onOpenCase:
           <p className="proposal-part__text">{RESULT_VIEW_TEXT.recordId(record.caseRecordId)}</p>
         </div>
       )}
-      {signOff !== null && <p className="proposal-part__text">{RESULT_VIEW_TEXT.signOff(signOff.by, formatTime(signOff.at), proposal.environment, changeCount(write), proposal.change.steps.length)}</p>}
+      {signOff !== null && <SignOffLine signOff={signOff} environment={proposal.environment} included={changeCount(write)} of={proposal.change.steps.length} unit="change" />}
       <div className="quote-result__card">
         <ResultHead step={step} label={purposeText(write).label} chips={record === null ? [] : recordChips(record)} />
         {platform.length > 0 && (

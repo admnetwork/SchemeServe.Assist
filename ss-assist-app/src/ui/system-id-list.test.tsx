@@ -123,7 +123,7 @@ describe("a request with only system id items", () => {
     const page = await startAndOpen();
     const request = "ShopName - Shop => Store StockItems_Value - Value => Amount";
     send(request);
-    expect(await proposalPanel().findByRole("heading", { name: `Proposal 2: ${request}` })).toBeTruthy();
+    expect(await proposalPanel().findByRole("heading", { name: /^Proposal 2: / })).toBeTruthy();
     expect(page.act.calls).toBe(0);
     expect(proposalPanel().getByText("Code")).toBeTruthy();
     expect(proposalPanel().queryByText(/drafted the change in/)).toBeNull();
@@ -174,7 +174,7 @@ describe("a request with system id items and other words", () => {
     const page = await startAndOpen();
     const request = "ShopName - Shop => Store and make the shop name optional.";
     send(request);
-    expect(await proposalPanel().findByRole("heading", { name: `Proposal 2: ${request}` })).toBeTruthy();
+    expect(await proposalPanel().findByRole("heading", { name: /^Proposal 2: / })).toBeTruthy();
     expect(page.act.calls).toBe(1);
     expect(page.act.bodies[0]?.request).toBe("and make the shop name optional.");
     expect(page.act.bodies[0]?.listChanges).toEqual([{ op: "change-system-id", formName: "ShopName", newName: "StoreName" }]);
@@ -187,7 +187,7 @@ describe("a request with system id items and other words", () => {
     const page = await startAndOpen(false, [{ op: "not-scheme-edit", reason: "other" }]);
     const request = "ShopName - Shop => Store and thanks for the help.";
     send(request);
-    expect(await proposalPanel().findByRole("heading", { name: `Proposal 2: ${request}` })).toBeTruthy();
+    expect(await proposalPanel().findByRole("heading", { name: /^Proposal 2: / })).toBeTruthy();
     expect(page.act.calls).toBe(1);
     expect(proposalPanel().getAllByText("Assist made no change for the other words of the request").length).toBeGreaterThan(0);
     expect(proposalPanel().queryByText(/change 1 of/i)).toBeNull();
@@ -204,7 +204,7 @@ describe("a request with system id items and other words", () => {
     await startAndOpen(false, [], [unreadable]);
     const request = "ShopName - Shop => Store and make the shop name optional.";
     send(request);
-    expect(await proposalPanel().findByRole("heading", { name: `Proposal 2: ${request}` })).toBeTruthy();
+    expect(await proposalPanel().findByRole("heading", { name: /^Proposal 2: / })).toBeTruthy();
     expect(proposalPanel().getAllByText("Assist could not read the model reply for the other words of the request").length).toBeGreaterThan(0);
     expect(proposalPanel().queryByText("The model did not give a change that Assist can read")).toBeNull();
     expect(proposalPanel().queryByText("Assist made no change for the other words of the request")).toBeNull();
@@ -225,7 +225,7 @@ describe("a system id change in words", () => {
     const page = await startAndOpen(false, [RENAME]);
     const request = "Change the system id ShopName to StoreName.";
     send(request);
-    expect(await proposalPanel().findByRole("heading", { name: `Proposal 2: ${request}` })).toBeTruthy();
+    expect(await proposalPanel().findByRole("heading", { name: /^Proposal 2: / })).toBeTruthy();
     expect(page.act.calls).toBe(1);
     expect(page.act.bodies[0]?.request).toBe(request);
     expect(page.act.bodies[0]).not.toHaveProperty("listChanges");
@@ -248,8 +248,7 @@ describe("one proposal for the system id items of a request", () => {
     const page = await startAndOpen();
     const request = "ShopName - Shop => Store StockItems_Value - Value => Amount CoverTerm - Term => Period";
     send(request);
-    // The title of the proposal is the first 80 characters of the request.
-    expect(await proposalPanel().findByRole("heading", { name: /^Proposal 2: ShopName - Shop => Store/ })).toBeTruthy();
+    expect(await proposalPanel().findByRole("heading", { name: "Proposal 2: Change 3 system ids" })).toBeTruthy();
     expect(page.act.calls).toBe(0);
     expect(screen.queryByRole("heading", { name: /change 2 of/ })).toBeNull();
     expect(screen.queryByText("Planned changes")).toBeNull();

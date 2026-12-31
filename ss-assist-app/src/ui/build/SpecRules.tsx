@@ -3,13 +3,17 @@ import { withParts, type Added } from "../../domain/build/built-parts";
 import type { LoadedReference } from "../../domain/build/reference-bundle";
 import { documentsPart } from "../../domain/build/documents/hand-over-documents";
 import { ruleFinder } from "../../domain/build/ratings/referring-rule";
+import { pricedQuestions, type PricedQuestions } from "../../domain/build/ratings/priced-questions";
+import { decisionQuestions, settledPart, type RequiredChoice, type RequiredChoices } from "../../domain/build/rules/decision-questions";
 import { rulesParts, type ReviewForHandOver } from "../../domain/build/rules/hand-over-rules";
 import { specReferrals } from "../../domain/build/rules/no-price-rules";
 import type { PicturePage } from "../../domain/build/rules/review-signs";
+import type { RuleSource } from "../../domain/build/rules/record";
 import type { SpecResult } from "../../domain/build/spec-result";
 import type { QuestionSet } from "../../domain/question-set/types";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { downloadFile } from "../../jobs/download";
+import { DecisionQuestions } from "./DecisionQuestions";
 import type { HandOverActions } from "./HandOverStep";
 import { RATING_READ_TEXT } from "./rating-read-text";
 import type { RuleOfCell } from "./RatingEditor";
@@ -27,6 +31,10 @@ type Options = { spec: SpecBuildState; result: SpecResult | undefined; pictures?
 
 const NO_PICTURES: readonly PicturePage[] = [];
 const NOTHING: readonly never[] = [];
+const NO_REQUIRED: RequiredChoices = new Map();
+// What the rating gives for the suggested questions: the ones that a price uses, and its own referrals.
+type OfRating = { priced: PricedQuestions; referrals: readonly RuleSource[] };
+const NO_RATING: OfRating = { priced: new Map(), referrals: NOTHING };
 const NO_REVIEW: ReviewForHandOver = { toMake: 0, items: [], open: [], units: [], accepted: { rules: [], endorsements: [], warnings: [] } };
 
 export type SpecRulesState = ReturnType<typeof useSpecRules>;
@@ -36,13 +44,14 @@ export function useSpecRules({ spec, result, pictures = NO_PICTURES, reference, 
   // The review goes away with the build, for example when the person changes the reference scheme. The text does not change then, so a new
   // list of the same sections starts the review again.
   const isBuild = result !== undefined;
-  const [held, setHeld] = useState(() => ({ of: spec.sections, reference, isBuild, sections: [...spec.sections], withoutRules: false }));
+  const [held, setHeld] = useState(() => ({ of: spec.sections, reference, isBuild, sections: [...spec.sections], withoutRules: false, required: NO_REQUIRED }));
   let own = held;
   if (own.of !== spec.sections || own.reference !== reference || own.isBuild !== isBuild) {
-    own = { of: spec.sections, reference, isBuild, sections: [...spec.sections], withoutRules: false };
+    own = { of: spec.sections, reference, isBuild, sections: [...spec.sections], withoutRules: false, required: NO_REQUIRED };
     setHeld(own);
   }
-  const { sections, withoutRules } = own;
+  // required: the choices about the suggested questions that a decline or a referral uses. A new read of the rules keeps them.
+  const { sections, withoutRules, required } = own;
   const suggestions = spec.suggest?.suggestions ?? NOTHING;
   const accepted = spec.suggest?.accepted ?? NOTHING;
   const added = result?.suggested.added ?? NOTHING;
@@ -54,26 +63,32 @@ export function useSpecRules({ spec, result, pictures = NO_PICTURES, reference, 
   // A correction can move a question to a table, so the calls wait for its end.
   const hasBuilt = build?.pages.some((page) => page.sections.some(({ state }) => state === "built")) ?? false;
   const chooseWithoutRules = (chosen: boolean) => setHeld((old) => ({ ...old, withoutRules: chosen }));
-  return { review, sections, set, suggested, insurers, isReady: !off && !canGoOn && corrections !== undefined && hasBuilt, withoutRules, chooseWithoutRules };
+  const chooseRequired = (id: string, choice: RequiredChoice) => setHeld((old) => ({ ...old, required: new Map(old.required).set(id, choice) }));
+  return { review, required, sections, set, suggested, insurers, chooseRequired, isReady: !off && !canGoOn && corrections !== undefined && hasBuilt, withoutRules, chooseWithoutRules };
 }
 
 const NO_REASONS: readonly string[] = [];
 
-type Handed = { build: (SpecResult["build"] & { added: Added }) | undefined; documents: DocumentsState; ratings: SpecRatingsState; ruleOf: RuleOfCell | undefined; reasons: { rules: readonly string[]; ratings: readonly string[] } };
+type Handed = { build: (SpecResult["build"] & { added: Added }) | undefined; documents: DocumentsState; ratings: SpecRatingsState; prices: OfRating; ruleOf: RuleOfCell | undefined; reasons: { rules: readonly string[]; ratings: readonly string[] } };
 
 // The build with the parts that go in its bundle, and the review of its ratings and its documents. The review of the rules reads the set of
 // the result, and never this one. The rates can use each question of the warnings, and the documents print the charges of the rating too. So
 // each review gets the set after the parts before it, from the same function and the same parts as the build of the bundle.
-export function useHandedOver(result: SpecResult | undefined, base: QuestionSet, { review, sections, set: callSet, withoutRules }: SpecRulesState, calls: RatingCalls): Handed {
+export function useHandedOver(result: SpecResult | undefined, base: QuestionSet, { review, required, sections, set: callSet, suggested, withoutRules }: SpecRulesState, calls: RatingCalls): Handed {
   // With no rules, a change of the review changes nothing in the bundle.
   const { items, open, units, accepted, toMake } = withoutRules ? NO_REVIEW : { ...review, toMake: review.decisions.toMake };
-  const ofRules = useMemo(() => rulesParts({ items, open, units, accepted, toMake }, { withoutRules }), [items, open, units, accepted, toMake, withoutRules]);
+  const { added } = suggested;
+  const ofRules = useMemo(() => rulesParts({ items, open, units, accepted, toMake }, { withoutRules, suggested: added, required }), [items, open, units, accepted, toMake, withoutRules, added, required]);
   const { set: ruledSet, reasons: ofRulesReasons } = useAfter(result, base, ofRules);
   const referring = useSameContent(useMemo(() => specReferrals({ items, accepted }, withoutRules), [items, accepted, withoutRules]));
   const ratings = useSpecRatings({ sections, set: ruledSet, callSet, calls, rules: referring });
-  const { referrals } = ratings;
+  const { referrals, hasRating, job } = ratings;
+  // The questions that a price uses become required after the rating, so they change nothing that the rating reads.
+  const { spec, referCells } = job.review;
+  const priced = useSameContent(useMemo(() => (hasRating ? [...pricedQuestions({ spec, referCells, settings: job.settings })] : NOTHING), [hasRating, spec, referCells, job.settings]));
+  const prices = useMemo<PricedQuestions>(() => new Map(priced), [priced]);
   // The rating gives a rule for each cover with no price. Such a rule changes no question, so the set of the rating stays the same.
-  const parts = useMemo(() => ({ ...rulesParts({ items, open, units, accepted, toMake }, { withoutRules, referrals }), ratings: ratings.part }), [items, open, units, accepted, toMake, withoutRules, referrals, ratings.part]);
+  const parts = useMemo(() => ({ ...rulesParts({ items, open, units, accepted, toMake }, { withoutRules, referrals, suggested: added, required }), ratings: settledPart(ratings.part, { rules: [...accepted.rules, ...referrals], priced: prices, added, choices: required }) }), [items, open, units, accepted, toMake, withoutRules, referrals, added, required, ratings.part, prices]);
   const { set, reasons: allReasons } = useAfter(result, base, parts);
   // The list of the questions of the warnings in this set. A question of the specification can have a name that looks the same.
   const { added: ofWarnings } = review.withWarnings;
@@ -96,7 +111,7 @@ export function useHandedOver(result: SpecResult | undefined, base: QuestionSet,
   }, [isRead, ruledSet, items]);
   // The reasons that each part gives, so that the status can go to the part that blocks.
   const reasons = useMemo(() => ({ rules: ofRulesReasons, ratings: allReasons.filter((text) => !ofRulesReasons.includes(text)) }), [ofRulesReasons, allReasons]);
-  return { build, documents, ratings, ruleOf, reasons };
+  return { build, documents, ratings, prices: useMemo(() => ({ priced: prices, referrals }), [prices, referrals]), ruleOf, reasons };
 }
 
 // The set after some of the parts, and the reasons of these parts that block the import.
@@ -128,9 +143,9 @@ function useSentWith(content: unknown, isWhole: boolean, actions: HandOverAction
 }
 
 // The review as work in progress.
-export function useRulesActivity(review: Pick<Review, "accepted">, withoutRules: boolean, given: HandOverActions, calls: RulesCalls): { actions: HandOverActions; calls: RulesCalls } {
+export function useRulesActivity({ accepted, required }: Pick<Review, "accepted"> & { required?: RequiredChoices }, withoutRules: boolean, given: HandOverActions, calls: RulesCalls): { actions: HandOverActions; calls: RulesCalls } {
   const [activity, setActivity] = useState<RulesActivity>();
-  const { isDownloaded, bundleId: sent, actions } = useSentWith(review.accepted, !withoutRules, given);
+  const { isDownloaded, bundleId: sent, actions } = useSentWith(useMemo(() => ({ accepted, required }), [accepted, required]), !withoutRules, given);
   // No bundle has a wording that the person did not use, or a question that the person did not add.
   const hasDrafts = activity?.drafts !== undefined || activity?.questions !== undefined;
   const bundleId = hasDrafts ? undefined : sent;
@@ -155,6 +170,14 @@ export function useEditsActivity({ content, count, isWhole, unused = 0 }: Edits,
   return actions;
 }
 
-export function SpecRules({ rules: { review, sections, set, suggested, insurers, isReady, withoutRules }, calls, progress }: { rules: SpecRulesState; calls: RulesCalls; progress?: ModelProgress }) {
-  return <RulesReview review={review} sections={sections} set={set} suggested={suggested} insurers={insurers} isReady={isReady} withoutRules={withoutRules} calls={calls} progress={progress} />;
+export function SpecRules({ rules: { review, required, sections, set, suggested, insurers, isReady, withoutRules, chooseRequired }, prices = NO_RATING, calls, progress }: { rules: SpecRulesState; prices?: OfRating; calls: RulesCalls; progress?: ModelProgress }) {
+  const { accepted } = review;
+  const { added } = suggested;
+  const { lines } = useMemo(() => decisionQuestions({ set, rules: [...(withoutRules ? NOTHING : accepted.rules), ...prices.referrals], added, choices: required, priced: prices.priced }), [set, withoutRules, accepted, added, required, prices]);
+  return (
+    <>
+      <RulesReview review={review} sections={sections} set={set} suggested={suggested} insurers={insurers} isReady={isReady} withoutRules={withoutRules} calls={calls} progress={progress} />
+      <DecisionQuestions lines={lines} onChoose={chooseRequired} />
+    </>
+  );
 }

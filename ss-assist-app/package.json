@@ -37,6 +37,7 @@
     "e2e:capture": "node e2e/scripts/capture.mjs",
     "e2e:live": "node e2e/scripts/live.mjs",
     "e2e:spec-live": "node e2e/scripts/spec-live.mjs",
+    "e2e:score": "node e2e/scripts/score.mjs",
     "e2e:baseline": "node e2e/scripts/baseline.mjs"
   },
   "dependencies": {

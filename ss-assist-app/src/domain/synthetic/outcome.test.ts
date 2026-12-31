@@ -48,6 +48,12 @@ describe("reachOutcome", () => {
     }
   });
 
+  it("does not say that an answer set reaches a rule with a test value that is a formula", async () => {
+    const result = await reach([schemeRule(1, [answerIs("ListedYN", "[ClaimsYN_Value]")], [DECLINE])], { kind: "decline" });
+    expect(result.state).not.toBe("reached");
+    expect(result.test.trace[0]!.outcome).toMatchObject({ kind: "not evaluated", reason: expect.stringMatching(/The test value is a formula/) });
+  });
+
   it("opens a hidden question that the rule reads", async () => {
     const result = await reach([CLAIMS], { kind: "rule", ruleId: 1 });
     expect(valueOf(result, "ClaimsYN")).toBe("Yes");
@@ -229,8 +235,9 @@ describe("reachOutcome", () => {
       // No option has the value of the trigger, so the page never shows Version.
       const set = setOf([page("Page1", [q("Works", "Radio", { required: true, options: yesNo() }), q("Version", "Number")], [show("Version", rule("Works", "EQUAL", "String", "NEVER"))])]);
       const result = await reach([schemeRule(1, [answerIs("Version", "4", "Less_Than")], [DECLINE]), schemeRule(2, [answerIs("Works", "Yes")], [DECLINE])], { kind: "clean" }, { set });
-      expect(result).toMatchObject({ state: "not sure", answers: { verdict: "valid", fixedIssues: [] } });
-      expect(firedIds(result)).toEqual([]);
+      // An empty answer is less than 4 in the rule engine, so the rule declines each case and no set is clean.
+      expect(result).toMatchObject({ state: "not reached", answers: { verdict: "valid", fixedIssues: [] } });
+      expect(firedIds(result)).toEqual([1]);
       expect(result.steered).not.toContain("Version");
     });
   });
@@ -239,6 +246,13 @@ describe("reachOutcome", () => {
     const result = await reach([schemeRule(1, [answerIs("ClaimCount", "500", "Greater_Than")], [REFER])], { kind: "clean" }, {}, {}, "z");
     expect(result).toMatchObject({ state: "reached", answers: { verdict: "valid" } });
     expect(Number(valueOf(result, "ClaimCount"))).toBeLessThanOrEqual(500);
+  });
+
+  it.each(["a", "b", "z"])("fills an optional question when a rule fires on its empty answer, with the seed %s", async (seed) => {
+    const result = await reach([schemeRule(1, [answerIs("ClaimCount", "5", "Less_Than")], [REFER])], { kind: "clean" }, {}, {}, seed);
+    expect(result).toMatchObject({ state: "reached", answers: { verdict: "valid" } });
+    expect(valueOf(result, "ClaimCount")).not.toBe("");
+    expect(Number(valueOf(result, "ClaimCount"))).toBeGreaterThanOrEqual(5);
   });
 
   it("takes a table out of play when each count of its rows makes a rule fire", async () => {

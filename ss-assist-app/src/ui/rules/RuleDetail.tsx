@@ -1,6 +1,6 @@
 import { ALL_CONDITIONS } from "../../domain/rules/readings";
 import type { RuleInRunOrder } from "../../domain/rules/run-order";
-import { actionRaw, actionWords, conditionRaw, conditionWords, ruleSummary, wordsText, type QuestionTexts, type Words } from "../../domain/rules/words";
+import { actionValues, actionWords, conditionRaw, conditionWords, ruleSummary, wordsText, type QuestionTexts, type Words } from "../../domain/rules/words";
 import type { Rule } from "../../domain/rules/types";
 import { NoteText } from "../notes/NoteMarks";
 import { plural } from "../text";
@@ -33,6 +33,7 @@ function Part({
   label: string;
   type: string;
   words: Words | null;
+  // The stored values, one line for each. A line of an action has the name of its parameter.
   raw: string;
   kind: keyof typeof NO_WORDS;
 }) {
@@ -138,7 +139,7 @@ export function RuleDetail({
               label={`A${index + 1}`}
               type={action.actionTypeName ?? `Type ${action.actionTypeId}`}
               words={actionWords(action, questionTexts)}
-              raw={actionRaw(action)}
+              raw={actionValues(action)}
             />
           ))}
         </ul>

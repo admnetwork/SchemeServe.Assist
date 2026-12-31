@@ -96,7 +96,7 @@ describe("conditionWords", () => {
       condition("Get Multipage Child (by name)", { QuestionName: "SynthPremises", ColumnName: "SynthBuildingsSum", FormulaOne: "", ColumnIndex: "" }, "Greater_Than", "250000"),
       NAMES,
     );
-    expect(text(words)).toBe("The answer to “Buildings sum insured” in “Premises” is over 250000");
+    expect(text(words)).toBe("The answer to “Buildings sum insured” in “Premises” is over 250,000");
   });
 
   it("uses the column form name when the Published set has no text for the column", () => {
@@ -264,13 +264,23 @@ describe("actionWords", () => {
       text(actionWords(action("Generate Document", { DocumentName: "Schedule", EmailTemplateSystemName: "SchedMail", SendEmail: "True", Visible: "false" }), NAMES)),
     ).toBe("Generates document Schedule, with email template SchedMail, send email yes, visible no");
     expect(text(actionWords(action("Generate Document", { DocumentName: "Schedule", EmailTemplateSystemName: "", SendEmail: "", Visible: "", AuthLevel: "" }), NAMES))).toBe(
-      "Generates document Schedule",
+      "Generates document Schedule, sends no email, because SendEmail is an empty text and not “True”",
+    );
+    expect(text(actionWords(action("Generate Document", { DocumentName: "Schedule", Visible: "True" }), NAMES))).toBe(
+      "Generates document Schedule, also sends an email, because SendEmail has no value, with the template of policy documents, visible yes",
+    );
+    expect(text(actionWords(action("Generate Document", { DocumentName: "Schedule", EmailTemplateSystemName: "SchedMail", SendEmail: null }), NAMES))).toBe(
+      "Generates document Schedule, also sends an email, because SendEmail has no value, with template SchedMail",
     );
     expect(actionWords(action("Generate Document", { DocumentName: "Schedule", SendEmail: "maybe" }), NAMES)).toBeNull();
+    // The engine takes only "True" as yes.
+    expect(text(actionWords(action("Generate Document", { DocumentName: "Schedule", SendEmail: "true" }), NAMES))).toBe("Generates document Schedule, send email no (the rule has “true”)");
   });
 
   it("keeps the email in the short form of a Generate Document action that sends one", () => {
-    const send = action("Generate Document", { DocumentName: "Schedule", SendEmail: "true" });
+    const send = action("Generate Document", { DocumentName: "Schedule", SendEmail: "True" });
+    const noValue = action("Generate Document", { DocumentName: "Schedule" });
+    expect(text(ruleSummary(rule([condition("Get Answer", { QuestionName: "SynthFlatRoof" })], [noValue]), NAMES))).toBe("Generates document Schedule, sends email when the answer to “Flat roof?” is Yes");
     const noSend = action("Generate Document", { DocumentName: "Schedule", SendEmail: "False" });
     const flatRoof = condition("Get Answer", { QuestionName: "SynthFlatRoof" });
     expect(text(ruleSummary(rule([flatRoof], [send]), NAMES))).toBe("Generates document Schedule, sends email when the answer to “Flat roof?” is Yes");
@@ -295,7 +305,7 @@ describe("ruleSummary", () => {
     const premises = condition("Get Multipage Child (by name)", { QuestionName: "SynthPremises", ColumnName: "SynthBuildingsSum" }, "Greater_Than", "250000");
     expect(
       text(ruleSummary(rule([premises, flatRoof()], [refer(), action("Include Endorsement", { EndorsementValue: "084A" })]), NAMES)),
-    ).toBe("Refers and adds endorsement 084A when the answer to “Buildings sum insured” in “Premises” is over 250000 and the answer to “Flat roof?” is Yes");
+    ).toBe("Refers and adds endorsement 084A when the answer to “Buildings sum insured” in “Premises” is over 250,000 and the answer to “Flat roof?” is Yes");
   });
 
   it("joins three actions with commas and and", () => {

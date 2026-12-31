@@ -51,6 +51,13 @@ const TEXT = {
   publishedFallback: "The rules show form names, not question text.",
 } as const;
 
+// What the rules view never reads, for the "Not read" box of Context (row RU10 of slice 19). These are not failed reads, so
+// they are not in the data of the rules.
+export const RULES_VIEW_NOT_READ: readonly string[] = [
+  "Lookups not read. The test does not work out a value that comes from a lookup.",
+  "Rating file not read. The rules view and the test do not rate.",
+];
+
 // True for the not-read line of the Published set. The consequences block shows it, because the rule test reads the
 // columns of the set.
 export function isPublishedSetNotRead(text: string): boolean {

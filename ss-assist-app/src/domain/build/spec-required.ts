@@ -18,7 +18,7 @@ export type RequiredKept = Place & { reason: KeptReason };
 
 export const FREED_TEXT = "Assist removed the question that its condition tested, so it now always shows. The specification does not clearly ask for it in every case.";
 
-function withFlags(set: QuestionSet, flags: ReadonlyMap<string, boolean>): QuestionSet {
+export function withFlags(set: QuestionSet, flags: ReadonlyMap<string, boolean>): QuestionSet {
   const questionPages = set.questionPages.map((page) => ({
     ...page,
     questions: page.questions.map((question) => ({

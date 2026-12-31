@@ -6,6 +6,7 @@
 // comes from the rule record.
 import type { ConsequencesCount } from "../checks/case/types";
 import { isOnSaveQuestionsStatus, isRuleOnlyStatus } from "../rules/status-groups";
+import { ruleListAtStart } from "../rules/rule-list";
 import type { Rule } from "../rules/types";
 import { actionKind, actionParameters, sendsEvenIfReferred, type ActionKind, type ActionParameter } from "./actions";
 import { isReferred, type CaseRead } from "./case";
@@ -57,10 +58,6 @@ export type Consequences = {
   counts: ConsequencesCount | null;
 };
 
-function ruleList(ids: readonly number[]): string {
-  return `Rule ${[...new Set(ids)].join(", rule ")}`;
-}
-
 export const CONSEQUENCES_TEXT = {
   atTarget: (target: string) => `at ${target}`,
   onSaveQuestions: "on save questions",
@@ -71,8 +68,8 @@ export const CONSEQUENCES_TEXT = {
   mayRun: (ruleId: number, reason: string) => `Assist cannot say if rule ${ruleId} fires. ${reason}`,
   referred: "The record is referred.",
   declined: "The target status is Declined, so the record is declined.",
-  refers: (ids: readonly number[]) => `${ruleList(ids)} of this test refers the case.`,
-  mayRefer: (ids: readonly number[]) => `${ruleList(ids)} may refer the case, and Assist did not decide it.`,
+  refers: (ids: readonly number[]) => `${ruleListAtStart(ids)} of this test ${new Set(ids).size === 1 ? "refers" : "refer"} the case.`,
+  mayRefer: (ids: readonly number[]) => `${ruleListAtStart(ids)} may refer the case, and Assist did not decide ${new Set(ids).size === 1 ? "it" : "them"}.`,
   // Reading REFERRED_OR_DECLINED_SENDS. Assist's reading, not a platform fact.
   mayNotSend: (reasons: readonly string[]) =>
     `${reasons.join(" ")} The action has no "(Even if Referred)", so it may not send on a referred or declined record.`,

@@ -1,5 +1,5 @@
 import type { CaseQuestions } from "./useCaseQuestions";
-import type { OpenCase } from "./useOpenCase";
+import type { OpenCase, OpenCaseState } from "./useOpenCase";
 
 // What each view of the open case shows about its reads.
 
@@ -15,6 +15,15 @@ export function setSourceOf(questions: CaseQuestions) {
 // The count of the sources that Context lists for the open case. The loop strip says "<n> sources read".
 export function caseSourceCount(openCase: OpenCase, questions: CaseQuestions): number {
   return openCase.sources.length + (setSourceOf(questions) ? 1 : 0);
+}
+
+// What the strip says about the reads of a status proposal. It agrees with Context: the count of its sources, a new read that goes
+// on, or no open case. It never says "0 sources read" while Assist reads the case again.
+export type CaseLoad = number | "reading" | "not open";
+
+export function caseLoad(state: OpenCaseState, questions: CaseQuestions): CaseLoad {
+  if (state.kind === "open") return caseSourceCount(state.openCase, questions);
+  return state.kind === "reading" ? "reading" : "not open";
 }
 
 // The lines of Context for what Assist did not read.

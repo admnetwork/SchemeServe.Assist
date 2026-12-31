@@ -426,6 +426,8 @@ describe("each kind sets the view, and each control stays editable", () => {
     await replyText(`I set the test inputs on the Test on a case tab and started the read of case ${CASE_ID}.`);
     expect(tab("Test on a case").getAttribute("aria-selected")).toBe("true");
     await proposalPanel().findByText(/^What the rules would do on case/);
+    // The case box folds after the read (row RT2 of slice 19).
+    fireEvent.click(proposalPanel().getByRole("button", { name: "Test another case" }));
     expect((proposalPanel().getByLabelText("Case id") as HTMLInputElement).value).toBe(String(CASE_ID));
     const status = proposalPanel().getByRole("combobox", { name: "Status to test" }) as HTMLSelectElement;
     expect(status.value).toBe("Quotation");

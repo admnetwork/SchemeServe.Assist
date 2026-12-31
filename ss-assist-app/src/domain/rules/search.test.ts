@@ -105,7 +105,9 @@ describe("search places", () => {
     const target = rule({ conditions: [condition("Table Row Count", { QuestionName: "SynthStock" }, "12345")] });
     expect(places(target, "table row")).toEqual(["condition C1, type"]);
     expect(places(target, "greater_than")).toEqual(["condition C1, operator"]);
-    expect(places(target, "12345")).toEqual(["summary", "condition C1, test value", "condition C1, words"]);
+    expect(places(target, "12345")).toEqual(["condition C1, test value"]);
+    // The words have separators (slice 19, RU8), so the number as the page shows it also finds the rule.
+    expect(places(target, "12,345")).toEqual(["summary", "condition C1, words"]);
   });
 
   it("finds an endorsement code and a document name in action parameters", () => {

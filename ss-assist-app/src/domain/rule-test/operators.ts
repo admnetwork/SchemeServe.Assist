@@ -2,9 +2,12 @@
 // left is the value of the condition. right is the test value. See "Assist's reading of the rules" in
 // docs/specs/done/slice-3-rules-view.md. Each assumption is a reading in src/domain/rules/readings.ts.
 // The function never throws. A reason never holds a case value.
-import { asText, compareValues, type FormulaValue } from "../formula/evaluate";
+import { asText, compareValues, type EmptySide, type FormulaValue } from "../formula/evaluate";
 import type { CompareOperator } from "../formula/parse";
+import { readDateLimit } from "../rules/date-limit";
 import type { ConditionOperator, RuleOperator } from "../rules/types";
+import { dateOrder } from "./dates";
+import { engineNumber, hasKnownOrder, preparedTestValue, twoDecimals, withHyphens } from "./test-value";
 
 export type Comparison = { kind: "true" } | { kind: "false" } | { kind: "not evaluated"; reason: string };
 
@@ -56,13 +59,28 @@ function textOf(value: FormulaValue, user: string): string | NotEvaluated {
 const isNotEvaluated = (value: unknown): value is NotEvaluated =>
   typeof value === "object" && value !== null && (value as { kind?: unknown }).kind === "not evaluated";
 
+const TOO_LONG_REASON = "One of the two numbers has more than 15 digits or is very large. The rule engine can round it, and Assist does not know the result.";
+
+// The engine compares the contents and the pattern of two numbers as texts with two decimals. Reading CONDITION_NUMBERS.
+// Null when one of the two is no number.
+function numberTexts(value: string, test: string): [string, string] | NotEvaluated | null {
+  const numbers = [engineNumber(value), engineNumber(test)];
+  if (numbers.includes(undefined)) return null;
+  if (numbers.includes("too long")) return notEvaluated(TOO_LONG_REASON);
+  const [a, b] = [twoDecimals(value), twoDecimals(test)];
+  return a === undefined || b === undefined ? notEvaluated("Assist does not know how the rule engine writes one of the two numbers with two decimals.") : [a, b];
+}
+
 function contains(name: "Contains" | "Not_Contains", left: FormulaValue, right: FormulaValue): Comparison {
   const value = textOf(left, name);
   if (isNotEvaluated(value)) return value;
   const test = textOf(right, name);
   if (isNotEvaluated(test)) return test;
-  const exact = value.includes(test);
-  const ignored = value.toLowerCase().includes(test.toLowerCase());
+  const numbers = numberTexts(value, test);
+  if (isNotEvaluated(numbers)) return numbers;
+  const [whole, part] = numbers ?? [withHyphens(value), withHyphens(test)];
+  const exact = whole.includes(part);
+  const ignored = whole.toLowerCase().includes(part.toLowerCase());
   if (exact !== ignored) return caseDiffers(exact, ignored);
   return result(name === "Contains" ? exact : !exact);
 }
@@ -231,6 +249,14 @@ function regularExpression(left: FormulaValue, right: FormulaValue): Comparison 
   if (isNotEvaluated(value)) return value;
   const pattern = textOf(right, "Regular_Expression");
   if (isNotEvaluated(pattern)) return pattern;
+  const numbers = numberTexts(value, pattern);
+  if (isNotEvaluated(numbers)) return numbers;
+  if (numbers !== null) {
+    // The settings of the server decide the decimal sign. A dot in the pattern matches each character, and a comma does not.
+    const [whole, part] = numbers;
+    const [withDot, withComma] = [new RegExp(part).test(whole), whole.includes(part)];
+    return withDot === withComma ? result(withDot) : notEvaluated("The settings of the server decide the decimal sign of the two numbers, and the sign changes the result. Assist does not know them.");
+  }
   const scan = scanPattern(pattern);
   if (scan.refusal) return notEvaluated(scan.refusal);
   if (scan.shorthand && /[^\x00-\x7f]/.test(value)) {
@@ -260,14 +286,67 @@ function fromEvaluation(evaluation: ReturnType<typeof compareValues>): Compariso
   return notEvaluated("Assist could not compare the values.");
 }
 
+// Reading CONDITION_TEST_VALUE: the engine works out a test value that has a reference in [ ] of two or more characters. A text
+// with no such reference stays as it is, also 50*2.
+const REFERENCE = /\[[^\n][^\][]+\]/;
+export const isFormulaText = (testValue: string): boolean => REFERENCE.test(testValue);
+
+const FORMULA_REASON = "The test value is a formula. The rule engine works it out before it compares, and Assist does not work it out here.";
+
+const isSpaces = (value: string) => value !== "" && value.trim() === "";
+
+// A text that the engine reads as a number, as a number. Another text compares with each long dash as a hyphen. An empty text stays.
+function engineValue(value: FormulaValue): FormulaValue | "too long" {
+  if (value.kind !== "text") return value;
+  const number = engineNumber(value.value);
+  if (number === undefined) return { kind: "text", value: withHyphens(value.value) };
+  return number === "too long" ? number : { kind: "number", value: number };
+}
+
+// The six operators, with the test value as the engine prepares it: numbers first, then dates, then text.
+function compareInOrder(op: CompareOperator, left: FormulaValue, right: FormulaValue, emptySide: EmptySide): Comparison {
+  const [a, b] = [engineValue(left), engineValue(right)];
+  const isNumber = (value: typeof a) => value === "too long" || value.kind === "number";
+  if (isNumber(a) && isNumber(b)) return a === "too long" || b === "too long" ? notEvaluated(TOO_LONG_REASON) : fromEvaluation(compareValues(op, a, b, emptySide));
+  const texts = left.kind === "text" && right.kind === "text" ? compareTexts(op, left.value, right.value) : null;
+  if (texts !== null) return texts;
+  const isOrder = op !== "=" && op !== "<>";
+  if (isOrder && typeof a === "object" && typeof b === "object" && a.kind === "text" && b.kind === "text" && a.value !== "" && b.value !== "" && !hasKnownOrder(a.value, b.value)) {
+    return notEvaluated(`The operator ${op} needs the order of two texts. The first characters that differ are not both a plain letter, a digit, or a space, so Assist does not know their order in the rule engine.`);
+  }
+  return fromEvaluation(compareValues(op, a === "too long" ? left : a, b === "too long" ? right : b, emptySide));
+}
+
+// What the six operators need beside compareValues, for two texts: a date by time, and no order for spaces.
+// Null when compareValues decides. Readings CONDITION_DATES and CONDITION_EMPTY_ANSWER.
+function compareTexts(op: CompareOperator, left: string, right: string): Comparison | null {
+  const isEquality = op === "=" || op === "<>";
+  if (!isEquality && left !== "" && right !== "" && isSpaces(left) !== isSpaces(right)) {
+    return notEvaluated(`One of the two values has only spaces, so the operator ${op} has no order that Assist knows.`);
+  }
+  const order = dateOrder(left, right);
+  if (order === null) return null;
+  if (typeof order === "object") return isEquality && order.isDifferent ? result(op === "<>") : notEvaluated(order.reason);
+  return fromEvaluation(compareValues(op, { kind: "number", value: order }, { kind: "number", value: 0 }));
+}
+
 // The result of one operator. left is the value of the condition, right is the test value.
-export function compare(operator: ConditionOperator, left: FormulaValue, right: FormulaValue): Comparison {
+// emptySide is "either" only for an empty answer of the case. Reading CONDITION_EMPTY_ANSWER.
+export function compare(operator: ConditionOperator, left: FormulaValue, right: FormulaValue, emptySide: EmptySide = "right"): Comparison {
   try {
     const reason = operatorReason(operator);
     if (reason !== null || !operator.known) return notEvaluated(reason ?? "Assist does not know the operator.");
     const ordered = ORDERED[operator.name];
-    // Reading EMPTY_TEST_VALUE: only an empty test value, on the right, compares as text.
-    if (ordered) return fromEvaluation(compareValues(ordered, left, right, "right"));
+    // Reading EMPTY_TEST_VALUE: an empty test value, on the right, compares as text.
+    if (ordered) {
+      const test: FormulaValue = right.kind === "text" ? { kind: "text", value: preparedTestValue(right.value) } : right;
+      if (test.kind === "text" && isFormulaText(test.value)) {
+        // A limit of an age is always a date, and an empty answer is less than each date.
+        const isEmptyWithDate = emptySide === "either" && left.kind === "text" && left.value === "" && right.kind === "text" && readDateLimit(right.value) !== null;
+        if (!isEmptyWithDate) return notEvaluated(FORMULA_REASON);
+      }
+      return compareInOrder(ordered, left, test, emptySide);
+    }
     switch (operator.name) {
       case "Contains":
       case "Not_Contains":

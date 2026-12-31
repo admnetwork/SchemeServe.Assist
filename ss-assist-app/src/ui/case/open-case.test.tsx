@@ -828,7 +828,7 @@ describe("answers with question text", () => {
     expect(callsTo(api, PUBLISHED_PATH)).toHaveLength(1);
     expect(within(contextPanel().getByRole("list", { name: "Sources" })).getByText("Question set, published")).toBeTruthy();
     // Slice 7 Task 19: the card of the set that the case read has Show.
-    expect(within(contextPanel().getByRole("list", { name: "Sources" })).getByRole("button", { name: "Show Question set, published" })).toBeTruthy();
+    expect(within(contextPanel().getByRole("list", { name: "Sources" })).getByRole("button", { name: "Show Question set, published" }).className).toBe("source-row__press");
   });
 
   it("uses the Published question set of the open scheme, and does not read it again", async () => {
@@ -1285,14 +1285,14 @@ describe("the documents on the case", () => {
     return within(within(contextPanel().getByRole("list", { name: "Sources" })).getByRole("listitem", { name: DOCUMENTS }));
   }
 
-  it("shows the card with no read time and no count, says that Show reads it, and reads nothing", async () => {
+  it("shows the card with no read time and no count, says that a press on the row reads it, and reads nothing", async () => {
     const api = await start(routes({ [`${DEV}/documents/`]: documentList(3) }));
     await openScheme();
     openCase(String(CASE_ID));
     await caseOpen();
     const card = documentsCard();
     expect(card.getByText(DOCUMENTS)).toBeTruthy();
-    expect(card.getByText("Show reads the list of the documents.")).toBeTruthy();
+    expect(card.getByText("Press the row to read the list of the documents.")).toBeTruthy();
     expect(card.queryByText(/^read \d\d:\d\d:\d\d$/)).toBeNull();
     expect(card.getByRole("button", { name: `Show ${DOCUMENTS}` })).toBeTruthy();
     expect(documentCalls(api)).toHaveLength(0);

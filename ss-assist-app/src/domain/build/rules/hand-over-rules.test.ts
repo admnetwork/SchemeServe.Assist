@@ -284,3 +284,25 @@ it("names the items that are not built, with their sections, and does not block 
 it("gives words for a part of the specification with no section title", () => {
   expect(RULES_HAND_OVER_TEXT.decisions(1, [""])).toContain("a part with no title");
 });
+
+// Slice 18: a suggested question that a decline or a referral uses.
+describe("a suggested question that a referral uses", () => {
+  const optional: typeof SET = { ...SET, questionPages: SET.questionPages.map((page) => ({ ...page, questions: page.questions.map((one) => ({ ...one, required: false })) })) };
+  const vet = { id: "s-vet", sectionId: "s1", quote: "A rule", text: "The VetYN", name: "VetYN", table: null, page: null };
+  const made = (options: Parameters<typeof rulesParts>[1] = {}) => withParts({ set: optional, lookups: [] }, rulesParts(counted(open(SPEC, REPLIES).review()), { suggested: [vet], ...options }));
+  const isRequired = ({ set }: { set: typeof SET }) => set.questionPages.flatMap(({ questions }) => questions).find(({ formName }) => formName === "VetYN")!.required;
+
+  it("is required in the set of the bundle, before the rating reads that set", () => {
+    let seen: boolean | undefined;
+    withParts({ set: optional, lookups: [] }, { ...rulesParts(counted(open(SPEC, REPLIES).review()), { suggested: [vet] }), ratings: ({ set }) => ((seen = isRequired({ set })), {}) });
+    expect([isRequired(made()), seen]).toEqual([true, true]);
+  });
+
+  it("is optional by the choice of the person", () => {
+    expect(isRequired(made({ required: new Map([["s-vet", "optional"]]) }))).toBe(false);
+  });
+
+  it("is optional when the person imports with no rules", () => {
+    expect(isRequired(made({ withoutRules: true }))).toBe(false);
+  });
+});

@@ -45,6 +45,8 @@ export type ConsequencesView =
       notRead: string[];
       answers: AgentAnswers;
       questionOrder: readonly string[];
+      // The names of the document templates by id, from the rules read. Empty when Assist did not read the list.
+      templates: ReadonlyMap<number, string>;
     };
 
 type Options = { session: Session; fetch: FetchLike; onSessionEnded: () => void };
@@ -52,6 +54,10 @@ type Options = { session: Session; fetch: FetchLike; onSessionEnded: () => void 
 // The scheme of the case: the rules view's data when it is the case's scheme, else the scheme open of the case, else
 // a reference with the case's scheme id only.
 export type CaseRules = { rulesData: RulesData | undefined; schemeRef: OpenSchemeRef | undefined };
+
+function templateNames({ checkSources: { templates } }: RulesData): ReadonlyMap<number, string> {
+  return new Map((templates ?? []).flatMap(({ documentTemplateId, name }) => (name === null || name.trim() === "" ? [] : [[documentTemplateId, name] as const])));
+}
 
 function viewOf(entry: Entry): ConsequencesView {
   const { target, rules, parts } = entry;
@@ -73,7 +79,7 @@ function viewOf(entry: Entry): ConsequencesView {
   });
   // The parse problems of the rules and the Published set change the test. The other lines of loadRules do not.
   const ruleNotRead = [...(data.problems.length > 0 ? [rulesNotReadText(data.problems.length)] : []), ...data.notRead.filter(isPublishedSetNotRead)];
-  return { kind: "ready", target, consequences, notRead: [...ruleNotRead, ...parts.notRead], answers: entry.answers, questionOrder: entry.questionOrder };
+  return { kind: "ready", target, consequences, notRead: [...ruleNotRead, ...parts.notRead], answers: entry.answers, questionOrder: entry.questionOrder, templates: templateNames(data) };
 }
 
 export function useConsequences({ session, fetch, onSessionEnded }: Options) {

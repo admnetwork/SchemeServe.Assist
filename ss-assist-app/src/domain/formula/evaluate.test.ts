@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Fact, Facts, MatrixField, RecordField } from "../rule-test/facts";
-import { compareValues, evaluate, type Evaluation } from "./evaluate";
+import { compareValues, evaluate, readValues, valueText, type Evaluation } from "./evaluate";
 import { parseFormula, type FormulaNode } from "./parse";
 
 // Synthetic facts. No value comes from inputs/.
@@ -84,7 +84,16 @@ describe("evaluate: references", () => {
   it("gives the answer of [Name_Value] as a text, and of [Name_DateValue] as a date", () => {
     const data = { answers: { SynthSum: "500", SynthStart: "2026-03-01T00:00:00" } };
     expect(run("[SynthSum_Value]", data)).toEqual({ kind: "text", value: "500" });
-    expect(run("[SynthStart_DateValue]", data)).toEqual(date(2026, 3, 1));
+    expect(run("[SynthStart_DateValue]", data)).toMatchObject(date(2026, 3, 1));
+  });
+
+  it("shows a date as the case has it, and the time of the test in UTC", () => {
+    const shown = (source: string, start: string) => {
+      const parsed = parseFormula(source);
+      return parsed.ok ? readValues(parsed.tree, fakeFacts({ answers: { SynthStart: start } })).map(({ value }) => valueText(value)) : [];
+    };
+    for (const start of ["2026-07-01T00:00:00+01:00", "2026-07-01T10:30:00", "2026-07-01"]) expect(shown("[SynthStart_DateValue]", start)).toEqual([start]);
+    expect(shown("[Now]", "")).toEqual(["2026-11-26 12:00 UTC"]);
   });
 
   it("gives the answer of a bare reference as a text", () => {
@@ -110,7 +119,7 @@ describe("evaluate: references", () => {
     };
     expect(run("[SynthStock_SynthSum_Row#1_Cover]", data)).toEqual({ kind: "number", value: 300 });
     expect(run("[SynthStock_SynthSum_Row#1_Value]", data)).toEqual({ kind: "text", value: "250" });
-    expect(run("[SynthStock_SynthDate_Row#0_DateValue]", data)).toEqual(date(2026, 2, 3));
+    expect(run("[SynthStock_SynthDate_Row#0_DateValue]", data)).toMatchObject(date(2026, 2, 3));
   });
 
   it("does not evaluate a row cell whose column is not a suffix of the subset", () => {
@@ -122,7 +131,7 @@ describe("evaluate: references", () => {
     const data = { record: { Type: "Renewal", Status: "Quotation", InceptionDate: "2026-01-01T00:00:00" } };
     expect(run("[Record.Type]", data)).toEqual({ kind: "text", value: "Renewal" });
     expect(run("[Record.Status]", data)).toEqual({ kind: "text", value: "Quotation" });
-    expect(run("[Record.InceptionDate]", data)).toEqual(date(2026, 1, 1));
+    expect(run("[Record.InceptionDate]", data)).toMatchObject(date(2026, 1, 1));
   });
 
   it("gives each other case record field by its kind: a date as a date, a number as a number, a text as a text", () => {
@@ -136,8 +145,8 @@ describe("evaluate: references", () => {
         Referred: true,
       },
     };
-    expect(run("[Record.ExpiryDate]", data)).toEqual(date(2026, 12, 31));
-    expect(run("[Record.CreatedDate]", data)).toEqual({ kind: "date", value: Date.UTC(2026, 0, 2, 10) });
+    expect(run("[Record.ExpiryDate]", data)).toMatchObject(date(2026, 12, 31));
+    expect(run("[Record.CreatedDate]", data)).toMatchObject({ kind: "date", value: Date.UTC(2026, 0, 2, 10) });
     expect(run("[Record.TotalPremium]", data)).toEqual({ kind: "number", value: 1250.5 });
     expect(run("[Record.TotalPremium] > 1000", data)).toEqual({ kind: "boolean", value: true });
     expect(run("[Record.AgentId]", data)).toEqual({ kind: "number", value: 6 });
@@ -175,7 +184,7 @@ describe("evaluate: references", () => {
   });
 
   it("reads [Policy.InceptionDate] from the record inception date", () => {
-    expect(run("[Policy.InceptionDate]", { record: { InceptionDate: "2026-01-01T00:00:00" } })).toEqual(date(2026, 1, 1));
+    expect(run("[Policy.InceptionDate]", { record: { InceptionDate: "2026-01-01T00:00:00" } })).toMatchObject(date(2026, 1, 1));
     expectNotEvaluated(run("[Policy.InceptionDate]"), /InceptionDate/);
   });
 

@@ -277,7 +277,8 @@ describe("checkMapping and resolveDecisions: review points of Task 9l", () => {
     const inside = fact("i", "7,000", "Contents again: £27,000 approx");
     const result = check([inside], [mapped(inside, question("Contents_SI"), "7000", "x")]);
     expect(result.answers).toEqual([]);
-    expect(result.issues).toEqual([expect.objectContaining({ kind: "unproven-conversion", value: "7000" })]);
+    // One digit is lost, so code offers the amount of the quote.
+    expect(result.issues).toEqual([expect.objectContaining({ kind: "unproven-conversion", value: "27000", misread: { value: "7000", offered: true } })]);
   });
 
   // Re-review of Task 9l: the one Accept of a composite decision keeps a part that holds the person's answer.

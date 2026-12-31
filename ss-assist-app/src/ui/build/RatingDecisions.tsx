@@ -166,8 +166,8 @@ export function RatingDecisions({ job, goTo }: { job: RatingEdits; goTo: (row: R
                 </>
               )}
               {(bands || sums) && (
-                <button type="button" className="small-button" onClick={() => (sums ?? [item]).forEach((id) => job.leaveOut(id))}>
-                  {RATING_TEXT.referCover}
+                <button type="button" className="small-button" onClick={() => job.referCover(sums ?? [item])}>
+                  {RATING_TEXT.referCover(itemOf(sums?.[0] ?? item)?.appliesTo)}
                 </button>
               )}
               {kind === "check" && !bands && !sums && (

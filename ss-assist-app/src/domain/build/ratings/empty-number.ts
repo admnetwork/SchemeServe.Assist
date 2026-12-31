@@ -38,6 +38,19 @@ function numbersOf({ covers, items }: RatingSpec, set: QuestionSet): { item: Rat
   });
 }
 
+// The key of the referral is also the switch of the person.
+const NO_ANSWER = "no-answer";
+const keyOf = (item: string, question: QuestionName) => JSON.stringify([item, NO_ANSWER, question]);
+
+// The questions whose empty answer refers the case, each with the item that has the referral. One that needs a level counts, because it blocks
+// the import until it refers.
+export function noAnswerReferrals(cells: readonly ReferCellView[]): { item: string; question: QuestionName }[] {
+  return cells.filter(({ cell, state }) => cell === -1 && state !== "without" && state !== "no-rule").map(({ item, key }) => {
+    const [, , question] = JSON.parse(key) as [string, string, QuestionName];
+    return { item, question };
+  });
+}
+
 export function emptyNumbers({ spec, set, rules = {}, noPrice, without, level: given }: Input): ReferCellView[] {
   const levels = rules.levels ?? [];
   const level = given ?? (levels.length === 1 ? levels[0] : undefined);
@@ -46,7 +59,7 @@ export function emptyNumbers({ spec, set, rules = {}, noPrice, without, level: g
   return numbersOf(spec, set).flatMap(({ item, question, chosen }): ReferCellView[] => {
     if ((item.target.kind === "cover" && decided.has(item.target.cover)) || !canBeEmpty(question, chosen, set)) return [];
     const label = `No answer to "${words.textOf(question)}"`;
-    const key = JSON.stringify([item.id, "no-answer", question]);
+    const key = keyOf(item.id, question);
     // It is no cell of the table, so it has no index of a cell.
     const base = { key, item: item.id, itemLabel: item.label, cell: -1, label };
     const test = (name: QuestionName, testValue: string) => ({ measure: "answer" as const, question: name, column: null, operator: "Equal_To" as const, testValue });

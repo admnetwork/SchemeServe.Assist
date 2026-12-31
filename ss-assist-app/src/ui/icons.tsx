@@ -57,7 +57,8 @@ export function PanelIcon({ size = 16 }: { size?: number }) {
   );
 }
 
-// The state of a stage in the strip of the loop, artboards A02 to E16: a tick, a clock, an arc, a lock, a cross, and a dash.
+// The state of a stage in the strip of the loop, artboards A02 to E16: a tick, a clock, an arc, a lock, a cross, a dash, and
+// a mark for a read-back that differs.
 const STAGE_PATHS = {
   done: "M5 12.5l4.5 4.5L19 7.5",
   waiting: "M12 3.5a8.5 8.5 0 110 17 8.5 8.5 0 010-17zM12 7.5V12l3 2",
@@ -65,6 +66,7 @@ const STAGE_PATHS = {
   blocked: "M7 11h10a2 2 0 012 2v5a2 2 0 01-2 2H7a2 2 0 01-2-2v-5a2 2 0 012-2zM8 11V8a4 4 0 018 0v3",
   stopped: "M6 6l12 12M18 6L6 18",
   none: "M5 12h14",
+  differs: "M12 5v9M12 18.5v.5",
 } as const;
 
 export type StageState = keyof typeof STAGE_PATHS;
@@ -145,6 +147,15 @@ export function FactIcon({ name }: { name: FactIconName }) {
   return (
     <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" className="icon qs-tree__fact-icon">
       <path d={FACT_PATHS[name]} />
+    </svg>
+  );
+}
+
+// An envelope: an email of the platform. Artboard C04.
+export function MailIcon() {
+  return (
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" className="icon">
+      <path d="M4 6h16v12H4zM4 7l8 6 8-6" />
     </svg>
   );
 }
@@ -234,6 +245,29 @@ export function CaseMarkIcon({ name, size = 14 }: { name: keyof typeof CASE_MARK
   return (
     <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" className="icon">
       <path d={CASE_MARK_PATHS[name]} />
+    </svg>
+  );
+}
+
+// The lines of the combined result of the rule test, artboard R06.
+const RESULT_PATHS = {
+  refer: "M12 3.5a8.5 8.5 0 110 17 8.5 8.5 0 010-17zM9.5 9.5a2.5 2.5 0 114 2c-.9.6-1.5 1.2-1.5 2.2M12 16.8v.1",
+  decline: STAGE_PATHS.stopped,
+  add: "M12 5v14M5 12h14",
+  remove: STAGE_PATHS.none,
+  answer: JOB_PATHS.pencil,
+  money: "M17 7.5A3.5 3.5 0 0010 8v8a3 3 0 01-2.5 3.500H17M7.500 13H14",
+  document: JOB_PATHS.words,
+  email: "M4 6h16v12H4zM4 7l8 6 8-6",
+  other: "M8 5l11 7-11 7z",
+} as const;
+
+export type ResultIconName = keyof typeof RESULT_PATHS;
+
+export function ResultIcon({ name }: { name: ResultIconName }) {
+  return (
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" className="icon">
+      <path d={RESULT_PATHS[name]} />
     </svg>
   );
 }

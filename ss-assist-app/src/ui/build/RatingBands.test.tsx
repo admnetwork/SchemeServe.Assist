@@ -84,3 +84,22 @@ it.each([["the bands", Page, "Tickets", /only for the part in the band\?/], ["th
   fireEvent.click(screen.getByRole("button", { name: `Put ${name} back` }));
   expect(decisions().getByText(question)).toBeTruthy();
 });
+
+// The same slices for one type of quote only. A new policy has its own rate.
+const RULES = { levels: [7] };
+const ofNew = (item: (typeof slices.items)[number]) => (item.bands?.sum === undefined ? item : { ...item, id: "new", bands: { ...item.bands, sum: { ...item.bands.sum, of: "each" as const } } });
+it.each([
+  ["renewal", "Refer each renewal with this cover"],
+  ["adjustment", "Refer each adjustment with this cover"],
+  ["renewal", "The total of all properties"],
+  ["adjustment", "The total of all properties"],
+] as const)("refers each %s with the button: %s", (type, button) => {
+  const own = { ...slices, items: slices.items.flatMap((item) => (item.label === "Stables" ? [structuredClone(ofNew(item)), { ...item, appliesTo: type }] : [item])) };
+  const Own = () => <RatingEditor job={useRatingEdits({ read: own, set, rules: RULES })} />;
+  render(<Own />);
+  expect(decisions().queryByRole("button", { name: "Refer each case with this cover" })).toBeNull();
+  fireEvent.click(decisions().getByRole("button", { name: button }));
+  expect(screen.queryByText(/for the total of all properties\?/)).toBeNull();
+  const boxes = within(screen.getByRole("heading", { name: RATING_TEXT.referrals }).parentElement!).getAllByRole<HTMLInputElement>("checkbox");
+  expect(boxes.map((box) => [box.closest("fieldset")?.querySelector("legend")?.textContent, box.getAttribute("aria-label"), box.checked])).toEqual([["Stables", "First", true], ["Stables", "Above", true]]);
+});
