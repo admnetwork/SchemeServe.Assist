@@ -36,7 +36,8 @@ export type CellState =
 // when has one match for each factor of the item, in the same order.
 // source: the row or the sentence of the specification that gives the cell. The editor shows it beside the value.
 // edited: a person changed the cell, so it does not need to agree with the source.
-export type Cell = { label: string; when: Match[]; source?: string; edited?: true } & CellState;
+// noRate: the cell refers because no row of the table names its option (no-rate.ts). It is the reason in plain words.
+export type Cell = { label: string; when: Match[]; source?: string; edited?: true; noRate?: string } & CellState;
 
 export type OpenWords = { reason: string; does: string };
 

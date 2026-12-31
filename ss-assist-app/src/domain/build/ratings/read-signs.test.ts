@@ -62,8 +62,8 @@ describe("The direction of a loading", () => {
     expect(tell(list("Grade II: a loading of 10%"), grade("10", { isDiscount: true })).faults).toEqual(["The text gives 10 as a loading, and the cell Grade II is a discount."]);
     expect(tell(list("Grade II costs 10% less"), grade("10")).faults).toHaveLength(1);
     expect(tell(list("Grade II costs 10% more"), grade("10"))).toMatchObject({ faults: [], asked: [] });
-    // "less than" is not a direction.
-    expect(tell(list("Grade II with less than 5 rooms: 10% loading"), grade("10"))).toMatchObject({ faults: [], asked: [] });
+    // "less than" is not a direction. The 5 is a condition that the rating does not use.
+    expect(tell(list("Grade II with less than 5 rooms: 10% loading"), grade("10"))).toMatchObject({ faults: [], asked: [expect.stringContaining('does not use "5"')] });
   });
 
   it("comes from the header or the title when the row has no word, and else it is a question", () => {
@@ -73,7 +73,7 @@ describe("The direction of a loading", () => {
   });
 
   it("looks at the words beside the number of the cell", () => {
-    expect(tell(list("Grade II: 10% loading. A new roof: 5% discount"), grade("10"))).toMatchObject({ faults: [], asked: [] });
+    expect(tell(list("Grade II: 10% loading. A new roof: 5% discount"), grade("10"))).toMatchObject({ faults: [], asked: [expect.stringContaining('does not use "5%"')] });
   });
 });
 
@@ -94,7 +94,7 @@ describe("The referral of a cell with a number", () => {
     const others = answers("Flat", "Block of flats", "Mixed use", "Shop with flat", "Office", "Warehouse", "Other");
     const wood = answers("Timber frame", "Flat roof", "Non-standard", "Other");
     const rate = (id: Id) => [givenItem("Rate", "rate-per-1000", [givenCell(id("| House"), "House", "0.85", [answers("House"), answers(STANDARD)]), givenCell(id("| House"), "Wood", null, [answers("House"), wood]), givenCell(id("| House"), "Rest", null, [others, anyAnswer], { result: "not-decided", reason: "Not in the text." })], { target: "cover", cover: "Buildings", factors: [{ question: "MP_PropertyType", fact: "Kind" }, { question: "MP_Construction", fact: "Walls" }], alsoFrom: [id("Rate for")] })];
-    expect(tell(rows, rate)).toMatchObject({ faults: [], asked: ["Not in the text."] });
+    expect(tell(rows, rate)).toMatchObject({ faults: [], asked: [] });
     const lost = "### 1.2 Loadings\n\n| Fact | Change |\n| --- | --- |\n| Grade II | 10% loading and referral |";
     expect(tell(lost, (id) => [givenItem("Grade", "loading", [givenCell(id("| Grade II"), "Grade II", null, [answers("Grade II")]), givenCell(id("| Grade II"), "Rest", null, [answers("Not listed", "Grade II*", "Grade I")], { result: "no-change" })], { factors: [{ question: "MP_Listed", fact: "Grade" }] })]).asked).toEqual(["The text of Grade II gives a number and refers, and the cell has no number."]);
   });
@@ -155,7 +155,7 @@ describe("The first cell of a row", () => {
   ];
 
   it("selects its own option", () => {
-    expect(tell(TABLE, use(OPTIONS))).toMatchObject({ faults: [], asked: ["Not in the text."] });
+    expect(tell(TABLE, use(OPTIONS))).toMatchObject({ faults: [], asked: [] });
   });
 
   it("finds two swapped rates, and a rate in the row that refers", () => {
@@ -168,7 +168,7 @@ describe("The first cell of a row", () => {
     const rows = "### 1.2 Prices\n\nRate for each £1,000:\n\n| Kind | Brick | Wood |\n| --- | --- | --- |\n| House | £0.85 | Refer |\n| Other | Refer | Refer |";
     const wood = answers("Timber frame", "Flat roof", "Non-standard", "Other");
     const rate = (id: Id) => [givenItem("Rate", "rate-per-1000", [givenCell(id("| House"), "House", "0.85", [answers("House"), answers(STANDARD)]), givenCell(id("| House"), "House, wood", null, [answers("House"), wood]), givenCell(id("| Other"), "Other", null, [answers("Other"), answers(STANDARD)]), givenCell(id("| Other"), "Other, wood", null, [answers("Other"), wood]), givenCell(id("| Other"), "Rest", null, [answers("Flat", "Block of flats", "Mixed use", "Shop with flat", "Office", "Warehouse"), anyAnswer], { result: "not-decided", reason: "Not in the text." })], { target: "cover", cover: "Buildings", factors: [{ question: "MP_PropertyType", fact: "Kind" }, { question: "MP_Construction", fact: "Walls" }], alsoFrom: [id("Rate for")] })];
-    expect(tell(rows, rate)).toMatchObject({ faults: [], asked: ["Not in the text."] });
+    expect(tell(rows, rate)).toMatchObject({ faults: [], asked: [] });
   });
 
   it("gives a question for an option that the row does not name", () => {

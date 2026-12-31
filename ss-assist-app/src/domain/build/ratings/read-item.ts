@@ -7,6 +7,7 @@ import { ratedQuestions, stepOf, type RatedQuestion } from "./questions";
 import type { GivenCell, GivenCover, GivenItem, GivenMatch } from "./reply";
 import { defaultOf, factOf } from "./choice";
 import { eachThing } from "./left-over";
+import { referUnnamed } from "./no-rate";
 import { numbersIn, PLAIN_NUMBER } from "./source-numbers";
 import { coverPhrase, hasWords, isFree, wordsOf } from "./source-words";
 
@@ -246,8 +247,12 @@ export function readItem(given: GivenItem, all: ItemContext, id: string): ReadIt
   if (share !== undefined && "reason" in share) return { state: "aside", given, reasons: [share.reason] };
   const basis = BASES[given.basis];
   if (reasons.length > 0 || (basis === undefined && share === undefined)) return { state: "aside", given, reasons };
-  const item: RatingItem = share !== undefined || basis === undefined ? share!.item : { ...itemOf(plain.given, basis, context, questions, id), ...(plain.isUnasked ? choiceOf(given, plain.given, context) : {}) };
+  const made: RatingItem = share !== undefined || basis === undefined ? share!.item : { ...itemOf(plain.given, basis, context, questions, id), ...(plain.isUnasked ? choiceOf(given, plain.given, context) : {}) };
+  // The other rows of its table too, because the model can give one of them as a rule.
+  const own = unitsOf(given).flatMap((unitId) => context.units.get(unitId) ?? []);
+  const isOfTable = (unit: PlacedUnit) => own.some((one) => one.source === "row" && unit.source === "row" && one.sectionId === unit.sectionId && one.header.join("|") === unit.header.join("|"));
+  const item = referUnnamed(made, [...new Set([...own, ...[...context.units.values()].filter(isOfTable)])], context.set);
   const covers = context.covers.flatMap((cover) => pricedCover(cover, context) ?? []);
-  const own = checkItems({ covers, items: [item] }, context.set).faults.filter((fault) => fault.item === id && fault.kind !== "no-rate");
-  return own.length > 0 ? { state: "wrong", given, faults: own.map(({ message }) => message) } : { state: "built", given, item };
+  const found = checkItems({ covers, items: [item] }, context.set).faults.filter((fault) => fault.item === id && fault.kind !== "no-rate");
+  return found.length > 0 ? { state: "wrong", given, faults: found.map(({ message }) => message) } : { state: "built", given, item };
 }

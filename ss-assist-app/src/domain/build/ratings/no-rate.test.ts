@@ -2,6 +2,8 @@ import { describe, expect, it } from "vitest";
 import { boats, boatSet } from "../../../../test/rating-fixed";
 import { checkResult } from "../rules/result";
 import type { RuleSource } from "../rules/record";
+import type { RatingItem } from "./items";
+import { referUnnamed } from "./no-rate";
 import { changeResult, type RatingEdit } from "./edits";
 import { ratingReferrals, ratingsPart, RATINGS_HAND_OVER_TEXT as TEXT } from "./hand-over-ratings";
 import { withParts } from "../built-parts";
@@ -73,4 +75,24 @@ it("leaves the import open when the person gave the rate of the row", () => {
   const { reasons } = withParts({ set, lookups: [] }, parts).added;
   // The caller of this test gives no rules. Each other reason would be of the rating.
   expect(reasons).toEqual([TEXT.noReferral(["Boat rate: Other hull and Houseboat"])]);
+});
+
+describe("The place that names an option", () => {
+  const open = (kinds: string[], hulls: string[]): RatingItem => ({ ...item!, cells: [{ label: "Open", when: [{ kind: "answers", answers: kinds }, { kind: "answers", answers: hulls }], state: "decision", reason: "x" }] });
+  const stateOf = (cell: RatingItem, texts: { text: string; header: string[] }[]) => referUnnamed(cell, texts, set).cells[0]!.state;
+
+  it("is the header for one question and the rows for the other one", () => {
+    const header = ["Boat", "Wood hull", "Steel hull"];
+    const texts = [{ text: "| Sail | £2.00 | £1.00 |", header }, { text: "| Motor | £3.00 | £1.50 |", header }, { text: "| Other boat | Refer | Refer |", header }];
+    // "Other boat" does not name the hull Other.
+    expect(stateOf(open(["Sail", "Motor"], ["Other"]), texts)).toBe("refer");
+    expect(stateOf(open(["Sail"], ["Wood"]), texts)).toBe("decision");
+  });
+
+  it("can be the second column of the rows", () => {
+    const header = ["Boat", "Hull", "Rate"];
+    const texts = [{ text: "| Sail | Wood | to be agreed |", header }, { text: "| Motor | Steel | £1.50 |", header }];
+    expect(stateOf(open(["Sail"], ["Wood"]), texts)).toBe("decision");
+    expect(stateOf(open(["Sail"], ["Other"]), texts)).toBe("refer");
+  });
 });

@@ -9,6 +9,7 @@ import { useLeave, type Leaving } from "../../jobs/useLeave";
 import { EDIT_TABLE_TEXT, EditTable, type EditTableCell, type EditTableColumn, type EditTableRow } from "../parts/EditTable";
 import { LeaveBox } from "../parts/LeaveBox";
 import { useUnsent, type ReportUnsent } from "../useUnsent";
+import { NoRateRows } from "./NoRateRows";
 import { RatingDecisions } from "./RatingDecisions";
 import { bandText, changesText, directionText, matchText, pounds, RATING_TEXT, REFER_EACH, sourceText, startText, unitNote, VALUE_HEAD, valueText } from "./rating-editor-words";
 import { PriceTable, RatingPrices } from "./RatingPrices";
@@ -214,6 +215,7 @@ function ItemTable({ job, item, ruleOf, drafts, onDraft, leaving }: TableProps &
       </div>
       {item.basis === "loading" && <Covers job={job} item={item} />}
       <RowChoice job={job} item={item} />
+      <NoRateRows job={job} item={item} />
       <Faults job={job} items={[item]} />
       <EditTable label={item.label} columns={columns} rows={rows} onRow={(id) => job.showRow(rowFrom(id))} onDraft={(open) => onDraft(item.id, open)} />
     </section>
