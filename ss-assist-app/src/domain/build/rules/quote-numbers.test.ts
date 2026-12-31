@@ -156,6 +156,23 @@ describe("a number that the words of the rule do not have", () => {
     expect(doubtOf(quote, test("Dogs", name, number))).toEqual([]);
   });
 
+  it.each([
+    ["Decline over 20 dogs", "Dogs", "at-most", "20", "over 20"],
+    ["Refer under 20 dogs", "Dogs", "at-least", "20", "under 20"],
+    ["Decline a load over 20%", "Load", "less-than", "20", "over 20"],
+  ] as const)("is there when the test is on the wrong side of the limit: %s, %s %s %s", (quote, name, side, number, edge) => {
+    expect(doubtOf(quote, test(name, side, number))).toMatchObject([{ number, edge }]);
+  });
+
+  it.each([
+    ["Decline over 20 dogs", "more-than"],
+    ["Decline unless over 20 dogs", "at-most"],
+    ["Over 20 dogs is acceptable", "at-most"],
+    ["Refer if not over 20 dogs", "at-most"],
+  ] as const)("is not there when the words can mean the other side: %s, %s", (quote, side) => {
+    expect(doubtOf(quote, test("Dogs", side, "20"))).toEqual([]);
+  });
+
   it("does not compare the limit of an amount of money, where the difference is a penny", () => {
     expect(doubtOf("Refer a fee over £500", test("Fee", "at-least", "500"))).toEqual([]);
   });

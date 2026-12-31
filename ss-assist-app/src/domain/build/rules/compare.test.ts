@@ -396,6 +396,32 @@ describe("a rule that is fully inside a wider rule", () => {
     expect(covers([["R18 | Two dogs", refer([[test("Dogs", "at-least", "2")]], { authorityLevel: 10, untested: "An agreement", untestedKinds: ["exception"] })], row("T1", [[test("Dogs", "at-least", "3")]])])).toHaveLength(2);
   });
 
+  it("stays an item when it has a conflict with a decline, and asks nothing about its limits", () => {
+    const over = (limit: string) => [[test("Dogs", "more-than", limit)]];
+    const [none, level]: Row[] = [row("T", over("30")), ["R | Over 20", refer(over("20"), { authorityLevel: 9 })]];
+    for (const limit of ["30", "25"]) {
+      const { names, links } = compare([none!, level!, ["X | Decline", decline(over(limit))]]);
+      expect([names, links]).toEqual([["T", "R", "X"], ["conflict: T / X"]]);
+    }
+    const north = test("Region", "is", "North");
+    const { names, links } = compare([row("T", [[LICENCE, north]]), ["R | North", refer([[north]], { authorityLevel: 9 })], ["X | Decline", decline([[LICENCE]])]]);
+    expect([names, links]).toEqual([["T", "R", "X"], ["conflict: T / X"]]);
+  });
+
+  it("asks about a referral with no level when an answer with decimals is outside the rule with the level", () => {
+    const rows: Row[] = [row("T", [[test("Dogs", "more-than", "5")]]), ["R | Six", refer([[test("Dogs", "at-least", "6")]], { authorityLevel: 9 })]];
+    expect(compare(rows)).toMatchObject({ names: ["T", "R"], links: ["maybe-same: T / R"] });
+    // The number of rows is always a whole number.
+    const count = (name: "more-than" | "at-least", limit: string) => [[{ ...test("Kennels", name, limit), measure: "row-count" as const }]];
+    expect(covers([row("T", count("more-than", "5")), ["R | Six", refer(count("at-least", "6"), { authorityLevel: 9 })]])).toHaveLength(1);
+  });
+
+  it("goes under the rule with the nearest limit, in each order", () => {
+    const over = (name: string, limit: string, authorityLevel: number): Row => [`${name} | Over ${limit}`, refer([[test("Dogs", "more-than", limit)]], { authorityLevel })];
+    const [far, near, own] = [over("R1", "10", 8), over("R2", "20", 9), row("T", [[test("Dogs", "more-than", "30")]])];
+    for (const rows of [[far, near, own], [near, own, far]]) expect(Object.fromEntries(covers(rows))).toEqual({ R1: "", R2: "T" });
+  });
+
   it("stays an item when a pair asks about it", () => {
     expect(covers([["R12 | Over 30", refer([[DAYS_30]])], ["P17 | Empty over 30", refer([[EMPTY, DAYS_30]])]], { set: kennelSet(show("Kennels_DaysEmpty", rule("Kennels_EmptyYN", "EQUAL", "String", "Yes"))) })).toHaveLength(2);
   });

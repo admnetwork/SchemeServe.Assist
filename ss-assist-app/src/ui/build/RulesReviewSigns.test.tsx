@@ -4,7 +4,7 @@ import { afterEach, beforeEach, expect, it } from "vitest";
 import { given } from "../../../test/rule-match";
 import { test } from "../../../test/rule-result";
 import { adds, decline, listSpec, refer } from "../../../test/rules-review";
-import { open, press, pressIn, row, sourceLines, status, suggestionFor, without } from "../../../test/rules-review-view";
+import { details, open, press, pressIn, row, sourceLines, status, suggestionFor, without } from "../../../test/rules-review-view";
 import { ALL_ROWS_TEXT } from "../../domain/build/rules/result";
 import { RULES_TEXT } from "./rules-review-text";
 
@@ -221,6 +221,23 @@ it("says that a rule applies to each case with an answer, and offers the questio
   expect(row(rule).getByText("This rule refers each case with these answers. The text is about only some of them.", { exact: false })).toBeTruthy();
   const names = row(rule).getAllByRole("button").map(({ textContent }) => textContent);
   expect(names.slice(0, 3)).toEqual([RULES_TEXT.addQuestion, "Refer each case with these answers", RULES_TEXT.leaveOut]);
+});
+
+it("says above the rules which referrals have no level, with the rule and the level that already refer their cases", async () => {
+  await open(listSpec("Refer over 30 dogs", "Refer over 20 dogs"), {
+    "- Refer over 30": [dogs("Refer over 30 dogs", { authorityLevel: null }, test("Dogs", "more-than", "30"))],
+    "- Refer over 20": [dogs("Refer over 20 dogs", { authorityLevel: 9 }, test("Dogs", "more-than", "20"))],
+  });
+  const list = within(screen.getByRole("list", { name: "1 referral has no authority level. A rule with a level already refers its cases." }));
+  expect(list.getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual([expect.stringMatching(/^Refers when .*Dogs.* over 20.* Authority level 9\. Its text with no level: “Refer over 30 dogs”\.$/)]);
+});
+
+it("says for which insurer a rule adds an endorsement, when an underwriter must add it for the other ones", async () => {
+  await open(`${listSpec("No vet needs E1")}${ROWS}`, { "- No vet": [adds("No vet needs E1", "E1")] }, { insurers: [{ id: 5, name: "Kennel Mutual" }] });
+  press(RULES_TEXT.openGroup(RULES_TEXT.groups.trigger, false));
+  details(/^Adds endorsement E1/);
+  fireEvent.change(row(/^Adds endorsement E1/).getByRole("combobox", { name: /^Insurer/ }), { target: { value: "5" } });
+  expect(within(screen.getByRole("list", { name: RULES_TEXT.byHand(2) })).getAllByRole("listitem")[0]!.textContent).toBe("Endorsement E1: Alarm. Its rule adds it only for Kennel Mutual. Add it by hand for each other insurer.");
 });
 
 it("says which endorsements no rule adds, and why", async () => {

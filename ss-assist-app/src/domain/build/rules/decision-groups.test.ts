@@ -48,6 +48,8 @@ function open(results: Make[], links: Record<string, string[]> = {}) {
     action: (starts: string, action: "refer" | "decline") => void (choices = decide(choices, review(), { do: "action", ids: [rules().find((item) => letterOf(item).startsWith(starts))!.id], action })),
     back: (starts: string) => void (choices = decide(choices, review(), { do: "set-back", id: rules().find((item) => letterOf(item).startsWith(starts))!.id })),
     keep: (starts: string) => void (choices = decide(choices, review(), { do: "pair", pairId: review().pairs[0]!.id, keep: rules().find((item) => letterOf(item).startsWith(starts))!.id })),
+    insurer: (starts: string, insurerId: number) => void (choices = decide(choices, review(), { do: "insurer", id: rules().find((item) => letterOf(item).startsWith(starts))!.id, insurerId })),
+    outAll: () => void (choices = decide(choices, review(), { do: "leave-out", ids: review().items.map(({ id }) => id) })),
     fault: (starts: string) => void (choices = decide(choices, review(), { do: "leave-out", ids: [review().items.find((item) => item.kind === "fault" && letterOf(item).startsWith(starts))!.id] })),
     // A new call gives this result for the text.
     again: (starts: string, result: GivenResult) => {
@@ -440,6 +442,30 @@ describe("a rule that applies to each case with an answer, when its text is only
     expect(own.states()).toEqual({ A: "built", B: "decision" });
   });
 
+  const covers = (anyOf: GivenResult["anyOf"]): Make => (quote, question) => ({ ...limit("refer")(quote, question), anyOf });
+  const kennels = (...one: Parameters<typeof test>) => ({ ...test(...one), measure: "row-count" as const });
+  it.each<[string, GivenResult["anyOf"]]>([
+    ["a tick box", [[test("FireCover", "is", "ticked")]]],
+    ["a list with all its options", [[test("Region", "is", "North", "South", "East")]]],
+    ["a list with all its options, in different conditions", [[test("Region", "is", "North")], [test("Region", "is-not", "North")]]],
+    ["a number over 0", [[test("Load", "more-than", "0")]]],
+    ["at least one row", [[kennels("Kennels", "at-least", "1")]]],
+    ["a yes answer together with another condition", [[test("VetYN", "is", "Yes"), test("Region", "is", "North")]]],
+    ["a tick box together with a number over 0", [[test("FireCover", "is", "ticked"), test("Load", "more-than", "0")]]],
+  ])("is also a question of its own for %s", (_name, anyOf) => {
+    const own = open([covers(anyOf)]);
+    expect(own.names()).toEqual([]);
+    expect(own.rule()).toMatchObject({ question: "too-wide" });
+  });
+
+  it.each<[string, GivenResult["anyOf"]]>([
+    ["some options of a list", [[test("Region", "is", "North", "South")]]],
+    ["more than one row", [[kennels("Kennels", "at-least", "2")]]],
+    ["a number below a limit", [[test("Load", "less-than", "5")]]],
+  ])("stays in the group for %s", (_name, anyOf) => {
+    expect(open([covers(anyOf)]).names()).toEqual(["partly-tested?: A"]);
+  });
+
   it("stays in the group when a number makes it narrower, or when another text of the rule is tested in full", () => {
     expect(open([limit("refer", ["Load", "more-than", "5"])]).names()).toEqual(["partly-tested?: A"]);
     expect(open([limit("refer"), (quote) => refer(quote, "VetYN")]).names()).toEqual(["partly-tested?: A+B"]);
@@ -458,5 +484,22 @@ describe("the last look before the hand over", () => {
     expect(endorsementsByHand(own.review())).toEqual([{ identifier: "K-02", title: "Tin", isRuleLeftOut: false }]);
     own.act("A", "leave-out");
     expect(endorsementsByHand(own.review())).toEqual([{ identifier: "K-01", title: "Turf", isRuleLeftOut: true }, { identifier: "K-02", title: "Tin", isRuleLeftOut: false }]);
+  });
+
+  it("has an endorsement whose rule is only for one insurer", () => {
+    const own = open([(quote) => adds(quote, "K-01")]);
+    own.insurer("A", 5);
+    expect(endorsementsByHand(own.review())[0]).toEqual({ identifier: "K-01", title: "Turf", isRuleLeftOut: false, onlyFor: [5] });
+    own.insurer("A", 0);
+    expect(endorsementsByHand(own.review())).toHaveLength(1);
+  });
+
+  it("has a warning, an endorsement, and a text that the model did not read, each with its kind", () => {
+    const own = open([(quote, question) => refer(quote, question, { kind: "warning", authorityLevel: null })]);
+    own.outAll();
+    expect(leftOutRules(own.review()).map(({ kind, isLostPair, texts }) => [kind, isLostPair, texts[0]!.quote.slice(0, 6)])).toEqual([["warning", false, "A rule"], ["endorsement", false, "| K-01"], ["endorsement", false, "| K-02"]]);
+    const unread = open([() => ({ ...refer("Words that are not there", "VetYN"), anyOf: null }) as unknown as GivenResult]);
+    unread.outAll();
+    expect(leftOutRules(unread.review())[0]).toMatchObject({ kind: "unread", isLostPair: false, texts: [{ quote: "- A rule" }] });
   });
 });
