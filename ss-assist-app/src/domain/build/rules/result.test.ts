@@ -50,7 +50,7 @@ describe("a condition that code refuses", () => {
     expect(faultsOf(test("Region", "is", "North", " "))).toEqual([RULE_FAULT.noAnswer("Region")]);
     expect(faultsOf(test("Dogs", "more-than", ""))).toEqual([RULE_FAULT.number("Dogs", "more-than")]);
     expect(faultsOf(test("Dogs", "more-than", "ten"))).toEqual([RULE_FAULT.number("Dogs", "more-than")]);
-    expect(faultsOf(test("Dogs", "more-than", "5", "10"))).toEqual([RULE_FAULT.number("Dogs", "more-than")]);
+    expect(faultsOf(test("Dogs", "more-than", "5", "10"))).toEqual([RULE_FAULT.number("Dogs", "more-than", 2)]);
   });
 
   it("refuses a count of a question with no rows", () => {

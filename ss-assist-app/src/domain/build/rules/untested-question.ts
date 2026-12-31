@@ -16,11 +16,12 @@ export type UntestedQuestion = "default" | "remark-referral" | "remark" | "missi
 // These make no question.
 export const isSettled = (question: UntestedQuestion | null) => question === null || question === "default" || question === "remark-referral";
 
-type Source = { decides: boolean; isCovered: boolean; untested: string | null; untestedKinds: readonly UntestedKind[] };
+type Source = { decides: boolean; isCovered: boolean; isUnnamed?: boolean; untested: string | null; untestedKinds: readonly UntestedKind[] };
 
 // kind is null for a record of an endorsement, which is there with no conditions. A covered source can only have the kind other-option.
+// For a trigger that names no endorsement (isUnnamed), a remark says only that, and the review asks about it in another way.
 export function untestedQuestion(sources: readonly Source[], { kind, hasRules }: { kind: ResultKind | null; hasRules: boolean }): UntestedQuestion | null {
-  const open = sources.filter(({ decides, isCovered, untested }) => (decides || isCovered) && untested !== null);
+  const open = sources.filter(({ decides, isCovered, isUnnamed, untested, untestedKinds }) => (decides || isCovered) && untested !== null && !(isUnnamed && untestedKinds.length > 0 && untestedKinds.every((one) => one === "remark")));
   if (open.length === 0) return null;
   if (open.some(({ untestedKinds }) => untestedKinds.length === 0)) return "other";
   const kinds = new Set(open.flatMap(({ untestedKinds }) => untestedKinds).filter((one) => one !== "remark"));
@@ -34,5 +35,5 @@ export function untestedQuestion(sources: readonly Source[], { kind, hasRules }:
   // A question cannot show a step of the policy, so a missing fact beside it changes nothing.
   if (!hasRules) return only("process", "missing-fact") && kinds.has("process") ? "process" : kinds.has("missing-fact") ? "missing-question" : "other";
   if (only("exception")) return "exception";
-  return only("exception", "missing-fact", "process", "other-option") ? "partly-tested" : "other";
+  return only("exception", "missing-fact", "process", "other-option", "all-rows") ? "partly-tested" : "other";
 }

@@ -55,7 +55,7 @@ describe("the fixed part", () => {
     ["does not let the model choose an action that the text does not give", /does not give the action[^.]*use "refer"[^.]*"doubt"/],
     ["says that a plain agreement of an underwriter is an acceptance", /"acceptance"[^\n]*also when that person is the underwriter/],
     ["keeps an exception and a decision apart", /"exception": the rule applies, unless[^\n]*the underwriter[^]*"underwriter-decision": the rule applies only after/],
-    ["names the conditions that a result cannot have as a missing fact", /"missing-fact"[^\n]*rule 18[^\n]*rule 24/],
+    ["names the conditions that a result cannot have as a missing fact", /"missing-fact"[^\n]*rule 24[^]*"all-rows"[^\n]*rule 18/],
     ["asks for one result for a rule about many answers", /one result with six entries, and not six results/],
     ["asks for the condition of a cover when the section is about that cover", /about one cover[^]*add the condition that this cover is selected[^]*name it in "untested"/],
     ["asks for no condition when a trigger depends only on a decision", /names only a decision[^.]*empty "anyOf"/],
