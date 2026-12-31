@@ -569,7 +569,8 @@ it("refers a cell of the rating that no rule of the specification refers, and th
   fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRatings }));
   const flat = () => within(panel().getByRole("region", { name: RATING_TEXT.referrals })).getByRole<HTMLInputElement>("checkbox", { name: "Flat" });
   const note = () => panel().getByRole("list", { name: STEP_TEXT.notes }).textContent;
-  expect(note()).toContain(RATINGS_HAND_OVER_TEXT.refersCells(["Buildings rate: Flat"], 4));
+  // The rating also refers a property with the cover and no sum insured.
+  expect(note()).toContain(RATINGS_HAND_OVER_TEXT.refersCells(['Buildings rate: Flat and No answer to "Sum insured of the buildings"'], 4));
   fireEvent.click(flat());
   expect(note()).toContain(RATINGS_HAND_OVER_TEXT.withoutCells(["Buildings rate: Flat"]));
   fireEvent.click(flat());

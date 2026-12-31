@@ -65,7 +65,8 @@ describe("An empty sum insured of one yard", () => {
     ["is required", { required: true }, false],
     ["is required, and shows with the cover", { required: true, shownBy: "Yard_HayYN" }, false],
     ["is required, and shows for another answer", { required: true, shownBy: "Yard_BarnYN" }, true],
-    ["is required, and its table shows for another answer", { required: true, hidesTable: true }, true],
+    // The table also has the question of the cover, so a client who can take the cover sees the sum.
+    ["is required, and its table shows for another answer", { required: true, hidesTable: true }, false],
   ])("looks at a sum that %s", (_, options, refers) => {
     expect(ruleOf(options)).toHaveLength(refers ? 1 : 0);
   });
