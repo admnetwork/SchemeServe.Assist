@@ -146,3 +146,12 @@ describe("the words of a load and of a form", () => {
     expect(dropFormQuestion("leave").title).toBe("You have a reason that you did not use. Remove it?");
   });
 });
+
+describe("The changes of a rating (slice 12 Part B Task 20)", () => {
+  it("ask before a click that closes the build, and not before the import opens over it", () => {
+    expect(leaveQuestion("panel", { ratingEdits: 3 })).toBeUndefined();
+    expect(leaveQuestion("view", { ratingEdits: 0 })).toBeUndefined();
+    expect(leaveQuestion("view", { ratingEdits: 3 })).toMatchObject({ title: "You have a rating with 3 changes. Leave it?", lines: ["Your changes to the rating go. Assist does not keep them."] });
+    expect(dropQuestion("remove", { ratingEdits: 1 })).toMatchObject({ title: "You have a rating with 1 change. Remove it?" });
+  });
+});
