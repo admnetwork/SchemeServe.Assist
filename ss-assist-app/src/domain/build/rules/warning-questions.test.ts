@@ -8,7 +8,7 @@ import { questionsInPlay } from "../../ingest/in-play";
 import type { QuestionSet } from "../../question-set/types";
 import { checksOf, newFailures } from "../spec-build";
 import { compareBuild } from "../spec-compare";
-import { controlsOf } from "../spec-conditions";
+import { CONDITION_REASON, controlsOf } from "../spec-conditions";
 import { checkResult, type RuleResultCondition } from "./result";
 import { answerFor, withWarnings, WARNING_REASON, type AcceptedWarning } from "./warning-questions";
 
@@ -16,7 +16,10 @@ import { answerFor, withWarnings, WARNING_REASON, type AcceptedWarning } from ".
 // All values are synthetic.
 
 const optional = <T extends { required: boolean }>(field: T): T => ({ ...field, required: false });
-const BASE = kennelRuleSet();
+const TEXTED = kennelRuleSet();
+// The text of a question is not its form name, so that a reason can show which of them it uses.
+const texted = <T extends { formName: string | null; text: string | null }>(field: T): T => ({ ...field, text: field.formName === "Kennels" ? "The kennels" : `The ${field.formName}` });
+const BASE: QuestionSet = { ...TEXTED, questionPages: TEXTED.questionPages.map((page) => ({ ...page, questions: page.questions.map((one) => ({ ...texted(one), columns: one.columns.map(texted) })) })) };
 const SET: QuestionSet = {
   ...BASE,
   pageTriggers: [],
@@ -115,12 +118,25 @@ describe("withWarnings", () => {
       expect(given.set).toBe(SET);
       return given.notAdded[0]!.reason;
     };
-    expect(reasonOf([measured("Kennels", "row-count")])).toBe(WARNING_REASON.count("Kennels"));
-    // The other entry alone would lose cases.
-    expect(reasonOf([test("VetYN", "is", "Yes")], [measured("Kennels_Value", "total")])).toBe(WARNING_REASON.total("Kennels_Value"));
-    // An empty box would show the warning from the start.
-    expect(reasonOf([test("FireCover", "is-not", "ticked")])).toMatch(/tick/);
-    expect(reasonOf([test("Dogs", "is", "0")])).toMatch(/empty number as 0/);
+    const good = [test("VetYN", "is", "Yes")];
+    const unticked = [test("FireCover", "is-not", "ticked")];
+    expect(reasonOf([measured("Kennels", "row-count")])).toBe(WARNING_REASON.count("The kennels"));
+    // The other entry alone would lose cases, so the reason says that one part stops the whole warning.
+    expect(reasonOf(good, [measured("Kennels_Value", "total")])).toBe(WARNING_REASON.part(WARNING_REASON.total("The Value")));
+    expect(reasonOf(unticked)).toBe(CONDITION_REASON.fromStart);
+    for (const anyOf of [[good, unticked], [unticked, good]]) expect(reasonOf(...anyOf)).toBe(WARNING_REASON.part(CONDITION_REASON.fromStart));
+    expect(reasonOf([test("Region", "is-not", "North", "South", "East")])).toBe(WARNING_REASON.noOther("The Region"));
+    const many = Array.from({ length: 101 }, (_, index) => String(index + 1));
+    expect(reasonOf([test("Dogs", "is", ...many)])).toBe(CONDITION_REASON.tooMany(101));
+  });
+
+  it("builds a limit of 0, and a box with no tick beside a condition that needs an answer", () => {
+    const { set, added, notAdded } = withWarnings(SET, [warning([[test("Dogs", "is", "0")]]), warning([[test("LicenceYN", "is", "Yes"), test("FireCover", "is-not", "ticked")]], { id: "w2" })]);
+    expect(notAdded).toEqual([]);
+    const names = added.map(({ name }) => name);
+    expect(shownIn(set, {}, names)).toEqual([]);
+    expect(shownIn(set, { Dogs: "0", LicenceYN: "Yes" }, names)).toEqual(names);
+    expect(shownIn(set, { Dogs: "1", LicenceYN: "Yes", FireCover: "checked" }, names)).toEqual([]);
   });
 
   it("adds no second question with the text of a question that the page or the table has", () => {
@@ -174,6 +190,27 @@ describe("answerFor", () => {
     ["Give details of the claims.", "details"],
     ["Please check the alarm and describe any faults.", "details"],
     ["Why is the kennel empty?", "details"],
+    ["Please confirm whether the kennel is listed.", "details"],
+    ["Please confirm if there is a sprinkler system.", "details"],
+    ["Please confirm who has access to the kennel.", "details"],
+    ["Confirm which rooms are heated.", "details"],
+    ["Please confirm the date the roof was last replaced.", "details"],
+    ["Please confirm the number of dogs that are kept.", "details"],
+    ["Confirm name of alarm company", "details"],
+    ["Please confirm the start date is correct.", "confirm"],
+    ["Confirm alarm is serviced annually", "confirm"],
+    ["Please confirm the alarm is set if the kennel is empty.", "confirm"],
+    ["Please confirm the documents that we need.", "details"],
+    ["Please note that high value items need a safe.", "confirm"],
+    ["Note: cover is subject to survey.", "confirm"],
+    ["State aid rules apply to this kennel.", "confirm"],
+    ["Please check the walls and state of repair.", "confirm"],
+    ["State the year of the last survey.", "details"],
+    ["Refer to the guide, and list all dogs.", "details"],
+    ["Please identify the tenant.", "details"],
+    ["Please outline the security measures.", "details"],
+    ["Please obtain a survey before the start of cover.", "confirm"],
+    ["Please check that the broker did provide details.", "confirm"],
   ])("%s: %s", (text, answer) => expect(answerFor(text)).toBe(answer));
 });
 

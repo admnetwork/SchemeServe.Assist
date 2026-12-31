@@ -182,6 +182,38 @@ describe("the tests is-not and at-most", () => {
     expect(inPlay(built(asked("Kennels_Warning", test("Kennels_Built", "at-most", "1900"))), { "Kennels_Built_Row#0": "1900", "Kennels_Built_Row#1": "" }).shown.filter((name) => name.startsWith("Kennels_Warning"))).toEqual(["Kennels_Warning_Row#0"]);
   });
 
+  it("builds a limit of 0 for a condition of code, because the trigger also tests for an empty answer", () => {
+    const byCode = (kind: "is" | "at-least", ...answers: string[]): AskedCondition => ({ ...asked("Warning", { question: "Dogs", test: kind, answers }), and: [] });
+    expect(triggersOf(built(byCode("is", "0", "7")))).toEqual([['Dogs EQUAL "0" Decimal', 'Dogs NOT_EQUAL "" String'], ['Dogs EQUAL "7" Decimal']]);
+    expect(showsFor(byCode("is", "0"), "Dogs", ["", "0", "1"])).toEqual(["0"]);
+    expect(showsFor(byCode("at-least", "0"), "Dogs", ["", "0", "1"])).toEqual(["0", "1"]);
+    // A section reply gives no "and", so its condition is as before.
+    expect(reasonsOf([asked("Warning", is("Dogs", "0"))])).toEqual([CONDITION_REASON.zero]);
+    expect(reasonsOf([asked("Warning", { question: "Dogs", test: "at-least", answers: ["0"] })])).toEqual([CONDITION_REASON.zero]);
+  });
+
+  it("tests for a box with no tick only beside a condition that needs an answer", () => {
+    const box = <T extends object>(field: T): T => ({ ...field, controlType: "CheckBox" });
+    const set: QuestionSet = {
+      ...SET,
+      questionPages: SET.questionPages.map((page) => ({
+        ...page,
+        questions: page.questions.map((one) => (one.formName === "VetYN" ? box(one) : { ...one, columns: one.columns.map((cell) => (cell.formName === "ValuedYN" ? box(cell) : cell)) })),
+      })),
+    };
+    const make = (...conditions: AskedCondition[]) => withConditions(set, sectionsOf(conditions));
+    const unticked = test("VetYN", "is-not", "ticked");
+    const both = make(asked("Warning", unticked, is("LicenceYN", "Yes")));
+    expect(triggersOf(both)).toEqual([['VetYN NOT_EQUAL "checked" String', 'LicenceYN EQUAL "Yes" String']]);
+    for (const [answers, shows] of [[{}, false], [{ LicenceYN: "Yes" }, true], [{ LicenceYN: "Yes", VetYN: "checked" }, false], [{ LicenceYN: "No" }, false]] as const) expect(inPlay(both, answers).shown.includes("Warning"), JSON.stringify(answers)).toBe(shows);
+    expect(reasonsOf([asked("Warning", unticked)], set)).toEqual([CONDITION_REASON.fromStart]);
+    expect(reasonsOf([asked("Kennels_Warning", unticked, test("Kennels_ValuedYN", "is-not", "ticked"))], set)).toEqual([CONDITION_REASON.fromStart]);
+    // With no row, Core tests a column of a TableControl one time. A required one would then stop the quote.
+    const cell = test("Runs_ValuedYN", "is-not", "ticked");
+    expect(inPlay(make(asked("Runs_Warning", cell, is("LicenceYN", "Yes"))), { LicenceYN: "Yes" }).required).not.toContain("Runs_Warning");
+    expect(inPlay(make(asked("Runs_Warning", cell, over("Runs_Value", "5"))), { "Runs_Value_Row#1": "6" }).required).toContain("Runs_Warning_Row#1");
+  });
+
   it("has words for a person", () => {
     expect(["is-not", "at-most"].map((kind) => testWords(test("Dogs", kind as "is-not", "5")))).toEqual(["not 5", "5 or less"]);
   });

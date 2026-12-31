@@ -140,6 +140,29 @@ describe("a test that a box has no tick", () => {
     expect(faults(ruleResult([[untickedCover, truth!, fence!]]), showAndHide)).toEqual([]);
   });
 
+  it("follows the order of the triggers, as SchemeServe does", () => {
+    const hiddenBy = (name: string) => rule(name, "EQUAL", "String", "No");
+    const withTriggers = (...questionTriggers: QuestionSet["questionPages"][number]["questionTriggers"]): QuestionSet => ({ ...set, questionPages: set.questionPages.map((item, index) => (index === 0 ? { ...item, questionTriggers } : item)) });
+    const [truth, vet, fence] = ["TruthYN", "VetYN", "FenceYN"].map((name) => test(name, "is", "Yes"));
+    const fault = (...names: string[]) => RULE_FAULT.hiddenTick("FireCover", names);
+    // A later Show trigger that is true shows the box again.
+    const hideFirst = withTriggers(hide("FireCover", hiddenBy("TruthYN")), show("FireCover", shownBy("VetYN"), shownBy("FenceYN")));
+    expect(faults(ruleResult([[untickedCover, vet!, fence!]]), hideFirst)).toEqual([]);
+    expect(faults(ruleResult([[untickedCover, vet!]]), hideFirst)).toEqual([fault("VetYN and FenceYN"), fault("TruthYN")]);
+    // A Hide trigger after it still hides the box.
+    const between = withTriggers(hide("FireCover", hiddenBy("TruthYN")), show("FireCover", shownBy("VetYN")), hide("FireCover", hiddenBy("FenceYN")));
+    expect(faults(ruleResult([[untickedCover, vet!]]), between)).toEqual([fault("FenceYN")]);
+    expect(faults(ruleResult([[untickedCover, vet!, fence!]]), between)).toEqual([]);
+  });
+
+  it("needs each trigger of a page, because one false trigger hides the page", () => {
+    const pageTrigger = (name: string) => ({ action: "Show" as const, pageName: set.questionPages[0]!.questionPageId, rules: [shownBy(name)] });
+    const paged: QuestionSet = { ...set, pageTriggers: [pageTrigger("TruthYN"), pageTrigger("VetYN")] };
+    const [truth, vet] = ["TruthYN", "VetYN"].map((name) => test(name, "is", "Yes"));
+    expect(faults(ruleResult([[untickedCover, vet!]]), paged)).toEqual([RULE_FAULT.hiddenTick("FireCover", ["TruthYN"])]);
+    expect(faults(ruleResult([[untickedCover, truth!, vet!]]), paged)).toEqual([]);
+  });
+
   it("is refused also when a trigger can hide the column, its table, or its page", () => {
     const fault = [RULE_FAULT.hiddenTick("Kennels_Inspected", ["TruthYN"])];
     expect(faults(ruleResult([[uninspected]]), triggered(1, "Kennels", "TruthYN"))).toEqual(fault);

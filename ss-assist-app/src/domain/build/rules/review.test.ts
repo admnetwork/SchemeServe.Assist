@@ -600,7 +600,7 @@ describe("a warning", () => {
   it("is not built, with a plain reason, when a question cannot have its condition", () => {
     const count = { ...test("Kennels", "more-than", "2"), measure: "row-count" as const };
     const { items, accepted } = open(ONE, { "- Warn": [warns("Warn with no alarm", "AlarmYN", { anyOf: [[count]] })] }).now();
-    expect(items).toMatchObject([{ state: "not-built", reason: "warning", open: [], question: { reason: WARNING_REASON.count("Kennels"), added: [] }, can: { accept: false, answer: false } }]);
+    expect(items).toMatchObject([{ state: "not-built", reason: "warning", open: [], question: { reason: WARNING_REASON.count("The Kennels"), added: [] }, can: { accept: false, answer: false } }]);
     expect(accepted.warnings).toEqual([]);
   });
 

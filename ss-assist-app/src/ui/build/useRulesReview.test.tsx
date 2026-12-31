@@ -154,6 +154,10 @@ it("gives the set of the hand over, where the question of a warning comes and go
   const { id } = item("A kennel");
   const added = () => now().withWarnings.added.map(({ name, controlType }) => `${name} ${controlType}`);
   expect(added()).toEqual(["WarningConfirmVetNear CheckBox"]);
+  // An action on another item does not change the warnings, so the result is the same object.
+  const before = now().withWarnings;
+  act(() => now().setLevel(now().noLevel, 4));
+  expect(now().withWarnings).toBe(before);
   act(() => now().setAnswer(id, "details"));
   expect(added()).toEqual(["WarningConfirmVetNear TextArea"]);
   act(() => now().leaveOut([id]));
