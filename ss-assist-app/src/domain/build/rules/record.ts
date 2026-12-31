@@ -98,7 +98,7 @@ function removeParts(sources: readonly RuleSource[], set: QuestionSet): RulePart
   const removes = (results: readonly CheckedResult[]) =>
     [...new Set(results.map(({ endorsement }) => endorsement ?? ""))].map((identifier) => ({ actionTypeId: typeOf("action-type", REMOVE), actionTypeName: REMOVE, parameters: [["EndorsementValue", identifier]] as Parameters }));
   if (triggers.length === 0) return [];
-  const always = { conditionTypeId: typeOf("condition-type", "Always Run"), conditionTypeName: "Always Run", operator: "Equal_To", testValue: "true", parameters: [] };
+  const always = { conditionTypeId: typeOf("condition-type", "Always Run"), conditionTypeName: "Always Run", operator: "Equal_To" as const, testValue: "true", parameters: [] };
   const ofRows = set.questionPages
     .flatMap(({ questions }) => questions)
     .flatMap(({ formName, controlType, columns }): RuleParts[] => {
@@ -106,7 +106,7 @@ function removeParts(sources: readonly RuleSource[], set: QuestionSet): RulePart
       const adding = triggers.filter(({ rules }) => rules.flat().some(({ question, column }) => column !== null && question === formName));
       if (formName === null || !key || parseControlType(controlType) !== "MultiPage" || adding.length === 0) return [];
       const name = "Get Multipage Child (by name)";
-      const eachRow = { conditionTypeId: typeOf("condition-type", name), conditionTypeName: name, operator: "Greater_Than_Or_EqualTo", testValue: "", parameters: [["QuestionName", formName], ["ColumnName", key]] as Parameters };
+      const eachRow = { conditionTypeId: typeOf("condition-type", name), conditionTypeName: name, operator: "Greater_Than_Or_EqualTo" as const, testValue: "", parameters: [["QuestionName", formName], ["ColumnName", key]] as Parameters };
       return [{ insurerId: 0, conditions: [eachRow], actions: removes(adding) }];
     });
   return [{ insurerId: 0, conditions: [always], actions: removes(triggers) }, ...ofRows];

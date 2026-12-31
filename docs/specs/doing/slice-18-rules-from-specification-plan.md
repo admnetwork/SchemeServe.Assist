@@ -247,11 +247,17 @@ Notes from Task 6:
 
 How it works:
 
-- `rulesHandOver` in `rules/hand-over-rules.ts` takes the review and `withWarnings`. It gives the set, the records, the reasons that block, and the notes. Only `accepted` goes in. The random test of the review proves it after each action.
-- `buildWithRules` puts the set and the records in the build. `handOver` and `HandOverStep` then take that build. `built-parts.ts` is the one place for a new part, such as the ratings or the documents. Its header gives the steps.
+- `withParts` in `built-parts.ts` sends one build through each part, in one order: warnings, rules, ratings, documents. Each part gets the set of the parts before it, and gives only what it adds. A part that takes a question, a column, a charge, or a risk group out of the set gives an error with its name.
+- `withParts` puts the records, the reasons that block, and the notes in `added` of the build. `handOver` reads them there, so a caller cannot give the records without the reasons.
+- `rulesParts` in `rules/hand-over-rules.ts` gives the parts for the warnings and the rules. Only `accepted` goes in. The random test of the review proves it after each action.
+- A rating is a function of the bundle id and the time, because its record holds both. The key of the content uses the record with an empty id and time. So one content has one key.
+- The hand over blocks while Assist did not read the rules. The person can choose "Import with no rules". Then no rule, endorsement, or question of a warning goes in, and no decision blocks. The hand over, `summary.md`, and the import proposal say it.
+- A note gives the count and the sections of the items that Assist cannot build. It does not block.
 - The hand over blocks for an open decision and for a unit that waits or failed. The reason has a count and the names of the sections. A warning that has no place for its question blocks too.
 - The text of an endorsement with no full wording starts with "Wording needed. ". The proposal names each one. This changes the choice of Task 10, where the mark was beside the record only. A document prints the mark until a person writes the wording.
 - The proposal of each import has a list of its rules in words, also for the export of a scheme. The person opens it. A rule with no words shows its values.
+- A line of that list has the name that a lookup, a risk group, or an insurer has in the target. With no name, it says that the id is the one of the source.
+- For an existing scheme, the texts come from its published question set and from the pages that the import adds.
 - The read-back is the one of slice 7: the import compares each rule with the rule that SchemeServe gives back.
 - The triggers of endorsements are in the bundle, after the rules that remove the endorsements (Task 11).
 
@@ -263,9 +269,10 @@ The known Core requests, and what they mean for this import:
 
 To join in `SpecBuild.tsx` (the second and the fourth criterion wait for this):
 
-1. `const rules = useMemo(() => rulesHandOver(review, review.withWarnings), [review.open, review.units, review.accepted, review.withWarnings])`.
-2. `const handedOver = useMemo(() => buildWithRules(result.build, rules), [result, rules])`. Keep the `useMemo`, because `HandOverStep` drops a bundle when the build object changes.
-3. Give `{ ...result, build: handedOver }` and `rules` to `handOver`, and `handedOver` to `HandOverStep`. The options of `useRulesReview` still get the set of `result.build`.
+1. `const [withoutRules, setWithoutRules] = useState(false)`.
+2. `const handedOver = useMemo(() => withParts(result.build, rulesParts(review, { withoutRules })), [result, review.items, review.open, review.units, review.accepted, withoutRules])`. Keep the `useMemo`, because `HandOverStep` drops a bundle when the build object changes.
+3. Give `{ ...result, build: handedOver }` to `handOver`. Give `handedOver` and `withoutRules={{ chosen: withoutRules, onChange: setWithoutRules }}` to `HandOverStep`. The options of `useRulesReview` still get the set of `result.build`.
+4. The ratings of slice 12 add one part: `{ ...rulesParts(review, { withoutRules }), ratings: ({ set }) => ... }`. `prepareSet` must get the set that the part gets, and not the set of `result.build`.
 
 **Dependencies:** Tasks 5, 8a, and 10. **Size:** M.
 

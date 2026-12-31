@@ -29,7 +29,7 @@ import { templateFileOf } from "./templates";
 import { fileTypeChange, TEMPLATE_TYPE_TEXT, withFileType } from "./template-type";
 import { bundleRiskGroupIds, planTemplateIds, templateIdNotes, type TemplateIdResult } from "./template-ids";
 import { pickConflicts } from "./template-pick";
-import { sourceSchemeId, sourceSchemeName } from "./origin";
+import { NO_RULES_TEXT, sourceSchemeId, sourceSchemeName } from "./origin";
 import { SCHEME_NAME_MAX, schemeNameFault } from "./scheme-name";
 import { REFERENCE_KINDS, type BundleRecord, type IdKind, type Manifest, type SchemeField, type SchemeSetting, type SourceId, type UnitKey, type UnitKind } from "./types";
 
@@ -1083,7 +1083,7 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
           insurers: insurers.map(({ target, create, name }) => (target ? target.id : create ? `new: ${name}` : `not resolved: ${name}`)),
           ...(hasSchemeRecord(manifest) ? { fields: scheme.fields.length, settings: scheme.settings.length } : {}),
         };
-        step.notes = scheme.notes;
+        step.notes = manifest.origin?.withoutRules ? [...(scheme.notes ?? []), NO_RULES_TEXT] : scheme.notes;
         break;
       case "empty-lookups":
         step.title = `Create ${plural(step.count, "empty lookup", "empty lookups")}, with columns and no rows`;

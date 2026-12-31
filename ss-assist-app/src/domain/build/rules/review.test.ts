@@ -711,7 +711,7 @@ function expectInBundle(now: ReturnType<Opened["now"]>) {
   const warnings = withWarnings(set, now.accepted.warnings);
   const { set: full, added: { parts, reasons, notes } } = withParts({ set, lookups: [] }, rulesParts(now));
   expect(full).toEqual(warnings.set);
-  expect(notes.some((text) => text.includes("not in the bundle"))).toBe(now.counts.notBuilt > 0);
+  expect(notes.some((text) => text.includes("not in the bundle"))).toBe(now.items.some(({ state, open: decisions }) => state === "not-built" && decisions.length === 0));
   const built = now.items.filter(({ state }) => state === "built");
   const ofRule = (item: ReviewItem) => item.kind === "rule";
   const ACTION = { refer: "Refer", decline: "Decline", "endorsement-trigger": "Add" } as Record<string, string>;

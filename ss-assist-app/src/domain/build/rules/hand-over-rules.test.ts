@@ -209,7 +209,7 @@ describe("the review before the rules are read (review R1 of Task 9)", () => {
 it("names the items that are not built, with their sections, and does not block (review R2 of Task 9)", () => {
   const spec = `${listSpec("A rule", "B rule")}\n## 2. Endorsements\n\n| Ref | Title | Wording |\n| --- | --- | --- |\n| K/01 | Turf | Text. |\n`;
   const review = open(spec, { "- A": [refer("A rule", "VetYN")], "- B": [refer("B rule", "NoSuchQuestion")] });
-  const count = review.review().counts.notBuilt;
+  const count = review.review().items.filter(({ state }) => state === "not-built").length;
   expect(count).toBeGreaterThan(0);
   const note = review.build().added.notes.find((text) => /not in the bundle/.test(text));
   expect(note).toContain(`${count} item`);

@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { fieldName } from "./field-name";
 import { and, SCHEME_NAME_MAX, type ImportEdits, type ImportPlan, type ImportStep, type NeededId, type PlanScheme } from "../../domain/bundle/import-plan";
 import type { MappingChoice, ReviewedMapping, TargetItem } from "../../domain/bundle/mapping";
@@ -11,7 +11,7 @@ import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { plainText } from "../plain-text";
 import { Disclosure } from "../build/choice-parts";
-import { ruleLines } from "../../domain/bundle/rule-lines";
+import { ruleLines, type RuleLinesInput } from "../../domain/bundle/rule-lines";
 import type { BundleRecord } from "../../domain/bundle/types";
 import type { MissingItem } from "../../jobs/import/import-steps";
 import { publishWarning } from "../../jobs/import/publish-warning";
@@ -57,6 +57,8 @@ export type ImportProposalProps = {
   earlier?: EarlierUnits;
   // The records of the bundle, for the words of the rules.
   records?: readonly BundleRecord[];
+  // The published question set of an existing target scheme, for the same words.
+  targetSet?: unknown;
   // Slice 2a Task 18: the import panel shows the import map in a section of its own. The run result then omits it.
   mapApart?: boolean;
 };
@@ -112,19 +114,26 @@ function EndorsementNames({ step }: { step: ImportStep }) {
 
 // Each rule that a rules step creates, in words, so that the person sees it before Confirm (slice 18 Task 9). A step can hold 500 rules, so
 // Assist makes the words only when the person opens the list.
-function RuleWords({ plan, step, records }: { plan: ImportPlan; step: ImportStep; records: readonly BundleRecord[] }) {
+type RuleSource = Pick<RuleLinesInput, "records" | "mappings" | "targetSet">;
+
+function RuleWords({ plan, step, source }: { plan: ImportPlan; step: ImportStep; source: RuleSource }) {
   return (
     <Disclosure label={`the ${plural(step.count, "rule", "rules")} in words`} of={`step ${step.n}`}>
-      {() => (
-        <ul className="mapping-list" aria-label={`Rules of step ${step.n}`}>
-          {ruleLines({ plan, step: step.n, records, toPlain: plainText }).map(({ key, text }) => (
-            <li key={key} className="compare__note">
-              {text}
-            </li>
-          ))}
-        </ul>
-      )}
+      {() => <RuleList plan={plan} n={step.n} source={source} />}
     </Disclosure>
+  );
+}
+
+function RuleList({ plan, n, source: { records, mappings, targetSet } }: { plan: ImportPlan; n: number; source: RuleSource }) {
+  const lines = useMemo(() => ruleLines({ plan, step: n, records, toPlain: plainText, mappings, targetSet }), [plan, n, records, mappings, targetSet]);
+  return (
+    <ul className="mapping-list" aria-label={`Rules of step ${n}`}>
+      {lines.map(({ key, text }) => (
+        <li key={key} className="compare__note">
+          {text}
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -147,7 +156,7 @@ function SchemeValues({ scheme }: { scheme: PlanScheme }) {
   );
 }
 
-function StepRow({ plan, step, edits, onEdit, scheme, records }: { plan: ImportPlan; step: ImportStep; edits: ImportEdits; onEdit: ImportProposalProps["onEdit"]; scheme?: PlanScheme; records?: readonly BundleRecord[] }) {
+function StepRow({ plan, step, edits, onEdit, scheme, rules }: { plan: ImportPlan; step: ImportStep; edits: ImportEdits; onEdit: ImportProposalProps["onEdit"]; scheme?: PlanScheme; rules?: RuleSource }) {
   const id = useId();
   const detail = stepDetail(step);
   const ownChoice = stepChosen(edits, step);
@@ -177,7 +186,7 @@ function StepRow({ plan, step, edits, onEdit, scheme, records }: { plan: ImportP
       )}
       {scheme && <SchemeValues scheme={scheme} />}
       {step.kind === "endorsements" && <EndorsementNames step={step} />}
-      {step.kind === "rules" && step.included && records && <RuleWords plan={plan} step={step} records={records} />}
+      {step.kind === "rules" && step.included && rules && <RuleWords plan={plan} step={step} source={rules} />}
       {step.open.length > 0 && <p className="error">{`Needs a mapping: ${step.open.map(needText).join(", ")}.`}</p>}
       <div className="export-row">
         <input
@@ -534,7 +543,7 @@ function SchemeEdits({ plan, environment, targetInsurers, edits, onEdit }: Pick<
   );
 }
 
-export function ImportProposal({ plan, issues, environment, targetInsurers, edits, onEdit, mappings, onChoose, run, earlier, mapApart = false, records }: ImportProposalProps) {
+export function ImportProposal({ plan, issues, environment, targetInsurers, edits, onEdit, mappings, onChoose, run, earlier, mapApart = false, records, targetSet }: ImportProposalProps) {
   const confirmNote = useId();
   const liveId = useId();
   // The Confirm buttons of the import do not use ConfirmBox, so each one shows the live text itself.
@@ -564,7 +573,7 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
       <p className="compare__note">{`${plural(plan.steps.length, "step", "steps")} in the order they run: ${included} included. ${IMPORT_PROPOSAL_TEXT.stepsNote}`}</p>
       <ol className="mapping-list" aria-label="Steps">
         {plan.steps.map((step) => (
-          <StepRow key={step.key} plan={plan} step={step} edits={edits} onEdit={onEdit} records={records} {...(step.kind === "scheme" ? { scheme: plan.scheme } : {})} />
+          <StepRow key={step.key} plan={plan} step={step} edits={edits} onEdit={onEdit} {...(records ? { rules: { records, mappings, targetSet } } : {})} {...(step.kind === "scheme" ? { scheme: plan.scheme } : {})} />
         ))}
       </ol>
 

@@ -71,15 +71,20 @@ describe("ruleLines", () => {
   // Review R3 of Task 9. The write sends the id of the target, so the line never shows the id of the source as if it were the target.
   it("names a lookup and a risk group, and never shows their source ids", () => {
     const inFile = { ...CONDITION, operator: "In_File", testValue: "3301" };
-    const token = { ...CONDITION, conditionTypeName: "Formula", testValue: "true", operator: "Equal_To", parameters: parameters({ FormulaOne: "[RiskGroup_9501.Insurer.Name]='Synth' AND [Dogs]=9501" }) };
+    // The import maps the number of a commission name, and the risk group of a commission action (rules.ts).
+    const token = { ...CONDITION, operator: "Equal_To", testValue: "9501", parameters: parameters({ QuestionName: "Commission_9501" }) };
+    const commission = { ...REFER, actionTypeId: 1, actionTypeName: "Set Risk Group Commission", parameters: parameters({ RiskGroup: "9501", Commission: "5" }) };
     const mapping = (idKind: "lookup" | "risk-group", sourceId: number, name: string, target?: string) => ({ key: mappingKey(idKind, sourceId), idKind, sourceId, name, candidates: [], state: "matched", ...(target ? { target: { id: 77, name: target } } : {}) }) as unknown as Mapping;
     const mappings = [mapping("lookup", 3301, "Source Rates", "Target Rates"), mapping("risk-group", 9501, "Buildings")];
-    const rules = [record(1, { conditions: [inFile] }), record(2, { conditions: [token] }, [9501])];
+    const rules = [record(1, { conditions: [inFile] }), record(2, { conditions: [token], actions: [commission] }, [9501])];
     const [file, group] = linesOf(rules, {}, { mappings });
     expect(file!.text).toContain("is in the file Target Rates");
     expect(file!.text).not.toContain("3301");
-    expect(group!.text).toContain('[RiskGroup_"Buildings".Insurer.Name]');
-    expect(group!.text).toContain("[Dogs]=9501");
+    expect(group!.text).toContain('Commission_"Buildings" is 9501');
+    expect(group!.text).toMatch(/risk group Buildings/);
+    const [full, inside] = linesOf([record(3, { conditions: [{ ...inFile, testValue: "DATALOOKUP_ID_3301" }] }), record(4, { conditions: [{ ...CONDITION, testValue: "x DATALOOKUP_ID_3301 y" }] })], {}, { mappings });
+    expect(full!.text).toContain("is in the file Target Rates");
+    expect(inside!.text).toContain('x DATALOOKUP_ID_"Target Rates" y');
     // With no name, the line says that the id is the one of the source.
     expect(linesOf([rules[0]!])[0]!.text).toContain("lookup 3301 of the source");
   });

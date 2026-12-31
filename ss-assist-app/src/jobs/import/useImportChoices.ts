@@ -283,6 +283,7 @@ export function useImportChoices({
     checked,
     manifest,
     records,
+    targetSet: targetScheme?.sets?.published,
     notLoaded,
     onlyLoaded,
     chooseOnlyLoaded: setOnlyLoaded,
