@@ -23,14 +23,20 @@ Nic, 2026-12-31: this machine stays light, so that 4 or 5 sessions can work on i
 
 ## Land a branch on main
 
-Land only work that is reviewed and that Nic agreed to put on main. All finished work goes in one run.
+**Each session decides when its own work is ready for `main`** (Nic, 2026-12-31). Do not ask Nic. Nic tests on `main` in the primary checkout, and a deployment to dev has its own gate. Ready means: a review has no open Required finding, and the named tests and the typecheck pass.
 
-1. Merge `main` into the branch, commit, and push the branch.
-2. `run.sh land <branch>`, then `run.sh wait land` in a background command. The laptop runs the full gate. Only after a pass, it pushes that exact commit to `origin/main`, with no force. After a failure, or if `main` moved, `main` does not change.
-3. `run.sh sync`. It brings the primary checkout to `origin/main` and copies the build that the laptop made. The page of Nic on 5174 can reload.
-4. Tell Nic and the other sessions the commit.
+**Share the run.** The aim is fewer full runs, not more questions. Four sessions that finish in the same 10 minutes make one run, not four.
 
-**Hold:** when Nic tests, run `run.sh hold "<reason>"`. Then `sync` changes nothing. Run `run.sh release` only after Nic says that the test is finished. `land` can still move `origin/main` during a hold.
+1. Tell the other Assist sessions that you have work ready, with the branch and the commit (ListAgents, SendMessage). Ask what they can finish in 10 minutes.
+2. Wait for 10 minutes at most. Do not wait for work with no time. That work goes in the next run.
+3. One session merges `main` and all the ready branches into one branch, and pushes it. The session that asked first does this.
+4. `run.sh land <branch>`, then `run.sh wait land` in a background command. The laptop runs the full gate. Only after a pass, it pushes that exact commit to `origin/main`, with no force. After a failure, or if `main` moved, `main` does not change.
+5. `run.sh sync`. It brings the primary checkout to `origin/main` and copies the build that the laptop made. The page of Nic on 5174 can reload.
+6. Tell the other sessions the commit. Tell Nic what is new to test.
+
+If a run is in progress, do not start or plan a second one. Collect the ready work for the next one.
+
+**Hold:** only when Nic asks for no change in the primary checkout, run `run.sh hold "<reason>"`. Then `sync` changes nothing. Run `run.sh release` when Nic says so. No session sets a hold by itself.
 
 Do not push to `main` in another way. The script is the only guard, because GitHub does not check it.
 
@@ -73,7 +79,7 @@ If the file is missing, stop and ask Nic. Do not guess a host. The file holds no
 
 ## Rules
 
-- One full gate at a time, for all Assist sessions on both machines. Ask the other sessions before you start one, and put their finished work in the same run.
+- One full gate at a time, for all Assist sessions on both machines. See "Share the run".
 - A change of only the harness, `CLAUDE.md`, a spec, or a doc that no test reads runs no tests. `land` finds the earlier pass for the same app content, and moves `main` in about 30 s.
 - Put a typecheck or a suite in the queue there: `'../.agent/tools/run-heavy.sh -- pnpm typecheck'`. `pnpm gate` joins the queue by itself.
 - A gate pass there is not in the gate record of this machine. Say which commit passed, and merge that content only.
