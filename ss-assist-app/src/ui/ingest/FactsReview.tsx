@@ -1,5 +1,4 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type ReactNode } from "react";
-import type { DecisionKind } from "../../domain/ingest/resolve";
 import { issueText, lineText, type IssueFact } from "../../domain/ingest/review";
 import { plural } from "../text";
 import { WorkingLine } from "../parts/WorkingLine";
@@ -8,9 +7,10 @@ import { DecisionRow } from "./DecisionRow";
 import { FactRow } from "./FactRow";
 import { showFactRow } from "./show-fact";
 import { QuotePlaces } from "./QuotePlaces";
-import { doneLine, reviewText } from "../../jobs/submission/review-text";
 import { VisionMarks } from "./VisionMarks";
-import type { Ingest, ReviewRow } from "../../jobs/submission/useIngest";
+import type { Ingest } from "../../jobs/submission/useIngest";
+import type { ReviewRow } from "../../jobs/submission/submission-state";
+import { doneLineOf, groupCounts, isMarked, lookupOf, openSummary, pickActions, reviewCopy, seedOf, unmarkedIds } from "../../jobs/submission/facts-review";
 
 // The facts review in part 2 Action, artboards S03 and S04 and the canvas note factsreview. The order: the summary
 // line with counts as links, the decisions D1 to Dn, the facts with an issue, the mapped facts folded by page, then
@@ -58,19 +58,6 @@ export const REVIEW_TEXT = {
   showDecision: (n: number) => `Show the decision D${n}`,
 } as const;
 
-// The kinds in the order of the open count line, each with its singular and plural word.
-const KIND_WORDS: [DecisionKind, string, string][] = [
-  ["misfit", "misfit", "misfits"],
-  ["conflict", "conflict", "conflicts"],
-  ["gate", "gate", "gates"],
-  ["required", "required", "required"],
-  ["invalid", "invalid", "invalid"],
-  ["derive", "derived value", "derived values"],
-  ["of-which", '"of which" amount', '"of which" amounts'],
-  ["answers", "fact with answers", "facts with answers"],
-  ["conversion", "unproven conversion", "unproven conversions"],
-];
-
 // The element id of decision row n. The validation status links to it.
 export function reviewDecisionId(n: number): string {
   return `ingest-decision-${n}`;
@@ -91,11 +78,6 @@ function focusId(id: string) {
 function typesIn(target: EventTarget): boolean {
   if (target instanceof HTMLInputElement) return target.type !== "checkbox" && target.type !== "radio";
   return target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement;
-}
-
-// The counts of a group in its summary (Task 9ac): "(27)", or "(27, 3 marked)" when the person marked some facts.
-export function groupCounts(total: number, marked = 0): string {
-  return marked === 0 ? `(${total})` : `(${total}, ${marked} marked)`;
 }
 
 // One group below the decisions (Task 9ac, Nic, 2026-11-30). A native details element, so that the summary is focusable
@@ -194,28 +176,16 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
     try {
       const clipboard = typeof navigator === "undefined" ? undefined : navigator.clipboard;
       if (clipboard === undefined) return failed();
-      // Task 9ad: the copy also names the sources, the extract counts, the failed units, and the dropped facts.
-      // Task 35: and each answer of the body that the quote request sends, with its source.
-      const { state, quote } = ingest;
-      const run = state.kind === "ready" ? state.review?.run : undefined;
-      const sources = state.kind === "ready" ? { submission: state.submission ?? undefined, calls: run?.calls, titles: run?.titles, body: quote?.sourcedBody, changesOnly: quote?.adjustment !== undefined } : {};
-      clipboard.writeText(reviewText(review, reviewRows, ingest.notNeeded, sources)).then(done, failed);
+      clipboard.writeText(reviewCopy(ingest, review)).then(done, failed);
     } catch {
       failed();
     }
   };
   const { counts } = review;
-  const open = reviewRows.filter((item) => item.view.open);
-  const byKind = KIND_WORDS.flatMap(([kind, one, many]) => {
-    const n = open.filter((item) => item.decision.kind === kind).length;
-    return n === 0 ? [] : [`${n} ${n === 1 ? one : many}`];
-  });
-  const clefChoices = open.filter((item) => item.decision.clef?.preselected === true).length;
-  const derivedChoices = open.filter((item) => item.decision.derived !== null && item.decision.derived.by === undefined).length;
-  const conventionChoices = open.filter((item) => item.decision.convention !== null).length;
+  const { open, byKind, clefChoices, derivedChoices, conventionChoices } = openSummary(reviewRows);
   const pageCount = review.pages.length;
   // The facts of the group that no question takes and that the person did not mark (Task 9n).
-  const notMappedOpen = review.notMapped.filter((item) => ingest.notNeeded.get(item.id) !== item.issueKey).map((item) => item.id);
+  const notMappedOpen = unmarkedIds(review.notMapped, ingest.notNeeded);
   const mark = (ids: readonly string[]) => {
     ingest.markNotNeeded(ids);
     setAnnouncement(REVIEW_TEXT.marked(ids.length));
@@ -226,7 +196,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
   };
   const rowActions = { mark: (id: string) => mark([id]), undo };
   // The count of the facts of a group that the person marked as not needed (Task 9ac).
-  const markedIn = (items: readonly IssueFact[]) => items.filter((item) => ingest.notNeeded.get(item.id) === item.issueKey).length;
+  const markedIn = (items: readonly IssueFact[]) => items.filter((item) => isMarked(item, ingest.notNeeded)).length;
 
   // Up and Down move between decision rows. Enter on a row accepts the derived value, Clef's preselected option, or a convention. A key that a control
   // inside the row gets, such as Down in a drop-down, stays with that control.
@@ -328,7 +298,7 @@ export function FactsReview({ ingest }: { ingest: Ingest }) {
             {doneRows.map((item) => (
               <li key={item.decision.key} {...rowFocus(item)}>
                 <details className="review-done__item">
-                  <summary className="review-done__line">{doneLine(item.decision, item.view) ?? `D${item.decision.number} ${item.view.name}`}</summary>
+                  <summary className="review-done__line">{doneLineOf(item)}</summary>
                   <ReviewDecisionRow item={item} ingest={ingest} setAnnouncement={setAnnouncement} />
                 </details>
               </li>
@@ -488,7 +458,7 @@ function ReviewDecisionRow({ item, ingest, onKeyDown, setAnnouncement }: { item:
       number={decision.number}
       view={view}
       values={ingest.values}
-      lookup={decision.control.kind === "lookup" && decision.control.lookupId !== null ? ingest.lookups.get(decision.control.lookupId) : undefined}
+      lookup={lookupOf(ingest.lookups, decision)}
       onAnswer={ingest.answer}
       onSelect={() => ingest.select(decision.factIds)}
       onKeyDown={onKeyDown}
@@ -498,15 +468,10 @@ function ReviewDecisionRow({ item, ingest, onKeyDown, setAnnouncement }: { item:
         showFactRow(factId, setAnnouncement);
       }}
       selected={sameIds(decision.factIds, ingest.selected)}
-      addValue={addValueOf(ingest.lookupWrite, decision, decision.kind === "misfit" || decision.kind === "conversion" ? decision.value : "")}
+      addValue={addValueOf(ingest.lookupWrite, decision, seedOf(decision))}
       onPicks={
         decision.kind === "answers"
-          ? {
-              accept: (key) => ingest.acceptPick(decision.key, key),
-              decline: ingest.declinePick,
-              undo: (key) => ingest.undoPick(decision.key, key),
-              acceptAll: () => ingest.acceptAllPicks(decision.key),
-            }
+          ? pickActions(ingest, decision.key)
           : undefined
       }
     />
@@ -518,7 +483,7 @@ function ReviewDecisionRow({ item, ingest, onKeyDown, setAnnouncement }: { item:
 // needed shows so, with an action to take the mark back. Confirm stays blocked until each such fact is resolved.
 // A mark counts only for the issues that it resolved (review R4 of Task 9n). A marked fact gives no value (review R3).
 function OpenFactRow({ item, ingest, actions, note }: { item: IssueFact; ingest: Ingest; actions: { mark: (id: string) => void; undo: (id: string) => void }; note?: string }) {
-  const done = ingest.notNeeded.get(item.id) === item.issueKey;
+  const done = isMarked(item, ingest.notNeeded);
   // Task 9ac: a marked fact is one line: "<label> <value>: not needed · Undo · Show in the submission". "not needed"
   // says that the fact gives no value to the quote (review R3).
   if (done) {

@@ -6,8 +6,10 @@ import { unreadBlock, type UnreadPage } from "../../domain/ingest/pdf-layout";
 import { submissionSource, submissionSources, type Submission } from "../../domain/ingest/submission";
 import type { ConvertResult } from "../../jobs/submission/convert-file";
 import type { PageRead } from "../../jobs/submission/page-vision-run";
-import { CONVERT_REFUSAL, DROP_TEXT, SubmissionDrop } from "./SubmissionDrop";
-import { UnreadPagesNote, VISION_NOTE_TEXT } from "./UnreadPagesNote";
+import { DROP_TEXT, SubmissionDrop } from "./SubmissionDrop";
+import { CONVERT_REFUSAL } from "../../jobs/submission/drop-words";
+import { UnreadPagesNote } from "./UnreadPagesNote";
+import { VISION_NOTE_TEXT } from "../../jobs/submission/vision-words";
 import { VISION_MARK_TEXT, VisionMarks } from "./VisionMarks";
 
 // Slice 5 Task 18c (Nic's decisions of 2026-11-28): the note of the pages not read shows the progress of each page that

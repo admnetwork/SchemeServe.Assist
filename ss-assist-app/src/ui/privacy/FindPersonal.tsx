@@ -6,7 +6,7 @@ import { isMarkdownName, markdownDocument } from "../../domain/office/file-docum
 import { documentParts, findPersonal, imageCount, isListWhole, isShortList, lineRanges, stretchesOf, type Stretch } from "../../domain/privacy/find";
 import type { CleanCopy } from "../../domain/privacy/replace";
 import type { UnitFailureKind } from "../../jobs/submission/mapping-run";
-import { CONVERT_REFUSAL } from "../ingest/SubmissionDrop";
+import { CONVERT_REFUSAL } from "../../jobs/submission/drop-words";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { FILE_VIEWER_TEXT, ViewButton } from "../parts/FileViewer";
 import { dropQuestion } from "../../jobs/leave";

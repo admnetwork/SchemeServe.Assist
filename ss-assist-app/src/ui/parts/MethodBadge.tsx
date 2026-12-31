@@ -1,5 +1,8 @@
 import type { Method } from "../../domain/proposal";
 import { useDebug } from "../debug";
+import { formatDuration } from "../../jobs/text";
+
+export { formatDuration };
 
 // What each model task did, in plain words. Debug shows the task key.
 const TASK_PHRASE: Readonly<Record<string, string>> = {
@@ -14,12 +17,6 @@ const TASK_PHRASE: Readonly<Record<string, string>> = {
   "scheme-summary": "wrote the summary",
   echo: "replied",
 };
-
-// Whole seconds show no decimals, as in the artboards: "6 s", "1.200 s".
-export function formatDuration(ms: number): string {
-  const seconds = ms / 1000;
-  return Number.isInteger(seconds) ? `${seconds} s` : `${seconds.toFixed(3)} s`;
-}
 
 // How the action was produced. A model method shows the real model id, the task, and the duration.
 // Either method shows a one-line detail when it has one, such as the check summary. phrase replaces the words of the

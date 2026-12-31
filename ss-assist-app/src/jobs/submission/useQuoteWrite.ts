@@ -21,12 +21,15 @@ import {
   type NewBusinessInput,
   type RenewalInput,
 } from "../../domain/quote/quote-proposal";
-import { useClientSearch } from "../case/useClientSearch";
+import { useClientSearch, type ClientSearchResult } from "../case/useClientSearch";
 import { failureReason } from "../text";
 import type { StepFn, useConfirm } from "../useConfirm";
 import { attachStep, submissionFile } from "./attach-step";
 import { QUOTE_STEP_TEXT, quoteStep, type QuoteRunDetail, type QuoteWriteRequest } from "./quote-step";
 import type { Ingest } from "./useIngest";
+import { validateProposal } from "../../domain/validate-proposal";
+import { quoteConfirmOffReason } from "../off";
+import { QUOTE_PROPOSAL_VIEW_TEXT } from "./quote-words";
 
 // The new business proposal of a submission (slice 5 Task 14, artboards S06, S08, S09). Spec A2 and A3.
 // With the check Valid, code builds the proposal from the body of that check, the draft, and the picks. A change of an
@@ -450,6 +453,10 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
 
   const beginWrite = ingest.beginWrite;
   const outdated = ingest.outdated === true;
+  // The problems of the proposal, and why Confirm is off. Undefined when the person can press it.
+  // A view must not call confirm while confirmOff has a reason. The step runner (useConfirm.ts) checks the issues again.
+  const issues = useMemo(() => (proposal ? validateProposal(proposal, { readOnly: !writable }) : []), [proposal, writable]);
+  const confirmOff = proposal ? quoteConfirmOffReason({ issues, steps: proposal.change.steps.length, outdated: outdated && confirmed === null, confirming: confirmer.running }) : QUOTE_PROPOSAL_VIEW_TEXT.waiting;
   // Only the Confirm button calls it. The step function is made here, when the person presses it.
   const confirm = useCallback(() => {
     if (confirmed !== null || built === null || input === null || confirmer.running || outdated) return;
@@ -558,6 +565,8 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
     running: confirmer.running,
     // True when a Publish of the scheme ran after the check. Confirm is then off.
     outdated: outdated && confirmed === null,
+    issues,
+    confirmOff,
     confirm,
     // Run again on the result of a quote request, or undefined when it does not show.
     runAgain: canRunAgain ? runAgain : undefined,
@@ -593,6 +602,7 @@ export function useQuoteWrite({ session, fetch, onSessionEnded, loop, confirmer,
 
 export type QuoteWrite = ReturnType<typeof useQuoteWrite>;
 
+// Q2 of slice 19: a view folds the work of the submission when this is true.
 // True when the confirmed quote is finished. The submission is then no work in progress. A quote is finished when its step is
 // done or held by SchemeServe, and its file step is done or not there. A done quote is also finished when the person left the
 // file out. A held quote whose file is not attached is not finished.
@@ -601,4 +611,12 @@ export function isQuoteWritten(write: Pick<QuoteWrite, "confirmed" | "progress">
   const [quote, file] = write.progress.run.result.steps;
   const isFileDone = file === undefined || file.state === "done";
   return quote?.state === "done" ? isFileDone || file.state === "not run" : quote?.state === "held" && isFileDone;
+}
+
+// The result of the automatic search for the proposed client. Null when the search is for an earlier name, or when it did
+// not run. noMatch is true when SchemeServe has no client of this name.
+export function proposedMatches(newClient: ProposedClientResult | null, search: ClientSearchResult = { kind: "none" }) {
+  const query = newClient?.client.name.trim() ?? "";
+  const autoSearch = newClient !== null && query !== "" && search.kind !== "none" && search.kind !== "blank" && search.query === query ? search : null;
+  return { autoSearch, noMatch: autoSearch?.kind === "listed" && autoSearch.clients.length === 0 };
 }

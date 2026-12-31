@@ -1,5 +1,5 @@
 import { recordText, type CaseAnswer, type CaseRecord } from "../../domain/rule-test/case";
-import type { AdjustTarget } from "./useIngest";
+import type { AdjustTarget } from "./submission-state";
 
 // Whether the drop offers the purpose "Adjustment" (slice 5 Task 16). Core refuses an adjustment unless the latest record
 // is On Cover (QA/BLL/CaseRecordCreationService.cs:188-197). Assist offers it only with such a case of the open scheme

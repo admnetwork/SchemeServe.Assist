@@ -14,3 +14,9 @@ export function failureReason(base: string, kind: ApiFailureKind, status: number
   if (kind === "bad-json") return `${base} The answer is not JSON that Assist can read.`;
   return base;
 }
+
+// Whole seconds show no decimals, as in the artboards: "6 s", "1.200 s".
+export function formatDuration(ms: number): string {
+  const seconds = ms / 1000;
+  return Number.isInteger(seconds) ? `${seconds} s` : `${seconds.toFixed(3)} s`;
+}

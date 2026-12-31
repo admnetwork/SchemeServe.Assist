@@ -4,7 +4,8 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { syntheticDocx, syntheticPdf, SYNTHETIC_LINE } from "../../../test/convert-fixtures";
 import { CONVERT_MAX_BYTES } from "../../domain/ingest/submission";
 import type { ConvertResult } from "../../jobs/submission/convert-file";
-import { CONVERT_REFUSAL, DROP_TEXT, SubmissionDrop } from "./SubmissionDrop";
+import { DROP_TEXT, SubmissionDrop } from "./SubmissionDrop";
+import { CONVERT_REFUSAL } from "../../jobs/submission/drop-words";
 
 // Slice 5 Task 18: the drop offers PDF and DOCX. It sends the file to convert, and the converted text becomes the
 // submission under the original name. Synthetic files only.

@@ -1,6 +1,6 @@
 import { recordText } from "../../domain/rule-test/case";
 import type { AdjustmentOffer, OfferCase } from "./adjustment-offer";
-import type { AdjustTarget } from "./useIngest";
+import type { AdjustTarget } from "./submission-state";
 
 // Whether the drop offers the purpose "Renewal" (slice 5 Task 17, artboard S11). CreateRenewal refuses a scheme that is
 // not Renewable (QA/BLL/CaseRecordCreationService.cs:249-252, SchemesApi/Models/Schemes/Scheme.cs:75). It refuses a

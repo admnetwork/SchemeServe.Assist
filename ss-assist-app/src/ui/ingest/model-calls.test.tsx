@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { callsSummary, MappingRunDetails, MappingRunNotes, totalTime } from "./MappingRunView";
+import { MappingRunDetails, MappingRunNotes } from "./MappingRunView";
+import { callsSummary, totalTime } from "../../jobs/submission/run-words";
 import type { MappingCall, MappingResult } from "../../jobs/submission/mapping-run";
 
 // Task 9ae (Nic, 2026-11-30): the model calls fold to one summary line. The section starts open only when a unit call

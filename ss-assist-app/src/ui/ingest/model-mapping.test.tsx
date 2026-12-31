@@ -17,9 +17,9 @@ import { App } from "../App";
 import { PANEL_SIZES_KEY } from "../Workspace";
 import { syntheticDocx } from "../../../test/convert-fixtures";
 import { FIXTURE, presentationPdf, smallFormPdf } from "../../../test/pdf-fixture";
-import { INGEST_TEXT } from "../../jobs/submission/useIngest";
+import { INGEST_TEXT } from "../../jobs/submission/submission-state";
 import { visionHeader } from "../../domain/ingest/page-vision";
-import { VISION_NOTE_TEXT } from "./UnreadPagesNote";
+import { VISION_NOTE_TEXT } from "../../jobs/submission/vision-words";
 
 // The tests run the legacy build of pdf.js in Node (slice 5 Task 18b). Node has no canvas, so a fake draw makes the
 // image of each page (slice 5 Task 18c). The image names the page, so that the fake route knows the page. The option

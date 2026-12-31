@@ -1,51 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createApiClient, type ApiClient, type ApiFailureKind } from "../../client/api";
+import { createApiClient, type ApiClient } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
 import { getDataLookup } from "../../client/data-lookups";
-import { lookupValues } from "../../domain/ingest/lookup-row";
 import { initialise, validateAll } from "../../client/quote";
 import { getQuestionSetById } from "../../client/schemes";
 import { StaleSessionError, type Session } from "../../client/session";
-import { checkMapping, coverAnswerName, firstAnswers, withoutCoverAnswers } from "../../domain/ingest/check-mapping";
-import { foldedAnswers } from "../../domain/ingest/in-play";
-import type { CoverField, Mapping } from "../../domain/ingest/facts";
 import { lookupOptions } from "../../domain/ingest/set-behaviour";
-import { lookupIdOf, manualRows, type ManualRow, type RowPart } from "../../domain/ingest/manual-rows";
-import { acceptAllPicks, acceptClef, acceptConvention, acceptDerived, acceptPick, listKey, resolveDecisions, undoPick, wantsList, type ClefProposal, type Decision, type ListSuggestion } from "../../domain/ingest/resolve";
-import { checkConventions } from "../../domain/ingest/conventions";
+import type { RowPart } from "../../domain/ingest/manual-rows";
 import { conventionSourceFor, type ConventionRead } from "./convention-sources";
-import { shownBecauseOf, withShownBecause } from "../../domain/ingest/shown-because";
-import { buildReview, factLocation, keepDecisions, openFactIds, optionLabels, withoutMarked, type DecisionRegistry, type QuoteSpan, type ReviewModel } from "../../domain/ingest/review";
+import type { DecisionRegistry } from "../../domain/ingest/review";
 import { submissionSources, type Submission } from "../../domain/ingest/submission";
 import type { Source } from "../../domain/proposal";
 import { parseQuestionSet } from "../../domain/question-set/parse";
-import { summarizeQuestionSet } from "../../domain/question-set/summary";
-import type { QuestionSet } from "../../domain/question-set/types";
-import { withoutAnsweredSince, withoutLeftPlay, type DryRun, type InvalidQuestion } from "../../domain/quote/dry-run";
-import {
-  choiceOptionsOf,
-  localDate,
-  plainAnswers,
-  quoteAnswers,
-  ratingFigureNames,
-  sourcedAnswers,
-  type DraftAnswer,
-  type Initialise,
-  type QuoteAnswer,
-  type QuoteDraft,
-  type SourcedAnswer,
-} from "../../domain/quote/quote-answers";
-import { inPlayDraft } from "../../domain/quote/quote-proposal";
-import { expiryLeftOut, leftOutNames, namesNotIn, requestCover, requestFitsStart, requestIssues, type RequestIssue } from "../../domain/quote/quote-request";
-import { adjustmentDelta, caseDraft, effectiveDateFact, overCase, type AdjustmentChange, type DateCandidate } from "../../domain/quote/adjustment-delta";
-import { parseControlType } from "../../domain/question-set/control-types";
+import { choiceOptionsOf, localDate, quoteAnswers, ratingFigureNames, type DraftAnswer, type QuoteAnswer, type QuoteDraft } from "../../domain/quote/quote-answers";
+import { namesNotIn, requestFitsStart } from "../../domain/quote/quote-request";
+import { caseDraft } from "../../domain/quote/adjustment-delta";
 import type { QuoteType } from "../../domain/ingest/set-behaviour";
-import type { CaseAnswer } from "../../domain/rule-test/case";
-import { plainText } from "../plain-text";
-import { failureReason } from "../text";
-import { decisionView, type ListState } from "./decision-view";
-import type { LookupWrite } from "./useAddLookupValue";
-import type { DecisionView, LookupState } from "./decision-words";
+import type { ListState } from "./decision-view";
+import type { LookupState } from "./decision-words";
 import { SAMPLE_CLEF, SAMPLE_MAPPING, sampleSubmission } from "../../domain/ingest/sample-review";
 import { namedLookupIds } from "../../domain/ingest/mapping-context";
 import { withoutNeverShown } from "../../domain/ingest/never-show";
@@ -54,16 +26,40 @@ import type { JobContext } from "../../domain/usage/job-context";
 import { useJobs } from "../usage/useJobs";
 import { convertFile, type ConvertResult } from "./convert-file";
 import type { ConvertKind } from "../../domain/ingest/submission";
-import { unreadBlock } from "../../domain/ingest/pdf-layout";
 import { openPageImages } from "./page-render";
 import { readUnreadPages, wantsVision, type PageRead } from "./page-vision-run";
 import { CLEAN_TEXT, needsCleanCopy } from "./clean-rule";
-import { runLists, type ListAnswer } from "./list-run";
 import type { DataChoice } from "../data-choice";
 import type { CleanCopy } from "../../domain/privacy/replace";
-import { restorer, type Restorer } from "../../domain/privacy/restore";
-import { clefBody, MAPPING_TEXT, retryUnit, runClef, runMapping, withUnit, type MappingProgress, type MappingResult } from "./mapping-run";
-import { COVER_FIELDS } from "../../domain/ingest/facts";
+import { restorer } from "../../domain/privacy/restore";
+import { MAPPING_TEXT, retryUnit, runMapping, withUnit } from "./mapping-run";
+import {
+  bundleFilesText,
+  CHECK_DELAY_MS,
+  draftValue,
+  EMPTY_DRAFT,
+  ended,
+  INGEST_TEXT,
+  initialiseFailedText,
+  noPageRead,
+  readSources,
+  reasonOf,
+  restoredReview,
+  rightKey,
+  TYPED_CHECK_DELAY_MS,
+  withAnswer,
+  type AdjustTarget,
+  type Checked,
+  type CheckState,
+  type IngestState,
+  type Loaded,
+  type ReviewSource,
+  type StartMode,
+} from "./submission-state";
+import { useDecisionActions } from "./useDecisionActions";
+import { useLateCalls } from "./useLateCalls";
+import { useLookupWrite } from "./useLookupWrite";
+import { useSubmissionReview } from "./useSubmissionReview";
 
 // The manual form of slice 5 Tasks 3 and 4. Phase 1 takes new business only.
 // Load: the submission in the browser, :initialise for new business, and the question set that :initialise names.
@@ -83,189 +79,6 @@ import { COVER_FIELDS } from "../../domain/ingest/facts";
 // Slice 13 Task 47: "Get quote" starts the manual form with no submission. The submission is then null. The form has no
 // text, no file, and no source row of a submission.
 
-export const INGEST_TEXT = {
-  initialiseFailed: "Assist could not read the scheme defaults for new business.",
-  initialiseFailedAdjustment: "Assist could not read the scheme defaults for an adjustment.",
-  initialiseFailedRenewal: "Assist could not read the scheme defaults for a renewal.",
-  setFailed: "Assist could not read the question set that the scheme defaults name.",
-  setUnreadable: "SchemeServe sent the question set in a form that Assist does not expect.",
-  setOtherScheme: "The question set that the scheme defaults name belongs to another scheme.",
-  // Run again (slice 5 Task 24) keeps the loaded question set. A new set needs a new drop.
-  setChanged: "The scheme defaults now name another question set. Remove the submission and drop it again.",
-  checkFailed: "Assist did not run the check.",
-  readOnly: "This session is read only.",
-  unexpected: "Assist stopped because of an unexpected error.",
-  mapNothing: "No submission waits for a mapping.",
-  mapAnswered: "The person gave answers by hand. A mapping would remove them.",
-  noPageRead: "The vision model read no page of the PDF, so the submission has no text to map. Paste the text, or answer the required questions by hand.",
-  // A quote request whose kind or CaseId is not the purpose or the case of the start (quote request plan Task 25).
-  requestOtherCase: "The quote request is not for the open case and the purpose that you picked. Remove it and drop it again.",
-} as const;
-
-// The files of a bundle with the count of characters of each, for the note that the bundle is too large for the model.
-function bundleFilesText(submission: Submission): string {
-  const files = submission.files ?? [];
-  return `The files: ${files.map((file) => (file.notRead === undefined ? `${file.name} (${file.characters.toLocaleString("en-GB")} characters)` : `${file.name} (not read)`)).join(", ")}.`;
-}
-
-// True when the text of the submission is only the blocks of its pages not read: a PDF with no page read.
-function noPageRead(submission: Submission): boolean {
-  const pages = submission.unreadPages ?? [];
-  return pages.length > 0 && submission.text === pages.map(unreadBlock).join("\n\n");
-}
-
-// The open case that an adjustment changes (slice 5 Task 16): the case, its latest record, and the answers of that
-// record as the open of the case read them. They stay in memory only.
-// inceptionDate is the InceptionDate of the latest record, or null.
-// purpose is "renewal" for a renewal of the case (slice 5 Task 17). A renewal takes the same base and the same delta.
-export type CasePurpose = "adjustment" | "renewal";
-// expiryDate is the ExpiryDate of the latest record, or null. It is absent when the caller did not read it.
-export type AdjustTarget = {
-  purpose: CasePurpose;
-  caseId: number;
-  caseRecordId: number;
-  answers: readonly CaseAnswer[];
-  inceptionDate: string | null;
-  expiryDate?: string | null;
-};
-
-// quoteType is FirstPremium for new business, Adjustment for an adjustment, and Renewal for a renewal. adjust is the
-// case of an adjustment or a renewal. jobId is the usage job of the submission. publishes is the count of the Publish runs of
-// the scheme before the reads.
-type Loaded = { initialise: Initialise; set: QuestionSet; ratingFigures: Set<string>; quoteType: QuoteType; adjust: AdjustTarget | null; jobId: string; publishes: number };
-
-// The names of the questions of control type InceptionDate. Core sets the inception of the record from such an answer
-// (QA/BLL/CaseRecordCreationService.cs:510-520).
-function inceptionQuestionNames(set: QuestionSet): string[] {
-  return set.questionPages.flatMap((page) =>
-    page.questions.flatMap((question) => (question.formName !== null && parseControlType(question.controlType) === "InceptionDate" ? [question.formName] : [])),
-  );
-}
-
-// A mapping to review, with Clef's proposals by decision key. lookups holds the options of each data lookup that the
-// browser read for the mapping, by lookup id. run is the model job: its calls, its coverage, and the failed Clef calls.
-export type ReviewSource = {
-  mapping: Mapping;
-  clef: ReadonlyMap<string, ClefProposal>;
-  lookups?: ReadonlyMap<string, readonly string[]>;
-  run?: MappingResult;
-  // Present when the model mapped a clean copy (slice 13 Task 44). mapping then has the real values, and run has the replies
-  // for the clean copy, so that a retry sends the clean copy only. changed: the facts with another value than in run.
-  clean?: { back: Restorer; changed: ReadonlySet<string> };
-};
-
-// Put the real values back in a run of a clean copy. The texts of the run that the page shows get them too.
-function restoredReview(review: ReviewSource, run: MappingResult, back: Restorer): ReviewSource {
-  const { mapping, changed } = back.restore(run.mapping);
-  const { shown } = back;
-  const calls = run.calls.map((call) =>
-    call.kind !== "extract"
-      ? call
-      : {
-          ...call,
-          droppedFacts: call.droppedFacts.map((fact) => ({ quote: shown(fact.quote), value: shown(fact.value), ...(fact.label === undefined ? {} : { label: shown(fact.label) }) })),
-          ...(call.repairedFacts === undefined ? {} : { repairedFacts: call.repairedFacts.map((fact) => ({ before: shown(fact.before), after: shown(fact.after), ...(fact.label === undefined ? {} : { label: shown(fact.label) }) })) }),
-        },
-  );
-  return { ...review, mapping, run: { ...run, calls }, clean: { back, changed } };
-}
-
-// What the adjustment proposal needs (slice 5 Task 16). changes are the answers that differ from the latest record.
-// effectiveFact is the effective date that a fact gives, as yyyy-MM-dd, or null. For a quote request it is the readable
-// InceptionDate of the body (quote request plan Task 25). For a renewal (purpose "renewal") it is
-// always null: Core starts the renewal on the renewal date of the case (QA/BLL/CaseRecordCreationService.cs:421).
-// expiryDate is the readable ExpiryDate of an adjustment quote request. Core sets it on the new record
-// (CaseRecordCreationService.cs:422, :2301-2304).
-export type AdjustmentQuote = {
-  purpose: CasePurpose;
-  caseId: number;
-  caseRecordId: number;
-  changes: AdjustmentChange[];
-  effectiveFact: string | null;
-  expiryDate?: string;
-  // The InceptionDate and the ExpiryDate of the latest record, or null. Absent when not read.
-  recordInception?: string | null;
-  recordExpiry?: string | null;
-  // The local today as yyyy-MM-dd, and whether the expiry-order issue of the quote request is open.
-  today?: string;
-  expiryOrderOpen?: boolean;
-  inceptionQuestions: string[];
-};
-
-// The input of the new business proposal. key identifies the body, as the check result does. adjustment is set for an
-// adjustment only.
-export type QuoteInput = {
-  // Null for a form with no submission.
-  submission: Submission | null;
-  schemeId: number;
-  initialise: readonly QuoteAnswer[];
-  body: readonly QuoteAnswer[];
-  // The answers of body with their sources (Task 35). The copy of the review lists them. body is plainAnswers of them.
-  sourcedBody: readonly SourcedAnswer[];
-  draft: QuoteDraft;
-  cover: Partial<Record<CoverField, string>>;
-  key: string;
-  openDecisions: number;
-  // The facts of the review that are still open (Task 9n). They block Confirm, but not the check.
-  openFacts: number;
-  // The issues of a quote request that the person did not leave out (slice 5 Task 22). They block Confirm, but not the
-  // check.
-  openRequestIssues: number;
-  // The names of the answers that can hold a made-up value of the clean copy (slice 13 Task 44). They block Confirm.
-  madeUpAnswers?: readonly string[];
-  // True when the model mapped a clean copy. The attached file is the original.
-  fromCleanCopy?: boolean;
-  // The question set of the scheme. The proposed new client reads its Client.* questions (slice 5 Task 20).
-  set: QuestionSet;
-  adjustment?: AdjustmentQuote;
-  // The usage job of the submission, for the SchemeServe calls of the proposal (slice 14 Task 11).
-  jobId?: string;
-};
-
-// How a submission starts: the model mapping, the manual form with no model, a quote request with no model, or a fixed
-// review such as the sample.
-// "request" (quote request plan Task 21) loads as "manual" does, then puts each answer of the body in the draft, with the
-// source "request". It never reaches the model.
-export type StartMode = "model" | "manual" | "request" | ReviewSource;
-
-// One decision of the review with its row view.
-export type ReviewRow = { decision: Decision; view: DecisionView };
-
-// submission is null for a form with no submission (Get quote).
-export type IngestState =
-  | { kind: "empty" }
-  // The person makes a clean copy, because the data choice asks for one (slice 13 Task 44). Nothing is sent and nothing is read.
-  | { kind: "cleaning"; submission: Submission; adjust: AdjustTarget | null; byChat: boolean }
-  | { kind: "loading"; submission: Submission | null }
-  // The model job runs. The review opens when it ends.
-  | { kind: "mapping"; submission: Submission; progress: MappingProgress }
-  // byHand is true when the model step failed, so the person can open the manual form on the same submission.
-  // clean is the copy that the person signed off, for another try.
-  | { kind: "failed"; submission: Submission | null; text: string; byHand?: boolean; clean?: CleanCopy }
-  | { kind: "ready"; submission: Submission | null; loaded: Loaded; review: ReviewSource | null };
-
-// The time from the last change to the check by itself: after a choice, a tick, or a date, and after typed text or a
-// number. Typing sends one check after a pause, not one per key. On live each check saves a copy.
-export const CHECK_DELAY_MS = 300;
-export const TYPED_CHECK_DELAY_MS = 1000;
-
-// A reply of the platform. answerCount is the count of answers sent. at is the time of the reply. key identifies the
-// answers sent. answers are the answers sent. They stay in memory only.
-type Checked = { result: DryRun; at: string; answerCount: number; key: string; answers: readonly QuoteAnswer[] };
-
-// The validation status, artboard B02: valid, invalid, not checked, stale, checking.
-// "Not checked": no result for the current answers and no check sent for them, or the check failed with no earlier
-// result. anyway is true while decisions are open. before is the time of a result for earlier answers.
-// "Stale": an answer changed after the shown result, and the platform did not answer the check for the new answers.
-export type CheckState =
-  // answerCount is the count of answers sent.
-  | { kind: "checking"; answerCount: number }
-  | { kind: "valid"; at: string; answerCount: number }
-  | { kind: "invalid"; at: string; answerCount: number; questions: InvalidQuestion[] }
-  // held is true when the chat started the load, so the first check waits for the person.
-  | { kind: "not-checked"; anyway: boolean; open: number; text: string | null; before: string | null; held: boolean }
-  | { kind: "stale"; at: string; text: string | null };
-
 type Options = {
   session: Session;
   fetch: FetchLike;
@@ -280,76 +93,6 @@ type Options = {
   data?: DataChoice;
   dataNow?: () => DataChoice | undefined;
 };
-
-function ended(kind: ApiFailureKind): boolean {
-  return kind === "session-ended" || kind === "signed-out";
-}
-
-function reasonOf(base: string, kind: ApiFailureKind, status: number | undefined): string {
-  if (kind === "read-only") return `${base} ${INGEST_TEXT.readOnly}`;
-  return failureReason(base, kind, status);
-}
-
-function initialiseFailedText(adjust: AdjustTarget | null): string {
-  if (adjust === null) return INGEST_TEXT.initialiseFailed;
-  return adjust.purpose === "renewal" ? INGEST_TEXT.initialiseFailedRenewal : INGEST_TEXT.initialiseFailedAdjustment;
-}
-
-// The source rows of the reads of a start: the question set, the defaults, and the answers of the case. Counts only.
-function readSources(set: QuestionSet, defaults: Initialise, adjust: AdjustTarget | null, environment: Source["environment"], readAt: string): Source[] {
-  const summary = summarizeQuestionSet(set);
-  const purpose = adjust === null ? "new business" : adjust.purpose;
-  return [
-    {
-      id: "ingest-question-set",
-      // A question set has no name. Debug shows its id in the path.
-      name: `Question set, ${purpose}`,
-      environment,
-      path: `/questionsets/${defaults.questionSetId}`,
-      readAt,
-      size: { pages: summary.pages, questions: summary.questions },
-    },
-    {
-      id: "ingest-defaults",
-      name: `Scheme defaults, ${purpose}`,
-      environment,
-      path: `/quote/schemes/${defaults.schemeId}:initialise`,
-      readAt,
-      size: { answers: defaults.answers.length },
-    },
-    // The answers of the latest record, as the open of the case read them.
-    ...(adjust === null
-      ? []
-      : [
-          {
-            id: "ingest-case-answers",
-            name: `Answers of case ${adjust.caseId}, latest record ${adjust.caseRecordId}`,
-            environment,
-            path: `/cases/caserecords/${adjust.caseRecordId}/answers`,
-            readAt,
-            size: { answers: adjust.answers.length },
-          },
-        ]),
-  ];
-}
-
-const EMPTY_DRAFT: QuoteDraft = new Map();
-const rightKey = (name: string, value: string) => `${fold(name)}\n${value}`;
-
-function fold(name: string): string {
-  return name.toUpperCase();
-}
-
-function draftValue(draft: QuoteDraft, name: string): DraftAnswer | undefined {
-  for (const [key, answer] of draft) if (fold(key) === fold(name)) return answer;
-  return undefined;
-}
-
-// The draft with a name set, and any entry whose name differs only in case removed, so the name goes out once.
-function withAnswer(draft: Map<string, DraftAnswer>, name: string, answer: DraftAnswer) {
-  for (const key of [...draft.keys()]) if (fold(key) === fold(name)) draft.delete(key);
-  draft.set(name, answer);
-}
 
 export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes = 0, data, dataNow }: Options) {
   // The client of a usage job (slice 14 Task 11). Each operation gets it at its start, with the job of its own
@@ -488,7 +231,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     setHeld(false);
     setNamed(new Set());
     setLookups(new Map());
-    setAddedValues(new Map());
+    clearAdded();
     setSources([]);
     setConventionRead(null);
     setNotRead([]);
@@ -519,188 +262,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
 
   const isCurrent = useCallback((own: number) => mounted.current && own === token.current && session.current() === session.identity, [session]);
 
-  // The body of the check: the defaults with the person's answers over them.
-  const loaded = state.kind === "ready" ? state.loaded : undefined;
-  const reviewSource = state.kind === "ready" ? state.review : null;
-  // True when a Publish of the scheme ran after the reads. The person then reads and checks again before Confirm.
-  const outdated = loaded !== undefined && loaded.publishes !== publishes;
-  const submissionText = state.kind === "ready" ? (state.submission?.text ?? "") : "";
-  const visionPages = state.kind === "ready" ? state.submission?.visionPages : undefined;
-  const today = localDate(new Date());
-
-  const quoteType: QuoteType = loaded?.quoteType ?? "FirstPremium";
-  // The issues of a quote request (slice 5 Task 22). They need the published set, so they wait for the load.
-  const request = state.kind === "ready" ? state.submission?.request : undefined;
-  const issuesOfRequest: RequestIssue[] = useMemo(
-    () => (loaded && request ? requestIssues(request, loaded.set, loaded.adjust?.purpose ?? "new-business", today) : []),
-    [loaded, request, today],
-  );
-  // A left-out answer leaves the draft, so it leaves the body and the proposal. Undo puts it back.
-  const draft: QuoteDraft = useMemo(() => {
-    const names = new Set(leftOutNames(issuesOfRequest, leftOut).map(fold));
-    if (names.size === 0) return draftState;
-    return new Map([...draftState].filter(([name]) => !names.has(fold(name))));
-  }, [draftState, issuesOfRequest, leftOut]);
-  const openRequestIssues = issuesOfRequest.filter((issue) => !leftOut.has(issue.key)).length;
-  // The base of the body: the case's answers for an adjustment (spec A13), and nothing more for new business.
-  const base = useMemo(() => (loaded?.adjust ? caseDraft(loaded.adjust.answers, loaded.ratingFigures) : EMPTY_DRAFT), [loaded]);
-  // The options of each choice question, so that a default with an HTML entity goes out as its option (Task 9q, R15).
-  const reviewLookups = reviewSource?.lookups;
-  const choiceOptions = useMemo(() => (loaded ? choiceOptionsOf(loaded.set, reviewLookups) : undefined), [loaded, reviewLookups]);
-  // The defaults of the body. The review checks the mapping with them, and the in-play filter reads their triggers.
-  // For an adjustment the case's answers are over them.
-  const defaults = useMemo(
-    () =>
-      loaded
-        ? Object.fromEntries(quoteAnswers(loaded.initialise.answers, base, { today, ratingFigures: loaded.ratingFigures, choiceOptions }).map((item) => [item.questionName, item.value]))
-        : {},
-    [loaded, base, today, choiceOptions],
-  );
-  const decided = useMemo(
-    () =>
-      Object.fromEntries(
-        [...draft].filter(([, item]) => item.source === "person" || item.source === "clef" || item.source === "derived" || item.source === "convention").map(([name, item]) => [name, item.value]),
-      ),
-    [draft],
-  );
-  const mapped = useMemo(
-    () =>
-      loaded && reviewSource
-        ? checkMapping(reviewSource.mapping, submissionText, loaded.set, quoteType, { defaults, answers: decided, lookups: reviewSource.lookups })
-        : null,
-    [loaded, reviewSource, submissionText, quoteType, defaults, decided],
-  );
-  // A fact that the person marked as not needed gives no answer and no cover date (review R3 of Task 9n).
-  const unmarked = useMemo(() => (mapped === null ? null : withoutMarked(mapped, notNeeded)), [mapped, notNeeded]);
-  // The decisions of the review. Each keeps its number, and a closed decision stays visible (review.ts).
-  // A message of Core for a question that the person answered after the check is stale, so it gives no review decision
-  // and no message on a review decision (Task 9y). The check runs by itself only when no decision is open, so a result can be old.
-  // A message of a question that left play since the check is stale too (Task 9ab). The current answers are the layers
-  // of the Shown because line: the defaults, the first answer of each name of the facts, and the decided answers.
-  const latestResult = useMemo(() => {
-    if (checked === null) return null;
-    const answered = withoutAnsweredSince(checked.result, checked.answers, decided);
-    if (!loaded || unmarked === null) return answered;
-    const current = foldedAnswers(
-      defaults,
-      firstAnswers(unmarked.answers).map((answer) => [answer.name, answer.value] as const),
-      decided,
-    );
-    return withoutLeftPlay(answered, loaded.set, quoteType, checked.answers, current);
-  }, [checked, decided, loaded, unmarked, defaults, quoteType]);
-  // The scheme conventions that code can use, and the count of rows that it cannot use (Task 9u).
-  const conventions = useMemo(
-    () => (loaded && conventionRead ? checkConventions(conventionRead.read.rows, loaded.set, quoteType, reviewLookups) : null),
-    [loaded, conventionRead, quoteType, reviewLookups],
-  );
-  const listed = useMemo(() => new Map<string, ListSuggestion>([...lists].flatMap(([key, item]) => (item.kind === "suggested" ? [[key, item] as const] : []))), [lists]);
-  const resolved = useMemo(
-    () =>
-      loaded && reviewSource && mapped
-        ? resolveDecisions(mapped, loaded.set, quoteType, { draft, clef: reviewSource.clef, listed, dryRun: latestResult, today, conventions: conventions?.usable, defaults, declined })
-        : [],
-    [loaded, reviewSource, mapped, draft, listed, quoteType, latestResult, today, conventions, defaults, declined],
-  );
-  // With DERIVED_NEEDS_ACCEPT false, a derived value closes its decision with no draft entry, so it joins the body.
-  // The text form keeps the body stable when a new check result gives new decision objects with the same answers.
-  const derivedClosed = useMemo(
-    () => JSON.stringify(resolved.flatMap((decision) => (decision.closed?.source === "derived" ? decision.closed.answers.map((answer) => [answer.name, answer.value]) : []))),
-    [resolved],
-  );
-  // The answers of the body: the mapped facts, then the answers of the person and Clef over them. Of two facts that
-  // conflict, the first gives the value until the person picks one. An answer whose question left play leaves the body,
-  // as checkMapping does for a mapped fact (slice 5 Task 14). The draft keeps it, so it comes back with its question.
-  // The check and the write send this one body.
-  const sendDraft = useMemo(() => {
-    let merged: QuoteDraft = draft;
-    if (unmarked !== null) {
-      const joined = new Map<string, DraftAnswer>();
-      for (const item of unmarked.answers) if (draftValue(joined, item.name) === undefined) joined.set(item.name, { value: item.value, source: "fact" });
-      for (const [name, item] of draft) withAnswer(joined, name, item);
-      for (const [name, value] of JSON.parse(derivedClosed) as [string, string][]) {
-        if (draftValue(draft, name) === undefined) withAnswer(joined, name, { value, source: "derived" });
-      }
-      merged = joined;
-    }
-    // An accepted cover date of Task 9l goes to the cover field of the request through checkMapping, never to the body.
-    merged = withoutCoverAnswers(merged);
-    return loaded ? inPlayDraft(loaded.set, defaults, merged, quoteType) : merged;
-  }, [unmarked, draft, derivedClosed, loaded, defaults, quoteType]);
-  // The body of the check. For an adjustment: the defaults, then the case's answers, then the draft (spec A13).
-  // sourcedBody gives each answer with its source, for the copy of the review (Task 35). body is the same answers
-  // without the sources, so the copy and the request cannot differ.
-  const sourcedBody = useMemo(
-    () => (loaded ? sourcedAnswers(loaded.initialise.answers, overCase(base, sendDraft), { today, ratingFigures: loaded.ratingFigures, choiceOptions }) : []),
-    [loaded, base, sendDraft, today, choiceOptions],
-  );
-  const body = useMemo(() => plainAnswers(sourcedBody), [sourcedBody]);
-  // Each answer that the form has, for "Hide personal data" of the chat (slice 13 Task 20). The body has one answer for each question
-  // in play. So the other two lists give an answer that the person left out, and the second of two facts that conflict.
-  const answerLists = useMemo(
-    (): CaseAnswer[][] => [body, [...draftState].map(([questionName, { value }]) => ({ questionName, value })), (mapped?.answers ?? []).map(({ name, value }) => ({ questionName: name, value }))],
-    [body, draftState, mapped],
-  );
-  // The answers as one text, to tell whether a result is for the current answers. It stays in memory only.
-  const key = useMemo(() => JSON.stringify(body), [body]);
-  const invalid = useMemo(
-    () => new Map(checked?.result.status === "Invalid" ? checked.result.questions.map((question) => [question.name, question.message]) : []),
-    [checked],
-  );
-  const current = checked !== null && checked.key === key;
-  const rows: ManualRow[] = useMemo(
-    () => (loaded && !reviewSource ? manualRows(loaded.set, body, draft, quoteType, { invalid, named, current }) : []),
-    [loaded, reviewSource, body, draft, quoteType, invalid, named, current],
-  );
-  // keepDecisions is pure. The same inputs give the same numbers, so the numbers of this render are the ones saved.
-  const kept = useMemo(() => keepDecisions(registry, resolved, draft), [registry, resolved, draft]);
-  // Task 9s: the answers that put the question of a required or an invalid decision in play. Code works them out from
-  // the answers of the body: the defaults, the first answer of each name of the facts that the person did not mark as
-  // not needed, and the decided answers (review R1 and R2).
-  const shown = useMemo(
-    () => (loaded && reviewSource && unmarked ? shownBecauseOf(loaded.set, quoteType, { defaults, caseAnswers: base, answers: unmarked.answers, draft }) : null),
-    [loaded, reviewSource, unmarked, quoteType, defaults, base, draft],
-  );
-  // An invalid decision gets a line only while the check that gave Core's message is for the current answers (review O2).
-  const decisions = useMemo(() => (shown === null ? kept.decisions : withShownBecause(kept.decisions, shown, { checkCurrent: current })), [kept, shown, current]);
-  useEffect(() => {
-    // Save only when a decision is new. A closed decision that leaves the resolved list shows in its saved form, and
-    // keepDecisions works out its closed state from the draft again.
-    if ([...kept.registry.keys()].some((key) => !registry.has(key))) setRegistry(kept.registry);
-  }, [kept, registry]);
-  const labels = useMemo(() => (loaded ? optionLabels(loaded.set) : new Map<string, Map<string, string>>()), [loaded]);
-  const facts = useMemo(() => new Map((mapped?.facts ?? []).map((fact) => [fact.id, fact])), [mapped]);
-  // The messages of the review decisions leave out a message that an answer of the person made stale (Task 9y). A manual
-  // row keeps it, with the time of its check.
-  const invalidByName = useMemo(
-    () => new Map(latestResult?.status === "Invalid" ? latestResult.questions.map((question) => [fold(question.name), question.message]) : []),
-    [latestResult],
-  );
-  const clefFailed = reviewSource?.run?.clefFailed;
-  // True when a unit of the job failed, so that its pages are not covered (review R4 of Task 9n).
-  const unitFailed = reviewSource?.run?.coverage.some((page) => page.state === "not covered") ?? false;
-  const reviewRows: ReviewRow[] = useMemo(
-    () =>
-      decisions.map((decision) => ({
-        decision,
-        view: decisionView(decision, { text: submissionText, facts, labels, invalid: invalidByName, clefFailed: clefFailed ?? new Set(), lists, visionPages }),
-      })),
-    [decisions, submissionText, facts, labels, invalidByName, clefFailed, lists, visionPages],
-  );
-  const review: ReviewModel | null = useMemo(
-    () => (loaded && mapped ? buildReview({ checked: mapped, set: loaded.set, quoteType, submission: submissionText, decisions, visionPages, unitFailed }) : null),
-    [loaded, mapped, quoteType, submissionText, decisions, visionPages, unitFailed],
-  );
-  // The marks in the submission: the spans that code found for the selected facts, one for each quote piece.
-  const marks: QuoteSpan[] = useMemo(
-    () =>
-      selected.flatMap((id) => {
-        const fact = facts.get(id);
-        return fact === undefined ? [] : factLocation(submissionText, fact).marks;
-      }),
-    [selected, facts, submissionText],
-  );
-  // The time of the check that gave the rows' messages, when it is not for the current answers.
-  const messageAt = checked !== null && !current ? checked.at : null;
+  const { loaded, reviewSource, outdated, issuesOfRequest, draft, defaults, conventions, body, answerLists, key, rows, decisions, labels, facts, reviewRows, review, marks, messageAt, openCount, back, madeUp, quote } = useSubmissionReview({ state, publishes, draftState, checked, named, lists, conventionRead, registry, setRegistry, notNeeded, declined, leftOut, selected, rightAnswers });
   // True when the last answer came from a text or number box that the person types in. Then the check waits longer.
   // A date uses the short wait.
   const typed = useRef(false);
@@ -708,79 +270,6 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
   partsRef.current = [...rows.flatMap((row) => row.parts), ...reviewRows.flatMap((item) => item.view.parts)];
   const decisionsRef = useRef(decisions);
   decisionsRef.current = decisions;
-  const openCount = reviewSource ? decisions.filter((decision) => decision.closed === null).length : rows.filter((row) => row.open).length;
-  // The open facts of the review (Task 9n, Nic's rule of 2026-11-29: every fact is resolved before Confirm). They are not
-  // in openCount, so that the check still runs by itself while a fact is open.
-  const openFacts = review === null ? 0 : openFactIds(review, notNeeded).length;
-
-  // What the new business proposal needs (slice 5 Task 14): the body of the check, the draft, the defaults as Core sent
-  // them, and the cover dates that no question asks. Null until the load is done. It stays in memory only.
-  const submission = state.kind === "ready" ? state.submission : undefined;
-  const cover = unmarked?.cover;
-  // The search of each answer that Assist adds for each made-up value of the clean copy (slice 13 Task 44). The answers of the
-  // record are not in it, because they do not come from the mapping.
-  const back = reviewSource?.clean?.back;
-  const madeUp = useMemo(() => {
-    if (back === undefined) return [];
-    const answers = [...[...sendDraft].map(([name, item]) => ({ name, value: item.value })), ...COVER_FIELDS.flatMap((field) => (cover?.[field] === undefined ? [] : [{ name: coverAnswerName(field), value: cover[field].value }]))];
-    return answers.filter(({ name, value }) => back.madeUpIn(value) !== undefined && !rightAnswers.has(rightKey(name, value)));
-  }, [back, sendDraft, cover, rightAnswers]);
-  const quote: QuoteInput | null = useMemo(() => {
-    if (!loaded || submission === undefined) return null;
-    // A quote request gives its readable cover dates from the body. A date that Assist cannot read is never sent.
-    const fromRequest: QuoteInput["cover"] = request ? requestCover(request) : {};
-    const dates: QuoteInput["cover"] = { ...fromRequest };
-    if (cover?.inceptionDate !== undefined) dates.inceptionDate = cover.inceptionDate.value;
-    if (cover?.expiryDate !== undefined) dates.expiryDate = cover.expiryDate.value;
-    const input: QuoteInput = {
-      submission,
-      schemeId: loaded.initialise.schemeId,
-      initialise: loaded.initialise.answers,
-      body,
-      sourcedBody,
-      draft: sendDraft,
-      cover: dates,
-      key,
-      openDecisions: openCount,
-      openFacts,
-      openRequestIssues,
-      madeUpAnswers: madeUp.map(({ name }) => name),
-      fromCleanCopy: back !== undefined,
-      set: loaded.set,
-      jobId: loaded.jobId,
-    };
-    const adjust = loaded.adjust;
-    if (adjust !== null) {
-      // The effective date of a fact: a cover date, or a fact on a question of control type InceptionDate. It fills the
-      // control only when it changes the case (effectiveDateFact).
-      const inceptionQuestions = inceptionQuestionNames(loaded.set);
-      const names = new Set(inceptionQuestions.map((name) => name.toLowerCase()));
-      const changes = adjustmentDelta(adjust.answers, today, sendDraft);
-      const changed = new Set(changes.map((change) => change.questionName.toLowerCase()));
-      const candidates: DateCandidate[] = [];
-      if (cover?.inceptionDate !== undefined) candidates.push({ value: cover.inceptionDate.value, inDelta: false });
-      for (const [name, item] of sendDraft) {
-        if (item.source === "fact" && names.has(name.toLowerCase())) candidates.push({ value: item.value, inDelta: changed.has(name.toLowerCase()) });
-      }
-      // The readable InceptionDate of an adjustment quote request is the effective date, as Postman would send it.
-      const effectiveFact = fromRequest.inceptionDate ?? effectiveDateFact(candidates, adjust.inceptionDate);
-      input.adjustment = {
-        purpose: adjust.purpose,
-        caseId: adjust.caseId,
-        caseRecordId: adjust.caseRecordId,
-        changes,
-        effectiveFact: adjust.purpose === "renewal" ? null : effectiveFact,
-        recordInception: adjust.inceptionDate,
-        recordExpiry: adjust.expiryDate ?? null,
-        today,
-        expiryOrderOpen: issuesOfRequest.some((issue) => issue.kind === "expiry-order" && !leftOut.has(issue.key)),
-        inceptionQuestions,
-      };
-      if (adjust.purpose === "adjustment" && fromRequest.expiryDate !== undefined && !expiryLeftOut(leftOut)) input.adjustment.expiryDate = fromRequest.expiryDate;
-    }
-    return input;
-  }, [loaded, submission, request, cover, body, sourcedBody, sendDraft, key, openCount, openFacts, openRequestIssues, madeUp, back, today, leftOut, issuesOfRequest]);
-
   const runCheck = useCallback(
     async (target: Loaded, answers: readonly QuoteAnswer[], answersKey: string) => {
       const own = token.current;
@@ -1074,94 +563,7 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     [clientOf, jobs, schemeId, environment, reset, isCurrent, mapWithModel, modelSend, mustClean],
   );
 
-  // A misfit or a gate that appears after the review opened, for example after an answer brings a question into play,
-  // gets one Clef call. A key that has a proposal, a failed call, or an earlier call gets none.
-  // With a clean copy, the call has the facts of the copy. A fact with another value than in the copy gets none (slice 13 Task 44).
-  useEffect(() => {
-    const run = reviewSource?.run;
-    const controller = abort.current;
-    if (reviewSource === null || run === undefined || controller === null) return;
-    const { clean } = reviewSource;
-    if (clean === undefined && dataNowRef.current !== undefined && needsCleanCopy(data)) return;
-    const own = token.current;
-    const sentFacts = clean === undefined ? facts : new Map((run.units?.facts ?? []).map((fact) => [fact.id, fact]));
-    const asks = decisions.flatMap((decision) => {
-      const { key } = decision;
-      if (clean !== undefined && decision.factIds.some((id) => clean.changed.has(id))) return [];
-      if (decision.closed !== null || reviewSource.clef.has(key) || run.clefFailed.has(key) || askedLate.current.has(key)) return [];
-      const body = clefBody(decision, sentFacts);
-      return body === null ? [] : [{ decision, body }];
-    });
-    if (asks.length === 0) return;
-    for (const ask of asks) askedLate.current.add(ask.decision.key);
-    void runClef({ send: modelSend(job.current, clean !== undefined), signal: controller.signal, current: () => isCurrent(own), asks }).then((result) => {
-      if (!isCurrent(own)) return;
-      setState((current) => {
-        if (current.kind !== "ready" || current.review === null || current.review.run === undefined) return current;
-        const { review } = current;
-        const earlier = review.run!;
-        return {
-          ...current,
-          review: {
-            ...review,
-            clef: new Map([...review.clef, ...result.clef]),
-            run: { ...earlier, clefFailed: new Set([...earlier.clefFailed, ...result.failed]), calls: [...earlier.calls, ...result.calls] },
-          },
-        };
-      });
-    });
-  }, [decisions, reviewSource, facts, data, modelSend, isCurrent]);
-
-  // A value that matches no option of a long list goes to the model with the full list, only with "Use real data" (slice 13 Task
-  // 49). With "Hide personal data", with no choice, and in a page with no chat, no row goes out. The review does not wait for it.
-  useEffect(() => {
-    const run = reviewSource?.run;
-    const controller = abort.current;
-    if (run === undefined || controller === null || reviewSource?.clean !== undefined || data !== "real") return;
-    const isReal = () => dataNowRef.current?.() === "real";
-    if (!isReal()) return;
-    const asks = decisions.flatMap((decision) => {
-      if (!wantsList(decision) || decision.control.kind !== "options" || askedLists.current.has(listKey(decision))) return [];
-      return [{ key: listKey(decision), question: plainText(decision.text) || null, value: decision.value, options: decision.control.options, labels: decision.formName === null ? undefined : labels.get(fold(decision.formName)) }];
-    });
-    if (asks.length === 0) return;
-    const own = token.current;
-    const keys = asks.map(({ key }) => key);
-    for (const key of keys) askedLists.current.add(key);
-    setLists((current) => new Map([...current, ...keys.map((key) => [key, { kind: "asking" }] as const)]));
-    const send = jobs.send(job.current);
-    let isBlocked = false;
-    const sendReal: FetchLike = async (...request) => {
-      isBlocked ||= !isReal();
-      if (!isReal()) throw new Error("The rows of a lookup need the choice of real data.");
-      return send(...request);
-    };
-    void runLists({ send: sendReal, signal: controller.signal, current: () => isCurrent(own), asks, onSessionEnded: () => endedRef.current() }).then(({ answers, calls }) => {
-      if (!isCurrent(own)) return;
-      // A choice that changed during the calls stopped some of them. A value with no whole answer then gets a new try, at once or
-      // when the choice comes back.
-      const isOpen = (answer: ListAnswer | undefined) => answer === undefined || answer.kind === "failed" || (answer.kind !== "suggested" && answer.missed > 0);
-      const open = isBlocked ? keys.filter((key) => isOpen(answers.get(key))) : [];
-      for (const key of open) askedLists.current.delete(key);
-      setLists((current) => {
-        const next = new Map(current);
-        for (const key of keys) {
-          const answer = answers.get(key);
-          if (answer === undefined || open.includes(key)) next.delete(key);
-          else next.set(key, answer);
-        }
-        return next;
-      });
-      if (calls.length === 0) return;
-      setState((current) => {
-        if (current.kind !== "ready" || current.review?.run === undefined) return current;
-        const earlier = current.review.run.calls;
-        const before = earlier.filter((call) => call.kind === "list").length;
-        const added = calls.map((call) => (call.kind === "list" ? { ...call, number: before + call.number } : call));
-        return { ...current, review: { ...current.review, run: { ...current.review.run, calls: [...earlier, ...added] } } };
-      });
-    });
-  }, [decisions, reviewSource, data, labels, jobs, isCurrent]);
+  useLateCalls({ reviewSource, decisions, facts, labels, data, dataNowRef, token, abort, job, jobs, modelSend, isCurrent, endedRef, askedLate, askedLists, setState, setLists });
 
   // A FileLookup row reads its lookup once, with GET, when the row first shows.
   useEffect(() => {
@@ -1193,81 +595,9 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     });
   }, []);
 
-  // One new value of a data lookup (AddLookupValue.tsx). The list of the read-back replaces the options in the rows, in the
-  // review, and in the sources. The value is the answer of the person, and the check runs again, also for the same answers.
-  const [addedValues, setAddedValues] = useState<ReadonlyMap<number, readonly string[]>>(() => new Map());
-  const [addingValue, setAddingValue] = useState(false);
-  const lookupWrite = useMemo((): LookupWrite | undefined => {
-    if (!loaded || session.identity.readOnly) return undefined;
-    const own = token.current;
-    const ids = new Map<string, number>();
-    for (const page of setBehaviour(loaded.set, loaded.quoteType).pages) {
-      for (const { name, options } of page.questions) {
-        const id = options.kind === "lookup" ? lookupIdOf(options.lookupId) : null;
-        if (id !== null) ids.set(fold(name), id);
-      }
-    }
-    return {
-      environment,
-      api: clientOf(loaded.jobId),
-      idOf: (formName) => (formName === null ? null : (ids.get(fold(formName)) ?? null)),
-      added: addedValues,
-      onWriting: setAddingValue,
-      onAdded: (name, value, record) => {
-        if (!isCurrent(own)) return;
-        const id = record.dataLookupId;
-        const options = lookupOptions(lookupValues(record).map((item) => [item]));
-        requested.current.set(id, Promise.resolve(options));
-        setLookups((current) => new Map(current).set(id, { kind: "read", options }));
-        setState((current) => (current.kind === "ready" && current.review ? { ...current, review: { ...current.review, lookups: new Map(current.review.lookups).set(String(id), options) } } : current));
-        // A value that now fits closes its misfit, and the review keeps that decision as it was. It gets the new options too.
-        const withOptions = <Control extends { kind: string }>(control: Control) => (control.kind === "options" ? { ...control, options } : control);
-        setRegistry((current) =>
-          new Map(
-            [...current].map(([key, item]) => {
-              const { decision } = item;
-              if (decision.formName === null || ids.get(fold(decision.formName)) !== id) return [key, item];
-              return [key, { ...item, decision: { ...decision, control: withOptions(decision.control), parts: decision.parts.map((part) => ({ ...part, control: withOptions(part.control) })) } }];
-            }),
-          ),
-        );
-        setSources((current) => current.map((source) => (source.id === `ingest-lookup-${id}` ? { ...source, readAt: new Date().toISOString(), size: { rows: options.length } } : source)));
-        setAddedValues((current) => new Map(current).set(id, [...(current.get(id) ?? []), value]));
-        answer(name, value);
-        setSent(null);
-      },
-    };
-  }, [loaded, session, environment, clientOf, addedValues, isCurrent, answer]);
+  const { lookupWrite, addingValue, clearAdded } = useLookupWrite({ loaded, session, environment, clientOf, token, isCurrent, requested, answer, setLookups, setState, setRegistry, setSources, setSent });
 
-  // Accept Clef's preselected option of one open decision. Below the threshold nothing is selected, so there is
-  // nothing to accept. acceptClef also refuses a decision that the person closed.
-  const acceptClefOf = useCallback((key: string) => {
-    const decision = decisionsRef.current.find((item) => item.key === key);
-    if (decision === undefined || decision.closed !== null) return;
-    // A value that code derived comes first, because Clef gives no proposal beside it (T9f). A convention comes only on a
-    // decision with neither (Task 9u).
-    const accept = decision.derived !== null ? acceptDerived : decision.clef?.preselected === true ? acceptClef : decision.convention !== null ? acceptConvention : null;
-    if (accept === null) return;
-    typed.current = false;
-    setDraft((current) => {
-      const result = accept(current, decision);
-      return result.ok ? result.draft : current;
-    });
-  }, []);
-
-  // "Accept the N choices Clef made": each open decision whose Clef option is preselected.
-  const acceptAllClef = useCallback(() => {
-    const open = decisionsRef.current.filter((item) => item.closed === null && item.clef?.preselected === true);
-    typed.current = false;
-    setDraft((current) => {
-      let next = current;
-      for (const decision of open) {
-        const result = acceptClef(next, decision);
-        if (result.ok) next = result.draft;
-      }
-      return next;
-    });
-  }, []);
+  const { acceptClefOf, acceptAllClef, acceptAllDerived, acceptAllConventions, acceptPickOf, acceptAllPicksOf, declinePick, undoPickOf } = useDecisionActions({ decisionsRef, typed, setDraft, setDeclined });
 
   // "Try this unit again": one map-submission call for one failed unit, with the body of its first call. A success
   // joins the units again, so the mapping, the coverage, and the decisions follow. The draft and the decision numbers
@@ -1312,63 +642,6 @@ export function useIngest({ session, fetch, onSessionEnded, schemeId, publishes 
     },
     [reviewSource, modelSend, mustClean, isCurrent],
   );
-
-  // Task 9aa: the answers of a fact with several answers. Accept puts an answer in the draft with the source "person".
-  // "Not this" declines it. Undo takes back either. Nothing is stored.
-  const changePick = useCallback((decisionKey: string, change: (draft: QuoteDraft, decision: Decision) => { ok: true; draft: QuoteDraft } | { ok: false }) => {
-    const decision = decisionsRef.current.find((item) => item.key === decisionKey);
-    if (decision === undefined) return;
-    typed.current = false;
-    setDraft((current) => {
-      const result = change(current, decision);
-      return result.ok ? result.draft : current;
-    });
-  }, []);
-  const acceptPickOf = useCallback((decisionKey: string, key: string) => changePick(decisionKey, (current, decision) => acceptPick(current, decision, key)), [changePick]);
-  const acceptAllPicksOf = useCallback((decisionKey: string) => changePick(decisionKey, acceptAllPicks), [changePick]);
-  const declinePick = useCallback((key: string) => setDeclined((current) => new Set(current).add(key)), []);
-  const undoPickOf = useCallback(
-    (decisionKey: string, key: string) => {
-      setDeclined((current) => {
-        if (!current.has(key)) return current;
-        const next = new Set(current);
-        next.delete(key);
-        return next;
-      });
-      changePick(decisionKey, (current, decision) => undoPick(current, decision, key));
-    },
-    [changePick],
-  );
-
-  // "Accept the N values that code worked out": each open decision with a derived value (T9f).
-  const acceptAllDerived = useCallback(() => {
-    // A model's reading of a tick box, or its suggestion from a list, is not a value that code worked out (Task 9v).
-    const open = decisionsRef.current.filter((item) => item.closed === null && item.derived !== null && item.derived.by === undefined);
-    typed.current = false;
-    setDraft((current) => {
-      let next = current;
-      for (const decision of open) {
-        const result = acceptDerived(next, decision);
-        if (result.ok) next = result.draft;
-      }
-      return next;
-    });
-  }, []);
-
-  // "Accept the N conventions": each open decision that a scheme convention prefills (Task 9u). Clef's button does not
-  // accept them, so the person sees the two kinds apart.
-  const acceptAllConventions = useCallback(() => {
-    const open = decisionsRef.current.filter((item) => item.closed === null && item.convention !== null);
-    typed.current = false;
-    setDraft((current) => {
-      let next = current;
-      for (const decision of open) {
-        const result = acceptConvention(next, decision);
-        if (result.ok) next = result.draft;
-      }
-      return next;
-    });
-  }, []);
 
   const startSample = useCallback(() => void start(sampleSubmission(), { mapping: SAMPLE_MAPPING, clef: SAMPLE_CLEF }), [start]);
 

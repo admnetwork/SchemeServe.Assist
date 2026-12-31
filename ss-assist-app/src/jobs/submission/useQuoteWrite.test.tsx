@@ -9,7 +9,7 @@ import { openSession, StaleSessionError, type Session } from "../../client/sessi
 import type { StepState } from "../../domain/proposal";
 import type { DraftAnswer } from "../../domain/quote/quote-answers";
 import type { ConfirmProgress, StepFn, useConfirm } from "../useConfirm";
-import type { CheckState, QuoteInput } from "./useIngest";
+import type { CheckState, QuoteInput } from "./submission-state";
 import { isQuoteWritten, previousRunText, useQuoteWrite } from "./useQuoteWrite";
 
 // Review O1 of slice 5 Task 14: the proposal is fixed only when the run starts. Synthetic data only.
