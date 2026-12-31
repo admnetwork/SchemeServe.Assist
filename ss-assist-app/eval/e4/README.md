@@ -385,13 +385,13 @@ The rules run matches each unit of the specification with the questions of a fin
 - `--out` takes the output folder. The default is `e4-<YYYY-MM-DD>-rules-<effort>`. For a second run on the same day, give another name. The same name goes on with a run that stopped, and calls only the groups that are not complete. It does not call a group that is too large for one call again.
 - A folder with no "/" is in `inputs/eval-runs/` of the primary checkout, also when the runner starts in a worktree.
 
-The specification has 379 units in 12 groups. A run makes 12 calls, and at most one more for each group with a fault. A call with no sign gets one more try.
+The specification has 379 units in 12 groups. A run makes 12 calls, and one more for each group with a fault. When the same fault comes again, small calls with at most 5 units ask it a last time. Their case ids end with `~last`, `~last-2`, and so on. A call with no sign gets one more try.
 
 The output folder gets three files:
 
 - `e4-rules.jsonl` holds one line for each call, with the reply, the time, the tokens, the effort, and the hash of the prompt.
 - `e4-rules-set.json` holds the question set.
-- `e4-rules-summary.json` holds the report. It has the counts, the rows of the five tables, the faults, the pairs, and the endorsement records. It also has each item with its rules in words. In the five tables, only a row with the state `done` counts as a row with a result. The text names each other row. A narrower rule that is fully inside a wider one is no item. The text names it beside the wider rule.
+- `e4-rules-summary.json` holds the report. It has the counts, the rows of the five tables, the faults, the pairs, and the endorsement records. It also has each item with its rules in words. In the five tables, only a row with the state `done` counts as a row with a result. The text names each other row. A row with a number that Assist proposes does not count, because the person must accept the number. A narrower rule that is fully inside a wider one is no item. The text names it beside the wider rule.
 
 The report also counts the choices of the person, with a group as one choice. It names the single questions and each remark. Read each remark, because a wrong one hides a decision. The report has no suggested questions, so each rule with a missing question is a single one.
 
