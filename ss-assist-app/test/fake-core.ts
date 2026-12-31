@@ -1,7 +1,7 @@
 import { createApiClient } from "../src/client/api";
 import { openCookieSession } from "../src/client/cookie-session";
 import type { Session } from "../src/client/session";
-import { fakeAccessToken, fakeFetch, json } from "./fake-fetch";
+import { fakeAccessToken, fakeFetch, json, type FetchHandler } from "./fake-fetch";
 import { COLUMNS, OFFSET } from "./import-plan";
 
 // A fake Core for the import tests. It holds the target of test/import-plan.ts, stores each write, and gives each new record
@@ -25,7 +25,8 @@ export function guid(n: number): string {
 const TYPE_EXTENSION: Record<string, string> = { PDF: "pdf", DOC: "doc", DOCX: "docx", QSD: "qsd" };
 
 // A fake Core with the target of the fixture: insurers 1007 and 1050, lookups 1003 and 1099.
-export function fakeCore(fail: Failure = () => undefined, { now = () => 0, session = makeSession() }: { now?: () => number; session?: Session } = {}) {
+// onUnknown gets each request with a route that the fake does not have. A record that is not there is a 404 and no unknown route.
+export function fakeCore(fail: Failure = () => undefined, { now = () => 0, session = makeSession(), onUnknown = () => {} }: { now?: () => number; session?: Session; onUnknown?: (method: string, path: string) => void } = {}) {
   const insurers = new Map<number, Row>([
     [7 + OFFSET, { insurerId: 7 + OFFSET, name: "Synth Insurer" }],
     [50 + OFFSET, { insurerId: 50 + OFFSET, name: "Other Re" }],
@@ -71,6 +72,10 @@ export function fakeCore(fail: Failure = () => undefined, { now = () => 0, sessi
     const method = init.method ?? "GET";
     const raw = init.body instanceof Blob ? init.body : undefined;
     const body = init.body === undefined ? undefined : raw ? { fileName: new Headers(init.headers).get("file-name"), size: raw.size } : (JSON.parse(String(init.body)) as Row);
+    const unknown = () => {
+      onUnknown(method, pathname);
+      return json(404, {});
+    };
     const failed = fail(method, pathname, body);
     if (method === "POST" && body) posts.push({ path: pathname, body, at: now() });
     if (failed) return failed;
@@ -149,7 +154,7 @@ export function fakeCore(fail: Failure = () => undefined, { now = () => 0, sessi
       else if (pathname === "/endorsements/") endorsements.set(id, { ...body, endorsementLibId: id });
       else if (pathname === "/documenttemplates/") templates.set(id, { ...body, documentTemplateId: id, fileExtension: TYPE_EXTENSION[String(body.type)], history: 0, masterAccountId: 4471 });
       else if (pathname === "/rules/") rules.set(id, ruleRecord(body, id));
-      else return json(404, {});
+      else return unknown();
       const store = { "/insurers/": insurers, "/schemes/": schemes, "/datalookups/": lookups, "/endorsements/": endorsements, "/documenttemplates/": templates, "/rules/": rules }[pathname];
       return json(200, store?.get(id));
     }
@@ -189,8 +194,19 @@ export function fakeCore(fail: Failure = () => undefined, { now = () => 0, sessi
       const scheme = Number(searchParams.get("Schemes"));
       return page([...endorsements.values()].filter((item) => item.schemeId === scheme));
     }
-    return json(404, {});
+    return unknown();
   });
   const api = createApiClient(session, { fetch: fake.fetch });
   return { api, fake, posts, insurers, schemes, lookups, endorsements, templates, uploads, session, savedSets, publishedSets, riskGroupRecords, saveRead, rules, ruleRecord, ruleStore };
+}
+
+// The fake Core with the account id in its reads of a scheme and of a set, as Core gives them.
+export function pathCore(accountId: number, options: Parameters<typeof fakeCore>[1] = {}) {
+  const core = fakeCore(undefined, options);
+  const answer: FetchHandler = async (url, init) => {
+    const { pathname } = new URL(url);
+    const response = await core.fake.fetch(url, init);
+    return (pathname.endsWith("/saved") || (init.method !== "POST" && /^\/schemes\/\d+$/.test(pathname))) && response.ok ? json(200, { ...((await response.json()) as object), masterAccountId: accountId }) : response;
+  };
+  return { ...core, answer };
 }

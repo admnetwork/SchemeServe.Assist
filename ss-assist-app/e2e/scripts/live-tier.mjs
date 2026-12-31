@@ -79,7 +79,7 @@ function readEntry(corpusDir, entryId) {
 // The env of a child: no Cloudflare value and no token of the live tier. Also no reporter and no test setting of
 // Playwright from the parent env, such as PW_TEST_REPORTER=blob: a blob report or UI mode can write webServer.env, and
 // so the token, to a file (review O2 of Task 29). The reporters of the config apply.
-function childEnv(env) {
+export function childEnv(env) {
   const dropped = (name) => name.startsWith("CLOUDFLARE_") || name === "ASSIST_E2E_LIVE_TOKEN" || name === "PW_TEST_REPORTER" || name.startsWith("PWTEST_");
   return Object.fromEntries(Object.entries(env).filter(([name, value]) => value !== undefined && !dropped(name)));
 }

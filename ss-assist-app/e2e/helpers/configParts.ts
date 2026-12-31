@@ -23,6 +23,11 @@ export function isLiveMode(env: ProcessEnv): boolean {
   return env.ASSIST_E2E_AI_MODE === "record";
 }
 
+// The modes that call the real model: the live tier, and the start-to-end run of e2e/spec-live, which has its own config.
+export function callsModel(env: ProcessEnv): boolean {
+  return isLiveMode(env) || env.ASSIST_E2E_AI_MODE === "watch";
+}
+
 export type E2eProject<Use> = { name: string; testMatch: RegExp; testIgnore?: RegExp[]; use?: Use & { entry: CorpusEntry | undefined }; dependencies?: string[] };
 
 // The projects: a setup project, a chromium project for each corpus entry, and, except in record mode, the project of
@@ -79,7 +84,7 @@ export function webServerOf(env: ProcessEnv, options: WebServerOptions): { comma
   serverEnv.WRANGLER_SEND_METRICS = "false";
   // The banner of wrangler runs an npm version check. Hide it, so wrangler sends no request off the machine.
   serverEnv.WRANGLER_HIDE_BANNER = "true";
-  const live = isLiveMode(env);
+  const live = callsModel(env);
   const config = live ? "--config wrangler.live.toml" : "--config wrangler.toml --local";
   const command = `../node_modules/.bin/wrangler dev ${config} --ip 127.0.0.1 --port ${options.port} --infer-origin-from-routes=false${workerVarFlags(env)}`;
   if (live && !options.worker) {

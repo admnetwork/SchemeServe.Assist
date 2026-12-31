@@ -1,5 +1,4 @@
-import { json, type FetchHandler } from "./fake-fetch";
-import { fakeCore } from "./fake-core";
+import type { FetchHandler } from "./fake-fetch";
 import { given } from "./rule-match";
 import { test } from "./rule-result";
 import { addPage, addQuestion, planReply, questionsReply, sectionReply, type ActBody } from "./spec-build";
@@ -82,13 +81,4 @@ export const pathModel: FetchHandler = (_url, init) => {
   }
 };
 
-// The fake Core with the account id in its reads of a scheme and of a set, as Core gives them.
-export function pathCore(accountId: number) {
-  const core = fakeCore();
-  const answer: FetchHandler = async (url, init) => {
-    const { pathname } = new URL(url);
-    const response = await core.fake.fetch(url, init);
-    return (pathname.endsWith("/saved") || (init.method !== "POST" && /^\/schemes\/\d+$/.test(pathname))) && response.ok ? json(200, { ...((await response.json()) as object), masterAccountId: accountId }) : response;
-  };
-  return { ...core, answer };
-}
+export { pathCore } from "./fake-core";

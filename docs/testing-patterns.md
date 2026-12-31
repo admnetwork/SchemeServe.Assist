@@ -50,6 +50,18 @@ One full suite at a time can run on this machine. When each task ran the full su
 - `pnpm gate` runs the build, all unit tests, and e2e. It records the commit that passed. If other sessions wait for the same commit, they get that result and do not run it again.
 - `main` can have a failure that the selected tests did not find. If the gate fails, fix `main` before other merges. Compare with the last commit in `.git/assist-gate-passed`.
 
+## The start-to-end run of "Build from a specification"
+
+`pnpm e2e:spec-live [<file>]` builds a scheme from a specification in Chromium, with the real model and a fake SchemeServe. It finds faults before a person tests. It gives no score.
+
+- The default file is `inputs/Property Owners Spec - fake.txt` of the primary checkout. The results go to `inputs/eval-runs/spec-live-<date>-<n>` there.
+- It uses one Vite build in `e2e/.dist`, one Chromium, and the ports 8791 and 8792 of 127.0.0.1. It needs the token in the keychain, and each model call costs money. Only one e2e run can use the ports.
+- Each step saves a picture and the text of the page. `run.json` has the time, the errors, the tokens, the cost, and the counts. `posts.json` has the records that the import wrote.
+- The page can reach only its own Worker and the fake SchemeServe in `e2e/spec-live/core.ts`. A request that the fake does not know stops the run. For a new route, add it to `test/fake-core.ts`.
+- The choices are a fixed policy in `e2e/spec-live/policy.ts`. The run writes each choice in `run.json`.
+- To add a step, add it to `STEPS` in `e2e/spec-live/steps.ts`. The unit test `e2e/spec-live/run.test.ts` runs the same steps in jsdom with a fake model. Run it after a change to the words of the build page.
+- The run uses the watch mode of the e2e Worker, because the record mode reads a full reply before the Worker gets it. The Worker stops a call with no sign for 2 minutes, so a long call fails in the record mode.
+
 ## Tests that check nothing
 
 Two rules in `vitest.config.ts` apply to each unit test:

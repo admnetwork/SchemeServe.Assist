@@ -1,0 +1,235 @@
+import type { SpecCore } from "./core";
+import type { PageState } from "./page-state";
+import { nextMove, type Move } from "./policy";
+import { recordCounts } from "./records";
+
+// The steps of the start-to-end run of "Build from a specification". Each step uses only the page, so a unit test runs the same steps on
+// the app in jsdom, with a fake model. To add a step, such as one for the documents or the ratings, put it in STEPS before "hand over".
+// The words of the page are written here again, because Playwright cannot load the modules of the UI. The unit test finds a change of them.
+
+export type Screen = {
+  open(): Promise<void>;
+  read(): Promise<PageState>;
+  // The page can change between a read and a press. So a press by place also checks the name, and throws when it is another button.
+  press(button: { index: number; name: string }): Promise<void>;
+  // choose gives a value to a list, and fill to a field, by its place in the document.
+  choose(at: number, value: string): Promise<void>;
+  fillAt(at: number, value: string): Promise<void>;
+  fill(label: string, value: string): Promise<void>;
+  has(label: string): Promise<boolean>;
+  attach(label: string, path: string): Promise<void>;
+};
+
+export type StepContext = {
+  screen: Screen;
+  file: string;
+  core: SpecCore;
+  credentials: { username: string; password: string; accountId: number };
+  // A number that changes at each sign of the model.
+  signs: () => number;
+  // Throws when a request had no place to go. Each look at the page calls it.
+  check: () => void;
+  note: (name: string, value: unknown) => void;
+  now: () => number;
+  pause: (ms: number) => Promise<void>;
+  // How long the page and the model can give no sign before a wait fails.
+  quietMs: number;
+};
+export type Step = { name: string; run: (context: StepContext) => Promise<void> };
+
+export const POLL_MS = 1000;
+export const QUIET_MS = 6 * 60_000;
+// A press that needs no call shows its effect fast.
+const SHORT_MS = 30_000;
+const MOST_GO_ON = 2;
+const MOST_MOVES = 1000;
+const MOVES_EACH = 3;
+
+// The clock of a running call changes each second, so it is no sign of progress.
+const withoutClock = (text: string) => text.replace(/\d+:\d\d(:\d\d)?/g, "").replace(/\b\d+ (seconds?|minutes?|hours?|s|min)\b/g, "");
+const buttonOf = (state: PageState, name: string | RegExp) => state.buttons.filter((one) => (typeof name === "string" ? one.name === name : name.test(one.name))).sort((a, b) => Number(a.isOff) - Number(b.isOff))[0];
+const canPress = (state: PageState, name: string | RegExp) => buttonOf(state, name)?.isOff === false;
+
+// Looks at the page until isDone. It has no limit for the full time: it fails when nothing changes for quietMs.
+async function waitFor(context: StepContext, what: string, isDone: (state: PageState) => boolean, quietMs = context.quietMs): Promise<PageState> {
+  const { screen, signs, check, now, pause } = context;
+  let [last, since] = ["", now()];
+  for (;;) {
+    check();
+    const state = await screen.read();
+    if (isDone(state)) return state;
+    const sign = `${signs()} ${withoutClock(state.text)}`;
+    if (sign !== last) [last, since] = [sign, now()];
+    else if (now() - since > quietMs) throw new Error(`Nothing changed for ${Math.round(quietMs / 1000)} seconds. The run waited for: ${what}.`);
+    await pause(POLL_MS);
+  }
+}
+
+async function press(context: StepContext, name: string | RegExp): Promise<void> {
+  const state = await waitFor(context, `the button ${String(name)}`, (page) => canPress(page, name), SHORT_MS);
+  await context.screen.press(buttonOf(state, name)!);
+}
+
+// Waits for the end of a job of the page, and goes on with it when some calls failed.
+async function finish(context: StepContext, { stop, goOn, isDone }: { stop: string; goOn: string; isDone: (state: PageState) => boolean }): Promise<PageState> {
+  for (let times = 0; ; times += 1) {
+    const state = await waitFor(context, `the end of the job with the button "${stop}"`, (page) => buttonOf(page, stop) === undefined && (isDone(page) || canPress(page, goOn)));
+    context.note("times that the run pressed go on", times);
+    if (!canPress(state, goOn)) return state;
+    if (times === MOST_GO_ON) throw new Error(`The job is not complete after "${goOn}" ${MOST_GO_ON} times.`);
+    await press(context, goOn);
+    await waitFor(context, "the start of the job", (page) => buttonOf(page, stop) !== undefined || !canPress(page, goOn), SHORT_MS);
+  }
+}
+
+const count = (text: string, pattern: RegExp) => [...text.matchAll(pattern)].reduce((sum, match) => sum + Number(match[1]), 0);
+
+const signIn: Step = {
+  name: "sign in",
+  run: async (context) => {
+    const { screen, credentials } = context;
+    await screen.open();
+    await press(context, "DEV");
+    await screen.fill("User name", credentials.username);
+    await screen.fill("Password", credentials.password);
+    await screen.fill("Account id", String(credentials.accountId));
+    await press(context, "Sign in to dev");
+    await waitFor(context, "the start page", (page) => canPress(page, /^Build from a source/), SHORT_MS);
+  },
+};
+
+const chooseFile: Step = {
+  name: "choose the specification",
+  run: async (context) => {
+    await press(context, /^Build from a source/);
+    await context.screen.attach("Source specification", context.file);
+    await waitFor(context, "the button for the page plan", (page) => canPress(page, "Make the page plan"));
+  },
+};
+
+const makePlan: Step = {
+  name: "make the page plan",
+  run: async (context) => {
+    await press(context, "Make the page plan");
+    const state = await waitFor(context, "the page plan", (page) => buttonOf(page, "Stop") === undefined && (canPress(page, "Confirm the plan and build") || canPress(page, "Make the plan again") || canPress(page, "Make the page plan")));
+    if (!canPress(state, "Confirm the plan and build")) throw new Error("Assist has no page plan that it can use. The text of the page gives the reason.");
+  },
+};
+
+const buildPages: Step = {
+  name: "build the pages",
+  run: async (context) => {
+    await press(context, "Confirm the plan and build");
+    const isDone = ({ text }: PageState) => text.includes("The build ended.");
+    let state = await finish(context, { stop: "Stop", goOn: "Go on with the build", isDone: (page) => isDone(page) || page.text.includes("The build is not complete.") });
+    // A section with no question blocks the import until it has a reason.
+    const titles: string[] = [];
+    while (state.leftSections.length > 0) {
+      const [{ title, fieldAt, button }] = state.leftSections as [PageState["leftSections"][number]];
+      if (titles.includes(title)) throw new Error(`The section "${title}" still asks for a reason.`);
+      titles.push(title);
+      await context.screen.fillAt(fieldAt, "The start-to-end run leaves it out.");
+      await context.screen.press(button);
+      state = await waitFor(context, `the reason of "${title}"`, (page) => !page.leftSections.some((one) => one.title === title), SHORT_MS);
+    }
+    context.note("sections that the run left out", titles);
+    if (!isDone(state)) throw new Error("The build did not end.");
+  },
+};
+
+const readRules: Step = {
+  name: "read the rules",
+  run: async (context) => {
+    await press(context, "Read the rules");
+    // The counts show from the start, so the end is the status with no more texts to read.
+    const { text } = await finish(context, { stop: "Stop the reading", goOn: "Go on with the reading", isDone: (page) => /\bdecisions? (is|are) open\.|No decision is open\b/.test(page.text) });
+    // The policy leaves out such a text later, so the report must name it.
+    context.note("texts that Assist did not read", count(text, /Assist did not read (\d+) texts?\./g));
+  },
+};
+
+async function makeMove({ screen }: StepContext, { levelAt, press: button }: Move): Promise<void> {
+  if (levelAt !== undefined) await screen.choose(levelAt, "1");
+  if (button !== undefined) await screen.press(button);
+}
+
+const makeChoices: Step = {
+  name: "make the choices",
+  run: async (context) => {
+    const start = await context.screen.read();
+    context.note("decisions at the start", count(start.text, /(\d+) decisions? (?:is|are) open\./g));
+    const moves: { kind: string; decision: string; choice: string }[] = [];
+    const seen = new Map<string, number>();
+    const save = () => context.note("choices", moves);
+    for (;;) {
+      context.check();
+      const state = await context.screen.read();
+      const move = nextMove(state.decisions);
+      if (move === undefined) {
+        // The button puts the open decisions in the list again, also from a list that was closed.
+        if (!canPress(state, "Go to the first open decision")) break;
+        await press(context, "Go to the first open decision");
+        const next = await waitFor(context, "the first open decision", () => true);
+        if (nextMove(next.decisions) !== undefined) continue;
+        save();
+        throw new Error(`The policy has no choice for: ${next.decisions.map(({ text }) => text).join(" / ") || "a decision that the page does not show"}`);
+      }
+      const { kind, key, text } = move.decision;
+      const id = `${kind} ${key} ${move.words}`;
+      const times = (seen.get(id) ?? 0) + 1;
+      seen.set(id, times);
+      moves.push({ kind, decision: text, choice: move.words });
+      if (times > MOVES_EACH || moves.length > MOST_MOVES) {
+        save();
+        throw new Error(`The same choice has no effect: "${move.words}" for "${text}".`);
+      }
+      await makeMove(context, move);
+    }
+    save();
+    // A choice can start a call, such as a question that the build then has.
+    await waitFor(context, "the end of each call", (page) => buttonOf(page, "Stop the reading") === undefined);
+  },
+};
+
+const handOver: Step = {
+  name: "hand over",
+  run: async (context) => {
+    const state = await context.screen.read();
+    context.note("warnings with a question on a page", count(state.text, /The warnings of the specification gave (\d+) questions?/g));
+    context.note("reasons that block the import", state.blocks);
+    if (state.blocks.length > 0) throw new Error(`The import is blocked: ${state.blocks.join(" / ")}`);
+    await press(context, "Import as a new scheme");
+    await waitFor(context, "the bundle", ({ headings }) => headings.some((one) => one.startsWith("Bundle of ")));
+  },
+};
+
+const mapToDev: Step = {
+  name: "map to dev",
+  run: async (context) => {
+    await press(context, "Map to dev");
+    let state = await waitFor(context, "the mapping review", ({ headings }) => headings.some((one) => one.startsWith("Mapping review")));
+    // Items that need nothing share one line.
+    const shared = /^Show \d+ .+, (Matched|Create|Broken)/;
+    for (let times = 0; times < 20 && canPress(state, shared); times += 1) {
+      await press(context, shared);
+      state = await context.screen.read();
+    }
+    if (await context.screen.has("Category id on dev")) await context.screen.fill("Category id on dev", "4");
+    await press(context, "Build the proposal");
+    await waitFor(context, "the button to confirm", (page) => canPress(page, /^Confirm \d+ steps? on dev$/));
+    if (context.core.posts.length > 0) throw new Error("Assist wrote to SchemeServe before the person confirmed.");
+  },
+};
+
+const confirmImport: Step = {
+  name: "confirm the import",
+  run: async (context) => {
+    await press(context, /^Confirm \d+ steps? on dev$/);
+    const state = await waitFor(context, "the result of the import", ({ results }) => results.length > 0);
+    context.note("results", state.results);
+    context.note("reads that differ", state.differs);
+    context.note("records", recordCounts(context.core.posts));
+  },
+};
+
+export const STEPS: readonly Step[] = [signIn, chooseFile, makePlan, buildPages, readRules, makeChoices, handOver, mapToDev, confirmImport];

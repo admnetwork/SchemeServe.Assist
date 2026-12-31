@@ -25,6 +25,7 @@ export function parseBaselineArgs(args: string[]): { entryId: string; from: stri
 export function runsRootOf(input: { env: ProcessEnv; gitCommonDir: string }): string;
 export function localDate(date: Date): string;
 export function nextRunNumber(names: string[]): number;
+export function childEnv(env: ProcessEnv): Record<string, string>;
 export function mainLive(deps: LiveDeps): Promise<number>;
 export function writeBaseline(input: { entryId: string; from: string; corpusDir: string }): string;
 export function mainBaseline(deps: BaselineDeps): number;
