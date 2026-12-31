@@ -281,7 +281,7 @@ For the other rows with **fix**, one answer is enough: "agree with the fixes of 
 | RU8 | `R01`, `R02` | Numbers have separators, such as 1,000,000. | "over 1000000". | **fix**. Change the sentences only. The raw values stay as SchemeServe has them. | |
 | RU9 | `R02` | A rule that is off has a dashed "Off" and the words "Switched off: does not run." | A grey "Off", and "-" for the position. | **fix**. Add the words. | |
 | RU10 | `R01` | "Not read" in Context names the lookups and the rating file. | Context does not say that they were not read. | **fix**. Add the box, as the other panels have. | |
-| RU11 | `R01` | "Same priority: order not confirmed". | No such note. | **keep**. The order by rule id is now confirmed. | |
+| RU11 | `R01` | A note says that the order of rules with the same priority is not certain. | No such note. | **keep**. The order by rule id is now known. | |
 | RU12 | `R08` | The live view says "read only". | The live view has no such tag. | **keep**. This is the same as F17. | |
 
 V1 also has `Raw form`, "Assumption", `Add a note`, and the search of the sources. No artboard shows them, and no row removes them.
@@ -313,7 +313,7 @@ V1 also has `Raw form`, "Assumption", `Add a note`, and the search of the source
 | CA5 | `C04`, `C05` | `Open template` beside a document. | No such button. | **V2**. It is a new function. | |
 | CA6 | `C04`, `C05` | The notes are below the change, beside `Confirm`. Each note names the rule and its source. | The notes are in Action, above the change. "Some consequences may run. Assist cannot say." names no rule. | **fix**. Move the notes to the change, and name the rules. | |
 | CA7 | `C04` | A question from Assist, such as "Is the user an agent?", with an answer that you can change. | No question. The line says "May run". | **V2**. The rule test has the question. A second place for it is a new function. | |
-| CA8 | `C06`, `C07` | "Confirmed by Priya Nair at 15:06:31 on beta". | Only the word "Confirmed". | **fix**. This follows Q4. | |
+| CA8 | `C06`, `C07` | The result names the person who pressed `Confirm`, with the time and the environment. | No name and no time. | **fix**. This follows Q4. | |
 | CA9 | `C07` | The referral reasons close up to their list. | An empty space is below the reasons. "Referrals" in Context has an empty box when there are none. | **fix**. Remove the empty space. | |
 | CA10 | `C04` | Before and after are two boxes, and the step has a switch. | Before and after are two small marks. The step has no switch. | **keep**. The one value is easy to read. A switch has no use with one step. | |
 | CA11 | `C03` | Client, question set, and documents are not in Context. | V1 has all three, with a wide `Show` button on two of them. | **fix**. Keep the three sources. Use the row of F7 in place of the button. | |
@@ -335,7 +335,7 @@ V1 also has `Raw form`, "Assumption", `Add a note`, and the search of the source
 | SE9 | `A02` | A new question has a box with one line for each field. | One long sentence has all the fields. | **fix**. Use the box that V1 has for a change of a question. | |
 | SE10 | `A10` | A table compares each field: intended, read back, and "Matches" or "Differs". | "Read-back: matches", with no fields. A difference shows its values. | **keep**. When all fields match, the table adds length and no fact. | |
 | SE11 | `A09`, `A10` | `Check`, `Propose again from change 3`, `Keep the platform value`, and `Propose a correction`. | For a publish that failed, a button opens the published set. For the rest, the person types a new request. | **V2**. These are new functions. | |
-| SE12 | `A09`, `A10` | "Confirmed by Priya Nair at 10:57:12 on dev". | Only the word "Confirmed". | **fix**. This follows Q4. | |
+| SE12 | `A09`, `A10` | The result names the person who pressed `Confirm`, with the time and the environment. | No name and no time. | **fix**. This follows Q4. | |
 | SE13 | `A02` | A box for a comment on each change. | The person types in the chat. | **V2**. This follows Q14. | |
 | SE14 | `A10` | Buttons have the width of their text. | `Get quote` fills the full width, with its text at the left. | **fix**. Change the look only. | |
 | SE15 | `A11` | A live scheme is read only. | A live scheme can change. | **keep**. This is the same as F17. | |
@@ -367,8 +367,8 @@ The checklist on Sch-9288 has no part for these panels. These are the new parts.
 1. Open a test scheme on dev at "Saved".
 2. In the chat, ask for one new question on a page.
 3. Clear the check box of the publish, and press `Confirm`.
-4. Ask for two changes in one request. Confirm the first one, and look at the second one.
-5. Ask Assist to remove the new question. Then `Confirm` with the publish.
+4. Ask for two changes in one request. Press `Confirm` for the first one, and look at the second one.
+5. Ask Assist to remove the new question. Then press `Confirm` with the publish on.
 
 ## Problems of the recordings that no artboard solves
 
