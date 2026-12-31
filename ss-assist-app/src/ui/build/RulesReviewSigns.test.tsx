@@ -5,6 +5,7 @@ import { given } from "../../../test/rule-match";
 import { test } from "../../../test/rule-result";
 import { adds, decline, listSpec, refer } from "../../../test/rules-review";
 import { open, press, pressIn, row, sourceLines, status, suggestionFor, without } from "../../../test/rules-review-view";
+import { ALL_ROWS_TEXT } from "../../domain/build/rules/result";
 import { RULES_TEXT } from "./rules-review-text";
 
 // What Assist took from a text by itself, and must show (slice 18 Task 8d): a number, an endorsement that the text does not name, a rule on
@@ -154,4 +155,35 @@ it("tells two questions with the same words apart by their answers", async () =>
   const options = [...screen.getByRole<HTMLSelectElement>("combobox", { name: /^Question for the selected rules/ }).options].slice(1).map(({ text }) => text);
   expect(new Set(options).size).toBe(2);
   expect(options[1]).toMatch(/^Does a vet visit\? \(.*Never, Each month\)$/);
+});
+
+it("shows a number that the text does not have, with the numbers of the text, until the person accepts it", async () => {
+  await open(listSpec("Refer 5 to 9 dogs"), { "- Refer 5": [refer("Refer 5 to 9 dogs", "Dogs", { anyOf: [[test("Dogs", "at-least", "50")]] })] });
+  expect(status()).toContain("1 decision is open");
+  const rule = /^Refers when/;
+  expect(row(rule).getByText("The rule has the number 50 for “The Dogs”. The text does not have this number. It has 5 and 9.")).toBeTruthy();
+  expect(row(rule).getByText(RULES_TEXT.why.number)).toBeTruthy();
+  pressIn(rule, RULES_TEXT.acceptNumber);
+  expect(status()).toContain("No decision is open");
+  // The difference stays on the page.
+  expect(row(rule).getByText(/^The rule has the number 50/)).toBeTruthy();
+});
+
+it("asks if a decline is about one row or about all rows, and says it one time", async () => {
+  await open(listSpec("Decline a site with neither heat nor a roof"), { "- Decline": [decline("Decline a site with neither heat nor a roof", "Kennels_HeatedYN")] });
+  const rule = /^Declines when .*, in one or more rows/;
+  expect(row(rule).getByText(RULES_TEXT.rowsOrAll)).toBeTruthy();
+  expect(row(rule).queryByText(RULES_TEXT.allRows)).toBeNull();
+  expect(row(rule).getByText(ALL_ROWS_TEXT)).toBeTruthy();
+});
+
+it("tells a text about the rules of a section apart from a text that gave no rule", async () => {
+  await open("## 1. Rules\n\nThe owner can change each rule.\n\nA kennel with a pool is a high risk.\n\n- Refer A\n", { "- Refer A": [refer("Refer A", "VetYN")] });
+  expect(within(screen.getByRole("list", { name: RULES_TEXT.notes })).getAllByRole("listitem").map(({ textContent }) => textContent)).toEqual([expect.stringContaining("The owner can change each rule.")]);
+  // The other list is closed, and its heading has the count.
+  expect(screen.getByRole("heading", { name: `${RULES_TEXT.besideRules} (1)` })).toBeTruthy();
+  expect(screen.queryByText("A kennel with a pool is a high risk.")).toBeNull();
+  press(RULES_TEXT.openGroup(RULES_TEXT.besideRules, false));
+  expect(screen.getByText("A kennel with a pool is a high risk.")).toBeTruthy();
+  expect(screen.getByText(/^Assist made no rule from these texts\./)).toBeTruthy();
 });
