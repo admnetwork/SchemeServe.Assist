@@ -129,7 +129,7 @@ An empty decision on each other row means that Nic agrees.
 | P22 | When SchemeServe refuses an answer, does its decision open again and count as open? | fix |
 | N1 | Does the result of the check move to the top of Action when a check exists? | fix |
 | Q1 | Does the `Confirm` box show from the start, off, with the reason and the count of what is left? The rules that turn it on do not change. | fix |
-| Q2 | Does Action fold to one line after the write, so that the result is first? | fix |
+| Q2 | Does Action fold to one line after the write, so that the result is first? | **fix** (Nic, 2026-12-31). Done in Task 13 |
 | N2 | Does the wait show one row for each unit and a percentage, with no Stop button? | fix |
 | P26 | Can the view with one decision at a time wait for V2? | V2 |
 
@@ -163,19 +163,19 @@ An empty decision on each other row means that Nic agrees.
 | Id | Artboard | The design | V1 now | Proposed | Decision |
 |---|---|---|---|---|---|
 | Q1 | `S03`, `S05`, `S06` | The `Confirm` box always shows. When it is off, it says in red what is left: "Blocked: 6 decisions and the validation check". | Before a Valid check, one line says that the proposal shows later. After it, the box has a grey border. | **fix**. The new look follows I6. | **keep** (Nic, 2026-12-31) |
-| Q2 | `S08` | After the write, Action is one line that opens again. A green banner is first, with the case, the record, the status, and the premium. | All parts stay open. The result is at the end of a long page. | **fix**. This follows I2. | **fix** (Nic, 2026-12-31) |
-| Q3 | `S09` | Held and failed each have a banner with a colour, an icon, and the message of the platform in a box. | Plain text with bullets. The state pill fills the full width of the column. | **fix** | |
-| Q4 | `S08` | The result names the person who pressed `Confirm`, with the time. The new case is a source in Context, and a chip opens it. | None of these. | **fix** for the line and the link to the case. The source in Context goes to V2. | |
-| Q5 | `S06`, `S14b` | The client and the agent each take one row, with an icon, the facts as chips, and a button at the right. | Two tall cards with a table. The matches of the search have no heading, so the button is not clear. | **fix**. The new client fields stay (slice 5 Task 20). | |
-| Q6 | `S06`, `S10` | Each step shows what is there before and after, in two boxes. | Plain lines with bullets. | **fix** | |
-| Q7 | `S10`, `A07` | The table of changes has the question text, the quote, and the values before and after. | The table has form names only. | **fix**. The values before come from the record. | |
-| Q8 | `S10` | The proposal gives the policy period, says if the date is inside it, and counts the answers that stay. | A date control only. | **fix**. Code has these values. | |
-| Q9 | `S06`, `S07` | A step has one switch. | A step has a check box and also a pill that says "Included". | **fix**. Use the switch of I8. | |
-| Q10 | `S06` | The client and the changes show only when the check is Valid. | The client card shows in part 3 before the check is Valid. | **keep**. The person can pick the client during the review. | |
-| Q11 | `S08` | The table shows each answer that was sent and read back. | The table shows only the differences. | **fix**. Put the matches behind a control, as in I9. | |
-| Q12 | `S11` | The drop happens first. Then the page says that a renewal is not possible. | `Renewal` is off before the drop, with the reason. | **keep**. The person learns it before the wait. | |
-| Q13 | `A06`, `A07` | A premium before the quote exists, a step to set the status, a premium load, and claims. | None of these. | **keep**. The platform gives no premium before create. The other parts are not in this job. | |
-| Q14 | `S06`, `A06` | A comment on a change, and "Ask the broker". | Neither control. | **V2**. Each one is a new function. | |
+| Q2 | `S08` | After the write, Action is one line that opens again. A green banner is first, with the case, the record, the status, and the premium. | All parts stay open. The result is at the end of a long page. | **fix**. This follows I2. | **fix** (Nic, 2026-12-31). Done in Task 13 |
+| Q3 | `S09` | Held and failed each have a banner with a colour, an icon, and the message of the platform in a box. | Plain text with bullets. The state pill fills the full width of the column. | **fix** | **fix** (Nic, 2026-12-31). Done in Task 13 |
+| Q4 | `S08` | The result names the person who pressed `Confirm`, with the time. The new case is a source in Context, and a chip opens it. | None of these. | **fix** for the line and the link to the case. The source in Context goes to V2. | **fix** (Nic, 2026-12-31). Done in Task 13. The source in Context is V2 |
+| Q5 | `S06`, `S14b` | The client and the agent each take one row, with an icon, the facts as chips, and a button at the right. | Two tall cards with a table. The matches of the search have no heading, so the button is not clear. | **fix**. The new client fields stay (slice 5 Task 20). | **fix** (Nic, 2026-12-31). Done in Task 13 |
+| Q6 | `S06`, `S10` | Each step shows what is there before and after, in two boxes. | Plain lines with bullets. | **fix** | **fix** (Nic, 2026-12-31). Done in Task 13 |
+| Q7 | `S10`, `A07` | The table of changes has the question text, the quote, and the values before and after. | The table has form names only. | **fix**. The values before come from the record. | **fix** (Nic, 2026-12-31). Done in Task 13 |
+| Q8 | `S10` | The proposal gives the policy period, says if the date is inside it, and counts the answers that stay. | A date control only. | **fix**. Code has these values. | **fix** (Nic, 2026-12-31). Done in Task 13 |
+| Q9 | `S06`, `S07` | A step has one switch. | A step has a check box and also a pill that says "Included". | **fix**. Use the switch of I8. | **fix** (Nic, 2026-12-31). Done in Task 13 |
+| Q10 | `S06` | The client and the changes show only when the check is Valid. | The client card shows in part 3 before the check is Valid. | **keep**. The person can pick the client during the review. | **keep** (Nic, 2026-12-31) |
+| Q11 | `S08` | The table shows each answer that was sent and read back. | The table shows only the differences. | **fix**. Put the matches behind a control, as in I9. | **fix** (Nic, 2026-12-31). Done in Task 13 |
+| Q12 | `S11` | The drop happens first. Then the page says that a renewal is not possible. | `Renewal` is off before the drop, with the reason. | **keep**. The person learns it before the wait. | **keep** (Nic, 2026-12-31) |
+| Q13 | `A06`, `A07` | A premium before the quote exists, a step to set the status, a premium load, and claims. | None of these. | **keep**. The platform gives no premium before create. The other parts are not in this job. | **keep** (Nic, 2026-12-31) |
+| Q14 | `S06`, `A06` | A comment on a change, and "Ask the broker". | Neither control. | **V2**. Each one is a new function. | **V2** (Nic, 2026-12-31) |
 
 ## Problems of the recordings that no artboard solves
 
