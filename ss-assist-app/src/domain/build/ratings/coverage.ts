@@ -56,7 +56,7 @@ export type Holes = {
 
 export function holes(item: RatingItem, questions: readonly RatedQuestion[]): Holes {
   const axes = questions.map((question, index) => axisOf(item, index, question));
-  const last = axes.findLastIndex(({ range }) => range);
+  const last = axes.map(({ range }) => range).lastIndexOf(true);
   const found: Holes = { missing: [], gaps: [] };
   const open = (answers: readonly (string | number)[]) => !item.cells.some((cell) => covers(cell, answers));
   if (last === -1) return { missing: combinations(axes).filter(open).map((answers) => answers.join(", ")), gaps: [] };

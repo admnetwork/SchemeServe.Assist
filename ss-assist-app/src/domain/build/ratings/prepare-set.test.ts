@@ -72,7 +72,8 @@ describe("prepareSet", () => {
 
   it("uses no name that the set has already", () => {
     const set = specSet();
-    set.questionPages[0].questions[0].columns[7].formName = "buildingssicalc";
+    const [table] = set.questionPages[0].questions;
+    table.columns.push({ ...table.columns[2], formName: "buildingssicalc" });
     set.questionPages[0].questions[1].formName = "Claims_Buildings";
     const result = prepared(specItems(), set);
     expect(properties(result).charges[0].formName).toBe("BuildingsSICalc2");

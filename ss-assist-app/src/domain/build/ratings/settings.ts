@@ -1,0 +1,26 @@
+// The choices of slice 12 Part B that Nic did not answer yet. Spec: docs/specs/doing/slice-12-ratings.md, "Open
+// questions", 7 to 11. Each value is the recommendation of the spec, not a decision. An answer changes one line here.
+
+export type RatingSettings = {
+  // Question 7: the covers that a loading changes when the specification names none.
+  loadingCovers: readonly string[];
+  // Question 7: the "theft-exposed covers".
+  theftExposedCovers: readonly string[];
+  // Question 8: multiply: 25% and then 10% give 37.5%, as SchemeServe does. add: they give 35%.
+  loadings: "multiply" | "add";
+  // Question 9: true: IPT is also on the policy fee.
+  iptOnFee: boolean;
+  // Question 10: the price that the renewal percentage changes. The First Premium rating does not use it.
+  renewalLoadingOn: "current-rates" | "expiring-premium";
+  // Question 11: the person who approved the prices of the key. Undefined: nobody, so the key is a draft.
+  keyApprovedBy: string | undefined;
+};
+
+export const RATING_SETTINGS: RatingSettings = {
+  loadingCovers: ["Buildings", "Contents"],
+  theftExposedCovers: ["Contents"],
+  loadings: "multiply",
+  iptOnFee: false,
+  renewalLoadingOn: "current-rates",
+  keyApprovedBy: undefined,
+};
