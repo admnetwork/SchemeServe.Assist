@@ -536,6 +536,31 @@
   font-weight: 600;
 }
 
+/* Every question in play, with Change on each. */
+.all-questions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 8px 8px;
+}
+
+.all-questions__page {
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+.all-questions__rows {
+  padding: 0 8px 8px;
+}
+
+.question-row__edit {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 /* The submission in Context. */
 .submission-source {
   display: flex;

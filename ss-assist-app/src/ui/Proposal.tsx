@@ -33,6 +33,7 @@ import {
 import type { ConfirmProgress } from "../jobs/useConfirm";
 import { WorkingLine } from "./parts/WorkingLine";
 import type { FromChat } from "./useLoop";
+import { OFF_TEXT } from "../jobs/off";
 
 // One earlier or current proposal in the "This session" strip.
 export type SessionItem = { id: string; number: number; title: string };
@@ -209,7 +210,7 @@ const OPERATION_LABEL: Readonly<Record<Operation, string>> = {
 };
 
 // The reason on a blocked Confirm when no problem blocks it and Assist has no way to apply the proposal.
-export const NO_APPLY = "Assist has no way to apply this proposal";
+export const NO_APPLY = OFF_TEXT.noApply;
 export const LIVE_READ_ONLY = "Live is read-only";
 
 // The risk group names of a publish step, for the raw view.

@@ -6,7 +6,7 @@ import type { UnreadPage } from "../../domain/ingest/pdf-layout";
 import { documentParts, partsCover } from "../../domain/privacy/find";
 import type { JobOutcome } from "../../domain/usage/event";
 import type { BrowserInput, JobContext } from "../../domain/usage/job-context";
-import { convertFile, type ConvertRefusal } from "../ingest/convert-file";
+import { convertFile, type ConvertRefusal } from "../../jobs/submission/convert-file";
 import { useJobs } from "../../jobs/usage/useJobs";
 import { runParts, stoppedParts, waitingPart, type PartProgress } from "./personal-run";
 

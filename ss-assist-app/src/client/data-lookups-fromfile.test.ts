@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { fakeFetch, json, type FetchHandler } from "../../test/fake-fetch";
 import { createApiClient } from "./api";
-import { createDataLookupFromFile, FROMFILE_TRIES, FROMFILE_WAIT_MS, LOOKUP_POST_MAX_BYTES, lookupBodyBytes, NOT_FINISHED_MESSAGE } from "./data-lookups";
+import { createDataLookupFromFile, FROMFILE_TRIES, FROMFILE_WAIT_MS, lookupBodyBytes, NOT_FINISHED_MESSAGE } from "./data-lookups";
 import { openSession, StaleSessionError, type Session } from "./session";
 import { bindToken } from "./token-access";
 
@@ -44,11 +44,7 @@ function recorder() {
   return { waits, wait: async (ms: number) => void waits.push(ms) };
 }
 
-describe("LOOKUP_POST_MAX_BYTES", () => {
-  it("is 25 MB, under the server default of about 30 MB", () => {
-    expect(LOOKUP_POST_MAX_BYTES).toBe(25 * 1024 * 1024);
-  });
-
+describe("lookupBodyBytes", () => {
   it("measures a body as the UTF-8 bytes of its JSON text", () => {
     const body = { displayName: "Synth é", organiseDirectory: null, columns: [], rows: [] };
     const bytes = lookupBodyBytes(body);

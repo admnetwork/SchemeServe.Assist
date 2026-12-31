@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createApiClient, type ApiFailureKind } from "../../client/api";
 import type { FetchLike } from "../../client/auth";
-import { listDataLookups, readDataLookupColumns } from "../../client/data-lookups";
+import { listDataLookups, readDataLookupColumns, readDataLookupSummary } from "../../client/data-lookups";
 import { offeredLookups } from "../../domain/change/lookups";
 import { listAccountInsurers } from "../../client/insurers";
 import { pacedReads, ReadStoppedError } from "../../client/retry";
@@ -117,16 +117,19 @@ export function useMapping({ session, fetch, onSessionEnded, storage = null }: M
       // The columns of each target lookup that has the name of a held or a reference-only lookup. A failed read leaves
       // that mapping open, and the review goes on.
       const lookupColumns = new Map<number, readonly unknown[] | "unread">();
+      const lookupRows = new Map<number, number>();
       const records = bundleRecords(files, manifest);
       for (const id of columnReadsNeeded(manifest, targetLookups, records)) {
         if (!isCurrent()) return { status: "dropped" };
-        const columns = await readDataLookupColumns(api, id);
-        if (!columns.ok && ended(columns.kind)) return { status: "session-ended" };
-        lookupColumns.set(id, columns.ok ? columns.data : "unread");
+        // One GET of one row. It gives the columns and the row count.
+        const lookup = await readDataLookupSummary(api, id);
+        if (!lookup.ok && ended(lookup.kind)) return { status: "session-ended" };
+        lookupColumns.set(id, lookup.ok ? lookup.data.columns : "unread");
+        if (lookup.ok) lookupRows.set(id, lookup.data.rowCount);
       }
       if (!isCurrent()) return { status: "dropped" };
       const types = typeTableOf(environment);
-      const target: MappingTarget = { environment, insurers: targetInsurers, lookups: targetLookups, lookupColumns, types };
+      const target: MappingTarget = { environment, insurers: targetInsurers, lookups: targetLookups, lookupColumns, lookupRows, types };
       const mappings = buildMappings(manifest, records, target);
       const sources: Source[] = [
         { id: "map-insurers", name: "Insurers of the account", environment, path: "/insurers/", readAt: insurersAt, size: { insurers: targetInsurers.length } },

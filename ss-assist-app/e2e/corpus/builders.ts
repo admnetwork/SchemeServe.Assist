@@ -153,10 +153,10 @@ export function presentationEntry(): EntryFiles {
       query: { quoteStage: "Quote", quoteType: "FirstPremium" },
       data: presentationInitialise(),
     }),
-    // The check by itself runs once the review is ready (src/ui/ingest/useIngest.ts), so the live tier needs it (slice 5
+    // The check by itself runs once the review is ready (src/jobs/submission/useIngest.ts), so the live tier needs it (slice 5
     // Task 29). The reply is a QuoteResponse (QA/Models/Validation/QuoteResponse.cs:20-38) with no question and no page
     // invalid: a fixed Valid, so the check adds no message, and a run depends on the model only.
-    // The proposal sends one client search with the client name that the model extracted (src/ui/ingest/useQuoteWrite.ts,
+    // The proposal sends one client search with the client name that the model extracted (src/jobs/submission/useQuoteWrite.ts,
     // "Search first"), GET /clients/?search=<name>&Size=100&Skip=0 (src/client/clients.ts). The name is model output, so
     // the mock has no query and answers any name. The reply is a PagedList<ClientListItem>
     // (ClientsApi/Controllers/ClientsController.cs:34-62, Core.Data/DataStructures/PagedList.cs:13-20) with no client: the

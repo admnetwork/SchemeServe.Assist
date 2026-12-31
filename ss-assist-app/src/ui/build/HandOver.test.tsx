@@ -42,7 +42,7 @@ function sourceOf(rows: UnitFields[]): ActurisSource {
   return { cover: { category: null, policyType: null, productTarget: null }, units, failed: [], blank: [], counts: { questionRows: units.length, answerRows: units.reduce((sum, unit) => sum + unit.answerRows.length, 0) } };
 }
 
-type Saved = { name: string; bytes: Uint8Array };
+type Saved = { name: string; content: Uint8Array | Blob };
 
 async function open(overrides: Partial<BuildHandOver> = {}, rows = ROWS) {
   mocks.source = sourceOf(rows);
@@ -54,7 +54,7 @@ async function open(overrides: Partial<BuildHandOver> = {}, rows = ROWS) {
     off: false,
     schemeOf: () => undefined,
     onImport: (bundle) => void imported.push(bundle),
-    download: (name, bytes) => void saved.push({ name, bytes }),
+    download: (name, content) => void saved.push({ name, content }),
     ...overrides,
   };
   render(<BuildPanel handOver={handOver} {...NO_CALLS} />);
@@ -118,11 +118,12 @@ describe("the import and the download", () => {
     // The second click made no second bundle: the download came after it, and there is still one import.
     expect(imported).toHaveLength(1);
     expect(saved[0].name).toBe("assist-build-synth-product.zip");
-    const read = await readBundleFiles([loadedFile("built.zip", saved[0].bytes)]);
+    const zip = new Uint8Array(await (saved[0].content as Blob).arrayBuffer());
+    const read = await readBundleFiles([loadedFile("built.zip", zip)]);
     if (!read.ok) throw new Error(read.refusal);
     expect((await checkBundle(read.files)).manifest).toEqual(imported[0].manifest);
     // Slice 19 Task 25: the viewer shows the summary.md of the zip, and gives no file.
-    expect(await viewFile("View summary")).toEqual({ name: "summary.md", text: new TextDecoder().decode(unzipSync(saved[0].bytes)["summary.md"]) });
+    expect(await viewFile("View summary")).toEqual({ name: "summary.md", text: new TextDecoder().decode(unzipSync(zip)["summary.md"]) });
     expect(saved).toHaveLength(1);
     // The line about the download stays.
     await waitFor(() => expect(screen.queryByText(STEP_TEXT.working)).toBeNull());

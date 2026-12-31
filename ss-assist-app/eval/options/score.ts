@@ -1,4 +1,4 @@
-import type { ListAnswer } from "../../src/ui/ingest/list-run";
+import type { ListAnswer } from "../../src/jobs/submission/list-run";
 import type { KeyedValue } from "./lists";
 
 // The score of one list (slice 13 Task 49).

@@ -46,6 +46,10 @@ export const OFF_TEXT = {
   bulkCheck: "The check waits until the other work of the page ends.",
   version: "Assist checks answer sets with SchemeServe. The version cannot change until the check ends.",
   status: "Assist is applying a change. Wait for it to finish.",
+  noApply: "Assist has no way to apply this proposal",
+  confirmRuns: "Assist is applying another change. Wait for it to finish.",
+  quoteConfirmed: "You confirmed this already.",
+  quoteOutdated: "The scheme changed after the check",
   endorsementTyped: "A form has text that you did not use. Use it, or press Cancel in the form.",
 } as const;
 
@@ -117,6 +121,16 @@ export function isResumeOff(facts: Facts<"readOnly" | "noteSaving">): boolean {
   return facts.readOnly || facts.noteSaving;
 }
 
+// "Remove the submission". The run of a quote, and the write of a new value of a list, read the submission.
+export function isSubmissionRemoveOff({ quoteRuns, addingValue }: Readonly<{ quoteRuns: boolean; addingValue: boolean }>): boolean {
+  return quoteRuns || addingValue;
+}
+
+// The mapping of a submission that has none. offer.off is the reason of the offer itself.
+export function isMapOff({ offer, confirming }: Readonly<{ offer: Readonly<{ off?: string }> }> & Facts<"confirming">): boolean {
+  return offer.off !== undefined || confirming;
+}
+
 // Why the read is off. "work": a write or an open, which also stops a read that runs. "note": the save of a note. A read that runs
 // goes on, and the document gives a gap. "export": the export reads the scheme. A read that runs goes on.
 export type SpecificationOff = "work" | "note" | "export";
@@ -155,4 +169,14 @@ export function versionOffReason(facts: Facts<"bulkChecking">): string | undefin
 // The status picker of a case.
 export function statusOffReason(facts: Facts<"confirming">): string | undefined {
   return facts.confirming ? OFF_TEXT.status : undefined;
+}
+
+// The Confirm of a quote, an adjustment, or a renewal. finished: the run of the confirmed proposal ended. issues are those of validateProposal. The first reason counts.
+export function quoteConfirmOffReason(facts: Readonly<{ issues: readonly Readonly<{ blocking: boolean; title: string }>[]; steps: number; outdated: boolean; finished: boolean }> & Facts<"confirming">): string | undefined {
+  if (facts.finished) return OFF_TEXT.quoteConfirmed;
+  const blocking = facts.issues.find((issue) => issue.blocking);
+  if (blocking) return blocking.title;
+  if (facts.issues.length > 0 || facts.steps === 0) return OFF_TEXT.noApply;
+  if (facts.outdated) return OFF_TEXT.quoteOutdated;
+  return facts.confirming ? OFF_TEXT.confirmRuns : undefined;
 }

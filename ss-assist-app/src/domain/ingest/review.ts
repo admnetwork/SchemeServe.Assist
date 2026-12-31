@@ -135,6 +135,8 @@ export type FactView = {
   // True when the row is a gate Yes from a sum insured (the conversion of rule 11) and no disposition of the fact goes
   // to a number question (Task 9r, sub-task 4). The note does not block.
   noAmountQuestion?: true;
+  // The answer name of a cell of a table or a multi-page, with its row. Any other question has formName as its name.
+  cellName?: string;
 };
 
 // The note of a gate Yes whose amount goes to no question (Task 9r, sub-task 4).
@@ -222,24 +224,29 @@ function shownValue(value: MappedValue, name: string | null, labels: ReadonlyMap
   return (name === null ? undefined : labels.get(fold(name))?.get(value)) ?? value;
 }
 
-// The text of an empty answer that closes a decision. Only a tick box that is not ticked gives one (closedOf).
+// The text of an empty answer of a tick box.
 export const NOT_TICKED_TEXT = "Not ticked";
 export function tickText(value: string): string {
   return value === NOT_TICKED ? NOT_TICKED_TEXT : value;
 }
 
+// The text of an answer that closes a decision, with no option label.
+export function closedText({ value, emptied }: Closed["answers"][number]): string {
+  return emptied ? "no answer" : tickText(value);
+}
+
 // The value of a closed decision as a person reads it: an option shows its label. A decision of more than one part
 // shows each part with its name (Task 9z). labels holds the option labels of the question.
 export function closedValue(closed: Closed, labels: ReadonlyMap<string, string> | undefined): string {
-  const shown = (value: string) => labels?.get(value) ?? tickText(value);
-  if (closed.answers.length === 1) return shown(closed.answers[0]!.value);
-  return closed.answers.map((answer) => `${answer.name} = ${shown(answer.value)}`).join(", ");
+  const shown = (answer: Closed["answers"][number]) => labels?.get(answer.value) ?? closedText(answer);
+  if (closed.answers.length === 1) return shown(closed.answers[0]!);
+  return closed.answers.map((answer) => `${answer.name} = ${shown(answer)}`).join(", ");
 }
 
 // The value of a closed "answers" decision (Task 9aa): each accepted answer with its name, and an option with its label.
 // "" when the person accepted no answer.
 export function answersValue(closed: Closed, labels: ReadonlyMap<string, ReadonlyMap<string, string>>): string {
-  return closed.answers.map((answer) => `${answer.name} = ${labels.get(fold(answer.name.replace(/_Row#?\d+$/i, "")))?.get(answer.value) ?? tickText(answer.value)}`).join(", ");
+  return closed.answers.map((answer) => `${answer.name} = ${labels.get(fold(answer.name.replace(/_Row#?\d+$/i, "")))?.get(answer.value) ?? closedText(answer)}`).join(", ");
 }
 
 // The value that the body sends for a part of a fact: the answer of the check, else the mapped value. The check can
@@ -398,6 +405,7 @@ export function buildReview({ checked, set, quoteType, submission, decisions, vi
         value: shownValue(question !== null && isPlainTick(question) ? part.value : sent, question?.name ?? null, labels),
         conversion: part.conversion ?? null,
         changedByYou: changed.has(fact.id),
+        ...(question !== null && part.destination.kind === "cell" ? { cellName: `${question.name}_Row#${part.destination.row}` } : {}),
         ...(!toNumber && part.conversion !== undefined && foldWhiteSpace(part.conversion) === GATE_YES_CONVERSION ? { noAmountQuestion: true as const } : {}),
       };
       group.facts.push(row);

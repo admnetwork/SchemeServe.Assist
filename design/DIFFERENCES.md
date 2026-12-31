@@ -19,11 +19,11 @@ No row removes a function.
 | Frame and shared parts | 15 | 2 | 1 | 18 |
 | Export | 10 | 1 | 0 | 11 |
 | Import | 16 | 2 | 1 | 19 |
-| Submission | 15 | 5 | 0 | 20 |
-| Quote, adjustment, and renewal | 10 | 3 | 1 | 14 |
+| Submission | 14 | 6 | 0 | 20 |
+| Quote, adjustment, and renewal | 9 | 4 | 1 | 14 |
 | Problems of the recordings | 17 | 0 | 4 | 21 |
 | Problems of the submission recordings | 7 | 0 | 2 | 9 |
-| Total | 90 | 13 | 9 | 112 |
+| Total | 88 | 15 | 9 | 112 |
 
 Nic answered the 8 questions on 2026-12-30, and agreed with each proposal.
 
@@ -115,7 +115,14 @@ Nic answered the 8 questions on 2026-12-30, and agreed with each proposal.
 
 ### The rows of Task 10 that need your decision
 
-These rows cover the submission and the quote. An empty decision on each other row means that you agree.
+These rows cover the submission and the quote. Nic answered them on 2026-12-31:
+
+- **P22, Q2, N2:** fix, as proposed.
+- **N1:** keep. The result of the check stays below the decisions, because the work of the person comes first.
+- **Q1:** keep. The `Confirm` box shows only when the check is Valid.
+- **P26:** V2, as proposed.
+
+An empty decision on each other row means that Nic agrees.
 
 | Id | Question | Proposed |
 |---|---|---|
@@ -130,8 +137,8 @@ These rows cover the submission and the quote. An empty decision on each other r
 
 | Id | Artboard | The design | V1 now | Proposed | Decision |
 |---|---|---|---|---|---|
-| N1 | `S05`, `S06` | The result of the check is first in Action. It has a coloured border and an icon. | The result is last, below the decisions, the facts, the coverage, and the model calls. It has no coloured border. | **fix**. The person must see first what stops the quote. | |
-| N2 | `S02` | A progress bar with a percentage, and one row with a state for each unit. | One line, such as "3 of 4 units done", and the time. | **fix**. The wait was 4 to 5 minutes in the recordings. Stop stays out, as for `E02`. | |
+| N1 | `S05`, `S06` | The result of the check is first in Action. It has a coloured border and an icon. | The result is last, below the decisions, the facts, the coverage, and the model calls. It has no coloured border. | **fix**. The person must see first what stops the quote. | **keep**. The result stays below the decisions (Nic, 2026-12-31) |
+| N2 | `S02` | A progress bar with a percentage, and one row with a state for each unit. | One line, such as "3 of 4 units done", and the time. | **fix**. The wait was 4 to 5 minutes in the recordings. Stop stays out, as for `E02`. | **fix** (Nic, 2026-12-31) |
 | N3 | `S01`, `S04`, `S11` | The chosen purpose and the chosen option are light purple with a purple border and dark text. | Both are solid purple with dark text. The words are almost impossible to read in the light theme. | **fix**. `ingest.css` uses `--selected`, a line colour, as the background. | |
 | N4 | `S02` to `S11` | The title names the proposal and its kind, with its state: "Proposal 1: new business from a submission". | The title is always "Quote from a submission: no proposal open", also when a proposal is ready or complete. | **fix** | |
 | N5 | `S05`, `S06`, `S09` | The strip shows the true state: "2 invalid questions" in red, or "Valid, 2 changes drafted". Apply shows a block in red. | Act shows "0 decisions open" in green, also when the check is Invalid. Apply is grey for held and failed. | **fix**. See P22 and P27. | |
@@ -155,8 +162,8 @@ These rows cover the submission and the quote. An empty decision on each other r
 
 | Id | Artboard | The design | V1 now | Proposed | Decision |
 |---|---|---|---|---|---|
-| Q1 | `S03`, `S05`, `S06` | The `Confirm` box always shows. When it is off, it says in red what is left: "Blocked: 6 decisions and the validation check". | Before a Valid check, one line says that the proposal shows later. After it, the box has a grey border. | **fix**. The new look follows I6. | |
-| Q2 | `S08` | After the write, Action is one line that opens again. A green banner is first, with the case, the record, the status, and the premium. | All parts stay open. The result is at the end of a long page. | **fix**. This follows I2. | |
+| Q1 | `S03`, `S05`, `S06` | The `Confirm` box always shows. When it is off, it says in red what is left: "Blocked: 6 decisions and the validation check". | Before a Valid check, one line says that the proposal shows later. After it, the box has a grey border. | **fix**. The new look follows I6. | **keep** (Nic, 2026-12-31) |
+| Q2 | `S08` | After the write, Action is one line that opens again. A green banner is first, with the case, the record, the status, and the premium. | All parts stay open. The result is at the end of a long page. | **fix**. This follows I2. | **fix** (Nic, 2026-12-31) |
 | Q3 | `S09` | Held and failed each have a banner with a colour, an icon, and the message of the platform in a box. | Plain text with bullets. The state pill fills the full width of the column. | **fix** | |
 | Q4 | `S08` | The result names the person who pressed `Confirm`, with the time. The new case is a source in Context, and a chip opens it. | None of these. | **fix** for the line and the link to the case. The source in Context goes to V2. | |
 | Q5 | `S06`, `S14b` | The client and the agent each take one row, with an icon, the facts as chips, and a button at the right. | Two tall cards with a table. The matches of the search have no heading, so the button is not clear. | **fix**. The new client fields stay (slice 5 Task 20). | |
@@ -215,11 +222,11 @@ These rows come from two recordings of 2026-12-30: one DOCX and one PDF. "Open" 
 
 | Id | What the recording showed | The artboards | Proposed | Decision |
 |---|---|---|---|---|
-| P22 | Open. SchemeServe refused an answer, but its decision stayed in Done. The page said "0 decisions open" in green, and the check was Invalid. | `S05` puts the invalid questions first and open. | **fix**. The decision opens again, with the message, and counts as open. | |
+| P22 | Open. SchemeServe refused an answer, but its decision stayed in Done. The page said "0 decisions open" in green, and the check was Invalid. | `S05` puts the invalid questions first and open. | **fix**. The decision opens again, with the message, and counts as open. | **fix** (Nic, 2026-12-31) |
 | P23 | Open. A refused answer also got a second decision with a new number. Done had the same question two times. | `S05` has one row for each question. | **fix**. Use the first decision, and add the message to it. | |
 | P24 | Open. A number box takes any text. SchemeServe refused the text only at the check, after the last decision. | Not drawn. | **fix**. Check a number or a date in the row, before the decision closes. | |
 | P25 | Open in part. `Go to D<n>` opens the row, but no control goes to the next refused answer or back to the check. The person searched a list of 36 closed decisions. | Not drawn. | **fix**. Add "Next" and "Back to the check" to a refused row. | |
-| P26 | Open. The DOCX gave 32 open decisions, and the PDF gave 22. All are open at full height, and the list moves each time that one closes. | `S03` draws 6 decisions. | **V2**. Show one decision at a time, with groups. Slice 5 Tasks 30 to 32 can make the list shorter now. | |
+| P26 | Open. The DOCX gave 32 open decisions, and the PDF gave 22. All are open at full height, and the list moves each time that one closes. | `S03` draws 6 decisions. | **V2**. Show one decision at a time, with groups. Slice 5 Tasks 30 to 32 can make the list shorter now. | **V2** (Nic, 2026-12-31) |
 | P27 | Open. Facts with an issue and facts with no question also block `Confirm`. The strip does not count them. | Not drawn. | **fix**. Count them in the strip, with a link to each group. | |
 | P28 | Open. The coverage list has one line for each page, all "covered". It pushes the check far down. | Not drawn. | **fix**. Show one line, such as "19 pages covered". List only the pages that are not covered. | |
 | P29 | Open. A required question with no fact says only that the submission has no fact. The person typed a dot to continue. | Not drawn. | **V2**. A clear way to say "not known" needs a rule for what Assist sends. | |

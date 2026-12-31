@@ -79,7 +79,7 @@ export const endsSession = ({ kind }: ToolFailure): boolean => kind === "session
 // The kind of a failure, for a note about a part that was not read.
 export const failureText = ({ kind, status }: ToolFailure): string => (status === undefined ? kind : `${kind}, status ${status}`);
 
-// The validation check. POST validate-all stores a copy of the request on the platform, so no tool starts it. ui/ingest/useIngest.ts has
+// The validation check. POST validate-all stores a copy of the request on the platform, so no tool starts it. jobs/submission/useIngest.ts has
 // the times: due, held, and checkNow. The model mixes the two cases of the first check, so a tool gives only the case that applies.
 const firstCheck = (after: string): string => `the first validation check runs by itself after ${after}, also with open decisions.`;
 // "Check now anyway", "Run again", and "Read and check again" start a check too.
@@ -89,7 +89,7 @@ export const CHECK_BY_CHAT = `The chat started this load, so ${CHECK_WAITS} Afte
 export const CHECK_BY_PERSON = `The person started this load, so ${firstCheck("it")} After that, a check ${LATER_CHECKS}`;
 // For the submission panel, which can show a load that somebody started before.
 export const CHECK_AFTER_ADD = `When the person adds a file or a text there, ${firstCheck("the load")} After that, a check ${LATER_CHECKS}`;
-// Each button of a failed load is a start by the person: startByHand and mapOpen in ui/ingest/useIngest.ts.
+// Each button of a failed load is a start by the person: startByHand and mapOpen in jobs/submission/useIngest.ts.
 export const CHECK_AFTER_FAILURE = `The load stopped, so no validation check runs now. When the person starts it again on the page, or answers by hand, ${firstCheck("the load")} After that, a check ${LATER_CHECKS}`;
 // For a load that is done and does not wait for the person.
 export const CHECK_RUNS = `A check ${LATER_CHECKS}`;

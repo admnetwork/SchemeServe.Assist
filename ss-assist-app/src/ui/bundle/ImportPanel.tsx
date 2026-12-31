@@ -1,8 +1,8 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { EnvironmentName } from "../../domain/environments";
 import type { MappingChoice } from "../../domain/bundle/mapping";
 import { sourceSchemeName } from "../../domain/bundle/origin";
-import { splitLookups } from "../../domain/bundle/read";
+import { splitLookups, ZIP_READ_MAX_BYTES } from "../../domain/bundle/read";
 import { SETTINGS_ACCESS_TEXT } from "../../domain/bundle/settings-access";
 import type { BuiltFileKind, Manifest } from "../../domain/bundle/types";
 import { sizeText } from "../../jobs/export/words";
@@ -17,6 +17,7 @@ import { Chevron, JobIcon, StageIcon } from "../icons";
 import { LoopStrip, type Stage } from "../Proposal";
 import { LeaveBox } from "../parts/LeaveBox";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
+import { useDropZone } from "../parts/useDropZone";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { AddedPagesReview } from "./AddedPagesReview";
@@ -51,7 +52,7 @@ export const IMPORT_TEXT = {
   dropTitle: "Drop a bundle here: a zip, or its JSON files",
   dropLead: "Assist checks the whole bundle against its manifest, then maps each reference to this environment by name. Nothing is written until you press Confirm.",
   choose: "Choose a file",
-  kinds: "A zip from an export, or manifest.json with its batch files. A zip suits a bundle below 50 MB. Load a larger bundle as its JSON files. Assist does not check summary.md.",
+  kinds: `A zip from an export, or manifest.json with its batch files. Assist loads a zip whose files have a total size of up to ${ZIP_READ_MAX_BYTES / (1024 * 1024)} MB. Load a larger bundle as its JSON files. Assist does not check summary.md.`,
   later: "For a later batch, load manifest.json with only the batch files to run now. Assist skips each batch that the import map records as done.",
   mapNeedsBundle: "An import map of an earlier run needs its bundle. Load its bundle first.",
   again: "Load another bundle, or an import map",
@@ -318,7 +319,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
   const heading = useRef<HTMLHeadingElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const inputId = useId();
-  const [over, setOver] = useState(false);
+  const { over, zone } = useDropZone(take);
   // The person pressed Start a new import map after the scheme of the map was not on the target. Confirm forgets it.
   const [forgetting, setForgetting] = useState(false);
   // Slice 2a Task 18: Close asks first when the person has work in the import. A new load and a run that starts drop the
@@ -356,12 +357,6 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
       if (!runGoing && loadNamesFiles(work) > 0) job.agreeToLoad();
       onLoad(list);
     });
-  }
-
-  function onDrop(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    setOver(false);
-    take(event.dataTransfer?.files ?? null);
   }
 
   const refused = state.status === "refused";
@@ -725,13 +720,7 @@ export function ImportPanel({ onLoad, onMap, onChoose, onLoadMap, onWork, areCho
         role="group"
         aria-label="Bundle drop"
         className={zoneClass}
-        onDragEnter={(event) => {
-          event.preventDefault();
-          setOver(true);
-        }}
-        onDragOver={(event) => event.preventDefault()}
-        onDragLeave={() => setOver(false)}
-        onDrop={onDrop}
+        {...zone}
       >
         {dropFold && (
           <button type="button" className="export-link" aria-expanded={dropFold.open} aria-controls={dropBodyId} aria-label={`${dropFold.open ? "Hide" : "Show"} ${IMPORT_TEXT.again}`} onClick={dropFold.toggle}>

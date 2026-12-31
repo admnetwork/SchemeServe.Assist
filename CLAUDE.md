@@ -157,7 +157,10 @@ Working rules:
 Git rules:
 
 - Use Conventional Commits. Do not use emojis. Do not add a `Co-Authored-By` trailer.
-- The local trunk is `main`. No remote exists. `/ship` runs in local-only mode: branch, then merge locally.
+- The trunk is `main`, on `origin` (GitHub). There are no PRs.
+- Each session decides when its own work goes to `main` (Nic, 2026-12-31). Do not ask Nic for a yes to a merge, a push, a full run, or a rebuild of the primary checkout. The work must have a review with no open Required finding, and the full gate must pass. Share one full run with the other sessions. Follow "Land a branch on main" in `.agent/skills/laptop/SKILL.md`.
+- This works here because Nic tests on `main` in the primary checkout, and because a deployment is a separate step that Nic requests. It is not permission to deploy, to run `pnpm copy:workers`, or to push to another repo.
+- Ask Nic the questions that only Nic can answer: what Assist must do, and what only Nic can see or test.
 
 
 ## Harness Configuration
@@ -167,6 +170,8 @@ See `.agent/harness.config.json` for active adapters (ticket tracker, build scaf
 Run `/harness-audit` when this file, `docs/index.md` or `.agent/harness.config.json` may have fallen behind the project — it sweeps the whole repo for harness drift and reports both tiers. `/ship` already gates on the diff-scoped tier-1 subset, so the periodic sweep is for what a single diff cannot see. See `docs/harness-maintenance.md` for what drifts and why the tiers split where they do.
 
 The harness is installed from the template without changes. Do not add harness features here. Make a harness change in `../claude-code-harness-template`, then run `upgrade-harness` here. Ideas for the harness go in `../claude-code-harness-template/docs/intent/`.
+
+One exception (Nic, 2026-12-31): the skill `laptop` is local to this repo. It runs a heavy command, such as the full gate, on Nic's second machine. Read `.agent/skills/laptop/SKILL.md` before a full gate. Do not move it to the template, and do not remove it as drift. Its host and paths stay in a file outside the repo.
 
 Favro tracking:
 

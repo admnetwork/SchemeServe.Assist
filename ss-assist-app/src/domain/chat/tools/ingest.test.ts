@@ -114,7 +114,7 @@ describe("propose_quote", () => {
     expect(text).not.toMatch(/chat started/);
   });
 
-  // "Answer the required questions by hand" is a start by the person, also after a load by the chat (startByHand in ui/ingest/useIngest.ts).
+  // "Answer the required questions by hand" is a start by the person, also after a load by the chat (startByHand in jobs/submission/useIngest.ts).
   it.each([true, false])("after a load that failed, says what the next start by the person does (started by the chat: %s)", async (held) => {
     const { text } = await setUp({ ...FORM, opened: false, held, stage: "failed" }).run("propose_quote", {});
     expect(text).toContain(`The load stopped, so no validation check runs now. When the person starts it again on the page, or answers by hand, the first validation check runs by itself after the load, also with open decisions. ${LATER}`);

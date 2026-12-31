@@ -1,4 +1,4 @@
-import { memo, useEffect, useId, useMemo, useRef, useState, type DragEvent } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { SpecBuild } from "../../domain/build/spec-build";
 import { downloadFile } from "../../jobs/download";
 import { handOver, suggestedSchemeName, suggestedSpecName } from "../../domain/build/hand-over";
@@ -31,6 +31,7 @@ import { dropQuestion } from "../../jobs/leave";
 import { useLeave } from "../../jobs/useLeave";
 import { LeaveBox } from "../parts/LeaveBox";
 import { focusTitle, PanelHeader } from "../parts/PanelHeader";
+import { useDropZone } from "../parts/useDropZone";
 
 // The read view of "Build from a source" (slice 11 Task 7). The person drops an Acturis workbook. The browser reads it
 // with the Task 6 read and shows the product, the parts as a tree with their repeat limits, the questions and the
@@ -110,7 +111,7 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
   const input = useRef<HTMLInputElement>(null);
   const inputId = useId();
   const specInput = useRef<HTMLInputElement>(null);
-  const [over, setOver] = useState(false);
+  const { over, zone } = useDropZone(choose);
   const [state, setState] = useState<Loaded>({ status: "empty" });
   const [reading, setReading] = useState<{ spec: boolean }>();
   const [refused, setRefused] = useState<string>();
@@ -200,12 +201,6 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
     setReference(({ loaded }) => ({ loaded, reading: true }));
     const result = await readReferenceBundle(files);
     if (mine === referenceToken.current) setReference(({ loaded }) => (result.ok ? { loaded: result.reference, reading: false } : { loaded, reading: false, failed: result }));
-  }
-
-  function onDrop(event: DragEvent<HTMLDivElement>) {
-    event.preventDefault();
-    setOver(false);
-    choose(event.dataTransfer?.files ?? null);
   }
 
   const source = state.status === "read" ? state.source : undefined;
@@ -341,13 +336,7 @@ export function BuildPanel({ isKept = () => false, handOver: actions, jobs, onSe
         role="group"
         aria-label="Source file drop"
         className={zoneClass}
-        onDragEnter={(event) => {
-          event.preventDefault();
-          setOver(true);
-        }}
-        onDragOver={(event) => event.preventDefault()}
-        onDragLeave={() => setOver(false)}
-        onDrop={onDrop}
+        {...zone}
       >
         <span className="submission-drop__title">{BUILD_TEXT.dropTitle}</span>
         <p className="submission-drop__text">{BUILD_TEXT.dropLead}</p>

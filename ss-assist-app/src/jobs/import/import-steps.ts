@@ -1,8 +1,8 @@
 import type { ApiClient } from "../../client/api";
 import { isDigitsName, startsWithBracket } from "../../domain/bundle/scheme-name";
-import { createDataLookup, createDataLookupFromFile, findDataLookups, LOOKUP_POST_MAX_BYTES, LOOKUP_UPLOAD_TIMEOUT_MS, lookupBodyBytes, NOT_FINISHED_MESSAGE, readDataLookupSummary, type DataLookupCreateBody } from "../../client/data-lookups";
+import { createDataLookup, findDataLookups, lookupBodyBytes, readDataLookupSummary, type DataLookupCreateBody } from "../../client/data-lookups";
 import { createInsurer, getInsurer, listAccountInsurers, type InsurerCreateBody } from "../../client/insurers";
-import { uploadFile, uploadFileName, type UploadIds } from "../../client/documents";
+import { uploadFile, type UploadIds } from "../../client/documents";
 import {
   attachTemplateFile,
   createDocumentTemplate,
@@ -34,7 +34,7 @@ import { fileTypeChange, TEMPLATE_TYPE_TEXT, withFileType } from "../../domain/b
 import { bundleRiskGroupIds, mapTemplateFile, templateIdNotes } from "../../domain/bundle/template-ids";
 import type { DocumentTemplateItem } from "../../domain/rules/library";
 import { addDoneBatch, addEntry, addPostedRating, entryOf, postedRatingOf, postedSourceOf, replacePostedRating, withTotal, type ImportMap, type ImportMapEntry } from "../../domain/bundle/import-map";
-import { mappingKey, type MappingReview, type ReviewedMapping, type TargetItem } from "../../domain/bundle/mapping";
+import { mappingKey, type MappingCreate, type MappingReview, type ReviewedMapping, type TargetItem } from "../../domain/bundle/mapping";
 import { checkSet, FIRST_SAVE_TEXT, firstSaveOf, holdsRiskGroupText, questionSetSaveBody, sourceIdsLeft, type SaveBody, type SetBlock } from "../../domain/bundle/import-set";
 import { refusesAnyInsurer, ruleShape, sameRule } from "../../domain/bundle/import-rules";
 import { rewriteQuestionNames } from "../../domain/bundle/question-map";
@@ -88,11 +88,8 @@ import { RATING_POST_TEXT, runRatingPosts } from "./rating-post-step";
 // - A lookup in parts is joined in the browser and sent in one create (Nic, 2026-11-30: Core has no route that adds
 //   rows). Above 250,000 rows Core's read after the create gives 400, so Assist finds the lookup by name. The row count
 //   comes from one paged read: Core counts every row of the table for any page (DataLookupsApi/DAL/DataLookupDb.cs:164-176).
-// - Slice 10 Task 10: a lookup whose create body is over LOOKUP_POST_MAX_BYTES goes as a file. Assist uploads the body
-//   (POST /fileuploads/upload), then sends POST /datalookups/fromfile with the two ids of the upload. Only the
-//   not-finished 400 of fromfile gets a new send, after a wait (createDataLookupFromFile). The read-back compares the
-//   row count with the bundle, because Core drops a row with fewer items than columns and gives no error
-//   (DataLookupsApi/DAL/DataLookupDb.cs:352-361).
+// - Slice 19 Task 28: a lookup whose create body is over LOOKUP_POST_MAX_BYTES is created empty, and the person uploads its
+//   rows. The mapping review marks it (large-lookups.ts), so no step here measures it again.
 // - Task 12: the map records each loaded batch that the run completed, by its file name and the hash of its manifest
 //   entry (doneBatchWatch). A later session skips such a batch.
 
@@ -118,12 +115,6 @@ export const STEP_TEXT = {
   otherMap: "The import map is for another bundle or environment. Assist did not start.",
   noJoin: (name: string) => `The parts of lookup ${name} do not join. Assist did not send it.`,
   sending: (name: string, rows: number) => `Lookup ${name}: sending ${rows} rows in one request`,
-  sendingFile: (name: string, rows: number, bytes: number) => `Lookup ${name}: uploading ${rows} rows as a file of ${(bytes / (1024 * 1024)).toFixed(1)} MB`,
-  uploadFailed: (label: string, failure: string) => `SchemeServe did not confirm the upload of the file of ${label}. ${failure} ${label.charAt(0).toUpperCase()}${label.slice(1)} was not created.`,
-  notFinished: (label: string, tries: number) =>
-    `SchemeServe did not finish the upload of the file of ${label}. Assist sent the create from the file ${tries} times, with a wait between the sends, and SchemeServe gave "${NOT_FINISHED_MESSAGE}" each time. ${label.charAt(0).toUpperCase()}${label.slice(1)} was not created.`,
-  fileRoute: (name: string, bytes: number, ids: UploadIds) =>
-    `Lookup ${name} went as an uploaded file of ${(bytes / (1024 * 1024)).toFixed(1)} MB, through POST /datalookups/fromfile: correlation id ${ids.correlationId}, message id ${ids.messageId}.`,
   rowCount: (name: string, bundle: number, target: number) =>
     `The read-back of lookup ${name} has ${target} rows, and the bundle has ${bundle}.${target < bundle ? " SchemeServe drops a row that has fewer items than columns, and gives no error." : ""}`,
   counting: (name: string) => `Lookup ${name}: reading back the row count`,
@@ -221,9 +212,8 @@ export type ImportRunInput = {
   lastWrite?: { at?: number };
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;
-  // Slice 10 Task 10: a lookup create body over this size goes as a file. The default is LOOKUP_POST_MAX_BYTES. Tests
-  // set a small limit.
-  lookupPostMaxBytes?: number;
+  // Slice 19 Task 28: the rows on the target of a lookup that was too large to send, each time that a step reads them.
+  onLookupRows?: (targetId: number, rows: number) => void;
   // Slice 12 Task 9: called with the zip of the rating files when the ratings step builds at least one file. The caller
   // keeps it in memory for the download.
   onRatingFiles?: (files: RatingFiles) => void;
@@ -538,9 +528,6 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     readAfterInvalid: boolean;
     // The size of the body, for the reason of a 413.
     bytes?: () => number;
-    // After a failed create: the reason when the create callback knows that nothing was created, such as a failed
-    // upload before the create (slice 10 Task 10). The step then stops as failed, with no read by name after it.
-    notCreated?: () => string | undefined;
   }): Promise<Guarded> => {
     const before = await spec.readNamed();
     if (!before.ok) return { kind: "stop", stop: { state: "failed", reason: before.reason } };
@@ -549,8 +536,6 @@ export function importRuns(input: ImportRunInput): ImportRuns {
     if (unknown.length > 0) return { kind: "stop", stop: { state: "outcome unknown", reason: STEP_TEXT.unmapped(spec.label, unknown) } };
     const result = await write(spec.create);
     if (result.ok) return { kind: "created", id: result.data.id, record: result.data.record };
-    const notCreated = spec.notCreated?.();
-    if (notCreated !== undefined) return { kind: "stop", stop: { state: "failed", reason: notCreated } };
     // A 413 comes from the server before the API runs: DataLookupsApi sets no request size limit, so the default of
     // the server applies. Only FileUploadsApi raises it (FileUploadsApi/Startup.cs:33-41).
     if (result.kind === "http" && result.status === 413) return { kind: "stop", stop: { state: "failed", reason: STEP_TEXT.tooLarge(spec.label, spec.bytes?.() ?? 0) } };
@@ -770,7 +755,8 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   };
 
   // A lookup to write. A later part of a lookup in parts has no body: the step of part 0 sent the whole lookup.
-  type LookupItem = { key: string; sourceId: SourceId | null; name: string; body?: DataLookupCreateBody; uses?: string[] };
+  // manual: the lookup is too large to send, so the person uploads its rows.
+  type LookupItem = { key: string; sourceId: SourceId | null; name: string; body?: DataLookupCreateBody; uses?: string[]; manual?: true };
 
   const writeLookup = async (step: ImportStep, item: LookupItem, tally: Tally, at: number, total: number): Promise<Stop | undefined> => {
     const label = `lookup ${item.name}`;
@@ -779,10 +765,13 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       const read = await readDataLookupSummary(reads, id);
       if (!read.ok || !item.body) return read;
       const names = (columns: readonly unknown[]) => columns.map((column) => (isObject(column) ? column.name : column));
+      if (item.manual) input.onLookupRows?.(id, read.data.rowCount);
+      // The person can have uploaded the rows after an earlier run, so the count of such a lookup is not compared then.
+      const isCounted = !(item.manual && known);
       tally.compare(
         `Lookup ${item.name}`,
-        { displayName: item.body.displayName, rowCount: item.body.rows.length, columns: names(item.body.columns) },
-        { displayName: read.data.displayName, rowCount: read.data.rowCount, columns: names(read.data.columns) },
+        { displayName: item.body.displayName, ...(isCounted ? { rowCount: item.body.rows.length } : {}), columns: names(item.body.columns) },
+        { displayName: read.data.displayName, ...(isCounted ? { rowCount: read.data.rowCount } : {}), columns: names(read.data.columns) },
       );
       return read;
     };
@@ -796,53 +785,26 @@ export function importRuns(input: ImportRunInput): ImportRuns {
       const read = await readBack(known.targetId);
       if (!read.ok) return read.kind === "http" && read.status === 404 ? missing(step, item.key, label, known.targetId) : { state: "failed", reason: `Assist could not read ${label} (id ${known.targetId}). ${failureText(read.kind, "status" in read ? read.status : undefined)}` };
       tally.kept.push(`${item.name} (id ${known.targetId})`);
-      return counted(read.data.rowCount);
+      return item.manual ? undefined : counted(read.data.rowCount);
     }
     const body = item.body;
     if (!body) return { state: "failed", reason: `The import map has no id for ${label}, which the step of its first part creates.` };
     const refused = refusedBody(label, body);
     if (refused) return { state: "failed", reason: refused };
-    const bytes = lookupBodyBytes(body);
-    // Slice 10 Task 10: a body over the limit goes as a file: the upload, then the create from the file. Both run in
-    // the create callback, after the read by name of the guard, so that a stop of that read uploads nothing. The file
-    // is the same body, so the write check above covers it. A failed upload and five not-finished answers leave no
-    // lookup, so the guard stops with no read by name after them (notCreated).
-    const viaFile = bytes.byteLength > (input.lookupPostMaxBytes ?? LOOKUP_POST_MAX_BYTES);
-    let upload: UploadIds | undefined;
-    let notCreated: string | undefined;
-    const createFromFile = async (): Promise<CreateResult> => {
-      const sent = await uploadFile(writes, { name: uploadFileName(`assist-lookup-${item.name}.json`), content: new Blob([bytes as BlobPart]), timeoutMs: LOOKUP_UPLOAD_TIMEOUT_MS });
-      if (!sent.ok) {
-        notCreated = `${STEP_TEXT.uploadFailed(label, failureText(sent.kind, "status" in sent ? sent.status : undefined))}${nextConfirm(sent.kind)}`;
-        return sent;
-      }
-      upload = sent.data;
-      const result = await createDataLookupFromFile(writes, sent.data, { wait: sleep });
-      if (result.ok || result.kind !== "not-finished") return result;
-      notCreated = STEP_TEXT.notFinished(label, result.tries);
-      return { ok: false, kind: "invalid", status: 400, issues: [{ message: NOT_FINISHED_MESSAGE }] };
-    };
-    progress(step, at, total, viaFile ? STEP_TEXT.sendingFile(item.name, body.rows.length, bytes.byteLength) : STEP_TEXT.sending(item.name, body.rows.length));
+    progress(step, at, total, STEP_TEXT.sending(item.name, body.rows.length));
     const done = await guardedCreate({
       label,
       idKind: "lookup",
       readNamed: () => lookupsNamed(item.name),
       seen: new Set(input.target.lookups.map(({ id }) => id)),
-      create: viaFile ? createFromFile : () => createDataLookup(writes, body),
+      create: () => createDataLookup(writes, body),
       readAfterInvalid: true,
-      bytes: () => bytes.byteLength,
-      notCreated: () => notCreated,
+      bytes: () => lookupBodyBytes(body).byteLength,
     });
-    if (done.kind === "stop") {
-      if (!upload) return done.stop;
-      // A failed stop means that no lookup was created, so the upload is not used. After another stop the lookup may
-      // exist, so the step gives the ids of the upload.
-      return { ...done.stop, reason: `${done.stop.reason} ${done.stop.state === "failed" ? STEP_TEXT.unusedUpload(upload) : STEP_TEXT.uploadIds(label, upload)}` };
-    }
+    if (done.kind === "stop") return done.stop;
     keep({ key: item.key, idKind: "lookup", sourceId: item.sourceId, name: item.name, targetId: done.id, how: "created" });
     const shown = item.uses ? `${item.name} (id ${done.id}), used by ${item.uses.length > 0 ? and(item.uses) : "no unit of the bundle"}` : `${item.name} (id ${done.id})`;
     (item.uses ? tally.empties : tally.exists).push(shown);
-    if (upload) tally.notes.push(STEP_TEXT.fileRoute(item.name, bytes.byteLength, upload));
     progress(step, at, total, STEP_TEXT.counting(item.name));
     const read = await readBack(done.id);
     if (done.kind === "found") {
@@ -857,7 +819,7 @@ export function importRuns(input: ImportRunInput): ImportRuns {
   const lookupItems = (step: ImportStep): LookupItem[] | { noJoin: string } => {
     if (step.kind === "empty-lookups") {
       return review.mappings
-        .filter((mapping): mapping is ReviewedMapping & { create: { kind: "empty-lookup"; columns: unknown[] } } => mapping.state === "create" && mapping.create?.kind === "empty-lookup")
+        .filter((mapping): mapping is ReviewedMapping & { create: Extract<MappingCreate, { kind: "empty-lookup" }> } => mapping.state === "create" && mapping.create?.kind === "empty-lookup")
         .filter((mapping) => !leftOut.has(`empty-lookup:${mapping.key}`) && want(mapping.key))
         .map((mapping) => ({
           key: mapping.key,
@@ -865,12 +827,13 @@ export function importRuns(input: ImportRunInput): ImportRuns {
           name: mapping.name,
           body: { displayName: mapping.name, organiseDirectory: null, columns: mapping.create.columns, rows: [] },
           uses: mapping.uses.map(({ label }) => label),
+          ...(mapping.create.manual ? { manual: true as const } : {}),
         }));
     }
     const items: LookupItem[] = [];
     for (const record of stepRecords(step, "lookup")) {
       const key = mappingKey("lookup", record.unit.sourceId);
-      if (byKey.get(key)?.state === "matched" || byKey.get(key)?.create?.kind === "empty-lookup" || !want(key)) continue;
+      if (byKey.get(key)?.state === "matched" || byKey.get(key)?.create?.kind === "empty-lookup" || byKey.get(key)?.tooLarge || !want(key)) continue;
       const source = isObject(record.body) ? record.body : {};
       const name = typeof source.displayName === "string" ? source.displayName : String(record.unit.sourceId);
       let body: Json = source;

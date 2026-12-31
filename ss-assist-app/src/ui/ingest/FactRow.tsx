@@ -10,6 +10,8 @@ import { VisionMarks } from "./VisionMarks";
 
 export const FACT_TEXT = {
   show: "Show in the submission",
+  change: "Change the answer",
+  yourAnswer: (value: string) => `Your answer: ${value === "" ? "no answer" : value}`,
   changed: "Changed by you",
   converted: "Converted",
   mapped: "Mapped",
@@ -21,9 +23,13 @@ export type FactRowProps = {
   fact: FactView;
   selected: boolean;
   onSelect: () => void;
+  // Opens the question of the fact, to change its answer. Absent when the question is not in play.
+  onChange?: () => void;
+  // The answer of the person, when it replaced the value of the fact.
+  answer?: string;
 };
 
-export function FactRow({ fact, selected, onSelect }: FactRowProps) {
+export function FactRow({ fact, selected, onSelect, onChange, answer }: FactRowProps) {
   const question = plainText(fact.questionText) || fact.formName;
   let className = "fact-row";
   if (selected) className += " fact-row--selected";
@@ -47,12 +53,20 @@ export function FactRow({ fact, selected, onSelect }: FactRowProps) {
       <p className="fact-row__value">
         <span className="fact-row__value-text">{fact.value}</span>
       </p>
+      {fact.changedByYou && answer !== undefined && <p className="fact-row__value">{FACT_TEXT.yourAnswer(answer)}</p>}
       {fact.conversion !== null && <p className="fact-row__conversion">{fact.conversion}</p>}
       {fact.sameAnswer !== undefined && fact.sameAnswer.length > 0 && <p className="decision-row__note">{FACT_TEXT.sameAnswer(fact.sameAnswer)}</p>}
       {fact.noAmountQuestion === true && <p className="decision-row__note">{NO_AMOUNT_NOTE}</p>}
-      <button type="button" className="check-status__link" onClick={onSelect}>
-        {FACT_TEXT.show}
-      </button>
+      <div className="review-decisions__bar">
+        <button type="button" className="check-status__link" onClick={onSelect}>
+          {FACT_TEXT.show}
+        </button>
+        {onChange !== undefined && (
+          <button type="button" className="check-status__link" onClick={onChange}>
+            {FACT_TEXT.change}
+          </button>
+        )}
+      </div>
     </div>
   );
 }

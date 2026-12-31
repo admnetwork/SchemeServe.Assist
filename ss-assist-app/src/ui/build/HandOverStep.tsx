@@ -8,7 +8,7 @@ import { bundleDownloads, SUMMARY_FILE } from "../../domain/bundle/shape";
 import { bundleSummary } from "../../domain/bundle/summary";
 import type { BuiltFileKind } from "../../domain/bundle/types";
 import { markdownDocument, type FileDocument } from "../../domain/office/file-document";
-import { downloadFile, type Download } from "../../jobs/download";
+import { downloadFile } from "../../jobs/download";
 import { ViewButton } from "../parts/FileViewer";
 import { plural } from "../text";
 import { Disclosure } from "./choice-parts";
@@ -65,7 +65,7 @@ export type HandOverActions = {
   // The scheme that an import of the bundle made on the environment.
   schemeOf: (bundleId: string) => { id: number; name: string } | undefined;
   onImport: (bundle: BuiltBundle) => void;
-  download?: Download;
+  download?: (name: string, content: Uint8Array | Blob, type: string) => void;
 };
 
 type Props = {
@@ -127,7 +127,7 @@ export function HandOverStep({ build, reference, file, fileKind = "acturis", nam
     make(async ({ files, manifest }, isCurrent) => {
       const zipName = zipNameOf(name);
       for await (const item of bundleDownloads(files, manifest, { shape: "zip", zipName, summary: bundleSummary(manifest) })) {
-        if (isCurrent()) (actions.download ?? downloadFile)(item.name, item.bytes, item.type);
+        if (isCurrent()) (actions.download ?? downloadFile)(item.name, item.content, item.type);
       }
       return zipName;
     });

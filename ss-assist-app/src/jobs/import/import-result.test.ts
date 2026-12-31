@@ -43,4 +43,14 @@ describe("importResultMarkdown", () => {
     expect(text).toContain("Endorsement END1: body: differs");
     expect(text).not.toContain("Synthetic clause");
   });
+
+  it("lists the lookups that need a manual upload, with the expected row count (slice 19 Task 28)", () => {
+    const manual = { key: keyOf("lookup", 5), sourceId: 5, name: "Synth Towns", targetId: 2005, rows: 2_500_000, bytes: 122 * 1024 * 1024, uses: ["Rule 42"], columns: [], rowsNow: 0 };
+    const run = { result: { steps: [], readBack: [], sideEffects: [] }, loadAgain: false };
+    const text = importResultMarkdown(plan(), run, undefined, undefined, [manual]);
+    expect(text).toContain("## This lookup needs a manual upload");
+    expect(text).toContain("- Synth Towns (id 2005 on dev; 2,500,000 rows, 122.0 MB). Rows on dev: 0. Expected row count: 2,500,000. Used by Rule 42.");
+    expect(text).toContain("The SchemeServe page can time out on a large file.");
+    expect(importResultMarkdown(plan(), run, undefined)).not.toContain("manual upload");
+  });
 });

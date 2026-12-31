@@ -19,7 +19,7 @@ const button = (name: string | RegExp) => panel().getByRole("button", { name }) 
 const press = (name: string | RegExp) => fireEvent.click(button(name));
 const copyText = () => panel().getAllByTestId("copy-line").map((line) => line.textContent).join("\n");
 const signOff = () => panel().getByRole("checkbox", { name: /^I read the whole copy/ }) as HTMLInputElement;
-const saved = () => vi.mocked(downloadFile).mock.calls.map(([name, bytes]) => [name, new TextDecoder().decode(bytes)] as const);
+const saved = () => vi.mocked(downloadFile).mock.calls.map(([name, bytes]) => [name, new TextDecoder().decode(bytes as Uint8Array)] as const);
 
 async function search(text: string, items: Items, status = 200) {
   const api = fakeFetch((url) => {
@@ -116,7 +116,7 @@ describe("the review of a clean copy", { timeout: 20_000 }, () => {
     const [name, text] = saved()[0]!;
     expect(await viewFile("View Markdown")).toEqual({ name, text });
     expect(saved()[0]![1]).toContain("Jane Penworth called.");
-    const docx = strFromU8(unzipSync(vi.mocked(downloadFile).mock.calls[1]![1])["word/document.xml"]!);
+    const docx = strFromU8(unzipSync(vi.mocked(downloadFile).mock.calls[1]![1] as Uint8Array)["word/document.xml"]!);
     expect(docx).toContain("Jane Penworth called.");
     expect(docx).not.toContain("Jane left");
   });

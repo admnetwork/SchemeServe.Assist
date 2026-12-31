@@ -45,6 +45,16 @@ WRAPPERS = {
 # Options of test runners and compilers that take a value in the next word.
 VALUE_OPTIONS = ("-t", "--testNamePattern", "--reporter", "--exclude", "-c", "--config", "-p", "--project", "-r", "--root",
                  "--dir", "--shard", "--maxWorkers", "--environment", "--outputFile", "--pool", "--testTimeout")
+# Options of test runners that take no value from the next word. Each other option takes it, also when it is a file name.
+# vitest knows an option without a value only in this form: "--disable-console-intercept a.test.ts" loses the file name.
+FLAGS = ("-w", "--watch", "--run", "--ui", "--open", "--dom", "--coverage", "--coverage.enabled", "--isolate", "--globals",
+         "--silent", "--cache", "--typecheck", "--typecheck.enabled", "--typecheck.only", "--browser.enabled",
+         "--browser.headless", "--hideSkippedTests", "--fileParallelism", "--passWithNoTests", "--logHeapUsage",
+         "--detectAsyncLeaks", "--allowOnly", "--dangerouslyIgnoreUnhandledErrors", "--sinceLastRun", "--lastFailed",
+         "--sequence.shuffle", "--sequence.concurrent", "--expandSnapshotDiff", "--disableConsoleIntercept",
+         "--fsModuleCache", "--printConsoleTrace", "--includeTaskLocation", "--clearScreen", "--clearCache", "--standalone",
+         "--strictTags", "--sharedViteServer", "--injectCjsGlobals", "--expect.requireAssertions",
+         "-i", "--runInBand", "--ci", "--verbose")  # the last four are options of jest
 ASSIGNMENT = re.compile(r"([A-Za-z_]\w*)\+?=(.*)", re.S)
 SKIPPED_FOLDERS = ("node_modules", "dist")
 
@@ -72,6 +82,7 @@ class Scanner(object):
         self.active = []  # the functions and scripts that run now
         self.given = []  # the arguments of the last one
         self.found = []
+        self.lost = None  # an option of the last match and the file name that it took as its value
 
     # --- the shell syntax
 
@@ -483,11 +494,12 @@ class Scanner(object):
             arguments = words[len(pattern):]
             while arguments and arguments[0].text in ("--", "run", "watch", "dev"):
                 arguments = arguments[1:]
+            self.lost = None
             result, files = self.weigh(entry, arguments)
             if result == "heavy":
                 result = "own-queue" if entry["ownQueue"] else "in-queue" if self.queued else "outside-queue"
             self.found.append({"kind": entry["kind"], "command": entry["command"], "result": result, "files": files,
-                               "outer": self.outer, "takesFiles": bool(entry["files"])})
+                               "outer": self.outer, "lost": self.lost, "takesFiles": bool(entry["files"])})
             self.folder = folder
             return True
         self.folder = folder
@@ -515,19 +527,20 @@ class Scanner(object):
                 if UNKNOWN in word.text:
                     unknown = True
                 elif word.text != "--":
-                    filters.append((word, False))
+                    filters.append(word)
                 continue
             option, equals, value = word.text.partition("=")
             if not equals:
                 if n >= len(words) or words[n].text.startswith("-"):
                     continue
-                if option not in VALUE_OPTIONS:
-                    # An option that the hook does not know. A word that selects no file is probably its value.
-                    if UNKNOWN not in words[n].text:
-                        filters.append((words[n], True))
-                        n += 1
+                if option in FLAGS or option.startswith("--no-"):
                     continue
                 value = words[n].text
+                if option not in VALUE_OPTIONS and UNKNOWN in value:
+                    continue  # more than one word is possible here
+                is_test = any(fnmatch.fnmatch(os.path.basename(value), name) for name in entry["files"])
+                if is_test or ("/" in value and option not in VALUE_OPTIONS):
+                    self.lost = (option, value)
                 n += 1
             if option in ("--root", "-r", "--dir"):
                 if UNKNOWN in value:
@@ -543,17 +556,12 @@ class Scanner(object):
         files = list_files(folder, entry["files"], excludes) if folder else None
         limit = self.settings["maxFiles"]
         if files is None:
-            if any(not maybe_value for _, maybe_value in filters) or unknown:
+            if filters or unknown:
                 return "unknown", None
             return "heavy", None
-        chosen, selects = set(), unknown
-        for word, maybe_value in filters:
-            hits = select(files, word, folder)
-            chosen.update(hits)
-            if hits or not maybe_value or "/" in word.text or "." in word.text:
-                selects = True
-        if not selects:
-            chosen = files
+        chosen = set() if filters or unknown else files
+        for word in filters:
+            chosen.update(select(files, word, folder))
         if len(chosen) > limit:
             return "heavy", len(chosen)
         return ("unknown" if unknown else "light"), len(chosen)
@@ -659,6 +667,9 @@ def refusal(match, sub_agent, limit):
         return None
     what = '"%s" is a heavy command (%s%s).' % (
         match["command"], KINDS[match["kind"]], ", %d test files" % match["files"] if match["files"] is not None else "")
+    if match["lost"]:
+        what += ' The test runner took "%s" as the value of "%s", so it does not select that file.' % match["lost"][::-1]
+        what += ' Put the file names directly after "%s".' % ("vitest run" if match["command"] == "vitest" else match["command"])
     if sub_agent and match["kind"] != "typecheck":
         light = " Run only the tests of the files that you changed, by name, with at most %d test files." % limit
         return what + (" A sub-agent does not run it, also not in the queue. The manager does one broad run after the finished"
