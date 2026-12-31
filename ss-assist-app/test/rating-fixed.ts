@@ -10,7 +10,7 @@ import { answers, anyAnswer, givenCell, givenItem, unitIdIn, unitsIn, type UnitI
 // limit, and amount is made up. The schemes have other covers and other words on purpose, so that no code can know them.
 
 const list = (formName: string, ...values: string[]): Question => ({ ...question(formName, "DropDown"), text: formName, options: values.map((value) => ({ key: value, value })) });
-const yesNo = (formName: string, text = formName): Question => ({ ...question(formName, "YesNo"), text, options: [] });
+export const yesNo = (formName: string, text = formName): Question => ({ ...question(formName, "YesNo"), text, options: [] });
 
 function setOf(sum: string, ...own: Question[]): QuestionSet {
   const set = newSchemeSet();
