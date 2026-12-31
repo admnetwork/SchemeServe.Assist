@@ -81,6 +81,7 @@ it("resets the choices of the panel when it closes, and keeps the read and the c
 });
 
 it("resets the choices when the key of the panel changes, and reports each change of the unsent choices", () => {
+  // 0: the person edited no rating file, so a leave does not ask.
   const onUnsent = vi.fn();
   const panel = (key: number) => (
     <ExportPanel key={key} name="Synthetic shop" version="saved" state={{ status: "idle" }} off={false} onRead={() => {}} onChoose={() => {}} onDownload={() => {}} onUnsent={onUnsent} />
@@ -88,12 +89,12 @@ it("resets the choices when the key of the panel changes, and reports each chang
   const { rerender, unmount, container } = render(panel(55));
   expect(onUnsent).toHaveBeenLastCalledWith(false);
   fireEvent.click(within(container).getByRole("checkbox", { name: "Rules" }));
-  expect(onUnsent).toHaveBeenLastCalledWith(true);
+  expect(onUnsent).toHaveBeenLastCalledWith(true, 0);
   rerender(panel(56));
   expect(box("Rules").checked).toBe(false);
   expect(onUnsent).toHaveBeenLastCalledWith(false);
   fireEvent.click(radio("Published"));
-  expect(onUnsent).toHaveBeenLastCalledWith(true);
+  expect(onUnsent).toHaveBeenLastCalledWith(true, 0);
   unmount();
   expect(onUnsent).toHaveBeenLastCalledWith(false);
 });

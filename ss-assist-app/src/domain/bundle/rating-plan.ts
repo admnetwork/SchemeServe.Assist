@@ -196,10 +196,10 @@ export const RATING_POST_RULE_TEXT = {
 // Publish comes before the ratings, so a scheme with each rating in a file has no price for some time.
 export const NO_RATING_TEXT = "The scheme is published with no rating. A case has no price until you upload the file.";
 // True when the target scheme has no live rating of any insurer or risk group. Unread ratings are not known, so they give false.
-export const hasNoLiveRating = (ratings: RatingPlanInput["targetRatings"]): boolean => "live" in ratings && ratings.live.length === 0;
+export const hasNoLiveRating = (ratings: RatingPlanInput["targetRatings"]): boolean => !("unread" in ratings) && ratings.live.length === 0;
 
 // The content of a live rating, when Assist could read it.
-const contentAt = ({ targetRatings }: RatingPlanInput, id: number): RatingRead | undefined => ("live" in targetRatings ? targetRatings.live.find((rating) => rating.id === id)?.read : undefined);
+const contentAt = ({ targetRatings }: RatingPlanInput, id: number): RatingRead | undefined => ("unread" in targetRatings ? undefined : targetRatings.live.find((rating) => rating.id === id)?.read);
 
 // Slice 12 Task 10b: the one route of a rating.
 // - post: Assist posts the rating when the import runs.

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import { perfectBuild } from "../../../eval/e4/perfect-build";
+import { perfectBuild } from "../../../test/property-owners-build";
 import { rewordedBuild, rewordedSections } from "../../../test/documents-build";
 import { warningName } from "../../domain/build/rules/warning-questions";
 import { specSections } from "../../domain/build/spec-sections";

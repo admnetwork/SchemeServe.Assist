@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { loadE4 } from "../../../../eval/e4/build";
-import { perfectBuild } from "../../../../eval/e4/perfect-build";
+import { propertyOwners } from "../../../../test/property-owners-spec";
+import { perfectBuild } from "../../../../test/property-owners-build";
 import { withKey } from "../../../../test/documents-build";
 import { col, q } from "../../../../test/property-owners-set";
 import { validSet } from "../../../../test/question-set-builder";
@@ -67,7 +67,7 @@ describe("a prompt for the broker", () => {
 });
 
 describe("the covers of each property", () => {
-  const { sections } = loadE4();
+  const { sections } = propertyOwners();
   const defaults = documentDefaults(withKey(perfectBuild()), sections);
   const LINE = "The covers of each item are in: Property schedule.";
   const file = (own: Own = {}) => writeDocument(reviewDocuments(defaults, choices(own)).documents.schedule.layout);
@@ -119,7 +119,7 @@ describe("the heading of one row", () => {
 });
 
 describe("the limits", () => {
-  const { sections } = loadE4();
+  const { sections } = propertyOwners();
   const table = (note: string, cover = "Property owners liability required?") => `# 5. Covers\n\n| Ref | Question | Notes |\n| --- | --- | --- |\n| C3 | ${cover} | ${note} |\n`;
   const ofText = (text: string, covers = ["liability"]) => proposedLimits(specSections(text), covers)?.text ?? null;
 

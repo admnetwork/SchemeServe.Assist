@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { perfectBuild } from "../../../../eval/e4/perfect-build";
+import { perfectBuild } from "../../../../test/property-owners-build";
 import { col, q, show, rule } from "../../../../test/property-owners-set";
 import { validSet } from "../../../../test/question-set-builder";
 import { HIDDEN_TRIGGER_VALUE } from "../../question-set/row-facts";

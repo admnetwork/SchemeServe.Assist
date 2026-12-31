@@ -1,5 +1,5 @@
-import { loadE4 } from "../../eval/e4/build";
-import { perfectBuild } from "../../eval/e4/perfect-build";
+import { propertyOwners } from "../property-owners-spec";
+import { perfectBuild } from "../property-owners-build";
 import { DocumentsReview } from "../../src/ui/build/DocumentsReview";
 import { useDocumentsReview } from "../../src/ui/build/useDocumentsReview";
 import type { BoardState } from "./board";
@@ -10,7 +10,7 @@ import { press } from "./steps";
 
 const set = perfectBuild();
 for (const { formName, columns } of set.questionPages.flatMap(({ questions }) => questions)) for (const column of columns) column.key = formName === "Prop" && column.formName === "FP1";
-const { sections } = loadE4();
+const { sections } = propertyOwners();
 
 function View() {
   return (
