@@ -89,6 +89,10 @@ This note is the input for the V2 spec. Each file is in `src/jobs/build/`. A sec
 | `useBuild` | The state of the panel: the file, a refused file, the pages of the read, the reference scheme, and the name of the scheme. It also gives the choices of a workbook, the question before work is lost, and the actions for each of them. It holds `useSpecBuild` as `spec`. |
 | `useSpecBuild` | The build from a specification: the plan, the build of each section, the corrections, and the suggested questions. It gives the work in progress, stop, go on, "Run again" for a section, and the options that the person adds. |
 | `useSpecHandOver` | The reasons that block the import, the faults of the reference scheme, and the points to check. |
+| `useSpecLists` | The pages with their counts and one state, the totals, and the one list of what the build does not cover. |
+| `usePageFolds` | The pages that are open. The choice of the person wins, and no page opens by itself while a build runs. |
+| `useSpecContext` | The specification for Context: its sections, their states, and the section with its text open. |
+| `spec-outcome.ts` | What the build is now, for the title and the strip, and the number of open points. |
 | `useSpecFaults` | The open faults after the corrections, the matches that are not certain, and the parts that code cannot check. |
 | `spec-progress.ts` | The counts: sections built, failed, not run, and left out, parts lost from a reply, and questions on a page. |
 | `useLongCall` | The longest model call after 2 minutes, and the action that makes only this call again. |
