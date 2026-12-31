@@ -22,7 +22,7 @@ const REPLIES: Replies = { "- Decline a": [decline(VET, "VetYN")], "- Refer a": 
 // against has an entry for each rule with a disagreement: the start of its words, the kind, and the words of the other text.
 function open(text = TEXT, replies = REPLIES, against: [string, OppositeKind, string][] = [[VET, "opposite", WELCOME]]) {
   const sections = specSections(text);
-  let units = matchedUnits(runMatch(sections, replies, SET), SET);
+  const units = matchedUnits(runMatch(sections, replies, SET), SET);
   const rules = comparedRules(units, SET, sections);
   const entries = rules.map(({ quotes }, index) => ({ id: `rule-${index + 1}`, against: against.flatMap(([start, kind, quote]) => (quotes.some((one) => one.startsWith(start)) ? [{ kind, quote }] : [])) }));
   const { found, dropped } = checkOpposites(rules, sections, { rules: entries });
@@ -32,7 +32,7 @@ function open(text = TEXT, replies = REPLIES, against: [string, OppositeKind, st
   const now = () => buildReview({ units, set: SET, endorsements: { built: [], refused: [], unread: [] }, sections, pictures: [], toPlain: (html) => html, opposites }, choices);
   const item = (words: string) => now().items.find(({ sources }) => sources.some(({ unit, isCovered }) => !isCovered && unit.text.includes(words)))!;
   const act = (action: ReviewAction) => void (choices = decide(choices, now(), action));
-  return { now, item, act, read: (next: Replies) => void (units = matchedUnits(runMatch(sections, next, SET), SET)), find: () => void (opposites = found) };
+  return { now, item, act, find: () => void (opposites = found) };
 }
 const ids = (review: ReturnType<typeof open>, words: string) => ({ ids: [review.item(words).id] });
 
@@ -127,97 +127,6 @@ describe("the other text is a rule too", () => {
     expect(alone.item(VET).opposite).toMatchObject([{ rules: [] }]);
   });
 
-  describe("build only this rule", () => {
-    const only = (review: ReturnType<typeof open>) => review.act({ do: "only", id: review.item(TEN).id, others: review.item(TEN).opposite.flatMap(({ rules }) => rules.map(({ id }) => id)) });
-    const start = (replies = apart, text = listSpec(TEN, FIFTEEN)) => open(text, replies, [[TEN, "other-amount", FIFTEEN]]);
-
-    it("is one action, and its undo brings back the question and the two rules", () => {
-      const review = start();
-      review.act({ do: "level", ...ids(review, FIFTEEN), level: 4 });
-      review.act({ do: "accept", ...ids(review, FIFTEEN) });
-      review.find();
-      const before = review.now().items;
-      only(review);
-      expect([review.item(TEN), review.item(FIFTEEN)]).toMatchObject([{ state: "built", open: [] }, { state: "left-out" }]);
-      review.act({ do: "set-back", id: review.item(TEN).id });
-      expect(review.now().items.map((item) => ({ ...item, back: [] }))).toEqual(before);
-      expect(review.now().items.map(({ back }) => back.length)).toEqual([0, 1]);
-      expect(review.item(TEN).open).toEqual(["opposite"]);
-      // The next answer is about another rule, so the rule is no longer new on the page.
-      review.act({ do: "accept", ...ids(review, TEN) });
-      expect(review.now().items.flatMap(({ back }) => back)).toEqual([]);
-    });
-
-    it("brings back the other rule when the person then leaves out this one", () => {
-      const review = start();
-      review.find();
-      only(review);
-      review.act({ do: "leave-out", ...ids(review, TEN) });
-      expect([review.item(TEN).state, review.item(FIFTEEN).state]).toEqual(["left-out", "built"]);
-    });
-
-    const changed = (more: object) => ({ ...apart, "- Refer over": [given(TEN, { anyOf: [[test("Dogs", "more-than", "10"), test("VetYN", "is", "Yes")]], reason: TEN, authorityLevel: 1, ...more })] });
-
-    it("keeps the other rule out while the rule that stays is open after a new reading, and gives it back when the person leaves that rule out", () => {
-      const review = start();
-      review.find();
-      only(review);
-      review.read(changed({}));
-      expect([review.item(TEN).open.includes("changed"), review.item(FIFTEEN).state]).toEqual([true, "left-out"]);
-      review.act({ do: "leave-out", ...ids(review, TEN) });
-      expect([review.item(TEN), review.item(FIFTEEN)]).toMatchObject([{ state: "left-out" }, { state: "built", back: [expect.any(String)] }]);
-      const again = start();
-      again.find();
-      only(again);
-      again.read(changed({}));
-      again.act({ do: "accept", ...ids(again, TEN) });
-      expect([again.item(TEN).state, again.item(FIFTEEN).state]).toEqual(["built", "left-out"]);
-    });
-
-    it("gives the other rule back when a new reading gives no rule for the one that stays", () => {
-      const review = start();
-      review.find();
-      only(review);
-      review.read({ ...apart, "- Refer over": [] });
-      expect(review.item(TEN)).toBeUndefined();
-      expect(review.item(FIFTEEN)).toMatchObject({ state: "built", back: [expect.any(String)] });
-    });
-
-    it("gives the other rule back when the rule that stays loses a pair", () => {
-      const third = "Decline a boat with over 10 dogs";
-      const review = start({ ...apart, "- Decline a": [decline(third, "Dogs", { anyOf: [[test("Dogs", "more-than", "10")]] })] }, listSpec(TEN, FIFTEEN, third));
-      review.find();
-      only(review);
-      expect(review.item(FIFTEEN).state).toBe("left-out");
-      review.act({ do: "pair", pairId: review.now().pairs[0]!.id, keep: review.item(third).id });
-      expect([review.item(TEN).state, review.item(FIFTEEN).state, review.item(third).state]).toEqual(["left-out", "built", "built"]);
-    });
-
-    it("keeps the other rule out when the person leaves out the two rules in one action", () => {
-      const review = start();
-      review.find();
-      only(review);
-      review.act({ do: "leave-out", ids: [review.item(TEN).id, review.item(FIFTEEN).id] });
-      expect([review.item(TEN).state, review.item(FIFTEEN).state]).toEqual(["left-out", "left-out"]);
-    });
-
-    it("does not set back a rule that the person left out before, or decided about later", () => {
-      const review = start();
-      review.act({ do: "leave-out", ...ids(review, FIFTEEN) });
-      review.find();
-      review.act({ do: "only", id: review.item(TEN).id, others: [review.item(FIFTEEN).id] });
-      review.act({ do: "set-back", id: review.item(TEN).id });
-      expect(review.item(FIFTEEN).state).toBe("left-out");
-      const later = start();
-      later.find();
-      only(later);
-      later.act({ do: "accept", ...ids(later, FIFTEEN) });
-      later.act({ do: "leave-out", ...ids(later, FIFTEEN) });
-      later.act({ do: "set-back", id: later.item(TEN).id });
-      expect(later.item(FIFTEEN).state).toBe("left-out");
-    });
-  });
-
   it("names the wider rule that has the rule of the other text", () => {
     const WIDE = "Refer each boat with dogs or a fee";
     const fee = (quote: string, more: ReturnType<typeof test>[] = []) => given(quote, { anyOf: [[test("Fee", "more-than", "15"), ...more]], reason: quote, authorityLevel: 1 });
@@ -228,6 +137,17 @@ describe("the other text is a rule too", () => {
     expect(review.item(TEN).opposite).toMatchObject([{ rules: [{ id: wide.id, words: wide.words, isOpen: false, isWider: true }] }]);
     review.act({ do: "leave-out", ...ids(review, WIDE) });
     expect(review.item(TEN).opposite).toMatchObject([{ rules: [{ id: review.item(FIFTEEN).id, isWider: false }] }]);
+  });
+
+  it("asks nothing while the rule of the other text is out, and asks again when the person takes that answer back", () => {
+    const review = open(listSpec(TEN, FIFTEEN), apart, BOTH);
+    review.find();
+    const before = review.now().items;
+    expect(review.item(TEN).open).toEqual(["opposite"]);
+    review.act({ do: "leave-out", ...ids(review, FIFTEEN) });
+    expect(review.item(TEN)).toMatchObject({ state: "built", open: [], opposite: [] });
+    review.act({ do: "set-back", id: review.item(FIFTEEN).id });
+    expect(review.now().items).toEqual(before);
   });
 
   it("asks nothing after the person left out one of the two", () => {

@@ -952,49 +952,6 @@ describe("the counts", () => {
   const ASKS = `${listSpec(...starts.map((name) => `${name} rule over 5 dogs`))}\n## 2. Endorsements\n\n| Ref | Title | Wording |\n| --- | --- | --- |\n| K-01 | Turf | Turf is not covered. |\n| K-02 | Tin | Tin is not covered. |\n`;
   const seeds = (pick: string, length: number) => Array.from({ length }, (_, index) => [pick, index + 1] as const);
 
-  // The action "only" leaves out rules for one that stays. The model of the test names the texts, because a new reading can change a rule.
-  it.each([...seeds("close", 60), ...seeds("actions", 60)])("no rule is out because of a rule that is not built and not open, after each random action, with %s results and seed %i", (kind, seed) => {
-    const { next, pick } = randomOf(seed + 1000);
-    const [names, results] = [starts.slice(0, 4), kind === "close" ? close : actions];
-    // One result in five calls is missing, so a rule can go away.
-    const replies = (gap = 0.2): Replies => Object.fromEntries(names.map((name) => [`- ${name}`, next() < gap ? [] : [pick(results(`${name} rule`))]]));
-    const review = open(listSpec("A rule", "B rule", "C rule", "D rule"), replies(0));
-    // By the text of the rule that is out: the texts of the rule that stays.
-    const outFor = new Map<string, string[]>();
-    const textsOf = (item: ReviewItem) => item.sources.filter(({ decides }) => decides).map(({ unitId }) => unitId);
-    for (let step = 0; step < 25; step += 1) {
-      const { items, pairs } = review.now();
-      if (items.length === 0) break;
-      const item = pick(items);
-      const action = pick(["only", "only", "only", "accept", "leave-out", "set-back", "pair", "action", "again", "again"]);
-      const forget = (texts: readonly string[]) => texts.forEach((text) => outFor.delete(text));
-      if (action === "only") {
-        const others = items.filter((one) => one !== item && next() < 0.5);
-        const goes = item.can.accept ? others.filter(({ can }) => can.leaveOut) : [];
-        review.act({ do: "only", id: item.id, others: others.map(({ id }) => id) });
-        if (item.can.accept) forget(textsOf(item));
-        for (const text of goes.flatMap(textsOf)) outFor.set(text, textsOf(item));
-      } else if (action === "again") {
-        const { id } = pick(review.now().units).unit;
-        review.again([id], replies());
-        forget([id]);
-      } else if (action === "pair") {
-        const pair = pairs.length === 0 ? undefined : pick(pairs);
-        if (pair === undefined) continue;
-        review.act({ do: "pair", pairId: pair.id, keep: pick([...pair.itemIds, "both"]) });
-        forget(items.filter(({ id }) => pair.itemIds.includes(id)).flatMap(textsOf));
-      } else {
-        review.act(action === "action" ? { do: "action", ids: [item.id], action: pick(["refer", "decline"] as const) } : action === "set-back" ? { do: "set-back", id: item.id } : { do: action as "accept" | "leave-out", ids: [item.id] });
-        forget(textsOf(item));
-      }
-      const after = review.now();
-      const isThere = (text: string) => after.items.some((one) => (one.state === "built" || one.state === "decision") && textsOf(one).includes(text));
-      const lostPair = (id: string) => after.pairs.some(({ itemIds, chosen }) => itemIds.includes(id) && chosen !== null && chosen !== "both" && chosen !== id);
-      const wrong = after.items.filter((one) => one.state === "left-out" && !lostPair(one.id) && textsOf(one).every((text) => outFor.has(text) && !outFor.get(text)!.some(isThere)));
-      expect(wrong.map(({ id }) => id), `out for a rule that is gone after ${action} in step ${step}`).toEqual([]);
-    }
-  });
-
   it.each([...seeds("all", 30), ...seeds("close", 100), ...seeds("inside", 100), ...seeds("grouped", 100), ...seeds("asks", 20), ...seeds("actions", 100)])("add up to the units, and no choice goes away, after each random action, with %s results and seed %i", (kind, seed) => {
     const { next, pick } = randomOf(seed);
     const isClose = kind === "close" || kind === "inside" || kind === "actions";

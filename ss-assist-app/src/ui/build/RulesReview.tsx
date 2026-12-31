@@ -15,7 +15,7 @@ import { repeatQuestion } from "./repeat-question";
 import { DecisionGroupView, SelectForQuestion } from "./RulesReviewGroups";
 import { besideGroups, entriesIn, groupsSeenNow, needsFact, NO_GROUPS_SEEN, openIn, shownGroups, weakerDeclines } from "./rules-review-groups";
 import { GROUP_TEXT, QUESTION_TEXT } from "./rules-groups-text";
-import { untestedOf, agreesWith, countsOf, decidedCount, entriesOf, filtered, groupsOf, isBroken, isJoined, isFiltered, isNotRead, KINDS, namesOf, NO_FILTERS, NOT_SEEN, PAGE_ROWS, seenNow, STATE_FILTERS, withMade, type Filters, type GroupId, type ListState, type Made, type Row, type RowKind, type StateFilter } from "./rules-review-list";
+import { untestedOf, agreesWith, countsOf, decidedCount, entriesOf, filtered, groupsOf, isBroken, isJoined, isFiltered, isNotRead, KINDS, namesOf, NO_FILTERS, NOT_SEEN, PAGE_ROWS, seenNow, STATE_FILTERS, withMade, type Entry, type Filters, type GroupId, type ListState, type Made, type Row, type RowKind, type StateFilter } from "./rules-review-list";
 import { RULES_TEXT } from "./rules-review-text";
 import { RulesReviewCalls } from "./RulesReviewCalls";
 import type { QuestionPlace } from "./RulesQuestionForm";
@@ -150,8 +150,6 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
   const [said, setSaid] = useState("");
   // The texts that got an action from the last choice.
   const [acted, setActed] = useState<ReadonlySet<string>>(NO_TEXTS);
-  // The texts of the narrower rules that can come back with the last choice.
-  const [returning, setReturning] = useState<ReadonlySet<string>>(NO_TEXTS);
   // The question that the person added last. When it does not fit the build, Assist makes no call, and the status says so.
   const [added, setAdded] = useState<SuggestedText>();
   // The texts of the last question, until Assist read them again. Their new results are new items, and the control with the focus goes.
@@ -182,13 +180,30 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
     setSaid(words);
     setAdded(undefined);
     setActed(NO_TEXTS);
-    setReturning(NO_TEXTS);
     action();
   }, []);
   const goTo = (row: Row | undefined, groupId?: string) => {
     focus.current = { sourceIds: sourceIdsOf(row), groupId, isMove: true };
     setMoves((old) => old + 1);
   };
+
+  // Opens the list or the group that has a rule, and gives the rule the focus.
+  const goToRule = (rowId: string) => {
+    const row = byId.get(rowId);
+    if (row === undefined) return;
+    const isHidden = !agreesWith(filters, kept)(row);
+    if (isHidden) filter(NO_FILTERS);
+    const has = (own: readonly Entry[]) => own.findIndex((entry) => entry.items.some(({ id: itemId }) => itemId === rowId));
+    const list = (isHidden ? groupsOf(single, now, asked) : shown).find((one) => has(one.entries) >= 0);
+    if (list !== undefined) setLists((old) => ({ ...old, [list.id]: { isOpen: true, limit: Math.max(old[list.id]?.limit ?? PAGE_ROWS, has(list.entries) + 1) } }));
+    else {
+      const own = groups.filter((group) => has(entriesIn(entries, group)) >= 0);
+      if (own[0] !== undefined && !own.some((group) => oneByOne.has(group.id))) setOneByOne((old) => new Set([...old, own[0]!.id]));
+    }
+    goTo(row);
+  };
+  const latestGoToRule = useRef(goToRule);
+  useLayoutEffect(() => void (latestGoToRule.current = goToRule));
 
   const { toMake } = decisions;
   const openInEntry = useMemo(() => openIn(decisions, groups), [decisions, groups]);
@@ -222,7 +237,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
   const broken = rows.filter((row) => row.state !== "left-out" && isBroken(row, now)).length;
   const notAdded = useMemo(() => suggested.accepted.filter((one) => !suggested.added.some((item) => item.id === one)), [suggested.accepted, suggested.added]);
   const groupOf = useMemo(() => new Map(units.map(({ unit, groupId }) => [unit.id, groupId])), [units]);
-  const { accept, buildOnly, setAction, leaveOut, setBack, setLevel: setLevels, setMeasuredAt, setAmount, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, addQuestion, askWithBuilt, writeQuestion, setAnswer, titles } = review;
+  const { accept, setAction, leaveOut, setBack, setLevel: setLevels, setMeasuredAt, setAmount, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, addQuestion, askWithBuilt, writeQuestion, setAnswer, titles } = review;
   const { runAgain } = match;
   const suggestions = useMemo(() => suggestedTexts(suggested.suggestions, sections), [suggested.suggestions, sections]);
   const leaving = useLeave();
@@ -308,16 +323,12 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
         setActed(new Set(latestRows.current.filter(({ id: rowId }) => ids.includes(rowId)).flatMap(sourceIdsOf)));
         setAction(ids, action);
       },
-      buildOnly: (rowId, others) => {
-        make("build", [rowId]);
-        setReturning(new Set(latestRows.current.filter((row) => others.includes(row.id)).flatMap(({ sources }) => sources.flatMap((source) => (source.isCovered ? [source.id] : [])))));
-        buildOnly(rowId, others);
-      },
       leaveOut: (ids) => {
         make("build", ids);
         leaveOut(ids);
       },
       setBack,
+      goToRule: (rowId) => latestGoToRule.current(rowId),
       setLevel: (ids, level) => {
         make("level", ids);
         setLevels(ids, level);
@@ -385,7 +396,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
       canAsk: isReady,
       canRead: isReady && !running,
     }),
-    [make, accept, buildOnly, setAction, leaveOut, setBack, setLevels, setMeasuredAt, setAmount, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, run, runAgain, addQuestion, writeQuestion, askFor, askFirst, near, readWith, named, questionDrafts, setQuestionDraft, factsFailed, askFactsAgain, places, setAnswer, groupOf, names, pages, insurers, titles, suggestions, notAdded, imported, isReady, running],
+    [make, accept, setAction, leaveOut, setBack, setLevels, setMeasuredAt, setAmount, setInsurer, setEndorsement, setWording, setDraft, removeWording, wordingFaults, choosePair, divide, join, run, runAgain, addQuestion, writeQuestion, askFor, askFirst, near, readWith, named, questionDrafts, setQuestionDraft, factsFailed, askFactsAgain, places, setAnswer, groupOf, names, pages, insurers, titles, suggestions, notAdded, imported, isReady, running],
   );
   const goToFirst = () => {
     const next: Filters = { ...NO_FILTERS, state: "decision" };
@@ -421,10 +432,7 @@ export function RulesReview({ review, sections, set, suggested, insurers, isRead
   const lost = added !== undefined && notAdded.includes(added.id) ? RULES_TEXT.done.notAdded(added.text) : undefined;
   // Where the texts of the last choice of an action are, when this is a rule of another text.
   const joinedAt = rows.filter((row) => row.sources.some((source) => acted.has(source.id) && isJoined(row, source))).map(({ id: rowId }) => labels.get(rowId) ?? "");
-  // A rule also comes back when the rule that it was out for is gone, on any path.
-  const back = rows.filter((row) => row.back.length > 0 || row.sources.some(({ id: sourceId, decides }) => decides && returning.has(sourceId)));
-  const namesIn = (state: Row["state"]) => back.filter((row) => row.state === state).map((row) => labels.get(row.id) ?? "");
-  const statusWords = [lost ?? said, RULES_TEXT.done.back(namesIn("built")), RULES_TEXT.done.backOpen(namesIn("decision")), joinedAt.length === 0 ? "" : RULES_TEXT.done.joined(joinedAt), ...stateWords].filter((text) => text !== "").join(" ");
+  const statusWords = [lost ?? said, joinedAt.length === 0 ? "" : RULES_TEXT.done.joined(joinedAt), ...stateWords].filter((text) => text !== "").join(" ");
 
   return (
     <section ref={root} className="export-card" aria-labelledby={id}>

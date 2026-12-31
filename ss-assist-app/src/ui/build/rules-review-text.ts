@@ -265,8 +265,8 @@ export const RULES_TEXT = {
   acceptOpposite: "The rule is right",
   // For another text that gave a rule too.
   acceptOpposites: "The rules are right",
-  onlyThis: "Build only this rule",
-  onlyOther: "Leave out this rule only",
+  leaveOutThis: "Leave out this rule",
+  goToOther: "Go to the other rule",
   acceptNumberWithout: "Accept the number, and build it without that part",
   acceptAfterAll: "Build it after all",
   acceptNotBuilt: "Continue without this rule",
@@ -358,10 +358,6 @@ export const RULES_TEXT = {
     joined: (names: readonly string[]) => `${names.length === 1 ? "It is now one rule with another text" : `${names.length} texts are now at rules of other texts`}: ${names.join("; ")}.`,
     action: { refer: (name: string) => `You chose to refer: ${name}.`, decline: (name: string) => `You chose to decline: ${name}.` },
     leaveOut: (name: string) => `Left out: ${name}.`,
-    onlyThis: (name: string) => `Only this rule stays: ${name}.`,
-    // Rules that an answer or its undo brings back.
-    back: (names: readonly string[]) => (names.length === 0 ? "" : `${names.length === 1 ? "Assist builds this rule again" : "Assist builds these rules again"}: ${names.join("; ")}.`),
-    backOpen: (names: readonly string[]) => (names.length === 0 ? "" : `${names.length === 1 ? "This rule has an open decision again" : "These rules have an open decision again"}: ${names.join("; ")}.`),
     setBack: (name: string) => `You took back your answer: ${name}.`,
     level: (level: number, name: string) => `Authority level ${level}: ${name}.`,
     amount: (question: string, name: string) => `The amount comes from “${question}”: ${name}.`,

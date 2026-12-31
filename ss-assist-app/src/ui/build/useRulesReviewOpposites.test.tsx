@@ -5,7 +5,7 @@ import { fakeFetch, json } from "../../../test/fake-fetch";
 import { replyFor } from "../../../test/rule-match";
 import { decline, listSpec, refer, reviewSet } from "../../../test/rules-review";
 import { test } from "../../../test/rule-result";
-import { open, pressIn, row, status } from "../../../test/rules-review-view";
+import { choose, open, pressIn, row, status } from "../../../test/rules-review-view";
 import type { OppositeInput } from "../../domain/build/rules/opposite-reply";
 import { RULES_HAND_OVER_TEXT } from "../../domain/build/rules/hand-over-rules";
 import type { SpecResult } from "../../domain/build/spec-result";
@@ -14,6 +14,7 @@ import { specChecklist } from "../../domain/build/spec-checklist";
 import { specSections } from "../../domain/build/spec-sections";
 import { SpecRules, useHandedOver, useRulesActivity, useSpecRules } from "./SpecRules";
 import type { SpecBuildState } from "./useSpecBuild";
+import { PAGE_ROWS } from "./rules-review-list";
 import { RULES_TEXT } from "./rules-review-text";
 
 // The review of the rules with the check against the whole specification (slice 18). Synthetic values only.
@@ -74,7 +75,7 @@ it("tells the import that the check runs or failed, and never blocks it", async 
   expect(screen.getByRole("button", { name: RULES_TEXT.opposites.again })).toBeTruthy();
 });
 
-const [LINE, LAMP, SMALL] = ["Refer a boat with no fence", "Third text about a lamp", "Fourth text about a boat"];
+const [LINE, LAMP] = ["Refer a boat with no fence", "Third text about a lamp"];
 // Opens the review of the two rules. The reply of the check waits for release.
 async function two(more: Record<string, ReturnType<typeof refer>[]> = {}) {
   let release: () => void = () => undefined;
@@ -83,42 +84,60 @@ async function two(more: Record<string, ReturnType<typeof refer>[]> = {}) {
     await gate;
     return json(200, { reply: { rules: body.rules.map(({ id, quotes }) => ({ id, against: quotes.includes(VET) ? [{ kind: "opposite", quote: LINE }] : [] })) } });
   };
-  await open(listSpec(LINE, VET, LAMP, SMALL), { "- Decline a": [decline(VET, "VetYN")], "- Refer a": [refer(LINE, "FenceYN", { authorityLevel: 1 })], ...more }, { opposites: reply });
+  await open(listSpec(LINE, VET, LAMP), { "- Decline a": [decline(VET, "VetYN")], "- Refer a": [refer(LINE, "FenceYN", { authorityLevel: 1 })], ...more }, { opposites: reply });
   return async () => {
     release();
     await waitFor(() => expect(screen.getByText(RULES_TEXT.opposites.done)).toBeTruthy());
   };
 }
-const openLists = () => {
-  for (const button of screen.queryAllByRole("button", { name: /^Open the list/ })) fireEvent.click(button);
-};
+const REFERS = /^Refers when/;
+const focused = () => document.activeElement?.closest("[data-rule]")?.getAttribute("aria-label") ?? "";
 
-it("undoes Build only this rule in one step, and the question comes back with the two rules", async () => {
+it("goes to the other rule, and its usual leave-out takes the question away until the person takes that answer back", async () => {
   await (await two())();
-  pressIn(RULE, RULES_TEXT.onlyThis);
-  openLists();
-  expect(row(/^Refers when/).getByRole("button", { name: new RegExp(`^${RULES_TEXT.setBack}`) })).toBeTruthy();
-  pressIn(RULE, RULES_TEXT.setBack);
+  expect(screen.queryByRole("group", { name: REFERS })).toBeNull();
+  pressIn(RULE, RULES_TEXT.goToOther);
+  expect(focused()).toMatch(REFERS);
+  pressIn(REFERS, RULES_TEXT.leaveOut);
+  expect(row(RULE).queryByText(RULES_TEXT.why.opposite)).toBeNull();
+  expect(status()).toContain("No decision is open");
+  pressIn(REFERS, RULES_TEXT.setBack);
   expect(row(RULE).getByText(RULES_TEXT.why.opposite)).toBeTruthy();
   expect(status()).toContain(RULES_TEXT.decisions(1));
-  expect(status()).toMatch(/Assist builds this rule again: Refers when/);
-  openLists();
-  expect(row(/^Refers when/).getByRole("button", { name: new RegExp(`^${RULES_TEXT.leaveOut}`) })).toBeTruthy();
 });
 
-it("names the other rule when the rule that stays loses a pair", async () => {
-  await (await two({ "- Third": [refer(LAMP, "VetYN", { authorityLevel: 2 })] }))();
-  pressIn(RULE, RULES_TEXT.onlyThis);
-  expect(status()).not.toMatch(/again: Refers when/);
-  const keeps = screen.getAllByRole("button", { name: /^Keep.*Refers when/ });
-  fireEvent.click(keeps[0]!);
-  expect(status()).toMatch(/Assist builds this rule again: Refers when .*FenceYN/);
+it("goes to the other rule when a filter hides it", async () => {
+  await (await two())();
+  choose(RULES_TEXT.stateLabel, "decision");
+  pressIn(RULE, RULES_TEXT.goToOther);
+  expect(focused()).toMatch(REFERS);
 });
 
-it("names the narrower rule that comes back after Build only this rule", async () => {
-  await (await two({ "- Fourth": [refer(SMALL, "FenceYN", { authorityLevel: 1, anyOf: [[test("FenceYN", "is", "Yes"), test("Dogs", "more-than", "5")]] })] }))();
-  pressIn(RULE, RULES_TEXT.onlyThis);
-  expect(status()).toMatch(/Only this rule stays.*Assist builds this rule again: Refers when .*5/);
+it("goes to the other rule in a group of decisions", async () => {
+  const none = { authorityLevel: null };
+  await (await two({ "- Refer a": [refer(LINE, "FenceYN", none)], "- Third": [refer(LAMP, "AlarmYN", none)] }))();
+  expect(screen.queryByRole("group", { name: REFERS })).toBeNull();
+  pressIn(RULE, RULES_TEXT.goToOther);
+  expect(focused()).toMatch(/^Refers when .*FenceYN/);
+});
+
+it("goes to each of two rules of one text", async () => {
+  await (await two({ "- Refer a": [refer(LINE, "FenceYN", { authorityLevel: 1 }), refer(LINE, "AlarmYN", { authorityLevel: 2 })] }))();
+  for (const name of ["AlarmYN", "FenceYN"]) {
+    fireEvent.click(row(RULE).getByRole("button", { name: new RegExp(`^${RULES_TEXT.goToOther}: .*${name}`) }));
+    expect(focused()).toMatch(new RegExp(`^Refers when .*${name}`));
+  }
+});
+
+it("goes to a rule that is not in the first part of its list", async () => {
+  const lines = Array.from({ length: PAGE_ROWS + 5 }, (_, index) => `Line${index} of a boat`);
+  const more = Object.fromEntries(lines.map((line, index) => [`- Line${index} `, [refer(line, "Dogs", { authorityLevel: 1, anyOf: [[test("Dogs", "is", String(index + 1))]] })]]));
+  await open(listSpec(VET, ...lines, LINE), { "- Decline a": [decline(VET, "VetYN")], "- Refer a": [refer(LINE, "FenceYN", { authorityLevel: 1 })], ...more }, {
+    opposites: (body) => json(200, { reply: { rules: body.rules.map(({ id, quotes }) => ({ id, against: quotes.includes(VET) ? [{ kind: "opposite", quote: LINE }] : [] })) } }),
+  });
+  await waitFor(() => expect(row(RULE).getByText(RULES_TEXT.why.opposite)).toBeTruthy());
+  pressIn(RULE, RULES_TEXT.goToOther);
+  expect(focused()).toMatch(/^Refers when .*FenceYN/);
 });
 
 it("opens the list of the decisions for a late reply, also when the person closed it", async () => {
