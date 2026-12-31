@@ -515,8 +515,10 @@ Each other answer to questions 7, 8, and 9 has a hand price too, and the built r
 - [ ] The tests use a fake AI binding.
 
 **Dependencies:** Task 15.
-**Files likely touched:** `src/worker/prompts/build-ratings.ts`, `src/domain/build/ratings/units.ts` (new), the build route, `src/ui/build/spec-calls.ts`, tests.
+**Files likely touched:** `src/worker/prompts/build-ratings.ts`, `src/domain/build/ratings/` (`units.ts`, `reply.ts`, `read-item.ts`, `read.ts`), `src/worker/routes/act.ts`, `src/ui/build/rating-calls.ts`, `src/ui/build/rating-run.ts`, `eval/e4/ratings-run.ts`, tests.
 **Estimated scope:** L.
+
+Status: the code is built (2026-12-31), and no model run was made. So the first criterion is open. `eval/e4/README.md`, "The ratings", has the commands. No view starts the call yet. Task 20 calls `runRead` and then `ratingSpecOf`. In the tests, a fake model gives the hand-written items, and the ratings then give the hand prices.
 
 #### Task 20: The review of the ratings
 
