@@ -573,3 +573,19 @@ it("refers a cell of the rating that no rule of the specification refers, and th
   expect(rules).toHaveLength(1);
   expect(rules[0]).toContain('"Flat"');
 }, 90_000);
+
+it("still asks about a choice for a referral of the rating after a download with no rules", async () => {
+  await openBuild(RATED_SPEC.replace("- Refer a property with a flat roof\n", ""));
+  await press(RATING_READ_TEXT.start);
+  await panel().findByRole("grid", { name: "Buildings rate" });
+  await waitFor(() => expect(panel().queryByRole("button", { name: RATING_READ_TEXT.stop })).toBeNull());
+  fireEvent.change(within(panel().getByRole("region", { name: RATING_TEXT.referrals })).getByRole("combobox"), { target: { value: "8" } });
+  fireEvent.click(panel().getByRole("checkbox", { name: STEP_TEXT.withoutRules }));
+  fireEvent.click(panel().getByRole("button", { name: "Import without these referrals" }));
+  vi.mocked(downloadFile).mockClear();
+  await press("Download bundle");
+  await waitFor(() => expect(downloadFile).toHaveBeenCalled());
+  await screen.findByText(/^Assist saved /);
+  fireEvent.change(panel().getByLabelText("Source specification"), { target: { files: [new File([PATH_SPEC], "Other.md")] } });
+  expect(within(screen.getByRole("alertdialog")).getByRole("heading").textContent).toMatch(/rating/);
+}, 90_000);

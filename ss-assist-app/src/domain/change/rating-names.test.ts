@@ -198,13 +198,15 @@ describe("sameRatingContent", () => {
     expect(sameRatingContent(a, b)).toBe(true);
   });
 
-  // The last action gives the value (F19 in engine-facts.ts), so the order is content.
-  it("finds another order of two actions with the same column index that set the same name", () => {
+  // The last action gives the value (F19 in engine-facts.ts). SchemeServe orders the actions by the column index only, so two actions with
+  // the same index have no order, and a correct post can read back in another one.
+  it("compares two actions that set the same name by their column index, and gives no order to the same index", () => {
     const rate = { name: "SetRate", parameter: "Bravo", value: "1", columnIndex: 1 };
     const fee = { name: "SetFee", parameter: "bravo|1", value: "2", columnIndex: 1 };
     const lookup = { name: "SetFeeFromLookup", parameter: "Table", value: "Bravo|x", columnIndex: 1 };
-    expect(sameRatingContent(body([rate, fee]), body([fee, rate]))).toBe(false);
-    expect(sameRatingContent(body([rate, lookup]), body([lookup, rate]))).toBe(false);
+    expect(sameRatingContent(body([rate, fee]), body([fee, rate]))).toBe(true);
+    expect(sameRatingContent(body([rate, lookup]), body([lookup, rate]))).toBe(true);
+    expect(sameRatingContent(body([rate, { ...fee, columnIndex: 2 }]), body([fee, { ...rate, columnIndex: 2 }]))).toBe(false);
   });
 
   it("finds a main flag that a post of the content cannot give", () => {

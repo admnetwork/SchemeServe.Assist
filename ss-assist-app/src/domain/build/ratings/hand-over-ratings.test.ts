@@ -14,7 +14,7 @@ import type { RuleSource } from "../rules/record";
 import { checkResult, type RuleResultCondition } from "../rules/result";
 import type { SpecUnit } from "../rules/units";
 import { agree, changeBand, changeResult, keepEdit, leaveOut, type RatingEdit } from "./edits";
-import { RATINGS_HAND_OVER_TEXT as TEXT, ratingReferrals, ratingsPart } from "./hand-over-ratings";
+import { RATINGS_HAND_OVER_TEXT as TEXT, ratingReferrals, ratingsPart, withoutNotes } from "./hand-over-ratings";
 import { FIRST_GROUP_ID, SOURCE_INSURER_ID } from "./prepare-set";
 import type { RateUnitState } from "./read";
 import { exampleCases } from "./example-cases";
@@ -215,6 +215,16 @@ describe("The covers with no price", () => {
     expect(JSON.stringify(parts.rules.map(({ record }) => record.body))).toContain("Kennel buildings, Other: the rating refers this case to an underwriter.");
     expect(notes).toContain(TEXT.refersCells(["Kennel buildings: Other"], 7));
     expect(joined({ read: READ, rules: {} }).reasons).toEqual([TEXT.levelCells(["Kennel buildings: Other", "Number of dogs: 51 to 100 dogs and Over 100 dogs"])]);
+  });
+
+  it("names the other table that still refers the cases of a cleared cell", () => {
+    const item = READ.items.find(({ id }) => id === "kennel-buildings")!;
+    const two = { ...READ, items: [...READ.items, { ...item, id: "second", label: "Second rate" }] };
+    const review = (cellsWithoutRule: string[]) => reviewRating({ read: two, set: SET, edits: [], settings: { ...RATING_SETTINGS, cellsWithoutRule }, cases: [], rules: { levels: [7] } });
+    const keys = review([]).referCells.filter(({ label }) => label === "Other").map(({ key }) => key);
+    const notes = (without: string[]) => withoutNotes(review(without).referCells);
+    expect(notes(keys.slice(0, 1))).toEqual([TEXT.stillCells(["Kennel buildings: Other"], ["Second rate"])]);
+    expect(notes(keys)).toEqual([TEXT.withoutCells(["Kennel buildings: Other", "Second rate: Other"])]);
   });
 
   it("says that a price in place of Refer does not stop a rule of the specification", () => {

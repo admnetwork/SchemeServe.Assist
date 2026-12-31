@@ -48,7 +48,12 @@ describe("the referral of a cell", () => {
     const views = viewsOf(two);
     expect(views.map(({ state }) => state)).toEqual(["refers", "refers", "refers", "refers"]);
     expect(rulesOf(views).map(({ reason }) => reason)).toEqual(["Contents base rate, Unoccupied: the rating refers this case to an underwriter.", "Contents base rate, Other: the rating refers this case to an underwriter."]);
-    expect(rulesOf(viewsOf(two, { without: [views[0]!.key] }))).toHaveLength(2);
+    const cleared = viewsOf(two, { without: [views[0]!.key] });
+    expect(rulesOf(cleared)).toHaveLength(2);
+    // The other table still refers the cases of the cleared cell.
+    expect(cleared[0]).toMatchObject({ state: "without", stillBy: ["Second rate"] });
+    expect(viewsOf(two, { without: [views[0]!.key, views[2]!.key] })[0]).not.toHaveProperty("stillBy");
+    expect(viewsOf(only("contents-rate"), { without: [views[0]!.key] })[0]).not.toHaveProperty("stillBy");
     // The second table is for each property, so its rule also refers the cases of the first one.
     const wide: RatingSpec = { ...ITEMS, items: [item, { ...item, id: "each", label: "Each property", target: { kind: "policy" } }] };
     expect(rulesOf(viewsOf(wide)).map(({ tests }) => tests)).toEqual([[["Occupancy", "Equal_To", "Unoccupied"]], [["Occupancy", "Equal_To", "Other"]]]);

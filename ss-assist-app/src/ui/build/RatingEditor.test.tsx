@@ -646,3 +646,18 @@ describe("A text that the rating does not have yet", () => {
     expect(onUnsent).toHaveBeenLastCalledWith(true, 2);
   });
 });
+
+it("names the other table that still refers the case, beside a cleared mark and in the table", () => {
+  const item = start.items.find(({ id }) => id === "kennel-buildings")!;
+  const two = { ...start, items: [...start.items, { ...item, id: "second", label: "Second rate" }] };
+  const Two = () => <RatingEditor job={useRatingEdits({ read: two, set, rules: { levels: [7] } })} ruleOf={() => undefined} />;
+  render(<Two />);
+  const marks = within(screen.getByRole("region", { name: RATING_TEXT.referrals }));
+  const mark = (table: string) => within(marks.getByRole("group", { name: table })).getByRole("checkbox", { name: "Other" });
+  fireEvent.click(mark("Kennel buildings"));
+  expect(marks.getByRole("group", { name: "Kennel buildings" }).textContent).toContain("Second rate still refers this case.");
+  expect(cellOf("Kennel buildings", "Other", "referral").textContent).toContain("Second rate still refers this case.");
+  fireEvent.click(mark("Second rate"));
+  expect(marks.getByRole("group", { name: "Kennel buildings" }).textContent).not.toContain("still refers");
+  expect(cellOf("Kennel buildings", "Other", "referral").textContent).toContain(RATING_TEXT.noRule);
+});
