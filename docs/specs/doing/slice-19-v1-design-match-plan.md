@@ -214,7 +214,7 @@ One function decides who can edit, from the access group and the place of the fi
 
 The case gets the original of an edited submission, and not the edits. The proposal says so. Used edits count as work of the person, so a click that drops them asks first. An edit of a CSV changes only the bytes of that cell. A CSV above 100 columns is read only.
 
-**Question for Nic: who can edit in each place?** The code has the default now. The table is `FILE_EDITORS` in `src/domain/office/file-access.ts`. A change is one row.
+**Who can edit in each place.** Nic decided on 2026-12-31 that administrators can edit the summaries, the results, the reports, the notes files, and the lookup copies too. So the default stays. The Context list of templates stays in debug only. The table is `FILE_EDITORS` in `src/domain/office/file-access.ts`. A change is one row.
 
 | Place | Now | Proposal |
 |---|---|---|
