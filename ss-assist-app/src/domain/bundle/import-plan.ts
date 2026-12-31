@@ -6,10 +6,10 @@ import { ADD_PAGES_TEXT, addedPageKey, pageIdOfRecord, pageTriggerRecords, planA
 import { endorsementLabel } from "./endorsement-label";
 import { endorsementCreateOpen } from "./endorsement-create-check";
 import { endorsementMatchesOf, endorsementOpenOf, importMapTarget, withEndorsementMatches, type EndorsementMatch } from "./endorsement-update";
-import { emptyImportMap, entryOf, type ImportMap } from "./import-map";
+import { emptyImportMap, entryOf, postedRatingOf, postedSourceOf, type ImportMap } from "./import-map";
 import { firstSaveOf } from "./import-set";
 import { LARGE_LOOKUP_TEXT, largeLookupOf, type LargeLookup } from "./large-lookups";
-import { doneBatches, earlierBatchProblems, laterScheme } from "./later-batch";
+import { createdScheme, doneBatches, earlierBatchProblems, laterScheme } from "./later-batch";
 import { CORE_SET_IDS } from "./slots";
 import { isNotesLookupName } from "../notes/table";
 import { isOwnSlot, mappingKey, namedByRule, NOTES_LOOKUP_TEXT, SAME_ID_KINDS, type MappingReview, type MappingState, type ReviewedMapping, type TargetItem } from "./mapping";
@@ -20,11 +20,11 @@ import { needsWordingMark, WORDING_NEEDED } from "./wording-needed";
 import { planRuleMatch, RULE_MATCH_TEXT, type RuleChoice, type RuleMatchRow } from "./rule-match";
 import { keptSchemeSettings, leaveOutSettings, leftOutSettingNote, type LeftOutSetting } from "./settings-access";
 import { questionReview, questionTargetsOf, QUESTION_MAP_TEXT, type QuestionNameRow } from "./question-map";
-import { hasNoLiveRating, NO_RATING_TEXT, planRatings, RATING_PLAN_TEXT, ratingTargets, type PlannedRating, type RatingPlanInput } from "./rating-plan";
+import { hasNoLiveRating, NO_RATING_TEXT, planRatings, RATING_PLAN_TEXT, ratingTargets, type PlannedRating } from "./rating-plan";
 import { bundleRatingNames, indexStripKey } from "./rating-strip";
 import { RATING_IMPORT_TEXT } from "./rating-import";
 import { chosenQuestionNames, clearedQuestionNames, savedQuestionNames } from "./question-name-choices";
-import { existingNeedsOf, isExistingTarget, TARGET_TEXT, targetMode, testedQuestionNames, type TargetScheme } from "./target-scheme";
+import { existingNeedsOf, isExistingTarget, TARGET_TEXT, targetMode, testedQuestionNames, type TargetRatingsRead, type TargetScheme } from "./target-scheme";
 import { templateInsurerCreates, templateInsurerKeys, templateInsurerNote } from "./template-insurers";
 import { renamedInTemplate, TEMPLATE_TEXT, templateWordings } from "./template-text";
 import { templateFileOf } from "./templates";
@@ -98,8 +98,6 @@ export type ImportEdits = {
   indexStrips?: readonly string[];
   // Slice 12 Part B Task 21: the keys of the rating units (planUnitKey) that the person takes as a file, in place of the post.
   fileRatings?: readonly string[];
-  // The live ratings that the person lets Assist replace, although somebody can have changed them (postOverKey of rating-plan.ts).
-  postRatings?: readonly string[];
 };
 
 export const NO_EDITS: ImportEdits = { removedInsurers: [], addedInsurers: [], leftOutSteps: [], leftOutUnits: [], publish: false };
@@ -265,8 +263,8 @@ export type ImportPlanInput = {
   map?: ImportMap;
   // Task 12, review R3: the target insurers of the scheme of the map, which the panel reads before a later batch.
   schemeInsurers?: readonly number[];
-  // The live ratings of the same scheme, or the reason that Assist did not read them.
-  laterRatings?: RatingPlanInput["targetRatings"];
+  // The live ratings of the scheme of the map that an earlier run created. Undefined while Assist has not read them.
+  schemeRatings?: TargetRatingsRead;
   // Slice 10 Task 4: the existing scheme of the target that the person picked, as Assist read it in this session. Its
   // insurers are the insurers of the scheme, and its published set gives the question names that a rule may test.
   targetScheme?: TargetScheme;
@@ -416,7 +414,7 @@ type Draft = { key: string; kind: ImportStepKind; batch: string | null; units: s
 
 type LeftState = { by: LeftOutBy; reason: string; causes: number[] };
 
-export function buildImportPlan({ manifest, records: loaded, review: readReview, environment, targetInsurers, edits, earlierLeftOut, settingsReadable, map, schemeInsurers: laterInsurers, laterRatings, targetScheme, ruleReads }: ImportPlanInput): ImportPlan {
+export function buildImportPlan({ manifest, records: loaded, review: readReview, environment, targetInsurers, edits, earlierLeftOut, settingsReadable, map, schemeInsurers: laterInsurers, schemeRatings, targetScheme, ruleReads }: ImportPlanInput): ImportPlan {
   // Task 12: the map counts only when it is of this bundle and environment. The target scheme must be one that an
   // earlier run created, or (slice 10 Task 4) an existing scheme that the person picked.
   const mapOfBundle = map && map.bundleId === manifest.bundleId && map.environment === environment ? map : undefined;
@@ -1457,7 +1455,13 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
     return creator !== undefined && units.has(creator) ? mapping : undefined;
   };
   const bundleNames = ratingRecords.length > 0 ? bundleRatingNames(records, knownTarget) : undefined;
-  const targets = ratingTargets(existing ? { existing: existing.read ? withAddedRatingNames(targetScheme, addPlan?.addedRatingNames) : undefined } : later ? { later: schemeInsurers, ...(laterRatings ? { ratings: laterRatings } : {}) } : { insurers: targetIds });
+  const targets = ratingTargets(
+    existing
+      ? { existing: existing.read ? withAddedRatingNames(targetScheme, addPlan?.addedRatingNames) : undefined }
+      : later
+        ? { later: schemeInsurers, ratings: schemeRatings }
+        : { insurers: targetIds, ...(createdScheme(manifest, ownMap) ? { inScheme: { ratings: schemeRatings } } : {}) },
+  );
   const isUnrated = hasNoLiveRating(targets.targetRatings);
   const ratings =
     ratingRecords.length > 0
@@ -1475,9 +1479,9 @@ export function buildImportPlan({ manifest, records: loaded, review: readReview,
             return mapping ? RATING_PLAN_TEXT.newInsurer(mapping.name || String(mapping.sourceId)) : undefined;
           },
           ...targets,
-          postsOver: (choice) => edits.postRatings?.includes(choice) ?? false,
           // Slice 12 Task 10b: a name warning names the set of the existing target scheme.
           ...(existing ? { namesSet: RATING_IMPORT_TEXT.savedSet(existing.schemeId) } : {}),
+          ...(ownMap ? { postedId: (sourceId: SourceId) => postedRatingOf(ownMap, sourceId), postedFor: (ratingId: number) => postedSourceOf(ownMap, ratingId) } : {}),
           questionNames: questionTargets,
           // Slice 12 Task 10: the post rule does not count a rating that the person left out.
           leftOut: (sourceId) => left.has(planUnitKey({ kind: "rating", sourceId })),

@@ -18,6 +18,8 @@ import { buildMappings, bundleRecords, mappingKey, reviewMappings, type MappingC
 import { questionSetRecords, questionSetReferences } from "../../domain/bundle/question-set";
 import { ratingRecord } from "../../domain/bundle/ratings";
 import type { BundleRecord, BundleScheme, ManifestRating } from "../../domain/bundle/types";
+import { garage, garageSet } from "../../../test/rating-fixed";
+import { inUse } from "../../domain/build/ratings/choice";
 import { kennelSet, kennelSpecOthers } from "../../../test/rating-kennel";
 import { builtBundle as bundleOf, builtContent } from "../../domain/build/built-bundle";
 import { withParts } from "../../domain/build/built-parts";
@@ -29,7 +31,7 @@ import { reviewRating, withTax } from "../../domain/build/ratings/review";
 import { RATING_SETTINGS } from "../../domain/build/ratings/settings";
 import { NO_RATINGS_TEXT } from "../../domain/bundle/origin";
 import { ratingCsv } from "../../domain/bundle/rating-csv";
-import { NO_RATING_TEXT, postOverKey, RATING_POST_RULE_TEXT } from "../../domain/bundle/rating-plan";
+import { NO_RATING_TEXT, RATING_POST_RULE_TEXT } from "../../domain/bundle/rating-plan";
 import type { RatingBody } from "../../domain/change/rating-names";
 import { runSteps, type ConfirmRun } from "../useConfirm";
 import { importRuns } from "./import-steps";
@@ -85,9 +87,8 @@ function handMade(): Source {
 }
 
 // The set and the rating as the build makes them from the rating items (Tasks 16 and 17).
-function fromItems(): Source {
-  const spec = specItems();
-  const prepared = prepareSet(specSet(), spec);
+function fromItems(spec = specItems(), set = specSet()): Source {
+  const prepared = prepareSet(set, spec);
   if (!prepared.ok) throw new Error(prepared.reason);
   const built = buildRating(spec, prepared.prepared, { iptRate: "12" });
   if (!built.ok) throw new Error(built.reasons.join(" "));
@@ -157,11 +158,11 @@ const runImport = async (source: Source = handMade()) => runBundle(await builtBu
 
 const CHOSEN: [string, MappingChoice][] = [[mappingKey("insurer", INSURER), { kind: "use", target: { id: TARGET_INSURER, name: "Other Re" } }]];
 
-type Earlier = { map?: ImportMap; laterRatings?: Parameters<typeof buildImportPlan>[0]["laterRatings"]; world?: ReturnType<typeof coreWithRatings> };
+type Earlier = { map?: ImportMap; schemeRatings?: Parameters<typeof buildImportPlan>[0]["schemeRatings"]; world?: ReturnType<typeof coreWithRatings> };
 
-function planOf({ manifest, records }: Awaited<ReturnType<typeof builtBundle>>, chosen = CHOSEN, edits: Partial<ImportEdits> = {}, { map, laterRatings }: Earlier = {}) {
+function planOf({ manifest, records }: Awaited<ReturnType<typeof builtBundle>>, chosen = CHOSEN, edits: Partial<ImportEdits> = {}, { map, schemeRatings }: Earlier = {}) {
   const review = reviewMappings(buildMappings(manifest, records, TARGET), new Map(chosen), TARGET);
-  return { review, plan: buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, publish: true, ...edits }, ...(map ? { map, schemeInsurers: [TARGET_INSURER] } : {}), ...(laterRatings ? { laterRatings } : {}) }) };
+  return { review, plan: buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, publish: true, ...edits }, ...(map ? { map, schemeInsurers: [TARGET_INSURER] } : {}), ...(schemeRatings ? { schemeRatings } : {}) }) };
 }
 
 async function runBundle({ manifest, records }: Awaited<ReturnType<typeof builtBundle>>, chosen = CHOSEN, edits: Partial<ImportEdits> = {}, earlier: Earlier = {}) {
@@ -232,6 +233,62 @@ describe("a built bundle with ratings, into a new scheme", () => {
     for (const { path, body } of core.posts) expect(JSON.stringify(body), path).not.toMatch(MADE_UP);
     // No name of the rating is missing from the saved set: the plan has no warning about a name.
     expect(plan.ratings?.[0].mapping).not.toHaveProperty("warnings");
+  });
+});
+
+// Slice 12 Task 24: a fixed premium is a question with a risk group. Publish finds the group by its name, and a name that it does not find
+// gives group 0 with no error (QuestionSetsApi/DAL/QuestionSetsData.cs:551-577). The amount is then in no total.
+describe("a fixed premium after Publish", () => {
+  const source = () => fromItems(inUse(garage().spec), garageSet());
+  type Read = { questionPages: { questions: { formName: string; riskGroup: string | null }[] }[] };
+  function worldWith(change: (path: string, data: unknown) => unknown) {
+    const world = coreWithRatings();
+    const { get } = world.reads;
+    const reads = { ...world.reads, get: async (path: string, ...rest: unknown[]) => {
+      const result = await (get as (path: string, ...rest: unknown[]) => Promise<ApiResult<unknown>>)(path, ...rest);
+      return result.ok ? { ...result, data: change(path, structuredClone(result.data)) } : result;
+    } } as typeof world.reads;
+    return { ...world, reads };
+  }
+  const run = async (world = coreWithRatings()) => runBundle(await builtBundle(source()), CHOSEN, {}, { world });
+
+  it("posts the rating when each question has its risk group", async () => {
+    const { result, posted } = await run();
+    expect(result.steps.filter(({ state }) => state !== "done")).toEqual([]);
+    expect(posted).toHaveLength(1);
+  });
+
+  it.each([["no risk group", null], ["another risk group", "Stock"]])("stops before the post when a question has %s in the published set", async (_, group) => {
+    const world = worldWith((path, data) => {
+      if (path.endsWith("/published")) for (const question of (data as Read).questionPages.flatMap(({ questions }) => questions)) if (question.formName === "BreakdownCalc") question.riskGroup = group;
+      return data;
+    });
+    const { result, posted } = await run(world);
+    expect(posted).toEqual([]);
+    const stopped = result.steps.find(({ state }) => state === "failed");
+    expect(stopped && "message" in stopped ? stopped.message : "").toContain("BreakdownCalc");
+  });
+
+  // A later run can load the file of the ratings only. The pages of the question set are then not in the records.
+  it.each([["each file", false], ["the file of the ratings only", true]])("stops a continued import with %s, and posts when each question has its group", async (_, isRatingOnly) => {
+    const bundle = await builtBundle(source());
+    let isLost = false;
+    const world = worldWith((path, data) => {
+      if (isLost && path.endsWith("/published")) for (const question of (data as Read).questionPages.flatMap(({ questions }) => questions)) if (question.formName === "BreakdownCalc") question.riskGroup = null;
+      return data;
+    });
+    const first = await runBundle(bundle, CHOSEN, {}, { world });
+    const later = { ...bundle, records: isRatingOnly ? bundle.records.filter(({ unit }) => unit.kind === "rating") : bundle.records };
+    const again = () => runBundle(later, CHOSEN, { onlyLoaded: true }, { world, map: { ...first.map, postedRatings: [] }, schemeRatings: { ok: true, list: [] } });
+    world.live.clear();
+    isLost = true;
+    const { result } = await again();
+    expect(world.posted).toHaveLength(1);
+    const stopped = result.steps.find(({ state }) => state === "failed");
+    expect(stopped && "message" in stopped ? stopped.message : "").toContain("BreakdownCalc");
+    isLost = false;
+    await again();
+    expect(world.posted).toHaveLength(2);
   });
 });
 
@@ -311,7 +368,7 @@ describe("the rating that the person edited, into a new scheme", () => {
     expect(first.result.steps.at(-1)?.state).toBe("outcome unknown");
     const live = await readLiveRatings(world.reads, first.map.entries.find(({ idKind }) => idKind === "scheme")!.targetId, 4471, new Map());
     if (!live.ok) throw new Error(live.reason);
-    const second = await runBundle(bundle, ALL, {}, { world, map: first.map, laterRatings: { live: live.list } });
+    const second = await runBundle(bundle, ALL, {}, { world, map: first.map, schemeRatings: { ok: true, list: live.list } });
     expect(second.plan.ratings?.map(({ post }) => post.post)).toEqual([true, false, false]);
     expect(second.result.steps.at(-1)?.state).toBe("done");
     expect(world.posted).toHaveLength(posts);
@@ -328,7 +385,7 @@ describe("the rating that the person edited, into a new scheme", () => {
       world.live.set(60_001, change(structuredClone(world.live.get(60_001)!)));
       const read = await readLiveRatings(world.reads, first.map.entries.find(({ idKind }) => idKind === "scheme")!.targetId, 4471, new Map());
       if (!read.ok) throw new Error(read.reason);
-      const again = (edits: Partial<ImportEdits> = {}) => runBundle(bundle, ALL, edits, { world, map: first.map, laterRatings: { live: read.list } });
+      const again = (edits: Partial<ImportEdits> = {}) => runBundle(bundle, ALL, edits, { world, map: first.map, schemeRatings: { ok: true, list: read.list } });
       return { world, list: read.list, again };
     }
     const byHand = (raw: Row): Row => {
@@ -341,19 +398,11 @@ describe("the rating that the person edited, into a new scheme", () => {
     it("gives the file, and keeps the rating of that person", async () => {
       const { world, again } = await changed(byHand);
       const { plan, result, ratingFiles } = await again();
-      expect(plan.ratings?.[0]).toMatchObject({ otherContent: true, post: { post: false, reason: RATING_POST_RULE_TEXT.otherContent } });
+      expect(plan.ratings?.[0]).toMatchObject({ post: { post: false, reason: RATING_POST_RULE_TEXT.notOfImport(60_001) } });
       expect(world.posted).toHaveLength(1);
-      expect(result.steps.at(-1)?.message).toContain(RATING_POST_RULE_TEXT.otherContent);
+      expect(result.steps.at(-1)?.message).toContain(RATING_POST_RULE_TEXT.notOfImport(60_001));
       expect(ratingFiles?.parts.map(({ entry }) => entry.recordType)).toContain("First Premium");
       expect(plan.steps.find(({ kind }) => kind === "ratings")?.notes ?? []).not.toContain(NO_RATING_TEXT);
-    });
-
-    it("posts when the person chooses it for that live rating, and not for another one", async () => {
-      const { world, again } = await changed(byHand);
-      const { postOver } = (await again()).plan.ratings![0]!;
-      expect((await again({ postRatings: [postOverKey(unitKey, 60_001, "other content")] })).plan.ratings?.[0]?.post.post).toBe(false);
-      await again({ postRatings: [postOver!] });
-      expect(world.posted).toHaveLength(2);
     });
 
     it("counts another main flag as other content, and a deleted rating as not live", async () => {
@@ -367,7 +416,7 @@ describe("the rating that the person edited, into a new scheme", () => {
     const { bundle } = await edited();
     const { map } = await runBundle(bundle, ALL, { fileRatings: [unitKey] });
     const other = { id: 5, insurerId: 1007, riskGroupId: 0, recordType: "First Premium" };
-    const notesOf = (live: (typeof other)[]) => planOf(bundle, ALL, { fileRatings: [unitKey] }, { map, laterRatings: { live } }).plan;
+    const notesOf = (live: (typeof other)[]) => planOf(bundle, ALL, { fileRatings: [unitKey] }, { map, schemeRatings: { ok: true, list: live } }).plan;
     expect(notesOf([]).isUnrated).toBe(true);
     expect(notesOf([other]).isUnrated).toBeUndefined();
   });
@@ -376,7 +425,7 @@ describe("the rating that the person edited, into a new scheme", () => {
     const { bundle } = await edited();
     const world = coreWithRatings({ writes: true });
     const first = await runBundle(bundle, ALL, {}, { world });
-    const second = await runBundle(bundle, ALL, {}, { world, map: first.map, laterRatings: { unread: "The read failed." } });
+    const second = await runBundle(bundle, ALL, {}, { world, map: first.map, schemeRatings: { ok: false, reason: "The read failed." } });
     expect(world.posted).toHaveLength(1);
     expect(second.ratingFiles?.parts[0]!.entry.check).toBe(RATING_FILES_TEXT.unsure);
   });

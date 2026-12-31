@@ -1,10 +1,11 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { MethodBadge } from "../parts/MethodBadge";
 import type { ModelProgress } from "../../jobs/usage/model-progress";
 import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
-import type { DroppedFact, RepairedFact, MappingCall, MappingResult } from "../../jobs/submission/mapping-run";
-import { callsSummary, canRetryUnit, droppedText, failedUnits, firstFailureText, notCoveredText, RUN_TEXT, runNotes, titlesOf, unitFailureText } from "../../jobs/submission/run-words";
+import { StageIcon } from "../icons";
+import type { DroppedFact, MappingCall, MappingProgress, MappingResult, RepairedFact, UnitState } from "../../jobs/submission/mapping-run";
+import { callsSummary, canRetryUnit, coverageGroups, coveredText, droppedText, failedUnits, firstFailureText, notCoveredText, RUN_TEXT, progressBar, progressText, runNotes, titlesOf, UNIT_STATE_TEXT, unitFailureText, unitLine } from "../../jobs/submission/run-words";
 
 // The model job of a review (slice 5 Task 11): the notes before the review, and the coverage and the model calls after
 // it. Every text is fixed, with names and counts only. The one exception is the list of dropped facts in the notes
@@ -129,19 +130,69 @@ function CallItem({ call, titles, onRetry, retrying }: { call: MappingCall; titl
   );
 }
 
+const UNIT_ICONS: Record<UnitState, ReactNode> = {
+  waiting: <StageIcon state="waiting" />,
+  running: <StageIcon state="busy" />,
+  retrying: <StageIcon state="busy" />,
+  done: <StageIcon state="done" />,
+  failed: <StageIcon state="stopped" />,
+};
+
+// The wait for the model (N2 of slice 19, artboard S02): the working line with the percentage, a bar, and one row for each unit. A
+// unit is a part of the question set, so a row names its pages.
+export function MappingProgressView({ state, progress }: { state: MappingProgress | null; progress?: ModelProgress }) {
+  const bar = state === null ? null : progressBar(state);
+  return (
+    <div className="export-progress">
+      <div className="export-progress__line">
+        <WorkingLine text={(atWork) => (state === null ? RUN_TEXT.reading : progressText(state, atWork))} progress={progress} />
+        {bar !== null && bar.percent !== null && <span>{`${bar.percent}%`}</span>}
+      </div>
+      {bar !== null && (
+        <>
+          {bar.percent !== null && (
+            <div className="export-progress__bar" role="progressbar" aria-label={RUN_TEXT.unitsBar} aria-valuemin={0} aria-valuemax={100} aria-valuenow={bar.percent}>
+              <div className="export-progress__fill" style={{ width: `${bar.percent}%` }} />
+            </div>
+          )}
+          <ul className="mapping-run__units" aria-label={RUN_TEXT.unitList}>
+            {bar.units.map((unit) => (
+              <li key={unit.number} className={`mapping-run__unit mapping-run__unit--${unit.state}`}>
+                {UNIT_ICONS[unit.state]}
+                <span className="mapping-run__unit-pages">{unitLine(unit)}</span>
+                <span className="mapping-run__unit-state">{UNIT_STATE_TEXT[unit.state]}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}
+
 // The coverage of every page, and one badge for each model call: extract, each unit, and Clef.
 export function MappingRunDetails({ run, onRetry, retrying, progress }: { run: MappingResult } & RetryProps) {
   const [callsOpen] = useState(() => failedUnits(run.calls) > 0);
+  const { covered, others } = coverageGroups(run.coverage);
+  const pageItem = ({ pageId, state }: MappingResult["coverage"][number]) => (
+    <li key={pageId} className={state === "not covered" ? "mapping-run__page mapping-run__page--missing" : "mapping-run__page"}>
+      {`${run.titles.get(pageId) ?? pageId}: ${state}`}
+    </li>
+  );
   return (
     <section className="review-section mapping-run" aria-label={RUN_TEXT.heading} data-clarity-mask="true">
       <h3 className="manual-form__heading">{RUN_TEXT.heading}</h3>
       <h4 className="mapping-run__heading">{RUN_TEXT.coverage}</h4>
       <ul className="mapping-run__list" aria-label={RUN_TEXT.coverage}>
-        {run.coverage.map((entry) => (
-          <li key={entry.pageId} className={entry.state === "not covered" ? "mapping-run__page mapping-run__page--missing" : "mapping-run__page"}>
-            {`${run.titles.get(entry.pageId) ?? entry.pageId}: ${entry.state}`}
+        {others.map(pageItem)}
+        {covered.length > 0 && (
+          <li>
+            <details>
+              <summary className="mapping-run__covered">{coveredText(covered.length)}</summary>
+              <ul className="mapping-run__list">{covered.map(pageItem)}</ul>
+            </details>
           </li>
-        ))}
+        )}
       </ul>
       {/* Task 9ae: the model calls fold to one summary line. They start open only when a unit call failed for good. The
           section keeps the open state of its first render, so a retry does not close it under the cursor. */}

@@ -43,6 +43,7 @@ export const RATINGS_HAND_OVER_TEXT = {
   notEqual: (cases: readonly string[]) => `The two calculations of Assist do not agree for ${cases.length === 1 ? "this case" : "these cases"}: ${list.format(cases)}. So Assist does not know if the rating is correct. Change the values of the rating, or import with no ratings.`,
   refused: (cells: readonly string[]) => `The rating did not take the text that you typed for ${list.format(cells)}. Correct the text, or press Escape in the cell to keep the old value.`,
   gone: (place: string) => `Your change of ${place} is not in the rating, because the specification no longer has this row. Remove the change, or make it again.`,
+  moved: (place: string) => `You changed ${place}, and the specification now has this row for other answers. Keep the change, or use the value of the specification.`,
   fault: (reason: string) => `The rating: ${reason}`,
   // The name of the insurer in the mapping review. SchemeServe never gets it, because the person chooses the insurer there.
   insurer: "Insurer of the new rating",
@@ -135,6 +136,8 @@ function partOf({ review, settings, units, refused = [] }: RatingsHandOver, set:
     ...some(refused, TEXT.refused),
     ...some(shortList(notEqual.map(({ label }) => label)), TEXT.notEqual),
     ...places.filter(({ state }) => state === "gone").map(({ edit }) => TEXT.gone(editPlaceText(edit, itemOf(edit.item)))),
+    // The person typed the value for other answers. A new value of the same row is a note only.
+    ...places.filter((place) => place.state === "spec-changed" && place.whenNow !== undefined).map(({ edit }) => TEXT.moved(editPlaceText(edit, itemOf(edit.item)))),
   ];
   const { rating, prepared } = ratingOf(spec, set, settings, iptRate);
   if (!rating.ok || prepared === undefined) return { reasons: [...blocking, ...(rating.ok ? [] : rating.reasons).map(TEXT.fault)], notes: missing };

@@ -24,11 +24,10 @@ import { readLiveRatings, type LiveRating, type LiveRatingsRead } from "./target
 // 3. Assist reads the live ratings of the scheme again, with the owner check of Task 6 (readLiveRatings). The live
 //    ratings of the target group must be the ratings of the proposal, and the newest must be a First Premium rating.
 //    Else Assist does not post the rating, and it goes in the rating files with the reason. A proposal
-//    that is built again has the live ratings of that time. For the scheme of an earlier run, a live rating with other
-//    content then gives a file by default (otherContent in rating-plan.ts), so a manual upload stays unless the person
-//    chooses the post over it. One exception: when the newest live rating is a First
-//    Premium rating with the same content, an earlier post with an unknown outcome wrote it. The map records it. The same
-//    applies when the proposal has that rating, because Assist read the live ratings after the failed post.
+//    that is built again has the live ratings of that time. For the scheme of an earlier run, a live rating that
+//    the import map does not name gives a file (notOfImport in rating-plan.ts), so a manual upload stays. One
+//    exception: when the newest live rating is a First Premium rating with the same content, an earlier post with
+//    an unknown outcome wrote it. The map records it. The same applies when the proposal has that rating, because Assist read the live ratings after the failed post.
 // 4. Assist posts the mapped body with the person's own token (createRating), records the new id in the import map at
 //    once, then reads the new rating back and compares it with readsAsPosted.
 // 5. A 400 from the post means that Core wrote nothing and deleted nothing: Core runs ValidateRating before the write and
@@ -122,6 +121,8 @@ export type RatingPostInput = {
   postedId: (sourceId: SourceId) => number | undefined;
   // Review O1: the source rating of a rating that the import posted, from the import map, or undefined.
   postedFor: (ratingId: number) => SourceId | undefined;
+  // True when the import created the scheme. The step then never posts over a rating that the import map does not name.
+  isOwnScheme: boolean;
   // Records the new rating in the import map. False when the browser did not save the map. Task 10g: `stale` is the id
   // that the map holds for the source rating and that is not live. The new id replaces it.
   record: (sourceId: SourceId, id: number, stale?: number) => boolean;
@@ -280,6 +281,12 @@ export async function runRatingPosts(input: RatingPostInput): Promise<RatingPost
       if (!input.record(rating.sourceId, newest.id, stale.get(rating.key))) return stop("failed", RATING_POST_TEXT.mapNotSaved(label, newest.id));
       posted.set(rating.key, { label, id: newest.id, sourceId: rating.sourceId, body });
       skip(RATING_POST_TEXT.live(label, newest.id));
+      continue;
+    }
+    // A person can have uploaded or changed a rating that the import map does not name.
+    const other = input.isOwnScheme ? group.find(({ id }) => input.postedFor(id) === undefined) : undefined;
+    if (other) {
+      skip(RATING_POST_TEXT.notPosted(label, RATING_POST_RULE_TEXT.notOfImport(other.id)));
       continue;
     }
     if (newest && !isFirstPremium(newest.recordType)) {

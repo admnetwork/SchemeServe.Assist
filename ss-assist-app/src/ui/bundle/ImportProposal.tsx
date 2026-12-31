@@ -10,6 +10,7 @@ import type { EarlierUnits, ImportRunView } from "../../jobs/import/useImportCho
 import { brokenLine, isPlanOfRun, leftOutLine, openNeedsText, proposalLine, PROPOSAL_RESULT_TEXT, readyText } from "../../jobs/import/words";
 import { CheckList } from "../CheckList";
 import { liveNote, TYPED_REPLY_NOTE } from "../parts/ConfirmBox";
+import { WorkingLine } from "../parts/WorkingLine";
 import { plural } from "../text";
 import { Card } from "./Card";
 import { EndorsementMatches } from "./EndorsementMatches";
@@ -250,7 +251,7 @@ function ImportConfirm({ plan, environment, ready, run }: { plan: ImportPlan; en
   const blockId = useId();
   const live = liveNote(environment);
   const included = plan.steps.filter(({ included: on }) => on).length;
-  const describedBy = [...(live === null ? [] : [liveId]), noteId, ...(ready ? [] : [blockId])].join(" ");
+  const describedBy = [...(live === null ? [] : [liveId]), noteId, ...(ready && run?.readingScheme === undefined ? [] : [blockId])].join(" ");
   return (
     <div className="confirm-box import-confirm">
       <div className="confirm-box__row">
@@ -268,13 +269,18 @@ function ImportConfirm({ plan, environment, ready, run }: { plan: ImportPlan; en
               {["Confirm is off until the proposal is ready.", openNeedsText(plan.blocked)].filter(Boolean).join(" ")}
             </p>
           )}
+          {ready && run?.readingScheme !== undefined && (
+            <p id={blockId} className="confirm-box__reason">
+              {IMPORT_PROPOSAL_TEXT.confirmWaits(run.readingScheme)}
+            </p>
+          )}
         </div>
         {run?.isComplete ? (
           <p className="confirm-box__confirmed" role="status">
             {IMPORT_PROPOSAL_TEXT.confirmed(environment, included, plan.steps.length)}
           </p>
         ) : (
-          <button type="button" className="primary-button" disabled={!ready || !run || run.state.status === "running"} aria-describedby={describedBy} onClick={run?.onConfirm}>
+          <button type="button" className="primary-button" disabled={!ready || !run || run.state.status === "running" || run.readingScheme !== undefined} aria-describedby={describedBy} onClick={run?.onConfirm}>
             {`Confirm ${plural(included, "step", "steps")} on ${environment}`}
           </button>
         )}
@@ -310,7 +316,9 @@ export function ImportProposal({ plan, issues, environment, targetInsurers, edit
   return (
     <Card title={`Import proposal: ${plan.schemeName || "a new scheme"} to ${environment}`} fold={isRunShown ? undefined : fold}>
       <ProposalPart n={2} title="Action" subtitle="bundle checks and the mapping">
-        {ready ? (
+        {ready && run?.readingScheme !== undefined ? (
+          <WorkingLine text={IMPORT_PROPOSAL_TEXT.readingScheme(run.readingScheme)} className="compare__note" />
+        ) : ready ? (
           <p ref={readyLine} tabIndex={-1} className="banner banner--all-done">{readyText(plan)}</p>
         ) : (
           <ImportBlock boxRef={box} plan={plan} text={blockedText} environment={environment} edits={edits} onEdit={onEdit} mappings={mappings} onChoose={onChoose} lists={lists} onOpenReview={onOpenReview} />

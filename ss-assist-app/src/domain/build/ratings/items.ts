@@ -8,13 +8,17 @@ import type { NoPriceCover } from "../rules/no-price-rules";
 export type QuestionName = string;
 
 // A cover with a price. selectedBy: the answer that means that the client wants the cover. With none, each property has it.
-export type Cover = { name: string; sumInsured: QuestionName; selectedBy?: { question: QuestionName; answer: string } };
+// sumInsured: with none, the cover has a fixed price for the policy, and selectedBy is a question of the policy.
+export type Cover = { name: string; sumInsured?: QuestionName; selectedBy?: { question: QuestionName; answer: string } };
 
 // - per-1000: a rate for each 1,000 of the sum insured. percent: a percentage of the sum insured.
-// - fixed: a flat premium.
+// - fixed: one amount for the policy, for a cover with no sum insured.
 // - loading: a percentage on the premium. A cell with `discount` takes it off.
 // - minimum, fee, commission, tax: one number for the policy.
 export type Basis = "per-1000" | "percent" | "fixed" | "loading" | "minimum" | "fee" | "commission" | "tax";
+
+// loaded: the premium with its other loadings. base: the premium of the rate only.
+export type ShareOn = "loaded" | "base";
 
 export type Factor = { question: QuestionName; kind: "answers" | "range" };
 
@@ -32,7 +36,10 @@ export type CellState =
 // when has one match for each factor of the item, in the same order.
 // source: the row or the sentence of the specification that gives the cell. The editor shows it beside the value.
 // edited: a person changed the cell, so it does not need to agree with the source.
-export type Cell = { label: string; when: Match[]; source?: string; edited?: true } & CellState;
+// noRate: the cell refers because no row of the table names its option (no-rate.ts). It is the reason in plain words.
+export type Cell = { label: string; when: Match[]; source?: string; edited?: true; noRate?: string } & CellState;
+
+export type OpenWords = { reason: string; does: string };
 
 export type RatingItem = {
   // A short id of lower case words with "-" between them. Code makes the names of the loadings from it.
@@ -44,10 +51,18 @@ export type RatingItem = {
   appliesTo?: "adjustment" | "renewal";
   // For a loading only: the covers that it changes. Undefined: the covers of the settings (settings.ts, question 7).
   covers?: string[];
+  // For a loading only: it is the price of a cover, as a percentage of the premium of the covers in the list. on: the words of the
+  // specification for the order. Undefined: the settings give it (shareOn).
+  share?: { cover: string; on?: ShareOn };
   // For a loading only: the specification says that it changes the theft-exposed covers.
   theftExposedOnly?: true;
   // For a loading only: other words of the specification for its covers. Nobody said yet which covers they are.
   coverWords?: string;
+  // For a fixed price only: the cells depend on a fact that no question asks, so the rating uses the cell with the label of used (choice.ts).
+  // null: each case with the cover refers. source: the sentence of the specification that gives the default.
+  choice?: { fact: string; used: string | null; source?: string; byPerson?: true };
+  // The words of the specification that the item does not use (price-text.ts). The import waits until the person agrees.
+  openWords?: OpenWords[];
   factors: Factor[];
   cells: Cell[];
   // context: the title, the line above, and the header of the text. A unit such as "per GBP 1,000" can be there. header: the header of

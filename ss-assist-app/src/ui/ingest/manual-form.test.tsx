@@ -576,7 +576,10 @@ describe("the manual form", () => {
     const lines = logged.map((item) => (item instanceof Error ? item.message : String(item))).join("\n");
     const conversation = screen.getByRole("log").textContent ?? "";
     // Part 1 Context shows each Source.
-    const context = screen.getByRole("region", { name: "Context" }).textContent ?? "";
+    const panel = screen.getByRole("region", { name: "Context" }).cloneNode(true) as HTMLElement;
+    // The card of the submission shows its text on the page. No Source holds it.
+    panel.querySelector('[aria-label="Submission text"]')!.remove();
+    const context = panel.textContent ?? "";
     for (const value of [SUBMISSION_TEXT, "Synthetic Holdings", DEFAULT_BROKER, DETAIL_ANSWER]) {
       expect(stored).not.toContain(value);
       expect(lines).not.toContain(value);

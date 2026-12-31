@@ -70,14 +70,15 @@ function rowsOf(item: RatingItem, cell: Cell): Row["when"][] {
   }, [[]]);
 }
 
-function cellTable(item: RatingItem, actions: (cell: Extract<Cell, { state: "built" }>) => Action[]): Table {
-  const rows = item.cells.flatMap((cell, index) => (cell.state === "built" ? rowsOf(item, cell).map((when) => ({ when, actions: actions(cell), item: item.id, cell: index })) : []));
+function cellTable(item: RatingItem, actions: (cell: Extract<Cell, { state: "built" }>) => Action[], first: Row["when"] = []): Table {
+  const rows = item.cells.flatMap((cell, index) => (cell.state === "built" ? rowsOf(item, cell).map((when) => ({ when: [...first, ...when], actions: actions(cell), item: item.id, cell: index })) : []));
   return { label: item.label, rows };
 }
 
+const chosen = ({ selectedBy }: Cover): Row["when"] => (selectedBy ? [answer(selectedBy.question, selectedBy.answer)] : []);
 const sumTable = (cover: Cover, group: PreparedGroup): Table => ({
   label: `Sum insured of ${cover.name}`,
-  rows: [{ when: cover.selectedBy ? [answer(cover.selectedBy.question, cover.selectedBy.answer)] : [], actions: [set("SetCover", group.charge, `[${cover.sumInsured}_Cover]`)] }],
+  rows: [{ when: chosen(cover), actions: [set("SetCover", group.charge, `[${cover.sumInsured}_Cover]`)] }],
 });
 
 // Only a policy with a premium has a minimum. SetMinNet also raises a premium of zero (F13), and a case that only refers has
@@ -98,21 +99,26 @@ function tablesOf(spec: RatingSpec, prepared: PreparedSet, iptRate: string | und
   const noMinimum = minimums.some(({ rows }) => rows.length > 0) ? [set("SetFee", MINIMUM_LOAD.formName, "0")] : [];
   const reset: Table = {
     label: "Reset",
-    rows: [{ when: [], actions: [...groups.flatMap(({ charge }) => [set("SetCover", charge, "0"), set("SetRate", charge, "0")]), ...resets.map(({ name }) => set("SetRate", name, "0")), ...noMinimum] }],
+    rows: [{ when: [], actions: [...groups.flatMap(({ charge, isFixed }) => (isFixed ? [set("SetFee", charge, "0")] : [set("SetCover", charge, "0"), set("SetRate", charge, "0")])), ...resets.map(({ name }) => set("SetRate", name, "0")), ...noMinimum] }],
   };
   const covers = spec.covers.flatMap((cover) => {
     const group = groups.find((found) => found.cover === cover.name);
     if (group === undefined) return [];
+    // The rating tests the choice of the client here, because a fixed premium has no sum insured that can be 0.
+    if (group.isFixed) return spec.items.filter(({ basis, target }) => basis === "fixed" && target.kind === "cover" && target.cover === cover.name).map((item) => cellTable(item, ({ value }) => [set("SetFee", group.charge, value)], chosen(cover)));
     const rates = spec.items.filter(({ basis, target }) => (basis === "per-1000" || basis === "percent") && target.kind === "cover" && target.cover === cover.name);
     return [sumTable(cover, group), ...rates.map((item) => cellTable(item, ({ value }) => [set("SetRate", group.charge, item.basis === "per-1000" ? per1000ToPercent(value) : value)]))];
   });
-  const loadings = of("loading").map((item) =>
+  // A percentage of the premium of other covers can use the amounts of the other loadings, so its table comes after them.
+  const ordered = [...of("loading").filter(({ share }) => share === undefined), ...of("loading").filter(({ share }) => share !== undefined)];
+  const loadings = ordered.map((item) =>
     cellTable(item, ({ value, discount }) =>
-      loads.filter((load) => load.item === item.id).map(({ name, cover, level }) => {
-        // With loadings that add, only the uplift is on the policy. It is a rate, so it also works at the next adjustment.
-        if (settings.loadings === "multiply" || level === "policy") return set("SetRate", name, discount === true && Number(value) !== 0 ? `-${value}` : value);
+      loads.filter((load) => load.item === item.id).map(({ name, cover, isAmount, on = [] }) => {
+        // With loadings that add, only the uplift is a rate. So it also works at the next adjustment.
+        if (!isAmount) return set("SetRate", name, discount === true && Number(value) !== 0 ? `-${value}` : value);
         const charge = groups.find((group) => group.cover === cover)?.charge;
-        return set("SetFee", name, `${discount === true ? "0-" : ""}[${charge}_Result]*${asFraction(value)}`);
+        const premium = [charge, ...on].map((one) => `[${one}_Result]`).join("+");
+        return set("SetFee", name, `${discount === true ? "0-" : ""}${on.length === 0 ? premium : `(${premium})`}*${asFraction(value)}`);
       }),
     ),
   );
@@ -135,7 +141,6 @@ function tablesOf(spec: RatingSpec, prepared: PreparedSet, iptRate: string | und
 function refusals(spec: RatingSpec, prepared: PreparedSet, iptRate: string | undefined, settings: RatingSettings): string[] {
   return [
     ...checkItems(spec, prepared.set).faults.map(({ item, message }) => `${item}: ${message}`),
-    ...spec.items.filter(({ basis }) => basis === "fixed").map(({ label }) => `${label}: Assist cannot build a fixed premium yet.`),
     ...(settings.iptOnFee && iptRate === undefined ? ["Give the IPT rate. Without it, Assist cannot put IPT on the policy fee."] : []),
     ...(iptRate !== undefined && !PLAIN_NUMBER.test(iptRate) ? [`The IPT rate ${iptRate} is not a plain number.`] : []),
   ];

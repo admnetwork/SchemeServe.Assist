@@ -14,11 +14,12 @@ import {
   targetRatingOf,
   targetRulesOf,
   targetTemplatesOf,
+  type LiveContent,
   type TargetRating,
   type TargetRatingsRead,
   type TargetScheme,
 } from "../../domain/bundle/target-scheme";
-import { parseRatingRead, type RatingRead } from "../../domain/change/rating-names";
+import { parseRatingRead } from "../../domain/change/rating-names";
 import { failureReason } from "../text";
 
 // The read of an existing target scheme, slice 10 Task 4. Spec: docs/specs/doing/slice-10-copy-gaps.md, Part A,
@@ -89,7 +90,7 @@ async function ratingsOf(reads: ApiClient, schemeId: number): Promise<TargetRati
 }
 
 // Slice 12 Task 10: a live rating of the target scheme, with its post body when the read parses (parseRatingRead).
-export type LiveRating = TargetRating & { read?: RatingRead };
+export type LiveRating = LiveContent;
 
 // The live ratings again, or the reason that Assist cannot use them. `account` is true when the owner check refuses the
 // scheme (ratingsAccountReason): Assist then reads no rating.
@@ -131,6 +132,13 @@ export async function readLiveRatings(reads: ApiClient, schemeId: number, accoun
     ratings.push(live);
   }
   return { ok: true, list: ratings };
+}
+
+// The live ratings of the scheme that an earlier run created, for the plan of an import that goes on in it. It is the read
+// that the post makes again. The plan compares the content of each rating with the rating of the bundle.
+export async function readSchemeRatings(reads: ApiClient, schemeId: number, accountId: number | undefined): Promise<TargetRatingsRead> {
+  const read = await readLiveRatings(reads, schemeId, accountId, new Map());
+  return read.ok ? { ok: true, list: read.list } : { ok: false, reason: read.reason };
 }
 
 // `accountId` is the MasterAccountId claim of the session (identityClaims in src/client/claims.ts). Undefined fails

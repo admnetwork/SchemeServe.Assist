@@ -42,6 +42,18 @@ describe("the referral of a cell", () => {
     expect(rulesOf(views).map(({ tests }) => tests)).toEqual([[["Occupancy", "Equal_To", "Unoccupied"]], [["Occupancy", "Equal_To", "Other"]]]);
   });
 
+  it("makes one rule for two tables that refer the same cases, and each table still has its own switch", () => {
+    const item = itemOf(ITEMS, "contents-rate");
+    const two: RatingSpec = { ...ITEMS, items: [item, { ...item, id: "contents-rate-2", label: "Second rate" }] };
+    const views = viewsOf(two);
+    expect(views.map(({ state }) => state)).toEqual(["refers", "refers", "refers", "refers"]);
+    expect(rulesOf(views).map(({ reason }) => reason)).toEqual(["Contents base rate, Unoccupied: the rating refers this case to an underwriter.", "Contents base rate, Other: the rating refers this case to an underwriter."]);
+    expect(rulesOf(viewsOf(two, { without: [views[0]!.key] }))).toHaveLength(2);
+    // The second table is for each property, so its rule also refers the cases of the first one.
+    const wide: RatingSpec = { ...ITEMS, items: [item, { ...item, id: "each", label: "Each property", target: { kind: "policy" } }] };
+    expect(rulesOf(viewsOf(wide)).map(({ tests }) => tests)).toEqual([[["Occupancy", "Equal_To", "Unoccupied"]], [["Occupancy", "Equal_To", "Other"]]]);
+  });
+
   it("joins two bands that touch, and not two with a hole", () => {
     const band = (label: string, from: string, to?: string) => ({ label, when: [{ kind: "range" as const, from, ...(to === undefined ? {} : { to }) }], state: "refer" as const });
     const joined = rulesOf(viewsOf(only("flat-roof", [band("High", "50.01", "75"), band("Highest", "75.01")])));

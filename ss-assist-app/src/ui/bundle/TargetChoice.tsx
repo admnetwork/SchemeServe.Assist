@@ -9,7 +9,8 @@ import type { TargetRead, TargetSearch } from "../../jobs/import/useTargetScheme
 // The choice of the target of an import, slice 10 Task 4. Spec: docs/specs/doing/slice-10-copy-gaps.md, Part A,
 // "The target". "A new scheme" is the import of slice 7. "An existing scheme" finds a scheme of the target by name or
 // id, and Assist reads it. When the import map of the bundle names an existing target, the choice is fixed to it, so
-// that a later batch adds to the same scheme. The panel uses the existing parts of the import panel. No design brief.
+// that a later batch adds to the same scheme. When an earlier run created the scheme, the import goes on in it: the card
+// names the scheme and gives no choice. The panel uses the existing parts of the import panel. No design brief.
 
 export const TARGET_CHOICE_TEXT = {
   ...TARGET_RESULT_TEXT,
@@ -29,6 +30,8 @@ export type TargetChoiceProps = {
   onMode: (mode: TargetMode) => void;
   // The scheme that the import map names as the existing target. The choice is then fixed to it.
   fixedId?: number;
+  // The scheme that an earlier run created, from the import map.
+  continued?: { name: string; schemeId: number } | undefined;
   search: TargetSearch;
   onFind: (text: string) => void;
   onPick: (schemeId: number) => void;
@@ -40,7 +43,7 @@ export type TargetChoiceProps = {
   fold?: CardFold | undefined;
 };
 
-export function TargetChoice({ environment, mode, onMode, fixedId, search, onFind, onPick, read, onReadAgain, hasRules = true, fold }: TargetChoiceProps) {
+export function TargetChoice({ environment, mode, onMode, fixedId, continued, search, onFind, onPick, read, onReadAgain, hasRules = true, fold }: TargetChoiceProps) {
   const fieldId = useId();
   const hintId = useId();
   const [text, setText] = useState("");
@@ -49,6 +52,15 @@ export function TargetChoice({ environment, mode, onMode, fixedId, search, onFin
   function submit(event: FormEvent) {
     event.preventDefault();
     if (text.trim() !== "") onFind(text);
+  }
+
+  if (continued) {
+    return (
+      <Card title={TARGET_CHOICE_TEXT.title} fold={fold}>
+        <p>{TARGET_CHOICE_TEXT.continues(continued.name, continued.schemeId)}</p>
+        <p className="compare__note">{TARGET_CHOICE_TEXT.continuesNote}</p>
+      </Card>
+    );
   }
 
   return (

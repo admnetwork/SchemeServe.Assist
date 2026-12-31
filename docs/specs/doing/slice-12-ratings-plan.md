@@ -9,6 +9,18 @@ timestamp: 2026-12-18T00:00:00Z
 
 # Plan: Slice 12, ratings and rates in the bundle
 
+## Where this stands
+
+2026-12-31, branch `feat/slice-12-fixed-premiums`. Nobody merged it yet.
+
+- **Done:** fixed premiums, percentages of other premiums, and the questions about words that the rating does not use (Task 24). The check of the risk groups after Publish is also done. In a later run with the file of the ratings only, it checks that each fixed premium has a risk group. It cannot tell if that risk group is the one of the cover.
+- **Done:** an option that the rate table does not name refers by default (`no-rate.ts`, Task 24). It does not stop the import.
+- **Done:** the targeted tests of these parts pass. The full suite did not run on this branch.
+- **Open:** a review of `ecd66836` and `90a33ba8`, and the join with the build screen on `feat/build-join-all`.
+- **Open:** loss of rent with its own minimum, and a rating for an add-on group (Task 24). A guessed price waits for an answer from Nic (Task 24b).
+- **Not proved:** nobody posted a rating with a fixed premium to dev. F31 and F32 in `engine-facts.ts` need that test.
+- **Next step:** review the branch. Then make the join.
+
 Status: draft for Nic, 2026-12-18.
 Spec: [Slice 12, ratings in the bundle and the rating generator](slice-12-ratings.md). The plan of record is this file. `/build` reads it directly.
 
@@ -622,7 +634,7 @@ In the import proposal, the person can take the rating as a file. The files are 
 A value of 0 and a very high or very low value block the hand over until the person answers. A cover with no price and no referral rule (Task 26b) also blocks it. Two calculations that do not agree block it too. Assist compares them in the three ratings, for each cell at each end of its band. So the block stays the same in each row of the editor.
 A text that the editor did not take blocks the import too, and the reason names the cell.
 A run after a post with no clear answer reads the live ratings of the scheme first. It takes the live rating with the same content, and it does not post again. When Assist cannot read them, the file says that the person must check SchemeServe first.
-When the live rating has other content, somebody can have changed it by hand. The rating is then a file by default, and the person can still choose the post.
+When the live rating has other content, somebody can have changed it by hand. The rating is then a file, and there is no choice to post it. The person can upload the file in SchemeServe.
 The proposal and the result say when the scheme is published with no rating.
 Not built: the choice between two insurers. The proposal names each insurer with no rating. Task 26 adds the files for an adjustment and a renewal.
 
@@ -696,9 +708,53 @@ The rating has all its loadings already, so the six cases need no other build. W
 - [ ] The editor of Task 20b can change each new kind of item.
 - [ ] The two calculations agree with and without each cover.
 
+Status (2026-12-31): the fixed amounts work in the tests, with two made-up schemes that are not property owners. The code knows three kinds of price: one amount, an amount for each answer, and Refer. It has no name of a cover, no limit, and no amount.
+- When no question asks for a fact, such as a limit, the rating uses the default of the specification. The editor shows the sentence, and the person can choose another row. With no default, each case refers, and Assist asks.
+- When a question asks for the fact, each answer has its price or its referral.
+- These premiums have IPT, the commission, the policy minimum, and the renewal uplift. The other loadings do not change them by default. The person can tick them.
+- A premium for each vehicle, each employee, or each property is "not built" with the reason.
+- The premium is in the main rating and not in a rating of its own group. It is a question of the group "Calculation" on the page of the totals. F31 and F32 in `engine-facts.ts` give the sources.
+
+Accidental damage also works, as a percentage of the premium of the covers that the text names. SchemeServe gets it as a loading of these covers, for each property that has the cover. So its amount is in the premiums of buildings and contents, and it has no line of its own. The specification does not say if the percentage is on the premium with its loadings. The default is with them, and a switch changes it. When the text says it, Assist uses the words of the text and shows no switch.
+
+Two such percentages of one premium add, because one is not on the other: 20% and 10% of 200.00 give 260.00.
+
+Both calculations use the same reading, so they agree on a wrong price. So code compares the text of each price with what the rating uses (`price-text.ts`). It also reads the next bullet or sentence, and each text of the section that names the cover.
+- A number that is left over gives a question with the words. A word for a limit does the same, such as "not", "unless", or "each". The import waits until the person agrees.
+- The question also comes when a cover can belong to the rows of a table. It comes only when the text does not say "policy".
+- A minimum that leaves a cover out also gives a question, because the minimum of the rating is on all covers together.
+- A minimum charge for an adjustment is "not built", because the rating of an adjustment has the premium of the full term. The minimum of the policy stays.
+- A limit that the rating assumes is in the text of the SchemeServe question and beside the example price.
+
+A question can have an option that no row of the rate table names, such as "Other". The specification then gives no rate for it (`no-rate.ts`).
+- The cell refers by default, with the same rule and the same switch as each other cell that refers. The reason names the question and the option.
+- The other rows of the table stay, and the import does not wait.
+- The person can type a rate in the table, or choose the rate of another row.
+- Code looks for the option in the rows and the header of the table. It does not use the reason of the model.
+- If the table names the option but gives no rate, the cell stays a decision that stops the import. Two rates for the same answers also stay a decision. An open IPT rate stays a question, and it does not stop the import, as before.
+
+After Publish, the import reads the published set and the risk groups (`fixed-premium-check.ts`). It compares the risk group of each fixed premium. A difference stops the import before the post of the rating.
+
+Not done: loss of rent, because it has its own minimum. An add-on with its own rating and the suggested question are also not done. Nobody posted such a rating to dev.
+
 **Dependencies:** Task 22.
 **Files likely touched:** `src/domain/build/ratings/prepare-set.ts`, `build-rating.ts`, `price.ts`, `expected-price.ts`, tests.
 **Estimated scope:** L.
+
+#### Task 24b: A price for a cover that has none in the specification
+
+**Description:** When the specification gives no price for a cover, the referral of Task 26b stays the default. The person can type a price for the cover. Assist also proposes an amount, as a guess from the size of the scheme (Nic, 2026-12-31). Do not build this task before Nic answers the open question.
+
+**Acceptance criteria:**
+- [ ] The person can type one amount for a cover with no price. The rating then has the amount, and the referral goes.
+- [ ] A proposed amount has the mark "a guess of Assist", and it says what it comes from.
+- [ ] The proposed amount goes in the rating only after the person accepts it.
+- [ ] No amount is in the code for a kind of cover.
+
+**Open question:** Where does the guess come from? Three possible sources are other schemes of the same client, the other premiums of the specification, and the model. The specification also does not always give the size of the scheme.
+
+**Dependencies:** Task 24.
+**Estimated scope:** M.
 
 #### Task 25: The minimum for each property
 
@@ -772,7 +828,8 @@ Not built: a new price for a cover that has no rate item, because the editor can
 - [x] The screen shows the state and the switch of each cell, in "Referrals of the rating" of the card "Rating".
 - [x] A price that the person types in place of Refer means that the cell does not refer, and Assist makes no rule. A rule of the specification can still refer the case. The editor and the notes then say so, and the editor names the rule.
 - [x] A rule of the specification can refer some answers of a cell only. Assist then makes rules for the other answers only. When the person left out that rule, the hand over blocks for those answers.
-- [x] When a new read gives a row other answers, the editor asks if the change stays.
+- [x] When a new read gives a row other answers, the editor asks if the change stays. The import waits for the answer.
+- [x] When two tables refer the same cases, the bundle has one rule for them. Each cell keeps its own switch.
 
 **Dependencies:** Task 26b.
 **Estimated scope:** M.

@@ -153,13 +153,13 @@ describe("buildRating", () => {
     expect(run(specItems(), options).result).toEqual({ ok: false, reasons: [reason] });
   });
 
-  it("refuses items with a fault, and a basis that it cannot build", () => {
+  it("refuses items with a fault, and a fixed price for a cover with a sum insured", () => {
     const faulty = specItems();
     Object.assign(itemOf(faulty, "contents-rate").cells[0], { value: "2.01" });
     expect(run(faulty).result).toEqual({ ok: false, reasons: ["contents-rate: The source text does not give 2.01."] });
     const fixed = baseItems();
     itemOf(fixed, "contents-rate").basis = "fixed";
-    expect(run(fixed).result).toEqual({ ok: false, reasons: ["Contents base rate: Assist cannot build a fixed premium yet."] });
+    expect(run(fixed).result).toEqual({ ok: false, reasons: ["contents-rate: Contents has a sum insured, so it cannot have a fixed price."] });
   });
 });
 

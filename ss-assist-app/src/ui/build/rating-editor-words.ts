@@ -7,7 +7,7 @@ import { EXAMPLE_IPT_RATE } from "../../domain/build/ratings/review";
 
 // The words of the rating editor (slice 12 Part B Task 20b).
 
-export { editPlaceText, editValue, valueText } from "../../domain/build/ratings/edit-words";
+export { editPlaceText, editValue, REFER_EACH, valueText } from "../../domain/build/ratings/edit-words";
 
 export const RATING_TEXT = {
   lead: "These are the rates that Assist read. Change a value in its cell. Nothing goes to SchemeServe before Confirm.",
@@ -39,6 +39,7 @@ export const RATING_TEXT = {
   noChange: "No change",
   noExample: "No example uses this.",
   noRow: "The specification no longer has this row.",
+  shareOn: "Two such percentages of one premium add. One is not on the other.",
   multiply: "25% and then 10% give 37.5%.",
   add: "25% and 10% give 35%.",
   policy: "The policy",
@@ -52,6 +53,11 @@ export const RATING_TEXT = {
   absent: "Not in the rating",
   absentNote: "A price without these can be wrong.",
   refers: "Refers",
+  default: "The default of the specification:",
+  noDefault: "No question asks this, and the specification gives no default.",
+  noRate: "Options that the table does not name",
+  noRateNote: "A case with such an option refers to an underwriter. You can use the rate of another row, or type a rate in the table.",
+  referDefault: "Refer (default)",
   noRule: "No rule refers this case.",
   stillRefers: (references: readonly string[], part: string) =>
     `${references.length === 0 ? "A rule of the specification" : `The ${references.length === 1 ? "rule" : "rules"} ${references.join(" and ")}`} still ${references.length > 1 ? "refer" : "refers"} this case${part}. Your price does not stop the referral.`,

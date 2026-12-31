@@ -7,7 +7,7 @@ import { LeaveBox } from "../parts/LeaveBox";
 import { plural } from "../text";
 import { PartControl } from "./DecisionRow";
 import type { Ingest } from "../../jobs/submission/useIngest";
-import { ALL_QUESTIONS_TEXT, answerNames, answerText, hasBadDate, placeOf, questionsWith, titleOf } from "../../jobs/submission/question-list";
+import { ALL_QUESTIONS_TEXT, answerNames, answerText, hasBadForm, placeOf, questionsWith, titleOf } from "../../jobs/submission/question-list";
 
 // Every question in play with its answer, and "Change" on each. The person can go to any question, also when a fact, a
 // default, Clef, or a convention gave its answer. A pick from a list saves at once. A typed answer saves with "Save", so
@@ -38,14 +38,14 @@ function Editor({ row, ingest, labels, onTyped, onDone }: { onTyped: (typed: boo
     ingest.changeAnswers(answers);
     onDone(ALL_QUESTIONS_TEXT.saved(title));
   };
-  const badDate = hasBadDate(row, typed);
+  const isBad = hasBadForm(row, typed);
   const hasAnswer = Object.values(row.values).some((value) => value !== "");
   return (
     <form
       className="question-row__edit"
       onSubmit={(event) => {
         event.preventDefault();
-        if (!badDate && Object.keys(typed).length > 0) save(typed);
+        if (!isBad && Object.keys(typed).length > 0) save(typed);
       }}
       onKeyDown={(event) => {
         if (event.key !== "Escape") return;
@@ -72,10 +72,9 @@ function Editor({ row, ingest, labels, onTyped, onDone }: { onTyped: (typed: boo
           />
         </div>
       ))}
-      {badDate && <p className="decision-row__note">{ALL_QUESTIONS_TEXT.badDate}</p>}
       <div className="review-decisions__bar">
         {!atOnce && (
-          <button type="submit" className="small-button" disabled={badDate || Object.keys(typed).length === 0}>
+          <button type="submit" className="small-button" disabled={isBad || Object.keys(typed).length === 0}>
             {ALL_QUESTIONS_TEXT.save}
           </button>
         )}

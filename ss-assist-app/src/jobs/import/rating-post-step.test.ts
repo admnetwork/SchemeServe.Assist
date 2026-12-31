@@ -7,14 +7,14 @@ import { question, setWithPages, validSet } from "../../../test/question-set-bui
 import { createApiClient } from "../../client/api";
 import { openCookieSession } from "../../client/cookie-session";
 import { buildImportPlan, importProposal, NO_EDITS, planUnitKey, type ImportEdits } from "../../domain/bundle/import-plan";
-import { addPostedRating, emptyImportMap, postedRatingOf, type ImportMap } from "../../domain/bundle/import-map";
-import { buildMappings, reviewMappings } from "../../domain/bundle/mapping";
+import { addDoneBatch, addEntry, addPostedRating, emptyImportMap, postedRatingOf, type ImportMap } from "../../domain/bundle/import-map";
+import { buildMappings, mappingKey, reviewMappings } from "../../domain/bundle/mapping";
 import { RATING_IMPORT_TEXT } from "../../domain/bundle/rating-import";
-import { RATING_POST_RULE_TEXT } from "../../domain/bundle/rating-plan";
+import { RATING_PLAN_TEXT, RATING_POST_RULE_TEXT } from "../../domain/bundle/rating-plan";
 import { indexStripKey, RATING_STRIP_TEXT } from "../../domain/bundle/rating-strip";
 import { ratingRecord } from "../../domain/bundle/ratings";
 import { riskGroupItems } from "../../domain/bundle/risk-group-map";
-import type { TargetRating } from "../../domain/bundle/target-scheme";
+import type { TargetRating, TargetRatingsRead } from "../../domain/bundle/target-scheme";
 import type { EnvironmentName } from "../../domain/environments";
 import type { BundleRecord, Manifest, ManifestRating } from "../../domain/bundle/types";
 import { runSteps } from "../useConfirm";
@@ -915,5 +915,114 @@ describe("an id of the import map that is not live", () => {
     expect(step?.message).toContain(RATING_POST_TEXT.liveAs("Rating 6101", 9001, 9100));
     expect(step?.state).toBe("done");
     expect(postedRatingOf(map, 6101)).toBe(9100);
+  });
+});
+
+// An import that stopped goes on in the scheme that its first run created. Assist reads the live ratings of that scheme,
+// and the post rule decides. Rule 45 is the unit of the batch that the first run completed.
+describe("the First Premium post of a continued import", () => {
+  const RATINGS = [R1, R2];
+
+  function mapOf(isBatchDone: boolean): ImportMap {
+    const scheme = addEntry(emptyImportMap("b-ratings-post", "dev"), { key: mappingKey("scheme", 501), idKind: "scheme", sourceId: 501, name: "Synth Home", targetId: TARGET_SCHEME_ID, how: "created" });
+    const map = addEntry(scheme, { key: mappingKey("risk-group", 11), idKind: "risk-group", sourceId: 11, name: "Buildings", targetId: GROUP, how: "matched" });
+    return isBatchDone ? addDoneBatch(map, { file: "rules-1.json", sha256: "b".repeat(64) }) : map;
+  }
+
+  function continued(schemeRatings: TargetRatingsRead | undefined, isBatchDone = true, posted: readonly { sourceId: number; targetId: number }[] = []) {
+    const base = manifestOf(RATINGS);
+    const manifest: Manifest = {
+      ...base,
+      units: [{ kind: "rule", sourceId: 45, batch: "rules-1.json" }, ...base.units],
+      batches: [{ file: "rules-1.json", kinds: [], unitCount: 1, bytes: 1, sha256: "b".repeat(64), dependsOn: [] }, ...base.batches],
+    };
+    const records = RATINGS.map(({ record }) => record);
+    const review = reviewMappings(buildMappings(manifest, records, TARGET), new Map(), TARGET);
+    const map = posted.reduce(addPostedRating, mapOf(isBatchDone));
+    const plan = buildImportPlan({ manifest, records, review, environment: "dev", targetInsurers: TARGET.insurers, settingsReadable: true, edits: { ...NO_EDITS, onlyLoaded: true }, map, schemeInsurers: [7 + OFFSET], ...(schemeRatings ? { schemeRatings } : {}) });
+    const proposal = importProposal(plan, { manifest, accountId: ACCOUNT, sources: [], notRead: [] });
+    return { built: { plan, proposal, review, manifest, records }, map };
+  }
+  const readOf = (live: Json[]): TargetRatingsRead => ({ ok: true, list: live.map(targetOf) });
+
+  it("posts the rating when the group has no live rating, and gives a file to the Renewal rating only", async () => {
+    const { built, map } = continued(readOf([]));
+    expect(built.plan.ready).toBe(true);
+    expect(built.plan.ratings?.map(({ target, post }) => [target.state, post.post])).toEqual([["read", true], ["read", false]]);
+    // The names of the set of that scheme are not known before the run.
+    expect(built.plan.ratings?.[0].mapping).toMatchObject({ state: "pending", waitsFor: [RATING_PLAN_TEXT.names] });
+    const core = fakeCore();
+    const { step, files } = await run(built, core, { map });
+    expect(step?.state).toBe("done");
+    expect(posts(core).map(({ riskGroupId, recordType }) => [riskGroupId, recordType])).toEqual([[GROUP, "First Premium"]]);
+    expect(fileNames(files)).toEqual([`rating-scheme${TARGET_SCHEME_ID}-insurer${7 + OFFSET}-riskgroup0-renewal-2026-01-01.csv`, RATING_FILES_TEXT.listName]);
+  });
+
+  it.each(["First Premium", "Renewal"])("does not post over a live %s rating that the import map does not name, and gives the reason with the file", async (recordType) => {
+    const other = liveRating(700, GROUP, recordType);
+    const { built, map } = continued(readOf([other]));
+    const reason = "The environment has a live rating that this import did not post (rating 700). Assist does not replace it. If this rating has a file, you can upload that file in SchemeServe.";
+    expect(built.plan.ratings?.[0].post).toEqual({ post: false, reason });
+    const core = fakeCore({ live: [other] });
+    const { step, files } = await run(built, core, { map });
+    expect(posts(core)).toEqual([]);
+    expect([...core.live.keys()]).toEqual([700]);
+    expect(step?.message).toContain(RATING_POST_TEXT.notPosted("Rating 6101", reason));
+    expect(files[0].files).toBe(2);
+  });
+
+  it("holds the same rule directly before the post", async () => {
+    const other = liveRating(700, GROUP, "First Premium");
+    const { built, map } = continued(readOf([other]));
+    // A plan that posts the rating, as if its rule did not hold.
+    const plan = { ...built.plan, ratings: built.plan.ratings?.map((rating, at) => (at === 0 ? { ...rating, post: { post: true as const } } : rating)) };
+    const core = fakeCore({ live: [other] });
+    const { step } = await run({ ...built, plan }, core, { map });
+    expect(posts(core)).toEqual([]);
+    expect(step?.message).toContain(RATING_POST_TEXT.notPosted("Rating 6101", RATING_POST_RULE_TEXT.notOfImport(700)));
+  });
+
+  it("does not delete a rating file that the person uploaded after the proposal", async () => {
+    const { built, map } = continued(readOf([]));
+    expect(built.plan.ratings?.[0].post).toEqual({ post: true });
+    const core = fakeCore({ live: [liveRating(800, GROUP, "First Premium", "uploaded")] });
+    const { step, files } = await run(built, core, { map });
+    expect(posts(core)).toEqual([]);
+    expect([...core.live.keys()]).toEqual([800]);
+    expect(step?.message).toContain("goes in the rating files. The live ratings of its insurer and risk group changed after the proposal.");
+    expect(files[0].files).toBe(2);
+  });
+
+  it.each([
+    ["failed", { ok: false as const, reason: "The read failed." }],
+    ["did not run", undefined],
+  ])("posts nothing when the read of the live ratings %s", async (_name, read) => {
+    const { built, map } = continued(read);
+    expect(built.plan.ready).toBe(true);
+    expect(built.plan.ratings?.[0]).toMatchObject({ target: { state: "unread" }, post: { post: false, reason: RATING_POST_RULE_TEXT.unread } });
+    const core = fakeCore();
+    const { files } = await run(built, core, { map });
+    expect(posts(core)).toEqual([]);
+    expect(files[0].files).toBe(2);
+  });
+
+  it("marks a rating that an earlier run posted and that is live, and the run posts nothing for it", async () => {
+    const own = liveRating(900, GROUP, "First Premium");
+    const { built, map } = continued(readOf([own]), true, [{ sourceId: 6101, targetId: 900 }]);
+    expect(built.plan.ratings?.map(({ posted }) => posted)).toEqual([900, undefined]);
+    const core = fakeCore({ live: [own] });
+    const { step } = await run(built, core, { map });
+    expect(posts(core)).toEqual([]);
+    expect(step?.message).toContain(RATING_POST_TEXT.already("Rating 6101", 900));
+    // The rating of the map is not live now, so the mark goes.
+    expect(continued(readOf([]), true, [{ sourceId: 6101, targetId: 900 }]).built.plan.ratings?.[0].posted).toBeUndefined();
+  });
+
+  it("does not say that the scheme of the import map has no rating when no batch of the scheme is done", () => {
+    const post = (read: TargetRatingsRead | undefined) => continued(read, false).built.plan.ratings?.[0];
+    expect(post(undefined)).toMatchObject({ target: { state: "unread" }, post: { post: false } });
+    expect(post({ ok: false, reason: "The read failed." })).toMatchObject({ target: { state: "unread", reason: "The read failed." }, post: { post: false } });
+    expect(post(readOf([]))).toMatchObject({ target: { state: "read", live: [] }, post: { post: true } });
+    expect(post(readOf([liveRating(701, GROUP, "Renewal")]))).toMatchObject({ post: { post: false } });
   });
 });

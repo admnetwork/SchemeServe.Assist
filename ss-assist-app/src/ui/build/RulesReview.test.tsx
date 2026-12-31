@@ -133,8 +133,27 @@ it("shows two rules that disagree side by side, with one choice for the two", as
   expect(document.activeElement).toBe(keep);
   expect(row(NO_VET).getByText(RULES_TEXT.states["left-out"])).toBeTruthy();
   expect(row(NO_VET).getByText(RULES_TEXT.lostPair)).toBeTruthy();
-  fireEvent.click(choice.getByRole("button", { name: RULES_TEXT.keepBothOf([NO_VET, DECLINES_VET]) }));
+  fireEvent.click(choice.getByRole("button", { name: RULES_TEXT.keepBothOf([DECLINES_VET, NO_VET]) }));
   expect(count(RULES_TEXT.count.built)).toBe("2");
+});
+
+it.each([
+  ["Refer no vet", "Decline no vet"],
+  ["Decline no vet", "Refer no vet"],
+])("puts the rule that declines first in a pair, with the words of each rule at its button, when the text starts with %s", async (...texts) => {
+  await open(listSpec(...texts), { "- Refer": [refer("Refer no vet", "VetYN")], "- Decline": [decline("Decline no vet", "VetYN")] });
+  const pair = within(screen.getByRole("listitem", { name: RULES_TEXT.pairTitle(2) }));
+  const names = pair.getAllByRole("group").map((group) => group.getAttribute("aria-label")).filter((name) => name === NO_VET || name === DECLINES_VET);
+  expect(names).toEqual([DECLINES_VET, NO_VET]);
+  const buttons = within(pair.getByRole("group", { name: RULES_TEXT.pair.conflict })).getAllByRole("button");
+  expect(buttons.map(({ textContent }) => textContent)).toEqual([RULES_TEXT.keep(DECLINES_VET), RULES_TEXT.keep(NO_VET), RULES_TEXT.keepBoth]);
+  // Nothing is chosen before the person decides.
+  expect(buttons.map((button) => button.getAttribute("aria-pressed"))).toEqual(["false", "false", "false"]);
+  const wordsAt = (button: HTMLElement) => document.getElementById(button.getAttribute("aria-describedby") ?? "")?.textContent;
+  expect(wordsAt(buttons[0]!)).toMatch(/^“Decline no vet”\. .*1\. /);
+  expect(wordsAt(buttons[1]!)).toMatch(/^“Refer no vet”\. .*1\. /);
+  fireEvent.click(buttons[0]!);
+  expect(row(NO_VET).getByText(RULES_TEXT.lostPair)).toBeTruthy();
 });
 
 it("says that the limits of two rules are different", async () => {

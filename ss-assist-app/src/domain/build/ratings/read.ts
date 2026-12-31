@@ -7,8 +7,10 @@ import { pagesOf, type SetField, type SetPage } from "../spec-suggest";
 import { clashOf } from "./item-clash";
 import type { Cell, NotBuilt, RatingItem, RatingSpec } from "./items";
 import { ratedQuestions } from "./questions";
+import { factOf } from "./choice";
 import { itemIds } from "./item-id";
-import { pricedCover, readItem, unitsOf, type ItemContext, type ReadItem } from "./read-item";
+import { openWords } from "./price-text";
+import { fixedCoversOf, pricedCover, readItem, unitsOf, type ItemContext, type ReadItem } from "./read-item";
 import type { GivenCover, GivenItem, NoRate, RatingsInput, RatingsReply } from "./reply";
 import { rateUnits } from "./units";
 
@@ -61,8 +63,9 @@ type GroupCheck = { group: RateGroup; items: ReadItem[]; missing: string[] };
 // Each item of each group, with the id that item-id.ts gives. missing has the units with no item and no reason.
 function checkGroups(read: RatingRead, set: QuestionSet): GroupCheck[] {
   const covers = allCovers(read);
+  const fixedCovers = fixedCoversOf(read.groups.flatMap(({ items }) => items));
   return read.groups.map((group) => {
-    const context: ItemContext = { set, covers, units: new Map(group.unitIds.map((id) => {
+    const context: ItemContext = { set, covers, fixedCovers, units: new Map(group.unitIds.map((id) => {
       const { unit, above, before } = read.units.get(id)!;
       return [id, { ...unit, above, before }];
     })) };
@@ -184,7 +187,7 @@ export function readUnits(read: RatingRead, set: QuestionSet): RateUnitState[] {
 }
 
 // What the rating of one type of quote can have one time only.
-const oneTimeKey = ({ basis, target, appliesTo }: RatingItem): string | null => (basis === "loading" ? null : `${appliesTo ?? "new-business"} ${basis === "per-1000" || basis === "percent" ? `rate ${target.kind === "cover" ? target.cover : ""}` : basis}`);
+const oneTimeKey = ({ basis, target, appliesTo }: RatingItem): string | null => (basis === "loading" ? null : `${appliesTo ?? "new-business"} ${basis === "per-1000" || basis === "percent" || basis === "fixed" ? `rate ${target.kind === "cover" ? target.cover : ""}` : basis}`);
 
 export type RatingsRead = { spec: RatingSpec; aside: Extract<ReadItem, { state: "aside" }>[]; wrong: Extract<ReadItem, { state: "wrong" }>[] };
 
@@ -196,6 +199,7 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
   const taken = new Map<string, RatingItem>();
   // A second item with the same numbers changes nothing. A specification often gives its fees and its minimum two times.
   const repeats = new Set<GivenItem>();
+  const givenOf = new Map<RatingItem, GivenItem>();
   const numbers = (cells: readonly Cell[]) => cells.flatMap((cell) => (cell.state === "built" ? [`${Number(cell.value)} ${cell.discount === true}`] : []));
   for (const one of all) {
     if (one.state === "wrong") found.wrong.push(one);
@@ -210,6 +214,7 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
       else {
         if (key !== null) taken.set(key, one.item);
         found.spec.items.push(one.item);
+        givenOf.set(one.item, one.given);
       }
     }
   }
@@ -221,14 +226,30 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
     { label: given.label, source: textsOf(given), ...(given.appliesTo === "new-business" ? { reason: reasons.join(" ") } : { reason: [OTHER_TYPE[given.appliesTo], ...reasons].join(" "), isOtherType: true as const }) },
   ];
   const states = readUnits(read, set);
+  // The sentences that gave a default (choice.ts). They are not open any more.
+  const defaults = found.spec.items.flatMap(({ choice }) => choice?.source ?? []);
   const titleOf = ({ unit }: RateUnitState) => (unit.sectionTitle.trim() === "" ? "A part with no title" : unit.sectionTitle);
   // Such as a default limit that the insurer must confirm.
-  const openPoints = states.filter((one) => one.state === "no-rate" && one.reason === "open-point" && one.openAmounts.length > 0);
+  const openPoints = states.filter((one) => one.state === "no-rate" && one.reason === "open-point" && one.openAmounts.length > 0 && !defaults.some((text) => one.unit.text.includes(text)));
   const lost = states.filter(({ state, items }) => state === "not-built" && items.length === 0);
-  const priced = new Set(found.spec.items.filter(({ appliesTo }) => appliesTo === undefined).flatMap(({ target }) => (target.kind === "cover" ? [target.cover] : [])));
+  // A cover with a percentage of other premiums has its price in the premiums of the other covers.
+  const priced = new Set(found.spec.items.filter(({ appliesTo }) => appliesTo === undefined).flatMap(({ target, share }) => (target.kind === "cover" ? [target.cover] : share === undefined ? [] : [share.cover])));
   // The model can give a row of a rate table as a rule, because it refers. The item then has no cell for the case of that row.
   const tableOf = ({ unit }: RateUnitState) => (unit.source === "row" && unit.header.length > 0 ? JSON.stringify([unit.sectionId, unit.header]) : undefined);
-  const rows = states.filter((one) => one.state === "no-rate" && one.reason === "rule").flatMap((one) => {
+  const rowRules = states.filter((one) => one.state === "no-rate" && one.reason === "rule");
+  // A fixed price with two rows of a table has the other rows too. Without the row that refers, its case would get the price of another row.
+  const joined = new Set<RateUnitState>();
+  found.spec.items = found.spec.items.map((item) => {
+    const given = givenOf.get(item);
+    if (item.basis !== "fixed" || item.factors.length > 0 || given === undefined) return item;
+    const tables = states.filter(({ unit }) => given.cells.some(({ unitId }) => unitId === unit.id)).flatMap((one) => tableOf(one) ?? []);
+    const lostRows = rowRules.filter((one) => tables.filter((table) => table === tableOf(one)).length > 1);
+    if (lostRows.length === 0) return item;
+    lostRows.forEach((one) => joined.add(one));
+    const cells = [...item.cells, ...lostRows.map(({ unit }): Cell => ({ label: unit.cells[0]?.trim() || unit.text, when: [], source: unit.text, state: "refer" }))];
+    return { ...item, cells, choice: item.choice ?? { fact: factOf(given, cells.map(({ label }) => label)), used: null } };
+  });
+  const rows = rowRules.filter((one) => !joined.has(one)).flatMap((one) => {
     const table = tableOf(one);
     // A table with one subject in each row, such as a list of limits and fees, has items with no factor.
     const inTable = table === undefined ? [] : states.filter((other) => other.state === "item" && tableOf(other) === table).flatMap(({ items }) => items);
@@ -255,6 +276,16 @@ export function ratingSpecOf(read: RatingRead, set: QuestionSet): RatingsRead {
   if (noPrice.length > 0) found.spec.noPrice = noPrice;
   // A loading of a cover with no price has no charge to change. buildRating says so when it then changes no cover.
   found.spec.items = found.spec.items.map((item) => (item.covers === undefined ? item : { ...item, covers: item.covers.filter((name) => priced.has(name)) }));
-  found.spec.covers = allCovers(read).flatMap((cover) => (priced.has(cover.name) ? (pricedCover(cover) ?? []) : []));
+  const fixedCovers = fixedCoversOf(read.groups.flatMap(({ items }) => items));
+  const words = openWords({
+    units: states.map(({ unit, state, reason }) => ({ ...unit, before: read.units.get(unit.id)?.before ?? "", isRule: state === "no-rate" && reason === "rule" })),
+    built: [...givenOf].flatMap(([own, given]) => found.spec.items.filter(({ id }) => id === own.id).map((item) => ({ item, given, unitIds: unitsOf(given) }))),
+    aside: found.aside.filter(({ given }) => !repeats.has(given)).map(({ given }) => ({ given, unitIds: unitsOf(given) })),
+    covers: allCovers(read).map(({ name }) => name),
+    defaults,
+    set,
+  });
+  found.spec.items = found.spec.items.map((item) => (words.has(item.id) ? { ...item, openWords: words.get(item.id)! } : item));
+  found.spec.covers = allCovers(read).flatMap((cover) => (priced.has(cover.name) ? (pricedCover(cover, { fixedCovers }) ?? []) : []));
   return found;
 }

@@ -88,7 +88,8 @@ export function EntryItem({ entry: { items, pairs }, seen, labels, context }: Li
 // The one choice for the two rules of a pair. The buttons stay after the choice, so the person can change it.
 function PairChoice({ pair: { id, kind, itemIds, chosen }, items, labels, context: { choosePair, run } }: { pair: ReviewPair; items: readonly Row[]; labels: ReadonlyMap<string, string>; context: ItemContext }) {
   const textId = useId();
-  const sides = itemIds.flatMap((itemId) => items.find((row) => row.id === itemId) ?? []);
+  // The entry has the order of a conflict (entriesOf).
+  const sides = kind === "conflict" ? items.filter((row) => itemIds.includes(row.id)) : itemIds.flatMap((itemId) => items.find((row) => row.id === itemId) ?? []);
   const choose = (keep: string, name: string | null) => run(sides[0], RULES_TEXT.done.pair(name), () => choosePair(id, keep));
   // Two sides can have the same words, for example for two insurers. The names tell them apart.
   const names = sides.map((row) => labels.get(row.id) ?? "");
@@ -97,12 +98,17 @@ function PairChoice({ pair: { id, kind, itemIds, chosen }, items, labels, contex
       <p id={textId} className="mapping-row__name">
         {RULES_TEXT.pair[kind]}
       </p>
-      <div className="export-row">
-        {sides.map((row, index) => (
-          <button key={row.id} type="button" className="small-button rule-pair__keep" aria-pressed={chosen === row.id} onClick={() => choose(row.id, names[index] ?? "")}>
+      {sides.map((row, index) => (
+        <div key={row.id}>
+          <button type="button" className="small-button rule-pair__keep" aria-pressed={chosen === row.id} aria-describedby={`${textId}-${index}`} onClick={() => choose(row.id, names[index] ?? "")}>
             {RULES_TEXT.keep(names[index] ?? "")}
           </button>
-        ))}
+          <p id={`${textId}-${index}`} className="compare__note">
+            {row.sources.filter(({ decides }) => decides).map((source) => `“${quotedOf(row, source) ?? titleOf(row)}”. ${placeOf(source, null)}`).join(" ")}
+          </p>
+        </div>
+      ))}
+      <div className="export-row">
         <button type="button" className="small-button" aria-pressed={chosen === "both"} aria-label={RULES_TEXT.keepBothOf(names)} onClick={() => choose("both", null)}>
           {RULES_TEXT.keepBoth}
         </button>

@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ManualRow } from "../../domain/ingest/manual-rows";
 import { DecisionRow } from "./DecisionRow";
-import { manualRowView, type LookupState } from "../../jobs/submission/decision-words";
+import { DECISION_TEXT, manualRowView, type LookupState } from "../../jobs/submission/decision-words";
 
 // Slice 5 Task 3: the "Required" decision row and its controls. Synthetic rows only.
 
@@ -69,6 +69,42 @@ describe("DecisionRow", () => {
     const { row, onAnswer } = renderRow(makeRow());
     fireEvent.change(row.getByLabelText("In what year was the building built?"), { target: { value: "1990" } });
     expect(onAnswer).toHaveBeenCalledWith("YearBuilt", "1990");
+  });
+
+  it("connects a form error to its box, and waits while the answer can still become a number", () => {
+    const view = (value: string) => <DecisionRow number={3} row={makeRow()} values={{ YearBuilt: value }} onAnswer={() => {}} />;
+    const { rerender } = render(view(""));
+    const box = screen.getByLabelText("In what year was the building built?");
+    const type = (value: string) => {
+      fireEvent.change(box, { target: { value } });
+      rerender(view(value));
+      return screen.queryByText(DECISION_TEXT.badForm.number);
+    };
+    act(() => box.focus());
+    expect([type("-"), box.getAttribute("aria-invalid")]).toEqual([null, null]);
+    const note = type("about")!;
+    expect(box.getAttribute("aria-invalid")).toBe("true");
+    expect(document.getElementById(box.getAttribute("aria-describedby")!)!.contains(note)).toBe(true);
+    expect(type("-")).toBeNull();
+    act(() => box.blur());
+    expect(screen.getByText(DECISION_TEXT.badForm.number)).toBeTruthy();
+  });
+
+  it("gives a refused conflict a free box beside the values of the facts, and keeps it while the person types", () => {
+    const base = manualRowView(makeRow({ message: "Too low" }));
+    const view = (value: string, status: "refused" | "answered") => <DecisionRow number={3} view={{ ...base, kind: "conflict", choices: ["4200", "4500"], status, open: status === "refused" }} values={{ YearBuilt: value }} onAnswer={onAnswer} />;
+    const onAnswer = vi.fn();
+    const { rerender } = render(view("4200", "answered"));
+    expect(screen.queryByRole("textbox")).toBeNull();
+    rerender(view("4200", "refused"));
+    expect(screen.getByRole("button", { name: "4500" })).toBeTruthy();
+    const box = screen.getByRole("textbox");
+    fireEvent.change(box, { target: { value: "45" } });
+    expect(onAnswer).toHaveBeenCalledWith("YearBuilt", "45");
+    rerender(view("4500", "answered"));
+    expect(screen.getByRole("textbox")).toBe(box);
+    rerender(view("4500 or so", "refused"));
+    expect(screen.getByText(DECISION_TEXT.badForm.number)).toBeTruthy();
   });
 
   it("gives a date answer as yyyy-MM-dd", () => {
@@ -489,7 +525,7 @@ describe("DecisionRow with a value that code cannot prove", () => {
     render(<DecisionRow number={1} view={view(control)} values={{}} onAnswer={onAnswer} onAcceptClef={onAcceptClef} />);
     const row = within(screen.getByRole("group", { name: "D1 Unproven" }));
     expect(row.getByText("Conversion")).toBeTruthy();
-    expect(row.getByText("Not proven by code. Not accepted yet.")).toBeTruthy();
+    expect(row.getByText("Value from the model. Not accepted yet.")).toBeTruthy();
     expect(row.getByText("The model's conversion: A synthetic step.")).toBeTruthy();
     const input = row.getByLabelText("A synthetic question") as HTMLInputElement;
     expect(input.value).toBe(control === "date" ? "2026-12-01" : "27000");

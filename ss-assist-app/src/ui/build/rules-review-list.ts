@@ -225,6 +225,10 @@ export const isBroken = ({ wrong }: Row, { good }: Seen): boolean => wrong !== u
 // One place in the list: an item, or the items that pairs or one text link.
 export type Entry = { key: string; items: Row[]; pairs: ReviewPair[] };
 
+// In a pair where one rule refers and the other one declines, the decline comes first, in each specification. If the person keeps the referral
+// by mistake, SchemeServe can take a case that the specification declines.
+const declinesFirst = (items: readonly Row[]): Row[] => [...items.filter(({ rule }) => rule?.result.kind === "decline"), ...items.filter(({ rule }) => rule?.result.kind !== "decline")];
+
 export function entriesOf(items: readonly Row[], pairs: readonly ReviewPair[]): Entry[] {
   const linked = new Map<string, string[]>();
   for (const { itemIds: [a, b] } of pairs) {
@@ -240,7 +244,8 @@ export function entriesOf(items: readonly Row[], pairs: readonly ReviewPair[]): 
     const all = new Set([id]);
     for (const one of all) for (const other of linked.get(one) ?? []) all.add(other);
     for (const one of all) placed.add(one);
-    return [{ key: id, items: items.filter((item) => all.has(item.id)), pairs: pairs.filter(({ itemIds }) => all.has(itemIds[0])) }];
+    const [own, asked] = [items.filter((item) => all.has(item.id)), pairs.filter(({ itemIds }) => all.has(itemIds[0]))];
+    return [{ key: id, items: asked.some(({ kind }) => kind === "conflict") ? declinesFirst(own) : own, pairs: asked }];
   });
 }
 

@@ -247,7 +247,7 @@ export const SUBMISSION_BOARDS: Record<string, BoardState> = {
   S03: { ...dev, steps: REVIEW },
   S04: { ...dev, steps: [...REVIEW, closeTwo] },
   // The person answered each decision, and SchemeServe refuses one of the answers.
-  S05: { ...dev, at: "2026-11-25T10:19:00Z", steps: [...REVIEW, answerAll("."), invalid] },
+  S05: { ...dev, at: "2026-11-25T10:19:00Z", steps: [...REVIEW, answerAll("1990.5"), invalid] },
   S06: { ...dev, at: "2026-11-25T10:22:00Z", steps: CHANGE },
   S07: { ...dev, environment: "labs", at: "2026-11-25T10:22:00Z", steps: [...CHANGE, pickClientAndAgent] },
   S08: { ...dev, at: "2026-11-25T10:24:00Z", steps: [...CHANGE, confirm(/^Done$/)] },

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MANIFEST } from "../../../test/import-plan";
 import { addDoneBatch, addEntry, emptyImportMap } from "./import-map";
-import { earlierBatchProblems, laterScheme, loadedBatches } from "./later-batch";
+import { createdScheme, earlierBatchProblems, laterScheme, loadedBatches } from "./later-batch";
 import { mappingKey } from "./mapping";
 
 // Slice 7 Task 12, Nic's decisions of 2026-12-01: the person starts a later batch with manifest.json and only the batch
@@ -69,5 +69,13 @@ describe("the scheme of a later batch", () => {
     const created = addEntry(emptyImportMap(MANIFEST.bundleId, "dev"), { ...existing, how: "created", target: undefined });
     expect(laterScheme(MANIFEST, created)).toBeUndefined();
     expect(laterScheme(MANIFEST, addDoneBatch(created, done("rules-1.json")))?.targetId).toBe(88001);
+  });
+
+  it("names the scheme that an earlier run created also when no batch is done, and never an existing target", () => {
+    const empty = emptyImportMap(MANIFEST.bundleId, "dev");
+    expect(createdScheme(MANIFEST, addEntry(empty, { ...existing, how: "created", target: undefined }))?.targetId).toBe(88001);
+    expect(createdScheme(MANIFEST, addEntry(empty, existing))).toBeUndefined();
+    expect(createdScheme(MANIFEST, empty)).toBeUndefined();
+    expect(createdScheme(MANIFEST, { ...addEntry(empty, { ...existing, how: "created", target: undefined }), bundleId: "b-other" })).toBeUndefined();
   });
 });
