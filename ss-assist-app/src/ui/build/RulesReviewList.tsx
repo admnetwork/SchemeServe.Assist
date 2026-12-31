@@ -72,7 +72,7 @@ export function EntryItem({ entry: { items, pairs }, seen, labels, context }: Li
       {isOneText && first !== undefined && source !== undefined && (
         <>
           <p className="rule-question">{`“${quotedOf(first, source) ?? titleOf(first)}”. ${placeOf(source, first.rule?.result.kind === "refer" ? source.authorityLevel : null)}`}</p>
-          {source.lead !== null && <p className="compare__note">{RULES_TEXT.lead(source.lead)}</p>}
+          {source.lead !== null && <p className="compare__note">{RULES_TEXT.aboveList(source.lead)}</p>}
         </>
       )}
       <div className="rule-pair__sides">{rows}</div>

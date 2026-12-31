@@ -199,7 +199,7 @@ function Line({ members, rows, isNew, elsewhere }: { members: readonly GroupMemb
                   <div key={source.id} className="rule-sources">
                     {quoted !== null && <span className="rule-sources__words">{`“${quoted}”. `}</span>}
                     {placeOf(source, null)}
-                    {source.lead !== null && <p className="compare__note">{RULES_TEXT.lead(source.lead)}</p>}
+                    {source.lead !== null && <p className="compare__note">{RULES_TEXT.aboveList(source.lead)}</p>}
                     {isJoined(row, source) && source.chosen !== null && <p className="compare__note">{RULES_TEXT.joinedAt[source.chosen]}</p>}
                   </div>
                 );

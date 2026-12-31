@@ -103,7 +103,7 @@ export const RulesReviewItem = memo(
         {refused !== undefined && <Lines texts={refused.reasons} />}
         {wrong !== undefined && <Lines texts={[...new Set(wrong.faults.map(({ kind }) => RULES_TEXT.faults[kind]))]} />}
         {endorsement?.needsWording && <Note>{RULES_TEXT.needsWording}</Note>}
-        {isText && sources[0]?.lead && <Note>{RULES_TEXT.lead(sources[0].lead)}</Note>}
+        {isText && sources[0]?.lead && <Note>{RULES_TEXT.aboveList(sources[0].lead)}</Note>}
         {isText && sources.map((source) => <Source key={source.id} source={source} of={label} isWhole />)}
         {sources.length > (isQuoted ? 1 : 0) && (
           <ul className="rule-sources" aria-label={RULES_TEXT.sources}>
@@ -113,7 +113,7 @@ export const RulesReviewItem = memo(
                 <li key={source.id}>
                   {quoted !== null && <span className="rule-sources__words">{`“${quoted}”. `}</span>}
                   {placeOf(source, source.isCovered ? source.authorityLevel : (levels.get(source.id) ?? null))}
-                  {source.lead !== null && !isText && <Note>{RULES_TEXT.lead(source.lead)}</Note>}
+                  {source.lead !== null && !isText && <Note>{RULES_TEXT.aboveList(source.lead)}</Note>}
                   {isJoined(row, source) && source.chosen !== null && <Note>{RULES_TEXT.joinedAt[source.chosen]}</Note>}
                   {source.isCovered && <Covered row={row} source={source} label={label} context={context} />}
                 </li>

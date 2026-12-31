@@ -109,7 +109,7 @@ export const RULES_TEXT = {
   doubtful: (question: string, number: string, inText: readonly string[]) => `The rule has the number ${number} for “${question}”. The text does not have this number. It has ${inText.length < 2 ? inText.join("") : `${inText.slice(0, -1).join(", ")} and ${inText.at(-1)}`}.`,
   // Code adds the text about the effect, and this question goes with it.
   edge: (question: string, words: string) => `The limit of the rule for “${question}” is wrong by one. The text says “${words}”.`,
-  lead: (words: string) => `Above the list: “${words}”`,
+  aboveList: (words: string) => `Above the list: “${words}”`,
   rowsOrAll: "Is this text about one row of the table, or about all the rows together? For all the rows together, this rule applies to too many cases.",
   // The text can be about the full policy, and the rule tests each property alone.
   allRows: "This rule also applies when only some of the properties match.",
