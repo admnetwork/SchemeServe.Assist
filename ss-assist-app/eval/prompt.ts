@@ -241,7 +241,7 @@ export async function e4PromptHash(): Promise<string> {
 // saved runs of the build stay comparable after a change of this prompt.
 const suggestHash = (changes: Pick<SuggestInput, "changes">): Promise<string> => {
   const field = { name: "Name", text: "Text", type: "DropDown", options: ["Yes"], moreOptions: 1 };
-  return sha256Hex(JSON.stringify(buildSuggestRequest({ sections: [{ title: "Title", above: ["Above"], text: "Text" }], otherSections: ["Other"], pages: [{ id: "Page1", title: "Page", questions: [{ ...field, columns: [field] }] }], ...changes })));
+  return sha256Hex(JSON.stringify(buildSuggestRequest({ sections: [{ title: "Title", above: ["Above"], text: "Text" }], otherSections: ["Other"], pages: [{ id: "Page1", title: "Page", questions: [{ ...field, columns: [field] }] }], shownWhen: [{ name: "Name", action: "show", anyOf: [[{ question: "Name", test: "is", answer: "Yes" }]] }], ...changes })));
 };
 export const e4SuggestPromptHash = (): Promise<string> => suggestHash({});
 // The same request with later sentences (spec-changes.ts). It is apart, because only a specification with no heading has such a sentence.
@@ -335,8 +335,8 @@ export const PRODUCT_EFFORTS: E4Efforts = { sections: BUILD_READING_EFFORT, list
 
 // The hash of the suggestion calls of one build: the specification and the questions of the finished build. Each line is only
 // for that build. The case id of a line names its part.
-export async function e4SuggestInputHash({ sections, pages, changes = [] }: Pick<SuggestInput, "sections" | "pages" | "changes">, effort?: ReasoningEffort): Promise<string> {
-  return sha256Hex(`${await e4SuggestPromptHash()}\n${JSON.stringify({ sections, pages })}${changes.length === 0 ? "" : `\n${await e4SuggestChangesHash()}\n${JSON.stringify(changes)}`}${effort === undefined ? "" : `\neffort ${effort}`}`);
+export async function e4SuggestInputHash({ sections, pages, shownWhen, changes = [] }: Pick<SuggestInput, "sections" | "pages" | "shownWhen" | "changes">, effort?: ReasoningEffort): Promise<string> {
+  return sha256Hex(`${await e4SuggestPromptHash()}\n${JSON.stringify({ sections, pages, shownWhen })}${changes.length === 0 ? "" : `\n${await e4SuggestChangesHash()}\n${JSON.stringify(changes)}`}${effort === undefined ? "" : `\neffort ${effort}`}`);
 }
 
 // The SHA-256, as hex, of the prompt hash, the sections of the specification, and the base set. Each line of a run holds

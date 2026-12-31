@@ -124,7 +124,7 @@ async function finished(lines: readonly E1Line[], input: E4Input, effort: Reason
   if (!read.ok) return null;
   const { set } = correctionsOf(read.plan, lines, input).build;
   const inputs = specParts(input.sections).map((part) => suggestInput(set, input.sections, part, input.changes));
-  return { set, hash: await e4SuggestInputHash({ sections: inputs.flatMap(({ sections }) => sections), pages: inputs[0]?.pages ?? [], changes: input.changes?.map(({ text }) => text) }, effort) };
+  return { set, hash: await e4SuggestInputHash({ sections: inputs.flatMap(({ sections }) => sections), pages: inputs[0]?.pages ?? [], shownWhen: inputs[0]?.shownWhen, changes: input.changes?.map(({ text }) => text) }, effort) };
 }
 
 // Makes one call, writes its line, and gives it. hash is for the line, and promptHash is the one that the eval Worker gives.

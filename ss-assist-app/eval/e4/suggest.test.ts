@@ -91,7 +91,8 @@ describe("the hashes", () => {
     // Changed on 2026-12-31 from b192bea9. A suggestion has the words of each rule that needs it, and a related answer is not sufficient.
     // Changed on 2026-12-31 from afd9efcd. The call after the reading of the rules gives the facts that no question gives.
     // Changed on 2026-12-31 from bf8f6284. A rule cannot add two amounts, so their total needs a question.
-    expect(await e4SuggestPromptHash()).toBe("97fe15e2c0e2a70a9ce0f588f35fe75e560b4b116fd07a2a2351966f5230f04a");
+    // Changed on 2026-12-31 from 97fe15e2, as an experiment. A question of the set that gives a fact only in part goes in "given".
+    expect(await e4SuggestPromptHash()).toBe("ffe432d55a1b85614cb0bd1b82cef4bf31bba1879cc7256dfe08aa87c3be7738");
     expect(await e4SuggestPromptHash()).not.toBe(await e4PromptHash());
     // The lines of a specification with later sentences have a hash of their own, so the other saved lines stay comparable.
     const input = { sections: [], pages: [] };

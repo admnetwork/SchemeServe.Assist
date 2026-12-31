@@ -63,9 +63,9 @@ describe("the fixed part", () => {
     expect(readBuildSuggestInput(input, [])).toEqual(input);
     expect(readBuildSuggestInput({ ...input, facts: [{ rule: 1 }] }, [])).toBe("facts must be a list of items with only rule and fact, as texts.");
     const [system, user] = buildSuggestMessages(input);
-    expect(user!.content).toContain(`The facts that no question gives, one for each of these rules:\n${JSON.stringify(facts)}`);
+    expect(user!.content).toContain(`The facts that an earlier step could not test, one for each of these rules:\n${JSON.stringify(facts)}`);
     expect(system!.content).not.toContain("south port");
-    expect(buildSuggestMessages({ sections: input.sections, otherSections: [], pages: [] })[1]!.content).not.toContain("The facts that no question gives");
+    expect(buildSuggestMessages({ sections: input.sections, otherSections: [], pages: [] })[1]!.content).not.toContain("The facts that an earlier step");
   });
 
   it("gives an example that the parser reads", () => {
@@ -130,5 +130,23 @@ describe("readBuildSuggestInput", () => {
     ["a column with columns", { pages: [{ id: "A", title: "A", questions: [{ name: "B", text: "B", type: "MultiPage", columns: [{ name: "C", text: "C", type: "Text", columns: [] }] }] }] }],
   ])("refuses %s", (_name, change) => {
     expect(typeof read(change)).toBe("string");
+  });
+});
+
+describe("a question of the set that gives a fact only in part", () => {
+  const shownWhen = [{ name: "Dogs_Breed", action: "show" as const, anyOf: [[{ question: "HasDogs", test: "is", answer: "Yes" }]] }];
+
+  it("goes in given, and not in a suggestion or in a missing fact", () => {
+    const fixed = buildSuggestFixedPart();
+    expect(fixed).toMatch(/suggest no question, and name the question of the set in "given"/);
+    expect(fixed).toMatch(/when a question of the set gives the fact, use rule 14 and suggest no question/);
+    const example = parseSuggestReply(JSON.parse(fixed.split("\n").find((line) => line.startsWith("Example: "))!.slice("Example: ".length)));
+    expect(example.ok && example.reply.given!.map(({ why }) => why)).toEqual(["hidden", "options"]);
+  });
+
+  it("has its conditions in the user message, and the body can hold them", () => {
+    expect(read({ shownWhen })).toEqual({ ...INPUT, shownWhen });
+    expect(buildSuggestMessages({ ...INPUT, shownWhen })[1]!.content).toContain(`The conditions that show or hide a question:\n${JSON.stringify(shownWhen)}`);
+    expect(read({ shownWhen: [{ name: "Dogs_Breed" }] })).toBe("Each item of shownWhen must have only name, action, and anyOf.");
   });
 });

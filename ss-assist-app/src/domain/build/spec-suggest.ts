@@ -3,6 +3,7 @@ import { isMultiRow } from "../question-set/control-types";
 import type { ParseIssue } from "../question-set/parse";
 import type { Question, QuestionSet, TableColumn } from "../question-set/types";
 import { changesOf, type Change } from "./spec-changes";
+import { shownWhen, type ShownWhen } from "./rules/shown-when";
 import { checkBodyHtml } from "./endorsements/markdown";
 import { applyAll, checksOf, newFailures, object, text, type BuildChange } from "./spec-build";
 import { canMisread, readNames } from "./spec-names";
@@ -29,7 +30,7 @@ import { MAX_OPTION_CHARS, canBeSameWords, contentWords, countWords, hasAllOf, o
 // in the list. The name of a column is "<table>_<column>".
 export type SetField = { name: string; text: string; type: string; options?: string[]; moreOptions?: number };
 export type SetPage = { id: string; title: string; questions: (SetField & { columns?: SetField[] })[] };
-export type SuggestInput = { sections: { title: string; above: string[]; text: string }[]; otherSections: string[]; pages: SetPage[]; changes?: string[]; facts?: { rule: string; fact: string }[] };
+export type SuggestInput = { sections: { title: string; above: string[]; text: string }[]; otherSections: string[]; pages: SetPage[]; shownWhen?: ShownWhen[]; changes?: string[]; facts?: { rule: string; fact: string }[] };
 
 // A list of a reference scheme can have thousands of answers, and the model needs only their kind.
 export const MAX_SHOWN_OPTIONS = 40;
@@ -70,6 +71,7 @@ export function suggestInput(set: QuestionSet, sections: readonly SpecSection[],
     sections: pieces.map(({ title, above, text: words, lead }) => ({ title, above: above.map(once), text: `${lead}${words}` })),
     otherSections: sections.filter(({ id }) => !own.has(id)).map(({ title }) => title),
     pages: pagesOf(set),
+    shownWhen: shownWhen(set),
     ...changesOf(changes, sections.find(({ id }) => own.has(id))),
   };
 }
@@ -83,7 +85,12 @@ export const SUGGEST_TYPES = ["YesNo", "DropDown", "Number", "Money", "Percentag
 export type SuggestedQuestion = { quotes: string[]; question: string; controlType: string; options: string[]; table: string | null; page: string | null; reason: string };
 // question is the form name of a question of the set.
 export type SuggestedNote = { question: string; note: string };
-export type SuggestReply = { suggestions: SuggestedQuestion[]; notes: SuggestedNote[] };
+// A question of the set that gives the fact of a rule, but not in each case of the rule. hidden: its conditions hide it in some of them.
+// options: its list stops before the limit of the rule. The person then changes that question, and the set gets no second one.
+export const GIVEN_REASONS = ["hidden", "options"] as const;
+export type GivenFact = SuggestedNote & { why: (typeof GIVEN_REASONS)[number] };
+// A reply from before this field has no given.
+export type SuggestReply = { suggestions: SuggestedQuestion[]; notes: SuggestedNote[]; given?: GivenFact[] };
 
 const nameOrNull = (description: string) => ({ anyOf: [text, { type: "null" }], description });
 
@@ -110,6 +117,18 @@ export const SUGGEST_REPLY_SCHEMA = object(
       type: "array",
       description: "The questions of the set whose words and answer type do not fit.",
       items: object({ question: { ...text, description: "The name of the question." }, note: { ...text, description: "One plain sentence: what does not fit." } }, "One question that is odd."),
+    },
+    given: {
+      type: "array",
+      description: "The questions of the set that give the fact of a rule, but not in each case of the rule.",
+      items: object(
+        {
+          question: { ...text, description: "The name of the question." },
+          why: { type: "string", enum: GIVEN_REASONS, description: "hidden: its conditions hide it in some cases of the rule. options: its list stops before the number that the rule tests." },
+          note: { ...text, description: "One plain sentence: which rule needs the fact, and what the question does not give." },
+        },
+        "One question that gives the fact only in part.",
+      ),
     },
   },
   "The questions that are missing, and the questions that are odd.",
@@ -144,18 +163,26 @@ function readNote(value: unknown): SuggestedNote | null {
   return hasExactly(value, ["question", "note"]) && isFull(value.question) && isFull(value.note) ? { question: value.question.trim(), note: value.note.trim() } : null;
 }
 
+function readGivenFact(value: unknown): GivenFact | null {
+  if (!hasExactly(value, ["question", "why", "note"])) return null;
+  const { why, ...rest } = value;
+  const [note, reason] = [readNote(rest), GIVEN_REASONS.find((one) => one === why)];
+  return note === null || reason === undefined ? null : { ...note, why: reason };
+}
+
 // Read the form of a reply strictly. checkSuggestions judges the contents, so that one wrong suggestion does not lose the
 // others. It never throws.
 export function parseSuggestReply(value: unknown): { ok: true; reply: SuggestReply } | { ok: false; issues: ParseIssue[] } {
   try {
-    if (!hasExactly(value, ["suggestions", "notes"])) return { ok: false, issues: [{ path: "$", message: "expected an object with only suggestions, notes" }] };
+    const hasGiven = isRecord(value) && Object.hasOwn(value, "given");
+    if (!hasExactly(value, ["suggestions", "notes", ...(hasGiven ? ["given"] : [])])) return { ok: false, issues: [{ path: "$", message: "expected an object with only suggestions, notes, given" }] };
     const issues: ParseIssue[] = [];
     const listOf = <T>(key: string, list: unknown, read: (item: unknown) => T | null): T[] => {
       const items = Array.isArray(list) ? list.map(read) : [null];
       if (items.includes(null)) issues.push({ path: `$.${key}`, message: "expected a list of items in the form of the schema" });
       return items.filter((item) => item !== null);
     };
-    const reply = { suggestions: listOf("suggestions", value.suggestions, readSuggestion), notes: listOf("notes", value.notes, readNote) };
+    const reply = { suggestions: listOf("suggestions", value.suggestions, readSuggestion), notes: listOf("notes", value.notes, readNote), ...(hasGiven ? { given: listOf("given", value.given, readGivenFact) } : {}) };
     return issues.length > 0 ? { ok: false, issues } : { ok: true, reply };
   } catch {
     // A getter or a proxy in the input can throw. Fixed text only.
@@ -402,7 +429,8 @@ export function checkReplies(replies: readonly PartReply[], set: QuestionSet, se
     else suggestions[index] = joined(suggestions[index]!, result);
   }
   const textIn = new Map(askedIn(set).map(({ name, text: words }) => [name, words]));
-  const givenNotes = ordered.flatMap(({ reply }) => reply.notes);
+  // The person sees a question that gives a fact only in part as a note.
+  const givenNotes = ordered.flatMap(({ reply }) => [...reply.notes, ...(reply.given ?? [])]);
   const known = givenNotes.flatMap(({ question: name, note }) => (textIn.has(name) ? [{ name, text: textIn.get(name)!, note }] : []));
   // Two calls can give the same note, because each one gets all the questions.
   const notes = known.filter(({ name, note }, index) => known.findIndex((other) => other.name === name && isSameText(other.note, note)) === index);
@@ -594,6 +622,7 @@ export function factsInput(set: QuestionSet, sections: readonly SpecSection[], f
     sections: facts.map(({ sectionTitle: title, lead, text: words }) => ({ title, above: lead === null ? [] : [lead], text: words })),
     otherSections: sections.map(({ title }) => title).filter((title) => !titles.includes(title)),
     pages: pagesOf(set),
+    shownWhen: shownWhen(set),
     facts: facts.map(({ text: rule, fact }) => ({ rule, fact })),
     ...changesOf(changes, sections[0]),
   };

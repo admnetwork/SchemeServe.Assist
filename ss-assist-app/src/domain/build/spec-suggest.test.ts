@@ -1,3 +1,4 @@
+import { shownWhen } from "./rules/shown-when";
 import { describe, expect, it } from "vitest";
 import { question, setWithPages } from "../../../test/question-set-builder";
 import { addTable, item } from "../../../test/spec-build";
@@ -604,6 +605,21 @@ describe("the call for the facts that the rules lack", () => {
 
   it("has only the texts of these rules, each with its missing fact", () => {
     expect(factsInput(SET, SECTIONS, FACTS)).toMatchObject({ sections: [{ title: "Rules", above: ["Each dog:"], text: RULE }], facts: [{ rule: RULE, fact: FACTS[0]!.fact }] });
+  });
+
+  it("shows a question of the set that gives the fact only in part as a note, and reads a reply with no such list", () => {
+    const given = [{ question: "Heating", why: "hidden", note: "The rule needs it for each kennel." }, { question: "NoSuch", why: "options", note: "A note." }];
+    const read = parseSuggestReply({ suggestions: [], notes: [], given });
+    if (!read.ok) throw new Error("The reply is not good.");
+    const state = recordFacts(undefined, SET, SECTIONS, read.reply);
+    expect(state).toMatchObject({ suggestions: [], notes: [{ name: "Heating", note: "The rule needs it for each kennel." }], droppedNotes: 1 });
+    expect(parseSuggestReply({ suggestions: [], notes: [] })).toEqual({ ok: true, reply: { suggestions: [], notes: [] } });
+    expect(parseSuggestReply({ suggestions: [], notes: [], given: [{ ...given[0], why: "other" }] })).toMatchObject({ ok: false, issues: [{ path: "$.given" }] });
+  });
+
+  it("has the conditions that show each question", () => {
+    expect(factsInput(SET, SECTIONS, FACTS).shownWhen).toEqual(shownWhen(SET));
+    expect(suggestInput(SET, SECTIONS, PART).shownWhen).toEqual(shownWhen(SET));
   });
 
   it("adds its suggestions to the list, and they stay when another call ends later", () => {

@@ -145,3 +145,10 @@ describe("readBuildRulesInput", () => {
     expect(typeof read(change)).toBe("string");
   });
 });
+
+it("gives no missing fact for a question that is hidden in some cases, or whose list stops before the limit", () => {
+  const fixed = buildRulesFixedPart();
+  expect(fixed).toMatch(/Never use it when a question gives the fact but is hidden in some cases, or has a list that stops before the limit of the rule/);
+  expect(fixed).toMatch(/The condition is then the option that has the limit in it/);
+  expect(fixed).toMatch(/A hidden question still gives its fact/);
+});

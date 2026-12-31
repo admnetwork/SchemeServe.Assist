@@ -24,7 +24,7 @@ function harness(change: { promptHash?: string; value?: unknown } = {}) {
     fetch: async (_url, init) => {
       bodies.push(JSON.parse(String(init.body)) as (typeof bodies)[number]);
       const question = { quotes: [unitOf("DCL1").cells[1]!], question: "Is the made-up fact true?", controlType: "YesNo", options: [], table: null, page: null, reason: "The rule needs it." };
-      return new Response(JSON.stringify({ promptHash: change.promptHash ?? (await e4SuggestWorkerHash()), value: change.value ?? { suggestions: [question], notes: [] }, promptTokens: 10, completionTokens: 5 }));
+      return new Response(JSON.stringify({ promptHash: change.promptHash ?? (await e4SuggestWorkerHash()), value: change.value ?? { suggestions: [question], notes: [], given: [{ question: "FullName", why: "hidden", note: "The rule needs it." }, { question: "NoSuch", why: "options", note: "A note." }] }, promptTokens: 10, completionTokens: 5 }));
     },
     now: () => 0,
     progress: () => undefined,

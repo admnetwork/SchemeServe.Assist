@@ -56,7 +56,7 @@ it("makes one call after the build, with the whole specification and the questio
   await finished();
   const [body, ...more] = api.bodies("build-suggest");
   expect(more).toEqual([]);
-  expect(Object.keys(body!).sort()).toEqual(["otherSections", "pages", "sections", "task"]);
+  expect(Object.keys(body!).sort()).toEqual(["otherSections", "pages", "sections", "shownWhen", "task"]);
   expect(body!.sections).toEqual(specSections(TEXT).map(({ title, text }) => ({ title, above: [], text })));
   expect(JSON.stringify(body!.pages)).toContain("Premises_Heating");
   expect((JSON.parse(String(api.calls.at(-1)!.init.body)) as ActBody).task).toBe("build-suggest");
